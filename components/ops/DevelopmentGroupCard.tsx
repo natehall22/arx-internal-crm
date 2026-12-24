@@ -1,8 +1,10 @@
 'use client'
 
+import { ChevronDown } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useState, type ReactNode } from 'react'
 
+import { Button } from '@/components/ui/button'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { developmentBoardHref } from '@/lib/development-board'
 import { formatDate } from '@/lib/format'
@@ -56,7 +58,7 @@ export default function DevelopmentGroupCard({
   const lots = jobs.map((j) => j.development?.lot).filter((l): l is string => Boolean(l))
   const href = developmentBoardHref(customerId, name)
   return (
-    <div className="rounded-lg border-2 border-gray-300 bg-white p-3 shadow-sm">
+    <div className="look-card rounded-card border border-surface-line bg-surface p-4 shadow-card sm:px-5">
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}
@@ -65,12 +67,12 @@ export default function DevelopmentGroupCard({
         className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left"
       >
         <span className="min-w-0">
-          <span className="block truncate text-base font-semibold text-[#2c2c2a]">{name}</span>
-          {builder && <span className="block truncate text-sm text-[#2c2c2a]">{builder}</span>}
+          <span className="block truncate text-ui-base font-semibold text-ink">{name}</span>
+          {builder && <span className="block truncate text-ui-sm text-ink-muted">{builder}</span>}
         </span>
         <span className="flex shrink-0 items-center gap-2">
-          <span className="rounded-full bg-gray-900 px-2.5 py-1 text-sm font-semibold text-white">{developmentCountLabel(jobs)}</span>
-          <span aria-hidden="true" className={`text-[#2c2c2a] transition-transform ${expanded ? 'rotate-180' : ''}`}>▾</span>
+          <span className="rounded-[8px] bg-inset px-2.5 py-1 text-ui-sm font-medium text-ink">{developmentCountLabel(jobs)}</span>
+          <ChevronDown aria-hidden="true" className={`h-5 w-5 text-ink-muted transition-transform ${expanded ? 'rotate-180' : ''}`} strokeWidth={1.75} />
         </span>
       </button>
       {flags && <p className="mt-1 text-sm font-semibold text-red-700">{flags}</p>}
@@ -89,20 +91,12 @@ export default function DevelopmentGroupCard({
         </p>
       )}
       <div className="mt-3 flex gap-2">
-        <button
-          type="button"
-          onClick={() => setOpen(!open)}
-          aria-expanded={open}
-          className="min-h-[44px] flex-1 rounded-md border border-gray-300 px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50"
-        >
+        <Button type="button" variant="secondary" onClick={() => setOpen(!open)} aria-expanded={open} className="flex-1 sm:flex-none">
           {open ? 'Hide lots' : 'Show lots'}
-        </button>
-        <Link
-          href={href}
-          className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-md bg-gray-900 px-3 text-sm font-semibold text-white hover:bg-gray-800"
-        >
-          Open development
-        </Link>
+        </Button>
+        <Button asChild variant="ghost" className="flex-1 sm:flex-none">
+          <Link href={href}>Open development</Link>
+        </Button>
       </div>
       {open && <div className="mt-3 space-y-3">{jobs.map((j) => renderJob(j))}</div>}
         </>

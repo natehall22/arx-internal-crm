@@ -32,7 +32,8 @@ export function PageShell({
   return (
     <div className="min-h-screen bg-surface-subtle">
       {nav ? <Nav /> : null}
-      <main className={cn('mx-auto flex flex-col gap-4 px-4 py-4 sm:px-6', WIDTH[width], bottomBar && (inlineAt === 'lg' ? 'pb-28 lg:pb-4' : 'pb-28 sm:pb-4'), className)}>
+      {/* The room under a fixed bar must not be undone by a wider screen's own bottom padding. */}
+      <main className={cn('mx-auto flex flex-col gap-4 px-4 pt-4 sm:px-6 sm:pt-6 lg:px-8', WIDTH[width], !bottomBar ? 'pb-8 sm:pb-12' : inlineAt === 'lg' ? 'pb-28 lg:pb-12' : 'pb-28 sm:pb-12', className)}>
         {children}
         {bottomBar ? <BottomBar nav={nav} inlineAt={inlineAt}>{bottomBar}</BottomBar> : null}
       </main>

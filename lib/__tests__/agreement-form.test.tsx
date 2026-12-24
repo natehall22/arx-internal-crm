@@ -40,19 +40,23 @@ describe('state', () => {
     expect(state(req({ status: 'voided', signers: [customer('signed', at(0))] }))).toBe('not_sent')
     expect(state(req({ signers: [customer('signed', at(-1))] }), req({ id: 'r2', created_at: at(0), status: 'declined' }))).toBe('signed')
   })
-  it('which form it is: this quote\'s number, or the agreement\'s name with no other quote named', () => {
-    const is = (title: string, template_id?: string) => isAgreementForm({ title, template_id }, { name: NAME, quoteNumber: 'P-12', otherNumbers: ['P-13', ''], templateIds: ['t1'] })
-    expect(is('Contractor Agreement P-12')).toBe(true)
-    expect(is('Work Order P-12')).toBe(true) // sent before a rename in Settings
+  it('which form it is: what was stored when it was sent decides; else the saved form or the name, on this deal', () => {
+    const is = (title: string, o: { template_id?: string; sentFor?: string; onDeal?: boolean; others?: string[] } = {}) =>
+      isAgreementForm({ title, template_id: o.template_id }, { quoteId: 'p1', name: NAME, quoteNumber: 'P-12', otherNumbers: o.others ?? [], templateIds: ['t1'], sentFor: o.sentFor ?? null, onDeal: o.onDeal ?? true })
+    expect(is('anything', { sentFor: 'p1', onDeal: false })).toBe(true)
+    expect(is('Contractor Agreement P-12', { sentFor: 'p2' })).toBe(false)
     expect(is('contractor  agreement')).toBe(true)
-    expect(is('Signed terms', 't1')).toBe(true)
-    expect(is('Contractor Agreement P-13')).toBe(false)
-    expect(is('Contractor Agreement P-13', 't1')).toBe(false)
-    expect(is('Photo release')).toBe(false)
+    expect(is('Signed terms', { template_id: 't1' })).toBe(true)
+    expect(is('Contractor Agreement P-12', { onDeal: false })).toBe(false)
+    for (const t of ['Photo release', 'Photo release P-12', 'Work Order P-12']) expect(is(t)).toBe(false)
+    // Two approved quotes on the deal: it must name this one.
+    expect(is('Contractor Agreement P-12', { others: ['P-13'] })).toBe(true)
+    expect(is('Contractor Agreement P-13', { others: ['P-13'], template_id: 't1' })).toBe(false)
+    expect(is('Contractor Agreement', { others: ['P-13'] })).toBe(false)
   })
 })
 
-const seed = (o: { settings?: object; original?: boolean; templates?: object[]; requests?: object[]; signers?: object[]; approvals?: object[]; proposals?: object[] } = {}) =>
+const seed = (o: { settings?: object; original?: boolean; templates?: object[]; requests?: object[]; signers?: object[]; events?: object[]; approvals?: object[]; proposals?: object[] } = {}) =>
   createFakeDb({
     orgs: [{ id: ORG, name: 'Green Co', original_brand: o.original === true, timezone: 'America/New_York', settings: o.settings ?? { profile: { id: 'lawn_landscape' }, terms: { agreement: NAME } }, features: (o.settings as { features?: object } | undefined)?.features ?? {}, profile: o.original ? null : { id: 'lawn_landscape' }, terms: { agreement: NAME }, plan_entitlements: null, entitlements: null }],
     quote_approvals: o.approvals ?? [{ id: 'a1', org_id: ORG, proposal_id: 'p1', opportunity_id: 'd1', job_id: 'j1', approved_at: at(-2) }],
@@ -61,6 +65,7 @@ const seed = (o: { settings?: object; original?: boolean; templates?: object[]; 
     signature_templates: o.templates ?? [{ id: 't1', org_id: ORG, name: NAME, archived_at: null }, { id: 't2', org_id: ORG, name: 'Photo release', archived_at: null }],
     signature_requests: o.requests ?? [],
     signature_request_signers: o.signers ?? [],
+    signing_events: o.events ?? [],
   } as never)
 const who = { id: 'u1', org_id: ORG, role: 'admin', is_super_admin: true }
 const load = (db: ReturnType<typeof createFakeDb>, on: Parameters<typeof loadAgreementForms>[2] = { proposalId: 'p1' }, me: object = who) => loadAgreementForms(db.client as never, me as never, on)
@@ -73,7 +78,7 @@ describe('who sees what', () => {
     for (const on of [{ proposalId: 'p1' }, { jobId: 'j1' }, { opportunityId: 'd1' }]) {
       const [v, more] = await load(seed(), on)
       expect(more).toBeUndefined()
-      expect(v).toMatchObject({ name: NAME, state: 'not_sent', label: 'Not sent', uploadHref: null, send: { customerId: 'c1', opportunityId: 'd1', jobId: 'j1', name: 'Pat Doe', email: 'pat@example.com', title: 'Contractor Agreement P-12', templateId: 't1' } })
+      expect(v).toMatchObject({ name: NAME, state: 'not_sent', label: 'Not sent', uploadHref: null, send: { customerId: 'c1', opportunityId: 'd1', jobId: 'j1', name: 'Pat Doe', email: 'pat@example.com', title: 'Contractor Agreement P-12', templateId: 't1', quoteId: 'p1' } })
     }
   })
   it('sent / signed: the words, no second Send, and a link only for a person who may read that request', async () => {
@@ -84,6 +89,26 @@ describe('who sees what', () => {
     perms.scope = 'all'
     const signed = seed({ requests: [sentRow], signers: [{ id: 's', org_id: ORG, request_id: 'r1', is_company: false, status: 'signed', signed_at: '2026-12-05T02:00:00Z', order_index: 0 }] })
     expect((await load(signed))[0].label).toBe('Signed Dec 4, 2026') // the company's day, not UTC's
+  })
+  it('sent for this quote but with no deal on it: still "Sent", never a second Send', async () => {
+    const off = { ...sentRow, opportunity_id: null, title: 'Terms' }
+    const signers = [{ id: 's', org_id: ORG, request_id: 'r1', is_company: false, status: 'pending', order_index: 0 }]
+    const sent = (quote_id: string, org_id = ORG) => ({ id: 'e1', org_id, event: 'sent', doc_id: 'r1', meta: { quote_id } })
+    expect((await load(seed({ requests: [off], signers, events: [sent('p1')] })))[0]).toMatchObject({ label: 'Sent', send: null })
+    expect((await load(seed({ requests: [off], signers, events: [sent('p9')] })))[0].label).toBe('Not sent')
+    expect((await load(seed({ requests: [off], signers, events: [sent('p1', 'other')] })))[0].label).toBe('Not sent')
+    expect((await load(seed({ requests: [{ ...sentRow, title: 'Photo release P-12' }], signers: [{ ...signers[0], status: 'signed', signed_at: at(0) }] })))[0].label).toBe('Not sent')
+  })
+  it('signers or send records that cannot be read: says so, with no Send button', async () => {
+    for (const table of ['signature_request_signers', 'signing_events']) {
+      const db = seed({ requests: [sentRow], signers: [{ id: 's', org_id: ORG, request_id: 'r1', is_company: false, status: 'signed', signed_at: at(0), order_index: 0 }] })
+      const real = (db.client as unknown as { from: (t: string) => unknown }).from
+      const down: Record<string, unknown> = {}
+      for (const m of ['select', 'eq', 'in', 'order', 'limit']) down[m] = () => down
+      down.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'down' } }).then(ok)
+      const client = { ...(db.client as object), from: (t: string) => (t === table ? down : real(t)) }
+      expect((await loadAgreementForms(client as never, who as never, { proposalId: 'p1' }))[0]).toMatchObject({ state: 'unknown', send: null, uploadHref: null })
+    }
   })
   it('no saved form: an owner is sent to upload one; anyone else only reads the state', async () => {
     expect((await load(seed({ templates: [] })))[0]).toMatchObject({ send: null, uploadHref: '/signing/templates/new' })
@@ -108,12 +133,12 @@ describe('who sees what', () => {
 
 describe('the line and the send link', () => {
   const view = { quoteId: 'p1', name: NAME, quoteNumber: 'P-12', openHref: null, uploadHref: null }
-  const send = { customerId: 'c1', opportunityId: 'd1', jobId: 'j1', name: 'Pat', email: 'p@x.test', title: 'Contractor Agreement P-12', templateId: 't1' }
+  const send = { customerId: 'c1', opportunityId: 'd1', jobId: 'j1', name: 'Pat', email: 'p@x.test', title: 'Contractor Agreement P-12', templateId: 't1', quoteId: 'p1' }
   it('Send opens the existing screen on that form', () => {
     render(<AgreementFormLine view={{ ...view, state: 'not_sent', label: 'Not sent', send }} />)
     expect(screen.getByTestId('agreement-form').textContent).toContain('Contractor Agreement:Not sent')
     fireEvent.click(screen.getByRole('button', { name: 'Send Contractor Agreement' }))
-    expect(push).toHaveBeenCalledWith('/signing/new?template=t1&customerId=c1&opportunityId=d1&name=Pat&email=p%40x.test&jobId=j1&title=Contractor+Agreement+P-12')
+    expect(push).toHaveBeenCalledWith('/signing/new?template=t1&customerId=c1&opportunityId=d1&name=Pat&email=p%40x.test&jobId=j1&title=Contractor+Agreement+P-12&quoteId=p1')
   })
   it('signed: no Send', () => {
     render(<AgreementFormLine view={{ ...view, state: 'signed', label: 'Signed Dec 4, 2026', send: null, openHref: '/signing?open=r1' }} />)

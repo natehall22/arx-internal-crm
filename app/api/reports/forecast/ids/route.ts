@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { categoryScopeOf } from '@/lib/category-scope'
+import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { hasFinancials } from '@/lib/financials-access'
 import { FORECAST_PERIODS, forecastRowLabel, isForecastRowKey, isJobRowKey, loadForecastRows, rowListIds, type ForecastPeriod } from '@/lib/forecast-rows'
@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic'
 
 /**
  * The records behind ONE Forecast row, from the same `loadForecastRows` the forecast numbers use (so the list a row opens can never
- * differ from what it counted). Same gates as the forecast itself (reports + reports:financials, not for a category-limited person).
+ * differ from what it counted). Same gates as the forecast itself (reports + reports:financials, not for a closer or a category-limited person).
  *   GET ?row=<key>&period=month|quarter|year -> { label, kind: 'jobs' | 'deals', ids, unlinkedJobs, unlinkedAppointments, jobCount, dealCount }
  * `ids` are production job ids for a signed row (the job board lists them) and opportunity ids for every other row.
  */
@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
   }
   try {
     const { profile } = ctx
-    if (categoryScopeOf(profile).limited) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    if (!seesEveryRecord(recordScopeOf(profile))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     const admin = createServiceClient()
     const perms = await resolveEffectivePermissionNames(admin, profile.id, profile)
     if (!canAccessReportsFromPermissionNames(perms) || !hasFinancials(perms)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })

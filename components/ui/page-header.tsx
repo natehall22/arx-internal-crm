@@ -35,18 +35,20 @@ export function PageHeader({
   className?: string
 }) {
   const hasActions = actions || more || primary
+  // A lone overflow menu stays beside the title on a phone instead of taking a row of its own.
+  const onlyMore = Boolean(more) && !actions && !primary
   return (
-    <header className={cn('look-header flex flex-col gap-3 pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between', className)}>
+    <header className={cn('look-header flex gap-3 pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between', onlyMore ? 'flex-row items-start justify-between' : 'flex-col', className)}>
       <div className="min-w-0 flex-1 sm:min-w-[14rem]">
         {back ? <BackLink href={back.href} label={back.label} /> : null}
         {mark ? (
           <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
             {mark}
-            {eyebrow ? <p className="text-ui-sm font-bold uppercase tracking-wide text-brand-800">{eyebrow}</p> : null}
+            {eyebrow ? <p className="text-ui-sm font-medium text-ink-muted">{eyebrow}</p> : null}
           </div>
-        ) : eyebrow ? <p className="text-ui-sm font-bold uppercase tracking-wide text-brand-800">{eyebrow}</p> : null}
+        ) : eyebrow ? <p className="text-ui-sm font-medium text-ink-muted">{eyebrow}</p> : null}
         {/* eslint-disable-next-line no-restricted-syntax -- the one page title */}
-        <h1 className="look-h1 break-words text-ui-xl font-bold text-ink">{title}</h1>
+        <h1 className="look-h1 text-balance break-words text-ui-title text-ink">{title}</h1>
         {subtitle ? <p className="text-ui-base text-ink-muted">{subtitle}</p> : null}
         {meta ? <div className="text-ui-sm text-ink-muted">{meta}</div> : null}
       </div>

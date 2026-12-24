@@ -41,12 +41,16 @@ export async function loadAgreementForms(admin: SupabaseClient, who: Who, on: { 
     // Every approved quote of the deal: a form that names another one is not this one's.
     const deal = dealId ? await db.from('quote_approvals').select('proposal_id').eq('opportunity_id', dealId) : { data: [], error: null }
     const ids = Array.from(new Set([...mine.map((a) => a.proposal_id), ...((deal.data ?? []) as Array<{ proposal_id: string }>).map((a) => a.proposal_id)]))
-    const [props, opp, forms, listed, timeZone] = await Promise.all([
+    // What each form was sent for (the append-only "sent" record): found even when the form is not on the deal.
+    const sentFor = await db.from('signing_events').select('doc_id, meta').eq('event', 'sent').in('meta->>quote_id', ids)
+    const quoteOf = new Map(((sentFor.data ?? []) as Array<{ doc_id: string; meta: { quote_id?: string } | null }>).map((e) => [e.doc_id, String(e.meta?.quote_id)]))
+    const [props, opp, forms, onDeal, linked, timeZone] = await Promise.all([
       db.from('proposals').select('id, proposal_number, status, customer_name, customer_email, estimate_source_key').in('id', ids),
       dealId ? db.from('opportunities').select('customer_id').eq('id', dealId).maybeSingle() : Promise.resolve({ data: null, error: null }),
       db.from('signature_templates').select('id, name').is('archived_at', null),
       // The state is said to everyone who may work with forms; only the link to a request follows who may read it.
       dealId ? listSigningRequests(admin, { orgId, userId: who.id, seeAll: true, opportunityId: dealId, limit: 200 }) : Promise.resolve({ ok: true as const, limit: 0, requests: [] }),
+      quoteOf.size > 0 ? listSigningRequests(admin, { orgId, userId: who.id, seeAll: true, ids: Array.from(quoteOf.keys()), limit: 200 }) : Promise.resolve({ ok: true as const, limit: 0, requests: [] }),
       loadOrgTimeZone(admin, orgId),
     ])
     for (const r of [deal, props, opp, forms]) if (r.error) throw new Error(r.error.message)
@@ -65,11 +69,14 @@ export async function loadAgreementForms(admin: SupabaseClient, who: Who, on: { 
       if (!q || q.status === 'declined' || String(q.estimate_source_key ?? '').startsWith('softwash:')) continue
       const quoteNumber = q.proposal_number == null ? null : String(q.proposal_number)
       const view = { quoteId: q.id, name, quoteNumber }
-      if (!listed.ok) {
+      if (sentFor.error || !onDeal.ok || !linked.ok) {
         out.push({ ...view, state: 'unknown', label: 'Could not check. Reload to try again.', openHref: null, send: null, uploadHref: null })
         continue
       }
-      const rows = (listed.requests as unknown as AgreementFormRequest[]).filter((r) => isAgreementForm(r, { name, quoteNumber, otherNumbers: quotes.filter((x) => x.id !== q.id).map((x) => String(x.proposal_number ?? '')), templateIds: named.map((f) => f.id) }))
+      const dealIds = new Set(onDeal.requests.map((r) => r.id))
+      const all = Array.from(new Map([...onDeal.requests, ...linked.requests].map((r) => [r.id, r as unknown as AgreementFormRequest])).values())
+      const otherNumbers = quotes.filter((x) => x.id !== q.id && x.status !== 'declined').map((x) => String(x.proposal_number ?? ''))
+      const rows = all.filter((r) => isAgreementForm(r, { quoteId: q.id, name, quoteNumber, otherNumbers, templateIds: named.map((f) => f.id), sentFor: quoteOf.get(r.id) ?? null, onDeal: dealIds.has(r.id) }))
       const s = agreementFormState(rows)
       const label = s.state === 'signed' ? `Signed ${formatDate(ymdInZone(new Date(s.signedAt as string), timeZone))}` : { not_sent: 'Not sent', sent: 'Sent', declined: 'Declined', expired: 'Expired' }[s.state]
       const sendable = maySend && (s.state === 'not_sent' || s.state === 'declined')
@@ -78,7 +85,7 @@ export async function loadAgreementForms(admin: SupabaseClient, who: Who, on: { 
         state: s.state,
         label,
         openHref: s.request && (scope === 'all' || s.request.created_by === who.id) ? `/signing?open=${s.request.id}` : null,
-        send: sendable && templates.length > 0 ? { customerId, opportunityId: a.opportunity_id, jobId: a.job_id, name: q.customer_name, email: q.customer_email, title: agreementFormTitle(name, quoteNumber), templateId: named.length === 1 ? named[0].id : null } : null,
+        send: sendable && templates.length > 0 ? { customerId, opportunityId: a.opportunity_id, jobId: a.job_id, name: q.customer_name, email: q.customer_email, title: agreementFormTitle(name, quoteNumber), templateId: named.length === 1 ? named[0].id : null, quoteId: q.id } : null,
         uploadHref: sendable && mayUpload ? '/signing/templates/new' : null,
       })
     }

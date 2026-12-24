@@ -36,7 +36,7 @@ export default async function NewSignaturePage({ searchParams }: { searchParams:
         <BackLink href="/signing" label="Forms" />
         <PageHeader title={development ? "Send development agreement" : "Send a form to sign"} />
         {!development && <p className="mb-3 text-base text-[#2c2c2a]">{formsHelperLine(await loadHasSaleFlow(createServiceClient(), profile.org_id))}</p>}
-        <SendDocumentFlow mode="send" me={{ name: String((profile as { full_name?: string; name?: string }).full_name ?? (profile as { name?: string }).name ?? '').slice(0, 120), email: String((profile as { email?: string }).email ?? '').slice(0, 200) }} prefill={{ templateId: clip(searchParams.template, 40), customerId, opportunityId: clip(searchParams.opportunityId, 40), jobId: clip(searchParams.jobId, 40), name, email, title: clip(searchParams.title, 120), development }} />
+        <SendDocumentFlow mode="send" me={{ name: String((profile as { full_name?: string; name?: string }).full_name ?? (profile as { name?: string }).name ?? '').slice(0, 120), email: String((profile as { email?: string }).email ?? '').slice(0, 200) }} prefill={{ templateId: clip(searchParams.template, 40), customerId, opportunityId: clip(searchParams.opportunityId, 40), jobId: clip(searchParams.jobId, 40), name, email, title: clip(searchParams.title, 120), quoteId: clip(searchParams.quoteId, 40), development }} />
       </main>
     </>
   )

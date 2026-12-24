@@ -7,7 +7,7 @@ const jobHiddenFrom = jest.fn(async () => false)
 jest.mock('@/lib/auth', () => ({ requireAuthApi: () => requireAuthApi() }))
 jest.mock('@/lib/ops-access', () => ({ resolveOpsAccess: (...a: unknown[]) => resolveOpsAccess(...a) }))
 jest.mock('@/lib/org-features', () => ({ loadOrgFeatures: (...a: unknown[]) => loadOrgFeatures(...a) }))
-jest.mock('@/lib/category-scope', () => ({ jobHiddenFrom: (...a: unknown[]) => (jobHiddenFrom as unknown as (...x: unknown[]) => Promise<boolean>)(...a), categoryScopeOf: (p: { limited?: boolean }) => ({ limited: !!p.limited }) }))
+jest.mock('@/lib/category-scope', () => ({ ...jest.requireActual('@/lib/category-scope'), jobHiddenFrom: (...a: unknown[]) => (jobHiddenFrom as unknown as (...x: unknown[]) => Promise<boolean>)(...a) }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
 
 import { laborGate } from '@/lib/job-labor-access'
@@ -46,10 +46,18 @@ describe('laborGate', () => {
     jobHiddenFrom.mockResolvedValue(true)
     const g = await laborGate('j1')
     if (!g.ok) expect(g.res.status).toBe(404)
-    requireAuthApi.mockResolvedValue({ authUser: { id: 'u1' }, profile: { id: 'u1', org_id: 'o1', role: 'operations', limited: true } })
+    requireAuthApi.mockResolvedValue({ authUser: { id: 'u1' }, profile: { id: 'u1', org_id: 'o1', role: 'operations', category_limit: ['residential'] } })
     const r = await laborGate()
     if (!r.ok) expect(r.res.status).toBe(403)
     expect(r.ok).toBe(false)
+  })
+  it('a closer with the job board: no company report, their own job still opens', async () => {
+    resolveOpsAccess.mockResolvedValue({ canJobBoard: true, permissions: perms(['jobs:view', 'reports:financials']) })
+    requireAuthApi.mockResolvedValue({ authUser: { id: 'u1' }, profile: { id: 'u1', org_id: 'o1', role: 'sales_rep' } })
+    const r = await laborGate()
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.res.status).toBe(403)
+    expect((await laborGate('j1')).ok).toBe(true)
   })
   it('dollars only with reports:financials (and not when switched off)', async () => {
     resolveOpsAccess.mockResolvedValue({ canJobBoard: true, permissions: perms([]) })

@@ -22,26 +22,30 @@ export type AgreementFormView = {
   /** Opens that request in Forms (resend, signed PDF); only for a person who may read it. */
   openHref: string | null
   /** Set only for a person who may send forms, while there is something to send. */
-  send: null | { customerId: string | null; opportunityId: string | null; jobId: string | null; name: string | null; email: string | null; title: string; templateId: string | null }
+  send: null | { customerId: string | null; opportunityId: string | null; jobId: string | null; name: string | null; email: string | null; title: string; templateId: string | null; quoteId: string }
   /** The company has no saved form yet: where an owner uploads it. */
   uploadHref: string | null
 }
 
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
 
-/** The title a send starts with. It names the quote it covers, which is also how the request is found again. */
+/** The title a send starts with: it names the quote it covers. */
 export const agreementFormTitle = (name: string, quoteNumber: string | null) => `${name}${quoteNumber ? ` ${quoteNumber}` : ''}`
 
 /**
- * Is this request the agreement for this quote? Its title ends with the quote's number (how the button titles it, so a later rename in
- * Settings loses nothing), or it is titled / made from the saved form with the agreement's name and names no other quote of the deal.
+ * Is this request the agreement for this quote? What the button stored when it was sent decides (`sentFor`, the quote's id). A form sent
+ * another way counts only on the quote's own deal, when it was made from the agreement's saved form or its title starts with the agreement's
+ * name, and only if it can't be another quote's: with several approved quotes on the deal it must also name this one's number.
  */
-export function isAgreementForm(r: Pick<AgreementFormRequest, 'title' | 'template_id'>, a: { name: string; quoteNumber: string | null; otherNumbers: readonly string[]; templateIds: readonly string[] }): boolean {
+export function isAgreementForm(
+  r: Pick<AgreementFormRequest, 'title' | 'template_id'>,
+  a: { quoteId: string; name: string; quoteNumber: string | null; otherNumbers: readonly string[]; templateIds: readonly string[]; /** The quote id stored when it was sent; null = none. */ sentFor: string | null; onDeal: boolean }
+): boolean {
+  if (a.sentFor) return a.sentFor === a.quoteId
+  if (!a.onDeal) return false
   const title = norm(r.title)
-  const ends = (n: string | null) => !!norm(n) && title.endsWith(` ${norm(n)}`)
-  if (ends(a.quoteNumber)) return true
-  if (a.otherNumbers.some(ends)) return false
-  return title.startsWith(norm(a.name)) || (!!r.template_id && a.templateIds.includes(r.template_id))
+  if (!title.startsWith(norm(a.name)) && !(r.template_id && a.templateIds.includes(r.template_id))) return false
+  return a.otherNumbers.length === 0 || (!!norm(a.quoteNumber) && title.endsWith(` ${norm(a.quoteNumber)}`))
 }
 
 /** Every customer signer has signed: the customer signed, whether or not our own countersignature is in yet. Null = not signed. */

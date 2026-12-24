@@ -346,6 +346,12 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-23 · A board screenshotted with the mock's three or four crews hid that the fifth column sat behind the tray. Lay out and test lists of unknown length with more than the mock has (8 crews), and wrap rather than scroll sideways with no hint.
 - 2026-12-23 · A throwaway screenshot fixture with one hard-coded address and job number, no holidays and a different crew email read as three product regressions. Screenshot mocks keep one distinct value per record and every field the real route sends, the same from round to round.
 - 2026-12-23 · A client component (or a dev-harness screen) importing a VALUE from a lib with server imports breaks the build (next/headers). Put shared labels / parsers in a pure module (lib/reminder-print-filter.ts).
+- 2026-12-23 · SVG `fill-*` / `stroke-*` classes are not dark tokens (the goal percent went invisible in dark). Use `fill-current` with a text class, or `rgb(var(--p-…))`; screenshot dark.
+- 2026-12-23 · Short fixture names hid board cards spilling into the next column (`whitespace-nowrap` trade line and pill). Test cards with very long trade, lot, crew and holiday names at the narrowest column and compare scrollWidth with clientWidth.
+- When renaming a label, grep the test fixtures too (`e2e/fixtures.ts`), not only the specs.
+- An overflow test must also fail on split words ("Schedule / d"): text can stay inside its box and still be cut.
+- An overflow test must also fail on split words ("Schedule / d"): text can stay inside its box and still be cut. Mark status words `data-status-word`.
+- One state has one color: grep every screen that names it before choosing or changing it.
 - 2026-12-23 · A preview that names a field ("will fill: email") without its value lets the approver save something they never saw. Show the value, and test previews by walking every argument, not by eye.
 - 2026-12-23 · A new visibility rule was put in the job and customer gates only; visit, plan, invoice and board loaders took a `scope` argument that could not carry it. Put a rule in the scope object the shared loaders already take, then swap the callers.
 - 2026-12-23 · "First time seen" counters are not a cap: two calls at once make each other "already seen". Decide by position (how many were seen up to and including mine), never by who inserted.
@@ -359,6 +365,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-23 · A hash sent to the browser that covers hidden values leaks them (small input space): key it (HMAC with a server secret).
 - 2026-12-23 · When hiding a money row (tax off), test old records where that money is still in the total, including what a re-save and a sent link do.
 - 2026-12-23 · Before removing a response field, check the iPhone app's model for required (non-optional) fields.
+- 2026-12-23 · A plain responsive padding (sm:pb-12) beats an unprefixed conditional one (pb-28) from that width up: put the base and the conditional padding in ONE either/or, and push to CI early because only the phone suite measures it.
 - 2026-12-23 · SVG `fill-*` / `stroke-*` classes are not dark tokens (the goal percent went invisible in dark). Use `fill-current` with a text class, or `rgb(var(--p-…))`; screenshot dark.
 - 2026-12-23 · Short fixture names hid board cards spilling into the next column (`whitespace-nowrap` trade line and pill). Test cards with very long trade, lot, crew and holiday names at the narrowest column and compare scrollWidth with clientWidth.
 - When renaming a label, grep the test fixtures too (`e2e/fixtures.ts`), not only the specs.
@@ -367,5 +374,11 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-23 · A company setting was wired into the built-in agreement, but the company that asked signs by quote approval and its PDF never showed it. Trace a setting through the flow THAT company uses (feature switches, `builtInContractsAvailable`), and make the Settings text true for the company reading it.
 - 2026-12-23 · Local golden hashes failed because installed jspdf was 4.2.0 and the lock says 4.2.1. Compare installed with locked versions before trusting (or dismissing) a golden failure; CI's `npm ci` is the judge.
 - 2026-12-23 · Background poll: hiding a tab cleared the timer and a quick return never set it again. Any path that clears a poll timer must set the next one (or name what will), and a timeout covers reading the body too.
+- 2026-12-23 · URL state that only opens a sheet uses `window.history.replaceState`; `router.replace` reruns the whole server page (47 reads per tap on the Dashboard).
+- 2026-12-23 · Every card kind draws its own filter note; a server test that the note exists is not enough. Render and test each kind.
+- 2026-12-23 · Check the work-category limit in EVERY loader, not only the shared one: three dashboard loaders sat outside the gate and one showed company-wide money.
+- 2026-12-23 · A company-wide loader, count or card asks `seesEveryRecord(recordScopeOf(profile))`, never only the category limit (`categoryScopeOf(...).limited`): a closer with a grant has no limit and still sees only their own records. Test it with a closer holding each grant.
+- 2026-12-23: a "closers see only their own" change must also cover AI tools and tiles that load through their own loader, not the shared report runner. Check: grep every caller of buildReportContext and every company-wide loader for an ownRecordsOnly branch.
 - 2026-12-23 · An approved quote was shown as a signed agreement, first by title and then by "Signed" labels, because approval writes a completed contract row. Before labelling a row by its status, check what made it (`quote_approval_id`) and what the customer really did.
 - 2026-12-24 · Signed forms were never filed on the customer: the insert set `document_role` with no linked record, which `documents_linked_role_guard` refuses, and the test's fake db had no CHECK. Use the ONE filing helper (`fileSignedCopies`) and mirror the table's CHECKs in the fake.
+- 2026-12-24 · Filed signed copies are in bucket `files`, uploads and photos in `project-files`, and readers signed from the wrong one (404; the fake storage ignored the bucket). When filing or opening a `documents` / `photos` row, follow it to a real open: use `signStoredDocument`, and assert the bucket in the test.
