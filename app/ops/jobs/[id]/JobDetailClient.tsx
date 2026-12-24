@@ -1188,7 +1188,7 @@ export default function JobDetailClient({
     if (tab === 'materials') return materialsStep ? materialsState.label : null
     if (tab === 'money') {
       if (unpaidForTabs === null) return null
-      return unpaidForTabs > 0 ? `$${(unpaidForTabs / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} owed` : 'Paid in full'
+      return unpaidForTabs > 0 ? `$${(unpaidForTabs / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} owed` : paymentSummary?.paid_in_full ? 'Paid in full' : 'Nothing owed right now'
     }
     return null
   }
@@ -1741,7 +1741,7 @@ export default function JobDetailClient({
                       tone={full ? 'success' : partial ? 'info' : 'neutral'}
                       title={
                         full
-                          ? 'Recorded payments cover the contract amount'
+                          ? forcedPaidInFull ? 'Closed with the rest written off' : 'Recorded payments cover the contract amount'
                           : `Collected ${paymentSummary.collected_dollars.toLocaleString('en-US', { style: 'currency', currency: 'USD' })} of ${paymentSummary.sale_amount_dollars.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}`
                       }
                     >
