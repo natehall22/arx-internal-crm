@@ -23,7 +23,7 @@ export function CrewRows({ rows, total, empty }: { rows: TodayCrewRow[]; total: 
                   <span className="block font-semibold text-ink">{r.where}</span>
                   <span className="block text-ui-sm text-ink">{r.trade ? `${r.trade} · ${r.crew}` : r.crew}</span>
                 </span>
-                <span className={cn('col-start-2 justify-self-start rounded-[8px] border px-2.5 py-0.5 text-ui-sm font-medium sm:col-start-3', PILL[r.pill])}>{CREW_PILL_LABEL[r.pill]}</span>
+                <span className={cn('col-start-2 inline-flex items-center gap-1 justify-self-start rounded-[8px] border px-2.5 py-0.5 text-ui-sm font-medium sm:col-start-3', PILL[r.pill])}>{CREW_PILL_LABEL[r.pill]}</span>
               </>
             )
             return (

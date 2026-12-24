@@ -31,6 +31,11 @@ import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { loadNeedsYouStrip } from '@/lib/today-cards-server'
 import { readTodaySettings } from '@/lib/today-cards'
 import { TodaysCrews } from '@/components/today/TodaysCrews'
+import { OperationsPulse } from '@/components/today/OperationsPulse'
+import { TeamList } from '@/components/team/TeamList'
+import { canViewTeamStatus, loadTeamStatus } from '@/lib/team-status-server'
+import { todayCardKeys } from '@/lib/today-cards'
+import { Button } from '@/components/ui/button'
 import { buildNeedsYouList } from '@/lib/needs-you-strip'
 import { loadFixCaps, loadJobNames } from '@/lib/needs-fix-server'
 import { todayGreeting } from '@/lib/today-greeting'
@@ -71,13 +76,17 @@ export default async function TodayPage() {
   const crewsPromise = seesCrews
     ? timeZonePromise.then((timeZone) => loadTodaysCrews(admin, profile.org_id, orgProfile.features, new Date(), { timeZone })).catch((e) => { console.error('today: crews failed', e); return null })
     : Promise.resolve(null)
+  // Who's where: owners and office, company setting on, never field roles (lib/team-status.ts). A failed read hides the card.
+  const teamPromise = kind === 'owner' || kind === 'ops'
+    ? orgRowPromise.then(async (row) => ((await canViewTeamStatus(admin, profile as never, perms, row?.settings ?? null)) ? loadTeamStatus(admin, profile.org_id, new Date(), { hideWhere: categoryScopeOf(profile).limited }) : null)).catch((e) => { console.error('today: team status failed', e); return null })
+    : Promise.resolve(null)
   const canOpenBillingPromise = kind === 'owner' || kind === 'ops' ? callerCanAccessJobBilling(admin, profile).catch(() => false) : Promise.resolve(false)
   const waitingPromise = resolveThreadViewer(admin, profile).then((viewer) => listWaiting(admin, viewer)).catch(() => [])
   // Quick create: the person's own menu (reads no business data).
   const homePromise = loadHomeActions(admin, { userId: authUser.id, profile, perms, orgProfile }).catch((e) => { console.error('today: quick create failed', e); return null })
   // Waiting for a signature (never rejects; a failed read is an empty queue).
   const signaturesPromise = loadWaitingForSignature(admin, profile, perms)
-  const [todayQueues, finishSetup, myDayCards, waiting, signatures, timeZone, canOpenBilling, crews] = await Promise.all([
+  const [todayQueues, finishSetup, myDayCards, waiting, signatures, timeZone, canOpenBilling, crews, team] = await Promise.all([
     loadTodayQueues(admin, profile, { kind, perms, orgProfile }),
     finishSetupPromise,
     myDayPromise,
@@ -86,6 +95,7 @@ export default async function TodayPage() {
     timeZonePromise,
     canOpenBillingPromise,
     crewsPromise,
+    teamPromise,
   ])
   const { queues, needsYou } = todayQueues
   // The "Needs you" strip: counts from lists that already exist, each gated like the page it opens (owners and office only).
@@ -108,15 +118,18 @@ export default async function TodayPage() {
   const needs = buildNeedsYouList({ queues, health: needsYou, names: await loadJobNames(admin, profile.org_id, jobIds), strip, caps, canFixPayPlans: isOwnerProfile(profile), waiting, signatures, inSchedule: [...(appointments ? [appointments.id] : []), ...(crews ? ['todays-visits'] : [])] })
   // A crew's stops (the dashboard's own My day list; its two count tiles stay on Dashboard).
   const stops = myDay.filter((c) => c.key === 'my-day')
-  const myDayLink = ledCrews > 0 ? { label: 'Open My day', href: '/my-day' } : null
-  const schedule = seesCrews ? (
-    <TodaysCrews rows={crews?.rows ?? []} total={crews?.total ?? 0} empty={crews ? undefined : 'The schedule couldn’t load. Open it to check.'} link={myDayLink ?? { label: 'Open schedule', href: '/ops/schedule' }} />
+  // The schedule keeps its Today / Week / Month view switch for whoever had it (the owner's card list per role); same rows, no extra read.
+  const pulse = seesCrews && crews && todayCardKeys(kind === 'owner' ? 'owner' : 'ops', readTodaySettings((await orgRowPromise)?.settings), orgProfile.today.ownerTiles).includes('operations-pulse')
+  const schedule = pulse && crews ? (
+    <OperationsPulse data={{ kind: 'pulse', key: 'operations-pulse', label: 'Schedule', rows: crews.rows, total: crews.total, counts: crews.counts }} />
+  ) : seesCrews ? (
+    <TodaysCrews rows={crews?.rows ?? []} total={crews?.total ?? 0} empty={crews ? undefined : 'The schedule couldn’t load. Open it to check.'} link={{ label: 'Open calendar', href: '/ops/schedule' }} />
   ) : kind === 'closer' ? (
-    <TodaysCrews rows={(appointments?.items ?? []).map((a) => ({ id: a.id, time: a.detail, where: a.title, crew: orgProfile.terms.inspection, pill: 'scheduled' as const, href: a.href }))} total={appointments?.count ?? 0} empty="No more appointments today." link={myDayLink} />
+    <TodaysCrews rows={(appointments?.items ?? []).map((a) => ({ id: a.id, time: a.detail, where: a.title, crew: orgProfile.terms.inspection, pill: 'scheduled' as const, href: a.href }))} total={appointments?.count ?? 0} empty="No more appointments today." />
   ) : canvassOn ? (
     <TodaysCrews rows={[]} total={0} empty="Your stops are on the map." link={{ label: 'Open Canvass', href: '/canvass' }} />
   ) : stops.length === 0 ? (
-    <TodaysCrews rows={[]} total={0} link={myDayLink} />
+    <TodaysCrews rows={[]} total={0} />
   ) : null
   const printTasks = orgProfile.features.reminders ? <Link prefetch={false} href={`/reminders/print?who=${canSeeAllReminders(profile) ? 'all' : 'mine'}`} className={FOOT_LINK}>Print tasks</Link> : null
 
@@ -135,10 +148,13 @@ export default async function TodayPage() {
           // Only for someone on a time-tracked crew (or leading one), and only one clock on the page: My day's card carries it when it has it.
           clock={myDayHasClock ? <CardGrid cards={stops} /> : orgProfile.features.timeTracking ? <MyDayClock /> : null}
           needs={needs}
+          progressKey={`${hello.dateLabel}|capitol.today.seen.${profile.id}`}
+          actions={ledCrews > 0 ? <Button asChild variant="secondary"><Link href="/my-day">My day</Link></Button> : undefined}
           needsEmpty={finishSetup ? undefined : <p className="rounded-card border border-surface-line bg-surface p-5 text-ui-lg font-semibold text-ink shadow-card">You’re all caught up. Nothing needs you right now.</p>}
           needsFooter={printTasks}
           schedule={<>
             {schedule}
+            {team ? <TeamList people={team.people} limit={6} everyoneHref="/team" /> : null}
             {!myDayHasClock && stops.length > 0 ? <CardGrid cards={stops} /> : null}
             <div className="flex flex-wrap gap-x-5">
               {/* One way to the numbers, for people who have a Dashboard. */}

@@ -56,6 +56,8 @@ import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import AdminUsersPage from '@/app/admin/users/page'
 import { PageHeader } from '@/components/ui/page-header'
 import { TodayTop } from '@/components/today/TodayTop'
+import { OperationsPulse } from '@/components/today/OperationsPulse'
+import { TeamList } from '@/components/team/TeamList'
 import { TodaysCrews } from '@/components/today/TodaysCrews'
 import { quickCreateFor } from '@/lib/home-actions'
 import { navContextFor } from '@/lib/nav-context'
@@ -553,19 +555,27 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
     { id: 'p', time: wallTime('13:00:00'), where: '12 Oak Street, Concord', crew: 'Inspection', pill: 'scheduled' as const, href: '/opportunities/p' },
     { id: 'q', time: wallTime('15:30:00'), where: '48 Maple Avenue, Kannapolis', crew: 'Inspection', pill: 'scheduled' as const, href: '/opportunities/q' },
   ]
-  const schedule = role === 'crew' ? null : role === 'field'
+  const team = !opts.empty && (lead || role === 'office') ? sortTeam([
+    { userId: '1', name: 'James Carter', role: 'Field Tech', status: teamStatusFor({ clock: { startedAt: '2026-12-21T12:00:00Z', where: 'Golden Lot 18' } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '36h' },
+    { userId: '2', name: 'Taylor Reed', role: 'Field Tech', status: teamStatusFor({ clock: { startedAt: '2026-12-21T13:00:00Z', where: 'Pafford Lot 12' } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '41h' },
+    { userId: '4', name: 'Amelia Duren', role: 'Sales Rep', status: teamStatusFor({ appointment: { startsAt: '2026-12-21T18:30:00Z', label: null } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '' },
+  ]) : null
+  const counts = { on_site: 2, scheduled: 1, needs_crew: 1, done: 0 }
+  const schedule = role === 'crew' ? null : lead ? <OperationsPulse data={{ kind: 'pulse', key: 'operations-pulse', label: 'Schedule', rows: crews, total: crews.length, counts }} />
+    : role === 'field'
     ? <TodaysCrews rows={[]} total={0} empty="Your stops are on the map." link={{ label: 'Open Canvass', href: '/canvass' }} />
     : role === 'sales' ? <TodaysCrews rows={appointments} total={2} empty="No more appointments today." />
     : <TodaysCrews rows={crews} total={crews.length} link={{ label: 'Open schedule', href: '/ops/schedule' }} />
   const needs = buildNeedsYouList({ queues: [], health: quiet || role === 'sales' ? null : harnessHealth(), names: new Map([['j1', 'Melony Carter'], ['j2', 'Dana Ruiz'], ['j3', 'Sam Pafford']]), strip, caps: { edit: true, billing: true }, waiting: role === 'sales' ? [{ id: 'n1', priority: 'needs_reply', title: 'Dana Ruiz', body: 'Can you confirm the Thursday time?', link_url: '/c/n1' }] : [] })
   return (
     <PageShell>
+      <HarnessLook preset="pearl_sage" />
       <TodayTop eyebrow="Monday, Dec 21" greeting="Good afternoon, Evan." quickCreate={home?.quickCreate} logoHref={opts.empty || role !== 'owner' ? null : HARNESS_LOGO}
         setup={opts.empty ? <FinishSetupCard items={buildFinishSetupItems({ hasLogo: false, pricebookItems: 0, crews: 0, planTemplates: 0, hasPhone: false, hasEmail: false, servicePlansOn: true, customers: 0, goals: 0, users: 1, quotes: 0 })} /> : null}
         clock={role === 'crew' ? <MyDayClock /> : null} needs={needs}
         needsEmpty={opts.empty ? undefined : <p className="rounded-card border border-surface-line bg-surface p-5 text-ui-lg font-semibold text-ink shadow-card">You’re all caught up. Nothing needs you right now.</p>}
         needsFooter={<Link href="/reminders/print" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">Print tasks</Link>}
-        schedule={<>{schedule}<Link href="/dashboard" className="inline-flex min-h-tap items-center self-start text-ui-sm font-semibold text-ink underline underline-offset-4">Numbers are on your Dashboard</Link></>} />
+        schedule={<>{schedule}{team ? <TeamList people={team} limit={6} everyoneHref="/team" /> : null}<Link href="/dashboard" className="inline-flex min-h-tap items-center self-start text-ui-sm font-semibold text-ink underline underline-offset-4">Numbers are on your Dashboard</Link></>} />
     </PageShell>
   )
 }
@@ -1781,15 +1791,17 @@ function FileSectionsSample() {
 }
 
 /** A company look on <html> (as the root layout does for a signed-in company), so dialogs in portals get it too. Default: the Charcoal & Gold preset. */
-function HarnessLook({ preset = 'arx_charcoal' }: { preset?: 'arx_charcoal' | 'precision' }) {
+function HarnessLook({ preset = 'arx_charcoal' }: { preset?: 'arx_charcoal' | 'precision' | 'pearl_sage' }) {
   useEffect(() => {
     const el = document.documentElement
     const vars = lookStyle({ preset })
     for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v)
     el.dataset.look = 'themed'
+    if (vars['--theme-nav-surface'] === 'light') el.dataset.lookShape = 'soft'
     return () => {
       for (const k of Object.keys(vars)) el.style.removeProperty(k)
       delete el.dataset.look
+      delete el.dataset.lookShape
     }
   }, [preset])
   return null

@@ -32,10 +32,10 @@ export function Avatar({ name, online, size, tintKey, glyph }: { name: string; o
 export function TeamList({ people, limit, everyoneHref }: { people: TeamPerson[]; limit?: number; everyoneHref?: string }) {
   const shown = limit ? people.slice(0, limit) : people
   return (
-    <section aria-label="Team right now" className="rounded-ui border border-surface-line bg-surface px-4 py-2">
+    <section aria-label="Team right now" className="rounded-card border border-surface-line bg-surface px-4 py-2 shadow-card sm:px-5">
       <div className="flex items-center justify-between">
-        <h2 className="text-ui-lg font-bold text-ink">Team right now</h2>
-        {everyoneHref ? <Link href={everyoneHref} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 hover:underline">Everyone</Link> : null}
+        <h2 className="text-ui-lg font-semibold text-ink">Team right now</h2>
+        {everyoneHref ? <Link href={everyoneHref} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">Everyone</Link> : null}
       </div>
       {shown.length === 0 ? <p className="py-2 text-ui-sm text-ink-muted">No one on the team yet.</p> : (
         <ul>
