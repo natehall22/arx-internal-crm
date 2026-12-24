@@ -1724,7 +1724,7 @@ export default function JobDetailClient({
           <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
             <div className="min-w-0 flex-1">
               <div className="mb-2 flex items-start gap-2">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:gap-x-1.5 max-sm:[&>span:not(:first-child)]:px-2">
                 <span className="text-ui-sm tabular-nums text-ink">{job.job_number}</span>
                 <StatusPill domain="job" value={job.status} className={job.status === 'materials' ? 'plain-dot' : undefined} />
                 {job.priority !== 'normal' && (
