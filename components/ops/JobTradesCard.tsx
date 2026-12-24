@@ -304,7 +304,8 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         {t.scheduled_date ? `${formatTradeDate(t.scheduled_date)} · ${formatInstallDays(t.install_days)}${t.install_days === 0.5 && t.scheduled_time_start ? ` · starts ${formatWallClock12h(t.scheduled_time_start)}` : ''}` : ''}
                         {t.scheduled_date && t.sub ? ' · ' : ''}
                         {t.sub ? <span>{t.sub.company_name}</span> : null}
-                        {t.sub?.phone && <PhoneLink value={t.sub.phone} className="ml-3 inline-flex min-h-tap items-center text-brand-800 hover:underline" />}
+                        {t.sub?.phone && ' '}
+                        {t.sub?.phone && <PhoneLink value={t.sub.phone} className="inline-flex min-h-tap items-center text-brand-800 hover:underline" />}
                       </p>
                     )}
                     {t.sub && !t.sub.has_scheduling_email && !done && (
@@ -326,7 +327,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                 </div>
 
                 {editable && (
-                  <div className="mt-3 flex flex-wrap justify-end gap-2 max-lg:justify-start lg:mt-0 lg:shrink-0 [&:has(details[open])]:w-full">
+                  <div className="relative mt-3 flex flex-wrap justify-end gap-2 max-lg:justify-start lg:mt-0 lg:shrink-0">
                     {!done && (
                       <button
                         type="button"
@@ -357,11 +358,12 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         Reopen
                       </button>
                     )}
-                    <details className="[&[open]]:basis-full" data-testid="crew-more">
-                      <summary aria-label="More" className="ml-auto flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-lg border border-gray-300 text-[#2c2c2a] [&::-webkit-details-marker]:hidden">
+                    <details data-testid="crew-more">
+                      <summary aria-label="More" className="flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-lg border border-gray-300 text-[#2c2c2a] [&::-webkit-details-marker]:hidden">
                         <Ellipsis aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
                       </summary>
-                      <div className="mt-2 flex flex-wrap justify-end gap-2 max-lg:justify-start">
+                      {/* A menu over the rows below: left edge on a phone, right edge on a desktop. */}
+                      <div className="absolute left-0 top-full z-30 mt-1 flex w-60 max-w-full flex-col items-stretch gap-2 rounded-box border border-surface-line bg-surface p-2 shadow-lg lg:left-auto lg:right-0 lg:max-w-none">
                         {t.crew_link_url && !done && (
                           <button
                             type="button"
