@@ -20,6 +20,7 @@ import { findStaleSquareLines, isPerSquareUnit, keepLinesWhenRoofingTypeChanges 
 import { formatNumericDraft, formatQty, parseDraftFloat, previewNumber } from '@/lib/numeric-input-draft'
 import { toast } from '@/components/ui/toast'
 import SalesTaxPicker from '@/components/proposals/SalesTaxPicker'
+import { useGutterStart } from '@/components/proposals/useGutterStart'
 import QuoteMarginPanel from '@/components/proposals/QuoteMarginPanel'
 import QuickPricing from '@/components/proposals/QuickPricing'
 import { canEditProposalSettings } from '@/lib/price-list-access'
@@ -259,7 +260,9 @@ function ProposalBuilder() {
    * A company whose quote is not priced from a roof measurement (lawn, cleaning, builders) gets the simple quote:
    * Customer → Items (its price list) → Review. No roofing type, tear-off or waste steps; email optional. Roofing is untouched.
    */
-  const simple = !squaresOn
+  /** Measure gutters → "Gutters only": the simple quote, with no roof measurement, roofing type or roof lines. */
+  const gutterOnly = searchParams.get('gutters') === 'only'
+  const simple = !squaresOn || gutterOnly
   /** Price lock (Settings → Quotes): who may change a price, and the rep's band. Off = no price editing here, exactly as before. */
   const [priceLock, setPriceLock] = useState<{ on: boolean; bandPercent: number; free: boolean } | null>(null)
   useEffect(() => {
@@ -472,7 +475,7 @@ function ProposalBuilder() {
       setUiTone(data.uiTone === 'themed' ? 'themed' : 'plain')
       
       // Set default roofing type (but don't auto-populate line items - user should select in step 3)
-      if (data.roofingTypes?.length) {
+      if (data.roofingTypes?.length && !gutterOnly) {
         const defaultType = data.roofingTypes.find((t: RoofingType) => t.is_default) || data.roofingTypes[0]
         setSelectedRoofingType(defaultType)
         setForm(prev => ({ ...prev, roofing_type_id: defaultType.id }))
@@ -495,7 +498,7 @@ function ProposalBuilder() {
 
       setNewerMeasurement(data.existingProposal ? data.newerMeasurement ?? null : null)
       // Apply measurement data (do not auto-fill line items when editing an existing proposal)
-      if (data.measurement) {
+      if (data.measurement && !gutterOnly) {
         setMeasurementData(data.measurement)
         const measurementQuoteReady = data.measurement.raw_data?.quote_ready === true || data.measurement.status === 'completed'
 
@@ -1083,6 +1086,17 @@ function ProposalBuilder() {
     })
   }
 
+  // Measure gutters → "Put on quote": the deal's feet on the company's gutter item (components/proposals/useGutterStart.ts).
+  useGutterStart({
+    mode: searchParams.get('gutters'), opportunityId: effectiveOpportunityId, loading, status: initialProposalStatus,
+    items: itemsById, lines: lineItems, setItemQuantity, setLineQuantity: (id, qty) => updateLineItem(id, 'quantity', qty),
+    onStart: (mode) => {
+      if (mode === 'only' && !editingProposalId) setForm((prev) => ({ ...prev, title: 'Gutters' }))
+      // Straight to the items; a new quote with a customer detail missing, or one with the roof, starts at the top as usual.
+      if (editingProposalId || (mode === 'only' && form.customer_name?.trim() && form.customer_phone?.trim() && form.customer_address?.trim() && (!squaresOn || form.customer_email?.trim()))) setStep(5)
+    },
+  })
+
   const isPercentageItem = (item: LineItem): boolean => isPercentageLineItem(item)
 
   /** Rates applied to this quote: null = legacy single typed rate (form.tax_rate). */
@@ -1189,7 +1203,7 @@ function ProposalBuilder() {
     if (!who.customer_phone?.trim()) missingFields.push('Phone Number')
     if (!who.customer_address?.trim()) missingFields.push('Address')
     // Email is only needed to email the quote link (the quote page asks then); text and print work without it.
-    if (!simple && !who.customer_email?.trim()) missingFields.push('Email')
+    if (squaresOn && !who.customer_email?.trim()) missingFields.push('Email')
     if (attach) {
       // The deal exists now: keep it and the customer on the page, so a missing field is fixed in step 1 and saved onto THIS deal.
       setResolvedOpportunityId(attach.opportunityId)
@@ -1508,7 +1522,7 @@ function ProposalBuilder() {
 
   const missingCustomer = [
     !form.customer_name?.trim() && 'name',
-    !simple && !form.customer_email?.trim() && 'email',
+    squaresOn && !form.customer_email?.trim() && 'email',
     !form.customer_phone?.trim() && 'phone',
     !form.customer_address?.trim() && 'address',
   ].filter(Boolean) as string[]
@@ -1753,15 +1767,15 @@ function ProposalBuilder() {
               </div>
               
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Email {simple ? <span className="font-normal text-gray-700">(optional — needed only to email the {pwLower})</span> : <span className="text-red-500">*</span>}</label>
+                <label className="block text-sm font-medium text-gray-700 mb-2">Email {!squaresOn ? <span className="font-normal text-gray-700">(optional — needed only to email the {pwLower})</span> : <span className="text-red-500">*</span>}</label>
                 <input
                   type="email"
                   value={form.customer_email}
                   onChange={(e) => setForm(prev => ({ ...prev, customer_email: e.target.value }))}
-                  className={`w-full px-4 py-3 border rounded-xl ${touched.email && !simple && !form.customer_email?.trim() ? 'border-red-300' : 'border-gray-300'}`}
+                  className={`w-full px-4 py-3 border rounded-xl ${touched.email && squaresOn && !form.customer_email?.trim() ? 'border-red-300' : 'border-gray-300'}`}
                   placeholder="john@example.com"
                   onBlur={leave('email')}
-                  required={!simple}
+                  required={squaresOn}
                 />
               </div>
               

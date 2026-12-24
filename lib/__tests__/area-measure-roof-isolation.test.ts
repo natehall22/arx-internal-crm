@@ -53,7 +53,7 @@ export function importSpecifiers(source: string): string[] {
 
 /** Files of the new tool (not their tests). */
 function toolFiles(): string[] {
-  const roots = ['app/tools/area-measure', 'components/area-measure', 'app/api/area-measure']
+  const roots = ['app/tools/area-measure', 'components/area-measure', 'app/api/area-measure', 'app/tools/gutter-measure', 'app/api/gutter-measure']
   const files: string[] = []
   const walk = (dir: string) => {
     const abs = path.join(ROOT, dir)
@@ -66,7 +66,7 @@ function toolFiles(): string[] {
   }
   roots.forEach(walk)
   for (const f of fs.readdirSync(path.join(ROOT, 'lib'))) {
-    if (/^area-measure.*\.(ts|tsx)$/.test(f) || f === 'google-maps-client.ts') files.push(`lib/${f}`)
+    if (/^(area|gutter)-.*measure.*\.(ts|tsx)$/.test(f) || f === 'gutter-crew.ts' || f === 'google-maps-client.ts') files.push(`lib/${f}`)
   }
   return files
 }
@@ -91,7 +91,7 @@ describe('area measure tool never imports roof measure / lidar code', () => {
 
   it('finds the tool files (page, screen, card, routes, rules)', () => {
     const files = toolFiles()
-    for (const must of ['app/tools/area-measure/page.tsx', 'components/area-measure/AreaMeasureClient.tsx', 'app/api/area-measure/route.ts', 'lib/area-measure.ts', 'lib/area-measure-db.ts', 'lib/google-maps-client.ts']) {
+    for (const must of ['app/tools/gutter-measure/page.tsx', 'app/api/gutter-measure/quote/route.ts', 'lib/gutter-measure.ts', 'lib/gutter-crew.ts', 'app/tools/area-measure/page.tsx', 'components/area-measure/AreaMeasureClient.tsx', 'app/api/area-measure/route.ts', 'lib/area-measure.ts', 'lib/area-measure-db.ts', 'lib/google-maps-client.ts']) {
       expect(files).toContain(must)
     }
   })
@@ -112,7 +112,7 @@ function git(args: string[]): { ok: boolean; out: string } {
 }
 
 /** Branches that work on the yard tool: the guard's diff check runs on them with no env var needed (gates and CI included). */
-const AREA_MEASURE_BRANCH = /^(feat|fix)\/(area-measure|house-wash-measure)/
+const AREA_MEASURE_BRANCH = /^(feat|fix)\/(area-measure|house-wash-measure|gutter-measure)/
 
 describe('area measure branch never touches roof measure / lidar paths', () => {
   it('the path list covers the roof tool, lidar, detect-roof and the instant estimate', () => {

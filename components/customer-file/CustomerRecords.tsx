@@ -3,6 +3,7 @@ import { isOrgFeatureOn } from '@/lib/org-features-server'
 import CustomerDocumentsCard from '@/components/customer-file/CustomerDocumentsCard'
 import PropertiesCard from '@/components/customer-file/PropertiesCard'
 import CreateAddOnOpportunityButton from '@/components/customers/CreateAddOnOpportunityButton'
+import GutterSummary from '@/components/area-measure/GutterSummary'
 import YardMeasureCard from '@/components/area-measure/YardMeasureCard'
 import ServicePlansCard from '@/components/service-plans/ServicePlansCard'
 import CustomerInvoicesCard from '@/components/billing/CustomerInvoicesCard'
@@ -53,6 +54,21 @@ export function CustomerRecords({ customerId, extras, opportunityId, builder = f
       {builder ? null : properties}
       {extras.areaMeasure && !builder ? (
         <YardMeasureCard customerId={customerId} opportunityId={opportunityId} rows={extras.areaMeasure.rows} properties={extras.propertyOptions} canMeasure={extras.areaMeasure.canMeasure} />
+      ) : null}
+      {/* A deal page shows its own gutter line (RecordGutters). */}
+      {extras.gutters && !opportunityId && !builder ? (
+        <section className="flex flex-col gap-4 rounded-ui border border-surface-line bg-surface p-4" data-testid="gutter-card">
+          <h2 className="text-lg font-bold text-ink">Gutters</h2>
+          {extras.gutters.entries.map((e) => (
+            <GutterSummary
+              key={e.opportunityId ?? 'customer'}
+              label={e.label}
+              latest={e.latest}
+              canMeasure={extras.gutters!.canMeasure}
+              href={`/tools/gutter-measure?customer_id=${customerId}${e.opportunityId ? `&opportunity_id=${e.opportunityId}` : ''}`}
+            />
+          ))}
+        </section>
       ) : null}
       {extras.servicePlans ? <ServicePlansCard customerId={customerId} /> : null}
       {/* Service invoices (no job): only billing staff see it — the card hides itself on 403 (lib/service-billing-access.ts). */}

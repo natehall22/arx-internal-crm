@@ -19,6 +19,7 @@ import { builtInContractsAvailable, loadOrgProfile, outcomeLabel, pageHidden, ro
 import { BASE_TERMS } from '@/lib/industry-profiles'
 import { markOpportunityLost } from '@/lib/opportunity-lost'
 import { creditLaneWords } from '@/lib/sale-credit-words'
+import RecordGutters from '@/components/area-measure/RecordGutters'
 import OpportunityYardAndPlans from '@/components/opportunities/OpportunityYardAndPlans'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -1028,6 +1029,8 @@ export default async function OpportunityView({
                   Measure Roof
                 </Link>
               )}
+              {/* Gutters: line and button beside Measure Roof (nothing unless the company turned it on). */}
+              <RecordGutters profile={profile as never} opportunityId={params.id} className="w-full" />
             </div>
 
             {/* Mark Lost — de-emphasized, at bottom of card */}

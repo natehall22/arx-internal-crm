@@ -183,7 +183,7 @@ export default async function CrewDayPage({ params }: { params: { token: string 
       const lot = lotScope[jobId]
       if (lot?.length && !(runSheets[jobId]?.scope.length)) {
         const scope = lot.map((l) => ({ name: l.name, count: quantityText({ quantity: l.qty ?? 0, unit: l.unit ?? '' }), qty: l.qty, unit: l.unit ?? null }))
-        runSheets[jobId] = { headsUp: runSheets[jobId]?.headsUp ?? [], scopeText: runSheets[jobId]?.scopeText ?? null, scope }
+        runSheets[jobId] = { ...(runSheets[jobId]?.gutters ? { gutters: runSheets[jobId].gutters } : {}), headsUp: runSheets[jobId]?.headsUp ?? [], scopeText: runSheets[jobId]?.scopeText ?? null, scope }
       }
     }),
   )

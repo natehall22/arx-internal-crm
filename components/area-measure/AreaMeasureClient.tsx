@@ -21,6 +21,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import * as React from 'react'
 
+import { useCompactLayout, useDragHandles, useMeasureMap } from '@/components/area-measure/map-engine'
 import { Button, Input } from '@/components/ui'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import {
@@ -62,7 +63,7 @@ import {
   type ShapeType,
   type TakesFrom,
 } from '@/lib/area-measure'
-import { loadGoogleMaps, measureLineMeters, measurePolygonSqm } from '@/lib/google-maps-client'
+import { measureLineMeters, measurePolygonSqm } from '@/lib/google-maps-client'
 
 export type AreaMeasureRefs = { customerId: string | null; propertyId: string | null; opportunityId: string | null; leadId: string | null }
 
@@ -90,48 +91,7 @@ const COLORS: Record<ShapeType, string> = { lawn: '#2e7d32', bed: '#a65e00', cut
 /** A line that crosses itself: solid red, brighter than the cut-out outline. */
 const CROSS_COLOR = '#d50000'
 
-/** Closest useful satellite zoom: a house fills the screen. Google's imagery is often missing past 20, so never ask for more. */
 const CUTOUT_NEEDS_LAWN = 'Draw the lawn or a bed first, then cut out the house'
-const PROPERTY_ZOOM = 20
-const COMPACT_QUERY = '(max-width: 1023px)'
-
-/** Centre on a point at the closest zoom the satellite photo really has there (MaxZoomService), never past PROPERTY_ZOOM. */
-function zoomToProperty(g: any, map: any, center: any) {
-  map.setCenter(center)
-  map.setZoom(PROPERTY_ZOOM)
-  capZoomToImagery(g, map)
-}
-
-/**
- * Where the map is now, ask how far the satellite photo goes and zoom out to that if the view is closer (no grey tiles). The answer
- * arrives later: if the person has zoomed or panned since, it is ignored.
- */
-function capZoomToImagery(g: any, map: any) {
-  if (typeof g.MaxZoomService !== 'function' || typeof map.getZoom !== 'function') return
-  const at = map.getCenter()
-  const z0 = map.getZoom()
-  const lat0 = at.lat()
-  const lng0 = at.lng()
-  new g.MaxZoomService().getMaxZoomAtLatLng(at, (r: any) => {
-    if (r?.status !== 'OK' || typeof r.zoom !== 'number') return
-    const now = map.getCenter()
-    if (map.getZoom() !== z0 || Math.abs(now.lat() - lat0) > 2e-7 || Math.abs(now.lng() - lng0) > 2e-7) return
-    if (r.zoom < z0) map.setZoom(r.zoom)
-  })
-}
-
-/** True below 1024 px (phones and tablets): the map takes the whole screen with a bottom tool bar instead of a side panel. */
-function useCompactLayout(): boolean {
-  const [compact, setCompact] = React.useState(false)
-  React.useEffect(() => {
-    const q = window.matchMedia(COMPACT_QUERY)
-    const on = () => setCompact(q.matches)
-    on()
-    q.addEventListener('change', on)
-    return () => q.removeEventListener('change', on)
-  }, [])
-  return compact
-}
 
 type Draft = { type: ShapeType; takesFrom: TakesFrom; name: string; points: LatLngPoint[]; stories: HouseStories }
 
@@ -167,12 +127,8 @@ const chip = (active: boolean) =>
 export default function AreaMeasureClient(props: AreaMeasureClientProps) {
   const { refs, canSave, cannotSaveReason, canEditSettings, backHref, mapsApiKey } = props
   const router = useRouter()
-  const mapDivRef = React.useRef<HTMLDivElement>(null)
-  const mapRef = React.useRef<any>(null)
   const overlaysRef = React.useRef<any[]>([])
 
-  const [mapReady, setMapReady] = React.useState(false)
-  const [mapError, setMapError] = React.useState<string | null>(null)
   const [addressText, setAddressText] = React.useState(props.address ?? '')
   const [shapes, setShapes] = React.useState<AreaShape[]>(props.initialShapes ?? [])
   const [draft, setDraft] = React.useState<Draft | null>(null)
@@ -191,9 +147,6 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
   const [saveMsg, setSaveMsg] = React.useState<{ ok: boolean; text: string } | null>(null)
   const [savedSig, setSavedSig] = React.useState<string | null>(null)
 
-  const fitCapped = React.useRef(false)
-  // The property's own point (its saved coordinates, else the geocoded address). Saved with the measurement; the map centre is only the last resort.
-  const propertyPoint = React.useRef<LatLngPoint | null>(props.lat !== null && props.lng !== null ? { lat: props.lat, lng: props.lng } : null)
   const initialSig = React.useMemo(() => JSON.stringify(props.initialShapes ?? []), [props.initialShapes])
   const draftRef = React.useRef<Draft | null>(null)
   draftRef.current = draft
@@ -203,79 +156,24 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
   // "Unsaved" means changed since it was opened (a reopened measurement is not unsaved until something changes) or since the last save.
   const unsaved = sig !== (savedSig ?? initialSig)
 
-  // ---- map ----
-  React.useEffect(() => {
-    let cancelled = false
-    loadGoogleMaps({ apiKey: mapsApiKey })
-      .then(() => {
-        if (cancelled || !mapDivRef.current) return
-        const g = (window as any).google.maps
-        const hasCenter = props.lat !== null && props.lng !== null
-        const map = new g.Map(mapDivRef.current, {
-          center: hasCenter ? { lat: props.lat, lng: props.lng } : { lat: 39.5, lng: -98.35 },
-          zoom: hasCenter ? PROPERTY_ZOOM : 4,
-          mapTypeId: 'satellite',
-          tilt: 0,
-          disableDefaultUI: true,
-          zoomControl: true,
-          gestureHandling: 'greedy',
-          clickableIcons: false,
-          keyboardShortcuts: false,
-          // A quick second tap while placing points must not zoom the map.
-          disableDoubleClickZoom: true,
-        })
-        mapRef.current = map
-        map.addListener('click', (e: any) => {
-          if (!e?.latLng) return
-          const p = { lat: e.latLng.lat(), lng: e.latLng.lng() }
-          if (!draftRef.current) {
-            setHint('Pick Lawn, Bed, Cut-out, Line or House first, then tap the map.')
-            return
-          }
-          setHint(null)
-          setDraft((d) => (d ? { ...d, points: [...d.points, p] } : d))
-        })
-        if (shapes.length > 0) {
-          // Re-opened measurement: fit the drawn shapes (with a margin), but never closer than the photo goes.
-          const b = new g.LatLngBounds()
-          for (const s of shapes) for (const p of s.points) b.extend(p)
-          map.fitBounds(b, 48)
-          map.addListener('idle', () => {
-            if (fitCapped.current) return
-            fitCapped.current = true
-            if (typeof map.getZoom === 'function' && map.getZoom() > PROPERTY_ZOOM) map.setZoom(PROPERTY_ZOOM)
-            capZoomToImagery(g, map)
-          })
-        } else if (hasCenter) {
-          zoomToProperty(g, map, { lat: props.lat, lng: props.lng })
-        } else if (addressText.trim()) {
-          findAddress(addressText)
-        }
-        setMapReady(true)
-      })
-      .catch((e: unknown) => setMapError(e instanceof Error ? e.message : 'The map could not load'))
-    return () => {
-      cancelled = true
-    }
-    // The map is created once; props only seed it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  function findAddress(text: string) {
-    const g = (window as any).google?.maps
-    const map = mapRef.current
-    if (!g || !map || !text.trim()) return
-    new g.Geocoder().geocode({ address: text.trim() }, (results: any[], status: string) => {
-      if (status === 'OK' && results?.[0]?.geometry?.location) {
-        const loc = results[0].geometry.location
-        propertyPoint.current = { lat: loc.lat(), lng: loc.lng() }
-        zoomToProperty(g, map, loc)
-        setHint(null)
-      } else {
-        setHint('Could not find that address. Check it and try again.')
+  // ---- map (components/area-measure/map-engine.ts) ----
+  const { mapDivRef, mapRef, mapReady, mapError, findAddress, propertyPoint } = useMeasureMap({
+    lat: props.lat,
+    lng: props.lng,
+    address: addressText,
+    initialPoints: shapes.flatMap((s) => s.points),
+    mapsApiKey,
+    onTap: (p) => {
+      if (!draftRef.current) {
+        setHint('Pick Lawn, Bed, Cut-out, Line or House first, then tap the map.')
+        return
       }
-    })
-  }
+      setHint(null)
+      setDraft((d) => (d ? { ...d, points: [...d.points, p] } : d))
+    },
+    onAddressFound: () => setHint(null),
+    onAddressNotFound: () => setHint('Could not find that address. Check it and try again.'),
+  })
 
   // The cookie-cutter geometry (lawn / bed with holes). Same function the totals use. It never throws into the screen.
   const cutter = React.useMemo<CookieCutter | null>(() => {
@@ -359,63 +257,24 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
     }
     for (const s of shapes) if (isPolygonType(s.type)) showCrossing(s.points, polygonCrossings(s.points))
     if (draft && isPolygonType(draft.type)) showCrossing(draft.points, polygonCrossings(draft.points))
-  }, [shapes, draft, selectedId, mapReady, cutter, preview])
+  }, [shapes, draft, selectedId, mapReady, cutter, preview, mapRef])
 
   // Round drag handles on the points of the shape being drawn or adjusted.
   const selected = shapes.find((s) => s.id === selectedId) ?? null
   const editKey = draft ? 'draft' : selected ? selected.id : null
   const editPoints = draft ? draft.points : selected ? selected.points : []
   const editType: ShapeType | null = draft ? draft.type : selected ? selected.type : null
-  const editPointsRef = React.useRef(editPoints)
-  editPointsRef.current = editPoints
-  React.useEffect(() => {
-    const map = mapRef.current
-    if (!mapReady || !map || !editKey || !editType) return
-    const g = (window as any).google.maps
-    const color = COLORS[editType]
-    let raf = 0
-    let pending: LatLngPoint | null = null
-    const markers = editPointsRef.current.map((p, i) => {
-      const m = new g.Marker({
-        map,
-        position: p,
-        draggable: true,
-        cursor: 'move',
-        optimized: false,
-        zIndex: 10,
-        title: `Point ${i + 1}`,
-        icon: { path: g.SymbolPath.CIRCLE, scale: 14, fillColor: '#ffffff', fillOpacity: 1, strokeColor: color, strokeWeight: 4 },
-      })
-      const apply = (np: LatLngPoint) => {
-        if (editKey === 'draft') setDraft((d) => (d ? { ...d, points: d.points.map((q, j) => (j === i ? np : q)) } : d))
-        else setShapes((list) => list.map((s) => (s.id === editKey ? withMeasure({ ...s, points: s.points.map((q, j) => (j === i ? np : q)) }) : s)))
-      }
-      // While dragging, the clipping + totals are redone at most once per frame; the drop applies at once.
-      m.addListener('drag', (e: any) => {
-        if (!e?.latLng) return
-        pending = { lat: e.latLng.lat(), lng: e.latLng.lng() }
-        if (!raf) {
-          raf = requestAnimationFrame(() => {
-            raf = 0
-            if (pending) apply(pending)
-            pending = null
-          })
-        }
-      })
-      m.addListener('dragend', (e: any) => {
-        if (!e?.latLng) return
-        if (raf) cancelAnimationFrame(raf)
-        raf = 0
-        pending = null
-        apply({ lat: e.latLng.lat(), lng: e.latLng.lng() })
-      })
-      return m
-    })
-    return () => {
-      if (raf) cancelAnimationFrame(raf)
-      markers.forEach((m: any) => m.setMap(null))
-    }
-  }, [editKey, editType, editPoints.length, mapReady])
+  useDragHandles({
+    mapRef,
+    mapReady,
+    editKey,
+    points: editPoints,
+    color: editType ? COLORS[editType] : null,
+    onMove: (key, i, np) => {
+      if (key === 'draft') setDraft((d) => (d ? { ...d, points: d.points.map((q, j) => (j === i ? np : q)) } : d))
+      else setShapes((list) => list.map((s) => (s.id === key ? withMeasure({ ...s, points: s.points.map((q, j) => (j === i ? np : q)) }) : s)))
+    },
+  })
 
   // A tool is active: crosshair instead of the hand (the grab hand while panning is Google's default and stays).
   const toolActive = !!draft
@@ -423,7 +282,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
     const map = mapRef.current
     if (!mapReady || !map || typeof map.setOptions !== 'function') return
     map.setOptions({ draggableCursor: toolActive ? 'crosshair' : null })
-  }, [toolActive, mapReady])
+  }, [toolActive, mapReady, mapRef])
 
   // Warn before leaving with an unsaved measurement.
   React.useEffect(() => {

@@ -1,0 +1,210 @@
+'use client'
+
+/**
+ * The measure screens' drawing engine (Measure yard and Measure gutters share it; there is no second one): the satellite
+ * map opened on the property, find-an-address, tap handling, and the round draggable point handles.
+ */
+import * as React from 'react'
+
+import type { LatLngPoint } from '@/lib/area-measure'
+import { loadGoogleMaps } from '@/lib/google-maps-client'
+
+/** Closest useful satellite zoom: a house fills the screen. Google's imagery is often missing past 20, so never ask for more. */
+const PROPERTY_ZOOM = 20
+const COMPACT_QUERY = '(max-width: 1023px)'
+
+/** Centre on a point at the closest zoom the satellite photo really has there (MaxZoomService), never past PROPERTY_ZOOM. */
+function zoomToProperty(g: any, map: any, center: any) {
+  map.setCenter(center)
+  map.setZoom(PROPERTY_ZOOM)
+  capZoomToImagery(g, map)
+}
+
+/**
+ * Where the map is now, ask how far the satellite photo goes and zoom out to that if the view is closer (no grey tiles). The answer
+ * arrives later: if the person has zoomed or panned since, it is ignored.
+ */
+function capZoomToImagery(g: any, map: any) {
+  if (typeof g.MaxZoomService !== 'function' || typeof map.getZoom !== 'function') return
+  const at = map.getCenter()
+  const z0 = map.getZoom()
+  const lat0 = at.lat()
+  const lng0 = at.lng()
+  new g.MaxZoomService().getMaxZoomAtLatLng(at, (r: any) => {
+    if (r?.status !== 'OK' || typeof r.zoom !== 'number') return
+    const now = map.getCenter()
+    if (map.getZoom() !== z0 || Math.abs(now.lat() - lat0) > 2e-7 || Math.abs(now.lng() - lng0) > 2e-7) return
+    if (r.zoom < z0) map.setZoom(r.zoom)
+  })
+}
+
+/** True below 1024 px (phones and tablets): the map takes the whole screen with a bottom tool bar instead of a side panel. */
+export function useCompactLayout(): boolean {
+  const [compact, setCompact] = React.useState(false)
+  React.useEffect(() => {
+    const q = window.matchMedia(COMPACT_QUERY)
+    const on = () => setCompact(q.matches)
+    on()
+    q.addEventListener('change', on)
+    return () => q.removeEventListener('change', on)
+  }, [])
+  return compact
+}
+
+/**
+ * The map, created once (the element is never remounted). `initialPoints` = a re-opened drawing to fit; else the property's
+ * point; else the address is looked up.
+ */
+export function useMeasureMap(opts: {
+  lat: number | null
+  lng: number | null
+  address: string
+  initialPoints: LatLngPoint[]
+  mapsApiKey?: string
+  onTap: (p: LatLngPoint) => void
+  onAddressFound: () => void
+  onAddressNotFound: () => void
+}) {
+  const mapDivRef = React.useRef<HTMLDivElement>(null)
+  const mapRef = React.useRef<any>(null)
+  const [mapReady, setMapReady] = React.useState(false)
+  const [mapError, setMapError] = React.useState<string | null>(null)
+  const fitCapped = React.useRef(false)
+  // The property's own point (its saved coordinates, else the geocoded address). Saved with the measurement; the map centre is only the last resort.
+  const propertyPoint = React.useRef<LatLngPoint | null>(opts.lat !== null && opts.lng !== null ? { lat: opts.lat, lng: opts.lng } : null)
+  const optsRef = React.useRef(opts)
+  optsRef.current = opts
+
+  function findAddress(text: string) {
+    const g = (window as any).google?.maps
+    const map = mapRef.current
+    if (!g || !map || !text.trim()) return
+    new g.Geocoder().geocode({ address: text.trim() }, (results: any[], status: string) => {
+      if (status === 'OK' && results?.[0]?.geometry?.location) {
+        const loc = results[0].geometry.location
+        propertyPoint.current = { lat: loc.lat(), lng: loc.lng() }
+        zoomToProperty(g, map, loc)
+        optsRef.current.onAddressFound()
+      } else {
+        optsRef.current.onAddressNotFound()
+      }
+    })
+  }
+
+  React.useEffect(() => {
+    let cancelled = false
+    const { lat, lng, address, initialPoints, mapsApiKey } = optsRef.current
+    loadGoogleMaps({ apiKey: mapsApiKey })
+      .then(() => {
+        if (cancelled || !mapDivRef.current) return
+        const g = (window as any).google.maps
+        const hasCenter = lat !== null && lng !== null
+        const map = new g.Map(mapDivRef.current, {
+          center: hasCenter ? { lat, lng } : { lat: 39.5, lng: -98.35 },
+          zoom: hasCenter ? PROPERTY_ZOOM : 4,
+          mapTypeId: 'satellite',
+          tilt: 0,
+          disableDefaultUI: true,
+          zoomControl: true,
+          gestureHandling: 'greedy',
+          clickableIcons: false,
+          keyboardShortcuts: false,
+          // A quick second tap while placing points must not zoom the map.
+          disableDoubleClickZoom: true,
+        })
+        mapRef.current = map
+        map.addListener('click', (e: any) => {
+          if (!e?.latLng) return
+          optsRef.current.onTap({ lat: e.latLng.lat(), lng: e.latLng.lng() })
+        })
+        if (initialPoints.length > 0) {
+          // Re-opened measurement: fit the drawn shapes (with a margin), but never closer than the photo goes.
+          const b = new g.LatLngBounds()
+          for (const p of initialPoints) b.extend(p)
+          map.fitBounds(b, 48)
+          map.addListener('idle', () => {
+            if (fitCapped.current) return
+            fitCapped.current = true
+            if (typeof map.getZoom === 'function' && map.getZoom() > PROPERTY_ZOOM) map.setZoom(PROPERTY_ZOOM)
+            capZoomToImagery(g, map)
+          })
+        } else if (hasCenter) {
+          zoomToProperty(g, map, { lat, lng })
+        } else if (address.trim()) {
+          findAddress(address)
+        }
+        setMapReady(true)
+      })
+      .catch((e: unknown) => setMapError(e instanceof Error ? e.message : 'The map could not load'))
+    return () => {
+      cancelled = true
+    }
+    // The map is created once; props only seed it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  return { mapDivRef, mapRef, mapReady, mapError, findAddress, propertyPoint }
+}
+
+/**
+ * Round 28 px drag handles on the points of the shape being drawn or adjusted. Rebuilt when the shape or its point count
+ * changes. `onTapPoint` (optional): a handle that is tapped, not dragged.
+ */
+export function useDragHandles(opts: {
+  mapRef: React.MutableRefObject<any>
+  mapReady: boolean
+  editKey: string | null
+  points: LatLngPoint[]
+  color: string | null
+  onMove: (key: string, index: number, to: LatLngPoint) => void
+  onTapPoint?: (key: string, index: number) => void
+}) {
+  const { mapRef, mapReady, editKey, points, color } = opts
+  const optsRef = React.useRef(opts)
+  optsRef.current = opts
+  React.useEffect(() => {
+    const map = mapRef.current
+    if (!mapReady || !map || !editKey || !color) return
+    const g = (window as any).google.maps
+    let raf = 0
+    let pending: LatLngPoint | null = null
+    const markers = optsRef.current.points.map((p, i) => {
+      const m = new g.Marker({
+        map,
+        position: p,
+        draggable: true,
+        cursor: 'move',
+        optimized: false,
+        zIndex: 10,
+        title: `Point ${i + 1}`,
+        icon: { path: g.SymbolPath.CIRCLE, scale: 14, fillColor: '#ffffff', fillOpacity: 1, strokeColor: color, strokeWeight: 4 },
+      })
+      const apply = (np: LatLngPoint) => optsRef.current.onMove(editKey, i, np)
+      // While dragging, the clipping + totals are redone at most once per frame; the drop applies at once.
+      m.addListener('drag', (e: any) => {
+        if (!e?.latLng) return
+        pending = { lat: e.latLng.lat(), lng: e.latLng.lng() }
+        if (!raf) {
+          raf = requestAnimationFrame(() => {
+            raf = 0
+            if (pending) apply(pending)
+            pending = null
+          })
+        }
+      })
+      m.addListener('dragend', (e: any) => {
+        if (!e?.latLng) return
+        if (raf) cancelAnimationFrame(raf)
+        raf = 0
+        pending = null
+        apply({ lat: e.latLng.lat(), lng: e.latLng.lng() })
+      })
+      if (optsRef.current.onTapPoint) m.addListener('click', () => optsRef.current.onTapPoint?.(editKey, i))
+      return m
+    })
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+      markers.forEach((m: any) => m.setMap(null))
+    }
+  }, [mapRef, editKey, color, points.length, mapReady])
+}

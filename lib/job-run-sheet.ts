@@ -1,3 +1,4 @@
+import { loadCrewGutters, type CrewGutters } from '@/lib/gutter-crew'
 import { agreementNamesForScreen } from '@/lib/contracts/agreement-names'
 import { isLaborLine } from '@/lib/labor-line'
 import { addOnQuantityText, applyAddOnReplacements, buildAddOnOrderItems, isPhysicalAddOn, isSoldAdder, type SoldAdderLine } from '@/lib/materials-order-addons'
@@ -159,6 +160,8 @@ export type JobRunSheetData = {
    * `notes` routinely carries deductibles and payment terms.
    */
   signedContracts: JobSignedContract[]
+  /** Sold gutters' runs for the crew (lib/gutter-crew.ts); absent unless the company uses Measure gutters. */
+  gutters?: CrewGutters | null
   anyEdits: boolean
   overridesUpdatedAt: string | null
   generatedAt: string
@@ -528,6 +531,12 @@ export async function buildJobRunSheet(
 
   const profile = await loadOrgProfile(admin, orgId)
   const running = runSheetRunningBox(profile, crew, sub)
+  const gutters = await loadCrewGutters(admin, orgId, {
+    proposalId: contractProposalId,
+    projectOpportunityId: project?.opportunity_id ?? null,
+    soldLines: scope?.line_items ?? [],
+    changeOrderTexts: changeOrders.map((c) => c.body),
+  })
   const foot = roofingOr(profile, roofWork ? RUN_SHEET_FOOT.roofing : RUN_SHEET_FOOT.other, RUN_SHEET_FOOT.other)
   fields.tear_off_and_decking.label = foot.prepLabel
 
@@ -573,6 +582,7 @@ export async function buildJobRunSheet(
     roofWork,
     changeOrders,
     signedContracts,
+    ...(gutters ? { gutters } : {}),
     anyEdits: RUN_SHEET_FIELD_KEYS.some((k) => fields[k].edited),
     overridesUpdatedAt: overrides?.updated_at ?? null,
     generatedAt: new Date().toISOString(),
@@ -601,7 +611,7 @@ export function toClientRunSheet(sheet: JobRunSheetData): ClientJobRunSheet {
  * notes and the sold scope as names + counts. Never a price, a total, a contact, a contract or a change order's dollars.
  */
 /** `qty` / `unit` are the same count as `count`, as numbers, so the crew page can total a day's load (lib/crew-flow.ts loadList). Never a price. */
-export type CrewRunSheet = { headsUp: RunSheetHeadsUpBlock[]; scopeText: string | null; scope: Array<{ name: string; count: string; qty?: number; unit?: string | null }> }
+export type CrewRunSheet = { headsUp: RunSheetHeadsUpBlock[]; scopeText: string | null; scope: Array<{ name: string; count: string; qty?: number; unit?: string | null }>; gutters?: CrewGutters }
 
 const CREW_DISCOUNT_NAME = /discount|credit|rebate|coupon|promo|\d+\s*%\s*off/i
 const stripPercentOff = (t: string) => t.replace(/\s*[-–—:]?\s*\d+(?:\.\d+)?\s*%\s*off\b/gi, '').trim()
@@ -619,8 +629,11 @@ export function toCrewRunSheet(sheet: JobRunSheetData): CrewRunSheet | null {
   }
   const scopeText = clean(stripPercentOff(stripDollarAmounts(sheet.fields.scope_of_work?.value ?? '')))
   const headsUp = sheet.headsUp.map((h) => ({ label: h.label, body: stripPercentOff(stripDollarAmounts(h.body)) })).filter((h) => h.body)
-  if (headsUp.length === 0 && scope.length === 0 && !scopeText) return null
-  return { headsUp, scopeText: scopeText || null, scope }
+  const gutters = sheet.gutters
+    ? { ...sheet.gutters, runs: sheet.gutters.runs.map((r) => ({ ...r, note: r.note ? clean(stripDollarAmounts(r.note)) : null })) }
+    : null
+  if (headsUp.length === 0 && scope.length === 0 && !scopeText && !gutters) return null
+  return { headsUp, scopeText: scopeText || null, scope, ...(gutters ? { gutters } : {}) }
 }
 
 /** Pre-migration deploys must not 500 the whole job page — treat a missing table as "no edits". */
