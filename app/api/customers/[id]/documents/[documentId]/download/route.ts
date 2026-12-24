@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import { findCustomerDocument } from '@/lib/customer-documents'
-import { FILES_BUCKET } from '@/lib/files/storage'
+import { signStoredDocument } from '@/lib/files/stored-document'
 import { threadAuth } from '@/lib/threads/api'
 
 export const runtime = 'nodejs'
@@ -20,7 +20,7 @@ export async function GET(_request: Request, { params }: { params: { id: string;
   if (!access?.read || !access.documents) return notFound()
   const doc = await findCustomerDocument(ctx.admin, ctx.viewer.orgId, params.id, params.documentId, access.own)
   if (!doc) return notFound()
-  const { data, error } = await ctx.admin.storage.from(FILES_BUCKET).createSignedUrl(doc.storage_path, 60 * 10, { download: true })
-  if (error || !data?.signedUrl) return notFound()
-  return NextResponse.redirect(data.signedUrl, { status: 302, headers: PRIVATE })
+  const url = await signStoredDocument(ctx.admin, ctx.viewer.orgId, doc.storage_path, 60 * 10, { download: true })
+  if (!url) return notFound()
+  return NextResponse.redirect(url, { status: 302, headers: PRIVATE })
 }

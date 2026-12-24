@@ -42,6 +42,8 @@ import JobWorkOrdersCard from '@/components/ops/JobWorkOrdersCard'
 import { pipelineFor } from '@/lib/job-pipeline'
 import JobLaborCard from '@/components/ops/JobLaborCard'
 import LotJobCard from '@/components/ops/LotJobCard'
+import AgreementFormLine from '@/components/signing/AgreementFormLine'
+import type { AgreementFormView } from '@/lib/signing/agreement-form'
 import type { LotJobInfo } from '@/lib/lot-job-info'
 import { LOT_STAGE_LABELS, LOT_STAGE_STEPS } from '@/lib/lot-stage'
 import SoldScopeCard, { type SoldProposalMeta } from '@/components/ops/SoldScopeCard'
@@ -414,6 +416,8 @@ interface JobDetailClientProps {
   lotLabel?: string | null
   /** A builder's lot job (property tools on): its development agreement, PO # and where it stands. Null = not a lot job. */
   lotJob?: LotJobInfo | null
+  /** The company's separate agreement on the approved quote behind this job (empty for everyone else). */
+  agreementForms?: AgreementFormView[]
   /** The trade name for the type tag (other industries). undefined = the original behaviour (the raw type); null = hide the tag. */
   jobTypeLabel?: string | null
   /** The company's trades, for the chip's color. Left out = the standard trades. */
@@ -613,6 +617,7 @@ export default function JobDetailClient({
   orgProfile: serverOrgProfile = null,
   lotLabel = null,
   lotJob = null,
+  agreementForms = [],
   jobTypeLabel,
   tradeList = DEFAULT_ORG_TRADES,
 }: JobDetailClientProps) {
@@ -1411,8 +1416,9 @@ export default function JobDetailClient({
   }
 
   // Admin/owner only — the same gate as deleting a job; the API enforces it.
+  const soldByQuote = job.installation_agreement?.agreement_name === APPROVED_QUOTE_NAME
   const uncancelJob = async () => {
-    if (!(await confirmDialog({ title: `Undo the cancellation of ${job.job_number}? The ${job.installation_agreement?.agreement_name === APPROVED_QUOTE_NAME ? 'approved quote' : 'signed agreement'} will count as a sale again.`, destructive: true }))) return
+    if (!(await confirmDialog({ title: `Undo the cancellation of ${job.job_number}? The ${soldByQuote ? 'approved quote' : 'signed agreement'} will count as a sale again.`, destructive: true }))) return
     setUncancelling(true)
     try {
       const response = await fetch(`/api/ops/jobs/${job.id}/cancel`, { method: 'DELETE' })
@@ -1695,6 +1701,7 @@ export default function JobDetailClient({
               )}
 
               {lotJob ? <LotJobCard jobId={job.id} info={lotJob} canEdit={canEditJobs} /> : null}
+              {agreementForms.map((v) => <div key={v.quoteId} className="mt-3"><AgreementFormLine view={v} showQuote={agreementForms.length > 1} /></div>)}
 
               {isCancelled && (
                 <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2">
@@ -2013,8 +2020,8 @@ export default function JobDetailClient({
                 Cancel job {job.job_number}?
               </h2>
               <p className="mt-1 text-sm text-[#2c2c2a]">
-                The job comes off the board and the install schedule, and the signed agreement is voided so it no
-                longer counts as a sale. A new signed agreement brings it back.
+                The job comes off the board and the install schedule, and the {soldByQuote ? 'approved quote' : 'signed agreement'} is voided so it no
+                longer counts as a sale. A new {soldByQuote ? 'approved quote' : 'signed agreement'} brings it back.
               </p>
               {quotePlanCount > 0 && (
                 <p className="mt-2 text-sm font-medium text-[#2c2c2a]">

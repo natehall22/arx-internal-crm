@@ -22,7 +22,8 @@
  * reads `total_cents` of a plan-only approval. COMMISSION on recurring sales: nothing is paid yet (owner's rule pending, see
  * CLAUDE.md); payroll reads contracts/jobs, which a recurring estimate never touches.
  *
- * DECISION (documented): for a company using online quotes, an APPROVED QUOTE == the SIGNED SALE AGREEMENT. The legal act is the
+ * DECISION (documented): for a company using online quotes, an APPROVED QUOTE is the SALE (not the company's signed agreement, which is a separate form: Nathan, 2026-12-23).
+ * The customer's act is the
  * approval record; the contract row exists so every sales / payroll reader (which all filter `order_form_contracts` on
  * `completed`) counts it, but it carries no roofing terms or PDF — the terms the customer agreed to are in the approval snapshot.
  */

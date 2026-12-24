@@ -220,7 +220,7 @@ export function createFakeDb(
       // A jsonb column compared with JSON text (`.eq('payments', '[...]')`) compares as JSON, like PostgREST.
       eq(c: string, v: unknown) { filters.push((r) => { const cell = c.includes('.') ? embeddedValue(r, c) : r[c]; return cell !== null && typeof cell === 'object' && typeof v === 'string' ? jsonEq(cell, v) : cell === v }); return api },
       neq(c: string, v: unknown) { filters.push((r) => r[c] !== v); return api },
-      in(c: string, v: unknown[]) { filters.push((r) => v.includes(r[c])); return api },
+      in(c: string, v: unknown[]) { const [col, key] = c.split('->>'); filters.push((r) => v.includes(key ? (r[col] as Row | null)?.[key] : r[c])); return api },
       is(c: string, v: unknown) { filters.push((r) => (v === null ? r[c] == null : r[c] === v)); return api },
       not(c: string, o: string, v: unknown) { filters.push((r) => (o === 'is' ? !(v === null ? r[c] == null : r[c] === v) : o === 'in' ? !String(v).replace(/[()]/g, '').split(',').includes(String(r[c])) : true)); return api },
       // Postgres (I)LIKE: % = any run (newlines too), _ = one character.

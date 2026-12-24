@@ -203,5 +203,9 @@
   {
     "old": "revisit with streaming.",
     "reason": "Retired 2026-12-23 (owner decision, Nathan): approving in the AI chat is now built with MCP 2026-07-28 multi round-trip requests, which work on the stateless JSON endpoint; see docs/rules/ai-connector.md 'Approve in the AI chat'."
+  },
+  {
+    "old": "approval == a signed sale agreement.** Approving a quote (`/q/<token>`, typed name + time + IP) runs `approveQuote` → `finalizeApproval` (`lib/quotes/approve.ts`):",
+    "reason": "Owner decision 2026-12-23: approving a quote makes the sale but is not the company's signed agreement. Reworded in docs/rules/quotes-and-signing.md; the pipeline description is kept."
   }
 ]

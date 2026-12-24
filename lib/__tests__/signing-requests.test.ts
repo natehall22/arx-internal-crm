@@ -323,7 +323,11 @@ describe('signing', () => {
     const [o, t] = [r.created.signers[0] as any, r.created.signers[1] as any]
     await submitSignature(admin(), { token: o.token, signature: PNG, values: {}, ip: null, userAgent: null })
     await submitSignature(admin(), { token: t.token, signature: PNG, values: { [fieldId('f4')]: 'x', [fieldId('f5')]: true }, ip: null, userAgent: null })
-    expect(db.tables.documents.filter((d) => d.document_role === 'signed_executed')).toHaveLength(1)
+    // documents_linked_role_guard: a document with no contract / change-order record behind it carries no role.
+    expect(db.tables.documents.filter((d) => d.is_protected)).toHaveLength(2)
+    for (const d of db.tables.documents) expect(d).toMatchObject({ customer_id: 'c1', job_id: null, linked_record_type: null, linked_record_id: null, document_role: null })
+    expect(db.tables.documents.map((d) => String(d.title)).sort()).toEqual([expect.stringMatching(/^Certificate of completion/), expect.stringMatching(/^Signed/)])
+    expect(db.tables.signing_envelopes.find((e) => e.doc_id === r.created.request.id)?.filed_at).toBeTruthy()
     const mail = sendMail.mock.calls.map((c) => JSON.stringify(c)).find((c) => c.includes('is signed')) as string
     for (const e of ['olive@example.test', 'tom@example.test', 'rep@acme.test', 'office@acme.test']) expect(mail).toContain(e)
   })

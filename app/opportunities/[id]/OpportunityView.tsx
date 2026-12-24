@@ -29,6 +29,7 @@ import { canDeleteDeal } from '@/lib/deal-delete-guard'
 import LinkCustomerButton from '@/components/customers/LinkCustomerButton'
 import CreateContractButton from '@/components/contracts/CreateContractButton'
 import ContractListItem from '@/components/contracts/ContractListItem'
+import { APPROVED_QUOTE_NAME } from '@/lib/contracts/terms'
 import { withAgreementNames } from '@/lib/contracts/agreement-names'
 import CloseAppointmentStatusSection from '@/components/opportunities/CloseAppointmentStatusSection'
 import DeleteRoofMeasurementButton from '@/components/opportunities/DeleteRoofMeasurementButton'
@@ -857,7 +858,7 @@ export default async function OpportunityView({
         nextStep = {
           icon: '✅',
           title: 'Contract Complete',
-          body: 'Paperwork is signed. Mark the opportunity Won when the job is sold, or review the close section if anything is still pending.',
+          body: `${orderFormContracts.filter((c: any) => c.status === 'completed').every((c: any) => c.agreement_name === APPROVED_QUOTE_NAME) ? `The ${lowerProp} is approved.` : 'Paperwork is signed.'} Mark the opportunity Won when the job is sold, or review the close section if anything is still pending.`,
           bg: 'bg-green-50 border-green-200',
           titleColor: 'text-green-800',
           link: '#close-section',
