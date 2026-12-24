@@ -35,7 +35,7 @@ export const outdoorTrades = <T extends LimitTrade>(trades: readonly T[]): T[] =
 
 /**
  * The starting limits. Roofing: rain 50%, gusts 25 mph. Everyone else: rain 60%, wind 15 mph on spraying work only, no cold limit
- * unless they have a roofing trade. Cold: a warning under 40°F, a quiet "Cool" note under 50°F (shingle makers' cold-weather
+ * unless they have a roofing trade. Cold: a warning when the day's high stays under 40°F, a quiet "Cool" note under 50°F (shingle makers' cold-weather
  * bulletins). The rain and wind numbers are starting guesses the owner can change.
  */
 export function defaultLimits(roofingCompany: boolean, trades: readonly LimitTrade[]): WeatherLimits {
@@ -123,7 +123,7 @@ export type GridProperties = Partial<Record<'temperature' | 'maxTemperature' | '
 /** A working-hours reading; `full` = every hour asked for had a value (only then may a day be called Good). */
 export type Reading = { v: number | null; full: boolean }
 export type SkyIcon = 'sun' | 'partly' | 'cloud' | 'rain' | 'storm' | 'snow' | 'fog'
-export type DayForecast = { day: string; high: number | null; low: number | null; icon: SkyIcon | null; rain: Reading; wind: Reading; gust: Reading; cold: Reading }
+export type DayForecast = { day: string; high: number | null; low: number | null; icon: SkyIcon | null; rain: Reading; wind: Reading; gust: Reading; /** The high in working hours: what the cold rule reads. */ warmest: Reading }
 
 type Span = { from: number; to: number; value: unknown }
 
@@ -155,11 +155,11 @@ function converter(series: GridSeries, kind: 'temp' | 'speed' | 'pct'): (v: unkn
   }
 }
 
-function sample(series: GridSeries, kind: 'temp' | 'speed' | 'pct', at: readonly number[], pick: 'max' | 'min'): Reading {
+function sample(series: GridSeries, kind: 'temp' | 'speed' | 'pct', at: readonly number[]): Reading {
   const list = spans(series)
   const conv = converter(series, kind)
   const got = at.map((t) => conv(list.find((s) => t >= s.from && t < s.to)?.value)).filter((v): v is number => v !== null)
-  return { v: got.length ? Math[pick](...got) : null, full: at.length > 0 && got.length === at.length }
+  return { v: got.length ? Math.max(...got) : null, full: at.length > 0 && got.length === at.length }
 }
 
 function skyIcon(grid: GridProperties, at: readonly number[], rain: number | null): SkyIcon | null {
@@ -183,8 +183,8 @@ function skyIcon(grid: GridProperties, at: readonly number[], rain: number | nul
 
 /**
  * Today and the six days after it, in the company's zone (days are calendar days, so a clock change never shifts one). Rain, wind
- * and cold are read over the working hours only; today starts at the current hour. High = that day's daytime maximum, low = the
- * minimum that ends that morning.
+ * and cold are read over the working hours only; today starts at the current hour (cold: see `warmest`). High = that day's daytime
+ * maximum, low = the minimum that ends that morning.
  */
 export function forecastDays(grid: GridProperties, now: Date, timeZone: string, hours: WeatherLimits['hours']): DayForecast[] {
   const today = ymdInZone(now, timeZone)
@@ -193,20 +193,26 @@ export function forecastDays(grid: GridProperties, now: Date, timeZone: string, 
     const hit = spans(series).find((s) => ymdInZone(new Date(edge === 'start' ? s.from : s.to - 1), timeZone) === day)
     return hit ? conv(hit.value) : null
   }
+  const workingHours = (day: string, first: number) => Array.from({ length: Math.max(0, hours.end - first) }, (_, h) => zonedInstant(day, `${String(first + h).padStart(2, '0')}:00`, timeZone).getTime())
+  /** The day's high in working hours. Today keeps the hours already worked (a mild morning still counts); `full` = every hour left was read. */
+  const warmest = (day: string, left: readonly number[]): Reading => {
+    if (!left.length) return { v: null, full: false }
+    return { v: sample(grid.temperature, 'temp', workingHours(day, hours.start)).v, full: sample(grid.temperature, 'temp', left).full }
+  }
   return Array.from({ length: FORECAST_DAYS }, (_, i) => {
     const day = addDaysYmd(today, i)
     const first = i === 0 ? Math.max(hours.start, hourInZone(now, timeZone)) : hours.start
-    const at = Array.from({ length: Math.max(0, hours.end - first) }, (_, h) => zonedInstant(day, `${String(first + h).padStart(2, '0')}:00`, timeZone).getTime())
-    const rain = sample(grid.probabilityOfPrecipitation, 'pct', at, 'max')
+    const at = workingHours(day, first)
+    const rain = sample(grid.probabilityOfPrecipitation, 'pct', at)
     return {
       day,
       high: daily(grid.maxTemperature, day, 'start'),
       low: daily(grid.minTemperature, day, 'end'),
       icon: skyIcon(grid, at, rain.v),
       rain,
-      wind: sample(grid.windSpeed, 'speed', at, 'max'),
-      gust: sample(grid.windGust, 'speed', at, 'max'),
-      cold: sample(grid.temperature, 'temp', at, 'min'),
+      wind: sample(grid.windSpeed, 'speed', at),
+      gust: sample(grid.windGust, 'speed', at),
+      warmest: warmest(day, at),
     }
   })
 }
@@ -257,15 +263,16 @@ function noun(trades: ReadonlySet<string>, count: number, label: (slug: string) 
 const RULES: ReadonlyArray<{ key: LimitKey; read: (f: DayForecast, l: WeatherLimits) => Reading; hit: (v: number, l: WeatherLimits) => boolean; short: (v: number, l: WeatherLimits) => string }> = [
   { key: 'rain', read: (f) => f.rain, hit: (v, l) => v >= l.rain.pct, short: (v) => `${v}% rain` },
   { key: 'wind', read: (f, l) => (l.wind.measure === 'gust' ? f.gust : f.wind), hit: (v, l) => v >= l.wind.mph, short: (v, l) => `${v} mph ${l.wind.measure === 'gust' ? 'gusts' : 'wind'}` },
-  // Only the strong limit warns (Nathan, 2026-12-24: anything milder would warn most winter days).
-  { key: 'cold', read: (f) => f.cold, hit: (v, l) => v < l.cold.strongF, short: (v) => `Cold, ${v}°` },
+  // The day's HIGH, not its coldest hour: winter mornings are under 40 all season (Nathan, 2026-12-24). A high from a day with
+  // unread hours is not trusted below the limit.
+  { key: 'cold', read: (f, l) => (f.warmest.full || (f.warmest.v ?? -Infinity) >= l.cold.strongF ? f.warmest : { v: null, full: false }), hit: (v, l) => v < l.cold.strongF, short: (v) => `Cold, high ${v}°` },
 ]
 
-/** Cool but no warning: the coldest working hour is under the milder limit AND the day never gets above it. */
+/** Cool but no warning: the day's high in working hours is under the milder limit. */
 function coolNote(f: DayForecast | null, mine: readonly DayWork[], l: WeatherLimits): string | null {
-  if (!f || !l.cold.on || !mine.some((w) => !w.done && l.cold.trades.includes(w.trade))) return null
-  const v = f.cold.v
-  return v !== null && f.high !== null && v >= l.cold.strongF && v < l.cold.warnF && f.high < l.cold.warnF ? `Cool, ${v}°` : null
+  if (!f || !l.cold.on || !f.warmest.full || !mine.some((w) => !w.done && l.cold.trades.includes(w.trade))) return null
+  const v = f.warmest.v
+  return v !== null && v >= l.cold.strongF && v < l.cold.warnF ? `Cool, high ${v}°` : null
 }
 
 /** What one day says. `work` null = the schedule could not be read (no counts, no "Good", no "Open day"). */

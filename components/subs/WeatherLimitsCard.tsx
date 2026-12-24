@@ -127,9 +127,9 @@ export default function WeatherLimitsCard() {
       ))}
       {rule('cold', 'Cold', (
         <>
-          {number('strongF', 'Warn under', '°F')}
-          {number('warnF', 'Say “Cool” under', '°F')}
-          <p className="basis-full text-ui-sm text-ink">“Cool” is a quiet note, only when the day’s high stays under it too.</p>
+          {number('strongF', 'Warn when the day never gets above', '°F')}
+          {number('warnF', 'Say “Cool” when it never gets above', '°F')}
+          <p className="basis-full text-ui-sm text-ink">Uses the day’s high in working hours. “Cool” is a quiet note, not a warning.</p>
         </>
       ))}
       <div className="mt-4 border-t border-surface-line pt-3">

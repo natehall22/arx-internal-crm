@@ -101,7 +101,7 @@ describe('forecast days', () => {
     const day = forecastDays(grid({ probabilityOfPrecipitation: rain, windGust: flat('wmoUnit:km_h-1', 48.28) }), new Date('2026-03-10T05:00:00Z'), ZONE, roofLimits.hours)[0]
     expect(day.rain).toEqual({ v: null, full: false })
     expect(day.gust.v).toBe(30)
-    expect(day.cold.v).toBe(70)
+    expect(day.warmest.v).toBe(70)
     expect(forecastDays(grid({ windGust: flat('unknown', 50) }), new Date('2026-03-10T05:00:00Z'), ZONE, roofLimits.hours)[0].gust.v).toBeNull()
   })
 
@@ -142,16 +142,51 @@ describe('work against the forecast', () => {
     expect(run(wet, [trade('a', day, { status: 'completed' })]).warnings).toEqual([])
   })
 
-  it('cold warns only under the strong limit; 40 to 50 is a quiet note on a day that stays under 50', () => {
-    const at = (v: number, high: number) => run({ ...dry, cold: { v, full: true }, high }, [trade('a', day)])
-    expect(at(39, 70)).toMatchObject({ status: 'warn', cool: null, warnings: [{ strong: true, short: 'Cold, 39°', line: '1 roof on Thursday, cold, 39°' }] })
-    expect(at(40, 49)).toMatchObject({ status: 'good', warnings: [], cool: 'Cool, 40°' })
-    expect(at(46, 49)).toMatchObject({ warnings: [], cool: 'Cool, 46°' })
-    expect(at(46, 50)).toMatchObject({ warnings: [], cool: null })
-    expect(at(50, 49)).toMatchObject({ cool: null })
+  it('cold reads the day’s high in working hours: a warning under 40, a quiet note under 50, never from a half-read day', () => {
+    const at = (v: number, full = true) => run({ ...dry, warmest: { v, full } }, [trade('a', day)])
+    expect(at(39)).toMatchObject({ status: 'warn', cool: null, warnings: [{ strong: true, short: 'Cold, high 39°', line: '1 roof on Thursday, cold, high 39°' }] })
+    expect(at(40)).toMatchObject({ status: 'good', warnings: [], cool: 'Cool, high 40°' })
+    expect(at(49)).toMatchObject({ warnings: [], cool: 'Cool, high 49°' })
+    expect(at(50)).toMatchObject({ warnings: [], cool: null })
+    expect(at(39, false)).toMatchObject({ status: 'unknown', warnings: [], cool: null })
     // Never the top line, and nothing for work the cold limit does not cover.
-    expect(topWarning([at(46, 49)])).toBeNull()
-    expect(run({ ...dry, cold: { v: 46, full: true }, high: 49 }, [trade('a', day, { trade: 'other' })]).cool).toBeNull()
+    expect(topWarning([at(46)])).toBeNull()
+    expect(run({ ...dry, warmest: { v: 46, full: true } }, [trade('a', day, { trade: 'other' })]).cool).toBeNull()
+  })
+
+  it('a real Concord winter week (NWS GSP/128,74): only Sunday’s rain warns', () => {
+    // Fri 25 Dec to Thu 31: low and high °F. Every morning is under 40, which must not warn.
+    const temps = [[28, 44], [23, 50], [31, 50], [30, 53], [28, 52], [25, 50], [24, 50]]
+    const c = (f: number) => ((f - 32) * 5) / 9
+    const rows: Array<[string, unknown]> = []
+    temps.forEach(([lo, hi], i) => {
+      // Company midnight is 05:00Z. The live feed's mixed durations: a cold night, a one-hour step, the warm middle, the rest.
+      const d = `2026-12-${25 + i}`
+      rows.push([`${d}T05:00:00+00:00/PT6H`, c(lo)], [`${d}T11:00:00+00:00/PT2H`, c(lo)], [`${d}T13:00:00+00:00/PT6H`, c(hi - 4)], [`${d}T19:00:00+00:00/PT1H`, c(hi)], [`${d}T20:00:00+00:00/PT6H`, c(hi - 6)])
+    })
+    const week = forecastDays(
+      grid({
+        temperature: series('wmoUnit:degC', rows),
+        probabilityOfPrecipitation: series('wmoUnit:percent', [['2026-12-25T05:00:00+00:00/P1D', 0], ['2026-12-26T05:00:00+00:00/P1D', 5], ['2026-12-27T05:00:00+00:00/P1D', 68], ['2026-12-28T05:00:00+00:00/P4D', 0]]),
+        windSpeed: flat('wmoUnit:km_h-1', 8, '2026-12-20T00:00:00+00:00'),
+        windGust: flat('wmoUnit:km_h-1', 16, '2026-12-20T00:00:00+00:00'),
+        skyCover: flat('wmoUnit:percent', 10, '2026-12-20T00:00:00+00:00'),
+      }),
+      new Date('2026-12-25T10:00:00Z'), ZONE, roofLimits.hours,
+    )
+    expect(week.map((d) => d.warmest)).toEqual(temps.map(([, hi]) => ({ v: hi, full: true })))
+    const booked = [trade('a', '2026-12-25'), trade('b', '2026-12-27'), trade('c', '2026-12-28'), trade('d', '2026-12-30')]
+    const work = workByDay(week.map((d) => d.day), booked, [])
+    const out = week.map((d) => dayOutlook(d.day, '2026-12-25', d, work, roofLimits, label))
+    expect(out.map((o) => o.status)).toEqual(['good', 'open', 'warn', 'good', 'open', 'good', 'open'])
+    expect(out.map((o) => o.cool)).toEqual(['Cool, high 44°', null, null, null, null, null, null])
+    expect(topWarning(out)?.warning.line).toBe('1 roof on Sunday, 68% rain')
+  })
+
+  it('today late in the day still counts the warm morning', () => {
+    const temps = series('wmoUnit:degC', [['2026-03-10T11:00:00+00:00/PT6H', 15], ['2026-03-10T17:00:00+00:00/PT12H', 2]])
+    const out = forecastDays(grid({ temperature: temps }), new Date('2026-03-10T20:30:00Z'), ZONE, roofLimits.hours)[0]
+    expect(out.warmest).toEqual({ v: 59, full: true })
   })
 
   it('a very busy day keeps the link short', () => {
