@@ -27,6 +27,7 @@ import Link from 'next/link'
 import FixSpotlight from '@/components/needs-you/FixSpotlight'
 import JobTradesCard, { type JobTradeView } from '@/components/ops/JobTradesCard'
 import JobPaymentsCard from '@/components/ops/JobPaymentsCard'
+import { summaryOutstandingCents } from '@/lib/job-payments'
 import JobInvoicesCard from '@/components/ops/JobInvoicesCard'
 import CompleteJobModal from '@/components/ops/CompleteJobModal'
 import { PAID_IN_FULL_TOLERANCE_CENTS } from '@/lib/job-collection'
@@ -203,11 +204,8 @@ function unpaidContractBalanceCents(args: {
   recordedCollectedCents: number
 }): number {
   const { paymentSummary, contractSaleAmountCents, recordedCollectedCents } = args
-  if (paymentSummary) {
-    const fromApi = coerceCollectedCents(paymentSummary.remaining_cents)
-    if (fromApi !== null) {
-      return Math.max(0, fromApi)
-    }
+  if (paymentSummary && coerceCollectedCents(paymentSummary.remaining_cents) !== null) {
+    return summaryOutstandingCents(paymentSummary)
   }
   if (contractSaleAmountCents <= 0) return 0
   return Math.max(0, contractSaleAmountCents - recordedCollectedCents)
@@ -1733,10 +1731,10 @@ export default function JobDetailClient({
                   <Badge tone={job.priority === 'urgent' ? 'danger' : 'warning'} className="capitalize">{job.priority}</Badge>
                 )}
                 {canViewJobBilling && paymentSummary && (() => {
-                  const saleCents = Math.round((job.sale_amount || 0) * 100)
-                  if (saleCents <= 0) return null
+                  const requiredCents = paymentSummary.sale_amount_cents
+                  if (requiredCents <= 0) return null
                   const collected = paymentSummary.collected_cents
-                  const full = collected >= saleCents
+                  const full = paymentSummary.paid_in_full === true
                   const partial = collected > 0 && !full
                   return (
                     <Badge
@@ -1744,7 +1742,7 @@ export default function JobDetailClient({
                       title={
                         full
                           ? 'Recorded payments cover the contract amount'
-                          : `Collected ${paymentSummary.collected_dollars.toLocaleString('en-US', { style: 'currency', currency: 'USD' })} of ${(job.sale_amount || 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' })}`
+                          : `Collected ${paymentSummary.collected_dollars.toLocaleString('en-US', { style: 'currency', currency: 'USD' })} of ${paymentSummary.sale_amount_dollars.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}`
                       }
                     >
                       {full ? 'Paid in full' : partial ? 'Partially paid' : 'Unpaid'}
@@ -1851,7 +1849,8 @@ export default function JobDetailClient({
             {liveLotStage && !isCancelled && LOT_STAGE_LABELS[liveLotStage.stage] !== LOT_STAGE_LABELS[LOT_STAGE_STEPS[liveLotStage.index]] ? (
               <p className="mt-2 text-ui-base font-semibold text-ink">Now: {LOT_STAGE_LABELS[liveLotStage.stage]}</p>
             ) : null}
-            {lotJob?.lotLine && !isCancelled && !(liveLotStage && lotJob.lotLine.startsWith(`Lot: ${LOT_STAGE_LABELS[LOT_STAGE_STEPS[liveLotStage.index]]}`)) ? <p className="mt-2 text-ui-base font-semibold text-ink" data-testid="lot-stage-line">{lotJob.lotLine.replace(/^Lot:/, 'Whole lot:')}</p> : null}
+            {/* From `sm` the strip names the stages, so a line that only repeats this job's stage is phone-only. */}
+            {lotJob?.lotLine && !isCancelled ? <p className={`mt-2 text-ui-base font-semibold text-ink ${liveLotStage && lotJob.lotLine.startsWith(`Lot: ${LOT_STAGE_LABELS[LOT_STAGE_STEPS[liveLotStage.index]]}`) ? 'sm:hidden' : ''}`} data-testid="lot-stage-line">{lotJob.lotLine.replace(/^Lot:/, 'Whole lot:')}</p> : null}
           </div>
 
           <div className="empty:hidden max-md:order-3">

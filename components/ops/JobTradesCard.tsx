@@ -358,53 +358,55 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         Reopen
                       </button>
                     )}
-                    <details data-testid="crew-more">
-                      <summary aria-label="More" className="flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-lg border border-gray-300 text-[#2c2c2a] [&::-webkit-details-marker]:hidden">
-                        <Ellipsis aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
-                      </summary>
-                      {/* A menu over the rows below: left edge on a phone, right edge on a desktop. */}
-                      <div className="absolute left-0 top-full z-30 mt-1 flex w-60 max-w-full flex-col items-stretch gap-2 rounded-box border border-surface-line bg-surface p-2 shadow-lg lg:left-auto lg:right-0 lg:max-w-none">
-                        {t.crew_link_url && !done && (
-                          <button
-                            type="button"
-                            onClick={() => void copyLink(t.crew_link_url as string)}
-                            className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
-                          >
-                            Copy crew photo link
-                          </button>
-                        )}
-                        {rollEnabled && !done && t.can_roll && t.scheduled_date ? <RollButton compact onRoll={(r) => roll(t, r)} /> : null}
-                        {!done && t.scheduled_date && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void unschedule(t)}
-                            className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#2c2c2a] hover:text-red-700 disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed"
-                          >
-                            {busy ? 'Unscheduling…' : 'Unschedule'}
-                          </button>
-                        )}
-                        {!done && !t.scheduled_date && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void remove(t)}
-                            className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#2c2c2a] hover:text-red-700 disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed"
-                          >
-                            {busy ? 'Removing…' : 'Remove'}
-                          </button>
-                        )}
-                        {canAddCost && (
-                          <button
-                            type="button"
-                            onClick={() => setCostFor(t)}
-                            className="min-h-[44px] rounded-ui border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
-                          >
-                            Add cost
-                          </button>
-                        )}
-                      </div>
-                    </details>
+                    {(!done || canAddCost) && (
+                      <details data-testid="crew-more">
+                        <summary aria-label="More" className="flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-lg border border-gray-300 text-[#2c2c2a] [&::-webkit-details-marker]:hidden">
+                          <Ellipsis aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
+                        </summary>
+                        {/* A menu over the rows below: left edge on a phone, right edge on a desktop. */}
+                        <div className="absolute left-0 top-full z-30 mt-1 flex w-60 max-w-full flex-col items-stretch gap-2 rounded-box border border-surface-line bg-surface p-2 shadow-lg lg:left-auto lg:right-0 lg:max-w-none">
+                          {t.crew_link_url && !done && (
+                            <button
+                              type="button"
+                              onClick={() => void copyLink(t.crew_link_url as string)}
+                              className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
+                            >
+                              Copy crew photo link
+                            </button>
+                          )}
+                          {rollEnabled && !done && t.can_roll && t.scheduled_date ? <RollButton compact onRoll={(r) => roll(t, r)} /> : null}
+                          {!done && t.scheduled_date && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void unschedule(t)}
+                              className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#2c2c2a] hover:text-red-700 disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed"
+                            >
+                              {busy ? 'Unscheduling…' : 'Unschedule'}
+                            </button>
+                          )}
+                          {!done && !t.scheduled_date && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void remove(t)}
+                              className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#2c2c2a] hover:text-red-700 disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed"
+                            >
+                              {busy ? 'Removing…' : 'Remove'}
+                            </button>
+                          )}
+                          {canAddCost && (
+                            <button
+                              type="button"
+                              onClick={() => setCostFor(t)}
+                              className="min-h-[44px] rounded-ui border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
+                            >
+                              Add cost
+                            </button>
+                          )}
+                        </div>
+                      </details>
+                    )}
                   </div>
                 )}
                 {!editable && canAddCost && (

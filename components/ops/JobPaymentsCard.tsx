@@ -11,7 +11,7 @@ import {
   PAYMENT_METHOD_LABELS,
   PAYMENT_PAYER_LABELS,
 } from '@/lib/types/job-payments'
-import { formatCurrency } from '@/lib/job-payments'
+import { formatCurrency, summaryOutstandingCents } from '@/lib/job-payments'
 import AddPaymentModal from './AddPaymentModal'
 import { toast } from '@/components/ui/toast'
 import { paymentPayerLabel, paymentTypeLabel } from '@/lib/payment-options'
@@ -88,12 +88,13 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
     }
   }
 
-  const saleAmountCents = Math.round((saleAmount || 0) * 100)
+  // Every figure is the summary's own (lib/job-collection.ts): tax, hourly billing and lot extras are already in it.
+  const requiredCents = summary?.sale_amount_cents || 0
   const collectedCents = summary?.collected_cents || 0
-  const remainingCents = saleAmountCents - collectedCents
-  const percentCollected = saleAmountCents > 0 
-    ? Math.round((collectedCents / saleAmountCents) * 100) 
-    : 0
+  const owedCents = summary ? summaryOutstandingCents(summary) : 0
+  const paidInFull = summary?.paid_in_full === true
+  const stillBilling = !paidInFull && summary?.tm_pending === true
+  const percentCollected = requiredCents > 0 ? Math.round((collectedCents / requiredCents) * 100) : 0
 
   return (
     <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-5">
@@ -110,14 +111,15 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
 
       {/* How much is in and how much is still owed, then the share of the sale. */}
       {!loading && summary ? (
-        saleAmountCents <= 0 && collectedCents <= 0 ? null : (
+        requiredCents <= 0 && collectedCents <= 0 && !stillBilling ? null : (
           <>
             <dl className="mt-3 flex gap-3">
-              {(summary.paid_in_full || (saleAmountCents > 0 && remainingCents <= 0)
+              {(paidInFull
                 ? [['Paid in full', collectedCents, 'bg-green-100']] as const
-                : collectedCents > 0
-                  ? [['Collected', collectedCents, 'bg-green-100'], ['Still owed', remainingCents, 'bg-amber-100']] as const
-                  : [['Still owed', remainingCents, 'bg-amber-100']] as const
+                : [
+                    ...(collectedCents > 0 ? [['Collected', collectedCents, 'bg-green-100'] as const] : []),
+                    ...(requiredCents > 0 || stillBilling ? [['Still owed', owedCents, 'bg-amber-100'] as const] : []),
+                  ]
               ).map(([label, cents, tint]) => (
                 <div key={label} className={`min-w-0 flex-1 rounded-[12px] px-3 py-2 ${tint}`}>
                   <dt className="text-sm text-gray-900">{label}</dt>
@@ -125,9 +127,10 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
                 </div>
               ))}
             </dl>
-            {collectedCents > 0 && saleAmountCents > 0 ? (
+            {stillBilling ? <p className="mt-2 text-sm text-gray-900">Still being billed.</p> : null}
+            {collectedCents > 0 && requiredCents > 0 ? (
               <>
-                <p className="mt-2 text-sm tabular-nums text-gray-900">{percentCollected}% of {formatCurrency(saleAmountCents)}</p>
+                <p className="mt-2 text-sm tabular-nums text-gray-900">{percentCollected}% of {formatCurrency(requiredCents)}</p>
                 <div className="mb-3 mt-1 h-2 overflow-hidden rounded-full bg-gray-200">
                   <div className="h-full rounded-full bg-green-500" style={{ width: `${Math.min(percentCollected, 100)}%` }} />
                 </div>
