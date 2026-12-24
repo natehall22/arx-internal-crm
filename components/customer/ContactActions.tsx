@@ -1,7 +1,8 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { forwardRef, useImperativeHandle, useRef, useState } from 'react'
+import { forwardRef, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
+import { Mail, MessageSquare, Phone } from 'lucide-react'
 
 import { TextCustomerDialog, useTextStatus } from '@/components/customer/TextCustomer'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -30,7 +31,7 @@ export type LoggedContact = { kind: ContactKind; outcome: ContactOutcome; activi
 const DIALOG_BLOCKS = new Set(['no_consent', 'opted_out', 'customer_off', 'bad_number'])
 
 /** A 44px button: tap runs the action, press-and-hold copies the value. */
-function ActionLink({ href, label, value, icon, color, onTap }: { href: string; label: string; value: string; icon: string; color: ActionColor; onTap: () => void }) {
+function ActionLink({ href, label, value, icon, color, onTap }: { href: string; label: string; value: string; icon: ReactNode; color: ActionColor; onTap: () => void }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const held = useRef(false)
   const [copied, setCopied] = useState(false)
@@ -80,6 +81,8 @@ type ContactActionsProps = {
   onLogged?: (c: LoggedContact) => void
   /** false = no "+ Log contact" button here; the caller opens the same sheet from its own menu through the ref (Customer File header). */
   showLog?: boolean
+  /** Split the set across a row: 'call' = the Call button alone, 'rest' = everything but Call. Both log the same way. */
+  part?: 'call' | 'rest'
 }
 
 /**
@@ -97,6 +100,7 @@ const ContactActions = forwardRef<ContactActionsHandle, ContactActionsProps>(fun
   surface = 'other',
   onLogged,
   showLog = true,
+  part,
 }, ref) {
   const router = useRouter()
   // Texting (switch `texting`): "Text" opens the in-app box that sends from the company number and logs itself. Off, or the
@@ -153,21 +157,21 @@ const ContactActions = forwardRef<ContactActionsHandle, ContactActionsProps>(fun
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        {tel && phone && <ActionLink href={tel} label="Call" value={phone} icon="📞" color="call" onTap={() => ask('call')} />}
-        {sms && phone && inAppText && dealId && (
+        {part !== 'rest' && tel && phone && <ActionLink href={tel} label="Call" value={phone} icon={part ? <Phone className="h-[18px] w-[18px]" strokeWidth={1.75} /> : '📞'} color="call" onTap={() => ask('call')} />}
+        {part !== 'call' && sms && phone && inAppText && dealId && (
           <button
             type="button"
             onClick={() => setTextOpen(true)}
             aria-label={`Text: ${phone}`}
             className={`${BTN} select-none ${ACTION_COLORS.text}`}
           >
-            <span aria-hidden>💬</span>
+            <span aria-hidden>{part ? <MessageSquare className="h-[18px] w-[18px]" strokeWidth={1.75} /> : '💬'}</span>
             <span className="sr-only sm:not-sr-only">Text</span>
           </button>
         )}
-        {sms && phone && !inAppText && <ActionLink href={sms} label="Text" value={phone} icon="💬" color="text" onTap={() => ask('text')} />}
-        {email && <ActionLink href={`mailto:${email}`} label="Email" value={email} icon="✉️" color="email" onTap={() => ask('email')} />}
-        {showLog && dealId && (
+        {part !== 'call' && sms && phone && !inAppText && <ActionLink href={sms} label="Text" value={phone} icon={part ? <MessageSquare className="h-[18px] w-[18px]" strokeWidth={1.75} /> : '💬'} color="text" onTap={() => ask('text')} />}
+        {part !== 'call' && email && <ActionLink href={`mailto:${email}`} label="Email" value={email} icon={part ? <Mail className="h-[18px] w-[18px]" strokeWidth={1.75} /> : '✉️'} color="email" onTap={() => ask('email')} />}
+        {part !== 'call' && showLog && dealId && (
           <button
             type="button"
             onClick={() => ask('call', 0)}

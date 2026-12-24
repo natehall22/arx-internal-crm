@@ -1,5 +1,6 @@
 'use client'
 
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
@@ -7,6 +8,8 @@ import { useRoofingWord } from '@/hooks/useOrgFeatures'
 
 import CheckupBooking, { type BookingPerson } from '@/components/checkups/CheckupBooking'
 import ContactActions, { type LoggedContact } from '@/components/customer/ContactActions'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { toast } from '@/components/ui/toast'
 import type { CheckupResult, CheckupView } from '@/lib/checkups'
@@ -14,6 +17,7 @@ import { windowLabel } from '@/lib/checkup-booking'
 import { patchCheckup } from '@/lib/checkups-client'
 import { formatDate, formatDateShort } from '@/lib/format'
 import { HEALTH_RESULT_STYLE } from '@/lib/health-result'
+import { stripCountry } from '@/lib/places-address'
 
 type Section = { id: string; title: string; empty: string; rows: CheckupView[] }
 
@@ -111,56 +115,53 @@ function CheckupCard({ c, today, people, tzLabel }: { c: CheckupView; today: str
     if (ok) router.refresh()
   }
 
+  const calendarProblem = c.status === 'booked' && (!c.onCalendar || !!c.calendar_error)
+  const [more, setMore] = useState(calendarProblem)
+  const due = c.status === 'booked'
+    ? overdue ? `Visit was ${fmt(c.booked_for)} — record result` : `Booked ${fmt(c.booked_for)}${windowLabel(c.booked_start, c.booked_end) ? ` · ${windowLabel(c.booked_start, c.booked_end)}` : ''}`
+    : open ? (overdue ? `Overdue · ${fmt(c.due_on)}` : `Due ${fmt(c.due_on)}`) : STATUS_TEXT[c.status]
+
   return (
-    <li data-fix={`checkup:${c.id}`} className="rounded-xl border border-surface-line bg-white p-4 shadow-sm">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-ui-lg font-semibold text-[#2c2c2a]">{c.customerName || 'Customer'}</p>
-          <p className="text-ui-base font-medium text-[#2c2c2a]">{c.label}</p>
-          <p className="break-words text-ui-sm text-[#2c2c2a]">{c.address || '—'}{c.jobNumber ? ` · Job ${c.jobNumber}` : ''}</p>
+    <li data-fix={`checkup:${c.id}`} className="p-3 sm:p-4">
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-4">
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-ui-base font-semibold text-ink">{c.customerName || 'Customer'}</p>
+          <p className="break-words text-ui-sm text-ink">{c.label} · {c.address ? stripCountry(c.address) : '—'}{c.jobNumber ? <> · <span className="whitespace-nowrap">Job {c.jobNumber}</span></> : null}</p>
         </div>
-        <span className={`rounded-full px-3 py-1 text-ui-sm font-semibold ${overdue ? 'bg-red-700 text-white' : open ? 'bg-gray-100 text-[#2c2c2a]' : 'bg-gray-200 text-[#2c2c2a]'}`}>
-          {c.status === 'booked' ? (overdue ? `Visit was ${fmt(c.booked_for)} — record result` : `Booked ${fmt(c.booked_for)}${windowLabel(c.booked_start, c.booked_end) ? ` · ${windowLabel(c.booked_start, c.booked_end)}` : ''}`) : open ? (overdue ? `Overdue · ${fmt(c.due_on)}` : `Due ${fmt(c.due_on)}`) : STATUS_TEXT[c.status]}
-        </span>
+        <div className="flex flex-wrap items-center gap-2 lg:w-[21rem] lg:shrink-0">
+          <Badge tone={overdue ? 'danger' : c.status === 'booked' ? 'info' : 'neutral'}>{due}</Badge>
+          {c.result && <span className={`rounded-ui px-2 py-0.5 text-ui-sm font-semibold ${RESULT_STYLE[c.result].cls}`}>{RESULT_STYLE[c.result].label}</span>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 lg:w-[22rem] lg:shrink-0 lg:justify-end">
+          {open && <ContactActions part="call" dealId={c.opportunity_id} phone={c.phone} email={c.email} surface="job" onLogged={onLogged} />}
+          {open && c.kind === 'inspection' && <Button variant="secondary" disabled={busy} onClick={() => setSheet('result')}>Record result</Button>}
+          {open && c.kind === 'touch' && <Button variant="secondary" disabled={busy} onClick={() => run({ action: 'done', notes }, 'Marked done')}>Mark done</Button>}
+          {!open && <Button variant="secondary" disabled={busy} onClick={() => run({ action: 'reopen' }, 'Reopened')}>Reopen</Button>}
+          <Button variant="ghost" aria-expanded={more} onClick={() => setMore((v) => !v)}>
+            {more ? 'Less' : 'More'}
+            {more ? <ChevronUp aria-hidden="true" className="h-4 w-4" /> : <ChevronDown aria-hidden="true" className="h-4 w-4" />}
+          </Button>
+        </div>
       </div>
 
-      <dl className="mt-2 grid grid-cols-[7.5rem_1fr] gap-y-1 text-ui-sm text-[#2c2c2a]">
-        <dt className="font-medium">Installed</dt><dd>{fmt(c.installedOn)}</dd>
-        {c.assigneeName && (<><dt className="font-medium">Assigned to</dt><dd>{c.assigneeName}</dd></>)}
-        {c.attempts > 0 && (<><dt className="font-medium">Tries</dt><dd>{c.attempts}{c.last_attempt_at ? ` · last ${formatDateShort(c.last_attempt_at)}` : ''}</dd></>)}
-        {c.result && (<><dt className="font-medium">Result</dt><dd><span className={`rounded px-2 py-0.5 font-semibold ${RESULT_STYLE[c.result].cls}`}>{RESULT_STYLE[c.result].label}</span></dd></>)}
-        {c.notes && (<><dt className="font-medium">Notes</dt><dd className="whitespace-pre-wrap">{c.notes}</dd></>)}
-      </dl>
-
-      <div className="mt-3 flex flex-col gap-2">
-        {open && c.kind === 'inspection' && <CheckupBooking c={c} people={people} today={today} tzLabel={tzLabel} />}
-        {open && c.kind === 'inspection' && <CopyBookingLink id={c.id} />}
-        {open && <ContactActions dealId={c.opportunity_id} phone={c.phone} email={c.email} surface="job" onLogged={onLogged} />}
-        <div className="flex flex-wrap gap-2">
-          {open && c.kind === 'inspection' && (
-            <button type="button" disabled={busy} onClick={() => setSheet('result')} className="inline-flex h-11 items-center rounded-lg bg-[#2c2c2a] px-4 text-sm font-semibold text-white">
-              Record result
-            </button>
-          )}
-          {open && c.kind === 'touch' && (
-            <button type="button" disabled={busy} onClick={() => run({ action: 'done', notes }, 'Marked done')} className="inline-flex h-11 items-center rounded-lg bg-[#2c2c2a] px-4 text-sm font-semibold text-white">
-              Mark done
-            </button>
-          )}
-          {open && (
-            <button type="button" disabled={busy} onClick={() => setSheet('close')} className="inline-flex h-11 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a]">
-              Close without visit
-            </button>
-          )}
-          {!open && (
-            <button type="button" disabled={busy} onClick={() => run({ action: 'reopen' }, 'Reopened')} className="inline-flex h-11 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a]">
-              Reopen
-            </button>
-          )}
-          <Link href={fileHref} className="inline-flex h-11 items-center px-2 text-sm font-semibold text-[#2c2c2a] underline">Open customer</Link>
+      {more ? (
+        <div className="mt-3 flex flex-col gap-3 border-t border-surface-line pt-3">
+          <dl className="grid grid-cols-[7.5rem_1fr] gap-y-1 text-ui-sm text-ink">
+            <dt className="font-medium">Installed</dt><dd>{fmt(c.installedOn)}</dd>
+            {c.assigneeName && (<><dt className="font-medium">Assigned to</dt><dd>{c.assigneeName}</dd></>)}
+            {c.attempts > 0 && (<><dt className="font-medium">Tries</dt><dd>{c.attempts}{c.last_attempt_at ? ` · last ${formatDateShort(c.last_attempt_at)}` : ''}</dd></>)}
+            {c.notes && (<><dt className="font-medium">Notes</dt><dd className="whitespace-pre-wrap">{c.notes}</dd></>)}
+          </dl>
+          {open && c.kind === 'inspection' && <CheckupBooking c={c} people={people} today={today} tzLabel={tzLabel} />}
+          {open && c.kind === 'inspection' && <CopyBookingLink id={c.id} />}
+          {open && <ContactActions part="rest" dealId={c.opportunity_id} phone={c.phone} email={c.email} surface="job" onLogged={onLogged} />}
+          <div className="flex flex-wrap gap-2">
+            {open && <Button variant="secondary" disabled={busy} onClick={() => setSheet('close')}>Close without visit</Button>}
+            <Button asChild variant="secondary"><Link href={fileHref}>Open customer</Link></Button>
+          </div>
+          {!c.opportunity_id && open && <p className="text-ui-sm text-ink">This job has no deal linked, so calls can’t be logged here yet.</p>}
         </div>
-        {!c.opportunity_id && open && <p className="text-ui-sm text-[#2c2c2a]">This job has no deal linked, so calls can’t be logged here yet.</p>}
-      </div>
+      ) : null}
 
       <Dialog open={sheet !== null} onOpenChange={(o) => !o && setSheet(null)}>
         {sheet === 'result' && (
@@ -199,18 +200,18 @@ function CheckupCard({ c, today, people, tzLabel }: { c: CheckupView; today: str
   )
 }
 
-export default function CheckupList({ today, sections, people = [], tzLabel = '' }: { today: string; sections: Section[]; people?: BookingPerson[]; tzLabel?: string }) {
+export default function CheckupList({ today, sections, people = [], tzLabel = '', failed = false }: { today: string; sections: Section[]; people?: BookingPerson[]; tzLabel?: string; /** Something did not load: an empty group says so, never "nothing due". */ failed?: boolean }) {
   return (
     <div className="flex flex-col gap-6">
       {sections.map((s) => (
         <section key={s.id} aria-labelledby={`checkups-${s.id}`}>
-          <h2 id={`checkups-${s.id}`} className="mb-2 text-ui-lg font-semibold text-[#2c2c2a]">
-            {s.title} <span className="font-normal">({s.rows.length})</span>
+          <h2 id={`checkups-${s.id}`} className="mb-2 text-ui-lg font-semibold text-ink">
+            {s.title} <span className="font-normal">({failed && s.rows.length === 0 ? '—' : s.rows.length})</span>
           </h2>
           {s.rows.length === 0 ? (
-            <p className="text-ui-base text-[#2c2c2a]">{s.empty}</p>
+            <p className="text-ui-base text-ink">{failed ? 'Couldn’t load.' : s.empty}</p>
           ) : (
-            <ul className="flex flex-col gap-3">{s.rows.map((c) => <CheckupCard key={c.id} c={c} today={today} people={people} tzLabel={tzLabel} />)}</ul>
+            <ul className="look-card divide-y divide-surface-line rounded-card border border-surface-line bg-surface shadow-card">{s.rows.map((c) => <CheckupCard key={c.id} c={c} today={today} people={people} tzLabel={tzLabel} />)}</ul>
           )}
         </section>
       ))}

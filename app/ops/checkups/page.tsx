@@ -7,6 +7,7 @@ import { redirect } from 'next/navigation'
 import CheckupList from '@/components/checkups/CheckupList'
 import Nav from '@/components/Nav'
 import { PageHeader } from '@/components/ui/page-header'
+import { PageShell } from '@/components/ui/page-shell'
 import { requireAuth } from '@/lib/auth'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { ensureCheckups, loadCheckupBookingContext, loadCheckups, loadCheckupSettings } from '@/lib/checkups'
@@ -60,21 +61,21 @@ export default async function CheckupsPage() {
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
-      <main className="mx-auto max-w-4xl px-4 py-4 sm:px-6">
-        <PageHeader title="Checkups" subtitle="Inspections and check-in calls for customers after their install." />
+      <PageShell>
+        <PageHeader title="Checkups" subtitle="Inspections and check-in calls for customers after their install." className="pb-0" />
         {!settings.enabled && (
-          <p className="mb-4 rounded-ui border border-surface-line bg-surface p-4 text-ui-base text-ink">
+          <p className="rounded-ui border border-surface-line bg-surface p-4 text-ui-base text-ink">
             Checkups are off. <Link href="/admin/s/jobs#checkups" className="font-semibold underline">Turn them on in Settings</Link>.
           </p>
         )}
         {settings.enabled && !settings.assigneeUserId && (
-          <p className="mb-4 rounded-ui border border-amber-600 bg-amber-50 p-4 text-ui-base text-ink">
+          <p className="rounded-ui border border-amber-600 bg-amber-50 p-4 text-ui-base text-ink">
             Nobody is assigned to checkups yet. <Link href="/admin/s/jobs#checkups" className="font-semibold underline">Pick a person in Settings</Link>.
           </p>
         )}
-        {loadError && <p className="mb-4 rounded-ui border border-red-700 bg-red-50 p-4 text-ui-base text-ink">Checkups couldn’t fully load. Refresh to try again.</p>}
-        <CheckupList today={today} sections={sections} people={booking?.people ?? []} tzLabel={booking?.tzLabel ?? ''} />
-      </main>
+        {loadError && <p className="rounded-ui border border-red-700 bg-red-50 p-4 text-ui-base text-ink">Checkups couldn’t fully load. Refresh to try again.</p>}
+        <CheckupList today={today} sections={sections} people={booking?.people ?? []} tzLabel={booking?.tzLabel ?? ''} failed={loadError} />
+      </PageShell>
     </div>
   )
 }
