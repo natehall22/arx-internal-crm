@@ -776,10 +776,6 @@
     "radius": 1,
     "solid": 1
   },
-  "components/contracts/InstallationAgreementLink.tsx": {
-    "radius": 1,
-    "solid": 1
-  },
   "components/crew/CrewScoreboardCard.tsx": {
     "radius": 1
   },

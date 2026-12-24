@@ -1,8 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { useAppointmentPrompts } from '@/hooks/useRealtimeUpdates'
+import { useAppointmentPrompts, wakeNotifications } from '@/hooks/useRealtimeUpdates'
 import {
   FEEDBACK_PROMPT_ESCALATION_THRESHOLD,
   isPromptEscalated,
@@ -52,6 +52,17 @@ export default function AppointmentFeedbackPrompt() {
       setDismissing(null)
     }
   }
+
+  // The prompts are polled once a minute, so re-check on a page change, and always on leaving a feedback form
+  // (otherwise the prompt just answered would come back until the next poll).
+  const lastPath = useRef(pathname)
+  useEffect(() => {
+    const from = lastPath.current
+    lastPath.current = pathname
+    if (from === pathname) return
+    if (FEEDBACK_FORM_PATHS.some((path) => from?.startsWith(path))) refresh()
+    else wakeNotifications()
+  }, [pathname, refresh])
 
   if (FEEDBACK_FORM_PATHS.some((path) => pathname?.startsWith(path))) return null
 

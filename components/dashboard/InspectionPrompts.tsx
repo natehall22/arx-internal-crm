@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 
 import InspectionStatusCard from '@/components/InspectionStatusCard'
+import { refreshNotifications } from '@/hooks/useRealtimeUpdates'
 import type { CloseScheduleConfirm } from '@/components/appointments/CloseScheduleModal'
 import { isPromptEscalated } from '@/lib/inspection-feedback-prompt'
 
@@ -97,6 +98,7 @@ export function useInspectionPrompts(pendingPrompts: any[]): { modal: ReactNode;
         }
       }
 
+      refreshNotifications()
       const completedPromptId = activePrompt?.id
       const remainingPrompts = promptQueue.filter((p) => p.id !== completedPromptId)
       setPromptQueue(remainingPrompts)
@@ -129,6 +131,7 @@ export function useInspectionPrompts(pendingPrompts: any[]): { modal: ReactNode;
         throw new Error(errorData.error || 'Failed to snooze prompt')
       }
 
+      refreshNotifications()
       const data = await res.json().catch(() => ({}))
       const snoozeCount = typeof data.snooze_count === 'number' ? data.snooze_count : 0
       if (isPromptEscalated(snoozeCount)) {

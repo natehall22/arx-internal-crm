@@ -12,7 +12,7 @@ import {
 import SignaturePad from './SignaturePad'
 import { parseDraftFloat, previewNumber } from '@/lib/numeric-input-draft'
 import { formatDate, formatPhone } from '@/lib/format'
-import { useIsRoofingProfile, useOrgBrandNames, useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
+import { useAgreementName, useIsRoofingProfile, useOrgBrandNames, useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
 import { creditLaneWords } from '@/lib/sale-credit-words'
 import type { OrgFeatures } from '@/lib/org-features'
 import { contractShingleFieldLabel, shingleFieldLabelInSentence } from '@/lib/contracts/terms'
@@ -27,7 +27,7 @@ interface ContractModalProps {
   customerPhone: string
   projectAddress: string
   projectCost: number
-  /** When set, pre-fills the finance company field for Installation Agreement. */
+  /** When set, pre-fills the finance company field for the installation agreement. */
   defaultFinanceCompany?: string | null
   totalSquares?: number
   scopeOfWork?: string
@@ -84,6 +84,7 @@ export default function ContractModal({
   const rw = useRoofingWord()
   /** Roof scope checkboxes, roofing system / color / squares: roofing profile only. */
   const isRoofing = useIsRoofingProfile()
+  const agreementName = useAgreementName()
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
@@ -369,7 +370,7 @@ export default function ContractModal({
                           : 'border-gray-200 bg-white hover:bg-gray-50'
                       }`}
                     >
-                      <p className="font-semibold text-gray-900">Installation Agreement</p>
+                      <p className="font-semibold text-gray-900">{agreementName}</p>
                       <p className="text-sm text-gray-600 mt-1">Final signed agreement after scope and price are ready.</p>
                     </button>
                     <button
@@ -908,7 +909,7 @@ export default function ContractModal({
                           ? 'Insurance Contingency'
                           : formData.agreementType === 'repair'
                             ? 'Repair Agreement'
-                            : 'Installation Agreement'}
+                            : agreementName}
                       </div>
                       <div><span className="text-gray-700">Name:</span> {formData.customerName}</div>
                       {creditApplies && credit && (

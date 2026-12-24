@@ -21,6 +21,8 @@ import { SIGNED_AGREEMENT_COLUMNS, type SignedAgreementRow } from '@/lib/contrac
 
 export type JobSignedContract = {
   id: string
+  /** The name it went out under (lib/contracts/agreement-names.ts), set by the job sheet loader. */
+  agreementName?: string
   signedAt: string | null
   agreementType: string | null
   pdfUrl: string | null

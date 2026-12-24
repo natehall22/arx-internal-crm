@@ -89,3 +89,19 @@ it('review link: owner saves a Google link to its own key; blank removes it; oth
   expect((await patch({ type: 'review_link', url: 'https://g.page/r/abc/review' })).status).toBe(403)
   expect(rpcs).toHaveLength(2)
 })
+
+it('agreement name: owner saves it per key at path [terms]; blank goes back to the default; bad names and non-owners are refused', async () => {
+  const res = await patch({ type: 'agreement_name', name: '  Contractor   Agreement ' })
+  expect(res.status).toBe(200)
+  expect(await res.json()).toEqual({ success: true, name: 'Contractor Agreement' })
+  expect(await (await patch({ type: 'agreement_name', name: '' })).json()).toEqual({ success: true, name: 'Installation Agreement' })
+  const saved = [
+    { p_org_id: 'org-1', p_path: ['terms'], p_set: { agreement: 'Contractor Agreement' }, p_remove: [] },
+    { p_org_id: 'org-1', p_path: ['terms'], p_set: {}, p_remove: ['agreement'] },
+  ]
+  expect(rpcs.map((r) => r.args)).toEqual(saved)
+  for (const name of ['ab', 'x'.repeat(41), 'Install/Service Agreement', '<b>x</b>', 7, undefined]) expect((await patch({ type: 'agreement_name', name })).status).toBe(400)
+  superAdmin = false
+  for (const r of ['admin', 'sales_manager']) { role = r; expect((await patch({ type: 'agreement_name', name: 'Contractor Agreement' })).status).toBe(403) }
+  expect(rpcs).toHaveLength(saved.length)
+})

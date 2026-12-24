@@ -83,7 +83,7 @@ Prepared 2026-10-21 for the ARX internal CRM (`/home/claude/natehall22/arx-inter
   - It creates **no `notifications` row and no push**.
   - Matching is fuzzy: a fragment that is a *prefix* of a name counts as a match (`normalizedUserName.startsWith(fragment)`), so `@Ste` can notify every "Ste…".
   - It also `console.log`s the recipients' **email addresses** (PII in logs).
-- **The bell** is `app/api/notifications/stream/route.ts`, an SSE stream that polls the `notifications` table every 10 s. Its role checks are hardcoded (`['closer','rep','sales_rep','admin','manager']`).
+- **The bell** is `GET /api/notifications/poll`, polled once a minute by `lib/notification-poller.ts` while the tab is visible (was a 10 s SSE stream until 2026-12-23). Its role checks are hardcoded (`['closer','rep','sales_rep','admin','manager']`).
 - **iOS push** is `lib/push-apns.ts` (`sendPushToUser` / `sendPushToUserBackground`), and it works.
   - Only 3 callers use it: a new canvass lead, Sisu, and appointment changes.
   - The iOS `PushManager.routeNotification` routes a tap to a **tab only**, not to a record.
@@ -562,7 +562,7 @@ create function message_visible(p_activity activities) returns boolean ...;
 **Live updates.**
 - Today no Supabase Realtime publication exists [V].
 - Use a **Realtime broadcast** per thread and per user. The payload carries **only IDs** (`{thread_id, activity_id}`), and the client then fetches through the API. Message text never crosses Realtime, so audience rules stay on the server.
-- This replaces the 10-second SSE polling for threads. Retire `notifications/stream`'s poll once the bell is on broadcast.
+- This replaces the minute poll for threads. Retire `notifications/poll` once the bell is on broadcast.
 
 ---
 

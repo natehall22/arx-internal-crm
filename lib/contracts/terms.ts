@@ -1,4 +1,5 @@
 import { longDayLabel } from '@/lib/door-sale-cancel'
+import { BASE_TERMS } from '@/lib/industry-profiles'
 import type { DocumentBrand } from '@/lib/org-brand'
 import { formatDateLong } from '@/lib/format'
 import { parseDateValue, todayYmd, ymdOfLocalDate } from '@/lib/timezone'
@@ -146,6 +147,40 @@ export const INSTALLATION_TERMS: readonly TermsSection[] = [
     ],
   },
   ]
+
+/**
+ * The name of the company's main signed agreement (agreement_type 'installation'): `t(profile, 'agreement')`
+ * (lib/org-profile.ts; default "Installation Agreement", an owner may rename it). Contingency and repair keep fixed names.
+ * A sent or signed document keeps the name its envelope froze (`contractDocumentTitle`, lib/signing/envelope.ts).
+ */
+export const DEFAULT_AGREEMENT_NAME: string = BASE_TERMS.agreement
+
+/** The ONE title of a built-in agreement by type. `installName` = the company's word for its installation agreement. */
+export function agreementTitle(type: string | null | undefined, installName: string = DEFAULT_AGREEMENT_NAME): string {
+  return type === 'contingency' ? 'Insurance Contingency Agreement' : type === 'repair' ? 'Repair Agreement' : installName
+}
+
+/**
+ * The title of an online quote approval's signed record (certificate, filed copy, attachment name): "Signed agreement P-00012",
+ * or, when the company named its agreement, "<that name> P-00012".
+ */
+export function signedAgreementTitle(installName: string | null | undefined, number: string | null | undefined): string {
+  const base = installName && installName !== DEFAULT_AGREEMENT_NAME ? installName : 'Signed agreement'
+  return `${base}${number ? ` ${number}` : ''}`
+}
+
+/** Settings → Agreement name: where the name really shows, by how this company's customers sign (built-in agreement, quote approval, or its own forms). */
+export function agreementNameWhere(c: { builtIn: boolean; quoteApproval: boolean }): string {
+  if (c.builtIn) return 'It shows on the signing page, the signed PDF, emails, change orders and your job screens.'
+  if (c.quoteApproval) return 'It heads the PDF made when a customer approves a quote, and shows on proposal PDFs, change orders and your job screens. Forms you upload keep their own titles.'
+  return 'It shows on proposal PDFs. Forms you upload keep their own titles.'
+}
+
+/** Inside a sentence-case label ("Installation agreement ↗"): the default keeps its lower-case second word; a company's own name prints as typed. */
+export function agreementTitleInLabel(type: string | null | undefined, installName: string = DEFAULT_AGREEMENT_NAME): string {
+  if (type === 'repair') return 'Repair agreement'
+  return installName === DEFAULT_AGREEMENT_NAME ? 'Installation agreement' : installName
+}
 
 /** Insurance Contingency Agreement — Terms. */
 export const CONTINGENCY_TERMS: readonly string[] = [
