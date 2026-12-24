@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { CircleCheck, Navigation, OctagonX, Pause, Play, TriangleAlert } from 'lucide-react'
+import { crewBtn, crewCard, crewCurrent } from '@/components/crew/ui'
 import { formatDateWeekday } from '@/lib/format'
 import { directionsHref } from '@/lib/route-order'
 import { MY_DAY_TOKEN_PREFIX, SKIP_REASONS, SKIP_REASON_LABELS, type SkipReason, type StepResultOption } from '@/lib/service-plans'
@@ -84,7 +86,7 @@ const UNDO_MS = 6000
 const RECHECK_MS = 5 * 60_000
 
 
-const btn = 'inline-flex min-h-[48px] items-center justify-center rounded-lg px-4 text-base font-semibold'
+const btn = crewBtn
 
 /**
  * Field UI for one crew's day: big targets, dark text on a light ground (readable in sun), one visit per card in stop
@@ -689,7 +691,7 @@ export default function CrewDayList({
     const list = p ? drawings[p.jobId] : undefined
     if (!p || !list?.length) return null
     return (
-      <div className="mt-3 rounded-lg border-2 border-[#2c2c2a] bg-white px-3 py-2" data-testid="crew-drawings">
+      <div className="mt-3 rounded-ui border border-surface-line bg-white px-3 py-2" data-testid="crew-drawings">
         <p className="text-base font-bold">Drawings</p>
         <ul className="mt-1 flex flex-col gap-1">
           {list.map((d) => (
@@ -719,7 +721,7 @@ export default function CrewDayList({
     return (
       <div className="mt-3 flex flex-col gap-2">
         {v?.accessNotes ? (
-          <p className="whitespace-pre-wrap break-words rounded-lg border-2 border-[#2c2c2a] bg-[#fff4cc] px-3 py-2 text-base">
+          <p className="whitespace-pre-wrap break-words rounded-ui border border-amber-600 bg-[#fff4cc] px-3 py-2 text-base">
             <span className="font-bold">Gate / access: </span>
             {v.accessNotes}
           </p>
@@ -794,13 +796,13 @@ export default function CrewDayList({
     const sheet = p ? runSheets[p.jobId] : undefined
     const m = mode?.id === s.id ? mode.kind : null
     return (
-      <li key={s.id} ref={(el) => { stopRefs.current[s.id] = el }} className="look-card crew-stop rounded-xl border-2 border-[#2c2c2a] bg-white p-4" data-testid={p ? 'project-stop' : 'visit-stop'} data-stop={s.id}>
+      <li key={s.id} ref={(el) => { stopRefs.current[s.id] = el }} className={`${crewCard} ${crewCurrent} crew-stop !p-4`} data-testid={p ? 'project-stop' : 'visit-stop'} data-stop={s.id}>
         <p className="text-base font-semibold uppercase tracking-wide">
           {`Stop ${s.position ?? ''}`}
           {p ? ` · ${p.tradeLabel}${p.dayCount ? ` · day ${p.dayNumber} of ${p.dayCount}` : ''}` : ''}
         </p>
         {p?.lot ? <p className="text-xl font-bold break-words">{p.lot}</p> : null}
-        <p className="text-lg font-bold break-words">{s.address ?? 'No address on file'}</p>
+        <p className="text-lg font-bold break-words">{s.address?.replace(/ (\d{5})/, '\u00a0$1') ?? 'No address on file'}</p>
         {v ? <p className="text-base">{v.planName}</p> : null}
         {v?.emergency ? <EmergencyBadge className="mt-1 text-base" /> : null}
         {v?.arrive ? <p className="text-base font-bold" data-testid="visit-arrive">{`Arrive ${v.arrive}`}</p> : null}
@@ -808,6 +810,7 @@ export default function CrewDayList({
         <div className="mt-3 grid grid-cols-2 gap-2">
           {(p ?? v) && (s.address || ((p ?? v)!.lat != null && (p ?? v)!.lng != null)) ? (
             <a href={directionsHref([(p ?? v)!]) ?? '#'} target="_blank" rel="noopener noreferrer" className={`${btn} ${onTheWay && v && !told[v.id] ? '' : 'col-span-2'} border-2 border-[#2c2c2a] bg-white`}>
+              <Navigation aria-hidden className="h-5 w-5" />
               Directions
             </a>
           ) : null}
@@ -829,14 +832,16 @@ export default function CrewDayList({
         ) : null}
         {!on && !inGroup ? (
           <button type="button" data-testid="start-job" className={`${btn} look-btn-primary mt-3 min-h-[64px] w-full bg-green-800 text-2xl font-extrabold text-white`} onClick={() => void startJob([s.id])}>
+            <Play aria-hidden className="h-7 w-7 fill-current" />
             Start job
           </button>
         ) : null}
         {on ? (
           <>
             {since && now > 0 ? (
-              <p className="mt-3 rounded-lg bg-[#e8f3ea] px-3 py-2 text-lg font-bold" data-testid="job-timer" role="status">
-                {`${onBreakAt(s.id) ? 'Paused' : 'Started'} ${clockTime(since, clock.state?.timeZone ?? 'UTC')} · ${durationText(now - Date.parse(since))}`}
+              <p className="mt-3 rounded-ui bg-[#e8f3ea] px-3 py-2 text-lg font-bold" data-testid="job-timer" role="status">
+                {/* A clock left running reads in words, never "1056h". */}
+                {`${onBreakAt(s.id) ? 'Paused' : 'Started'} ${clockTime(since, clock.state?.timeZone ?? 'UTC')} · ${now - Date.parse(since) < 24 * 3600_000 ? durationText(now - Date.parse(since)) : 'more than a day ago'}`}
               </p>
             ) : null}
             {sheet ? <CrewRunSheetBox sheet={sheet} part="scope" scopeOpen /> : null}
@@ -845,6 +850,7 @@ export default function CrewDayList({
             {p && lotItems[p.jobId] ? <LotAddItems token={token} stopId={p.id} items={lotItems[p.jobId]} renderedAt={renderedAt} viewerId={viewerId} /> : null}
             {m === 'finish' ? finishPanel(s.id) : m ? null : (
               <button type="button" data-testid="finish-job" className={`${btn} look-btn-primary mt-3 min-h-[64px] w-full bg-[#2c2c2a] text-2xl font-extrabold text-white`} onClick={() => setMode({ id: s.id, kind: 'finish' })}>
+                <CircleCheck aria-hidden className="h-7 w-7" />
                 Finish job
               </button>
             )}
@@ -852,15 +858,17 @@ export default function CrewDayList({
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  className={`${btn} border-2 border-[#2c2c2a] bg-white`}
+                  className={`${btn} !gap-1.5 !px-2 border-2 border-[#2c2c2a] bg-white`}
                   onClick={() => {
                     const ids = people.filter((x) => x.open && (x.open.workOrderId === s.id || x.open.workOrderIds?.includes(s.id))).map((x) => x.userId)
                     if (ids.length) void clock.tap(onBreakAt(s.id) ? 'break_end' : 'break_start', { userIds: ids })
                   }}
                 >
+                  {onBreakAt(s.id) ? <Play aria-hidden className="h-5 w-5" /> : <Pause aria-hidden className="h-5 w-5" />}
                   {onBreakAt(s.id) ? 'Back from pause' : 'Pause'}
                 </button>
-                <button type="button" className={`${btn} border-2 border-red-800 bg-white text-red-800`} onClick={() => setMode({ id: s.id, kind: 'cant' })}>
+                <button type="button" className={`${btn} !gap-1.5 !px-2 whitespace-nowrap border-2 border-red-800 bg-white text-red-800`} onClick={() => setMode({ id: s.id, kind: 'cant' })}>
+                  <OctagonX aria-hidden className="h-5 w-5" />
                   Can’t finish
                 </button>
               </div>
@@ -874,9 +882,10 @@ export default function CrewDayList({
         {!m && skipping?.id !== s.id ? (
           <button
             type="button"
-            className="mt-3 min-h-[48px] w-full text-base font-semibold underline"
+            className="mt-2 inline-flex min-h-[52px] w-full items-center justify-center gap-2 text-base font-semibold underline"
             onClick={() => (v ? setSkipping({ id: v.id, reason: '', notes: '' }) : setMode({ id: s.id, kind: 'problem' }))}
           >
+            <TriangleAlert aria-hidden className="h-5 w-5" />
             Skip / Problem
           </button>
         ) : null}
@@ -919,7 +928,7 @@ export default function CrewDayList({
                     {v.money && v.money.dueCents > 0 && panel?.id !== v.id ? (
                       <div className="grid grid-cols-1 gap-2">
                         {v.money.canPayOnline ? (
-                          <button type="button" className={`${btn} bg-[#2c2c2a] text-white`} disabled={busy !== null} onClick={() => void payLink(v, 'text')}>
+                          <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white`} disabled={busy !== null} onClick={() => void payLink(v, 'text')}>
                             Text pay link
                           </button>
                         ) : null}
@@ -1080,13 +1089,13 @@ export default function CrewDayList({
 
   return (
     <main className={`crew-skin min-h-dvh px-4 pb-10 pt-5 text-[#2c2c2a] ${lookVars ? 'bg-theme-page' : 'bg-[#f7f6f2]'}`} data-look={lookVars ? 'themed' : undefined} style={lookVars ? (lookVars as React.CSSProperties) : undefined}>
-      <div className="mx-auto flex max-w-md flex-col gap-4">
+      <div className="mx-auto flex max-w-md flex-col gap-4 md:max-w-xl">
         <header className="look-header">
           <div className="flex items-start justify-between gap-2">
             <p className="text-base font-semibold">{companyName}</p>
             {flow.length > 0 ? (
               <details className="relative" data-testid="crew-more">
-                <summary className="inline-flex min-h-[48px] cursor-pointer list-none items-center rounded-lg border-2 border-[#2c2c2a] bg-white px-4 text-base font-semibold">More</summary>
+                <summary className="inline-flex min-h-[48px] cursor-pointer list-none items-center rounded-ui border-2 border-[#2c2c2a] bg-white px-4 text-base font-semibold">More</summary>
                 <div className="absolute right-0 z-10 mt-1 w-56 rounded-lg border-2 border-[#2c2c2a] bg-white p-1 shadow-lg">
                   <a href={`/api/crew/day/${token}/sheet`} target="_blank" rel="noopener noreferrer" className="flex min-h-[48px] items-center rounded px-3 text-base font-semibold">
                     Print today’s sheet
@@ -1101,7 +1110,7 @@ export default function CrewDayList({
           <p className="text-base">{flow.length === 0 ? 'No stops today.' : stopsLeft === 0 ? 'All stops finished. Nice work.' : `${stopsLeft} of ${flow.length} stop${flow.length === 1 ? '' : 's'} left`}</p>
         </header>
         {officeNote ? (
-          <section aria-label="Note from the office" className="rounded-lg border-2 border-[#2c2c2a] bg-white p-3">
+          <section aria-label="Note from the office" className={crewCard}>
             <h2 className="text-base font-bold">Note from the office</h2>
             <p className="mt-1 whitespace-pre-wrap break-words text-base">{officeNote}</p>
           </section>
@@ -1112,7 +1121,7 @@ export default function CrewDayList({
           </p>
         ) : null}
         {offline ? (
-          <div role="status" className="flex flex-col gap-2 rounded-lg border-2 border-[#2c2c2a] bg-[#fff4cc] p-3 text-[#2c2c2a]" data-testid="crew-offline-note">
+          <div role="status" className="flex flex-col gap-2 rounded-ui border border-amber-600 bg-[#fff4cc] p-3 text-[#2c2c2a]" data-testid="crew-offline-note">
             <p className="text-base font-semibold">{offline}</p>
             {online ? (
               <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]`} onClick={() => window.location.reload()}>
@@ -1123,7 +1132,7 @@ export default function CrewDayList({
         ) : null}
         <CrewOutboxBanner token={token} viewerId={viewerId} photos={photoQ.byStop} onRetryPhotos={() => void photoQ.retry()} />
         {rolledNote ? (
-          <p role="status" className="rounded-lg border-2 border-[#2c2c2a] bg-white p-3 text-base font-semibold">
+          <p role="status" className={`${crewCard} text-base font-semibold`}>
             {rolledNote}
           </p>
         ) : null}
@@ -1147,15 +1156,16 @@ export default function CrewDayList({
         ) : null}
 
         {group.length > 1 ? (
-          <section aria-label="Lots side by side" className="flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-white p-3" data-testid="side-by-side">
+          <section aria-label="Lots side by side" className="flex flex-col gap-3" data-testid="side-by-side">
             <p className="text-lg font-bold">{`Side by side: ${group.map((g) => projectOf(g.id)?.lot ?? labelOf(g.id)).join(', ')}`}</p>
-            <p className="text-base">One clock for the lots, split evenly. Each lot keeps its own pallets, photos and Done.</p>
+            <p className="text-base">One clock, split evenly. Each lot has its own pallets, photos and Done.</p>
             <ul className="flex flex-col gap-3">{group.map((g) => nextCard(g, true))}</ul>
             {group.some((g) => !running.has(g.id)) && clockOn && startLocationNote(clock.state?.locateStarts, running.size > 0) ? (
               <p className="text-base font-semibold text-[#2c2c2a]" data-testid="start-location-note">{startLocationNote(clock.state?.locateStarts, running.size > 0)}</p>
             ) : null}
             {group.some((g) => !running.has(g.id)) && clockOn ? (
               <button type="button" data-testid="start-job" className={`${btn} look-btn-primary min-h-[64px] w-full bg-green-800 text-2xl font-extrabold text-white`} onClick={() => void startJob(group.map((g) => g.id))}>
+                <Play aria-hidden className="h-7 w-7 fill-current" />
                 {`Start job (${group.length} lots)`}
               </button>
             ) : null}
@@ -1166,8 +1176,8 @@ export default function CrewDayList({
 
         {upNext.length > 0 ? (
           // One line (the next stop + how many after it); the rest opens in place. No buttons: finish or skip the open stop first.
-          <details className="look-card rounded-xl border-2 border-[#c9c7c0] bg-white px-3" data-testid="up-next-list">
-            <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-2 text-base">
+          <details className={`${crewCard} !py-0`} data-testid="up-next-list">
+            <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-2 text-base">
               {(() => {
                 const s = upNext[0]
                 const p = projectOf(s.id)
@@ -1187,7 +1197,7 @@ export default function CrewDayList({
                 const p = projectOf(s.id)
                 const v = visitOf(s.id)
                 return (
-                  <li key={s.id} className="border-t border-[#e5e3dc] py-1" {...(i > 0 ? { 'data-testid': 'up-next' } : {})}>
+                  <li key={s.id} className="border-t border-surface-line py-1" {...(i > 0 ? { 'data-testid': 'up-next' } : {})}>
                     <p className="text-base font-semibold">{`Stop ${s.position ?? ''}${p?.lot ? ` · ${p.lot}` : p ? ` · ${p.tradeLabel}` : v ? ` · ${v.planName}` : ''}`}</p>
                     <p className="break-words text-base">{s.address ?? 'No address on file'}</p>
                     {v?.emergency || v?.arrive ? (
@@ -1211,7 +1221,7 @@ export default function CrewDayList({
                 const v = visitOf(s.id)
                 const p = projectOf(s.id)
                 return (
-                  <li key={s.id} className="look-card rounded-xl border-2 border-[#e5e3dc] bg-white px-3 py-2" data-testid="done-stop">
+                  <li key={s.id} className={`${crewCard} !py-2`} data-testid="done-stop">
                     {/* Name only (2026-12-22, Nathan): a finished stop shows no address, lot, notes, photos or codes; the server sends none. */}
                     <p className="text-base font-semibold">
                       {`✓ Stop ${s.position ?? ''} · ${p ? p.tradeLabel : v?.planName ?? ''} — `}
@@ -1258,7 +1268,7 @@ export default function CrewDayList({
         ) : null}
 
         {tomorrow ? (
-          <p data-testid="crew-tomorrow" className="look-card rounded-lg border border-[#c9c7c0] bg-white px-4 py-3 text-base font-semibold text-[#2c2c2a]">
+          <p data-testid="crew-tomorrow" className={`${crewCard} text-base font-semibold`}>
             {tomorrow}
           </p>
         ) : null}

@@ -87,7 +87,7 @@ export default function LotAddItems({ token, stopId, items, renderedAt = '', vie
       {mine.length > 0 ? (
         <ul className="mt-2 flex flex-col gap-2">
           {mine.map((l) => (
-            <li key={l.id} className="rounded-lg border-2 border-[#2c2c2a] bg-white p-3" data-testid="crew-lot-line">
+            <li key={l.id} className="rounded-ui border border-surface-line bg-white p-3" data-testid="crew-lot-line">
               <p className="break-words text-base font-bold">{l.description}</p>
               <p className="text-base">{`${l.qty}${units(l.unit)}`}</p>
               {l.note ? <p className="break-words text-base">{`Note: ${l.note}`}</p> : null}
@@ -177,7 +177,7 @@ export default function LotAddItems({ token, stopId, items, renderedAt = '', vie
           </button>
         </div>
       ) : (
-        <button type="button" className={`${solid} mt-2 w-full`} onClick={() => setOpen(true)} data-testid="lot-add-item">
+        <button type="button" className={`${outline} mt-2 w-full`} onClick={() => setOpen(true)} data-testid="lot-add-item">
           + Add item
         </button>
       )}

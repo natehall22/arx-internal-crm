@@ -14,7 +14,7 @@ export default function CrewRunSheetBox({ sheet, part = 'both', scopeOpen = fals
   return (
     <div className="crew-print mt-3 flex flex-col gap-2 text-[#2c2c2a]" data-testid="crew-run-sheet">
       {part !== 'scope' && sheet.headsUp.length > 0 ? (
-        <section aria-label="Read before you start" className="crew-panel rounded-ui border-2 border-[#2c2c2a] bg-[#fff4cc] p-3" data-testid="crew-heads-up">
+        <section aria-label="Read before you start" className="crew-panel rounded-ui border border-amber-600 bg-[#fff4cc] p-3" data-testid="crew-heads-up">
           <h3 className="text-lg font-bold">Read before you start</h3>
           <ul className="mt-1 flex flex-col gap-2">
             {sheet.headsUp.map((h, i) => (
@@ -27,7 +27,7 @@ export default function CrewRunSheetBox({ sheet, part = 'both', scopeOpen = fals
         </section>
       ) : null}
       {part !== 'read' && count > 0 ? (
-        <section aria-label="Scope" className="crew-panel rounded-ui border-2 border-[#2c2c2a] bg-white">
+        <section aria-label="Scope" className="crew-panel rounded-ui border border-surface-line bg-white">
           <button type="button" aria-expanded={open} className="look-btn-secondary flex min-h-[52px] w-full items-center justify-between rounded-ui px-3 text-left text-lg font-bold" onClick={() => setOpen((o) => !o)}>
             <span>{`Scope (${count})`}</span>
             <span aria-hidden>{open ? 'Hide' : 'Show'}</span>
@@ -38,7 +38,7 @@ export default function CrewRunSheetBox({ sheet, part = 'both', scopeOpen = fals
             {sheet.scope.length > 0 ? (
               <ul className="mt-2 flex flex-col gap-1">
                 {sheet.scope.map((l, i) => (
-                  <li key={i} className="flex items-baseline justify-between gap-3 border-b border-[#2c2c2a]/30 py-1 text-base">
+                  <li key={i} className="flex items-baseline justify-between gap-3 border-b border-surface-line py-1 text-base">
                     <span className="min-w-0 break-words">{l.name}</span>
                     <span className="shrink-0 font-bold">{l.count}</span>
                   </li>

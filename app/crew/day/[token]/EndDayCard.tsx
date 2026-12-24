@@ -2,9 +2,12 @@
 
 import { useState } from 'react'
 
+import { Moon } from 'lucide-react'
+
+import { crewBtn, crewCard } from '@/components/crew/ui'
 import { truckLeftText } from '@/lib/crew-flow'
 
-const btn = 'inline-flex min-h-[52px] items-center justify-center rounded-lg px-4 text-lg font-semibold'
+const btn = crewBtn
 
 /**
  * End day, always at the bottom of the crew page. A job still running asks first ("Lot X still open — finish or leave for tomorrow?"),
@@ -36,8 +39,10 @@ export default function EndDayCard({
 }) {
   const [step, setStep] = useState<'idle' | 'ask' | 'confirm'>('idle')
   const left = palletsUsed != null ? truckLeftText(palletsLoaded, palletsUsed) : null
+  // No day to end (no clock on this page): the header already counts the stops, so only pallets or hours are worth a line, unboxed.
+  if (!onEndDay && !ended && palletsUsed == null && !hoursText) return null
   return (
-    <section aria-label="End day" className="look-card flex flex-col gap-2 rounded-xl border-2 border-[#2c2c2a] bg-white p-3 text-[#2c2c2a]" data-testid="end-day">
+    <section aria-label="End day" className={`flex flex-col gap-2 text-[#2c2c2a] ${onEndDay || ended ? crewCard : ''}`} data-testid="end-day">
       {/* One slim bar (owner 2026-12-22): the summary on one line, then End day. */}
       <p className="text-base" data-testid="end-day-summary">
         {[`${stopsDone} of ${stopsTotal} stop${stopsTotal === 1 ? '' : 's'} done`, palletsUsed != null ? `Pallets used ${palletsUsed}${palletsLoaded != null ? ` of ${palletsLoaded} loaded · ${left}` : ''}` : null, hoursText].filter(Boolean).join(' · ')}
@@ -45,7 +50,7 @@ export default function EndDayCard({
       {ended ? <p className="text-base font-bold">Day ended. Nice work.</p> : null}
       {!ended && onEndDay ? (
         step === 'ask' && openStopLabel ? (
-          <div className="flex flex-col gap-2 border-t-2 border-[#e5e3dc] pt-3" role="alertdialog" aria-label="Job still open">
+          <div className="flex flex-col gap-2 border-t border-surface-line pt-3" role="alertdialog" aria-label="Job still open">
             <p className="text-base font-bold">{`${openStopLabel} still open — finish or leave for tomorrow?`}</p>
             <button type="button" className={`${btn} look-btn-primary bg-green-800 text-white`} onClick={() => { setStep('idle'); onFinishOpen() }}>
               Finish it now
@@ -55,7 +60,7 @@ export default function EndDayCard({
             </button>
           </div>
         ) : step === 'confirm' ? (
-          <div className="flex flex-col gap-2 border-t-2 border-[#e5e3dc] pt-3" role="alertdialog" aria-label="End the day?">
+          <div className="flex flex-col gap-2 border-t border-surface-line pt-3" role="alertdialog" aria-label="End the day?">
             <p className="text-base font-bold">End the day for everyone on the clock?</p>
             <button type="button" className={`${btn} bg-red-700 text-white`} onClick={() => { setStep('idle'); void onEndDay() }}>
               Yes — end day
@@ -66,6 +71,7 @@ export default function EndDayCard({
           </div>
         ) : (
           <button type="button" className={`${btn} w-full bg-[#2c2c2a] text-white`} onClick={() => setStep(openStopLabel ? 'ask' : 'confirm')}>
+            <Moon aria-hidden className="h-5 w-5" />
             End day
           </button>
         )

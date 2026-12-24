@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 
+import { crewCard } from '@/components/crew/ui'
 import { durationText } from '@/lib/crew-flow'
 
 import { ClockNotices } from './ClockPanel'
@@ -13,8 +14,8 @@ const outline = `${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]`
 // The crew day flow's day card (crew phone page): same sun-readable field style as the rest of the crew page.
 /** A day clock can't honestly run past a day (forgotten clocks are stopped on read, `autoCloseForgotten`): never show 1000 h. */
 const MAX_SHOWN_MS = 24 * 3600_000
-const flowCard = 'look-card flex flex-col gap-2 rounded-xl border-2 border-[#2c2c2a] bg-white p-3 text-[#2c2c2a]' // ui-ok: crew field UI, matches the crew stop cards
-const flowNote = 'rounded-lg bg-[#fff4cc] px-3 py-2 text-base font-semibold' // ui-ok: crew field UI, same as the late reminder below
+const flowCard = `${crewCard} flex flex-col gap-2`
+const flowNote = 'rounded-ui bg-[#fff4cc] px-3 py-2 text-base font-semibold' // ui-ok: crew field UI, same as the late reminder below
 const flowStart = 'look-btn-primary inline-flex min-h-[64px] w-full items-center justify-center rounded-xl bg-green-800 px-4 text-2xl font-extrabold text-white disabled:bg-gray-200 disabled:text-ink' // ui-ok: crew field UI, the green Start day
 
 /** Re-render every half minute so the running time moves. */
@@ -37,7 +38,7 @@ export function runningTime(startedAt: string, now: number): string {
 export function ReadOnlyDayStatus({ person, tz, title = 'My day', clock }: { person: ClockPerson; tz: string; title?: string; clock?: Clock }) {
   const sh = person.shift
   return (
-    <section aria-label={title} className="flex flex-col gap-2 rounded-xl border-2 border-[#2c2c2a] bg-white p-4 text-[#2c2c2a]">
+    <section aria-label={title} className={`${crewCard} flex flex-col gap-2 !p-4`}>
       <h2 className="text-lg font-bold">{title}</h2>
       {clock ? <ClockNotices clock={clock} /> : null}
       <p className="text-base font-semibold">
@@ -221,13 +222,13 @@ export function DayClockCard({
   }
 
   return (
-    <section aria-label={title} data-day-not-started={started ? undefined : true} className="flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-white p-4 text-[#2c2c2a]">
+    <section aria-label={title} data-day-not-started={started ? undefined : true} className={`${crewCard} flex flex-col gap-3 !p-4`}>
       <h2 className="text-lg font-bold">{title}</h2>
       <ClockNotices clock={clock} compact={compactNotices} only={compactNotices ? 'alerts' : undefined} />
 
       {late ? (
-        <p role="status" className="rounded-lg bg-[#fff4cc] px-3 py-2 text-base font-semibold">
-          {`Still on the clock since ${clockTime(earliest!, tz)}. Done for the day? Tap End day. (It stops on its own soon, and you’ll be asked what time you finished.)`}
+        <p role="status" className="rounded-ui bg-[#fff4cc] px-3 py-2 text-base font-semibold">
+          {`Still on the clock since ${clockTime(earliest!, tz)}. Done? Tap End day.`}
         </p>
       ) : null}
 

@@ -2,11 +2,12 @@
 
 import { useRef, useState, type ReactNode } from 'react'
 
+import { crewBtn, crewInput } from '@/components/crew/ui'
 import { MAX_PALLETS_NOTE } from '@/lib/lot-pallets'
 import { RESULT_TONE_CLASS, type StepResultOption } from '@/lib/service-plans'
 
-const btn = 'inline-flex min-h-[52px] items-center justify-center rounded-lg px-4 text-lg font-semibold'
-const input = 'min-h-[52px] w-full rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-lg text-[#2c2c2a]'
+const btn = crewBtn
+const input = crewInput
 
 export type FinishInput = { used: string; note: string; result?: string }
 
@@ -54,7 +55,7 @@ export default function FinishSheet({
     if (!ok) setErr(null)
   }
   return (
-    <div className="crew-panel mt-3 flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-[#f1efe8] p-3 text-[#2c2c2a]" role="group" aria-label="Finish job" data-testid="finish-sheet">
+    <div className="crew-panel mt-3 flex flex-col gap-3 rounded-card border border-surface-line bg-[#f1efe8] p-3 text-[#2c2c2a]" role="group" aria-label="Finish job" data-testid="finish-sheet">
       <p className="text-lg font-bold">Finish job</p>
       {pallets ? (
         <div className="flex flex-col gap-2" data-testid="pallets-used">

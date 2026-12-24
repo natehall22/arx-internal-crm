@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from 'react'
 
+import { crewCard } from '@/components/crew/ui'
 import { queueCrewPhotos } from '@/lib/crew-photo-queue'
 
 import { beforeYouRoll } from '@/lib/equipment'
@@ -50,7 +51,7 @@ export default function BeforeYouRollCard({ token, fleet, loadItems, timeZone, c
   if (readyAt || (roll.rig.length === 0 && canCheck)) {
     // Ready (or no rig to check): one line; problems still show, one line each.
     return (
-      <section aria-label="Before you roll" className="flex flex-col gap-1 rounded-xl border-2 border-[#2c2c2a] bg-white px-3 py-2 text-[#2c2c2a]" data-testid="fleet-card">
+      <section aria-label="Before you roll" className={`${crewCard} flex flex-col gap-1 !py-2`} data-testid="fleet-card">
         <div className="flex flex-wrap items-center justify-between gap-x-2">
           <p className="text-base font-bold" data-testid="fleet-ready">{readyAt ? `✓ Ready · ${timeIn(readyAt, timeZone)}` : roll.summary || 'Your gear'}</p>
           {roll.reportable.length > 0 ? wrongLink : null}

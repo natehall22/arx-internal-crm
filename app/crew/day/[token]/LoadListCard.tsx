@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from 'react'
 
+import { crewCard, crewInput } from '@/components/crew/ui'
 import { useTimeClockQueue } from '@/lib/time-clock-queue'
 import { quantityText, type LoadItem } from '@/lib/truck-sheet'
 
-const input = 'min-h-[52px] w-full rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-lg text-[#2c2c2a]'
+const input = crewInput
 
 /**
  * "Load list for today": what the day's stops need on the truck (scope counts totalled by item + unit, lib/crew-flow.ts loadList), and
@@ -36,8 +37,8 @@ export default function LoadListCard({ token, items, loaded, showPallets }: { to
   }
 
   return (
-    <section aria-label="Load list for today" className="look-card crew-panel rounded-xl border-2 border-[#2c2c2a] bg-white px-3 py-1 text-[#2c2c2a]" data-testid="load-list">
-      <button type="button" aria-expanded={open} className="flex min-h-[48px] w-full items-center justify-between gap-2 text-left text-base font-bold" onClick={() => setOpen((o) => !o)}>
+    <section aria-label="Load list for today" className={`${crewCard} crew-panel !py-1`} data-testid="load-list">
+      <button type="button" aria-expanded={open} className="flex min-h-[52px] w-full items-center justify-between gap-2 text-left text-base font-bold" onClick={() => setOpen((o) => !o)}>
         <span>{`Load: ${items.length} item${items.length === 1 ? '' : 's'}${showPallets && loaded.ready && shown != null ? ` · ${shown} pallets loaded` : ''}`}</span>
         <span aria-hidden>{open ? 'Hide' : '›'}</span>
       </button>
@@ -46,7 +47,7 @@ export default function LoadListCard({ token, items, loaded, showPallets }: { to
           {items.length > 0 ? (
             <ul className="mt-1 flex flex-col gap-1">
               {items.map((i) => (
-                <li key={`${i.name}|${i.unit}`} className="flex items-baseline justify-between gap-3 border-b border-[#2c2c2a]/30 py-1 text-base">
+                <li key={`${i.name}|${i.unit}`} className="flex items-baseline justify-between gap-3 border-b border-surface-line py-1 text-base">
                   <span className="min-w-0 break-words">{i.name}</span>
                   <span className="shrink-0 font-bold">{quantityText(i)}</span>
                 </li>
