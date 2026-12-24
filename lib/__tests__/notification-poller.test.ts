@@ -82,16 +82,31 @@ it('backs off 1, 2, then 5 minutes while requests fail, and returns to a minute 
   }
 })
 
-it('retries at once when the tab is focused or shown while failing', async () => {
-  const t = setup([{ status: 500 }, { status: 500 }])
+it('keeps polling after a quick hide and return', async () => {
+  const t = setup()
   await run(100)
-  t.handlers.focus()
-  await run(0)
-  expect(t.calls).toHaveLength(2)
   t.show('hidden')
+  await run(1000)
   t.show('visible')
-  await run(0)
+  await run(MIN_GAP_MS)
+  expect(t.calls).toHaveLength(2)
+  await run(POLL_MS)
   expect(t.calls).toHaveLength(3)
+})
+
+it.each([
+  ['server errors', 500, 2],
+  ['401s', 401, 4],
+])('repeated focus while failing (%s) asks at most every few seconds', async (_name, status, most) => {
+  const t = setup(Array.from({ length: 50 }, () => ({ status })))
+  await run(100)
+  await run(MIN_GAP_MS)
+  const before = t.calls.length
+  for (let i = 0; i < 20; i++) {
+    t.handlers.focus()
+    await run(i === 19 ? 499 : 500) // 20 focuses in just under 10 seconds
+  }
+  expect(t.calls.length - before).toBe(most)
 })
 
 it('renews an expired token and retries', async () => {
@@ -122,6 +137,23 @@ it('a request that never answers does not stop the polling', async () => {
   await run(100)
   await run(TIMEOUT_MS + POLL_MS)
   expect(fetcher).toHaveBeenCalledTimes(2)
+})
+
+it('a response body that stalls does not stop the polling', async () => {
+  const doc = { visibilityState: 'visible' as const, addEventListener: () => undefined, removeEventListener: () => undefined }
+  const fetcher = jest.fn(async () => ({ status: 200, ok: true, json: () => new Promise(() => undefined) }) as unknown as Response)
+  new NotificationPoller(doc as any, doc as any, fetcher as any).subscribe(() => undefined)
+  await run(100)
+  await run(TIMEOUT_MS + POLL_MS)
+  expect(fetcher).toHaveBeenCalledTimes(2)
+})
+
+it('says when the list could not be read, and a retry clears it', async () => {
+  const t = setup([{ status: 500 }, { status: 200, body: { notifications: [], unread_count: 0 } }])
+  await t.poller.loadList()
+  expect(t.last()).toMatchObject({ listFailed: true, listLoaded: false })
+  await t.poller.loadList()
+  expect(t.last()).toMatchObject({ listFailed: false, listLoaded: true })
 })
 
 // Pages with no sign-in must never start the poller: the popups sit inside SessionOnly, and no public page draws the bell.

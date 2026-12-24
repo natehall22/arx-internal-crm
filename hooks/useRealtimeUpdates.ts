@@ -45,7 +45,7 @@ interface InspectionResult {
 
 type State = PollState<AppointmentPrompt, InspectionResult>
 
-const EMPTY: State = { notifications: [], listLoaded: false, unreadCount: 0, appointmentPrompts: [], inspectionResults: [] }
+const EMPTY: State = { notifications: [], listLoaded: false, listFailed: false, unreadCount: 0, appointmentPrompts: [], inspectionResults: [] }
 
 let poller: NotificationPoller<AppointmentPrompt, InspectionResult> | null = null
 
@@ -84,8 +84,8 @@ export function useRealtimeUpdates() {
 }
 
 export function useNotifications() {
-  const { notifications, listLoaded, unreadCount, refresh, loadList: load } = useRealtimeUpdates()
-  return { notifications, listLoaded, unreadCount, refresh, loadList: load }
+  const { notifications, listLoaded, listFailed, unreadCount, refresh, loadList: load } = useRealtimeUpdates()
+  return { notifications, listLoaded, listFailed, unreadCount, refresh, loadList: load }
 }
 
 export function useAppointmentPrompts() {

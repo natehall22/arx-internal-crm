@@ -21,6 +21,8 @@ export interface PollState<Prompt, Result> {
   notifications: Notification[]
   /** false until the list has been read once, so the bell does not say "none" before it knows. */
   listLoaded: boolean
+  /** The last read of the list failed: the bell offers a retry. */
+  listFailed: boolean
   unreadCount: number
   appointmentPrompts: Prompt[]
   inspectionResults: Result[]
@@ -31,7 +33,7 @@ type Win = Pick<Window, 'addEventListener' | 'removeEventListener'>
 
 export class NotificationPoller<Prompt = unknown, Result = unknown> {
   private listeners = new Set<(s: PollState<Prompt, Result>) => void>()
-  private state: PollState<Prompt, Result> = { notifications: [], listLoaded: false, unreadCount: 0, appointmentPrompts: [], inspectionResults: [] }
+  private state: PollState<Prompt, Result> = { notifications: [], listLoaded: false, listFailed: false, unreadCount: 0, appointmentPrompts: [], inspectionResults: [] }
   private timer: ReturnType<typeof setTimeout> | null = null
   private inFlight = false
   private again = false
@@ -64,8 +66,9 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
     if (this.listeners.size === 0) return
     if (this.hidden()) return this.clear()
     const since = this.lastAt === null ? Infinity : Date.now() - this.lastAt
-    // While requests are failing, coming back to the tab retries at once.
-    if (this.failures > 0 || since >= MIN_GAP_MS) void this.poll()
+    if (since >= MIN_GAP_MS) void this.poll()
+    // Too soon: still make sure one is coming. Hiding the tab cleared the timer, and a failing poll waits minutes.
+    else if (!this.inFlight && (!this.timer || this.failures > 0)) this.schedule(MIN_GAP_MS - since)
   }
 
   /** After the person did something (answered a prompt, marked read): poll now. */
@@ -78,17 +81,18 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
   /** The bell's 10 newest, read when it is opened. */
   loadList = async (): Promise<void> => {
     if (this.listeners.size === 0) return
+    this.update({ listFailed: false })
     try {
-      const res = await this.request('/api/notifications?limit=10', { cache: 'no-store' })
-      if (!res.ok) return
-      const data = await res.json()
+      const { data } = await this.request('/api/notifications?limit=10', { cache: 'no-store' })
+      if (!data) throw new Error('list not read')
       this.update({ notifications: data.notifications || [], unreadCount: data.unread_count || 0, listLoaded: true })
     } catch {
-      /* keep what is shown */
+      this.update({ listFailed: true })
     }
   }
 
-  private async request(url: string, init: RequestInit): Promise<Response> {
+  /** One request, body included, given up on after TIMEOUT_MS. `data` is null unless the answer was a readable success. */
+  private async request(url: string, init: RequestInit): Promise<{ status: number; ok: boolean; data: any }> {
     const abort = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<never>((_, reject) => {
@@ -97,8 +101,12 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
         reject(new Error(`no answer from ${url}`))
       }, TIMEOUT_MS)
     })
+    const answer = async () => {
+      const res = await this.fetcher(url, { ...init, signal: abort.signal })
+      return { status: res.status, ok: res.ok, data: res.ok ? await res.json().catch(() => null) : null }
+    }
     try {
-      return await Promise.race([this.fetcher(url, { ...init, signal: abort.signal }), late])
+      return await Promise.race([answer(), late])
     } finally {
       clearTimeout(timer)
     }
@@ -137,8 +145,8 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
         // A 401 can also be a passing lookup or refresh failure, so it is never final: it backs off like any other error.
         if (renewed.ok) res = await this.request('/api/notifications/poll', { cache: 'no-store' })
       }
-      if (!res.ok) throw new Error(`poll ${res.status}`)
-      const data = await res.json()
+      const { data } = res
+      if (!data) throw new Error(`poll ${res.status}`)
       // A key the server left out (its read failed) keeps the last value.
       const next: Partial<PollState<Prompt, Result>> = {}
       if (typeof data.unread_count === 'number') next.unreadCount = data.unread_count
