@@ -64,16 +64,19 @@ export function computeApptStats(windowRows: readonly ApptRow[], w: TickerWindow
   return { thisWeek, lastWeek, done, donePrev, lost, lostPrev, needsFeedback: feedback ? feedback.count : null, needsFeedbackCapped: !!feedback?.capped }
 }
 
-/** `visit` = the company's word for it ("Estimate visit" / "Inspection"). `stats` null = could not load: dashes, never zeros. */
-export function appointmentTiles(stats: ApptStats | null, visit: string, base = '/appointments'): StatTile[] {
-  const vs = 'vs last week'
+/**
+ * `visit` = the company's word for it ("Estimate visit" / "Inspection"). `stats` null = could not load: dashes, never zeros.
+ * Needs feedback comes first: it is the one that asks for work. The tiles filter the list they sit on; "last week" is a line
+ * of words, left out when `narrowed` (the numbers are then about the searched rows only).
+ */
+export function appointmentTiles(stats: ApptStats | null, visit: string, narrowed = false): StatTile[] {
   const n = (v: number | undefined) => (stats ? v ?? null : null)
-  const lower = visit.toLowerCase()
+  const before = (v: number | undefined) => (narrowed ? 'with your filters' : stats && v !== undefined ? `${v.toLocaleString('en-US')} last week` : undefined)
   return [
-    { key: 'week', label: `${visit}s this week`, value: n(stats?.thisWeek), compare: { current: n(stats?.thisWeek), previous: stats?.lastWeek, vs }, href: `${base}?view=week` },
-    { key: 'feedback', label: 'Needs feedback', value: stats && stats.needsFeedback !== null ? `${stats.needsFeedback.toLocaleString('en-US')}${stats.needsFeedbackCapped ? '+' : ''}` : null, hint: `past ${lower}s with no outcome`, tone: stats && (stats.needsFeedback ?? 0) > 0 ? 'warn' : undefined, href: `${base}?view=needs_feedback` },
-    { key: 'done', label: 'Done this week', value: n(stats?.done), compare: { current: n(stats?.done), previous: stats?.donePrev, vs }, href: `${base}?view=done` },
-    { key: 'lost', label: 'No-shows & cancelled', value: n(stats?.lost), hint: 'this week', compare: { current: n(stats?.lost), previous: stats?.lostPrev, vs, lowerIsBetter: true }, href: `${base}?view=lost` },
+    { key: 'feedback', label: 'Needs feedback', value: stats && stats.needsFeedback !== null ? `${stats.needsFeedback.toLocaleString('en-US')}${stats.needsFeedbackCapped ? '+' : ''}` : null, hint: narrowed ? 'with your filters' : 'no outcome logged', tone: stats && (stats.needsFeedback ?? 0) > 0 ? 'warn' : undefined },
+    { key: 'week', label: `${visit}s this week`, shortLabel: 'This week', value: n(stats?.thisWeek), hint: before(stats?.lastWeek) },
+    { key: 'done', label: 'Done this week', value: n(stats?.done), hint: before(stats?.donePrev) },
+    { key: 'lost', label: 'No-shows & cancelled', shortLabel: 'No-shows', value: n(stats?.lost), hint: before(stats?.lostPrev) },
   ]
 }
 

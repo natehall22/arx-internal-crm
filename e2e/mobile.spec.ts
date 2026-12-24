@@ -1983,15 +1983,17 @@ const SCREENS: Screen[] = [
     } }] },
   { name: 'list-appointments', path: '/dev-harness/appointments', ready: 'text=Ashley Gaines >> visible=true',
     states: [{ name: 'ticker-and-one-picker', run: async (p) => {
-      // Four tiles with the visit word, the change vs last week, and ONE control that says "Upcoming" (the saved-view picker; no second "When" dropdown).
+      // Four filter tiles with the visit word, needs feedback first, and ONE control that says "Upcoming" (the saved-view picker; no second "When" dropdown).
       await p.waitForSelector('text=Needs feedback >> visible=true')
-      const labels = await p.locator('section[aria-label$="at a glance"] a').allInnerTexts()
-      if (labels.length !== 4) throw new Error(`appointments ticker should have 4 tiles, found ${labels.length}`)
+      const tiles = p.getByTestId('filter-tiles').locator('button')
+      if (await tiles.count() !== 4) throw new Error(`appointments ticker should have 4 tiles, found ${await tiles.count()}`)
+      if (!(await tiles.first().innerText()).includes('Needs feedback')) throw new Error('needs feedback is the first tile')
       const upcoming = await p.locator('select').evaluateAll((els) => els.filter((e) => (e as HTMLSelectElement).selectedOptions[0]?.textContent?.trim() === 'Upcoming').length)
       if (upcoming !== 1) throw new Error(`expected ONE control showing Upcoming, found ${upcoming}`)
-      const hrefs = await p.locator('section[aria-label$="at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
-      if (!hrefs.every((h) => h && h.startsWith('/appointments?view='))) throw new Error(`tiles must open a list view: ${hrefs.join(' ')}`)
-    } }, { name: 'this-week-view', run: async (p) => { await pickView(p, 'Appointments this week'); await p.waitForSelector('text=Bill Cox >> visible=true'); if (await p.getByText('Dana Whitfield').locator('visible=true').count()) throw new Error('last week leaked into the this-week view') } },{ name: 'needs-feedback', run: async (p) => { await pickView(p, 'Needs feedback'); await p.waitForSelector('text=Bill Cox >> visible=true') } }, { name: 'reassign', run: async (p) => { await p.getByRole('button', { name: 'Reassign' }).first().click(); await p.waitForSelector('text=Reassign appointment') } }] },
+      // A tile filters this list, it does not leave the page.
+      await tiles.first().click()
+      await p.getByRole('link', { name: 'Log outcome' }).locator('visible=true').first().waitFor()
+    } }, { name: 'this-week-view', run: async (p) => { await pickView(p, 'Appointments this week'); await p.waitForSelector('text=Bill Cox >> visible=true'); if (await p.getByText('Dana Whitfield').locator('visible=true').count()) throw new Error('last week leaked into the this-week view') } },{ name: 'needs-feedback', run: async (p) => { await pickView(p, 'Needs feedback'); await p.waitForSelector('text=Bill Cox >> visible=true') } }, { name: 'reassign', run: async (p) => { await p.getByRole('button', { name: /^More for / }).locator('visible=true').first().click(); await p.getByRole('button', { name: 'Reassign' }).click(); await p.waitForSelector('text=Reassign appointment') } }] },
   { name: 'list-opportunities', path: '/dev-harness/opportunities', ready: 'text=Bill Cox >> visible=true',
     // A deal opens in the side panel with Overview and Notes; the list stays.
     states: [{ name: 'deal-panel', run: async (p) => {

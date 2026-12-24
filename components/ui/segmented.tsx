@@ -11,7 +11,7 @@ export function Segmented<T extends string>({ label, value, items, onChange, cla
     <div role="group" aria-label={label} className={cn('inline-flex max-w-full gap-1 rounded-ui border border-surface-line bg-inset p-1', className)}>
       {items.map((i) =>
         i.href ? (
-          <Link key={i.value} href={i.href} className={cls(false)}>{i.label}</Link>
+          <Link key={i.value} href={i.href} aria-current={i.value === value ? 'page' : undefined} className={cls(i.value === value)}>{i.label}</Link>
         ) : (
           <button key={i.value} type="button" aria-pressed={i.value === value} onClick={() => onChange(i.value)} className={cls(i.value === value)}>{i.label}</button>
         )

@@ -3,17 +3,24 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { MoreHorizontal, Phone } from 'lucide-react'
 import type { ColumnDef } from '@tanstack/react-table'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { DataTable, type TableFilter, type TableView } from '@/components/ui/data-table'
+import { DataTable, type TableApi, type TableFilter, type TableView } from '@/components/ui/data-table'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Select } from '@/components/ui/field'
 import { toast } from '@/components/ui/toast'
-import { formatDateTime } from '@/lib/format'
-import { StatTiles } from '@/components/ui/stat-tiles'
-import { NO_FEEDBACK_TYPES, appointmentTiles, inSoFar, inWeek, outcomeOf, type ApptStats } from '@/lib/appointment-tiles'
+import { LoadFailed } from '@/components/ui/empty-state'
+import { MoreMenu, type MoreMenuItem } from '@/components/ui/more-menu'
+import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
+import { ACTION_COLORS } from '@/lib/action-colors'
+import { APPT_LIST_CAP, NO_FEEDBACK_TYPES, appointmentTiles, computeApptStats, inSoFar, inWeek, outcomeOf, type ApptStats } from '@/lib/appointment-tiles'
+import { CALENDAR_BUSINESS_TZ } from '@/lib/calendar-business-tz'
+import { formatDateTime, formatDateWeekday, formatTime, telHref } from '@/lib/format'
+import { stripCountry } from '@/lib/places-address'
+import { addDaysYmd, ymdInZone } from '@/lib/service-plans'
 import type { TickerWindows } from '@/lib/ticker-windows'
 
 interface Appointment {
@@ -44,12 +51,23 @@ function stageOf(a: Appointment, now = Date.now()): 'upcoming' | 'needs_feedback
   return 'past'
 }
 
+/** "Today · Thu, Dec 24", on the company's calendar. */
+function dayOf(a: Appointment): string {
+  const day = ymdInZone(new Date(a.scheduled_for), CALENDAR_BUSINESS_TZ)
+  const today = ymdInZone(new Date(), CALENDAR_BUSINESS_TZ)
+  const near = day === today ? 'Today · ' : day === addDaysYmd(today, 1) ? 'Tomorrow · ' : day === addDaysYmd(today, -1) ? 'Yesterday · ' : ''
+  return `${near}${day.slice(0, 4) === today.slice(0, 4) ? formatDateWeekday(a.scheduled_for) : formatDateWeekday(a.scheduled_for) + `, ${day.slice(0, 4)}`}`
+}
+const GROUP = { column: 'when', of: dayOf }
+const NO_STAGE = { stage: '', span: '', sofar: '', outcome: '' }
+const TILE_FILTER: Record<string, Partial<typeof NO_STAGE>> = { feedback: { stage: 'needs_feedback' }, week: { span: 'week' }, done: { sofar: 'yes', outcome: 'done' }, lost: { sofar: 'yes', outcome: 'lost' } }
+
 const SOON_FIRST = [{ id: 'when', desc: false }]
 const LATEST_FIRST = [{ id: 'when', desc: true }]
 // The built-in views (the one picker) carry the time rule; the hidden filters below are what they set. No second "Upcoming" dropdown.
 const BASE_FILTERS: TableFilter<Appointment>[] = [
   { key: 'stage', label: 'When', hidden: true, options: [{ value: 'upcoming', label: 'Upcoming' }, { value: 'needs_feedback', label: 'Needs feedback' }, { value: 'past', label: 'Past' }], accessor: (a) => stageOf(a) },
-  { key: 'status', label: 'Status', options: ['scheduled', 'completed', 'cancelled', 'no_show'].map((v) => ({ value: v, label: v.replace(/_/g, ' ') })), accessor: (a) => a.status },
+  { key: 'status', label: 'Status', more: true, options: ['scheduled', 'completed', 'cancelled', 'no_show'].map((v) => ({ value: v, label: v.replace(/_/g, ' ') })), accessor: (a) => a.status },
 ]
 const BASE_VIEWS: TableView[] = [
   { id: 'sys:upcoming', name: 'Upcoming', state: { sorting: SOON_FIRST, search: '', filters: { stage: 'upcoming' } } },
@@ -81,7 +99,7 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [users, setUsers] = useState<User[]>([])
   const [canReassign, setCanReassign] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
   const [reassignModal, setReassignModal] = useState<Appointment | null>(null)
   const [newCloserId, setNewCloserId] = useState('')
   const [reassigning, setReassigning] = useState(false)
@@ -89,6 +107,7 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
   const [stats, setStats] = useState<ApptStats | null>(null)
   const [windows, setWindows] = useState<TickerWindows | null>(null)
   const [statsDone, setStatsDone] = useState(false)
+  const [cut, setCut] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -100,14 +119,18 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
         return
       }
       if (responses.some((r) => !r.ok)) throw new Error('Failed to load appointments')
+      setFailed(false)
       const parts = await Promise.all(responses.map((r) => r.json()))
       const byId = new Map<string, Appointment>()
       for (const part of parts) for (const a of (part.appointments || []) as Appointment[]) byId.set(a.id, a)
       setAppointments(Array.from(byId.values()))
+      // The needs-feedback slice is the only one that can be cut off and still matter to a count.
+      setCut((parts[1].appointments || []).length >= APPT_LIST_CAP)
       setUsers(parts[0].users || [])
       setCanReassign(!!parts[0].canReassign)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load appointments')
+      console.error('appointments: load failed', err)
+      setFailed(true)
     } finally {
       setLoading(false)
     }
@@ -125,7 +148,20 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
   const pieces = useMemo(() => weekPieces(windows, visitWord), [windows, visitWord])
   const filters = useMemo(() => [...BASE_FILTERS, ...pieces.filters], [pieces])
   const systemViews = useMemo(() => [...BASE_VIEWS.slice(0, 1), ...pieces.views.slice(0, 1), ...BASE_VIEWS.slice(1), ...pieces.views.slice(1)], [pieces])
-  const tiles = useMemo(() => appointmentTiles(stats, visitWord), [stats, visitWord])
+  // As the page opens: the server's exact counts. Under a search or a filter: the same rules over the rows that match.
+  const tiles = (api: TableApi<Appointment>): StatTile[] => {
+    const narrowed = !!(api.search || api.chosen.status)
+    let shown = stats
+    if (narrowed && windows) {
+      const rows = api.matching(NO_STAGE)
+      const count = rows.filter((a) => stageOf(a) === 'needs_feedback').length
+      shown = computeApptStats(rows, windows, { count, capped: cut })
+    }
+    return appointmentTiles(failed ? null : shown, visitWord, narrowed).map((t) => {
+      const patch = { ...NO_STAGE, ...TILE_FILTER[t.key!] }
+      return { ...t, keepHint: t.key === 'feedback' && !narrowed, selected: windows || t.key === 'feedback' ? api.selected(patch) : false, onClick: () => { if (windows || t.key === 'feedback') api.pick(patch) } }
+    })
+  }
   const waitForWeek = view === 'sys:week' || view === 'sys:done_week' || view === 'sys:lost_week'
 
   const handleReassign = async () => {
@@ -156,73 +192,97 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
   }
 
   const columns = useMemo<ColumnDef<Appointment, any>[]>(
-    () => [
-      {
-        id: 'customer',
-        header: 'Customer',
-        accessorFn: (a) => `${a.leads?.homeowner_name ?? ''} ${a.address_text ?? ''}`,
-        cell: (c) => {
-          const a = c.row.original
-          return (
-            <span>
-              <span className="font-semibold">{a.leads?.homeowner_name || 'Unknown customer'}</span>
-              {a.address_text ? <span className="block max-w-xs truncate text-ui-sm text-ink-muted">{a.address_text}</span> : null}
-              {a.feedback ? (
-                <span className="block text-ui-sm text-ink-muted">
-                  {OUTCOME_LABEL[a.feedback.outcome] ?? a.feedback.outcome}
-                  {a.feedback.setter_feedback || a.feedback.notes ? ` — ${a.feedback.setter_feedback || a.feedback.notes}` : ''}
-                </span>
-              ) : null}
-            </span>
-          )
+    () => {
+      const said = (a: Appointment) => {
+        if (!a.feedback) return null
+        const words = a.feedback.setter_feedback || a.feedback.notes
+        return <span className="block text-ui-sm font-normal text-ink">{OUTCOME_LABEL[a.feedback.outcome] ?? a.feedback.outcome}{words ? ` — ${words}` : ''}</span>
+      }
+      const state = (a: Appointment) => {
+        const value = stageOf(a) === 'needs_feedback' ? 'Needs feedback' : a.status.replace(/_/g, ' ')
+        return <Badge tone={value === 'Needs feedback' ? 'warning' : value === 'completed' ? 'success' : value === 'no show' ? 'danger' : 'info'} className="whitespace-nowrap capitalize">{value}</Badge>
+      }
+      return [
+        {
+          id: 'customer',
+          header: 'Customer',
+          accessorFn: (a) => `${a.leads?.homeowner_name ?? ''} ${a.address_text ?? ''} ${a.leads?.phone ?? ''}`,
+          cell: (c) => {
+            const a = c.row.original
+            return (
+              <span className="block min-w-[16rem]">
+                <span className="font-semibold">{a.leads?.homeowner_name || 'Unknown customer'}</span>
+                {a.address_text ? <span className="block text-ui-sm font-normal text-ink">{stripCountry(a.address_text)}</span> : null}
+                {said(a)}
+              </span>
+            )
+          },
+          meta: { mobile: 'title', mobileCell: (a: Appointment) => a.leads?.homeowner_name || 'Unknown customer' },
         },
-        meta: { mobile: 'title' },
-      },
-      { id: 'when', header: 'When', accessorFn: (a) => a.scheduled_for, cell: (c) => formatDateTime(c.getValue()) },
-      {
-        id: 'state',
-        header: 'Status',
-        accessorFn: (a) => (stageOf(a) === 'needs_feedback' ? 'Needs feedback' : a.status.replace(/_/g, ' ')),
-        cell: (c) => <Badge tone={c.getValue() === 'Needs feedback' ? 'warning' : c.getValue() === 'completed' ? 'success' : c.getValue() === 'no show' ? 'danger' : 'info'} className="capitalize">{c.getValue()}</Badge>,
-      },
-      { id: 'closer', header: 'Closer', accessorFn: (a) => a.closer?.full_name ?? 'Unassigned' },
-      { id: 'setter', header: 'Set by', accessorFn: (a) => a.setter?.full_name ?? 'N/A', meta: { mobile: 'hide' } },
-      { id: 'duration', header: 'Length', accessorFn: (a) => a.duration_minutes, cell: (c) => `${c.getValue()} min`, meta: { mobile: 'hide' } },
-    ],
+        { id: 'address', header: 'Address', enableSorting: false, accessorFn: () => '', cell: () => null, meta: { mobile: 'line', desktop: 'hidden', mobileCell: (a: Appointment) => <span className="block whitespace-normal">{stripCountry(a.address_text ?? '')}{said(a)}</span> } },
+        { id: 'when', header: 'When', accessorFn: (a) => a.scheduled_for, cell: (c) => <span className="whitespace-nowrap">{formatDateTime(c.getValue())}</span>, meta: { mobile: 'pill', mobileCell: (a: Appointment) => <span className="whitespace-nowrap font-semibold">{formatTime(a.scheduled_for)}</span> } },
+        { id: 'state', header: 'Status', accessorFn: (a) => (stageOf(a) === 'needs_feedback' ? 'Needs feedback' : a.status.replace(/_/g, ' ')), cell: (c) => state(c.row.original), meta: { mobile: 'pill' } },
+        { id: 'closer', header: 'Closer', accessorFn: (a) => a.closer?.full_name ?? 'Unassigned', cell: (c) => <span className="whitespace-nowrap">{c.getValue() as string}</span>, meta: { mobile: 'pill', mobileCell: (a: Appointment) => <span className="whitespace-nowrap">{a.closer?.full_name?.split(' ')[0] ?? 'Unassigned'}</span> } },
+        { id: 'setter', header: 'Set by', accessorFn: (a) => a.setter?.full_name ?? '—', cell: (c) => <span className="whitespace-nowrap">{c.getValue() as string}</span>, meta: { mobile: 'hide', desktop: 'wide' } },
+        { id: 'duration', header: 'Length', accessorFn: (a) => a.duration_minutes, cell: (c) => <span className="whitespace-nowrap">{`${c.getValue()} min`}</span>, meta: { mobile: 'hide', desktop: 'wide' } },
+      ]
+    },
     []
   )
 
   const hrefFor = (a: Appointment) => (a.opportunity_id ? `/opportunities/${a.opportunity_id}` : a.lead_id ? `/leads/${a.lead_id}` : undefined)
 
+  // One button: log the outcome when it is owed, otherwise call. The rest is in More.
+  const actions = (a: Appointment) => {
+    const owed = stageOf(a) === 'needs_feedback'
+    const tel = telHref(a.leads?.phone)
+    const who = a.leads?.homeowner_name || 'customer'
+    const more: MoreMenuItem[] = []
+    if (owed && tel) more.push({ key: 'call', label: 'Call', href: tel })
+    if (a.status === 'scheduled') {
+      if (canReassign) more.push({ key: 'reassign', label: 'Reassign', onSelect: () => { setReassignModal(a); setNewCloserId(a.closer_user_id) } })
+      more.push({ key: 'reschedule', label: 'Reschedule', href: `/appointments?reschedule=${a.id}` })
+    }
+    return (
+      <div className="flex items-center justify-end gap-1">
+        {owed ? (
+          <Button asChild variant="secondary" className="max-sm:px-3"><Link href={`/appointments/feedback?id=${a.id}`}>Log outcome</Link></Button>
+        ) : tel ? (
+          <Button asChild variant="secondary" className={`max-sm:min-w-tap max-sm:px-0 ${ACTION_COLORS.call}`}>
+            <a href={tel} aria-label={`Call ${who}`}><Phone aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /><span className="max-sm:hidden">Call</span></a>
+          </Button>
+        ) : null}
+        {more.length > 0 ? <MoreMenu icon={<MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />} label={`More for ${who}`} items={more} /> : <span aria-hidden="true" className="inline-block min-w-tap" />}
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-3">
-      {error ? <p role="alert" className="text-ui-base text-danger">{error}</p> : null}
-      <section aria-label={`${visitWord}s at a glance`}><StatTiles tiles={tiles} /></section>
+      {failed ? (
+        <LoadFailed what={`${visitWord.toLowerCase()}s`} onRetry={() => { setLoading(true); void load() }} />
+      ) : (
       <DataTable
-        // The list never waits for the tiles. Only a tile that opens a WEEK view needs the company's week first (that view does not exist before it).
+        // The list never waits for the tiles. Only a view that needs the company's week waits for it (that view does not exist before it).
         key={`${view ?? ''}:${waitForWeek ? (statsDone ? 'ready' : 'wait') : 'x'}`}
         columns={columns}
         data={appointments}
         loading={loading || (waitForWeek && !statsDone)}
         tableKey="appointments"
+        above={(api) => (api.blank ? null : <section aria-label={`${visitWord}s at a glance`}><StatTiles tiles={tiles(api)} /></section>)}
+        group={GROUP}
+        noun={[visitWord.toLowerCase(), `${visitWord.toLowerCase()}s`]}
         getRowId={(a) => a.id}
         getRowHref={(a) => hrefFor(a) ?? '#'}
-        searchPlaceholder="Search customer, address or closer"
+        searchPlaceholder="Name, address or closer"
         filters={filters}
         systemViews={systemViews}
         defaultViewId={view && systemViews.some((v) => v.id === view) ? view : 'sys:upcoming'}
         initialSorting={SOON_FIRST}
-        rowActions={(a) => (
-          <div className="flex flex-wrap justify-end gap-1">
-            {stageOf(a) === 'needs_feedback' && !NO_FEEDBACK_TYPES.has(String(a.appointment_type)) ? <Button asChild size="sm"><Link href={`/appointments/feedback?id=${a.id}`}>Give feedback</Link></Button> : null}
-            {canReassign && a.status === 'scheduled' ? (
-              <Button variant="ghost" size="sm" onClick={() => { setReassignModal(a); setNewCloserId(a.closer_user_id) }}>Reassign</Button>
-            ) : null}
-            {a.status === 'scheduled' ? <Button asChild variant="ghost" size="sm"><Link href={`/appointments?reschedule=${a.id}`}>Reschedule</Link></Button> : null}
-          </div>
-        )}
-        empty={{ title: 'No appointments here', body: 'Try another view.' }}
+        rowActions={actions}
+        empty={{ title: `No ${visitWord.toLowerCase()}s here`, body: 'Try another view or clear the search.' }}
       />
+      )}
 
       <Dialog open={!!reassignModal} onOpenChange={(o) => { if (!o) { setReassignModal(null); setNewCloserId('') } }}>
         <DialogContent title="Reassign appointment" description={`Move the appointment with ${reassignModal?.leads?.homeowner_name || 'this customer'} to a different rep.`}>

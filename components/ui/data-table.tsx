@@ -35,8 +35,8 @@ export type DataTableColumnMeta = {
   mobile?: 'title' | 'line' | 'pill' | 'end' | 'hide'
   /** What the phone row draws in this column's slot, when it is not the computer cell. */
   mobileCell?: (row: any) => React.ReactNode
-  /** 'wide' = a column only a wide screen has room for (hidden under 1400px). */
-  desktop?: 'wide'
+  /** 'wide' = a column only a wide screen has room for (hidden under 1400px). 'hidden' = a phone-only column. */
+  desktop?: 'wide' | 'hidden'
   /** Label shown beside the value on the card (defaults to the column header). */
   mobileLabel?: string
 }
@@ -212,6 +212,8 @@ type Props<T> = {
   above?: (api: TableApi<T>) => React.ReactNode
   /** Rows the tiles may count beyond the ones listed (a list narrowed to one tile still counts the others). Searched by the same rule. */
   universe?: T[]
+  /** Headings over runs of rows ("Today", "Fri, Dec 25"), while the list is sorted by `column`. */
+  group?: { column: string; of: (row: T) => string }
   /** How many rows the list shows now (the page's header line says it, so the filter row does not say it again). */
   onShown?: (n: number) => void
   /** What the rows are, for the phone sheet's "Show 12 leads". */
@@ -227,7 +229,7 @@ export const ROW_LINK_TR = 'relative cursor-pointer text-ink focus-within:bg-sur
 export const ROW_LINK_A = 'font-semibold text-ink underline-offset-2 hover:underline after:absolute after:inset-0 after:content-[\'\'] focus-visible:outline-none'
 export const ROW_LINK_TD = '[&_a:not([data-row-link])]:relative [&_a:not([data-row-link])]:z-10 [&_button]:relative [&_button]:z-10 [&_input]:relative [&_input]:z-10 [&_select]:relative [&_select]:z-10 [&_textarea]:relative [&_textarea]:z-10 [&_label]:relative [&_label]:z-10 [&_[role=button]]:relative [&_[role=button]]:z-10'
 
-export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, onRowOpen, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, rowFix, initialFilters, onStateChange, keepFilterKeys, stickyHeader, above, universe, onShown, noun = ['result', 'results'] }: Props<T>) {
+export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, onRowOpen, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, rowFix, initialFilters, onStateChange, keepFilterKeys, stickyHeader, above, universe, onShown, group, noun = ['result', 'results'] }: Props<T>) {
   const [sorting, setSorting] = React.useState<SortingState>(initialSorting)
   const [search, setSearch] = React.useState(initialSearch)
   const [chosen, setChosen] = React.useState<Record<string, string>>(initialFilters ?? {})
@@ -422,6 +424,11 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
   const narrow = useNarrow()
   const rows = server ? allRows : windowOf(allRows, limit, rowFix ? (r) => rowFix(r.original) : undefined)
   const left = allRows.length - rows.length
+  const headingAt = (i: number) => {
+    if (!group || sorting[0]?.id !== group.column) return null
+    const now = group.of(rows[i].original)
+    return i === 0 || group.of(rows[i - 1].original) !== now ? now : null
+  }
   const meta = (c: { columnDef: ColumnDef<T, any> }) => (c.columnDef.meta ?? {}) as DataTableColumnMeta
   const headers = table.getHeaderGroups()[0]?.headers ?? []
   const titleHeader = headers.find((h) => meta(h.column).mobile === 'title') ?? headers[0]
@@ -527,7 +534,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
                     const m = meta(h.column)
                     const sorted = h.column.getIsSorted()
                     return (
-                      <th key={h.id} scope="col" aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined} className={cn('whitespace-nowrap px-3 py-1 text-left text-ui-sm font-semibold first:pl-4', m.align === 'right' && 'text-right', m.desktop === 'wide' && wide, !h.column.getCanSort() && 'py-3')}>
+                      <th key={h.id} scope="col" aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined} className={cn('whitespace-nowrap px-3 py-1 text-left text-ui-sm font-semibold first:pl-4', m.align === 'right' && 'text-right', m.desktop === 'wide' && wide, m.desktop === 'hidden' && 'hidden', !h.column.getCanSort() && 'py-3')}>
                         {h.column.getCanSort() ? (
                           <button type="button" onClick={h.column.getToggleSortingHandler()} className="inline-flex min-h-tap items-center gap-1 font-semibold">
                             {flexRender(h.column.columnDef.header, h.getContext())}
@@ -543,19 +550,22 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id} data-fix={rowFix?.(row.original)} className={cn('border-t border-surface-line first:border-t-0 hover:bg-inset', getRowHref && ROW_LINK_TR)}>
+                {rows.map((row, at) => (
+                  <React.Fragment key={row.id}>
+                  {headingAt(at) ? <tr className="border-t border-surface-line bg-inset first:border-t-0"><th scope="colgroup" colSpan={headers.length + (rowActions ? 1 : 0)} className="px-3 py-2 pl-4 text-left text-ui-sm font-semibold">{headingAt(at)}</th></tr> : null}
+                  <tr data-fix={rowFix?.(row.original)} className={cn('border-t border-surface-line first:border-t-0 hover:bg-inset', getRowHref && ROW_LINK_TR)}>
                     {row.getVisibleCells().map((cell, i) => {
                       const m = meta(cell.column)
                       const content = flexRender(cell.column.columnDef.cell, cell.getContext())
                       return (
-                        <td key={cell.id} className={cn('px-3 py-2.5 align-middle first:pl-4', m.align === 'right' && 'text-right tabular-nums', m.desktop === 'wide' && wide, getRowHref && ROW_LINK_TD)}>
+                        <td key={cell.id} className={cn('px-3 py-2.5 align-middle first:pl-4', m.align === 'right' && 'text-right tabular-nums', m.desktop === 'wide' && wide, m.desktop === 'hidden' && 'hidden', getRowHref && ROW_LINK_TD)}>
                           {i === 0 && getRowHref ? <Link href={getRowHref(row.original)} onClick={onRowOpen ? openInPanel(() => onRowOpen(row.original)) : undefined} data-row-link className={ROW_LINK_A}>{content}</Link> : content}
                         </td>
                       )
                     })}
                     {rowActions ? <td className={cn('w-px whitespace-nowrap px-3 py-1.5 text-right align-middle', getRowHref && ROW_LINK_TD)}>{rowActions(row.original)}</td> : null}
                   </tr>
+                  </React.Fragment>
                 ))}
               </tbody>
             </table>
@@ -563,7 +573,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
 
           {/* Phone: one card of divided rows */}
           {long && narrow === false ? null : <ul className="look-card divide-y divide-surface-line overflow-hidden rounded-card border border-surface-line bg-surface shadow-card sm:hidden">
-            {rows.map((row) => {
+            {rows.map((row, at) => {
               const cells = row.getVisibleCells()
               const titleId = titleHeader?.column.id ?? cells[0].column.id
               const body = compact ? (
@@ -591,12 +601,15 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
                 </span>
               )
               return (
-                <li key={row.id} data-fix={rowFix?.(row.original)} className={cn('flex', compact ? 'items-center' : 'flex-col')}>
+                <React.Fragment key={row.id}>
+                {headingAt(at) ? <li className="bg-inset px-3 py-2 text-ui-sm font-semibold text-ink">{headingAt(at)}</li> : null}
+                <li data-fix={rowFix?.(row.original)} className={cn('flex', compact ? 'items-center' : 'flex-col')}>
                   {getRowHref ? (
                     <Link href={getRowHref(row.original)} onClick={onRowOpen ? openInPanel(() => onRowOpen(row.original)) : undefined} data-row-link className="block min-h-tap min-w-0 flex-1 px-3 py-3 text-ink focus-visible:bg-inset focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">{body}</Link>
                   ) : <div className="min-w-0 flex-1 px-3 py-3">{body}</div>}
                   {rowActions ? <div className={cn('flex shrink-0 justify-end empty:hidden', compact ? 'pr-2' : 'px-3 pb-2')}>{rowActions(row.original)}</div> : null}
                 </li>
+                </React.Fragment>
               )
             })}
           </ul>}
