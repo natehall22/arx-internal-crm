@@ -176,10 +176,9 @@ export default function CustomersPageClient({ customers, categories = [], query,
     }
   }
 
-  // The server says which tiles this person gets (and whether a count is a floor, "N+", or could not load); the numbers are counted
+  // The server says which tiles this person gets (and whether the owing count is a floor, "N+", or could not load); the numbers are counted
   // here, from the rows on screen under the search and category.
   const countTiles = (api: TableApi<Customer>): StatTile[] => {
-    const capped = tiles.some((t) => typeof t.value === 'string' && t.value.endsWith('+'))
     const prospects: StatTile = { key: 'prospects', label: 'Prospects', value: 0, hint: 'not sold yet', href: customerViewPath('prospects') }
     const given = tiles.length ? [tiles[0], prospects, ...tiles.slice(1)] : []
     return given.map((t) => {
@@ -188,7 +187,7 @@ export default function CustomersPageClient({ customers, categories = [], query,
       return {
         ...t,
         money: false as const,
-        value: t.value === null ? null : capped || (typeof t.value === 'string' && t.value.endsWith('+')) ? `${n.toLocaleString('en-US')}+` : n,
+        value: t.value === null ? null : typeof t.value === 'string' && t.value.endsWith('+') ? `${n.toLocaleString('en-US')}+` : n,
         // Owing filters this list; Billing stays one tap away under the chip.
         href: t.key === 'owe' ? undefined : t.href,
         selected: api.selected(patch),
@@ -246,7 +245,7 @@ export default function CustomersPageClient({ customers, categories = [], query,
           getRowId={(c) => c.id}
           getRowHref={(c) => customerHref(c.id, customerFile)}
           rowActions={(c) => <CallButton value={c.phone} name={c.name} />}
-          searchPlaceholder="Name or address"
+          searchPlaceholder="Name, phone or address"
           filters={filters}
           systemViews={systemViews}
           defaultViewId={view ?? (query || !showLinkTools ? 'sys:everyone' : 'sys:customers')}

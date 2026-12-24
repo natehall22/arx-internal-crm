@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { phonePattern, phoneQuery } from '@/lib/phone-search'
+import { ilikeContains, postgrestQuoted } from '@/lib/postgrest-quote'
 import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { applyCategoryScope, categoryScopeOf, limitCol } from '@/lib/category-scope'
@@ -336,8 +338,10 @@ export async function GET(request: NextRequest) {
 
       // Search filter - use ilike for case-insensitive search
       if (search) {
+        const like = ilikeContains(search)
+        const digits = phoneQuery(search)
         q = q.or(
-          `homeowner_name.ilike.%${search}%,email.ilike.%${search}%,phone.ilike.%${search}%,address_text.ilike.%${search}%`
+          `homeowner_name.ilike.${like},email.ilike.${like},phone.ilike.${like},address_text.ilike.${like}${digits ? `,phone.imatch.${postgrestQuoted(phonePattern(digits))}` : ''}`
         )
       }
 

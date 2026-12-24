@@ -1330,12 +1330,12 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'customers': {
       // The page as app/customers draws it. ?n= that many made-up people (0 = none), ?look=pearl = the Pearl & Sage look.
       const people = searchParams?.n === undefined ? HARNESS_CUSTOMERS.map((c, i) => ({ ...c, owes_cents: i < 3 ? 120000 : undefined })) : harnessPeople(Number(searchParams.n))
-      return <PageShell width="list">{harnessLook(searchParams)}<CustomersPageClient customers={people} query="" tiles={customerTiles(people, { recurringOn: false, monthStartIso: '2026-10-01T00:00:00Z', owing: people.filter((c) => c.owes_cents).length, rowCap: null })} /></PageShell>
+      return <PageShell width="list">{harnessLook(searchParams)}<CustomersPageClient customers={people} query="" tiles={customerTiles(people, { recurringOn: false, monthStartIso: '2026-10-01T00:00:00Z', owing: people.filter((c) => c.owes_cents).length })} /></PageShell>
     }
     case 'customers-empty-lawn':
       return <div className="mx-auto max-w-7xl p-4"><CustomersPageClient customers={[]} query="" customerFile showLinkTools={false} /></div>
     case 'customers-recurring':
-      return <div className="mx-auto max-w-7xl p-4"><CustomersPageClient customers={HARNESS_CUSTOMERS.map((c) => ({ ...c, recurring: c.id === 'c1' }))} query="" showRecurring tiles={customerTiles(HARNESS_CUSTOMERS.map((c) => ({ ...c, bought: true, recurring: c.id === 'c1' })), { recurringOn: true, monthStartIso: '2026-10-01T00:00:00Z', owing: null, rowCap: null })} /></div>
+      return <div className="mx-auto max-w-7xl p-4"><CustomersPageClient customers={HARNESS_CUSTOMERS.map((c) => ({ ...c, recurring: c.id === 'c1' }))} query="" showRecurring tiles={customerTiles(HARNESS_CUSTOMERS.map((c) => ({ ...c, bought: true, recurring: c.id === 'c1' })), { recurringOn: true, monthStartIso: '2026-10-01T00:00:00Z', owing: null })} /></div>
     case 'proposals':
       return <>{harnessLook(searchParams)}<ProposalsPage /></>
     case 'proposal-builder':

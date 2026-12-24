@@ -22,6 +22,7 @@ import { FilterBar } from '@/components/ui/filter-bar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/cn'
+import { holdsPhone, phoneQuery } from '@/lib/phone-search'
 
 /** Per-column display hints (put on `column.meta`). */
 export type DataTableColumnMeta = {
@@ -243,7 +244,11 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
     state: { globalFilter: search },
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
-    globalFilterFn: 'includesString',
+    // The words as typed; a phone number also by its digits, however either side is punctuated.
+    globalFilterFn: (row, columnId, value) => {
+      const text = String(row.getValue(columnId) ?? '')
+      return text.toLowerCase().includes(String(value).toLowerCase()) || holdsPhone(text, phoneQuery(String(value)))
+    },
     manualFiltering: !!server,
   })
   const searchedRows = searchTable.getFilteredRowModel().rows

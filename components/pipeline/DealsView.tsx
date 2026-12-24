@@ -1,5 +1,6 @@
 'use client'
 
+import { holdsPhone, phoneQuery } from '@/lib/phone-search'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowRight, X } from 'lucide-react'
@@ -420,7 +421,7 @@ export default function DealsView() {
     const status = deferredFilters.status.trim().toLowerCase()
     const projectType = showProjectType ? deferredFilters.project_type.trim().toLowerCase() : ''
     return insideSalesItems.filter((item) => {
-      if (query && ![item.customerName, item.customerPhone, item.address_text, item.assignedToName, item.closerName].some((v) => String(v || '').toLowerCase().includes(query))) return false
+      if (query && ![item.customerName, item.customerPhone, item.address_text, item.assignedToName, item.closerName].some((v) => String(v || '').toLowerCase().includes(query)) && !holdsPhone(String(item.customerPhone || ''), phoneQuery(query))) return false
       if (status && String(item.status || '').toLowerCase() !== status) return false
       return !projectType || String(item.project_type || '').toLowerCase() === projectType
     })
@@ -568,7 +569,7 @@ export default function DealsView() {
             <FilterBar
               search={searchInput}
               onSearch={setSearchInput}
-              searchPlaceholder="Name, phone, address..."
+              searchPlaceholder="Name, phone or address"
               collapse={{ count: [filters.status, filters.inspection_outcome, showProjectType ? filters.project_type : ''].filter(Boolean).length, done: `Show ${filteredInsideSalesItems.length} ${filteredInsideSalesItems.length === 1 ? 'lead' : 'leads'}`, onClear: clearFilters, inline: false }}
             >
               <Select value={filters.status} onChange={(e) => setFilter('status', e.target.value)} aria-label="Status" className="w-full sm:w-auto">

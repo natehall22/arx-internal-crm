@@ -350,7 +350,7 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
         getRowId={(l) => l.id}
         getRowHref={(l) => (l.deal_only ? `/opportunities/${l.id}` : `/leads/${l.id}`)}
         rowActions={(l) => <CallButton value={l.phone} name={l.homeowner_name} />}
-        searchPlaceholder="Name or address"
+        searchPlaceholder="Name, phone or address"
         filters={filters}
         systemViews={systemViews}
         server={{ total, page: query.page, pageSize: ITEMS_PER_PAGE, onQuery: (q) => setQuery({ page: q.page, search: q.search, filters: q.filters }) }}
