@@ -489,7 +489,7 @@ export default async function ProjectDetailPage({
         )}
 
         {showPayrollAttribution && payrollAttribution && (
-          <div className="mb-6">
+          <div className="mb-6 scroll-mt-20" id="payroll-attribution-section">
             <PayrollAttributionEditor
               opportunityId={payrollAttribution.opportunity_id}
               initial={payrollAttribution}

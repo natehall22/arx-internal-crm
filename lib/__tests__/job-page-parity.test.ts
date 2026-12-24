@@ -10,7 +10,7 @@ const src = readFileSync(join(process.cwd(), 'app/ops/jobs/[id]/JobDetailClient.
 const CARDS = [
   'JobTradesCard', 'FinalPhotosCard', 'SupplierOrdersCard', 'MaterialsOrderCard', 'JobMaterialsCard', 'SoldScopeCard',
   'OperationsSnapshotCard', 'JobFileWorkspaceCard', 'JobPaymentsCard', 'JobInvoicesCard', 'JobWorkOrdersCard', 'ChangeOrdersSection',
-  'InsuranceCard', 'PayrollAttributionEditor', 'JobRunSheetRow', 'JobCustomerRow', 'JobSectionHeader', 'JobProgressNext', 'JobQuickLinks',
+  'InsuranceCard', 'PayrollAttributionEditor', 'JobRunSheetRow', 'JobCustomerRow', 'JobSection', 'JobProgressNext', 'JobQuickLinks',
   'SettledExternallyCard', 'JobReadyToPayBanner', 'CompleteJobModal',
 ]
 
@@ -36,6 +36,11 @@ describe('job page parity', () => {
 
   it('money and profit blocks keep their permission gates', () => {
     expect(src).toContain('canViewProfitability && canViewReportFinancials')
-    expect(src).toMatch(/\{canViewFinancialTab && \(/)
+    // Every money number and card sits behind job billing access (the "Balance owed" line it replaced did too).
+    expect(src).toContain('const unpaidForTabs = canViewJobBilling && paymentSummary ? unpaidContractCents : null')
+    expect(src).toMatch(/\{canViewJobBilling \? \(\s*<JobPaymentsCard/)
+    expect(src).toMatch(/\{canViewJobBilling && \(\s*<div[^>]*id="invoices-section"[^>]*>\s*<JobInvoicesCard/)
+    expect(src).toMatch(/\{canViewJobBilling \? \(\s*<PanelFact label="Balance owed"/)
+    expect(src.match(/<JobPaymentsCard|<JobInvoicesCard|label="Balance owed"/g)).toHaveLength(3)
   })
 })

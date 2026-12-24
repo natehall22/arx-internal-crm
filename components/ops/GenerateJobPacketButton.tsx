@@ -127,6 +127,7 @@ export default function GenerateJobPacketButton({ jobId }: GenerateJobPacketButt
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
           )}
+          <span className="sm:hidden">Make a new packet</span>
         </button>
       </div>
     )
@@ -136,10 +137,10 @@ export default function GenerateJobPacketButton({ jobId }: GenerateJobPacketButt
     <button
       onClick={() => handleGenerate(false)}
       disabled={generating}
-      className={`inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium rounded-md ${
+      className={`inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 text-sm font-medium rounded-md ${
         generating
           ? 'bg-gray-300 text-gray-700 cursor-not-allowed'
-          : 'bg-brand-700 text-white hover:bg-brand-800'
+          : 'border border-gray-300 bg-white text-gray-900 hover:bg-gray-50'
       }`}
     >
       {generating ? (

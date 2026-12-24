@@ -1,9 +1,9 @@
 'use client'
 
 /**
- * The one "Fix it" highlight (lib/needs-fix.ts, lib/needs-target.ts). With `?fix=` in the address it asks the server what is
- * still wrong, rings every matching `data-fix` element, scrolls to the asked one and focuses it; after each save it asks
- * again, and a spot whose rule now passes says "Fixed" and fades. It marks elements with its own attributes only (never
+ * The one "Fix it" highlight (lib/needs-fix.ts, lib/needs-target.ts). With `?fix=` in the address it opens and scrolls to the
+ * asked `data-fix` element as soon as it is on the page, asks the server what is still wrong, and only then rings the matching
+ * elements and focuses the asked one; after each save it asks again, and a spot whose rule now passes says "Fixed" and fades. It marks elements with its own attributes only (never
  * classes, so a re-render cannot wipe them). No page keeps a copy: a page only puts `data-fix` on the right element.
  */
 import { usePathname, useRouter } from 'next/navigation'
@@ -91,6 +91,11 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
     let moved = false
     let focused = false
     let stale = false
+    // After this the page has had time to finish drawing: stop re-scrolling to the spot.
+    let settled = false
+    // The check failed: the page still goes to the spot, once.
+    let gaveUp = false
+    let landed = false
     // Today (and this page's server data) must not show a fixed item from the router's cache.
     const refresh = () => {
       if (!stale) return
@@ -124,9 +129,11 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
       })
     }
     const go = () => {
-      if (moved || !state) return
+      if (moved) return
       const first = ask.asked.find((t) => state?.open.includes(t)) ?? ask.asked[0]
-      const all = targets(first, state, patient)
+      // Before the server answers, and while the exact record is still drawing, go to the card that holds it.
+      const exact = state ? targets(first, state, patient) : []
+      const all = exact.length ? exact : spots(first)
       if (!all[0]) return
       for (let p = all[0].parentElement; p; p = p.parentElement) if (p instanceof HTMLDetailsElement) p.open = true
       window.dispatchEvent(new CustomEvent(FIX_OPEN_EVENT, { detail: all[0] }))
@@ -134,7 +141,10 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
         const el = all.find(onScreen)
         if (!el || moved) return
         el.scrollIntoView({ block: 'start' })
-        if (!focused) {
+        landed = true
+        if (gaveUp) settled = true
+        // Focus belongs to a ringed spot only.
+        if (!focused && el.hasAttribute('data-fix-on')) {
           focused = true
           el.setAttribute('tabindex', '-1')
           el.focus({ preventScroll: true })
@@ -142,14 +152,23 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
       }, 80)
     }
 
+    const giveUp = () => {
+      gaveUp = true
+      if (landed) settled = true
+    }
+
     const check = async () => {
       let next: State
       try {
         const res = await window.fetch(ask.url, { cache: 'no-store' })
-        if (res.status >= 500) return void (stopped || setNote('Couldn’t check'))
-        if (!res.ok) return // not theirs: never "fixed"
+        if (!res.ok) {
+          giveUp()
+          // Not theirs (4xx) says nothing and is never "fixed".
+          return void (res.status >= 500 && !stopped && setNote('Couldn’t check'))
+        }
         next = (await res.json()) as State
       } catch {
+        giveUp()
         if (!stopped) setNote('Couldn’t check')
         return
       }
@@ -161,6 +180,7 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
         const asked = ask.asked.filter((t) => next.open.includes(t))
         if (asked.length === 0) {
           if (ask.job ? fixOutcome(ask.asked[0], next as JobFixState) === 'done' : ask.asked.some((t) => spots(t).length > 0)) setNote('Already done')
+          settled = true
           paint()
           return
         }
@@ -169,7 +189,7 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
         // Cards above the spot load after the page: settle on it a few times.
         go()
         for (const ms of [600, 1500]) later(() => { paint(); go() }, ms)
-        later(() => { patient = false; setNote(null); paint(); go() }, 3000)
+        later(() => { patient = false; setNote(null); paint(); go(); settled = true }, 3000)
         return
       }
       paint()
@@ -185,7 +205,12 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
     let painting = 0
     const watcher = new MutationObserver(() => {
       if (painting) return
-      painting = window.setTimeout(() => { painting = 0; if (!stopped) paint() }, 120)
+      painting = window.setTimeout(() => {
+        painting = 0
+        if (stopped) return
+        paint()
+        if (!settled) go()
+      }, 120)
     })
     watcher.observe(document.body, { childList: true, subtree: true })
 
@@ -202,6 +227,7 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
       return res
     }
     window.fetch = watching
+    go()
     void check()
 
     return () => {

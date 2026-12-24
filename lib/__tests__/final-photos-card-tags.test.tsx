@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import FinalPhotosCard from '@/components/ops/FinalPhotosCard'
 
 jest.mock('@/lib/supabase/client', () => ({ createClientBrowser: () => ({}) }))
@@ -15,6 +15,7 @@ it.each([
   [false, false],
 ])('no crews, roofWork %s: roof tags offered %s', async (roofWork, offered) => {
   render(<FinalPhotosCard jobId="j1" trades={[]} roofing roofWork={roofWork} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Add photos' }))
   await screen.findByText(/No final photos yet/)
   expect(screen.queryByRole('option', { name: 'Pipe Boots' }) !== null).toBe(offered)
 })
