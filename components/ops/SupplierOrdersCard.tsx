@@ -220,17 +220,17 @@ export default function SupplierOrdersCard({ jobId, onChanged, onState, onRoofWo
   const hasLines = view.cards.length > 0 || view.nonPo.length > 0 || view.unassigned.length > 0
 
   return (
-    <section className="text-[#2c2c2a]" aria-label="Supplier orders">
-      <h3 className="mb-2 text-base font-semibold">Supplier orders</h3>
+    <section className={!hasLines && view.cards.length === 0 ? 'flex flex-wrap items-center gap-x-3 gap-y-2 text-[#2c2c2a]' : 'text-[#2c2c2a]'} aria-label="Supplier orders">
+      <h3 className="mb-2 text-base font-semibold sm:text-lg max-sm:flex-1">Supplier orders</h3>
       {view.blockers.map((b) => (
-        <p key={b} className="mb-2 text-sm text-[#a32d2d]">{b}</p>
+        <p key={b} className="mb-2 text-sm text-[#a32d2d] max-sm:order-last max-sm:basis-full">{b}</p>
       ))}
       {view.warnings.map((w) => (
-        <p key={w} className="mb-2 text-sm text-[#7a4b00]">{w}</p>
+        <p key={w} className="mb-2 text-sm text-[#7a4b00] max-sm:order-last max-sm:basis-full">{w}</p>
       ))}
-      {!hasLines && <p className="mb-2 text-sm">Nothing is listed automatically for this job.</p>}
+      {!hasLines && <p className="mb-2 min-w-0 flex-1 basis-40 text-sm max-sm:order-last max-sm:flex-none max-sm:basis-full">Nothing is listed automatically for this job.</p>}
       {hasLines && view.rollup?.summary && <p className="mb-2 text-sm font-medium">{view.rollup.summary}</p>}
-      <ul className="m-0 flex list-none flex-col gap-3 p-0">
+      <ul className="m-0 flex list-none flex-col gap-3 p-0 empty:hidden">
         {view.cards.map((c) => {
           const shown = supplierDisplayState(c)
           const chip = shown === 'received' ? 'bg-emerald-100 text-emerald-900' : shown === 'sent' ? 'bg-blue-100 text-blue-900' : shown === 'draft' ? 'bg-gray-100 text-[#2c2c2a]' : 'bg-amber-100 text-amber-900'
@@ -309,7 +309,7 @@ export default function SupplierOrdersCard({ jobId, onChanged, onState, onRoofWo
         })}
       </ul>
       {view.canSend && !view.jobCancelled && (
-        <button type="button" className={`${btn} mt-3 w-full sm:w-auto`} onClick={addSupplier}>
+        <button type="button" className={`${btn} ${!hasLines && view.cards.length === 0 ? 'mb-2' : 'mt-3 w-full sm:w-auto'}`} onClick={addSupplier}>
           {view.cards.length > 0 ? '+ Add another supplier' : '+ Add items'}
         </button>
       )}

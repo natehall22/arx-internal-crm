@@ -1,5 +1,6 @@
 'use client'
 
+import { Ellipsis, Sparkles } from 'lucide-react'
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import GenerateJobPacketButton from './GenerateJobPacketButton'
@@ -74,6 +75,7 @@ export default function SoldScopeCard({
   const [newItem, setNewItem] = useState({ description: '', quantity: '1', unit: 'each', unit_price: '0' })
   const [savingItem, setSavingItem] = useState(false)
   const [packetModalOpen, setPacketModalOpen] = useState(false)
+  const [packetMenu, setPacketMenu] = useState(false)
   const [additionalScope, setAdditionalScope] = useState<AdditionalScopeItem[]>([])
 
   const proposalId = scope?.proposal_id ?? null
@@ -178,9 +180,9 @@ export default function SoldScopeCard({
   const showEmptyState = !hasProposal
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border p-6">
+    <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-5">
       {/* Header with title and Job Packet button */}
-      <div className="flex items-center justify-between mb-4">
+      <div className={`flex flex-wrap items-center justify-between gap-2 ${showEmptyState ? 'mb-1' : 'mb-4'}`}>
         <div className="flex items-center gap-3">
           <h2 className="text-lg font-semibold text-gray-900">Sold Scope</h2>
           {hasProposal && (
@@ -196,7 +198,7 @@ export default function SoldScopeCard({
           {jobId && orgId && (
             <button
               onClick={() => setShowAddForm(true)}
-              className="text-sm text-brand-700 hover:text-brand-900 flex items-center gap-1"
+              className="whitespace-nowrap text-sm text-brand-700 hover:text-brand-900 flex items-center gap-1"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -204,16 +206,23 @@ export default function SoldScopeCard({
               Add Item
             </button>
           )}
+          {/* A phone keeps Add Item on the row; the packet tools wait in "…". One copy of each, shown in place from `sm`. */}
           {showJobPacketButton && jobId && (
-            <GenerateJobPacketButton jobId={jobId} />
-          )}
-          {showJobPacketButton && jobId && (
-            <button
-              onClick={() => setPacketModalOpen(true)}
-              className="min-h-[44px] px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 text-sm"
-            >
-              ✨ AI Summary
-            </button>
+            <div className="relative sm:contents">
+              <button type="button" aria-label="More" aria-expanded={packetMenu} onClick={() => setPacketMenu((o) => !o)} className="flex h-11 w-11 items-center justify-center rounded-lg border border-gray-300 text-gray-900 sm:hidden">
+                <Ellipsis aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
+              </button>
+              <div className={`max-sm:absolute max-sm:right-0 max-sm:top-full max-sm:z-30 max-sm:mt-1 max-sm:w-60 max-sm:rounded-box max-sm:border max-sm:border-surface-line max-sm:bg-surface max-sm:p-2 max-sm:shadow-lg sm:contents ${packetMenu ? 'job-menu-sm' : 'max-sm:hidden'}`}>
+                <GenerateJobPacketButton jobId={jobId} />
+                <button
+                  type="button"
+                  onClick={() => { setPacketMenu(false); setPacketModalOpen(true) }}
+                  className="min-h-[44px] px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 text-sm"
+                >
+                  <span className="inline-flex items-center gap-1.5"><Sparkles aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />AI Summary</span>
+                </button>
+              </div>
+            </div>
           )}
         </div>
       </div>
@@ -246,12 +255,12 @@ export default function SoldScopeCard({
       )}
 
       {showEmptyState ? (
-        <div className="text-center py-4">
+        <div className="flex flex-wrap items-center gap-x-4">
           <p className="text-sm text-gray-700">No accepted proposal linked to this job.</p>
 
           {/* Linking a proposal is the Financials "Edit source" picker (the one writer); this only opens it. */}
           {jobId && onPickProposal && (
-            <div className="mt-3">
+            <div>
               <button type="button" onClick={onPickProposal} className="min-h-[40px] text-sm font-medium text-brand-700 hover:text-brand-900">
                 Link a proposal →
               </button>

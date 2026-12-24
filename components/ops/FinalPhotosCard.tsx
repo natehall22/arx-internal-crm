@@ -1,5 +1,6 @@
 'use client'
 
+import { Camera, Check } from 'lucide-react'
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import PhotoLightbox from '@/components/PhotoLightbox'
 import { jobPhotoDownloadUrl, jobPhotoOriginalUrl } from '@/lib/ops-job-photo-url'
@@ -49,6 +50,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
   const [required, setRequired] = useState(true)
   const [portal, setPortal] = useState<{ on: boolean; canShare: boolean; crewPhotos: boolean } | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [opened, setOpened] = useState(false)
   const [selectedTag, setSelectedTag] = useState<string>('final_front')
   const [selectedTradeId, setSelectedTradeId] = useState<string>(JOB_LEVEL)
   const [lightboxOpen, setLightboxOpen] = useState(false)
@@ -159,12 +161,23 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
     REQUIRED_FINAL_PHOTO_TAGS.every((tag) => tagsByTrade.get(row.key)?.has(tag))
   )
 
+  // Nothing taken yet: one line with its add button (dragging a file over it opens the full card, drop zone and all).
+  if (!opened && !loading && finalPhotos.length === 0 && !portal?.canShare) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-white px-4 py-2 shadow-sm" onDragEnter={() => setOpened(true)} data-testid="final-photos-empty">
+        <h2 className="text-base sm:text-lg font-semibold text-[#2c2c2a] max-sm:flex-1">Final Photos</h2>
+        <p className="min-w-0 flex-1 text-sm text-[#2c2c2a] max-sm:order-last max-sm:flex-none max-sm:basis-full">{required ? 'None yet · 4 per crew' : 'None yet'}</p>
+        <button type="button" onClick={() => setOpened(true)} className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50">Add photos</button>
+      </div>
+    )
+  }
+
   return (
     <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-6">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-base sm:text-lg font-semibold text-[#2c2c2a]">Final Photos</h2>
         <span
-          className={`text-xs px-2 py-1 rounded-full font-medium ${
+          className={`text-sm px-2 py-1 rounded-full font-medium ${
             !required ? 'bg-gray-100 text-[#2c2c2a]' : allRequiredDone ? 'bg-emerald-100 text-emerald-900 ring-1 ring-emerald-200' : 'bg-amber-100 text-amber-900'
           }`}
         >
@@ -230,9 +243,9 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
             type="button"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            className="min-h-[44px] w-full rounded-lg bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800 disabled:bg-gray-300 disabled:text-gray-700 sm:w-auto"
+            className="min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 sm:w-auto"
           >
-            📷 Take photo
+            <span className="inline-flex items-center gap-1.5"><Camera aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />Take photo</span>
           </button>
           {/* The camera picker: opened by "Take photo" and by the checklist tiles below (each for its own angle). */}
           <input ref={fileInputRef} type="file" accept="image/*" capture="environment" onChange={(e) => void uploadFiles(Array.from(e.target.files ?? []))} disabled={uploading} className="hidden" />
@@ -265,10 +278,10 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
                 }`}
               >
                 <span aria-hidden className="w-5 text-center">
-                  {hasPhoto ? '✓' : '📷'}
+                  {hasPhoto ? <Check className="h-4 w-4" /> : <Camera className="h-4 w-4" />}
                 </span>
                 <span className={`truncate ${isRequired ? 'font-medium text-[#2c2c2a]' : ''}`}>{tag.label}</span>
-                {isRequired && !hasPhoto && <span className="text-xs ml-auto text-amber-800">*</span>}
+                {isRequired && !hasPhoto && <span className="text-sm ml-auto text-amber-800">*</span>}
               </button>
             )
           })}
@@ -301,7 +314,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
                   loading="lazy"
                 />
                 <div className="absolute inset-x-0 bottom-0 pointer-events-none">
-                  <span className="block w-full px-1.5 py-1 bg-black/70 text-white text-xs truncate">
+                  <span className="block w-full px-1.5 py-1 bg-black/70 text-white text-sm truncate">
                     {lightboxEntries[i]?.caption}
                   </span>
                 </div>

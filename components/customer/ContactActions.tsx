@@ -1,8 +1,8 @@
 'use client'
 
+import { Mail, MessageSquare, Phone, type LucideIcon } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { forwardRef, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
-import { Mail, MessageSquare, Phone } from 'lucide-react'
+import { forwardRef, useImperativeHandle, useRef, useState } from 'react'
 
 import { TextCustomerDialog, useTextStatus } from '@/components/customer/TextCustomer'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -31,7 +31,7 @@ export type LoggedContact = { kind: ContactKind; outcome: ContactOutcome; activi
 const DIALOG_BLOCKS = new Set(['no_consent', 'opted_out', 'customer_off', 'bad_number'])
 
 /** A 44px button: tap runs the action, press-and-hold copies the value. */
-function ActionLink({ href, label, value, icon, color, onTap }: { href: string; label: string; value: string; icon: ReactNode; color: ActionColor; onTap: () => void }) {
+function ActionLink({ href, label, value, Icon, iconOnly, iconSize = 'h-4 w-4', color, onTap }: { href: string; label: string; value: string; Icon: LucideIcon; iconOnly: boolean; iconSize?: string; color: ActionColor; onTap: () => void }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const held = useRef(false)
   const [copied, setCopied] = useState(false)
@@ -67,8 +67,8 @@ function ActionLink({ href, label, value, icon, color, onTap }: { href: string; 
       }}
       className={`${BTN} select-none ${ACTION_COLORS[color]}`}
     >
-      <span aria-hidden>{icon}</span>
-      <span className="sr-only sm:not-sr-only">{copied ? 'Copied' : label}</span>
+      <Icon aria-hidden="true" className={iconSize} strokeWidth={1.75} />
+      <span className={iconOnly ? 'sr-only' : 'sr-only sm:not-sr-only'}>{copied ? 'Copied' : label}</span>
     </a>
   )
 }
@@ -81,6 +81,7 @@ type ContactActionsProps = {
   onLogged?: (c: LoggedContact) => void
   /** false = no "+ Log contact" button here; the caller opens the same sheet from its own menu through the ref (Customer File header). */
   showLog?: boolean
+  iconOnly?: boolean
   /** Split the set across a row: 'call' = the Call button alone, 'rest' = everything but Call. Both log the same way. */
   part?: 'call' | 'rest'
 }
@@ -100,6 +101,7 @@ const ContactActions = forwardRef<ContactActionsHandle, ContactActionsProps>(fun
   surface = 'other',
   onLogged,
   showLog = true,
+  iconOnly = false,
   part,
 }, ref) {
   const router = useRouter()
@@ -116,6 +118,8 @@ const ContactActions = forwardRef<ContactActionsHandle, ContactActionsProps>(fun
   const clientId = useRef<string | null>(null)
   // A ref, not state: two taps in the same frame both see the old state and would log twice.
   const savingRef = useRef(false)
+
+  const iconSize = part ? 'h-[18px] w-[18px]' : 'h-4 w-4'
 
   useImperativeHandle(ref, () => ({ openLog: () => ask('call', 0) }))
 
@@ -158,7 +162,7 @@ const ContactActions = forwardRef<ContactActionsHandle, ContactActionsProps>(fun
     <>
       {/* 'rest' joins the row it sits in (/ops/checkups' one button row). */}
       <div className={part === 'rest' ? 'contents' : 'flex flex-wrap items-center gap-2'}>
-        {part !== 'rest' && tel && phone && <ActionLink href={tel} label="Call" value={phone} icon={part ? <Phone className="h-[18px] w-[18px]" strokeWidth={1.75} /> : '📞'} color="call" onTap={() => ask('call')} />}
+        {part !== 'rest' && tel && phone && <ActionLink href={tel} label="Call" value={phone} Icon={Phone} iconOnly={iconOnly} iconSize={iconSize} color="call" onTap={() => ask('call')} />}
         {part !== 'call' && sms && phone && inAppText && dealId && (
           <button
             type="button"
@@ -166,12 +170,12 @@ const ContactActions = forwardRef<ContactActionsHandle, ContactActionsProps>(fun
             aria-label={`Text: ${phone}`}
             className={`${BTN} select-none ${ACTION_COLORS.text}`}
           >
-            <span aria-hidden>{part ? <MessageSquare className="h-[18px] w-[18px]" strokeWidth={1.75} /> : '💬'}</span>
-            <span className="sr-only sm:not-sr-only">Text</span>
+            <MessageSquare aria-hidden="true" className={iconSize} strokeWidth={1.75} />
+            <span className={iconOnly ? 'sr-only' : 'sr-only sm:not-sr-only'}>Text</span>
           </button>
         )}
-        {part !== 'call' && sms && phone && !inAppText && <ActionLink href={sms} label="Text" value={phone} icon={part ? <MessageSquare className="h-[18px] w-[18px]" strokeWidth={1.75} /> : '💬'} color="text" onTap={() => ask('text')} />}
-        {part !== 'call' && email && <ActionLink href={`mailto:${email}`} label="Email" value={email} icon={part ? <Mail className="h-[18px] w-[18px]" strokeWidth={1.75} /> : '✉️'} color="email" onTap={() => ask('email')} />}
+        {part !== 'call' && sms && phone && !inAppText && <ActionLink href={sms} label="Text" value={phone} Icon={MessageSquare} iconOnly={iconOnly} iconSize={iconSize} color="text" onTap={() => ask('text')} />}
+        {part !== 'call' && email && <ActionLink href={`mailto:${email}`} label="Email" value={email} Icon={Mail} iconOnly={iconOnly} iconSize={iconSize} color="email" onTap={() => ask('email')} />}
         {part !== 'call' && showLog && dealId && (
           <button
             type="button"

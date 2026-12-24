@@ -1,6 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js'
 import type { JobPayment, JobPaymentSummary } from './types/job-payments'
-import { evaluateJobCollection, JOB_COLLECTION_COLUMNS } from './job-collection'
+import { evaluateJobCollection, outstandingCents, JOB_COLLECTION_COLUMNS } from './job-collection'
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from './job-invoice-tax'
 
 /**
@@ -93,6 +93,10 @@ export function buildJobPaymentSummary(
     legacy_close_with_balance: collection.legacyCloseWithBalance,
   }
 }
+
+/** What the job page shows as still owed (header tile and Payments box): the Jobs board card's `outstandingCents`, from the summary. */
+export const summaryOutstandingCents = (s: Pick<JobPaymentSummary, 'paid_in_full' | 'remaining_cents'>): number =>
+  outstandingCents({ paidInFull: s.paid_in_full === true, remainingCents: s.remaining_cents })
 
 /**
  * Format cents as currency string
