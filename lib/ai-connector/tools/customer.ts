@@ -79,6 +79,7 @@ export const getCustomer: McpTool = {
         ...agreements,
       },
       recordIds: [args.customer_id, ...jobs.map((j) => String(j.id)), ...agreementIds],
+      customerRecords: [args.customer_id],
     }
   },
 }

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { categoryScopeOf } from '@/lib/category-scope'
+import { categoryScopeOf, customerInScope, filterWorkOrdersToScope, recordScopeOf, seesEveryRecord, workOrderInScope, type CategoryScope } from '@/lib/category-scope'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { firstForeignRef, orgDb } from '@/lib/supabase/org-db'
 
@@ -25,7 +25,8 @@ const SHORT_MAX = 200
 
 type Profile = { id: string; org_id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null; active?: boolean | null }
 
-export type WorkOrderActor = { userId: string; orgId: string }
+/** `scope`: a closer (own records only) reaches and makes only work orders of their own work. */
+export type WorkOrderActor = { userId: string; orgId: string; scope?: CategoryScope }
 
 /**
  * Who may use service work orders: the job board (the same grant the old row-level write rule asked for,
@@ -38,7 +39,7 @@ export async function workOrderActor(admin: SupabaseClient, authUserId: string, 
   if (categoryScopeOf(profile as never).limited) return null
   const { canJobBoard } = await resolveOpsAccess(admin, authUserId, profile)
   if (!canJobBoard) return null
-  return { userId: profile.id, orgId: profile.org_id }
+  return { userId: profile.id, orgId: profile.org_id, scope: recordScopeOf(profile) }
 }
 
 type Refusal = { ok: false; status: number; error: string }
@@ -80,6 +81,12 @@ export async function createWorkOrder(admin: SupabaseClient, actor: WorkOrderAct
     assigned_sub_id: ['sub_contractors', assignedSubId],
   })
   if (bad) return { ok: false, status: 400, error: `${bad} not found` }
+  if (actor.scope && !seesEveryRecord(actor.scope) && (jobId || projectId || customerId)) {
+    // Judged as the row it would become, without the assignee: naming someone never makes another rep's job reachable.
+    const row = { id: 'new', job_id: jobId, project_id: projectId, customer_id: customerId, assigned_user_id: null }
+    const kept = await filterWorkOrdersToScope(admin, actor.orgId, actor.scope, [row]).catch(() => [])
+    if (kept.length === 0 || (customerId && !(await customerInScope(admin, actor.orgId, actor.scope, customerId).catch(() => false)))) return { ok: false, status: 400, error: 'Customer or job not found' }
+  }
 
   const scheduled = clip(input.scheduled_date, 10)
   if (scheduled && !/^\d{4}-\d{2}-\d{2}$/.test(scheduled)) return { ok: false, status: 400, error: 'Scheduled date must be a date' }
@@ -130,10 +137,11 @@ export async function createWorkOrder(admin: SupabaseClient, actor: WorkOrderAct
 }
 
 /** Load one service work order (never a crew trade or a visit) of this company, or null. */
-async function loadServiceWorkOrder(admin: SupabaseClient, orgId: string, id: string) {
+async function loadServiceWorkOrder(admin: SupabaseClient, { orgId, scope }: WorkOrderActor, id: string) {
   const { data, error } = await orgDb(admin, orgId).from('work_orders').select('id, status').eq('id', id).is('trade', null).is('service_plan_id', null).maybeSingle()
   if (error) throw error
-  return (data as { id: string; status: string } | null) ?? null
+  if (!data || (scope && !(await workOrderInScope(admin, orgId, scope, id)))) return null
+  return data as { id: string; status: string }
 }
 
 const HISTORY_SELECT = '*, changed_by_user:users(full_name)'
@@ -156,7 +164,7 @@ export async function changeWorkOrderStatus(
 ): Promise<Ok<{ status: string; history: unknown[] }> | Refusal> {
   const status = String(next ?? '')
   if (!(WORK_ORDER_STATUSES as readonly string[]).includes(status)) return { ok: false, status: 400, error: 'Unknown status' }
-  const current = await loadServiceWorkOrder(admin, actor.orgId, id)
+  const current = await loadServiceWorkOrder(admin, actor, id)
   if (!current) return { ok: false, status: 404, error: 'Work order not found' }
   const from = typeof expected === 'string' && expected ? expected : current.status
   if (from === status) return { ok: true, status, history: await loadWorkOrderHistory(admin, id) }
@@ -195,7 +203,7 @@ export async function addWorkOrderComment(
 ): Promise<Ok<{ comment: unknown }> | Refusal> {
   const text = clip(comment, COMMENT_MAX)
   if (!text) return { ok: false, status: 400, error: 'Write a comment first' }
-  const current = await loadServiceWorkOrder(admin, actor.orgId, id)
+  const current = await loadServiceWorkOrder(admin, actor, id)
   if (!current) return { ok: false, status: 404, error: 'Work order not found' }
   const { data, error } = await orgDb(admin, actor.orgId)
     .from('work_order_comments')

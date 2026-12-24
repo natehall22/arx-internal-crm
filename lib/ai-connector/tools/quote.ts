@@ -14,7 +14,7 @@
  */
 import { z } from 'zod'
 
-import { dealHiddenFrom, categoryScopeOf, customerInScope } from '@/lib/category-scope'
+import { dealHiddenFrom, recordScopeOf, customerInScope } from '@/lib/category-scope'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { fastStartQuote, fastStartRefusal } from '@/lib/fast-start'
@@ -65,6 +65,7 @@ export const draftQuoteSchema = z
   .strict()
 type Args = z.infer<typeof draftQuoteSchema>
 
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const money = (c: number) => `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const toCents = (v: unknown) => Math.round((Number(v) || 0) * 100)
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -97,7 +98,7 @@ async function whoFor(ctx: ToolContext, a: Args) {
   const perms = await resolveEffectivePermissionNames(ctx.admin, ctx.userId, ctx.profile as never)
   if (!canEditCustomerRecordsFromPermissionNames(perms)) throw new ToolError('denied', 'You cannot start a deal for this customer in the app, so the AI cannot either.', 'no_permission')
   const customerId = a.customer_id as string
-  if (!(await customerInScope(ctx.admin, ctx.orgId, categoryScopeOf(ctx.profile as never), customerId))) throw new ToolError('not_found')
+  if (!(await customerInScope(ctx.admin, ctx.orgId, recordScopeOf(ctx.profile as never), customerId))) throw new ToolError('not_found')
   const { data: c } = await db.from('customers').select('*').eq('id', customerId).maybeSingle()
   if (!c) throw new ToolError('not_found')
   return { viewer, dealId: null as string | null, customerId, propertyId: null as string | null, who: quoteCustomerFromOpportunity({ customers: c }) }
@@ -262,9 +263,9 @@ function previewOf(gate: Awaited<ReturnType<typeof quoteGate>>, a: Args): Change
   g.plan.savedLines.forEach((l, i) => {
     const name = String(l.name ?? 'Line')
     if (isRecurringLine(l as { service_plan_template_id?: string | null })) {
-      out.push({ label: `Line ${i + 1} (recurring)`, value: `${name} — ${money(toCents(l.unit_price))} per ${String(l.unit ?? 'visit')}, starts ${String(l.plan_start_date)}` })
+      out.push({ label: `Line ${i + 1} (recurring)`, value: `${name} — ${money(toCents(l.unit_price))} per ${String(l.unit ?? 'visit')}, starts ${String(l.plan_start_date)}${l.plan_weekday == null ? '' : `, visits on ${WEEKDAYS[Number(l.plan_weekday)]}`}` })
     } else {
-      out.push({ label: `Line ${i + 1}${l.auto_kind === 'small_order' ? ' (automatic)' : ''}`, value: `${name} — ${Number(l.quantity)} ${String(l.unit ?? 'each')} × ${money(toCents(l.unit_price))} = ${money(toCents(l.line_total))}${l.pricebook_item_id ? '' : ' (typed)'}` })
+      out.push({ label: `Line ${i + 1}${l.auto_kind === 'small_order' ? ' (automatic)' : ''}`, value: `${name} — ${Number(l.quantity)} ${String(l.unit ?? 'each')} × ${money(toCents(l.unit_price))} = ${money(toCents(l.line_total))}${l.pricebook_item_id ? '' : ' (typed)'}${g.taxSetUp && l.taxable === false ? ' (no sales tax)' : ''}` })
     }
   })
   out.push({ label: 'Subtotal', value: money(toCents(p.subtotal)) })

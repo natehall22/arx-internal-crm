@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { categoryScopeOf } from '@/lib/category-scope'
+import { ownJobIds, ownScopeOfProfile } from '@/lib/closer-scope'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { setLotPoBudget } from '@/lib/lot-budget-db'
 import { lotMoneyAccess } from '@/lib/lot-work-access'
@@ -32,6 +33,6 @@ export async function POST(req: NextRequest) {
   if (!access.canEditJobs || !withMoney) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>
   if (!Array.isArray(b.jobIds)) return NextResponse.json({ error: 'Bad request' }, { status: 400 })
-  const r = await setLotPoBudget(admin, profile.org_id, authUser.id, { jobIds: b.jobIds.filter((x): x is string => typeof x === 'string'), budget: b.budget })
+  const r = await setLotPoBudget(admin, profile.org_id, authUser.id, { jobIds: Array.from(await ownJobIds(admin, ownScopeOfProfile(profile), b.jobIds.filter((x): x is string => typeof x === 'string'))), budget: b.budget })
   return r.ok ? NextResponse.json({ updated: r.updated, skipped: r.skipped }) : NextResponse.json({ error: r.error }, { status: r.status })
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 
-import { categoryScopeOf } from '@/lib/category-scope'
+import { recordScopeOf } from '@/lib/category-scope'
 import { loadAllWork, ALL_WORK_MAX_DAYS } from '@/lib/all-work-db'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { resolveCanReassignAppointment } from '@/lib/permissions'
@@ -38,7 +38,7 @@ export async function GET(request: Request) {
   const tasksOn = await isOrgFeatureOn(ctx.orgId, 'reminders').catch(() => false)
   const tasks = tasksOn ? { viewerId: ctx.userId, seesAll: canSeeAllReminders(ctx.profile) } : null
   const [work, led] = await Promise.all([
-    loadAllWork(ctx.admin, ctx.orgId, from, to, { visits: ctx.access.view, appointments, timeZone, scope: categoryScopeOf(ctx.profile), canBill, tasks }),
+    loadAllWork(ctx.admin, ctx.orgId, from, to, { visits: ctx.access.view, appointments, timeZone, scope: recordScopeOf(ctx.profile), canBill, tasks }),
     loadCrewSubIds(ctx.admin, ctx.orgId, ctx.userId).catch(() => ({ all: [] as string[], led: [] as string[] })),
   ])
   return NextResponse.json({ ...work, today, myCrewIds: led.led, appointments, canBill, tasks: tasksOn })

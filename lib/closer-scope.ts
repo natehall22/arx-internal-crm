@@ -20,6 +20,7 @@ import { categoryScopeOf, filterJobsToScope } from '@/lib/category-scope'
 import { isCloserScoped } from '@/lib/deal-scope'
 import { chunks } from '@/lib/id-chunks'
 import { loadOrgTrades, tradeLabel, type OrgTrade } from '@/lib/org-trades'
+import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import { dealRefsFor } from '@/lib/threads/get-thread'
 import { isOwnRecordsOnly, ownsDeal, type DealRef, type ThreadViewer } from '@/lib/threads/visibility'
@@ -165,6 +166,58 @@ export async function closerCustomerIds(admin: SupabaseClient, who: OwnScope, cu
     console.error('[closer-scope] customer read failed closed', e)
     return new Set()
   }
+}
+
+/**
+ * Keep only the closer's own service visits (a plan row passes as `{ id, customer_id, service_plan_id: id }`): assigned to them (their own
+ * checkup), sold by them or on a deal that is now theirs, or on their own customer. A plan ANOTHER rep sold is that rep's work: hidden, like another rep's job. Not
+ * scoped = the same array. Throws when the plans cannot be read (callers fail closed).
+ */
+export async function filterVisitsToOwn<T extends { customer_id: string | null; assigned_user_id?: string | null; service_plan_id?: string | null }>(admin: SupabaseClient, who: OwnScope, rows: readonly T[]): Promise<T[]> {
+  if (!who.scoped) return rows as T[]
+  if (!who.userId || rows.length === 0) return []
+  const seller = new Map<string, string | null>()
+  const approval = new Map<string, WorkLink>()
+  for (const part of chunks(Array.from(new Set(rows.map((r) => r.service_plan_id).filter((x): x is string => !!x))))) {
+    const { data, error } = await orgDb(admin, who.orgId).from('service_plans').select('id, sold_by_user_id, quote_approval_id').in('id', part)
+    if (error) {
+      if (isMissingColumn(error, 'sold_by_user_id')) break // before that migration no plan names a seller
+      throw new Error(`own-records: plans: ${error.message}`)
+    }
+    for (const p of (data ?? []) as Array<{ id: string; sold_by_user_id: string | null; quote_approval_id: string | null }>) {
+      seller.set(p.id, p.sold_by_user_id ?? null)
+      if (p.quote_approval_id && p.sold_by_user_id && p.sold_by_user_id !== who.userId) approval.set(p.id, { kind: 'quote_approval', id: p.quote_approval_id })
+    }
+  }
+  // The seller is stamped at the sale: a plan sold on a deal that is NOW theirs (taken over from another rep) is theirs too.
+  const dealOwner = approval.size ? await ownerOfLinks(admin, who, Array.from(approval.values())) : new Map<string, LinkOwner>()
+  const tookOver = (planId: string) => { const l = approval.get(planId); return !!l && dealOwner.get(linkKey(l)) === 'own' }
+  const customers = (await closerCustomerIds(admin, who, Array.from(new Set(rows.map((r) => r.customer_id).filter((x): x is string => !!x))))) ?? new Set<string>()
+  return rows.filter((r) => {
+    if (r.assigned_user_id === who.userId) return true
+    const soldBy = r.service_plan_id ? seller.get(r.service_plan_id) ?? null : null
+    return soldBy ? soldBy === who.userId || tookOver(r.service_plan_id as string) : !!r.customer_id && customers.has(r.customer_id)
+  })
+}
+
+/**
+ * Keep only the closer's own work orders: assigned to them; else by the job, else the project (each by the job / deal rule: another rep's
+ * is hidden even on a customer of theirs), else as a visit (`filterVisitsToOwn`), and one tied to nothing at all only if they made it.
+ * Throws on a read error (callers fail closed).
+ */
+export async function filterWorkOrdersToOwn<T extends { id: string; job_id: string | null; project_id?: string | null; customer_id: string | null; assigned_user_id?: string | null; service_plan_id?: string | null; created_by?: string | null }>(admin: SupabaseClient, who: OwnScope, rows: readonly T[]): Promise<T[]> {
+  if (!who.scoped) return rows as T[]
+  if (!who.userId || rows.length === 0) return []
+  const linkOf = (r: T): WorkLink | null => (r.job_id ? { kind: 'job', id: r.job_id } : r.project_id ? { kind: 'project', id: r.project_id } : null)
+  const owners = await ownerOfLinks(admin, who, rows.map(linkOf).filter((l): l is WorkLink => !!l))
+  const loose = rows.filter((r) => !linkOf(r))
+  const visits = new Set((await filterVisitsToOwn(admin, who, loose)).map((r) => r.id))
+  return rows.filter((r) => {
+    if (r.assigned_user_id === who.userId) return true
+    const l = linkOf(r)
+    if (l) return owners.get(linkKey(l)) === 'own'
+    return visits.has(r.id) || (!r.customer_id && !r.service_plan_id && r.created_by === who.userId)
+  })
 }
 
 /** Customers that might be the person's (narrowing only; `ownsCustomer` decides). Throws on a read error. */

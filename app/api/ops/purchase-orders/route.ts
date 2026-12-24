@@ -7,7 +7,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
 
-import { categoryScopeOf, refInScope } from '@/lib/category-scope'
+import { recordScopeOf, refInScope, seesEveryRecord } from '@/lib/category-scope'
 import { crossSiteWrite } from '@/lib/online-payments/access'
 import { isUuid, parsePoDraft } from '@/lib/purchase-orders'
 import { listPurchaseOrders, loadPoTarget, loadVendorDirectory, savePoDraft, isPurchaseOrdersNotReady } from '@/lib/purchase-orders-db'
@@ -16,7 +16,7 @@ import { loadFlaggedSoldLines } from '@/lib/job-materials-need'
 
 export const dynamic = 'force-dynamic'
 
-type GateProfileLike = Parameters<typeof categoryScopeOf>[0] & object
+type GateProfileLike = Parameters<typeof recordScopeOf>[0] & object
 
 function scopeOf(src: { get(k: string): unknown }): { jobId: string } | { workOrderId: string } | null {
   const jobId = src.get('jobId')
@@ -28,8 +28,8 @@ function scopeOf(src: { get(k: string): unknown }): { jobId: string } | { workOr
 
 /** A person limited to some work categories reaches only the orders of a job / visit inside them (no limit: no query). */
 async function refHidden(ctx: { admin: SupabaseClient; orgId: string; profile: GateProfileLike }, scope: { jobId: string } | { workOrderId: string }): Promise<boolean> {
-  const limit = categoryScopeOf(ctx.profile)
-  if (!limit.limited) return false
+  const limit = recordScopeOf(ctx.profile)
+  if (seesEveryRecord(limit)) return false
   try {
     return !(await refInScope(ctx.admin, ctx.orgId, limit, 'jobId' in scope ? { jobId: scope.jobId } : { workOrderId: scope.workOrderId }))
   } catch (e) {
