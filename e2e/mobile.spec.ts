@@ -1565,7 +1565,7 @@ const SCREENS: Screen[] = [
       { name: 'add-item-steppers', run: async (p) => {
         await p.getByTestId('lot-extras').click(); await p.getByRole('button', { name: '+ Add item' }).click(); await p.getByRole('button', { name: /Pine straw bale/ }).click()
         const q = p.getByLabel('Quantity')
-        if ((await q.getAttribute('inputmode')) !== 'numeric') throw new Error('whole-number item needs the numeric keypad')
+        if ((await q.getAttribute('inputmode')) !== 'decimal') throw new Error('part amounts (2.5 bales) need the decimal keypad')
         await p.getByRole('button', { name: 'More', exact: true }).click()
         if ((await q.inputValue()) !== '2') throw new Error('+ stepper did not add one')
         const add = await p.getByRole('button', { name: 'Add item', exact: true }).boundingBox()
