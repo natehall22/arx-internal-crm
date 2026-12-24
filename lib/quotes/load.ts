@@ -327,6 +327,8 @@ export type QuoteView = {
   title: string
   number: string
   scope: string
+  /** The company's own word for its agreement (Settings), only when it set one: said before they approve, since it heads their signed copy. */
+  agreementName?: string
   /**
    * Line prices are off (the default). This object is sent to the customer's browser, so it then holds NO line or unit price:
    * no `cents` on items (a discount line keeps its amount), `lines` is empty, no small-order rules, and `price` carries the total
@@ -428,6 +430,7 @@ export function buildQuoteView(args: {
     title: p.title ?? 'Quote',
     number: p.proposal_number ?? '',
     scope: p.scope_of_work ?? '',
+    ...(ctx.agreementName ? { agreementName: ctx.agreementName } : {}),
     ...(hide ? { hideLinePrices: true as const, price: customerPrice(ctx, ctx.lines.filter((l) => isOptionalLine(l) && l.optional_default_on === true).map((l) => l.id)) } : {}),
     required,
     options,

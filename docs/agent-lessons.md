@@ -366,3 +366,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - One state has one color: grep every screen that names it before choosing or changing it.
 - 2026-12-23 · A company setting was wired into the built-in agreement, but the company that asked signs by quote approval and its PDF never showed it. Trace a setting through the flow THAT company uses (feature switches, `builtInContractsAvailable`), and make the Settings text true for the company reading it.
 - 2026-12-23 · Local golden hashes failed because installed jspdf was 4.2.0 and the lock says 4.2.1. Compare installed with locked versions before trusting (or dismissing) a golden failure; CI's `npm ci` is the judge.
+- 2026-12-23 · Background poll: hiding a tab cleared the timer and a quick return never set it again. Any path that clears a poll timer must set the next one (or name what will), and a timeout covers reading the body too.

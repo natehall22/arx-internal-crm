@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { reloadNotifications } from '@/hooks/useRealtimeUpdates'
 
 type Row = { id: string; body?: string | null; link_url?: string | null; resolution?: string | null; data?: unknown }
 
@@ -20,6 +21,7 @@ export default function GopherSuggestion({ n }: { n: Row }) {
     setBusy(false)
     if (!res?.ok) return setFailed(true)
     setAnswer(a)
+    reloadNotifications()
   }
 
   const map = (n.data as { map_url?: string | null } | null)?.map_url ?? null
