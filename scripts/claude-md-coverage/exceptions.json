@@ -223,5 +223,9 @@
   {
     "old": "A check that cannot finish leaves it unsent (503 `price_check_failed`).",
     "reason": "Owner decision 2026-12-24: saving never sends a quote; only an emailed quote link or \"Mark as presented or sent\" does (docs/rules/quotes-and-signing.md, When a quote is \"sent\")."
+  },
+  {
+    "old": "a non-draft proposal = opportunity;",
+    "reason": "Owner decision 2026-12-24: a saved quote, presented or not, makes the deal an Opportunity (docs/rules/sales-and-leads.md, dealIsQuoted)."
   }
 ]

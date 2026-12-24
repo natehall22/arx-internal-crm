@@ -1,23 +1,23 @@
 /**
  * @jest-environment node
  *
- * Pipeline tabs (Nathan, 2026-12-02): Lead = no quote yet, Opportunity = quote sent, Customer = signed. VIEW ONLY.
+ * Pipeline tabs (Nathan, 2026-12-02): Lead = no quote yet, Opportunity = a quote saved (presented or not, 2026-12-24), Customer = signed. VIEW ONLY.
  * Proves: the one rule, nothing dropped and nothing listed twice, the per-role scope the lists already apply, field roles unchanged.
  */
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import {
   OPEN_DEAL_STATUSES,
   canViewInboundList,
+  dealIsQuoted,
   dealIsOpen,
   dealStage,
   leadShownInList,
   parseStage,
   partitionPipeline,
-  proposalCountsAsSent,
   usesPipelineTabs,
   type StageDeal,
 } from '@/lib/pipeline-stage'
-import { loadQuoteSentDealIds, loadViewerStageDeals, stageTabsFor, wonGoesToCustomers } from '@/lib/pipeline-stage-db'
+import { loadQuotedDealIds, loadViewerStageDeals, stageTabsFor, wonGoesToCustomers } from '@/lib/pipeline-stage-db'
 import { dealInViewerScope, loadDealScope, pageNeedsDealScopeCheck } from '@/lib/deal-scope'
 
 type R = Record<string, unknown>
@@ -67,10 +67,13 @@ describe('stage rule', () => {
     expect(dealStage({ status: 'open' }, false, true)).toBe('lead')
     expect(dealStage({ status: null }, false, true)).toBe('lead')
   })
-  it('a quote is sent once its proposal left draft', () => {
-    for (const s of ['sent', 'viewed', 'accepted', 'declined', 'expired']) expect(proposalCountsAsSent(s)).toBe(true)
-    expect(proposalCountsAsSent('draft')).toBe(false)
-    expect(proposalCountsAsSent(null)).toBe(false)
+  it('any saved quote counts, a draft too; declined-only does not; a lost deal keeps the rule it was filed under', () => {
+    for (const q of ['draft', 'sent', 'viewed', 'accepted', 'expired']) for (const d of ['open', 'in_progress', null]) expect([q, d, dealIsQuoted(d, [q])]).toEqual([q, d, true])
+    expect(dealIsQuoted('open', [])).toBe(false)
+    expect(dealIsQuoted('open', ['declined', 'declined'])).toBe(false)
+    expect(dealIsQuoted('open', ['declined', 'draft'])).toBe(true)
+    expect(dealIsQuoted('lost', ['draft'])).toBe(false)
+    expect(dealIsQuoted('lost', ['declined'])).toBe(true)
   })
   it('parses stage values', () => {
     expect(parseStage('lead')).toBe('lead')
@@ -93,7 +96,7 @@ describe('partition: nothing dropped, nothing duplicated', () => {
         id: `d${i}`,
         lead_id: rnd() < 0.2 ? null : `l${Math.floor(rnd() * 14)}`, // may point at a lead this viewer does not see
         status: ['open', 'in_progress', 'won', 'lost'][Math.floor(rnd() * 4)],
-        quoteSent: rnd() < 0.4,
+        quoted: rnd() < 0.4,
       }))
       const tabs = partitionPipeline(leads, deals, true)
       const all = [...tabs.lead, ...tabs.opportunity]
@@ -101,14 +104,14 @@ describe('partition: nothing dropped, nothing duplicated', () => {
       const keys = all.map((i) => `${i.kind}:${i.id}`)
       expect(new Set(keys).size).toBe(keys.length)
       // the opportunity tab holds only deals of that stage; a won deal is in neither tab (the Customers page has it)
-      for (const i of tabs.opportunity) expect(i.kind === 'deal' && dealStage(deals.find((d) => d.id === i.id)!, deals.find((d) => d.id === i.id)!.quoteSent, true)).toBe('opportunity')
+      for (const i of tabs.opportunity) expect(i.kind === 'deal' && dealStage(deals.find((d) => d.id === i.id)!, deals.find((d) => d.id === i.id)!.quoted, true)).toBe('opportunity')
       for (const d of deals) if (d.status === 'won') expect(listedKeys(all)).not.toContain(`deal:${d.id}`)
       // nothing dropped: every deal that is not won has its own row, or its lead row is listed in the Leads tab
       const listedLeads = new Set(tabs.lead.filter((i) => i.kind === 'lead').map((i) => i.id))
       const listedDeals = new Set(all.filter((i) => i.kind === 'deal').map((i) => i.id))
       for (const d of deals.filter((x) => x.status !== 'won')) {
         const own = listedDeals.has(d.id)
-        const viaLead = d.lead_id !== null && listedLeads.has(d.lead_id) && dealStage(d, d.quoteSent, true) === 'lead'
+        const viaLead = d.lead_id !== null && listedLeads.has(d.lead_id) && dealStage(d, d.quoted, true) === 'lead'
         expect(own || viaLead).toBe(true)
         expect(own && viaLead).toBe(false) // a deal is never both its own row and its lead's row
       }
@@ -117,7 +120,7 @@ describe('partition: nothing dropped, nothing duplicated', () => {
         if (listedLeads.has(l.id)) continue
         const its = deals.filter((d) => d.lead_id === l.id)
         expect(its.length).toBeGreaterThan(0)
-        for (const d of its) expect(d.status === 'won' || (listedDeals.has(d.id) && dealStage(d, d.quoteSent, true) !== 'lead')).toBe(true)
+        for (const d of its) expect(d.status === 'won' || (listedDeals.has(d.id) && dealStage(d, d.quoted, true) !== 'lead')).toBe(true)
       }
     }
   })
@@ -125,12 +128,12 @@ describe('partition: nothing dropped, nothing duplicated', () => {
   it("matches today's union: today lists every lead row and every deal; the tabs list the same records once", () => {
     const leads = [{ id: 'l1' }, { id: 'l2' }, { id: 'l3' }, { id: 'l4' }]
     const deals: StageDeal[] = [
-      { id: 'd1', lead_id: 'l1', status: 'open', quoteSent: false }, // lead stage: l1 row stands for it
-      { id: 'd2', lead_id: 'l2', status: 'open', quoteSent: true }, // opportunity: l2 row leaves, d2 shows
-      { id: 'd3', lead_id: 'l3', status: 'won', quoteSent: true }, // customer
-      { id: 'd4', lead_id: null, status: 'open', quoteSent: false }, // no lead: its own row in Leads
-      { id: 'd5', lead_id: 'someone-elses-lead', status: 'open', quoteSent: false }, // closer's deal on a setter's lead
-      { id: 'd6', lead_id: 'l4', status: 'lost', quoteSent: false }, // lost, no quote: a lead
+      { id: 'd1', lead_id: 'l1', status: 'open', quoted: false }, // lead stage: l1 row stands for it
+      { id: 'd2', lead_id: 'l2', status: 'open', quoted: true }, // opportunity: l2 row leaves, d2 shows
+      { id: 'd3', lead_id: 'l3', status: 'won', quoted: true }, // customer
+      { id: 'd4', lead_id: null, status: 'open', quoted: false }, // no lead: its own row in Leads
+      { id: 'd5', lead_id: 'someone-elses-lead', status: 'open', quoted: false }, // closer's deal on a setter's lead
+      { id: 'd6', lead_id: 'l4', status: 'lost', quoted: false }, // lost, no quote: a lead
     ]
     const t = partitionPipeline(leads, deals, true)
     expect(t.lead.map((i) => `${i.kind}:${i.id}`).sort()).toEqual(['deal:d4', 'deal:d5', 'lead:l1', 'lead:l4'])
@@ -142,8 +145,8 @@ describe('partition: nothing dropped, nothing duplicated', () => {
 
   it('a lead with one quoted deal and one unquoted deal keeps its row (the unquoted deal still has a home)', () => {
     const t = partitionPipeline([{ id: 'l1' }], [
-      { id: 'a', lead_id: 'l1', status: 'open', quoteSent: true },
-      { id: 'b', lead_id: 'l1', status: 'open', quoteSent: false },
+      { id: 'a', lead_id: 'l1', status: 'open', quoted: true },
+      { id: 'b', lead_id: 'l1', status: 'open', quoted: false },
     ], true)
     expect(t.lead.map((i) => i.id)).toEqual(['l1'])
     expect(t.opportunity.map((i) => i.id)).toEqual(['a'])
@@ -178,7 +181,7 @@ describe('won deals: Customers page only for whole-company scope that can open i
   })
   it('when won deals stay, a won deal is an opportunity (its lead row leaves Leads, the deal has a home)', () => {
     expect(dealStage({ status: 'won' }, false, false)).toBe('opportunity')
-    const t = partitionPipeline([{ id: 'l1' }], [{ id: 'd1', lead_id: 'l1', status: 'won', quoteSent: false }], false)
+    const t = partitionPipeline([{ id: 'l1' }], [{ id: 'd1', lead_id: 'l1', status: 'won', quoted: false }], false)
     expect(t.opportunity.map((i) => i.id)).toEqual(['d1'])
     expect(t.lead).toHaveLength(0)
   })
@@ -221,21 +224,22 @@ describe('deals each role sees (the Opportunities list scope, reused)', () => {
       proposals: [
         { id: 'p1', org_id: ORG, opportunity_id: 'd-mine', status: 'sent' },
         { id: 'p2', org_id: ORG, opportunity_id: 'd-theirs', status: 'draft' },
-        { id: 'p3', org_id: OTHER, opportunity_id: 'd-theirs', status: 'sent' },
+        { id: 'p3', org_id: OTHER, opportunity_id: 'd-set-by-me', status: 'sent' },
       ],
     }, { rpc: { deal_scope_ids: scopeRpc } }).client
   const ids = (deals: StageDeal[]) => deals.map((d) => d.id).sort()
 
-  it('a rep sees only the deals they own or set; the quote flag follows non-draft proposals of this company', async () => {
+  it('a rep sees only the deals they own or set; the quote flag follows this company\'s quotes', async () => {
     const deals = await loadViewerStageDeals(world(), { id: 'rep1', org_id: ORG, role: 'sales_rep' })
     expect(ids(deals)).toEqual(['d-mine', 'd-set-by-me'])
-    expect(deals.find((d) => d.id === 'd-mine')!.quoteSent).toBe(true)
+    expect(deals.find((d) => d.id === 'd-mine')!.quoted).toBe(true)
   })
   it('an owner / admin / operations / super admin sees the whole company, never another company', async () => {
     for (const role of ['admin', 'owner', 'operations']) {
       const deals = await loadViewerStageDeals(world(), { id: 'boss', org_id: ORG, role })
       expect(ids(deals)).toEqual(['d-mine', 'd-set-by-me', 'd-theirs'])
-      expect(deals.find((d) => d.id === 'd-theirs')!.quoteSent).toBe(false) // draft only; another company's sent proposal never counts
+      expect(deals.find((d) => d.id === 'd-theirs')!.quoted).toBe(true) // a draft counts
+      expect(deals.find((d) => d.id === 'd-set-by-me')!.quoted).toBe(false) // another company's quote on this id never counts
     }
   })
   it('a work-category limited person only gets deals in their categories', async () => {
@@ -253,16 +257,17 @@ describe('deals each role sees (the Opportunities list scope, reused)', () => {
     const deals = await loadViewerStageDeals(db, { id: 'u', org_id: ORG, role: 'sales_manager', category_limit: ['residential'] })
     expect(ids(deals)).toEqual(['d1'])
   })
-  it('loadQuoteSentDealIds counts every non-draft status', async () => {
+  it('loadQuotedDealIds: a draft moves an open deal, a deleted or declined-only quote does not, lost deals stay put', async () => {
+    const st = ['draft', 'sent', 'viewed', 'accepted', 'declined', 'expired']
     const db = createFakeDb({
-      proposals: ['draft', 'sent', 'viewed', 'accepted', 'declined', 'expired'].map((s, i) => ({ id: `p${i}`, org_id: ORG, opportunity_id: `d${i}`, status: s })),
+      proposals: [...st.map((s, i) => ({ id: `p${i}`, org_id: ORG, opportunity_id: `d${i}`, status: s })), { id: 'pl', org_id: ORG, opportunity_id: 'lost-draft', status: 'draft' }, { id: 'pm', org_id: ORG, opportunity_id: 'lost-declined', status: 'declined' }],
     }).client
-    const sent = await loadQuoteSentDealIds(db, ORG, ['d0', 'd1', 'd2', 'd3', 'd4', 'd5'])
-    expect(Array.from(sent).sort()).toEqual(['d1', 'd2', 'd3', 'd4', 'd5'])
+    const deals = [...st.map((_, i) => ({ id: `d${i}`, status: 'open' })), { id: 'none', status: 'open' }, { id: 'lost-draft', status: 'lost' }, { id: 'lost-declined', status: 'lost' }]
+    expect(Array.from(await loadQuotedDealIds(db, ORG, deals)).sort()).toEqual(['d0', 'd1', 'd2', 'd3', 'd5', 'lost-declined'])
   })
   it('a failed read throws (callers then show every record)', async () => {
     const boom = { from: () => { const c: any = { select: () => c, eq: () => c, in: () => c, order: () => c, range: () => Promise.resolve({ data: null, error: { message: 'down' } }) }; return c } } as never
-    await expect(loadQuoteSentDealIds(boom, ORG, ['d1'])).rejects.toThrow('down')
+    await expect(loadQuotedDealIds(boom, ORG, [{ id: 'd1' }])).rejects.toThrow('down')
   })
 })
 

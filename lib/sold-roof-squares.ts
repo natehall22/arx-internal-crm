@@ -146,8 +146,10 @@ export async function dealContractSquares(
   if (own) return own
   if (!dealRoofSquares) return undefined
   if (quote) {
-    const { data } = await admin.from('proposal_line_items').select('unit, is_adder').eq('proposal_id', quote.id).eq('org_id', orgId)
-    if (quoteSavedWithoutRoof(quote, (data ?? []) as Array<{ unit: string | null; is_adder: boolean | null }>)) return undefined
+    const { data, error } = await admin.from('proposal_line_items').select('unit, is_adder').eq('proposal_id', quote.id).eq('org_id', orgId)
+    // Unread lines prove nothing: keep the deal's squares (the rep sees and can change them) rather than open the agreement blank.
+    if (error) console.error('[contract squares] quote lines could not be read, using the deal squares', error.message)
+    else if (quoteSavedWithoutRoof(quote, (data ?? []) as Array<{ unit: string | null; is_adder: boolean | null }>)) return undefined
   }
   return dealRoofSquares
 }

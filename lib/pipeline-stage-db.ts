@@ -5,34 +5,35 @@ import { dealScopeMode } from '@/lib/deal-scope'
 import { canAccessCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { shouldScopeLeadsToInsideSalesWorker } from '@/lib/inside-sales-follow-up'
 import { pipelineTabs } from '@/lib/pipeline-tabs'
-import { QUOTE_SENT_PROPOSAL_STATUSES, usesPipelineTabs, type StageDeal } from '@/lib/pipeline-stage'
+import { dealIsQuoted, usesPipelineTabs, type StageDeal } from '@/lib/pipeline-stage'
 import { orgDb } from '@/lib/supabase/org-db'
 import { chunks } from '@/lib/id-chunks'
 
 const PAGE = 1000
 const CHUNK = 100
 
-/** Which of these deals have a quote that was sent (a proposal that left draft). Reads only; a read error throws (callers then show every record, as today). */
-export async function loadQuoteSentDealIds(admin: SupabaseClient, orgId: string, dealIds: readonly string[]): Promise<Set<string>> {
-  const sent = new Set<string>()
+/** Which of these deals have a quote for their stage (`dealIsQuoted`, the one rule). Reads only; a read error throws (callers then show every record, as today). */
+export async function loadQuotedDealIds(admin: SupabaseClient, orgId: string, deals: ReadonlyArray<{ id: string; status?: string | null }>): Promise<Set<string>> {
+  const quotes = new Map<string, string[]>()
   // The chunks are read at the same time (one round trip, not one per 100 deals); each chunk still pages.
   await Promise.all(
-    chunks(dealIds, CHUNK).map(async (ids) => {
+    chunks(deals.map((d) => d.id), CHUNK).map(async (ids) => {
       for (let from = 0; ; from += PAGE) {
         const { data, error } = await orgDb(admin, orgId)
           .from('proposals')
-          .select('id, opportunity_id')
+          .select('id, opportunity_id, status')
           .in('opportunity_id', ids)
-          .in('status', [...QUOTE_SENT_PROPOSAL_STATUSES])
           .order('id')
           .range(from, from + PAGE - 1)
-        if (error) throw new Error(`quote-sent read failed: ${error.message}`)
-        for (const r of (data ?? []) as Array<{ opportunity_id: string | null }>) if (r.opportunity_id) sent.add(r.opportunity_id)
+        if (error) throw new Error(`quote read failed: ${error.message}`)
+        for (const r of (data ?? []) as Array<{ opportunity_id: string | null; status: string | null }>) {
+          if (r.opportunity_id) quotes.set(r.opportunity_id, [...(quotes.get(r.opportunity_id) ?? []), String(r.status ?? '')])
+        }
         if ((data ?? []).length < PAGE) break
       }
     })
   )
-  return sent
+  return new Set(deals.filter((d) => dealIsQuoted(d.status, quotes.get(d.id) ?? [])).map((d) => d.id))
 }
 
 type Viewer = { id: string; org_id: string; role: string | null; is_super_admin?: boolean | null; [k: string]: unknown }
@@ -85,7 +86,7 @@ export function wonGoesToCustomers(
 
 /**
  * The deals this viewer sees in the Opportunities list (the one scope in lib/deal-scope.ts, plus the work-category scope that list
- * applies), each with whether its quote was sent. Pass `scope` when the request already loaded it.
+ * applies), each with whether it has a quote. Pass `scope` when the request already loaded it.
  */
 export async function loadViewerStageDeals(admin: SupabaseClient, viewer: Viewer, scope?: DealScope): Promise<StageDeal[]> {
   const sc = scope ?? (await loadDealScope(admin, viewer))
@@ -96,6 +97,6 @@ export async function loadViewerStageDeals(admin: SupabaseClient, viewer: Viewer
   )
   if (error || !data) throw new Error(`deal read failed: ${error?.message}`)
   const inScope = await filterDealsToScope(admin, viewer.org_id, categoryScopeOf(viewer as never), data)
-  const sent = await loadQuoteSentDealIds(admin, viewer.org_id, inScope.map((d) => d.id))
-  return inScope.map((d) => ({ id: d.id, lead_id: d.lead_id, status: d.status, quoteSent: sent.has(d.id) }))
+  const quoted = await loadQuotedDealIds(admin, viewer.org_id, inScope)
+  return inScope.map((d) => ({ id: d.id, lead_id: d.lead_id, status: d.status, quoted: quoted.has(d.id) }))
 }
