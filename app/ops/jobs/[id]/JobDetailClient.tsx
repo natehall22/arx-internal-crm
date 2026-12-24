@@ -1745,8 +1745,10 @@ export default function JobDetailClient({
             <JobCustomerRow jobId={job.id} dealId={job.opportunity_id ?? null} customer={job.customer ?? null} barCallsOnPhone={!embedded} />
           </div>
 
-          {lotJob ? <LotJobCard jobId={job.id} info={lotJob} canEdit={canEditJobs} /> : null}
-          {agreementForms.map((v) => <AgreementFormLine key={v.quoteId} view={v} showQuote={agreementForms.length > 1} />)}
+          <div className="empty:hidden space-y-4 max-md:order-3">
+            {lotJob ? <LotJobCard jobId={job.id} info={lotJob} canEdit={canEditJobs} /> : null}
+            {agreementForms.map((v) => <AgreementFormLine key={v.quoteId} view={v} showQuote={agreementForms.length > 1} />)}
+          </div>
 
           {isCancelled && (
             <div className="rounded-box border border-rose-300 bg-surface px-4 py-3">
