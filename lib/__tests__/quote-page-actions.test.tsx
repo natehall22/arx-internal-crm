@@ -3,16 +3,16 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const features = { quoteApproval: false }
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }), useParams: () => ({ id: 'p1' }), usePathname: () => '/proposals/p1', useSearchParams: () => new URLSearchParams() }))
-jest.mock('@/components/Nav', () => () => null)
+jest.mock('@/components/Nav', () => function Stub() { return null })
 jest.mock('@/hooks/useOrgFeatures', () => ({
   useOrgFeatures: () => features,
   useOrgProfile: () => jest.requireActual('@/lib/org-profile').resolveOrgProfile({}),
   useOrgBrandNames: () => ({ original: false }),
   useRoofingWord: () => (a: string) => a,
 }))
-jest.mock('@/components/proposals/ProposalSnapshotHistory', () => () => null)
-jest.mock('@/components/quotes/PriceApprovalCard', () => () => null)
-jest.mock('@/components/quotes/QuoteLinkCard', () => () => <div>link card</div>)
+jest.mock('@/components/proposals/ProposalSnapshotHistory', () => function Stub() { return null })
+jest.mock('@/components/quotes/PriceApprovalCard', () => function Stub() { return null })
+jest.mock('@/components/quotes/QuoteLinkCard', () => function Stub() { return <div>link card</div> })
 jest.mock('@/components/proposal-pdf-render', () => ({ renderProposalPdfBlob: jest.fn() }))
 const toastOk = jest.fn()
 jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: (m: string) => toastOk(m), error: jest.fn() }) }))
