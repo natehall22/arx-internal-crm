@@ -80,7 +80,7 @@ export const ROW_TARGETS: Record<string, RowTarget> = {
   'no-outcome': outcome,
   'outcomes-to-log': outcome,
   appointment: outcome,
-  'insurance-claims': one('The claim’s next step', 'claim'),
+  'insurance-claims': one('The claim’s next step', 'claim'), // roofing-ok: insurance-gated, only companies with the switch have this queue
   'unpaid-invoices': one('This invoice is overdue', 'invoice'),
   waiting: one('Waiting for your reply', 'message'),
   signature: one('Not signed yet', 'signing'),
