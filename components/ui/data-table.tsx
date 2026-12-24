@@ -567,7 +567,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
                     {slot('line').map((h) => <span key={h.id} className="block truncate text-ui-sm text-ink">{cellIn(row, h.column.id)}</span>)}
                     {slot('pill').length > 0 ? <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm text-ink empty:hidden">{slot('pill').map((h) => <React.Fragment key={h.id}>{cellIn(row, h.column.id)}</React.Fragment>)}</span> : null}
                   </span>
-                  {slot('end').map((h) => <span key={h.id} className="shrink-0 text-right text-ui-base font-semibold tabular-nums text-ink">{cellIn(row, h.column.id)}</span>)}
+                  {slot('end').map((h) => <span key={h.id} className={cn('shrink-0 text-right text-ui-base font-semibold tabular-nums text-ink', rowActions && 'self-center')}>{cellIn(row, h.column.id)}</span>)}
                 </span>
               ) : (
                 <span className="flex flex-col gap-1.5">

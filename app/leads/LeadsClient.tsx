@@ -1,5 +1,7 @@
 'use client'
 
+import { AddressLines } from '@/components/ui/address-lines'
+import { LoadFailed } from '@/components/ui/empty-state'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
@@ -239,17 +241,17 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
           const l = c.row.original
           return (
             <span>
-              <span className="font-semibold">{nameOf(l)}</span>
-              <span className="block text-ui-sm font-normal text-ink">{l.phone ? formatPhone(l.phone) : l.email || 'No contact'}</span>
+              <span className="line-clamp-2 min-w-[9rem] font-semibold">{nameOf(l)}</span>
+              <span className="block whitespace-nowrap text-ui-sm font-normal text-ink">{l.phone ? formatPhone(l.phone) : l.email || 'No contact'}</span>
             </span>
           )
         },
         meta: { mobile: 'title', mobileCell: nameOf },
       },
-      { id: 'address', header: 'Address', enableSorting: false, accessorFn: (l) => l.address_text ?? '', cell: (c) => <span className="block max-w-[18rem] truncate">{(c.getValue() as string) || '—'}</span>, meta: { mobile: 'line', mobileCell: (l: Lead) => l.address_text || (l.phone ? formatPhone(l.phone) : l.email || 'No contact') } },
+      { id: 'address', header: 'Address', enableSorting: false, accessorFn: (l) => l.address_text ?? '', cell: (c) => <span className="block min-w-[11rem]"><AddressLines value={c.getValue() as string} /></span>, meta: { mobile: 'line', mobileCell: (l: Lead) => l.address_text || (l.phone ? formatPhone(l.phone) : l.email || 'No contact') } },
       {
         id: 'status', header: 'Status', enableSorting: false, accessorFn: (l) => l.status,
-        cell: (c) => <StatusPill domain={c.row.original.deal_only ? 'opportunity' : 'lead'} value={c.getValue()} />,
+        cell: (c) => <StatusPill domain={c.row.original.deal_only ? 'opportunity' : 'lead'} value={c.getValue()} className="whitespace-nowrap" />,
         meta: { mobile: 'pill', mobileCell: (l: Lead) => <><StatusPill domain={l.deal_only ? 'opportunity' : 'lead'} value={l.status} /><span>{leadOwnerLabel(l)}</span></> },
       },
     ]
@@ -272,7 +274,7 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
         },
         meta: { mobile: 'hide' },
       },
-      { id: 'owner', header: 'Owner', enableSorting: false, accessorFn: (l) => leadOwnerLabel(l), meta: { mobile: 'hide' } }
+      { id: 'owner', header: 'Owner', enableSorting: false, accessorFn: (l) => leadOwnerLabel(l), cell: (c) => <span className="whitespace-nowrap">{c.getValue() as string}</span>, meta: { mobile: 'hide' } }
     )
     return cols
   }, [canViewInbound, categories])
@@ -317,13 +319,8 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
 
   return (
     <div className="flex flex-col gap-4">
-      <PipelineHeader meta={failed ? <span>Leads: —</span> : loading && count === 0 ? null : <span>{`${count.toLocaleString('en-US')} ${count === 1 ? 'lead' : 'leads'}`}</span>} />
-      {failed && rows.length > 0 ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-card border border-surface-line bg-surface p-4 text-ui-base text-ink">
-          <span>Couldn’t load your leads.</span>
-          <Button variant="secondary" onClick={() => void load()}>Try again</Button>
-        </div>
-      ) : null}
+      <PipelineHeader meta={failed ? <span>Leads: —</span> : count === 0 && (loading || !anyFilter) ? null : <span>{`${count.toLocaleString('en-US')} ${count === 1 ? 'lead' : 'leads'}`}</span>} />
+      {failed && rows.length > 0 ? <LoadFailed what="leads" onRetry={() => void load()} /> : null}
       {dealsNotShown > 0 ? <p className="text-ui-base text-ink">{dealsNotShown.toLocaleString()} {dealsNotShown === 1 ? 'deal' : 'deals'} not shown here (a filter or a later page is on). Clear the filters and go to page 1 to see {dealsNotShown === 1 ? 'it' : 'them'}.</p> : null}
       {pipelineDealsFailed ? <p className="text-ui-base text-ink">Some deals could not be loaded here. Open Opportunities to see them.</p> : null}
       <DataTable

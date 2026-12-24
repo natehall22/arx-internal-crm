@@ -1,5 +1,7 @@
 'use client'
 
+import { LoadFailed } from '@/components/ui/empty-state'
+import { AddressLines } from '@/components/ui/address-lines'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -19,7 +21,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from '@/components/ui/toast'
 import { StatusPill } from '@/components/ui/badge'
 import { formatDate, formatMoney } from '@/lib/format'
-import { acceptedSoFar, acceptedValueAllTime, computeProposalStats, daysSince, proposalTiles, proposalViewFromParam, sentSoFar } from '@/lib/proposal-tiles'
+import { acceptedSoFar, acceptedValueAllTime, computeProposalStats, daysSince, isWaiting, proposalTiles, proposalViewFromParam, sentSoFar } from '@/lib/proposal-tiles'
 import type { TickerWindows } from '@/lib/ticker-windows'
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { userCanDeleteProposal } from '@/lib/proposal-delete-access'
@@ -44,19 +46,23 @@ const OPEN = new Set(['draft', 'sent', 'viewed'])
 const groupOf = (p: Proposal) => (p.status === 'accepted' ? 'accepted' : OPEN.has(p.status) ? 'open' : 'closed')
 const NEWEST = [{ id: 'created', desc: true }]
 /** The stage is one choice: a tile swaps it and leaves everything else alone. */
-const NO_STAGE = { group: '', status: '', sentwk: '', accwk: '' }
-const TILE_FILTER: Record<string, Partial<typeof NO_STAGE>> = { sent: { sentwk: 'yes' }, drafts: { status: 'draft' }, waiting: { status: 'sent' }, accepted: { accwk: 'yes' } }
+const NO_STAGE = { group: '', status: '', waiting: '', sentwk: '', accwk: '' }
+const TILE_FILTER: Record<string, Partial<typeof NO_STAGE>> = { sent: { sentwk: 'yes' }, drafts: { status: 'draft' }, waiting: { waiting: 'yes' }, accepted: { accwk: 'yes' } }
 
 const FILTERS: TableFilter<Proposal>[] = [
   { key: 'group', label: 'Stage', hidden: true, options: [{ value: 'open', label: 'Open' }, { value: 'accepted', label: 'Accepted' }, { value: 'closed', label: 'Declined / expired' }], accessor: groupOf },
   { key: 'status', label: 'Status', hidden: true, options: ['draft', 'sent', 'viewed', 'accepted', 'declined', 'expired'].map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) })), accessor: (p) => p.status },
+  { key: 'waiting', label: 'Waiting on the customer', hidden: true, options: [{ value: 'yes', label: 'Yes' }], accessor: (p) => (isWaiting(p) ? 'yes' : '') },
 ]
 const SYSTEM_VIEWS: TableView[] = [
   { id: 'sys:open', name: 'Open (draft, sent, viewed)', state: { sorting: NEWEST, search: '', filters: { group: 'open' } } },
-  { id: 'sys:sent', name: 'Sent, waiting on the customer', state: { sorting: NEWEST, search: '', filters: { status: 'sent' } } },
+  { id: 'sys:sent', name: 'Sent, waiting on the customer', state: { sorting: NEWEST, search: '', filters: { waiting: 'yes' } } },
+  { id: 'sys:viewed', name: 'Viewed, no answer yet', state: { sorting: NEWEST, search: '', filters: { status: 'viewed' } } },
   { id: 'sys:drafts', name: 'Drafts (not sent yet)', state: { sorting: NEWEST, search: '', filters: { status: 'draft' } } },
   { id: 'sys:accepted', name: 'Accepted', state: { sorting: NEWEST, search: '', filters: { group: 'accepted' } } },
   { id: 'sys:closed', name: 'Declined / expired', state: { sorting: NEWEST, search: '', filters: { group: 'closed' } } },
+  { id: 'sys:declined', name: 'Declined only', state: { sorting: NEWEST, search: '', filters: { status: 'declined' } } },
+  { id: 'sys:expired', name: 'Expired only', state: { sorting: NEWEST, search: '', filters: { status: 'expired' } } },
 ]
 
 /** Views and filters the ticker opens: they need the company's week, so they exist only once the week is known. */
@@ -168,23 +174,23 @@ function ProposalsPageInner() {
             const p = c.row.original
             return (
               <span>
-                <span className="font-semibold">{p.proposal_number}</span> · {p.customer_name}
-                <span className="block text-ui-sm font-normal text-ink">{p.customer_address}</span>
+                <span className="line-clamp-2 min-w-[11rem]"><span className="font-semibold">{p.proposal_number}</span> · {p.customer_name}</span>
+                <span className="block text-ui-sm font-normal text-ink"><AddressLines value={p.customer_address} empty="" /></span>
               </span>
             )
           },
           meta: { mobile: 'title', mobileCell: (p: Proposal) => p.customer_name },
         },
-        { accessorKey: 'title', header: 'Title', meta: { mobile: 'line', desktop: 'wide', mobileCell: (p: Proposal) => [p.proposal_number, p.customer_address].filter(Boolean).join(' · ') } },
+        { accessorKey: 'title', header: 'Title', meta: { mobile: 'line', desktop: 'wide', mobileCell: (p: Proposal) => <><span className="block truncate">{p.customer_address}</span><span className="block">{p.proposal_number}</span></> } },
         {
           accessorKey: 'status',
           header: 'Status',
-          cell: (c) => <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><StatusPill domain="proposal" value={c.getValue()} />{age(c.row.original)}</span>,
+          cell: (c) => <span className="flex items-center gap-x-2 whitespace-nowrap"><StatusPill domain="proposal" value={c.getValue()} />{age(c.row.original)}</span>,
           meta: { mobile: 'pill', mobileCell: (p: Proposal) => <><StatusPill domain="proposal" value={p.status} />{age(p, true) ?? <span>{formatDate(p.created_at)}</span>}</> },
         },
         { accessorKey: 'total', header: 'Total', cell: (c) => formatMoney(Number(c.getValue()) || 0), meta: { align: 'right', mobile: 'end' } },
-        { id: 'created', header: 'Created', accessorFn: (p) => p.created_at, cell: (c) => formatDate(c.getValue()) },
-        { id: 'by', header: 'By', accessorFn: (p) => p.users?.full_name ?? '', meta: { mobile: 'hide', desktop: 'wide' } },
+        { id: 'created', header: 'Created', accessorFn: (p) => p.created_at, cell: (c) => <span className="whitespace-nowrap">{formatDate(c.getValue())}</span> },
+        { id: 'by', header: 'By', accessorFn: (p) => p.users?.full_name ?? '', cell: (c) => <span className="whitespace-nowrap">{c.getValue() as string}</span>, meta: { mobile: 'hide', desktop: 'wide' } },
       ]
     },
     [word, sentAgo]
@@ -211,19 +217,17 @@ function ProposalsPageInner() {
       <PageHeader
         title={`${word}s`}
         className="pb-0"
-        meta={loading ? null : error ? <span>{`${word}s: —`}</span> : (
+        inline
+        meta={loading ? null : error ? <span>{`${word}s: —`}</span> : proposals.length === 0 ? null : (
           <span className="flex flex-wrap gap-x-4 text-ui-base text-ink">
             <span>{`${shown.toLocaleString('en-US')} ${shown === 1 ? lower : `${lower}s`}`}</span>
-            {showFinancials ? <span>Accepted, all time <span className="font-semibold tabular-nums">{formatMoney(acceptedValue)}</span></span> : null}
+            {showFinancials && acceptedValue > 0 ? <span>Accepted, all time <span className="font-semibold tabular-nums">{formatMoney(acceptedValue)}</span></span> : null}
           </span>
         )}
         primary={newQuote}
       />
       {error ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-card border border-surface-line bg-surface p-4 text-ui-base text-ink">
-          <span>{error}</span>
-          <Button variant="secondary" onClick={() => void load()}>Try again</Button>
-        </div>
+        <LoadFailed what={`${lower}s`} onRetry={() => void load()} />
       ) : (
         <DataTable
           rowFix={(p) => `quote:${p.id}`}
@@ -252,7 +256,7 @@ function ProposalsPageInner() {
             ) : null
           }
           empty={proposals.length === 0
-            ? { title: `No ${lower}s yet`, body: `Every ${lower} you build shows up here.`, action: <Button asChild><Link href="/proposals/builder">{`New ${lower}`}</Link></Button> }
+            ? { title: `No ${lower}s yet`, body: `Every ${lower} you build shows up here.` }
             : { title: `No ${lower}s match`, body: 'Try another view or clear the search.' }}
         />
       )}

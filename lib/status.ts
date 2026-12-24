@@ -38,14 +38,14 @@ const REGISTRY: Record<Exclude<StatusDomain, 'job'>, Record<string, Entry>> = {
   opportunity: {
     open: { label: 'Open', tone: 'info', status: 'lead' },
     in_progress: { label: 'In progress', tone: 'accent', status: 'in_progress' },
-    negotiation: { label: 'Negotiation', tone: 'warning' },
+    negotiation: { label: 'Negotiation', tone: 'accent' },
     won: { label: 'Won', tone: 'success', status: 'sold' },
     lost: { label: 'Lost', tone: 'neutral', status: 'cancelled' },
   },
   proposal: {
     draft: { label: 'Draft', tone: 'neutral' },
     sent: { label: 'Sent', tone: 'info', status: 'quote_sent' },
-    viewed: { label: 'Viewed', tone: 'warning', status: 'quote_sent' },
+    viewed: { label: 'Viewed', tone: 'info', status: 'quote_sent' },
     accepted: { label: 'Accepted', tone: 'success', status: 'sold' },
     declined: { label: 'Declined', tone: 'danger', status: 'cancelled' },
   },

@@ -1,5 +1,6 @@
 'use client'
 
+import { AddressLines } from '@/components/ui/address-lines'
 import { useEffect, useMemo, useState } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 
@@ -93,11 +94,11 @@ export default function OpportunitiesTable({
         return word[0].toUpperCase() + word.slice(1)
       }
       return [
-        { id: 'name', header: 'Lead / customer', accessorFn: (o) => `${nameOf(o)} ${o.address_text ?? ''} ${o.lead_phone ?? ''} ${o.customer_phone ?? ''}`, cell: (c) => <span className="inline-block min-w-[9rem]">{nameOf(c.row.original)}</span>, meta: { mobile: 'title', mobileCell: nameOf } },
-        { id: 'address', header: 'Address', enableSorting: false, enableGlobalFilter: false, accessorFn: (o) => o.address_text ?? '', cell: (c) => <span className="line-clamp-2 min-w-[11rem]">{c.row.original.address_text || 'No address'}</span>, meta: { mobile: 'line', mobileCell: (o: OpportunityListRow) => o.address_text || 'No address' } },
+        { id: 'name', header: 'Lead / customer', accessorFn: (o) => `${nameOf(o)} ${o.address_text ?? ''} ${o.lead_phone ?? ''} ${o.customer_phone ?? ''}`, cell: (c) => <span className="line-clamp-2 min-w-[9rem]">{nameOf(c.row.original)}</span>, meta: { mobile: 'title', mobileCell: nameOf } },
+        { id: 'address', header: 'Address', enableSorting: false, enableGlobalFilter: false, accessorFn: (o) => o.address_text ?? '', cell: (c) => <span className="block min-w-[11rem]"><AddressLines value={c.row.original.address_text} empty="No address" /></span>, meta: { mobile: 'line', mobileCell: (o: OpportunityListRow) => o.address_text || 'No address' } },
         ...(mixedTypes ? [{ enableGlobalFilter: false, id: 'type', header: 'Type', meta: { desktop: 'wide' as const }, accessorFn: (o: OpportunityListRow) => o.project_type ?? '', cell: (c: any) => typeName(c.row.original) } as ColumnDef<OpportunityListRow, any>] : []),
         {
-          enableGlobalFilter: false, id: 'status', header: 'Status', accessorFn: (o) => o.status, cell: (c) => <StatusPill domain="opportunity" value={c.getValue()} />,
+          enableGlobalFilter: false, id: 'status', header: 'Status', accessorFn: (o) => o.status, cell: (c) => <StatusPill domain="opportunity" value={c.getValue()} className="whitespace-nowrap" />,
           meta: {
             mobile: 'pill',
             mobileCell: (o: OpportunityListRow) => {
@@ -153,7 +154,7 @@ export default function OpportunitiesTable({
       universe={universe}
       above={above}
       onShown={onShown}
-      noun={['deal', 'deals']}
+      noun={['opportunity', 'opportunities']}
       filters={filters}
       systemViews={views}
       initialSorting={NEWEST}

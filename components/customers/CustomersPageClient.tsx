@@ -1,6 +1,10 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { AddressLines } from '@/components/ui/address-lines'
+import { LoadFailed } from '@/components/ui/empty-state'
+import { useRef, useState } from 'react'
+import { Plus } from 'lucide-react'
+import NewCustomerPlan from '@/components/service-plans/NewCustomerPlan'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import type { ColumnDef } from '@tanstack/react-table'
@@ -54,14 +58,14 @@ const baseColumns: ColumnDef<Customer, any>[] = [
       const row = c.row.original
       return (
         <span>
-          <span className="flex flex-wrap items-center gap-2"><span>{row.name || 'No name'}</span>{prospectMark(row)}</span>
+          <span className="flex flex-wrap items-center gap-2"><span className="line-clamp-2">{row.name || 'No name'}</span>{prospectMark(row)}</span>
           <span className="block text-ui-sm font-normal text-ink">{contactOf(row) || 'No phone or email'}</span>
         </span>
       )
     },
     meta: { mobile: 'title', mobileCell: (c: Customer) => c.name || 'No name' },
   },
-  { accessorKey: 'address_text', header: 'Address', cell: (c) => c.getValue() || '—', meta: { mobile: 'line', mobileCell: (c: Customer) => c.address_text || contactOf(c) || 'No address' } },
+  { accessorKey: 'address_text', header: 'Address', cell: (c) => <span className="block min-w-[20rem]"><AddressLines value={c.getValue() as string} /></span>, meta: { mobile: 'line', mobileCell: (c: Customer) => c.address_text || contactOf(c) || 'No address' } },
 ]
 // Filters with no dropdown of their own: the view picker and the tiles set them.
 const yes = [{ value: 'yes', label: 'Yes' }]
@@ -101,8 +105,8 @@ interface Props {
   wonWindow?: 'won_week' | 'won_prev' | null
   /** Opened from a Gopher suggestion: the list holds only the customers it counted around this place. */
   areaName?: string | null
-  /** Page actions from the server page ("New customer + plan" where service plans are on). */
-  headerActions?: ReactNode
+  /** This person may start a customer (with a plan, where service plans are on). Never a rep. */
+  canStart?: boolean
   /** The list could not be read: say so instead of showing an empty list. */
   listFailed?: boolean
 }
@@ -111,7 +115,7 @@ interface Props {
 const planKindOf = (c: Customer) => (c.recurring ? 'recurring' : c.bought ? 'one_time' : '')
 const planKindColumn: ColumnDef<Customer, any> = { enableGlobalFilter: false, id: 'plan_kind', header: 'Plan', accessorFn: planKindOf, cell: (c) => (c.getValue() === 'recurring' ? 'Recurring' : c.getValue() === 'one_time' ? 'One-time' : '—'), meta: { mobile: 'pill', mobileCell: (c: Customer) => (c.recurring ? <span>Recurring</span> : null) } }
 // Sorts by the ISO time (a customer with no logged contact sorts as the oldest); shows "Nov 12 · call by Jake".
-const lastContactColumn: ColumnDef<Customer, any> = { enableGlobalFilter: false, id: 'last_contact', header: 'Last contact', accessorFn: (c: Customer) => c.last_contact?.at ?? '', cell: (c) => describeLastContact(c.row.original.last_contact), meta: { mobile: 'hide' } }
+const lastContactColumn: ColumnDef<Customer, any> = { enableGlobalFilter: false, id: 'last_contact', header: 'Last contact', accessorFn: (c: Customer) => c.last_contact?.at ?? '', cell: (c) => <span className="whitespace-nowrap">{describeLastContact(c.row.original.last_contact)}</span>, meta: { mobile: 'hide' } }
 // The amber pill, with the amount: rows carry a balance only for someone who may see invoice money.
 const owesColumn: ColumnDef<Customer, any> = { enableGlobalFilter: false, id: 'owes', header: 'Balance', accessorFn: (c: Customer) => c.owes_cents ?? 0, cell: (c) => (owes(c.row.original) ? <Badge className={`whitespace-nowrap ${alertClass('warning').pill}`}>Owes {owes(c.row.original)}</Badge> : '—'), meta: { mobile: 'pill', mobileCell: (c: Customer) => (owes(c) ? <Badge className={`whitespace-nowrap ${alertClass('warning').pill}`}>Owes {owes(c)}</Badge> : null) } }
 const planKindFilter: TableFilter<Customer> = { key: 'plan_kind', label: 'Plan', hidden: true, options: [{ value: 'recurring', label: 'Recurring' }, { value: 'one_time', label: 'One-time' }], accessor: planKindOf }
@@ -138,13 +142,15 @@ function withCategory(categories: Category[], customers: Customer[]) {
   }
 }
 
-export default function CustomersPageClient({ customers, categories = [], query, isAdmin = false, showRecurring = false, customerFile = false, showLinkTools = true, showLastContact = false, tiles = [], view, wonWindow = null, areaName = null, headerActions, listFailed = false }: Props) {
+export default function CustomersPageClient({ customers, categories = [], query, isAdmin = false, showRecurring = false, customerFile = false, showLinkTools = true, showLastContact = false, tiles = [], view, wonWindow = null, areaName = null, canStart = false, listFailed = false }: Props) {
   const withCat = withCategory(categories, customers)
   const anyOwes = customers.some((c) => c.owes_cents)
   const columns = [...withCat.columns, ...(showRecurring ? [planKindColumn] : []), ...(anyOwes ? [owesColumn] : []), ...(showLastContact ? [lastContactColumn] : [])]
   const filters = showRecurring ? [...withCat.filters, planKindFilter] : withCat.filters
   const systemViews = showRecurring ? [...SYSTEM_VIEWS, ...RECURRING_VIEWS] : SYSTEM_VIEWS
   const router = useRouter()
+  const startPlan = useRef<(() => void) | null>(null)
+  const [planLabel, setPlanLabel] = useState<string | null>(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isBackfilling, setIsBackfilling] = useState(false)
   const [backfillResult, setBackfillResult] = useState<string | null>(null)
@@ -202,10 +208,26 @@ export default function CustomersPageClient({ customers, categories = [], query,
       <PageHeader
         title="Customers"
         className="pb-0"
-        meta={listFailed ? <span>Customers: —</span> : shown === null ? null : <span className="text-ui-base text-ink">{`${shown.toLocaleString('en-US')} ${shown === 1 ? noun[0] : noun[1]}`}</span>}
-        actions={headerActions}
+        meta={listFailed ? <span>Customers: —</span> : shown === null || customers.length === 0 ? null : <span className="text-ui-base text-ink">{`${shown.toLocaleString('en-US')} ${shown === 1 ? noun[0] : noun[1]}`}</span>}
+        inline
         more={isAdmin ? <MoreMenu items={[{ key: 'backfill', label: isBackfilling ? 'Running...' : 'Backfill Missing Links', disabled: isBackfilling, onSelect: () => void handleBackfill() }]} /> : undefined}
-        primary={showLinkTools ? <Button onClick={() => setIsModalOpen(true)}>Add customer</Button> : undefined}
+        actions={canStart ? <NewCustomerPlan size="md" iconOnPhone={!showLinkTools} variant={showLinkTools ? 'secondary' : undefined} className={showLinkTools ? 'max-sm:hidden' : undefined} startRef={startPlan} onAvailable={setPlanLabel} /> : undefined}
+        primary={showLinkTools ? (
+          <>
+            <Button className="max-sm:hidden" onClick={() => setIsModalOpen(true)}>Add customer</Button>
+            {/* A phone has room for one plus: it offers both ways to add. */}
+            <div className="sm:hidden">
+              {canStart && planLabel ? (
+                <MoreMenu primary label="Add" phoneIcon={<Plus className="h-5 w-5" strokeWidth={2} />} items={[
+                  { key: 'add', label: 'Add customer', onSelect: () => setIsModalOpen(true) },
+                  { key: 'plan', label: planLabel, onSelect: () => startPlan.current?.() },
+                ]} />
+              ) : (
+                <Button className="min-w-tap px-0" aria-label="Add customer" onClick={() => setIsModalOpen(true)}><Plus aria-hidden="true" className="h-5 w-5" strokeWidth={2} /></Button>
+              )}
+            </div>
+          </>
+        ) : undefined}
       />
       {wonWindow || areaName ? (
         <p className="text-ui-sm text-ink" data-testid="won-window-chip">
@@ -223,10 +245,7 @@ export default function CustomersPageClient({ customers, categories = [], query,
       )}
 
       {listFailed ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-card border border-surface-line bg-surface p-4 text-ui-base text-ink">
-          <span>Couldn’t load your customers.</span>
-          <Button variant="secondary" onClick={() => router.refresh()}>Try again</Button>
-        </div>
+        <LoadFailed what="customers" onRetry={() => router.refresh()} />
       ) : (
         <DataTable
           key={view ?? ''}

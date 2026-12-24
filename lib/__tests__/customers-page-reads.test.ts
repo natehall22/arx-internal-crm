@@ -45,7 +45,6 @@ jest.mock('@/lib/org-profile', () => ({ loadOrgProfile: async () => ({ id: 'lawn
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_York' }))
 jest.mock('@/lib/needs-doing', () => ({ canSeeInvoiceMoney: async () => false }))
 jest.mock('@/components/customers/CustomersPageClient', () => ({ __esModule: true, default: () => null }))
-jest.mock('@/components/service-plans/NewCustomerPlan', () => ({ __esModule: true, default: () => null }))
 
 async function props() {
   const page: any = await CustomersPage({ searchParams: {} })

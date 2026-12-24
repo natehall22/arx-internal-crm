@@ -35,7 +35,7 @@ type StatTileBase = {
   icon?: string
   /** Home screens: the running total this period, one point per day. */
   spark?: number[]
-  /** Home screens: a name short enough for half a small phone (shown under 640px in place of `label`). */
+  /** A name short enough for a small phone (home tiles under 640px, filter tiles under 1024px) in place of `label`. */
   shortLabel?: string
   /** Home screens: the number against its target, both shares of 1 (Gross margin). */
   bullet?: { share: number; target: number }
@@ -91,7 +91,7 @@ function TileChange({ tile: t }: { tile: StatTile }) {
   const change = t.compare && t.value !== null ? computeStatChange(t.compare.current, t.compare.previous, { vs: shortVs(t.compare.vs), lowerIsBetter: t.compare.lowerIsBetter }) : null
   if (!change) return null
   return (
-    <span data-testid="ticker-change" className={cn('block whitespace-nowrap text-[13px] font-semibold', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
+    <span data-testid="ticker-change" className={cn('block whitespace-nowrap text-ui-sm font-semibold', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
       {ARROW[change.dir]}{change.dir === 'flat' ? '' : ' '}{change.text}
       {change.dir !== 'flat' ? <span className="sr-only">{change.good ? ' (better)' : ' (worse)'}</span> : null}
     </span>
@@ -107,9 +107,9 @@ function FilterTiles({ tiles, className, fill }: { tiles: StatTile[]; className?
     <div data-testid="filter-tiles" className={cn('-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-3 pt-0.5 -mb-2.5 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:gap-3 lg:overflow-visible lg:px-0', className)}>
       {tiles.map((t, i) => (
         <div key={t.key ?? `${i}-${t.label}`} style={{ '--phone-order': t.phoneOrder ?? i } as React.CSSProperties} className={cn('look-stat look-plain home-card flex min-w-[7.5rem] shrink-0 grow snap-start max-lg:!shadow-none max-lg:[order:var(--phone-order)] lg:min-w-[9rem] lg:flex-1 lg:shrink', tiles.length < 4 && !fill && 'lg:max-w-[16rem]', t.extra && 'lg:min-w-0 lg:max-w-[36rem] lg:flex-[2.6]', t.selected && '!border-accent ring-2 ring-accent')}>
-          <TileControl tile={t} className={cn('relative flex min-h-tap min-w-0 flex-1 flex-col justify-center rounded-[inherit] px-3 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent motion-reduce:transition-none lg:min-h-28 lg:justify-start lg:p-4 lg:max-[1399px]:px-2.5', t.extra && 'lg:flex-none lg:pr-2', t.selected ? 'bg-accent-soft' : 'hover:bg-inset')}>
+          <TileControl tile={t} className={cn('relative flex min-h-tap min-w-0 flex-1 flex-col justify-start rounded-[inherit] px-3 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent motion-reduce:transition-none lg:min-h-28 lg:justify-start lg:p-4 lg:max-[1399px]:px-2.5', t.extra && 'lg:flex-none lg:pr-2', t.selected ? 'bg-accent-soft' : 'hover:bg-inset')}>
             {t.icon && !t.extra ? <span className="absolute right-3 top-3 hidden min-[1400px]:block [&>span]:h-8 [&>span]:w-8"><HomeIcon name={t.icon} /></span> : null}
-            <span className={cn('home-label min-w-0 line-clamp-2 lg:max-[1399px]:tracking-tight', t.icon && !t.extra && 'min-[1400px]:pr-7')}>{t.label}</span>
+            <span className={cn('home-label min-w-0 line-clamp-2 lg:max-[1399px]:tracking-tight', t.icon && !t.extra && 'min-[1400px]:pr-7')}>{t.shortLabel ? <><span className="lg:hidden">{t.shortLabel}</span><span className="max-lg:hidden">{t.label}</span></> : t.label}</span>
             <span className={cn('home-value whitespace-nowrap', 'max-lg:!text-[1.25rem] max-lg:!leading-7', String(t.value).length > 6 && 'lg:max-2xl:!text-[1.375rem]', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])} style={t.tone === 'warn' ? { color: hueColor('amber') } : undefined}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</span>
             <TileChange tile={t} />
             {t.hint || t.selected ? <span className={cn('w-full truncate text-ui-sm lg:block', t.keepHint && !t.selected ? 'block' : 'hidden', t.selected ? 'font-semibold text-ink' : 'text-ink-muted')}>{t.selected && !t.keepHint ? 'Showing these' : t.hint}</span> : null}

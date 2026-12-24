@@ -1,9 +1,13 @@
 'use client'
 
+import { Badge } from '@/components/ui/badge'
+import { LoadFailed } from '@/components/ui/empty-state'
+import { telHref } from '@/lib/format'
+import type { StatusTone } from '@/lib/status'
 import { holdsPhone, phoneQuery } from '@/lib/phone-search'
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { ArrowRight, X } from 'lucide-react'
+import { ArrowRight, Phone, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/field'
 import { FilterBar } from '@/components/ui/filter-bar'
@@ -86,6 +90,9 @@ function inQueue(item: InsideSalesItem, choice: string): boolean {
   if (choice === 'waiting_rep') return !item.callableNow
   return item.followUpKind === (choice === 'insurance' ? 'handoff' : choice)
 }
+
+/** "Oct 3, 2:00 PM" on the reader's clock. */
+const whenShort = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
 export default function DealsView() {
   /** Storm alerts switched off (Settings → Features): no Storm filter or count card (same rule as /inside-sales). */
@@ -539,14 +546,14 @@ export default function DealsView() {
   const meta = deals
     ? error
       ? 'Opportunities: —'
-      : loading
+      : loading || (opportunities.length === 0 && !hasActiveFilters && !tileActive && !forecastKey)
         ? null
         : `${shown.toLocaleString('en-US')} ${forecastKey ? 'deals in this row' : tileActive ? (shown === 1 ? 'deal' : 'deals') : shown === 1 ? 'opportunity' : 'opportunities'}`
     : insideSalesLoading
       ? null
       : insideSalesError
         ? 'Inside sales queue: —'
-        : `${filteredInsideSalesItems.length} below · ${insideSalesCounts.readyToCall} ready for calls · waiting leads after that (already sorted)`
+        : `${insideSalesCounts.readyToCall.toLocaleString('en-US')} ready to call`
 
   return (
     <>
@@ -558,7 +565,7 @@ export default function DealsView() {
             className="self-start max-sm:self-stretch"
             value={activeView}
             onChange={setView}
-            items={[{ value: 'all', label: 'All' }, { value: 'inside_sales', label: `Inside sales (${insideSalesCounts.readyToCall}/${insideSalesCounts.total})` }]}
+            items={[{ value: 'all', label: 'All' }, { value: 'inside_sales', label: insideSalesCounts.total > 0 ? `Inside sales (${insideSalesCounts.readyToCall})` : 'Inside sales' }]}
           />
         )}
 
@@ -603,19 +610,9 @@ export default function DealsView() {
           </>
         ) : null}
 
-        {error && (
-          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-card border border-surface-line bg-surface p-4 text-ui-base text-ink">
-            <span>Couldn’t load opportunities. {error}</span>
-            <Button variant="secondary" onClick={() => void loadOpportunities()}>Try again</Button>
-          </div>
-        )}
+        {error ? <LoadFailed what="opportunities" onRetry={() => void loadOpportunities()} /> : null}
 
-        {activeView === 'inside_sales' && insideSalesError && (
-          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-card border border-surface-line bg-surface p-4 text-ui-base text-ink">
-            <span>{insideSalesError}</span>
-            <Button variant="secondary" onClick={() => void loadInsideSales()}>Try again</Button>
-          </div>
-        )}
+        {activeView === 'inside_sales' && insideSalesError ? <LoadFailed what="inside sales queue" onRetry={() => void loadInsideSales()} /> : null}
 
           {activeView === 'inside_sales' ? (
             insideSalesLoading ? (
@@ -631,116 +628,61 @@ export default function DealsView() {
                         : item.followUpKind === 'handoff'
                           ? item.followUpOutcomeLabel || 'Inspection handoff'
                           : "Didn't Sit"
-                  const kindClasses =
-                    item.followUpKind === 'knockback'
-                      ? 'bg-orange-100 text-orange-800'
-                      : item.followUpKind === 'storm'
-                        ? 'bg-sky-100 text-sky-900'
-                        : item.followUpKind === 'handoff'
-                          ? 'bg-cyan-100 text-cyan-800'
-                          : 'bg-amber-100 text-amber-800'
+                  const kindTone: StatusTone = item.followUpKind === 'knockback' ? 'warning' : item.followUpKind === 'storm' ? 'info' : item.followUpKind === 'handoff' ? 'accent' : 'warning'
                   const statusPretty = String(item.followUpStatus || 'new').replace(/_/g, ' ')
 
                   return (
                     <div key={item.id} className="look-card min-w-0 rounded-card border border-surface-line bg-surface p-4 text-ink shadow-card">
-                      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${kindClasses}`}>
-                              {kindLabel}
-                              <span className="font-normal opacity-90"> · {statusPretty}</span>
-                            </span>
-                            {item.callableNow && typeof item.overdueDays === 'number' && item.overdueDays > 0 ? (
-                              <span className="rounded-full bg-red-600 px-2.5 py-1 text-xs font-bold text-white">
-                                Overdue {item.overdueDays} day{item.overdueDays === 1 ? '' : 's'}
-                              </span>
-                            ) : item.callableNow ? (
-                              <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-900">
-                                Ready for calls
-                              </span>
-                            ) : item.eligibleAtIso ? (
-                              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-800">
-                                Opens{' '}
-                                {new Date(item.eligibleAtIso).toLocaleString(undefined, {
-                                  month: 'short',
-                                  day: 'numeric',
-                                  hour: 'numeric',
-                                  minute: '2-digit',
-                                })}
-                              </span>
-                            ) : (
-                              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
-                                Waiting on rep
-                              </span>
-                            )}
-                          </div>
-                          <h2 className="mt-3 text-lg font-semibold text-gray-900">{item.customerName}</h2>
-                          <p className="mt-1 text-sm text-gray-600">{item.address_text || 'No address'}</p>
-                          {item.story && (
-                            <p className="mt-2 text-sm text-gray-800">
-                              {item.story}{' '}
-                              {item.objective && (
-                                <span className="font-semibold text-gray-900">→ {item.objective}</span>
-                              )}
-                            </p>
-                          )}
-                          <p className="mt-1 text-xs font-medium text-gray-700">
-                            {[
-                              typeof item.attemptCount === 'number'
-                                ? item.attemptCount === 0
-                                  ? 'Never called'
-                                  : `${item.attemptCount} attempt${item.attemptCount === 1 ? '' : 's'}`
-                                : null,
-                              typeof item.daysInQueue === 'number' ? `in queue ${item.daysInQueue}d` : null,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </p>
-                        </div>
-                        <div className="grid gap-3 text-sm sm:grid-cols-2 lg:min-w-[320px]">
-                          <div>
-                            <p className="text-ui-sm font-medium text-ink-muted">Phone</p>
-                            <p className="mt-1 font-medium text-gray-900">
-                              <PhoneLink value={item.customerPhone} empty="No phone" className="text-brand-800 hover:text-brand-900 hover:underline" />
-                            </p>
-                          </div>
-                          <div>
-                            <p className="text-ui-sm font-medium text-ink-muted">Assigned</p>
-                            <p className="mt-1 font-medium text-gray-900">{item.assignedToName || 'Unassigned'}</p>
-                          </div>
-                          <div>
-                            <p className="text-ui-sm font-medium text-ink-muted">Closer</p>
-                            <p className="mt-1 font-medium text-gray-900">{item.closerName || '—'}</p>
-                          </div>
-                          <div>
-                            <p className="text-ui-sm font-medium text-ink-muted">
-                              When to call
-                            </p>
-                            {typeof item.overdueDays === 'number' && item.overdueDays > 0 ? (
-                              <p className="mt-1 font-semibold text-red-700">
-                                Overdue by {item.overdueDays} day{item.overdueDays === 1 ? '' : 's'}
-                              </p>
-                            ) : (
-                              <p className="mt-1 font-medium text-gray-900">
-                                {!item.callableNow && item.eligibleAtIso
-                                  ? `Opens ${new Date(item.eligibleAtIso).toLocaleString(undefined, {
-                                      month: 'short',
-                                      day: 'numeric',
-                                      hour: 'numeric',
-                                      minute: '2-digit',
-                                    })}`
-                                  : item.follow_up_at
-                                    ? new Date(item.follow_up_at).toLocaleString(undefined, { month: 'numeric', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
-                                    : item.adminHandoffDelayDays != null
-                                      ? `${item.adminHandoffDelayDays}-day admin wait from inspection`
-                                      : 'Now'}
-                              </p>
-                            )}
-                          </div>
-                        </div>
+                      <h2 className="break-words text-ui-lg font-semibold text-ink">{item.customerName}</h2>
+                      <p className="text-ui-base text-ink">{item.address_text || 'No address'}</p>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <Badge tone={kindTone}>{kindLabel} · {statusPretty}</Badge>
+                        {item.callableNow && typeof item.overdueDays === 'number' && item.overdueDays > 0 ? (
+                          <Badge tone="danger">Overdue {item.overdueDays} day{item.overdueDays === 1 ? '' : 's'}</Badge>
+                        ) : item.callableNow ? (
+                          <Badge tone="success">Ready for calls</Badge>
+                        ) : item.eligibleAtIso ? (
+                          <Badge>Opens {whenShort(item.eligibleAtIso)}</Badge>
+                        ) : (
+                          <Badge>Waiting on rep</Badge>
+                        )}
                       </div>
+                      {item.story && (
+                        <p className="mt-2 text-ui-base text-ink">
+                          {item.story}{' '}
+                          {item.objective && <span className="font-semibold">→ {item.objective}</span>}
+                        </p>
+                      )}
+                      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-ui-base">
+                        {([
+                          ['Phone', <PhoneLink key="p" value={item.customerPhone} empty="No phone" className="underline underline-offset-2" />],
+                          ['When to call', typeof item.overdueDays === 'number' && item.overdueDays > 0
+                            ? `Overdue by ${item.overdueDays} day${item.overdueDays === 1 ? '' : 's'}`
+                            : !item.callableNow && item.eligibleAtIso
+                              ? `Opens ${whenShort(item.eligibleAtIso)}`
+                              : item.follow_up_at
+                                ? new Date(item.follow_up_at).toLocaleString(undefined, { month: 'numeric', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+                                : item.adminHandoffDelayDays != null
+                                  ? `${item.adminHandoffDelayDays}-day admin wait from inspection`
+                                  : 'Now'],
+                          ['Assigned', item.assignedToName || 'Unassigned'],
+                          ['Closer', item.closerName || '—'],
+                          ['Calls', typeof item.attemptCount !== 'number' ? '—' : item.attemptCount === 0 ? 'Never called' : `${item.attemptCount} attempt${item.attemptCount === 1 ? '' : 's'}`],
+                          ['In queue', typeof item.daysInQueue === 'number' ? `${item.daysInQueue} day${item.daysInQueue === 1 ? '' : 's'}` : '—'],
+                        ] as Array<[string, ReactNode]>).map(([term, value]) => (
+                          <div key={term} className="min-w-0">
+                            <dt className="text-ui-sm text-ink-muted">{term}</dt>
+                            <dd className="break-words font-medium text-ink">{value}</dd>
+                          </div>
+                        ))}
+                      </dl>
 
-                      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-start">
+                      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
+                        {telHref(item.customerPhone) ? (
+                          <Button asChild className="shrink-0">
+                            <a href={telHref(item.customerPhone)!}><Phone aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />Call</a>
+                          </Button>
+                        ) : null}
                         <div className="min-w-0 flex-1">
                           <InsideSalesFollowUpDrawer
                             opportunityId={item.id}
@@ -775,7 +717,7 @@ export default function DealsView() {
                 })}
               </div>
             ) : (
-              <EmptyState title={insideSalesError ? 'The queue did not load' : hasActiveFilters ? 'No inside sales follow-ups match your filters.' : 'No active inside sales follow-ups.'} action={hasActiveFilters ? <Button variant="secondary" onClick={clearFilters}>Clear filters</Button> : undefined} />
+              insideSalesError ? null : <EmptyState title={hasActiveFilters ? 'No inside sales follow-ups match your filters.' : 'No active inside sales follow-ups.'} action={hasActiveFilters ? <Button variant="secondary" onClick={clearFilters}>Clear filters</Button> : undefined} />
             )
           ) : (
             <div className="flex flex-col gap-4">

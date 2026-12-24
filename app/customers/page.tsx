@@ -3,7 +3,6 @@ import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { PageShell } from '@/components/ui/page-shell'
 import CustomersPageClient from '@/components/customers/CustomersPageClient'
-import NewCustomerPlan from '@/components/service-plans/NewCustomerPlan'
 import { canAccessCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { notFound } from 'next/navigation'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
@@ -228,7 +227,7 @@ export default async function CustomersPage({
         view={customerViewFromParam(searchParams?.view)}
         wonWindow={wonWindow}
         areaName={areaName}
-        headerActions={!rep ? <NewCustomerPlan size="md" variant={linkTools ? 'secondary' : undefined} /> : null}
+        canStart={!rep}
       />
     </PageShell>
   )

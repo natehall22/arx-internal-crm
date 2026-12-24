@@ -57,7 +57,7 @@ export function PipelineFrame({ active, tabs, children }: { active: keyof typeof
     )
   return (
     <PageShell width="list">
-      <PageHeader title="Pipeline" className="pb-0" inline meta={<div ref={setMeta} className="min-h-6 text-ui-base text-ink" />} actions={<div ref={setActions} className="contents" />} primary={newButton} />
+      <PageHeader title="Pipeline" className="pb-0" inline meta={<div ref={setMeta} className="min-h-6 text-ui-base text-ink empty:max-sm:min-h-0" />} actions={<div ref={setActions} className="contents" />} primary={newButton} />
       {both ? (
         <Tabs value={active} onValueChange={(v) => router.push(PIPELINE_PATH[v as keyof typeof PIPELINE_PATH])}>
           <TabsList aria-label="Pipeline views">

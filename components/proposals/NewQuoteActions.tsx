@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
+import { Plus } from 'lucide-react'
 
 import FastStartSheet from '@/components/proposals/FastStartSheet'
 import { Button } from '@/components/ui/button'
@@ -25,6 +26,8 @@ export default function NewQuoteActions({ word }: { word: string }) {
       .finally(() => setAnswered(true))
   }, [])
   const lower = word.toLowerCase()
+  // On a phone the button is a plus beside the title; the words stay its name.
+  const label = <><Plus aria-hidden="true" className="h-5 w-5 sm:hidden" strokeWidth={2} /><span className="max-sm:sr-only">{`New ${lower}`}</span></>
   // Same two slots before and after the answer, so the header never shifts and a tap never lands on a quote row underneath.
   // Three states: loading = invisible placeholder (no taps); not enabled = placeholder dropped; enabled = both buttons.
   return (
@@ -35,9 +38,9 @@ export default function NewQuoteActions({ word }: { word: string }) {
         <span aria-hidden="true" className="invisible pointer-events-none inline-flex min-h-[44px] items-center px-4 text-base font-medium" data-testid="scratch-pad-slot">Just price it</span>
       )}
       {enabled ? (
-        <Button className="min-h-[44px]" onClick={() => setOpen(true)} data-testid="fast-start-open">{`New ${lower}`}</Button>
+        <Button className="min-h-[44px] max-sm:min-w-tap max-sm:px-0" onClick={() => setOpen(true)} data-testid="fast-start-open">{label}</Button>
       ) : (
-        <Button className="min-h-[44px]" asChild><Link href="/proposals/builder">{`New ${lower}`}</Link></Button>
+        <Button className="min-h-[44px] max-sm:min-w-tap max-sm:px-0" asChild><Link href="/proposals/builder">{label}</Link></Button>
       )}
       {open && (
         <FastStartSheet
