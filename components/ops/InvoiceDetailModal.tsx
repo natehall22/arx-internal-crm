@@ -574,12 +574,17 @@ export default function InvoiceDetailModal({
                   </button>
                 )}
               </div>
-              <button
-                onClick={onClose}
-                className="px-4 py-2 min-h-tap bg-white border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50"
-              >
-                Close
-              </button>
+              <div className="flex gap-2">
+                <a href={`/invoices/${invoice.id}/print`} target="_blank" rel="noreferrer" className="inline-flex items-center px-4 py-2 min-h-tap bg-white border border-gray-300 text-gray-700 rounded-ui font-medium hover:bg-gray-50">
+                  View / print
+                </a>
+                <button
+                  onClick={onClose}
+                  className="px-4 py-2 min-h-tap bg-white border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50"
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </>
         ) : (

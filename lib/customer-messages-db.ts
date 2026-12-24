@@ -811,7 +811,7 @@ async function buildQuoteFollowUp(ctx: SendContext, row: MessageRow): Promise<Bu
   if (!proposalId) return { send: false, status: 'cancelled', reason: 'bad_refs' }
   if (!kindSentOn(ctx.settings, 'quote_follow_up', ctx.channel.channel)) return { send: false, status: 'cancelled', reason: 'turned_off' }
   // The one "waiting for a signature" rule: still 'sent', deal not won or lost.
-  const [p] = await listUnsignedProposals(ctx.admin, ctx.orgId, { ids: [proposalId] })
+  const [p] = await listUnsignedProposals(ctx.admin, ctx.orgId, { ids: [proposalId], sentOnly: true })
   if (!p) return { send: false, status: 'cancelled', reason: 'signed_or_declined' }
   // Still this step's turn, inside its late window (and the step is still one of the company's days).
   if (dueStep(daysBetweenYmd(ymdInZone(new Date(p.sent_at), ctx.timeZone), ctx.today), ctx.settings.quoteFollowUpDays) !== row.refs.step) {
@@ -1183,7 +1183,7 @@ export async function scanVisitReminders(ctx: SendContext): Promise<void> {
 }
 
 export async function scanQuoteFollowUps(ctx: SendContext): Promise<void> {
-  const open = await listUnsignedProposals(ctx.admin, ctx.orgId)
+  const open = await listUnsignedProposals(ctx.admin, ctx.orgId, { sentOnly: true })
   const items: NewMessage[] = []
   for (const p of open) {
     const step = dueStep(daysBetweenYmd(ymdInZone(new Date(p.sent_at), ctx.timeZone), ctx.today), ctx.settings.quoteFollowUpDays)

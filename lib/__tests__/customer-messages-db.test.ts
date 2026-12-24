@@ -455,6 +455,13 @@ describe('quote follow-ups', () => {
     await runCustomerMessagesForOrg(admin(won), ORG, MORNING)
     expect(sends).toHaveLength(1)
   })
+  it('only a quote still marked sent gets one: a viewed quote counts as waiting on screen but gets no email', async () => {
+    const db = seed({ proposals: [quote({ status: 'viewed' })], opportunities: [{ id: 'o1', org_id: ORG, status: 'open', customer_id: 'c1' }] })
+    await runCustomerMessagesForOrg(admin(db), ORG, MORNING)
+    expect(sends).toHaveLength(0)
+    const { listUnsignedProposals } = await import('@/lib/today')
+    expect(await listUnsignedProposals(admin(db), ORG)).toHaveLength(1)
+  })
   it('a quote sent 60 days ago when the switch is turned on gets nothing', async () => {
     const db = seed({ proposals: [quote({ sent_at: '2026-09-10T15:00:00Z' })], opportunities: [{ id: 'o1', org_id: ORG, status: 'open', customer_id: 'c1' }] })
     await runCustomerMessagesForOrg(admin(db), ORG, MORNING)

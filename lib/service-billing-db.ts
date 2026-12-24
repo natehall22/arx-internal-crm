@@ -615,25 +615,36 @@ export type InvoiceListRow = {
   daysOverdue: number
 }
 
-/** Newest invoices read for the all-invoices list; past it the list says so. */
+/** Newest invoices read for the all-invoices list; past it the list says so (every one still open is listed anyway). */
 export const ALL_INVOICES_CAP = 2000
+/** PostgREST answers at most 1,000 rows however high the limit, so longer reads go page by page. */
+const INVOICE_PAGE = 1000
 
 /**
  * EVERY invoice of the company (a job's and a recurring-service customer's, any status), newest first, for Billing → All
  * invoices, its export and the customer statement. What is OWED is never a second rule: THE balance rule
  * (loadInvoiceOwed, lib/invoice-balance.ts — an open job invoice capped by what its job still owes, a service invoice total − paid). `today` is the company's calendar day (late = a balance owed past the due day).
  */
-export async function loadAllInvoices(admin: SupabaseClient, orgId: string, opts: { today: string; customerId?: string | null; cap?: number; scope?: CategoryScope }): Promise<{ rows: InvoiceListRow[]; capped: boolean } | null> {
+export async function loadAllInvoices(admin: SupabaseClient, orgId: string, opts: { today: string; customerId?: string | null; cap?: number; scope?: CategoryScope; /** Only invoices still owing (Billing → Unpaid), read by status: the same ones, to the same cap, as loadUnpaidInvoices. */ unpaidOnly?: boolean }): Promise<{ rows: InvoiceListRow[]; capped: boolean } | null> {
   const cap = opts.cap ?? ALL_INVOICES_CAP
+  const openCap = UNPAID_INVOICES_READ_CAP * UNPAID_INVOICES_MAX_PAGES
   let invoices: JobInvoice[] = []
-  const read = async (apply: (q: any) => any) => {
-    const { data, error } = await apply(orgDb(admin, orgId).from('job_invoices').select('*')).order('created_at', { ascending: false }).order('id').limit(cap + 1)
-    if (error) {
-      if (notReady(error)) return null
-      throw new Error(`billing: read invoices: ${error.message}`)
+  const read = async (apply: (q: any) => any, max = cap + 1, oldestFirst = false) => {
+    const out: JobInvoice[] = []
+    for (let from = 0; from < max; from += INVOICE_PAGE) {
+      const { data, error } = await apply(orgDb(admin, orgId).from('job_invoices').select('*')).order('created_at', { ascending: oldestFirst }).order('id').range(from, Math.min(from + INVOICE_PAGE, max) - 1)
+      if (error) {
+        if (notReady(error)) return null
+        throw new Error(`billing: read invoices: ${error.message}`)
+      }
+      out.push(...((data ?? []) as JobInvoice[]))
+      if ((data ?? []).length < INVOICE_PAGE) break
     }
-    return (data ?? []) as JobInvoice[]
+    return out
   }
+  const readOpen = () => read((q) => q.in('status', ['sent', 'partially_paid']), openCap + 1, true)
+  const newestFirst = (a: JobInvoice, b: JobInvoice) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id)
+  let capped = false
   if (opts.customerId) {
     const mine = await read((q) => q.eq('customer_id', opts.customerId).is('job_id', null))
     if (!mine) return null
@@ -642,14 +653,26 @@ export async function loadAllInvoices(admin: SupabaseClient, orgId: string, opts
     const jobIds = ((jobs ?? []) as Array<{ id: string }>).map((j) => j.id)
     const theirs: JobInvoice[] = []
     for (const part of chunks(jobIds)) theirs.push(...((await read((q) => q.in('job_id', part))) ?? []))
-    invoices = [...mine, ...theirs].sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id))
+    invoices = [...mine, ...theirs].sort(newestFirst)
+    capped = invoices.length > cap
+    if (capped) invoices = invoices.slice(0, cap)
+  } else if (opts.unpaidOnly) {
+    const open = await readOpen()
+    if (!open) return null
+    capped = open.length > openCap
+    invoices = open.slice(0, openCap).sort(newestFirst)
   } else {
     const all = await read((q) => q)
     if (!all) return null
     invoices = all
+    capped = invoices.length > cap
+    if (capped) {
+      // Older invoices still owing must never drop off the Overdue / Open views.
+      const byId = new Map(invoices.slice(0, cap).map((i) => [i.id, i]))
+      for (const i of ((await readOpen()) ?? []).slice(0, openCap)) byId.set(i.id, i)
+      invoices = Array.from(byId.values()).sort(newestFirst)
+    }
   }
-  const capped = invoices.length > cap
-  if (capped) invoices = invoices.slice(0, cap)
 
   const isOpen = (i: JobInvoice) => i.status === 'sent' || i.status === 'partially_paid'
   // THE balance rule (lib/invoice-balance.ts): the same answer as the unpaid list, read for these invoices only.
@@ -686,7 +709,7 @@ export async function loadAllInvoices(admin: SupabaseClient, orgId: string, opts
   })
   // A person limited to some work categories sees only invoices inside them (a job invoice follows its job, the rest its customer).
   const visibleRows = await filterJobOrCustomerRows(admin, orgId, opts.scope ?? UNLIMITED_SCOPE, rows, (r) => ({ jobId: r.jobId, customerId: r.customerId || null }))
-  return { rows: visibleRows, capped }
+  return { rows: opts.unpaidOnly ? visibleRows.filter((r) => r.balanceCents > 0) : visibleRows, capped }
 }
 
 /** batch id → "B-0003" for the rows that carry one (job page, invoice list). */
@@ -694,9 +717,11 @@ export async function loadBatchNumbers(admin: SupabaseClient, orgId: string, bat
   const ids = Array.from(new Set(batchIds.filter((x): x is string => !!x)))
   const out = new Map<string, string>()
   if (ids.length === 0) return out
-  const { data, error } = await orgDb(admin, orgId).from('invoice_batches').select('id, batch_number').in('id', ids)
-  if (error) return out
-  for (const r of ((data ?? []) as Array<{ id: string; batch_number: string }>)) out.set(r.id, r.batch_number)
+  for (const part of chunks(ids)) {
+    const { data, error } = await orgDb(admin, orgId).from('invoice_batches').select('id, batch_number').in('id', part)
+    if (error) return out
+    for (const r of ((data ?? []) as Array<{ id: string; batch_number: string }>)) out.set(r.id, r.batch_number)
+  }
   return out
 }
 
