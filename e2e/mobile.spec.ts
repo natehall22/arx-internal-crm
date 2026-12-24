@@ -342,12 +342,12 @@ const SCREENS: Screen[] = [
   { name: 'checkups', path: '/dev-harness/checkups', ready: 'text=6-month inspection',
     states: [
       { name: 'result-sheet', run: async (p) => { await p.getByRole('button', { name: 'Record result' }).first().click(); await p.waitForSelector('text=How did the roof look?') } },
-      { name: 'contact-sheet', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).first().click(); await p.getByRole('button', { name: '+ Log contact' }).first().click(); await p.waitForSelector('text=How did it go?') } },
+      { name: 'contact-sheet', run: async (p) => { await p.locator('li[data-fix]').getByRole('button', { name: 'More', exact: true }).first().click(); await p.getByRole('button', { name: '+ Log contact' }).first().click(); await p.waitForSelector('text=How did it go?') } },
       // Booking: Schedule opens date + window + person (company time zone); a booked visit shows its time, "Not on calendar", Reschedule, Cancel.
-      { name: 'schedule-sheet', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).first().click(); await p.getByRole('button', { name: 'Schedule', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Schedule the visit'); await p.waitForSelector('[role=dialog] >> text=Times are Eastern Time'); await p.waitForSelector('[role=dialog] >> text=Who does it') } },
-      { name: 'booked-not-on-calendar', run: async (p) => { await p.waitForSelector('text=Not on calendar'); await p.waitForSelector('text=9:00 AM – 11:00 AM'); await p.getByRole('button', { name: 'More', exact: true }).nth(2).click(); await p.getByRole('button', { name: 'Reschedule' }).waitFor(); await p.getByRole('button', { name: 'Add to calendar' }).waitFor() } },
-      { name: 'reschedule-sheet', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).nth(2).click(); await p.getByRole('button', { name: 'Reschedule' }).click(); await p.waitForSelector('[role=dialog] >> text=Reschedule the visit') } },
-      { name: 'cancel-visit-sheet', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).nth(2).click(); await p.getByRole('button', { name: 'Cancel visit' }).first().click(); await p.waitForSelector('[role=dialog] >> text=Cancel this visit?') } },
+      { name: 'schedule-sheet', run: async (p) => { await p.locator('li[data-fix]').getByRole('button', { name: 'More', exact: true }).first().click(); await p.getByRole('button', { name: 'Schedule', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Schedule the visit'); await p.waitForSelector('[role=dialog] >> text=Times are Eastern Time'); await p.waitForSelector('[role=dialog] >> text=Who does it') } },
+      { name: 'booked-not-on-calendar', run: async (p) => { await p.waitForSelector('text=Not on calendar'); await p.waitForSelector('text=9:00 AM – 11:00 AM'); await p.locator('li[data-fix]').getByRole('button', { name: 'More', exact: true }).nth(2).click(); await p.getByRole('button', { name: 'Reschedule' }).waitFor(); await p.getByRole('button', { name: 'Add to calendar' }).waitFor() } },
+      { name: 'reschedule-sheet', run: async (p) => { await p.locator('li[data-fix]').getByRole('button', { name: 'More', exact: true }).nth(2).click(); await p.getByRole('button', { name: 'Reschedule' }).click(); await p.waitForSelector('[role=dialog] >> text=Reschedule the visit') } },
+      { name: 'cancel-visit-sheet', run: async (p) => { await p.locator('li[data-fix]').getByRole('button', { name: 'More', exact: true }).nth(2).click(); await p.getByRole('button', { name: 'Cancel visit' }).first().click(); await p.waitForSelector('[role=dialog] >> text=Cancel this visit?') } },
     ] },
   { name: 'lots-card', path: '/dev-harness/lots', ready: 'text=Oak Ridge · 3 lots',
     states: [
@@ -1283,7 +1283,7 @@ const SCREENS: Screen[] = [
   },
     states: [
       { name: 'overdue-only', run: async (p) => { await openFilters(p); await p.getByLabel('Status').locator('visible=true').first().selectOption('overdue'); await p.waitForSelector('span:visible:has-text("Overdue 10 days")') } },
-      { name: 'open-invoice', run: async (p) => { await p.locator('a[data-row-link]:visible').first().click(); await p.waitForSelector('[role=dialog], .fixed') } },
+      { name: 'open-invoice', run: async (p) => { await p.locator('a[data-row-link]:visible').first().click(); await p.locator('div.fixed.inset-0').getByRole('button', { name: 'Close', exact: true }).first().waitFor() } },
     ] },
   { name: 'crew-day', path: '/dev-harness/crew-day', ready: 'text=Gate code 4421. Dog in back yard.',
     mock: async (p) => {
@@ -1993,7 +1993,7 @@ const SCREENS: Screen[] = [
       // A tile filters this list, it does not leave the page.
       await tiles.first().click()
       await p.getByRole('link', { name: 'Log outcome' }).locator('visible=true').first().waitFor()
-    } }, { name: 'this-week-view', run: async (p) => { await pickView(p, 'Appointments this week'); await p.waitForSelector('text=Bill Cox >> visible=true'); if (await p.getByText('Dana Whitfield').locator('visible=true').count()) throw new Error('last week leaked into the this-week view') } },{ name: 'needs-feedback', run: async (p) => { await pickView(p, 'Needs feedback'); await p.waitForSelector('text=Bill Cox >> visible=true') } }, { name: 'reassign', run: async (p) => { await p.getByRole('button', { name: /^More for / }).locator('visible=true').first().click(); await p.getByRole('button', { name: 'Reassign' }).click(); await p.waitForSelector('text=Reassign appointment') } }] },
+    } }, { name: 'this-week-view', run: async (p) => { await pickView(p, 'Inspections this week'); await p.waitForSelector('text=Bill Cox >> visible=true'); if (await p.getByText('Dana Whitfield').locator('visible=true').count()) throw new Error('last week leaked into the this-week view') } },{ name: 'needs-feedback', run: async (p) => { await pickView(p, 'Needs feedback'); await p.waitForSelector('text=Bill Cox >> visible=true') } }, { name: 'reassign', run: async (p) => { await p.getByRole('button', { name: /^More for / }).locator('visible=true').first().click(); await p.getByRole('button', { name: 'Reassign' }).click(); await p.waitForSelector('text=Reassign appointment') } }] },
   { name: 'list-opportunities', path: '/dev-harness/opportunities', ready: 'text=Bill Cox >> visible=true',
     // A deal opens in the side panel with Overview and Notes; the list stays.
     states: [{ name: 'deal-panel', run: async (p) => {
