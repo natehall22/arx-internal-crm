@@ -548,13 +548,13 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
   const home = lead ? harnessHome(role === 'service-owner') : null
   const crews = opts.empty ? [] : sortCrewRows([
     { id: 'a', time: wallTime('07:00:00'), where: 'Golden Lot 18', crew: 'Site Crew A', pill: 'on_site' as const, href: '/ops/jobs/a' },
-    { id: 'b', time: wallTime('08:00:00'), where: '1001 Lyerly Ridge Rd NW, Concord NC 28027', crew: 'Landscape Crew A', pill: 'on_site' as const, href: '/ops/jobs/b' },
+    { id: 'b', time: wallTime('08:00:00'), where: '1001 Long Ridge Name Road NW, Unit 12', crew: 'Landscape Crew A', pill: 'on_site' as const, href: '/ops/jobs/b' },
     { id: 'c', time: wallTime('10:30:00'), where: 'DR Horton Lot 42', crew: 'Cleaning Crew B', pill: 'scheduled' as const, href: '/ops/jobs/c' },
     { id: 'd', time: null, where: 'Pafford Lot 22', crew: 'No crew assigned', pill: 'needs_crew' as const, href: '/ops/jobs/d' },
   ])
   const appointments = [
-    { id: 'p', time: wallTime('13:00:00'), where: '12 Oak Street, Concord', crew: 'Inspection', pill: 'scheduled' as const, href: '/opportunities/p' },
-    { id: 'q', time: wallTime('15:30:00'), where: '48 Maple Avenue, Kannapolis', crew: 'Inspection', pill: 'scheduled' as const, href: '/opportunities/q' },
+    { id: 'p', time: wallTime('13:00:00'), where: '12 Oak Street', crew: 'Inspection', pill: 'scheduled' as const, href: '/opportunities/p' },
+    { id: 'q', time: wallTime('15:30:00'), where: '48 Maple Avenue', crew: 'Inspection', pill: 'scheduled' as const, href: '/opportunities/q' },
   ]
   const team = !opts.empty && (lead || role === 'office') ? sortTeam([
     { userId: '1', name: 'James Carter', role: 'Field Tech', status: teamStatusFor({ clock: { startedAt: '2026-12-21T12:00:00Z', where: 'Golden Lot 18' } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '36h' },
