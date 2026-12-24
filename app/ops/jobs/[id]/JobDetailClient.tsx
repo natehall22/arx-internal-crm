@@ -8,7 +8,7 @@ import { Card } from '@/components/ui/card'
 import { PanelFact } from '@/components/ui/side-panel'
 import { formatDate } from '@/lib/format'
 import { TradeChip } from '@/components/ui/trade-chip'
-import { DEFAULT_ORG_TRADES } from '@/lib/org-trades'
+import { DEFAULT_ORG_TRADES, tradeLabel } from '@/lib/org-trades'
 import JobHistoryButton from '@/components/ops/JobHistoryButton'
 import BackLink from '@/components/BackLink'
 import {
@@ -452,14 +452,14 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
 
   return (
     <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-6">
-      <div className="flex items-center justify-between mb-4">
+      <div className={`flex items-center justify-between ${isInsurance ? 'mb-4' : ''}`}>
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">Job Source</h2>
         <div className="flex gap-2">
           <button
             onClick={() => { onUpdate({ job_source: 'retail', insurance_stage: null }); setOpen(false) }}
             className={`min-h-[44px] px-4 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
               !isInsurance
-                ? 'bg-brand-700 text-white border-brand-700'
+                ? 'bg-gray-100 text-gray-900 border-gray-900 font-semibold'
                 : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
             }`}
           >
@@ -469,7 +469,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
             onClick={() => { onUpdate({ job_source: 'insurance' }); setOpen(true) }}
             className={`min-h-[44px] px-4 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
               isInsurance
-                ? 'bg-amber-500 text-white border-amber-500'
+                ? 'bg-gray-100 text-gray-900 border-gray-900 font-semibold'
                 : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
             }`}
           >
@@ -1574,7 +1574,7 @@ export default function JobDetailClient({
 
   const legacyNotes = (
             <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-6">
-              <h2 className="text-base sm:text-lg font-semibold text-gray-900 mb-4">Internal Notes</h2>
+              <h2 className="text-lg font-semibold text-gray-900 mb-3">Internal Notes</h2>
               
               {/* Add new note */}
               <div className="mb-4 relative">
@@ -1606,7 +1606,7 @@ export default function JobDetailClient({
                   <button
                     onClick={addNote}
                     disabled={saving || !newNoteText.trim()}
-                    className="min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed"
+                    className={buttonVariants({ variant: 'secondary' })}
                   >
                     {saving ? 'Adding...' : 'Add Note'}
                   </button>
@@ -1651,7 +1651,7 @@ export default function JobDetailClient({
         {catchUp && <JobOwnerBanner catchUp={catchUp} canSetOwner={canEditJobs} />}
         {!embedded && (
           <div className="-mb-2">
-            <BackLink href="/ops" label={orgTerms.productionBoard} />
+            <BackLink href="/ops" label={orgTerms.jobs} />
           </div>
         )}
 
@@ -1690,7 +1690,7 @@ export default function JobDetailClient({
                 {jobTypeLabel === null
                   ? null
                   : String(jobTypeLabel ?? job.job_type ?? '').split(' · ').filter(Boolean).map((label) => (
-                      <TradeChip key={label} slug={tradeList.find((t) => t.label === label)?.slug ?? job.job_type} list={tradeList} data-testid="job-trade-chip" className="whitespace-nowrap">{label}</TradeChip>
+                      <TradeChip key={label} slug={tradeList.find((t) => t.label === label)?.slug ?? job.job_type} list={tradeList} data-testid="job-trade-chip" className="whitespace-nowrap">{tradeLabel(label, tradeList)}</TradeChip>
                     ))}
               </div>
               {lotLabel ? <p className="break-words text-ui-base font-semibold text-ink" data-testid="lot-label">{lotLabel}</p> : null}
@@ -1928,11 +1928,8 @@ export default function JobDetailClient({
           </div>
           <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
                     {(['crews', 'materials', 'money', 'files'] as const).filter((t) => jobTabs.includes(t)).map((t) => (
-            <JobSectionHeader key={t} tab={t} open={isOpen(t)} summary={sectionSummary(t)} needsAttention={tabAttention.includes(t)} onToggle={toggleJobTab} />
+            <JobSectionHeader key={t} tab={t} open={isOpen(t)} summary={sectionSummary(t)} needsAttention={tabAttention.includes(t)} onToggle={toggleJobTab} joined={t === 'crews'} />
           ))}
-          <div data-job-tab="crews" className={onTab('crews')} style={ord(1, 'crews')}>
-            <JobRunSheetRow jobId={job.id} canEdit={canEditJobs} />
-          </div>
           {canShowCompletionCertificateBoardLink(job.status) && (
             <div data-job-tab="crews" style={ord(4, 'crews')} className={`${isOpen('crews') ? '' : 'hidden'} flex flex-wrap items-center gap-3 rounded-xl border bg-white p-3 shadow-sm`}>
               <div className="min-w-0 flex-1 basis-48">
@@ -1988,16 +1985,16 @@ export default function JobDetailClient({
                 </div>
               )}
               {materialsStep && (
-                <div className="mb-3 rounded-xl border bg-white p-3 shadow-sm" data-testid="materials-status">
-                  <p className="text-sm font-medium text-[#2c2c2a]">Materials</p>
-                  <p className={`text-xl font-bold ${materialsState.color}`}>
+                <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border bg-white px-4 py-2 shadow-sm" data-testid="materials-status">
+                  <h2 className="text-base font-semibold text-[#2c2c2a] sm:text-lg">Materials</h2>
+                  <p className={`text-base font-semibold ${materialsState.color}`}>
                     {materialsState.label}
                     {materialsState.detail ? ` (${materialsState.detail})` : ''}
                   </p>
                   {materialsState.source === 'recorded' && (
-                    <div className="mt-1 flex flex-wrap items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       <p className="text-sm text-[#2c2c2a]">{orderViaPurchaseOrder ? 'Order it with a purchase order below, or record that it was ordered another way.' : 'Recorded on the job. No supplier orders are on file for it.'}</p>
-                      {job.status !== 'cancelled' && materialsState.key === 'not_ordered' && (
+                      {job.status !== 'cancelled' && materialsState.key === 'not_ordered' && lead !== 'materials' && (
                         <button type="button" disabled={saving} onClick={() => void setMaterialsOrdered(true)} className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a] disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
                           {saving ? 'Saving…' : 'Mark materials ordered'}
                         </button>
@@ -2045,7 +2042,8 @@ export default function JobDetailClient({
 
           <div className="contents">
             {/* CREWS TAB — Schedule & Crews: one row per trade (roofing, gutters, siding…) */}
-            <div data-job-tab="crews" className={onTab('crews')} style={ord(2, 'crews')}>
+            {/* -mt-4 closes the column gap: the header and the crews are one card. */}
+            <div data-job-tab="crews" className={`${onTab('crews')} -mt-4 [&>div]:rounded-t-none [&>div]:border-t-0`} style={ord(1, 'crews')}>
               <JobTradesCard
                 jobId={job.id}
                 jobLabel={`${job.job_number} • ${job.customer?.name || job.address_text}`}
@@ -2053,6 +2051,8 @@ export default function JobDetailClient({
                 canAddCost={canViewJobBilling}
                 canSeeAmounts={canViewProfitability}
                 onCostAdded={bumpLedgerVersion}
+                recordCrew={job.assigned_sub?.company_name ?? null}
+                footer={<JobRunSheetRow jobId={job.id} canEdit={canEditJobs} />}
               />
             </div>{/* end overview tab wrapper */}
 
@@ -2071,21 +2071,9 @@ export default function JobDetailClient({
             {/* MONEY TAB — balance, Financials, payments, invoices, costs, change orders */}
             <div className="contents">
             {canViewFinancialTab && (
-              <div data-job-tab="money" className={`${isOpen('money') ? '' : 'hidden'} flex flex-wrap items-center gap-3 rounded-xl border bg-white p-3 shadow-sm`} style={ord(1, 'money')} data-testid="money-head">
-                <div className="min-w-0 flex-1 basis-40">
-                  <p className="text-sm font-medium text-[#2c2c2a]">Balance owed</p>
-                  <p className="text-2xl font-bold tabular-nums text-[#2c2c2a]">
-                    {canViewJobBilling && paymentSummary ? formatCents(unpaidContractCents) : '—'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleAddCostShortcut}
-                  className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50"
-                >
-                  + Add a cost
-                </button>
-              </div>
+              <p data-job-tab="money" className={`${isOpen('money') ? '' : 'hidden'} text-base text-[#2c2c2a]`} style={ord(1, 'money')} data-testid="money-head">
+                Balance owed <span className="font-semibold tabular-nums">{canViewJobBilling && paymentSummary ? formatCents(unpaidContractCents) : '—'}</span>
+              </p>
             )}
             {canViewProfitability && canViewReportFinancials && (
               <div data-job-tab="money" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${isOpen('money') ? '' : 'hidden'}`} style={ord(5, 'money')}>
@@ -2210,7 +2198,7 @@ export default function JobDetailClient({
                     </div>
                   </div>
                 )}
-                <div className="space-y-3 text-sm sm:text-base">
+                <div className="grid gap-x-8 gap-y-1 text-sm sm:grid-cols-2 sm:text-base">
                   <div className="flex justify-between gap-4">
                     <span className="text-gray-700">Total contract</span>
                     <span className="font-medium text-gray-900 tabular-nums">
@@ -2272,7 +2260,7 @@ export default function JobDetailClient({
                       Includes a job cost an admin hasn&apos;t reviewed yet.
                     </p>
                   )}
-                  <div className="border-t border-gray-200 pt-3 flex justify-between gap-4">
+                  <div className="flex justify-between gap-4 border-t border-gray-200 pt-2 sm:col-span-1">
                     <span className="text-gray-900 font-medium">Est. profit</span>
                     <span className={`font-semibold tabular-nums ${job.sale_amount !== null ? 'text-green-600' : 'text-gray-900'}`}>
                       {job.sale_amount !== null && costSummary && profit ? formatCents(profitCents) : '—'}
@@ -2364,6 +2352,7 @@ export default function JobDetailClient({
                 onLedgerMutated={bumpLedgerVersion}
                 sections={['costs']}
                 compact
+                ledgerElsewhere
               />
             </div>
 
@@ -2413,9 +2402,9 @@ export default function JobDetailClient({
 
             {/* Permit — recorded with one tap at each real step (needs one → applied → approved).
                 Before this the status had no way to be set, so every job said "Not needed". */}
-            <div data-job-tab="crews" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${!isOpen('crews') ? 'hidden' : ''}`} style={ord(5, 'crews')}>
-              <h2 className="text-base sm:text-lg font-semibold text-gray-900 mb-2">Permit</h2>
-              <p className="text-sm text-[#2c2c2a] mb-3">
+            <div data-job-tab="crews" className={`flex flex-wrap items-center gap-x-3 gap-y-2 bg-white rounded-xl shadow-sm border p-4 ${!isOpen('crews') ? 'hidden' : ''}`} style={ord(5, 'crews')}>
+              <h2 className="text-base sm:text-lg font-semibold text-gray-900">Permit</h2>
+              <p className="min-w-0 flex-1 basis-40 text-sm text-[#2c2c2a]">
                 {!job.permit_required
                   ? 'No permit on file.'
                   : job.permit_status === 'approved'
@@ -2445,7 +2434,7 @@ export default function JobDetailClient({
                         void updatePermit('approved', number)
                       }}
                       disabled={saving}
-                      className="min-h-[44px] px-4 py-2 bg-green-700 text-white rounded-lg text-sm font-medium hover:bg-green-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                      className="min-h-[44px] px-4 py-2 border border-gray-300 text-[#2c2c2a] rounded-lg text-sm font-medium hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                     >
                       Permit approved
                     </button>
@@ -2474,7 +2463,7 @@ export default function JobDetailClient({
                       href={filesDocHref(null, job.installation_agreement.pdf_url) ?? undefined}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[44px] flex items-center gap-2 px-3 py-2 bg-green-700 text-white text-sm font-medium rounded-lg hover:bg-green-800 mb-3"
+                      className="min-h-[44px] flex items-center gap-2 text-sm font-medium text-[#2c2c2a] underline underline-offset-2"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
@@ -2534,7 +2523,7 @@ export default function JobDetailClient({
         {!embedded && <div className="h-28 md:hidden" aria-hidden="true" />}
         {!embedded && (
           <JobPhoneBar
-            contact={job.customer?.phone ? <ContactActions dealId={job.opportunity_id ?? null} phone={job.customer.phone} email={null} surface="job" showLog={false} /> : null}
+            contact={job.customer?.phone ? <ContactActions dealId={job.opportunity_id ?? null} phone={job.customer.phone} email={null} surface="job" showLog={false} quiet /> : null}
             mapHref={mapHref}
             action={leadButton}
             onNotes={toggleNotes}
