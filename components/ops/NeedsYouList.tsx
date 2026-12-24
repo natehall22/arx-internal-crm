@@ -12,9 +12,11 @@ import { cn } from '@/lib/cn'
 import { formatDate } from '@/lib/format'
 import type { DataHealthReport } from '@/lib/data-health'
 import { stripCountry } from '@/lib/places-address'
-import { buildNeedsView, TOP_N, type NeedsFilter } from '@/lib/needs-you-view'
+import { buildNeedsView, filterOfArea, TOP_N, type NeedsFilter } from '@/lib/needs-you-view'
 
-const CARD = 'look-card rounded-card border bg-surface p-4 shadow-card'
+// Every problem card sits in one flow (two columns on a wide screen), so a short card never leaves a hole beside a tall one.
+const CARD = 'look-card mb-3 break-inside-avoid rounded-card border bg-surface p-4 shadow-card'
+const AREA_WORD = { money: 'Money', ops: 'Ops' } as const
 
 /** One problem, one button. Full width under its words on a phone. */
 function Fix({ href, label }: { href: string; label: string }) {
@@ -68,8 +70,7 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
 
           {nothing ? <p className="text-ui-base">Nothing of that type.</p> : null}
 
-          {view.ended.length > 0 || view.plans.length > 0 ? (
-            <div className="mb-3 grid items-start gap-3 xl:grid-cols-2">
+          <div className="gap-3 xl:columns-2">
               {view.ended.length > 0 && (
                 <div className={cn(CARD, 'border-surface-line')} data-card="ended-plans">
                   <p className="flex flex-wrap items-start justify-between gap-2 text-ui-base font-semibold">
@@ -106,23 +107,22 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
                   </ul>
                 </div>
               )}
-            </div>
-          ) : null}
 
           {view.jobs.length > 0 && (
-            <ul className="grid items-start gap-3 xl:grid-cols-2" data-card="jobs">
+            <ul className="contents" data-card="jobs">
               {jobs.map(({ job, openHolds }) => (
                 <li key={job.jobId} className={cn(CARD, 'min-w-0', openHolds ? 'border-red-300' : 'border-surface-line')} data-job={job.jobNumber}>
                   <Link href={`/ops/jobs/${job.jobId}`} className="flex min-h-tap flex-wrap content-center items-baseline gap-x-2">
                     <span className="text-ui-lg font-semibold underline underline-offset-2">Job {job.jobNumber}</span>
+                    {job.problems.some((p) => p.blocksPay) && <Badge tone="danger" className="self-center whitespace-nowrap">Holds pay</Badge>}
                     {job.addressText && <span className="min-w-0 break-words text-ui-base">{stripCountry(job.addressText)}</span>}
                   </Link>
                   <ul className="divide-y divide-surface-line">
                     {job.problems.map((p) => (
                       <li key={p.code} className="flex flex-col gap-2 py-3 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                         <span className="min-w-0 text-ui-base">
+                          <span className="mr-1.5 font-semibold">{AREA_WORD[filterOfArea(p.area)]}:</span>
                           {p.message}
-                          {p.blocksPay && <Badge tone="danger" className="ml-2 whitespace-nowrap">Holds pay</Badge>}
                         </span>
                         <Fix href={p.fixHref} label={p.fixLabel} />
                       </li>
@@ -132,14 +132,8 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
               ))}
             </ul>
           )}
-          {view.jobs.length > TOP_N && (
-            <Button variant="secondary" aria-expanded={showAllJobs} onClick={() => setShowAllJobs((v) => !v)} className="mt-3 w-full sm:w-auto">
-              {showAllJobs ? 'Show fewer jobs' : `Show all (${view.jobs.length})`}
-            </Button>
-          )}
-
           {view.appointments.length > 0 && (
-            <div className={cn(CARD, 'mt-3 border-surface-line')} data-card="appointments">
+            <div className={cn(CARD, 'border-surface-line')} data-card="appointments">
               <p className="text-ui-base font-semibold">
                 {view.appointments.length} past appointment{view.appointments.length === 1 ? '' : 's'} with no outcome logged
               </p>
@@ -160,6 +154,12 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
                 </Button>
               )}
             </div>
+          )}
+          </div>
+          {view.jobs.length > TOP_N && (
+            <Button variant="secondary" aria-expanded={showAllJobs} onClick={() => setShowAllJobs((v) => !v)} className="w-full sm:w-auto">
+              {showAllJobs ? 'Show fewer jobs' : `Show all (${view.jobs.length})`}
+            </Button>
           )}
         </>
       )}
