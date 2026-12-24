@@ -184,7 +184,7 @@ describe('Opportunities view with stage tabs on (view only: every deal in exactl
       const DealsView = (await import('@/components/pipeline/DealsView')).default
       render(<DealsView />)
       await waitFor(() => expect(screen.getByText('2 opportunities')).toBeTruthy())
-      fireEvent.change(screen.getByPlaceholderText('Search name or address'), { target: { value: 'Stage 5' } })
+      fireEvent.change(screen.getByPlaceholderText('Name or address'), { target: { value: 'Stage 5' } })
       await waitFor(() => expect(screen.getByTestId('other-tab-matches').textContent).toContain('1 deal in another tab: Leads'))
       expect(screen.queryByText('Customers', { selector: 'a' })).toBeNull()
     })
@@ -225,7 +225,7 @@ describe('Opportunities view with stage tabs on (view only: every deal in exactl
     const DealsView = (await import('@/components/pipeline/DealsView')).default
     render(<DealsView />)
     await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
-    fireEvent.change(screen.getByPlaceholderText('Search name or address'), { target: { value: 'Stage 3' } })
+    fireEvent.change(screen.getByPlaceholderText('Name or address'), { target: { value: 'Stage 3' } })
     await waitFor(() => expect(screen.getByTestId('other-tab-matches').textContent).toContain('1 deal in another tab: Customers'))
     expect(screen.getByText('Customers', { selector: 'a' }).getAttribute('href')).toBe('/customers?view=customers&q=Stage%203')
   })

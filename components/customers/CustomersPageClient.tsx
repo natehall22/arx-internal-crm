@@ -246,13 +246,15 @@ export default function CustomersPageClient({ customers, categories = [], query,
           getRowId={(c) => c.id}
           getRowHref={(c) => customerHref(c.id, customerFile)}
           rowActions={(c) => <CallButton value={c.phone} name={c.name} />}
-          searchPlaceholder="Search name, phone, email or address"
+          searchPlaceholder="Name or address"
           filters={filters}
           systemViews={systemViews}
           defaultViewId={view ?? (query || !showLinkTools ? 'sys:everyone' : 'sys:customers')}
           initialSearch={query}
           initialSorting={[{ id: 'name', desc: false }]}
-          empty={showLinkTools
+          empty={showLinkTools && customers.length === 0 && !query
+            ? { title: 'No customers yet', body: 'Customers appear when an inspection is booked.' }
+            : showLinkTools
             ? { title: 'No customers match', body: 'Customers appear when an inspection is booked; the Customers view shows people who have bought.' }
             : customers.length === 0 && !query
               ? { title: 'Add your first customer', body: 'Use + New customer above to add who and where. They show up here.' }

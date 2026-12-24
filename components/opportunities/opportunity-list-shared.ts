@@ -46,11 +46,9 @@ export function getInspectionOutcomeDisplay(
   if (row.color?.startsWith('#')) {
     return {
       label: row.label,
-      color: '',
-      style: {
-        backgroundColor: `${row.color}26`,
-        color: '#111827',
-      },
+      // The text follows the theme: a fixed dark ink was unreadable on the faint tint in dark mode.
+      color: 'text-ink',
+      style: { backgroundColor: `${row.color}26` },
     }
   }
   return { label: row.label, color: 'bg-gray-100 text-gray-800' }

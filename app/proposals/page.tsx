@@ -150,8 +150,10 @@ function ProposalsPageInner() {
 
   const columns = useMemo<ColumnDef<Proposal, any>[]>(
     () => {
-      const age = (p: Proposal) => {
-        const text = sentAgo(p)
+      const age = (p: Proposal, short = false) => {
+        let text = sentAgo(p)
+        // On a phone the pill beside it already says "Sent".
+        if (text && short && p.status === 'sent') text = text.replace(/^Sent (.)/, (_, c: string) => c.toUpperCase())
         return text ? <span className={cn('whitespace-nowrap text-ui-sm font-semibold', alertClass('warning').ink)}>{text}</span> : null
       }
       return [
@@ -175,7 +177,7 @@ function ProposalsPageInner() {
           accessorKey: 'status',
           header: 'Status',
           cell: (c) => <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><StatusPill domain="proposal" value={c.getValue()} />{age(c.row.original)}</span>,
-          meta: { mobile: 'pill', mobileCell: (p: Proposal) => <><StatusPill domain="proposal" value={p.status} />{age(p) ?? <span>{formatDate(p.created_at)}</span>}</> },
+          meta: { mobile: 'pill', mobileCell: (p: Proposal) => <><StatusPill domain="proposal" value={p.status} />{age(p, true) ?? <span>{formatDate(p.created_at)}</span>}</> },
         },
         { accessorKey: 'total', header: 'Total', cell: (c) => formatMoney(Number(c.getValue()) || 0), meta: { align: 'right', mobile: 'end' } },
         { id: 'created', header: 'Created', accessorFn: (p) => p.created_at, cell: (c) => formatDate(c.getValue()) },
@@ -231,7 +233,7 @@ function ProposalsPageInner() {
           onShown={setShown}
           getRowId={(p) => p.id}
           getRowHref={(p) => `/proposals/${p.id}`}
-          searchPlaceholder="Search customer, address or number"
+          searchPlaceholder="Name or address"
           filters={filters}
           systemViews={systemViews}
           defaultViewId={view && systemViews.some((v) => v.id === view) ? view : 'sys:open'}

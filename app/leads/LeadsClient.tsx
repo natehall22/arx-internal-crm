@@ -330,7 +330,7 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
   return (
     <div className="flex flex-col gap-4">
       <PipelineHeader meta={failed ? <span>Leads: —</span> : loading && count === 0 ? null : <span>{`${count.toLocaleString('en-US')} ${count === 1 ? 'lead' : 'leads'}`}</span>} />
-      {failed ? (
+      {failed && rows.length > 0 ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-card border border-surface-line bg-surface p-4 text-ui-base text-ink">
           <span>Couldn’t load your leads.</span>
           <Button variant="secondary" onClick={() => void load()}>Try again</Button>
@@ -350,11 +350,11 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
         getRowId={(l) => l.id}
         getRowHref={(l) => (l.deal_only ? `/opportunities/${l.id}` : `/leads/${l.id}`)}
         rowActions={(l) => <CallButton value={l.phone} name={l.homeowner_name} />}
-        searchPlaceholder="Search name, email, phone or address"
+        searchPlaceholder="Name or address"
         filters={filters}
         systemViews={systemViews}
         server={{ total, page: query.page, pageSize: ITEMS_PER_PAGE, onQuery: (q) => setQuery({ page: q.page, search: q.search, filters: q.filters }) }}
-        empty={failed ? { title: 'Leads did not load', body: 'Nothing was changed. Try again.' } : anyFilter ? { title: 'No leads match', body: 'Try clearing a filter or another view.' } : { title: 'No leads yet', body: 'New leads show up here as they come in. Add one with the New lead button.' }}
+        empty={failed ? { title: 'Couldn’t load your leads', body: 'Nothing was changed.', action: <Button variant="secondary" onClick={() => void load()}>Try again</Button> } : anyFilter ? { title: 'No leads match', body: 'Try clearing a filter or another view.' } : { title: 'No leads yet', body: 'New leads show up here as they come in. Add one with the New lead button.' }}
       />
     </div>
   )

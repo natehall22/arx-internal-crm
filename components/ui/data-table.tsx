@@ -182,7 +182,7 @@ type Props<T> = {
   above?: (api: TableApi<T>) => React.ReactNode
   /** Rows the tiles may count beyond the ones listed (a list narrowed to one tile still counts the others). Searched by the same rule. */
   universe?: T[]
-  /** How many rows the list shows now (the page's header line says it). */
+  /** How many rows the list shows now (the page's header line says it, so the filter row does not say it again). */
   onShown?: (n: number) => void
   /** What the rows are, for the phone sheet's "Show 12 leads". */
   noun?: [string, string]
@@ -210,6 +210,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
   const searchTable = useReactTable({
     data: universe ?? data,
     columns,
+    autoResetPageIndex: false,
     state: { globalFilter: search },
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
@@ -227,6 +228,9 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
   const table = useReactTable({
     data: filtered,
     columns,
+    // Paging is this component's own. Left on, the library queues a state change each time the rows are worked out, which restarts a
+    // long render over and over (a list of 40+ rows never got its default view). Same for the search table above.
+    autoResetPageIndex: false,
     getRowId: getRowId ? (r) => getRowId(r) : undefined,
     state: { sorting },
     onSortingChange: setSorting,
@@ -427,7 +431,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
         {store && shownView && shownView === activeView && !isSystem(activeView) ? <Button variant="ghost" onClick={removeView}>Delete view</Button> : null}
         {changed ? (
           <>
-            <p role="status" data-testid="showing-count" className="hidden self-center whitespace-nowrap text-ui-sm font-semibold text-ink sm:block">Showing {shownCount.toLocaleString('en-US')}</p>
+            {onShown || server ? null : <p role="status" data-testid="showing-count" className="hidden self-center whitespace-nowrap text-ui-sm font-semibold text-ink sm:block">Showing {shownCount.toLocaleString('en-US')}</p>}
             <Button variant="secondary" className="hidden sm:inline-flex" onClick={reset}>
               <X aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />Reset filters
             </Button>
