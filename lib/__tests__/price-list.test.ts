@@ -208,7 +208,18 @@ describe('unit words', () => {
     expect(units.quantityWithUnit(3, '')).toBe('3')
     for (const q of [1, 0, null, undefined]) expect(units.quantityWithUnit(q, 'acre')).toBe('')
     expect(units.unitAllowsFraction('acre') && units.unitAllowsFraction('yard') && units.unitAllowsFraction('hour')).toBe(true)
-    expect(units.unitAllowsFraction('each') || units.unitAllowsFraction('lf') || units.unitAllowsFraction('square')).toBe(false)
+    for (const u of ['lf', 'linear feet', 'square', 'sqft', 'per_sqft', 'hours']) expect([u, units.unitAllowsFraction(u)]).toEqual([u, true])
+    for (const u of ['each', 'bundle', 'sheet', 'job', 'visit', 'pallet', 'load']) expect([u, units.unitAllowsFraction(u)]).toEqual([u, false])
+  })
+  it('a typed quantity: measured units keep it, counted units are whole and at least one, an unknown typed unit is left alone', () => {
+    const q = units.quantityForUnit
+    expect([q('lf', 12.4), q('LF', 12.4), q('square', 22.5), q('hour', 1.25)]).toEqual([12.4, 12.4, 22.5, 1.25])
+    expect([q('each', 2.6), q('bundle', 2.4), q('job', 0.3), q('each', 0)]).toEqual([3, 2, 1, 0])
+    expect(q('ton', 2.5)).toBe(2.5)
+  })
+  it('one tap of + / -: half an acre, one linear foot; minus never goes up', () => {
+    expect([units.unitStep('acre'), units.unitStep('lf'), units.unitStep('each')]).toEqual([0.5, 1, 1])
+    expect([units.stepDown('lf', 12.4), units.stepDown('lf', 0.4), units.stepDown('acre', 2), units.stepDown('each', 1)]).toEqual([11.4, 0.4, 1.5, 1])
   })
   it('the roofing words are exactly what the builder always said', () => {
     const old: Record<string, string> = { per_sqft: 'sq ft', sqft: 'sq ft', 'sq ft': 'sq ft', sf: 'sq ft', square: 'squares', sq: 'squares', squares: 'squares', lf: 'linear ft', each: 'each', job: 'job', hour: 'hours', visit: 'visits', month: 'months', watt: 'watts', bundle: 'bundles', roll: 'rolls', sheet: 'sheets', percent: '% of total' }

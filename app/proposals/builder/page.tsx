@@ -46,7 +46,7 @@ import {
   type SalesTaxSettings,
 } from '@/lib/sales-tax'
 import { LOOK_CLASS, toneClass, type UiTone } from '@/lib/company-look'
-import { describeQuantityBreaks, lineNameWithOption, moveLinesToList, perUnitPhrase, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, unitAllowsFraction, unitLabel as getUnitLabel, unitNeedsQuantity, unitsForArea, type PriceOption } from '@/lib/price-list'
+import { describeQuantityBreaks, lineNameWithOption, moveLinesToList, perUnitPhrase, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, quantityForUnit, stepDown, unitAllowsFraction, unitLabel as getUnitLabel, unitNeedsQuantity, unitStep, unitsForArea, type PriceOption } from '@/lib/price-list'
 
 interface PricebookItem {
   id: string
@@ -325,6 +325,10 @@ function ProposalBuilder() {
   const [userRole, setUserRole] = useState<string>('')
   const [roofingTypes, setRoofingTypes] = useState<RoofingType[]>([])
   const [selectedRoofingType, setSelectedRoofingType] = useState<RoofingType | null>(null)
+  /** "No roof on this quote" (gutters, siding only): Continue adds no base price even though the deal has a roof measurement. */
+  const [noRoof, setNoRoof] = useState(false)
+  /** A new quote's squares, held until we know whether the roofing-type step prices it (see the effect under loadData). */
+  const [autoFill, setAutoFill] = useState<{ items: PricebookItem[]; squares: number } | null>(null)
   const [isTearOff, setIsTearOff] = useState<boolean | null>(null)
   const [tearOffOptions, setTearOffOptions] = useState<PricebookItem[]>([])
   const [selectedTearOff, setSelectedTearOff] = useState<PricebookItem | null>(null)
@@ -523,13 +527,13 @@ function ProposalBuilder() {
           const orderSquares =
             base > 0 && wastePct > 0 ? base * (1 + wastePct / 100) : base
           if (orderSquares > 0) {
-            autoPopulateLineItems(data.pricebookItems || [], orderSquares)
+            setAutoFill({ items: data.pricebookItems || [], squares: orderSquares })
           }
         }
       } else if (urlSquares && !data.existingProposal) {
         const squares = parseFloat(urlSquares)
         if (squares > 0) {
-          autoPopulateLineItems(data.pricebookItems || [], squares)
+          setAutoFill({ items: data.pricebookItems || [], squares })
         }
       }
 
@@ -614,6 +618,14 @@ function ProposalBuilder() {
     }
   }
 
+  // Where the roofing-type step is used, the chosen type is the ONE base price: nothing is added from the price book.
+  // An effect, not part of loadData: the company's switches can arrive after the quote's data.
+  useEffect(() => {
+    if (loading || !autoFill || (squaresOn && roofingTypes.length > 0)) return
+    setAutoFill(null)
+    autoPopulateLineItems(autoFill.items, autoFill.squares)
+  }, [loading, autoFill, squaresOn, roofingTypes])
+
   // Calculate base squares from measurement data
   const baseSquares = builderBaseSquares({ savedMeasuredSquares: savedProposalSquares, measurementSquares: measurementData?.total_squares, urlSquares })
   const measurementWasteCategory =
@@ -694,7 +706,7 @@ function ProposalBuilder() {
   useEffect(() => {
     if (capLineItemsInjectedRef.current) return
     if (!measurementData) return
-    if (!hasCapData) return
+    if (!hasCapData || noRoof) return
 
     capLineItemsInjectedRef.current = true
 
@@ -738,7 +750,7 @@ function ProposalBuilder() {
       }
       return next
     })
-  }, [measurementData, hasCapData, ridgesLf, hipsLf, ridgeCapBundles, hipCapBundles, capOrder])
+  }, [measurementData, hasCapData, noRoof, ridgesLf, hipsLf, ridgeCapBundles, hipCapBundles, capOrder])
 
   useEffect(() => {
     if (!baseSquares) return
@@ -848,7 +860,8 @@ function ProposalBuilder() {
       item.name?.toLowerCase().includes('installation')
     )
 
-    if (laborItems.length > 0) {
+    // One item can match both searches ("Roofing Installation"): it is one line, never two.
+    if (laborItems.length > 0 && laborItems[0].id !== newLineItems[0]?.pricebook_item_id) {
       const laborItem = laborItems[0]
       const quantity = convertQuantityForUnit(squares, laborItem.unit)
       newLineItems.push({
@@ -866,7 +879,7 @@ function ProposalBuilder() {
     }
 
     if (newLineItems.length > 0) {
-      setLineItems(newLineItems)
+      setLineItems(prev => [...newLineItems, ...prev])
     }
   }
 
@@ -965,11 +978,8 @@ function ProposalBuilder() {
     if (!quantityModalItem) return
 
     // Coerce the draft on save so a cleared field never commits a stale value.
-    const isPerSqft = isPerSqftUnit(quantityModalItem.unit)
-    const fractional = isPerSqft || unitAllowsFraction(quantityModalItem.unit)
-    const min = fractional ? 0.01 : 1
-    const base = parseDraftFloat(quantityModalRaw, { fallback: min }) ?? min
-    const qty = fractional ? Math.max(min, base) : Math.max(min, Math.round(base))
+    const min = unitAllowsFraction(quantityModalItem.unit) ? 0.01 : 1
+    const qty = quantityForUnit(quantityModalItem.unit, Math.max(min, parseDraftFloat(quantityModalRaw, { fallback: min }) ?? min))
 
     // Size options: one must be tapped; the line keeps its name and price.
     const priced = resolveLinePrice({ item: quantityModalItem, optionKey: quantityModalOption, qty })
@@ -1004,9 +1014,10 @@ function ProposalBuilder() {
     setShowAddItem(false)
   }
 
-  const updateLineItem = (id: string, field: string, value: any) => {
+  const updateLineItem = (id: string, field: string, typed: any) => {
     setLineItems(prev => prev.map(item => {
       if (item.id !== id || item.auto_kind) return item // an automatic charge is never edited by hand
+      const value = field === 'quantity' ? quantityForUnit(item.unit, Number(typed)) : typed
       const updated = { ...item, [field]: value }
       if (field === 'quantity') {
         // A line that sits at its item's list price follows the quantity breaks (10+ pallets $195); a typed price stays.
@@ -1481,7 +1492,16 @@ function ProposalBuilder() {
     }
   }
 
-  const continueFromType = () => {
+  /** A new quote with squares that never got its roofing-type line (an existing quote keeps the lines it was saved with). */
+  const isBaseLine = (l: { id: string }) => l.id.startsWith('roofing-')
+  const needsBase = squaresOn && !editingProposalId && !noRoof && !!selectedRoofingType && totalSquaresWithWaste > 0 && !lineItems.some(isBaseLine)
+
+  const continueFromType = (to = 4) => {
+    // The type selected on arrival counts as chosen: its line is added here if no tap added it. Checked against `prev`, so a double tap adds one.
+    if (needsBase && selectedRoofingType) {
+      const base = buildRoofingLineItem(selectedRoofingType)
+      setLineItems(prev => (prev.some(isBaseLine) ? prev : [base, ...prev]))
+    }
     // If tear-off is selected and an option is chosen, add it to line items
     if (isTearOff === true && selectedTearOff) {
       const quantity = selectedTearOff.unit === 'square' ? totalSquaresWithWaste : 1
@@ -1497,13 +1517,29 @@ function ProposalBuilder() {
         line_total: quantity * selectedTearOff.unit_price,
         is_adder: true,
       }
-      // Check if tear-off already exists
-      const existingTearOff = lineItems.find(item => item.category === 'Tear-off')
-      if (!existingTearOff) {
-        setLineItems(prev => [...prev, newLineItem])
-      }
+      setLineItems(prev => (prev.some(item => item.category === 'Tear-off') ? prev : [...prev, newLineItem]))
     }
-    setStep(4)
+    setStep(to)
+  }
+
+  /** The step bar: going forward past the roofing-type step is Continue; a quote that has no base price yet stops there first. */
+  const goToStep = (to: number) => {
+    if (step === 3 && to > 3) continueFromType(to)
+    else if (step < 3 && to > 3 && needsBase) setStep(3)
+    else setStep(to)
+  }
+
+  /** Gutters or siding only: take off what this step (and the measurement) put on the quote. Tapping a type brings it back. */
+  const chooseNoRoof = () => {
+    const warranty = selectedRoofingType?.default_warranty_text
+    setNoRoof(true)
+    setSelectedRoofingType(null)
+    setForm(prev => ({ ...prev, roofing_type_id: null, warranty_info: warranty && prev.warranty_info === warranty ? '' : prev.warranty_info }))
+    setIsTearOff(null)
+    setSelectedTearOff(null)
+    setTearOffOptions([])
+    capLineItemsInjectedRef.current = false
+    setLineItems(prev => prev.filter(l => !isBaseLine(l) && l.category !== 'Tear-off' && l.id !== 'ridge-cap-auto' && l.id !== 'hip-cap-auto'))
   }
 
   const missingCustomer = [
@@ -1534,8 +1570,8 @@ function ProposalBuilder() {
         ? { buttons: <>{backTo(1)}<button type="button" onClick={() => setStep(3)} className={goldBtn}><span>Continue</span><span className="max-sm:sr-only"> {rw('to Roofing Type', 'to Service Type')}</span></button></> }
         : step === 3
           ? {
-              hint: roofingTypes.length > 0 && !selectedRoofingType ? rw('Pick a roofing type to continue.', 'Pick a service type to continue.') : undefined,
-              buttons: <>{backTo(squaresOn ? 2 : 1)}<button type="button" onClick={continueFromType} disabled={roofingTypes.length > 0 && !selectedRoofingType} className={goldBtn}><span>Continue</span><span className="max-sm:sr-only"> to Pricing</span></button></>,
+              hint: roofingTypes.length > 0 && !selectedRoofingType && !noRoof ? rw('Pick a roofing type to continue.', 'Pick a service type to continue.') : undefined,
+              buttons: <>{backTo(squaresOn ? 2 : 1)}<button type="button" onClick={() => continueFromType()} disabled={roofingTypes.length > 0 && !selectedRoofingType && !noRoof} className={goldBtn}><span>Continue</span><span className="max-sm:sr-only"> to Pricing</span></button></>,
             }
           : step === 4
             ? { buttons: <>{backTo(3)}<button type="button" onClick={() => setStep(5)} className={goldBtn}><span>Continue</span><span className="max-sm:sr-only"> {rw('to Add-ons', `to ${t(orgProfile, 'addOns')}`)}</span></button></> }
@@ -1606,7 +1642,7 @@ function ProposalBuilder() {
               {steps.map((s, idx) => (
                 <button
                   key={s.num}
-                  onClick={() => setStep(s.num)}
+                  onClick={() => goToStep(s.num)}
                   aria-current={step === s.num ? 'step' : undefined}
                   className={`flex min-h-[44px] min-w-[32px] items-center justify-center gap-2 flex-shrink-0 ${uiTone === 'themed' ? `${LOOK_CLASS.onBar}${step === s.num ? ' underline underline-offset-4' : ''}` : step === s.num ? 'text-brand-700' : 'text-ink'}`}
                 >
@@ -2000,6 +2036,7 @@ function ProposalBuilder() {
                       key={type.id}
                       onClick={() => {
                         console.log('Roofing type selected:', type.name, 'price_per_square:', type.price_per_square, 'totalSquaresWithWaste:', totalSquaresWithWaste)
+                        setNoRoof(false)
                         setSelectedRoofingType(type)
                         setForm(prev => ({ ...prev, roofing_type_id: type.id }))
                         // Update warranty info if the type has default warranty text
@@ -2063,6 +2100,17 @@ function ProposalBuilder() {
                     </button>
                   ))}
                 </div>
+              )}
+
+              {roofingTypes.length > 0 && squaresOn && !editingProposalId && totalSquaresWithWaste > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={noRoof}
+                  onClick={chooseNoRoof}
+                  className={`mt-4 min-h-[48px] w-full rounded-xl border-2 px-4 text-left text-base font-semibold text-ink ${noRoof ? 'border-brand-700 bg-brand-50' : 'border-gray-300 bg-white hover:bg-gray-50'}`}
+                >
+                  {rw('No roof on this quote (gutters or siding only)', 'None of these: add-ons only')}
+                </button>
               )}
 
               {/* Show calculated price if roofing type selected and measurement available */}
@@ -2432,9 +2480,7 @@ function ProposalBuilder() {
                                     'quantity',
                                     isPerSqftUnit(item.unit)
                                       ? Math.max(0.01, item.quantity - 10)
-                                      : unitAllowsFraction(item.unit)
-                                        ? Math.max(0.5, item.quantity - 0.5)
-                                        : Math.max(1, item.quantity - 1)
+                                      : stepDown(item.unit, item.quantity)
                                   )
                                 }
                                 className="w-11 h-11 flex items-center justify-center border border-gray-300 rounded-lg hover:bg-gray-50 text-lg text-ink"
@@ -2443,7 +2489,7 @@ function ProposalBuilder() {
                               </button>
                               <input
                                 type="number"
-                                min={isPerSqftUnit(item.unit) || unitAllowsFraction(item.unit) ? 0.01 : 1}
+                                min={unitAllowsFraction(item.unit) ? 0.01 : 1}
                                 step={unitAllowsFraction(item.unit) ? 'any' : 1}
                                 value={quantityDrafts[item.id] ?? formatQty(item.quantity)}
                                 onChange={(e) => {
@@ -2454,7 +2500,7 @@ function ProposalBuilder() {
                                     updateLineItem(item.id, 'quantity', parsed)
                                   }
                                 }}
-                                onBlur={() => commitQuantityDraft(item, isPerSqftUnit(item.unit) || unitAllowsFraction(item.unit) ? 0.01 : 1)}
+                                onBlur={() => commitQuantityDraft(item, unitAllowsFraction(item.unit) ? 0.01 : 1)}
                                 className={`border border-gray-300 rounded-lg text-center font-medium ${
                                   isPerSqftUnit(item.unit) ? 'h-11 w-20 sm:w-24 px-2 text-base' : 'h-11 w-12 sm:w-16 px-1 sm:px-2 text-base'
                                 }`}
@@ -2465,7 +2511,7 @@ function ProposalBuilder() {
                                   updateLineItem(
                                     item.id,
                                     'quantity',
-                                    isPerSqftUnit(item.unit) ? item.quantity + 10 : item.quantity + 1
+                                    item.quantity + (isPerSqftUnit(item.unit) ? 10 : unitStep(item.unit))
                                   )
                                 }
                                 className="w-11 h-11 flex items-center justify-center border border-gray-300 rounded-lg hover:bg-gray-50 text-lg text-ink"
@@ -2747,9 +2793,10 @@ function ProposalBuilder() {
                   className="mt-2 min-h-[44px] w-full rounded-lg bg-[#1f2937] px-4 text-base font-semibold text-white disabled:border disabled:border-gray-400 disabled:bg-gray-200 disabled:text-gray-800 sm:w-auto"
                   disabled={typedLineIncomplete}
                   onClick={() => {
-                    const qty = Number(typedLine.qty)
+                    const unit = typedLine.unit.trim() || 'each'
+                    const qty = quantityForUnit(unit, Number(typedLine.qty))
                     const price = Number(typedLine.price)
-                    setLineItems((prev) => [...prev, { id: crypto.randomUUID(), pricebook_item_id: null, category: 'General', name: typedLine.name.trim().slice(0, 200), description: '', unit: typedLine.unit.trim() || 'each', quantity: qty, unit_price: price, line_total: Math.round(qty * price * 100) / 100, is_adder: false, show_to_customer: true, price_type: 'fixed', taxable: typedLine.taxable }])
+                    setLineItems((prev) => [...prev, { id: crypto.randomUUID(), pricebook_item_id: null, category: 'General', name: typedLine.name.trim().slice(0, 200), description: '', unit, quantity: qty, unit_price: price, line_total: Math.round(qty * price * 100) / 100, is_adder: false, show_to_customer: true, price_type: 'fixed', taxable: typedLine.taxable }])
                     setTypedLine({ name: '', qty: '1', unit: typedLine.unit, price: '', taxable: typedLine.taxable })
                     toast('Line added')
                   }}
@@ -3312,7 +3359,7 @@ function ProposalBuilder() {
                       <div className="flex items-center gap-3">
                         <button
                           type="button"
-                          onClick={() => setQuantityModalNumber(unitAllowsFraction(quantityModalItem.unit) ? Math.max(0.5, quantityModalValue - 0.5) : Math.max(1, quantityModalValue - 1))}
+                          onClick={() => setQuantityModalNumber(stepDown(quantityModalItem.unit, quantityModalValue))}
                           className="w-12 h-12 shrink-0 flex items-center justify-center border border-gray-300 rounded-xl hover:bg-gray-50 text-xl font-bold text-gray-600"
                         >
                           −
@@ -3326,13 +3373,13 @@ function ProposalBuilder() {
                           onChange={(e) => setQuantityModalRaw(e.target.value)}
                           onBlur={() => {
                             const parsed = parseDraftFloat(quantityModalRaw, { fallback: 1 }) ?? 1
-                            setQuantityModalNumber(unitAllowsFraction(quantityModalItem.unit) ? Math.max(0.01, parsed) : Math.max(1, Math.round(parsed)))
+                            setQuantityModalNumber(quantityForUnit(quantityModalItem.unit, Math.max(0.01, parsed)))
                           }}
                           className="min-w-0 flex-1 px-4 py-3 border border-gray-300 rounded-xl text-center text-2xl font-bold"
                         />
                         <button
                           type="button"
-                          onClick={() => setQuantityModalNumber(quantityModalValue + (unitAllowsFraction(quantityModalItem.unit) ? 0.5 : 1))}
+                          onClick={() => setQuantityModalNumber(quantityModalValue + unitStep(quantityModalItem.unit))}
                           className="w-12 h-12 shrink-0 flex items-center justify-center border border-gray-300 rounded-xl hover:bg-gray-50 text-xl font-bold text-gray-600"
                         >
                           +

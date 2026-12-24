@@ -8,6 +8,7 @@ jest.mock('@/hooks/useOrgFeatures', () => ({
   useOrgFeatures: () => features,
   useOrgProfile: () => jest.requireActual('@/lib/org-profile').resolveOrgProfile({}),
   useOrgBrandNames: () => ({ original: false }),
+  useOrgTimeZone: () => 'America/New_York',
   useRoofingWord: () => (a: string) => a,
 }))
 jest.mock('@/components/proposals/ProposalSnapshotHistory', () => function Stub() { return null })

@@ -24,7 +24,7 @@ import { userCanDeleteProposal } from '@/lib/proposal-delete-access'
 import { isCountedLine } from '@/lib/quotes/pricing'
 import PriceApprovalCard from '@/components/quotes/PriceApprovalCard'
 import QuoteLinkCard from '@/components/quotes/QuoteLinkCard'
-import { useOrgBrandNames, useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
+import { useOrgBrandNames, useOrgFeatures, useOrgProfile, useOrgTimeZone } from '@/hooks/useOrgFeatures'
 import { sendFormHref } from '@/lib/signing/send-form-href'
 import { builtInContractsAvailable, roofingOr, t } from '@/lib/org-profile'
 import CreateContractButton from '@/components/contracts/CreateContractButton'
@@ -115,6 +115,7 @@ export default function ProposalDetailPage() {
   const orgFeatures = useOrgFeatures()
   const phone = usePhone()
   const orgProfile = useOrgProfile()
+  const timeZone = useOrgTimeZone()
   // The per-line "show to customer" switch only does something on the roofing PDF; other companies list every line.
   const showVisibilityToggle = roofingOr(orgProfile, true, false)
   /** Admin line table under 400px: header and rows share these columns. */
@@ -702,7 +703,7 @@ export default function ProposalDetailPage() {
           <div className="mb-4 flex flex-col gap-3 rounded-box border border-green-300 bg-green-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-lg font-bold text-green-900">{word} Accepted</p>
-              <p className="text-ink">Accepted on {proposal.accepted_at ? formatDateTimeYear(proposal.accepted_at) : 'N/A'}</p>
+              <p className="text-ink">Accepted on {proposal.accepted_at ? formatDateTimeYear(proposal.accepted_at, timeZone) : 'N/A'}</p>
             </div>
             {proposal.project_id ? (
               <Link href={`/projects/${proposal.project_id}`} className={buttonVariants({ variant: 'secondary', className: 'min-h-[44px]' })}>View Project</Link>
@@ -714,7 +715,7 @@ export default function ProposalDetailPage() {
         {declined && (
           <div className="mb-4 rounded-box border border-red-300 bg-red-50 p-4">
             <p className="text-lg font-bold text-red-900">{word} Declined</p>
-            <p className="text-ink">Declined on {proposal.declined_at ? formatDateTimeYear(proposal.declined_at) : 'N/A'}</p>
+            <p className="text-ink">Declined on {proposal.declined_at ? formatDateTimeYear(proposal.declined_at, timeZone) : 'N/A'}</p>
             {proposal.declined_reason && <p className="mt-1 text-ink">Reason: {proposal.declined_reason}</p>}
           </div>
         )}
@@ -1043,30 +1044,30 @@ export default function ProposalDetailPage() {
               <div className="space-y-3">
                 <div className="flex items-center gap-3">
                   <div className="w-3 h-3 rounded-full bg-green-500" />
-                  <span className="text-gray-900">Created on {formatDateTimeYear(proposal.created_at)}</span>
+                  <span className="text-gray-900">Created on {formatDateTimeYear(proposal.created_at, timeZone)}</span>
                 </div>
                 {proposal.sent_at && (
                   <div className="flex items-center gap-3">
                     <div className="w-3 h-3 rounded-full bg-blue-500" />
-                    <span className="text-gray-900">Sent on {formatDateTimeYear(proposal.sent_at)}</span>
+                    <span className="text-gray-900">Sent on {formatDateTimeYear(proposal.sent_at, timeZone)}</span>
                   </div>
                 )}
                 {proposal.viewed_at && (
                   <div className="flex items-center gap-3">
                     <div className="w-3 h-3 rounded-full bg-amber-500" />
-                    <span className="text-gray-900">Viewed on {formatDateTimeYear(proposal.viewed_at)}</span>
+                    <span className="text-gray-900">Viewed on {formatDateTimeYear(proposal.viewed_at, timeZone)}</span>
                   </div>
                 )}
                 {proposal.accepted_at && (
                   <div className="flex items-center gap-3">
                     <div className="w-3 h-3 rounded-full bg-green-500" />
-                    <span className="text-gray-900">Accepted on {formatDateTimeYear(proposal.accepted_at)}</span>
+                    <span className="text-gray-900">Accepted on {formatDateTimeYear(proposal.accepted_at, timeZone)}</span>
                   </div>
                 )}
                 {proposal.declined_at && (
                   <div className="flex items-center gap-3">
                     <div className="w-3 h-3 rounded-full bg-red-500" />
-                    <span className="text-gray-900">Declined on {formatDateTimeYear(proposal.declined_at)}</span>
+                    <span className="text-gray-900">Declined on {formatDateTimeYear(proposal.declined_at, timeZone)}</span>
                   </div>
                 )}
               </div>
@@ -1081,11 +1082,11 @@ export default function ProposalDetailPage() {
                   <p className="font-medium text-gray-800 mb-1">Legacy on-file signatures</p>
                   <p>
                     {proposal.rep_signed_at && (
-                      <>Rep: {proposal.rep_signed_name || '—'} · {formatDateTimeYear(proposal.rep_signed_at)}</>
+                      <>Rep: {proposal.rep_signed_name || '—'} · {formatDateTimeYear(proposal.rep_signed_at, timeZone)}</>
                     )}
                     {proposal.rep_signed_at && proposal.customer_signed_at && <br />}
                     {proposal.customer_signed_at && (
-                      <>Customer: {proposal.customer_signed_name || '—'} · {formatDateTimeYear(proposal.customer_signed_at)}</>
+                      <>Customer: {proposal.customer_signed_name || '—'} · {formatDateTimeYear(proposal.customer_signed_at, timeZone)}</>
                     )}
                   </p>
                 </div>

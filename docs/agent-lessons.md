@@ -393,3 +393,6 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-24: never start a dev server inside `flock`: it inherits the lock and blocks every other builder. Use `flock -o`, start servers outside, stop them after.
 - 2026-12-24: a shared "which ones" rule can also decide who gets an EMAIL. Check: before widening any shared list rule, grep its callers for customer messages, pay and automatic jobs.
 - 2026-12-24: a menu that opens a dialog must sit under it: menus z-40 to 49, dialogs z-50. Check: open every dialog from every menu on a phone and test what is on top.
+- 2026-12-24: a value preselected on load (default roofing type) is not the same as a tapped one: the tap handler added the price line, Continue did not. Check: walk every step with Continue only and read what is SAVED.
+- 2026-12-24: two "find the first match" searches over one list can pick the same item, or a stand-in for what a later step adds. Check: test an item that matches both, and count the saved lines.
+- 2026-12-24: before making a line automatic, look for real accepted records without it (a gutters-only quote on a measured roof) and give people a way to say so.

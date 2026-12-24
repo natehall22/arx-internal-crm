@@ -84,7 +84,7 @@ export type CrewLotItems = {
 
 export const MAX_LOT_LINE_QTY = 100_000
 
-/** The quantity rule: more than zero, two decimals at most, and a whole number unless the unit is sold in part-amounts (acre / yard / hour). */
+/** The quantity rule: more than zero, two decimals at most, and a whole number unless the unit is sold in part-amounts (lengths, areas, volumes, hours). */
 export function checkLotQty(qty: unknown, unit: string | null | undefined): { ok: true; qty: number } | { ok: false; error: string } {
   if (typeof qty !== 'number' || !Number.isFinite(qty) || qty <= 0 || qty > MAX_LOT_LINE_QTY) return { ok: false, error: 'Quantity must be more than zero' }
   const hundredths = Math.round(qty * 100)

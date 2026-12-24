@@ -520,10 +520,24 @@ const QUANTITY_UNITS = new Set<string>([
   ...PRICE_SHEET_UNITS,
   ...LAND_UNITS,
 ])
-/** Units sold in part-amounts (0.5 acres, 2.5 yards, 1.5 hours): the builder keeps the decimal instead of rounding to a whole number. */
-const FRACTION_UNITS = new Set<string>([...LAND_UNITS, 'hour', 'hours'])
+/** Units that are measured, not counted: lengths, areas, volumes and hours (12.4 lf, 0.5 acres). They keep the decimal; each / bundle / sheet / job stay whole. */
+const HALF_STEP_UNITS = new Set<string>([...LAND_UNITS, 'hour', 'hours'])
+const FRACTION_UNITS = new Set<string>([...Array.from(HALF_STEP_UNITS), 'lf', 'linear foot', 'linear feet', 'per_sqft', 'sqft', 'sq ft', 'sf', 'square', 'squares', 'sq'])
 export function unitAllowsFraction(unit?: string | null): boolean {
   return FRACTION_UNITS.has(unitKey(unit))
+}
+/** The quantity a line gets when someone types `n`, adding or editing: counted units are whole, at least one. A unit we don't know (typed by hand: "ton") is left as typed. */
+export function quantityForUnit(unit: string | null | undefined, n: number): number {
+  const counted = !unitAllowsFraction(unit) && (unitNeedsQuantity(unit) || unitKey(unit) === 'job')
+  return counted && n > 0 ? Math.max(1, Math.round(n)) : n
+}
+/** What one tap of + or − moves. */
+export function unitStep(unit?: string | null): number {
+  return HALF_STEP_UNITS.has(unitKey(unit)) ? 0.5 : 1
+}
+/** One tap of −: never below one step, and never up. */
+export function stepDown(unit: string | null | undefined, q: number): number {
+  return Math.min(q, Math.max(unitStep(unit), Math.round((q - unitStep(unit)) * 100) / 100))
 }
 export function unitNeedsQuantity(unit?: string | null): boolean {
   return QUANTITY_UNITS.has(unitKey(unit))

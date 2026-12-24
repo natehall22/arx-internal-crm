@@ -6,7 +6,7 @@ import { ChevronDown } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { formatCents } from '@/lib/format'
-import { perUnitPhrase, readPriceOptions, unitAllowsFraction } from '@/lib/price-list'
+import { perUnitPhrase, quantityForUnit, readPriceOptions } from '@/lib/price-list'
 import { itemUnitCostCents, type CostedItem, type MarginLine } from '@/lib/quote-margin'
 import { LOOK_CLASS, type UiTone } from '@/lib/company-look'
 
@@ -200,8 +200,8 @@ export default function QuickPricing({
                                   const n = Number(v)
                                   // Live: every valid quantity updates the line (and every total) at once.
                                   if (v.trim() !== '' && Number.isFinite(n) && n > 0) {
-                                    const qty = unitAllowsFraction(i.unit) ? n : Math.round(n)
-                                    if (qty > 0 && qty !== q) onSetQty(i, qty)
+                                    const qty = quantityForUnit(i.unit, n)
+                                    if (qty !== q) onSetQty(i, qty)
                                   }
                                 }}
                                 onBlur={(e) => {
