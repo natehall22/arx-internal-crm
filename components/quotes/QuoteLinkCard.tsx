@@ -1,5 +1,6 @@
 'use client'
 
+import { ChevronDown } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
 import { useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
@@ -43,6 +44,8 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
   const rw = useRoofingWord()
   const [credit, setCredit] = useState<{ closerUserId: string; setterUserId: string; isSelfGenerated: boolean } | null>(null)
   const [canChange, setCanChange] = useState(true)
+  /** Decided once, when the sale credit arrives: picking a closer must not fold the setter away. */
+  const [termsOpen, setTermsOpen] = useState<boolean | null>(null)
   const [users, setUsers] = useState<Array<{ id: string; full_name: string | null }>>([])
 
   const base = `/api/proposals/${proposalId}/quote-link`
@@ -103,6 +106,8 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
     void act({ action: 'deposit', mode, value: mode === 'none' ? 0 : Number(value.replace(/[$,\s]/g, '')) }, 'Deposit saved')
   }
 
+  if (credit && termsOpen === null) setTermsOpen(!credit.closerUserId)
+
   if (!s) return null
   const a = s.approval
 
@@ -138,8 +143,11 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
               {s.deposit.cents > 0 ? ` · deposit ${money(s.deposit.cents)}` : ' · no deposit'}
             </p>
             {/* Folded: both are usually right already. It opens by itself when no one is picked for the sale. */}
-            <details className="rounded-ui border border-surface-line px-3" data-testid="quote-terms" {...(credit && !credit.closerUserId ? { open: true } : {})}>
-              <summary className="flex min-h-tap cursor-pointer items-center font-semibold">Deposit and sale credit{credit?.closerUserId ? ` · ${users.find((u) => u.id === credit.closerUserId)?.full_name ?? ''}` : ''}</summary>
+            <details className="group rounded-ui border border-surface-line px-3" data-testid="quote-terms" open={termsOpen === true} onToggle={(e) => setTermsOpen(e.currentTarget.open)}>
+              <summary className="flex min-h-tap cursor-pointer list-none items-center justify-between gap-2 py-1 font-semibold [&::-webkit-details-marker]:hidden">
+                <span>Deposit and sale credit{credit?.closerUserId ? ` · ${users.find((u) => u.id === credit.closerUserId)?.full_name ?? ''}` : ''}</span>
+                <ChevronDown aria-hidden="true" className="h-[18px] w-[18px] shrink-0 group-open:rotate-180" />
+              </summary>
               <div className="flex flex-col gap-4 pb-3">
             <fieldset className="flex flex-col gap-2">
               <legend className="font-semibold">Deposit for this quote</legend>
@@ -184,7 +192,6 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
             <div className="flex flex-wrap gap-3">
               <Button className="min-h-tap" loading={busy} disabled={s.problems.length > 0 || !email.trim()} onClick={() => void act({ action: 'send', email: email.trim() }, 'Quote sent')}>Email quote link</Button>
               <Button className="min-h-tap" variant="secondary" loading={busy} disabled={s.problems.length > 0} onClick={() => void act({ action: 'link' }, 'Link ready')}>Get link to text</Button>
-              {s.link?.active ? <Button className="min-h-tap" variant="secondary" loading={busy} onClick={() => void act({ action: 'revoke' }, 'Link stopped')}>Stop link</Button> : null}
             </div>
             {url ? (
               <div className="flex flex-col gap-2">
@@ -193,11 +200,14 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
               </div>
             ) : null}
             {s.link ? (
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
               <p>
                 {s.link.revoked ? 'Link stopped.' : s.link.active ? `Link works until ${when(s.link.expiresAt)}.` : 'Link expired.'}
                 {s.link.sentTo ? ` Sent to ${s.link.sentTo}.` : ''}
                 {s.link.firstOpenedAt ? ` Opened ${when(s.link.lastOpenedAt ?? s.link.firstOpenedAt)}.` : ' Not opened yet.'}
               </p>
+              {s.link.active ? <Button className="min-h-tap" variant="ghost" loading={busy} onClick={() => void act({ action: 'revoke' }, 'Link stopped')}>Stop link</Button> : null}
+              </div>
             ) : null}
           </>
         )}

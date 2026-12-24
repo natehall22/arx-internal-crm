@@ -47,6 +47,8 @@ export default async function NewLeadPage() {
             leadSources={manualLeadSourcesFor(profile_.hiddenLeadSources)}
           />
         </div>
+        {/* Room for the pinned submit bar on a phone, under the card rather than inside it. */}
+        <div aria-hidden="true" className="h-16 sm:hidden" />
       </div>
     </div>
   )

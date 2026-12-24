@@ -57,11 +57,15 @@ it('with online approval on, the link card delivers and the PDF stays in More', 
 })
 
 it('shows a zero tax row only for a company that has sales tax on', async () => {
-  const first = render(<QuotePage />)
+  const on = render(<QuotePage />)
   await screen.findByText('Investment Summary')
-  expect(first.queryByText(/^Tax \(/)).toBeNull()
-  first.unmount()
+  expect(on.getByText(/^Tax \(/)).toBeTruthy()
+  on.unmount()
   company = { name: 'Co', sales_tax_off: true }
+  const off = render(<QuotePage />)
+  await screen.findByText('Investment Summary')
+  expect(off.queryByText(/^Tax \(/)).toBeNull()
+  off.unmount()
   proposal.tax_rate = 6
   proposal.tax_amount = 60
   render(<QuotePage />)

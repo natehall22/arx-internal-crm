@@ -1,5 +1,6 @@
 'use client'
 
+import { ChevronDown } from 'lucide-react'
 import { BottomBar, ON_TAB_BAR } from '@/components/ui/bottom-bar'
 import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { useState, useEffect, useRef } from 'react'
@@ -634,7 +635,7 @@ export default function LeadFormWithReferral({
             <span className="font-semibold">More details</span>
             <span className="block truncate text-sm">{moreSummary}</span>
           </span>
-          <span aria-hidden="true">{more ? '▲' : '▼'}</span>
+          <ChevronDown aria-hidden="true" className={`h-5 w-5 shrink-0 ${more ? 'rotate-180' : ''}`} />
         </button>
         <div id="lead-more" className={`${more ? 'mt-3 grid' : 'hidden'} grid-cols-1 gap-4 md:mt-0 md:grid md:grid-cols-2`}>
         <div>
@@ -702,7 +703,6 @@ export default function LeadFormWithReferral({
       )}
 
       {/* Submit: pinned above the tabs on a phone, in the page from sm up. */}
-      <div aria-hidden="true" className="h-16 sm:hidden" />
       <BottomBar nav className={ON_TAB_BAR}>
         <button
           type="submit"

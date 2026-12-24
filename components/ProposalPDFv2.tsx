@@ -6,8 +6,7 @@ import {
   formatProposalMoney,
   formatSelectedFinancingTerms,
   getProposalDisplayPricing,
-  shouldShowSelectedFinancingPayment,
-} from '@/lib/proposal-pricing-visibility'
+  shouldShowSelectedFinancingPayment, visibleTaxRows } from '@/lib/proposal-pricing-visibility'
 
 // ============================================================================
 // DESIGN TOKEN SYSTEM
@@ -1227,7 +1226,7 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
             )}
 
             {!proposal.show_only_total_investment &&
-              displayPricing.taxLines.filter((row) => !company?.sales_tax_off || row.amount !== 0).map((row, i) => (
+              visibleTaxRows(displayPricing.taxLines, company?.sales_tax_off).map((row, i) => (
                 <View key={`${i}-${row.label}`} style={styles.pricingRow}>
                   <Text style={styles.pricingLabel}>{row.label}</Text>
                   <Text style={styles.pricingValue}>{formatCurrency(row.amount)}</Text>

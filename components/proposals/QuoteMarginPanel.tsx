@@ -88,6 +88,8 @@ export default function QuoteMarginPanel({
   const { costCents, uncosted } = linesCostCents(lines, itemsById)
   const m = computeQuoteMargin({ saleCents, costCents: costCents + overhead, targetPercent })
   const marginShown = useCountTo(m.marginBp)
+  // Nothing to judge yet: overhead alone is not a loss.
+  const empty = lines.length === 0
   // Per-section dials (bar and panel). No line totals on the lines = no section dials (the Total dial is the reading).
   const sections = useMemo(() => quoteSectionDials(lines, itemsById, targetPercent, sectionLabel), [lines, itemsById, targetPercent, sectionLabel])
   const hasGoal = targetPercent > 0
@@ -95,11 +97,11 @@ export default function QuoteMarginPanel({
   // The Total dial: gray (no reading) when there are no lines or no line has a cost; gray too when some lines lack a cost
   // (the margin shown is too high), never a goal-met color on a guess. Same rule as a section dial.
   const totalNoCost = m.status !== 'empty' && costCents === 0 && uncosted > 0
-  const totalTone: DialTone = uncosted > 0 ? 'neutral' : statusTone(m.status, m.marginBp, targetPercent)
-  const totalShare = m.status === 'empty' || totalNoCost ? null : marginShare(m.marginBp)
+  const totalTone: DialTone = empty || uncosted > 0 ? 'neutral' : statusTone(m.status, m.marginBp, targetPercent)
+  const totalShare = empty || m.status === 'empty' || totalNoCost ? null : marginShare(m.marginBp)
   // The same counted value as the Margin column, so the two never disagree mid-count.
   const marginText = formatMarginBp(marginShown === null ? m.marginBp : Math.round(marginShown))
-  const totalCaption = totalNoCost ? NO_COST_CAPTION : marginText
+  const totalCaption = empty ? '—' : totalNoCost ? NO_COST_CAPTION : marginText
   // Some (not all) lines lack a cost: the % is too high, so the dial says so instead of showing it.
   const totalNote = !totalNoCost && m.status !== 'empty' && uncosted > 0 ? 'Some lines have no cost' : undefined
   const themed = tone === 'themed'
@@ -118,7 +120,7 @@ export default function QuoteMarginPanel({
   if (lowCost.length > 0) warnings.push(`${lowCost.join(', ')} below cost`)
   if (lowGoal.length > 0) warnings.push(`${lowGoal.join(', ')} below ${targetPercent}% goal`)
   if (belowBook > 0) warnings.push(belowBook === 1 ? '1 line below book' : `${belowBook} lines below book`)
-  const warningText = warnings.join(' · ')
+  const warningText = empty ? '' : warnings.join(' · ')
   // The page keeps room for the bar's real (closed) height, so it never covers the step's buttons or leaves a gap.
   const barRef = useRef<HTMLDivElement>(null)
   const [barHeight, setBarHeight] = useState(144)
@@ -131,7 +133,7 @@ export default function QuoteMarginPanel({
   }, [])
 
   const headline =
-    m.status === 'empty' ? 'Add lines to see the margin.'
+    empty || m.status === 'empty' ? 'Add lines to see the margin.'
     : m.status === 'below_cost' ? `Below cost. Charge ${formatCents(m.breakEvenShortCents)} more to break even.`
     : m.status === 'below_target' ? `Below your ${targetPercent}% goal. Charge ${formatCents(m.targetShortCents)} more to reach it.`
     : hasGoal ? `Goal met (${targetPercent}%).`
@@ -147,7 +149,7 @@ export default function QuoteMarginPanel({
             <p className="text-sm font-medium">Staff only · not on the customer&apos;s quote</p>
             <p className="mt-1 text-base font-semibold" data-testid="quote-margin-headline">{headline}</p>
             {warningText ? <p className="mt-1 text-sm font-semibold text-[#8A1C12]" data-testid="margin-warnings-full">{warningText}</p> : null}
-            {m.targetPriceCents > 0 && (
+            {!empty && m.targetPriceCents > 0 && (
               <p className="mt-1 text-base" data-testid="margin-target-price">
                 {!hasGoal ? `Break-even price: ${formatCents(m.targetPriceCents)}.`
                   : m.targetShortCents > 0 ? `Charge ${formatCents(m.targetPriceCents)} to reach your ${targetPercent}% goal.`
@@ -218,7 +220,7 @@ export default function QuoteMarginPanel({
             <span className="grid grid-cols-3 gap-x-3 text-sm sm:gap-x-5" data-testid="margin-figures">
               <span className="flex min-w-0 flex-col"><span>Quote</span><Money cents={m.saleCents} testId="margin-sale" /></span>
               <span className="flex min-w-0 flex-col"><span>Cost</span><Money cents={m.costCents} testId="margin-cost" /></span>
-              <span className="flex min-w-0 flex-col"><span>Profit</span><Money cents={m.profitCents} testId="margin-profit" /></span>
+              <span className="flex min-w-0 flex-col"><span>Profit</span>{empty ? <span className="text-sm font-bold sm:text-base" data-testid="margin-profit">—</span> : <Money cents={m.profitCents} testId="margin-profit" />}</span>
             </span>
             <span className="sr-only">{open ? 'Hide margin details' : 'Show margin details'}</span>
           </button>

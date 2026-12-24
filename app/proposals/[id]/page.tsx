@@ -2,14 +2,14 @@
 
 import { formatQty } from '@/lib/numeric-input-draft'
 import { Badge } from '@/components/ui/badge'
-import { formatMoney } from '@/lib/format'
+import { formatMoney, formatDate, formatDateTimeYear, formatUnitPrice } from '@/lib/format'
 import { useState, useEffect } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import Nav from '@/components/Nav'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { LoadFailed } from '@/components/ui/empty-state'
-import { MoreMenu, type MoreMenuItem } from '@/components/ui/more-menu'
+import { MoreMenu, usePhone, type MoreMenuItem } from '@/components/ui/more-menu'
 import { PageHeader } from '@/components/ui/page-header'
 import { StatusPill } from '@/components/ui/badge'
 import Link from 'next/link'
@@ -27,7 +27,7 @@ import { useOrgBrandNames, useOrgFeatures, useOrgProfile } from '@/hooks/useOrgF
 import { sendFormHref } from '@/lib/signing/send-form-href'
 import { builtInContractsAvailable, roofingOr, t } from '@/lib/org-profile'
 import CreateContractButton from '@/components/contracts/CreateContractButton'
-import { getProposalCustomerPricing, formatSelectedFinancingTerms } from '@/lib/proposal-pricing-visibility'
+import { getProposalCustomerPricing, formatSelectedFinancingTerms, visibleTaxRows } from '@/lib/proposal-pricing-visibility'
 import { resolveContractTotalSquares } from '@/lib/sold-roof-squares'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
@@ -112,6 +112,7 @@ export default function ProposalDetailPage() {
   const router = useRouter()
   const params = useParams()
   const orgFeatures = useOrgFeatures()
+  const phone = usePhone()
   const orgProfile = useOrgProfile()
   // The per-line "show to customer" switch only does something on the roofing PDF; other companies list every line.
   const showVisibilityToggle = roofingOr(orgProfile, true, false)
@@ -672,7 +673,7 @@ export default function ProposalDetailPage() {
           meta={
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {accepted ? <Badge tone="success">Accepted</Badge> : <StatusPill domain="proposal" value={proposal.status} />}
-              <span>{proposal.proposal_number} · Created {new Date(proposal.created_at).toLocaleDateString()}</span>
+              <span>{proposal.proposal_number} · Created {formatDate(proposal.created_at)}</span>
               {generating ? <span role="status">Making PDF…</span> : null}
             </span>
           }
@@ -683,15 +684,17 @@ export default function ProposalDetailPage() {
             </>
           ) : null}
           more={<MoreMenu items={moreItems} />}
-          // A phone shows the quote first; this jumps to the send card under it. Wider screens have the card beside it.
-          primary={linkCard && !accepted ? <a href="#next-step" className={buttonVariants({ className: 'min-h-[48px] w-full sm:w-auto lg:hidden' })}>Send {word.toLowerCase()}</a> : null}
+          // A phone keeps More on the back-link row; a visible Download PDF needs the row under the title.
+          className={pdfButton ? undefined : 'max-sm:flex-row max-sm:items-start max-sm:justify-between'}
         />
+        {/* A phone shows the quote first; this jumps to the send card under it. Wider screens have the card beside it. */}
+        {linkCard && !accepted && !declined ? <a href="#next-step" className={buttonVariants({ className: 'mb-4 min-h-[48px] w-full lg:hidden' })}>Send {word.toLowerCase()}</a> : null}
 
         {accepted && (
           <div className="mb-4 flex flex-col gap-3 rounded-box border border-green-300 bg-green-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-lg font-bold text-green-900">{word} Accepted</p>
-              <p className="text-ink">Accepted on {proposal.accepted_at ? new Date(proposal.accepted_at).toLocaleString() : 'N/A'}</p>
+              <p className="text-ink">Accepted on {proposal.accepted_at ? formatDateTimeYear(proposal.accepted_at) : 'N/A'}</p>
             </div>
             {proposal.project_id ? (
               <Link href={`/projects/${proposal.project_id}`} className={buttonVariants({ variant: 'secondary', className: 'min-h-[44px]' })}>View Project</Link>
@@ -703,7 +706,7 @@ export default function ProposalDetailPage() {
         {declined && (
           <div className="mb-4 rounded-box border border-red-300 bg-red-50 p-4">
             <p className="text-lg font-bold text-red-900">{word} Declined</p>
-            <p className="text-ink">Declined on {proposal.declined_at ? new Date(proposal.declined_at).toLocaleString() : 'N/A'}</p>
+            <p className="text-ink">Declined on {proposal.declined_at ? formatDateTimeYear(proposal.declined_at) : 'N/A'}</p>
             {proposal.declined_reason && <p className="mt-1 text-ink">Reason: {proposal.declined_reason}</p>}
           </div>
         )}
@@ -721,8 +724,10 @@ export default function ProposalDetailPage() {
                   <h3 className="mb-1 text-sm font-medium text-gray-700">Customer</h3>
                   <p className="font-medium text-gray-900">{proposal.customer_name}</p>
                   <p className="text-gray-900">{proposal.customer_address}</p>
-                  {proposal.customer_phone && <p className="text-gray-900"><PhoneLink value={proposal.customer_phone} /></p>}
-                  {proposal.customer_email && <p className="text-gray-900"><EmailLink value={proposal.customer_email} /></p>}
+                  <div className="flex flex-col items-start text-gray-900 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
+                    {proposal.customer_phone && <PhoneLink value={proposal.customer_phone} />}
+                    {proposal.customer_email && <EmailLink value={proposal.customer_email} />}
+                  </div>
                 </div>
                 <div className="sm:text-right">
                   <h3 className="mb-1 text-sm font-medium text-gray-700">Project Total</h3>
@@ -802,6 +807,7 @@ export default function ProposalDetailPage() {
             <div className="bg-gray-50 rounded-xl p-4 sm:p-6">
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Investment Summary</h3>
               <div className="space-y-2">
+                {!pricing.showOnlyTotalInvestment && (<>
                 <div className="flex justify-between text-gray-900">
                   <span>Subtotal</span>
                   <span>{formatMoney(displayPricing.subtotal)}</span>
@@ -812,13 +818,14 @@ export default function ProposalDetailPage() {
                     <span>-{formatMoney(displayPricing.discountAmount)}</span>
                   </div>
                 )}
-                {/* A $0 row says nothing when the company has sales tax off, or the quote has no rate and no exemption. */}
-                {pricing.taxLines.filter((row) => row.amount !== 0 || (!company?.sales_tax_off && (Number(proposal.tax_rate) > 0 || proposal.tax_exempt === true))).map((row, i) => (
+                {/* A company with sales tax off sees no $0 row (the PDF's rule too). */}
+                {visibleTaxRows(pricing.taxLines, company?.sales_tax_off).map((row, i) => (
                   <div key={`${i}-${row.label}`} className="flex justify-between text-gray-900">
                     <span>{row.label}</span>
                     <span>{formatMoney(row.amount)}</span>
                   </div>
                 ))}
+                </>)}
                 <div className="flex justify-between text-xl font-bold text-gray-900 pt-2 border-t">
                   <span>Total Investment</span>
                   <span>{formatMoney(quotedTotal)}</span>
@@ -926,7 +933,7 @@ export default function ProposalDetailPage() {
                         saveInspectionNotes(next)
                       }
                     }}
-                    placeholder={roofingOr(orgProfile, "Add inspection finding (e.g., 'Missing shingles on north slope')", 'Add a note (e.g., \'Bare spots along the back fence\')')}
+                    placeholder={phone ? roofingOr(orgProfile, 'Add a finding', 'Add a note') : roofingOr(orgProfile, "Add inspection finding (e.g., 'Missing shingles on north slope')", 'Add a note (e.g., \'Bare spots along the back fence\')')}
                     aria-label="New note"
                     className="min-h-[44px] min-w-0 flex-1 px-3 border rounded-lg text-base"
                   />
@@ -972,8 +979,8 @@ export default function ProposalDetailPage() {
                     <thead className="bg-gray-50">
                       <tr>
                         <th className="px-2 py-3 sm:px-4 text-left text-sm font-medium text-gray-700">Item</th>
-                        <th className="hidden px-2 py-3 sm:px-4 text-right text-sm font-medium text-gray-700 uppercase sm:table-cell">Qty</th>
-                        <th className="hidden px-2 py-3 sm:px-4 text-right text-sm font-medium text-gray-700 uppercase sm:table-cell">Unit Price</th>
+                        <th className="hidden px-2 py-3 sm:px-4 text-right text-sm font-medium text-gray-700 sm:table-cell">Qty</th>
+                        <th className="hidden px-2 py-3 sm:px-4 text-right text-sm font-medium text-gray-700 sm:table-cell">Unit Price</th>
                         <th className="px-2 py-3 sm:px-4 text-right text-sm font-medium text-gray-700">Total</th>
                         {showVisibilityToggle ? <th className="px-2 py-3 sm:px-4 text-center text-sm font-medium text-gray-700"><span className="sm:hidden">Show</span><span className="max-sm:hidden">Show to Customer</span></th> : null}
                       </tr>
@@ -984,10 +991,10 @@ export default function ProposalDetailPage() {
                           <td className="px-2 py-3 sm:px-4">
                             <p className="font-medium text-gray-900">{item.name}</p>
                             <p className="text-sm text-gray-700">{item.category}</p>
-                            <p className="text-sm text-gray-700 sm:hidden">{formatQty(item.quantity)} {item.unit} × {formatMoney(item.unit_price)}</p>
+                            <p className="text-sm text-gray-700 sm:hidden">{formatQty(item.quantity)} {item.unit} × {formatUnitPrice(item.unit_price)}</p>
                           </td>
                           <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">{formatQty(item.quantity)} {item.unit}</td>
-                          <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">{formatMoney(item.unit_price)}</td>
+                          <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">{formatUnitPrice(item.unit_price)}</td>
                           <td className="px-2 py-3 sm:px-4 text-right font-medium text-gray-900">{formatMoney(item.line_total)}</td>
                           {showVisibilityToggle ? <td className="px-2 py-3 sm:px-4 text-center">
                             <button
@@ -1027,30 +1034,30 @@ export default function ProposalDetailPage() {
               <div className="space-y-3">
                 <div className="flex items-center gap-3">
                   <div className="w-3 h-3 rounded-full bg-green-500" />
-                  <span className="text-gray-900">Created on {new Date(proposal.created_at).toLocaleString()}</span>
+                  <span className="text-gray-900">Created on {formatDateTimeYear(proposal.created_at)}</span>
                 </div>
                 {proposal.sent_at && (
                   <div className="flex items-center gap-3">
                     <div className="w-3 h-3 rounded-full bg-blue-500" />
-                    <span className="text-gray-900">Sent on {new Date(proposal.sent_at).toLocaleString()}</span>
+                    <span className="text-gray-900">Sent on {formatDateTimeYear(proposal.sent_at)}</span>
                   </div>
                 )}
                 {proposal.viewed_at && (
                   <div className="flex items-center gap-3">
                     <div className="w-3 h-3 rounded-full bg-amber-500" />
-                    <span className="text-gray-900">Viewed on {new Date(proposal.viewed_at).toLocaleString()}</span>
+                    <span className="text-gray-900">Viewed on {formatDateTimeYear(proposal.viewed_at)}</span>
                   </div>
                 )}
                 {proposal.accepted_at && (
                   <div className="flex items-center gap-3">
                     <div className="w-3 h-3 rounded-full bg-green-500" />
-                    <span className="text-gray-900">Accepted on {new Date(proposal.accepted_at).toLocaleString()}</span>
+                    <span className="text-gray-900">Accepted on {formatDateTimeYear(proposal.accepted_at)}</span>
                   </div>
                 )}
                 {proposal.declined_at && (
                   <div className="flex items-center gap-3">
                     <div className="w-3 h-3 rounded-full bg-red-500" />
-                    <span className="text-gray-900">Declined on {new Date(proposal.declined_at).toLocaleString()}</span>
+                    <span className="text-gray-900">Declined on {formatDateTimeYear(proposal.declined_at)}</span>
                   </div>
                 )}
               </div>
@@ -1065,11 +1072,11 @@ export default function ProposalDetailPage() {
                   <p className="font-medium text-gray-800 mb-1">Legacy on-file signatures</p>
                   <p>
                     {proposal.rep_signed_at && (
-                      <>Rep: {proposal.rep_signed_name || '—'} · {new Date(proposal.rep_signed_at).toLocaleString()}</>
+                      <>Rep: {proposal.rep_signed_name || '—'} · {formatDateTimeYear(proposal.rep_signed_at)}</>
                     )}
                     {proposal.rep_signed_at && proposal.customer_signed_at && <br />}
                     {proposal.customer_signed_at && (
-                      <>Customer: {proposal.customer_signed_name || '—'} · {new Date(proposal.customer_signed_at).toLocaleString()}</>
+                      <>Customer: {proposal.customer_signed_name || '—'} · {formatDateTimeYear(proposal.customer_signed_at)}</>
                     )}
                   </p>
                 </div>

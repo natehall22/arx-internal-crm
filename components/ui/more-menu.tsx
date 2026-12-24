@@ -12,7 +12,7 @@ const PANEL_WIDTH = 224 // px, min-w-[14rem]
 const rowCls = 'flex min-h-[44px] w-full items-center px-3 text-left text-base font-medium text-ink hover:bg-inset disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed disabled:hover:bg-gray-200'
 
 /** True on a phone-width screen. Server render and first paint say false (the dropdown); the effect corrects it. */
-function usePhone(): boolean {
+export function usePhone(): boolean {
   const [phone, setPhone] = React.useState(false)
   React.useEffect(() => {
     const q = window.matchMedia('(max-width: 639px)')

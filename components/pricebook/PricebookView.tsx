@@ -80,7 +80,7 @@ export default function PricebookView({
               <Card key={category} className="p-3 sm:p-4">
                 <h2 className="mb-2 text-lg font-semibold capitalize text-ink">{category}</h2>
                 <div className={`hidden gap-3 border-b border-gray-200 pb-2 text-sm font-semibold text-ink sm:grid ${cols}`}>
-                  <span>Photo</span><span>Name</span><span>Type</span><span>Unit</span><span className="text-right">Unit price</span><span>Labor</span>{showTaxable ? <span>Taxable</span> : null}
+                  <span>Photo</span><span>Name</span><span>Type</span><span>Unit</span><span className="pr-5 text-right">Unit price</span><span>Labor</span>{showTaxable ? <span>Taxable</span> : null}
                 </div>
                 <ul className="divide-y divide-gray-200">
                   {items.map((item) => (
@@ -96,7 +96,10 @@ export default function PricebookView({
                       </div>
                       <span className="hidden text-sm capitalize sm:block">{item.type}</span>
                       <span className="hidden text-sm sm:block">{item.unit}</span>
-                      <span className="max-w-[9rem] text-right text-base font-semibold tabular-nums">{item.price}</span>
+                      {/* Size options go one per line; on a phone they sit under the name so it keeps its width. */}
+                      <span className={`text-base font-semibold tabular-nums sm:pr-5 sm:text-right ${item.price.includes(' · ') ? 'max-sm:col-start-2 max-sm:col-span-2' : 'text-right'}`}>
+                        {item.price.split(' · ').map((p) => <span key={p} className="block whitespace-nowrap">{p}</span>)}
+                      </span>
                       <span className="hidden text-sm sm:block">{item.labor ? 'Yes' : 'No'}</span>
                       {showTaxable ? <span className="hidden text-sm sm:block">{item.taxable ? 'Yes' : 'No'}</span> : null}
                     </li>
