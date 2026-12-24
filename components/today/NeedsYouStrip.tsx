@@ -89,6 +89,8 @@ function Row({ row, primary }: { row: NeedsYouRow; primary?: boolean }) {
   const words = problem
     ? <><span className="max-sm:block max-sm:truncate">{name}</span><span className="max-sm:hidden">: </span><span className="max-sm:block max-sm:text-ui-sm max-sm:font-normal max-sm:first-letter:uppercase">{problem}</span></>
     : name
+  // The Overdue pill is hidden on a phone when there is a detail, so line 3 says it, unless the row's own words already do.
+  const sayLate = row.tag === 'overdue' && !/\b(overdue|late|past due)\b/i.test(`${row.sentence} ${row.detail ?? ''}`)
   return (
     <li className="relative flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 max-[389px]:gap-x-2 sm:flex-nowrap sm:py-3" data-needs-row={row.key}>
       <span className="contents max-[389px]:hidden"><KindChip icon={ICON[row.kind ?? 'jobs']} /></span>
@@ -102,7 +104,7 @@ function Row({ row, primary }: { row: NeedsYouRow; primary?: boolean }) {
         {row.detail || row.tag ? (
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm text-ink max-sm:flex-nowrap">
             {row.tag ? <Badge className={cn(TAG[row.tag].className, row.detail && 'max-sm:hidden')}>{TAG[row.tag].label}</Badge> : null}
-            {row.detail ? <span className="max-sm:truncate">{row.detail}</span> : null}
+            {row.detail ? <span className="max-sm:truncate">{sayLate ? <span className="sm:hidden">Overdue · </span> : null}{row.detail}</span> : null}
           </span>
         ) : null}
       </span>
