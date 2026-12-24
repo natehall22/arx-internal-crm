@@ -30,3 +30,9 @@ export function parseDraftFloat(
   }
   return n
 }
+
+/** A quantity as shown: up to 3 decimals, no trailing zeros (30.800000000000004 reads 30.8). Display only. */
+export function formatQty(value: string | number | null | undefined): string {
+  const n = Number(value ?? 0)
+  return Number.isFinite(n) ? String(Number(n.toFixed(3))) : ''
+}

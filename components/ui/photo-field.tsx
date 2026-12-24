@@ -27,12 +27,15 @@ export function PhotoField({
   expectedUpdatedAt,
   onChange,
   hint = 'One photo, shown on this card for customers',
+  stackOnPhone = false,
 }: {
   endpoint: string
   name: string
   imageUrl: string | null
   canEdit: boolean
   layout?: 'thumb' | 'card'
+  /** Thumb layout on a phone: the picture itself is the add / change button, with only Remove under it. */
+  stackOnPhone?: boolean
   /** The row's save version the screen holds (plan templates): sent with the change; a row that moved on answers 409. */
   expectedUpdatedAt?: string | null
   onChange?: (c: PhotoChange) => void
@@ -138,7 +141,7 @@ export function PhotoField({
   }
 
   const thumbnail = (
-    <div className={`relative flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-md border bg-gray-50 ${over ? 'border-brand-700' : 'border-gray-200'}`}>
+    <div className={`relative flex ${stackOnPhone ? 'max-sm:h-11 max-sm:w-11' : ''} h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-md border bg-gray-50 ${over ? 'border-brand-700' : 'border-gray-200'}`}>
       {url ? (
         <img src={url} alt={name} className="h-full w-full object-cover" />
       ) : (
@@ -151,9 +154,10 @@ export function PhotoField({
   )
   if (!canEdit) return thumbnail
   return (
-    <div className="flex items-center gap-2">
+    <div className={`flex items-center gap-2 ${stackOnPhone ? 'max-sm:flex-col max-sm:gap-0' : ''}`}>
       <button
         type="button"
+        aria-label={stackOnPhone ? `${url ? 'Change' : 'Add'} photo of ${name}` : undefined}
         onClick={() => inputRef.current?.click()}
         disabled={busy}
         className="disabled:cursor-wait"
@@ -183,7 +187,7 @@ export function PhotoField({
         }}
       />
       <div className="flex flex-col text-sm">
-        <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="min-h-tap text-left text-brand-700 hover:text-brand-900 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed">
+        <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className={`min-h-tap text-left text-brand-700 hover:text-brand-900 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed ${stackOnPhone ? 'max-sm:hidden' : ''}`}>
           {busy ? 'Uploading…' : url ? 'Change' : 'Add photo'}
         </button>
         {url ? (

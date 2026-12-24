@@ -1,7 +1,7 @@
 import { requireAuth } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import Nav from '@/components/Nav'
-import Link from 'next/link'
+import { PageHeader } from '@/components/ui/page-header'
 import LeadFormWithReferral from '@/components/LeadFormWithReferral'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
 import { loadOrgProfile, t } from '@/lib/org-profile'
@@ -33,15 +33,9 @@ export default async function NewLeadPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="mb-6">
-          <Link href="/leads" className="text-brand-700 hover:text-brand-900 text-sm font-medium">
-            ← Back to Leads
-          </Link>
-        </div>
-
-        <div className="bg-white shadow rounded-lg p-6">
-          <h1 className="text-2xl font-bold text-gray-900 mb-4">New Lead</h1>
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8">
+        <PageHeader back={{ href: '/leads', label: 'Leads' }} title="New Lead" />
+        <div className="bg-white shadow rounded-lg p-4 sm:p-6">
           <LeadFormWithReferral 
             orgId={profile.org_id} 
             userId={profile.id}
@@ -53,6 +47,8 @@ export default async function NewLeadPage() {
             leadSources={manualLeadSourcesFor(profile_.hiddenLeadSources)}
           />
         </div>
+        {/* Room for the pinned submit bar on a phone, under the card rather than inside it. */}
+        <div aria-hidden="true" className="h-16 sm:hidden" />
       </div>
     </div>
   )

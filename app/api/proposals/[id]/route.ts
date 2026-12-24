@@ -206,7 +206,7 @@ export async function GET(
       // `settings` is read only to find an older logo value; never send it to the browser.
       // orgs has no website column: the website comes from the org brand (lib/org-brand, settings.brand → default).
       company: company
-        ? { ...omitSettings(company), website: companyBrand?.website, short_name: companyBrand?.shortName, original: companyBrand ? usesOriginalCompanyAssets(companyBrand) : false, logo_url: orgLogoHref(profile.org_id, company), logo_dark_url: orgLogoHref(profile.org_id, company, { variant: 'dark' }) }
+        ? { ...omitSettings(company), website: companyBrand?.website, ...(readSalesTaxSettings(company.settings)?.enabled === false ? { sales_tax_off: true } : {}), short_name: companyBrand?.shortName, original: companyBrand ? usesOriginalCompanyAssets(companyBrand) : false, logo_url: orgLogoHref(profile.org_id, company), logo_dark_url: orgLogoHref(profile.org_id, company, { variant: 'dark' }) }
         : company,
       rep: proposalForClient.users,
       measurement,

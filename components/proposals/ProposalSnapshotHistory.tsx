@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDateTimeYear } from '@/lib/format'
 /**
  * "History: versions shown to the customer" on the proposal page. Each row is a stored snapshot (lib/proposal-snapshots.ts);
  * View PDF rebuilds that exact PDF with the same renderer the download uses. Hidden when there are none (or the list can't be read).
@@ -61,7 +62,7 @@ export default function ProposalSnapshotHistory({ proposalId, refreshKey = 0 }: 
         {items.map((s) => (
           <li key={s.id} className="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 text-[#2c2c2a]">
-              <p className="text-base font-medium">{new Date(s.createdAt).toLocaleString()}</p>
+              <p className="text-base font-medium">{formatDateTimeYear(s.createdAt)}</p>
               <p className="text-sm">
                 {REASON_LABEL[s.reason] ?? s.reason}
                 {s.createdByName ? ` · ${s.createdByName}` : ''}

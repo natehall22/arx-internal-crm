@@ -1,11 +1,12 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 
 import { Card } from '@/components/ui/card'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { formatCents } from '@/lib/format'
-import { readPriceOptions, unitAllowsFraction } from '@/lib/price-list'
+import { perUnitPhrase, readPriceOptions, unitAllowsFraction } from '@/lib/price-list'
 import { itemUnitCostCents, type CostedItem, type MarginLine } from '@/lib/quote-margin'
 import { LOOK_CLASS, type UiTone } from '@/lib/company-look'
 
@@ -17,7 +18,7 @@ import { LOOK_CLASS, type UiTone } from '@/lib/company-look'
  * The original company and every company without the switch never render this.
  *
  * What it gives: service chips (one per price-list category, combinable), the Quote tile (people without cost access; everyone else reads the
- * margin bar), one-tap packages and kits, rows with Bill each / Our cost each / Qty, a ▲/▼ toggle on each section, and Fix for what is missing before the quote can be saved.
+ * margin bar), one-tap packages and kits, rows with Bill each / Our cost each / Qty, a fold toggle on each section, and Fix for what is missing before the quote can be saved.
  */
 export type CalcItem = CostedItem & {
   name: string
@@ -47,6 +48,7 @@ export default function QuickPricing({
   saleCents,
   showCosts,
   canEditPricebook = false,
+  staffOpen = false,
   problems,
   onSetQty,
   onChooseSize,
@@ -62,6 +64,8 @@ export default function QuickPricing({
   showCosts: boolean
   /** Who may edit the price book: an item with no cost shows a small "Set in price book" link. Cost is entered ONLY there, never in the quote. */
   canEditPricebook?: boolean
+  /** Phones only: the margin bar's "Staff only" is open. Closed, a row shows no cost (the customer may be looking). */
+  staffOpen?: boolean
   problems: readonly CalcProblem[]
   /** Set the quantity of an item's plain line (0 removes it). */
   onSetQty: (item: CalcItem, qty: number) => void
@@ -143,7 +147,7 @@ export default function QuickPricing({
         return (
           <Card key={k} className={tone === 'themed' ? LOOK_CLASS.card : undefined} data-testid={`calc-section-${k}`}>
             <button type="button" aria-expanded={isOpen} className={`flex min-h-[44px] w-full items-center justify-between px-4 py-3 text-left text-lg font-semibold${tone === 'themed' ? ` ${LOOK_CLASS.heading}` : ''}`} onClick={() => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n })}>
-              <span>{k}</span><span aria-hidden="true">{isOpen ? '▲' : '▼'}</span>
+              <span>{k}</span><ChevronDown aria-hidden="true" className={`h-5 w-5 shrink-0 ${isOpen ? 'rotate-180' : ''}`} />
             </button>
             {isOpen && (
               <div className="border-t border-gray-200 p-4">
@@ -161,7 +165,7 @@ export default function QuickPricing({
                 )}
                 {rows.length > 0 && (
                   <div className="flex flex-col divide-y divide-gray-200">
-                    <div className="hidden grid-cols-[1fr_7rem_7rem_7rem] gap-2 pb-2 text-sm font-semibold sm:grid">
+                    <div className="hidden grid-cols-[1fr_7rem_10rem_7rem] gap-2 pb-2 text-sm font-semibold sm:grid">
                       <span>Item</span><span className="text-right">Bill each</span><span className="text-right">{showCosts ? 'Our cost each' : ''}</span><span className="text-right">Qty</span>
                     </div>
                     {rows.map((i) => {
@@ -171,10 +175,10 @@ export default function QuickPricing({
                       const cost = showCosts ? itemUnitCostCents(i, itemsById) : null
                       const raw = draft[i.id] ?? (q > 0 ? String(q) : '')
                       return (
-                        <div key={i.id} className="grid grid-cols-2 items-center gap-2 py-2 sm:grid-cols-[1fr_7rem_7rem_7rem]" data-testid="calc-row">
-                          <span className="col-span-2 text-base font-medium sm:col-span-1">{i.name}{i.unit ? <span className="text-sm font-normal"> · per {i.unit}</span> : null}</span>
+                        <div key={i.id} className="grid grid-cols-2 items-center gap-2 py-2 sm:grid-cols-[1fr_7rem_10rem_7rem]" data-testid="calc-row">
+                          <span className="col-span-2 text-base font-medium sm:col-span-1">{i.name}{i.unit ? <span className="text-sm font-normal"> · {perUnitPhrase(i.unit)}</span> : null}</span>
                           <span className="text-base sm:text-right"><span className="sm:hidden">Bill each </span>{formatCents(Math.round(i.unit_price * 100))}</span>
-                          <span className="text-base sm:text-right">{showCosts ? <><span className="sm:hidden">Our cost </span>{cost === null ? <span className="text-[#2c2c2a]">No cost set{canEditPricebook ? <> <a href="/admin/proposals" className="text-sm font-semibold text-brand-700 underline" data-testid="set-cost-link">Set in price book</a></> : null}</span> : formatCents(cost)}</> : null}</span>
+                          <span className={`text-base sm:text-right${staffOpen ? ' max-sm:col-span-2' : ' max-sm:hidden'}`} data-testid="calc-row-cost">{showCosts ? <><span className="sm:hidden">Our cost </span>{cost === null ? <span className="text-[#2c2c2a]">No cost set{canEditPricebook ? <> <a href="/admin/proposals" className="block text-sm font-semibold text-brand-700 underline max-sm:inline-block whitespace-nowrap" data-testid="set-cost-link">Set in price book</a></> : null}</span> : formatCents(cost)}</> : null}</span>
                           <span className="col-span-2 sm:col-span-1 sm:text-right">
                             {needsBox || multi ? (
                               <button type="button" className="min-h-[44px] w-full rounded-ui border border-gray-300 bg-white px-3 text-base font-semibold" onClick={() => onChooseSize(i)}>

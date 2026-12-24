@@ -2,6 +2,9 @@ import * as React from 'react'
 
 import { cn } from '@/lib/cn'
 
+/** Sits a `nav` bar flush on the phone tab bar (56px tabs + its 1px border). Pass as `className`; the default leaves a gap. */
+export const ON_TAB_BAR = 'bottom-[calc(57px+env(safe-area-inset-bottom))]'
+
 /**
  * The ONE sticky bottom bar (phone thumb zone). Fixed to the bottom of the screen until `inlineAt`, then it sits in the page.
  * `nav` = the app shell is on this page: the phone tab bar (Nav, z-40, 4.5rem, md:hidden) is above it, so this bar sits ABOVE

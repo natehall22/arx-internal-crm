@@ -6,8 +6,7 @@ import {
   formatProposalMoney,
   formatSelectedFinancingTerms,
   getProposalDisplayPricing,
-  shouldShowSelectedFinancingPayment,
-} from '@/lib/proposal-pricing-visibility'
+  shouldShowSelectedFinancingPayment, visibleTaxRows } from '@/lib/proposal-pricing-visibility'
 
 // ============================================================================
 // DESIGN TOKEN SYSTEM
@@ -121,6 +120,8 @@ export interface ProposalPDFData {
     website?: string
     /** Wordmark from the org brand (short name), used in "Why Homeowners Choose …". */
     short_name?: string
+    /** Set only for a company with sales tax off: a zero tax row is not printed. A quote that carries tax still shows it. */
+    sales_tax_off?: boolean
     /** True only for the original company (`orgs.original_brand`, via usesOriginalCompanyAssets). Warranty, financing and insurance copy below is that company's own and prints only for it. Absent on a snapshot made before this existed = printed, as it always did. */
     original?: boolean
   }
@@ -1225,7 +1226,7 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
             )}
 
             {!proposal.show_only_total_investment &&
-              displayPricing.taxLines.map((row, i) => (
+              visibleTaxRows(displayPricing.taxLines, company?.sales_tax_off).map((row, i) => (
                 <View key={`${i}-${row.label}`} style={styles.pricingRow}>
                   <Text style={styles.pricingLabel}>{row.label}</Text>
                   <Text style={styles.pricingValue}>{formatCurrency(row.amount)}</Text>

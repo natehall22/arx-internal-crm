@@ -574,10 +574,18 @@ export function quantityWithUnit(q: number | null | undefined, unit: string | nu
   return u && unitKey(u) !== 'each' ? `${q} ${unitLabel(u)}` : `${q}`
 }
 
-/** The word after "per": singular for the service units ("per pallet"), else the usual label. */
+/** The old units whose usual label is a plural: after "per" they are singular ("per square"). */
+const PER_SINGULAR: Record<string, string> = { square: 'square', sq: 'square', squares: 'square', bundle: 'bundle', bundles: 'bundle', roll: 'roll', rolls: 'roll', sheet: 'sheet', sheets: 'sheet', watt: 'watt', watts: 'watt' }
+
+/** The word after "per": singular ("per pallet", "per square"), else the usual label. */
 export function perUnitLabel(unit: string): string {
   const u = unitKey(unit)
-  return SERVICE_UNIT_PLURAL[u] ? u : unitLabel(unit)
+  return PER_SINGULAR[u] ?? (SERVICE_UNIT_PLURAL[u] ? u : unitLabel(unit))
+}
+
+/** What follows a price: "per square", and just "each" for single items. */
+export function perUnitPhrase(unit: string): string {
+  return unitKey(unit) === 'each' ? 'each' : `per ${perUnitLabel(unit)}`
 }
 
 /** The unit as the add-on editor's tables and labels show it (stored value may be `per_sqft`, etc.). */

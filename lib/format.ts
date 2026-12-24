@@ -10,6 +10,7 @@ import { CALENDAR_BUSINESS_TZ } from '@/lib/calendar-business-tz'
 const MONEY = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 const MONEY_WHOLE = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 const NUMBER = new Intl.NumberFormat('en-US')
+const UNIT_PRICE = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 4 })
 
 type Maybe<T> = T | null | undefined
 const EMPTY = '—'
@@ -25,6 +26,12 @@ export function formatMoney(v: Maybe<number | string>, opts?: { whole?: boolean 
   const n = num(v)
   if (n == null) return EMPTY
   return (opts?.whole ? MONEY_WHOLE : MONEY).format(n)
+}
+
+/** A price per unit, which can be under a cent: $0.045 stays $0.045, $3.5 is $3.50. */
+export function formatUnitPrice(v: Maybe<number | string>): string {
+  const n = num(v)
+  return n == null ? EMPTY : UNIT_PRICE.format(n)
 }
 
 /** Money stored as integer cents. */
@@ -72,6 +79,8 @@ export const formatDateDue = (v: Maybe<string>, today: string) => (v?.slice(0, 4
 export const formatPrice = (v: Maybe<number | string>) => formatMoney(v, { whole: Number(v) % 1 === 0 })
 /** 3:30 PM */
 export const formatTime = (v: Maybe<string | Date>) => inTz(v, 'h:mm a')
+/** Oct 22, 2026, 3:30 PM */
+export const formatDateTimeYear = (v: Maybe<string | Date>) => inTz(v, 'MMM d, yyyy, h:mm a')
 /** Oct 22, 3:30 PM */
 export const formatDateTime = (v: Maybe<string | Date>) => inTz(v, 'MMM d, h:mm a')
 
