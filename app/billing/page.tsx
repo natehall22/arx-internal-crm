@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation'
 import BillingView from '@/components/billing/BillingView'
 
 import { requireAuth } from '@/lib/auth'
-import { UNLIMITED_SCOPE, filterByCustomerScope, filterJobOrCustomerRows, recordScopeOf, type CategoryScope } from '@/lib/category-scope'
+import { filterByCustomerScope, filterJobOrCustomerRows, recordScopeOf } from '@/lib/category-scope'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { resolveHourlyAccess } from '@/lib/hourly-billing-access'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
@@ -31,9 +31,9 @@ export default async function BillingPage({ searchParams }: { searchParams?: { v
 
   const [servicePlans, hourly] = await Promise.all([isOrgFeatureOn(profile.org_id, 'servicePlans'), resolveHourlyAccess(admin, profile)])
   const view = searchParams?.view === 'ready' && servicePlans ? 'ready' as const : searchParams?.view === 'door' && servicePlans ? 'door' as const : searchParams?.view === 'hours' && hourly.bill ? 'hours' as const : searchParams?.view === 'all' ? 'all' as const : 'unpaid' as const
-  // A closer who records money bills only their own customers and jobs (lib/closer-scope.ts); nobody else's lists change here.
-  const { own } = recordScopeOf(profile)
-  const mine: CategoryScope = own ? { limited: false, own } : UNLIMITED_SCOPE
+  // A closer who records money bills only their own customers and jobs (lib/closer-scope.ts); someone limited to some work categories, only those.
+  const mine = recordScopeOf(profile)
+  const { own } = mine
   const door = servicePlans ? await loadPendingCollections(admin, profile.org_id).then((rows) => filterByCustomerScope(admin, profile.org_id, mine, rows, (c) => c.customerId)).catch(() => []) : []
   // The number tiles above the tabs: the same unpaid invoices as Today's card and the Unpaid tab, Ready to bill
   // (service plans on) and the Revenue report's billed total (only with reports:financials, as on Today). Amounts need money:record,
@@ -41,7 +41,7 @@ export default async function BillingPage({ searchParams }: { searchParams?: { v
   const perms = await resolveEffectivePermissionNames(admin, authUser.id, profile)
   const now = new Date()
   const [unpaidRead, ready, billed, canNew, tz] = await Promise.all([
-    loadUnpaidInvoices(admin, profile.org_id).then(async (u) => (u ? { ...u, rows: await filterJobOrCustomerRows(admin, profile.org_id, recordScopeOf(profile), u.rows, (i) => ({ jobId: i.jobId, customerId: i.customerId || null })) } : u)).catch((e) => { console.error('billing: unpaid invoices failed', e); return undefined }),
+    loadUnpaidInvoices(admin, profile.org_id).then(async (u) => (u ? { ...u, rows: await filterJobOrCustomerRows(admin, profile.org_id, mine, u.rows, (i) => ({ jobId: i.jobId, customerId: i.customerId || null })) } : u)).catch((e) => { console.error('billing: unpaid invoices failed', e); return undefined }),
     servicePlans ? loadReadyToBill(admin, profile.org_id, { scope: mine }).catch(() => null) : Promise.resolve(undefined),
     hasFinancials(perms) && !own ? loadBilledLast7Days(admin, profile) : Promise.resolve(undefined),
     canBillService(admin, profile).then((c) => c.bill).catch(() => false),

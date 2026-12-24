@@ -141,21 +141,21 @@ export async function closedDealIds(admin: SupabaseClient, orgId: string, opport
 }
 
 /**
- * The one definition of "a proposal waiting for a signature": status 'sent', and its deal not already won or lost
+ * The one definition of "a proposal waiting for a signature": sent or viewed (`WAITING_QUOTE_STATUSES`), and its deal not already won or lost
  * (a won/lost deal's other proposals keep their old 'sent' label). Oldest first. `olderThan` keeps only those waiting
  * since before that moment. Every one (up to 1,000) — the Today card caps them (`loadUnsignedProposals`); quote
- * follow-up emails (lib/customer-messages-db.ts) read them all.
+ * follow-up emails (lib/customer-messages-db.ts) read them all with `sentOnly`: who gets an email changes only on the owner's word.
  */
 export async function listUnsignedProposals(
   admin: SupabaseClient,
   orgId: string,
-  opts: { createdBy?: string; olderThan?: Date; ids?: string[]; opportunityId?: string } = {}
+  opts: { createdBy?: string; olderThan?: Date; ids?: string[]; opportunityId?: string; /** Only quotes still marked 'sent': emails to customers. */ sentOnly?: boolean } = {}
 ): Promise<UnsignedProposal[]> {
   let q = admin
     .from('proposals')
     .select('id, customer_name, customer_email, proposal_number, total, sent_at, opportunity_id, pdf_generated_at, created_at')
     .eq('org_id', orgId)
-    .in('status', [...WAITING_QUOTE_STATUSES])
+    .in('status', opts.sentOnly ? ['sent'] : [...WAITING_QUOTE_STATUSES])
   if (opts.createdBy) q = q.eq('created_by', opts.createdBy)
   if (opts.ids) q = q.in('id', opts.ids)
   if (opts.opportunityId) q = q.eq('opportunity_id', opts.opportunityId)
