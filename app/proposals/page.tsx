@@ -19,7 +19,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from '@/components/ui/toast'
 import { StatusPill } from '@/components/ui/badge'
 import { formatDate, formatMoney } from '@/lib/format'
-import { acceptedSoFar, acceptedValueAllTime, computeProposalStats, proposalTiles, proposalViewFromParam, sentSoFar } from '@/lib/proposal-tiles'
+import { acceptedSoFar, acceptedValueAllTime, computeProposalStats, daysSince, proposalTiles, proposalViewFromParam, sentSoFar } from '@/lib/proposal-tiles'
 import type { TickerWindows } from '@/lib/ticker-windows'
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { userCanDeleteProposal } from '@/lib/proposal-delete-access'
@@ -77,6 +77,7 @@ function ProposalsPageInner() {
   const router = useRouter()
   const view = proposalViewFromParam(useSearchParams().get('view'))
   const [windows, setWindows] = useState<TickerWindows | null>(null)
+  const [calendar, setCalendar] = useState<{ today: string; zone: string } | null>(null)
   const [showMoney, setShowMoney] = useState(false)
   const [showFinancials, setShowFinancials] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -104,8 +105,9 @@ function ProposalsPageInner() {
         setProposals([])
         return
       }
-      const { proposals: rows, role, current_user_id: uid, windows: w, show_money: money, show_financials: fin } = await response.json()
+      const { proposals: rows, role, current_user_id: uid, windows: w, show_money: money, show_financials: fin, today, time_zone: zone } = await response.json()
       setWindows(w ?? null)
+      setCalendar(today && zone ? { today, zone } : null)
       setShowMoney(money === true)
       setShowFinancials(fin === true)
       setProposals(rows || [])
@@ -140,21 +142,22 @@ function ProposalsPageInner() {
     }
   }, [word])
 
-  // Days on the company's calendar: the week window's end is the end of the company's today.
   const sentAgo = useCallback((p: Proposal) => {
-    if (!windows || !p.sent_at || !['sent', 'viewed'].includes(p.status)) return null
-    const days = Math.floor((Date.parse(windows.soFarEnd) - Date.parse(p.sent_at)) / 86_400_000)
-    if (!Number.isFinite(days) || days < 0) return null
-    return days === 0 ? 'Sent today' : days === 1 ? 'Sent yesterday' : `Sent ${days} days ago`
-  }, [windows])
+    if (!calendar || !p.sent_at || !['sent', 'viewed'].includes(p.status)) return null
+    const days = daysSince(p.sent_at, calendar.today, calendar.zone)
+    if (days === null) return null
+    return { days, text: days === 0 ? 'Sent today' : days === 1 ? 'Sent yesterday' : `Sent ${days} days ago` }
+  }, [calendar])
 
   const columns = useMemo<ColumnDef<Proposal, any>[]>(
     () => {
       const age = (p: Proposal, short = false) => {
-        let text = sentAgo(p)
+        const sent = sentAgo(p)
+        let text = sent?.text ?? null
         // On a phone the pill beside it already says "Sent".
         if (text && short && p.status === 'sent') text = text.replace(/^Sent (.)/, (_, c: string) => c.toUpperCase())
-        return text ? <span className={cn('whitespace-nowrap text-ui-sm font-semibold', alertClass('warning').ink)}>{text}</span> : null
+        // Amber once it has sat three days; before that it is just a fact.
+        return sent && text ? <span className={cn('whitespace-nowrap text-ui-sm font-semibold', sent.days >= 3 ? alertClass('warning').ink : 'text-ink')}>{text}</span> : null
       }
       return [
         {

@@ -1,4 +1,5 @@
 import type { StatTile } from '@/components/ui/stat-tiles'
+import { daysBetweenYmd, ymdInZone } from '@/lib/service-plans'
 import { inWindow, type TickerWindows } from '@/lib/ticker-windows'
 
 /**
@@ -30,6 +31,14 @@ export function computeProposalStats(rows: readonly PropRow[], w: TickerWindows)
     }
   }
   return s
+}
+
+/** "Sent today / yesterday / N days ago", counted in days on the company's calendar (never 24-hour blocks); null if unreadable. */
+export function daysSince(iso: string, today: string, timeZone: string): number | null {
+  const at = new Date(iso)
+  if (!Number.isFinite(at.getTime())) return null
+  const days = daysBetweenYmd(ymdInZone(at, timeZone), today)
+  return days >= 0 ? days : null
 }
 
 /** All-time total of the accepted rows the list holds (what the old summary card showed). Shown only to reports:financials holders. */

@@ -69,6 +69,14 @@ export function leadTickerTiles(stats: PipelineStats | null, appts: string, base
   ]
 }
 
+/** What each Leads tile filters the list on (and what `/api/leads?counts=tiles` counts for it). */
+export const LEAD_TILE_FILTER: Record<string, { status: string; when: LeadWhen | '' }> = {
+  new: { status: '', when: 'new_week' },
+  not_contacted: { status: 'new', when: '' },
+  appt: { status: '', when: 'appt_week' },
+  deal: { status: '', when: 'deal_week' },
+}
+
 /** Opportunities tab. `quote` = the company's word for a quote (profile `proposal`). */
 export function dealTickerTiles(stats: PipelineStats | null, quote: string, opts: { wonToCustomers?: boolean; base?: string } = {}): StatTile[] {
   const base = opts.base ?? '/opportunities'

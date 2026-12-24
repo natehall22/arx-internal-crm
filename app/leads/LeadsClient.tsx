@@ -10,7 +10,7 @@ import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { Button } from '@/components/ui/button'
 import { CallButton } from '@/components/PhoneLink'
 import { PipelineHeader } from '@/components/pipeline/PipelineFrame'
-import { LEAD_WHEN_KEYS, isLeadWhen, leadTickerTiles, leadWhenLabel, type PipelineStats } from '@/lib/pipeline-tiles'
+import { LEAD_TILE_FILTER, LEAD_WHEN_KEYS, isLeadWhen, leadTickerTiles, leadWhenLabel, type PipelineStats } from '@/lib/pipeline-tiles'
 import { DataTable, type TableApi, type TableFilter, type TableView } from '@/components/ui/data-table'
 import { formatPhone } from '@/lib/format'
 import { useOrgCategories } from '@/hooks/useOrgCategories'
@@ -90,13 +90,6 @@ type Props = {
 
 const ITEMS_PER_PAGE = 50
 
-/** A tile is a status or a week window; a tap swaps one for the other and keeps every other filter. */
-const TILE_FILTER: Record<string, { status: string; when: string }> = {
-  new: { status: '', when: 'new_week' },
-  not_contacted: { status: 'new', when: '' },
-  appt: { status: '', when: 'appt_week' },
-  deal: { status: '', when: 'deal_week' },
-}
 
 /** The /api/leads query for a set of filters: the list and the tile counts ask with the same words. */
 function leadParams(f: Record<string, string>, search: string, page: number, limit: number) {
@@ -203,19 +196,14 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
     if (!narrowKey) return
     let live = true
     void (async () => {
-      const entries = await Promise.all(Object.entries(TILE_FILTER).map(async ([key, f]) => {
-        const params = new URLSearchParams(narrowKey)
-        if (f.status) params.set('status', f.status)
-        if (f.when) params.set('when', f.when)
-        try {
-          const r = await fetch(`/api/leads?${params}`)
-          const d = r.ok ? await r.json() : null
-          return [key, typeof d?.pagination?.total === 'number' ? d.pagination.total : null] as const
-        } catch {
-          return [key, null] as const
-        }
-      }))
-      if (live) setCounted({ key: narrowKey, n: Object.fromEntries(entries) })
+      let n: Record<string, number | null> = {}
+      try {
+        const r = await fetch(`/api/leads?${narrowKey}&counts=tiles`)
+        n = (r.ok ? (await r.json())?.counts : null) ?? {}
+      } catch {
+        n = {} // each tile shows a dash
+      }
+      if (live) setCounted({ key: narrowKey, n })
     })()
     return () => { live = false }
   }, [narrowKey])
@@ -314,7 +302,7 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
   }, [canViewInbound, users.length])
 
   const tiles = (api: TableApi<Lead>): StatTile[] => leadTickerTiles(stats, apptsWord).map((t) => {
-    const patch = TILE_FILTER[t.key!]
+    const patch = LEAD_TILE_FILTER[t.key!]
     const own = counted?.key === narrowKey ? counted.n[t.key!] ?? null : null
     return {
       ...t,

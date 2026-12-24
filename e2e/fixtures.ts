@@ -591,7 +591,7 @@ export const HARNESS_CUSTOMERS = [
 ]
 export const HARNESS_PROPOSALS = {
   role: 'admin', current_user_id: 'u1', show_money: true, show_financials: true,
-  windows: HARNESS_WEEK,
+  windows: HARNESS_WEEK, today: '2026-10-03', time_zone: 'America/New_York',
   proposals: [
     { id: 'p1', proposal_number: 'P-00118', customer_name: 'Ashley Gaines', customer_address: '1423 Maple Ridge Dr, Concord NC', title: 'Roof replacement', status: 'accepted', total: 18400, created_at: '2026-10-01T12:00:00Z', sent_at: '2026-09-29T14:00:00Z', accepted_at: '2026-10-01T15:00:00Z', created_by: 'u1', users: { full_name: 'Nathan Hall' } },
     { id: 'p2', proposal_number: 'P-00121', customer_name: 'Dana Whitfield', customer_address: '9 Birch Ln, Concord NC', title: 'Roof + gutters', status: 'sent', total: 24310, created_at: '2026-10-19T12:00:00Z', sent_at: '2026-10-19T14:00:00Z', created_by: 'u1', users: { full_name: 'Nathan Hall' } },

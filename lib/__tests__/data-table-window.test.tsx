@@ -65,3 +65,31 @@ test('with rows, a page button sits outside the phone\'s Filters sheet', () => {
   expect(button.closest('.sm\\:contents')).toBeNull()
   expect(button.closest('.hidden')).toBeNull()
 })
+
+test('a tile tap swaps the tile choice and keeps the other filters and the search', () => {
+  type Job = { id: string; name: string; status: string; city: string }
+  const jobs: Job[] = [
+    { id: '1', name: 'Ann', status: 'new', city: 'Apex' },
+    { id: '2', name: 'Andy', status: 'old', city: 'Apex' },
+    { id: '3', name: 'Ana', status: 'new', city: 'Cary' },
+  ]
+  render(
+    <DataTable<Job>
+      columns={[{ accessorKey: 'name', header: 'Name' }]}
+      data={jobs}
+      initialFilters={{ city: 'Apex' }}
+      initialSearch="An"
+      filters={[
+        { key: 'city', label: 'City', options: [{ value: 'Apex', label: 'Apex' }], accessor: (j) => j.city },
+        { key: 'status', label: 'Status', hidden: true, options: [{ value: 'new', label: 'New' }], accessor: (j) => j.status },
+      ]}
+      above={(api) => <button onClick={() => api.pick({ status: 'new' })}>New {api.matching({ status: 'new' }).length}</button>}
+    />
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'New 1' }))
+  expect(bodyRows()).toBe(1)
+  expect((screen.getByRole('combobox', { name: 'City' }) as HTMLSelectElement).value).toBe('Apex')
+  expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('An')
+  fireEvent.click(screen.getByRole('button', { name: 'New 1' }))
+  expect(bodyRows()).toBe(2)
+})

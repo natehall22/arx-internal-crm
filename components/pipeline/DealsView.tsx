@@ -536,13 +536,12 @@ export default function DealsView() {
     ...(featureTabs.showStorm ? [queueTile('storm', 'Storm (est.)', 'storm')] : []),
   ]
   const deals = activeView === 'all'
-  const capped = shown >= 1000 ? '+' : ''
   const meta = deals
     ? error
       ? 'Opportunities: —'
       : loading
         ? null
-        : `${shown.toLocaleString('en-US')}${capped} ${forecastKey ? 'deals in this row' : tileActive ? (shown === 1 ? 'deal' : 'deals') : shown === 1 ? 'opportunity' : 'opportunities'}`
+        : `${shown.toLocaleString('en-US')} ${forecastKey ? 'deals in this row' : tileActive ? (shown === 1 ? 'deal' : 'deals') : shown === 1 ? 'opportunity' : 'opportunities'}`
     : insideSalesLoading
       ? null
       : insideSalesError
@@ -811,8 +810,7 @@ export default function DealsView() {
                   {forecastActive && forecastIds && forecastIds.jobs > 0 && forecastIds.jobs !== forecastIds.ids!.size ? <span>{forecastIds.jobs} {forecastIds.jobs === 1 ? 'job' : 'jobs'} on {forecastIds.ids!.size} {forecastIds.ids!.size === 1 ? 'deal' : 'deals'}</span> : null}
                   {forecastActive && forecastIds && forecastIds.unlinked > 0 ? <span>{forecastIds.unlinked} {forecastIds.unlinked === 1 ? 'job in this row has' : 'jobs in this row have'} no deal record to show.</span> : null}
                   {forecastActive && forecastIds && forecastIds.unlinkedAppts > 0 ? <span>{forecastIds.unlinkedAppts} {forecastIds.unlinkedAppts === 1 ? 'appointment has' : 'appointments have'} no deal record.</span> : null}
-                  {forecastActive && forecastIds && opportunities.length >= 1000 ? <span>Only the first 1,000 deals load, so this list may be missing some.</span> : null}
-                  {forecastActive && forecastIds && opportunities.length < 1000 && forecastIds.ids!.size > stageOpportunities.length ? <span>{forecastIds.ids!.size - stageOpportunities.length} not shown (outside your deals).</span> : null}
+                  {forecastActive && forecastIds && forecastIds.ids!.size > stageOpportunities.length ? <span>{forecastIds.ids!.size - stageOpportunities.length} not shown (outside your deals).</span> : null}
                 </p>
               ) : null}
               {error ? null : (

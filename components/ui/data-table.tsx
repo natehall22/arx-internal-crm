@@ -365,13 +365,14 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
   const picked = allViews.find((v) => v.id === activeView)
   const shownView = says(picked) ? activeView : nothingChosen ? '' : allViews.find(says)?.id ?? 'custom'
 
-  // "Reset" goes back to how the page opens: its default view, or no filter at all.
+  // "Reset" / "Clear" goes back to how the page opens (its default view, or no filter at all), the kept scope filters included:
+  // picking a view keeps dates and the like, clearing does not.
   const home = (systemViews ?? []).find((v) => v.id === defaultViewId)
   const homeFilters: Record<string, string> = home?.state.filters ?? {}
-  const changed = search !== '' || viewKeys.some((k) => (chosen[k] || '') !== (homeFilters[k] || ''))
+  const changed = search !== '' || viewKeys.some((k) => (chosen[k] || '') !== (homeFilters[k] || '')) || (keepFilterKeys ?? []).some((k) => !!chosen[k])
   const reset = () => {
     setSearch('')
-    setChosen((c) => ({ ...keepOnly(c, keepFilterKeys), ...homeFilters }))
+    setChosen({ ...homeFilters })
     setActiveView(home?.id ?? '')
     onViewChange?.(home?.id ?? '')
   }
