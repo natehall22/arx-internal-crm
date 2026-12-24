@@ -150,6 +150,8 @@ type Props<T> = {
   getRowId?: (row: T) => string
   /** Whole row (and card) links here. */
   getRowHref?: (row: T) => string
+  /** A row's "Fix it" spot (lib/needs-target.ts), when it has one. */
+  rowFix?: (row: T) => string | undefined
   /** A plain click on a row opens it here (the side panel) instead of following the link; new-tab clicks still use the link. */
   onRowOpen?: (row: T) => void
   searchPlaceholder?: string
@@ -197,7 +199,7 @@ export const ROW_LINK_TR = 'relative cursor-pointer text-ink focus-within:bg-sur
 export const ROW_LINK_A = 'font-semibold text-ink underline-offset-2 hover:underline after:absolute after:inset-0 after:content-[\'\'] focus-visible:outline-none'
 export const ROW_LINK_TD = '[&_a:not([data-row-link])]:relative [&_a:not([data-row-link])]:z-10 [&_button]:relative [&_button]:z-10 [&_input]:relative [&_input]:z-10 [&_select]:relative [&_select]:z-10 [&_textarea]:relative [&_textarea]:z-10 [&_label]:relative [&_label]:z-10 [&_[role=button]]:relative [&_[role=button]]:z-10'
 
-export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, onRowOpen, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, initialFilters, onStateChange, keepFilterKeys, stickyHeader, above, universe, onShown, noun = ['result', 'results'] }: Props<T>) {
+export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, onRowOpen, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, rowFix, initialFilters, onStateChange, keepFilterKeys, stickyHeader, above, universe, onShown, noun = ['result', 'results'] }: Props<T>) {
   const [sorting, setSorting] = React.useState<SortingState>(initialSorting)
   const [search, setSearch] = React.useState(initialSearch)
   const [chosen, setChosen] = React.useState<Record<string, string>>(initialFilters ?? {})
@@ -489,7 +491,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <tr key={row.id} className={cn('border-t border-surface-line first:border-t-0 hover:bg-inset', getRowHref && ROW_LINK_TR)}>
+                  <tr key={row.id} data-fix={rowFix?.(row.original)} className={cn('border-t border-surface-line first:border-t-0 hover:bg-inset', getRowHref && ROW_LINK_TR)}>
                     {row.getVisibleCells().map((cell, i) => {
                       const m = meta(cell.column)
                       const content = flexRender(cell.column.columnDef.cell, cell.getContext())
@@ -536,7 +538,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
                 </span>
               )
               return (
-                <li key={row.id} className={cn('flex', compact ? 'items-center' : 'flex-col')}>
+                <li key={row.id} data-fix={rowFix?.(row.original)} className={cn('flex', compact ? 'items-center' : 'flex-col')}>
                   {getRowHref ? (
                     <Link href={getRowHref(row.original)} onClick={onRowOpen ? openInPanel(() => onRowOpen(row.original)) : undefined} data-row-link className="block min-h-tap min-w-0 flex-1 px-3 py-3 text-ink focus-visible:bg-inset focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">{body}</Link>
                   ) : <div className="min-w-0 flex-1 px-3 py-3">{body}</div>}

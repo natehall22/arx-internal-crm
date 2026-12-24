@@ -997,8 +997,8 @@ const SCREENS: Screen[] = [
       // A page inside a closed menu section is one search away.
       await p.route('**/api/search**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: [] }) }))
       await p.getByRole('button', { name: 'Search' }).first().click(); await p.getByRole('combobox', { name: 'Search' }).fill('sisu'); await p.getByRole('option', { name: /Go to Sisu/ }).waitFor() } }, { name: 'more-open', run: async (p) => { await p.getByRole('button', { name: 'More' }).click(); await p.waitForSelector('[role=dialog] >> text=Logout')
-      // Sections are closed on a first visit; Sales drops down to its pages.
-      for (const name of [/^Sales · /, /^Money · /]) await p.locator('[role=dialog]').getByRole('button', { name }).click()
+      // Sections are open in More: every page is two taps (More, then the page).
+      for (const name of ['Sales', 'Money']) if ((await p.locator('[role=dialog]').getByRole('button', { name }).getAttribute('aria-expanded')) !== 'true') throw new Error(`${name} must be open in More`)
       // Dashboard, Reports and Sisu live in More, never as a 6th bottom tab
       for (const l of ['Dashboard', 'Reports', 'Sisu']) await p.locator('[role=dialog]').getByRole('link', { name: l, exact: true }).waitFor()
       for (const l of ['Dashboard', 'Reports', 'Sisu']) if ((await p.locator('nav[aria-label="Main"]').getByRole('link', { name: l, exact: true }).count()) > 0 && (await p.locator('nav[aria-label="Main"]').getByRole('link', { name: l, exact: true }).first().isVisible())) throw new Error(`${l} must not be a bottom tab`) } }] },
@@ -1743,34 +1743,36 @@ const SCREENS: Screen[] = [
     ] },
   { name: 'settings-hub', path: '/dev-harness/settings-hub', ready: 'text=People & access',
     states: [{ name: 'searching', run: async (p) => { await p.getByRole('searchbox').fill('commission'); await p.waitForTimeout(200) } }] },
-  // Tickers on top (with the vs-last-week change), then the one ranked Needs doing list.
-  { name: 'today-queues', path: '/dev-harness/today', ready: 'text=Needs doing' },
-  // The home screens' top: greeting, Quick create, number tiles with the month's line, shortcut tiles; and a company with nothing yet.
+  // Tickers on top (with the vs-last-week change), then the one ranked Needs you list.
+  { name: 'today-queues', path: '/dev-harness/today', ready: 'text=things need you' },
+  // Today: greeting and Quick create, the day clock for people who clock in, Needs you, today's schedule; an empty day; a new company.
   { name: 'today-home', path: '/dev-harness/today-owner', ready: 'text=Quick create',
-    states: [{ name: 'quick-create-open', run: async (p) => { await p.getByRole('button', { name: '+ Quick create' }).click(); await p.getByRole('link', { name: 'New lead' }).waitFor() } }, { name: 'bottom-nav-clears-numbers', run: async (p) => {
-      // The real viewport, not a full-page picture: every number tile can be scrolled clear of the fixed bottom bar.
-      const bar = await p.locator('nav[aria-label="Main"]').last().boundingBox()
-      if (!bar) throw new Error('no bottom bar')
-      const covered = await p.locator('section[aria-label="Your numbers"] .home-card').evaluateAll((els) => els.filter((el) => {
-        el.scrollIntoView({ block: 'center' })
-        const r = el.getBoundingClientRect()
-        const hit = document.elementFromPoint(r.left + r.width / 2, r.bottom - 4)
-        return !hit || !el.contains(hit)
-      }).length)
-      if (covered) throw new Error(`${covered} number tiles stay under something`)
-      await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
-      const last = await p.locator('section[aria-label="Your numbers"] .home-card').last().boundingBox()
-      if (last && last.y + last.height > bar.y) throw new Error('the bottom bar covers the numbers at the end of the page')
-    } }] },
-  { name: 'today-first-screen', path: '/dev-harness/today-owner', ready: 'text=Quick create',
-    states: [{ name: 'numbers-on-first-screen', run: async (p) => {
+    states: [{ name: 'quick-create-open', run: async (p) => { await p.getByRole('button', { name: '+ Quick create' }).click(); await p.getByRole('link', { name: 'New lead' }).waitFor() } }] },
+  { name: 'today-clear', path: '/dev-harness/today-clear', ready: 'text=You’re all caught up' },
+  { name: 'today-crew-clock', path: '/dev-harness/today-crew', ready: 'text=Start day',
+    mock: async (p) => { await p.route('**/api/time/clock', (route) => route.fulfill(json(HARNESS_CLOCK_STATE))) },
+    // Even with the clock's "when did they finish?" question showing (compact on Today).
+    states: [{ name: 'start-day-on-first-screen', run: async (p) => {
       await p.evaluate(() => window.scrollTo(0, 0))
       const bar = await p.locator('nav[aria-label="Main"]').last().boundingBox()
-      const tile = await p.locator('section[aria-label="Your numbers"] .home-card').first().boundingBox()
+      const start = await p.getByRole('button', { name: /^Start day/ }).first().boundingBox()
+      if (!start) throw new Error('no Start day')
+      if (start.height < 44 || (bar && bar.y > 0 && start.y + start.height > bar.y)) throw new Error(`Start day is not on the first screen (${start.y}+${start.height})`)
+    } }] },
+  { name: 'today-first-screen', path: '/dev-harness/today-owner', ready: 'text=Quick create',
+    states: [{ name: 'needs-you-on-first-screen', run: async (p) => {
+      await p.evaluate(() => window.scrollTo(0, 0))
+      const bar = await p.locator('nav[aria-label="Main"]').last().boundingBox()
+      const first = await p.locator('[data-needs-row]').first().boundingBox()
       const create = await p.getByRole('button', { name: '+ Quick create' }).boundingBox()
-      if (!bar || !tile || !create) throw new Error('bar, tile or Quick create missing')
-      if (tile.y > bar.y - 24) throw new Error(`no number on the first screen (tile at ${tile.y}, bar at ${bar.y})`)
+      if (!bar || !first || !create) throw new Error('bar, first row or Quick create missing')
+      if (first.y > bar.y - 24) throw new Error(`no Needs you row on the first screen (row at ${first.y}, bar at ${bar.y})`)
       if (create.y + create.height > bar.y) throw new Error('Quick create is not on the first screen')
+      if ((await p.locator('[data-needs-row]').count()) !== 5) throw new Error('five rows before See all')
+      // A tall phone (Pixel 7) shows four of them at once.
+      const fourth = await p.locator('[data-needs-row]').nth(3).boundingBox()
+      if ((p.viewportSize()?.height ?? 0) >= 800 && (!fourth || fourth.y + fourth.height > bar.y)) throw new Error(`fewer than four rows on a tall phone (fourth ends ${fourth ? fourth.y + fourth.height : '?'}, bar at ${bar.y})`)
+      await p.getByRole('button', { name: /See all \(\d+\)/ }).click()
     } }] },
   { name: 'today-empty', path: '/dev-harness/today-empty', ready: 'text=Get set up' },
   { name: 'dashboard-home-empty', path: '/dev-harness/dashboard-home-empty', ready: '[data-empty-start]' },

@@ -10,27 +10,32 @@ import { NextResponse } from 'next/server'
 
 import { loadOrgFeaturesAndProfile, ORG_FEATURE_DEFS, resolveOrgFeatures, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 import { DEMO_LOCKED_FEATURES, isDemoOrg } from '@/lib/demo-org'
+import { noteFailedRead, watchReads } from '@/lib/read-watch'
 import { createServiceClient } from '@/lib/supabase/service'
 
 
 /** One read per org per server render (layout + page share it): the features and the stored profile id (null = unreadable). */
-export const getOrgFeatureState = perRequest(async (orgId: string | null | undefined): Promise<{ features: OrgFeatures; profileId: string | null }> => {
+export const getOrgFeatureState = perRequest(async (orgId: string | null | undefined): Promise<{ features: OrgFeatures; profileId: string | null; failed?: boolean }> => {
   let client: ReturnType<typeof createServiceClient>
   try {
     client = createServiceClient()
   } catch (e) {
     console.error('[PLAN] getOrgFeatures: no database client, treating every module as NOT entitled', e)
-    return { features: resolveOrgFeatures({}, {}), profileId: null }
+    return { features: resolveOrgFeatures({}, {}), profileId: null, failed: true }
   }
-  const state = await loadOrgFeaturesAndProfile(client, orgId)
+  const watch = watchReads(client)
+  const state = await loadOrgFeaturesAndProfile(watch.client, orgId)
   // A demo company can never have these on, whatever is stored (lib/demo-org.ts).
   if (await isDemoOrg(client, orgId)) for (const k of DEMO_LOCKED_FEATURES) state.features[k] = false
-  return state
+  return { ...state, failed: watch.failed() }
 })
 
 /** One read per org per server render (layout + page share it). */
 export async function getOrgFeatures(orgId: string | null | undefined): Promise<OrgFeatures> {
-  return (await getOrgFeatureState(orgId)).features
+  const state = await getOrgFeatureState(orgId)
+  // Modules read as off because the company could not be read: whoever is checking a list must not take that as "nothing there".
+  if (state.failed) noteFailedRead()
+  return state.features
 }
 
 export async function isOrgFeatureOn(orgId: string | null | undefined, feature: OrgFeature): Promise<boolean> {

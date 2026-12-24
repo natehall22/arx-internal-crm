@@ -56,14 +56,18 @@ import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import AdminUsersPage from '@/app/admin/users/page'
 import { PageHeader } from '@/components/ui/page-header'
 import { TodayTop } from '@/components/today/TodayTop'
-import { quickCreateFor, shortcutsFor } from '@/lib/home-actions'
+import { OperationsPulse } from '@/components/today/OperationsPulse'
+import { TeamList } from '@/components/team/TeamList'
+import { TodaysCrews } from '@/components/today/TodaysCrews'
+import { quickCreateFor } from '@/lib/home-actions'
 import { navContextFor } from '@/lib/nav-context'
-import { menuGroups } from '@/lib/nav-config'
 import { visibleNav } from '@/lib/nav-config'
 import TeamDirectory from '@/components/team/TeamDirectory'
 import { HARNESS_DIRECTORY, HARNESS_DIRECTORY_STATUSES, HARNESS_FIELD_DIRECTORY, HARNESS_FIELD_STATUSES, HARNESS_SETTER_DIRECTORY } from '@/e2e/team-fixtures'
 import { todayTile } from '@/lib/today-cards'
-import { buildNeedsYouStrip } from '@/lib/needs-you-strip'
+import { buildNeedsYouList, buildNeedsYouStrip, todayTeamBeside } from '@/lib/needs-you-strip'
+import type { Queue, QueueItem } from '@/lib/today'
+import type { HealthProblemCode } from '@/lib/data-health'
 import { sortCrewRows, wallTime } from '@/lib/today-crews-view'
 import { hoursLabel, sortTeam, teamStatusFor } from '@/lib/team-status'
 import { dashboardCardByKey, type CardData as TodayCardData } from '@/lib/dashboard-cards'
@@ -146,6 +150,7 @@ import CardDashboard from '@/components/dashboard/CardDashboard'
 import DashboardCardsEditor from '@/components/dashboard/DashboardCardsEditor'
 import RoleDashboard from '@/components/dashboard/RoleDashboard'
 import UiKitHarness from '@/components/ui/UiKitHarness'
+import Link from 'next/link'
 import Nav from '@/components/Nav'
 import SettingsHub from '@/app/admin/SettingsHub'
 import JobSetupClient from '@/app/admin/job-setup/JobSetupClient'
@@ -163,8 +168,7 @@ import { HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_CUSTOMER_DOCUMENTS }
 import type { CustomFieldDefinition } from '@/lib/custom-fields'
 import type { Property } from '@/lib/properties'
 import { visibleSettingsGroups } from '@/lib/settings-registry'
-import { NeedsDoingList } from '@/components/today/NeedsDoingList'
-import { queuesToNeeds } from '@/lib/needs-doing-pure'
+import { NeedsYouStrip } from '@/components/today/NeedsYouStrip'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { PageShell } from '@/components/ui/page-shell'
 import { Button } from '@/components/ui/button'
@@ -520,89 +524,77 @@ const HARNESS_EMPTY_ROLE: TodayCardData[] = [
   { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 0, goal: null, ownersOnly: true, dialShare: null, parts: [{ key: 'sold', label: 'Price of finished jobs', value: 0, display: 'money' }, { key: 'cost', label: 'Job costs', value: 0, display: 'money' }] },
 ]
 
-function harnessHome(empty: boolean, lawn: boolean) {
+function harnessHome(lawn: boolean) {
   const profile = clientOrgProfile(resolveOrgProfile({ profile: { id: lawn ? 'lawn_landscape' : 'roofing' } }))
   const nav = visibleNav(navContextFor({ role: 'owner', superAdmin: true, fullAccess: true, permissionNames: new Set(), permsReady: true, features: { canvassing: !lawn, projectTools: lawn, quoteApproval: true, servicePlans: lawn, reminders: true }, profile }))
-  const items = menuGroups(nav, profile.nav.order).flatMap((g) => g.items)
   return {
     dateLabel: 'Monday, Dec 21',
     greeting: 'Good afternoon, Evan.',
     quickCreate: quickCreateFor({ pages: nav.sections.flatMap((x) => [x.href, ...x.pages]), fullAccess: true, permissionNames: new Set(), quoteWord: profile.terms.proposal || 'Quote', visitWord: profile.terms.visit, visitEdit: lawn, tasks: true }),
-    shortcuts: shortcutsFor('owner', items, empty ? {} : { schedule: { count: 4, text: 'on today’s schedule' }, jobs: { count: 3, text: 'need a date' }, quotes: { count: 7, text: 'waiting over a week' }, invoices: { count: 6, text: 'unpaid' } }),
   }
 }
 
-/** A company with nothing in it yet: the same card keys, all zero, through the real todayTile. */
-const HARNESS_HOME_EMPTY: TodayCardData[] = [
-  { kind: 'tile', key: 'revenue-month', label: 'Billed this month', display: 'money', value: 0, goal: null, previous: 0, vs: 'vs Nov 1–21' },
-  { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 0, goal: null, dialShare: null },
-  { kind: 'tile', key: 'open-pipeline', label: 'Quotes out (not signed)', display: 'money', value: 0, goal: null },
-  { kind: 'tile', key: 'projects-active', label: 'Jobs in progress', display: 'count', value: 0, goal: null },
-]
+/** Data-health rows for the harness's Needs you list (made-up jobs). */
+function harnessHealth() {
+  const job = (jobId: string, jobNumber: string, codes: HealthProblemCode[]) => ({ kind: 'job' as const, jobId, jobNumber, status: 'sold', addressText: null, problems: codes.map((code) => ({ code, area: 'ops' as const, message: '', fixLabel: '', fixHref: '#', blocksPay: code === 'completed_no_costs' })) })
+  return { generatedAt: '', count: 3, appointments: [], jobs: [job('j1', '26-0040', ['permit_pending', 'materials_not_ordered']), job('j2', '26-0031', ['completed_no_costs']), job('j3', '26-0044', ['crew_past_due'])] }
+}
 
-function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-owner', empty = false) {
-  const now = new Date('2026-12-21T19:00:00Z')
-  const ago = (min: number) => new Date(now.getTime() - min * 60_000).toISOString()
-  const tz = DEFAULT_TIMEZONE
-  const newOwner: TodayCardData[] = [
-      { kind: 'tile', key: 'revenue-month', label: 'Billed this month', display: 'money', value: 124580, goal: null, previous: 111232, vs: 'vs Nov 1–21', spark: [18200, 21400, 19800, 26100, 24700, 31200, 29400, 35600] },
-      { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 40364, goal: null, dialShare: 0.324 },
-      { kind: 'tile', key: 'open-pipeline', label: 'Quotes out (not signed)', display: 'money', value: 118900, goal: null, sub: '7 quotes out, not signed' },
-      { kind: 'tile', key: 'projects-active', label: 'Jobs in progress', display: 'count', value: 9, goal: null },
-  ]
-  const cards: Record<string, TodayCardData[]> = {
-    owner: newOwner,
-    'service-owner': [
-      ...newOwner.slice(0, 2),
-      { kind: 'tile', key: 'visits-left-today', label: 'Visits left today', display: 'count', value: 23, goal: null },
-      { kind: 'tile', key: 'unpaid-count', label: 'Unpaid invoices', display: 'count', value: 6, goal: null },
-    ],
-    office: [
-      { kind: 'tile', key: 'sales-week', label: 'Sales this week', display: 'count', value: 11, goal: null, previous: 9, vs: 'vs same days last week' },
-      { kind: 'tile', key: 'jobs-today', label: 'Jobs on the schedule today', display: 'count', value: 4, goal: null },
-      { kind: 'tile', key: 'office-not-assigned', label: 'Not assigned', display: 'count', value: 1, goal: null, sub: 'Sold, no date yet' },
-      { kind: 'tile', key: 'unpaid-overdue', label: 'Unpaid and overdue', display: 'money', value: 8420, goal: null, sub: '6 unpaid · 2 overdue' },
-    ],
-    sales: [
-      { kind: 'tile', key: 'sits-week', label: 'Sits this week', display: 'count', value: 12, goal: null, previous: 10, vs: 'vs same days last week', spark: [7, 9, 8, 11, 10, 9, 10, 12] },
-      { kind: 'tile', key: 'sales-week', label: 'Sales this week', display: 'count', value: 4, goal: null, previous: 5, vs: 'vs same days last week', spark: [2, 3, 3, 5, 4, 3, 5, 4] },
-      { kind: 'tile', key: 'open-pipeline', label: 'Quotes out (not signed)', display: 'money', value: 42150, goal: null, sub: '3 quotes out, not signed' },
-      { kind: 'tile', key: 'win-rate', label: 'Win rate', display: 'percent', value: 38, goal: null, sub: '3 of 8 closed this month' },
-    ],
-    field: [],
-  }
-  const tiles = role === 'field'
-    ? [{ key: 'doors', label: 'Doors this week', value: 142, compare: { current: 142, previous: 120, vs: 'vs last week' } }, { key: 'sets', label: 'Inspections set', value: 6, compare: { current: 6, previous: 7, vs: 'vs last week' } }]
-    : (empty ? HARNESS_HOME_EMPTY : cards[role]).flatMap((c) => { const t = todayTile(c, { marginTarget: 35, href: '#' }); return t ? [t] : [] })
+function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-owner' | 'crew', opts: { empty?: boolean; clear?: boolean } = {}) {
   const lead = role === 'owner' || role === 'service-owner'
-  const strip = lead && !empty
+  const quiet = opts.empty || opts.clear || role === 'field' || role === 'crew'
+  const strip = quiet ? [] : lead
     ? buildNeedsYouStrip({ overdueInvoices: { count: 2, href: '#' }, marginUnderTarget: { count: 1, href: '#' }, payApprovals: { count: 3, href: '#' }, aiDrafts: { count: 1, href: '#' } })
     : role === 'office' ? buildNeedsYouStrip({ overdueInvoices: { count: 2, href: '#' } }) : []
-  const person = (userId: string, name: string, r: string, sig: Parameters<typeof teamStatusFor>[0], secs: number) => ({ userId, name, role: r, status: teamStatusFor(sig, now, tz), hours: hoursLabel(secs) })
-  const home = role === 'owner' || role === 'service-owner' ? harnessHome(empty, role === 'service-owner') : null
-  const team = !empty && (lead || role === 'office') ? sortTeam([
-    person('1', 'James Carter', 'Field Tech', { clock: { startedAt: ago(7 * 60 + 58), where: 'Golden Lot 18' }, lastSeenAt: ago(1) }, 36 * 3600),
-    person('2', 'Taylor Reed', 'Field Tech', { clock: { startedAt: ago(12 * 60 + 10), where: 'Pafford Lot 12' } }, 41.5 * 3600),
-    person('3', 'Sam Ellis', 'Field Tech', { clock: { startedAt: ago(300), where: 'Lot 9', onBreak: { since: ago(12) } } }, 28 * 3600),
-    person('4', 'Amelia Duren', 'Sales Rep', { appointment: { startsAt: ago(30), label: null } }, 0),
-    person('5', 'Chris Davis', 'Setter', { lastKnockAt: ago(4) }, 0),
-    person('6', 'Morgan Lee', 'Operations', { lastSeenAt: ago(2) }, 38 * 3600),
-    person('7', 'Jordan Blake', 'Field Tech', { lastSeenAt: ago(60 * 20) }, 35.5 * 3600),
+  const home = lead ? harnessHome(role === 'service-owner') : null
+  const crews = opts.empty ? [] : sortCrewRows([
+    { id: 'a', time: wallTime('07:00:00'), where: 'Golden Lot 18', crew: 'Site Crew A', pill: 'on_site' as const, href: '/ops/jobs/a' },
+    { id: 'b', time: wallTime('08:00:00'), where: '1001 Long Ridge Name Road NW, Unit 12', crew: 'Landscape Crew A', pill: 'on_site' as const, href: '/ops/jobs/b' },
+    { id: 'c', time: wallTime('10:30:00'), where: 'DR Horton Lot 42', crew: 'Cleaning Crew B', pill: 'scheduled' as const, href: '/ops/jobs/c' },
+    { id: 'd', time: null, where: 'Pafford Lot 22', crew: 'No crew assigned', pill: 'needs_crew' as const, href: '/ops/jobs/d' },
+  ]).map((r, i) => (opts.clear ? { ...r, pill: i === 0 ? ('on_site' as const) : ('done' as const), crew: r.crew === 'No crew assigned' ? 'Site Crew A' : r.crew } : r))
+  const appointments = [
+    { id: 'p', time: wallTime('13:00:00'), where: '12 Oak Street', crew: 'Inspection', pill: 'scheduled' as const, href: '/opportunities/p' },
+    { id: 'q', time: wallTime('15:30:00'), where: '48 Maple Avenue', crew: 'Inspection', pill: 'scheduled' as const, href: '/opportunities/q' },
+  ]
+  const team = !opts.empty && (lead || role === 'office') ? sortTeam([
+    { userId: '1', name: 'James Carter', role: 'Field Tech', status: teamStatusFor({ clock: { startedAt: '2026-12-21T12:00:00Z', where: 'Golden Lot 18' } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '36h' },
+    { userId: '2', name: 'Taylor Reed', role: 'Field Tech', status: teamStatusFor({ clock: { startedAt: '2026-12-21T13:00:00Z', where: 'Pafford Lot 12' } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '41h' },
+    { userId: '4', name: 'Amelia Duren', role: 'Sales Rep', status: teamStatusFor({ appointment: { startsAt: '2026-12-21T18:30:00Z', label: null } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '' },
   ]) : null
-  const crews = !empty && (lead || role === 'office') ? { total: 5, rows: sortCrewRows([
-    { id: 'a', time: wallTime('07:00:00'), where: 'Golden Lot 18', crew: 'Site Crew A', pill: 'on_site' as const, href: '#' },
-    { id: 'b', time: wallTime('08:00:00'), where: 'Pafford Lot 12', crew: 'Landscape Crew A', pill: 'on_site' as const, href: '#' },
-    { id: 'c', time: wallTime('10:30:00'), where: 'DR Horton Lot 42', crew: 'Cleaning Crew B', pill: 'scheduled' as const, href: '#' },
-    { id: 'd', time: null, where: 'Pafford Lot 22', crew: 'No crew assigned', pill: 'needs_crew' as const, href: '#' },
-  ]) } : null
-  const summary = empty ? '' : lead ? '3 on a job · 7 things need you' : role === 'office' ? '4 jobs today · 1 not assigned · 3 on a job · 2 things need you' : ''
-  return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6"><TodayTop eyebrow="Monday, Dec 21" greeting="Good afternoon, Evan." summary={summary} tiles={tiles} tilesLabel={role === 'field' ? 'This week' : 'Your numbers'} strip={strip} team={team} crews={crews} quickCreate={home?.quickCreate} shortcuts={home?.shortcuts} logoHref={empty || role !== 'owner' ? null : HARNESS_LOGO} setup={empty ? <FinishSetupCard items={buildFinishSetupItems({ hasLogo: false, pricebookItems: 0, crews: 0, planTemplates: 0, hasPhone: false, hasEmail: false, servicePlansOn: true, customers: 0, goals: 0, users: 1, quotes: 0 })} /> : null} /></main></div>
+  const counts = opts.clear ? { on_site: 1, scheduled: 0, needs_crew: 0, done: 3 } : { on_site: 2, scheduled: 1, needs_crew: 1, done: 0 }
+  const schedule = role === 'crew' ? null : lead ? <OperationsPulse data={{ kind: 'pulse', key: 'operations-pulse', label: 'Schedule', rows: crews, total: crews.length, counts }} />
+    : role === 'field'
+    ? <TodaysCrews rows={[]} total={0} empty="Your stops are on the map." link={{ label: 'Open Canvass', href: '/canvass' }} />
+    : role === 'sales' ? <TodaysCrews rows={appointments} total={2} empty="No more appointments today." />
+    : <TodaysCrews rows={crews} total={crews.length} link={{ label: 'Open schedule', href: '/ops/schedule' }} />
+  const row = (id: string, title: string, detail: string, href: string, extra: Partial<QueueItem> = {}): QueueItem => ({ id, title, detail, href, ref: '', note: detail, ...extra })
+  const queue = (id: string, title: string, items: QueueItem[], upcoming?: QueueItem[]): Queue => ({ id, title, count: items.length, empty: '', items, ...(upcoming ? { upcoming } : {}) })
+  const soon = [row('r1', 'Call Pat Lee about the gutter quote', 'Tomorrow', '', { reminderId: 'r1' }), row('r2', 'Order dumpster for Golden Lot 18', 'Wed, Dec 23', '', { reminderId: 'r2' })]
+  const queues: Queue[] = opts.empty || role === 'field' || role === 'crew' ? []
+    : opts.clear ? [queue('reminders', 'Tasks', [], soon)]
+    : role === 'sales' ? [queue('unsigned-proposals', 'Quotes', [row('q1', 'Cedar Homes', 'Sent 4 days ago', '/proposals/q1')]), queue('no-outcome', 'No outcome', [row('a1', '48 Maple Avenue', 'Friday 3:30 PM', '/opportunities/a1')])]
+    : [queue('unpaid-invoices', 'Unpaid invoices', [row('i1', 'Cedar Homes', '$2,150.00 owed · 12 days overdue', '/invoices/i1/print', { overdue: true }), row('i2', 'Lee Park', '$2,160.00 owed · 5 days overdue', '/invoices/i2/print', { overdue: true })])]
+  const needs = buildNeedsYouList({ queues, health: quiet || role === 'sales' ? null : harnessHealth(), names: new Map([['j1', 'Melony Carter'], ['j2', 'Dana Ruiz'], ['j3', 'Sam Pafford']]), strip, caps: { edit: true, billing: true }, now: new Date('2026-12-21T19:00:00Z'), waiting: role === 'sales' ? [{ id: 'n1', priority: 'needs_reply', title: 'Dana Ruiz', body: 'Can you confirm Thursday?', link_url: '/c/n1', created_at: '2026-12-19T15:00:00Z' }] : [] })
+  const scheduleRows = role === 'sales' ? appointments.length : role === 'field' || role === 'crew' ? 0 : crews.length
+  return (
+    <PageShell>
+      <HarnessLook preset="pearl_sage" />
+      <TodayTop eyebrow="Monday, Dec 21" greeting="Good afternoon, Evan." quickCreate={home?.quickCreate} dashboardHref={role === 'crew' || role === 'field' ? null : '/dashboard'}
+        setup={opts.empty ? <FinishSetupCard items={buildFinishSetupItems({ hasLogo: false, pricebookItems: 0, crews: 0, planTemplates: 0, hasPhone: false, hasEmail: false, servicePlansOn: true, customers: 0, goals: 0, users: 1, quotes: 0 })} /> : null}
+        clock={role === 'crew' ? <MyDayClock /> : null} needs={needs}
+        quiet={opts.empty ? null : { done: opts.clear ? counts.done : 0, next: lead || role === 'office' ? { label: 'Plan the schedule', href: '/ops/schedule' } : null }}
+        needsFooter={<Link href="/reminders/print" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">Print tasks</Link>}
+        schedule={schedule} team={team ? <TeamList people={team} limit={6} everyoneHref="/team" /> : null}
+        teamBeside={todayTeamBeside({ rows: needs.rows.length, upcoming: needs.upcoming.length, scheduleRows, ranges: lead })} />
+    </PageShell>
+  )
 }
 
 /** The menu marks the page you are on: tell it this harness screen is /ops. */
 const AtOps = ({ children }: { children: React.ReactNode }) => <PathnameContext.Provider value="/ops">{children}</PathnameContext.Provider>
 
-export default function Harness({ params, searchParams }: { params: { screen: string }; searchParams?: { who?: string } & Record<string, string | undefined> }) {
+export default function Harness({ params, searchParams }: { params: { screen: string }; searchParams?: { who?: string; look?: string } & Record<string, string | undefined> }) {
   const [open, setOpen] = useState(true)
 
   switch (params.screen) {
@@ -1129,7 +1121,11 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'today-service-owner':
       return harnessToday('service-owner')
     case 'today-empty':
-      return harnessToday('service-owner', true)
+      return harnessToday('service-owner', { empty: true })
+    case 'today-clear':
+      return harnessToday('owner', { clear: true })
+    case 'today-crew':
+      return harnessToday('crew')
     case 'dashboard-home-empty':
       return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Evan" role="owner" showFilters divisions={HARNESS_DIVISIONS} cards={[...HARNESS_EMPTY_ROLE, { ...HARNESS_CHART_PROGRESS, total: 0, segments: [], center: { value: null, text: 'finished', share: null } }, { ...HARNESS_CHART_DIVISIONS, total: 0, segments: [] }]} layout={[...HARNESS_EMPTY_ROLE.map((c) => c.key), 'production-progress', 'work-distribution']} offered={[]} custom={false} userId="harness-user" scoreboard={{ role: 'admin', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'lawn_landscape' } })), canvassing: false }} /></div>
     case 'team-page':
@@ -1224,7 +1220,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4">
           <h1 className="text-ui-xl font-bold text-ink">Today</h1>
           <StatTiles tiles={[{ label: 'Sits this week', value: 4, compare: { current: 4, previous: 3, vs: 'vs last week' } }, { label: 'Sales this week', value: 2, compare: { current: 2, previous: 2, vs: 'vs last week' } }]} />
-          <NeedsDoingList needs={queuesToNeeds(HARNESS_QUEUES)} />
+          <NeedsYouStrip list={buildNeedsYouList({ queues: HARNESS_QUEUES, health: null, strip: [], caps: { edit: true, billing: true } })} />
         </div>
       )
     case 'page-shell':
@@ -1873,6 +1869,7 @@ function HarnessLook({ preset = 'arx_charcoal' }: { preset?: 'arx_charcoal' | 'p
       delete el.dataset.lookShape
       for (const k of Object.keys(vars)) el.style.removeProperty(k)
       delete el.dataset.look
+      delete el.dataset.lookShape
     }
   }, [preset])
   return null

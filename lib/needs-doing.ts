@@ -23,7 +23,7 @@ import { daysBetweenYmd } from '@/lib/service-plans'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { runTasksCapped } from '@/lib/capped-tasks'
-import { todayKindFor, listUnsignedProposals, scopeQueues, insuranceClaimsFailedQueue, loadInsuranceClaimsQueue, loadRemindersQueue, loadAiChangesQueue, loadCloserQueues, loadCrewNotDoneQueue, loadDoorCollectionsQueue, loadOpsQueues, loadOwnerExceptions, loadServiceVisitQueues, visibleVisitQueues, loadCarriedOverVisitsQueue, loadUnassignedVisitsQueue, loadSmsInboxQueue, loadFailedQueue, loadUnpaidInvoicesQueue, unpaidInvoicesFailedQueue, type Queue, type TodayKind } from '@/lib/today'
+import { todayKindFor, listUnsignedProposals, scopeQueues, insuranceClaimsFailedQueue, loadInsuranceClaimsQueue, loadRemindersQueue, loadAiChangesQueue, loadCloserQueues, loadCrewNotDoneQueue, loadDoorCollectionsQueue, loadOpsQueues, loadOwnerExceptions, loadServiceVisitQueues, visibleVisitQueues, loadCarriedOverVisitsQueue, loadUnassignedVisitsQueue, loadFailedQueue, loadUnpaidInvoicesQueue, unpaidInvoicesFailedQueue, type Queue, type TodayKind } from '@/lib/today'
 import { applyTodayProfile, loadOrgProfile } from '@/lib/org-profile'
 import { leadsWaitingFailedQueue, loadLeadsWaitingQueue } from '@/lib/leads-waiting'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
@@ -69,11 +69,13 @@ export async function resolveTodayViewer(admin: SupabaseClient, userId: string, 
 export async function loadTodayQueues(
   admin: SupabaseClient,
   profile: Profile,
-  ctx: { kind: TodayKind; perms: Perms; orgProfile: OrgProfile }
+  ctx: { kind: TodayKind; perms: Perms; orgProfile: OrgProfile },
+  /** The "Fix it" check reads only the lists that can hold its row (queue ids); left out, all of them. */
+  only?: ReadonlySet<string>
 ) {
   const { kind, perms, orgProfile } = ctx
   // Service-plan visits (only companies with the servicePlans switch on): ops and owners see today's crews + skips first.
-  // Every kind but setter loads the visit queue on a service company (the "Visits left today" tile); only ops / owners get the queue cards.
+  // Only ops / owners load the visit queues (Needs you, and Today's schedule reads visits itself).
   const visitsOn = kind !== 'setter' && orgProfile.features.servicePlans
   const visitCardsOn = kind === 'ops' || kind === 'owner'
   // Crew time clock: shifts the system stopped with no finish time (may be paying 0 h) — payroll admins (ops / owners).
@@ -108,15 +110,14 @@ export async function loadTodayQueues(
   // Insurance (switch on): claims whose next step is late (adjuster meetings are ordinary appointments and show in the closer's own lists).
   const insuranceOn = orgProfile.features.insurance
   const claimsQueueT = insuranceOn && (kind === 'owner' || kind === 'ops') ? () => loadInsuranceClaimsQueue(admin, profile.org_id).catch((e) => { console.error('today: insurance claims failed', e); return insuranceClaimsFailedQueue() }) : null
-  // Office-only extras that used to be dashboard cards: visits left from earlier days, visits with no crew, and unanswered texts
-  // (company-wide). Owners already get texts in loadOwnerExceptions. Same category scope as the other visit lists.
+  // Office-only extras that used to be dashboard cards: visits left from earlier days, visits with no crew, (company-wide).
+  // Same category scope as the other visit lists.
   // A read that fails stays on the list as a "couldn’t load" row (never an empty list that looks like all clear).
   const officeVisitQueuesT = visitsOn && visitCardsOn ? () => Promise.all([
     loadCarriedOverVisitsQueue(admin, profile.org_id, new Date(), undefined, recordScopeOf(profile)).catch((e) => { console.error('today: carried-over visits failed', e); return loadFailedQueue('carried-over-visits', 'Visits left from earlier days') }),
     loadUnassignedVisitsQueue(admin, profile.org_id, new Date(), undefined, recordScopeOf(profile)).catch((e) => { console.error('today: unassigned visits failed', e); return loadFailedQueue('unassigned-visits', 'Visits with no crew') }),
   ]).then((qs) => qs.filter((q) => q.count > 0 || q.empty.includes('couldn’t load'))) : null
-  const officeTextsT = kind === 'ops' ? () => loadSmsInboxQueue(admin, profile.org_id).then((q) => (q.count > 0 ? { ...q, items: q.items.map((i) => ({ ...i, href: '' })) } : null)).catch((e) => { console.error('today: texts failed', e); return loadFailedQueue('texts-waiting', 'Texts waiting for you') }) : null
-  const visitsT = visitsOn ? () => loadServiceVisitQueues(admin, profile.org_id, new Date(), recordScopeOf(profile)).catch((e) => { console.error('today: visits failed', e); return [] as Queue[] }) : null
+  const visitsT = visitsOn && visitCardsOn ? () => loadServiceVisitQueues(admin, profile.org_id, new Date(), recordScopeOf(profile)).catch((e) => { console.error('today: visits failed', e); return [] as Queue[] }) : null
   const closerT = kind === 'closer' ? () => loadCloserQueues(admin, profile.org_id, profile.id, new Date(), { money: true }) : null
   const opsT = kind === 'ops' ? () => loadOpsQueues(admin, profile.org_id) : null
   const ownerT = kind === 'owner' ? () => loadOwnerExceptions(admin, profile.org_id, new Date(), { money: hasFinancials(perms) }) : null
@@ -131,16 +132,22 @@ export async function loadTodayQueues(
   const otherRemindersT = remindersOn && canSeeAllReminders(profile) ? () => canMakeVisitP.then((canMakeVisit) => loadRemindersQueue(admin, profile.org_id, profile, 'others', new Date(), { canMakeVisit }).catch((e) => { console.error('today: reminders failed', e); return null })) : null
   const crewNotDoneT = visitCardsOn && (orgProfile.features.servicePlans || orgProfile.features.projectTools) ? () => loadCrewNotDoneQueue(admin, profile.org_id).catch((e) => { console.error('today: crew work not done failed', e); return null }) : null
 
+  const reads = <T>(task: T, ...ids: string[]): T | null => (only && !ids.some((id) => only.has(id)) ? null : task)
+
   // One wait for all of them, slowest first-in-line (Needs you and the owner list are the longest chains). A read with no catch of
   // its own (the invoice-money check, the role queues, Needs you) still fails the call exactly as before.
   const [
     needsYouReport, ownerQueuesOrNull, commissionWaiting, messagesBlocked, unpaidInvoices, doorCollections, quickBooksQueue, quickBooksStuck,
-    shiftsQueue, reversals, myLeadsWaiting, claimsQueue, officeVisitQueuesOrNull, officeTexts, visitQueuesOrNull, closerQueuesOrNull,
+    shiftsQueue, reversals, myLeadsWaiting, claimsQueue, officeVisitQueuesOrNull, visitQueuesOrNull, closerQueuesOrNull,
     opsQueuesOrNull, aiChanges, myReminders, otherReminders, crewNotDone,
   ] = await runTasksCapped([
-    needsYouT, ownerT, commissionWaitingT, messagesBlockedT, unpaidInvoicesT, doorCollectionsT, quickBooksQueueT, quickBooksStuckT,
-    shiftsQueueT, reversalsT, myLeadsWaitingT, claimsQueueT, officeVisitQueuesT, officeTextsT, visitsT, closerT,
-    opsT, aiChangesT, myRemindersT, otherRemindersT, crewNotDoneT,
+    reads(needsYouT, 'health'), reads(ownerT, 'no-outcome', 'unsigned-proposals', 'overdue-installs', 'unscheduled-jobs', 'texts-waiting', 'leads-waiting', 'sisu-review'),
+    reads(commissionWaitingT, 'commission-changes-waiting'), reads(messagesBlockedT, 'customer-messages-blocked'), reads(unpaidInvoicesT, 'unpaid-invoices'),
+    reads(doorCollectionsT, 'door-collections'), reads(quickBooksQueueT, 'quickbooks-reconnect'), reads(quickBooksStuckT, 'quickbooks-stuck'),
+    reads(shiftsQueueT, 'open-shifts'), reads(reversalsT, 'payment-reversals'), reads(myLeadsWaitingT, 'leads-waiting'), reads(claimsQueueT, 'insurance-claims'),
+    reads(officeVisitQueuesT, 'carried-over-visits', 'unassigned-visits'), reads(visitsT, 'todays-visits', 'skipped-visits'),
+    reads(closerT, 'today-appointments', 'outcomes-to-log', 'unsigned-proposals'), reads(opsT, 'jobs-to-schedule', 'orders-to-send', 'awaiting-payment'),
+    reads(aiChangesT, 'ai-changes'), reads(myRemindersT, 'my-reminders'), reads(otherRemindersT, 'all-reminders'), reads(crewNotDoneT, 'crew-not-done'),
   ] as const, TODAY_QUEUE_CONCURRENCY)
   const visitQueues: Queue[] = visitQueuesOrNull ?? []
   const closerQueues: Queue[] = closerQueuesOrNull ?? []
@@ -152,9 +159,11 @@ export async function loadTodayQueues(
   const needsYou = report?.report ?? null
   const needsYouAudience: 'owner' | 'ops' = report?.audience === 'owner' ? 'owner' : 'ops'
 
-  const queuesAll = [...(myReminders && (myReminders.count > 0 || (myReminders.upcoming?.length ?? 0) > 0) ? [myReminders] : []), ...(otherReminders && (otherReminders.count > 0 || (otherReminders.upcoming?.length ?? 0) > 0) ? [otherReminders] : []), ...(aiChanges && aiChanges.count > 0 ? [aiChanges] : []), ...applyTodayProfile([...(quickBooksQueue ? [quickBooksQueue] : []), ...(quickBooksStuck ? [quickBooksStuck] : []), ...(messagesBlocked ? [messagesBlocked] : []), ...(reversals && reversals.count > 0 ? [reversals] : []), ...(commissionWaiting ? [commissionWaiting] : []), ...(shiftsQueue ? [shiftsQueue] : []), ...(visitCardsOn ? visibleVisitQueues(visitQueues) : []), ...officeVisitQueues, ...(officeTexts ? [officeTexts] : []), ...(crewNotDone && crewNotDone.count > 0 ? [crewNotDone] : []), ...(doorCollections && doorCollections.count > 0 ? [doorCollections] : []), ...(unpaidInvoices && (unpaidInvoices.count > 0 || unpaidInvoices.empty.includes('couldn’t load')) ? [unpaidInvoices] : []), ...(myLeadsWaiting && (myLeadsWaiting.count > 0 || myLeadsWaiting.empty.includes('couldn’t load')) ? [myLeadsWaiting] : []), ...(claimsQueue && (claimsQueue.count > 0 || claimsQueue.empty.includes('couldn’t load')) ? [claimsQueue] : []), ...closerQueues, ...opsQueues, ...ownerQueues], orgProfile.today, orgProfile.terms)]
+  const queuesAll = [...(myReminders && (myReminders.count > 0 || (myReminders.upcoming?.length ?? 0) > 0) ? [myReminders] : []), ...(otherReminders && (otherReminders.count > 0 || (otherReminders.upcoming?.length ?? 0) > 0) ? [otherReminders] : []), ...(aiChanges && aiChanges.count > 0 ? [aiChanges] : []), ...applyTodayProfile([...(quickBooksQueue ? [quickBooksQueue] : []), ...(quickBooksStuck ? [quickBooksStuck] : []), ...(messagesBlocked ? [messagesBlocked] : []), ...(reversals && reversals.count > 0 ? [reversals] : []), ...(commissionWaiting ? [commissionWaiting] : []), ...(shiftsQueue ? [shiftsQueue] : []), ...(visitCardsOn ? visibleVisitQueues(visitQueues) : []), ...officeVisitQueues, ...(crewNotDone && crewNotDone.count > 0 ? [crewNotDone] : []), ...(doorCollections && doorCollections.count > 0 ? [doorCollections] : []), ...(unpaidInvoices && (unpaidInvoices.count > 0 || unpaidInvoices.empty.includes('couldn’t load')) ? [unpaidInvoices] : []), ...(myLeadsWaiting && (myLeadsWaiting.count > 0 || myLeadsWaiting.empty.includes('couldn’t load')) ? [myLeadsWaiting] : []), ...(claimsQueue && (claimsQueue.count > 0 || claimsQueue.empty.includes('couldn’t load')) ? [claimsQueue] : []), ...closerQueues, ...opsQueues, ...ownerQueues], orgProfile.today, orgProfile.terms)]
   // A person limited to some work categories sees only rows inside them (owners and admins are never limited).
-  const queues = await scopeQueues(admin, profile.org_id, categoryScopeOf(profile), queuesAll)
+  // Unanswered texts only for a person who can open the page that answers them (app/admin/texting: the owner).
+  const openable = isSuperAdmin(profile) ? queuesAll : queuesAll.filter((q) => q.id !== 'texts-waiting')
+  const queues = await scopeQueues(admin, profile.org_id, categoryScopeOf(profile), openable)
   return { queues, needsYou, needsYouAudience, visitsOn, visitQueues, unpaidInvoices }
 }
 
@@ -164,7 +173,7 @@ export async function loadTodayQueues(
 // is not here (no second query is written for it). Design: design-main-pages.md 0.1.
 // ---------------------------------------------------------------------------------------------------------------------
 
-export { NEEDS_SEVERITY_ORDER, NEEDS_GROUP_AFTER, queuesToNeeds, sortNeeds, type NeedsItem, type NeedsSeverity, type TodayNeeds } from '@/lib/needs-doing-pure'
+export { NEEDS_SEVERITY_ORDER, queuesToNeeds, sortNeeds, type NeedsItem, type NeedsSeverity, type TodayNeeds } from '@/lib/needs-doing-pure'
 import { sortNeeds, type NeedsItem } from '@/lib/needs-doing-pure'
 
 export type RecordNeedsScope = { customerId: string; dealId?: string | null; jobId?: string | null }

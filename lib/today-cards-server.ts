@@ -39,6 +39,8 @@ export type TodayKpis = {
   /** Today's panels on this person's list (each already cut by the card rules; null = not on it, not allowed, or failed). */
   performance: PerformanceData | null
   pulse: PulseData | null
+  /** Card keys this person's Dashboard already shows: those numbers leave Today. */
+  onDashboard: string[]
 }
 
 /**
@@ -80,10 +82,12 @@ export async function loadTodayKpis(admin: SupabaseClient, profile: Profile, org
     const t = c ? todayTile(c, { marginTarget: settings.marginTarget, href: TODAY_CARD_HREF[card.key] }) : null
     return t ? [t] : []
   })
+  // A failed read keeps every number on Today (folded), never drops one.
+  const onDashboard = await roleDashboardKeys(admin, profile, orgSettings, features, viewer).catch(() => [] as string[])
   const performance = byKey.get('financial-performance')
   const pulse = byKey.get('operations-pulse')
   return {
-    role, tiles, marginTarget: settings.marginTarget, financials: viewer.financials,
+    role, tiles, marginTarget: settings.marginTarget, financials: viewer.financials, onDashboard: Array.from(onDashboard),
     performance: performance?.kind === 'performance' ? performance : null,
     pulse: pulse?.kind === 'pulse' ? pulse : null,
   }
@@ -194,7 +198,7 @@ export async function loadNeedsYouStrip(admin: SupabaseClient, profile: Profile,
   const [margin, bonuses, held, fleet, lowStock] = await Promise.all([
     owner && ctx.financials && ctx.marginTarget !== null && companyWide ? countJobsUnderMarginTarget(admin, profile, ctx.marginTarget, now, { perms: ctx.perms, timeZone: ctx.timeZone }) : Promise.resolve(null),
     mayApprovePay && companyWide ? countBonusLinesWaiting(admin, profile.org_id).catch(() => null) : Promise.resolve(null),
-    owner && companyWide ? listBlockedQuotes(admin, profile.org_id).then((r) => r.length, () => null) : Promise.resolve(null),
+    owner && companyWide ? listBlockedQuotes(admin, profile.org_id).then((r) => r.map((h) => `quote:${h.proposalId}`), () => null) : Promise.resolve(null),
     // Fleet: one read for both lines (equipment that needs someone, crews late on their rig check; never a push).
     manage && stockToday && ctx.stock?.equipment ? import('@/lib/equipment-logs-db').then((m) => m.loadFleetNeedsYou(admin, profile.org_id, now)).catch(() => null) : Promise.resolve(null),
     manage && ctx.stock?.inventory ? countLowStock(admin, profile.org_id).catch(() => null) : Promise.resolve(null),
@@ -205,7 +209,7 @@ export async function loadNeedsYouStrip(admin: SupabaseClient, profile: Profile,
     overdueInvoices: companyWide && ctx.unpaidInvoices && typeof ctx.unpaidInvoices.overdue === 'number' ? { count: ctx.unpaidInvoices.overdue, href: ctx.canOpenBilling ? '/billing' : undefined } : null,
     marginUnderTarget: margin === null ? null : { count: margin, href: '/reports/explore?template=profit-by-job' },
     payApprovals: bonuses === null ? null : { count: bonuses, href: '/admin/bonuses' },
-    quoteApprovals: held === null ? null : { count: held, href: '/proposals' },
+    quoteApprovals: held === null ? null : { count: held.length, href: '/proposals', spots: held },
     aiDrafts: ai ? { count: ai.count, href: ai.items[0]?.href } : null,
     serviceDue: fleet === null ? null : { count: fleet.count, down: fleet.down, href: '/equipment?show=needs' },
     rigUnchecked: fleet ? { crews: fleet.lateCrews, href: '/equipment' } : null,

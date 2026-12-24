@@ -11,7 +11,7 @@ import type { QuickCreateData } from '@/lib/home-actions'
  * The home screens' one "Quick create" button: each item opens the create flow that already exists (the New lead page, the quote
  * builder, the one-off visit sheet, the New task sheet). Nothing to offer = no button.
  */
-export function QuickCreate({ data }: { data: QuickCreateData }) {
+export function QuickCreate({ data, quiet = false }: { data: QuickCreateData; /** Something else on the screen is the next tap. */ quiet?: boolean }) {
   const visit = useRef<(() => void) | null>(null)
   const task = useRef<(() => void) | null>(null)
   const items: MoreMenuItem[] = [
@@ -22,7 +22,7 @@ export function QuickCreate({ data }: { data: QuickCreateData }) {
   ]
   return (
     <>
-      <MoreMenu items={items} label="+ Quick create" primary />
+      <MoreMenu items={items} label="+ Quick create" primary={!quiet} />
       {data.visitLabel ? <OneOffVisit hideTrigger startRef={visit} /> : null}
       {data.task ? <RemindButton refreshPage hideTrigger startRef={task} /> : null}
     </>

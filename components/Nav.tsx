@@ -309,6 +309,7 @@ export default function Nav() {
           <div className="flex flex-col pb-[env(safe-area-inset-bottom)]">
             <NavGroups
               groups={moreGroups}
+              defaultOpen
               currentHref={activeHref}
               menu={menu}
               classes={{ group: 'flex flex-col', header: 'border-surface-line text-sm font-bold text-ink [&:is(button)]:border-b' }}

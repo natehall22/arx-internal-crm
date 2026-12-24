@@ -174,7 +174,7 @@ export async function POST(request: NextRequest) {
     if (closeAppointmentId) {
       const { data: existing, error: exErr } = await admin
         .from('close_appointments')
-        .select('id')
+        .select('id, scheduled_appointment_id')
         .eq('id', closeAppointmentId)
         .eq('opportunity_id', opportunityId)
         .eq('org_id', profile.org_id)
@@ -184,6 +184,11 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Close appointment not found' }, { status: 404 })
       }
 
+      // The row records which calendar time the outcome is for, so a later move asks for a new one (lib/data-health.ts).
+      const linked = existing.scheduled_appointment_id
+        ? (await admin.from('scheduled_appointments').select('scheduled_for').eq('id', existing.scheduled_appointment_id).eq('org_id', profile.org_id).maybeSingle()).data
+        : null
+
       const { error: upErr } = await admin
         .from('close_appointments')
         .update({
@@ -191,6 +196,7 @@ export async function POST(request: NextRequest) {
           notes,
           submitted_by: user.id,
           outcome_submitted_at: now,
+          ...(linked?.scheduled_for ? { scheduled_for: linked.scheduled_for } : {}),
         })
         .eq('id', closeAppointmentId)
 
@@ -227,6 +233,7 @@ export async function POST(request: NextRequest) {
             notes,
             submitted_by: user.id,
             outcome_submitted_at: now,
+            scheduled_for: sa.scheduled_for,
           })
           .eq('id', existingCa.id)
 

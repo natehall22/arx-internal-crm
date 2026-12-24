@@ -371,6 +371,11 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - When renaming a label, grep the test fixtures too (`e2e/fixtures.ts`), not only the specs.
 - An overflow test must also fail on split words ("Schedule / d"): text can stay inside its box and still be cut. Mark status words `data-status-word`.
 - One state has one color: grep every screen that names it before choosing or changing it.
+- 2026-12-23 · URL state that only opens a sheet uses `window.history.replaceState`; `router.replace` reruns the whole server page (47 reads per tap on the Dashboard).
+- 2026-12-23 · Every card kind draws its own filter note; a server test that the note exists is not enough. Render and test each kind.
+- 2026-12-23 · Check the work-category limit in EVERY loader, not only the shared one: three dashboard loaders sat outside the gate and one showed company-wide money.
+- 2026-12-23 · A highlight or other state set on a React element goes in its own data- attributes, not classes (a re-render wipes classes); and router.refresh() after a save waits until the result has been read.
+- 2026-12-23 · A company-wide loader, count or card asks `seesEveryRecord(recordScopeOf(profile))`, never only the category limit (`categoryScopeOf(...).limited`): a closer with a grant has no limit and still sees only their own records. Test it with a closer holding each grant.
 - 2026-12-23 · A company setting was wired into the built-in agreement, but the company that asked signs by quote approval and its PDF never showed it. Trace a setting through the flow THAT company uses (feature switches, `builtInContractsAvailable`), and make the Settings text true for the company reading it.
 - 2026-12-23 · Local golden hashes failed because installed jspdf was 4.2.0 and the lock says 4.2.1. Compare installed with locked versions before trusting (or dismissing) a golden failure; CI's `npm ci` is the judge.
 - 2026-12-23 · Background poll: hiding a tab cleared the timer and a quick return never set it again. Any path that clears a poll timer must set the next one (or name what will), and a timeout covers reading the body too.
@@ -384,3 +389,5 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-24 · Filed signed copies are in bucket `files`, uploads and photos in `project-files`, and readers signed from the wrong one (404; the fake storage ignored the bucket). When filing or opening a `documents` / `photos` row, follow it to a real open: use `signStoredDocument`, and assert the bucket in the test.
 - 2026-12-24: a storage path read from our own row can still point at another company (staff can edit the row). Check: every createSignedUrl on a stored path goes through pathInOrg / signStoredDocument, with a test using another company's exact path.
 - 2026-12-24: the shared list table with 40+ rows re-rendered forever and never got its default view: TanStack queues a page reset whenever rows are recomputed, which restarts a long render. A table that pages itself sets `autoResetPageIndex: false`, and list screenshots are taken with 60+ rows too, not only 10.
+- 2026-12-24: "clears when fixed" needs a test that does the real fix through its route, then re-reads the list: the outcome form saved, but the list checked a status the form never changes.
+- 2026-12-24: never start a dev server inside `flock`: it inherits the lock and blocks every other builder. Use `flock -o`, start servers outside, stop them after.

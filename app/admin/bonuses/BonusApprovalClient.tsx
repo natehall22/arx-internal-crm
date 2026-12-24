@@ -236,7 +236,7 @@ function BonusLineCard({
   const showActions = showPendingActions
 
   return (
-    <div className="relative rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+    <div data-fix={isPending ? 'count:pay-approvals sisu:sisu-cash-lines' : undefined} className="relative rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
       {(actionState === 'confirming' || justReviewed) && (
         <div
           className={`absolute inset-0 z-10 flex items-center justify-center rounded-2xl ${

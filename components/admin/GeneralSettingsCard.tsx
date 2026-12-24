@@ -51,6 +51,7 @@ export default function GeneralSettingsCard({
         <label htmlFor="general-company_name" className={LABEL} style={TEXT}>Company Name</label>
         <input
           id="general-company_name"
+          data-fix="company:missing_company_name"
           type="text"
           value={value.company_name}
           onChange={(e) => onChange({ company_name: e.target.value })}
@@ -75,6 +76,7 @@ export default function GeneralSettingsCard({
           <label htmlFor="general-company_email" className={LABEL} style={TEXT}>Email</label>
           <input
             id="general-company_email"
+          data-fix="company:missing_company_email"
             type="email"
             value={value.company_email}
             onChange={(e) => onChange({ company_email: e.target.value })}
@@ -88,6 +90,7 @@ export default function GeneralSettingsCard({
         <label htmlFor="general-company_address" className={LABEL} style={TEXT}>Address</label>
         <textarea
           id="general-company_address"
+          data-fix="company:missing_company_address"
           value={value.company_address}
           onChange={(e) => onChange({ company_address: e.target.value })}
           rows={2}

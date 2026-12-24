@@ -66,7 +66,7 @@ export default function QuickBooksActivityCard({ initial = null }: { initial?: D
         {data && data.items.length === 0 ? <p className="text-ui-base text-ink">Nothing here yet.</p> : null}
         <ul className="flex flex-col gap-2">
           {data?.items.map((i) => (
-            <li key={i.id} className="flex flex-col gap-1 rounded-ui border border-surface-line bg-white p-3">
+            <li key={i.id} data-fix={`qb:${i.id}`} className="flex flex-col gap-1 rounded-ui border border-surface-line bg-white p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-ui-base font-semibold text-ink">{i.title}</span>
                 <Badge tone={TONE[i.state]}>{WORD[i.state]}</Badge>

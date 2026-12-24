@@ -291,7 +291,7 @@ export default function CloseAppointmentFeedbackPage() {
           </div>
         )}
 
-        <div className="bg-white rounded-xl shadow-sm border p-6 mb-6">
+        <div className="bg-white rounded-xl shadow-sm border p-6 mb-6" data-fix={scheduledAppointmentId ? `outcome:${scheduledAppointmentId}` : undefined}>
           <h2 className="text-lg font-semibold text-gray-900 mb-4">What was the outcome?</h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">

@@ -213,6 +213,7 @@ export default function JobInvoicesCard({
           {activeInvoices.map((invoice) => (
             <div
               key={invoice.id}
+              data-fix-item={invoice.id}
               className="border rounded-lg p-4 hover:bg-gray-50"
             >
               <div className="flex items-start justify-between mb-2">

@@ -11,6 +11,7 @@
  * Not atomic across rows: a move closes the old entry, then opens the new one. If the open fails the old one is
  * re-opened (compensation); the partial unique indexes stop a person ever having two open clocks.
  */
+import { listCap } from '@/lib/list-cap'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import type { Queue as TodayQueue } from '@/lib/today'
@@ -2858,11 +2859,11 @@ export async function loadOpenShiftsQueue(admin: SupabaseClient, orgId: string, 
     title: `${rows.length} shift${rows.length === 1 ? '' : 's'} need${rows.length === 1 ? 's' : ''} a finish time`,
     count: rows.length,
     empty: 'Every shift has a finish time.',
-    items: rows.slice(0, 10).map((r) => {
+    items: rows.slice(0, listCap(10)).map((r) => {
       const zero = r.ended_at === r.started_at || (r.review_note ?? '').includes('pays 0 h')
       const note = `${day(r.started_at)} · ${zero ? 'paying 0 h until fixed' : 'stopped at the last tap'}`
       const who = names.get(r.user_id) ?? 'Someone'
-      return { id: r.id, title: who, detail: note, href: '/admin/time', ref: who, note }
+      return { id: r.id, title: who, detail: note, href: '/admin/time', ref: who, note, day: new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(r.started_at)) }
     }),
   }
 }

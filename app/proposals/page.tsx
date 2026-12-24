@@ -223,6 +223,7 @@ function ProposalsPageInner() {
         </div>
       ) : (
         <DataTable
+          rowFix={(p) => `quote:${p.id}`}
           key={`${view ?? ''}:${windows ? 'ready' : 'wait'}`}
           columns={columns}
           data={proposals}

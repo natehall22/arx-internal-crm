@@ -1,15 +1,24 @@
 /**
- * Today's "Needs you" strip (2026-12-22): a short row of counts, each opening the list behind it. Pure and client-safe.
+ * Today's ONE "Needs you" list (2026-12-23; grown from the 2026-12-22 strip of counts). Pure and client-safe.
+ * `buildNeedsYouList` ranks one sentence per record (with its one button) from what Today already loads: data health
+ * (lib/data-health.ts, shaped for the viewer), the queues (lib/needs-doing.ts, already gated) and the counts below.
  * The server decides each count and whether this person may see it (lib/today-cards-server.ts `loadNeedsYouStrip`); a count it
  * did not load (not allowed, or the read failed) arrives as null and is not drawn. A zero is not drawn either (nothing needs you).
  *
  * Low stock and equipment service due (2026-12-22) come from Inventory / Equipment: only for a company with that switch on and a
  * person who manages them (lib/equipment.ts `canManageStock`). Not drawn because no source exists yet: jobs waiting on an inspection.
  */
-export type NeedsYouStripKey = 'overdue-invoices' | 'margin-under-target' | 'pay-approvals' | 'quote-approvals' | 'ai-drafts' | 'service-due' | 'rig-check' | 'low-stock'
-export type NeedsYouStripItem = { key: NeedsYouStripKey; label: string; count: number; href?: string; tone: 'bad' | 'warn' }
+import type { DataHealthReport } from '@/lib/data-health'
+import { outcomeSpot } from '@/lib/appointment-outcome'
+import { aimRow, fixSpot } from '@/lib/needs-target'
+import { FIX_ISSUES, canFix, isFixKey, jobFixHref, type FixCaps, type FixKey } from '@/lib/needs-fix'
+import { queuesToNeeds, type NeedsItem } from '@/lib/needs-doing-pure'
+import type { Queue } from '@/lib/today'
 
-type In = { count: number; href?: string } | null | undefined
+export type NeedsYouStripKey = 'overdue-invoices' | 'margin-under-target' | 'pay-approvals' | 'quote-approvals' | 'ai-drafts' | 'service-due' | 'rig-check' | 'low-stock'
+export type NeedsYouStripItem = { key: NeedsYouStripKey; label: string; count: number; href?: string; tone: 'bad' | 'warn'; /** The exact records counted, when known. */ spots?: string[] }
+
+type In = { count: number; href?: string; spots?: string[] } | null | undefined
 export type NeedsYouStripInput = {
   overdueInvoices?: In
   marginUnderTarget?: In
@@ -30,7 +39,7 @@ export function buildNeedsYouStrip(input: NeedsYouStripInput): NeedsYouStripItem
   const out: NeedsYouStripItem[] = []
   const add = (key: NeedsYouStripKey, v: In, label: (n: number) => string, tone: 'bad' | 'warn') => {
     if (!v || !Number.isFinite(v.count) || v.count <= 0) return
-    out.push({ key, label: label(v.count), count: v.count, ...(v.href ? { href: v.href } : {}), tone })
+    out.push({ key, label: label(v.count), count: v.count, ...(v.href ? { href: v.href } : {}), tone, ...(v.spots?.length ? { spots: v.spots } : {}) })
   }
   add('overdue-invoices', input.overdueInvoices, (n) => plural(n, 'Overdue invoice', 'Overdue invoices'), 'bad')
   add('margin-under-target', input.marginUnderTarget, (n) => plural(n, 'Job under margin target', 'Jobs under margin target'), 'warn')
@@ -45,3 +54,257 @@ export function buildNeedsYouStrip(input: NeedsYouStripInput): NeedsYouStripItem
 }
 
 export const needsYouTotal = (items: readonly NeedsYouStripItem[]): number => items.reduce((t, i) => t + i.count, 0)
+
+/* ------------------------------------------------------------------------ *
+ * The list
+ * ------------------------------------------------------------------------ */
+
+/** 0 overdue money · 1 customer-facing · 2 holds up pay · 3 today · 4 soon. */
+export type NeedsYouRank = 0 | 1 | 2 | 3 | 4
+
+export type NeedsYouTag = 'overdue' | 'date' | 'crew'
+/** By issue type or queue id. Anything else carries no color. */
+const TAGS: Record<string, NeedsYouTag> = {
+  invoice_overdue: 'overdue', install_past_due: 'overdue', crew_past_due: 'overdue', 'overdue-installs': 'overdue',
+  no_install_date: 'date', 'unassigned-visits': 'crew',
+}
+
+export type NeedsYouKind = 'money' | 'jobs' | 'people'
+const MONEY = /invoice|payment|collect|commission|bonus|pay|margin|cash|quickbooks|sale_amount|^no_(closer|setter|signed)|self_gen|door/
+const PEOPLE = /lead|text|quote|proposal|waiting|signature|appointment|outcome|storm|reminder|message|ai/
+export const needsYouKind = (what: string): NeedsYouKind => (MONEY.test(what) ? 'money' : PEOPLE.test(what) ? 'people' : 'jobs')
+
+export type NeedsYouRow = {
+  key: string
+  sentence: string
+  detail?: string
+  rank: NeedsYouRank
+  action?: { label: string; href: string }
+  /** A row with no button of its own still opens its record (a reminder's customer, job or lead). */
+  href?: string
+  /** A reminder is finished in place. */
+  reminder?: { id: string; visit?: NonNullable<NeedsItem['queueItem']>['visit'] }
+  /** The owner's one-tap pay plan fix. */
+  planFix?: { role: string; compPlanId: string; label: string }
+  /** Red = overdue or stuck; amber = still time, needs a date or a crew (lib/color-code.ts). */
+  tag?: NeedsYouTag
+  /** What the filter chips sort by. */
+  kind?: NeedsYouKind
+  /** A number to call or text from the row. */
+  phone?: string
+  /** A message waiting on this person (Done / Snooze). */
+  waitingId?: string
+}
+
+export type NeedsYouList = { rows: NeedsYouRow[]; upcoming: NeedsYouRow[]; more: Array<{ group: string; count: number }>; total: number; hiddenOldAppointments: number; /** Something could not be read: an item that is missing is not one that was cleared. */ partial?: boolean }
+
+export type NeedsYouListInput = {
+  queues: Queue[]
+  health: DataHealthReport | null
+  /** Job id → who the job is for (else its number is used). */
+  names?: ReadonlyMap<string, string>
+  strip: NeedsYouStripItem[]
+  caps: FixCaps
+  canFixPayPlans?: boolean
+  /** May open an invoice's own page (billing). Left out = `caps.billing`. */
+  canOpenInvoices?: boolean
+  /** Queues the page draws under "Today's schedule": not repeated here. */
+  inSchedule?: readonly string[]
+  /** Messages waiting on this person (lib/threads/waiting.ts) and forms sent but not signed (lib/signing/waiting.ts). */
+  waiting?: ReadonlyArray<{ id: string; priority: string; title: string; body: string; link_url: string | null; blind?: boolean; created_at?: string }>
+  /** For "waiting 2 days". Left out = now. */
+  now?: Date
+  signatures?: { items: ReadonlyArray<{ id: string; customer: string; form: string; sentOn: string; href: string }>; total: number }
+}
+
+/** Queues whose rows are jobs: the row's id is the job (crew-not-done: in its href). */
+const JOB_QUEUES: Record<string, FixKey> = {
+  'jobs-to-schedule': 'no_install_date',
+  'unscheduled-jobs': 'no_install_date',
+  'overdue-installs': 'install_past_due',
+  'orders-to-send': 'materials_to_order',
+  'awaiting-payment': 'awaiting_payment',
+  'crew-not-done': 'crew_not_done',
+}
+/** An office person who may not fix a job's money still sees it listed (as Today always did), with a plain link. */
+const PLAIN_JOB_PROBLEM: Partial<Record<FixKey, string>> = { awaiting_payment: 'finished, waiting on payment' }
+
+/** Everything else: how its sentence ends and what the button says. Unlisted queues use their title and "Open". */
+const QUEUE_WORDS: Record<string, [problem: string, action: string]> = {
+  'unsigned-proposals': ['quote waiting for a signature', 'Open quote'],
+  'leads-waiting': ['waiting for a call', 'Call'],
+  'no-outcome': ['no outcome logged', 'Log outcome'],
+  'outcomes-to-log': ['no outcome logged', 'Log outcome'],
+  'ai-changes': ['needs your approval', 'Review'],
+  'unpaid-invoices': ['', 'Open invoice'],
+}
+
+/** Money first among what holds up pay: these queues are about pay, not customers. */
+const PAY_QUEUES = new Set(['commission-changes-waiting', 'open-shifts', 'payment-reversals', 'customer-messages-blocked', 'quickbooks-reconnect', 'quickbooks-stuck'])
+const CUSTOMER_QUEUES = new Set(['jobs-to-schedule', 'unscheduled-jobs', 'overdue-installs', 'unsigned-proposals', 'leads-waiting', 'texts-waiting', 'skipped-visits', 'carried-over-visits', 'storm-hits', 'insurance-claims', 'crew-not-done', 'today-appointments'])
+
+const STRIP_ACTION: Record<NeedsYouStripKey, string> = { 'overdue-invoices': 'Open billing', 'margin-under-target': 'Review', 'pay-approvals': 'Approve', 'quote-approvals': 'Review', 'ai-drafts': 'Review', 'service-due': 'Open', 'rig-check': 'Open', 'low-stock': 'Restock' }
+
+const HEALTH_RANK: Partial<Record<FixKey, NeedsYouRank>> = { collected_but_short: 0, crew_past_due: 1, materials_not_ordered: 1, permit_pending: 1 }
+
+/** "$50.00 owed · 3 days overdue" → "$50.00 · 3 days late": the row's sentence already says it is owed. */
+const shortMoneyLine = (s: string) => s.replace(' owed ·', ' ·').replace(/ overdue$/, ' late')
+
+/** "Waiting 2 days" from when the message arrived; nothing under an hour or unreadable. */
+function waitingFor(since: string | undefined, now = new Date()): string | null {
+  const hours = since ? Math.floor((now.getTime() - Date.parse(since)) / 3_600_000) : NaN
+  if (!(hours >= 1)) return null
+  const days = Math.floor(hours / 24)
+  return days >= 1 ? `Waiting ${days} ${days === 1 ? 'day' : 'days'}` : `Waiting ${hours} ${hours === 1 ? 'hour' : 'hours'}`
+}
+
+export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
+  const { caps, names } = input
+  const jobs = new Map<string, { number: string | null; issues: Array<{ key: FixKey; rank: NeedsYouRank; at: number; /** The amount or date the source already worded. */ note?: string }> }>()
+  const rows: Array<NeedsYouRow & { at: number }> = []
+  // What a row's link needs beyond its key (lib/needs-target.ts).
+  const aims = new Map<string, { day?: string; spots?: string[] }>()
+  let at = 0
+  const addIssue = (jobId: string, key: FixKey, rank: NeedsYouRank, number: string | null, note?: string) => {
+    if (!canFix(key, caps)) return
+    const job = jobs.get(jobId) ?? { number, issues: [] }
+    job.number = job.number ?? number
+    const have = job.issues.find((i) => i.key === key)
+    if (!have) job.issues.push({ key, rank, at: at++, ...(note ? { note } : {}) })
+    else have.note = have.note ?? note
+    jobs.set(jobId, job)
+  }
+
+  for (const j of input.health?.jobs ?? []) {
+    for (const p of j.problems) if (isFixKey(p.code)) addIssue(j.jobId, p.code, HEALTH_RANK[p.code] ?? (p.blocksPay ? 2 : 3), j.jobNumber)
+  }
+
+  // A queue drawn under the schedule is not here: not as rows, not in "+ N more", not in the headline.
+  const needs = queuesToNeeds(input.queues.filter((q) => !input.inSchedule?.includes(q.id)))
+  const upcoming: NeedsYouRow[] = []
+  const fromQueue = (item: NeedsItem, later: boolean) => {
+    const q = item.queueItem
+    const id = item.source
+    const rank: NeedsYouRank = later || item.severity === 'soon' ? 4 : PAY_QUEUES.has(id) ? 2 : CUSTOMER_QUEUES.has(id) || item.severity === 'late' ? 1 : 3
+    // A builder-lot summary is its own row type (lib/needs-target.ts `lots`), whichever queue carried it.
+    const key = q?.id.startsWith('lots-') ? `lots:${q.id.slice('lots-'.length)}` : item.key
+    if (!q) return void rows.push({ key, sentence: item.title, detail: item.detail, rank: 1, at: at++ })
+    // Only a row that IS a job. A builder-lot summary sits in the jobs queue but opens its development board.
+    if (!later && JOB_QUEUES[id] && (id === 'crew-not-done' || q.href === `/ops/jobs/${q.id}`)) {
+      if (!canFix(JOB_QUEUES[id], caps) && PLAIN_JOB_PROBLEM[JOB_QUEUES[id]]) {
+        return void rows.push({ key, sentence: `${names?.get(q.id) || q.title}: ${PLAIN_JOB_PROBLEM[JOB_QUEUES[id]]}`, detail: [names?.get(q.id) ? q.ref : null, q.note].filter(Boolean).join(' · ') || undefined, rank, kind: 'money', at: at++, action: { label: 'Open', href: q.href } })
+      }
+      const jobId = id === 'crew-not-done' ? q.href.split('/').pop() ?? '' : q.id
+      const issue = JOB_QUEUES[id]
+      return addIssue(jobId, issue, rank, id === 'crew-not-done' ? null : q.ref.replace(/^Job\s*/, '') || null, id === 'crew-not-done' ? undefined : q.note || undefined)
+    }
+    if (id === 'unpaid-invoices') {
+      // Not due yet = nothing to do today.
+      if (!q.overdue) return
+      if (q.jobId && caps.billing) return addIssue(q.jobId, 'invoice_overdue', 0, null, q.detail || undefined)
+      // The invoice page turns away anyone without billing: they get the job instead.
+      const open = input.canOpenInvoices ?? caps.billing ? (q.href ? { label: 'Open invoice', href: q.href } : null) : q.jobId ? { label: 'Open job', href: `/ops/jobs/${q.jobId}` } : null
+      return void rows.push({ key, sentence: `${q.title}: invoice overdue`, detail: shortMoneyLine(q.detail), rank: 0, kind: 'money', at: at++, ...(open ? { action: open } : {}) })
+    }
+    if (q.day || q.spots) aims.set(key, { day: q.day, spots: q.spots })
+    const row = { key, rank, at: at++ }
+    const tagged = TAGS[id] ? { tag: TAGS[id] } : {}
+    const built: NeedsYouRow & { at: number } = q.reminderId
+      // '/today' is the queue's stand-in for "about no record".
+      ? { ...row, kind: 'people' as const, sentence: q.title, detail: q.detail, reminder: { id: q.reminderId, visit: q.visit }, ...(q.href && q.href !== '/today' ? { href: q.href } : {}) }
+      : { ...row, ...tagged, kind: needsYouKind(id), ...(q.phone ? { phone: q.phone } : {}), sentence: `${q.title}: ${q.open ? 'appointment not closed out' : QUEUE_WORDS[id]?.[0] || (item.group ?? '').toLowerCase()}`, detail: q.detail, ...(q.href ? { action: { label: q.open ? 'Open deal' : QUEUE_WORDS[id]?.[1] ?? 'Open', href: q.href } } : {}) }
+    if (later) upcoming.push(built)
+    else rows.push(built)
+  }
+  for (const item of needs.items) fromQueue(item, false)
+  for (const item of needs.upcoming) fromQueue(item, true)
+
+  jobs.forEach((job, jobId) => {
+    // Data health's narrower materials rule says the same thing louder.
+    let issues = job.issues
+    if (issues.some((i) => i.key === 'materials_not_ordered')) issues = issues.filter((i) => i.key !== 'materials_to_order')
+    issues.sort((a, b) => a.rank - b.rank || a.at - b.at)
+    const first = issues[0]
+    const who = names?.get(jobId) || (job.number ? `Job ${job.number}` : 'Job')
+    rows.push({
+      key: `job:${jobId}`,
+      sentence: `${who}: ${FIX_ISSUES[first.key].problem}`,
+      detail: [first.note && shortMoneyLine(first.note), names?.get(jobId) && job.number ? `Job ${job.number}` : null, issues.length > 1 ? `+${issues.length - 1} more` : null].filter(Boolean).join(' · ') || undefined,
+      rank: first.rank,
+      kind: needsYouKind(first.key),
+      // No tag that only repeats what the line already says.
+      ...(TAGS[first.key] && !(TAGS[first.key] === 'overdue' && first.note?.includes('overdue')) ? { tag: TAGS[first.key] } : {}),
+      at: first.at,
+      action: { label: FIX_ISSUES[first.key].action, href: jobFixHref(jobId, first.key) },
+    })
+  })
+
+  for (const a of input.health?.appointments ?? []) {
+    const p = a.problems[0]
+    if (!p) continue
+    // Data health's link names the deal for anything that is not a visit.
+    const spot = outcomeSpot({ id: a.appointmentId, appointment_type: a.appointmentType, opportunity_id: p.fixHref.match(/^\/opportunities\/([^/?#]+)/)?.[1] ?? null })
+    if (!spot) continue
+    const where = a.addressText || 'Appointment'
+    rows.push({ key: `appointment:${a.appointmentId}`, kind: 'people', sentence: `${where}: ${spot.log ? 'no outcome logged' : 'appointment not closed out'}`, rank: 1, at: at++, action: { label: spot.log ? 'Log outcome' : 'Open deal', href: a.appointmentType === 'inspection' ? p.fixHref : spot.href } })
+  }
+  for (const g of input.health?.payPlans ?? []) {
+    aims.set(`plan:${g.kind ?? 'no_plan'}:${g.role}`, { spots: g.people.map((p) => fixSpot(`user:${p.id}`)) })
+    rows.push({
+      key: `plan:${g.kind ?? 'no_plan'}:${g.role}`,
+      kind: 'money',
+      sentence: `${g.people.map((p) => p.name).join(', ')}: no pay plan, paid nothing`,
+      detail: g.roleLabel,
+      rank: 2,
+      at: at++,
+      ...(g.suggestion && input.canFixPayPlans
+        ? { planFix: { role: g.role, compPlanId: g.suggestion.id, label: `Use ${g.suggestion.name} (${g.suggestion.ratePercent}%)` } }
+        : { action: { label: 'Choose a plan', href: '/admin/comp-plans' } }),
+    })
+  }
+  const ended = input.health?.endedPlans ?? []
+  if (ended.length > 0) aims.set('ended-plans', { spots: ended.map((p) => fixSpot(`user:${p.id}`)) })
+  if (ended.length > 0) rows.push({ key: 'ended-plans', kind: 'money', sentence: `${ended.map((p) => p.name).join(', ')}: pay plan ended, paid nothing`, rank: 2, at: at++, action: { label: 'Assign a plan', href: '/admin/comp-plans' } })
+
+  // Counts with no row of their own above.
+  const have = (prefix: string) => rows.some((r) => r.key.startsWith(prefix))
+  for (const s of input.strip) {
+    if (s.key === 'overdue-invoices' && input.queues.some((q) => q.id === 'unpaid-invoices')) continue
+    if (s.key === 'ai-drafts' && have('ai-changes:')) continue
+    if (s.key === 'quote-approvals' && have('unsigned-proposals:held-')) continue
+    if (s.spots) aims.set(`count:${s.key}`, { spots: s.spots })
+    rows.push({ key: `count:${s.key}`, kind: needsYouKind(s.key), sentence: s.key === 'rig-check' ? s.label : `${s.count} ${s.label.charAt(0).toLowerCase()}${s.label.slice(1)}`, rank: s.key === 'overdue-invoices' ? 0 : s.tone === 'bad' ? 1 : 3, at: at++, ...(s.href ? { action: { label: STRIP_ACTION[s.key], href: s.href } } : {}) })
+  }
+
+  for (const w of input.waiting ?? []) {
+    const message = w.link_url?.match(/\/n\/([0-9a-fA-F-]{36})$/)?.[1]
+    if (message) aims.set(`waiting:${w.id}`, { spots: [`message:${message}`] })
+    const body = w.body.length > 120 ? `${w.body.slice(0, 119)}…` : w.body
+    rows.push({ key: `waiting:${w.id}`, kind: 'people', sentence: `${w.title}: ${body}`, ...(waitingFor(w.created_at, input.now) ? { detail: waitingFor(w.created_at, input.now)! } : {}), rank: w.priority === 'fyi' ? 3 : 1, at: at++, waitingId: w.id, ...(w.link_url ? { action: { label: w.blind ? 'Open the job' : 'Reply', href: w.link_url } } : {}) })
+  }
+  const forms = input.signatures
+  for (const f of forms?.items ?? []) {
+    rows.push({ key: `signature:${f.id}`, kind: 'people', sentence: `${f.customer}: ${f.form} not signed`, detail: `Sent ${f.sentOn}`, rank: 3, at: at++, action: { label: 'Open', href: f.href } })
+  }
+  const moreForms = forms ? forms.total - forms.items.length : 0
+  const more = moreForms > 0 ? [...needs.more, { group: 'Forms', count: moreForms }] : needs.more
+
+  rows.sort((a, b) => a.rank - b.rank || a.at - b.at)
+  // The headline counts the rows "See all" opens; "+ N more" lines say what lies beyond them.
+  const total = rows.length
+  const aimed = ({ at: _at, ...r }: NeedsYouRow & { at?: number }): NeedsYouRow =>
+    // A waiting message with no message of its own (a crew problem, a bell) has nothing to ring.
+    !r.action || (r.key.startsWith('waiting:') && !aims.has(r.key)) ? r : { ...r, action: { ...r.action, href: aimRow(r.key, r.action.href, aims.get(r.key)) } }
+  return { rows: rows.map(aimed), upcoming: upcoming.map(aimed), more, total, partial: needs.items.some((i) => i.kind === 'failed'), hiddenOldAppointments: input.health?.hiddenOldAppointments ?? 0 }
+}
+
+/**
+ * Today on a computer: does "Team right now" go under the Needs you list (left) or under the schedule (right)? Whichever leaves
+ * the two columns ending closer together, from rough heights (px). Pure.
+ */
+export function todayTeamBeside(args: { rows: number; upcoming: number; scheduleRows: number; ranges: boolean }): boolean {
+  const list = args.rows === 0 ? 150 + Math.min(args.upcoming, 3) * 70 : 110 + Math.min(args.rows, 5) * 80 + (args.rows > 5 ? 60 : 0)
+  const schedule = (args.ranges ? 280 : 90) + Math.max(args.scheduleRows, 1) * 64
+  // Within 80px they end close enough together: the team goes under the list.
+  return list <= schedule + 80
+}
