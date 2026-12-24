@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useRef, useState } from 'react'
 
+import { buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { toast } from '@/components/ui/toast'
 import { CHECKUP_OVERLAP_FLAG, windowLabel } from '@/lib/checkup-booking'
@@ -33,7 +34,7 @@ const BTN = 'inline-flex h-11 items-center rounded-ui border border-gray-300 bg-
  * Schedule / Reschedule / Cancel a checkup visit, with its calendar state. One component for /ops/checkups and the Customer File
  * card; both go through PATCH /api/ops/checkups/[id], which calls the one writer (lib/checkups.ts scheduleCheckup).
  */
-export default function CheckupBooking({ c, people, today, tzLabel }: { c: BookingCheckup; people: BookingPerson[]; today: string; tzLabel: string }) {
+export default function CheckupBooking({ c, people, today, tzLabel, inline = false }: { c: BookingCheckup; people: BookingPerson[]; today: string; tzLabel: string; /** Buttons only, joining the caller's row: its row already says when the visit is and whether it is on the calendar. */ inline?: boolean }) {
   const router = useRouter()
   const busyRef = useRef(false) // set on the tap itself: state arrives too late to stop a double tap
   const [busy, setBusy] = useState(false)
@@ -49,6 +50,7 @@ export default function CheckupBooking({ c, people, today, tzLabel }: { c: Booki
 
   if (c.kind !== 'inspection' || (c.status !== 'due' && c.status !== 'booked')) return null
   const booked = c.status === 'booked'
+  const btn = inline ? buttonVariants({ variant: 'secondary' }) : BTN
   const person = c.bookedUserName ?? c.assigneeName
 
   const run = async (payload: Record<string, unknown>, done: string) => {
@@ -66,8 +68,8 @@ export default function CheckupBooking({ c, people, today, tzLabel }: { c: Booki
   }
 
   return (
-    <div className="flex flex-col gap-2" data-testid="checkup-booking">
-      {booked && (
+    <div className={inline ? 'contents' : 'flex flex-col gap-2'} data-testid="checkup-booking">
+      {booked && !inline && (
         <div className="text-ui-sm text-[#2c2c2a]">
           <p className="font-semibold">
             {formatDateWeekday(c.booked_for)}
@@ -85,23 +87,23 @@ export default function CheckupBooking({ c, people, today, tzLabel }: { c: Booki
           )}
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className={inline ? 'contents' : 'flex flex-wrap gap-2'}>
         {!booked && (
-          <button type="button" disabled={busy} onClick={() => setSheet('book')} className={BTN}>
+          <button type="button" disabled={busy} onClick={() => setSheet('book')} className={btn}>
             Schedule
           </button>
         )}
         {booked && (
           <>
-            <button type="button" disabled={busy} onClick={() => setSheet('book')} className={BTN}>
+            <button type="button" disabled={busy} onClick={() => setSheet('book')} className={btn}>
               Reschedule
             </button>
             {(!c.onCalendar || (!!c.calendar_error && c.calendar_error !== CHECKUP_OVERLAP_FLAG)) && (
-              <button type="button" disabled={busy} onClick={() => run({ action: 'book', date: c.booked_for, startTime: c.booked_start?.slice(0, 5) ?? start, endTime: c.booked_end?.slice(0, 5) ?? end, userId: c.booked_user_id ?? 'company' }, 'Added to the calendar')} className={BTN}>
+              <button type="button" disabled={busy} onClick={() => run({ action: 'book', date: c.booked_for, startTime: c.booked_start?.slice(0, 5) ?? start, endTime: c.booked_end?.slice(0, 5) ?? end, userId: c.booked_user_id ?? 'company' }, 'Added to the calendar')} className={btn}>
                 Add to calendar
               </button>
             )}
-            <button type="button" disabled={busy} onClick={() => setSheet('cancel')} className={BTN}>
+            <button type="button" disabled={busy} onClick={() => setSheet('cancel')} className={btn}>
               Cancel visit
             </button>
           </>

@@ -156,7 +156,8 @@ const ContactActions = forwardRef<ContactActionsHandle, ContactActionsProps>(fun
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
+      {/* 'rest' joins the row it sits in (/ops/checkups' one button row). */}
+      <div className={part === 'rest' ? 'contents' : 'flex flex-wrap items-center gap-2'}>
         {part !== 'rest' && tel && phone && <ActionLink href={tel} label="Call" value={phone} icon={part ? <Phone className="h-[18px] w-[18px]" strokeWidth={1.75} /> : '📞'} color="call" onTap={() => ask('call')} />}
         {part !== 'call' && sms && phone && inAppText && dealId && (
           <button
