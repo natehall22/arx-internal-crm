@@ -242,6 +242,8 @@ import type { QuoteView } from '@/lib/quotes/load'
 import { saveRepStep } from '@/lib/soft-wash-rep-step'
 import InvoiceOnlinePayments from '@/components/billing/InvoiceOnlinePayments'
 import type { PayPageView } from '@/lib/online-payments/public'
+import AppointmentFeedbackPage from '@/app/appointments/feedback/page'
+import CloseFeedbackPage from '@/app/appointments/close-feedback/page'
 import CrewDayList, { type CrewDayVisit } from '@/app/crew/day/[token]/CrewDayList'
 import CustomerMessagesSettings from '@/components/admin/CustomerMessagesSettings'
 import TextingSettings from '@/components/admin/TextingSettings'
@@ -1600,6 +1602,11 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <CrewDayList token="harness-token-harness-token-harness-2" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} clock={HARNESS_CLOCK_STATE as unknown as ClockState} />
     case 'crew-day-clocked-in':
       return <CrewDayList token="harness-token-harness-token-harness-3" crewName="Green Team" companyName="Precision Maintenance" today="2026-11-10" visits={HARNESS_CREW_DAY as CrewDayVisit[]} clock={HARNESS_CLOCK_STATE_IN as unknown as ClockState} />
+    case 'visit-feedback':
+      // The two visit feedback forms (ids from the query; APIs mocked by the caller).
+      return <AppointmentFeedbackPage />
+    case 'close-feedback':
+      return <CloseFeedbackPage />
     case 'my-day-clock':
       // Today / My day: the day clock card on its own, as Today places it (mocked /api/time/clock).
       return <div className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4"><MyDayClock /></div>

@@ -651,7 +651,7 @@ const SCREENS: Screen[] = [
       expiresAt: '2026-11-20T12:00:00Z', reminderCount: 1, remindersOn: true, customerEmail: 'pat@example.test', extendDays: 7,
     }))) },
     states: [{ name: 'void-open', run: async (p) => { await p.getByRole('button', { name: 'Void' }).click(); await p.waitForSelector('text=Why are you voiding this?') } }] },
-  { name: 'crew-photo-capture', path: '/dev-harness/crew-capture', ready: 'text=Front of house' },
+  { name: 'crew-photo-capture', path: '/dev-harness/crew-capture', ready: 'text=Front of house', states: [{ name: 'count', run: async (p) => { await p.getByTestId('photo-count').waitFor() } }] },
   { name: 'payroll-attribution', path: '/dev-harness/payroll-attribution', ready: 'text=Payroll attribution' },
   { name: 'ops-dashboard', path: '/dev-harness/ops-dashboard', ready: 'text=Operations Dashboard',
     states: [{ name: 'pipeline-tiles', run: async (p) => {
@@ -1285,6 +1285,34 @@ const SCREENS: Screen[] = [
       { name: 'overdue-only', run: async (p) => { await openFilters(p); await p.getByLabel('Status').locator('visible=true').first().selectOption('overdue'); await p.waitForSelector('span:visible:has-text("10 days late")') } },
       { name: 'open-invoice', run: async (p) => { await p.locator('a[data-row-link]:visible').first().click(); await p.locator('div.fixed.inset-0').getByRole('button', { name: 'Close', exact: true }).first().waitFor() } },
     ] },
+  // Visit feedback: one question per screen with "1 of 2"; a double tap on Next must not send; opened with nothing it goes to the list.
+  { name: 'visit-feedback', path: '/dev-harness/visit-feedback?id=a1', ready: 'text=What happened?',
+    mock: async (p) => {
+      await p.route('**/api/appointments/a1', (route) => route.fulfill(json({ appointment: { id: 'a1', scheduled_for: '2026-11-10T15:00:00Z', duration_minutes: 60, address_text: '412 Oak Ridge Road, Concord NC 28025', status: 'scheduled', leads: { homeowner_name: 'Dana Whitfield', phone: '7045550123' } } })))
+    },
+    states: [
+      { name: 'two-steps', run: async (p) => {
+        let sent = 0
+        await p.route('**/api/inspections/status', (route) => { sent++; return route.fulfill(json({ ok: true })) })
+        await p.getByRole('button', { name: /^Said No/ }).click()
+        await p.getByRole('button', { name: 'Next' }).dblclick()
+        await p.waitForSelector('[data-testid=feedback-step] >> text=2 of 2')
+        if (sent !== 0) throw new Error('a double tap on Next must not send the feedback')
+        await p.waitForTimeout(700)
+        await p.getByRole('button', { name: 'Submit feedback' }).click()
+        await p.waitForSelector('text=Feedback Submitted!')
+        if ((sent as number) !== 1) throw new Error(`sent once, got ${sent}`)
+      } },
+      { name: 'no-id', run: async (p) => {
+        await p.route((u) => u.pathname === '/appointments', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><p>list</p>' }))
+        await p.goto('/dev-harness/visit-feedback')
+        await p.waitForURL((u) => u.pathname === '/appointments')
+      } },
+    ] },
+  { name: 'close-feedback', path: '/dev-harness/close-feedback?opportunity_id=o1&scheduled_appointment_id=a1', ready: 'text=What happened?',
+    mock: async (p) => {
+      await p.route('**/api/close-appointments/context*', (route) => route.fulfill(json({ mode: 'legacy_scheduled', opportunity: { customer_name: 'Dana Whitfield', address_text: '412 Oak Ridge Road, Concord NC 28025' }, closer_name: 'Sam Closer', scheduled_appointment: { scheduled_for: '2026-11-10T15:00:00Z' } })))
+    } },
   { name: 'crew-day', path: '/dev-harness/crew-day', ready: 'text=Gate code 4421. Dog in back yard.',
     mock: async (p) => {
       await p.route('**/api/crew/day/*/status', (route) => route.fulfill(json({ active: true })))

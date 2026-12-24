@@ -22,6 +22,8 @@ import {
   isRescheduledOutcomeId,
 } from '@/lib/insurance-call-booking'
 import PhoneLink from '@/components/PhoneLink'
+import { PageHeader } from '@/components/ui/page-header'
+import FeedbackSteps, { choiceClass, feedbackField, type FeedbackStep } from '@/components/inspection/FeedbackSteps'
 import { todayYmd } from '@/lib/timezone'
 
 interface Appointment {
@@ -102,8 +104,8 @@ export default function AppointmentFeedbackPage() {
     } else if (leadId) {
       loadLead()
     } else {
-      setLoading(false)
-      setError('No appointment or lead ID provided')
+      // Opened with nothing to give feedback on: the list of visits, not an error.
+      router.replace('/appointments')
     }
   }, [appointmentId, leadId])
 
@@ -408,6 +410,9 @@ export default function AppointmentFeedbackPage() {
     )
   }
 
+  // No id at all: already on the way to the list.
+  if (!appointmentId && !leadId) return null
+
   if (!appointment && !lead) {
     return (
       <div className="min-h-screen bg-gray-50">
@@ -462,303 +467,128 @@ export default function AppointmentFeedbackPage() {
     )
   }
 
+  const when = appointmentDate ?? inspectionDate
+  const steps: FeedbackStep[] = [
+    {
+      key: 'outcome',
+      title: 'What happened?',
+      ready: !!outcome,
+      body: (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {visibleOutcomeRows(outcomeRows, insuranceOn).map((opt) => (
+            <button key={opt.id} type="button" aria-pressed={outcome === opt.id} onClick={() => handleOutcomeChange(opt.id)} className={choiceClass(outcome === opt.id)}>
+              <span aria-hidden className={`h-4 w-4 shrink-0 rounded-full ${opt.color?.startsWith('#') ? '' : opt.color || 'bg-gray-500'}`} style={opt.color?.startsWith('#') ? { backgroundColor: opt.color } : undefined} />
+              <span className="min-w-0 break-words">
+                {opt.label}
+                {opt.description ? <span className="block text-base font-normal">{opt.description}</span> : null}
+              </span>
+            </button>
+          ))}
+        </div>
+      ),
+    },
+  ]
+  if (showReschedule) {
+    steps.push({
+      key: 'reschedule',
+      title: 'New date and time',
+      ready: !!rescheduleDate && !!rescheduleTime,
+      body: (
+        <div className="flex flex-col gap-3">
+          <label className="block text-base font-semibold text-ink">Date<input type="date" value={rescheduleDate} onChange={(e) => setRescheduleDate(e.target.value)} min={todayYmd(timeZone)} className={`${feedbackField} mt-1`} /></label>
+          <label className="block text-base font-semibold text-ink">Time<input type="time" value={rescheduleTime} onChange={(e) => setRescheduleTime(e.target.value)} className={`${feedbackField} mt-1`} /></label>
+        </div>
+      ),
+    })
+  }
+  if (isInsuranceFollowUpOutcomeId(outcome)) {
+    steps.push({
+      key: 'call',
+      title: 'When is the insurance call?',
+      ready: !!insuranceCallDate && !!insuranceCallTime,
+      body: (
+        <div className="flex flex-col gap-3">
+          <p className="text-base text-ink">Book it with the customer now.</p>
+          <label className="block text-base font-semibold text-ink">Call date<input type="date" value={insuranceCallDate} onChange={(e) => setInsuranceCallDate(e.target.value)} min={getEasternTodayIso()} className={`${feedbackField} mt-1`} /></label>
+          <label className="block text-base font-semibold text-ink">Call time (ET)<input type="time" value={insuranceCallTime} onChange={(e) => setInsuranceCallTime(e.target.value)} className={`${feedbackField} mt-1`} /></label>
+        </div>
+      ),
+    })
+    steps.push({
+      key: 'claim',
+      title: 'Claim filed?',
+      ready: !!claimFiled,
+      body: (
+        <div className="flex flex-col gap-3">
+          {[
+            { value: 'yes', label: 'Yes' },
+            { value: 'no', label: 'No' },
+            { value: 'customer_filing', label: 'Customer filing' },
+          ].map((opt) => (
+            <button key={opt.value} type="button" aria-pressed={claimFiled === opt.value} onClick={() => setClaimFiled(opt.value)} className={choiceClass(claimFiled === opt.value)}>
+              {opt.label}
+            </button>
+          ))}
+          <label className="block text-base font-semibold text-ink">Insurance company<input type="text" value={insuranceCarrier} onChange={(e) => setInsuranceCarrier(e.target.value)} className={`${feedbackField} mt-1`} /></label>
+          <label className="block text-base font-semibold text-ink">Claim #<input type="text" value={claimNumber} onChange={(e) => setClaimNumber(e.target.value)} className={`${feedbackField} mt-1`} /></label>
+          <label className="block text-base font-semibold text-ink">Adjuster meeting (if known, ET)<input type="datetime-local" value={adjusterMeeting} onChange={(e) => setAdjusterMeeting(e.target.value)} className={`${feedbackField} mt-1`} /></label>
+        </div>
+      ),
+    })
+  }
+  if (outcome && !isInsuranceFollowUpOutcomeId(outcome) && !isRescheduledOutcomeId(outcome) && selectedOutcomeRow?.inside_sales_handoff_enabled === true) {
+    steps.push({
+      key: 'call-center',
+      title: 'For the call center',
+      ready: true,
+      body: (
+        <div className="flex flex-col gap-3">
+          <label className="block text-base font-semibold text-ink">
+            Best time to call
+            <select value={bestCallWindow} onChange={(e) => setBestCallWindow(e.target.value)} className={`${feedbackField} mt-1`}>
+              <option value="">—</option>
+              <option value="morning">Morning</option>
+              <option value="afternoon">Afternoon</option>
+              <option value="evening">Evening</option>
+              <option value="anytime">Anytime</option>
+            </select>
+          </label>
+          <label className="block text-base font-semibold text-ink">Ask for<input type="text" value={decisionMaker} onChange={(e) => setDecisionMaker(e.target.value)} className={`${feedbackField} mt-1`} /></label>
+          <label className="block text-base font-semibold text-ink">What you told the customer<input type="text" value={contextLine} onChange={(e) => setContextLine(e.target.value)} maxLength={200} className={`${feedbackField} mt-1`} /></label>
+        </div>
+      ),
+    })
+  }
+  steps.push({
+    key: 'notes',
+    title: 'Any notes?',
+    ready: !!outcome,
+    body: (
+      <div className="flex flex-col gap-3">
+        {showMovingToCloseNote && <p className="text-base text-ink">Next you add photos and notes for the closer, and can book the close.</p>}
+        <label className="block text-base font-semibold text-ink">
+          Notes (optional)
+          <textarea value={feedbackNotes} onChange={(e) => setFeedbackNotes(e.target.value)} rows={4} className={`${feedbackField} mt-1 resize-none py-3 leading-normal`} />
+        </label>
+      </div>
+    ),
+  })
+
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-surface-subtle">
       <Nav />
-      <div className="max-w-2xl mx-auto px-4 py-8 pb-[calc(4rem+var(--safe-area-inset-bottom))]">
-        <div className="mb-6">
-          <BackLink href={backLink} label={leadId ? 'Lead' : 'Dashboard'} />
+      <div className="mx-auto max-w-2xl px-4 pb-[calc(5rem+var(--safe-area-inset-bottom))] pt-4">
+        <BackLink href={backLink} label={leadId ? 'Lead' : 'Dashboard'} />
+        <PageHeader title={appointment ? 'Visit feedback' : 'Inspection result'} />
+        {/* Who this is about, on every step. */}
+        <div className="mb-3 text-ui-base text-ink">
+          <p className="break-words font-semibold">{appointment?.leads?.homeowner_name || lead?.homeowner_name || 'Customer'}</p>
+          {appointment?.address_text || lead?.address_text ? <p className="break-words">{appointment?.address_text || lead?.address_text}</p> : null}
+          {when ? <p>{`${when.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' })} at ${when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'America/New_York' })}`}</p> : null}
+          {appointment?.setter?.full_name ? <p>Set by {appointment.setter.full_name}</p> : null}
+          {appointment?.leads?.phone || lead?.phone ? <p><PhoneLink value={appointment?.leads?.phone || lead?.phone} /></p> : null}
         </div>
-
-        <div className="bg-white rounded-xl shadow-sm border p-6 mb-6">
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">
-            {appointment ? 'Appointment Feedback' : 'Inspection Status Update'}
-          </h1>
-          <p className="text-gray-700">
-            {appointment ? 'Please provide feedback for this appointment' : 'Update the inspection outcome for this lead'}
-          </p>
-        </div>
-
-        {/* Details Section */}
-        <div className="bg-white rounded-xl shadow-sm border p-6 mb-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">
-            {appointment ? 'Appointment Details' : 'Lead Details'}
-          </h2>
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              <p className="text-gray-700">Customer</p>
-              <p className="font-medium text-gray-900">
-                {appointment?.leads?.homeowner_name || lead?.homeowner_name || 'N/A'}
-              </p>
-            </div>
-            <div>
-              <p className="text-gray-700">Phone</p>
-              <p className="font-medium text-gray-900">
-                <PhoneLink value={appointment?.leads?.phone || lead?.phone} empty="N/A" />
-              </p>
-            </div>
-            {(appointmentDate || inspectionDate) && (
-              <div>
-                <p className="text-gray-700">
-                  {appointment ? 'Date & Time' : 'Inspection Scheduled'}
-                </p>
-                <p className="font-medium text-gray-900">
-                  {appointmentDate 
-                    ? `${appointmentDate.toLocaleDateString('en-US', { timeZone: 'America/New_York' })} at ${appointmentDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'America/New_York' })}`
-                    : inspectionDate
-                    ? `${inspectionDate.toLocaleDateString('en-US', { timeZone: 'America/New_York' })} at ${inspectionDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'America/New_York' })}`
-                    : 'N/A'
-                  }
-                </p>
-              </div>
-            )}
-            <div>
-              <p className="text-gray-700">Address</p>
-              <p className="font-medium text-gray-900">
-                {appointment?.address_text || lead?.address_text || 'N/A'}
-              </p>
-            </div>
-            {appointment?.setter?.full_name && (
-              <div>
-                <p className="text-gray-700">Set By</p>
-                <p className="font-medium text-gray-900">{appointment.setter.full_name}</p>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {error && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-6">
-            <p className="text-red-700 text-sm">{error}</p>
-          </div>
-        )}
-
-        {/* Feedback Form */}
-        <div className="bg-white rounded-xl shadow-sm border p-6 mb-6" data-fix={appointmentId ? `outcome:${appointmentId}` : undefined}>
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">What was the outcome?</h2>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
-            {visibleOutcomeRows(outcomeRows, insuranceOn).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => handleOutcomeChange(opt.id)}
-                className={`p-4 rounded-lg border-2 text-left transition-all min-h-[88px] overflow-hidden ${
-                  outcome === opt.id
-                    ? 'border-brand-600 bg-brand-50'
-                    : 'border-gray-200 hover:border-gray-300'
-                }`}
-              >
-                <div className="flex items-start gap-3">
-                  <div
-                    className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-lg font-bold ${
-                      opt.color?.startsWith('#') ? 'text-white' : opt.color || 'bg-gray-500 text-white'
-                    }`}
-                    style={opt.color?.startsWith('#') ? { backgroundColor: opt.color } : undefined}
-                  >
-                    {opt.icon}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-gray-900 break-words">{opt.label}</p>
-                    <p className="text-xs text-gray-700 mt-0.5 break-words">{opt.description}</p>
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
-
-          {/* Reschedule Date/Time */}
-          {showReschedule && (
-            <div className="mb-6 p-4 bg-amber-50 rounded-lg border border-amber-200">
-              <h3 className="font-medium text-amber-800 mb-3">Select New Inspection Date & Time</h3>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Date</label>
-                  <input
-                    type="date"
-                    value={rescheduleDate}
-                    onChange={(e) => setRescheduleDate(e.target.value)}
-                    min={todayYmd(timeZone)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-amber-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Time</label>
-                  <input
-                    type="time"
-                    value={rescheduleTime}
-                    onChange={(e) => setRescheduleTime(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-amber-500"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {isInsuranceFollowUpOutcomeId(outcome) && (
-            <div className="mb-6 p-4 bg-purple-50 rounded-lg border border-purple-200 space-y-4">
-              <h3 className="font-medium text-purple-900">Insurance call (book it with the customer now)</h3>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Call date</label>
-                  <input
-                    type="date"
-                    value={insuranceCallDate}
-                    onChange={(e) => setInsuranceCallDate(e.target.value)}
-                    min={getEasternTodayIso()}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-base"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Call time (ET)</label>
-                  <input
-                    type="time"
-                    value={insuranceCallTime}
-                    onChange={(e) => setInsuranceCallTime(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-base"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Claim filed?</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { value: 'yes', label: 'Yes' },
-                    { value: 'no', label: 'No' },
-                    { value: 'customer_filing', label: 'Customer filing' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setClaimFiled(opt.value)}
-                      className={`px-3 py-2 rounded-lg border text-sm font-medium ${
-                        claimFiled === opt.value
-                          ? 'border-purple-500 bg-purple-100 text-purple-900'
-                          : 'border-gray-300 bg-white text-gray-700'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Insurance company</label>
-                  <input
-                    type="text"
-                    value={insuranceCarrier}
-                    onChange={(e) => setInsuranceCarrier(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-base"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Claim #</label>
-                  <input
-                    type="text"
-                    value={claimNumber}
-                    onChange={(e) => setClaimNumber(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-base"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Adjuster meeting (if known, ET)
-                </label>
-                <input
-                  type="datetime-local"
-                  value={adjusterMeeting}
-                  onChange={(e) => setAdjusterMeeting(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-base"
-                />
-              </div>
-            </div>
-          )}
-
-          {outcome &&
-            !isInsuranceFollowUpOutcomeId(outcome) &&
-            !isRescheduledOutcomeId(outcome) &&
-            selectedOutcomeRow?.inside_sales_handoff_enabled === true && (
-              <div className="mb-6 p-4 bg-cyan-50 rounded-lg border border-cyan-200 space-y-4">
-                <h3 className="font-medium text-cyan-900">For the call center</h3>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Best time to call</label>
-                    <select
-                      value={bestCallWindow}
-                      onChange={(e) => setBestCallWindow(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-base bg-white"
-                    >
-                      <option value="">—</option>
-                      <option value="morning">Morning</option>
-                      <option value="afternoon">Afternoon</option>
-                      <option value="evening">Evening</option>
-                      <option value="anytime">Anytime</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Ask for</label>
-                    <input
-                      type="text"
-                      value={decisionMaker}
-                      onChange={(e) => setDecisionMaker(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-base"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">What you told the customer</label>
-                  <input
-                    type="text"
-                    value={contextLine}
-                    onChange={(e) => setContextLine(e.target.value)}
-                    maxLength={200}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-base"
-                  />
-                </div>
-              </div>
-            )}
-
-          {showMovingToCloseNote && (
-            <div className="mb-6 p-4 bg-emerald-50 rounded-lg border border-emerald-200 text-sm text-emerald-900">
-              After you submit, you&apos;ll complete the <strong>close visit debrief</strong>: photos, briefing
-              fields for the closer, optional close scheduling, then final submit (with optional email to the
-              closer).
-            </div>
-          )}
-
-          {/* Notes */}
-          <div className="mb-6">
-            <label className="block text-sm font-medium text-gray-700 mb-2">Notes (optional)</label>
-            <textarea
-              value={feedbackNotes}
-              onChange={(e) => setFeedbackNotes(e.target.value)}
-              rows={4}
-              placeholder="Add any additional notes about this appointment..."
-              className="w-full box-border px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 resize-none text-base leading-normal"
-            />
-          </div>
-
-          {/* Submit Button */}
-          <button
-            onClick={handleSubmit}
-            disabled={!outcome || submitting}
-            className="w-full min-h-[48px] py-3 bg-brand-700 text-white font-semibold rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-          >
-            {submitting ? (
-              <>
-                <svg className="animate-spin h-5 w-5" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                </svg>
-                Submitting...
-              </>
-            ) : (
-              'Submit Feedback'
-            )}
-          </button>
-        </div>
+        <FeedbackSteps steps={steps} error={error} submitting={submitting} onSubmit={() => void handleSubmit()} fix={appointmentId ? `outcome:${appointmentId}` : undefined} />
       </div>
     </div>
   )

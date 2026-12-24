@@ -228,7 +228,7 @@ export function DayClockCard({
 
       {late ? (
         <p role="status" className="rounded-ui bg-[#fff4cc] px-3 py-2 text-base font-semibold">
-          {`Still on the clock since ${clockTime(earliest!, tz)}. Done? Tap End day.`}
+          {`Still on the clock since ${clockTime(earliest!, tz)}. Done for the day? Tap End day.`}
         </p>
       ) : null}
 
