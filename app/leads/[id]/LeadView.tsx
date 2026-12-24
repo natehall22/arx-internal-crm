@@ -770,8 +770,8 @@ export default async function LeadView({
   } else if (hasActiveInspectionSlot) {
     nextText = bookedFor ? `${stepName} is booked for ${formatEasternDateTime(bookedFor)}.` : `${stepName} is booked.`
   } else if (missingInspectionBasics.length > 0 && canScheduleInspection) {
-    nextText = `Add the ${missingInspectionBasics.join(', ')} to book the ${stepWord}.`
-    next = <a href="#edit-contact" className={buttonVariants({ className: 'w-full sm:w-auto' })}>{`Add ${missingInspectionBasics.join(', ')}`}</a>
+    nextText = `Add the ${missingInspectionBasics.join(' and ')} to book the ${stepWord}.`
+    next = <a href="#edit-contact" className={buttonVariants({ className: 'w-full sm:w-auto' })}>{`Add ${missingInspectionBasics.join(' and ')}`}</a>
   } else {
     nextText = hasUpdates ? `${stepName} is logged.` : `No ${stepWord} booked yet.`
     next = (

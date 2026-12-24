@@ -127,7 +127,9 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
         type="button"
         onClick={() => void start(null)}
         disabled={creating}
-        className="inline-flex min-h-tap items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed text-sm font-medium"
+        className={inline
+          ? buttonVariants({ variant: 'secondary', className: 'min-h-tap' }) // beside a record's address: never a second solid button
+          : 'inline-flex min-h-tap items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed text-sm font-medium'}
       >
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />

@@ -34,8 +34,9 @@ export default function RecordHeader({
     <div className="mx-auto max-w-7xl px-4 pt-3 sm:pt-4">
       {back ? <BackLink href={back.href} label={back.label} /> : null}
       <Card className="flex flex-col gap-3 p-4 sm:p-5" data-testid="record-header">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-6" data-fix={dataFix}>
-          <div className="min-w-0 flex-1">
+        {/* Phone order: who and where, then Call / Text / Email, then the small lines. From lg the buttons sit top right. */}
+        <div className="grid grid-cols-1 gap-x-6 gap-y-2 lg:grid-cols-[minmax(0,1fr)_auto]" data-fix={dataFix}>
+          <div className="min-w-0">
             {badges ? <div className="mb-1 flex flex-wrap items-center gap-2">{badges}</div> : null}
             <h1 className="look-h1 break-words text-ui-title text-ink">{name}</h1>
             {address ? (
@@ -44,9 +45,9 @@ export default function RecordHeader({
                 <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
               </a>
             ) : null}
-            {meta}
           </div>
-          {actions ? <div className="shrink-0 lg:max-w-[50%]">{actions}</div> : null}
+          {actions ? <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:justify-self-end">{actions}</div> : null}
+          {meta ? <div className="min-w-0 lg:col-start-1">{meta}</div> : null}
         </div>
         {children}
       </Card>

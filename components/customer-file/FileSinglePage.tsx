@@ -16,13 +16,13 @@ import type { FileContext } from '@/lib/customer-file/load'
 import { loadFile } from '@/lib/customer-file/load'
 import { currentStageSection, parseOpenParam, resolveOpen, savedSections, sectionTabs, type SectionTab } from '@/lib/customer-file/sections'
 import { proposalCountLabel } from '@/lib/customer-file/stage'
-import { formatDateShort, formatMoney } from '@/lib/format'
+import { formatDateShort, formatMoney, formatPhone } from '@/lib/format'
 
 /** What a closed section shows on its one line (from the file context only: opening is what loads the rest). */
 function summaryFor(ctx: FileContext, t: SectionTab): string {
   switch (t) {
     case 'overview':
-      return [ctx.customer.phone, ctx.deal.address_text || ctx.customer.address_text].filter(Boolean).join(' · ')
+      return [ctx.customer.phone ? formatPhone(ctx.customer.phone) : null, ctx.deal.address_text || ctx.customer.address_text].filter(Boolean).join(' · ')
     case 'sales':
       return [ctx.proposalCount > 0 ? `${ctx.proposalWord}s ${proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount)}` : `No ${ctx.proposalWord.toLowerCase()}s yet`, ctx.signedContract ? 'Signed' : 'Not signed'].join(' · ')
     case 'job':
