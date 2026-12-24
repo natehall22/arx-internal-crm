@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { loadSchedule } from '@/lib/schedule-load'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }), usePathname: () => '/dashboard', useSearchParams: () => new URLSearchParams() }))
@@ -34,6 +35,8 @@ const lawnList = () => resolveDashboard({}, lawn.dashboard.cards)
 
 describe('catalog: every card reads from an existing source', () => {
   const LOADERS: Record<string, unknown> = { unpaidInvoices: billing.loadUnpaidInvoices, visits: plansDb.loadVisits, servicePlans: plansDb.loadServicePlans, timeWeek: timeDb.loadTimeWeek,
+    // Weather and work has no server numbers: the card calls the Week schedule's own reader.
+    weather: loadSchedule,
     // the role loaders (lib/dashboard-role-loaders.ts): one switch, each name a branch of loadRoleCard
     ...Object.fromEntries(['revenuePerCrewHour', 'contractedRecurring', 'cancellations', 'jobHours', 'projects', 'office', 'sales', 'crewDay', 'billing', 'renewals', 'goals', 'needsYou', 'jobsBoard', 'deals', 'profit', 'performance', 'pulse'].map((n) => [n, loadRoleCard])) }
 

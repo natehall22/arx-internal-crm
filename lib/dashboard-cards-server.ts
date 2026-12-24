@@ -529,6 +529,9 @@ export async function loadDashboardCardData(
       // limited to some work categories, or a closer, gets none (that API is denied to them, like every company-wide card).
       if (src.kind === 'widget') return !seesEveryRecord(recordScopeOf(profile)) ? null : { kind: 'widget', key: card.key, label: card.label, widget: src.widget }
       if (src.kind !== 'loader') return null
+      // Weather and work: no numbers here. The card loads itself, and its routes apply the schedule permission and the viewer's scope.
+      // Someone without the job board gets no card at all (never an empty grid cell).
+      if (src.loader === 'weather') return (await resolveOpsAccess(admin, profile.id, profile as never).then((a) => a.canJobBoard, () => false)) ? { kind: 'weather', key: card.key, label: card.label, group: card.group } : null
       if (ROLE_LOADERS.has(src.loader)) return await loadRoleCard(roleCtx, card, goal)
       // The loaders below read the whole company: a closer, or a person limited to some work categories, gets none of
       // them (limits: the same rule as loadRoleCard). Only a crew's own visits stay, and those are already cut to their crews (`visits`).

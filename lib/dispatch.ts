@@ -128,6 +128,8 @@ export type DayVisitRow = {
   step: string
   status: string
   scheduledDate: string
+  /** The visit's trade slug (weather warnings). */
+  trade?: string
   customerName: string | null
   address: string | null
   subId: string | null

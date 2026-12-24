@@ -130,6 +130,7 @@ export const TEAM_STATUS_KEY = 'teamStatus'
 /** A catalog card that can stand on Today: ONE number (a number tile, a table's first column added up, a list's count) or a panel. */
 export function isTodayCard(c: DashboardCard): boolean {
   // A panel (Financial performance, Operations pulse) is Today-only and drawn whole.
+  if (c.dashboardOnly) return false
   if (c.todayPanel) return isDrawableCard(c)
   if (!isDashboardCard(c) || isClassicCard(c) || c.source.kind === 'widget') return false
   // The monthly goal is a ring with two measures, not one number.
