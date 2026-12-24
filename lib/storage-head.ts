@@ -6,11 +6,14 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { SNIFF_BYTES, sniffFileType, uploadContentAllowed, type UploadKind } from '@/lib/file-sniff'
 
+const READ_TIMEOUT_MS = 10_000
+
 export async function readStorageHead(admin: SupabaseClient, bucket: string, path: string, bytes: number): Promise<Uint8Array | null> {
   try {
     const { data, error } = await admin.storage.from(bucket).createSignedUrl(path, 60)
     if (error || !data?.signedUrl) return null
-    const res = await fetch(data.signedUrl, { headers: { Range: `bytes=0-${bytes - 1}` }, cache: 'no-store' })
+    // The signal is a time limit AND keeps Next from sharing (splitting) the response between callers.
+    const res = await fetch(data.signedUrl, { headers: { Range: `bytes=0-${bytes - 1}` }, cache: 'no-store', signal: AbortSignal.timeout(READ_TIMEOUT_MS) })
     if (!res.ok) return null
     // Read only what is needed, even if the store ignored the range, then drop the rest of the stream.
     const reader = res.body?.getReader()
@@ -24,7 +27,9 @@ export async function readStorageHead(admin: SupabaseClient, bucket: string, pat
       out.set(value.subarray(0, take), got)
       got += take
     }
-    await reader.cancel().catch(() => undefined)
+    // Never awaited: Next splits a response in two, and cancelling one half waits for the other half forever (every job
+    // upload hung on "Uploading..." from 2026-12-22 to 2026-12-24).
+    void reader.cancel().catch(() => undefined)
     return out.subarray(0, got)
   } catch {
     return null
