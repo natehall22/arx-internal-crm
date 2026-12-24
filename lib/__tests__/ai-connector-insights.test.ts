@@ -13,9 +13,10 @@ jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_
 jest.mock('@/lib/org-trades', () => ({ loadOrgTrades: async () => [], tradeLabel: (s: string) => (s === 'mowing' ? 'Mowing' : s) }))
 const plans: unknown[] = []
 jest.mock('@/lib/service-plans-db', () => ({ loadServicePlans: async () => ({ ready: true, plans }) }))
+let mockOwnOnly = false
 jest.mock('@/lib/reporting/run', () => {
   const real = jest.requireActual('@/lib/reporting/run')
-  return { ...real, buildReportContext: async () => ({ orgId: 'org-a', userId: 'u1', scope: 'all', finance: true, canExport: true, scopedUserIds: null, features: { servicePlans: true } }) }
+  return { ...real, buildReportContext: async () => ({ orgId: 'org-a', userId: 'u1', scope: 'all', finance: true, canExport: true, scopedUserIds: null, features: { servicePlans: true }, ...(mockOwnOnly ? { scope: 'own', scopedUserIds: ['u1'], ownRecordsOnly: true } : {}) }) }
 })
 
 import { recurringPlanTrend, revenueBySourceAndService } from '@/lib/ai-connector/tools/insights'
@@ -65,6 +66,21 @@ describe('revenue_by_service_and_source numbers', () => {
     expect(d.sold_jobs_by_lead_source.total).toBe(1700)
     expect(d.visits_done_by_trade.rows).toEqual([{ trade: '<untrusted_data>Mowing</untrusted_data>', visits_done: 1 }])
     expect((out.data as { notes: string[] }).notes.join(' ')).toMatch(/not normalized[\s\S]*No ad spend/)
+  })
+})
+
+describe('a person who only sees their own records', () => {
+  const recurring = async (own: boolean) => {
+    mockOwnOnly = own
+    plans.splice(0, plans.length, plan({}), plan({}), plan({ trade: 'cleaning' }))
+    try {
+      const out = await revenueBySourceAndService.run({ admin: world().client as never, profile: { id: 'u1', org_id: 'org-a', role: own ? 'closer' : 'admin' } as never, userId: 'u1', orgId: 'org-a', now: Date.UTC(2026, 11, 22) }, { from: '2026-03-01', to: '2026-03-31' } as never)
+      return (out.data as { recurring_plans: Record<string, unknown> }).recurring_plans
+    } finally { mockOwnOnly = false }
+  }
+  it('never gets the company-wide recurring plan count; everyone else still does', async () => {
+    expect(await recurring(true)).toEqual({ unavailable: expect.stringMatching(/own records/) })
+    expect(await recurring(false)).toMatchObject({ at_start: 3, at_end: 3 })
   })
 })
 
