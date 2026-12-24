@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { FILES_OBJECT_BUCKET, isSafeFilesPath } from '@/lib/files/files-object'
 import { FILES_BUCKET } from '@/lib/files/storage'
+import { pathInOrg } from '@/lib/files/storage-path-guard'
 
 /** Where the signing engine keeps what it files on a customer, all under `org/<org>/` in the `files` bucket. */
 const SIGNED_FOLDERS = ['signing/requests/', 'signing/contract/', 'signing/change-order/', 'contracts/', 'change-orders/', 'quotes/'] as const
@@ -9,11 +10,12 @@ const SIGNED_FOLDERS = ['signing/requests/', 'signing/contract/', 'signing/chang
 /**
  * Pure: which bucket holds a stored document or photo of THIS company. Uploads live in `project-files` (`<org>/…`); signed copies and
  * certificates (lib/signing/complete.ts `fileSignedCopies`) live in `files`, only under the folders above of the caller's own
- * company. Any other `org/…` path (another company's, an unsigned upload) and any unsafe path is null: never signed.
+ * company. Any other path (another company's upload or signed copy, an unsigned
+ * upload) and any unsafe path is null: never signed. Staff can edit `storage_path` on their own rows, so the row being theirs proves nothing.
  */
 export function storedDocumentBucket(orgId: string, path: string): string | null {
   if (!orgId || !isSafeFilesPath(path)) return null
-  if (path.split('/')[0].toLowerCase() !== 'org') return FILES_BUCKET
+  if (pathInOrg(path, orgId)) return FILES_BUCKET
   return SIGNED_FOLDERS.some((f) => path.startsWith(`org/${orgId}/${f}`)) ? FILES_OBJECT_BUCKET : null
 }
 

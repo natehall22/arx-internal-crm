@@ -20,8 +20,17 @@ const mockPortalFile = { value: null as { storagePath: string; filename: string 
 jest.mock('@/lib/portal/data', () => ({ findPortalFile: async () => mockPortalFile.value }))
 
 import { GET as download } from '@/app/api/customers/[id]/documents/[documentId]/download/route'
+import { GET as jobDownload } from '@/app/api/ops/jobs/[id]/documents/[documentId]/download/route'
 import { GET as portal } from '@/app/api/portal/files/[kind]/[id]/route'
 import { storedDocumentBucket } from '@/lib/files/stored-document'
+
+const mockJobDoc = { value: null as object | null }
+const mockChain: Record<string, unknown> = { single: async () => ({ data: mockJobDoc.value }) }
+for (const m of ['select', 'eq', 'is']) mockChain[m] = () => mockChain
+jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ profile: { org_id: '11111111-1111-4111-8111-111111111111' } }) }))
+jest.mock('@/lib/category-scope', () => ({ jobHiddenFrom: async () => false }))
+jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ ...mockAdmin, from: () => mockChain }) }))
+const openJobDoc = (path: string) => { mockJobDoc.value = { id: 'd', storage_path: path }; return jobDownload(new Request('http://x'), { params: { id: 'j1', documentId: 'd' } }) }
 
 const open = (path: string) => { mockDoc.value = { id: 'd', storage_path: path }; return download(new Request('http://x'), { params: { id: 'c1', documentId: 'd' } }) }
 beforeEach(() => { asked.length = 0; mockAccess.value = { read: true, documents: true } })
@@ -35,6 +44,8 @@ it('which bucket', () => {
     `org/${ORG}/signing/uploads/a.pdf`, `org/${ORG}/signing/quote/photo.jpg`, `org/${ORG}/logo.png`, `org/${ORG}/contractsx/a.pdf`, `https://x.test/org/${ORG}/contracts/a.pdf`, '',
   ]) expect(storedDocumentBucket(ORG, p)).toBeNull()
   expect(storedDocumentBucket('', 'org//contracts/a.pdf')).toBeNull()
+  // Another company's ordinary upload: staff can edit storage_path on their own rows.
+  for (const p of [`${OTHER}/customers/c/documents/d.pdf`, `${ORG}x/customers/a.pdf`, `${ORG}/`, 'customers/a.pdf']) expect(storedDocumentBucket(ORG, p)).toBeNull()
 })
 
 it('staff: a filed signed copy and an ordinary upload both open, each from its own bucket', async () => {
@@ -46,6 +57,7 @@ it('staff: a filed signed copy and an ordinary upload both open, each from its o
 
 it('staff: another company\'s path is a 404 and storage is never asked; permission is checked first', async () => {
   expect((await open(stored.files[1])).status).toBe(404)
+  expect((await open(`${OTHER}/customers/c1/documents/d2.pdf`)).status).toBe(404)
   mockAccess.value = { read: true, documents: false }
   expect((await open(signed)).status).toBe(404)
   mockAccess.value = null
@@ -58,4 +70,12 @@ it('the customer\'s account page opens both too, never another company\'s', asyn
   expect((await get(signed)).headers.get('location')).toBe(`https://storage.test/files/${signed}`)
   expect((await get(upload)).headers.get('location')).toBe(`https://storage.test/project-files/${upload}`)
   expect((await get(stored.files[1])).status).toBe(404)
+})
+
+it('the job page opens both, never another company\'s', async () => {
+  expect((await openJobDoc(signed)).headers.get('location')).toBe(`https://storage.test/files/${signed}`)
+  expect((await openJobDoc(upload)).headers.get('location')).toBe(`https://storage.test/project-files/${upload}`)
+  asked.length = 0
+  expect((await openJobDoc(`${OTHER}/customers/c1/documents/d2.pdf`)).status).toBe(404)
+  expect(asked).toEqual([])
 })
