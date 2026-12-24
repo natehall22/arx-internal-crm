@@ -14,7 +14,9 @@ import { inWindow, type TickerWindows } from '@/lib/ticker-windows'
 export type PropRow = { status: string; deal_closed?: boolean; sent_at?: string | null; accepted_at?: string | null; total?: number | null }
 
 /** Out with the customer and unanswered: opening it is not an answer. Never on a deal already won or lost (`closedDealIds`). */
-export const isWaiting = (p: { status: string; deal_closed?: boolean }) => (p.status === 'sent' || p.status === 'viewed') && !p.deal_closed
+export const WAITING_QUOTE_STATUSES: readonly string[] = ['sent', 'viewed']
+/** THE waiting rule's status half, shared with the Dashboard and follow-up lists (lib/today.ts listUnsignedProposals). */
+export const isWaiting = (p: { status: string; deal_closed?: boolean }) => WAITING_QUOTE_STATUSES.includes(p.status) && !p.deal_closed
 export const sentSoFar = (p: PropRow, w: Pick<TickerWindows, 'weekStart' | 'soFarEnd'>) => inWindow(p.sent_at, w.weekStart, w.soFarEnd)
 export const acceptedSoFar = (p: PropRow, w: Pick<TickerWindows, 'weekStart' | 'soFarEnd'>) => p.status === 'accepted' && inWindow(p.accepted_at, w.weekStart, w.soFarEnd)
 

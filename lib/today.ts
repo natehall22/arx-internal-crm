@@ -25,6 +25,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { loadVisits } from '@/lib/service-plans-db'
 import { jobCollections } from '@/lib/job-collection-db'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
+import { WAITING_QUOTE_STATUSES } from '@/lib/proposal-tiles'
 import { unpaidTotals } from '@/lib/billing-tiles'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
@@ -154,7 +155,7 @@ export async function listUnsignedProposals(
     .from('proposals')
     .select('id, customer_name, customer_email, proposal_number, total, sent_at, opportunity_id, pdf_generated_at, created_at')
     .eq('org_id', orgId)
-    .eq('status', 'sent')
+    .in('status', [...WAITING_QUOTE_STATUSES])
   if (opts.createdBy) q = q.eq('created_by', opts.createdBy)
   if (opts.ids) q = q.in('id', opts.ids)
   if (opts.opportunityId) q = q.eq('opportunity_id', opts.opportunityId)

@@ -8,6 +8,7 @@ import { NextRequest } from 'next/server'
 
 import { GET } from '@/app/api/proposals/route'
 import { isWaiting } from '@/lib/proposal-tiles'
+import { listUnsignedProposals } from '@/lib/today'
 
 let failFrom: number | null = null
 let pages: Array<{ org: unknown; from: number; columns: string }> = []
@@ -82,4 +83,14 @@ test('a quote on a deal already won or lost is marked, so the list does not coun
 test('unreadable deals are an error, never a wrong count', async () => {
   dealsFail = true
   expect((await get()).status).toBe(500)
+})
+
+test('the Dashboard and follow-up lists count the same statuses as waiting', async () => {
+  const asked: unknown[] = []
+  const chain: any = new Proxy({}, {
+    get: (_t, prop: string) => (prop === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok) : (...a: unknown[]) => { if (prop === 'in' && a[0] === 'status') asked.push(a[1]); return chain }),
+  })
+  await listUnsignedProposals({ from: () => chain } as never, 'org-1')
+  expect(asked).toEqual([['sent', 'viewed']])
+  expect(isWaiting({ status: 'viewed' })).toBe(true)
 })
