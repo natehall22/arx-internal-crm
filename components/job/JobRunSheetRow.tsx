@@ -1,5 +1,6 @@
 'use client'
 
+import { FileText } from 'lucide-react'
 import Link from 'next/link'
 import { useState } from 'react'
 
@@ -49,9 +50,9 @@ export default function JobRunSheetRow({ jobId, canEdit }: { jobId: string; canE
 
   const btn = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50'
   return (
-    <div className="mb-3 rounded-xl border border-amber-300 border-l-4 border-l-amber-500 bg-amber-50 p-3 shadow-sm" data-testid="run-sheet-row">
+    <div className="rounded-card border border-surface-line bg-surface p-3 shadow-card" data-testid="run-sheet-row">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span aria-hidden className="text-lg">📄</span>
+        <FileText aria-hidden="true" className="h-5 w-5 text-ink" strokeWidth={1.75} />
         <div className="min-w-0 flex-1 basis-40">
           <p className="text-sm font-semibold text-[#2c2c2a]">Crew run sheet</p>
           <p className="text-sm text-[#2c2c2a]">For the crew.</p>

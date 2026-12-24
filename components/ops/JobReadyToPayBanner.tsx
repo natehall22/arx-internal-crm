@@ -1,5 +1,6 @@
 'use client'
 
+import { Button } from '@/components/ui/button'
 import type { JobPaymentSummary } from '@/lib/types/job-payments'
 import type { JobStatus } from '@/lib/job-status'
 import { evaluateJobCollection } from '@/lib/job-collection'
@@ -9,20 +10,18 @@ interface JobReadyToPayBannerProps {
   paymentSummary: JobPaymentSummary | null
   saleAmount: number | null
   canViewBilling: boolean
-  onMarkCollected: () => void
   onMarkJobComplete?: () => void
 }
 
 /**
  * Shown when recorded payments cover the contract (fully collected on the job).
- * CTA for payroll closeout + marking the job collected.
+ * One line in the job header; the header's own button marks it collected.
  */
 export default function JobReadyToPayBanner({
   status,
   paymentSummary,
   saleAmount,
   canViewBilling,
-  onMarkCollected,
   onMarkJobComplete,
 }: JobReadyToPayBannerProps) {
   if (!canViewBilling || !paymentSummary) return null
@@ -44,70 +43,19 @@ export default function JobReadyToPayBanner({
   const scrollPayments = () => {
     document.getElementById('payments-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
+  const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 
   return (
-    <div className="rounded-lg border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 p-4 mb-6 shadow-sm">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-start gap-3 min-w-0">
-          <span className="text-2xl leading-none shrink-0" aria-hidden>
-            💵
-          </span>
-          <div>
-            <div className="font-semibold text-emerald-900">Contract paid in full</div>
-            <p className="text-sm text-emerald-900/85 mt-0.5">
-              Recorded {paymentSummary.collected_dollars.toLocaleString('en-US', {
-                style: 'currency',
-                currency: 'USD',
-              })}{' '}
-              of{' '}
-              {paymentSummary.sale_amount_dollars.toLocaleString('en-US', {
-                style: 'currency',
-                currency: 'USD',
-              })}
-              .{' '}
-              {status === 'complete' ? (
-                <>
-                  Mark Collected when ready. Use the <strong className="font-semibold">Payroll</strong> banner
-                  below to send this job to payroll.
-                </>
-              ) : (
-                <>
-                  Mark the job complete when work is done, then mark collected. Use the{' '}
-                  <strong className="font-semibold">Payroll</strong> banner below when you&apos;re ready to send this
-                  job to payroll.
-                </>
-              )}
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={scrollPayments}
-            className="min-h-[44px] px-4 py-2 rounded-lg text-sm font-medium bg-white border border-emerald-300 text-emerald-900 hover:bg-emerald-50"
-          >
-            Payments
-          </button>
-          {status === 'complete' && (
-            <button
-              type="button"
-              onClick={onMarkCollected}
-              className="min-h-[44px] px-4 py-2 rounded-lg text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700"
-            >
-              Mark as collected
-            </button>
-          )}
-          {status !== 'complete' && status !== 'on_hold' && (
-            <button
-              type="button"
-              onClick={() => onMarkJobComplete?.()}
-              className="min-h-[44px] px-4 py-2 rounded-lg text-sm font-medium bg-emerald-700 text-white hover:bg-emerald-800"
-            >
-              Mark job complete
-            </button>
-          )}
-        </div>
-      </div>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-box border border-green-700 bg-surface px-4 py-3" data-testid="job-paid-line">
+      <p className="min-w-0 flex-1 basis-56 text-ui-base text-ink">
+        <span className="font-semibold">Contract paid in full.</span>{' '}
+        <span className="tabular-nums">Recorded {usd(paymentSummary.collected_dollars)} of {usd(paymentSummary.sale_amount_dollars)}.</span>
+      </p>
+      <Button type="button" variant="secondary" onClick={scrollPayments}>Payments</Button>
+      {/* "Mark as collected" is the header's one button. A job not yet in progress has no other way to be marked done. */}
+      {status !== 'complete' && status !== 'in_progress' && status !== 'on_hold' && (
+        <Button type="button" variant="secondary" onClick={() => onMarkJobComplete?.()}>Mark job complete</Button>
+      )}
     </div>
   )
 }

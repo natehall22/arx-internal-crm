@@ -303,7 +303,7 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
  * One fact in a panel's Overview. `empty` = nothing there yet: dashed and quiet. `action` = the way to fill it: the whole tile is
  * the link. Pass `action` only to someone who may do it.
  */
-export function PanelFact({ label, children, empty, action }: { label: string; children?: React.ReactNode; empty?: boolean; action?: { href: string; label: string } }) {
+export function PanelFact({ label, children, empty, action, onSelect }: { label: string; children?: React.ReactNode; empty?: boolean; action?: { href: string; label: string }; /** The tile is a button (opens the part of the page that holds this fact). */ onSelect?: () => void }) {
   const box = 'look-plain panel-tile min-w-0 text-ink'
   const body = (
     <>
@@ -311,6 +311,7 @@ export function PanelFact({ label, children, empty, action }: { label: string; c
       {children ? <div className={`mt-1 break-words ${empty ? 'text-ink-muted' : 'font-medium'}`}>{children}</div> : null}
     </>
   )
+  if (onSelect) return <button type="button" onClick={onSelect} className={`${box} flex min-h-tap flex-col items-start text-left hover:ring-1 hover:ring-accent`}>{body}</button>
   if (!action) return <div className={box}>{body}</div>
   return (
     <Link href={action.href} className={`${box} flex min-h-tap flex-col`}>
