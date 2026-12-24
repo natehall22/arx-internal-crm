@@ -186,17 +186,17 @@ describe('the page rebuilt from the outbox (a reload with no signal shows what w
     expect(applyVisitOverlay({ ...visit, status: 'completed' }, o.visits.v1).status).toBe('completed')
   })
   it('lot items: an add on the phone is a waiting line; once sent it has its id (never twice); change and remove apply', () => {
-    const mine = [{ id: 'l1', description: 'Sod', unit: 'pallet', qty: 2, note: null, fraction: false, canChange: true }]
+    const mine = [{ id: 'l1', description: 'Sod', unit: 'pallet', qty: 2, note: null, canChange: true }]
     const items = [
       { id: 't1', endpoint: `${T}lot-items`, body: { id: 'wo1', itemId: 'i2', qty: 3 }, label: 'Pine straw bale' },
       { id: 't2', endpoint: `${T}lot-items`, body: { id: 'wo1', itemId: 'i2', qty: 1 }, label: 'Pine straw bale', sentAt: 'x', result: { id: 'l1' } },
       { id: 't3', endpoint: `${T}lot-items`, method: 'PATCH', body: { id: 'wo1', lineId: 'l1', qty: 5 } },
       { id: 't4', endpoint: `${T}lot-items`, body: { id: 'wo2', itemId: 'i2', qty: 1 }, label: 'other stop' },
     ]
-    const out = lotLinesOverlay(mine, items, 'wo1', [{ id: 'i2', unit: 'bale', fraction: false }])
+    const out = lotLinesOverlay(mine, items, 'wo1', [{ id: 'i2', unit: 'bale' }])
     expect(out).toEqual([
       { ...mine[0], qty: 5 },
-      { id: 'waiting:t1', description: 'Pine straw bale', unit: 'bale', qty: 3, note: null, fraction: false, canChange: false, waiting: true },
+      { id: 'waiting:t1', description: 'Pine straw bale', unit: 'bale', qty: 3, note: null, canChange: false, waiting: true },
     ])
     expect(lotLinesOverlay(mine, [{ id: 't5', endpoint: `${T}lot-items`, method: 'DELETE', body: { id: 'wo1', lineId: 'l1' } }], 'wo1', [])).toEqual([])
   })

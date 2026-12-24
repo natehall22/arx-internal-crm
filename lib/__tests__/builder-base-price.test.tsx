@@ -21,6 +21,7 @@ jest.mock('@/hooks/useOrgFeatures', () => {
 jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }))
 
 import Builder from '@/app/proposals/builder/page'
+import { resolveContractTotalSquares } from '@/lib/sold-roof-squares'
 
 type Line = { name: string; quantity: number; unit: string; unit_price: number; line_total: number }
 const ARCH = { id: 't1', name: 'Architectural', price_per_square: 400, is_default: true, color: '#111111' }
@@ -40,7 +41,7 @@ const base = {
 let data: Record<string, unknown> = base
 let uuid = 0
 if (!crypto.randomUUID) Object.defineProperty(crypto, 'randomUUID', { value: () => `id-${++uuid}`, configurable: true }) // jsdom has none
-let saves: Array<{ method: string; lineItems: Line[] }> = []
+let saves: Array<{ method: string; lineItems: Line[]; proposal: Record<string, unknown> }> = []
 
 beforeEach(() => {
   search = 'opportunity_id=o1'
@@ -133,6 +134,33 @@ describe('roofing company with roofing types: the chosen type is the one base pr
   })
 })
 
+describe('a base price deleted by hand', () => {
+  it('stays deleted through Back, Continue and the step bar; the item put in its place is the only price', async () => {
+    await open({ roofingTypes: [ARCH, METAL], pricebookItems: [item('c1', 'Custom roof', 'General', 'package', 12000)], measurement: MEASURED })
+    go(); go(); go()
+    tap('Remove Architectural Installation')
+    tap('Add First Item')
+    fireEvent.click(screen.getByText('Custom roof'))
+    fireEvent.change(screen.getByDisplayValue('1'), { target: { value: '1' } })
+    fireEvent.click(screen.getAllByRole('button', { name: /^Add / }).pop()!)
+    back(); go(); back()
+    chipNamed('Customer Info')
+    chipNamed('Review')
+    const lines = await saveDraft()
+    expect(lines.map((l) => [l.name, l.line_total])).toEqual([['Custom roof', 12000]])
+  })
+  it('tapping a type puts it back, once', async () => {
+    await open({ roofingTypes: [ARCH, METAL], measurement: MEASURED })
+    go(); go(); go()
+    tap('Remove Architectural Installation')
+    back()
+    tap(/^Metal/)
+    go(); go()
+    tap(/^Review /)
+    expect(names(await saveDraft())).toEqual(['Metal Installation'])
+  })
+})
+
 describe('gutter-only and no-squares quotes', () => {
   const addGutters = (qty: string) => {
     fireEvent.click(screen.getByText('Seamless Gutters'))
@@ -171,6 +199,72 @@ describe('gutter-only and no-squares quotes', () => {
     go(); go()
     tap(/^Review /)
     expect(names(await saveDraft()).sort()).toEqual(['Architectural Installation', 'Ridge Cap Shingles'])
+  })
+})
+
+describe('"No roof on this quote" is remembered', () => {
+  const ROOF = { ...MEASURED, ridges_lf: 40, hips_lf: 20 }
+  const noSquares = { measured_squares: null, sold_squares: null, sold_waste_percent: null, recommended_order_squares: null }
+  const GUTTER_LINE = { id: 'l1', category: 'Gutters', name: 'Seamless Gutters', unit: 'lf', quantity: 170, unit_price: 10, line_total: 1700, is_adder: true }
+  const reopen = (proposal: Record<string, unknown>, lineItems: unknown[] = [GUTTER_LINE]) => {
+    search = 'proposal_id=p1'
+    return open({
+      opportunity: null, roofingTypes: [ARCH, METAL], adders: [GUTTER], measurement: ROOF,
+      existingProposal: { proposal: { id: 'p1', status: 'draft', title: 'Proposal', customer_name: 'Pat Lee', customer_email: 'pat@example.com', customer_phone: '704-555-0100', customer_address: '1 Main St', total: 1700, ...proposal }, lineItems },
+    })
+  }
+  it('saves no squares (so the contract prefills none) and no roofing title', async () => {
+    await open({ roofingTypes: [ARCH], adders: [GUTTER], measurement: ROOF })
+    go(); go()
+    tap(/^No roof on this quote/)
+    go(); go()
+    tap(/^Review /)
+    await saveDraft()
+    expect(saves[0].proposal).toMatchObject({ ...noSquares, title: 'Proposal' })
+    expect(resolveContractTotalSquares(saves[0].proposal, saves[0].lineItems)).toBeNull()
+  })
+  it('a type tapped afterwards saves the squares and the roofing title again', async () => {
+    await open({ roofingTypes: [ARCH], measurement: ROOF })
+    go(); go()
+    tap(/^No roof on this quote/)
+    tap(/^Architectural/)
+    go(); go()
+    tap(/^Review /)
+    await saveDraft()
+    expect(saves[0].proposal).toMatchObject({ measured_squares: 20, sold_squares: 22, title: 'Roofing Proposal' })
+  })
+  it('reopened: still chosen, and saving again adds no cap lines and no squares', async () => {
+    await reopen(noSquares)
+    back()
+    expect(screen.getByRole('button', { name: /^No roof on this quote/ })).toHaveAttribute('aria-pressed', 'true')
+    go(); go()
+    tap(/^Review /)
+    expect(names(await saveDraft())).toEqual(['Seamless Gutters'])
+    expect(saves[0].proposal).toMatchObject({ ...noSquares, title: 'Proposal' })
+  })
+  it('reopened and changed to a roof: the type is priced with the normal waste', async () => {
+    await reopen(noSquares)
+    back()
+    tap(/^Architectural/)
+    go(); go()
+    tap(/^Review /)
+    const lines = await saveDraft()
+    expect(lines.find((l) => l.name === 'Architectural Installation')?.quantity).toBeCloseTo(22)
+    expect(saves[0].proposal).toMatchObject({ measured_squares: 20, sold_squares: 22 })
+  })
+  it.each([
+    ['an older gutter quote that saved squares', { measured_squares: 18.7, sold_squares: 20.57, sold_waste_percent: 10, recommended_order_squares: 21, title: 'Roofing Proposal' }, [GUTTER_LINE]],
+  ])('%s keeps its squares and title when reopened and saved', async (_n, saved, lines) => {
+    await reopen(saved, lines)
+    tap(/^Continue/)
+    tap(/^Review /)
+    await saveDraft()
+    expect(saves[0].proposal).toMatchObject({ measured_squares: 18.7, sold_squares: 20.57, title: 'Roofing Proposal' })
+  })
+  it('a roof quote saved without squares (sold per square) is not taken for "No roof"', async () => {
+    await reopen(noSquares, [{ id: 'l1', category: 'Roofing', name: 'Shingles', unit: 'square', quantity: 22, unit_price: 400, line_total: 8800, is_adder: false }])
+    back()
+    expect(screen.queryByRole('button', { name: /^No roof/ })).toBeNull()
   })
 })
 
@@ -232,22 +326,36 @@ describe('companies without the roofing-type step keep their price-book base, on
 })
 
 describe('typed quantities: adding and editing agree', () => {
-  it('lf keeps 12.4 and "each" is whole, on add and on edit', async () => {
+  it('12.4 lf and 2.6 each are kept as typed, on add and on edit; two decimals', async () => {
     await open({ roofingTypes: [ARCH], adders: [GUTTER, VENT] })
     go(); go(); go(); go()
     for (const [name, typed] of [['Seamless Gutters', '12.4'], ['Box Vent', '2.6']]) {
       fireEvent.click(screen.getByText(name))
-      fireEvent.change(screen.getByDisplayValue('1'), { target: { value: typed } })
+      const box = screen.getByDisplayValue('1')
+      fireEvent.change(box, { target: { value: typed } })
+      fireEvent.blur(box)
       tap(/^Add /)
     }
     expect(screen.getByDisplayValue('12.4')).toBeInTheDocument()
-    const each = screen.getByDisplayValue('3')
-    fireEvent.change(each, { target: { value: '4.6' } })
+    const each = screen.getByDisplayValue('2.6')
+    fireEvent.change(each, { target: { value: '0.5' } })
     fireEvent.blur(each)
     const lf = screen.getByDisplayValue('12.4')
-    fireEvent.change(lf, { target: { value: '15.7' } })
+    fireEvent.change(lf, { target: { value: '15.756' } })
     fireEvent.blur(lf)
     tap(/^Review /)
-    expect((await saveDraft()).map((l) => [l.name, l.quantity, l.line_total])).toEqual([['Seamless Gutters', 15.7, 157], ['Box Vent', 5, 250]])
+    expect((await saveDraft()).map((l) => [l.name, l.quantity, l.line_total])).toEqual([['Seamless Gutters', 15.76, 157.6], ['Box Vent', 0.5, 25]])
+  })
+  it('a pallet count the system works out from sq ft still rounds up', async () => {
+    profileId = 'lawn_landscape'
+    features = { ...features, squaresPricing: false }
+    await open({ pricebookItems: [item('sod', 'Sod', 'General', 'pallet', 200, { coverage_sqft: 475 })] })
+    go()
+    fireEvent.click(screen.getByText('Sod'))
+    tap('Type sq ft')
+    fireEvent.change(screen.getByLabelText('Area in sq ft'), { target: { value: '1000' } })
+    fireEvent.click(screen.getAllByRole('button', { name: /^Add / }).pop()!)
+    tap(/^Review /)
+    expect((await saveDraft()).map((l) => l.quantity)).toEqual([3])
   })
 })

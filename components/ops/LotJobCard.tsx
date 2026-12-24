@@ -14,7 +14,7 @@ import type { LotJobInfo } from '@/lib/lot-job-info'
 import type { LotPallets } from '@/lib/lot-pallets'
 import { palletsSummary } from '@/lib/lot-pallets'
 import type { LotWorkLine } from '@/lib/lot-work'
-import { catalogUnitCents, unitAllowsFraction, unitLabel } from '@/lib/price-list'
+import { catalogUnitCents, unitLabel } from '@/lib/price-list'
 
 type CatalogItem = { id: string; name: string; unit: string; unitPriceCents: number | null; options: Array<{ key: string; label: string; priceCents: number | null }>; breaks?: Array<{ minQty: number; priceCents: number | null }>; smallOrder?: { belowQty: number; priceCents: number | null; label: string } | null }
 type Loaded = { pallets?: (LotPallets & { atText: string | null }) | null; lines: Array<LotWorkLine & { crewAtText?: string | null }>; workToBillCents: number | null; po: string | null; canEdit: boolean; mayChangePrice: boolean; catalog: CatalogItem[]; /** null = hidden (no money access, or no database column yet); value null = not known. */ budget?: { value: LotBudget | null; canEdit: boolean } | null; /** Invoices billed across lots; null = hidden (no money access or no database column yet). */ crossLot?: { out: CrossLotLink[]; in: CrossLotLink[] } | null }
@@ -355,7 +355,7 @@ export default function LotJobCard({ jobId, info, canEdit, collapsed = false }: 
                   <input className={field} type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
                 </label>
               </div>
-              <p id="qty-hint" className="text-sm text-gray-900">{item && unitAllowsFraction(item.unit) ? 'Part amounts are fine (1.5).' : 'Whole numbers.'} Leave the date blank for today.</p>
+              <p id="qty-hint" className="text-sm text-gray-900">Part amounts are fine (1.5). Leave the date blank for today.</p>
               {item && item.breaks && item.breaks.length > 0 && item.breaks[0].priceCents != null ? (
                 <p className="text-sm text-gray-900" data-testid="lot-breaks-hint">
                   Price breaks: {item.breaks.map((b) => `${b.minQty}+ at ${money(b.priceCents)}`).join(', ')}.

@@ -309,7 +309,7 @@ describe('Generate estimate → draft quote', () => {
     expect(page).toContain('const baseSquares = builderBaseSquares({ savedMeasuredSquares: savedProposalSquares, measurementSquares: measurementData?.total_squares, urlSquares })')
     expect(page).toContain('setSavedProposalSquares(p.measured_squares == null ? null : Number(p.measured_squares))')
     // ...and the saved squares are what a re-save writes back.
-    expect(page).toContain('measured_squares: baseSquares > 0 ? Number(baseSquares.toFixed(2)) : null')
+    expect(page).toContain('measured_squares: !withoutRoof && baseSquares > 0 ? Number(baseSquares.toFixed(2)) : null')
   })
 
   it('the roof measure page sends the drawing and opens the draft quote', () => {

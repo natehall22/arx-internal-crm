@@ -207,15 +207,10 @@ describe('unit words', () => {
     expect(units.quantityWithUnit(3, 'each')).toBe('3')
     expect(units.quantityWithUnit(3, '')).toBe('3')
     for (const q of [1, 0, null, undefined]) expect(units.quantityWithUnit(q, 'acre')).toBe('')
-    expect(units.unitAllowsFraction('acre') && units.unitAllowsFraction('yard') && units.unitAllowsFraction('hour')).toBe(true)
-    for (const u of ['lf', 'linear feet', 'square', 'sqft', 'per_sqft', 'hours']) expect([u, units.unitAllowsFraction(u)]).toEqual([u, true])
-    for (const u of ['each', 'bundle', 'sheet', 'job', 'visit', 'pallet', 'load']) expect([u, units.unitAllowsFraction(u)]).toEqual([u, false])
   })
-  it('a typed quantity: measured units keep it, counted units are whole and at least one, an unknown typed unit is left alone', () => {
-    const q = units.quantityForUnit
-    expect([q('lf', 12.4), q('LF', 12.4), q('square', 22.5), q('hour', 1.25)]).toEqual([12.4, 12.4, 22.5, 1.25])
-    expect([q('each', 2.6), q('bundle', 2.4), q('job', 0.3), q('each', 0)]).toEqual([3, 2, 1, 0])
-    expect(q('ton', 2.5)).toBe(2.5)
+  it('a typed quantity is never changed, whatever the unit: two decimals, at least 0.01', () => {
+    expect([12.4, 2.5, 0.5, 2.6, '3.25'].map(units.typedQuantity)).toEqual([12.4, 2.5, 0.5, 2.6, 3.25])
+    expect([1.005 * 10, 0.001, 0, '', -2, 'x'].map(units.typedQuantity)).toEqual([10.05, 0.01, 0, 0, 0, 0])
   })
   it('one tap of + / -: half an acre, one linear foot; minus never goes up', () => {
     expect([units.unitStep('acre'), units.unitStep('lf'), units.unitStep('each')]).toEqual([0.5, 1, 1])

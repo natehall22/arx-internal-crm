@@ -16,7 +16,7 @@ import { BUNDLES_PER_SQUARE, CAP_LF_PER_BUNDLE } from '@/lib/roof-shingle-consta
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { roofingOr, t } from '@/lib/org-profile'
 import { BASE_TERMS, INDUSTRY_PROFILES } from '@/lib/industry-profiles'
-import { findStaleSquareLines, isPerSquareUnit, keepLinesWhenRoofingTypeChanges } from '@/lib/proposal-line-squares'
+import { findStaleSquareLines, isPerSquareUnit, keepLinesWhenRoofingTypeChanges, quoteSavedWithoutRoof } from '@/lib/proposal-line-squares'
 import { formatNumericDraft, formatQty, parseDraftFloat, previewNumber } from '@/lib/numeric-input-draft'
 import { toast } from '@/components/ui/toast'
 import SalesTaxPicker from '@/components/proposals/SalesTaxPicker'
@@ -46,7 +46,7 @@ import {
   type SalesTaxSettings,
 } from '@/lib/sales-tax'
 import { LOOK_CLASS, toneClass, type UiTone } from '@/lib/company-look'
-import { describeQuantityBreaks, lineNameWithOption, moveLinesToList, perUnitPhrase, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, quantityForUnit, stepDown, unitAllowsFraction, unitLabel as getUnitLabel, unitNeedsQuantity, unitStep, unitsForArea, type PriceOption } from '@/lib/price-list'
+import { describeQuantityBreaks, lineNameWithOption, moveLinesToList, perUnitPhrase, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, stepDown, typedQuantity, unitLabel as getUnitLabel, unitNeedsQuantity, unitStep, unitsForArea, type PriceOption } from '@/lib/price-list'
 
 interface PricebookItem {
   id: string
@@ -185,6 +185,9 @@ interface FinancingProgramOption {
   financing_rate: number
   term_months: number
 }
+
+/** The line the roofing-type step wrote in this session (a saved line has a database id). */
+const isBaseLine = (l: { id: string }) => l.id.startsWith('roofing-')
 
 const toCents = (value: number) => Math.round((Number(value) || 0) * 100)
 const fromCents = (cents: number) => cents / 100
@@ -327,6 +330,10 @@ function ProposalBuilder() {
   const [selectedRoofingType, setSelectedRoofingType] = useState<RoofingType | null>(null)
   /** "No roof on this quote" (gutters, siding only): Continue adds no base price even though the deal has a roof measurement. */
   const [noRoof, setNoRoof] = useState(false)
+  /** The base price line was deleted by hand on this quote: only tapping a type puts it back. */
+  const [baseRemoved, setBaseRemoved] = useState(false)
+  /** The quote was opened as a "No roof" one, so the choice can still be changed back and forth. */
+  const [openedNoRoof, setOpenedNoRoof] = useState(false)
   /** A new quote's squares, held until we know whether the roofing-type step prices it (see the effect under loadData). */
   const [autoFill, setAutoFill] = useState<{ items: PricebookItem[]; squares: number } | null>(null)
   const [isTearOff, setIsTearOff] = useState<boolean | null>(null)
@@ -567,13 +574,20 @@ function ProposalBuilder() {
           roofing_type_id: null,
         })
         setSavedProposalSquares(p.measured_squares == null ? null : Number(p.measured_squares))
+        // Saved with "No roof on this quote": it has no squares although the deal does. Its waste stays the new-quote one, for a type tapped later.
+        const savedNoRoof = quoteSavedWithoutRoof(p, data.existingProposal.lineItems || []) && builderBaseSquares({ savedMeasuredSquares: null, measurementSquares: data.measurement?.total_squares, urlSquares }) > 0 && data.roofingTypes?.length > 0
+        setNoRoof(savedNoRoof)
+        setOpenedNoRoof(savedNoRoof)
+        if (savedNoRoof) setSelectedRoofingType(null)
         const normalizedWaste = savedProposalWaste({
           soldWastePercent: p.sold_waste_percent,
           soldSquares: p.sold_squares,
           measuredSquares: p.measured_squares,
         })
-        setWastePercent(normalizedWaste)
-        setSavedProposalWastePercent(normalizedWaste)
+        if (!savedNoRoof) {
+          setWastePercent(normalizedWaste)
+          setSavedProposalWastePercent(normalizedWaste)
+        }
         const mapped: LineItem[] = (data.existingProposal.lineItems || []).map((row: Record<string, unknown>) => ({
           id: String(row.id ?? crypto.randomUUID()),
           pricebook_item_id: (row.pricebook_item_id as string) || null,
@@ -635,6 +649,9 @@ function ProposalBuilder() {
     savedProposalWastePercent != null
       ? toHalfPercent(savedProposalWastePercent)
       : toHalfPercent(wastePercent)
+
+  /** "No roof" counts only where the roofing-type step (its button) is used. */
+  const withoutRoof = noRoof && squaresOn && roofingTypes.length > 0
 
   // Calculate waste squares and total squares
   const wasteSquares = baseSquares * (effectiveWastePercent / 100)
@@ -706,7 +723,7 @@ function ProposalBuilder() {
   useEffect(() => {
     if (capLineItemsInjectedRef.current) return
     if (!measurementData) return
-    if (!hasCapData || noRoof) return
+    if (!hasCapData || withoutRoof) return
 
     capLineItemsInjectedRef.current = true
 
@@ -750,7 +767,7 @@ function ProposalBuilder() {
       }
       return next
     })
-  }, [measurementData, hasCapData, noRoof, ridgesLf, hipsLf, ridgeCapBundles, hipCapBundles, capOrder])
+  }, [measurementData, hasCapData, withoutRoof, ridgesLf, hipsLf, ridgeCapBundles, hipCapBundles, capOrder])
 
   useEffect(() => {
     if (!baseSquares) return
@@ -978,8 +995,7 @@ function ProposalBuilder() {
     if (!quantityModalItem) return
 
     // Coerce the draft on save so a cleared field never commits a stale value.
-    const min = unitAllowsFraction(quantityModalItem.unit) ? 0.01 : 1
-    const qty = quantityForUnit(quantityModalItem.unit, Math.max(min, parseDraftFloat(quantityModalRaw, { fallback: min }) ?? min))
+    const qty = typedQuantity(parseDraftFloat(quantityModalRaw)) || 1
 
     // Size options: one must be tapped; the line keeps its name and price.
     const priced = resolveLinePrice({ item: quantityModalItem, optionKey: quantityModalOption, qty })
@@ -1017,7 +1033,7 @@ function ProposalBuilder() {
   const updateLineItem = (id: string, field: string, typed: any) => {
     setLineItems(prev => prev.map(item => {
       if (item.id !== id || item.auto_kind) return item // an automatic charge is never edited by hand
-      const value = field === 'quantity' ? quantityForUnit(item.unit, Number(typed)) : typed
+      const value = field === 'quantity' ? typedQuantity(typed) : typed
       const updated = { ...item, [field]: value }
       if (field === 'quantity') {
         // A line that sits at its item's list price follows the quantity breaks (10+ pallets $195); a typed price stays.
@@ -1044,7 +1060,7 @@ function ProposalBuilder() {
   const commitQuantityDraft = (item: LineItem, min: number) => {
     const raw = quantityDrafts[item.id]
     if (raw === undefined) return
-    const parsed = parseDraftFloat(raw, { fallback: min }) ?? min
+    const parsed = parseDraftFloat(raw, { fallback: min === 0 ? 0 : 1 }) ?? min
     updateLineItem(item.id, 'quantity', Math.max(min, parsed))
     setQuantityDrafts(prev => {
       const next = { ...prev }
@@ -1086,6 +1102,7 @@ function ProposalBuilder() {
   }
 
   const removeLineItem = (id: string) => {
+    if (isBaseLine({ id })) setBaseRemoved(true)
     setLineItems(prev => prev.filter(item => item.id !== id || item.auto_kind)) // an automatic charge goes when its item's quantity no longer owes it
     setQuantityDrafts(prev => {
       const next = { ...prev }
@@ -1261,12 +1278,13 @@ function ProposalBuilder() {
         scope_of_work: form.scope_of_work,
         materials_description: form.materials_description,
         warranty_info: form.warranty_info,
-        measured_squares: baseSquares > 0 ? Number(baseSquares.toFixed(2)) : null,
+        // No roof on this quote: no squares either, or the contract and the job would read a roof.
+        measured_squares: !withoutRoof && baseSquares > 0 ? Number(baseSquares.toFixed(2)) : null,
         // Only after the rep tapped "Use it" on a newer measurement.
         ...(chosenMeasurementId ? { roof_measurement_id: chosenMeasurementId } : {}),
-        sold_waste_percent: effectiveWastePercent > 0 ? Number(effectiveWastePercent.toFixed(2)) : null,
-        sold_squares: totalSquaresWithWaste > 0 ? Number(totalSquaresWithWaste.toFixed(2)) : null,
-        recommended_order_squares: recommendedOrderSquares > 0 ? recommendedOrderSquares : null,
+        sold_waste_percent: !withoutRoof && effectiveWastePercent > 0 ? Number(effectiveWastePercent.toFixed(2)) : null,
+        sold_squares: !withoutRoof && totalSquaresWithWaste > 0 ? Number(totalSquaresWithWaste.toFixed(2)) : null,
+        recommended_order_squares: !withoutRoof && recommendedOrderSquares > 0 ? recommendedOrderSquares : null,
         accent_color: form.accent_color,
         // Only a company with several price lists records which one this quote used.
         ...(priceLists.length > 1 && priceListId ? { pricebook_id: priceListId } : {}),
@@ -1493,8 +1511,7 @@ function ProposalBuilder() {
   }
 
   /** A new quote with squares that never got its roofing-type line (an existing quote keeps the lines it was saved with). */
-  const isBaseLine = (l: { id: string }) => l.id.startsWith('roofing-')
-  const needsBase = squaresOn && !editingProposalId && !noRoof && !!selectedRoofingType && totalSquaresWithWaste > 0 && !lineItems.some(isBaseLine)
+  const needsBase = squaresOn && !editingProposalId && !noRoof && !baseRemoved && !!selectedRoofingType && totalSquaresWithWaste > 0 && !lineItems.some(isBaseLine)
 
   const continueFromType = (to = 4) => {
     // The type selected on arrival counts as chosen: its line is added here if no tap added it. Checked against `prev`, so a double tap adds one.
@@ -1534,7 +1551,7 @@ function ProposalBuilder() {
     const warranty = selectedRoofingType?.default_warranty_text
     setNoRoof(true)
     setSelectedRoofingType(null)
-    setForm(prev => ({ ...prev, roofing_type_id: null, warranty_info: warranty && prev.warranty_info === warranty ? '' : prev.warranty_info }))
+    setForm(prev => ({ ...prev, title: prev.title === ROOFING_PROPOSAL_TITLE ? pw : prev.title, roofing_type_id: null, warranty_info: warranty && prev.warranty_info === warranty ? '' : prev.warranty_info }))
     setIsTearOff(null)
     setSelectedTearOff(null)
     setTearOffOptions([])
@@ -2037,6 +2054,8 @@ function ProposalBuilder() {
                       onClick={() => {
                         console.log('Roofing type selected:', type.name, 'price_per_square:', type.price_per_square, 'totalSquaresWithWaste:', totalSquaresWithWaste)
                         setNoRoof(false)
+                        setBaseRemoved(false)
+                        if (noRoof) setForm(prev => (prev.title === pw ? { ...prev, title: ROOFING_PROPOSAL_TITLE } : prev))
                         setSelectedRoofingType(type)
                         setForm(prev => ({ ...prev, roofing_type_id: type.id }))
                         // Update warranty info if the type has default warranty text
@@ -2102,7 +2121,7 @@ function ProposalBuilder() {
                 </div>
               )}
 
-              {roofingTypes.length > 0 && squaresOn && !editingProposalId && totalSquaresWithWaste > 0 && (
+              {roofingTypes.length > 0 && squaresOn && (!editingProposalId || openedNoRoof) && totalSquaresWithWaste > 0 && (
                 <button
                   type="button"
                   aria-pressed={noRoof}
@@ -2489,8 +2508,8 @@ function ProposalBuilder() {
                               </button>
                               <input
                                 type="number"
-                                min={unitAllowsFraction(item.unit) ? 0.01 : 1}
-                                step={unitAllowsFraction(item.unit) ? 'any' : 1}
+                                min={0.01}
+                                step="any"
                                 value={quantityDrafts[item.id] ?? formatQty(item.quantity)}
                                 onChange={(e) => {
                                   const raw = e.target.value
@@ -2500,7 +2519,7 @@ function ProposalBuilder() {
                                     updateLineItem(item.id, 'quantity', parsed)
                                   }
                                 }}
-                                onBlur={() => commitQuantityDraft(item, unitAllowsFraction(item.unit) ? 0.01 : 1)}
+                                onBlur={() => commitQuantityDraft(item, 0.01)}
                                 className={`border border-gray-300 rounded-lg text-center font-medium ${
                                   isPerSqftUnit(item.unit) ? 'h-11 w-20 sm:w-24 px-2 text-base' : 'h-11 w-12 sm:w-16 px-1 sm:px-2 text-base'
                                 }`}
@@ -2793,10 +2812,9 @@ function ProposalBuilder() {
                   className="mt-2 min-h-[44px] w-full rounded-lg bg-[#1f2937] px-4 text-base font-semibold text-white disabled:border disabled:border-gray-400 disabled:bg-gray-200 disabled:text-gray-800 sm:w-auto"
                   disabled={typedLineIncomplete}
                   onClick={() => {
-                    const unit = typedLine.unit.trim() || 'each'
-                    const qty = quantityForUnit(unit, Number(typedLine.qty))
+                    const qty = typedQuantity(typedLine.qty)
                     const price = Number(typedLine.price)
-                    setLineItems((prev) => [...prev, { id: crypto.randomUUID(), pricebook_item_id: null, category: 'General', name: typedLine.name.trim().slice(0, 200), description: '', unit, quantity: qty, unit_price: price, line_total: Math.round(qty * price * 100) / 100, is_adder: false, show_to_customer: true, price_type: 'fixed', taxable: typedLine.taxable }])
+                    setLineItems((prev) => [...prev, { id: crypto.randomUUID(), pricebook_item_id: null, category: 'General', name: typedLine.name.trim().slice(0, 200), description: '', unit: typedLine.unit.trim() || 'each', quantity: qty, unit_price: price, line_total: Math.round(qty * price * 100) / 100, is_adder: false, show_to_customer: true, price_type: 'fixed', taxable: typedLine.taxable }])
                     setTypedLine({ name: '', qty: '1', unit: typedLine.unit, price: '', taxable: typedLine.taxable })
                     toast('Line added')
                   }}
@@ -3366,15 +3384,12 @@ function ProposalBuilder() {
                         </button>
                         <input
                           type="number"
-                          min={unitAllowsFraction(quantityModalItem.unit) ? 0.01 : 1}
-                          step={unitAllowsFraction(quantityModalItem.unit) ? 'any' : 1}
+                          min={0.01}
+                          step="any"
                           inputMode="decimal"
                           value={quantityModalRaw}
                           onChange={(e) => setQuantityModalRaw(e.target.value)}
-                          onBlur={() => {
-                            const parsed = parseDraftFloat(quantityModalRaw, { fallback: 1 }) ?? 1
-                            setQuantityModalNumber(quantityForUnit(quantityModalItem.unit, Math.max(0.01, parsed)))
-                          }}
+                          onBlur={() => setQuantityModalNumber(typedQuantity(parseDraftFloat(quantityModalRaw)) || 1)}
                           className="min-w-0 flex-1 px-4 py-3 border border-gray-300 rounded-xl text-center text-2xl font-bold"
                         />
                         <button
