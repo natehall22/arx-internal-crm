@@ -229,7 +229,7 @@ export default function DealsView() {
   const stageOpportunities = useMemo(() => {
     if (tileActive) return opportunities.filter((o) => tileIds!.ids!.has(o.id))
     if (forecastActive) return opportunities.filter((o) => forecastIds!.ids!.has(o.id))
-    // Stage tabs: the Opportunities tab holds the deals with a sent quote (won deals are customers, on the Customers page).
+    // Stage tabs: the Opportunities tab holds the deals with a quote, presented or not (won deals are customers, on the Customers page).
     return stageTabs ? opportunities.filter((o) => (o as Opportunity & { list_stage?: string }).list_stage === 'opportunity') : opportunities
   }, [opportunities, stageTabs, tileActive, tileIds, forecastActive, forecastIds])
 

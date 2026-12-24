@@ -11,7 +11,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { fetchScopedDeals, loadDealScope } from '@/lib/deal-scope'
 import { dealStage } from '@/lib/pipeline-stage'
-import { isInsideSalesScoped, loadQuoteSentDealIds, stageTabsFor, wonGoesToCustomers } from '@/lib/pipeline-stage-db'
+import { isInsideSalesScoped, loadQuotedDealIds, stageTabsFor, wonGoesToCustomers } from '@/lib/pipeline-stage-db'
 import { pipelineTabs } from '@/lib/pipeline-tabs'
 import { chunks as idChunks } from '@/lib/id-chunks'
 
@@ -259,16 +259,13 @@ export async function GET(request: NextRequest) {
         const canViewLeads = pipelineTabs(effective, profile.role).leads
         const wonToCustomers = tabs && wonGoesToCustomers(profile, effective)
         if (tabs) {
-          const sent = await loadQuoteSentDealIds(adminClient, profile.org_id, enrichedOpportunities.map((o: any) => o.id))
-          enrichedOpportunities.forEach((o: any) => {
-            o.quote_sent = sent.has(o.id)
-            o.list_stage = dealStage(o, o.quote_sent, wonToCustomers)
-          })
+          const quoted = await loadQuotedDealIds(adminClient, profile.org_id, enrichedOpportunities as any[])
+          enrichedOpportunities.forEach((o: any) => { o.list_stage = dealStage(o, quoted.has(o.id), wonToCustomers) })
         }
         pipeline = { tabs, canViewLeads, wonToCustomers }
       } catch (stageError) {
         console.error('Pipeline stage read failed (showing every deal):', stageError)
-        enrichedOpportunities.forEach((o: any) => { delete o.quote_sent; delete o.list_stage })
+        enrichedOpportunities.forEach((o: any) => { delete o.list_stage })
         pipeline = undefined
       }
     }

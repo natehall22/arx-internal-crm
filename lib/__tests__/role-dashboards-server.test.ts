@@ -256,11 +256,11 @@ describe('review round 1 fixes', () => {
   it('deals by stage counts moving-to-close (in_progress) deals as open; won and lost are not', async () => {
     const { loadViewerStageDeals } = jest.requireMock('@/lib/pipeline-stage-db') as { loadViewerStageDeals: jest.Mock }
     loadViewerStageDeals.mockResolvedValueOnce([
-      { id: 'd1', lead_id: null, status: 'open', quoteSent: false },
-      { id: 'd2', lead_id: null, status: 'in_progress', quoteSent: true },
-      { id: 'd3', lead_id: null, status: 'in_progress', quoteSent: false },
-      { id: 'd4', lead_id: null, status: 'won', quoteSent: true },
-      { id: 'd5', lead_id: null, status: 'lost', quoteSent: true },
+      { id: 'd1', lead_id: null, status: 'open', quoted: false },
+      { id: 'd2', lead_id: null, status: 'in_progress', quoted: true },
+      { id: 'd3', lead_id: null, status: 'in_progress', quoted: false },
+      { id: 'd4', lead_id: null, status: 'won', quoted: true },
+      { id: 'd5', lead_id: null, status: 'lost', quoted: true },
     ])
     perms.fullAccess = true
     const out = await loadRoleDashboard(admin, person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['deals-by-stage'], movedIn: true } } }), ON, features, NOW)

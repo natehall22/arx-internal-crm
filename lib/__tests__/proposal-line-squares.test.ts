@@ -104,6 +104,14 @@ describe('dealContractSquares: what a new agreement on the deal opens with', () 
   it('a gutters-only (no roof) quote gets none, even though the deal has roof squares', async () => {
     expect(await run({}, [gutters], 24)).toBeUndefined()
   })
+  it('lines that could not be read keep the deal\'s squares, and it is logged', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    const q: Record<string, unknown> = {}
+    Object.assign(q, { select: () => q, eq: () => q, then: (ok: (v: unknown) => unknown) => ok({ data: null, error: { message: 'down' } }) })
+    expect(await dealContractSquares({ from: () => q } as never, 'o', [{ id: 'p1', status: 'sent', ...none }], 24)).toBe(24)
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('could not be read'), 'down')
+    log.mockRestore()
+  })
   it('a roof quote uses its own; one saved without squares, or no quote at all, still uses the deal\'s', async () => {
     expect(await run({ sold_squares: 22 }, [gutters], 24)).toBe(22)
     expect(await run({}, [{ name: 'Shingles', unit: 'square', is_adder: false }], 24)).toBe(24)

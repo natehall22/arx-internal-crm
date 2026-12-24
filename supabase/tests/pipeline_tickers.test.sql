@@ -108,6 +108,20 @@ BEGIN
   UPDATE opportunities SET inspection_outcome_at = NULL, updated_at = inweek WHERE id = '30000000-0000-4000-8000-000000000007';
   SELECT jsonb_object_agg(tile, n) INTO got FROM public.pipeline_deal_stats(a, me, 'all', NULL, w0, w1, p0, p1);
   IF got ? 'lost_week' THEN RAISE EXCEPTION 'undated lost deal counted: %', got; END IF;
+  -- The stage: a saved quote is enough (a draft too); declined-only is a lead again; a lost deal keeps the rule it was filed under.
+  DELETE FROM proposals; UPDATE opportunities SET customer_id = NULL;
+  UPDATE opportunities SET status = 'open' WHERE id <> '30000000-0000-4000-8000-000000000007';
+  UPDATE opportunities SET status = 'lost' WHERE id = '30000000-0000-4000-8000-000000000008';
+  INSERT INTO proposals (id, org_id, opportunity_id, status, sent_at, created_at) VALUES
+   ('40000000-0000-4000-8000-000000000101', a, '30000000-0000-4000-8000-000000000004', 'draft', NULL, inweek),
+   ('40000000-0000-4000-8000-000000000102', a, '30000000-0000-4000-8000-000000000005', 'declined', NULL, inweek),
+   ('40000000-0000-4000-8000-000000000103', a, '30000000-0000-4000-8000-000000000007', 'declined', old, old),
+   ('40000000-0000-4000-8000-000000000104', a, '30000000-0000-4000-8000-000000000008', 'draft', NULL, inweek);
+  SELECT jsonb_object_agg(right(id::text, 1), stage) INTO got FROM public.pipeline_visible_deals(a, me, 'all', NULL);
+  IF got <> '{"4":"opportunity","5":"lead","6":"lead","7":"opportunity","8":"lead"}'::jsonb THEN RAISE EXCEPTION 'stage: %', got; END IF;
+  -- The lead of the drafted deal leaves the Leads tab; its draft is neither sent nor waiting.
+  IF EXISTS (SELECT 1 FROM public.pipeline_lead_tiles(a, me, 'all', NULL, false, true, NULL, true, 'all', old, w1, p0, p1) t WHERE t.id = '10000000-0000-4000-8000-000000000004') THEN RAISE EXCEPTION 'drafted lead still in Leads'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.pipeline_visible_deals(a, me, 'all', NULL) d WHERE d.id = '30000000-0000-4000-8000-000000000004' AND d.quote_sent_at IS NULL AND NOT d.waiting) THEN RAISE EXCEPTION 'a draft counted as sent or waiting'; END IF;
   -- Service role only.
   IF has_function_privilege('authenticated', 'public.pipeline_deal_stats(uuid,uuid,text,text[],timestamptz,timestamptz,timestamptz,timestamptz)', 'execute') THEN RAISE EXCEPTION 'authenticated can call it'; END IF;
   RAISE NOTICE 'pipeline_tickers assertions passed';
