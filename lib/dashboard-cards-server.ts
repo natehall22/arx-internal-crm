@@ -57,7 +57,7 @@ import {
 import { dashboardExtras, readTodaySettings } from '@/lib/today-cards'
 import { canSeeTeamScoreboard } from '@/lib/dashboard-member-scope'
 import { setUserPref } from '@/lib/user-prefs'
-import { categoryScopeOf } from '@/lib/category-scope'
+import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { hasFinancials, hasMoneyRecord } from '@/lib/financials-access'
 import { resolveOpsAccess } from '@/lib/ops-access'
@@ -101,6 +101,12 @@ export async function resolveDashboardViewer(admin: SupabaseClient, profile: Pro
   if (tech) {
     // Crew only, no money, whatever was granted. A failed crew lookup is "no crew" (fail closed).
     try { return { ...none, audiences: new Set<DashboardAudience>(['crew']), ledSubIds: (await loadCrewSubIds(admin, profile.org_id, profile.id)).all } } catch (e) { console.error('dashboard: crew lookup failed', e); return none }
+  }
+  // A closer sees only their own records, whatever they were granted (owner rule 2026-12-22): the sales cards, plus their crew's day.
+  // Never the office or billing audience, never company money. The base role decides, custom role or not (isCloserScoped), as on Jobs and Visits.
+  if (recordScopeOf(profile).own) {
+    const crewIds = await loadCrewSubIds(admin, profile.org_id, profile.id).then((c) => c.all, (e): string[] => { console.error('dashboard: crew lookup failed', e); return [] })
+    return { ...none, audiences: new Set<DashboardAudience>(crewIds.length ? ['sales', 'crew'] : ['sales']), ledSubIds: crewIds.length ? crewIds : null }
   }
   const perms = opts.perms ?? (await resolveEffectivePermissionNames(admin, profile.id, profile))
   const financials = hasFinancials(perms)
@@ -520,13 +526,13 @@ export async function loadDashboardCardData(
         return tile(card, goal, value)
       }
       // An existing screen drawn whole (the operations dashboard): it loads its own numbers through its own gated API. A person
-      // limited to some work categories gets none (that API is denied to them, like every company-wide card).
-      if (src.kind === 'widget') return categoryScopeOf(profile as never).limited ? null : { kind: 'widget', key: card.key, label: card.label, widget: src.widget }
+      // limited to some work categories, or a closer, gets none (that API is denied to them, like every company-wide card).
+      if (src.kind === 'widget') return !seesEveryRecord(recordScopeOf(profile)) ? null : { kind: 'widget', key: card.key, label: card.label, widget: src.widget }
       if (src.kind !== 'loader') return null
       if (ROLE_LOADERS.has(src.loader)) return await loadRoleCard(roleCtx, card, goal)
-      // The loaders below read the whole company and are not split by work category: a person limited to some categories gets none of
-      // them (the same rule as loadRoleCard). Only a crew's own visits stay, and those are already cut to their crews (`visits`).
-      if (categoryScopeOf(profile as never).limited && !(src.loader === 'visits' && ownCrewsOnly)) return null
+      // The loaders below read the whole company: a closer, or a person limited to some work categories, gets none of
+      // them (limits: the same rule as loadRoleCard). Only a crew's own visits stay, and those are already cut to their crews (`visits`).
+      if (!seesEveryRecord(recordScopeOf(profile)) && !(src.loader === 'visits' && ownCrewsOnly)) return null
 
       if (src.loader === 'unpaidInvoices') {
         const loaded = await unpaid()
@@ -665,6 +671,11 @@ export type RoleDashboardLoad = {
   standing?: { opsView: boolean }
 }
 
+/** On the Ops view (`users.dashboard_view = 'ops'`). Never a closer: that screen is company-wide, so they keep the sales dashboard. */
+export function onOpsView(profile: Profile & { dashboard_view?: string | null }): boolean {
+  return profile.dashboard_view === 'ops' && !recordScopeOf(profile).own
+}
+
 type RoleWho = { viewer: DashboardViewerInfo; role: DashboardRole; allowed: Set<string>; keep: Set<string>; presetOpts: { opsView: boolean } }
 
 /** The classic sections this company shows today (all of them, or the owner's saved on/off list); none for a card company. */
@@ -689,7 +700,7 @@ async function roleViewer(admin: SupabaseClient, profile: RoleProfile, orgSettin
   const cut = (set: Set<string>) => { for (const k of CLASSIC_ROLE_KEYS) if (!classic.has(k)) set.delete(k); return set }
   const allowed = cut(roleCardsAllowed(viewer, features, profile, { classicCompany: classic.size > 0 }))
   const keep = cut(roleCardsAllowed(viewer, features, profile, { classicCompany: classic.size > 0, anySeason: true }))
-  return { viewer, role, allowed, keep, presetOpts: { opsView: (profile as { dashboard_view?: string | null }).dashboard_view === 'ops' } }
+  return { viewer, role, allowed, keep, presetOpts: { opsView: onOpsView(profile) } }
 }
 
 /** The person's layout: saved or preset, with what moved off Today after it until they save again (a saved layout is never rewritten; an emptied one stays empty). */
@@ -756,8 +767,8 @@ export async function loadRoleDashboard(admin: SupabaseClient, profile: RoleProf
     else if (def && def.source.kind === 'classic') cards.push({ kind: 'classic', key: k, label: def.label, section: def.source.section, ...noteOf(k) })
     else { const c = byKey.get(k); if (c) cards.push(c.kind === 'tile' && c.history ? { ...c, target: readTodaySettings(orgSettings).marginTarget } : c) }
   }
-  // The operations screen's numbers are company-wide: not for a person limited to some work categories (its API refuses them too).
-  const standingOps = !!standing?.opsView && !categoryScopeOf(profile as never).limited
+  // The operations screen's numbers are company-wide: not for a closer or a person limited to some work categories (its API refuses them too).
+  const standingOps = !!standing?.opsView && seesEveryRecord(recordScopeOf(profile))
   if (standing) {
     // A rep on a team: the classic numbers below are the team's, so their own are named as theirs.
     if (standing.ownNumbers) for (const c of cards) if (c.kind === 'tile' && / this week$|^Appointments$|^Inspections set$/.test(c.label)) c.label = `Your ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`

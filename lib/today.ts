@@ -52,7 +52,7 @@ export function todayKindFor(args: { role: string | null | undefined; isSuperuse
   if (isCrewFieldRole({ role: args.role, customRoleName: args.customRoleName, customRoleDisplayName: args.customRoleDisplayName })) return 'crew'
   if (isSetterLikeRole(args.role)) return 'setter'
   if (args.role === 'operations') return 'ops'
-  if (args.canJobBoard && !['sales_rep', 'closer', 'sales_manager', 'regional_manager'].includes(args.role ?? '')) return 'ops'
+  if (args.canJobBoard && !['rep', 'sales_rep', 'closer', 'sales_manager', 'regional_manager'].includes(args.role ?? '')) return 'ops'
   return 'closer'
 }
 

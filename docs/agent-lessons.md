@@ -375,3 +375,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-23 · Every card kind draws its own filter note; a server test that the note exists is not enough. Render and test each kind.
 - 2026-12-23 · Check the work-category limit in EVERY loader, not only the shared one: three dashboard loaders sat outside the gate and one showed company-wide money.
 - 2026-12-23 · A highlight or other state set on a React element goes in its own data- attributes, not classes (a re-render wipes classes); and router.refresh() after a save waits until the result has been read.
+- 2026-12-23 · A company-wide loader, count or card asks `seesEveryRecord(recordScopeOf(profile))`, never only the category limit (`categoryScopeOf(...).limited`): a closer with a grant has no limit and still sees only their own records. Test it with a closer holding each grant.
