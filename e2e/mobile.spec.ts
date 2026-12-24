@@ -1950,7 +1950,8 @@ const SCREENS: Screen[] = [
   { name: 'list-proposals', path: '/dev-harness/proposals', ready: 'text=P-00121 >> visible=true',
     states: [{ name: 'ticker-and-one-picker', run: async (p) => {
       // Four tiles that open a view, the dollar figure for someone who may see it, and NO second "Stage" dropdown beside the view picker.
-      await p.waitForSelector('text=Waiting on the customer >> visible=true')
+      // A phone says it shorter so the third tile peeks in.
+      await p.waitForSelector('[data-testid="filter-tiles"] >> text=Waiting >> visible=true')
       const hrefs = await p.locator('section[aria-label$="at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
       if (hrefs.length !== 4 || !hrefs.every((h) => h && h.startsWith('/proposals?view='))) throw new Error(`proposals ticker should be 4 view links: ${hrefs.join(' ')}`)
       await p.waitForSelector('text=$18,400 >> visible=true')
