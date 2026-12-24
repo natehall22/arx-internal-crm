@@ -109,9 +109,9 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
             {home.contracts.map((c) => (
               <li key={c.id} className="py-3">
                 <p className="text-lg font-bold">{c.address}</p>
-                <p className="text-base">{money(c.totalCents)} · {c.state === 'signed' ? 'Signed' : c.state === 'to_sign' ? 'Waiting for your signature' : 'Signing link expired. Please contact us for a new one.'}</p>
+                <p className="text-base">{money(c.totalCents)} · {c.state === 'signed' ? (c.approvedQuote ? 'Approved' : 'Signed') : c.state === 'to_sign' ? 'Waiting for your signature' : 'Signing link expired. Please contact us for a new one.'}</p>
                 {c.signUrl ? <a className={link} href={c.signUrl}>Review and sign</a> : null}
-                {c.downloadUrl ? <a className={link} href={c.downloadUrl}>Download your signed copy</a> : null}
+                {c.downloadUrl ? <a className={link} href={c.downloadUrl}>{c.approvedQuote ? 'Download your approved copy' : 'Download your signed copy'}</a> : null}
               </li>
             ))}
           </ul>

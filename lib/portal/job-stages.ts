@@ -23,6 +23,8 @@ export type JobStageInput = {
   paidInFull: boolean
   /** false = the company has no materials-ordering step (`materialOrdering` off): no "Materials ordered" stage. Left out = true. */
   materialsStep?: boolean
+  /** Sold by an online quote approval: the first step reads "Approved" (nothing was signed). Absent = "Signed". */
+  approvedQuote?: boolean
 }
 
 /** Statuses that mean "the customer should hear from us, not see a progress bar". */
@@ -38,7 +40,7 @@ export function buildJobStages(i: JobStageInput, terms: StageTerms = BASE_TERMS)
   const scheduled = installed || AFTER_SCHEDULED.has(i.status) || (i.hasScheduledTrade && !isQuietJobStatus(i.status))
   const materials = scheduled || AFTER_MATERIALS.has(i.status) || i.materialsKey === 'ordered' || i.materialsKey === 'received'
   const all: Array<[JobStageKey, string, boolean]> = [
-    ['sold', 'Signed', true],
+    ['sold', i.approvedQuote ? 'Approved' : 'Signed', true],
     ['materials', 'Materials ordered', materials],
     ['scheduled', `${terms.install} scheduled`, scheduled],
     ['installed', terms.installed, installed],

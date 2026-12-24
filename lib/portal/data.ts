@@ -34,7 +34,7 @@ import type { PortalSession } from '@/lib/portal/server'
 /** `weekOf` / `window`: only on a job's install day (the card's "Week of ..." words until the day is close; a time window only when one is set). */
 export type PortalVisit = { id: string; date: string | null; service: string; address: string | null; done: boolean; weekOf?: string | null; window?: string | null }
 export type PortalInvoice = { id: string; jobId: string | null; number: string; status: 'sent' | 'partially_paid' | 'paid'; totalCents: number; balanceCents: number; issuedAt: string | null; dueAt: string | null }
-export type PortalContract = { id: string; address: string; totalCents: number; state: 'to_sign' | 'link_expired' | 'signed'; signUrl: string | null; downloadUrl: string | null; date: string }
+export type PortalContract = { id: string; address: string; totalCents: number; state: 'to_sign' | 'link_expired' | 'signed'; signUrl: string | null; downloadUrl: string | null; date: string; /** An online quote approval: approved, never "signed". */ approvedQuote?: true }
 /** A quote the company sent and the customer has not approved yet (the link opens through a portal route that makes a fresh quote link). */
 export type PortalQuote = { id: string; number: string; title: string; address: string; totalCents: number; expiresAt: string; date: string }
 export type PortalDocument = { id: string; title: string; kind: 'document' | 'photo'; date: string }
@@ -155,8 +155,8 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
   // ---- quotes / contracts waiting to be signed, and signed copies ----
   let contracts: PortalContract[] = []
   if (ids.oppIds.length) {
-    const rows = await soft<{ id: string; project_address: string; project_cost: number | null; status: string; signing_token: string | null; signing_token_enc: string | null; token_expires_at: string; created_at: string; opportunity_id: string | null }>('contracts', () =>
-      db.from('order_form_contracts').select('id, project_address, project_cost, status, signing_token, signing_token_enc, token_expires_at, created_at, opportunity_id').in('opportunity_id', ids.oppIds.slice(0, CHUNK)).in('status', ['pending_customer', 'completed']).order('created_at', { ascending: false }).limit(MAX.contracts)
+    const rows = await soft<{ id: string; project_address: string; project_cost: number | null; status: string; signing_token: string | null; signing_token_enc: string | null; token_expires_at: string; created_at: string; opportunity_id: string | null; quote_approval_id: string | null }>('contracts', () =>
+      db.from('order_form_contracts').select('id, project_address, project_cost, status, signing_token, signing_token_enc, token_expires_at, created_at, opportunity_id, quote_approval_id').in('opportunity_id', ids.oppIds.slice(0, CHUNK)).in('status', ['pending_customer', 'completed']).order('created_at', { ascending: false }).limit(MAX.contracts)
     )
     const keep = hideStaleContracts(rows.map((c) => ({ ...c, opportunityId: c.opportunity_id, address: c.project_address, totalCents: money(c.project_cost), createdAt: c.created_at, state: (c.status === 'completed' ? 'signed' : Date.parse(c.token_expires_at) > Date.now() ? 'to_sign' : 'link_expired') as PortalContract['state'] })))
     contracts = keep.map((c) => {
@@ -170,6 +170,7 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
         signUrl: !signed && live && signingTokenOf(c) ? `/contracts/sign/${signingTokenOf(c)}` : null,
         downloadUrl: signed && signingTokenOf(c) ? `/api/files/signed/contract/${signingTokenOf(c)}` : null,
         date: c.created_at,
+        ...(c.quote_approval_id ? { approvedQuote: true as const } : {}),
       }
     })
   }

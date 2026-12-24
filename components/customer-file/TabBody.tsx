@@ -99,7 +99,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
               )}
             </dd>
             <dt className="text-ink-muted">Proposals</dt><dd>{ctx.proposalCount > 0 && ctx.tabs.includes('sales') ? <Link href={`${base}/sales`} className="font-semibold text-brand-800 underline">{proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount)}</Link> : ctx.proposalCount}</dd>
-            <dt className="text-ink-muted">Contract</dt><dd>{ctx.signedContract ? 'Signed' : 'Not signed'}</dd>
+            <dt className="text-ink-muted">Contract</dt><dd>{ctx.approvedQuoteOnly ? 'Quote approved' : ctx.signedContract ? 'Signed' : 'Not signed'}</dd>
           </dl>
         </CardContent>
       </Card>

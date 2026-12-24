@@ -1,3 +1,4 @@
+import { lockedQuoteError } from '@/lib/contracts/terms'
 import { NextRequest, NextResponse } from 'next/server'
 import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
@@ -483,7 +484,7 @@ export async function PUT(request: NextRequest) {
 
     const { data: signedSaleAgreement } = await adminClient
       .from('order_form_contracts')
-      .select('id')
+      .select('id, quote_approval_id')
       .eq('org_id', profile.org_id)
       .eq('proposal_id', proposal_id)
       .in('agreement_type', SALE_AGREEMENT_TYPES)
@@ -493,7 +494,7 @@ export async function PUT(request: NextRequest) {
 
     if (signedSaleAgreement) {
       return NextResponse.json(
-        { error: 'Cannot edit a proposal after a signed Installation or Repair Agreement exists' },
+        { error: lockedQuoteError(signedSaleAgreement) },
         { status: 400 }
       )
     }

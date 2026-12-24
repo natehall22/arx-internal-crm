@@ -159,11 +159,8 @@ describe('customer line prices', () => {
   })
 })
 
-describe('the agreement name before approving', () => {
-  const page = (agreementName?: string) =>
-    renderToStaticMarkup(<QuoteClient token="t" view={buildQuoteView({ ctx: { ...context(), ...(agreementName ? { agreementName } : {}) }, state: 'open', company: { name: 'Precision', phone: '', email: '', logoHref: null }, approval: null })} />)
-  it('says what the signed copy will be titled, only when the company named it', () => {
-    expect(page('Contractor Agreement')).toContain('Your signed copy will be titled “Contractor Agreement”.')
-    expect(page()).not.toContain('signed copy will be titled')
-  })
+it('approving a quote is not signing the company\'s agreement: the page says nothing about one', () => {
+  const v = view()
+  expect('agreementName' in v).toBe(false)
+  expect(renderToStaticMarkup(<QuoteClient token="t" view={v} />)).not.toMatch(/signed copy|agreement/i)
 })
