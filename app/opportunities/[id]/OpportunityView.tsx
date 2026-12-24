@@ -1,4 +1,7 @@
 import RemindButton from '@/components/reminders/RemindButton'
+import { statusPillClass } from '@/lib/status'
+import { alertClass, statusClass } from '@/lib/color-code'
+import { opportunityStatusColors } from '@/components/opportunities/opportunity-list-shared'
 import type { ReactNode } from 'react'
 import { requireAuth } from '@/lib/auth'
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
@@ -26,6 +29,7 @@ import { canDeleteDeal } from '@/lib/deal-delete-guard'
 import LinkCustomerButton from '@/components/customers/LinkCustomerButton'
 import CreateContractButton from '@/components/contracts/CreateContractButton'
 import ContractListItem from '@/components/contracts/ContractListItem'
+import { withAgreementNames } from '@/lib/contracts/agreement-names'
 import CloseAppointmentStatusSection from '@/components/opportunities/CloseAppointmentStatusSection'
 import DeleteRoofMeasurementButton from '@/components/opportunities/DeleteRoofMeasurementButton'
 import DeleteProposalButton from '@/components/opportunities/DeleteProposalButton'
@@ -277,7 +281,7 @@ export default async function OpportunityView({
   const canSelfAssignInsideSalesDetail = isInsideSalesRoleLike(insideSalesAccessInput)
   const handoffGraceDeadlineLabel =
     hasRepWorkingHandoffGrace && opportunity.follow_up_at
-      ? new Date(opportunity.follow_up_at).toLocaleString()
+      ? new Date(opportunity.follow_up_at).toLocaleString(undefined, { month: 'numeric', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
       : null
 
   const inspectionRowsForBanner = normalizeInspectionOutcomeRows(inspectionOutcomeSettings)
@@ -366,7 +370,7 @@ export default async function OpportunityView({
         .select('id, status, customer_signed_at, pdf_url, created_at, agreement_type')
         .eq('opportunity_id', params.id)
         .order('created_at', { ascending: false })
-      orderFormContracts = data
+      orderFormContracts = await withAgreementNames(supabase, profile.org_id, data)
     } catch (e) {
       // Table may not exist yet - migration not run
       console.log('order_form_contracts table not available')
@@ -501,19 +505,12 @@ export default async function OpportunityView({
   }
 
   // Compute "next step" guidance server-side based on current state
-  const opportunityStatusColors: Record<string, string> = {
-    open: 'bg-blue-100 text-blue-800',
-    in_progress: 'bg-purple-100 text-purple-800',
-    negotiation: 'bg-orange-100 text-orange-800',
-    won: 'bg-green-100 text-green-800',
-    lost: 'bg-red-100 text-red-800',
-  }
   const opportunityStatusBand: Record<string, string> = {
-    open: 'bg-blue-400',
-    in_progress: 'bg-purple-500',
-    negotiation: 'bg-orange-400',
-    won: 'bg-green-500',
-    lost: 'bg-red-400',
+    open: statusClass('lead').solid,
+    in_progress: statusClass('in_progress').solid,
+    negotiation: alertClass('warning').solid,
+    won: statusClass('sold').solid,
+    lost: statusClass('cancelled').solid,
   }
 
   type NextStep = {
@@ -576,11 +573,7 @@ export default async function OpportunityView({
                           <span className="font-medium text-gray-900">{proposal.proposal_number}</span>
                           <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
                             proposal.status === 'draft' ? 'bg-gray-100 text-gray-700' :
-                            proposal.status === 'sent' ? 'bg-blue-100 text-blue-700' :
-                            proposal.status === 'viewed' ? 'bg-amber-100 text-amber-700' :
-                            proposal.status === 'accepted' ? 'bg-green-100 text-green-700' :
-                            proposal.status === 'declined' ? 'bg-red-100 text-red-700' :
-                            'bg-gray-100 text-gray-700'
+                            statusPillClass('proposal', proposal.status)
                           }`}>
                             {proposal.status.charAt(0).toUpperCase() + proposal.status.slice(1)}
                           </span>

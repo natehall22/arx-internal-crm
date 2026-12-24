@@ -175,21 +175,17 @@ export function agreementTitleInLabel(type: string | null | undefined, installNa
   return installName === DEFAULT_AGREEMENT_NAME ? 'Installation agreement' : installName
 }
 
-/** Insurance Contingency Agreement — Terms (`installName`: the final agreement's name). */
-export function contingencyTerms(installName: string = DEFAULT_AGREEMENT_NAME): readonly string[] {
-  return [
+/** Insurance Contingency Agreement — Terms. */
+export const CONTINGENCY_TERMS: readonly string[] = [
   '1. Purpose. Customer authorizes ARX to inspect, document, estimate, and communicate with the insurance carrier about exterior storm damage. This agreement does not authorize construction work.',
   '2. Contingency. Customer has no obligation to move forward unless the insurance carrier approves the claim and ARX accepts the approved scope and price.',
-  `3. Contractor Selection. If the claim, scope, and price are approved, Customer agrees to use ARX for the approved exterior work, subject to a final ${installName} before construction starts.`,
+  '3. Contractor Selection. If the claim, scope, and price are approved, Customer agrees to use ARX for the approved exterior work, subject to a final Installation Agreement before construction starts.',
   '4. Customer Costs. Customer remains responsible for the deductible, upgrades, non-covered work, code items not paid by insurance, and signed change orders. ARX will not waive deductibles or offer improper inducements.',
   '5. Claim Help. ARX may provide photos, measurements, estimates, supplements, and meeting support. ARX is not a public adjuster and does not decide coverage.',
-  `6. No Construction Start. Materials are not ordered and work does not start until the final ${installName} is signed.`,
-  `7. Cancellation. Customer may cancel within any required 3-business-day cancellation period and before the final ${installName}. If Customer asks ARX to incur outside costs, Customer will reimburse documented costs.`,
+  '6. No Construction Start. Materials are not ordered and work does not start until the final Installation Agreement is signed.',
+  '7. Cancellation. Customer may cancel within any required 3-business-day cancellation period and before the final Installation Agreement. If Customer asks ARX to incur outside costs, Customer will reimburse documented costs.',
   '8. Photos And Communication. Customer authorizes ARX to take photos/video for claim documentation, quality control, training, and project records.',
   ]
-}
-/** The default wording (the original company's own; unchanged). */
-export const CONTINGENCY_TERMS: readonly string[] = contingencyTerms()
 
 /** Repair Agreement — Terms. */
 export const REPAIR_TERMS: readonly string[] = [

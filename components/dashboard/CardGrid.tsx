@@ -1,5 +1,6 @@
 import Link from 'next/link'
 
+import { AGING_COLORS } from '@/lib/color-code'
 import GoalBar from '@/components/dashboard/GoalBar'
 import GoalCard from '@/components/dashboard/GoalCard'
 import MyDayList from '@/components/dashboard/MyDayList'
@@ -146,7 +147,7 @@ function BarList({ lb, tone }: { lb: LeaderboardData; tone: UiTone }) {
 const cellFormat = (f: LeaderboardData['columns'][number]['format']): CountFormat => f
 
 /** Unpaid invoices by age, one color per age from on time to very late. */
-const AGE_COLORS: Record<string, string> = { current: '#5f7d67', d1: '#d4ad6d', d31: '#d97706', d61: '#c2410c', d90: '#b91c1c' }
+const AGE_COLORS: Record<string, string> = AGING_COLORS
 
 /** "Unpaid by age" as one stacked bar with every bucket ($0 included) and a legend row each. */
 function StackedAging({ lb, tone }: { lb: LeaderboardData; tone: UiTone }) {

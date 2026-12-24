@@ -7,6 +7,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { agreementNamesFor } from '@/lib/contracts/agreement-names'
 import { agreementTitle, DEFAULT_AGREEMENT_NAME } from '@/lib/contracts/terms'
 import { loadOrgProfile, t } from '@/lib/org-profile'
 import { isMissingTable } from '@/lib/supabase/errors'
@@ -38,21 +39,22 @@ export function envelopeTitle(env: Pick<EnvelopeRow, 'documents'> | null | undef
 }
 
 /**
- * The agreement name a contract gets when its envelope is first made. A document not yet signed, or an online quote approval
- * (signed on the server moments ago), takes the company's CURRENT word. A contract already signed when its envelope is first
+ * The agreement name a contract gets when its envelope is first made. A document not yet signed takes the company's
+ * CURRENT word; an online quote approval, the name its snapshot recorded. A contract already signed when its envelope is first
  * made was signed before envelopes existed (every newer signing makes its envelope when the link is sent or opened): it was
  * signed as the default "Installation Agreement" and keeps it, whatever the company calls its agreement today.
  */
 async function installNameFor(admin: SupabaseClient, kind: SigningKind, row: DocRow): Promise<string> {
   if (kind !== 'contract' || (row.agreement_type || 'installation') !== 'installation') return DEFAULT_AGREEMENT_NAME
-  if (row.customer_signed_at && !row.quote_approval_id) return DEFAULT_AGREEMENT_NAME
+  if (row.quote_approval_id) return (await agreementNamesFor(admin, String(row.org_id), [String(row.id)])).get(String(row.id)) ?? DEFAULT_AGREEMENT_NAME
+  if (row.customer_signed_at) return DEFAULT_AGREEMENT_NAME
   return t(await loadOrgProfile(admin, row.org_id ? String(row.org_id) : null), 'agreement')
 }
 
 /**
  * The ONE title a sent or signed document carries on everything the customer gets (signing page, signed PDF, emails,
- * certificate): what its envelope froze; with no envelope yet, what `ensureEnvelope` would freeze. Staff screens use the
- * company's current word instead. Never throws: an unreadable envelope falls back to the same rule.
+ * certificate): what its envelope froze; with no envelope yet, what `ensureEnvelope` would freeze. Staff lists show the
+ * same name (lib/contracts/agreement-names.ts). Never throws: an unreadable envelope falls back to the same rule.
  */
 export async function contractDocumentTitle(admin: SupabaseClient, kind: SigningKind, row: DocRow): Promise<string> {
   try {

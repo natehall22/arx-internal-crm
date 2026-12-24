@@ -14,7 +14,6 @@ import { depositRequiredFraction } from '@/lib/job-pipeline'
 import { ensureContractPdf } from '@/lib/contracts/finalize-pdf'
 import { completeEnvelope, loadSignedAttachments } from '@/lib/signing/complete'
 import { contractDocumentTitle } from '@/lib/signing/envelope'
-import { loadOrgProfile, t } from '@/lib/org-profile'
 import { consentCheck } from '@/lib/signing/consent'
 import { sendSigningEmail } from '@/lib/signing/mail'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
@@ -890,7 +889,6 @@ async function finishSignedContract(
         isContingency,
         projectCost: contract.project_cost,
         customerPdfUrl,
-        installName: isContingency ? t(await loadOrgProfile(supabase, contract.org_id), 'agreement') : undefined,
       })
       // The certificate rides on the customer's copy only when the company turned `emails.signedCopy` on (same subject and body).
       const attachments = await loadSignedAttachments(supabase, { kind: 'contract', docId: contract.id, orgId: contract.org_id })

@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
+import GopherSettingsCard from '@/components/gopher/GopherSettingsCard'
 import { PageHeader } from '@/components/ui'
 import { requireAuth } from '@/lib/auth'
 import { isSuperAdmin } from '@/lib/super-admin'
@@ -20,6 +21,7 @@ export default async function AiConnectorPage() {
         <SettingsBackLink />
         <PageHeader title="AI connector" subtitle="Let people use their own AI app (Claude, ChatGPT) to look things up in the CRM as themselves. Owners only." />
         <AiConnectorClient />
+        <GopherSettingsCard />
       </main>
     </div>
   )

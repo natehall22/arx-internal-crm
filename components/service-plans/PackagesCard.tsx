@@ -10,7 +10,7 @@ import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { byPackagePrice, packageQuotable, packageTileOf } from '@/lib/quotes/package-quote'
 import type { ServicePlanTemplate } from '@/lib/service-plans'
 
-type Load = { ready: boolean; canEdit: boolean; templates: ServicePlanTemplate[] }
+type Load = { ready: boolean; canEdit: boolean; chargesTax?: boolean; templates: ServicePlanTemplate[] }
 
 /**
  * Settings → Jobs & plans → Packages: the annual membership packages (plan templates that carry included services) as cards —
@@ -58,7 +58,7 @@ export default function PackagesCard() {
           <ul className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {packages.map((t) => (
               <li key={t.id} className="flex flex-col">
-                <PackageTile pkg={packageTileOf(t)}>
+                <PackageTile pkg={packageTileOf(t, { enabled: data.chargesTax !== false })}>
                   {packageQuotable(t, features) ? (
                     <Button className="flex-1" onClick={() => setQuoteFor({ id: t.id })}>Quote</Button>
                   ) : null}

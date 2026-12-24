@@ -12,6 +12,7 @@ import * as React from 'react'
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
 import {
   CustomerNoticeSheet,
+  CLAMP,
   PREVIEW_CHIP,
   FleetDownChip,
   LoadBar,
@@ -23,7 +24,7 @@ import {
   isPhone,
   resizePreview,
   ScheduleCard,
-  ScheduleEdit,
+  scheduleEditSlot,
   ScheduleJobPanel,
   ScheduleVisitPanel,
   colorOf,
@@ -392,7 +393,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
       {shown ? (
         <>
           {/* Phone and tablet: Not assigned is a button that opens a sheet; the week is a day-by-day list with "Move…". */}
-          <div className="flex flex-col gap-3 lg:hidden">
+          <div className="flex flex-col gap-3 [overflow-wrap:anywhere] lg:hidden">
             <Button variant="secondary" className="w-full justify-between" onClick={() => setTrayOpen(true)}>
               <span>Not assigned</span>
               <span className="sched-num">({tray.length})</span>
@@ -407,7 +408,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                 return (
                   <p key={d} aria-label={dayLabel(d)} className={`flex min-h-tap flex-wrap items-center justify-between gap-x-2 rounded-ui border border-surface-line bg-surface px-3 py-1 text-ui-sm text-ink ${offWord ? 'sched-cell-off' : ''}`}>
                     <span className="font-bold">{dayLabel(d)}</span>
-                    <span className="font-semibold">{holidays[d] ? `${holidays[d]} · Holiday` : offWord ?? (open.length ? `${open.length} crew${open.length === 1 ? '' : 's'} open` : 'Nothing booked')}</span>
+                    <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{holidays[d] ? `${holidays[d]} · Holiday` : offWord ?? (open.length ? `${open.length} crew${open.length === 1 ? '' : 's'} open` : 'Nothing booked')}</span>
                   </p>
                 )
               return (
@@ -415,7 +416,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                   <h3 className="flex flex-wrap items-center gap-2 border-b border-surface-line px-3 py-2 text-ui-base font-bold text-ink">
                     {dayLabel(d)}
                     {d === today ? <span /* ui-ok: today marker */ className="rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">Today</span> : null}
-                    {holidays[d] ? <span className="text-ui-sm font-semibold text-ink">{holidays[d]}</span> : null}
+                    {holidays[d] ? <span className="min-w-0 text-ui-sm font-semibold text-ink [overflow-wrap:anywhere]">{holidays[d]}</span> : null}
                   </h3>
                   <div className="flex flex-col gap-3 p-3">
                     {withWork.map((r) => {
@@ -423,7 +424,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                       return (
                         <div key={r.id} className="flex flex-col gap-2">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="min-w-0 break-words text-ui-sm font-bold text-ink">{r.name}</span>
+                            <span title={r.name} className={`${CLAMP} text-ui-sm font-bold text-ink`}>{r.name}</span>
                             {r.id === UNASSIGNED ? null : <span className={`sched-num whitespace-nowrap text-ui-sm font-semibold ${load.over > 0 ? 'text-danger' : 'text-ink'}`}>{load.freeLabel}</span>}
                           </div>
                           {r.byDay[di].map((c) => <div key={c.key}>{cardFor(c, d, { desktop: false })}</div>)}
@@ -449,12 +450,12 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                 <div className="grid border-b border-surface-line" style={{ gridTemplateColumns: `${LABEL_W}px repeat(${days.length}, minmax(112px, 1fr))` }}>
                   <div className="px-4 py-3 text-ui-sm font-bold uppercase tracking-wide text-ink">Crew</div>
                   {days.map((d) => (
-                    <div key={d} className={`flex flex-col items-center gap-0.5 border-l border-surface-line py-2 ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''}`}>
+                    <div key={d} data-day-head className={`flex min-w-0 flex-col items-center gap-0.5 border-l border-surface-line py-2 ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''}`}>
                       <span className="text-ui-sm font-semibold uppercase tracking-wider text-ink">{weekdayShort(d)}</span>
                       <span aria-current={d === today ? 'date' : undefined} className={`sched-num inline-flex h-8 min-w-8 items-center justify-center px-2 text-ui-lg font-bold ${d === today ? 'rounded-full bg-brand-200 text-brand-900' : 'text-ink'}`}>
                         {ymdFmt(d, { day: 'numeric' })}
                       </span>
-                      {holidays[d] ? <span className="max-w-full break-words px-1 text-center text-ui-sm font-semibold text-ink">{holidays[d]}</span> : null}
+                      {holidays[d] ? <span title={holidays[d]} className={`${CLAMP} w-fit max-w-[calc(100%-0.5rem)] text-ui-sm font-semibold text-ink`}>{holidays[d]}</span> : null}
                     </div>
                   ))}
                 </div>
@@ -490,14 +491,14 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                       className="relative grid border-b border-surface-line last:border-b-0"
                       style={{ gridTemplateColumns: `${LABEL_W}px repeat(${days.length}, minmax(112px, 1fr))`, gridTemplateRows: `auto repeat(${row.lanes}, auto) 1fr`, minHeight: 112 }}
                     >
-                      <div className="flex min-w-0 flex-col gap-1.5 px-3 py-3" style={{ gridColumn: 1, gridRow: `1 / span ${row.lanes + 2}` }}>
+                      <div data-crew-label className="flex min-w-0 flex-col gap-1.5 px-3 py-3 [overflow-wrap:anywhere]" style={{ gridColumn: 1, gridRow: `1 / span ${row.lanes + 2}` }}>
                         <div className="flex items-start gap-2">
                           {row.id === UNASSIGNED ? (
                             <NoCrewIcon />
                           ) : (
                             <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-ui-sm font-bold text-ink">{initials(row.name)}</span>
                           )}
-                          <span className="min-w-0 flex-1 break-words text-ui-sm font-bold leading-5 text-ink" title={[row.name, crew?.phone ? formatPhone(crew.phone) : null].filter(Boolean).join(' · ')}>{row.name}</span>
+                          <span className={`${CLAMP} flex-1 text-ui-sm font-bold leading-5 text-ink`} title={[row.name, crew?.phone ? formatPhone(crew.phone) : null].filter(Boolean).join(' · ')}>{row.name}</span>
                         </div>
                         {crew?.services.length ? <span className="w-fit max-w-full break-words rounded-ui bg-surface-subtle px-1.5 text-ui-sm text-ink">{crew.services[0]}</span> : null}
                         {/* Said in words on the row, never a bare "!". */}
@@ -616,7 +617,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
       />
 
       <CustomerNoticeSheet notices={notices} onClose={() => setNotices(null)} />
-      <ScheduleJobPanel jobId={jobId} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} schedule={canEdit ? <ScheduleEdit cards={Array.from(allCards.values()).filter((c) => c.jobId === jobId)} onEdit={(card) => setSheet({ card, fromDay: card.start })} /> : null} />
+      <ScheduleJobPanel jobId={jobId} canEditJobs={canEdit} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} schedule={canEdit ? scheduleEditSlot(Array.from(allCards.values()).filter((c) => c.jobId === jobId), (card) => setSheet({ card, fromDay: card.start })) : null} />
       <ScheduleVisitPanel
         open={Boolean(panel.id?.startsWith('visit:'))}
         card={panelCard}
@@ -624,7 +625,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
         onClose={panel.close}
         guard={panel.guard}
         recordKey={panel.id ?? undefined}
-        edit={canEdit && panelCard ? <ScheduleEdit cards={[panelCard]} onEdit={(card) => setSheet({ card, fromDay: card.start })} /> : null}
+        edit={canEdit && panelCard ? scheduleEditSlot([panelCard], (card) => setSheet({ card, fromDay: card.start })) : null}
       />
     </div>
   )

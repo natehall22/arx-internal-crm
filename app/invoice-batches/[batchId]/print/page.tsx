@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 
 import PrintButton from '@/app/invoices/[invoiceId]/print/PrintButton'
 import { requireAuth } from '@/lib/auth'
+import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { batchLineWhere } from '@/lib/invoice-batch'
 import { findBatch, loadBatchDocument } from '@/lib/invoice-batch-db'
@@ -15,6 +16,8 @@ export default async function PrintBatchPage({ params }: { params: { batchId: st
   await requireOrgFeaturePage(profile.org_id, 'masterInvoices')
   const admin = createServiceClient()
   if (!(await callerCanAccessJobBilling(admin, profile))) redirect('/dashboard')
+  // Same as its routes: spans customers, so never for a person limited to some work categories or a closer (own records only).
+  if (!seesEveryRecord(recordScopeOf(profile))) return <div className="p-8 text-center">Invoice not found</div>
   const batch = await findBatch(admin, profile.org_id, params.batchId)
   const doc = batch ? await loadBatchDocument(admin, profile.org_id, batch) : null
   if (!doc) return <div className="p-8 text-center">Invoice not found</div>

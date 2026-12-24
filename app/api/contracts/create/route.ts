@@ -314,7 +314,6 @@ export async function POST(request: NextRequest) {
             isContingency: safeAgreementType === 'contingency',
             projectCost: safeProjectCost,
             repName,
-            installName: t(orgProfile.profile, 'agreement'),
           })
         : null
       const provider = await getSigningProvider(supabase, profile.org_id, 'contract')

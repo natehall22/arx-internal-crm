@@ -1,5 +1,6 @@
 'use client'
 
+import { alertClass, statusClass } from '@/lib/color-code'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import * as React from 'react'
@@ -34,7 +35,7 @@ import { isLandingChipId, landingChips, type LandingChip, type LandingChipId } f
 import { builderLineOf } from '@/lib/builder-customer'
 import { progressText, type DevelopmentProgress, type LotStage } from '@/lib/lot-stage'
 import { developmentKey, lotLabel } from '@/lib/properties'
-import { Chip, StageChip } from '@/components/ops/LotStageChip'
+import { Chip, LOT_STAGE_KEY, StageChip } from '@/components/ops/LotStageChip'
 
 const STATE_TEXT: Record<LotCell['state'], (c: LotCell) => string> = {
   none: () => '—',
@@ -44,25 +45,20 @@ const STATE_TEXT: Record<LotCell['state'], (c: LotCell) => string> = {
 }
 const STATE_CLASS: Record<LotCell['state'], string> = {
   none: 'text-ink',
-  not_scheduled: 'bg-amber-100 text-ink border-amber-600',
-  scheduled: 'bg-brand-50 text-ink border-brand-800',
-  done: 'bg-emerald-100 text-ink border-emerald-700',
+  not_scheduled: alertClass('warning').pill,
+  scheduled: statusClass('scheduled').pill,
+  done: statusClass('done').pill,
 }
-const CHIP_AMBER = 'border-amber-600 bg-amber-100 text-ink'
-const CHIP_GREEN = 'border-emerald-700 bg-emerald-100 text-ink'
+const CHIP_AMBER = alertClass('warning').pill
+const CHIP_GREEN = alertClass('success').pill
 
 const money = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 const lots = (n: number) => `${n} lot${n === 1 ? '' : 's'}`
 
-/** Stage colors: finished work green, work under way brand blue, waiting amber-free gray. Text is always dark. */
-const STAGE_BAR: Record<LotStage, string> = {
-  paid: 'bg-emerald-700',
-  invoiced: 'bg-emerald-500',
-  mowing: 'bg-emerald-300',
-  done: 'bg-emerald-200',
-  in_progress: 'bg-brand-600',
-  scheduled: 'bg-brand-200',
-  not_started: 'bg-gray-300',
+/** Stage bar segments, the stage chip's own colors (lib/color-code.ts); the words under the bar say the same. */
+const stageBar = (stage: LotStage) => {
+  const key = LOT_STAGE_KEY[stage]
+  return key ? statusClass(key).solid : 'bg-gray-300'
 }
 const BAR_ORDER: LotStage[] = ['paid', 'invoiced', 'mowing', 'done', 'in_progress', 'scheduled', 'not_started']
 
@@ -72,7 +68,7 @@ function ProgressBar({ p }: { p: DevelopmentProgress }) {
     <span className="flex flex-col gap-1" data-testid="progress">
       <span className="flex h-3 w-full overflow-hidden rounded-ui border border-surface-line bg-gray-100" role="img" aria-label={`${p.finished} of ${p.total} lots finished. ${progressText(p)}`}>
         {BAR_ORDER.filter((st) => p.counts[st] > 0).map((st) => (
-          <span key={st} className={STAGE_BAR[st]} style={{ width: `${(p.counts[st] / p.total) * 100}%` }} />
+          <span key={st} className={stageBar(st)} style={{ width: `${(p.counts[st] / p.total) * 100}%` }} />
         ))}
       </span>
       <span className="break-words text-ui-sm text-ink" data-testid="progress-text">{progressText(p)}</span>

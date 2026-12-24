@@ -184,7 +184,8 @@ export function useRoofingWord(initial?: ClientOrgProfile | null): <T extends st
 
 /**
  * The company's name for its main signed agreement (Settings → Quotes & signing → Agreement name; default "Installation
- * Agreement"). Staff screens show the current word; customer documents keep the name they were sent under.
+ * Agreement"). For documents about to be made; one already sent or signed
+ * keeps its own name (lib/contracts/agreement-names.ts).
  */
 export function useAgreementName(initial?: ClientOrgProfile | null): string {
   return useOrgProfile(initial).terms.agreement

@@ -19,6 +19,7 @@ import QuickBooksSetup from '@/components/admin/QuickBooksSetup'
 import QuoteApprovalCard from '@/components/admin/QuoteApprovalCard'
 import QuotePriceLockCard from '@/components/admin/QuotePriceLockCard'
 import QuoteMarginCard from '@/components/admin/QuoteMarginCard'
+import ColorCodingCard from '@/components/admin/ColorCodingCard'
 import CompanyLookCard from '@/components/admin/CompanyLookCard'
 import InsuranceClaimsSettingsCard from '@/components/admin/InsuranceClaimsSettingsCard'
 import SalesTaxCard from '@/components/admin/SalesTaxCard'
@@ -45,6 +46,10 @@ import { loadOrgSalesTax } from '@/lib/sales-tax-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgTimeZone } from '@/lib/timezone'
 import { readCompanyLook } from '@/lib/company-look'
+import { readColorOverrides } from '@/lib/color-code'
+import { orderedCategories } from '@/lib/categories'
+import { loadOrgCategories } from '@/lib/categories-db'
+import { loadOrgTrades, orderedTrades } from '@/lib/org-trades'
 
 export type SectionCtx = { profile: User; orgProfile: ResolvedOrgProfile; admin: ReturnType<typeof createServiceClient> }
 
@@ -80,6 +85,24 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
         render: async ({ admin, profile }) => {
           const { data } = await admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
           return <CompanyLookCard initial={readCompanyLook((data as { settings?: unknown } | null)?.settings)} />
+        },
+      },
+      {
+        anchor: 'colors',
+        render: async ({ admin, profile }) => {
+          const [trades, categories, { data }] = await Promise.all([
+            loadOrgTrades(admin, profile.org_id),
+            loadOrgCategories(admin, profile.org_id),
+            admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle(),
+          ])
+          const pick = (list: Array<{ slug: string; label: string }>) => list.map(({ slug, label }) => ({ slug, label }))
+          return (
+            <ColorCodingCard
+              trades={pick(orderedTrades(trades))}
+              categories={pick(orderedCategories(categories))}
+              initial={readColorOverrides((data as { settings?: unknown } | null)?.settings)}
+            />
+          )
         },
       },
       {

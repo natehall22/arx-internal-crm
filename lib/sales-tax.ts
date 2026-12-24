@@ -204,6 +204,25 @@ export function combinedTaxPercent(rates: readonly { percent: number }[]): numbe
   return Math.round(rates.reduce((s, r) => s + (Number(r.percent) || 0), 0) * 10000) / 10000
 }
 
+/** "+ tax" beside a price: the line is taxable AND the company charges tax (switched off = no; not set up = as before). */
+export function billsTax(settings: { enabled: boolean } | null | undefined, taxable?: boolean | null): boolean {
+  return taxable === true && settings?.enabled !== false
+}
+
+/** Has the customer possibly been shown this quote's total? (their `/q` link, or marked sent) */
+export function quoteWasSent(p: { status?: unknown; sent_at?: unknown } | null | undefined): boolean {
+  return !!p && (!!p.sent_at || p.status === 'sent' || p.status === 'viewed')
+}
+
+/**
+ * Tax switched off AFTER a quote carried it: the rates saved on that quote, which a SENT quote keeps (the total the customer
+ * was sent never moves because of the switch). Null = use the company's list as usual (tax on, not set up, or nothing charged).
+ */
+export function keptTaxRates(settings: SalesTaxSettings | null, stored: TaxLine[] | null): TaxRateInput[] | null {
+  if (settings?.enabled !== false || !stored?.some((l) => l.amount_cents > 0)) return null
+  return stored.map((l) => ({ id: l.id, name: l.name, percent: l.percent }))
+}
+
 /** Read a stored `tax_lines` snapshot. `null` = no snapshot (a legacy single-rate document). */
 export function readStoredTaxLines(v: unknown): TaxLine[] | null {
   if (!Array.isArray(v)) return null

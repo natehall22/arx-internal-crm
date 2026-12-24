@@ -1,3 +1,4 @@
+import { agreementNamesFor } from '@/lib/contracts/agreement-names'
 import { isLaborLine } from '@/lib/labor-line'
 import { addOnQuantityText, applyAddOnReplacements, buildAddOnOrderItems, isPhysicalAddOn, isSoldAdder, type SoldAdderLine } from '@/lib/materials-order-addons'
 import { loadJobNotes } from '@/lib/threads/job-notes'
@@ -455,10 +456,12 @@ export async function buildJobRunSheet(
   const contractOpportunityId = scope
     ? scope.opportunity_id ?? null
     : await resolveJobOpportunityId(admin, orgId, contractProposalId, job.project_id, job.address_text)
-  const signedContracts = await findJobSignedContracts(admin, orgId, {
+  const foundContracts = await findJobSignedContracts(admin, orgId, {
     proposalId: contractProposalId,
     opportunityId: contractOpportunityId,
   })
+  const agreementNames = await agreementNamesFor(admin, orgId, foundContracts.map((c) => c.id))
+  const signedContracts = foundContracts.map((c) => ({ ...c, agreementName: agreementNames.get(c.id) }))
   const roofMaterials = opts.roofMaterials ?? (await loadHasRoofMaterials(admin, orgId))
   const roofWork = await loadJobRoofWork(admin, orgId, job, scope?.line_items ?? [], roofMaterials)
   const materialOrder = buildCompanyMaterialOrder(

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
-import { categoryScopeOf } from '@/lib/category-scope'
+import { recordScopeOf } from '@/lib/category-scope'
 import { addDaysYmd, ymdInZone } from '@/lib/service-plans'
 import { loadVisitStatusRows } from '@/lib/service-plans-db'
 import { servicePlanRouteAuth } from '@/lib/service-plans-access'
@@ -25,7 +25,7 @@ export async function GET() {
     const rows = await loadVisitStatusRows(ctx.admin, ctx.orgId, {
       from: addDaysYmd(weekStart, -7),
       to: [addDaysYmd(weekStart, 6), addDaysYmd(today, 6)].sort().pop() as string,
-      scope: categoryScopeOf(ctx.profile),
+      scope: recordScopeOf(ctx.profile),
     })
     return NextResponse.json({ stats: computeVisitStats(rows, { weekStart, today }), week: { weekStart, today } })
   } catch (error) {

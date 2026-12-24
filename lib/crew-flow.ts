@@ -123,7 +123,8 @@ export function distanceMeters(a: { lat: number; lng: number }, b: { lat: number
 
 export type StartFlag = 'away' | 'no_location'
 
-const coord = (lat: unknown, lng: unknown): { lat: number; lng: number } | null => {
+/** A stored or sent latitude / longitude pair as numbers; null when either is missing or out of range. */
+export const coord = (lat: unknown, lng: unknown): { lat: number; lng: number } | null => {
   const a = typeof lat === 'number' ? lat : lat == null || lat === '' ? NaN : Number(lat)
   const b = typeof lng === 'number' ? lng : lng == null || lng === '' ? NaN : Number(lng)
   return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180 ? { lat: a, lng: b } : null

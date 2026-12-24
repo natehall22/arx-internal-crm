@@ -4,7 +4,6 @@
  * Phone: these emails show the COMPANY phone, as they always have (byte-identical for the original company).
  * Values put into HTML go through escapeHtml.
  */
-import { DEFAULT_AGREEMENT_NAME } from '@/lib/contracts/terms'
 import { escapeHtml } from '@/lib/html'
 import type { DocumentBrand } from '@/lib/org-brand'
 
@@ -14,8 +13,7 @@ export interface BuiltEmail {
   html: string
 }
 
-/** A contingency has no price yet: it names the company's installation agreement (`installName`) as the one that sets it. */
-const contingencyAmount = (installName: string = DEFAULT_AGREEMENT_NAME) => `Not required until final ${installName}`
+const CONTINGENCY_AMOUNT = 'Not required until final Installation Agreement'
 
 /** Sent by POST /api/contracts/create when the rep sends an agreement for remote signature. */
 export function buildContractReadyEmail(args: {
@@ -27,11 +25,8 @@ export function buildContractReadyEmail(args: {
   isContingency: boolean
   projectCost: number
   repName: string
-  /** The company's name for its installation agreement (named by a contingency's amount line). Default "Installation Agreement". */
-  installName?: string
 }): BuiltEmail {
   const { brand, agreementLabel, signingUrl, isContingency, projectCost } = args
-  const CONTINGENCY_AMOUNT = contingencyAmount(args.installName)
   const amount = !isContingency ? `$${projectCost.toLocaleString()}` : CONTINGENCY_AMOUNT
   const h = {
     name: escapeHtml(args.customerName),
@@ -118,11 +113,8 @@ export function buildContractSignedEmail(args: {
   projectCost: number
   /** Customer link to the signed copy, or null while the PDF is still processing. */
   customerPdfUrl: string | null
-  /** As in buildContractReadyEmail. */
-  installName?: string
 }): BuiltEmail {
   const { brand, agreementLabel, customerPdfUrl, isContingency, projectCost } = args
-  const CONTINGENCY_AMOUNT = contingencyAmount(args.installName)
   const pdfSection = customerPdfUrl
     ? `<p style="text-align: center;">
             <a href="${escapeHtml(customerPdfUrl)}" style="display: inline-block; background: #22c55e; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; margin: 20px 0;">Download Signed Agreement</a>

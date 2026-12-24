@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 
+import AiActivityCard from '@/components/ai-connector/AiActivityCard'
 import ConnectAiCard from '@/components/ai-connector/ConnectAiCard'
 import ConnectedAiApps from '@/components/ai-connector/ConnectedAiApps'
 import { Button, Card, CardContent, CardHeader, CardTitle, toast } from '@/components/ui'
@@ -13,13 +14,13 @@ type Data = {
   writesEnabled: boolean
   builtinRedirectUris: string[]
   extraRedirectUris: string[]
+  chatApprove: boolean
+  chatApproveList: string[]
   changes: Array<{ id: string; when: string; person: string; tool: string; summary: string; links: Array<{ label: string; path: string }>; failed: boolean; stuck: boolean; saving: boolean }>
   connections: Array<{ id: string; userId: string; person: string; app: string; canWrite: boolean; connectedAt: string; lastUsedAt: string | null }>
-  audit: Array<{ id: number; when: string; person: string | null; tool: string; result: string; records: number; detail: string | null }>
 }
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never')
-const RESULT_WORDS: Record<string, string> = { ok: 'Done', denied: 'Not allowed', error: 'Error', rate_limited: 'Too many requests' }
 
 export default function AiConnectorClient() {
   const [data, setData] = useState<Data | null>(null)
@@ -67,6 +68,16 @@ export default function AiConnectorClient() {
     void load()
   }
 
+  async function saveChatApprove(on: boolean) {
+    setBusy('chat')
+    const res = await fetch('/api/admin/ai-connector', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chatApprove: on }) }).catch(() => null)
+    setBusy(null)
+    const j = res ? ((await res.json().catch(() => ({}))) as { error?: string }) : {}
+    if (!res || !res.ok) return toast.error(j.error || 'Could not save')
+    toast.success('Saved')
+    void load()
+  }
+
   async function saveExtra() {
     setBusy('extra')
     const uris = extra.split('\n').map((s) => s.trim()).filter(Boolean)
@@ -104,6 +115,28 @@ export default function AiConnectorClient() {
           <Link href="/admin/s/company#features" className="ml-4 mt-3 inline-flex min-h-tap items-center text-ui-sm text-ink underline">
             All feature switches
           </Link>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Approve in the AI chat</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-ui-base font-medium text-ink">{data.chatApprove ? 'On' : 'Off'}</p>
+          <p className="mt-1 text-ui-base text-ink">When on, a person can approve these in their AI app without opening the CRM:</p>
+          <ul className="mt-2 list-disc pl-5 text-ui-base text-ink">
+            {data.chatApproveList.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+          <p className="mt-2 text-ui-base text-ink">
+            The CRM takes the AI app’s word that the person said yes, so a dishonest app could save these on its own. Each person must allow it when they connect; anyone already connected has to connect again. Prices, money, schedules, customer details and everything else are always approved on the signed-in CRM page.
+          </p>
+          <Button variant="secondary" className="mt-3 min-h-tap" disabled={!data.chatApprove && !data.writesEnabled} loading={busy === 'chat'} aria-pressed={data.chatApprove} onClick={() => void saveChatApprove(!data.chatApprove)}>
+            {data.chatApprove ? 'Turn off chat approval' : 'Turn on chat approval'}
+          </Button>
+          {!data.chatApprove && !data.writesEnabled ? <p className="mt-2 text-ui-sm text-ink">Turn on “AI can make changes” first.</p> : null}
         </CardContent>
       </Card>
 
@@ -153,22 +186,7 @@ export default function AiConnectorClient() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Activity</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {data.audit.length === 0 ? <p className="text-ui-base text-ink">Nothing yet.</p> : null}
-          <ul className="divide-y divide-surface-line">
-            {data.audit.map((a) => (
-              <li key={a.id} className="py-2 text-ui-sm text-ink">
-                <span className="font-semibold">{when(a.when)}</span> · {a.person ?? 'System'} · {a.tool} · {RESULT_WORDS[a.result] ?? a.result}
-                {a.records > 0 ? ` · ${a.records} record${a.records === 1 ? '' : 's'}` : ''}
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
+      <AiActivityCard />
 
       <Card>
         <CardHeader>

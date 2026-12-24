@@ -64,7 +64,7 @@ export function Field({ label, hint, error, children, className }: { label: stri
   const describedBy = error || hint ? `${id}-desc` : undefined
   return (
     <div className={cn('flex flex-col gap-1.5', className)}>
-      <label htmlFor={id} className="text-ui-sm font-semibold text-ink">{label}</label>
+      <label htmlFor={id} className="field-label text-ui-sm font-semibold text-ink">{label}</label>
       {children({ id, 'aria-describedby': describedBy, 'aria-invalid': error ? true : undefined })}
       {error || hint ? (
         <p id={describedBy} className={cn('text-ui-sm', error ? 'text-danger' : 'text-ink-muted')}>{error ?? hint}</p>

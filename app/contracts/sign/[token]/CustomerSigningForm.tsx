@@ -10,8 +10,7 @@ import type { ConsentDisclosure } from '@/lib/signing/consent'
 import type { DocumentBrand } from '@/lib/org-brand'
 import {
   agreementTitle,
-  contingencyTerms,
-  DEFAULT_AGREEMENT_NAME,
+  CONTINGENCY_TERMS,
   INSTALLATION_SIGNING_STATEMENT,
   INSTALLATION_TERMS,
   installationAcknowledgements,
@@ -67,11 +66,9 @@ interface CustomerSigningFormProps {
   declineEnabled?: boolean
   /** The document's title (lib/signing/envelope.ts contractDocumentTitle: the company's agreement name, frozen once sent). */
   agreementLabel?: string
-  /** The company's word for its installation agreement (a contingency names it as the "final" agreement). */
-  installName?: string
 }
 
-export default function CustomerSigningForm({ contract, token, brand, cancellationNotice, consent = null, declineEnabled = false, agreementLabel: title, installName = DEFAULT_AGREEMENT_NAME }: CustomerSigningFormProps) {
+export default function CustomerSigningForm({ contract, token, brand, cancellationNotice, consent = null, declineEnabled = false, agreementLabel: title }: CustomerSigningFormProps) {
   useSigningBeacon('contract', token)
   const [consentAccepted, setConsentAccepted] = useState(false)
   const [declined, setDeclined] = useState(false)
@@ -383,7 +380,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
               <section>
                 <h2 className="text-lg font-bold text-black border-b pb-2 mb-4">Contingency Summary</h2>
                 <div className="p-4 bg-amber-50 rounded-lg text-sm text-black">
-                  This agreement does not start construction, order materials, or set the final project price. A final {installName} is required before work begins.
+                  This agreement does not start construction, order materials, or set the final project price. A final Installation Agreement is required before work begins.
                 </div>
                 {contract.notes && (
                   <div className="mt-3 text-sm">
@@ -417,7 +414,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                   className="mt-4 p-4 bg-gray-50 rounded-lg max-h-96 overflow-y-auto text-base leading-relaxed text-[#2c2c2a] space-y-3"
                 >
                   {isContingency || isRepair ? (
-                    (isContingency ? contingencyTerms(installName) : REPAIR_TERMS).map((term) => <p key={term}>{term}</p>)
+                    (isContingency ? CONTINGENCY_TERMS : REPAIR_TERMS).map((term) => <p key={term}>{term}</p>)
                   ) : (
                     INSTALLATION_TERMS.map((section) => (
                       <div key={section.title} className="space-y-1">

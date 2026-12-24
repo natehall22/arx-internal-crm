@@ -787,7 +787,7 @@ export default function DealsView() {
                                       minute: '2-digit',
                                     })}`
                                   : item.follow_up_at
-                                    ? new Date(item.follow_up_at).toLocaleString()
+                                    ? new Date(item.follow_up_at).toLocaleString(undefined, { month: 'numeric', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
                                     : item.adminHandoffDelayDays != null
                                       ? `${item.adminHandoffDelayDays}-day admin wait from inspection`
                                       : 'Now'}

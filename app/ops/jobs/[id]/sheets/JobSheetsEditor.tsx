@@ -12,7 +12,6 @@ import {
 } from '@/lib/job-run-sheet'
 import type { JobSignedContract } from '@/lib/job-contract'
 import { agreementTitleInLabel } from '@/lib/contracts/terms'
-import { useAgreementName } from '@/hooks/useOrgFeatures'
 import { filesDocHref } from '@/lib/files/files-object'
 import type { JobSoldScope } from '@/lib/job-sold-scope'
 import type { MaterialsCoverageOverrides } from '@/lib/materials-coverage-overrides'
@@ -441,7 +440,6 @@ function PreviewTab({
  * here prints unless someone types it into a box.
  */
 function SignedContractPanel({ contracts }: { contracts: JobSignedContract[] }) {
-  const agreementName = useAgreementName()
   if (contracts.length === 0) {
     return (
       <p className="mb-4 rounded-lg border border-[#d6d4ce] bg-white p-4 text-sm text-[#2c2c2a]">
@@ -463,7 +461,7 @@ function SignedContractPanel({ contracts }: { contracts: JobSignedContract[] }) 
         <div key={c.id} className="mt-3 border-t border-[#e9e7e2] pt-3 text-sm text-[#2c2c2a]">
           <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="font-semibold">
-              {agreementTitleInLabel(c.agreementType, agreementName)}
+              {agreementTitleInLabel(c.agreementType, c.agreementName)}
               {c.signedAt
                 ? ` · signed ${new Date(c.signedAt).toLocaleDateString('en-US', {
                     month: 'short',

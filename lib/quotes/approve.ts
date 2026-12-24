@@ -48,7 +48,7 @@ import type { QuoteLinkRow } from '@/lib/quotes/links'
 import { newSigningTokenColumns, signingTokenOf } from '@/lib/signing-tokens'
 import { cleanSignatureImage } from '@/lib/signing-input'
 import { signedAgreementTitle, type DoorSaleCancelFacts } from '@/lib/contracts/terms'
-import { loadOrgProfile, t } from '@/lib/org-profile'
+import { hasCustomAgreementName, loadOrgProfile, t } from '@/lib/org-profile'
 import { consentCheck } from '@/lib/signing/consent'
 import type { InPersonEvidence } from '@/lib/signing/in-person-rules'
 import { softWashDayHasRoom } from '@/lib/soft-wash-capacity'
@@ -85,6 +85,10 @@ export type ApprovalRow = {
 }
 
 export type ApprovalSnapshot = {
+  /** `false` = the customer saw no line prices, so the stored PDF prints none. Absent = prices print (every earlier approval). */
+  linePrices?: false
+  /** The company's own name for its agreement when this was approved (absent = the default name). Later renames never change it. */
+  agreementName?: string
   proposalNumber: string | null
   title: string | null
   /** The customer as the approved quote named them (the PDF reads this, not the live proposal). */
@@ -299,7 +303,10 @@ export async function approveQuote(
       ...(info.template.oneVisit ? { oneVisit: { subId: ctx.softWash?.subId ?? null } } : {}),
     }
   })
+  const ownAgreementName = await companyAgreementName(admin, orgId)
   const snapshot: ApprovalSnapshot = {
+    ...(ctx.showLinePrices ? {} : { linePrices: false as const }),
+    ...(ownAgreementName ? { agreementName: ownAgreementName } : {}),
     proposalNumber: p.proposal_number,
     title: p.title,
     customer: { name: (p.customer_name ?? '').trim(), address: (p.customer_address ?? '').trim() },
@@ -649,7 +656,7 @@ export async function finalizeApproval(admin: SupabaseClient, orgId: string, app
           signerName: approval.typed_name,
           signedAt: approval.approved_at,
           pdfPath,
-          documentTitle: await approvalRecordTitle(admin, orgId, proposal.proposal_number),
+          documentTitle: signedAgreementTitle(snap.agreementName, proposal.proposal_number),
           documentNumber: proposal.proposal_number,
           customerId: (o as { customer_id?: string | null } | null)?.customer_id ?? null,
           link: approval.opportunity_id ? `/opportunities/${approval.opportunity_id}` : `/proposals/${proposal.id}`,
@@ -670,7 +677,7 @@ export async function finalizeApproval(admin: SupabaseClient, orgId: string, app
       // The customer's copy goes through the signing-token download route (never a bucket URL), like a signed contract's.
       const copyUrl = pdfPath && contractToken ? customerSignedDocUrl('contract', contractToken, await tryOrgAppUrl(orgId, 'quote approval copy')) : null
       // A door sale: the signed copy (agreement + the two cancellation notices) goes WITH the email, so the buyer holds it at once.
-      const attachments = snap.doorSaleCancel && pdfPath ? await signedCopyAttachment(admin, pdfPath, await approvalRecordTitle(admin, orgId, proposal.proposal_number)) : []
+      const attachments = snap.doorSaleCancel && pdfPath ? await signedCopyAttachment(admin, pdfPath, signedAgreementTitle(snap.agreementName, proposal.proposal_number)) : []
       const sent = await sendApprovalConfirmation(admin, orgId, approval, proposal.customer_email, opts.pageUrl ?? null, copyUrl, plans, attachments).catch((e) => {
         console.error('quote approval confirmation failed', e)
         return false
@@ -690,13 +697,14 @@ export async function finalizeApproval(admin: SupabaseClient, orgId: string, app
   }
 }
 
-/** "Signed agreement P-00012", or the company's own agreement name (lib/contracts/terms.ts). A failed read keeps the default: a title never stops a sale. */
-async function approvalRecordTitle(admin: SupabaseClient, orgId: string, number: string | null): Promise<string> {
+/** The company's own agreement name (null = the default, or not readable: a name never stops a sale). */
+async function companyAgreementName(admin: SupabaseClient, orgId: string): Promise<string | null> {
   try {
-    return signedAgreementTitle(t(await loadOrgProfile(admin, orgId), 'agreement'), number)
+    const profile = await loadOrgProfile(admin, orgId)
+    return hasCustomAgreementName(profile) ? t(profile, 'agreement') : null
   } catch (e) {
-    console.error('approval record title: company word not readable, using the default', e instanceof Error ? e.message : e)
-    return signedAgreementTitle(null, number)
+    console.error('company agreement name not readable, using the default', e instanceof Error ? e.message : e)
+    return null
   }
 }
 

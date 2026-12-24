@@ -1,7 +1,8 @@
 export const dynamic = 'force-dynamic'
 
-import { categoryScopeOf } from '@/lib/category-scope'
+import { categoryScopeOf, recordHiddenFrom, workOrderInScope } from '@/lib/category-scope'
 import { requireAuth } from '@/lib/auth'
+import { createServiceClient } from '@/lib/supabase/service'
 import { createClient } from '@/lib/supabase/server'
 import { notFound } from 'next/navigation'
 import WorkOrderDetailClient from './WorkOrderDetailClient'
@@ -14,6 +15,8 @@ export default async function WorkOrderDetailPage({ params }: PageProps) {
   const { profile } = await requireAuth()
   // A person limited to some work categories does not get this page (it is not split by category).
   if (categoryScopeOf(profile).limited) notFound()
+  // A closer opens only their own work's.
+  if (await recordHiddenFrom(createServiceClient(), profile, params.id, workOrderInScope)) notFound()
   const supabase = createClient()
 
   const { data: workOrder } = await supabase

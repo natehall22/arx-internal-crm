@@ -24,6 +24,7 @@ export function approvalPdfData(
   const who = s.customer ?? customer
   return {
     company,
+    ...(s.linePrices === false ? { linePrices: false as const } : {}),
     number: s.proposalNumber,
     title: s.title,
     customerName: who.name,

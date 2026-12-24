@@ -1,5 +1,7 @@
 'use client'
 
+import { TradeChip } from '@/components/ui/trade-chip'
+import { DEFAULT_ORG_TRADES } from '@/lib/org-trades'
 import JobHistoryButton from '@/components/ops/JobHistoryButton'
 import BackLink from '@/components/BackLink'
 import {
@@ -171,7 +173,7 @@ interface Job {
     payment_method?: string | null
     sold_roof_squares?: number | null
   } | null
-  installation_agreement?: { pdf_url: string | null; status: string; agreement_type?: string | null } | null
+  installation_agreement?: { pdf_url: string | null; status: string; agreement_type?: string | null; agreement_name?: string } | null
   roof_report?: { id: string; pdf_generated_at: string | null } | null
   sold_scope?: JobSoldScope | null
   /** Sold scope card extras read with the job (total null without job financials). */
@@ -256,7 +258,7 @@ function renderWorkflowButton(
   const primaryIndigo =
     'min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'
   const primaryGreen =
-    'min-h-[44px] px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'
+    'min-h-[44px] px-4 py-2 bg-green-700 text-white rounded-lg hover:bg-green-800 text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'
   const primaryGray =
     'min-h-[44px] px-4 py-2 bg-gray-800 text-white rounded-lg hover:bg-gray-900 text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'
   const pc = isPrimary ? primaryIndigo : outline
@@ -414,6 +416,8 @@ interface JobDetailClientProps {
   lotJob?: LotJobInfo | null
   /** The trade name for the type tag (other industries). undefined = the original behaviour (the raw type); null = hide the tag. */
   jobTypeLabel?: string | null
+  /** The company's trades, for the chip's color. Left out = the standard trades. */
+  tradeList?: ReadonlyArray<{ slug: string; label: string }>
 }
 
 
@@ -610,6 +614,7 @@ export default function JobDetailClient({
   lotLabel = null,
   lotJob = null,
   jobTypeLabel,
+  tradeList = DEFAULT_ORG_TRADES,
 }: JobDetailClientProps) {
   const router = useRouter()
   const [job, setJob] = useState<Job>(initialJob)
@@ -1813,14 +1818,11 @@ export default function JobDetailClient({
               })()}
             </div>
             {jobTypeLabel === null ? null : (
-            <span className={`text-sm px-3 py-1 rounded-full whitespace-nowrap self-start ${
-              job.job_type === 'roofing' ? 'bg-blue-100 text-blue-700' :
-              job.job_type === 'siding' ? 'bg-green-100 text-green-700' :
-              job.job_type === 'windows' ? 'bg-purple-100 text-purple-700' :
-              'bg-gray-100 text-gray-700'
-            }`}>
-              {jobTypeLabel ?? job.job_type}
-            </span>
+              <div className="flex flex-wrap gap-1.5 self-start">
+                {String(jobTypeLabel ?? job.job_type ?? '').split(' · ').filter(Boolean).map((label) => (
+                  <TradeChip key={label} slug={tradeList.find((t) => t.label === label)?.slug ?? job.job_type} list={tradeList} data-testid="job-trade-chip" className="whitespace-nowrap">{label}</TradeChip>
+                ))}
+              </div>
             )}
           </div>
 
@@ -2658,12 +2660,12 @@ export default function JobDetailClient({
                       href={filesDocHref(null, job.installation_agreement.pdf_url) ?? undefined}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[44px] flex items-center gap-2 px-3 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 mb-3"
+                      className="min-h-[44px] flex items-center gap-2 px-3 py-2 bg-green-700 text-white text-sm font-medium rounded-lg hover:bg-green-800 mb-3"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                       </svg>
-                      View {agreementTitle(job.installation_agreement.agreement_type, clientProfile.terms.agreement)}
+                      View {agreementTitle(job.installation_agreement.agreement_type, job.installation_agreement.agreement_name)}
                     </a>
                   ) : (
                     <div className="min-h-[44px] flex items-center gap-2 text-sm text-gray-700 mb-3">

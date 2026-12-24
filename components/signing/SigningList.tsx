@@ -1,5 +1,6 @@
 'use client'
 
+import { statusPillClass } from '@/lib/status'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { SenderValues, senderValuesComplete } from '@/components/signing/SenderValues'
@@ -17,7 +18,6 @@ type Item = { id: string; title: string; status: string; signing_order?: string;
 type Template = { id: string; name: string; page_count: number; roles: Array<{ key: string; label: string }> }
 type Detail = { id: string; title: string; status: string; statusLabel: string; signingOrder?: string; signers: Array<{ id: string; role: string; name: string; email: string | null; order?: number; isCompany?: boolean; status: string; signedAt: string | null }>; events: Array<{ event: string; at: string; actor: string; signer: string | null }>; hasSigned: boolean; hasCertificate: boolean; pdfSha256: string | null; voidReason: string | null; declineReason: string | null }
 
-const CHIP: Record<string, string> = { pending: 'bg-amber-100 text-amber-900', sent: 'bg-amber-100 text-amber-900', viewed: 'bg-blue-100 text-blue-900', completed: 'bg-green-100 text-green-900', declined: 'bg-red-100 text-red-900', voided: 'bg-gray-200 text-gray-900', expired: 'bg-gray-200 text-gray-900' }
 const LABEL: Record<string, string> = { pending: 'Waiting', sent: 'Sent', viewed: 'Opened', completed: 'Signed', declined: 'Declined', voided: 'Voided', expired: 'Expired', signed: 'Signed' }
 const btn = 'min-h-[44px] rounded-lg border-2 border-gray-500 bg-white px-3 text-base font-semibold text-[#2c2c2a] disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300'
 const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString() : '')
@@ -106,7 +106,7 @@ export default function SigningList({ show: initialShow = null, openId = null }:
             <li key={r.id} ref={r.id === openId ? openRow : undefined} className="scroll-mt-20 rounded-lg border-2 border-gray-300 bg-white">
               <button type="button" className="flex min-h-[56px] w-full items-center justify-between gap-2 p-3 text-left" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
                 <span><span className="block text-base font-semibold">{r.title}</span><span className="block text-base">{[...r.signers].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0)).map((s) => `${s.name} (${LABEL[s.status] ?? s.status})`).join(' · ')}</span>{waiting && <span className="block text-base font-semibold">{waiting}</span>}</span>
-                <span className={`shrink-0 rounded-full px-2 py-1 text-sm font-semibold ${CHIP[r.status] ?? CHIP.pending}`}>{LABEL[r.status] ?? r.status}</span>
+                <span className={`shrink-0 rounded-full px-2 py-1 text-sm font-semibold ${statusPillClass('signing', r.status)}`}>{LABEL[r.status] ?? r.status}</span>
               </button>
               {open === r.id && <RequestDetail id={r.id} onChanged={load} onReady={r.id === openId ? scrollToOpen : undefined} />}
             </li>

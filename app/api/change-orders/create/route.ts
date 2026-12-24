@@ -137,7 +137,7 @@ export async function POST(request: NextRequest) {
         repName,
         repSignature,
         originalContractDate,
-        documentName: await changeOrderDocumentName(createServiceClient(), profile.org_id),
+        documentName: await changeOrderDocumentName(createServiceClient(), profile.org_id, originalContractId),
       }, documentBrand)
 
       console.log('[Change Order] PDF generated, size:', pdfBuffer.length, 'bytes')

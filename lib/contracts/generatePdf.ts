@@ -4,7 +4,7 @@ import type { DocumentBrand } from '@/lib/org-brand'
 import {
   contractShingleFieldLabel,
   contractShingleLabel,
-  contingencyTerms,
+  CONTINGENCY_TERMS,
   DEFAULT_AGREEMENT_NAME,
   formatContractDate as formatDate,
   INSTALLATION_SIGNING_STATEMENT,
@@ -94,7 +94,7 @@ function wrapText(doc: jsPDF, text: string, maxWidth: number): string[] {
   return lines
 }
 
-function generateContingencyPdf(contract: ContractData, brand: DocumentBrand, installName: string): Buffer {
+function generateContingencyPdf(contract: ContractData, brand: DocumentBrand): Buffer {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' })
   const pageWidth = 612
   const pageHeight = 792
@@ -162,7 +162,7 @@ function generateContingencyPdf(contract: ContractData, brand: DocumentBrand, in
   doc.line(margin, y, pageWidth - margin, y)
   y += 12
   doc.setFont('helvetica', 'normal')
-  for (const term of contingencyTerms(installName)) addWrapped(term)
+  for (const term of CONTINGENCY_TERMS) addWrapped(term)
   y += 8
 
   doc.setFont('helvetica', 'bold')
@@ -361,7 +361,7 @@ function generateRepairPdf(contract: ContractData, brand: DocumentBrand): Buffer
 /** `timeZone`: the company's (lib/org-time-zone.ts) — dates the Notice of Cancellation deadline. */
 /**
  * `agreementName`: the company's name for its installation agreement as this document carries it (`contractDocumentTitle`,
- * frozen by the envelope; for a contingency, the company's current word, which its terms name as the "final" agreement).
+ * frozen by the envelope). Installation agreements only; no clause of any agreement changes with it.
  * The default name prints exactly what was always printed (golden hashes); a renamed agreement is named on the cover and in
  * the PDF's title.
  */
@@ -369,7 +369,7 @@ export async function generateContractPdf(contract: ContractData, brand: Documen
   const agreementName = opts.agreementName?.trim() || DEFAULT_AGREEMENT_NAME
   const renamed = agreementName !== DEFAULT_AGREEMENT_NAME
   if (contract.agreement_type === 'contingency') {
-    return generateContingencyPdf(contract, brand, agreementName)
+    return generateContingencyPdf(contract, brand)
   }
   if (contract.agreement_type === 'repair') {
     return generateRepairPdf(contract, brand)

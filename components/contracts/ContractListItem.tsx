@@ -1,10 +1,11 @@
 'use client'
+import { statusPillClass } from '@/lib/status'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from '@/components/ui/toast'
 import { filesDocHref } from '@/lib/files/files-object'
 import SigningStatus from '@/components/signing/SigningStatus'
-import { useAgreementName } from '@/hooks/useOrgFeatures'
+import { agreementTitle } from '@/lib/contracts/terms'
 
 interface ContractListItemProps {
   contract: {
@@ -14,12 +15,13 @@ interface ContractListItemProps {
     pdf_url: string | null
     created_at: string
     agreement_type?: 'installation' | 'contingency' | 'repair' | null
+    /** The name it went out under (lib/contracts/agreement-names.ts). */
+    agreement_name?: string
   }
 }
 
 export default function ContractListItem({ contract }: ContractListItemProps) {
   const router = useRouter()
-  const agreementName = useAgreementName()
   const [pdfBusy, setPdfBusy] = useState(false)
 
   // A signed contract whose PDF was never stored: make it now from the signature already on file.
@@ -42,19 +44,14 @@ export default function ContractListItem({ contract }: ContractListItemProps) {
   const label =
     contract.agreement_type === 'contingency'
       ? 'Insurance Contingency'
-      : contract.agreement_type === 'repair'
-        ? 'Repair Agreement'
-        : agreementName
+      : agreementTitle(contract.agreement_type, contract.agreement_name)
 
   return (
     <div className={`p-4 border rounded-lg ${isCompleted ? 'bg-green-50 border-green-200' : 'bg-gray-50'}`}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-            contract.status === 'completed' ? 'bg-green-100 text-green-700' :
-            contract.status === 'pending_customer' ? 'bg-amber-100 text-amber-700' :
-            contract.status === 'voided' ? 'bg-red-100 text-red-700' :
-            'bg-gray-100 text-gray-700'
+            statusPillClass('contract', contract.status)
           }`}>
             {contract.status === 'completed' ? 'Signed' :
              contract.status === 'pending_customer' ? 'Awaiting Customer' :

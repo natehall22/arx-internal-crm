@@ -1,5 +1,6 @@
 'use client'
 
+import { statusPillClass } from '@/lib/status'
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -26,16 +27,6 @@ interface WorkOrder {
   assigned_sub?: { company_name: string } | { company_name: string }[] | null
   completed_by_sub?: { company_name: string } | { company_name: string }[] | null
   photos?: WorkOrderPhoto[]
-}
-
-const statusColors: Record<string, string> = {
-  pending: 'bg-yellow-100 text-yellow-800',
-  assigned: 'bg-blue-100 text-blue-800',
-  scheduled: 'bg-purple-100 text-purple-800',
-  in_progress: 'bg-brand-100 text-brand-900',
-  completed: 'bg-green-100 text-green-800',
-  cancelled: 'bg-gray-100 text-gray-800',
-  on_hold: 'bg-orange-100 text-orange-800',
 }
 
 const typeLabels: Record<string, string> = {
@@ -154,7 +145,7 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-mono text-gray-700">{wo.work_order_number}</span>
-                    <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[wo.status] || 'bg-gray-100 text-gray-600'}`}>
+                    <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusPillClass('work_order', wo.status)}`}>
                       {wo.status.replace('_', ' ')}
                     </span>
                   </div>

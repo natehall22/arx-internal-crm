@@ -1,3 +1,4 @@
+import { agreementNamesFor } from '@/lib/contracts/agreement-names'
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { sumCollectedCents } from '@/lib/job-collection'
 import { requireAuth } from '@/lib/auth'
@@ -162,8 +163,8 @@ export default async function JobView({ params, embedded = false, initialTab = n
   const saleContracts = await findJobSaleContracts(admin, profile.org_id, { proposalId: jobProposalId, opportunityId: resolvedOppId })
   // The "View <agreement name>" link: the newest signed sale agreement (a split deal's later one).
   const newestSaleContract = saleContracts.length > 0 ? saleContracts[saleContracts.length - 1] : null
-  const installationAgreement: { pdf_url: string | null; status: string; agreement_type?: string | null } | null = newestSaleContract
-    ? { pdf_url: newestSaleContract.pdfUrl, status: newestSaleContract.status, agreement_type: newestSaleContract.agreementType }
+  const installationAgreement: { pdf_url: string | null; status: string; agreement_type?: string | null; agreement_name?: string } | null = newestSaleContract
+    ? { pdf_url: newestSaleContract.pdfUrl, status: newestSaleContract.status, agreement_type: newestSaleContract.agreementType, agreement_name: (await agreementNamesFor(admin, profile.org_id, [newestSaleContract.id])).get(newestSaleContract.id) }
     : null
 
   const supabaseService = createServiceClient()
@@ -575,10 +576,11 @@ export default async function JobView({ params, embedded = false, initialTab = n
   }
   // The type tag: the original company keeps the raw type, other industries the trade's own name. A job of several trades names each one (never "mixed").
   const { job_type: jobType, status: jobStatus } = jobRes.data as { job_type?: string | null; status?: string | null }
+  const tradeList = await loadOrgTrades(admin, profile.org_id)
   let jobTypeLabel: string | null | undefined =
-    orgProfile.id === 'roofing' ? undefined : tradeLabel(jobType, await loadOrgTrades(admin, profile.org_id))
+    orgProfile.id === 'roofing' ? undefined : tradeLabel(jobType, tradeList)
   if (jobType === MIXED_JOB_TYPE || jobStatus === 'complete' || jobStatus === 'collected') {
-    const orgTrades = await loadOrgTrades(admin, profile.org_id)
+    const orgTrades = tradeList
     const facts = await loadJobTradeFacts(admin, profile.org_id, [params.id], orgTrades).catch(() => null)
     const trades = tradesOnJob({ ...facts?.get(params.id), jobType }, orgTrades)
     if (jobType === MIXED_JOB_TYPE || trades.length > 1) jobTypeLabel = trades.map((slug) => tradeLabel(slug, orgTrades)).join(' · ') || null
@@ -588,6 +590,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
     <JobDetailClient
       lotJob={lotJob}
       jobTypeLabel={jobTypeLabel}
+      tradeList={tradeList.map(({ slug, label }) => ({ slug, label }))}
       lotLabel={lot}
       detailsSlot={detailsSlot}
       billingSlot={billingSlot}

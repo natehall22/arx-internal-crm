@@ -11,15 +11,19 @@ jest.mock('jspdf', () => {
   Object.assign(globalThis, { TextEncoder, TextDecoder })
   return jest.requireActual('jspdf/dist/jspdf.node.min.js')
 })
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }))
+jest.mock('@/components/signing/SigningStatus', () => ({ __esModule: true, default: () => null }))
 jest.mock('@/components/contracts/SignaturePad', () => ({ __esModule: true, default: () => null }))
 
 import pdfGolden from './fixtures/brand-documents-golden.json'
 import ContractSigningForm from '@/app/contracts/sign/[token]/CustomerSigningForm'
 import JobQuickLinks from '@/components/job/JobQuickLinks'
-import { changeOrderDocumentNameFor, OTHER_CHANGE_ORDER_DOCUMENT } from '@/lib/contracts/change-order-wording'
+import ContractListItem from '@/components/contracts/ContractListItem'
+import { agreementNamesFor } from '@/lib/contracts/agreement-names'
+import { changeOrderDocumentName, OTHER_CHANGE_ORDER_DOCUMENT } from '@/lib/contracts/change-order-wording'
 import { buildContractReadyEmail, buildContractSignedEmail } from '@/lib/contracts/customer-emails'
 import { generateContractPdf } from '@/lib/contracts/generatePdf'
-import { agreementTitle, agreementTitleInLabel, contingencyTerms, CONTINGENCY_TERMS, DEFAULT_AGREEMENT_NAME, noticeOfCancellation, signedAgreementTitle } from '@/lib/contracts/terms'
+import { agreementTitle, agreementTitleInLabel, DEFAULT_AGREEMENT_NAME, noticeOfCancellation, signedAgreementTitle } from '@/lib/contracts/terms'
 import { brandDocument, resolveOrgBrand } from '@/lib/org-brand'
 import { cleanAgreementName, clientOrgProfile, coerceClientOrgProfile, hasCustomAgreementName, resolveOrgProfile, t } from '@/lib/org-profile'
 import { mergeOrgSettings } from '@/lib/org-settings'
@@ -47,9 +51,6 @@ describe('the default is unchanged', () => {
     expect(agreementTitle('repair', NAME)).toBe('Repair Agreement')
     expect(agreementTitle('contingency', NAME)).toBe('Insurance Contingency Agreement')
     expect(agreementTitleInLabel('installation')).toBe('Installation agreement')
-    expect(CONTINGENCY_TERMS).toEqual(contingencyTerms('Installation Agreement'))
-    expect(changeOrderDocumentNameFor(resolveOrgProfile({}))).toBe('Installation Agreement')
-    expect(changeOrderDocumentNameFor(resolveOrgProfile({ profile: { id: 'lawn_landscape' } }))).toBe(OTHER_CHANGE_ORDER_DOCUMENT)
     expect(signedAgreementTitle(DEFAULT_AGREEMENT_NAME, 'P-00012')).toBe('Signed agreement P-00012')
     // roofing proposal snapshots carry no new key
     expect('agreementWord' in resolveProposalContent({ settings: {} }, resolveOrgProfile({}))).toBe(false)
@@ -89,11 +90,10 @@ describe('validation', () => {
 })
 
 describe('a custom name flows everywhere new', () => {
-  it('words system, change orders, quote approvals, proposal footer', () => {
+  it('words system, quote approvals, proposal footer', () => {
     const p = renamed({ profile: { id: 'lawn_landscape' } })
     expect(t(p, 'agreement')).toBe(NAME)
     expect(clientOrgProfile(p).terms.agreement).toBe(NAME)
-    expect(changeOrderDocumentNameFor(p)).toBe(NAME)
     expect(signedAgreementTitle(NAME, 'P-00012')).toBe('Contractor Agreement P-00012')
     expect(resolveProposalContent({ settings: {} }, p).agreementWord).toBe(NAME)
   })
@@ -104,20 +104,17 @@ describe('a custom name flows everywhere new', () => {
     expect(buf.toString('latin1')).toContain(`/Title (${NAME})`)
   })
 
-  it('signing page: heading is the document title; a contingency names the final agreement on screen and in its PDF alike', async () => {
+  it('signing page: heading is the document title', () => {
     const notice = noticeOfCancellation(pdfGolden.contractBase.customer_signed_at, DOC, TZ)
-    const a = render(<ContractSigningForm contract={contract('installation')} token="tok" brand={DOC} cancellationNotice={notice} agreementLabel={NAME} installName={NAME} />)
+    render(<ContractSigningForm contract={contract('installation')} token="tok" brand={DOC} cancellationNotice={notice} agreementLabel={NAME} />)
     expect(screen.getAllByText(NAME).length).toBeGreaterThan(0)
     expect(screen.queryByText('Installation Agreement')).toBeNull()
-    a.unmount()
+  })
 
-    render(<ContractSigningForm contract={contract('contingency')} token="tok" brand={DOC} cancellationNotice={notice} installName={NAME} />)
-    expect(screen.getByText(/A final Contractor Agreement is required before work begins/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /View Full Terms and Conditions/ }))
-    const shown = screen.getByTestId('agreement-terms').textContent ?? ''
-    expect(shown).toContain('subject to a final Contractor Agreement before construction starts')
-    const pdf = runs(await generateContractPdf(contract('contingency'), DOC, TZ, { agreementName: NAME })).join(' ')
-    expect(pdf).toContain('final Contractor')
+  it('no clause changes: a contingency PDF is the same bytes, an installation PDF differs only by its title', async () => {
+    const text = async (type: string, agreementName: string) => runs(await generateContractPdf(contract(type), DOC, TZ, { agreementName }))
+    expect(await text('contingency', NAME)).toEqual(await text('contingency', DEFAULT_AGREEMENT_NAME))
+    expect((await text('installation', NAME)).filter((r) => r !== NAME)).toEqual(await text('installation', DEFAULT_AGREEMENT_NAME))
   })
 
   it('emails: subject and body', () => {
@@ -127,34 +124,33 @@ describe('a custom name flows everywhere new', () => {
     expect(ready.text).toContain('Your Contractor Agreement is ready')
     const signed = buildContractSignedEmail({ ...base, agreementLabel: NAME, customerPdfUrl: null })
     expect(signed.subject).toContain('Your Signed Contractor Agreement')
-    const contingency = buildContractReadyEmail({ ...base, isContingency: true, agreementLabel: 'Insurance Contingency Agreement', signingUrl: 'https://x/s', repName: 'Sam', installName: NAME })
-    expect(contingency.text).toContain('Not required until final Contractor Agreement')
   })
 
-  it('staff labels: job quick links and labels follow the company word', () => {
+  it('staff labels show the name each document went out under', () => {
     globalThis.fetch = jest.fn(async () => ({ ok: false, status: 401, json: async () => null })) as never
-    expect(agreementTitleInLabel('installation', NAME)).toBe(NAME)
-    const orgProfile = clientOrgProfile(renamed({ profile: { id: 'lawn_landscape' } }))
-    const job = { id: 'j1', installation_agreement: { status: 'completed', pdf_url: 'org/o/contracts/c.pdf', agreement_type: 'installation' } }
-    render(<JobQuickLinks job={job as never} orgProfile={orgProfile} />)
+    const job = (name?: string) => ({ id: 'j1', installation_agreement: { status: 'completed', pdf_url: 'org/o/contracts/c.pdf', agreement_type: 'installation', agreement_name: name } })
+    const a = render(<JobQuickLinks job={job(NAME) as never} />)
     expect(screen.getByRole('link', { name: /Contractor Agreement/ })).toBeTruthy()
+    a.unmount()
+    const b = render(<JobQuickLinks job={job() as never} />)
+    expect(screen.getByRole('link', { name: /Installation agreement/ })).toBeTruthy()
+    b.unmount()
+    render(<ContractListItem contract={{ id: 'c1', status: 'completed', customer_signed_at: null, pdf_url: null, created_at: '2026-12-01T12:00:00Z', agreement_type: 'installation', agreement_name: NAME }} />)
+    expect(screen.getByText(/Contractor Agreement created/)).toBeTruthy()
   })
 })
 
-/** A tiny stand-in for the service client: signing_envelopes by doc, orgs.settings->terms. */
-function fakeAdmin(opts: { envelopeTitle?: string | null; companyWord?: string | null }) {
+/** A tiny stand-in for the service client: signing_envelopes, quote_approvals, orgs.settings->terms. */
+function fakeAdmin(opts: { envelopeTitle?: string | null; companyWord?: string | null; approval?: { agreementName?: string }; profileId?: string }) {
   const from = (table: string) => {
+    const envelope = opts.envelopeTitle ? { id: 'e1', doc_id: 'c1', documents: [{ role: 'agreement', title: opts.envelopeTitle }] } : null
+    const one = table === 'signing_envelopes' ? envelope
+      : table === 'quote_approvals' ? (opts.approval ? { contract_id: 'c1', snapshot: opts.approval } : null)
+      : table === 'orgs' ? { features: {}, profile: opts.profileId ? { id: opts.profileId } : null, terms: opts.companyWord ? { agreement: opts.companyWord } : null, entitlements: null }
+      : null
     const chain: Record<string, unknown> = {}
     const self = () => chain
-    Object.assign(chain, {
-      select: self,
-      eq: self,
-      maybeSingle: async () => {
-        if (table === 'signing_envelopes') return { data: opts.envelopeTitle ? { id: 'e1', documents: [{ role: 'agreement', title: opts.envelopeTitle }] } : null, error: null }
-        if (table === 'orgs') return { data: { features: {}, profile: null, terms: opts.companyWord ? { agreement: opts.companyWord } : null, entitlements: null }, error: null }
-        return { data: null, error: null }
-      },
-    })
+    Object.assign(chain, { select: self, eq: self, in: async () => ({ data: one ? [one] : [], error: null }), maybeSingle: async () => ({ data: one, error: null }) })
     return chain
   }
   return { from } as never
@@ -174,10 +170,12 @@ describe('history: a document keeps the name it went out under', () => {
     expect(await contractDocumentTitle(admin, 'contract', row({ customer_signed_at: '2026-06-01T12:00:00Z', status: 'completed' }))).toBe('Installation Agreement')
   })
 
-  it('not yet sent / signed, or a quote approval just signed: the current name', async () => {
+  it('not yet sent: the current name; a quote approval: the name its snapshot recorded', async () => {
     const admin = fakeAdmin({ envelopeTitle: null, companyWord: NAME })
     expect(await contractDocumentTitle(admin, 'contract', row({ status: 'pending_customer' }))).toBe(NAME)
-    expect(await contractDocumentTitle(admin, 'contract', row({ customer_signed_at: '2026-12-23T12:00:00Z', status: 'completed', quote_approval_id: 'qa1' }))).toBe(NAME)
+    const signed = row({ customer_signed_at: '2026-12-23T12:00:00Z', status: 'completed', quote_approval_id: 'qa1' })
+    expect(await contractDocumentTitle(fakeAdmin({ companyWord: 'Work Order', approval: { agreementName: NAME } }), 'contract', signed)).toBe(NAME)
+    expect(await contractDocumentTitle(fakeAdmin({ companyWord: NAME, approval: {} }), 'contract', signed)).toBe('Installation Agreement')
   })
 
   it('a renamed company sends new agreements under the new name; repair / contingency titles never change', async () => {
@@ -185,5 +183,22 @@ describe('history: a document keeps the name it went out under', () => {
     expect(await contractDocumentTitle(admin, 'contract', row({ agreement_type: 'repair', status: 'pending_customer' }))).toBe('Repair Agreement')
     expect(documentTitle('contract', row({}), NAME)).toBe(NAME)
     expect(documentTitle('change-order', { co_number: 'CO-2' })).toBe('Change Order CO-2')
+  })
+
+  it('staff lists: envelope title, approval snapshot, else the default; never today\'s word', async () => {
+    const name = async (o: Parameters<typeof fakeAdmin>[0]) => (await agreementNamesFor(fakeAdmin({ companyWord: 'Work Order', ...o }), 'o1', ['c1', null])).get('c1')
+    expect(await name({ envelopeTitle: NAME })).toBe(NAME)
+    expect(await name({ approval: { agreementName: NAME } })).toBe(NAME)
+    expect(await name({ approval: {} })).toBe('Installation Agreement')
+    expect(await name({})).toBe('Installation Agreement')
+  })
+
+  it('a change order names the original by the name it was signed under', async () => {
+    const lawn = { companyWord: NAME, profileId: 'lawn_landscape' }
+    expect(await changeOrderDocumentName(fakeAdmin({ ...lawn, approval: { agreementName: NAME } }), 'o1', 'c1')).toBe(NAME)
+    expect(await changeOrderDocumentName(fakeAdmin({ ...lawn, approval: {} }), 'o1', 'c1')).toBe(OTHER_CHANGE_ORDER_DOCUMENT)
+    expect(await changeOrderDocumentName(fakeAdmin(lawn), 'o1', null)).toBe(OTHER_CHANGE_ORDER_DOCUMENT)
+    expect(await changeOrderDocumentName(fakeAdmin({ envelopeTitle: 'Installation Agreement' }), 'o1', 'c1')).toBe('Installation Agreement')
+    expect(await changeOrderDocumentName(fakeAdmin({ envelopeTitle: 'Repair Agreement' }), 'o1', 'c1')).toBe('Installation Agreement')
   })
 })
