@@ -494,23 +494,11 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 
 .home-card-link:hover { filter: brightness(0.97); }
 .home-band { background: linear-gradient(120deg, var(--theme-card, #ffffff) 35%, color-mix(in srgb, var(--home-sage) 18%, var(--theme-card, #ffffff))); }
-[data-look="themed"] .home-band .look-header.home-band-header { background: none; border: 0; padding: 0 0 1rem; margin: 0; }
+[data-look="themed"] .home-band .look-header.home-band-header { background: none; border: 0; padding: 0; margin: 0; }
 /* A plain page title (no banner) where a screen asks for it, e.g. the prize store: the content leads, not the header. */
 [data-look="themed"] .look-header.look-header-plain { background: none; border: 0; padding: 0; margin-bottom: 0; border-radius: 0; }
-/* A logo saved on a white box sits flat on the pale band; dark mode gives it a white plate so dark ink still reads. */
-.home-logo { mix-blend-mode: multiply; }
 /* The soft look's home cards are the same card as everywhere else in it. */
 :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) body .home-card:not(.home-band) { border-radius: 19px; background: var(--soft-sheen), var(--theme-card); box-shadow: var(--soft-shadow); }
-html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff; border-radius: 8px; padding: 4px; }
-/* Phone: a shorter Today band, Quick create beside the summary line. */
-@media (max-width: 639px) {
-  .home-band .home-band-header, [data-look="themed"] .home-band .look-header.home-band-header { padding-bottom: 0.75rem; }
-  .home-band .home-band-compact { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.5rem; row-gap: 0; align-items: center; }
-  .home-band-compact > div:first-child { display: contents; }
-  .home-band-compact > div:first-child > * { grid-column: 1 / -1; }
-  .home-band-compact > div:first-child > h1 + p { grid-column: 1; grid-row: 3; }
-  .home-band-compact > div:last-child { grid-column: 2; grid-row: 3; }
-}
 .home-label { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; color: var(--theme-heading, #1a1a18); }
 .home-value { font-size: clamp(1.375rem, 6.4vw, 1.75rem); line-height: 2.25rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--theme-heading, #1a1a18); }
 @media (min-width: 640px) { .home-value { font-size: 2rem; } }

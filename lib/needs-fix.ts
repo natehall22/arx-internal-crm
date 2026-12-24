@@ -19,24 +19,24 @@ type Issue = {
 
 export const FIX_ISSUES = {
   // Today's job queues (lib/job-queue-rules.ts)
-  no_install_date: { problem: 'install has no date', label: 'Needs an install date', action: 'Set date', needs: 'edit' },
-  install_past_due: { problem: 'install date has passed and it has not started', label: 'Start it or move the date', action: 'Move date', needs: 'edit' },
-  materials_to_order: { problem: 'materials are not ordered', label: 'Order the materials', action: 'Order', needs: 'edit' },
+  no_install_date: { problem: 'needs an install date', label: 'Needs an install date', action: 'Set date', needs: 'edit' },
+  install_past_due: { problem: 'install day passed, not started', label: 'Start it or move the date', action: 'Move date', needs: 'edit' },
+  materials_to_order: { problem: 'materials not ordered', label: 'Order the materials', action: 'Order', needs: 'edit' },
   awaiting_payment: { problem: 'finished, waiting on payment', label: 'Collect the payment', action: 'Collect', needs: 'billing' },
   invoice_overdue: { problem: 'invoice is overdue', label: 'This invoice is overdue', action: 'Collect', needs: 'billing' },
-  crew_not_done: { problem: 'crew work is not marked done', label: 'Mark it done or move it', action: 'Update crew', needs: 'edit' },
+  crew_not_done: { problem: 'crew work not marked done', label: 'Mark it done or move it', action: 'Update crew', needs: 'edit' },
   // Data health (lib/data-health.ts codes)
-  materials_not_ordered: { problem: 'crew starts soon and materials are not ordered', label: 'Order the materials', action: 'Order', needs: 'edit' },
-  permit_pending: { problem: 'permit is not approved', label: 'Needs permit approval', action: 'Update permit', needs: 'edit' },
-  crew_past_due: { problem: 'a crew’s day passed and it is not marked done', label: 'Mark the crew done or move it', action: 'Update crew', needs: 'edit' },
+  materials_not_ordered: { problem: 'crew soon, materials not ordered', label: 'Order the materials', action: 'Order', needs: 'edit' },
+  permit_pending: { problem: 'permit not approved', label: 'Needs permit approval', action: 'Update permit', needs: 'edit' },
+  crew_past_due: { problem: 'crew day passed, not marked done', label: 'Mark the crew done or move it', action: 'Update crew', needs: 'edit' },
   trade_done_no_photos: { problem: 'finished crew is missing photos', label: 'Needs final photos', action: 'Add photos', needs: 'edit' },
-  crews_done_job_open: { problem: 'every crew is done but the job is still open', label: 'Mark the job complete', action: 'Complete job', needs: 'edit' },
-  completed_no_costs: { problem: 'job is done with no costs entered', label: 'Needs its costs', action: 'Add costs', needs: 'edit' },
+  crews_done_job_open: { problem: 'crews done, job still open', label: 'Mark the job complete', action: 'Complete job', needs: 'edit' },
+  completed_no_costs: { problem: 'done, no costs entered', label: 'Needs its costs', action: 'Add costs', needs: 'edit' },
   collected_but_short: { problem: 'marked collected but still short', label: 'Record the missing payment', action: 'Record payment', needs: 'billing' },
-  paid_not_marked_collected: { problem: 'paid in full but not marked collected', label: 'Mark it collected', action: 'Mark collected', needs: 'billing' },
+  paid_not_marked_collected: { problem: 'paid, not marked collected', label: 'Mark it collected', action: 'Mark collected', needs: 'billing' },
   no_closer: { problem: 'no closer is credited', label: 'Needs a closer', action: 'Fix credit', needs: 'view' }, // roofing-ok: the words of data health's own sale-credit rows
   no_setter: { problem: 'no setter is credited', label: 'Needs a setter or self-generated', action: 'Fix credit', needs: 'view' }, // roofing-ok: the words of data health's own sale-credit rows
-  self_gen_setter_conflict: { problem: 'marked as the closer’s own lead but has a setter too', label: 'Fix the sale credit', action: 'Fix credit', needs: 'view' }, // roofing-ok: the words of data health's own sale-credit rows
+  self_gen_setter_conflict: { problem: 'own lead and a setter, pick one', label: 'Fix the sale credit', action: 'Fix credit', needs: 'view' }, // roofing-ok: the words of data health's own sale-credit rows
   no_signed_contract: { problem: 'no signed agreement is linked', label: 'No signed agreement linked', action: 'Open', needs: 'view' },
   missing_commission_base: { problem: 'commission amount is blank', label: 'Commission amount is blank', action: 'Review', needs: 'view' },
   commission_base_mismatch: { problem: 'commission amount does not match the agreement', label: 'Commission amount does not match', action: 'Review', needs: 'view' },

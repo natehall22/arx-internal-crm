@@ -11,12 +11,14 @@ import { FillBar } from '@/components/ui/fill-bar'
 import type { PulseData } from '@/lib/dashboard-cards'
 import type { PulseRange, PulseRangeData } from '@/lib/today-pulse-server'
 import { PULSE_LABEL, PULSE_ORDER, type CrewPill, type CrewRangeRow } from '@/lib/today-crews-view'
-import { TODAY_RANGES, TODAY_RANGE_LABEL, isTodayRange, type TodayRange } from '@/lib/today-ranges'
+import { TODAY_RANGE_LABEL, type TodayRange } from '@/lib/today-ranges'
 
 // The same `solid` values the Dashboard's charts use (lib/color-code.ts): they follow light / dark and the company's picks.
 const RING: Record<CrewPill, StatusKey> = { on_site: 'in_progress', scheduled: 'scheduled', needs_crew: 'waiting', done: 'done' }
 const R = 40
 const C = 2 * Math.PI * R
+/** Today keeps two views; longer ones are the full calendar's job. */
+const RANGES: readonly TodayRange[] = ['today', 'week']
 /** This device remembers the range the person last picked (a view choice, never a number). */
 export const PULSE_RANGE_KEY = 'capitol.today.pulseRange'
 
@@ -38,7 +40,7 @@ const hrs = (n: number) => `${Math.round(n * 10) / 10}h`
 function readRange(): TodayRange {
   try {
     const v = window.localStorage.getItem(PULSE_RANGE_KEY)
-    return isTodayRange(v) ? v : 'today'
+    return v === 'week' ? v : 'today'
   } catch {
     return 'today'
   }
@@ -113,7 +115,7 @@ export function OperationsPulse({ data }: { data: PulseData }) {
         <Link href="/ops/schedule" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">Full calendar</Link>
       </div>
       <div className="overflow-x-auto pb-1">
-        <Segmented<TodayRange> label="Range" value={range} onChange={(r) => pick(r)} items={TODAY_RANGES.map((r) => ({ value: r, label: TODAY_RANGE_LABEL[r] }))} />
+        <Segmented<TodayRange> label="Range" value={range} onChange={(r) => pick(r)} items={RANGES.map((r) => ({ value: r, label: TODAY_RANGE_LABEL[r] }))} />
       </div>
       {view ? <p className="pt-1 text-ui-sm text-ink">{view.rangeLabel}</p> : null}
       {view?.truncated ? <p className="pt-1 text-ui-sm font-semibold text-amber-800">Totals may be incomplete (too many records to add up here).</p> : null}
@@ -133,7 +135,7 @@ export function OperationsPulse({ data }: { data: PulseData }) {
               <span className="text-ui-sm font-medium text-ink">{range === 'today' ? 'today' : TODAY_RANGE_LABEL[range].toLowerCase()}</span>
             </div>
           </div>
-          <ul className="grid min-w-0 flex-1 grid-cols-1 gap-x-4 gap-y-1 text-ui-sm xl:grid-cols-2">
+          <ul className="grid min-w-0 flex-1 grid-cols-1 gap-y-1 text-ui-sm">
             {PULSE_ORDER.map((p) => (
               <li key={p} className="flex items-center gap-2">
                 <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: statusColor(RING[p]) }} />

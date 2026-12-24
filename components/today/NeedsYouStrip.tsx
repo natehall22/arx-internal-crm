@@ -1,5 +1,6 @@
 'use client'
 
+import { CheckCircle2, CircleDollarSign, Hammer, Users } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
@@ -51,6 +52,12 @@ const CONTACT = 'inline-flex min-h-tap items-center rounded-ui px-4 text-ui-sm f
 
 const KINDS: ReadonlyArray<{ value: NeedsYouKind; label: string }> = [{ value: 'money', label: 'Money' }, { value: 'jobs', label: 'Jobs' }, { value: 'people', label: 'People' }]
 
+const ICON = { money: CircleDollarSign, jobs: Hammer, people: Users } as const
+
+function KindChip({ icon: Icon }: { icon: typeof Users }) {
+  return <span aria-hidden="true" className="grid h-7 w-7 shrink-0 place-items-center rounded-[10px] bg-accent-soft text-accent sm:h-10 sm:w-10 sm:rounded-[12px]"><Icon className="h-4 w-4 sm:h-5 sm:w-5" strokeWidth={1.75} /></span>
+}
+
 /** What left the list since this person first saw it today (on this device): the rule no longer flags it. */
 function useCleared(list: NeedsYouList, storageKey: string | undefined): number {
   const [cleared, setCleared] = useState(0)
@@ -72,29 +79,34 @@ function useCleared(list: NeedsYouList, storageKey: string | undefined): number 
 }
 
 function Row({ row, primary }: { row: NeedsYouRow; primary?: boolean }) {
+  const phone = dialHref(row.phone ?? null)
+  const has = !!(row.action || row.planFix || row.reminder || row.waitingId || phone)
+  // One short button sits beside the text even on a phone; anything longer takes the line under it.
+  const beside = !phone && !row.planFix && !row.waitingId && (row.reminder ? !row.action && !row.reminder.visit : !!row.action && row.action.label.length <= 14)
   return (
-    <li className="relative flex flex-col items-start gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4" data-needs-row={row.key}>
-      <span className="flex min-w-0 flex-col gap-1 [text-wrap:pretty]">
+    <li className="relative flex flex-wrap items-center gap-x-3 gap-y-2 py-3 sm:flex-nowrap" data-needs-row={row.key}>
+      <KindChip icon={ICON[row.kind ?? 'jobs']} />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 [text-wrap:pretty]">
         {/* The whole row opens the spot; the button says what you will do there. */}
         {row.action
           ? <Link href={row.action.href} tabIndex={-1} className="break-words text-ui-base font-semibold text-ink after:absolute after:inset-0">{row.sentence}</Link>
           : <span className="break-words text-ui-base font-semibold text-ink">{row.sentence}</span>}
         {row.detail || row.tag ? (
-          <span className="flex flex-wrap items-center gap-2 text-ui-sm text-ink">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm text-ink">
             {row.tag ? <Badge className={TAG[row.tag].className}>{TAG[row.tag].label}</Badge> : null}
             {row.detail}
           </span>
         ) : null}
       </span>
-      {row.action || row.planFix || row.reminder || row.waitingId || row.phone ? (
-        <span className="relative z-10 flex shrink-0 flex-wrap items-center gap-2">
-          {dialHref(row.phone ?? null) ? (
+      {has ? (
+        <span className={cn('relative z-10 flex shrink-0 flex-wrap items-center gap-2', !beside && 'basis-full pl-10 sm:basis-auto sm:pl-0')}>
+          {phone ? (
             <>
-              <a href={dialHref(row.phone ?? null)!} className={cn(CONTACT, ACTION_COLORS.call)}>Call</a>
-              <a href={dialHref(row.phone ?? null)!.replace(/^tel:/, 'sms:')} className={cn(CONTACT, ACTION_COLORS.text)}>Text</a>
+              <a href={phone} className={cn(CONTACT, ACTION_COLORS.call)}>Call</a>
+              <a href={phone.replace(/^tel:/, 'sms:')} className={cn(CONTACT, ACTION_COLORS.text)}>Text</a>
             </>
           ) : null}
-          {row.action ? <Button asChild variant={primary ? 'primary' : 'secondary'}><Link href={row.action.href}>{row.action.label}</Link></Button> : null}
+          {row.action ? <Button asChild variant={primary ? 'primary' : 'secondary'} className="px-3 max-sm:text-ui-sm sm:px-4"><Link href={row.action.href}>{row.action.label}</Link></Button> : null}
           {row.planFix ? <FixPayPlanButton {...row.planFix} /> : null}
           {row.reminder?.visit ? <ReminderVisitButton reminderId={row.reminder.id} {...row.reminder.visit} /> : null}
           {row.reminder ? <ReminderDoneButton id={row.reminder.id} /> : null}
@@ -105,24 +117,56 @@ function Row({ row, primary }: { row: NeedsYouRow; primary?: boolean }) {
   )
 }
 
+/** What a quiet day shows besides "all caught up": only things the page already has. */
+export type QuietDay = { /** Crew bookings already marked done today. */ done?: number; /** The next thing worth doing. */ next?: { label: string; href: string } | null }
+
+function AllCaughtUp({ quiet, cleared, upcoming, footer }: { quiet: QuietDay; cleared: number; upcoming: NeedsYouRow[]; footer?: React.ReactNode }) {
+  const did = [cleared > 0 ? `${cleared} cleared` : null, quiet.done ? `${quiet.done} crew ${quiet.done === 1 ? 'job' : 'jobs'} finished` : null].filter(Boolean)
+  return (
+    <section aria-label="Needs you">
+      <Card className="p-4 sm:p-6">
+        <div className="flex items-center gap-3">
+          <KindChip icon={CheckCircle2} />
+          <div className="min-w-0">
+            <h2 className="text-ui-lg font-semibold text-ink">You’re all caught up</h2>
+            <p className="text-ui-base text-ink">Nothing needs you right now. Nice work.</p>
+          </div>
+        </div>
+        {did.length ? <p className="mt-3 border-t border-surface-line pt-3 text-ui-base text-ink"><span className="font-semibold">Done today:</span> {did.join(' · ')}</p> : null}
+        {upcoming.length ? (
+          <div className="mt-3 border-t border-surface-line pt-3">
+            <h3 className="text-ui-sm font-semibold text-ink">Coming up</h3>
+            <ul className="divide-y divide-surface-line">{upcoming.slice(0, 3).map((r) => <Row key={r.key} row={r} />)}</ul>
+            {upcoming.length > 3 ? <p className="text-ui-sm text-ink">+ {upcoming.length - 3} more later</p> : null}
+          </div>
+        ) : null}
+        <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2">
+          {quiet.next ? <Button asChild variant="secondary"><Link href={quiet.next.href}>{quiet.next.label}</Link></Button> : null}
+          {footer}
+        </div>
+      </Card>
+    </section>
+  )
+}
+
 /**
  * Today's ONE "Needs you" list (lib/needs-you-strip.ts `buildNeedsYouList`): a sentence and one button each, most urgent first,
  * five on screen and "See all (N)". Only the first button is filled: it is the next thing to tap. Every row is decided and gated
  * on the server. Borrowed: one ranked queue whose items leave when resolved (Linear Inbox), urgent on top with a tap to act
  * (Jobber "To do"), later things folded away (Asana My Tasks "Upcoming").
  */
-export function NeedsYouStrip({ list, empty, footer, progressKey }: { list: NeedsYouList; empty?: React.ReactNode; /** A small link under the list (Print tasks). */ footer?: React.ReactNode; /** "<company day>|<storage name>": draws what was cleared today. */ progressKey?: string }) {
+export function NeedsYouStrip({ list, quiet, footer, progressKey }: { list: NeedsYouList; /** What an empty list says (left out = nothing, e.g. a new company still setting up). */ quiet?: QuietDay | null; /** A small link under the list (Print tasks). */ footer?: React.ReactNode; /** "<company day>|<storage name>": draws what was cleared today. */ progressKey?: string }) {
   const [all, setAll] = useState(false)
   const [kind, setKind] = useState<NeedsYouKind | 'all'>('all')
   const cleared = useCleared(list, progressKey)
   const { rows, upcoming, more, total, hiddenOldAppointments } = list
+  if (total === 0 && hiddenOldAppointments === 0) return quiet ? <AllCaughtUp quiet={quiet} cleared={cleared} upcoming={upcoming} footer={footer} /> : null
   const progress = cleared > 0 ? (
-    <div className="pt-2">
-      <p className="text-ui-sm font-medium text-ink">{cleared} cleared today</p>
+    <div className="pt-1">
+      <p className="text-ui-sm font-medium text-ink">{cleared} of {cleared + total} done today</p>
       <FillBar share={cleared / (cleared + total)} className="mt-1 h-1.5" />
     </div>
   ) : null
-  if (total === 0 && upcoming.length === 0 && hiddenOldAppointments === 0) return empty ? <>{empty}{progress}</> : null
   // Chips only for a list too long to take in, with more than one kind in it.
   const present = KINDS.filter((k) => rows.some((r) => r.kind === k.value))
   const chips = rows.length > NEEDS_YOU_SHOWN && present.length > 1
@@ -133,7 +177,7 @@ export function NeedsYouStrip({ list, empty, footer, progressKey }: { list: Need
     <section aria-label="Needs you">
       <Card className="p-4 sm:p-5">
         <h2 className="text-ui-lg font-semibold text-ink">{total === 0 ? 'Nothing needs you now' : `${total} ${total === 1 ? 'thing needs' : 'things need'} you`}</h2>
-        {total > 1 ? <p className="text-ui-sm text-ink-muted">Most urgent first.</p> : null}
+        {total > 1 ? <p className="hidden text-ui-sm text-ink-muted sm:block">Most urgent first.</p> : null}
         {progress}
         {chips ? (
           <div className="mt-2 overflow-x-auto">

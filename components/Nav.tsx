@@ -262,7 +262,7 @@ export default function Nav() {
               <Search className="h-5 w-5" aria-hidden />
             </button>
             {canAddPartner && (
-              <Link href="/referral-partners?add=1" className="look-btn-primary inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md bg-amber-400 px-2 text-sm font-semibold text-gray-900 hover:bg-amber-300 sm:px-3" title="Add a Referral Partner" aria-label="+ Partner">
+              <Link href="/referral-partners?add=1" className="look-topicon inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2 text-sm font-semibold text-gray-200 hover:bg-gray-700 sm:px-3" title="Add a Referral Partner" aria-label="+ Partner">
                 {/* Phone: just "+", so the company's name keeps its room next to the theme button. */}
                 <span className="text-xl leading-none sm:hidden" aria-hidden>+</span>
                 <span className="hidden sm:inline">+ Partner</span>

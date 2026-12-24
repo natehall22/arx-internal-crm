@@ -1,54 +1,63 @@
+import Link from 'next/link'
 import type { ReactNode } from 'react'
 
 import { QuickCreate } from '@/components/home/QuickCreate'
-import { NeedsYouStrip } from '@/components/today/NeedsYouStrip'
+import { NeedsYouStrip, type QuietDay } from '@/components/today/NeedsYouStrip'
 import { PageHeader } from '@/components/ui/page-header'
-import { cn } from '@/lib/cn'
 import type { NeedsYouList } from '@/lib/needs-you-strip'
 import type { QuickCreateData } from '@/lib/home-actions'
 
 /**
- * Today (2026-12-23, Nathan: "what do I do today?"): greeting and date with Quick create, the day clock (only for people who
- * clock in), the one "Needs you" list, then the viewer's own day. Numbers, charts and team status live on Dashboard and Team.
- * Pure markup: the page decides what each person gets.
+ * Today (2026-12-23, Nathan: "what do I do today?"): one calm band (greeting, date, Dashboard, Quick create), the day clock
+ * (only for people who clock in), the one "Needs you" list, the viewer's own day and, for owners and office, the team.
+ * The company's logo is not repeated here: the menu carries it. Pure markup: the page decides what each person gets.
  */
-export function TodayTop({ eyebrow, greeting, quickCreate, logoHref, setup, clock, needs, needsEmpty, needsFooter, schedule, actions, progressKey }: {
+export function TodayTop({ eyebrow, greeting, quickCreate, dashboardHref, setup, clock, needs, quiet, needsFooter, schedule, team, teamBeside, actions, progressKey }: {
   eyebrow: string
   greeting: string
   quickCreate?: QuickCreateData | null
-  /** The company's own logo for the greeting band (none = no mark). */
-  logoHref?: string | null
+  /** Only for someone who has a Dashboard: the quiet way to the numbers. */
+  dashboardHref?: string | null
   /** A new company's "Get set up" card. */
   setup?: ReactNode
   /** The day clock, or My day's stops when that card carries the clock. Renders nothing for anyone who does not clock in. */
   clock?: ReactNode
   needs: NeedsYouList | null
-  needsEmpty?: ReactNode
+  quiet?: QuietDay | null
   needsFooter?: ReactNode
   schedule?: ReactNode
+  /** Who is where (owners and office). */
+  team?: ReactNode
+  /** A short list leaves room under it on a computer: the team goes there (`todayTeamBeside`), else under the schedule. */
+  teamBeside?: boolean
   /** A crew lead's "My day" button. */
   actions?: ReactNode
   progressKey?: string
 }) {
   return (
     <>
-      <div className="home-band home-card px-4 pt-3 sm:px-6 sm:pt-5">
+      <div className="home-band home-card px-3 py-3 min-[390px]:px-4 sm:px-6">
         <PageHeader
-          eyebrow={eyebrow}
-          // eslint-disable-next-line @next/next/no-img-element -- the company's own uploaded logo, any size
-          mark={logoHref ? <img src={logoHref} alt="" data-testid="home-logo" className="home-logo h-10 w-auto max-w-[150px] object-contain object-left sm:h-12 sm:max-w-[260px]" /> : undefined}
           title={greeting}
+          meta={
+            <p className="flex flex-wrap items-center gap-x-3 text-ink">
+              <span>{eyebrow}</span>
+              {dashboardHref ? <Link prefetch={false} href={dashboardHref} className="-my-3 inline-flex min-h-tap items-center font-semibold underline underline-offset-4">Dashboard</Link> : null}
+            </p>
+          }
           actions={actions}
           primary={quickCreate ? <QuickCreate data={quickCreate} quiet={!!needs?.rows.some((r) => r.action)} /> : undefined}
-          className={cn('look-header-flat home-band-header', !actions && 'home-band-compact')}
+          // One row on every size: the button never drops to a line of its own.
+          className="look-header-flat home-band-header !flex-row !items-center !justify-between !pb-0 [&>div:first-child]:!min-w-0 sm:[&>div:first-child]:flex sm:[&>div:first-child]:flex-wrap sm:[&>div:first-child]:items-baseline sm:[&>div:first-child]:gap-x-4 [&>div:last-child]:shrink-0 max-sm:[&_h1]:!text-ui-lg max-[389px]:!gap-2 max-[389px]:[&_h1]:!text-ui-base max-[389px]:[&_p]:!gap-x-2 max-[389px]:[&_p]:text-ui-sm max-[389px]:[&>div:last-child_button]:!px-2.5 max-[389px]:[&>div:last-child_button]:!text-ui-sm"
         />
       </div>
       {setup}
       {clock}
-      {/* A computer uses its width: the list on the left, the day on the right. A phone reads list, then day. */}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-6">
-        <div className="min-w-0">{needs ? <NeedsYouStrip list={needs} empty={needsEmpty} footer={needsFooter} progressKey={progressKey} /> : null}</div>
-        <div className="flex min-w-0 flex-col gap-4">{schedule}</div>
+      {/* A computer uses its width: the list on the left, the day on the right. A phone reads list, day, team. */}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-6">
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1">{needs ? <NeedsYouStrip list={needs} quiet={quiet} footer={needsFooter} progressKey={progressKey} /> : null}</div>
+        <div className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">{schedule}{teamBeside ? null : team}</div>
+        {teamBeside && team ? <div className="min-w-0 lg:col-start-1 lg:row-start-2">{team}</div> : null}
       </div>
     </>
   )

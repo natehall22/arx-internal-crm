@@ -82,6 +82,7 @@ export function DayClockCard({
   viewerUserId = null,
   onPaidHours,
   variant = 'full',
+  compactNotices = false,
 }: {
   clock: Clock
   selected: string[]
@@ -96,6 +97,8 @@ export function DayClockCard({
    * one-line status with Break. End day lives at the bottom of that page (EndDayCard), so this card has no End day in that mode.
    */
   variant?: 'full' | 'flow'
+  /** Today: the finish-time question in two lines (ClockNotices `compact`). */
+  compactNotices?: boolean
 }) {
   const { state, tap, latestOnClock } = clock
   const now = useNow()
@@ -219,7 +222,7 @@ export function DayClockCard({
   return (
     <section aria-label={title} className="flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-white p-4 text-[#2c2c2a]">
       <h2 className="text-lg font-bold">{title}</h2>
-      <ClockNotices clock={clock} />
+      <ClockNotices clock={clock} compact={compactNotices} />
 
       {late ? (
         <p role="status" className="rounded-lg bg-[#fff4cc] px-3 py-2 text-base font-semibold">

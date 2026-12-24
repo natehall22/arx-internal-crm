@@ -70,12 +70,12 @@ describe('links', () => {
   })
   it.each(Object.keys(FIX_ISSUES).filter((k) => !['no_install_date', 'install_past_due', 'materials_to_order', 'awaiting_payment', 'invoice_overdue', 'crew_not_done'].includes(k)))('data health %s', (code) => {
     const health = { generatedAt: '', count: 1, appointments: [], jobs: [{ kind: 'job' as const, jobId: 'j1', jobNumber: '1', status: 'sold', addressText: null, problems: [problem(code as HealthProblemCode)] }] }
-    expect(list([], health).rows[0]).toMatchObject({ sentence: `Melony – ${FIX_ISSUES[code as FixKey].problem}`, action: { href: jobFixHref('j1', code as FixKey) } })
+    expect(list([], health).rows[0]).toMatchObject({ sentence: `Melony: ${FIX_ISSUES[code as FixKey].problem}`, action: { href: jobFixHref('j1', code as FixKey) } })
   })
   it('one row per job, overdue money first; nothing the person may not fix', () => {
     const r = list([q('jobs-to-schedule', 'j1'), q('unpaid-invoices', 'i2', { jobId: 'j2', overdue: true }), q('orders-to-send', 'j1')])
     expect(r.rows.map((x) => x.key)).toEqual(['job:j2', 'job:j1'])
-    expect(r.rows[1]).toMatchObject({ sentence: 'Melony – install has no date', detail: 'Job 1 · and 1 more on this job' })
+    expect(r.rows[1]).toMatchObject({ sentence: 'Melony: needs an install date', detail: 'Job 1 · +1 more' })
     expect(list([q('jobs-to-schedule', 'j1'), q('awaiting-payment', 'j1')], null, { edit: false, billing: false }).rows).toEqual([])
     expect(canFix('awaiting_payment', { edit: true, billing: false })).toBe(false)
   })
@@ -127,9 +127,17 @@ describe('Today’s schedule and the list never say the same thing twice', () =>
     expect(list({ queues: [q('today-appointments')] }).total).toBe(1)
     expect(list({ queues: [q('today-appointments')], inSchedule: ['today-appointments'] }).total).toBe(0)
   })
+  it('a row says the amount or date its source worded, how long a message has waited, and never repeats "overdue" as a tag', () => {
+    const inv: Queue = { id: 'unpaid-invoices', title: 'Unpaid', count: 1, empty: '', items: [{ id: 'i', title: 'Pat', detail: '$50.00 owed · 3 days overdue', href: '/invoices/i', ref: '', note: '', jobId: 'j1', overdue: true }] }
+    const [job] = list({ queues: [inv] }).rows
+    expect(job.detail).toBe('$50.00 · 3 days late')
+    expect(job.tag).toBeUndefined()
+    const [msg] = list({ now: new Date('2026-12-23T12:00:00Z'), waiting: [{ id: 'n', priority: 'needs_reply', title: 'Dana', body: 'Hi', link_url: null, created_at: '2026-12-21T09:00:00Z' }] }).rows
+    expect(msg.detail).toBe('Waiting 2 days')
+  })
   it('messages waiting and unsigned forms are rows in the one list', () => {
     const l = list({ waiting: [{ id: 'n1', priority: 'needs_reply', title: 'Dana', body: 'Call me', link_url: '/c/1' }], signatures: { total: 3, items: [{ id: 'r1', customer: 'Pat Lee', form: 'Photo release', sentOn: 'Dec 14', href: '/signing?open=r1' }] } })
-    expect(l.rows.map((r) => [r.sentence, r.action?.label, r.waitingId])).toEqual([['Dana – Call me', 'Reply', 'n1'], ['Pat Lee – Photo release is not signed yet', 'Open', undefined]])
+    expect(l.rows.map((r) => [r.sentence, r.action?.label, r.waitingId])).toEqual([['Dana: Call me', 'Reply', 'n1'], ['Pat Lee: Photo release not signed', 'Open', undefined]])
     expect(l.more).toEqual([{ group: 'Forms', count: 2 }])
     expect(l.total).toBe(4)
   })

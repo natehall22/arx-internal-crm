@@ -105,7 +105,9 @@ export type NeedsYouListInput = {
   /** Queues the page draws under "Today's schedule": not repeated here. */
   inSchedule?: readonly string[]
   /** Messages waiting on this person (lib/threads/waiting.ts) and forms sent but not signed (lib/signing/waiting.ts). */
-  waiting?: ReadonlyArray<{ id: string; priority: string; title: string; body: string; link_url: string | null; blind?: boolean }>
+  waiting?: ReadonlyArray<{ id: string; priority: string; title: string; body: string; link_url: string | null; blind?: boolean; created_at?: string }>
+  /** For "waiting 2 days". Left out = now. */
+  now?: Date
   signatures?: { items: ReadonlyArray<{ id: string; customer: string; form: string; sentOn: string; href: string }>; total: number }
 }
 
@@ -136,16 +138,29 @@ const STRIP_ACTION: Record<NeedsYouStripKey, string> = { 'overdue-invoices': 'Op
 
 const HEALTH_RANK: Partial<Record<FixKey, NeedsYouRank>> = { collected_but_short: 0, crew_past_due: 1, materials_not_ordered: 1, permit_pending: 1 }
 
+/** "$50.00 owed · 3 days overdue" → "$50.00 · 3 days late": the row's sentence already says it is owed. */
+const shortMoneyLine = (s: string) => s.replace(' owed ·', ' ·').replace(/ overdue$/, ' late')
+
+/** "Waiting 2 days" from when the message arrived; nothing under an hour or unreadable. */
+function waitingFor(since: string | undefined, now = new Date()): string | null {
+  const hours = since ? Math.floor((now.getTime() - Date.parse(since)) / 3_600_000) : NaN
+  if (!(hours >= 1)) return null
+  const days = Math.floor(hours / 24)
+  return days >= 1 ? `Waiting ${days} ${days === 1 ? 'day' : 'days'}` : `Waiting ${hours} ${hours === 1 ? 'hour' : 'hours'}`
+}
+
 export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
   const { caps, names } = input
-  const jobs = new Map<string, { number: string | null; issues: Array<{ key: FixKey; rank: NeedsYouRank; at: number }> }>()
+  const jobs = new Map<string, { number: string | null; issues: Array<{ key: FixKey; rank: NeedsYouRank; at: number; /** The amount or date the source already worded. */ note?: string }> }>()
   const rows: Array<NeedsYouRow & { at: number }> = []
   let at = 0
-  const addIssue = (jobId: string, key: FixKey, rank: NeedsYouRank, number: string | null) => {
+  const addIssue = (jobId: string, key: FixKey, rank: NeedsYouRank, number: string | null, note?: string) => {
     if (!canFix(key, caps)) return
     const job = jobs.get(jobId) ?? { number, issues: [] }
     job.number = job.number ?? number
-    if (!job.issues.some((i) => i.key === key)) job.issues.push({ key, rank, at: at++ })
+    const have = job.issues.find((i) => i.key === key)
+    if (!have) job.issues.push({ key, rank, at: at++, ...(note ? { note } : {}) })
+    else have.note = have.note ?? note
     jobs.set(jobId, job)
   }
 
@@ -164,19 +179,19 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     if (!later && JOB_QUEUES[id]) {
       const jobId = id === 'crew-not-done' ? q.href.split('/').pop() ?? '' : q.id
       const issue = JOB_QUEUES[id]
-      return addIssue(jobId, issue, rank, id === 'crew-not-done' ? null : q.ref.replace(/^Job\s*/, '') || null)
+      return addIssue(jobId, issue, rank, id === 'crew-not-done' ? null : q.ref.replace(/^Job\s*/, '') || null, id === 'crew-not-done' ? undefined : q.note || undefined)
     }
     if (id === 'unpaid-invoices') {
       // Not due yet = nothing to do today.
       if (!q.overdue) return
-      if (q.jobId) return addIssue(q.jobId, 'invoice_overdue', 0, null)
-      return void rows.push({ key, sentence: `${q.title} – invoice is overdue`, detail: q.detail, rank: 0, tag: 'overdue', kind: 'money', at: at++, ...(q.href ? { action: { label: 'Open invoice', href: q.href } } : {}) })
+      if (q.jobId) return addIssue(q.jobId, 'invoice_overdue', 0, null, q.detail || undefined)
+      return void rows.push({ key, sentence: `${q.title}: invoice overdue`, detail: shortMoneyLine(q.detail), rank: 0, kind: 'money', at: at++, ...(q.href ? { action: { label: 'Open invoice', href: q.href } } : {}) })
     }
     const row = { key, rank, at: at++ }
     const tagged = TAGS[id] ? { tag: TAGS[id] } : {}
     const built: NeedsYouRow & { at: number } = q.reminderId
       ? { ...row, kind: 'people' as const, sentence: q.title, detail: q.detail, reminder: { id: q.reminderId, visit: q.visit } }
-      : { ...row, ...tagged, kind: needsYouKind(id), ...(q.phone ? { phone: q.phone } : {}), sentence: `${q.title} – ${QUEUE_WORDS[id]?.[0] || (item.group ?? '').toLowerCase()}`, detail: q.detail, ...(q.href ? { action: { label: QUEUE_WORDS[id]?.[1] ?? 'Open', href: q.href } } : {}) }
+      : { ...row, ...tagged, kind: needsYouKind(id), ...(q.phone ? { phone: q.phone } : {}), sentence: `${q.title}: ${QUEUE_WORDS[id]?.[0] || (item.group ?? '').toLowerCase()}`, detail: q.detail, ...(q.href ? { action: { label: QUEUE_WORDS[id]?.[1] ?? 'Open', href: q.href } } : {}) }
     if (later) upcoming.push(built)
     else rows.push(built)
   }
@@ -193,11 +208,12 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     const who = names?.get(jobId) || (job.number ? `Job ${job.number}` : 'Job')
     rows.push({
       key: `job:${jobId}`,
-      sentence: `${who} – ${FIX_ISSUES[first.key].problem}`,
-      detail: [names?.get(jobId) && job.number ? `Job ${job.number}` : null, issues.length > 1 ? `and ${issues.length - 1} more on this job` : null].filter(Boolean).join(' · ') || undefined,
+      sentence: `${who}: ${FIX_ISSUES[first.key].problem}`,
+      detail: [first.note && shortMoneyLine(first.note), names?.get(jobId) && job.number ? `Job ${job.number}` : null, issues.length > 1 ? `+${issues.length - 1} more` : null].filter(Boolean).join(' · ') || undefined,
       rank: first.rank,
       kind: needsYouKind(first.key),
-      ...(TAGS[first.key] ? { tag: TAGS[first.key] } : {}),
+      // No tag that only repeats what the line already says.
+      ...(TAGS[first.key] && !(TAGS[first.key] === 'overdue' && first.note?.includes('overdue')) ? { tag: TAGS[first.key] } : {}),
       at: first.at,
       action: { label: FIX_ISSUES[first.key].action, href: jobFixHref(jobId, first.key) },
     })
@@ -205,13 +221,13 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
 
   for (const a of input.health?.appointments ?? []) {
     const p = a.problems[0]
-    if (p) rows.push({ key: `appointment:${a.appointmentId}`, kind: 'people', sentence: `${a.addressText || 'Appointment'} – no outcome logged`, rank: 1, at: at++, action: { label: 'Log outcome', href: p.fixHref } })
+    if (p) rows.push({ key: `appointment:${a.appointmentId}`, kind: 'people', sentence: `${a.addressText || 'Appointment'}: no outcome logged`, rank: 1, at: at++, action: { label: 'Log outcome', href: p.fixHref } })
   }
   for (const g of input.health?.payPlans ?? []) {
     rows.push({
       key: `plan:${g.kind ?? 'no_plan'}:${g.role}`,
       kind: 'money',
-      sentence: `${g.people.map((p) => p.name).join(', ')} – no pay plan, would be paid nothing`,
+      sentence: `${g.people.map((p) => p.name).join(', ')}: no pay plan, paid nothing`,
       detail: g.roleLabel,
       rank: 2,
       at: at++,
@@ -221,7 +237,7 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     })
   }
   const ended = input.health?.endedPlans ?? []
-  if (ended.length > 0) rows.push({ key: 'ended-plans', kind: 'money', sentence: `${ended.map((p) => p.name).join(', ')} – pay plan ended, would be paid nothing`, rank: 2, at: at++, action: { label: 'Assign a plan', href: '/admin/comp-plans' } })
+  if (ended.length > 0) rows.push({ key: 'ended-plans', kind: 'money', sentence: `${ended.map((p) => p.name).join(', ')}: pay plan ended, paid nothing`, rank: 2, at: at++, action: { label: 'Assign a plan', href: '/admin/comp-plans' } })
 
   // Counts with no row of their own above.
   const have = (prefix: string) => rows.some((r) => r.key.startsWith(prefix))
@@ -234,11 +250,11 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
 
   for (const w of input.waiting ?? []) {
     const body = w.body.length > 120 ? `${w.body.slice(0, 119)}…` : w.body
-    rows.push({ key: `waiting:${w.id}`, kind: 'people', sentence: `${w.title} – ${body}`, rank: w.priority === 'fyi' ? 3 : 1, at: at++, waitingId: w.id, ...(w.link_url ? { action: { label: w.blind ? 'Open the job' : 'Reply', href: w.link_url } } : {}) })
+    rows.push({ key: `waiting:${w.id}`, kind: 'people', sentence: `${w.title}: ${body}`, ...(waitingFor(w.created_at, input.now) ? { detail: waitingFor(w.created_at, input.now)! } : {}), rank: w.priority === 'fyi' ? 3 : 1, at: at++, waitingId: w.id, ...(w.link_url ? { action: { label: w.blind ? 'Open the job' : 'Reply', href: w.link_url } } : {}) })
   }
   const forms = input.signatures
   for (const f of forms?.items ?? []) {
-    rows.push({ key: `signature:${f.id}`, kind: 'people', sentence: `${f.customer} – ${f.form} is not signed yet`, detail: `Sent ${f.sentOn}`, rank: 3, at: at++, action: { label: 'Open', href: f.href } })
+    rows.push({ key: `signature:${f.id}`, kind: 'people', sentence: `${f.customer}: ${f.form} not signed`, detail: `Sent ${f.sentOn}`, rank: 3, at: at++, action: { label: 'Open', href: f.href } })
   }
   const moreForms = forms ? forms.total - forms.items.length : 0
   const more = moreForms > 0 ? [...needs.more, { group: 'Forms', count: moreForms }] : needs.more
@@ -246,4 +262,14 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
   rows.sort((a, b) => a.rank - b.rank || a.at - b.at)
   const total = rows.length + more.reduce((n, m) => n + m.count, 0)
   return { rows: rows.map(({ at: _at, ...r }) => r), upcoming, more, total, partial: needs.items.some((i) => i.kind === 'failed'), hiddenOldAppointments: input.health?.hiddenOldAppointments ?? 0 }
+}
+
+/**
+ * Today on a computer: does "Team right now" go under the Needs you list (left) or under the schedule (right)? Whichever leaves
+ * the two columns ending closer together, from rough heights (px). Pure.
+ */
+export function todayTeamBeside(args: { rows: number; upcoming: number; scheduleRows: number; ranges: boolean }): boolean {
+  const list = args.rows === 0 ? 150 + Math.min(args.upcoming, 3) * 70 : 110 + Math.min(args.rows, 5) * 80 + (args.rows > 5 ? 60 : 0)
+  const schedule = (args.ranges ? 280 : 90) + Math.max(args.scheduleRows, 1) * 64
+  return list < schedule
 }

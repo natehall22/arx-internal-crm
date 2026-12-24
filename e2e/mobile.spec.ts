@@ -1736,11 +1736,8 @@ const SCREENS: Screen[] = [
   { name: 'today-clear', path: '/dev-harness/today-clear', ready: 'text=You’re all caught up' },
   { name: 'today-crew-clock', path: '/dev-harness/today-crew', ready: 'text=Start day',
     mock: async (p) => { await p.route('**/api/time/clock', (route) => route.fulfill(json(HARNESS_CLOCK_STATE))) },
-    // A normal morning. (A clock left running from an earlier day puts the clock's own "what time did they finish?" question above the button, as it always has.)
+    // Even with the clock's "when did they finish?" question showing (compact on Today).
     states: [{ name: 'start-day-on-first-screen', run: async (p) => {
-      await p.route('**/api/time/clock', (route) => route.fulfill(json({ ...HARNESS_CLOCK_STATE, finishQuestions: [] })))
-      await p.reload()
-      await p.getByRole('button', { name: /^Start day/ }).first().waitFor()
       await p.evaluate(() => window.scrollTo(0, 0))
       const bar = await p.locator('nav[aria-label="Main"]').last().boundingBox()
       const start = await p.getByRole('button', { name: /^Start day/ }).first().boundingBox()
@@ -1757,6 +1754,9 @@ const SCREENS: Screen[] = [
       if (first.y > bar.y - 24) throw new Error(`no Needs you row on the first screen (row at ${first.y}, bar at ${bar.y})`)
       if (create.y + create.height > bar.y) throw new Error('Quick create is not on the first screen')
       if ((await p.locator('[data-needs-row]').count()) !== 5) throw new Error('five rows before See all')
+      // A tall phone (Pixel 7) shows four of them at once.
+      const fourth = await p.locator('[data-needs-row]').nth(3).boundingBox()
+      if ((p.viewportSize()?.height ?? 0) >= 800 && (!fourth || fourth.y + fourth.height > bar.y)) throw new Error(`fewer than four rows on a tall phone (fourth ends ${fourth ? fourth.y + fourth.height : '?'}, bar at ${bar.y})`)
       await p.getByRole('button', { name: /See all \(\d+\)/ }).click()
     } }] },
   { name: 'today-empty', path: '/dev-harness/today-empty', ready: 'text=Get set up' },

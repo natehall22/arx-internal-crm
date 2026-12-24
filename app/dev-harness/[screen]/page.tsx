@@ -65,7 +65,8 @@ import { visibleNav } from '@/lib/nav-config'
 import TeamDirectory from '@/components/team/TeamDirectory'
 import { HARNESS_DIRECTORY, HARNESS_DIRECTORY_STATUSES, HARNESS_FIELD_DIRECTORY, HARNESS_FIELD_STATUSES, HARNESS_SETTER_DIRECTORY } from '@/e2e/team-fixtures'
 import { todayTile } from '@/lib/today-cards'
-import { buildNeedsYouList, buildNeedsYouStrip } from '@/lib/needs-you-strip'
+import { buildNeedsYouList, buildNeedsYouStrip, todayTeamBeside } from '@/lib/needs-you-strip'
+import type { Queue, QueueItem } from '@/lib/today'
 import type { HealthProblemCode } from '@/lib/data-health'
 import { sortCrewRows, wallTime } from '@/lib/today-crews-view'
 import { hoursLabel, sortTeam, teamStatusFor } from '@/lib/team-status'
@@ -551,7 +552,7 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
     { id: 'b', time: wallTime('08:00:00'), where: '1001 Long Ridge Name Road NW, Unit 12', crew: 'Landscape Crew A', pill: 'on_site' as const, href: '/ops/jobs/b' },
     { id: 'c', time: wallTime('10:30:00'), where: 'DR Horton Lot 42', crew: 'Cleaning Crew B', pill: 'scheduled' as const, href: '/ops/jobs/c' },
     { id: 'd', time: null, where: 'Pafford Lot 22', crew: 'No crew assigned', pill: 'needs_crew' as const, href: '/ops/jobs/d' },
-  ])
+  ]).map((r, i) => (opts.clear ? { ...r, pill: i === 0 ? ('on_site' as const) : ('done' as const), crew: r.crew === 'No crew assigned' ? 'Site Crew A' : r.crew } : r))
   const appointments = [
     { id: 'p', time: wallTime('13:00:00'), where: '12 Oak Street', crew: 'Inspection', pill: 'scheduled' as const, href: '/opportunities/p' },
     { id: 'q', time: wallTime('15:30:00'), where: '48 Maple Avenue', crew: 'Inspection', pill: 'scheduled' as const, href: '/opportunities/q' },
@@ -561,22 +562,31 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
     { userId: '2', name: 'Taylor Reed', role: 'Field Tech', status: teamStatusFor({ clock: { startedAt: '2026-12-21T13:00:00Z', where: 'Pafford Lot 12' } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '41h' },
     { userId: '4', name: 'Amelia Duren', role: 'Sales Rep', status: teamStatusFor({ appointment: { startsAt: '2026-12-21T18:30:00Z', label: null } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '' },
   ]) : null
-  const counts = { on_site: 2, scheduled: 1, needs_crew: 1, done: 0 }
+  const counts = opts.clear ? { on_site: 1, scheduled: 0, needs_crew: 0, done: 3 } : { on_site: 2, scheduled: 1, needs_crew: 1, done: 0 }
   const schedule = role === 'crew' ? null : lead ? <OperationsPulse data={{ kind: 'pulse', key: 'operations-pulse', label: 'Schedule', rows: crews, total: crews.length, counts }} />
     : role === 'field'
     ? <TodaysCrews rows={[]} total={0} empty="Your stops are on the map." link={{ label: 'Open Canvass', href: '/canvass' }} />
     : role === 'sales' ? <TodaysCrews rows={appointments} total={2} empty="No more appointments today." />
     : <TodaysCrews rows={crews} total={crews.length} link={{ label: 'Open schedule', href: '/ops/schedule' }} />
-  const needs = buildNeedsYouList({ queues: [], health: quiet || role === 'sales' ? null : harnessHealth(), names: new Map([['j1', 'Melony Carter'], ['j2', 'Dana Ruiz'], ['j3', 'Sam Pafford']]), strip, caps: { edit: true, billing: true }, waiting: role === 'sales' ? [{ id: 'n1', priority: 'needs_reply', title: 'Dana Ruiz', body: 'Can you confirm the Thursday time?', link_url: '/c/n1' }] : [] })
+  const row = (id: string, title: string, detail: string, href: string, extra: Partial<QueueItem> = {}): QueueItem => ({ id, title, detail, href, ref: '', note: detail, ...extra })
+  const queue = (id: string, title: string, items: QueueItem[], upcoming?: QueueItem[]): Queue => ({ id, title, count: items.length, empty: '', items, ...(upcoming ? { upcoming } : {}) })
+  const soon = [row('r1', 'Call Pat Lee about the gutter quote', 'Tomorrow', '', { reminderId: 'r1' }), row('r2', 'Order dumpster for Golden Lot 18', 'Wed, Dec 23', '', { reminderId: 'r2' })]
+  const queues: Queue[] = opts.empty || role === 'field' || role === 'crew' ? []
+    : opts.clear ? [queue('reminders', 'Tasks', [], soon)]
+    : role === 'sales' ? [queue('unsigned-proposals', 'Quotes', [row('q1', 'Cedar Homes', 'Sent 4 days ago', '/proposals/q1')]), queue('no-outcome', 'No outcome', [row('a1', '48 Maple Avenue', 'Friday 3:30 PM', '/opportunities/a1')])]
+    : [queue('unpaid-invoices', 'Unpaid invoices', [row('i1', 'Cedar Homes', '$2,150.00 owed · 12 days overdue', '/invoices/i1/print', { overdue: true }), row('i2', 'Lee Park', '$2,160.00 owed · 5 days overdue', '/invoices/i2/print', { overdue: true })])]
+  const needs = buildNeedsYouList({ queues, health: quiet || role === 'sales' ? null : harnessHealth(), names: new Map([['j1', 'Melony Carter'], ['j2', 'Dana Ruiz'], ['j3', 'Sam Pafford']]), strip, caps: { edit: true, billing: true }, now: new Date('2026-12-21T19:00:00Z'), waiting: role === 'sales' ? [{ id: 'n1', priority: 'needs_reply', title: 'Dana Ruiz', body: 'Can you confirm Thursday?', link_url: '/c/n1', created_at: '2026-12-19T15:00:00Z' }] : [] })
+  const scheduleRows = role === 'sales' ? appointments.length : role === 'field' || role === 'crew' ? 0 : crews.length
   return (
     <PageShell>
       <HarnessLook preset="pearl_sage" />
-      <TodayTop eyebrow="Monday, Dec 21" greeting="Good afternoon, Evan." quickCreate={home?.quickCreate} logoHref={opts.empty || role !== 'owner' ? null : HARNESS_LOGO}
+      <TodayTop eyebrow="Monday, Dec 21" greeting="Good afternoon, Evan." quickCreate={home?.quickCreate} dashboardHref={role === 'crew' || role === 'field' ? null : '/dashboard'}
         setup={opts.empty ? <FinishSetupCard items={buildFinishSetupItems({ hasLogo: false, pricebookItems: 0, crews: 0, planTemplates: 0, hasPhone: false, hasEmail: false, servicePlansOn: true, customers: 0, goals: 0, users: 1, quotes: 0 })} /> : null}
         clock={role === 'crew' ? <MyDayClock /> : null} needs={needs}
-        needsEmpty={opts.empty ? undefined : <p className="rounded-card border border-surface-line bg-surface p-5 text-ui-lg font-semibold text-ink shadow-card">You’re all caught up. Nothing needs you right now.</p>}
+        quiet={opts.empty ? null : { done: opts.clear ? counts.done : 0, next: lead || role === 'office' ? { label: 'Plan the schedule', href: '/ops/schedule' } : null }}
         needsFooter={<Link href="/reminders/print" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">Print tasks</Link>}
-        schedule={<>{schedule}{team ? <TeamList people={team} limit={6} everyoneHref="/team" /> : null}<Link href="/dashboard" className="inline-flex min-h-tap items-center self-start text-ui-sm font-semibold text-ink underline underline-offset-4">Numbers are on your Dashboard</Link></>} />
+        schedule={schedule} team={team ? <TeamList people={team} limit={6} everyoneHref="/team" /> : null}
+        teamBeside={todayTeamBeside({ rows: needs.rows.length, upcoming: needs.upcoming.length, scheduleRows, ranges: lead })} />
     </PageShell>
   )
 }
