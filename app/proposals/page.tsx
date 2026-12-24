@@ -5,12 +5,16 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import type { ColumnDef } from '@tanstack/react-table'
 
-import Nav from '@/components/Nav'
+import { MoreHorizontal } from 'lucide-react'
+
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { DataTable, type TableFilter, type TableView } from '@/components/ui/data-table'
+import { DataTable, type TableApi, type TableFilter, type TableView } from '@/components/ui/data-table'
+import { MoreMenu } from '@/components/ui/more-menu'
+import { PageShell } from '@/components/ui/page-shell'
+import { alertClass } from '@/lib/color-code'
+import { cn } from '@/lib/cn'
 import { PageHeader } from '@/components/ui/page-header'
-import { StatTiles } from '@/components/ui/stat-tiles'
+import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from '@/components/ui/toast'
 import { StatusPill } from '@/components/ui/badge'
@@ -39,10 +43,13 @@ interface Proposal {
 const OPEN = new Set(['draft', 'sent', 'viewed'])
 const groupOf = (p: Proposal) => (p.status === 'accepted' ? 'accepted' : OPEN.has(p.status) ? 'open' : 'closed')
 const NEWEST = [{ id: 'created', desc: true }]
+/** The stage is one choice: a tile swaps it and leaves everything else alone. */
+const NO_STAGE = { group: '', status: '', sentwk: '', accwk: '' }
+const TILE_FILTER: Record<string, Partial<typeof NO_STAGE>> = { sent: { sentwk: 'yes' }, drafts: { status: 'draft' }, waiting: { status: 'sent' }, accepted: { accwk: 'yes' } }
 
 const FILTERS: TableFilter<Proposal>[] = [
   { key: 'group', label: 'Stage', hidden: true, options: [{ value: 'open', label: 'Open' }, { value: 'accepted', label: 'Accepted' }, { value: 'closed', label: 'Declined / expired' }], accessor: groupOf },
-  { key: 'status', label: 'Status', options: ['draft', 'sent', 'viewed', 'accepted', 'declined', 'expired'].map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) })), accessor: (p) => p.status },
+  { key: 'status', label: 'Status', hidden: true, options: ['draft', 'sent', 'viewed', 'accepted', 'declined', 'expired'].map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) })), accessor: (p) => p.status },
 ]
 const SYSTEM_VIEWS: TableView[] = [
   { id: 'sys:open', name: 'Open (draft, sent, viewed)', state: { sorting: NEWEST, search: '', filters: { group: 'open' } } },
@@ -80,6 +87,7 @@ function ProposalsPageInner() {
   const [currentUserId, setCurrentUserId] = useState('')
   const [userRole, setUserRole] = useState('')
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [shown, setShown] = useState(0)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -132,52 +140,95 @@ function ProposalsPageInner() {
     }
   }, [word])
 
+  // Days on the company's calendar: the week window's end is the end of the company's today.
+  const sentAgo = useCallback((p: Proposal) => {
+    if (!windows || !p.sent_at || !['sent', 'viewed'].includes(p.status)) return null
+    const days = Math.floor((Date.parse(windows.soFarEnd) - Date.parse(p.sent_at)) / 86_400_000)
+    if (!Number.isFinite(days) || days < 0) return null
+    return days === 0 ? 'Sent today' : days === 1 ? 'Sent yesterday' : `Sent ${days} days ago`
+  }, [windows])
+
   const columns = useMemo<ColumnDef<Proposal, any>[]>(
-    () => [
-      {
-        id: 'number',
-        header: word,
-        accessorFn: (p) => `${p.proposal_number} ${p.customer_name} ${p.customer_address}`,
-        cell: (c) => {
-          const p = c.row.original
-          return (
-            <span>
-              <span className="font-semibold">{p.proposal_number}</span> · {p.customer_name}
-              <span className="block text-ui-sm text-ink-muted">{p.customer_address}</span>
-            </span>
-          )
+    () => {
+      const age = (p: Proposal) => {
+        const text = sentAgo(p)
+        return text ? <span className={cn('whitespace-nowrap text-ui-sm font-semibold', alertClass('warning').ink)}>{text}</span> : null
+      }
+      return [
+        {
+          id: 'number',
+          header: word,
+          accessorFn: (p) => `${p.proposal_number} ${p.customer_name} ${p.customer_address}`,
+          cell: (c) => {
+            const p = c.row.original
+            return (
+              <span>
+                <span className="font-semibold">{p.proposal_number}</span> · {p.customer_name}
+                <span className="block text-ui-sm font-normal text-ink">{p.customer_address}</span>
+              </span>
+            )
+          },
+          meta: { mobile: 'title', mobileCell: (p: Proposal) => p.customer_name },
         },
-        meta: { mobile: 'title' },
-      },
-      { accessorKey: 'title', header: 'Title', meta: { mobile: 'hide' } },
-      { accessorKey: 'status', header: 'Status', cell: (c) => <StatusPill domain="proposal" value={c.getValue()} /> },
-      { accessorKey: 'total', header: 'Total', cell: (c) => formatMoney(Number(c.getValue()) || 0), meta: { align: 'right' } },
-      { id: 'created', header: 'Created', accessorFn: (p) => p.created_at, cell: (c) => formatDate(c.getValue()) },
-      { id: 'by', header: 'By', accessorFn: (p) => p.users?.full_name ?? '', meta: { mobile: 'hide' } },
-    ],
-    [word]
+        { accessorKey: 'title', header: 'Title', meta: { mobile: 'line', desktop: 'wide', mobileCell: (p: Proposal) => [p.proposal_number, p.customer_address].filter(Boolean).join(' · ') } },
+        {
+          accessorKey: 'status',
+          header: 'Status',
+          cell: (c) => <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><StatusPill domain="proposal" value={c.getValue()} />{age(c.row.original)}</span>,
+          meta: { mobile: 'pill', mobileCell: (p: Proposal) => <><StatusPill domain="proposal" value={p.status} />{age(p) ?? <span>{formatDate(p.created_at)}</span>}</> },
+        },
+        { accessorKey: 'total', header: 'Total', cell: (c) => formatMoney(Number(c.getValue()) || 0), meta: { align: 'right', mobile: 'end' } },
+        { id: 'created', header: 'Created', accessorFn: (p) => p.created_at, cell: (c) => formatDate(c.getValue()) },
+        { id: 'by', header: 'By', accessorFn: (p) => p.users?.full_name ?? '', meta: { mobile: 'hide', desktop: 'wide' } },
+      ]
+    },
+    [word, sentAgo]
   )
 
   const pieces = useMemo(() => weekPieces(windows, word), [windows, word])
   const filters = useMemo(() => [...FILTERS, ...pieces.filters], [pieces])
   const systemViews = useMemo(() => [...SYSTEM_VIEWS, ...pieces.views], [pieces])
-  // Counted from the very rows the list holds, so a tile and the view it opens can never disagree.
   const acceptedValue = useMemo(() => acceptedValueAllTime(proposals), [proposals])
-  const tiles = useMemo(() => proposalTiles(windows && !loading && !error ? computeProposalStats(proposals, windows) : null, word, showMoney), [windows, loading, error, proposals, word, showMoney])
+
+  // Counted from the very rows the list holds (under its search), so a tile and the list it opens can never disagree.
+  const tiles = (api: TableApi<Proposal>): StatTile[] => {
+    const stats = windows ? computeProposalStats(api.matching(NO_STAGE), windows) : null
+    return proposalTiles(stats, word, showMoney).map((t) => {
+      const patch = { ...NO_STAGE, ...TILE_FILTER[t.key!] }
+      return { ...t, keepHint: t.key === 'accepted' && showMoney, phoneOrder: t.key === 'waiting' ? -1 : undefined, selected: api.selected(patch), onClick: () => api.pick(patch) }
+    })
+  }
+  const lower = word.toLowerCase()
+  const newQuote = <NewQuoteActions word={word} />
+
   return (
-    <div className="min-h-screen bg-surface-subtle">
-      <Nav />
-      <main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-6">
-        <PageHeader title={`${word}s`} subtitle={`Create and manage customer ${word.toLowerCase()}s`} actions={<NewQuoteActions word={word} />} />
-        {error ? <p role="alert" className="text-ui-base text-danger">{error}</p> : null}
-        <section aria-label={`${word}s at a glance`}><StatTiles tiles={tiles} /></section>
-        {showFinancials && !loading && !error ? <p className="text-ui-base text-ink-muted">{`Accepted value, all time: ${formatMoney(acceptedValue)}`}</p> : null}
+    <PageShell width="list">
+      <PageHeader
+        title={`${word}s`}
+        className="pb-0"
+        meta={loading ? null : error ? <span>{`${word}s: —`}</span> : (
+          <span className="flex flex-wrap gap-x-4 text-ui-base text-ink">
+            <span>{`${shown.toLocaleString('en-US')} ${shown === 1 ? lower : `${lower}s`}`}</span>
+            {showFinancials ? <span>Accepted, all time <span className="font-semibold tabular-nums">{formatMoney(acceptedValue)}</span></span> : null}
+          </span>
+        )}
+        primary={newQuote}
+      />
+      {error ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-card border border-surface-line bg-surface p-4 text-ui-base text-ink">
+          <span>{error}</span>
+          <Button variant="secondary" onClick={() => void load()}>Try again</Button>
+        </div>
+      ) : (
         <DataTable
           key={`${view ?? ''}:${windows ? 'ready' : 'wait'}`}
           columns={columns}
           data={proposals}
           loading={loading}
           tableKey="proposals"
+          noun={[lower, `${lower}s`]}
+          above={(api) => (api.blank ? null : <section aria-label={`${word}s at a glance`}><StatTiles tiles={tiles(api)} /></section>)}
+          onShown={setShown}
           getRowId={(p) => p.id}
           getRowHref={(p) => `/proposals/${p.id}`}
           searchPlaceholder="Search customer, address or number"
@@ -187,15 +238,19 @@ function ProposalsPageInner() {
           initialSorting={NEWEST}
           rowActions={(p) =>
             currentUserId && userCanDeleteProposal({ status: p.status, createdBy: p.created_by, currentUserId, role: userRole }) ? (
-              <Button variant="ghost" size="sm" onClick={() => handleDelete(p)} disabled={deletingId === p.id} aria-label={`Delete ${word.toLowerCase()} ${p.proposal_number}`}>
-                {deletingId === p.id ? 'Deleting…' : 'Delete'}
-              </Button>
+              <MoreMenu
+                icon={<MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />}
+                label={`More for ${lower} ${p.proposal_number}`}
+                items={[{ key: 'delete', label: deletingId === p.id ? 'Deleting…' : `Delete ${lower}`, disabled: deletingId === p.id, onSelect: () => void handleDelete(p) }]}
+              />
             ) : null
           }
-          empty={{ title: `No ${word.toLowerCase()}s match`, body: 'Try another view, or build one.', action: <Button asChild><Link href="/proposals/builder">{`New ${word.toLowerCase()}`}</Link></Button> }}
+          empty={proposals.length === 0
+            ? { title: `No ${lower}s yet`, body: `Every ${lower} you build shows up here.`, action: <Button asChild><Link href="/proposals/builder">{`New ${lower}`}</Link></Button> }
+            : { title: `No ${lower}s match`, body: 'Try another view or clear the search.' }}
         />
-      </main>
-    </div>
+      )}
+    </PageShell>
   )
 }
 

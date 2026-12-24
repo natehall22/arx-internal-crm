@@ -97,19 +97,27 @@ export async function GET(request: NextRequest) {
     }
 
     // Build query
-    let query = adminClient
-      .from('proposals')
-      .select('*, users(full_name)')
-      .eq('org_id', profile.org_id)
-      .order('created_at', { ascending: false })
-
-    // Non-admin users only see their own proposals
     const seesAll = ['admin', 'regional_manager', 'sales_manager'].includes(profile.role)
-    if (!seesAll) {
-      query = query.eq('created_by', user.id)
+    const build = () => {
+      const query = adminClient
+        .from('proposals')
+        .select('*, users(full_name)')
+        .eq('org_id', profile.org_id)
+        .order('created_at', { ascending: false })
+        .order('id')
+      // Non-admin users only see their own proposals
+      return seesAll ? query : query.eq('created_by', user.id)
     }
 
-    const { data: proposals, error: proposalsError } = await query
+    // Read in pages: the tiles count these rows, so the read must never stop quietly at 1,000.
+    const proposals: any[] = []
+    let proposalsError: unknown = null
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await build().range(from, from + 999)
+      if (error) { proposalsError = error; break }
+      proposals.push(...(data ?? []))
+      if ((data ?? []).length < 1000) break
+    }
 
     if (proposalsError) {
       console.error('Proposals fetch error:', proposalsError)
@@ -128,7 +136,7 @@ export async function GET(request: NextRequest) {
       // The all-time Accepted value line is a company total: reports:financials only (show_money also covers own-only people's own totals).
       show_financials: financials,
       // Limited to some work categories: only proposals on deals inside them (no limit = unchanged).
-      proposals: await filterProposalsToScope(adminClient, profile.org_id, categoryScopeOf(profile), proposals || []),
+      proposals: await filterProposalsToScope(adminClient, profile.org_id, categoryScopeOf(profile), proposals),
       role: profile.role,
       current_user_id: user.id,
     })
