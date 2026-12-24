@@ -2,17 +2,21 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const features = { quoteApproval: false }
+const brand = { original: false }
+let extra: Record<string, unknown> = {}
+let lines: Array<Record<string, unknown>> = []
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }), useParams: () => ({ id: 'p1' }), usePathname: () => '/proposals/p1', useSearchParams: () => new URLSearchParams() }))
 jest.mock('@/components/Nav', () => function Stub() { return null })
 jest.mock('@/hooks/useOrgFeatures', () => ({
   useOrgFeatures: () => features,
   useOrgProfile: () => jest.requireActual('@/lib/org-profile').resolveOrgProfile({}),
-  useOrgBrandNames: () => ({ original: false }),
+  useOrgBrandNames: () => brand,
   useRoofingWord: () => (a: string) => a,
 }))
 jest.mock('@/components/proposals/ProposalSnapshotHistory', () => function Stub() { return null })
 jest.mock('@/components/quotes/PriceApprovalCard', () => function Stub() { return null })
 jest.mock('@/components/quotes/QuoteLinkCard', () => function Stub() { return <div>link card</div> })
+jest.mock('@/components/contracts/ContractModal', () => function Stub({ isOpen }: { isOpen: boolean }) { return isOpen ? <div>contract form</div> : null })
 jest.mock('@/components/proposal-pdf-render', () => ({ renderProposalPdfBlob: jest.fn() }))
 const toastOk = jest.fn()
 jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: (m: string) => toastOk(m), error: jest.fn() }) }))
@@ -28,10 +32,13 @@ beforeEach(() => {
   toastOk.mockClear()
   features.quoteApproval = false
   company = { name: 'Co' }
+  brand.original = false
+  extra = {}
+  lines = []
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as never
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : null })
-    return { ok: true, status: 200, json: async () => ({ proposal, lineItems: [], company, role: 'sales_rep', current_user_id: 'u1' }) }
+    return { ok: true, status: 200, json: async () => ({ proposal: { ...proposal, ...(extra.proposal as object) }, lineItems: lines, company, role: (extra.role as string) ?? 'sales_rep', current_user_id: 'u1', agreement: extra.agreement ?? null }) }
   }) as never
 })
 
@@ -73,4 +80,43 @@ it('shows a zero tax row only for a company that has sales tax on', async () => 
   expect(screen.getByText('Tax (6%)')).toBeTruthy()
   proposal.tax_rate = 0
   proposal.tax_amount = 0
+})
+
+const openMore = () => fireEvent.click(screen.getByRole('button', { name: /More/ }))
+
+it('a signed agreement: the next step is View project once, and Create Contract is only in More', async () => {
+  brand.original = true
+  extra = { proposal: { status: 'accepted', project_id: 'pr1' }, agreement: { state: 'signed', pdfUrl: null } }
+  render(<QuotePage />)
+  expect(await screen.findByText('The agreement is signed.')).toBeTruthy()
+  expect(screen.getAllByRole('link', { name: /view project/i })).toHaveLength(1)
+  expect(screen.queryByRole('button', { name: 'Create Contract' })).toBeNull()
+  openMore()
+  fireEvent.click(screen.getByRole('button', { name: 'Create Contract' }))
+  expect(await screen.findByText('contract form')).toBeTruthy()
+})
+
+it('an agreement waiting for a signature says so and links to it', async () => {
+  brand.original = true
+  extra = { proposal: { status: 'accepted' }, agreement: { state: 'waiting', pdfUrl: null } }
+  render(<QuotePage />)
+  expect(await screen.findByText(/Waiting for the customer’s signature/)).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'View agreement' }).getAttribute('href')).toBe('/opportunities/o1')
+  expect(screen.queryByRole('button', { name: 'Create Contract' })).toBeNull()
+})
+
+it('with no agreement yet, Create Contract stays the next step', async () => {
+  brand.original = true
+  extra = { proposal: { status: 'accepted' } }
+  render(<QuotePage />)
+  expect(await screen.findByRole('button', { name: 'Create Contract' })).toBeTruthy()
+})
+
+it('a percentage line reads 3%, never $3.00', async () => {
+  extra = { role: 'admin' }
+  lines = [{ id: 'l1', category: 'addons', name: 'Card fee', unit: 'percent', quantity: 1, unit_price: 3, line_total: 30 }]
+  render(<QuotePage />)
+  expect((await screen.findAllByText('3%')).length).toBeGreaterThan(0)
+  expect(screen.getByText('3% of total')).toBeTruthy()
+  expect(screen.queryByText('$3.00')).toBeNull()
 })

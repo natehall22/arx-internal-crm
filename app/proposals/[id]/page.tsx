@@ -3,7 +3,7 @@
 import { formatQty } from '@/lib/numeric-input-draft'
 import { perUnitLabel, unitLabel } from '@/lib/price-list'
 import { Badge } from '@/components/ui/badge'
-import { formatMoney, formatDate, formatDateTimeYear, formatUnitPrice } from '@/lib/format'
+import { formatMoney, formatDate, formatDateTimeYear, formatItemPrice, formatUnitPrice } from '@/lib/format'
 import { useState, useEffect } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import Nav from '@/components/Nav'
@@ -34,7 +34,7 @@ import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import PhoneLink from '@/components/PhoneLink'
 import EmailLink from '@/components/EmailLink'
-import { filesObjectHref, filesObjectHrefOrExternal } from '@/lib/files/files-object'
+import { filesObjectHref, filesObjectHrefOrExternal, filesDocHref } from '@/lib/files/files-object'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
 
 interface Proposal {
@@ -119,11 +119,11 @@ export default function ProposalDetailPage() {
   const showVisibilityToggle = roofingOr(orgProfile, true, false)
   /** Admin line table under 400px: header and rows share these columns. */
   const narrowRow = showVisibilityToggle
-    ? 'max-[399px]:grid max-[399px]:grid-cols-[minmax(0,1fr)_5rem_2.75rem] max-[399px]:items-center max-[399px]:gap-x-1 max-[399px]:px-1.5 max-[399px]:py-2'
+    ? 'max-[399px]:grid max-[399px]:grid-cols-[minmax(0,1fr)_4.75rem_2.75rem] max-[399px]:items-center max-[399px]:gap-x-2 max-[399px]:px-1.5 max-[399px]:py-2'
     : 'max-[399px]:grid max-[399px]:grid-cols-[minmax(0,1fr)_5rem] max-[399px]:items-center max-[399px]:gap-x-1 max-[399px]:px-1.5 max-[399px]:py-2'
   /** "30.8 squares", "1 square": the unit agrees with the number. */
   const quantityText = (item: { quantity: number; unit: string }) =>
-    `${formatQty(item.quantity)} ${!item.unit || item.unit === 'percent' ? item.unit ?? '' : item.quantity === 1 ? perUnitLabel(item.unit) : unitLabel(item.unit)}`
+    item.unit === 'percent' ? '' : `${formatQty(item.quantity)} ${!item.unit ? '' : item.quantity === 1 ? perUnitLabel(item.unit) : unitLabel(item.unit)}`
   const builtInContracts = builtInContractsAvailable(orgProfile, useOrgBrandNames().original)
   // Roofing keeps its exact words; other companies get their own visit word and a neutral example.
   const visitWord = t(orgProfile, 'inspection')
@@ -147,6 +147,9 @@ export default function ProposalDetailPage() {
   const [imageUrlInput, setImageUrlInput] = useState('')
   const [showSatelliteEditor, setShowSatelliteEditor] = useState(false)
   const [hasCompletedInstallationContract, setHasCompletedInstallationContract] = useState(false)
+  const [agreement, setAgreement] = useState<{ state: 'signed' | 'waiting'; pdfUrl: string | null } | null>(null)
+  /** Create Contract opened from More, once an agreement already exists. */
+  const [contractOpen, setContractOpen] = useState(false)
   
   // PDF options
   const [pdfTheme, setPdfTheme] = useState<'dark' | 'print'>('print')
@@ -194,6 +197,7 @@ export default function ProposalDetailPage() {
       setMeasurement(data.measurement)
       setContent(data.content ?? null)
       setHasCompletedInstallationContract(Boolean(data.has_completed_installation_contract))
+      setAgreement(data.agreement ?? null)
       setUserRole(data.role || '')
       setCurrentUserId(typeof data.current_user_id === 'string' ? data.current_user_id : '')
       // Restore inspection notes from proposal (persisted in DB)
@@ -629,7 +633,14 @@ export default function ProposalDetailPage() {
   // With online approval off nothing can be sent from here, so the PDF is the way to deliver: it is a button, not a menu row.
   const pdfButton = !orgFeatures.quoteApproval
   const downloadPdf = () => { setPdfTheme('print'); void generatePDF('print') }
+  // The quote's own agreement (built-in contracts): once one exists, the next step is to look at it, and making another moves to More.
+  const existing = builtInContracts && !declined ? agreement : null
+  const signedHref = existing?.state === 'signed' ? filesDocHref(null, existing.pdfUrl) : null
+  const dealHref = proposal.opportunity_id ? `/opportunities/${proposal.opportunity_id}` : '/opportunities'
+  const projectInNextStep = existing?.state === 'signed' && !!proposal.project_id
   const moreItems: MoreMenuItem[] = [
+    ...(projectInNextStep && signedHref ? [{ key: 'agreement', label: 'View signed agreement', onSelect: () => { window.open(signedHref, '_blank', 'noopener,noreferrer') } }] : []),
+    ...(existing ? [{ key: 'contract', label: 'Create Contract', ...(proposal.opportunity_id ? { onSelect: () => setContractOpen(true) } : { href: '/opportunities' }) }] : []),
     ...(canEditProposal ? [{ key: 'edit', label: `Edit ${word.toLowerCase()}`, href: proposalBuilderHref, phoneOnly: true }] : []),
     ...(pdfButton ? [] : [{ key: 'pdf', label: generating ? 'Making PDF…' : 'Download PDF', disabled: generating, onSelect: downloadPdf }]),
     { key: 'pdf-dark', label: 'Download PDF, dark (iPad)', disabled: generating, onSelect: () => { setPdfTheme('dark'); void generatePDF('dark') } },
@@ -641,27 +652,41 @@ export default function ProposalDetailPage() {
 
   const contractGold = !linkCard || accepted
   const contractClass = buttonVariants({ variant: contractGold ? 'primary' : 'secondary', className: 'min-h-[48px] w-full' })
+  const contractProps = {
+    proposalId: proposal.id,
+    customerName: proposal.customer_name,
+    customerEmail: proposal.customer_email,
+    customerPhone: proposal.customer_phone,
+    projectAddress: proposal.customer_address,
+    projectCost:
+      proposal.financed_contract_total != null && proposal.financed_contract_total > 0
+        ? proposal.financed_contract_total
+        : proposal.total,
+    defaultFinanceCompany: proposal.financing_lender_name,
+    totalSquares: resolveContractTotalSquares(proposal, lineItems) ?? undefined,
+    scopeOfWork: proposal.scope_of_work,
+  }
   const contractAction = declined ? null : !builtInContracts && orgFeatures.quoteApproval && accepted ? null /* the approval card has the one Send button */ : !builtInContracts ? (
     <Link href={sendFormHref({ opportunityId: proposal.opportunity_id, name: proposal.customer_name, email: proposal.customer_email })} className={contractClass}>
       Send an agreement
     </Link>
+  ) : existing ? (
+    <>
+      <p className="text-base text-ink">{existing.state === 'signed' ? 'The agreement is signed.' : 'Agreement sent. Waiting for the customer’s signature.'}</p>
+      {existing.state === 'signed' && proposal.project_id ? (
+        <Link href={`/projects/${proposal.project_id}`} className={contractClass}>View project</Link>
+      ) : existing.state === 'signed' && signedHref ? (
+        <a href={signedHref} target="_blank" rel="noopener noreferrer" className={contractClass}>View signed agreement</a>
+      ) : (
+        <Link href={dealHref} className={contractClass}>View agreement</Link>
+      )}
+      {proposal.opportunity_id ? <CreateContractButton {...contractProps} opportunityId={proposal.opportunity_id} open={contractOpen} onClose={() => setContractOpen(false)} /> : null}
+    </>
   ) : proposal.opportunity_id ? (
     <CreateContractButton
+      {...contractProps}
       className={contractClass}
       opportunityId={proposal.opportunity_id}
-      proposalId={proposal.id}
-      customerName={proposal.customer_name}
-      customerEmail={proposal.customer_email}
-      customerPhone={proposal.customer_phone}
-      projectAddress={proposal.customer_address}
-      projectCost={
-        proposal.financed_contract_total != null && proposal.financed_contract_total > 0
-          ? proposal.financed_contract_total
-          : proposal.total
-      }
-      defaultFinanceCompany={proposal.financing_lender_name}
-      totalSquares={resolveContractTotalSquares(proposal, lineItems) ?? undefined}
-      scopeOfWork={proposal.scope_of_work}
     />
   ) : (
     <Link href="/opportunities" className={contractClass}>Create Contract</Link>
@@ -704,7 +729,7 @@ export default function ProposalDetailPage() {
               <p className="text-lg font-bold text-green-900">{word} Accepted</p>
               <p className="text-ink">Accepted on {proposal.accepted_at ? formatDateTimeYear(proposal.accepted_at) : 'N/A'}</p>
             </div>
-            {proposal.project_id ? (
+            {projectInNextStep ? null : proposal.project_id ? (
               <Link href={`/projects/${proposal.project_id}`} className={buttonVariants({ variant: 'secondary', className: 'min-h-[44px]' })}>View Project</Link>
             ) : (
               <Button variant="secondary" className="min-h-[44px]" onClick={createProject}>Create Project</Button>
@@ -1000,10 +1025,10 @@ export default function ProposalDetailPage() {
                           <td className="px-2 py-3 sm:px-4 max-[399px]:contents">
                             <p className="font-medium text-gray-900 max-[399px]:col-span-full">{item.name}</p>
                             <p className="text-sm text-gray-700 max-[399px]:hidden">{item.category}</p>
-                            <p className="whitespace-nowrap text-sm text-gray-700 sm:hidden">{quantityText(item)} × {formatUnitPrice(item.unit_price)}</p>
+                            <p className="whitespace-nowrap text-sm text-gray-700 sm:hidden">{item.unit === 'percent' ? `${formatItemPrice(item.unit_price, item.unit)} of total` : `${quantityText(item)} × ${formatUnitPrice(item.unit_price)}`}</p>
                           </td>
                           <td className="hidden whitespace-nowrap px-4 py-3 text-right text-gray-900 sm:table-cell">{quantityText(item)}</td>
-                          <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">{formatUnitPrice(item.unit_price)}</td>
+                          <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">{formatItemPrice(item.unit_price, item.unit)}</td>
                           <td className="px-2 py-3 sm:px-4 text-right font-medium text-gray-900 max-[399px]:p-0 max-[399px]:text-sm">{formatMoney(item.line_total)}</td>
                           {showVisibilityToggle ? <td className="px-2 py-3 sm:px-4 text-center max-[399px]:p-0">
                             <button

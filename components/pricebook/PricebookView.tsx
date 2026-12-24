@@ -4,7 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 
 import PriceListPicker from '@/components/pricebook/PriceListPicker'
-import { perUnitPhrase } from '@/lib/price-list'
+import { perUnitLabel, perUnitPhrase } from '@/lib/price-list'
 import PricebookItemPhotoCell from '@/components/pricebook/PricebookItemPhotoCell'
 import { buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -99,7 +99,7 @@ export default function PricebookView({
                         <p className="text-sm text-gray-700 sm:hidden"><span className="capitalize">{item.type}</span> · {perUnitPhrase(item.unit)}{item.labor && item.type.toLowerCase() !== 'labor' ? ' · Labor' : ''}{showTaxable && item.taxable ? ' · Taxable' : ''}</p>
                       </div>
                       <span className="hidden text-sm capitalize sm:block">{item.type}</span>
-                      <span className="hidden text-sm sm:block">{item.unit}</span>
+                      <span className="hidden text-sm sm:block">{item.unit === 'percent' ? perUnitPhrase(item.unit) : perUnitLabel(item.unit)}</span>
                       {/* Size options go one per line; on a phone they sit under the name so it keeps its width. */}
                       <span className={`text-base font-semibold tabular-nums sm:pr-5 sm:text-right ${item.price.includes(' · ') ? 'max-sm:col-start-2 max-sm:col-span-2' : 'text-right'}`}>
                         {item.price.split(' · ').map((p) => <span key={p} className="block whitespace-nowrap">{p}</span>)}

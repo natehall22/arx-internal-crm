@@ -190,9 +190,9 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
               <span className="font-semibold">Send to</span>
               <input type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink" />
             </label>
-            <div className="flex flex-wrap gap-3">
-              <Button className="min-h-tap" loading={busy} disabled={s.problems.length > 0 || !email.trim()} onClick={() => void act({ action: 'send', email: email.trim() }, 'Quote sent')}>Email quote link</Button>
-              <Button className="min-h-tap" variant="secondary" loading={busy} disabled={s.problems.length > 0} onClick={() => void act({ action: 'link' }, 'Link ready')}>Get link to text</Button>
+            <div className="grid grid-cols-2 gap-2">
+              <Button className="min-h-tap whitespace-nowrap px-2 text-sm" loading={busy} disabled={s.problems.length > 0 || !email.trim()} onClick={() => void act({ action: 'send', email: email.trim() }, 'Quote sent')}>Email quote link</Button>
+              <Button className="min-h-tap whitespace-nowrap px-2 text-sm" variant="secondary" loading={busy} disabled={s.problems.length > 0} onClick={() => void act({ action: 'link' }, 'Link ready')}>Get link to text</Button>
             </div>
             {url ? (
               <div className="flex flex-col gap-2">
@@ -204,7 +204,7 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
               <p>
                 {s.link.revoked ? 'Link stopped' : s.link.active ? `Works until ${day(s.link.expiresAt)}` : 'Link expired'}
-                {s.link.firstOpenedAt ? ` · Opened ${day(s.link.lastOpenedAt ?? s.link.firstOpenedAt)}` : <> · <span className="whitespace-nowrap">Not opened yet</span></>}
+                <span className="block">{s.link.firstOpenedAt ? `Opened ${day(s.link.lastOpenedAt ?? s.link.firstOpenedAt)}` : 'Not opened yet'}</span>
                 {/* Only when it went somewhere other than what the Send to box holds. */}
                 {s.link.sentTo && s.link.sentTo !== email.trim() ? <span className="block break-all">Sent to {s.link.sentTo}</span> : null}
               </p>

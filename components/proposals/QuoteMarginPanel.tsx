@@ -126,6 +126,8 @@ export default function QuoteMarginPanel({
   const warnings: string[] = []
   // The bar's dials show "—" when a % would be too high; this line says why (the Details panel says it per section).
   if (totalNote) warnings.push(totalNote)
+  // Known costs already past the sale: say so even when some lines have no cost (the real loss can only be bigger).
+  if (costUnknown && m.status === 'below_cost' && lowCost.length === 0) warnings.unshift('Below cost')
   if (lowCost.length > 0) warnings.push(`${lowCost.join(', ')} below cost`)
   if (lowGoal.length > 0) warnings.push(`${lowGoal.join(', ')} below ${targetPercent}% goal`)
   if (belowBook > 0) warnings.push(belowBook === 1 ? '1 line below book' : `${belowBook} lines below book`)
@@ -143,9 +145,9 @@ export default function QuoteMarginPanel({
 
   const headline =
     empty || m.status === 'empty' ? 'Add lines to see the margin.'
-    : totalNoCost ? 'No line has a cost yet.'
+    : totalNoCost && m.status !== 'below_cost' ? 'No line has a cost yet.'
     : costUnknown && m.status !== 'below_cost' && m.status !== 'below_target' ? 'Some lines have no cost, so the margin is not known.'
-    : m.status === 'below_cost' ? `Below cost. Charge ${formatCents(m.breakEvenShortCents)} more to break even.`
+    : m.status === 'below_cost' ? `Below cost. Charge ${costUnknown ? 'at least ' : ''}${formatCents(m.breakEvenShortCents)} more to break even.`
     : m.status === 'below_target' ? `Below your ${targetPercent}% goal. Charge ${formatCents(m.targetShortCents)} more to reach it.`
     : hasGoal ? `Goal met (${targetPercent}%).`
     : 'Covers its cost. No margin goal is set.'

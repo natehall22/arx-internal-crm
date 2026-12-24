@@ -547,7 +547,9 @@ export function unitLabel(unit: string): string {
     case 'squares':
       return 'squares'
     case 'lf':
-      return 'linear ft'
+    case 'linear foot':
+    case 'linear feet':
+      return 'feet'
     case 'each':
       return 'each'
     case 'job':
@@ -575,7 +577,7 @@ export function quantityWithUnit(q: number | null | undefined, unit: string | nu
 }
 
 /** The old units whose usual label is a plural: after "per" they are singular ("per square"). */
-const PER_SINGULAR: Record<string, string> = { square: 'square', sq: 'square', squares: 'square', bundle: 'bundle', bundles: 'bundle', roll: 'roll', rolls: 'roll', sheet: 'sheet', sheets: 'sheet', watt: 'watt', watts: 'watt' }
+const PER_SINGULAR: Record<string, string> = { square: 'square', sq: 'square', squares: 'square', bundle: 'bundle', bundles: 'bundle', roll: 'roll', rolls: 'roll', sheet: 'sheet', sheets: 'sheet', watt: 'watt', watts: 'watt', lf: 'ft', 'linear foot': 'ft', 'linear feet': 'ft' }
 
 /** The word after "per": singular ("per pallet", "per square"), else the usual label. */
 export function perUnitLabel(unit: string): string {
@@ -583,8 +585,9 @@ export function perUnitLabel(unit: string): string {
   return PER_SINGULAR[u] ?? (SERVICE_UNIT_PLURAL[u] ? u : unitLabel(unit))
 }
 
-/** What follows a price: "per square", and just "each" for single items. */
+/** What follows a price: "per square", just "each" for single items, and "of total" after a percentage. */
 export function perUnitPhrase(unit: string): string {
+  if (unitKey(unit) === 'percent') return 'of total'
   return unitKey(unit) === 'each' ? 'each' : `per ${perUnitLabel(unit)}`
 }
 
@@ -595,6 +598,8 @@ export function unitLabelForDisplay(unit: string): string {
       return 'sq ft'
     case 'sqft':
       return 'sq ft (roof auto)'
+    case 'lf':
+      return perUnitLabel(unit)
     default:
       return unit
   }

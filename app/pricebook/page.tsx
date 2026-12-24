@@ -2,7 +2,7 @@ import { requireAuth } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import Nav from '@/components/Nav'
-import { formatUnitPrice } from '@/lib/format'
+import { formatItemPrice } from '@/lib/format'
 import { redirect } from 'next/navigation'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { isBarredFromSalesDocAccess } from '@/lib/permissions'
@@ -93,7 +93,7 @@ export default async function PricebookPage({ searchParams }: { searchParams?: {
       description: item.description ?? null,
       type: String(item.item_type ?? '').replace('_', ' '),
       unit: item.unit,
-      price: options.length > 0 ? options.map((o) => `${o.label} ${formatUnitPrice(o.price)}`).join(' · ') : formatUnitPrice(item.unit_price),
+      price: options.length > 0 ? options.map((o) => `${o.label} ${formatItemPrice(o.price, item.unit)}`).join(' · ') : formatItemPrice(item.unit_price, item.unit),
       labor: !!item.is_labor,
       taxable: !!item.is_taxable,
       imageUrl: item.image_url ?? null,
