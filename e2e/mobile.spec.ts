@@ -117,6 +117,7 @@ async function expectTradesCardContained(p: Page, afterReload?: () => Promise<vo
   expect(bad, `controls past the Schedule & Crews card edge:\n${bad.join('\n')}`).toEqual([])
   if (opts.addCost) {
     // The crew row's "Add cost" (billing viewers only) is there and a 44px tap target.
+    await p.locator('#job-trades').getByTestId('crew-more').first().locator('summary').click()
     const btn = p.locator('#job-trades').getByRole('button', { name: 'Add cost' }).first()
     await expect(btn).toBeVisible()
     expect((await btn.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43.5)
@@ -818,7 +819,11 @@ const SCREENS: Screen[] = [
         run: async (p: Page) => { await openJobSection(p, title); await p.waitForTimeout(300) },
       })),
       { name: 'notes-bar', run: async (p: Page) => { const bar = p.getByTestId('job-phone-bar'); if ((await bar.count()) && (await bar.isVisible())) { await bar.getByRole('button', { name: 'Notes' }).click(); await p.waitForSelector('[data-testid=job-side-panel] >> visible=true') } } },
-      { name: 'history-open', run: async (p: Page) => { await p.getByRole('button', { name: 'History', exact: true }).click(); await p.waitForSelector('text=Status: Sold → Scheduled') } },
+      // History sits behind the header's "..." on a phone.
+      { name: 'history-open', run: async (p: Page) => { await p.getByTestId('job-phone-more-toggle').click(); await p.getByRole('button', { name: 'History', exact: true }).click(); await p.waitForSelector('text=Status: Sold → Scheduled')
+        // The menu it was opened from stays mounted under the dialog, never on top of it.
+        const onTop = await p.getByTestId('job-phone-more').evaluate((menu) => { const r = menu.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!top && menu.contains(top) })
+        if (onTop) throw new Error('The More menu covers the History dialog') } },
     ] },
   { name: 'insurance-claim', path: '/dev-harness/insurance-claim', ready: 'text=Depreciation package', mock: claimScreenMock,
     states: [
@@ -2033,7 +2038,7 @@ const SCREENS: Screen[] = [
     name: `job-v2-${who}`, path: `/dev-harness/job-v2-${who}`, ready: '[data-testid=job-next]', mock: mockJob0037,
     states: [
       { name: 'materials', run: async (p) => { await openJobSection(p, 'What’s needed'); await p.waitForSelector('#materials-section') } },
-      { name: 'money', run: async (p) => { await openJobSection(p, 'Money'); await p.waitForSelector('[data-testid=money-head]') } },
+      { name: 'money', run: async (p) => { await openJobSection(p, 'Money'); await p.waitForSelector('#payments-section') } },
       { name: 'files', run: async (p) => { await openJobSection(p, 'Files'); await p.waitForSelector('#job-files-section') } },
       { name: 'trades-card-contained', run: async (p) => { await expectTradesCardContained(p, async () => { await openJobSection(p, 'Schedule & crews') }) } },
       { name: 'run-sheet-email', run: async (p) => { await openJobSection(p, 'Schedule & crews'); await p.getByRole('button', { name: 'Email' }).click(); await p.waitForSelector('text=Send the run sheet to') } },

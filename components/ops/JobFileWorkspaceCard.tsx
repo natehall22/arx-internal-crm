@@ -93,6 +93,8 @@ interface JobFileWorkspaceCardProps {
   compact?: boolean
   /** Drawings: after a new revision of a drawing, offer "Make a change order?" (opens the job's existing change-order form). Absent = no offer. */
   onMakeChangeOrder?: () => void
+  /** The page already has the cost list with its own "+ Add a cost": here only the receipts and review table, and nothing while there are no costs. */
+  ledgerElsewhere?: boolean
 }
 
 type StatusMessage = {
@@ -182,6 +184,7 @@ export default function JobFileWorkspaceCard({
   claimEvidence = false,
   compact = false,
   onMakeChangeOrder,
+  ledgerElsewhere = false,
 }: JobFileWorkspaceCardProps) {
   const rw = useRoofingWord()
   const show = (name: 'photos' | 'documents' | 'costs') => !sections || sections.includes(name)
@@ -1031,9 +1034,9 @@ export default function JobFileWorkspaceCard({
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
                 disabled={uploadingPhoto || tableUnavailable}
-                className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+                className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink"
               >
-                {uploadingPhoto ? 'Uploading…' : compact ? 'Add photos' : 'Upload Photos'}
+                {uploadingPhoto ? 'Uploading…' : 'Add photos'}
               </button>
               <input
                 ref={photoInputRef}
@@ -1075,7 +1078,7 @@ export default function JobFileWorkspaceCard({
             ) : photos.length === 0 ? (
               <div className="p-4 text-sm text-gray-600">
                 <p className="mb-1">No photos yet.</p>
-                <p>Use &quot;Upload Photos&quot; or drag image files here (HEIC, JPEG, PNG, etc.).</p>
+                <p>Use &quot;Add photos&quot; or drag image files here (HEIC, JPEG, PNG, etc.).</p>
               </div>
             ) : compact ? (
               <ul className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 gap-2 p-2">
@@ -1161,7 +1164,7 @@ export default function JobFileWorkspaceCard({
               type="button"
               onClick={() => documentInputRef.current?.click()}
               disabled={uploadingDocument || tableUnavailable}
-              className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+              className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink"
             >
               Upload files
             </button>
@@ -1248,7 +1251,7 @@ export default function JobFileWorkspaceCard({
                   type="button"
                   onClick={handleDocumentUpload}
                   disabled={uploadingDocument || tableUnavailable}
-                  className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+                  className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink"
                 >
                   {uploadingDocument ? 'Uploading...' : pendingDocumentFiles.length > 1 ? 'Save documents' : 'Save document'}
                 </button>
@@ -1263,94 +1266,11 @@ export default function JobFileWorkspaceCard({
               </div>
             </div>
           )}
-          {pendingDocumentFiles.length === 0 && (
+          {pendingDocumentFiles.length === 0 && !compact && (
             <div className="mb-3 rounded-lg border border-dashed border-gray-300 p-3 text-sm text-gray-600">
               Upload files, set category and role, then save. Drag-and-drop supported.
             </div>
           )}
-          <div
-            id="completion-certificate-tools"
-            className="mb-3 scroll-mt-28 rounded-lg border border-emerald-200 bg-emerald-50 p-3"
-          >
-            <div className="flex flex-col gap-3">
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-emerald-950">Certificate of Completion</p>
-                <p className="text-xs text-emerald-800">
-                  {completionCertificate
-                    ? 'Attached in documents for this customer/job.'
-                    : 'A simple proof-of-completion PDF for the customer’s records.'}
-                </p>
-                <div className="mt-2">
-                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
-                    Work type on certificate
-                  </label>
-                  <input
-                    type="text"
-                    value={certWorkDescription}
-                    onChange={(e) => setCertWorkDescription(e.target.value)}
-                    disabled={!certMetaLoaded}
-                    placeholder={certJobTypePlaceholder ? `Default: ${certJobTypePlaceholder}` : rw('e.g. Roofing and Interior Work', 'e.g. Exterior and Interior Work')}
-                    className="mt-1 min-h-[34px] w-full sm:w-72 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-sm text-gray-900 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
-                  />
-                </div>
-              </div>
-              <div className="flex min-w-0 flex-wrap items-stretch gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleGenerateCompletionCertificate(Boolean(completionCertificate))}
-                  disabled={certificateBusy || tableUnavailable}
-                  className="min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2 rounded-lg border border-emerald-700 bg-white text-sm font-medium text-emerald-800 hover:bg-emerald-100 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
-                >
-                  {certificateBusy ? 'Working...' : completionCertificate ? 'Regenerate' : 'Generate'}
-                </button>
-                <div
-                  className={`min-h-[44px] min-w-0 flex-1 basis-56 rounded-lg border px-3 py-2 text-sm flex flex-col justify-center ${
-                    customerCertificateRecipient
-                      ? 'border-emerald-200 bg-white text-gray-900'
-                      : 'border-amber-200 bg-amber-50/80 text-amber-950'
-                  }`}
-                  title={
-                    customerCertificateRecipient
-                      ? 'Email is always sent to the customer on file'
-                      : 'No valid customer email'
-                  }
-                >
-                  {customerCertificateRecipient ? (
-                    <>
-                      <span className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
-                        Customer
-                      </span>
-                      <span className="truncate">{customerCertificateRecipient}</span>
-                    </>
-                  ) : (
-                    <span className="text-xs leading-snug">No customer email on file — add it on the customer.</span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={handleEmailCompletionCertificate}
-                  disabled={
-                    certificateBusy || !canEmailCompletionCertificate || !customerCertificateRecipient
-                  }
-                  title={
-                    !canEmailCompletionCertificate
-                      ? 'Mark the job complete before emailing the certificate.'
-                      : !customerCertificateRecipient
-                        ? 'Add a customer email on the customer record first.'
-                        : 'Send certificate PDF to the customer'
-                  }
-                  className="min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2 rounded-lg bg-emerald-700 text-sm font-medium text-white hover:bg-emerald-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-                >
-                  Email certificate
-                </button>
-              </div>
-            </div>
-            {!canEmailCompletionCertificate && (
-              <p className="mt-2 text-xs text-emerald-900">
-                Email unlocks after the job is marked complete.
-              </p>
-            )}
-          </div>
           <p className="text-sm text-gray-700 mb-3">Drawings, permit sets, contracts, change orders, and supporting files.</p>
 
           {pendingRevision && (
@@ -1522,15 +1442,98 @@ export default function JobFileWorkspaceCard({
               </>
             )}
           </div>
+          <div
+            id="completion-certificate-tools"
+            className={compact ? 'mt-3 scroll-mt-28 border-t border-gray-200 pt-3' : 'mt-3 scroll-mt-28 rounded-lg border border-gray-200 p-3'}
+          >
+            <div className="flex flex-col gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-gray-900">Certificate of Completion</p>
+                <p className="text-xs text-gray-900">
+                  {completionCertificate
+                    ? 'Attached in documents for this customer/job.'
+                    : 'A simple proof-of-completion PDF for the customer’s records.'}
+                </p>
+                <div className="mt-2">
+                  <label className="block text-sm text-gray-900">
+                    Work type on certificate
+                  </label>
+                  <input
+                    type="text"
+                    value={certWorkDescription}
+                    onChange={(e) => setCertWorkDescription(e.target.value)}
+                    disabled={!certMetaLoaded}
+                    placeholder={certJobTypePlaceholder ? `Default: ${certJobTypePlaceholder}` : rw('e.g. Roofing and Interior Work', 'e.g. Exterior and Interior Work')}
+                    className="mt-1 min-h-[44px] w-full sm:w-72 rounded-lg border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+                  />
+                </div>
+              </div>
+              <div className="flex min-w-0 flex-wrap items-stretch gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleGenerateCompletionCertificate(Boolean(completionCertificate))}
+                  disabled={certificateBusy || tableUnavailable}
+                  className="min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+                >
+                  {certificateBusy ? 'Working...' : completionCertificate ? 'Regenerate' : 'Generate'}
+                </button>
+                <div
+                  className={`min-h-[44px] min-w-0 flex-1 basis-56 rounded-lg border px-3 py-2 text-sm flex flex-col justify-center ${
+                    customerCertificateRecipient
+                      ? 'border-gray-200 bg-white text-gray-900'
+                      : 'border-amber-200 bg-amber-50/80 text-amber-950'
+                  }`}
+                  title={
+                    customerCertificateRecipient
+                      ? 'Email is always sent to the customer on file'
+                      : 'No valid customer email'
+                  }
+                >
+                  {customerCertificateRecipient ? (
+                    <>
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-gray-900">
+                        Customer
+                      </span>
+                      <span className="truncate">{customerCertificateRecipient}</span>
+                    </>
+                  ) : (
+                    <span className="text-xs leading-snug">No customer email on file — add it on the customer.</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleEmailCompletionCertificate}
+                  disabled={
+                    certificateBusy || !canEmailCompletionCertificate || !customerCertificateRecipient
+                  }
+                  title={
+                    !canEmailCompletionCertificate
+                      ? 'Mark the job complete before emailing the certificate.'
+                      : !customerCertificateRecipient
+                        ? 'Add a customer email on the customer record first.'
+                        : 'Send certificate PDF to the customer'
+                  }
+                  className="min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                >
+                  Email certificate
+                </button>
+              </div>
+            </div>
+            {!canEmailCompletionCertificate && (
+              <p className="mt-2 text-xs text-gray-900">
+                Email unlocks after the job is marked complete.
+              </p>
+            )}
+          </div>
         </section>
         )}
 
         {show('costs') && (
-        <section id="job-costs-section">
+        <section id="job-costs-section" className={ledgerElsewhere && costLines.length === 0 ? 'hidden' : undefined}>
           <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-            <h3 className="text-sm sm:text-base font-semibold text-gray-900">Costs</h3>
+            <h3 className="text-sm sm:text-base font-semibold text-gray-900">{ledgerElsewhere ? 'Receipts and review' : 'Costs'}</h3>
             <div className="flex flex-wrap items-center gap-2">
-              {!showAddCostForm && (
+              {!ledgerElsewhere && !showAddCostForm && (
                 <button
                   type="button"
                   onClick={() => setShowAddCostForm(true)}
@@ -1558,7 +1561,7 @@ export default function JobFileWorkspaceCard({
                     type="button"
                     onClick={() => costAttachmentInputRef.current?.click()}
                     disabled={uploadingCostAttachment || !selectedCostLineId || tableUnavailable}
-                    className="min-h-[44px] text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+                    className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink"
                   >
                     {uploadingCostAttachment ? 'Uploading...' : 'Attach receipts / invoices'}
                   </button>
@@ -1573,7 +1576,7 @@ export default function JobFileWorkspaceCard({
               />
             </div>
           </div>
-          <p className="text-xs text-gray-700 mb-3">
+          <p className={ledgerElsewhere ? 'hidden' : 'text-xs text-gray-700 mb-3'}>
             Log labor, material, permit, and subcontractor costs here. After a line is added, attach receipts to it
             or drag files onto the table.
           </p>
@@ -1700,7 +1703,7 @@ export default function JobFileWorkspaceCard({
                 </table>
               </div>
               )}
-              {!showAddCostForm && !hasAttachableCostLines && (
+              {!ledgerElsewhere && !showAddCostForm && !hasAttachableCostLines && (
               <div className="p-3 sm:p-4">
                 <button
                   type="button"

@@ -765,7 +765,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       const summary = { payments: [], collected_cents: 1632500, collected_dollars: 16325, sale_amount_cents: 1632500, sale_amount_dollars: 16325, remaining_cents: 0, remaining_dollars: 0, payment_count: 3, paid_in_full: true, paid_by_payments: true } as never
       return (
         <div className="p-3">
-          <JobReadyToPayBanner status="complete" paymentSummary={summary} saleAmount={16325} canViewBilling onMarkCollected={() => undefined} onMarkJobComplete={() => undefined} />
+          <JobReadyToPayBanner status="scheduled" paymentSummary={summary} saleAmount={16325} canViewBilling onMarkJobComplete={() => undefined} />
         </div>
       )
     }

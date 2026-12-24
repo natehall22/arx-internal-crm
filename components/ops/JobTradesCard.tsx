@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { Ellipsis } from 'lucide-react'
 
 import AddCostSheet from '@/components/ops/AddCostSheet'
 import ScheduleJobModal, { fetchScheduleSubs, type ScheduleTrade, type SubContractor } from '@/components/ops/ScheduleJobModal'
@@ -54,6 +55,12 @@ interface Props {
   canSeeAmounts?: boolean
   /** After a cost is saved from a crew row: the page refreshes the job's cost totals and profit. */
   onCostAdded?: () => void
+  /** The crew written on the job itself (older finished jobs have it without a crew row). The header's Crews tile reads the same. */
+  recordCrew?: string | null
+  /** Shown at the bottom of the card (the job page's run sheet row). */
+  footer?: React.ReactNode
+  /** The "Fix it" keys this card answers: ringed around the crew rows and "Add a trade", not the footer. */
+  'data-fix'?: string
 }
 
 function formatTradeDate(iso: string): string {
@@ -72,7 +79,7 @@ function formatTradeDate(iso: string): string {
  * has its own day(s), sub, invite and photo link, and is marked done on its own
  * as it finishes. Replaces the single "who and when" card.
  */
-export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, canAddCost = false, canSeeAmounts = true, onCostAdded }: Props) {
+export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, canAddCost = false, canSeeAmounts = true, onCostAdded, recordCrew = null, footer, 'data-fix': dataFix }: Props) {
   const [trades, setTrades] = useState<JobTradeView[]>([])
   const [canEdit, setCanEdit] = useState(false)
   const [rollEnabled, setRollEnabled] = useState(false)
@@ -249,46 +256,39 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
     }
   }
 
-  const doneCount = trades.filter((t) => t.status === 'completed').length
 
   return (
     <div id="job-trades" className="bg-white rounded-xl shadow-sm border p-4 sm:p-6 scroll-mt-20">
-      <div className="flex items-start justify-between gap-3 mb-4">
-        <h2 className="text-base sm:text-lg font-semibold text-[#2c2c2a]">Crews</h2>
-        {trades.length > 1 && (
-          <span className="shrink-0 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-[#2c2c2a]">
-            {doneCount}/{trades.length} done
-          </span>
-        )}
-      </div>
+      <h2 className="sr-only">Crews</h2>
 
+      <div data-fix={dataFix}>
       {loading ? (
         <p className="text-sm text-[#57574f]">Loading…</p>
       ) : loadError ? (
         <p className="text-sm text-red-800">{loadError}</p>
       ) : (
         <ul className="divide-y divide-gray-100">
-          {trades.length === 0 && <li className="py-3 text-sm text-[#57574f]">No crews on this job yet.</li>}
+          {trades.length === 0 && <li className="py-3 text-sm text-[#2c2c2a]">{recordCrew ? `${recordCrew} is on this job. No crew days are set.` : 'No crews on this job yet.'}</li>}
           {trades.map((t) => {
             const done = t.status === 'completed'
             const busy = busyId === t.id
             const requiredDone = 4 - t.missing_photo_tags.length
             return (
-              <li key={t.id} data-fix-item={t.id} className="py-4 first:pt-0 last:pb-0">
+              <li key={t.id} data-fix-item={t.id} className="py-4 first:pt-0 last:pb-0 lg:flex lg:flex-wrap lg:items-start lg:justify-between lg:gap-x-4 lg:gap-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-base font-semibold text-[#2c2c2a]">{t.label}</span>
                       {done ? (
-                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-900">
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-sm font-semibold text-emerald-900">
                           Done
                         </span>
                       ) : t.scheduled_date ? (
-                        <span className="rounded-full bg-brand-100 px-2 py-0.5 text-xs font-semibold text-brand-900">
+                        <span className="rounded-full bg-brand-100 px-2 py-0.5 text-sm font-semibold text-brand-900">
                           Scheduled
                         </span>
                       ) : (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-sm font-semibold text-amber-900">
                           Not scheduled
                         </span>
                       )}
@@ -299,55 +299,43 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         {t.before_you.map(beforeYouText).join(' · ')}
                       </p>
                     )}
-                    {t.scheduled_date && (
-                      <p className="mt-1 text-sm text-[#2c2c2a]">
-                        {formatTradeDate(t.scheduled_date)} · {formatInstallDays(t.install_days)}
-                        {t.install_days === 0.5 && t.scheduled_time_start
-                          ? ` · starts ${formatWallClock12h(t.scheduled_time_start)}`
-                          : ''}
-                      </p>
-                    )}
-                    {t.sub && (
-                      <p className="mt-0.5 text-sm text-[#2c2c2a]">
-                        {t.sub.company_name}
-                        {t.sub.phone && (
-                          <>
-                            {' · '}
-                            <PhoneLink value={t.sub.phone} className="inline-flex min-h-tap items-center text-brand-800 hover:underline" />
-                          </>
-                        )}
-                      </p>
-                    )}
+                    {/* A phone: the date and company, then the number and the photo count on one line. */}
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-[#2c2c2a]">
+                      {(t.scheduled_date || t.sub) && (
+                        <span className="max-sm:basis-full">
+                          {t.scheduled_date ? `${formatTradeDate(t.scheduled_date)} · ${formatInstallDays(t.install_days)}${t.install_days === 0.5 && t.scheduled_time_start ? ` · starts ${formatWallClock12h(t.scheduled_time_start)}` : ''}` : ''}
+                          {t.scheduled_date && t.sub ? ' · ' : ''}
+                          {t.sub ? <span>{t.sub.company_name}</span> : null}
+                        </span>
+                      )}
+                      {t.sub?.phone && <PhoneLink value={t.sub.phone} className="inline-flex min-h-tap items-center text-brand-800 hover:underline" />}
+                      {t.scheduled_date && t.photos_required === false && t.photo_count > 0 && (
+                        <span className="sm:basis-full">Photos: {t.photo_count}</span>
+                      )}
+                      {t.scheduled_date && t.photos_required !== false && (
+                        <span className={`sm:basis-full ${requiredDone === 4 ? 'text-emerald-800' : ''}`}>
+                          Photos {requiredDone}/4{t.photo_count > requiredDone ? ` · ${t.photo_count} total` : ''}
+                        </span>
+                      )}
+                    </div>
                     {t.sub && !t.sub.has_scheduling_email && !done && (
-                      <p className="mt-0.5 text-xs font-medium text-[#9a3412]">No scheduling email — sub isn&apos;t sent the invite</p>
+                      <p className="mt-0.5 text-sm font-medium text-[#9a3412]">No scheduling email — sub isn&apos;t sent the invite</p>
                     )}
                     {t.calendar_sync_error && (
-                      <p className="mt-0.5 text-xs font-medium text-[#9a3412]">Calendar invite failed — reschedule to retry</p>
+                      <p className="mt-0.5 text-sm font-medium text-[#9a3412]">Calendar invite failed — reschedule to retry</p>
                     )}
                     {rollEnabled && (t.roll_count ?? 0) > 0 ? <MoveHistory workOrderId={t.id} rolls={t.roll_count ?? 0} className="mt-1 block" /> : null}
-                    {t.scheduled_date && t.photos_required === false && t.photo_count > 0 && (
-                      <p className="mt-0.5 text-xs text-[#2c2c2a]">Photos: {t.photo_count}</p>
-                    )}
-                    {t.scheduled_date && t.photos_required !== false && (
-                      <p className={`mt-0.5 text-xs ${requiredDone === 4 ? 'text-emerald-800' : 'text-[#57574f]'}`}>
-                        Photos {requiredDone}/4{t.photo_count > requiredDone ? ` · ${t.photo_count} total` : ''}
-                      </p>
-                    )}
                   </div>
                 </div>
 
                 {editable && (
-                  <div className="mt-3 flex flex-wrap gap-2">
+                  <div className="relative mt-3 flex flex-wrap justify-end gap-2 max-lg:justify-start lg:mt-0 lg:shrink-0">
                     {!done && (
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => void openSchedule(t)}
-                        className={`min-h-[44px] rounded-lg px-3 text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 ${
-                          t.scheduled_date
-                            ? 'border border-gray-300 text-[#2c2c2a] hover:bg-gray-50'
-                            : 'bg-brand-700 text-white hover:bg-brand-800'
-                        }`}
+                        className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink"
                       >
                         {t.scheduled_date ? 'Change' : 'Schedule'}
                       </button>
@@ -357,21 +345,11 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         type="button"
                         disabled={busy}
                         onClick={() => void act(t, 'complete')}
-                        className="min-h-[44px] rounded-lg bg-emerald-700 px-3 text-sm font-medium text-white hover:bg-emerald-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                        className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                       >
                         Mark done
                       </button>
                     )}
-                    {t.crew_link_url && !done && (
-                      <button
-                        type="button"
-                        onClick={() => void copyLink(t.crew_link_url as string)}
-                        className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
-                      >
-                        Copy crew photo link
-                      </button>
-                    )}
-                    {rollEnabled && !done && t.can_roll && t.scheduled_date ? <RollButton compact onRoll={(r) => roll(t, r)} /> : null}
                     {done && (
                       <button
                         type="button"
@@ -382,34 +360,54 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         Reopen
                       </button>
                     )}
-                    {!done && t.scheduled_date && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void unschedule(t)}
-                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed"
-                      >
-                        {busy ? 'Unscheduling…' : 'Unschedule'}
-                      </button>
-                    )}
-                    {!done && !t.scheduled_date && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void remove(t)}
-                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed"
-                      >
-                        {busy ? 'Removing…' : 'Remove'}
-                      </button>
-                    )}
-                    {canAddCost && (
-                      <button
-                        type="button"
-                        onClick={() => setCostFor(t)}
-                        className="min-h-[44px] rounded-ui border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
-                      >
-                        Add cost
-                      </button>
+                    {(!done || canAddCost) && (
+                      <details data-testid="crew-more">
+                        <summary aria-label="More" className="flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-lg border border-gray-300 text-[#2c2c2a] [&::-webkit-details-marker]:hidden">
+                          <Ellipsis aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
+                        </summary>
+                        {/* A menu over the rows below: left edge on a phone, right edge on a desktop. */}
+                        <div className="job-menu absolute left-0 top-full z-30 mt-1 w-60 max-w-full rounded-box border border-surface-line bg-surface p-2 shadow-lg lg:left-auto lg:right-0 lg:max-w-none">
+                          {t.crew_link_url && !done && (
+                            <button
+                              type="button"
+                              onClick={() => void copyLink(t.crew_link_url as string)}
+                              className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
+                            >
+                              Copy crew photo link
+                            </button>
+                          )}
+                          {rollEnabled && !done && t.can_roll && t.scheduled_date ? <RollButton compact onRoll={(r) => roll(t, r)} /> : null}
+                          {!done && t.scheduled_date && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void unschedule(t)}
+                              className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#2c2c2a] hover:text-red-700 disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed"
+                            >
+                              {busy ? 'Unscheduling…' : 'Unschedule'}
+                            </button>
+                          )}
+                          {!done && !t.scheduled_date && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void remove(t)}
+                              className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#2c2c2a] hover:text-red-700 disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed"
+                            >
+                              {busy ? 'Removing…' : 'Remove'}
+                            </button>
+                          )}
+                          {canAddCost && (
+                            <button
+                              type="button"
+                              onClick={() => setCostFor(t)}
+                              className="min-h-[44px] rounded-ui border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
+                            >
+                              Add cost
+                            </button>
+                          )}
+                        </div>
+                      </details>
                     )}
                   </div>
                 )}
@@ -454,12 +452,13 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
             type="button"
             disabled={!addTrade || busyId === 'add'}
             onClick={() => void submitAddTrade()}
-            className="min-h-[44px] w-full shrink-0 rounded-lg border border-brand-600 px-4 text-sm font-medium text-brand-900 hover:bg-brand-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300 sm:w-auto"
+            className="min-h-[44px] w-full shrink-0 rounded-lg border border-gray-300 px-4 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300 sm:w-auto"
           >
             + Add
           </button>
         </div>
       )}
+      </div>
 
       {notice && (
         <p
@@ -475,6 +474,8 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
           {notice.text}
         </p>
       )}
+
+      {footer}
 
       {scheduling && (
         <ScheduleJobModal

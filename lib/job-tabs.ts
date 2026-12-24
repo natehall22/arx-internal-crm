@@ -106,7 +106,7 @@ export type NextStepInput = Omit<DefaultTabInput, 'allowed' | 'lastTab'> & {
   /** Sections this viewer may open (Money is left out without job-money access). */
   allowed: ReadonlyArray<JobTab>
 }
-export type JobNext = { text: string; tab: JobTab | null; done: boolean }
+export type JobNext = { text: string; /** Fewer words for a phone header. */ short?: string; tab: JobTab | null; done: boolean }
 
 /** The ONE next thing on this job, in words, and the section that does it. Same rules as the default tab / attention dots above. */
 export function jobNextStep(i: NextStepInput): JobNext {
@@ -126,6 +126,6 @@ export function jobNextStep(i: NextStepInput): JobNext {
     if (ok('money') && i.balanceOwedCents !== null) return { text: 'Paid in full: close it out', tab: 'money', done: false }
     return { text: 'Finished. Waiting on payment.', tab: null, done: false }
   }
-  if (i.jobStatus === 'in_progress') return { text: 'Crew is working. Mark the job complete when it is done.', tab: ok('crews') ? 'crews' : null, done: false }
+  if (i.jobStatus === 'in_progress') return { text: 'Crew is working. Mark the job complete when it is done.', short: 'Crew is working', tab: ok('crews') ? 'crews' : null, done: false }
   return { text: 'Nothing is waiting on you.', tab: null, done: false }
 }

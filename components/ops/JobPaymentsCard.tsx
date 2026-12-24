@@ -11,7 +11,7 @@ import {
   PAYMENT_METHOD_LABELS,
   PAYMENT_PAYER_LABELS,
 } from '@/lib/types/job-payments'
-import { formatCurrency } from '@/lib/job-payments'
+import { formatCurrency, summaryOutstandingCents } from '@/lib/job-payments'
 import AddPaymentModal from './AddPaymentModal'
 import { toast } from '@/components/ui/toast'
 import { paymentPayerLabel, paymentTypeLabel } from '@/lib/payment-options'
@@ -88,66 +88,57 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
     }
   }
 
-  const saleAmountCents = Math.round((saleAmount || 0) * 100)
+  // Every figure is the summary's own (lib/job-collection.ts): tax, hourly billing and lot extras are already in it.
+  const requiredCents = summary?.sale_amount_cents || 0
   const collectedCents = summary?.collected_cents || 0
-  const remainingCents = saleAmountCents - collectedCents
-  const percentCollected = saleAmountCents > 0 
-    ? Math.round((collectedCents / saleAmountCents) * 100) 
-    : 0
+  const owedCents = summary ? summaryOutstandingCents(summary) : 0
+  const paidInFull = summary?.paid_in_full === true
+  const stillBilling = !paidInFull && summary?.tm_pending === true
+  const percentCollected = requiredCents > 0 ? Math.round((collectedCents / requiredCents) * 100) : 0
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-6">
-      <div className="flex items-center justify-between mb-4">
+    <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-3">
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">Payments</h2>
         <button
           onClick={() => setShowModal(true)}
           disabled={!summary?.payment_options}
-          className="min-h-[44px] text-sm px-3 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+          className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink"
         >
           + Add Payment
         </button>
       </div>
 
-      {/* Summary stats + progress bar directly under Collected / Remaining */}
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 mb-2">
-        <div className="p-3 bg-gray-50 rounded-lg">
-          <div className="text-xs text-gray-700 mb-1">Sale Amount</div>
-          <div className="text-base sm:text-lg font-semibold text-gray-900">
-            {formatCurrency(saleAmountCents)}
-          </div>
-        </div>
-        <div className="p-3 bg-brand-50 rounded-lg">
-          <div className="text-xs text-gray-700 mb-1">% Collected</div>
-          <div className="text-base sm:text-lg font-semibold text-brand-800">
-            {percentCollected}%
-          </div>
-        </div>
-        <div className="p-3 bg-green-50 rounded-lg">
-          <div className="text-xs text-gray-700 mb-1">Collected</div>
-          <div className="text-base sm:text-lg font-semibold text-green-700">
-            {formatCurrency(collectedCents)}
-          </div>
-        </div>
-        <div className="p-3 bg-amber-50 rounded-lg">
-          <div className="text-xs text-gray-700 mb-1">Remaining</div>
-          <div className={`text-base sm:text-lg font-semibold ${remainingCents > 0 ? 'text-amber-700' : 'text-green-700'}`}>
-            {formatCurrency(remainingCents)}
-          </div>
-        </div>
-      </div>
-
-      <div className="mb-4 sm:mb-6">
-        <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-wide text-gray-700">
-          <span>Collected</span>
-          <span>Remaining</span>
-        </div>
-        <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
-          <div
-            className="h-full bg-green-500 transition-all duration-300 rounded-full"
-            style={{ width: `${Math.min(percentCollected, 100)}%` }}
-          />
-        </div>
-      </div>
+      {/* How much is in and how much is still owed, then the share of the sale. */}
+      {!loading && summary ? (
+        requiredCents <= 0 && collectedCents <= 0 && !stillBilling ? null : (
+          <>
+            <dl className="mt-3 flex gap-3">
+              {(paidInFull
+                ? [['Paid in full', collectedCents, 'bg-green-100']] as const
+                : [
+                    ...(collectedCents > 0 ? [['Collected', collectedCents, 'bg-green-100'] as const] : []),
+                    ...(requiredCents > 0 || stillBilling ? [['Still owed', owedCents, 'bg-amber-100'] as const] : []),
+                  ]
+              ).map(([label, cents, tint]) => (
+                <div key={label} className={`min-w-0 flex-1 rounded-[12px] px-3 py-2 ${tint}`}>
+                  <dt className="text-sm text-gray-900">{label}</dt>
+                  <dd className="text-lg font-semibold tabular-nums text-gray-900">{formatCurrency(cents)}</dd>
+                </div>
+              ))}
+            </dl>
+            {stillBilling ? <p className="mt-2 text-sm text-gray-900">Still being billed.</p> : null}
+            {collectedCents > 0 && requiredCents > 0 ? (
+              <>
+                <p className="mt-2 text-sm tabular-nums text-gray-900">{percentCollected}% of {formatCurrency(requiredCents)}</p>
+                <div className="mb-3 mt-1 h-2 overflow-hidden rounded-full bg-gray-200">
+                  <div className="h-full rounded-full bg-green-500" style={{ width: `${Math.min(percentCollected, 100)}%` }} />
+                </div>
+              </>
+            ) : null}
+          </>
+        )
+      ) : null}
 
       {/* Payments List - Mobile card layout, desktop table */}
       {loading ? (
@@ -163,7 +154,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
                     <div className="font-medium text-gray-900">
                       {formatCurrency(payment.amount_cents)}
                     </div>
-                    <div className="text-xs text-gray-600">
+                    <div className="text-sm text-gray-600">
                       {new Date(payment.paid_at + 'T12:00:00').toLocaleDateString('en-US', {
                         month: 'short',
                         day: 'numeric',
@@ -181,7 +172,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
                     </button>
                   )}
                 </div>
-                <div className="flex flex-wrap gap-2 text-xs">
+                <div className="flex flex-wrap gap-2 text-sm">
                   <span className="px-2 py-1 bg-white rounded text-gray-700">
                     {paymentTypeLabel(profileId, payment.payment_type)}
                   </span>
@@ -193,7 +184,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
                   </span>
                 </div>
                 {payment.note && (
-                  <p className="mt-2 text-xs text-gray-600 break-words">{payment.note}</p>
+                  <p className="mt-2 text-sm text-gray-600 break-words">{payment.note}</p>
                 )}
               </div>
             ))}
@@ -204,13 +195,13 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b">
-                  <th className="text-left py-2 text-xs font-medium text-gray-700">Date</th>
-                  <th className="text-left py-2 text-xs font-medium text-gray-700">Type</th>
-                  <th className="text-left py-2 text-xs font-medium text-gray-700">Payer</th>
-                  <th className="text-left py-2 text-xs font-medium text-gray-700">Method</th>
-                  <th className="text-right py-2 text-xs font-medium text-gray-700">Amount</th>
-                  <th className="text-left py-2 text-xs font-medium text-gray-700 pl-3">Note</th>
-                  <th className="text-right py-2 text-xs font-medium text-gray-700"></th>
+                  <th className="text-left py-2 text-sm font-medium text-gray-700">Date</th>
+                  <th className="text-left py-2 text-sm font-medium text-gray-700">Type</th>
+                  <th className="text-left py-2 text-sm font-medium text-gray-700">Payer</th>
+                  <th className="text-left py-2 text-sm font-medium text-gray-700">Method</th>
+                  <th className="text-right py-2 text-sm font-medium text-gray-700">Amount</th>
+                  <th className="text-left py-2 text-sm font-medium text-gray-700 pl-3">Note</th>
+                  <th className="text-right py-2 text-sm font-medium text-gray-700"></th>
                 </tr>
               </thead>
               <tbody>
@@ -236,7 +227,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
                     <td className="py-2 text-right font-medium text-gray-900">
                       {formatCurrency(payment.amount_cents)}
                     </td>
-                    <td className="py-2 text-gray-700 text-xs pl-3 max-w-[150px] truncate" title={payment.note || ''}>
+                    <td className="py-2 text-gray-700 text-sm pl-3 max-w-[150px] truncate" title={payment.note || ''}>
                       {payment.note || '—'}
                     </td>
                     <td className="py-2 text-right">
@@ -255,10 +246,8 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
             </table>
           </div>
         </>
-      ) : (
-        <div className="text-center py-6 text-gray-600 text-sm">
-          No payments recorded
-        </div>
+      ) : summary ? null : (
+        <p className="mt-2 text-sm text-gray-900">No payments recorded</p>
       )}
 
       {undoing && (

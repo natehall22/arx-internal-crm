@@ -105,7 +105,7 @@ describe('owner banner + board "No owner" (catch-up on only)', () => {
       const html = page(NO_OWNER, alt, true)
       const banner = html.indexOf('data-testid="no-owner-banner"')
       expect(banner).toBeGreaterThan(-1)
-      expect(banner).toBeLessThan(html.indexOf('Back to Production Board'))
+      expect(banner).toBeLessThan(html.indexOf('Back to Jobs'))
       expect(banner).toBeLessThan(html.indexOf('data-testid="catch-up-box"'))
       expect(html).toContain('No owner — assign one')
       expect(html).toMatch(/data-testid="no-owner-banner"[^>]*class="[^"]*bg-red-800[^"]*text-white/)
