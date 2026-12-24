@@ -7,6 +7,9 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { agreementNamesFor } from '@/lib/contracts/agreement-names'
+import { agreementTitle, DEFAULT_AGREEMENT_NAME } from '@/lib/contracts/terms'
+import { loadOrgProfileStrict, t } from '@/lib/org-profile'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { SIGNING_TABLES } from '@/lib/signing-tokens'
 import { recordSigningEvent } from '@/lib/signing/events'
@@ -19,15 +22,52 @@ export function isSigningKind(v: unknown): v is SigningKind {
 
 type DocRow = Record<string, any>
 
-/** Plain-words title of the document, for the certificate, emails and the status line. */
-export function documentTitle(kind: SigningKind, row: DocRow): string {
+/**
+ * Plain-words title of the document, for the certificate, emails and the status line. `installName` = the company's word for
+ * its installation agreement at the moment the title is FROZEN (see `contractDocumentTitle`); default "Installation Agreement".
+ */
+export function documentTitle(kind: SigningKind, row: DocRow, installName: string = DEFAULT_AGREEMENT_NAME): string {
   if (kind === 'change-order') return `Change Order ${row.co_number ?? ''}`.trim()
-  const t = row.agreement_type || 'installation'
-  return t === 'contingency' ? 'Insurance Contingency Agreement' : t === 'repair' ? 'Repair Agreement' : 'Installation Agreement'
+  return agreementTitle(row.agreement_type || 'installation', installName)
+}
+
+/** The title an envelope froze for its agreement document (null = none stored). */
+export function envelopeTitle(env: Pick<EnvelopeRow, 'documents'> | null | undefined): string | null {
+  const d = (env?.documents ?? []).find((x) => x?.role === 'agreement')
+  const title = typeof d?.title === 'string' ? d.title.trim() : ''
+  return title || null
+}
+
+/**
+ * The agreement name a contract gets when its envelope is first made. A document not yet signed takes the company's
+ * CURRENT word; an online quote approval, the name its snapshot recorded. A contract already signed when its envelope is first
+ * made was signed before envelopes existed (every newer signing makes its envelope when the link is sent or opened): it was
+ * signed as the default "Installation Agreement" and keeps it, whatever the company calls its agreement today.
+ */
+async function installNameFor(admin: SupabaseClient, kind: SigningKind, row: DocRow): Promise<string> {
+  if (kind !== 'contract' || (row.agreement_type || 'installation') !== 'installation') return DEFAULT_AGREEMENT_NAME
+  if (row.quote_approval_id) return (await agreementNamesFor(admin, String(row.org_id), [String(row.id)])).get(String(row.id)) ?? DEFAULT_AGREEMENT_NAME
+  if (row.customer_signed_at) return DEFAULT_AGREEMENT_NAME
+  const { profile, ok } = await loadOrgProfileStrict(admin, row.org_id ? String(row.org_id) : null)
+  if (!ok) throw new Error('signing envelope: the company agreement name could not be read')
+  return t(profile, 'agreement')
+}
+
+/**
+ * The ONE title a sent or signed document carries on everything the customer gets (signing page, signed PDF, emails,
+ * certificate): what its envelope froze; with no envelope yet, what `ensureEnvelope` would freeze. Staff lists show the
+ * same name (lib/contracts/agreement-names.ts). THROWS when the name cannot be read: a stored PDF or an
+ * email must wait and be tried again, never go out under a guessed name.
+ */
+export async function contractDocumentTitle(admin: SupabaseClient, kind: SigningKind, row: DocRow): Promise<string> {
+  const found = await findEnvelope(admin, kind, String(row.org_id), String(row.id))
+  const frozen = found && found !== 'not_ready' ? envelopeTitle(found) : null
+  if (frozen) return frozen
+  return documentTitle(kind, row, await installNameFor(admin, kind, row))
 }
 
 /** Pure: the envelope a document row describes today (what ensureEnvelope stores for a document that has none yet). */
-export function deriveEnvelope(kind: SigningKind, row: DocRow) {
+export function deriveEnvelope(kind: SigningKind, row: DocRow, installName: string = DEFAULT_AGREEMENT_NAME) {
   const signed = !!row.customer_signed_at
   const status: EnvelopeStatus = signed && (row.status === 'completed' || row.status === 'voided') ? 'completed' : row.status === 'voided' ? 'voided' : 'sent'
   const signers: EnvelopeSigner[] = []
@@ -43,7 +83,7 @@ export function deriveEnvelope(kind: SigningKind, row: DocRow) {
     signedAt: row.customer_signed_at ?? null,
   })
   const path = String(row.pdf_storage_path || row.pdf_url || '').trim() || null
-  const documents: EnvelopeDocument[] = [{ role: 'agreement', title: documentTitle(kind, row), storagePath: path, sha256: null }]
+  const documents: EnvelopeDocument[] = [{ role: 'agreement', title: documentTitle(kind, row, installName), storagePath: path, sha256: null }]
   return {
     status,
     signers,
@@ -82,7 +122,7 @@ export async function peekEnvelope(admin: SupabaseClient, kind: SigningKind, row
   const found = await findEnvelope(admin, kind, String(row.org_id), String(row.id))
   if (found === 'not_ready') return 'not_ready'
   if (found) return found
-  const d = deriveEnvelope(kind, row)
+  const d = deriveEnvelope(kind, row, await installNameFor(admin, kind, row))
   return {
     id: '', org_id: String(row.org_id), doc_kind: kind, doc_id: String(row.id), provider: 'native', provider_ref: null,
     status: d.status, signers: d.signers, documents: d.documents, fields: [], sent_at: d.sent_at, first_viewed_at: null,
@@ -104,7 +144,8 @@ export async function ensureEnvelope(admin: SupabaseClient, kind: SigningKind, r
 }
 
 async function insertEnvelope(admin: SupabaseClient, kind: SigningKind, row: DocRow): Promise<EnvelopeRow | 'not_ready'> {
-  const d = deriveEnvelope(kind, row)
+  // The agreement's name is frozen here, once (the envelope's documents[].title).
+  const d = deriveEnvelope(kind, row, await installNameFor(admin, kind, row))
   const { data, error } = await admin
     .from('signing_envelopes')
     .insert({

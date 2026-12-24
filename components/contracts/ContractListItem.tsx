@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from '@/components/ui/toast'
 import { filesDocHref } from '@/lib/files/files-object'
 import SigningStatus from '@/components/signing/SigningStatus'
+import { agreementTitle } from '@/lib/contracts/terms'
 
 interface ContractListItemProps {
   contract: {
@@ -14,6 +15,8 @@ interface ContractListItemProps {
     pdf_url: string | null
     created_at: string
     agreement_type?: 'installation' | 'contingency' | 'repair' | null
+    /** The name it went out under (lib/contracts/agreement-names.ts). */
+    agreement_name?: string
   }
 }
 
@@ -41,9 +44,7 @@ export default function ContractListItem({ contract }: ContractListItemProps) {
   const label =
     contract.agreement_type === 'contingency'
       ? 'Insurance Contingency'
-      : contract.agreement_type === 'repair'
-        ? 'Repair Agreement'
-        : 'Installation Agreement'
+      : agreementTitle(contract.agreement_type, contract.agreement_name)
 
   return (
     <div className={`p-4 border rounded-lg ${isCompleted ? 'bg-green-50 border-green-200' : 'bg-gray-50'}`}>

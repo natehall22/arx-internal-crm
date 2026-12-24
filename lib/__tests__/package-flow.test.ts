@@ -227,6 +227,21 @@ describe('package-only quote: load -> approve -> plan', () => {
     expect(signContract).not.toHaveBeenCalled() // plan-only: no installation agreement
   })
 
+  it('the approval records the name the company gave its agreement; settings that cannot be read stop it (503), nothing recorded', async () => {
+    const { db } = await setup()
+    const orgs = (db.tables.orgs ??= []) as Array<Record<string, unknown>>
+    if (orgs.length === 0) orgs.push({ id: ORG })
+    orgs[0].settings = { terms: { agreement: 'Contractor Agreement' } }
+    const ctx = await loadQuoteContext(db.client, ORG, 'p1')
+    const send = (client: unknown) => approveQuote(client as never, { id: 'ql1', org_id: ORG, proposal_id: 'p1' } as never, { typedName: 'Pat Doe', selectedIds: [], fingerprint: fingerprintOf(ctx!), agreed: true, ip: '1.2.3.4', userAgent: null, pageUrl: null }, NOW)
+    const real = db.client as unknown as { from: (t: string) => unknown }
+    const down = { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: 'down' } }) }) }) }
+    expect(await send({ ...(real as object), from: (t: string) => (t === 'orgs' ? down : real.from(t)) })).toMatchObject({ ok: false, status: 503 })
+    expect(db.tables.quote_approvals ?? []).toHaveLength(0)
+    expect(await send(db.client)).toMatchObject({ ok: true })
+    expect((db.tables.quote_approvals[0] as { snapshot: { agreementName?: string } }).snapshot.agreementName).toBe('Contractor Agreement')
+  })
+
   it('before migration 202612050040 (no term_end_date column) the package still sells, with no end date', async () => {
     const { db, templateId } = await setup()
     const client = db.client as unknown as { from: (t: string) => Record<string, unknown> }

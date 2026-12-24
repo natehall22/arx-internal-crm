@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { loadOrgProfile, t } from '@/lib/org-profile'
 
 /**
  * Business rule: a `customers` row exists only after a **signed contract**.
@@ -147,7 +148,7 @@ export async function materializeSaleFromInspectionOutcome(
     lead_id: options.leadId,
     user_id: actingUserId,
     type: 'status_change',
-    body: 'Project linked from inspection sale. Production job waits for signed Installation Agreement.',
+    body: `Project linked from inspection sale. Production job waits for signed ${t(await loadOrgProfile(supabase, orgId), 'agreement')}.`,
   })
 
   return {

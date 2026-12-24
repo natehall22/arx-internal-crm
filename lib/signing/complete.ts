@@ -18,7 +18,7 @@ import { renderCustomerEmail, type EmailCompany } from '@/lib/customer-email-lay
 import { newDocumentInsert } from '@/lib/files/documents'
 import { getDocumentBrand, type DocumentBrand } from '@/lib/org-brand'
 import { buildCertificatePdf } from '@/lib/signing/certificate'
-import { ensureEnvelope, documentTitle, loadDocRow, patchEnvelope } from '@/lib/signing/envelope'
+import { ensureEnvelope, documentTitle, envelopeTitle, loadDocRow, patchEnvelope } from '@/lib/signing/envelope'
 import { listSigningEvents, recordSigningEvent } from '@/lib/signing/events'
 import { sha256Hex } from '@/lib/signing/hash'
 import type { InPersonEvidence } from '@/lib/signing/in-person-rules'
@@ -71,6 +71,8 @@ export async function completeEnvelope(
     // Migration 202611200010 not applied: signing works as it always did; the evidence starts when it is.
     if (envOrNot === 'not_ready') return { ok: true, skipped: 'not_ready' }
     let env: EnvelopeRow = envOrNot
+    // The name the envelope froze when it was sent (a renamed agreement keeps its old name on this document).
+    const title = envelopeTitle(env) ?? documentTitle(args.kind, row)
 
     const settings = await loadSigningSettings(admin, args.orgId)
     const brand = await getDocumentBrand(admin, args.orgId)
@@ -107,7 +109,7 @@ export async function completeEnvelope(
       if (!bytes) return { ok: false, reason: 'error', error: 'The signed PDF could not be read back from storage' }
       sha = sha256Hex(bytes)
       const hashedAt = new Date().toISOString()
-      const documents = (env.documents?.length ? env.documents : [{ role: 'agreement', title: documentTitle(args.kind, row), storagePath: path, sha256: null }]).map((d) =>
+      const documents = (env.documents?.length ? env.documents : [{ role: 'agreement', title, storagePath: path, sha256: null }]).map((d) =>
         d.role === 'agreement' ? { ...d, storagePath: path, sha256: sha } : d
       )
       const patched = await patchEnvelope(admin, env, { pdf_sha256: sha, pdf_hashed_at: hashedAt, documents }, { isNull: 'pdf_sha256' })
@@ -129,7 +131,7 @@ export async function completeEnvelope(
       const pdf = buildCertificatePdf({
         brand,
         certificateId: env.id,
-        documentTitle: documentTitle(args.kind, row),
+        documentTitle: title,
         documentNumber: args.kind === 'change-order' ? row.co_number ?? null : null,
         documentSha256: sha as string,
         hashedAt: env.pdf_hashed_at ?? new Date().toISOString(),
@@ -152,7 +154,7 @@ export async function completeEnvelope(
       const certSha = sha256Hex(pdf)
       const documents = [
         ...(env.documents ?? []).filter((d) => d.role !== 'certificate'),
-        { role: 'certificate' as const, title: `Certificate of completion — ${documentTitle(args.kind, row)}`, storagePath: certPath, sha256: certSha },
+        { role: 'certificate' as const, title: `Certificate of completion — ${title}`, storagePath: certPath, sha256: certSha },
       ]
       const patched = await patchEnvelope(admin, env, { certificate_path: certPath, certificate_sha256: certSha, documents }, { isNull: 'certificate_path' })
       if (patched) {
@@ -167,10 +169,10 @@ export async function completeEnvelope(
     }
 
     // 4. Filed on the customer.
-    if (settings.autoFile && !env.filed_at) await fileOnCustomer(admin, { kind: args.kind, row, env, path, certificatePath, title: documentTitle(args.kind, row) })
+    if (settings.autoFile && !env.filed_at) await fileOnCustomer(admin, { kind: args.kind, row, env, path, certificatePath, title })
 
     // 5. Copies to the rep and the company inbox.
-    if (settings.emails.signedCopy && !env.copies_sent_at && certificatePath) await sendPartyCopies(admin, { kind: args.kind, row, env, path, certificatePath, brand, title: documentTitle(args.kind, row) })
+    if (settings.emails.signedCopy && !env.copies_sent_at && certificatePath) await sendPartyCopies(admin, { kind: args.kind, row, env, path, certificatePath, brand, title })
 
     return { ok: true, sha256: sha ?? undefined, certificatePath: certificatePath ?? undefined }
   } catch (error) {
@@ -334,7 +336,7 @@ export async function loadSignedAttachments(
     if (!path) return []
     const [pdf, cert] = await Promise.all([download(admin, path), download(admin, env.certificate_path)])
     if (!pdf || !cert) return []
-    const title = documentTitle(args.kind, row)
+    const title = envelopeTitle(env) ?? documentTitle(args.kind, row)
     return [
       { filename: `${title}.pdf`, content: pdf, contentType: 'application/pdf' },
       { filename: `${title} - certificate of completion.pdf`, content: cert, contentType: 'application/pdf' },

@@ -71,7 +71,7 @@ export async function POST(
       repName: co.rep_name || '',
       repSignature: co.rep_signature_data || '',
       originalContractDate: co.original_contract_date || null,
-        documentName: await changeOrderDocumentName(service, profile.org_id),
+        documentName: await changeOrderDocumentName(service, profile.org_id, co.original_contract_id),
     }, await getDocumentBrand(service, profile.org_id))
 
     const fileName = `${String(co.co_number || 'co').replace(/-/g, '_')}_regen_${Date.now()}.pdf`

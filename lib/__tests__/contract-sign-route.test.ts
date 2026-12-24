@@ -9,6 +9,8 @@ let db: ReturnType<typeof createFakeDb>
 const uploads: string[] = []
 let uploadFails = false
 let downloadFails = false
+/** Reads of this table fail. */
+let readFails: string | null = null
 /** Make the next write(s) to a table fail: { table, op, when(patch/row), times }. */
 let colorColumnMissing = false
 let failRules: Array<{ table: string; op: 'update' | 'insert'; when?: (v: any) => boolean; times: number }> = []
@@ -22,6 +24,7 @@ function withFailures(t: string, b: any) {
   return new Proxy(b, {
     get: (target, k: string) => {
       const v = target[k]
+      if (k === 'select' && readFails === t) return () => failing()
       if (k !== 'update' && k !== 'insert') return typeof v === 'function' ? v.bind(target) : v
       return (arg: any) => {
         if (colorColumnMissing && t === 'order_form_contracts' && k === 'update' && arg && 'customer_initials_color' in arg) {
@@ -105,6 +108,7 @@ beforeEach(() => {
   uploads.length = 0
   uploadFails = false
   downloadFails = false
+  readFails = null
   generate.mockClear()
   sendMail.mockClear()
   seed()
@@ -252,6 +256,25 @@ describe('signing', () => {
     await post(good())
     expect(uploads).toHaveLength(1)
     expect(sendMail).toHaveBeenCalledTimes(1)
+  })
+
+  it('an agreement name that cannot be read: signature kept, no PDF or email under a guessed name; the next call finishes both', async () => {
+    seed({ agreement_type: 'installation', payment_method: 'cash', project_cost: 15000 })
+    db.tables.orgs[0].settings = { terms: { agreement: 'Contractor Agreement' } }
+    db.tables.signing_envelopes = [{ id: 'e1', org_id: ORG, doc_kind: 'contract', doc_id: 'c1', status: 'sent', documents: [{ role: 'agreement', title: 'Contractor Agreement' }] }]
+    const sign = good({ initialsInsurance: null, initialsChangeOrders: 'PH', initialsPropertyCondition: 'PH' })
+    readFails = 'signing_envelopes'
+    expect((await post(sign)).status).toBe(200)
+    expect(db.tables.order_form_contracts[0]).toMatchObject({ status: 'completed', customer_signature_data: PNG })
+    expect(generate).not.toHaveBeenCalled()
+    expect(sendMail).not.toHaveBeenCalled()
+
+    readFails = null
+    db.tables.order_form_contracts[0].customer_signed_at = '2026-11-10T00:00:00.000Z'
+    db.tables.order_form_contracts[0].signing_finalize_lease_at = '2026-11-10T00:00:00.000Z'
+    await post(sign)
+    expect((generate.mock.calls as unknown[][])[0][3]).toEqual({ agreementName: 'Contractor Agreement' })
+    expect(sendMail).toHaveBeenCalledWith(expect.objectContaining({ subject: expect.stringContaining('Your Signed Contractor Agreement') }))
   })
 
   it('finishing a PDF fills the project link that was made without one', async () => {

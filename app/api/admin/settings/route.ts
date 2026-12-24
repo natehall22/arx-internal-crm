@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { DEFAULT_AGREEMENT_NAME } from '@/lib/contracts/terms'
+import { AGREEMENT_NAME_MAX, AGREEMENT_NAME_MIN, cleanAgreementName, COMPANY_TERMS_SETTINGS_KEY } from '@/lib/org-profile'
 import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { settingsForBrowser } from '@/lib/org-settings-browser'
@@ -245,6 +247,21 @@ export async function PATCH(request: NextRequest) {
       const { error } = await mergeOrgSettings(adminClient, profile.org_id, url ? { google_review_url: url } : {}, url ? {} : { remove: ['google_review_url'] })
       if (error) return NextResponse.json({ error }, { status: 400 })
       return NextResponse.json({ success: true, url })
+    }
+
+    // The company's name for its main signed agreement (lib/org-profile.ts cleanAgreementName): owners (super admins) only, one
+    // flat key under settings.terms. Empty = back to the default ("Installation Agreement"). Only new documents use it.
+    if (type === 'agreement_name') {
+      if (!profile?.org_id || !isSuperAdmin(profile)) return NextResponse.json({ error: 'Only an owner can rename the agreement' }, { status: 403 })
+      const raw = typeof data.name === 'string' ? data.name.replace(/\s+/g, ' ').trim() : null
+      if (raw === null) return NextResponse.json({ error: 'Type a name for your agreement' }, { status: 400 })
+      const name = raw && raw !== DEFAULT_AGREEMENT_NAME ? cleanAgreementName(raw) : ''
+      if (name === null) {
+        return NextResponse.json({ error: `Use ${AGREEMENT_NAME_MIN} to ${AGREEMENT_NAME_MAX} letters, numbers and spaces (& ' - . , ( ) are fine too)` }, { status: 400 })
+      }
+      const { error } = await mergeOrgSettings(adminClient, profile.org_id, name ? { agreement: name } : {}, { path: [COMPANY_TERMS_SETTINGS_KEY], remove: name ? [] : ['agreement'] })
+      if (error) return NextResponse.json({ error }, { status: 400 })
+      return NextResponse.json({ success: true, name: name || DEFAULT_AGREEMENT_NAME })
     }
 
     // Sales tax rates / default / on-off (lib/sales-tax.ts): owners (super admins) only, written per key under settings.salesTax.

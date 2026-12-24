@@ -5,6 +5,7 @@ import {
   contractShingleFieldLabel,
   contractShingleLabel,
   CONTINGENCY_TERMS,
+  DEFAULT_AGREEMENT_NAME,
   formatContractDate as formatDate,
   INSTALLATION_SIGNING_STATEMENT,
   INSTALLATION_TERMS,
@@ -358,7 +359,15 @@ function generateRepairPdf(contract: ContractData, brand: DocumentBrand): Buffer
 
 /** Clause wording (lib/contracts/terms.ts) still names the original company; per-company templates are slice 2b (docs/multi-company-plan.md). */
 /** `timeZone`: the company's (lib/org-time-zone.ts) — dates the Notice of Cancellation deadline. */
-export async function generateContractPdf(contract: ContractData, brand: DocumentBrand, timeZone: string): Promise<Buffer> {
+/**
+ * `agreementName`: the company's name for its installation agreement as this document carries it (`contractDocumentTitle`,
+ * frozen by the envelope). Installation agreements only; no clause of any agreement changes with it.
+ * The default name prints exactly what was always printed (golden hashes); a renamed agreement is named on the cover and in
+ * the PDF's title.
+ */
+export async function generateContractPdf(contract: ContractData, brand: DocumentBrand, timeZone: string, opts: { agreementName?: string } = {}): Promise<Buffer> {
+  const agreementName = opts.agreementName?.trim() || DEFAULT_AGREEMENT_NAME
+  const renamed = agreementName !== DEFAULT_AGREEMENT_NAME
   if (contract.agreement_type === 'contingency') {
     return generateContingencyPdf(contract, brand)
   }
@@ -396,6 +405,7 @@ export async function generateContractPdf(contract: ContractData, brand: Documen
   }
 
   // PAGE 1: Cover Page
+  if (renamed) doc.setProperties({ title: agreementName })
   doc.setFontSize(24)
   doc.setFont('helvetica', 'bold')
   doc.text(brand.legalNameUpper, pageWidth / 2, 200, { align: 'center' })
@@ -409,6 +419,11 @@ export async function generateContractPdf(contract: ContractData, brand: Documen
   doc.setFont('helvetica', 'bold')
   doc.rect(200, 340, 212, 50)
   doc.text('Order Form', pageWidth / 2, 375, { align: 'center' })
+  if (renamed) {
+    // The company's own name for this agreement, under the box (the default name never printed here).
+    doc.setFontSize(18)
+    doc.text(agreementName, pageWidth / 2, 425, { align: 'center' })
+  }
   
   addPageNumber()
 

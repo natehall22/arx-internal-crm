@@ -744,6 +744,7 @@ export {
 } from '@/lib/proposal-pricing-visibility'
 import { formatPhone } from '@/lib/format'
 import { defaultProposalContent, fillCompanyToken, proposalCoverTitle, type ProposalPdfContent } from '@/lib/proposal-content'
+import { DEFAULT_AGREEMENT_NAME } from '@/lib/contracts/terms'
 
 const formatDate = (dateString: string) => {
   return new Date(dateString).toLocaleDateString('en-US', {
@@ -1257,7 +1258,7 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
 
           <View style={styles.disclaimer}>
             <Text style={styles.disclaimerText}>
-              This is a proposal, not a contract. Work is authorized on the Installation Agreement.
+              {`This is a proposal, not a contract. Work is authorized on the ${content.agreementWord ?? DEFAULT_AGREEMENT_NAME}.`}
             </Text>
           </View>
         </View>
