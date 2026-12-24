@@ -1,5 +1,6 @@
 'use client'
 
+import { ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import * as React from 'react'
 
@@ -124,11 +125,14 @@ export default function LotJobCard({ jobId, info, canEdit, collapsed = false }: 
   const crewToCheck = (data?.lines ?? []).filter((l) => l.crewLabel && !l.invoiceId).length
   const Fold: React.ElementType = collapsed ? 'details' : React.Fragment
   return (
-    <section className="mt-3 rounded-lg border border-gray-200 bg-white p-3 sm:p-4" data-testid="lot-job-card" aria-label="Lot job">
+    <section className={collapsed ? 'border-t border-surface-line pt-1' : 'mt-3 rounded-lg border border-gray-200 bg-white p-3 sm:p-4'} data-testid="lot-job-card" aria-label="Lot job">
       <Fold {...(collapsed ? { open: !covered || needPo || undefined } : {})}>
       {collapsed ? (
-        <summary className="flex min-h-[44px] cursor-pointer items-center text-base font-semibold text-gray-900">
-          {[savedPo || 'No PO #', !data ? null : data.lines.length === 0 ? 'No work added' : `${data.lines.length} on this lot`].filter(Boolean).join(' · ')}
+        <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2 text-base font-semibold text-gray-900 [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0 flex-1">
+            {[savedPo || 'No PO #', !data ? null : data.lines.length === 0 ? 'No work added' : `${data.lines.length} on this lot`, crewToCheck > 0 ? `${crewToCheck} crew-added ${crewToCheck === 1 ? 'item' : 'items'} to check` : null].filter(Boolean).join(' · ')}
+          </span>
+          <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 [[open]>summary>&]:rotate-90" strokeWidth={1.75} />
         </summary>
       ) : null}
       <div className="flex flex-wrap items-center gap-2" data-testid="lot-agreement">
