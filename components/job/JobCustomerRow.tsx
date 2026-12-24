@@ -11,7 +11,10 @@ export default function JobCustomerRow({
   dealId,
   customer,
   barCallsOnPhone = false,
+  inCustomerFile = false,
 }: {
+  /** Already on the customer: no "View customer" link. */
+  inCustomerFile?: boolean
   jobId: string
   /** The job's deal — where a logged call/text/email is recorded. */
   dealId: string | null
@@ -33,9 +36,11 @@ export default function JobCustomerRow({
       <div className={barCallsOnPhone ? 'max-md:[&_[aria-label^=Call]]:hidden max-md:[&_[aria-label^=Text]]:hidden' : undefined}>
         <ContactActions iconOnly dealId={dealId} phone={customer.phone} email={customer.email} surface="job" />
       </div>
-      <Link href={`/customers/${customer.id}`} className="inline-flex min-h-tap items-center px-1 text-ui-sm font-medium text-ink underline underline-offset-2">
-        View customer
-      </Link>
+      {inCustomerFile ? null : (
+        <Link href={`/customers/${customer.id}`} className="inline-flex min-h-tap items-center px-1 text-ui-sm font-medium text-ink underline underline-offset-2">
+          View customer
+        </Link>
+      )}
     </div>
   )
 }

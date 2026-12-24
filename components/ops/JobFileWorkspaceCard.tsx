@@ -1034,7 +1034,7 @@ export default function JobFileWorkspaceCard({
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
                 disabled={uploadingPhoto || tableUnavailable}
-                className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+                className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink"
               >
                 {uploadingPhoto ? 'Uploading…' : 'Add photos'}
               </button>
@@ -1164,7 +1164,7 @@ export default function JobFileWorkspaceCard({
               type="button"
               onClick={() => documentInputRef.current?.click()}
               disabled={uploadingDocument || tableUnavailable}
-              className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+              className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink"
             >
               Upload files
             </button>
@@ -1251,7 +1251,7 @@ export default function JobFileWorkspaceCard({
                   type="button"
                   onClick={handleDocumentUpload}
                   disabled={uploadingDocument || tableUnavailable}
-                  className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+                  className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink"
                 >
                   {uploadingDocument ? 'Uploading...' : pendingDocumentFiles.length > 1 ? 'Save documents' : 'Save document'}
                 </button>
@@ -1561,7 +1561,7 @@ export default function JobFileWorkspaceCard({
                     type="button"
                     onClick={() => costAttachmentInputRef.current?.click()}
                     disabled={uploadingCostAttachment || !selectedCostLineId || tableUnavailable}
-                    className="min-h-[44px] text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+                    className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink"
                   >
                     {uploadingCostAttachment ? 'Uploading...' : 'Attach receipts / invoices'}
                   </button>

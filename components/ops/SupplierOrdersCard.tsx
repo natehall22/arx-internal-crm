@@ -221,14 +221,14 @@ export default function SupplierOrdersCard({ jobId, onChanged, onState, onRoofWo
 
   return (
     <section className={!hasLines && view.cards.length === 0 ? 'flex flex-wrap items-center gap-x-3 gap-y-2 text-[#2c2c2a]' : 'text-[#2c2c2a]'} aria-label="Supplier orders">
-      <h3 className="mb-2 text-base font-semibold sm:text-lg">Supplier orders</h3>
+      <h3 className="mb-2 text-base font-semibold sm:text-lg max-sm:flex-1">Supplier orders</h3>
       {view.blockers.map((b) => (
-        <p key={b} className="mb-2 text-sm text-[#a32d2d]">{b}</p>
+        <p key={b} className="mb-2 text-sm text-[#a32d2d] max-sm:order-last max-sm:basis-full">{b}</p>
       ))}
       {view.warnings.map((w) => (
-        <p key={w} className="mb-2 text-sm text-[#7a4b00]">{w}</p>
+        <p key={w} className="mb-2 text-sm text-[#7a4b00] max-sm:order-last max-sm:basis-full">{w}</p>
       ))}
-      {!hasLines && <p className="mb-2 min-w-0 flex-1 basis-40 text-sm">Nothing is listed automatically for this job.</p>}
+      {!hasLines && <p className="mb-2 min-w-0 flex-1 basis-40 text-sm max-sm:order-last max-sm:flex-none max-sm:basis-full">Nothing is listed automatically for this job.</p>}
       {hasLines && view.rollup?.summary && <p className="mb-2 text-sm font-medium">{view.rollup.summary}</p>}
       <ul className="m-0 flex list-none flex-col gap-3 p-0 empty:hidden">
         {view.cards.map((c) => {

@@ -7,14 +7,16 @@ import { inWindow, type TickerWindows } from '@/lib/ticker-windows'
  * the person may see, uncapped), so a tile and the view it opens are the same rows by construction:
  *  - sent this week   = sent_at in the week so far, against the same weekdays last week
  *  - drafts           = status draft right now (a point in time: no change line)
- *  - sent, waiting    = sent or viewed, not answered (the "Sent, waiting on the customer" view)
+ *  - sent, waiting    = sent or viewed, not answered, deal still open (the "Sent, waiting on the customer" view)
  *  - accepted this week = accepted_at in the week so far, against last week; its dollar total shows only when `showMoney`
  * A proposal with no sent_at / accepted_at (older rows) is in no window, never guessed.
  */
-export type PropRow = { status: string; sent_at?: string | null; accepted_at?: string | null; total?: number | null }
+export type PropRow = { status: string; deal_closed?: boolean; sent_at?: string | null; accepted_at?: string | null; total?: number | null }
 
-/** Out with the customer and unanswered: opening it is not an answer. */
-export const isWaiting = (p: { status: string }) => p.status === 'sent' || p.status === 'viewed'
+/** Out with the customer and unanswered: opening it is not an answer. Never on a deal already won or lost (`closedDealIds`). */
+export const WAITING_QUOTE_STATUSES: readonly string[] = ['sent', 'viewed']
+/** THE waiting rule's status half, shared with the Dashboard and follow-up lists (lib/today.ts listUnsignedProposals). */
+export const isWaiting = (p: { status: string; deal_closed?: boolean }) => WAITING_QUOTE_STATUSES.includes(p.status) && !p.deal_closed
 export const sentSoFar = (p: PropRow, w: Pick<TickerWindows, 'weekStart' | 'soFarEnd'>) => inWindow(p.sent_at, w.weekStart, w.soFarEnd)
 export const acceptedSoFar = (p: PropRow, w: Pick<TickerWindows, 'weekStart' | 'soFarEnd'>) => p.status === 'accepted' && inWindow(p.accepted_at, w.weekStart, w.soFarEnd)
 

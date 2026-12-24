@@ -1812,7 +1812,7 @@ export default function JobDetailClient({
           <FixSpotlight jobId={job.id} open={openFixSpot} />
           {rowInMenu ? null : (
             <div className={job.customer ? (embedded ? undefined : 'max-md:hidden') : 'max-md:order-2'}>
-              <JobCustomerRow jobId={job.id} dealId={job.opportunity_id ?? null} customer={job.customer ?? null} barCallsOnPhone={!embedded} />
+              <JobCustomerRow jobId={job.id} dealId={job.opportunity_id ?? null} customer={job.customer ?? null} barCallsOnPhone={!embedded} inCustomerFile={embedded} />
             </div>
           )}
 
@@ -1847,6 +1847,7 @@ export default function JobDetailClient({
                 </>
               }
               onNotes={embedded ? undefined : toggleNotes}
+              shortLabels={embedded}
             />
             {liveLotStage && !isCancelled && LOT_STAGE_LABELS[liveLotStage.stage] !== LOT_STAGE_LABELS[LOT_STAGE_STEPS[liveLotStage.index]] ? (
               <p className="mt-2 text-ui-base font-semibold text-ink">Now: {LOT_STAGE_LABELS[liveLotStage.stage]}</p>

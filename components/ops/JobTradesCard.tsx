@@ -274,7 +274,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
             const busy = busyId === t.id
             const requiredDone = 4 - t.missing_photo_tags.length
             return (
-              <li key={t.id} data-fix-item={t.id} className="py-4 first:pt-0 last:pb-0 lg:flex lg:flex-wrap lg:items-start lg:justify-between lg:gap-x-4">
+              <li key={t.id} data-fix-item={t.id} className="py-4 first:pt-0 last:pb-0 lg:flex lg:flex-wrap lg:items-start lg:justify-between lg:gap-x-4 lg:gap-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">

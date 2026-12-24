@@ -60,8 +60,11 @@ export function JobProgressNext({
   next,
   action,
   onNotes,
+  shortLabels = false,
   'data-fix': dataFix,
 }: {
+  /** A narrow column (the Customer File): "Materials" for the materials step, so no label is cut off. */
+  shortLabels?: boolean
   /** The "Fix it" keys the next-step line answers. */
   'data-fix'?: string
   /** The status the strip stands at (a paused job: where it paused). */
@@ -78,7 +81,7 @@ export function JobProgressNext({
   const steps = [...boardColumnStatuses(materialsStep), 'collected'] as JobStatus[]
   const raw = steps.indexOf(status as JobStatus)
   // A job marked materials while that step is off waits in Sold, like on the board.
-  const labels = stages?.labels ?? steps.map((s) => JOB_STATUS_CONFIG[s]?.label ?? s)
+  const labels = stages?.labels ?? steps.map((s) => (shortLabels && s === 'materials' ? 'Materials' : JOB_STATUS_CONFIG[s]?.label ?? s))
   const at = stages ? stages.index : raw >= 0 ? raw : status === 'materials' ? 0 : -1
   return (
     <div className="flex flex-col gap-4 max-md:gap-2">
@@ -102,7 +105,7 @@ export function JobProgressNext({
         {next ? (
           <p className="min-w-0 flex-1 basis-56 text-ui-base text-ink max-md:basis-32">
             <span className="mr-1.5 font-semibold">Next:</span>
-            {next.text}
+            {next.short ? <><span className="sm:hidden">{next.short}</span><span className="max-sm:hidden">{next.text}</span></> : next.text}
           </p>
         ) : <span className="flex-1" />}
         {action}

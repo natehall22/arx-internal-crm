@@ -7,10 +7,15 @@
 import { NextRequest } from 'next/server'
 
 import { GET } from '@/app/api/proposals/route'
+import { isWaiting } from '@/lib/proposal-tiles'
+import { listUnsignedProposals } from '@/lib/today'
 
 let failFrom: number | null = null
 let pages: Array<{ org: unknown; from: number; columns: string }> = []
-const all = Array.from({ length: 2300 }, (_, i) => ({ id: `p${i}`, opportunity_id: null, status: 'sent' }))
+const all = Array.from({ length: 2300 }, (_, i) => ({ id: `p${i}`, opportunity_id: i < 3 ? `deal-${i}` : null, status: 'sent' }))
+// deal-0 was won and deal-1 lost; deal-2 is still open.
+let dealReads: Array<{ org: unknown }> = []
+let dealsFail = false
 
 function query(table: string) {
   const seen = { org: undefined as unknown, from: 0, columns: '' }
@@ -18,6 +23,11 @@ function query(table: string) {
   const chain: any = new Proxy({}, {
     get(_t, prop: string) {
       if (prop === 'then') {
+        if (table === 'opportunities') {
+          dealReads.push(seen)
+          const result = dealsFail ? { data: null, error: { message: 'down' } } : { data: [{ id: 'deal-0' }, { id: 'deal-1' }], error: null }
+          return (ok: (v: unknown) => unknown) => Promise.resolve(result).then(ok)
+        }
         const result = failFrom === seen.from ? { data: null, error: { message: 'down' } } : { data: all.slice(seen.from, to + 1), error: null }
         return (ok: (v: unknown) => unknown) => Promise.resolve(result).then(ok)
       }
@@ -43,7 +53,7 @@ jest.mock('@/lib/financials-access', () => ({ canSeeFinancials: async () => fals
 const get = () => GET(new NextRequest('https://crm.example/api/proposals', { headers: { cookie: 'sb-x-auth-token=%7B%22access_token%22%3A%22t%22%7D' } }))
 
 beforeAll(() => { process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://x.supabase.co'; process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'k' })
-beforeEach(() => { failFrom = null; pages = [] })
+beforeEach(() => { failFrom = null; pages = []; dealReads = []; dealsFail = false })
 
 test('reads past 1,000, every page company-only and only the list columns', async () => {
   const body = await (await get()).json()
@@ -61,4 +71,26 @@ test('a failed later page is an error, not a short list', async () => {
   const res = await get()
   expect(res.status).toBe(500)
   expect(await res.json()).not.toHaveProperty('proposals')
+})
+
+test('a quote on a deal already won or lost is marked, so the list does not count it as waiting', async () => {
+  const rows = (await (await get()).json()).proposals
+  expect(rows.slice(0, 4).map((p: { deal_closed: boolean }) => p.deal_closed)).toEqual([true, true, false, false])
+  expect(dealReads).toEqual([expect.objectContaining({ org: 'org-1' })])
+  expect(rows.filter(isWaiting)).toHaveLength(2298)
+})
+
+test('unreadable deals are an error, never a wrong count', async () => {
+  dealsFail = true
+  expect((await get()).status).toBe(500)
+})
+
+test('the Dashboard and follow-up lists count the same statuses as waiting', async () => {
+  const asked: unknown[] = []
+  const chain: any = new Proxy({}, {
+    get: (_t, prop: string) => (prop === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok) : (...a: unknown[]) => { if (prop === 'in' && a[0] === 'status') asked.push(a[1]); return chain }),
+  })
+  await listUnsignedProposals({ from: () => chain } as never, 'org-1')
+  expect(asked).toEqual([['sent', 'viewed']])
+  expect(isWaiting({ status: 'viewed' })).toBe(true)
 })

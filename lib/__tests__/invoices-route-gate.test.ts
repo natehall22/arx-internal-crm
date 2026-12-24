@@ -21,7 +21,7 @@ import { GET } from '@/app/api/invoices/route'
 
 test('money:record only: open invoices, no paid amounts, no CSV', async () => {
   finance = false
-  const j = await (await GET()).json()
+  const j = await (await GET(new Request('http://x/api/invoices'))).json()
   expect(j.rows.map((r: { id: string }) => r.id)).toEqual(['a'])
   expect(j.rows[0].paidCents).toBe(0)
   expect(j.fullHistory).toBe(false)
@@ -29,7 +29,7 @@ test('money:record only: open invoices, no paid amounts, no CSV', async () => {
 })
 test('reports:financials: everything, paid totals and CSV', async () => {
   finance = true
-  const j = await (await GET()).json()
+  const j = await (await GET(new Request('http://x/api/invoices'))).json()
   expect(j.rows).toHaveLength(3)
   expect(j.rows[0].paidCents).toBe(2500)
   expect(j.fullHistory).toBe(true)

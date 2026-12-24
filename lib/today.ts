@@ -25,6 +25,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { loadVisits } from '@/lib/service-plans-db'
 import { jobCollections } from '@/lib/job-collection-db'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
+import { WAITING_QUOTE_STATUSES } from '@/lib/proposal-tiles'
 import { unpaidTotals } from '@/lib/billing-tiles'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
@@ -126,27 +127,9 @@ export function proposalWaitingSince(p: Pick<UnsignedRow, 'sent_at' | 'pdf_gener
 /** A waiting proposal as `listUnsignedProposals` returns it: `sent_at` = when it started waiting (`proposalWaitingSince`). */
 export type UnsignedProposal = ProposalRow & { sent_at: string; opportunity_id: string | null; customer_email: string | null }
 
-/**
- * The one definition of "a proposal waiting for a signature": status 'sent', and its deal not already won or lost
- * (a won/lost deal's other proposals keep their old 'sent' label). Oldest first. `olderThan` keeps only those waiting
- * since before that moment. Every one (up to 1,000) — the Today card caps them (`loadUnsignedProposals`); quote
- * follow-up emails (lib/customer-messages-db.ts) read them all.
- */
-export async function listUnsignedProposals(
-  admin: SupabaseClient,
-  orgId: string,
-  opts: { createdBy?: string; olderThan?: Date; ids?: string[]; opportunityId?: string } = {}
-): Promise<UnsignedProposal[]> {
-  let q = admin
-    .from('proposals')
-    .select('id, customer_name, customer_email, proposal_number, total, sent_at, opportunity_id, pdf_generated_at, created_at')
-    .eq('org_id', orgId)
-    .eq('status', 'sent')
-  if (opts.createdBy) q = q.eq('created_by', opts.createdBy)
-  if (opts.ids) q = q.in('id', opts.ids)
-  if (opts.opportunityId) q = q.eq('opportunity_id', opts.opportunityId)
-  const rows = (ok(await q.order('created_at', { ascending: true }).limit(1000)).data ?? []) as Array<UnsignedRow & { customer_email: string | null }>
-  const oppIds = Array.from(new Set(rows.map((r) => r.opportunity_id).filter((v): v is string => Boolean(v))))
+/** Which of these deals are already won or lost: their other quotes wait on nobody. The Quotes list asks the same question. */
+export async function closedDealIds(admin: SupabaseClient, orgId: string, opportunityIds: ReadonlyArray<string | null | undefined>): Promise<Set<string>> {
+  const oppIds = Array.from(new Set(opportunityIds.filter((v): v is string => Boolean(v))))
   const closed = new Set<string>()
   for (let i = 0; i < oppIds.length; i += 200) {
     const opps = ok(
@@ -154,6 +137,30 @@ export async function listUnsignedProposals(
     )
     for (const o of (opps.data ?? []) as Array<{ id: string }>) closed.add(o.id)
   }
+  return closed
+}
+
+/**
+ * The one definition of "a proposal waiting for a signature": sent or viewed (`WAITING_QUOTE_STATUSES`), and its deal not already won or lost
+ * (a won/lost deal's other proposals keep their old 'sent' label). Oldest first. `olderThan` keeps only those waiting
+ * since before that moment. Every one (up to 1,000) — the Today card caps them (`loadUnsignedProposals`); quote
+ * follow-up emails (lib/customer-messages-db.ts) read them all with `sentOnly`: who gets an email changes only on the owner's word.
+ */
+export async function listUnsignedProposals(
+  admin: SupabaseClient,
+  orgId: string,
+  opts: { createdBy?: string; olderThan?: Date; ids?: string[]; opportunityId?: string; /** Only quotes still marked 'sent': emails to customers. */ sentOnly?: boolean } = {}
+): Promise<UnsignedProposal[]> {
+  let q = admin
+    .from('proposals')
+    .select('id, customer_name, customer_email, proposal_number, total, sent_at, opportunity_id, pdf_generated_at, created_at')
+    .eq('org_id', orgId)
+    .in('status', opts.sentOnly ? ['sent'] : [...WAITING_QUOTE_STATUSES])
+  if (opts.createdBy) q = q.eq('created_by', opts.createdBy)
+  if (opts.ids) q = q.in('id', opts.ids)
+  if (opts.opportunityId) q = q.eq('opportunity_id', opts.opportunityId)
+  const rows = (ok(await q.order('created_at', { ascending: true }).limit(1000)).data ?? []) as Array<UnsignedRow & { customer_email: string | null }>
+  const closed = await closedDealIds(admin, orgId, rows.map((r) => r.opportunity_id))
   const cutoff = opts.olderThan?.getTime()
   return rows
     .filter((r) => !(r.opportunity_id && closed.has(r.opportunity_id)))

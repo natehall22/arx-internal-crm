@@ -300,8 +300,8 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
   return (
     <section aria-label="Purchase orders" className="mt-3 rounded-xl border border-[#d3d1c7] bg-white px-4 py-3 text-[#2c2c2a]">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="m-0 text-base font-semibold sm:text-lg">Purchase orders</h3>
-        {general.length === 0 && materials.length === 0 && <p className="m-0 min-w-0 flex-1 basis-40 text-sm">No purchase orders on this {jobId ? 'job' : 'visit'} yet.</p>}
+        <h3 className="m-0 text-base font-semibold sm:text-lg max-sm:flex-1">Purchase orders</h3>
+        {general.length === 0 && materials.length === 0 && <p className="m-0 min-w-0 flex-1 basis-40 text-sm max-sm:order-last max-sm:flex-none max-sm:basis-full">No purchase orders on this {jobId ? 'job' : 'visit'} yet.</p>}
         {data.canEdit && !data.target.cancelled && (
           <button type="button" className={btn} onClick={() => startNew()}>+ Purchase order</button>
         )}

@@ -1,12 +1,9 @@
 export const dynamic = 'force-dynamic'
 
 import { recordScopeOf } from '@/lib/category-scope'
-import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
-import CheckupList from '@/components/checkups/CheckupList'
-import Nav from '@/components/Nav'
-import { PageHeader } from '@/components/ui/page-header'
+import CheckupsView from '@/components/checkups/CheckupsView'
 import { requireAuth } from '@/lib/auth'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { ensureCheckups, loadCheckupBookingContext, loadCheckups, loadCheckupSettings } from '@/lib/checkups'
@@ -46,35 +43,17 @@ export default async function CheckupsPage() {
     loadCheckups(admin, profile.org_id, { closedSince, limit: 200, scope }).catch(fail),
   ])
   const sections = [
-    { id: 'overdue', title: 'Due now', empty: 'Nothing due right now.', rows: open.filter((c) => c.status === 'due' && c.due_on <= today) },
-    { id: 'booked', title: 'Booked', empty: 'No visits booked.', rows: open.filter((c) => c.status === 'booked') },
-    { id: 'soon', title: `Coming up (next ${CHECKUP_LEAD_DAYS} days)`, empty: 'Nothing coming up.', rows: open.filter((c) => c.status === 'due' && c.due_on > today && c.due_on <= soon) },
+    { id: 'overdue', title: 'Due now', rows: open.filter((c) => c.status === 'due' && c.due_on <= today) },
+    { id: 'booked', title: 'Booked', rows: open.filter((c) => c.status === 'booked') },
+    { id: 'soon', title: `Coming up (next ${CHECKUP_LEAD_DAYS} days)`, rows: open.filter((c) => c.status === 'due' && c.due_on > today && c.due_on <= soon) },
     {
       id: 'closed',
       title: 'Done in the last 90 days',
-      empty: 'Nothing closed yet.',
       rows: closed,
     },
   ]
 
   return (
-    <div className="min-h-screen bg-surface-subtle">
-      <Nav />
-      <main className="mx-auto max-w-4xl px-4 py-4 sm:px-6">
-        <PageHeader title="Checkups" subtitle="Inspections and check-in calls for customers after their install." />
-        {!settings.enabled && (
-          <p className="mb-4 rounded-ui border border-surface-line bg-surface p-4 text-ui-base text-ink">
-            Checkups are off. <Link href="/admin/s/jobs#checkups" className="font-semibold underline">Turn them on in Settings</Link>.
-          </p>
-        )}
-        {settings.enabled && !settings.assigneeUserId && (
-          <p className="mb-4 rounded-ui border border-amber-600 bg-amber-50 p-4 text-ui-base text-ink">
-            Nobody is assigned to checkups yet. <Link href="/admin/s/jobs#checkups" className="font-semibold underline">Pick a person in Settings</Link>.
-          </p>
-        )}
-        {loadError && <p className="mb-4 rounded-ui border border-red-700 bg-red-50 p-4 text-ui-base text-ink">Checkups couldn’t fully load. Refresh to try again.</p>}
-        <CheckupList today={today} sections={sections} people={booking?.people ?? []} tzLabel={booking?.tzLabel ?? ''} />
-      </main>
-    </div>
+    <CheckupsView enabled={settings.enabled} assigned={!!settings.assigneeUserId} loadError={loadError} today={today} sections={sections} people={booking?.people ?? []} tzLabel={booking?.tzLabel ?? ''} />
   )
 }

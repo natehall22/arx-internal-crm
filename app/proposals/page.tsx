@@ -22,6 +22,7 @@ import { StatusPill } from '@/components/ui/badge'
 import { formatDate, formatMoney } from '@/lib/format'
 import { acceptedSoFar, acceptedValueAllTime, computeProposalStats, daysSince, isWaiting, proposalTiles, proposalViewFromParam, sentSoFar } from '@/lib/proposal-tiles'
 import type { TickerWindows } from '@/lib/ticker-windows'
+import { stripCountry } from '@/lib/places-address'
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { userCanDeleteProposal } from '@/lib/proposal-delete-access'
 import NewQuoteActions from '@/components/proposals/NewQuoteActions'
@@ -38,6 +39,8 @@ interface Proposal {
   sent_at: string | null
   accepted_at?: string | null
   created_by?: string | null
+  /** Its deal is already won or lost. */
+  deal_closed?: boolean
   users?: { full_name: string }
 }
 
@@ -161,8 +164,8 @@ function ProposalsPageInner() {
         let text = sent?.text ?? null
         // On a phone the pill beside it already says "Sent".
         if (text && short && p.status === 'sent') text = text.replace(/^Sent (.)/, (_, c: string) => c.toUpperCase())
-        // Amber once it has sat three days; before that it is just a fact.
-        return sent && text ? <span className={cn('whitespace-nowrap text-ui-sm font-semibold', sent.days >= 3 ? alertClass('warning').ink : 'text-ink')}>{text}</span> : null
+        // Amber once it has waited three days; before that, or on a deal already won or lost, it is just a fact.
+        return sent && text ? <span className={cn('whitespace-nowrap text-ui-sm font-semibold', sent.days >= 3 && isWaiting(p) ? alertClass('warning').ink : 'text-ink')}>{text}</span> : null
       }
       return [
         {
@@ -174,14 +177,14 @@ function ProposalsPageInner() {
             return (
               <span>
                 <span className="line-clamp-2 min-w-[17rem]"><span className="font-semibold">{p.proposal_number}</span> · {p.customer_name}</span>
-                <span className="block text-ui-sm font-normal text-ink">{p.customer_address}</span>
+                <span className="block text-ui-sm font-normal text-ink">{stripCountry(p.customer_address ?? '')}</span>
               </span>
             )
           },
           // A phone says the amount on the name's line, so the address has the whole width under it.
           meta: { mobile: 'title', mobileCell: (p: Proposal) => <span className="flex items-start justify-between gap-3"><span className="line-clamp-2 min-w-0">{p.customer_name}</span><span className="shrink-0 tabular-nums">{formatMoney(Number(p.total) || 0)}</span></span> },
         },
-        { accessorKey: 'title', header: 'Title', meta: { mobile: 'line', desktop: 'wide', mobileCell: (p: Proposal) => <span className="block whitespace-normal">{p.customer_address}</span> } },
+        { accessorKey: 'title', header: 'Title', meta: { mobile: 'line', desktop: 'wide', mobileCell: (p: Proposal) => <span className="block whitespace-normal">{stripCountry(p.customer_address ?? '')}</span> } },
         {
           accessorKey: 'status',
           header: 'Status',

@@ -1,6 +1,7 @@
 'use client'
 
 import { AddressLines } from '@/components/ui/address-lines'
+import { stripCountry } from '@/lib/places-address'
 import { LoadFailed } from '@/components/ui/empty-state'
 import { useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
@@ -65,7 +66,7 @@ const baseColumns: ColumnDef<Customer, any>[] = [
     },
     meta: { mobile: 'title', mobileCell: (c: Customer) => c.name || 'No name' },
   },
-  { accessorKey: 'address_text', header: 'Address', cell: (c) => <span className="block min-w-[20rem]"><AddressLines value={c.getValue() as string} /></span>, meta: { mobile: 'line', mobileCell: (c: Customer) => <span className="block whitespace-normal">{c.address_text || (contactOf(c) ? <span className="flex flex-wrap gap-x-3">{c.phone ? <span>{formatPhone(c.phone)}</span> : null}{c.email ? <span className="break-all">{c.email}</span> : null}</span> : 'No address')}</span> } },
+  { accessorKey: 'address_text', header: 'Address', cell: (c) => <span className="block min-w-[20rem]"><AddressLines value={c.getValue() as string} /></span>, meta: { mobile: 'line', mobileCell: (c: Customer) => <span className="block whitespace-normal">{stripCountry(c.address_text ?? '') || (contactOf(c) ? <span className="flex flex-wrap gap-x-3">{c.phone ? <span>{formatPhone(c.phone)}</span> : null}{c.email ? <span className="break-all">{c.email}</span> : null}</span> : 'No address')}</span> } },
 ]
 // Filters with no dropdown of their own: the view picker and the tiles set them.
 const yes = [{ value: 'yes', label: 'Yes' }]
@@ -113,7 +114,7 @@ interface Props {
 
 // A prospect (never bought, no plan) is neither: '' shows a dash and matches no Plan filter.
 const planKindOf = (c: Customer) => (c.recurring ? 'recurring' : c.bought ? 'one_time' : '')
-const planKindColumn: ColumnDef<Customer, any> = { enableGlobalFilter: false, id: 'plan_kind', header: 'Plan', accessorFn: planKindOf, cell: (c) => (c.getValue() === 'recurring' ? 'Recurring' : c.getValue() === 'one_time' ? 'One-time' : '—'), meta: { mobile: 'pill', mobileCell: (c: Customer) => (c.recurring ? <span>Recurring</span> : null) } }
+const planKindColumn: ColumnDef<Customer, any> = { enableGlobalFilter: false, id: 'plan_kind', header: 'Plan', accessorFn: planKindOf, cell: (c) => <span className="whitespace-nowrap">{c.getValue() === 'recurring' ? 'Recurring' : c.getValue() === 'one_time' ? 'One-time' : '—'}</span>, meta: { mobile: 'pill', mobileCell: (c: Customer) => (c.recurring ? <span>Recurring</span> : null) } }
 // Sorts by the ISO time (a customer with no logged contact sorts as the oldest); shows "Nov 12 · call by Jake".
 const lastContactColumn: ColumnDef<Customer, any> = { enableGlobalFilter: false, id: 'last_contact', header: 'Last contact', accessorFn: (c: Customer) => c.last_contact?.at ?? '', cell: (c) => <span className="whitespace-nowrap">{describeLastContact(c.row.original.last_contact)}</span>, meta: { mobile: 'hide' } }
 // The amber pill, with the amount: rows carry a balance only for someone who may see invoice money.

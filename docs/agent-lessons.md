@@ -391,3 +391,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-24: the shared list table with 40+ rows re-rendered forever and never got its default view: TanStack queues a page reset whenever rows are recomputed, which restarts a long render. A table that pages itself sets `autoResetPageIndex: false`, and list screenshots are taken with 60+ rows too, not only 10.
 - 2026-12-24: "clears when fixed" needs a test that does the real fix through its route, then re-reads the list: the outcome form saved, but the list checked a status the form never changes.
 - 2026-12-24: never start a dev server inside `flock`: it inherits the lock and blocks every other builder. Use `flock -o`, start servers outside, stop them after.
+- 2026-12-24: a shared "which ones" rule can also decide who gets an EMAIL. Check: before widening any shared list rule, grep its callers for customer messages, pay and automatic jobs.
