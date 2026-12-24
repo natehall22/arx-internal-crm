@@ -92,7 +92,7 @@ export default function WeatherLimitsCard() {
               return (
                 <label key={t.slug} className={`flex min-h-tap max-w-full items-center gap-2 rounded-ui border px-3 text-ui-sm text-ink ${on ? 'border-accent bg-accent-soft font-semibold' : 'border-surface-line bg-surface'}`}>
                   <input type="checkbox" checked={on} onChange={() => set(key, { trades: on ? limits[key].trades.filter((s) => s !== t.slug) : [...limits[key].trades, t.slug] })} className="h-5 w-5 shrink-0" />
-                  <span className="break-words">{t.label}</span>
+                  <span className="break-words text-ink">{t.label}</span>
                 </label>
               )
             })}

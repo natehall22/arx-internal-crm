@@ -213,9 +213,10 @@ describe('resolvePageFilters', () => {
 describe('category limits, one card per number, links', () => {
   const span = { from: '2026-12-01', to: '2026-12-31', label: 'Dec 1 – 31' }
   const limited = { ...owner, role: 'operations', category_limit: ['residential'] }
+  // ("Weather and work" is left out of this list: it carries no data; its own routes apply the person's category limit.)
   it('a limited person gets no card from ANY loader; an unlimited one does', async () => {
     const feats = { ...features, servicePlans: true }
-    const keys = DASHBOARD_CARDS.filter((c) => (c.source.kind === 'loader' && c.source.loader !== 'crewDay') || c.source.kind === 'widget').map((c) => c.key)
+    const keys = DASHBOARD_CARDS.filter((c) => (c.source.kind === 'loader' && c.source.loader !== 'crewDay' && c.source.loader !== 'weather') || c.source.kind === 'widget').map((c) => c.key)
     expect(await load(keys, null, { profile: limited, feats })).toEqual([])
     expect(loadUnpaidInvoices).not.toHaveBeenCalled()
     expect(loadServicePlans).not.toHaveBeenCalled()
