@@ -26,6 +26,8 @@ export function weekStartOf(day: string, startDay: number): string {
   return addDaysYmd(day, -((weekdayOfYmd(day) - startDay + 7) % 7))
 }
 
+export const isWeekend = (ymd: string): boolean => [0, 6].includes(weekdayOfYmd(ymd))
+
 export function weekDays(start: string): string[] {
   return Array.from({ length: WEEK_LENGTH }, (_, i) => addDaysYmd(start, i))
 }

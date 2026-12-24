@@ -8,6 +8,7 @@ import GoalBar from '@/components/dashboard/GoalBar'
 import GoalCard from '@/components/dashboard/GoalCard'
 import MyDayList from '@/components/dashboard/MyDayList'
 import TeamScoreboardCard from '@/components/dashboard/TeamScoreboardCard'
+import WeatherCard from '@/components/weather/WeatherCard'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { CountTo, type CountFormat } from '@/components/ui/count-to'
@@ -328,6 +329,7 @@ export default function CardGrid({ cards, scoreboard }: { cards: CardData[]; sco
               : c.kind === 'goal' ? <GoalCard g={c} />
               : c.kind === 'scoreboard' ? (scoreboard ? <div className="sm:col-span-2 lg:col-span-4"><FilterNote note={c.filterNote} className="mb-2 px-1" /><TeamScoreboardCard {...scoreboard} /></div> : null)
               // Financial performance (moved from Today, 2026-12-23): the same panel, loading its other periods itself.
+              : c.kind === 'weather' ? <div className="sm:col-span-2" data-card={c.key}><WeatherCard /></div>
               : c.kind === 'performance' ? <div className="sm:col-span-2" data-card={c.key}><FinancialPerformance data={c} /></div>
               // Whole screens and classic sections are drawn by the role dashboard itself, never inside the grid; the pulse is Today-only.
               : c.kind === 'widget' || c.kind === 'classic' || c.kind === 'pulse' ? null

@@ -9,8 +9,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { parseScheduleWindow } from '@/lib/schedule-window'
 import { addDaysToDateOnly } from '@/lib/install-calendar'
-import { installDaysOrDefault, parseInstallDays } from '@/lib/job-trades'
-import { loadOrgTrades, sortTrades, tradeOptions, type Trade } from '@/lib/org-trades'
+import { calendarDaySpan, installDaysOrDefault, parseInstallDays } from '@/lib/job-trades'
+import { loadOrgTrades, primaryTradeForJobType, sortTrades, tradeOptions, type Trade } from '@/lib/org-trades'
 import { ensureJobTrades } from '@/lib/job-trades-db'
 import { enrichJobsWithDevelopment } from '@/lib/lot-jobs-queue'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
@@ -75,6 +75,8 @@ type BoardTradeRow = {
 const BOARD_TRADE_COLUMNS =
   'id, job_id, trade, status, assigned_sub_id, scheduled_date, scheduled_time_start, install_days, created_at'
 
+const DONE_JOB_STATUSES = ['complete', 'collected']
+
 /** Jobs whose crews still need scheduling. */
 const OPEN_JOB_STATUSES = ['sold', 'materials', 'scheduled', 'in_progress']
 
@@ -125,27 +127,31 @@ export async function GET(request: Request) {
 
   const orgId = profile.org_id
 
-  // Trades are created lazily from each job's current assignment (see
-  // ensureJobTrades) — do it for every job the board could show before reading.
-  const [{ data: openJobs }, { data: windowJobs }] = await Promise.all([
-    adminClient
-      .from('production_jobs')
-      .select('id')
-      .eq('org_id', orgId)
-      .in('status', OPEN_JOB_STATUSES)
-      .is('cancelled_at', null),
-    adminClient
-      .from('production_jobs')
-      .select('id')
-      .eq('org_id', orgId)
-      .gte('scheduled_date', lookbackStart)
-      .lte('scheduled_date', end),
-  ])
-  await ensureJobTrades(
-    adminClient,
-    orgId,
-    [...(openJobs || []), ...(windowJobs || [])].map((j: { id: string }) => j.id)
-  )
+  // `?readOnly=1` (the weather card, on Today and the Dashboard): only read. Nothing is created from a page that is not the schedule.
+  const readOnly = new URL(request.url).searchParams.get('readOnly') === '1'
+  if (!readOnly) {
+    // Trades are created lazily from each job's current assignment (see
+    // ensureJobTrades) — do it for every job the board could show before reading.
+    const [{ data: openJobs }, { data: windowJobs }] = await Promise.all([
+      adminClient
+        .from('production_jobs')
+        .select('id')
+        .eq('org_id', orgId)
+        .in('status', OPEN_JOB_STATUSES)
+        .is('cancelled_at', null),
+      adminClient
+        .from('production_jobs')
+        .select('id')
+        .eq('org_id', orgId)
+        .gte('scheduled_date', lookbackStart)
+        .lte('scheduled_date', end),
+    ])
+    await ensureJobTrades(
+      adminClient,
+      orgId,
+      [...(openJobs || []), ...(windowJobs || [])].map((j: { id: string }) => j.id)
+    )
+  }
 
   const [subsRes, scheduledRes, openTradesRes] = await Promise.all([
     adminClient
@@ -190,7 +196,47 @@ export async function GET(request: Request) {
   )
   const pendingTrades = (openTradesRes.data || []) as BoardTradeRow[]
 
-  const jobIds = Array.from(new Set([...scheduledTrades, ...pendingTrades].map((t) => t.job_id)))
+  // Looking only creates no trade crews, so a dated job that has no crew booking on its day still has to count (as on Today's own
+  // list, lib/today-crews.ts). It reads as the trades it has, else the one the board would create for it.
+  const orgTrades = await loadOrgTrades(adminClient, orgId)
+  let undated: BoardTradeRow[] = []
+  if (readOnly) {
+    const { data: dated, error: datedError } = await adminClient
+      .from('production_jobs')
+      .select('id, job_type, status, scheduled_date, install_days')
+      .eq('org_id', orgId)
+      .in('status', [...OPEN_JOB_STATUSES, ...DONE_JOB_STATUSES])
+      .is('cancelled_at', null)
+      .gte('scheduled_date', lookbackStart)
+      .lte('scheduled_date', end)
+    if (datedError) {
+      console.error('[install-schedule GET] dated jobs:', datedError)
+      return NextResponse.json({ error: 'Failed to load scheduled trades' }, { status: 500 })
+    }
+    type Dated = { id: string; job_type: string | null; status: string; scheduled_date: string | null; install_days: number | string | null }
+    const bare = ((dated || []) as Dated[]).filter(
+      (j) =>
+        j.scheduled_date &&
+        (j.scheduled_date >= start || installDaysOrDefault(j.install_days) > 1) &&
+        !scheduledTrades.some((t) => t.job_id === j.id && (t.scheduled_date as string) <= (j.scheduled_date as string) && (j.scheduled_date as string) <= addDaysToDateOnly(t.scheduled_date as string, calendarDaySpan(t.install_days) - 1))
+    )
+    undated = bare.flatMap((j) => {
+      const own = Array.from(new Set(pendingTrades.filter((t) => t.job_id === j.id).map((t) => t.trade)))
+      return (own.length ? own : [primaryTradeForJobType(j.job_type, orgTrades)]).map((trade) => ({
+        id: `job-${j.id}-${trade}`,
+        job_id: j.id,
+        trade,
+        status: DONE_JOB_STATUSES.includes(j.status) ? 'completed' : 'pending',
+        assigned_sub_id: null,
+        scheduled_date: j.scheduled_date,
+        scheduled_time_start: null,
+        install_days: j.install_days,
+        created_at: '',
+      }))
+    })
+  }
+
+  const jobIds = Array.from(new Set([...scheduledTrades, ...undated, ...pendingTrades].map((t) => t.job_id)))
   const { data: jobsData, error: jobsError } = jobIds.length
     ? await adminClient.from('production_jobs').select(BOARD_JOB_COLUMNS).eq('org_id', orgId).in('id', jobIds)
     : { data: [], error: null }
@@ -217,7 +263,7 @@ export async function GET(request: Request) {
   const todayYmd = rollEnabled ? ymdInZone(new Date(), await loadOrgTimeZone(adminClient, orgId)) : ''
   const rolls = rollEnabled ? await loadWorkOrderRollCounts(adminClient, orgId, scheduledTrades.map((t) => t.id)) : new Map<string, number>()
 
-  const scheduled = scheduledTrades.flatMap((t) => {
+  const scheduled = [...scheduledTrades, ...undated].flatMap((t) => {
     const job = jobById.get(t.job_id)
     if (!job || job.cancelled_at) return []
     return [
@@ -238,12 +284,11 @@ export async function GET(request: Request) {
         total_squares: t.trade === 'roofing' ? job.sold_squares ?? null : null,
         roll_count: rolls.get(t.id) ?? 0,
         // Day 2+ of a multi-day crew is not rolled (the office moves it).
-        can_roll: rollEnabled && canRollTrade(t, todayYmd),
+        can_roll: !readOnly && rollEnabled && canRollTrade(t, todayYmd),
       },
     ]
   })
 
-  const orgTrades = await loadOrgTrades(adminClient, orgId)
   const unscheduled = sortTrades(pendingTrades, orgTrades).flatMap((t) => {
     const job = jobById.get(t.job_id)
     if (!job || job.cancelled_at || !OPEN_JOB_STATUSES.includes(job.status)) return []

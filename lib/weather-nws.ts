@@ -7,6 +7,8 @@ const NWS_ALERTS_URL =
 // NWS asks for a contact in the User-Agent: the product name, plus a contact address from env when one is set (never a company's).
 const NWS_USER_AGENT = process.env.NWS_CONTACT_EMAIL ? `${PRODUCT_NAME} (${process.env.NWS_CONTACT_EMAIL})` : PRODUCT_NAME
 
+export const NWS_TIMEOUT_MS = 8000
+
 function bboxesOverlap(a: WeatherBbox, b: WeatherBbox) {
   return a.n >= b.s && a.s <= b.n && a.e >= b.w && a.w <= b.e
 }
@@ -72,7 +74,7 @@ export async function fetchNwsWarningFeatures(
         'User-Agent': NWS_USER_AGENT,
       },
       cache: 'no-store',
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(NWS_TIMEOUT_MS),
     })
     if (!response.ok) return { features: [], live: false }
 

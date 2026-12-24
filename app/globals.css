@@ -640,6 +640,10 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
   font-size: 14px;
   font-weight: 700;
 }
+/* A pointer (`?fix=spot`): one thin ring inside the element, so nothing beside it is covered or cut off. */
+[data-fix-on][data-fix-spot] { box-shadow: none; outline: 3px solid var(--theme-accent, #b8860b); outline-offset: -1px; }
+/* The desktop week board: all of the ring inside the card, so the table's edge never cuts the last row's. */
+@media (min-width: 1024px) { [data-fix-on][data-fix-spot] { outline-offset: -3px; } }
 [data-fix-on='fixed'] {
   box-shadow: 0 0 0 3px #15803d, 0 0 0 9px rgba(21, 128, 61, 0.2);
 }

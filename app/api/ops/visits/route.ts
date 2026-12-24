@@ -35,7 +35,8 @@ export async function GET(request: Request) {
 
   const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0)
   // The horizon top-up runs on the first page only (a "Load more" never re-runs it).
-  if (offset === 0) await ensureServiceVisits(ctx.admin, ctx.orgId, { timeZone }).catch((e) => console.error('[visits] ensure failed', e))
+  // `?readOnly=1` (the weather card) creates nothing.
+  if (offset === 0 && url.searchParams.get('readOnly') !== '1') await ensureServiceVisits(ctx.admin, ctx.orgId, { timeZone }).catch((e) => console.error('[visits] ensure failed', e))
   const filter = crew === 'mine' ? { from, to, userId: ctx.userId, accessNotes: true, scope: recordScopeOf(ctx.profile) } : { from, to, subId: crew === 'none' ? null : crew || undefined, accessNotes: true, scope: recordScopeOf(ctx.profile) }
   const [page, subs, linked, emergencyOn] = await Promise.all([
     loadVisitsPage(ctx.admin, ctx.orgId, { ...filter, offset }),

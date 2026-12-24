@@ -20,17 +20,19 @@ const onScreen = (el: HTMLElement) => el.getClientRects().length > 0
 /** A page with sections or tabs opens the one holding the element (the job page listens). */
 export const FIX_OPEN_EVENT = 'fix-open'
 
-function mark(el: HTMLElement, state: 'open' | 'fixed', text: string) {
+function mark(el: HTMLElement, state: 'open' | 'fixed', text: string, spot = false) {
+  // A plain pointer gets a thin ring only (app/globals.css).
+  if (spot) el.setAttribute('data-fix-spot', '')
   if (el.getAttribute('data-fix-on') === state && el.getAttribute('data-fix-label') === text) return
   el.setAttribute('data-fix-on', state)
   el.setAttribute('data-fix-label', text)
 }
 function unmark(el: HTMLElement) {
-  for (const a of ['data-fix-on', 'data-fix-label', 'tabindex', 'aria-description']) el.removeAttribute(a)
+  for (const a of ['data-fix-on', 'data-fix-spot', 'data-fix-label', 'tabindex', 'aria-description']) el.removeAttribute(a)
 }
 
 type State = { open: string[]; checked: string[]; /** Job spots with exact records behind them (a crew line, an invoice). */ items?: Record<string, string[]> }
-type Ask = { asked: string[]; url: string; label: (token: string) => string; job: boolean }
+type Ask = { asked: string[]; /** null = a plain pointer (`?fix=spot`): nothing to re-check. */ url: string | null; label: (token: string) => string; job: boolean }
 
 /** What the address asks for: a job's own spot (`?fix=<issue>`, on the job page) or a Needs you row's (`?fix=row`). */
 function readAsk(search: string, jobId: string | undefined): Ask | null {
@@ -42,6 +44,8 @@ function readAsk(search: string, jobId: string | undefined): Ask | null {
   }
   const row = q.get('row')
   const at = (q.get('at') ?? '').split(' ').filter(Boolean)
+  // Point at things with a reason (a weather warning's jobs, lib/weather-work.ts): no rule to pass, so never "Fixed" by a re-check.
+  if (fix === 'spot') return at.length ? { asked: at, url: null, label: () => (q.get('why') ?? '').slice(0, 40), job: false } : null
   if (fix !== 'row' || !row || at.length === 0) return null
   return { asked: at, url: `/api/needs-you/fix?row=${encodeURIComponent(row)}&at=${encodeURIComponent(at.join(' '))}`, label: () => rowSpotLabel(row), job: false }
 }
@@ -117,13 +121,14 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
         for (const el of targets(token, state, patient)) {
           if (done.has(el)) continue
           done.add(el)
-          mark(el, 'open', ask.label(token))
-          el.setAttribute('aria-description', `Needs work: ${ask.label(token)}`)
+          mark(el, 'open', ask.label(token), !ask.url)
+          el.setAttribute('aria-description', ask.url ? `Needs work: ${ask.label(token)}` : ask.label(token))
         }
       }
       // A ring whose rule now passes says so and goes.
       document.querySelectorAll<HTMLElement>('[data-fix-on="open"]').forEach((el) => {
         if (done.has(el)) return
+        if (!ask.url) return unmark(el)
         mark(el, 'fixed', 'Fixed')
         later(() => unmark(el), FIXED_FADE_MS)
       })
@@ -144,7 +149,8 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
         landed = true
         if (gaveUp) settled = true
         // Focus belongs to a ringed spot only.
-        if (!focused && el.hasAttribute('data-fix-on')) {
+        // A pointer at a schedule card does not take focus (a second outline on one card only); a form field does.
+        if (!focused && el.hasAttribute('data-fix-on') && (ask.url || el.matches('input, textarea, select'))) {
           focused = true
           el.setAttribute('tabindex', '-1')
           el.focus({ preventScroll: true })
@@ -159,7 +165,8 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
 
     const check = async () => {
       let next: State
-      try {
+      if (!ask.url) next = { open: ask.asked, checked: ask.asked }
+      else try {
         const res = await window.fetch(ask.url, { cache: 'no-store' })
         if (!res.ok) {
           giveUp()
@@ -185,7 +192,8 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
           return
         }
         paint()
-        setNote(targets(asked[0], next, true).length ? null : ask.label(asked[0]))
+        // A pointer's reason is already on the card: never a floating copy over it.
+        setNote(!ask.url || targets(asked[0], next, true).length ? null : ask.label(asked[0]))
         // Cards above the spot load after the page: settle on it a few times.
         go()
         for (const ms of [600, 1500]) later(() => { paint(); go() }, ms)
@@ -226,7 +234,7 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
       }
       return res
     }
-    window.fetch = watching
+    if (ask.url) window.fetch = watching
     go()
     void check()
 
