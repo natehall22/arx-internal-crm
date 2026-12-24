@@ -1,10 +1,8 @@
 import { requireAuth } from '@/lib/auth'
-import { ilikeContains } from '@/lib/postgrest-quote'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { PageShell } from '@/components/ui/page-shell'
 import CustomersPageClient from '@/components/customers/CustomersPageClient'
-import NewCustomerPlan from '@/components/service-plans/NewCustomerPlan'
 import { canAccessCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { notFound } from 'next/navigation'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
@@ -65,6 +63,8 @@ export default async function CustomersPage({
   for (const p of [orgCategoriesPromise, orgProfilePromise, timeZonePromise] as Promise<unknown>[]) p.catch(() => undefined)
 
   let customers: any[] = []
+  // A read that failed is said on screen; it must never look like an empty company.
+  let listFailed = false
   let wonWindow: 'won_week' | 'won_prev' | null = null
   let areaName: string | null = null
   let areaRows: Array<{ id: string; created_at?: string | null } & Record<string, unknown>> | null = null
@@ -83,18 +83,14 @@ export default async function CustomersPage({
           db.from('opportunities').select('customer_id').eq('status', 'won').in('customer_id', part),
         ])
         const bought = new Set([...(proj.data ?? []), ...(won.data ?? [])].map((r: { customer_id: string | null }) => r.customer_id))
-        return ((list.data ?? []) as Array<{ id: string; created_at: string | null }>).map((c) => ({ ...c, bought: bought.has(c.id) }))
+        return { failed: !!(list.error || proj.error || won.error), rows: ((list.data ?? []) as Array<{ id: string; created_at: string | null }>).map((c) => ({ ...c, bought: bought.has(c.id) })) }
       }))
-      customers = parts.flat().sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? ''))).slice(0, 1000)
+      listFailed = parts.some((part) => part.failed)
+      customers = parts.flatMap((part) => part.rows).sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
     }
   } else {
-    // Non-reps: the org's customers, newest first. The table filters (Customers / Prospects) and searches the loaded rows.
+    // Non-reps: ALL the org's customers, newest first. The table filters (Customers / Prospects) and searches them, a ?q= link too.
     let customerQuery = supabase.from('customers').select('id, name, phone, email, address_text, created_at').eq('org_id', profile.org_id)
-    // A ?q= link searches the whole customer list on the server (the table's own search only covers what is loaded).
-    if (query) {
-      const like = ilikeContains(query)
-      customerQuery = customerQuery.or(`name.ilike.${like},email.ilike.${like},phone.ilike.${like},address_text.ilike.${like}`)
-    }
     // Limited to some work categories: only customers inside them (no-op for everyone else).
     customerQuery = applyCategoryScope(customerQuery, categoryScopeOf(profile))
     // The Opportunities "Won this week" tile (when won deals live here): only the customers of the deals it counted, read from the same
@@ -109,7 +105,8 @@ export default async function CustomersPage({
         if (dealIds) {
           const custIds = new Set<string>()
           for (let i = 0; i < dealIds.length; i += 400) {
-            const { data: opps } = await scopeAdmin.from('opportunities').select('customer_id').eq('org_id', profile.org_id).in('id', dealIds.slice(i, i + 400))
+            const { data: opps, error } = await scopeAdmin.from('opportunities').select('customer_id').eq('org_id', profile.org_id).in('id', dealIds.slice(i, i + 400))
+            if (error) listFailed = true
             for (const o of opps ?? []) if (o.customer_id) custIds.add(o.customer_id as string)
           }
           wonWindow = won
@@ -122,11 +119,24 @@ export default async function CustomersPage({
     if (area?.name && area.customerIds?.length) {
       areaName = area.name
       // The ids are read in chunks (one long `.in()` URL fails), under the same category rule, newest first like the list.
-      areaRows = (await Promise.all(idChunks(area.customerIds).map(async (part) =>
-        (await applyCategoryScope(supabase.from('customers').select('id, name, phone, email, address_text, created_at').eq('org_id', profile.org_id).in('id', part), categoryScopeOf(profile))).data ?? []
-      ))).flat().sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
+      areaRows = (await Promise.all(idChunks(area.customerIds).map(async (part) => {
+        const read = await applyCategoryScope(supabase.from('customers').select('id, name, phone, email, address_text, created_at').eq('org_id', profile.org_id).in('id', part), categoryScopeOf(profile))
+        if (read.error) listFailed = true
+        return read.data ?? []
+      }))).flat().sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
     }
-    const data = areaRows ?? (await customerQuery.order('created_at', { ascending: false }).limit(3000)).data
+    // Every one, read 1,000 at a time (one read stops at 1,000; the search and the tiles work on these rows).
+    let data = areaRows
+    if (!data) {
+      const ordered = customerQuery.order('created_at', { ascending: false }).order('id')
+      data = []
+      for (let from = 0; ; from += 1000) {
+        const page = await ordered.range(from, from + 999)
+        if (page.error) { listFailed = true; break }
+        data.push(...((page.data ?? []) as NonNullable<typeof data>))
+        if ((page.data ?? []).length < 1000) break
+      }
+    }
     const ids = (data ?? []).map((c) => c.id as string)
     // Who has bought (a project or a won deal): asked only for the customers on screen, so no row cap can mislabel anyone.
     const buyers = new Set<string>()
@@ -138,6 +148,8 @@ export default async function CustomersPage({
         supabase.from('projects').select('customer_id').eq('org_id', profile.org_id).in('customer_id', chunk),
         supabase.from('opportunities').select('customer_id').eq('org_id', profile.org_id).eq('status', 'won').in('customer_id', chunk),
       ])
+      // Unknown who has bought = say the list failed, never show buyers as prospects.
+      if (proj.error || won.error) listFailed = true
       for (const r of [...(proj.data ?? []), ...(won.data ?? [])]) if (r.customer_id) buyers.add(r.customer_id as string)
     }))
     customers = (data ?? []).map((c) => ({ ...c, bought: buyers.has(c.id as string) }))
@@ -169,6 +181,8 @@ export default async function CustomersPage({
   ])
   customers = customers.map((c) => ({ ...c, category: categoryById.get(c.id as string) ?? null }))
 
+  // Plans in use but unreadable: someone who only has a plan would show as a prospect.
+  if (plansAccess?.feature && !planIds) listFailed = true
   const showRecurring = !!planIds && plansAccess?.view === true
   if (planIds) {
     customers = customers.map((c) => ({
@@ -183,7 +197,6 @@ export default async function CustomersPage({
   // Number tiles: counts of the rows above (so they agree with the list), plus how many of THESE customers owe on a sent invoice —
   // only for someone who may see invoice amounts. Same loader as Today's unpaid-invoices card, intersected with the rows on screen,
   // so a rep or a category-limited viewer never counts anyone outside their own list.
-  const CUSTOMER_ROW_CAP = 3000
   const monthStartIso = getDateRangeForTimeFrame('month', timeZone).start.toISOString()
   let owing: number | null | undefined
   let owingCapped = false
@@ -192,11 +205,16 @@ export default async function CustomersPage({
     owingCapped = !!unpaid?.capped
     owing = unpaid ? new Set(unpaid.rows.filter((r) => onScreen.has(r.customerId)).map((r) => r.customerId)).size : null
   }
-  const tiles = customerTiles(customers, { recurringOn: showRecurring, monthStartIso, owing, owingCapped, rowCap: query || rep ? null : CUSTOMER_ROW_CAP })
+  const tiles = customerTiles(customers, { recurringOn: showRecurring, monthStartIso, owing, owingCapped })
+  // What each tile filters on, per row. Balances only when `unpaid` was read at all, which is only for someone who may see them.
+  const owesBy = new Map<string, number>()
+  for (const r of unpaid?.rows ?? []) owesBy.set(r.customerId, (owesBy.get(r.customerId) ?? 0) + r.balanceCents)
+  customers = customers.map((c) => ({ ...c, is_new: !!c.created_at && Date.parse(c.created_at) >= Date.parse(monthStartIso), ...(owesBy.has(c.id) ? { owes_cents: owesBy.get(c.id) } : {}) }))
 
   return (
-    <PageShell width="detail">
+    <PageShell width="list">
       <CustomersPageClient
+        listFailed={listFailed}
         customers={customers}
         categories={categories}
         showRecurring={showRecurring}
@@ -209,7 +227,7 @@ export default async function CustomersPage({
         view={customerViewFromParam(searchParams?.view)}
         wonWindow={wonWindow}
         areaName={areaName}
-        headerActions={!rep ? <NewCustomerPlan size="md" /> : null}
+        canStart={!rep}
       />
     </PageShell>
   )

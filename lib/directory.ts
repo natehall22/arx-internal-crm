@@ -2,6 +2,8 @@
  * The company directory on the Team page (/team and the AI connector's `find_contact`): pure shaping and search, client-safe.
  * Nothing is stored here; every entry comes from a list the CRM already has (lib/directory-db.ts).
  */
+import { phoneQuery } from '@/lib/phone-search'
+
 /** crew = a company's own crews; sub = subcontractors (which is which: lib/directory-db.ts). */
 export type DirectoryKind = 'staff' | 'crew' | 'sub' | 'supplier' | 'builder' | 'partner'
 
@@ -42,10 +44,9 @@ export function searchDirectory<T extends Pick<DirectoryEntry, 'name' | 'detail'
   const q = fold(query.trim())
   if (!q) return [...entries]
   const words = q.split(/\s+/)
-  let digits = /^[\d\s()+.-]+$/.test(q) ? digitsOf(q) : ''
-  if (digits.length === 11 && digits.startsWith('1')) digits = digits.slice(1)
+  const digits = phoneQuery(q)
   return entries.filter((e) => {
-    if (digits.length >= 3 && digitsOf(e.phone ?? '').includes(digits)) return true
+    if (digits && digitsOf(e.phone ?? '').includes(digits)) return true
     const hay = fold(`${e.name} ${e.detail} ${e.email ?? ''}`)
     return words.every((w) => hay.includes(w))
   })

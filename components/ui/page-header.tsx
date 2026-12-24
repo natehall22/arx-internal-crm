@@ -51,9 +51,9 @@ export function PageHeader({
           </div>
         ) : eyebrow ? <p className="text-ui-sm font-medium text-ink-muted">{eyebrow}</p> : null}
         {/* eslint-disable-next-line no-restricted-syntax -- the one page title */}
-        <h1 className="look-h1 text-balance break-words text-ui-title text-ink">{title}</h1>
+        <h1 className={cn('look-h1 text-balance break-words text-ui-title text-ink', inline && 'max-sm:self-center')}>{title}</h1>
         {subtitle ? <p className="text-ui-base text-ink-muted">{subtitle}</p> : null}
-        {meta ? <div className={cn('text-ui-sm text-ink-muted', inline && 'max-sm:col-span-2 max-sm:row-start-2')}>{meta}</div> : null}
+        {meta ? <div className={cn('text-ui-sm text-ink-muted', inline && 'max-sm:col-span-2 max-sm:row-start-2 max-sm:-mt-1')}>{meta}</div> : null}
       </div>
       {hasActions ? (
         <div className={cn('flex flex-wrap items-center gap-2 sm:justify-end', inline && 'max-sm:col-start-2 max-sm:row-start-1')}>

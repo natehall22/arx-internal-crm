@@ -1327,22 +1327,25 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <div className="px-3 py-4"><SendDocumentFlow prefill={{ templateId: 't2' }} me={{ name: 'Nathan Hall', email: 'nathan@example.com' }} /></div>
     case 'work-orders':
       return <WorkOrdersClient initialWorkOrders={HARNESS_WORK_ORDERS as never} windows={HARNESS_WEEK} />
-    case 'customers':
-      return <div className="mx-auto max-w-7xl p-4"><CustomersPageClient customers={HARNESS_CUSTOMERS} query="" tiles={customerTiles(HARNESS_CUSTOMERS.map((c) => ({ ...c, bought: true })), { recurringOn: false, monthStartIso: '2026-10-01T00:00:00Z', owing: 3, rowCap: null })} /></div>
+    case 'customers': {
+      // The page as app/customers draws it. ?n= that many made-up people (0 = none), ?look=pearl = the Pearl & Sage look.
+      const people = searchParams?.n === undefined ? HARNESS_CUSTOMERS.map((c, i) => ({ ...c, owes_cents: i < 3 ? 120000 : undefined })) : harnessPeople(Number(searchParams.n))
+      return <PageShell width="list">{harnessLook(searchParams)}<CustomersPageClient customers={people} query="" canStart listFailed={searchParams?.fail === '1'} tiles={customerTiles(people, { recurringOn: false, monthStartIso: '2026-10-01T00:00:00Z', owing: people.filter((c) => c.owes_cents).length })} /></PageShell>
+    }
     case 'customers-empty-lawn':
       return <div className="mx-auto max-w-7xl p-4"><CustomersPageClient customers={[]} query="" customerFile showLinkTools={false} /></div>
     case 'customers-recurring':
-      return <div className="mx-auto max-w-7xl p-4"><CustomersPageClient customers={HARNESS_CUSTOMERS.map((c) => ({ ...c, recurring: c.id === 'c1' }))} query="" showRecurring tiles={customerTiles(HARNESS_CUSTOMERS.map((c) => ({ ...c, bought: true, recurring: c.id === 'c1' })), { recurringOn: true, monthStartIso: '2026-10-01T00:00:00Z', owing: null, rowCap: null })} /></div>
+      return <div className="mx-auto max-w-7xl p-4"><CustomersPageClient customers={HARNESS_CUSTOMERS.map((c) => ({ ...c, recurring: c.id === 'c1' }))} query="" showRecurring tiles={customerTiles(HARNESS_CUSTOMERS.map((c) => ({ ...c, bought: true, recurring: c.id === 'c1' })), { recurringOn: true, monthStartIso: '2026-10-01T00:00:00Z', owing: null })} /></div>
     case 'proposals':
-      return <ProposalsPage />
+      return <>{harnessLook(searchParams)}<ProposalsPage /></>
     case 'proposal-builder':
       return <ProposalBuilderPage />
     case 'leads':
-      return <PipelineFrame active="leads" tabs={{ leads: true, deals: true }}><LeadsClient profile={{ id: 'u1', org_id: 'org-1', role: 'admin' }} canViewInbound campaigns={[{ id: 'cm1', name: 'Fall storm' }]} leadSources={[{ id: 'ls1', name: 'Website' }]} users={[{ id: 'u1', full_name: 'Jordan Setter' }]} /></PipelineFrame>
+      return <>{harnessLook(searchParams)}<PipelineFrame active="leads" tabs={{ leads: true, deals: true }}><LeadsClient profile={{ id: 'u1', org_id: 'org-1', role: 'admin' }} canViewInbound campaigns={[{ id: 'cm1', name: 'Fall storm' }]} leadSources={[{ id: 'ls1', name: 'Website' }]} users={[{ id: 'u1', full_name: 'Jordan Setter' }]} /></PipelineFrame></>
     case 'job-profit':
       return <div className="p-4"><JobProfitTable rows={HARNESS_PROFIT_ROWS} month={{ monthStart: '2026-10-01', today: '2026-10-15', prevStart: '2026-09-01', prevEnd: '2026-09-15' }} /></div>
     case 'opportunities':
-      return <PipelineFrame active="deals" tabs={{ leads: true, deals: true }}><DealsView /></PipelineFrame>
+      return <>{harnessLook(searchParams)}<PipelineFrame active="deals" tabs={{ leads: true, deals: true }}><DealsView /></PipelineFrame></>
     case 'appointments':
       return <div className="mx-auto max-w-7xl p-4"><AppointmentsList /></div>
     case 'color-legend':
@@ -1843,6 +1846,14 @@ function BoardDemo() {
       <OpsClient initialJobs={jobs as never} orgId="org-1" canViewProfitability={money} canViewCompanyTotals={money} viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: gone ? null : HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} tradeList={trades} quoteHref="/proposals/builder" homeState="NC" />
     </AtOps>
   )
+}
+
+const harnessLook = (q?: Record<string, string | undefined>) => (q?.look === 'pearl' ? <HarnessLook preset="pearl_sage" /> : null)
+
+/** Made-up customers for the list screen. */
+function harnessPeople(n: number) {
+  const names = ['Ashley Gaines', 'Bill Cox', 'Dana Whitfield', 'Harold Benson', 'Owen Marsh', 'Grace Okafor', 'Amy Zhou', 'Tomika Greene', 'Bill Stratton', 'The Hendersons of Maple Ridge and Harbor Point Townhome Association']
+  return Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: n === 1 ? names[0] : names[i % names.length], phone: i % 4 === 3 ? null : `(704) 555-${String(100 + i).padStart(4, '0')}`, email: i % 3 === 2 ? null : `person${i}@example.com`, address_text: i % 7 === 6 ? null : `${100 + i * 7} Union Street South, Concord NC`, bought: i % 3 !== 2, owes_cents: i % 4 === 0 ? 184000 + i * 1000 : undefined, created_at: i % 5 === 0 ? '2026-10-12T00:00:00Z' : '2026-08-02T00:00:00Z' }))
 }
 
 /** A company look on <html> (as the root layout does for a signed-in company), so dialogs in portals get it too. Default: the Charcoal & Gold preset. */

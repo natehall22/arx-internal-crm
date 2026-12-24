@@ -50,3 +50,22 @@ describe('acceptedValueAllTime', () => {
     expect(acceptedValueAllTime([{ status: 'accepted', total: 100 }, { status: 'accepted', total: '50.5' as never }, { status: 'sent', total: 999 }, { status: 'accepted', total: null }])).toBe(150.5)
   })
 })
+
+describe('days since a quote was sent: the company calendar, not 24-hour blocks', () => {
+  const NY = 'America/New_York'
+  const days = (iso: string, today: string) => require('@/lib/proposal-tiles').daysSince(iso, today, NY)
+  it('late yesterday evening is yesterday, however few hours ago', () => {
+    expect(days('2026-12-24T04:30:00Z', '2026-12-24')).toBe(1) // 11:30 pm on the 23rd in New York
+    expect(days('2026-12-24T05:30:00Z', '2026-12-24')).toBe(0)
+  })
+  it('a week with a 23-hour day (March) and one with a 25-hour day (November) count one per date', () => {
+    expect(days('2027-03-13T17:00:00Z', '2027-03-15')).toBe(2)
+    expect(days('2027-03-14T04:30:00Z', '2027-03-14')).toBe(1)
+    expect(days('2026-11-01T03:30:00Z', '2026-11-02')).toBe(2) // 11:30 pm on Oct 31
+    expect(days('2026-11-02T04:30:00Z', '2026-11-02')).toBe(1) // 11:30 pm on Nov 1, the 25-hour day
+  })
+  it('an unreadable or future time says nothing', () => {
+    expect(days('nope', '2026-12-24')).toBeNull()
+    expect(days('2026-12-30T12:00:00Z', '2026-12-24')).toBeNull()
+  })
+})

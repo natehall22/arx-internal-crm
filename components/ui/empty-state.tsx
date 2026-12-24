@@ -1,5 +1,6 @@
 import * as React from 'react'
 
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
 
 /** Nothing here yet: says what will appear, and the one button that starts it. `icon` = a lucide icon in a soft chip. */
@@ -10,6 +11,15 @@ export function EmptyState({ title, body, action, icon, className }: { title: st
       <p className="text-balance text-ui-lg font-semibold text-ink">{title}</p>
       {body ? <p className="max-w-sm text-pretty text-ui-base text-ink-muted">{body}</p> : null}
       {action ? <div className="mt-2">{action}</div> : null}
+    </div>
+  )
+}
+
+/** A list that could not be read: the same card on every list, never a server's words and never an empty-company page. */
+export function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div role="alert">
+      <EmptyState title={`Couldn\u2019t load your ${what}`} body="Nothing was changed." action={<Button variant="secondary" onClick={onRetry}>Try again</Button>} />
     </div>
   )
 }

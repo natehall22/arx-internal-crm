@@ -20,6 +20,9 @@ export type OpportunityListRow = {
   inspection_outcome: string | null
   inspection_notes: string | null
   inspection_date: string | null
+  /** For the search only (digits find the person); the list does not draw them. */
+  lead_phone?: string | null
+  customer_phone?: string | null
 }
 
 export const opportunityStatusColors: Record<string, string> = Object.fromEntries(
@@ -46,11 +49,9 @@ export function getInspectionOutcomeDisplay(
   if (row.color?.startsWith('#')) {
     return {
       label: row.label,
-      color: '',
-      style: {
-        backgroundColor: `${row.color}26`,
-        color: '#111827',
-      },
+      // The text follows the theme: a fixed dark ink was unreadable on the faint tint in dark mode.
+      color: 'text-ink',
+      style: { backgroundColor: `${row.color}26` },
     }
   }
   return { label: row.label, color: 'bg-gray-100 text-gray-800' }

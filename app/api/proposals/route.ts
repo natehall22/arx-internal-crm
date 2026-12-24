@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { todayYmd } from '@/lib/timezone'
 import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { categoryScopeOf, filterProposalsToScope, limitCol } from '@/lib/category-scope'
@@ -97,19 +98,29 @@ export async function GET(request: NextRequest) {
     }
 
     // Build query
-    let query = adminClient
-      .from('proposals')
-      .select('*, users(full_name)')
-      .eq('org_id', profile.org_id)
-      .order('created_at', { ascending: false })
-
-    // Non-admin users only see their own proposals
     const seesAll = ['admin', 'regional_manager', 'sales_manager'].includes(profile.role)
-    if (!seesAll) {
-      query = query.eq('created_by', user.id)
+    const build = () => {
+      const query = adminClient
+        .from('proposals')
+        // Only what the list draws, searches and scopes by: a whole quote (scope, terms, signature) per row would pass the
+        // host's response size limit. The quote's own page reads the rest.
+        .select('id, proposal_number, customer_name, customer_address, title, status, total, created_at, sent_at, accepted_at, created_by, opportunity_id, users(full_name)')
+        .eq('org_id', profile.org_id)
+        .order('created_at', { ascending: false })
+        .order('id')
+      // Non-admin users only see their own proposals
+      return seesAll ? query : query.eq('created_by', user.id)
     }
 
-    const { data: proposals, error: proposalsError } = await query
+    // Read in pages: the tiles count these rows, so the read must never stop quietly at 1,000.
+    const proposals: any[] = []
+    let proposalsError: unknown = null
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await build().range(from, from + 999)
+      if (error) { proposalsError = error; break }
+      proposals.push(...(data ?? []))
+      if ((data ?? []).length < 1000) break
+    }
 
     if (proposalsError) {
       console.error('Proposals fetch error:', proposalsError)
@@ -118,17 +129,21 @@ export async function GET(request: NextRequest) {
 
     // The ticker: the company's week (never the phone's clock), and whether a dollar figure may sit on a tile. A person who only
     // sees their OWN proposals may see those totals; everyone else needs reports:financials. Unreadable = no dollars.
-    const windows = tickerWindows(await loadOrgTimeZone(adminClient, profile.org_id))
+    const timeZone = await loadOrgTimeZone(adminClient, profile.org_id)
+    const windows = tickerWindows(timeZone)
     const financials = await canSeeFinancials(adminClient, { id: user.id, role: profile.role, custom_role_id: profile.custom_role_id }).catch(() => false)
     const showMoney = !seesAll || financials
 
     return NextResponse.json({
       windows,
+      // The company's calendar, for "sent N days ago".
+      time_zone: timeZone,
+      today: todayYmd(timeZone),
       show_money: showMoney,
       // The all-time Accepted value line is a company total: reports:financials only (show_money also covers own-only people's own totals).
       show_financials: financials,
       // Limited to some work categories: only proposals on deals inside them (no limit = unchanged).
-      proposals: await filterProposalsToScope(adminClient, profile.org_id, categoryScopeOf(profile), proposals || []),
+      proposals: await filterProposalsToScope(adminClient, profile.org_id, categoryScopeOf(profile), proposals),
       role: profile.role,
       current_user_id: user.id,
     })

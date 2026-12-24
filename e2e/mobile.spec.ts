@@ -131,6 +131,19 @@ async function mockJob0037(page: Page) {
   await page.route('**/api/ops/jobs/*/run-sheet/email', (route) => route.fulfill(json({ recipients: [{ email: 'sparky@example.test', name: 'Sparky Roofing LLC' }] })))
 }
 
+/** On a phone a list's view and filters sit in the "Filters" sheet: open it when the page has that button (a computer shows them in a row). */
+async function openFilters(p: Page) {
+  const button = p.getByRole('button', { name: /^Filters/ })
+  if (await button.isVisible() && (await button.getAttribute('aria-expanded')) !== 'true') await button.click()
+}
+/** Pick a saved view the way a person does, then close the sheet with its "Show N …" button. */
+async function pickView(p: Page, label: string) {
+  await openFilters(p)
+  await p.getByLabel('Saved views').locator('visible=true').selectOption({ label })
+  const show = p.getByRole('button', { name: /^Show \d/ })
+  if (await show.isVisible()) await show.click()
+}
+
 /** Pipeline stage tabs: the server turned them on, so the Leads / Opportunities pages show the tab bar and one stage each (won deals are customers: neither tab). */
 async function mockPipelineTabs(page: Page) {
   await page.route('**/api/leads?**', (route) => route.fulfill(json({ ...HARNESS_LEADS, pipeline: { tabs: true, deals: [{ id: 'od1', name: 'Riley Nguyen', phone: '(704) 555-0111', email: null, address_text: '12 Elm St', status: 'open', owner_name: 'Sam Closer', created_at: '2026-10-19T12:00:00Z' }] } })))
@@ -1269,7 +1282,7 @@ const SCREENS: Screen[] = [
     await p.route('**/api/invoices/*', (route) => route.fulfill(json({ success: true, invoice: { ...HARNESS_CUSTOMER_INVOICES.invoices[0], items: [], payments: [] } })))
   },
     states: [
-      { name: 'overdue-only', run: async (p) => { await p.getByLabel('Status').first().selectOption('overdue'); await p.waitForSelector('span:visible:has-text("Overdue 10 days")') } },
+      { name: 'overdue-only', run: async (p) => { await openFilters(p); await p.getByLabel('Status').locator('visible=true').first().selectOption('overdue'); await p.waitForSelector('span:visible:has-text("Overdue 10 days")') } },
       { name: 'open-invoice', run: async (p) => { await p.getByRole('button', { name: 'Open' }).first().click(); await p.waitForSelector('[role=dialog], .fixed') } },
     ] },
   { name: 'crew-day', path: '/dev-harness/crew-day', ready: 'text=Gate code 4421. Dog in back yard.',
@@ -1927,31 +1940,33 @@ const SCREENS: Screen[] = [
       const hrefs = await p.locator('section[aria-label="Work orders at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
       if (hrefs.length !== 4 || !hrefs.every((h) => h && h.startsWith('/work-orders?view='))) throw new Error(`work order tiles should open views: ${hrefs.join(' ')}`)
       if (await p.getByLabel('Open / done').count()) throw new Error('Open / done duplicates the view picker')
-    } }, { name: 'done-this-week-view', run: async (p) => { await expect(async () => { await p.getByLabel('Saved views').selectOption({ label: 'Done this week' }); await expect(p.getByText('WO-0012', { exact: true }).locator('visible=true').first()).toBeVisible({ timeout: 2_000 }) }).toPass({ timeout: 30_000 }); if (await p.getByText('WO-0015', { exact: true }).locator('visible=true').count()) throw new Error('an open order leaked into Done this week') } },
-      { name: 'done-view', run: async (p) => { await expect(async () => { await p.getByLabel('Saved views').selectOption({ label: 'Done' }); await expect(p.getByText('WO-0012', { exact: true }).locator('visible=true').first()).toBeVisible({ timeout: 2_000 }) }).toPass({ timeout: 30_000 }) } }] },
+    } }, { name: 'done-this-week-view', run: async (p) => { await expect(async () => { await pickView(p, 'Done this week'); await expect(p.getByText('WO-0012', { exact: true }).locator('visible=true').first()).toBeVisible({ timeout: 2_000 }) }).toPass({ timeout: 30_000 }); if (await p.getByText('WO-0015', { exact: true }).locator('visible=true').count()) throw new Error('an open order leaked into Done this week') } },
+      { name: 'done-view', run: async (p) => { await expect(async () => { await pickView(p, 'Done'); await expect(p.getByText('WO-0012', { exact: true }).locator('visible=true').first()).toBeVisible({ timeout: 2_000 }) }).toPass({ timeout: 30_000 }) } }] },
   { name: 'list-customers', path: '/dev-harness/customers', ready: 'text=Ashley Gaines >> visible=true',
-    states: [{ name: 'prospects', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Prospects (not sold yet)' }); await p.waitForSelector('text=Dana Whitfield >> visible=true') } }] },
+    states: [{ name: 'prospects', run: async (p) => { await pickView(p, 'Prospects (not sold yet)'); await p.waitForSelector('text=Dana Whitfield >> visible=true') } }] },
   { name: 'list-customers-empty-lawn', path: '/dev-harness/customers-empty-lawn', ready: 'text=Add your first customer' },
   { name: 'list-customers-recurring', path: '/dev-harness/customers-recurring', ready: 'text=Ashley Gaines >> visible=true',
-    states: [{ name: 'recurring', run: async (p) => { await expect(async () => { await p.getByLabel('Saved views').selectOption({ label: 'Recurring (active plan)' }); await expect(p.getByText('Bill Cox').locator('visible=true')).toHaveCount(0, { timeout: 2_000 }) }).toPass({ timeout: 30_000 }); await p.waitForSelector('text=Ashley Gaines >> visible=true') } }, { name: 'one-time', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'One-time (no plan)' }); await p.waitForSelector('text=Bill Cox >> visible=true') } }] },
+    states: [{ name: 'recurring', run: async (p) => { await expect(async () => { await pickView(p, 'Recurring (active plan)'); await expect(p.getByText('Bill Cox').locator('visible=true')).toHaveCount(0, { timeout: 2_000 }) }).toPass({ timeout: 30_000 }); await p.waitForSelector('text=Ashley Gaines >> visible=true') } }, { name: 'one-time', run: async (p) => { await pickView(p, 'One-time (no plan)'); await p.waitForSelector('text=Bill Cox >> visible=true') } }] },
   { name: 'list-proposals', path: '/dev-harness/proposals', ready: 'text=P-00121 >> visible=true',
     states: [{ name: 'ticker-and-one-picker', run: async (p) => {
       // Four tiles that open a view, the dollar figure for someone who may see it, and NO second "Stage" dropdown beside the view picker.
-      await p.waitForSelector('text=Waiting on the customer >> visible=true')
+      // A phone says it shorter so the third tile peeks in.
+      await p.waitForSelector('[data-testid="filter-tiles"] >> text=Waiting >> visible=true')
       const hrefs = await p.locator('section[aria-label$="at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
       if (hrefs.length !== 4 || !hrefs.every((h) => h && h.startsWith('/proposals?view='))) throw new Error(`proposals ticker should be 4 view links: ${hrefs.join(' ')}`)
       await p.waitForSelector('text=$18,400 >> visible=true')
       if (await p.getByLabel('Stage').count()) throw new Error('the Stage dropdown duplicates the view picker')
-    } }, { name: 'accepted-this-week-view', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Accepted this week' }); await p.waitForSelector('text=P-00118 >> visible=true'); if (await p.getByText('P-00121').locator('visible=true').count()) throw new Error('other rows leaked into the accepted-this-week view') } }] },
+    } }, { name: 'accepted-this-week-view', run: async (p) => { await pickView(p, 'Accepted this week'); await p.waitForSelector('text=P-00118 >> visible=true'); if (await p.getByText('P-00121').locator('visible=true').count()) throw new Error('other rows leaked into the accepted-this-week view') } }] },
   { name: 'list-leads', path: '/dev-harness/leads', ready: 'text=Ashley Gaines >> visible=true' },
   { name: 'list-job-profit', path: '/dev-harness/job-profit', ready: 'text=Gaines >> visible=true',
-    states: [{ name: 'low-margin', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Low margin (under 20%)' }); await p.waitForSelector('text=Cox >> visible=true') } },
+    states: [{ name: 'low-margin', run: async (p) => { await pickView(p, 'Low margin (under 20%)'); await p.waitForSelector('text=Cox >> visible=true') } },
     { name: 'ticker-and-one-bar', run: async (p) => {
       // Six tiles with a change line (this month vs the same days last month); ONE bar (dates, job status, source and the rest, no Apply button).
       const tiles = p.locator('section[aria-label="Job profit at a glance"] > div > *')
       if ((await tiles.count()) !== 6) throw new Error(`job profit ticker should have 6 tiles, found ${await tiles.count()}`)
       await p.waitForSelector('[data-testid=ticker-change] >> visible=true')
       if (await p.getByRole('button', { name: 'Apply' }).count()) throw new Error('the old Apply button is back: filters apply live')
+      await openFilters(p)
       for (const label of ['From', 'To', 'Job status', 'Source', 'Tracker status', 'Gross margin', 'Reconciled', 'Cost lines', 'Commission']) {
         if (!(await p.getByLabel(label, { exact: true }).first().isVisible())) throw new Error(`filter ${label} is missing from the bar`)
       }
@@ -1976,7 +1991,7 @@ const SCREENS: Screen[] = [
       if (upcoming !== 1) throw new Error(`expected ONE control showing Upcoming, found ${upcoming}`)
       const hrefs = await p.locator('section[aria-label$="at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
       if (!hrefs.every((h) => h && h.startsWith('/appointments?view='))) throw new Error(`tiles must open a list view: ${hrefs.join(' ')}`)
-    } }, { name: 'this-week-view', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Appointments this week' }); await p.waitForSelector('text=Bill Cox >> visible=true'); if (await p.getByText('Dana Whitfield').locator('visible=true').count()) throw new Error('last week leaked into the this-week view') } },{ name: 'needs-feedback', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Needs feedback' }); await p.waitForSelector('text=Bill Cox >> visible=true') } }, { name: 'reassign', run: async (p) => { await p.getByRole('button', { name: 'Reassign' }).first().click(); await p.waitForSelector('text=Reassign appointment') } }] },
+    } }, { name: 'this-week-view', run: async (p) => { await pickView(p, 'Appointments this week'); await p.waitForSelector('text=Bill Cox >> visible=true'); if (await p.getByText('Dana Whitfield').locator('visible=true').count()) throw new Error('last week leaked into the this-week view') } },{ name: 'needs-feedback', run: async (p) => { await pickView(p, 'Needs feedback'); await p.waitForSelector('text=Bill Cox >> visible=true') } }, { name: 'reassign', run: async (p) => { await p.getByRole('button', { name: 'Reassign' }).first().click(); await p.waitForSelector('text=Reassign appointment') } }] },
   { name: 'list-opportunities', path: '/dev-harness/opportunities', ready: 'text=Bill Cox >> visible=true',
     // A deal opens in the side panel with Overview and Notes; the list stays.
     states: [{ name: 'deal-panel', run: async (p) => {
@@ -2000,7 +2015,7 @@ const SCREENS: Screen[] = [
     } }] },
   { name: 'list-opportunities-ticker', path: '/dev-harness/opportunities', ready: 'text=Bill Cox >> visible=true',
     states: [{ name: 'four-tiles', run: async (p) => {
-      await p.waitForSelector('text=Waiting on the customer >> visible=true')
+      await p.waitForSelector('[data-testid="filter-tiles"] >> text=Waiting >> visible=true')
       const hrefs = await p.locator('a[href^="/opportunities?tile="]').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
       if (hrefs.length !== 4) throw new Error(`deals ticker should have 4 tile links, found ${hrefs.length}`)
     } }, { name: 'tile-list', run: async (p) => {

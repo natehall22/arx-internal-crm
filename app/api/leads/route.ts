@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { phonePattern, phoneQuery } from '@/lib/phone-search'
+import { ilikeContains, postgrestQuoted } from '@/lib/postgrest-quote'
 import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { applyCategoryScope, categoryScopeOf, limitCol } from '@/lib/category-scope'
@@ -23,7 +25,7 @@ import { pipelineLeadsViewReady, selectPipelineLeads } from '@/lib/pipeline-lead
 import { chunks as idChunks } from '@/lib/id-chunks'
 import { LEADS_PERMISSIONS } from '@/lib/nav-config'
 import { orgDb } from '@/lib/supabase/org-db'
-import { isLeadWhen, leadWhenRange } from '@/lib/pipeline-tiles'
+import { isLeadWhen, LEAD_TILE_FILTER, leadWhenRange } from '@/lib/pipeline-tiles'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { tickerWindows } from '@/lib/ticker-windows'
 
@@ -239,15 +241,21 @@ export async function GET(request: NextRequest) {
     const whenRange = isLeadWhen(whenParam) ? leadWhenRange(whenParam, tickerWindows(await loadOrgTimeZone(adminClient, profile.org_id))) : null
     // First appointment / first deal in the window: the lead ids come from ONE grouped read (a week's worth, capped like the other id lists
     // that travel in a query string), so the list filters with id.in(...) instead of calling a function per lead row.
-    let whenIds: string[] | null = null
-    if (whenRange && whenRange.kind !== 'created') {
-      const { data: whenRows, error: whenError } = await adminClient.rpc('pipeline_lead_when_ids', { p_org: profile.org_id, p_kind: whenRange.kind, p_from: whenRange.from, p_to: whenRange.to }).limit(400)
-      if (whenError) {
-        console.error('Lead window ids failed:', whenError.message)
-        return NextResponse.json({ error: 'Failed to fetch leads' }, { status: 500 })
-      }
-      whenIds = (whenRows ?? []).map((r: string | { pipeline_lead_when_ids?: string }) => (typeof r === 'string' ? r : String(r.pipeline_lead_when_ids)))
+    const loadWhenIds = async (range: ReturnType<typeof leadWhenRange> | null): Promise<string[] | null> => {
+      if (!range || range.kind === 'created') return null
+      const { data, error } = await adminClient.rpc('pipeline_lead_when_ids', { p_org: profile.org_id, p_kind: range.kind, p_from: range.from, p_to: range.to }).limit(400)
+      if (error) throw new Error(`Lead window ids failed: ${error.message}`)
+      return (data ?? []).map((r: string | { pipeline_lead_when_ids?: string }) => (typeof r === 'string' ? r : String(r.pipeline_lead_when_ids)))
     }
+    let whenIds: string[] | null = null
+    try {
+      whenIds = await loadWhenIds(whenRange)
+    } catch (whenError) {
+      console.error(whenError)
+      return NextResponse.json({ error: 'Failed to fetch leads' }, { status: 500 })
+    }
+    // ?counts=tiles: only the number each tile would list under the search and filters given, all in one request.
+    const tileCounts = searchParams.get('counts') === 'tiles'
 
     // Stage tabs (lib/pipeline-stage.ts): only when the Leads page asks for the Leads tab AND this person works the whole pipeline.
     const stageParam = parseStage(searchParams.get('stage'))
@@ -273,7 +281,7 @@ export async function GET(request: NextRequest) {
     const pipelineLeads = (columns: string, opts?: { count?: 'exact'; head?: boolean }) =>
       selectPipelineLeads(adminClient, viewReady, profile.org_id, columns, opts)
 
-    const applyFilters = (query: any, scopeOnly = false, statusOverride?: string): any => {
+    const applyFilters = (query: any, scopeOnly = false, tile?: { status: string; range: ReturnType<typeof leadWhenRange> | null; ids: string[] | null }): any => {
       // The one pipeline rule (public.lead_in_pipeline, migration 202610290030) is already applied by pipelineLeads: bare canvass
       // pins never list here.
       let q = query
@@ -297,13 +305,15 @@ export async function GET(request: NextRequest) {
       if (scopeOnly) return q
 
       // Status filter
-      const statusToUse = statusOverride ?? status
+      const statusToUse = tile?.status || status
+      const range = tile ? tile.range : whenRange
+      const ids = tile ? tile.ids : whenIds
       if (statusToUse) {
         q = q.eq('status', statusToUse)
       }
 
-      if (whenRange?.kind === 'created') q = q.gte('created_at', whenRange.from).lt('created_at', whenRange.to)
-      else if (whenIds) q = q.in('id', whenIds.length > 0 ? whenIds : ['00000000-0000-0000-0000-000000000000'])
+      if (range?.kind === 'created') q = q.gte('created_at', range.from).lt('created_at', range.to)
+      else if (ids) q = q.in('id', ids.length > 0 ? ids : ['00000000-0000-0000-0000-000000000000'])
 
       // Channel filter
       if (channel === 'inbound') {
@@ -336,8 +346,10 @@ export async function GET(request: NextRequest) {
 
       // Search filter - use ilike for case-insensitive search
       if (search) {
+        const like = ilikeContains(search)
+        const digits = phoneQuery(search)
         q = q.or(
-          `homeowner_name.ilike.%${search}%,email.ilike.%${search}%,phone.ilike.%${search}%,address_text.ilike.%${search}%`
+          `homeowner_name.ilike.${like},email.ilike.${like},phone.ilike.${like},address_text.ilike.${like}${digits ? `,phone.imatch.${postgrestQuoted(phonePattern(digits))}` : ''}`
         )
       }
 
@@ -360,7 +372,7 @@ export async function GET(request: NextRequest) {
 
     // This read does not depend on the stage read, so it runs beside it (one round trip instead of several in a row).
     // Leads tab list: every matching id in list order; the stage read below then drops the rows that left the tab.
-    const orderedIdsP = tabsOn
+    const orderedIdsP = tabsOn && !tileCounts
       ? settle(readAll<{ id: string }>(() => applyFilters(pipelineLeads('id')).order('updated_at', { ascending: false }).order('id')))
       : null
 
@@ -393,6 +405,27 @@ export async function GET(request: NextRequest) {
         orphanDealIds = []
         stageFailed = true
       }
+    }
+
+    if (tileCounts) {
+      const week = tickerWindows(await loadOrgTimeZone(adminClient, profile.org_id))
+      const counts = await Promise.all(Object.entries(LEAD_TILE_FILTER).map(async ([key, f]) => {
+        try {
+          const range = f.when ? leadWhenRange(f.when, week) : null
+          const tile = { status: f.status, range, ids: await loadWhenIds(range) }
+          // The same two ways the list itself counts: minus the rows that left the Leads tab, else a head count.
+          if (tabsOn) {
+            const found = await readAll<{ id: string }>(() => applyFilters(pipelineLeads('id'), false, tile).order('id'))
+            return [key, found.filter((r) => !stageExcluded?.has(r.id)).length] as const
+          }
+          const { count, error } = await applyFilters(pipelineLeads('id', { count: 'exact', head: true }), false, tile)
+          return [key, error ? null : count ?? 0] as const
+        } catch (countError) {
+          console.error('Lead tile count failed:', countError)
+          return [key, null] as const
+        }
+      }))
+      return NextResponse.json({ counts: Object.fromEntries(counts) })
     }
 
     let rawCount: number | null = null
