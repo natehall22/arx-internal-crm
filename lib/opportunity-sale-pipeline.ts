@@ -96,8 +96,8 @@ export async function materializeSaleFromInspectionOutcome(
   let projectId: string | null = existingProject?.id ?? null
 
   if (!projectId) {
-    const address =
-      (options.lead.address_text || opp.address_text || '').trim() || null
+    // Crews, permits and materials go to this address: the deal's own, the lead's only when the deal has none.
+    const address = opp.address_text?.trim() || options.lead.address_text?.trim() || null
     const { data: leadPin } = await supabase
       .from('leads')
       .select('address_text, lat, lng')

@@ -103,6 +103,20 @@ describe.each(SALES)('%s', (_n, sell) => {
   })
 })
 
+describe('the address of an inspection Sale', () => {
+  const sell = SALES[0][1]
+  it('is the deal\'s own, not the lead\'s house', async () => {
+    const t = seed()
+    await sell()
+    expect(t.projects[0]).toMatchObject({ address_text: DEAL.address_text })
+  })
+  it.each([null, '  '])('falls back to the lead\'s when the deal has none (%p)', async (address_text) => {
+    const t = seed({ address_text, lat: 35.5, lng: -80.7 })
+    await sell()
+    expect(t.projects[0]).toMatchObject({ address_text: LEAD.address_text, lat: 35.5, lng: -80.7 })
+  })
+})
+
 describe('add-on deal from the Customer File', () => {
   const add = async () => expect((await addOn(req('POST'), { params: { id: 'c1' } })).status).toBe(200)
   it('the latest pin is borrowed: looked up from that address', async () => {
