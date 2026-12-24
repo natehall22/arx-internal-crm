@@ -2099,7 +2099,7 @@ function ProposalBuilder() {
                       }}
                       className={`flex-1 min-w-0 min-h-[44px] py-3 px-3 sm:px-6 rounded-xl font-semibold border-2 transition-all ${
                         isTearOff === true
-                          ? 'bg-amber-600 text-white border-amber-600'
+                          ? 'bg-brand-50 text-ink border-brand-700 ring-2 ring-brand-700'
                           : 'bg-white text-gray-700 border-gray-300 hover:border-amber-400'
                       }`}
                     >
@@ -2118,7 +2118,7 @@ function ProposalBuilder() {
                       }}
                       className={`flex-1 min-w-0 min-h-[44px] py-3 px-3 sm:px-6 rounded-xl font-semibold border-2 transition-all ${
                         isTearOff === false
-                          ? 'bg-gray-600 text-white border-gray-600'
+                          ? 'bg-brand-50 text-ink border-brand-700 ring-2 ring-brand-700'
                           : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400'
                       }`}
                     >
@@ -2142,7 +2142,7 @@ function ProposalBuilder() {
                             onClick={() => setSelectedTearOff(option)}
                             className={`w-full p-4 rounded-lg border-2 text-left transition-all ${
                               selectedTearOff?.id === option.id
-                                ? 'bg-amber-100 border-amber-500'
+                                ? 'bg-brand-50 border-brand-700 ring-2 ring-brand-700'
                                 : 'bg-white border-gray-200 hover:border-amber-300'
                             }`}
                           >
@@ -2154,7 +2154,7 @@ function ProposalBuilder() {
                                 </p>
                               </div>
                               {selectedTearOff?.id === option.id && (
-                                <svg className="w-6 h-6 text-amber-600" fill="currentColor" viewBox="0 0 24 24">
+                                <svg className="w-6 h-6 text-brand-700" fill="currentColor" viewBox="0 0 24 24">
                                   <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
                                 </svg>
                               )}
@@ -2278,7 +2278,7 @@ function ProposalBuilder() {
                 /* Sales Rep view - only sees total, not line items */
                 <div className="space-y-6">
                   <div className="p-6 bg-gray-50 rounded-xl border border-gray-200">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                       <div>
                         <h3 className="text-lg font-semibold text-gray-900">Base Project Price</h3>
                         <p className="text-sm text-gray-700 mt-1">
@@ -3304,7 +3304,7 @@ function ProposalBuilder() {
                         <button
                           type="button"
                           onClick={() => setQuantityModalNumber(unitAllowsFraction(quantityModalItem.unit) ? Math.max(0.5, quantityModalValue - 0.5) : Math.max(1, quantityModalValue - 1))}
-                          className="w-12 h-12 flex items-center justify-center border border-gray-300 rounded-xl hover:bg-gray-50 text-xl font-bold text-gray-600"
+                          className="w-12 h-12 shrink-0 flex items-center justify-center border border-gray-300 rounded-xl hover:bg-gray-50 text-xl font-bold text-gray-600"
                         >
                           −
                         </button>
@@ -3319,12 +3319,12 @@ function ProposalBuilder() {
                             const parsed = parseDraftFloat(quantityModalRaw, { fallback: 1 }) ?? 1
                             setQuantityModalNumber(unitAllowsFraction(quantityModalItem.unit) ? Math.max(0.01, parsed) : Math.max(1, Math.round(parsed)))
                           }}
-                          className="flex-1 px-4 py-3 border border-gray-300 rounded-xl text-center text-2xl font-bold"
+                          className="min-w-0 flex-1 px-4 py-3 border border-gray-300 rounded-xl text-center text-2xl font-bold"
                         />
                         <button
                           type="button"
                           onClick={() => setQuantityModalNumber(quantityModalValue + (unitAllowsFraction(quantityModalItem.unit) ? 0.5 : 1))}
-                          className="w-12 h-12 flex items-center justify-center border border-gray-300 rounded-xl hover:bg-gray-50 text-xl font-bold text-gray-600"
+                          className="w-12 h-12 shrink-0 flex items-center justify-center border border-gray-300 rounded-xl hover:bg-gray-50 text-xl font-bold text-gray-600"
                         >
                           +
                         </button>
@@ -3447,7 +3447,7 @@ function ProposalBuilder() {
                 </button>
                 <button
                   onClick={confirmQuantityAndAdd}
-                  className="px-6 py-2 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800"
+                  className={goldBtn}
                 >
                   Add to {pw}
                 </button>
