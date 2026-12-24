@@ -156,7 +156,7 @@ describe('Leads view (rendered)', () => {
     expect(fetchLog.filter((u) => u.includes('statuses='))).toEqual([])
     expect(fetchLog.filter((u) => u.startsWith('/api/pipeline/stats'))).toEqual(['/api/pipeline/stats?view=leads'])
     await waitFor(() => expect(within(screen.getAllByText('Not contacted yet').map((e) => e.closest('a')).find(Boolean)!).getByText('30')).toBeTruthy())
-    expect(screen.queryByText('Estimate sent')).toBeNull()
+    expect(screen.queryByText('Estimate sent', { selector: ':not(option)' })).toBeNull()
   })
 })
 

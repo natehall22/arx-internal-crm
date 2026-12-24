@@ -2,6 +2,9 @@
 
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
+import { Plus } from 'lucide-react'
+
+import { cn } from '@/lib/cn'
 
 import AddressAutocomplete from '@/components/AddressAutocomplete'
 import CategoryPicker from '@/components/categories/CategoryPicker'
@@ -32,7 +35,7 @@ const EMPTY: Who = { name: '', phone: '', email: '', address_line1: '', city: ''
  * sheet: who, where, which plan. Uses the same plan form as the Customer File (PlanForm). Shows nothing when the company
  * doesn't use service plans or this person can't start one (GET /api/service-plans answers 403 / 404).
  */
-export default function NewCustomerPlan({ onCreated, size = 'sm', className, hideTrigger = false, startRef, onAvailable, planTemplate }: { onCreated?: (customerId: string) => void; /** A plan / package to start with: the quote opens with it on, the plan form opens on it. */ planTemplate?: string | null; size?: 'sm' | 'md' | 'lg'; className?: string; /** A menu owns the button: render only the sheet and hand it `start` through startRef. */ hideTrigger?: boolean; startRef?: React.MutableRefObject<(() => void) | null>; /** Tells a menu whether the start is offered (and its label) once the plan options are known: null = not offered. */ onAvailable?: (label: string | null) => void }) {
+export default function NewCustomerPlan({ onCreated, size = 'sm', className, hideTrigger = false, startRef, onAvailable, planTemplate, variant, iconOnPhone = false }: { onCreated?: (customerId: string) => void; /** A plan / package to start with: the quote opens with it on, the plan form opens on it. */ planTemplate?: string | null; size?: 'sm' | 'md' | 'lg'; className?: string; /** 'secondary' where the page already has its one solid button. */ variant?: 'primary' | 'secondary'; /** On a phone the button is a plus (the words stay its name), so it fits on the title row. */ iconOnPhone?: boolean; /** A menu owns the button: render only the sheet and hand it `start` through startRef. */ hideTrigger?: boolean; startRef?: React.MutableRefObject<(() => void) | null>; /** Tells a menu whether the start is offered (and its label) once the plan options are known: null = not offered. */ onAvailable?: (label: string | null) => void }) {
   const router = useRouter()
   const done = (id: string) => (onCreated ? onCreated(id) : router.push(`/c/${id}`))
   const [options, setOptions] = React.useState<PlanEditorOptions | null>(null)
@@ -185,8 +188,9 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', className, hid
   return (
     <>
       {hideTrigger ? null : (
-        <Button size={size} className={className} onClick={start}>
-          {startAll ? '+ New customer' : '+ New customer + plan'}
+        <Button size={size} variant={variant} className={cn(iconOnPhone && 'max-sm:min-w-tap max-sm:px-0', className)} onClick={start}>
+          {iconOnPhone ? <Plus aria-hidden="true" className="h-5 w-5 sm:hidden" strokeWidth={2} /> : null}
+          <span className={iconOnPhone ? 'max-sm:sr-only' : undefined}>{startAll ? '+ New customer' : '+ New customer + plan'}</span>
         </Button>
       )}
       {open && (form || startAll) ? (
