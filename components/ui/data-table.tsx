@@ -100,6 +100,33 @@ function keepOnly(chosen: Record<string, string>, keys: string[] | undefined): R
   return out
 }
 
+/** Rows drawn at a time in a list the browser holds whole. Counts, tiles, search and sort still use every row. */
+export const ROW_WINDOW = 100
+
+/** Is the screen phone width? null until known (or where the browser can't say): the caller then draws both layouts. */
+function useNarrow(): boolean | null {
+  const [narrow, setNarrow] = React.useState<boolean | null>(null)
+  React.useEffect(() => {
+    const q = window.matchMedia?.('(max-width: 639px)')
+    if (!q) return
+    const read = () => setNarrow(q.matches)
+    read()
+    q.addEventListener?.('change', read)
+    return () => q.removeEventListener?.('change', read)
+  }, [])
+  return narrow
+}
+
+/** The first `limit` rows, plus any a "Fix it" link points at (`?at=`), so the spot it looks for is on the page. */
+function windowOf<R>(rows: R[], limit: number, fixOf: ((r: R) => string | undefined) | undefined): R[] {
+  if (rows.length <= limit) return rows
+  const head = rows.slice(0, limit)
+  const asked = fixOf && typeof window !== 'undefined' ? (new URLSearchParams(window.location.search).get('at') ?? '').split(' ').filter(Boolean) : []
+  if (asked.length === 0) return head
+  const more = rows.slice(limit).filter((r) => (fixOf!(r) ?? '').split(' ').some((t) => asked.includes(t)))
+  return [...head, ...more.slice(0, ROW_WINDOW)]
+}
+
 /** Server-controlled lists (e.g. 18k leads): the page owns fetching; the table owns the controls. */
 export type ServerMode = {
   total: number
@@ -376,7 +403,15 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
   // A hidden filter shows as a chip only when it is not simply what the shown built-in view already says (the picker names that).
   const viewOwn = (systemViews ?? []).find((v) => v.id === shownView)?.state.filters ?? {}
   const chipFilters = (filters ?? []).filter((f) => f.hidden && chosen[f.key] && chosen[f.key] !== viewOwn[f.key])
-  const rows = table.getRowModel().rows
+  const allRows = table.getRowModel().rows
+  // A long list is drawn a window at a time, and in one layout only; a new question starts at the top again.
+  const [limit, setLimit] = React.useState(ROW_WINDOW)
+  const asked = JSON.stringify([search, sorting, chosen])
+  React.useEffect(() => { setLimit(ROW_WINDOW) }, [asked])
+  const long = !server && allRows.length > ROW_WINDOW
+  const narrow = useNarrow()
+  const rows = server ? allRows : windowOf(allRows, limit, rowFix ? (r) => rowFix(r.original) : undefined)
+  const left = allRows.length - rows.length
   const meta = (c: { columnDef: ColumnDef<T, any> }) => (c.columnDef.meta ?? {}) as DataTableColumnMeta
   const headers = table.getHeaderGroups()[0]?.headers ?? []
   const titleHeader = headers.find((h) => meta(h.column).mobile === 'title') ?? headers[0]
@@ -466,7 +501,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
       ) : (
         <>
           {/* Desktop / tablet: a real table */}
-          <div className={cn('look-card hidden overflow-x-auto rounded-card border border-surface-line bg-surface shadow-card sm:block', stickyHeader && 'max-h-[75vh] overflow-y-auto')}>
+          {long && narrow === true ? null : <div className={cn('look-card hidden overflow-x-auto rounded-card border border-surface-line bg-surface shadow-card sm:block', stickyHeader && 'max-h-[75vh] overflow-y-auto')}>
             <table className="w-full border-collapse text-ui-base text-ink">
               <thead className={cn('border-b border-surface-line', stickyHeader && 'sticky top-0 z-20 bg-surface shadow-[0_1px_0_0_#d1d5db]')}>
                 <tr>
@@ -506,10 +541,10 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}
 
           {/* Phone: one card of divided rows */}
-          <ul className="look-card divide-y divide-surface-line overflow-hidden rounded-card border border-surface-line bg-surface shadow-card sm:hidden">
+          {long && narrow === false ? null : <ul className="look-card divide-y divide-surface-line overflow-hidden rounded-card border border-surface-line bg-surface shadow-card sm:hidden">
             {rows.map((row) => {
               const cells = row.getVisibleCells()
               const titleId = titleHeader?.column.id ?? cells[0].column.id
@@ -546,7 +581,12 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
                 </li>
               )
             })}
-          </ul>
+          </ul>}
+          {left > 0 ? (
+            <Button variant="secondary" className="self-center" onClick={() => setLimit((n) => n + ROW_WINDOW)}>
+              Show {Math.min(left, ROW_WINDOW).toLocaleString('en-US')} more of {allRows.length.toLocaleString('en-US')}
+            </Button>
+          ) : null}
         </>
       )}
 

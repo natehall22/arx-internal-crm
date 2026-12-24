@@ -272,7 +272,11 @@ export async function GET(request: NextRequest) {
         pipeline = undefined
       }
     }
-    return NextResponse.json({ opportunities: enrichedOpportunities, projectTypeFilter, ...(pipeline ? { pipeline } : {}) })
+    // The full list sends only what its screens read: every byte here is times every deal the company has.
+    const rows = fullData
+      ? enrichedOpportunities.map(({ org_id: _o, setter_user_id: _s, updated_at: _u, inspection_outcome_at: _i, lead_email: _le, customer_email: _ce, ...row }: any) => row)
+      : enrichedOpportunities
+    return NextResponse.json({ opportunities: rows, projectTypeFilter, ...(pipeline ? { pipeline } : {}) })
   } catch (error) {
     console.error('Opportunities API error:', error)
     return NextResponse.json({ 

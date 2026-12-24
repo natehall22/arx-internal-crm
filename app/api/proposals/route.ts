@@ -101,7 +101,9 @@ export async function GET(request: NextRequest) {
     const build = () => {
       const query = adminClient
         .from('proposals')
-        .select('*, users(full_name)')
+        // Only what the list draws, searches and scopes by: a whole quote (scope, terms, signature) per row would pass the
+        // host's response size limit. The quote's own page reads the rest.
+        .select('id, proposal_number, customer_name, customer_address, title, status, total, created_at, sent_at, accepted_at, created_by, opportunity_id, users(full_name)')
         .eq('org_id', profile.org_id)
         .order('created_at', { ascending: false })
         .order('id')
