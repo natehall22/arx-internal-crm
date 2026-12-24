@@ -43,7 +43,7 @@ export async function sendScheduledReports(
     try {
       const { data: creator } = await admin
         .from('users')
-        .select('id, org_id, role, custom_role_id, team_id, region_id, active')
+        .select('id, org_id, role, is_super_admin, custom_role_id, team_id, region_id, active')
         .eq('id', r.created_by)
         .eq('org_id', orgId)
         .maybeSingle()
@@ -56,7 +56,7 @@ export async function sendScheduledReports(
       // reports:financials never receives a financial column (or a financial-only report at all), whatever the creator can see.
       const { data: staff } = await admin
         .from('users')
-        .select('id, org_id, role, custom_role_id, team_id, region_id, email')
+        .select('id, org_id, role, is_super_admin, custom_role_id, team_id, region_id, email')
         .eq('org_id', orgId)
         .eq('active', true)
         .in('email', r.schedule_recipients ?? [])
@@ -64,7 +64,7 @@ export async function sendScheduledReports(
       const { getMailTransport } = await import('@/lib/setter-email')
       let delivered = 0
       let transientFailures = 0
-      for (const person of staff as Array<{ id: string; org_id: string; role: string; custom_role_id: string | null; team_id: string | null; region_id: string | null; email: string }>) {
+      for (const person of staff as Array<{ id: string; org_id: string; role: string; is_super_admin: boolean | null; custom_role_id: string | null; team_id: string | null; region_id: string | null; email: string }>) {
         try {
           const ctx = await buildReportContext(admin, person)
           if (!ctx.canExport) continue

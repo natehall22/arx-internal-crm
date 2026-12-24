@@ -6,7 +6,7 @@
  *     grouping, sorting and exports
  * Metrics themselves are defined once in the SQL views; this file only filters, groups and totals.
  */
-import { NO_CATEGORY, categoryAllowed, resolveCategoryScope, type CategoryScope } from '@/lib/category-scope'
+import { NO_CATEGORY, categoryAllowed, recordScopeOf, resolveCategoryScope, type CategoryScope } from '@/lib/category-scope'
 import { categoryLabel } from '@/lib/categories'
 import { loadOrgCategories } from '@/lib/categories-db'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -27,6 +27,8 @@ export type ReportContext = {
   scope: 'own' | 'team' | 'region' | 'all'
   finance: boolean
   canExport: boolean
+  /** A closer: own rows only, whatever they were granted (owner rule 2026-12-22), and no report that names no owner. Missing = not a closer. */
+  ownRecordsOnly?: true
   /** Users whose rows this viewer may see; null = everyone (scope 'all'). */
   scopedUserIds: string[] | null
   /** Company feature switches (lib/org-features.ts); a dataset of a switched-off feature is refused. Missing = all on. */
@@ -43,12 +45,13 @@ export type ReportContext = {
   overview?: { kpis: readonly string[]; tiles: readonly string[] } | null
 }
 
-type Viewer = { id: string; org_id: string; role: string; category_limit?: string[] | null; custom_role_id?: string | null; team_id?: string | null; region_id?: string | null }
+type Viewer = { id: string; org_id: string; role: string; /** Select it: without it an owner whose role is a closer's reads as a closer. */ is_super_admin?: boolean | null; category_limit?: string[] | null; custom_role_id?: string | null; team_id?: string | null; region_id?: string | null }
 
 /** `perms` = the caller's already-resolved permissions (one resolve per page load); left out, they are resolved here. */
 export async function buildReportContext(admin: SupabaseClient, profile: Viewer, knownPerms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>): Promise<ReportContext> {
   const perms = knownPerms ?? (await resolveEffectivePermissionNames(admin, profile.id, profile))
-  const scope = getReportScopeFromPermissionNames(perms)
+  const ownRecordsOnly = !!recordScopeOf(profile).own
+  const scope = ownRecordsOnly ? 'own' : getReportScopeFromPermissionNames(perms)
   let scopedUserIds: string[] | null = null
   if (scope === 'own') scopedUserIds = [profile.id]
   else if (scope === 'team') {
@@ -76,6 +79,7 @@ export async function buildReportContext(admin: SupabaseClient, profile: Viewer,
   }
   return {
     ...(categoryScope.limited ? { categoryScope, categoryLabels } : {}),
+    ...(ownRecordsOnly ? { ownRecordsOnly } : {}),
     orgId: profile.org_id,
     userId: profile.id,
     scope,
@@ -117,6 +121,11 @@ export function datasetOffered(ctx: Pick<ReportContext, 'features'>, datasetKey:
   return !ctx.features || !reportDatasetHidden(datasetKey, ctx.features)
 }
 
+/** A report whose rows name no owner is the whole company's: only for the 'all' scope or financials, and never a closer. */
+export function companyReportHidden(ctx: Pick<ReportContext, 'finance' | 'scope' | 'ownRecordsOnly'>, ds: Pick<Dataset, 'ownerColumn'>): boolean {
+  return !ds.ownerColumn && ctx.scope !== 'all' && (!ctx.finance || ctx.ownRecordsOnly === true)
+}
+
 /** The columns a spec's ratios read (numerator and denominator), so the money gate sees them. */
 function ratioColumns(ds: Dataset, spec: ReportSpec): string[] {
   return (spec.alsoRatio ?? []).flatMap((k) => {
@@ -129,7 +138,7 @@ export function checkAccess(ctx: ReportContext, ds: Dataset, spec: ReportSpec): 
   if (ds.viewPending) throw new ReportAccessError('That report is not available yet.')
   if (!datasetOffered(ctx, ds.key)) throw new ReportAccessError('That report is for a feature your company has turned off.')
   if (ds.financeOnly && !ctx.finance) throw new ReportAccessError('That report is for owners and finance only.')
-  if (!ds.ownerColumn && ctx.scope !== 'all' && !ctx.finance) throw new ReportAccessError('That report covers the whole company, which your role cannot see.')
+  if (companyReportHidden(ctx, ds)) throw new ReportAccessError('That report covers the whole company, which your role cannot see.')
   const used = [
     spec.groupBy && !spec.groupBy.startsWith('@') ? spec.groupBy : null,
     'column' in spec.metric ? spec.metric.column : null,

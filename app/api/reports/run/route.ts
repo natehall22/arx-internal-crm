@@ -12,7 +12,7 @@ import { offeredDatasets, offeredTemplates } from '@/lib/reporting/offered'
 import { ReportAccessError, buildReportContext, resultToCsv, runReport, visibleColumns } from '@/lib/reporting/run'
 import { parseSpec } from '@/lib/reporting/report-spec'
 import { templateByKey } from '@/lib/reporting/templates'
-import { categoryScopeOf } from '@/lib/category-scope'
+import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -67,10 +67,12 @@ export async function GET() {
   const perms = await resolveEffectivePermissionNames(admin, profile.id, profile)
   if (!canAccessReportsFromPermissionNames(perms)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const ctx = await buildReportContext(admin, profile)
+  // Forecast and Labor hours are company-wide: not offered to a closer or a category-limited person (their routes refuse them too).
+  const companyWide = seesEveryRecord(recordScopeOf(profile))
   // Datasets of a feature the company switched off (Settings → Features) are not offered (Reports home + Explore);
   // runReport refuses them by the same rule (datasetOffered), so a direct POST or a saved schedule can't run them either.
   const datasets = offeredDatasets(ctx).map((d) => ({ key: d.key, label: d.label, description: d.description, columns: visibleColumns(ctx, d) }))
   // Starter templates follow the company's industry profile (null = all); Explore still offers every allowed dataset.
   const templates = offeredTemplates(ctx)
-  return NextResponse.json({ templates, datasets, canExport: ctx.canExport, finance: ctx.finance, forecast: ctx.finance && !categoryScopeOf(profile).limited, scope: ctx.scope, role: profile.role ?? null, overview: ctx.overview ?? null, labor: !!ctx.features?.timeTracking && canAccessJobBoardFromPermissionNames(perms) && !categoryScopeOf(profile).limited })
+  return NextResponse.json({ templates, datasets, canExport: ctx.canExport, finance: ctx.finance, forecast: ctx.finance && companyWide, scope: ctx.scope, role: profile.role ?? null, overview: ctx.overview ?? null, labor: !!ctx.features?.timeTracking && canAccessJobBoardFromPermissionNames(perms) && companyWide })
 }

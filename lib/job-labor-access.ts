@@ -7,7 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { categoryScopeOf, jobHiddenFrom } from '@/lib/category-scope'
+import { jobHiddenFrom, recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { hasFinancials } from '@/lib/financials-access'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { resolveOpsAccess } from '@/lib/ops-access'
@@ -28,8 +28,8 @@ export async function laborGate(jobId?: string): Promise<{ ok: true; c: LaborCal
   if (!access.canJobBoard) return { ok: false, res: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) }
   if (jobId) {
     if (await jobHiddenFrom(admin, profile, jobId)) return { ok: false, res: NextResponse.json({ error: 'Job not found' }, { status: 404 }) }
-  } else if (categoryScopeOf(profile).limited) {
-    // The report is company-wide; a person limited to some work categories gets the job page block only.
+  } else if (!seesEveryRecord(recordScopeOf(profile))) {
+    // The report is company-wide; a closer or a person limited to some work categories gets the job page block only.
     return { ok: false, res: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) }
   }
   const features = await loadOrgFeatures(admin, orgId)
