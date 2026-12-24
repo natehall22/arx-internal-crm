@@ -2,6 +2,7 @@ import { jobHiddenFrom } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
+import { pathInOrg } from '@/lib/files/storage-path-guard'
 import { signStoredDocument } from '@/lib/files/stored-document'
 
 export const runtime = 'nodejs'
@@ -28,7 +29,8 @@ export async function GET(
       return NextResponse.json({ error: 'Document not found' }, { status: 404 })
     }
 
-    const url = await signStoredDocument(supabase, profile.org_id, document.storage_path, 60 * 10)
+    // Uploads only: a signed copy (`org/…`, it shows prices) is never filed on a job, and this page does not check who may read one.
+    const url = pathInOrg(document.storage_path, profile.org_id) ? await signStoredDocument(supabase, profile.org_id, document.storage_path, 60 * 10) : null
     if (!url) return NextResponse.json({ error: 'Could not open this document' }, { status: 404 })
     return NextResponse.redirect(url)
   } catch (error: any) {

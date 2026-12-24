@@ -72,10 +72,10 @@ it('the customer\'s account page opens both too, never another company\'s', asyn
   expect((await get(stored.files[1])).status).toBe(404)
 })
 
-it('the job page opens both, never another company\'s', async () => {
-  expect((await openJobDoc(signed)).headers.get('location')).toBe(`https://storage.test/files/${signed}`)
+it('the job page opens uploads only: never a signed copy (prices), never another company\'s', async () => {
   expect((await openJobDoc(upload)).headers.get('location')).toBe(`https://storage.test/project-files/${upload}`)
   asked.length = 0
   expect((await openJobDoc(`${OTHER}/customers/c1/documents/d2.pdf`)).status).toBe(404)
+  expect((await openJobDoc(signed)).status).toBe(404)
   expect(asked).toEqual([])
 })
