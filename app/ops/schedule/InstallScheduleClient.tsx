@@ -175,9 +175,11 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     [trades, shown]
   )
 
-  const byDay = React.useMemo(() => {
+  const { byDay, weekKeys } = React.useMemo(() => {
     const out = new Map<string, DispatchCard[]>()
-    if (!shown) return out
+    // Every card of the week before filtering, for the "N hidden" count.
+    const weekKeys = new Set<string>()
+    if (!shown) return { byDay: out, weekKeys }
     const raw = cardsByDay({ days, today, scheduled: shown.scheduled, visits: shown.visits, tradeLabel: label, dayHours })
     const all = new Map<string, DispatchCard>()
     raw.forEach((cards) => cards.forEach((c) => all.set(c.key, c)))
@@ -185,9 +187,10 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     const cards = withPendingQueue(Array.from(all.values()), trayCards(shown.queue, today, label), moves.pending)
     for (const d of days) {
       const list = cards.filter((c) => c.start !== null && d >= c.start && d < addDaysYmd(c.start, c.kind === 'trade' ? calendarDaySpan(c.installDays) : 1))
+      list.forEach((c) => weekKeys.add(c.key))
       out.set(d, filterWork(list.map(filterRow), filters).map((r) => r.c))
     }
-    return out
+    return { byDay: out, weekKeys }
   }, [shown, days, today, label, dayHours, moves.pending, filters, filterRow])
 
   const crews = React.useMemo(() => {
@@ -197,11 +200,11 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   const rows = React.useMemo(() => weekRows(crews, days, byDay, true), [crews, days, byDay])
   const cellCardsOn = React.useCallback((day: string, crew: string) => (byDay.get(day) ?? []).filter((c) => c.column === crew), [byDay])
 
-  const tray = React.useMemo(() => {
-    if (!shown) return []
+  const { tray, queueKeys } = React.useMemo(() => {
+    if (!shown) return { tray: [], queueKeys: [] }
     const queueCards = trayCards(shown.queue, today, label).filter((c) => !moves.pending[c.key])
     const visible = filterWork(queueCards.map(filterRow), { ...filters, crew: '' }).map((r) => r.c)
-    return trayItems(visible, shown.queue)
+    return { tray: trayItems(visible, shown.queue), queueKeys: trayItems(queueCards, shown.queue).map((t) => t.card.key) }
   }, [shown, today, label, moves.pending, filters, filterRow])
 
   const allCards = React.useMemo(() => {
@@ -380,7 +383,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
           statusChoices={['needs_scheduling', 'scheduled']}
           viewsKey="sched_board"
           oneRow
-          total={allCards.size}
+          total={new Set([...Array.from(weekKeys), ...queueKeys]).size}
           shown={allCards.size}
         />
         </div>

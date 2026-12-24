@@ -241,7 +241,7 @@ export function workByDay(days: readonly string[], scheduled: readonly TradeRow[
 }
 
 export type Warning = { day: string; key: LimitKey; strong: boolean; /** "70% rain", "Cold, high 36°" */ short: string; /** In the day's row or header: "70% rain", "Cold" */ pill: string; count: number; /** "2 roofs Thursday, 70% rain" */ line: string; refs: string[] }
-export type DayOutlook = { day: string; forecast: DayForecast | null; /** Jobs and visits booked; null = the schedule could not be read. */ jobs: number | null; status: 'good' | 'open' | 'warn' | 'unknown'; warnings: Warning[]; }
+export type DayOutlook = { day: string; forecast: DayForecast | null; /** Jobs and visits booked; null = the schedule could not be read. */ jobs: number | null; status: 'good' | 'open' | 'warn' | 'unknown'; warnings: Warning[]; /** A day with nothing booked whose weather is over one of the company's limits: not a day to move work to. */ over?: { word: 'Rain' | 'Wind' | 'Cold'; short: string } }
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
 
@@ -260,12 +260,25 @@ const RULES: ReadonlyArray<{ key: LimitKey; read: (f: DayForecast, l: WeatherLim
   { key: 'cold', read: (f) => ({ v: f.high, full: f.high !== null }), hit: (v, l) => v < l.cold.strongF, short: (v) => `Cold, high ${v}°`, pill: 'Cold' },
 ]
 
+/** The worst limit a day's weather is over, whoever is booked (cold first, as on a booked day). A limit that covers no work says nothing. */
+function overLimit(forecast: DayForecast | null, limits: WeatherLimits): DayOutlook['over'] {
+  if (!forecast) return undefined
+  for (const key of ['cold', 'rain', 'wind'] as const) {
+    const rule = RULES.find((r) => r.key === key)!
+    const reading = rule.read(forecast, limits)
+    if (limits[key].on && limits[key].trades.length && reading.v !== null && rule.hit(reading.v, limits)) return { word: WORD[key], short: rule.short(reading.v, limits) }
+  }
+  return undefined
+}
+
+const WORD = { rain: 'Rain', wind: 'Wind', cold: 'Cold' } as const
+
 /** What one day says. `work` null = the schedule could not be read (no counts, no "Good", no "Open day"). */
 export function dayOutlook(day: string, today: string, forecast: DayForecast | null, work: readonly DayWork[] | null, limits: WeatherLimits, label: (slug: string) => string): DayOutlook {
   if (!work) return { day, forecast, jobs: null, status: 'unknown', warnings: [] }
   const mine = work.filter((w) => w.day === day)
   const jobs = new Set(mine.map((w) => w.job)).size
-  if (!mine.length) return { day, forecast, jobs: 0, status: 'open', warnings: [] }
+  if (!mine.length) return { day, forecast, jobs: 0, status: 'open', warnings: [], over: overLimit(forecast, limits) }
   const warnings: Warning[] = []
   let complete = true
   for (const rule of RULES) {

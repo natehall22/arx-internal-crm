@@ -178,6 +178,7 @@ export default function ScheduleFilterBar({
   ]
   const activeCount = value.trades.length + value.statuses.length + value.types.length + (value.customer ? 1 : 0) + (value.development ? 1 : 0) + (show.crew !== false && value.crew ? 1 : 0) + (show.tech !== false && value.tech ? 1 : 0)
   const multiCrew = value.crew.includes(',')
+  const hidden = typeof total === 'number' && typeof shown === 'number' ? Math.max(0, total - shown) : null
   const saveView = async () => {
     if (!store || !viewName.trim()) return
     try {
@@ -305,9 +306,10 @@ export default function ScheduleFilterBar({
 
   return (
     <div className="flex flex-col gap-2" data-schedule-filters>
-      {isFiltering(value) ? (
-        <div role="status" className="flex flex-wrap items-center gap-3 rounded-ui bg-ink px-3 py-2 text-ui-sm font-semibold text-white">
-          <span>{typeof total === 'number' && typeof shown === 'number' ? `Filtered — ${Math.max(0, total - shown)} hidden` : 'Filtered'}</span>
+      {/* Says so only when the filter really hides something; the chips and "Clear filters" show that one is on. */}
+      {isFiltering(value) && hidden !== 0 ? (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-ui border border-surface-line bg-surface px-3 text-ui-sm font-semibold text-ink">
+          <span>{hidden === null ? 'Filtered' : `Filtered — ${hidden} hidden`}</span>
           <button type="button" onClick={() => set({ ...EMPTY_FILTERS })} className="min-h-tap font-bold underline">
             Clear
           </button>
