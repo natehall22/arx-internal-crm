@@ -52,3 +52,16 @@ test('a "Fix it" link draws its row even past the window', () => {
   expect(document.querySelector('[data-fix="quote:240"]')).not.toBeNull()
   expect(bodyRows()).toBe(ROW_WINDOW + 1)
 })
+
+test('the page\'s own buttons stay when there is nothing to list, and are not filters', () => {
+  render(<DataTable columns={columns} data={[] as Row[]} toolbar={<button>Bill finished jobs</button>} />)
+  expect(screen.getByRole('button', { name: 'Bill finished jobs' })).toBeInTheDocument()
+  expect(screen.queryByRole('searchbox')).toBeNull()
+})
+
+test('with rows, a page button sits outside the phone\'s Filters sheet', () => {
+  render(<DataTable columns={columns} data={rows.slice(0, 3)} toolbar={<button>Bill finished jobs</button>} />)
+  const button = screen.getByRole('button', { name: 'Bill finished jobs' })
+  expect(button.closest('.sm\\:contents')).toBeNull()
+  expect(button.closest('.hidden')).toBeNull()
+})

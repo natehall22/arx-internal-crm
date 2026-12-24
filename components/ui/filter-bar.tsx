@@ -14,7 +14,7 @@ import { cn } from '@/lib/cn'
 export type FilterCollapse = { /** Filters that are on. */ count: number; /** The sheet's done button, e.g. "Show 12 jobs". */ done: string; onClear: () => void; /** false = the page draws its own way out beside the filters (computer). */ inline?: boolean }
 
 /** Search box + filter controls, on the page with no box. Wraps on a phone unless `collapse` puts the controls in a sheet. */
-export function FilterBar({ search, onSearch, searchPlaceholder = 'Search', searchId, children, className, searchClassName, collapse }: { search: string; onSearch: (v: string) => void; searchPlaceholder?: string; searchId?: string; children?: React.ReactNode; className?: string; searchClassName?: string; collapse?: FilterCollapse }) {
+export function FilterBar({ search, onSearch, searchPlaceholder = 'Search', searchId, children, className, searchClassName, collapse, actions }: { /** The page's own buttons (export, bill): never behind "Filters". */ actions?: React.ReactNode; search: string; onSearch: (v: string) => void; searchPlaceholder?: string; searchId?: string; children?: React.ReactNode; className?: string; searchClassName?: string; collapse?: FilterCollapse }) {
   const [open, setOpen] = React.useState(false)
   const trigger = React.useRef<HTMLButtonElement>(null)
   const sheet = React.useRef<HTMLDivElement>(null)
@@ -60,6 +60,7 @@ export function FilterBar({ search, onSearch, searchPlaceholder = 'Search', sear
           {collapse.count > 0 && collapse.inline !== false ? <Button variant="ghost" className="hidden sm:inline-flex" onClick={collapse.onClear}>Clear</Button> : null}
         </>
       ) : children}
+      {actions}
     </div>
   )
 }

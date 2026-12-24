@@ -416,6 +416,14 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
   const headers = table.getHeaderGroups()[0]?.headers ?? []
   const titleHeader = headers.find((h) => meta(h.column).mobile === 'title') ?? headers[0]
 
+  // Keeping and dropping a saved view sits with "More filters" where there is one: it is not an everyday control.
+  const viewButtons = (
+    <>
+      {store && worthSaving ? <Button variant="secondary" onClick={() => setNaming(true)}>Save view</Button> : null}
+      {store && shownView && shownView === activeView && !isSystem(activeView) ? <Button variant="ghost" onClick={removeView}>Delete view</Button> : null}
+    </>
+  )
+
   const control = (f: TableFilter<T>) =>
     f.type === 'date' ? (
       <label key={f.key} className="flex w-full items-center gap-2 text-ui-sm text-ink sm:w-auto">
@@ -441,8 +449,9 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
   return (
     <div className="flex flex-col gap-3">
       {above ? above({ chosen, search, matching: (patch) => applyTableFilters(searched, filters, { ...chosen, ...patch }), selected, pick, blank }) : null}
-      {blank ? null : (
-      <FilterBar search={search} onSearch={setSearch} searchPlaceholder={searchPlaceholder} collapse={{ count: onCount, done: `Show ${shownCount.toLocaleString('en-US')} ${shownCount === 1 ? noun[0] : noun[1]}`, onClear: reset, inline: false }}>
+      {/* Nothing to filter yet: the page's own buttons stay. */}
+      {blank ? (toolbar ? <div className="flex flex-wrap items-center gap-2">{toolbar}</div> : null) : (
+      <FilterBar search={search} onSearch={setSearch} searchPlaceholder={searchPlaceholder} searchClassName="sm:max-w-[15rem]" actions={toolbar} collapse={{ count: onCount, done: `Show ${shownCount.toLocaleString('en-US')} ${shownCount === 1 ? noun[0] : noun[1]}`, onClear: reset, inline: false }}>
         {store || (systemViews ?? []).length > 0 ? (
           <Select value={shownView} onChange={(e) => applyView(e.target.value)} aria-label="Saved views" className="w-full sm:w-auto">
             <option value="">All (default view)</option>
@@ -461,12 +470,9 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
             <Button variant="secondary" className="hidden sm:inline-flex" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
               More filters{moreOn > 0 ? ` (${moreOn})` : ''}
             </Button>
-            <div className={cn('flex flex-col gap-3', moreOpen ? 'sm:order-last sm:w-full sm:flex-row sm:flex-wrap sm:gap-2' : 'sm:hidden')}>{moreFilters.map(control)}</div>
+            <div className={cn('flex flex-col gap-3', moreOpen ? 'sm:order-last sm:w-full sm:flex-row sm:flex-wrap sm:gap-2' : 'sm:hidden')}>{moreFilters.map(control)}{viewButtons}</div>
           </>
-        ) : null}
-        {toolbar}
-        {store && worthSaving ? <Button variant="secondary" onClick={() => setNaming(true)}>Save view</Button> : null}
-        {store && shownView && shownView === activeView && !isSystem(activeView) ? <Button variant="ghost" onClick={removeView}>Delete view</Button> : null}
+        ) : viewButtons}
         {changed ? (
           <>
             {onShown || server ? null : <p role="status" data-testid="showing-count" className="hidden self-center whitespace-nowrap text-ui-sm font-semibold text-ink sm:block">Showing {shownCount.toLocaleString('en-US')}</p>}
