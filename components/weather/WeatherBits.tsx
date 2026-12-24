@@ -7,7 +7,8 @@ import { scheduleDayHref, topWarning, type DayForecast, type DayOutlook, type Sk
 
 const ICONS: Record<SkyIcon, [LucideIcon, string]> = {
   sun: [Sun, 'Sunny'], partly: [CloudSun, 'Partly cloudy'], cloud: [Cloud, 'Cloudy'], rain: [CloudRain, 'Rain'],
-  storm: [CloudLightning, 'Storms'], snow: [CloudSnow, 'Snow or ice'], fog: [CloudFog, 'Fog'],
+  storm: [CloudLightning, 'Storms'], // roofing-ok: the weather itself, every company
+  snow: [CloudSnow, 'Snow or ice'], fog: [CloudFog, 'Fog'],
 }
 
 export function Sky({ icon, className }: { icon: SkyIcon | null | undefined; className?: string }) {

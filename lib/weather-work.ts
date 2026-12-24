@@ -249,7 +249,7 @@ function noun(trades: ReadonlySet<string>, count: number, label: (slug: string) 
   const s = count === 1 ? '' : 's'
   if (trades.size !== 1) return `job${s}`
   const slug = Array.from(trades)[0]
-  return slug === 'roofing' ? `roof${s}` : `${label(slug).toLowerCase()} job${s}`
+  return slug === 'roofing' ? `roof${s}` : `${label(slug).toLowerCase()} job${s}` // roofing-ok: only for a company whose work is the roofing trade
 }
 
 const RULES: ReadonlyArray<{ key: LimitKey; read: (f: DayForecast, l: WeatherLimits) => Reading; hit: (v: number, l: WeatherLimits) => boolean; strong: (v: number, l: WeatherLimits) => boolean; short: (v: number, l: WeatherLimits) => string }> = [

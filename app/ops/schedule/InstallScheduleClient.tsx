@@ -253,7 +253,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
 
   // Weather: this board's own rows against the forecast (no second read of the schedule).
   const forecast = useForecast()
-  const weather = React.useMemo(() => weekWeather(forecast, shown, days), [forecast, shown, days])
+  const weather = React.useMemo(() => weekWeather(forecast.state === 'ready' ? forecast.data : null, shown, days), [forecast, shown, days])
 
   bestRef.current = (card: DispatchCard) => bestForCard(card, { crews: shown?.crews ?? [], trades, days, today, cellCardsOn, dayHours })
   const holidays = shown?.holidays ?? {}

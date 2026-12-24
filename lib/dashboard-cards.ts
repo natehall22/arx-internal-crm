@@ -543,7 +543,7 @@ export function dashboardIsEmpty(cards: readonly CardData[]): boolean {
     if (c.kind === 'tile') return (!c.unavailable ? c.value === 0 : c.value === null) && !c.previous && !c.spark?.some((v) => v !== 0) && !c.history?.some((m) => m.margin !== null)
     if (c.kind === 'leaderboard') return !c.failed && c.rows.length === 0
     if (c.kind === 'goal') return c.sales.value === 0 && (c.dollars === null || c.dollars.value === 0)
-    if (c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic') return true
+    if (c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic' || c.kind === 'weather') return true
     if (c.kind === 'performance') return !!c.initial.series && !c.initial.truncated && c.initial.series.total === 0
     if (c.kind === 'pulse') return c.total === 0
     if (c.kind === 'chart') return !c.failed && c.total === 0
