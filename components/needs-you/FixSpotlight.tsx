@@ -93,6 +93,9 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
     let stale = false
     // After this the page has had time to finish drawing: stop re-scrolling to the spot.
     let settled = false
+    // The check failed: the page still goes to the spot, once.
+    let gaveUp = false
+    let landed = false
     // Today (and this page's server data) must not show a fixed item from the router's cache.
     const refresh = () => {
       if (!stale) return
@@ -138,6 +141,8 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
         const el = all.find(onScreen)
         if (!el || moved) return
         el.scrollIntoView({ block: 'start' })
+        landed = true
+        if (gaveUp) settled = true
         // Focus belongs to a ringed spot only.
         if (!focused && el.hasAttribute('data-fix-on')) {
           focused = true
@@ -147,14 +152,23 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
       }, 80)
     }
 
+    const giveUp = () => {
+      gaveUp = true
+      if (landed) settled = true
+    }
+
     const check = async () => {
       let next: State
       try {
         const res = await window.fetch(ask.url, { cache: 'no-store' })
-        if (res.status >= 500) return void (stopped || setNote('Couldn’t check'))
-        if (!res.ok) return // not theirs: never "fixed"
+        if (!res.ok) {
+          giveUp()
+          // Not theirs (4xx) says nothing and is never "fixed".
+          return void (res.status >= 500 && !stopped && setNote('Couldn’t check'))
+        }
         next = (await res.json()) as State
       } catch {
+        giveUp()
         if (!stopped) setNote('Couldn’t check')
         return
       }
