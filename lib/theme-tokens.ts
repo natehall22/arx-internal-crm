@@ -283,7 +283,8 @@ export function darkRules(): Record<string, unknown> {
     ...BRIGHT_FILLS.map((c) => `.${esc(`bg-[${c}]`)}`),
     '.bg-theme-gold',
     '.bg-theme-accent-fill',
-    '.look-btn-primary',
+    // Only while it can be pressed: a disabled one is a gray fill, and must follow the dark theme's own ink.
+    '.look-btn-primary:not(:disabled):not([aria-disabled="true"])',
     '.look-chip-on',
   ]
   const bright = brightSelectors.map((s) => `:root[data-theme="dark"] ${s}`).join(', ')

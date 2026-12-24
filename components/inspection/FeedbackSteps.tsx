@@ -55,8 +55,7 @@ export default function FeedbackSteps({ steps, error, submitting, onSubmit, fix 
               Back
             </Button>
           ) : null}
-          {/* Off = secondary: a disabled primary's label is unreadable in dark mode (its gold-fill text rule still applies). */}
-          <Button key={last ? 'submit' : 'next'} variant={!step.ready || submitting ? 'secondary' : 'primary'} className="min-h-[56px] flex-1 text-base" disabled={!step.ready || submitting} onClick={() => tap(() => (last ? onSubmit() : go(i + 1)))}>
+          <Button key={last ? 'submit' : 'next'} className="min-h-[56px] flex-1 text-base" disabled={!step.ready || submitting} onClick={() => tap(() => (last ? onSubmit() : go(i + 1)))}>
             {last ? (submitting ? 'Submitting…' : 'Submit feedback') : 'Next'}
           </Button>
         </div>
