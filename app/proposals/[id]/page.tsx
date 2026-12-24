@@ -1,5 +1,8 @@
 'use client'
 
+import { formatQty } from '@/lib/numeric-input-draft'
+import { Badge } from '@/components/ui/badge'
+import { formatMoney } from '@/lib/format'
 import { useState, useEffect } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import Nav from '@/components/Nav'
@@ -614,8 +617,12 @@ export default function ProposalDetailPage() {
   }
 
   // Less-used actions, plain rows. Mark as sent sits in the Next step card when there is no quote link card.
+  // With online approval off nothing can be sent from here, so the PDF is the way to deliver: it is a button, not a menu row.
+  const pdfButton = !orgFeatures.quoteApproval
+  const downloadPdf = () => { setPdfTheme('print'); void generatePDF('print') }
   const moreItems: MoreMenuItem[] = [
-    { key: 'pdf', label: generating ? 'Making PDF…' : 'Download PDF', disabled: generating, onSelect: () => { setPdfTheme('print'); void generatePDF('print') } },
+    ...(canEditProposal ? [{ key: 'edit', label: `Edit ${word.toLowerCase()}`, href: proposalBuilderHref, phoneOnly: true }] : []),
+    ...(pdfButton ? [] : [{ key: 'pdf', label: generating ? 'Making PDF…' : 'Download PDF', disabled: generating, onSelect: downloadPdf }]),
     { key: 'pdf-dark', label: 'Download PDF, dark (iPad)', disabled: generating, onSelect: () => { setPdfTheme('dark'); void generatePDF('dark') } },
     ...(proposal.pdf_url ? [{ key: 'view', label: 'View saved PDF', onSelect: () => { window.open(proposal.pdf_url as string, '_blank', 'noopener,noreferrer') } }] : []),
     ...(proposal.status === 'draft' && linkCard ? [{ key: 'sent', label: 'Mark as sent', disabled: sending, onSelect: () => void sendProposal() }] : []),
@@ -651,6 +658,8 @@ export default function ProposalDetailPage() {
     <Link href="/opportunities" className={contractClass}>Create Contract</Link>
   )
   const markSent = proposal.status === 'draft' && !linkCard
+  // A declined quote has nothing left to do, so the quote takes the whole width.
+  const mainSpan = declined ? 'lg:col-span-3' : 'lg:col-span-2'
 
   return (
     <div className="min-h-screen bg-gray-100">
@@ -662,15 +671,20 @@ export default function ProposalDetailPage() {
           title={proposal.customer_name}
           meta={
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <StatusPill domain="proposal" value={proposal.status} />
+              {accepted ? <Badge tone="success">Accepted</Badge> : <StatusPill domain="proposal" value={proposal.status} />}
               <span>{proposal.proposal_number} · Created {new Date(proposal.created_at).toLocaleDateString()}</span>
               {generating ? <span role="status">Making PDF…</span> : null}
             </span>
           }
-          actions={canEditProposal ? <Link href={proposalBuilderHref} className={buttonVariants({ variant: 'secondary', className: 'min-h-[44px]' })}>Edit {word.toLowerCase()}</Link> : null}
+          actions={canEditProposal || pdfButton ? (
+            <>
+              {canEditProposal ? <Link href={proposalBuilderHref} className={buttonVariants({ variant: 'secondary', className: 'min-h-[44px] max-sm:hidden' })}>Edit {word.toLowerCase()}</Link> : null}
+              {pdfButton ? <Button variant="secondary" className="min-h-[44px]" disabled={generating} onClick={downloadPdf}>{generating ? 'Making PDF…' : 'Download PDF'}</Button> : null}
+            </>
+          ) : null}
           more={<MoreMenu items={moreItems} />}
           // A phone shows the quote first; this jumps to the send card under it. Wider screens have the card beside it.
-          primary={linkCard && !accepted ? <a href="#next-step" className={buttonVariants({ className: 'min-h-[44px] lg:hidden' })}>Send {word.toLowerCase()}</a> : null}
+          primary={linkCard && !accepted ? <a href="#next-step" className={buttonVariants({ className: 'min-h-[48px] w-full sm:w-auto lg:hidden' })}>Send {word.toLowerCase()}</a> : null}
         />
 
         {accepted && (
@@ -696,7 +710,7 @@ export default function ProposalDetailPage() {
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:items-start lg:gap-6">
           {/* What the customer is shown */}
-          <div className="min-w-0 overflow-hidden rounded-2xl bg-white shadow-sm lg:col-span-2 lg:col-start-1 lg:row-start-1" data-testid="quote-preview">
+          <div className={`min-w-0 overflow-hidden rounded-2xl bg-white shadow-sm ${mainSpan} lg:col-start-1 lg:row-start-1`} data-testid="quote-preview">
             <div className="p-4 text-white sm:p-6" style={{ backgroundColor: proposal.accent_color || '#4f46e5' }}>
               <h2 className="text-xl font-bold sm:text-2xl">{proposal.title}</h2>
               <p className="text-white/80">Prepared for {proposal.customer_name}</p>
@@ -704,27 +718,27 @@ export default function ProposalDetailPage() {
             <div className="p-4 sm:p-6">
               <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="min-w-0 break-words">
-                  <h3 className="mb-1 text-sm font-medium text-gray-700 uppercase tracking-wider">Customer</h3>
+                  <h3 className="mb-1 text-sm font-medium text-gray-700">Customer</h3>
                   <p className="font-medium text-gray-900">{proposal.customer_name}</p>
                   <p className="text-gray-900">{proposal.customer_address}</p>
                   {proposal.customer_phone && <p className="text-gray-900"><PhoneLink value={proposal.customer_phone} /></p>}
                   {proposal.customer_email && <p className="text-gray-900"><EmailLink value={proposal.customer_email} /></p>}
                 </div>
                 <div className="sm:text-right">
-                  <h3 className="mb-1 text-sm font-medium text-gray-700 uppercase tracking-wider">Project Total</h3>
-                  <p className="text-3xl font-bold tabular-nums sm:text-4xl" style={{ color: proposal.accent_color || 'rgb(var(--p-hex-text-4f46e5, 79 70 229))' }}>
-                    ${quotedTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  <h3 className="mb-1 text-sm font-medium text-gray-700">Project Total</h3>
+                  <p className="text-3xl font-bold tabular-nums text-ink sm:text-4xl">
+                    {formatMoney(quotedTotal)}
                   </p>
                   {pricing.financing && (
                     <p className="mt-1 text-gray-900">
-                      or ${pricing.financing.monthly_payment.toFixed(2)}/mo for {pricing.financing.term_months} months
+                      or {formatMoney(pricing.financing.monthly_payment)}/mo for {pricing.financing.term_months} months
                     </p>
                   )}
                 </div>
               </div>
             {/* Property Image */}
             <div className="mb-8">
-              <h3 className="mb-3 text-sm font-medium text-gray-700 uppercase tracking-wider">Property Image</h3>
+              <h3 className="mb-3 text-sm font-medium text-gray-700">Property Image</h3>
               <div className="rounded-xl overflow-hidden border border-gray-200 shadow-sm relative group">
                 {proposal.cover_image_url ? (
                   <>
@@ -742,7 +756,7 @@ export default function ProposalDetailPage() {
                         }
                       }}
                     />
-                    <div className="absolute top-2 right-2 px-2 py-1 bg-green-600 text-white text-xs font-medium rounded">
+                    <div className="absolute top-2 right-2 px-2 py-1 bg-green-600 text-white text-sm font-medium rounded">
                       Custom Image
                     </div>
                   </>
@@ -756,7 +770,7 @@ export default function ProposalDetailPage() {
                         (e.target as HTMLImageElement).parentElement!.style.display = 'none'
                       }}
                     />
-                    <div className="absolute top-2 right-2 px-2 py-1 bg-gray-600 text-white text-xs font-medium rounded">
+                    <div className="absolute top-2 right-2 px-2 py-1 bg-gray-600 text-white text-sm font-medium rounded">
                       Auto (Satellite)
                     </div>
                   </>
@@ -773,7 +787,7 @@ export default function ProposalDetailPage() {
                 <Button variant="secondary" className="min-h-[44px]" onClick={() => setShowImageModal(true)}>{proposal.cover_image_url ? 'Change image' : 'Add image'}</Button>
                 {proposal.cover_image_url ? <Button variant="secondary" className="min-h-[44px]" onClick={handleRemoveImage} disabled={uploadingImage}>Remove image</Button> : null}
               </div>
-              <p className="text-xs text-gray-700 mt-2">
+              <p className="text-sm text-gray-700 mt-2">
                 This image will appear on the PDF proposal. Upload a photo of the property for a professional touch.
               </p>
             </div>
@@ -790,36 +804,36 @@ export default function ProposalDetailPage() {
               <div className="space-y-2">
                 <div className="flex justify-between text-gray-900">
                   <span>Subtotal</span>
-                  <span>${displayPricing.subtotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                  <span>{formatMoney(displayPricing.subtotal)}</span>
                 </div>
                 {displayPricing.discountAmount > 0 && (
-                  <div className="flex justify-between text-green-700">
+                  <div className="flex justify-between text-gray-900">
                     <span>Discount</span>
-                    <span>-${displayPricing.discountAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    <span>-{formatMoney(displayPricing.discountAmount)}</span>
                   </div>
                 )}
                 {/* A $0 row says nothing when the company has sales tax off, or the quote has no rate and no exemption. */}
                 {pricing.taxLines.filter((row) => row.amount !== 0 || (!company?.sales_tax_off && (Number(proposal.tax_rate) > 0 || proposal.tax_exempt === true))).map((row, i) => (
                   <div key={`${i}-${row.label}`} className="flex justify-between text-gray-900">
                     <span>{row.label}</span>
-                    <span>${row.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    <span>{formatMoney(row.amount)}</span>
                   </div>
                 ))}
                 <div className="flex justify-between text-xl font-bold text-gray-900 pt-2 border-t">
                   <span>Total Investment</span>
-                  <span>${quotedTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                  <span>{formatMoney(quotedTotal)}</span>
                 </div>
               </div>
             </div>
 
             {/* Financing */}
             {pricing.financing && (
-              <div className="mt-4 p-4 sm:p-6 bg-brand-50 rounded-xl border border-brand-100">
-                <h3 className="text-lg font-semibold text-brand-900 mb-2">Financing Available</h3>
-                <p className="text-brand-900">
-                  Estimated <span className="font-bold text-2xl">${pricing.financing.monthly_payment.toFixed(2)}</span>/month
+              <div className="mt-4 rounded-xl border border-gray-200 p-4 sm:p-6">
+                <h3 className="text-lg font-semibold text-gray-900 mb-2">Financing Available</h3>
+                <p className="text-gray-900">
+                  Estimated <span className="font-bold text-2xl">{formatMoney(pricing.financing.monthly_payment)}</span>/month
                 </p>
-                <p className="text-sm text-brand-900 mt-1">
+                <p className="text-sm text-gray-900 mt-1">
                   {formatSelectedFinancingTerms(pricing.financing)}
                 </p>
               </div>
@@ -828,12 +842,14 @@ export default function ProposalDetailPage() {
           </div>
 
           {/* What to do now */}
-          <div id="next-step" className="flex min-w-0 scroll-mt-4 flex-col gap-4 lg:col-start-3 lg:row-span-2 lg:row-start-1" data-testid="quote-next">
+          {/* Once accepted, the agreement is the job left: on a phone it comes before the quote. */}
+          {!declined && (
+          <div id="next-step" className={`flex min-w-0 scroll-mt-4 flex-col gap-4 lg:col-start-3 lg:row-span-2 lg:row-start-1 ${accepted ? 'max-lg:order-first' : ''}`} data-testid="quote-next">
             <div data-fix={`quote:${proposal.id}`} className="flex flex-col gap-4 [&>*]:!mt-0">
-              {!declined ? <PriceApprovalCard proposalId={proposal.id} /> : null}
+              <PriceApprovalCard proposalId={proposal.id} />
               {linkCard ? <QuoteLinkCard proposalId={proposal.id} /> : null}
             </div>
-            {!declined && (contractAction || markSent) ? (
+            {contractAction || markSent ? (
               <Card className="flex flex-col gap-2 p-4">
                 <h3 className="text-base font-semibold text-ink">Next step</h3>
                 {contractAction}
@@ -841,12 +857,13 @@ export default function ProposalDetailPage() {
               </Card>
             ) : null}
           </div>
+          )}
 
           {/* The working details */}
-          <div className="min-w-0 rounded-2xl bg-white p-4 shadow-sm empty:hidden sm:p-6 lg:col-span-2 lg:col-start-1 lg:row-start-2">
+          <div className={`min-w-0 rounded-2xl bg-white p-4 shadow-sm empty:hidden sm:p-6 ${mainSpan} lg:col-start-1 lg:row-start-2`}>
             {measurement && (
               <div className="mb-6" data-testid="roof-measurements">
-                <h3 className="mb-2 text-sm font-medium text-gray-700 uppercase tracking-wider">Roof Measurements</h3>
+                <h3 className="mb-2 text-sm font-medium text-gray-700">Roof Measurements</h3>
                 <div className="grid grid-cols-4 gap-2">
                   {[
                     { v: measurement.total_squares?.toFixed(1) || '-', l: 'Squares' },
@@ -860,7 +877,7 @@ export default function ProposalDetailPage() {
                   ].map((f) => (
                     <div key={f.l} className="min-w-0 rounded-ui border border-gray-200 p-2">
                       <div className="text-lg font-bold tabular-nums text-ink">{f.v}</div>
-                      <div className="text-xs text-gray-700">{f.l}</div>
+                      <div className="text-sm text-gray-700">{f.l}</div>
                     </div>
                   ))}
                 </div>
@@ -928,7 +945,7 @@ export default function ProposalDetailPage() {
                     Add
                   </button>
                 </div>
-                <p className="text-xs text-gray-700 mt-2">
+                <p className="text-sm text-gray-700 mt-2">
                   {roofingOr(orgProfile, 'These notes will appear in the "Inspection Findings" section of the PDF.', 'These notes appear on the PDF.')}
                 </p>
               </div>
@@ -954,24 +971,24 @@ export default function ProposalDetailPage() {
                   <table className="w-full">
                     <thead className="bg-gray-50">
                       <tr>
-                        <th className="px-2 py-3 sm:px-4 text-left text-xs font-medium text-gray-700 uppercase">Item</th>
-                        <th className="hidden px-2 py-3 sm:px-4 text-right text-xs font-medium text-gray-700 uppercase sm:table-cell">Qty</th>
-                        <th className="hidden px-2 py-3 sm:px-4 text-right text-xs font-medium text-gray-700 uppercase sm:table-cell">Unit Price</th>
-                        <th className="px-2 py-3 sm:px-4 text-right text-xs font-medium text-gray-700 uppercase">Total</th>
-                        {showVisibilityToggle ? <th className="px-2 py-3 sm:px-4 text-center text-xs font-medium text-gray-700 uppercase"><span className="sm:hidden">Show</span><span className="max-sm:hidden">Show to Customer</span></th> : null}
+                        <th className="px-2 py-3 sm:px-4 text-left text-sm font-medium text-gray-700">Item</th>
+                        <th className="hidden px-2 py-3 sm:px-4 text-right text-sm font-medium text-gray-700 uppercase sm:table-cell">Qty</th>
+                        <th className="hidden px-2 py-3 sm:px-4 text-right text-sm font-medium text-gray-700 uppercase sm:table-cell">Unit Price</th>
+                        <th className="px-2 py-3 sm:px-4 text-right text-sm font-medium text-gray-700">Total</th>
+                        {showVisibilityToggle ? <th className="px-2 py-3 sm:px-4 text-center text-sm font-medium text-gray-700"><span className="sm:hidden">Show</span><span className="max-sm:hidden">Show to Customer</span></th> : null}
                       </tr>
                     </thead>
                     <tbody className="divide-y">
                       {lineItems.map((item) => (
-                        <tr key={item.id} className={item.is_adder ? 'bg-green-50' : ''}>
+                        <tr key={item.id} >
                           <td className="px-2 py-3 sm:px-4">
                             <p className="font-medium text-gray-900">{item.name}</p>
                             <p className="text-sm text-gray-700">{item.category}</p>
-                            <p className="text-sm text-gray-700 sm:hidden">{item.quantity} {item.unit} × ${item.unit_price.toFixed(2)}</p>
+                            <p className="text-sm text-gray-700 sm:hidden">{formatQty(item.quantity)} {item.unit} × {formatMoney(item.unit_price)}</p>
                           </td>
-                          <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">{item.quantity} {item.unit}</td>
-                          <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">${item.unit_price.toFixed(2)}</td>
-                          <td className="px-2 py-3 sm:px-4 text-right font-medium text-gray-900">${item.line_total.toFixed(2)}</td>
+                          <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">{formatQty(item.quantity)} {item.unit}</td>
+                          <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">{formatMoney(item.unit_price)}</td>
+                          <td className="px-2 py-3 sm:px-4 text-right font-medium text-gray-900">{formatMoney(item.line_total)}</td>
                           {showVisibilityToggle ? <td className="px-2 py-3 sm:px-4 text-center">
                             <button
                               type="button"
@@ -996,7 +1013,7 @@ export default function ProposalDetailPage() {
                     </tbody>
                   </table>
                 </div>
-                {showVisibilityToggle ? <p className="text-xs text-gray-700 mt-2">
+                {showVisibilityToggle ? <p className="text-sm text-gray-700 mt-2">
                   {content?.linePrices === false
                     ? 'Items with "Show to Customer" enabled are listed on the customer-facing proposal without prices (a discount still shows its amount). '
                     : 'Items with "Show to Customer" enabled will be itemized on the customer-facing proposal. '}
@@ -1044,7 +1061,7 @@ export default function ProposalDetailPage() {
                 Binding customer signature is captured on the <strong className="font-medium text-gray-800">order form / contract</strong>, not on this proposal screen.
               </p>
               {(proposal.rep_signed_at || proposal.customer_signed_at) && (
-                <div className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-xs text-gray-600">
+                <div className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-600">
                   <p className="font-medium text-gray-800 mb-1">Legacy on-file signatures</p>
                   <p>
                     {proposal.rep_signed_at && (
@@ -1113,7 +1130,7 @@ export default function ProposalDetailPage() {
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
                         </svg>
                         <p className="text-brand-700 font-medium group-hover:text-brand-800">Pan & Zoom Satellite Image</p>
-                        <p className="text-xs text-gray-700 mt-1">Adjust the view to show the correct building</p>
+                        <p className="text-sm text-gray-700 mt-1">Adjust the view to show the correct building</p>
                       </button>
                     </div>
                   )}
@@ -1158,7 +1175,7 @@ export default function ProposalDetailPage() {
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                             </svg>
                             <p className="text-brand-700 font-medium">Click to upload</p>
-                            <p className="text-xs text-gray-700 mt-1">PNG, JPG, WEBP up to 5MB</p>
+                            <p className="text-sm text-gray-700 mt-1">PNG, JPG, WEBP up to 5MB</p>
                           </>
                         )}
                       </label>
@@ -1195,7 +1212,7 @@ export default function ProposalDetailPage() {
                         Save
                       </button>
                     </div>
-                    <p className="text-xs text-gray-700 mt-1">
+                    <p className="text-sm text-gray-700 mt-1">
                       Paste a direct link to an image (must be publicly accessible)
                     </p>
                   </div>

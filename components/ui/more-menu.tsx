@@ -6,7 +6,7 @@ import { buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { cn } from '@/lib/cn'
 
-export type MoreMenuItem = { key: string; label: string; href?: string; onSelect?: () => void; disabled?: boolean }
+export type MoreMenuItem = { key: string; label: string; href?: string; onSelect?: () => void; disabled?: boolean; /** Listed only on a phone (the wider screen shows it as a button). */ phoneOnly?: boolean }
 
 const PANEL_WIDTH = 224 // px, min-w-[14rem]
 const rowCls = 'flex min-h-[44px] w-full items-center px-3 text-left text-base font-medium text-ink hover:bg-inset disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed disabled:hover:bg-gray-200'
@@ -54,6 +54,7 @@ export function MoreMenu({ items, label = 'More', primary = false, phoneIcon, ic
     return () => { window.removeEventListener('scroll', scrolled, true); document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); document.removeEventListener('focusin', leave) }
   }, [open, phone, icon])
 
+  const listed = items.filter((it) => !it.phoneOnly || phone)
   if (items.length === 0) return null
 
   const pick = (it: MoreMenuItem) => {
@@ -61,7 +62,7 @@ export function MoreMenu({ items, label = 'More', primary = false, phoneIcon, ic
     // After the menu (or sheet) has closed, so a dialog the action opens is not fighting the sheet for focus.
     if (it.onSelect) window.setTimeout(it.onSelect, 0)
   }
-  const list = items.map((it) =>
+  const list = listed.map((it) =>
     it.href ? (
       <a key={it.key} href={it.href} className={rowCls} onClick={() => setOpen(false)}>{it.label}</a>
     ) : (

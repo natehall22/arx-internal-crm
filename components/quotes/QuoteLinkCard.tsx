@@ -137,6 +137,10 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
               {s.recurringCount && s.totalCents <= 0 ? 'Recurring service only' : `Total ${money(s.totalCents)}`}{s.optionalCount ? ` with the default choices (${s.optionalCount} optional ${s.optionalCount === 1 ? 'item' : 'items'})` : ''}
               {s.deposit.cents > 0 ? ` · deposit ${money(s.deposit.cents)}` : ' · no deposit'}
             </p>
+            {/* Folded: both are usually right already. It opens by itself when no one is picked for the sale. */}
+            <details className="rounded-ui border border-surface-line px-3" data-testid="quote-terms" {...(credit && !credit.closerUserId ? { open: true } : {})}>
+              <summary className="flex min-h-tap cursor-pointer items-center font-semibold">Deposit and sale credit{credit?.closerUserId ? ` · ${users.find((u) => u.id === credit.closerUserId)?.full_name ?? ''}` : ''}</summary>
+              <div className="flex flex-col gap-4 pb-3">
             <fieldset className="flex flex-col gap-2">
               <legend className="font-semibold">Deposit for this quote</legend>
               <select value={mode} onChange={(e) => setMode(e.target.value)} aria-label="Deposit for this quote" className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink">
@@ -171,6 +175,8 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
                 )}
               </fieldset>
             ) : null}
+              </div>
+            </details>
             <label className="flex flex-col gap-1">
               <span className="font-semibold">Send to</span>
               <input type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink" />
