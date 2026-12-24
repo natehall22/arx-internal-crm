@@ -180,7 +180,7 @@ describe('the builder save: the amount is frozen on the quote', () => {
     const res = await call('PUT', { proposal_id: 'p9', proposal: proposal('sent'), lineItems: [sod2] })
     expect(res.status).toBe(200)
     expect(auto(db)).toMatchObject({ unit_price: 100, list_price: 75, price_reason: 'far site' })
-    expect(db.tables.proposals[0]).toMatchObject({ status: 'sent' })
+    expect(db.tables.proposals[0]).toMatchObject({ status: 'draft', sent_at: null }) // saving never sends
     expect(db.tables.proposals[0].small_order_rules).toMatchObject({ sod: { override: { price: 100 } } })
     const db2 = createFakeDb(seed({ lock: true, ...stored() }))
     mockDb.current = db2.client
@@ -194,7 +194,7 @@ describe('the builder save: the amount is frozen on the quote', () => {
     const db = createFakeDb(seed({ lock: true, ...cut }))
     mockDb.current = db.client
     const res = await call('PUT', { proposal_id: 'p9', proposal: proposal('sent'), lineItems: [sod2] })
-    expect((await res.json()).priceApproval).toMatchObject({ state: 'needed', notSent: true })
+    expect((await res.json()).priceApproval).toMatchObject({ state: 'needed' })
     expect(db.tables.proposals[0].status).toBe('draft')
   })
 })

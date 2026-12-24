@@ -12,7 +12,7 @@ import { readTimeTrackingSettings } from '@/lib/time-tracking'
 import { parseLeftoverNote } from '@/lib/lot-po-billing'
 import { LotPoRequiredError, loadLotContext, lotPoRefusalFor, type LotContext } from '@/lib/lot-jobs'
 import { loadCustomerCatalog, type CatalogItem } from '@/lib/one-off-invoice'
-import { lineNameWithOption, resolveLinePrice, unitAllowsFraction } from '@/lib/price-list'
+import { lineNameWithOption, resolveLinePrice } from '@/lib/price-list'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -154,7 +154,7 @@ export async function addLotWorkLine(admin: SupabaseClient, orgId: string, userI
   if (!lot || !lot.customerId) return { ok: false, status: 404, error: 'That is not a lot job' }
   const item = (await loadCustomerCatalog(admin, orgId, lot.customerId, { propertyId: lot.propertyId })).find((i) => i.id === input.itemId)
   if (!item) return { ok: false, status: 404, error: 'That item is not on this builder’s price list' }
-  const q = checkLotQty(input.qty, item.unit)
+  const q = checkLotQty(input.qty)
   if (!q.ok) return { ok: false, status: 400, error: q.error }
   const listed = resolveLinePrice({ item: ruleOf(item), optionKey: input.optionKey, qty: q.qty })
   if (!listed.ok) return { ok: false, status: 400, error: listed.error === 'choose_option' ? `Pick a size for ${item.name}` : `That size is not offered for ${item.name}` }
@@ -205,7 +205,7 @@ export async function updateLotWorkLine(admin: SupabaseClient, orgId: string, us
   if (isAuto && (patch.qty !== undefined || patch.lineDate !== undefined)) return { ok: false, status: 409, error: 'This is an automatic charge. It follows the quantity of the item it belongs to. You can change its amount.' }
   const set: Record<string, unknown> = { updated_at: new Date().toISOString() }
   if (patch.qty !== undefined) {
-    const q = checkLotQty(patch.qty, row.unit)
+    const q = checkLotQty(patch.qty)
     if (!q.ok) return { ok: false, status: 400, error: q.error }
     set.qty = q.qty
   }
@@ -400,7 +400,7 @@ export async function invoiceLotWork(admin: SupabaseClient, orgId: string, userI
   for (const r of rows) {
     const want = pick?.qty[r.id]
     if (want === undefined) continue
-    const q = checkLotQty(want, r.unit)
+    const q = checkLotQty(want)
     if (!q.ok) return { ok: false, status: 400, error: `${r.description}: ${q.error}` }
     // Less than recorded is fine (the builder pays for less); more than is left on the line is not.
     if (q.qty > Number(r.qty)) return { ok: false, status: 400, error: `${r.description}: you can bill at most ${Number(r.qty)} (what is on this lot). Add more work first if more was used.` }
@@ -488,10 +488,10 @@ export async function loadCrewLotItems(admin: SupabaseClient, orgId: string, cre
         const catalog = await loadCustomerCatalog(admin, orgId, lot.customerId, { propertyId: lot.propertyId })
         out[jobId] = {
           // Names, units and size labels only. Prices, breaks and small-order amounts are dropped HERE, on the server.
-          catalog: catalog.map((i) => ({ id: i.id, name: i.name, unit: i.unit, fraction: unitAllowsFraction(i.unit), options: i.options.map((o) => ({ key: o.key, label: o.label })) })),
+          catalog: catalog.map((i) => ({ id: i.id, name: i.name, unit: i.unit, options: i.options.map((o) => ({ key: o.key, label: o.label })) })),
           mine: mine
             .filter((l) => l.job_id === jobId)
-            .map((l) => ({ id: l.id, description: l.description, unit: l.unit, qty: Number(l.qty), note: l.note, fraction: unitAllowsFraction(l.unit), canChange: crewMayChangeLine({ crewSubId: l.crew_sub_id, invoiceId: l.invoice_id, lineDate: l.line_date }, crew) })),
+            .map((l) => ({ id: l.id, description: l.description, unit: l.unit, qty: Number(l.qty), note: l.note, canChange: crewMayChangeLine({ crewSubId: l.crew_sub_id, invoiceId: l.invoice_id, lineDate: l.line_date }, crew) })),
         }
       } catch (e) {
         console.error('[lot-work] crew items not loaded', jobId, e)

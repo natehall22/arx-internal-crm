@@ -43,3 +43,15 @@ export function keepLinesWhenRoofingTypeChanges<T extends { name: string; is_add
     return !name.includes('roofing') && !name.includes('installation')
   })
 }
+
+/**
+ * True when a saved quote holds none of the squares every roof quote made in the builder saves, and no per-square base line:
+ * how "No roof on this quote" (gutters, siding only) is read back. Nothing extra is stored for it.
+ */
+export function quoteSavedWithoutRoof(
+  proposal: { measured_squares?: unknown; sold_squares?: unknown; recommended_order_squares?: unknown },
+  lines: ReadonlyArray<{ unit?: unknown; is_adder?: unknown }>
+): boolean {
+  const none = (v: unknown) => !(Number(v) > 0)
+  return none(proposal.measured_squares) && none(proposal.sold_squares) && none(proposal.recommended_order_squares) && !lines.some((l) => !l.is_adder && isPerSquareUnit(String(l.unit ?? '')))
+}

@@ -625,7 +625,7 @@ async function sales(ctx: RoleCtx, card: DashboardCard, goal: number | null, mea
     const [r, target] = await Promise.all([ctx.runWeek({ dataset: 'sales', mode: 'summary', groupBy: null, metric: { kind: 'count' }, date: { preset: '7d' }, filters: [], sortDesc: true }), resolveWeeklySalesGoal(ctx.admin, ctx.orgId, ctx.profile)])
     return { ...tile(card, target, r.summary?.value ?? 0, target ? {} : { sub: 'No weekly sales goal is set for you yet (Dashboard settings).' }) }
   }
-  // quotesSent: counted from the day each quote was sent (proposals.sent_at, stamped when it is first saved as sent)
+  // quotesSent: counted from the day each quote was sent (proposals.sent_at, stamped when it is emailed or marked sent)
   let q = orgDb(ctx.admin, ctx.orgId).from('proposals').select('id, total').gte('sent_at', win.fromIso).lte('sent_at', win.toIso).limit(1000)
   if (!owner) q = q.eq('created_by', viewer.userId)
   const { data, error } = await q

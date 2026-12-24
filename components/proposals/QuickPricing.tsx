@@ -5,8 +5,8 @@ import { ChevronDown } from 'lucide-react'
 
 import { Card } from '@/components/ui/card'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
-import { formatCents } from '@/lib/format'
-import { perUnitPhrase, readPriceOptions, unitAllowsFraction } from '@/lib/price-list'
+import { formatCents, formatItemPrice } from '@/lib/format'
+import { perUnitPhrase, readPriceOptions, typedQuantity } from '@/lib/price-list'
 import { itemUnitCostCents, type CostedItem, type MarginLine } from '@/lib/quote-margin'
 import { LOOK_CLASS, type UiTone } from '@/lib/company-look'
 
@@ -177,7 +177,7 @@ export default function QuickPricing({
                       return (
                         <div key={i.id} className="grid grid-cols-2 items-center gap-2 py-2 sm:grid-cols-[1fr_7rem_10rem_7rem]" data-testid="calc-row">
                           <span className="col-span-2 text-base font-medium sm:col-span-1">{i.name}{i.unit ? <span className="text-sm font-normal"> · {perUnitPhrase(i.unit)}</span> : null}</span>
-                          <span className="text-base sm:text-right"><span className="sm:hidden">Bill each </span>{formatCents(Math.round(i.unit_price * 100))}</span>
+                          <span className="text-base sm:text-right"><span className="sm:hidden">Bill each </span>{i.unit === 'percent' ? formatItemPrice(i.unit_price, i.unit) : formatCents(Math.round(i.unit_price * 100))}</span>
                           <span className={`text-base sm:text-right${staffOpen ? ' max-sm:col-span-2' : ' max-sm:hidden'}`} data-testid="calc-row-cost">{showCosts ? <><span className="sm:hidden">Our cost </span>{cost === null ? <span className="text-[#2c2c2a]">No cost set{canEditPricebook ? <> <a href="/admin/proposals" className="block text-sm font-semibold text-brand-700 underline max-sm:inline-block whitespace-nowrap" data-testid="set-cost-link">Set in price book</a></> : null}</span> : formatCents(cost)}</> : null}</span>
                           <span className="col-span-2 sm:col-span-1 sm:text-right">
                             {needsBox || multi ? (
@@ -200,8 +200,8 @@ export default function QuickPricing({
                                   const n = Number(v)
                                   // Live: every valid quantity updates the line (and every total) at once.
                                   if (v.trim() !== '' && Number.isFinite(n) && n > 0) {
-                                    const qty = unitAllowsFraction(i.unit) ? n : Math.round(n)
-                                    if (qty > 0 && qty !== q) onSetQty(i, qty)
+                                    const qty = typedQuantity(n)
+                                    if (qty !== q) onSetQty(i, qty)
                                   }
                                 }}
                                 onBlur={(e) => {

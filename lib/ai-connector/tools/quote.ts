@@ -23,7 +23,7 @@ import { roundMoney } from '@/lib/money'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { loadOrgProfile, roofingOr } from '@/lib/org-profile'
 import { canEditCustomerRecordsFromPermissionNames } from '@/lib/permissions'
-import { itemsForList, lineNameWithOption, readPriceOptions, readQuantityBreaks, resolveLinePrice, unitAllowsFraction } from '@/lib/price-list'
+import { itemsForList, lineNameWithOption, readPriceOptions, readQuantityBreaks, resolveLinePrice } from '@/lib/price-list'
 import { PriceBookReadError, resolveQuotePriceList } from '@/lib/price-list-server'
 import { isPercentageLineItem } from '@/lib/proposal-pricing-visibility'
 import { builderItemVisible, builderRefused } from '@/lib/proposals/builder-access'
@@ -159,7 +159,6 @@ async function quoteGate(ctx: ToolContext, a: Args, opts: { plan: boolean } = { 
       const item = pickItem(offered, l)
       if (isPercentageLineItem({ price_type: item.price_type ?? null, unit: item.unit ?? null })) throw bad(`${item.name} is a percentage item. Add it in the quote builder.`, 'percent_item')
       const unit = String(item.unit ?? 'each')
-      if (!(unit.toLowerCase() === 'per_sqft' || unitAllowsFraction(unit)) && !Number.isInteger(l.qty)) throw bad(`${item.name} is counted in whole ${unit}: use a whole number.`, 'whole_qty')
       const options = readPriceOptions(item.price_options)
       let optionKey: string | null = null
       if (options.length > 0) {

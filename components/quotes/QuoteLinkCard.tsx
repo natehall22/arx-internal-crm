@@ -30,11 +30,14 @@ const money = (c: number) => (c / 100).toLocaleString(undefined, { style: 'curre
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 
+/** The one tap that says the customer has the quote, on paper, on a screen or by text. The status it sets is still "Sent". */
+export const MARK_SENT_LABEL = 'Mark as presented or sent'
+
 /**
  * Staff side of quote approval, on the proposal page (switch `quoteApproval`): send the customer's link, copy it, stop it,
  * set this quote's own deposit, and see the approval. Route /api/proposals/[id]/quote-link; rules lib/quotes/*.
  */
-export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
+export default function QuoteLinkCard({ proposalId, onSent, onMarkSent, marking = false }: { proposalId: string; /** The quote was emailed: the page reloads its status. */ onSent?: () => void; /** The page's own "Mark as presented or sent". */ onMarkSent?: () => void; marking?: boolean }) {
   const [s, setS] = useState<Status | null>(null)
   const [busy, setBusy] = useState(false)
   const [email, setEmail] = useState('')
@@ -85,12 +88,14 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
     }
     setBusy(true)
     const res = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
-    const d = res ? ((await res.json().catch(() => ({}))) as Status & { url?: string; emailed?: boolean; error?: string }) : null
+    const d = res ? ((await res.json().catch(() => ({}))) as Status & { url?: string; emailed?: { ok: boolean } | null; error?: string }) : null
     setBusy(false)
     if (!res?.ok || !d) return toast.error(d?.error || 'Something went wrong')
     if (d.url) setUrl(d.url)
     apply(d)
-    if (ok) toast.success(body.action === 'send' && d.emailed === false ? 'Link made, but the email did not send. Copy the link instead.' : ok)
+    if (body.action === 'send' && !d.emailed?.ok) return toast.error('Link made, but the email did not send. Copy the link and text it instead.')
+    if (ok) toast.success(ok)
+    if (body.action === 'send') onSent?.()
   }
 
   async function copy() {
@@ -190,9 +195,9 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
               <span className="font-semibold">Send to</span>
               <input type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink" />
             </label>
-            <div className="flex flex-wrap gap-3">
-              <Button className="min-h-tap" loading={busy} disabled={s.problems.length > 0 || !email.trim()} onClick={() => void act({ action: 'send', email: email.trim() }, 'Quote sent')}>Email quote link</Button>
-              <Button className="min-h-tap" variant="secondary" loading={busy} disabled={s.problems.length > 0} onClick={() => void act({ action: 'link' }, 'Link ready')}>Get link to text</Button>
+            <div className="grid grid-cols-2 gap-2">
+              <Button className="min-h-tap whitespace-nowrap px-2 text-sm" loading={busy} disabled={s.problems.length > 0 || !email.trim()} onClick={() => void act({ action: 'send', email: email.trim() }, 'Quote sent')}>Email quote link</Button>
+              <Button className="min-h-tap whitespace-nowrap px-2 text-sm" variant="secondary" loading={busy} disabled={s.problems.length > 0} onClick={() => void act({ action: 'link' }, 'Link ready. Not sent yet.')}>Get link to text</Button>
             </div>
             {url ? (
               <div className="flex flex-col gap-2">
@@ -200,11 +205,17 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
                 <Button className="min-h-tap self-start" variant="secondary" onClick={() => void copy()}>Copy link</Button>
               </div>
             ) : null}
+            {s.status === 'draft' && s.link?.active && onMarkSent ? (
+              <div className="flex flex-col gap-2 rounded-ui border border-surface-line p-3" data-testid="link-not-sent">
+                <p>Copying the link sends nothing. After you text it, tap {MARK_SENT_LABEL}.</p>
+                <Button className="min-h-tap self-start" loading={marking} onClick={onMarkSent}>{MARK_SENT_LABEL}</Button>
+              </div>
+            ) : null}
             {s.link ? (
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
               <p>
                 {s.link.revoked ? 'Link stopped' : s.link.active ? `Works until ${day(s.link.expiresAt)}` : 'Link expired'}
-                {s.link.firstOpenedAt ? ` · Opened ${day(s.link.lastOpenedAt ?? s.link.firstOpenedAt)}` : <> · <span className="whitespace-nowrap">Not opened yet</span></>}
+                <span className="block">{s.link.firstOpenedAt ? `Opened ${day(s.link.lastOpenedAt ?? s.link.firstOpenedAt)}` : 'Not opened yet'}</span>
                 {/* Only when it went somewhere other than what the Send to box holds. */}
                 {s.link.sentTo && s.link.sentTo !== email.trim() ? <span className="block break-all">Sent to {s.link.sentTo}</span> : null}
               </p>

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { lotLinesOverlay, overlayItems } from '@/lib/crew-offline'
 import { MAX_CREW_LINE_QTY, type CrewLotItems } from '@/lib/lot-work'
-import { lineNameWithOption, unitLabel } from '@/lib/price-list'
+import { lineNameWithOption, stepDown, typedQuantity, unitLabel, unitStep } from '@/lib/price-list'
 import { useTimeClockQueue } from '@/lib/time-clock-queue'
 
 const input = 'min-h-[52px] w-full rounded-lg border-2 border-[#2c2c2a] bg-white px-3 text-lg text-[#2c2c2a]'
@@ -48,7 +48,7 @@ export default function LotAddItems({ token, stopId, items, renderedAt = '', vie
   const q = search.trim().toLowerCase()
   const shown = q ? items.catalog.filter((i) => i.name.toLowerCase().includes(q)) : items.catalog
   const qtyNum = Number(qty)
-  const qtyOk = Number.isFinite(qtyNum) && qtyNum > 0 && qtyNum <= MAX_CREW_LINE_QTY && (item?.fraction || Number.isInteger(qtyNum))
+  const qtyOk = Number.isFinite(qtyNum) && qtyNum > 0 && qtyNum <= MAX_CREW_LINE_QTY
 
   /** `keepKey`: after an add the key stays until the next item is picked, so a second tap of the same Add is the same tap (one line). */
   function reset(keepKey = false) {
@@ -66,7 +66,7 @@ export default function LotAddItems({ token, stopId, items, renderedAt = '', vie
     if (!item || !qtyOk) return
     const opt = item.options.find((o) => o.key === optionKey)
     const key = attemptKey.current
-    enqueue(url, { tapId: key, id: stopId, itemId: item.id, optionKey: optionKey || undefined, qty: round2(qtyNum), note: note.trim() || undefined, clientKey: key, at: new Date().toISOString() }, undefined, { label: lineNameWithOption(item.name, opt?.label ?? null) })
+    enqueue(url, { tapId: key, id: stopId, itemId: item.id, optionKey: optionKey || undefined, qty: typedQuantity(qtyNum), note: note.trim() || undefined, clientKey: key, at: new Date().toISOString() }, undefined, { label: lineNameWithOption(item.name, opt?.label ?? null) })
     reset(true)
     setMsg('Added. The office will see it.')
   }
@@ -81,7 +81,11 @@ export default function LotAddItems({ token, stopId, items, renderedAt = '', vie
     enqueue(url, { id: stopId, lineId: l.id, at: new Date().toISOString() }, undefined, { method: 'DELETE', label: `${l.description} removed` })
   }
 
-  const step = (by: number) => setQty(String(Math.min(MAX_CREW_LINE_QTY, Math.max(item?.fraction ? 0.5 : 1, round2((Number.isFinite(qtyNum) ? qtyNum : 0) + by)))))
+  /** + and − move as on the office's quote (half an acre, one pallet). */
+  const step = (up: boolean) => {
+    const at = Number.isFinite(qtyNum) ? qtyNum : 0
+    setQty(String(up ? Math.min(MAX_CREW_LINE_QTY, round2(at + unitStep(item?.unit))) : stepDown(item?.unit, at)))
+  }
 
   return (
     <div className="crew-panel mt-3 rounded-ui bg-[#f1efe8] px-3 py-1 text-[#2c2c2a]" data-testid="lot-add-items">
@@ -143,15 +147,15 @@ export default function LotAddItems({ token, stopId, items, renderedAt = '', vie
               ) : null}
               <p className="text-base font-semibold">How many?</p>
               <div className="grid grid-cols-[1fr_2fr_1fr] gap-2">
-                <button type="button" className={outline} aria-label="Less" onClick={() => step(-1)}>
+                <button type="button" className={outline} aria-label="Less" onClick={() => step(false)}>
                   −
                 </button>
-                <input className={`${input} text-center`} autoComplete="off" inputMode={item.fraction ? 'decimal' : 'numeric'} value={qty} onChange={(e) => setQty(e.target.value)} aria-label="Quantity" />
-                <button type="button" className={outline} aria-label="More" onClick={() => step(1)}>
+                <input className={`${input} text-center`} autoComplete="off" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} aria-label="Quantity" />
+                <button type="button" className={outline} aria-label="More" onClick={() => step(true)}>
                   +
                 </button>
               </div>
-              <p className="text-base">{`${item.fraction ? 'Part amounts are fine (1.5).' : 'Whole numbers.'} Up to ${MAX_CREW_LINE_QTY}.`}</p>
+              <p className="text-base">{`Part amounts are fine (1.5). Up to ${MAX_CREW_LINE_QTY}.`}</p>
               <label className="block text-base font-semibold">
                 Note (optional)
                 <input className={`${input} mt-1`} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="why this house needed more" />

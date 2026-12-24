@@ -76,6 +76,9 @@ function normalizeText(value?: string | null) {
   return (value || '').trim().toLowerCase().replace(/\s+/g, ' ')
 }
 
+/** What the rep is told when "Mark as presented or sent" finds the quote already moved on. */
+const ALREADY_MOVED: Record<string, string> = { accepted: 'Already approved', declined: 'Already declined', viewed: 'Already sent, and the customer opened it', sent: 'Already marked as sent', expired: 'This quote has expired' }
+
 const PRIVILEGED_FINANCING_ROLES = ['admin', 'operations', 'owner']
 
 function stripFinancingSensitiveFields<T extends Record<string, unknown>>(
@@ -176,15 +179,19 @@ export async function GET(
       measurement = measurementData
     }
 
-    const { data: signedSaleAgreement } = await adminClient
+    // This quote's own sale agreements: a signed one, else one still out for signature (voided ones are not read).
+    const { data: saleAgreements } = await adminClient
       .from('order_form_contracts')
-      .select('id')
+      .select('id, status, pdf_url')
       .eq('org_id', profile.org_id)
       .eq('proposal_id', params.id)
       .in('agreement_type', SALE_AGREEMENT_TYPES)
-      .eq('status', 'completed')
-      .limit(1)
-      .maybeSingle()
+      .in('status', ['completed', 'pending_customer'])
+      .order('created_at', { ascending: false })
+      .limit(20)
+    const agreements = (saleAgreements ?? []) as Array<{ status: string; pdf_url: string | null }>
+    const signedSaleAgreement = agreements.find((a) => a.status === 'completed')
+    const waitingAgreement = signedSaleAgreement ? null : agreements.find((a) => a.status === 'pending_customer')
 
     const companyBrand = company ? resolveOrgBrand(company) : null
     const orgProfile = resolveOrgProfile(company?.settings)
@@ -213,6 +220,7 @@ export async function GET(
       // The words on the PDF's cover / process / why-us pages, resolved once here (lib/proposal-content.ts) so the snapshot holds what was shown.
       content: resolveProposalContent(company, orgProfile, { approvalAuthorizes }),
       has_completed_installation_contract: Boolean(signedSaleAgreement),
+      agreement: signedSaleAgreement ? { state: 'signed', pdfUrl: signedSaleAgreement.pdf_url } : waitingAgreement ? { state: 'waiting', pdfUrl: null } : null,
       role: profile.role,
       current_user_id: user.id,
     })
@@ -265,7 +273,7 @@ export async function PATCH(
 
     // Whitelist updateable fields to prevent mass-assignment
     const ALLOWED_FIELDS = new Set([
-      'status', 'sent_at', 'accepted_at', 'declined_at', 'declined_reason',
+      'status', 'accepted_at', 'declined_at', 'declined_reason',
       'inspection_notes', 'pdf_generated_at', 'cover_image_url',
       'customer_name', 'customer_email', 'customer_phone', 'customer_address',
       // Money fields (total/subtotal/tax_rate) are NOT patchable: only the builder save (POST/PUT
@@ -285,6 +293,27 @@ export async function PATCH(
       return NextResponse.json({ error: 'No valid fields to update' }, { status: 400 })
     }
 
+    // Get current proposal state before update
+    const { data: currentProposal } = await adminClient
+      .from('proposals')
+      .select('status, sent_at, opportunity_id, customer_name, customer_email, customer_phone, customer_address, total, created_by')
+      .eq('id', params.id)
+      .eq('org_id', profile.org_id)
+      .single()
+
+    if (!currentProposal) {
+      return NextResponse.json({ error: 'Proposal not found' }, { status: 404 })
+    }
+    /** "Mark as presented or sent" only ever moves a draft. Anything else (approved while this page was open, already sent) is left alone: the page gets the quote as it is now and says so. */
+    const markingSent = body.status === 'sent'
+    const alreadyMoved = async () => {
+      const { data: now } = await adminClient.from('proposals').select('*').eq('id', params.id).eq('org_id', profile.org_id).maybeSingle()
+      if (!now) return NextResponse.json({ error: 'Proposal not found' }, { status: 404 })
+      const row = now as Record<string, unknown>
+      return NextResponse.json({ proposal: stripFinancingSensitiveFields(row, profile.role), already: ALREADY_MOVED[String(row.status)] ?? 'This quote just changed. Nothing was marked.' })
+    }
+    if (markingSent && currentProposal.status !== 'draft') return alreadyMoved()
+
     const { data: signedSaleAgreement } = await adminClient
       .from('order_form_contracts')
       .select('id, quote_approval_id')
@@ -302,34 +331,21 @@ export async function PATCH(
       )
     }
 
-    // Get current proposal state before update
-    const { data: currentProposal } = await adminClient
-      .from('proposals')
-      .select('status, opportunity_id, customer_name, customer_email, customer_phone, customer_address, total, created_by')
-      .eq('id', params.id)
-      .eq('org_id', profile.org_id)
-      .single()
-
-    if (!currentProposal) {
-      return NextResponse.json({ error: 'Proposal not found' }, { status: 404 })
-    }
     const proposalSnapshot = currentProposal
     // Price lock: marking a quote sent (the stamp the follow-up queues read) is refused while it needs an owner's OK.
-    if (currentProposal.status !== 'sent' && (body.status === 'sent' || (body.status === undefined && body.sent_at != null))) {
+    if (markingSent) {
       const priceHold = await quotePriceBlock(adminClient, profile.org_id, params.id)
       if (priceHold) return NextResponse.json({ error: priceHold.error, code: priceHold.status === 503 ? 'price_check_unknown' : 'price_approval_needed' }, { status: priceHold.status })
+      // The server's own stamp, once: a quote that was ever sent keeps its first date.
+      if (!currentProposal.sent_at) body.sent_at = new Date().toISOString()
     }
 
-    // Update proposal
-    const { data: proposal, error: updateError } = await adminClient
-      .from('proposals')
-      .update(body)
-      .eq('id', params.id)
-      .eq('org_id', profile.org_id)
-      .select()
-      .single()
+    // Update proposal. Marking sent is one conditional write: an approval that lands after the read above still wins.
+    const update = adminClient.from('proposals').update(body).eq('id', params.id).eq('org_id', profile.org_id)
+    const { data: proposal, error: updateError } = await (markingSent ? update.eq('status', 'draft') : update).select().maybeSingle()
 
-    if (updateError) {
+    if (markingSent && !updateError && !proposal) return alreadyMoved()
+    if (updateError || !proposal) {
       console.error('Proposal update error:', updateError)
       return NextResponse.json({ error: 'Failed to update proposal' }, { status: 500 })
     }

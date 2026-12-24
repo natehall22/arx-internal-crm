@@ -159,7 +159,7 @@ describe('price lock on the builder save', () => {
     const res = await PUT(new NextRequest('http://localhost/api/proposals/builder', { method: 'PUT', headers: { cookie: `sb-proj-auth-token=${encodeURIComponent(JSON.stringify({ access_token: 't' }))}`, 'content-type': 'application/json' }, body: JSON.stringify({ proposal_id: 'p9', proposal: prop('sent'), lineItems: [soddy(150, { price_reason: 'match competitor' })] }) }))
     expect(res.status).toBe(200)
     const body = await res.json()
-    expect(body.priceApproval).toMatchObject({ state: 'needed', notSent: true })
+    expect(body.priceApproval).toMatchObject({ state: 'needed' })
     expect(body.proposal).toMatchObject({ status: 'draft', sent_at: null })
     expect(db.tables.proposals[0]).toMatchObject({ status: 'draft', sent_at: null, price_approval: 'needed' })
     expect(db.tables.proposal_line_items).toHaveLength(1)
@@ -201,14 +201,29 @@ describe('price lock: the decision is made from the stored rows, before anything
     const statusWrites = db.writes.filter((w) => w.table === 'proposals' && w.op === 'update').map((w) => w.rows[0]?.status)
     expect(statusWrites).not.toContain('sent')
   })
-  it('a quote inside the limit is marked sent only after the check, with its date stamped', async () => {
+  it('a quote inside the limit is saved but never sent by the save, even when the browser asks', async () => {
     const db = createFakeDb(base('sales_rep', { proposal_line_items: [{ org_id: O, proposal_id: 'p9', name: 'Sod pallet', quantity: 10, unit: 'pallet', unit_price: 190, line_total: 1900, pricebook_item_id: 'sod', list_price: 195, price_reason: 'x', sort_order: 0 }] }))
     mockDb.current = db.client
     const res = await put({ proposal_id: 'p9', proposal: prop('sent'), lineItems: [soddy(190, { price_reason: 'repeat customer' })] })
     expect(res.status).toBe(200)
-    expect(db.tables.proposals[0]).toMatchObject({ status: 'sent', price_approval: null })
-    expect(db.tables.proposals[0].sent_at).toEqual(expect.any(String))
-    expect((await res.json()).proposal).toMatchObject({ status: 'sent' })
+    expect(db.tables.proposals[0]).toMatchObject({ status: 'draft', sent_at: null, price_approval: null })
+    expect((await res.json()).proposal).toMatchObject({ status: 'draft' })
+  })
+  it.each([
+    ['sent', '2026-11-01T10:00:00.000Z', 'draft'],
+    ['viewed', '2026-11-01T10:00:00.000Z', 'sent'],
+    ['sent', null, 'sent'], // an older quote with no date: the save does not invent one
+  ])('an already %s quote (sent_at %s) saved as %s keeps its status and its date', async (status, sent_at, asked) => {
+    const db = createFakeDb({ ...base('sales_rep'), orgs: [{ id: O, settings: {} }], proposals: [{ id: 'p9', org_id: O, status, sent_at, created_by: 'u1' }] })
+    mockDb.current = db.client
+    expect((await put({ proposal_id: 'p9', proposal: prop(asked), lineItems: [soddy(195)] })).status).toBe(200)
+    expect(db.tables.proposals[0]).toMatchObject({ status, sent_at })
+  })
+  it('lock off: saving a draft as "sent" leaves it a draft with no date', async () => {
+    const db = createFakeDb({ ...base('sales_rep'), orgs: [{ id: O, settings: {} }] })
+    mockDb.current = db.client
+    await put({ proposal_id: 'p9', proposal: prop('sent'), lineItems: [soddy(195)] })
+    expect(db.tables.proposals[0]).toMatchObject({ status: 'draft', sent_at: null })
   })
   it('H2: a browser list_price and a made-up auto_kind are never trusted; a line the price book does not know counts as typed', async () => {
     const db = createFakeDb(base('sales_rep'))

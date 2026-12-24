@@ -130,10 +130,10 @@ describe('only the customer\'s price list, only what the builder allows', () => 
     const p = await draftQuote.write.prepare(ctx, draftQuote.schema.parse({ deal_id: DEAL, lines: [{ item_id: SHINGLES, qty: 1 }] }))
     expect(val(p, 'Price list')).toBe('Builders')
   })
-  it('an item with sizes needs a size; whole-unit items need whole numbers; unknown keys are refused by the schema', async () => {
+  it('an item with sizes needs a size; part amounts are kept for any unit; unknown keys are refused by the schema', async () => {
     const { ctx } = world()
     expect((await fail(draftQuote.write.prepare(ctx, draftQuote.schema.parse({ deal_id: DEAL, lines: [{ item_id: GUTTER, qty: 1 }] }))))?.message).toMatch(/comes in sizes/)
-    expect((await fail(draftQuote.write.prepare(ctx, draftQuote.schema.parse({ deal_id: DEAL, lines: [{ item_id: SHINGLES, qty: 1.5 }] }))))?.message).toMatch(/whole/)
+    expect(JSON.stringify(await draftQuote.write.prepare(ctx, draftQuote.schema.parse({ deal_id: DEAL, lines: [{ item_id: SHINGLES, qty: 1.5 }] })))).toContain('1.5')
     expect(() => draftQuote.schema.parse({ deal_id: DEAL, lines: [{ item_id: SHINGLES, qty: 1, unit_price: 1 }] })).toThrow()
     expect(() => draftQuote.schema.parse({ deal_id: DEAL, status: 'sent', lines: [{ item_id: SHINGLES, qty: 1 }] })).toThrow()
   })

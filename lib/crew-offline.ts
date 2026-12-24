@@ -165,14 +165,14 @@ export function applyJobChecklistOverlay<C extends { label: string; done: boolea
 // Lot items (the "+ Add item" list on a lot stop)
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type LotLine = { id: string; description: string; unit: string | null; qty: number; note: string | null; fraction: boolean; canChange: boolean; waiting?: boolean }
+export type LotLine = { id: string; description: string; unit: string | null; qty: number; note: string | null; canChange: boolean; waiting?: boolean }
 
 /**
  * This crew's lines on one lot stop with the waiting / just-sent taps on top: an add still on the phone shows as a waiting
  * line (no change buttons until it has a server id); a sent add whose line isn't in the server's list yet appears with its id;
  * a change / remove applies to its line. Adds are matched by the server id, so a reload never shows a line twice.
  */
-export function lotLinesOverlay(lines: readonly LotLine[], items: readonly OutboxItem[], stopId: string, catalog: ReadonlyArray<{ id: string; unit: string | null; fraction: boolean }>): LotLine[] {
+export function lotLinesOverlay(lines: readonly LotLine[], items: readonly OutboxItem[], stopId: string, catalog: ReadonlyArray<{ id: string; unit: string | null }>): LotLine[] {
   let out = [...lines]
   for (const t of items) {
     if (!t.endpoint.endsWith('/lot-items') || t.body?.id !== stopId) continue
@@ -182,7 +182,7 @@ export function lotLinesOverlay(lines: readonly LotLine[], items: readonly Outbo
       const id = typeof t.result?.id === 'string' ? (t.result.id as string) : null
       if (id && out.some((l) => l.id === id)) continue
       const item = catalog.find((c) => c.id === b.itemId)
-      out = [...out, { id: id ?? `waiting:${t.id}`, description: t.label ?? 'Item', unit: item?.unit ?? null, qty: num(b.qty) ?? 0, note: typeof b.note === 'string' && b.note ? b.note : null, fraction: !!item?.fraction, canChange: !!id, waiting: !id }]
+      out = [...out, { id: id ?? `waiting:${t.id}`, description: t.label ?? 'Item', unit: item?.unit ?? null, qty: num(b.qty) ?? 0, note: typeof b.note === 'string' && b.note ? b.note : null, canChange: !!id, waiting: !id }]
     } else if (method === 'PATCH') {
       const q = num(b.qty)
       if (q !== null) out = out.map((l) => (l.id === b.lineId ? { ...l, qty: q } : l))

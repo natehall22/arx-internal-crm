@@ -68,6 +68,16 @@ describe('quick pricing (staff Items step)', () => {
     expect(choose).toHaveBeenCalledWith(expect.objectContaining({ id: 'sod' }))
   })
 
+  it('12.4 lf and 2.5 of a counted item are kept as typed', () => {
+    const set = jest.fn()
+    const items: CalcItem[] = [{ id: 'edge', name: 'Steel edging', unit: 'lf', unit_price: 6, category: 'addons', adder_category: 'Plants' }, ITEMS[1]]
+    render(<QuickPricing items={items} lines={[]} categoryLabel={id} saleCents={0} showCosts={false} problems={[]} onSetQty={set} onChooseSize={() => undefined} />)
+    fireEvent.change(screen.getByLabelText('Steel edging quantity'), { target: { value: '12.4' } })
+    expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'edge' }), 12.4)
+    fireEvent.change(screen.getByLabelText('3-gallon plants quantity'), { target: { value: '2.5' } })
+    expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'p3' }), 2.5)
+  })
+
   it('Fix jumps to what is missing; no loose Collapse / Expand links', () => {
     const fix = jest.fn()
     render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} showCosts={false} problems={[{ key: 'phone', label: 'Phone number is missing', onFix: fix }]} onSetQty={() => undefined} onChooseSize={() => undefined} />)

@@ -234,7 +234,6 @@ describe('crew page loader', () => {
     expect(text).not.toMatch(/[Pp]rice|Cents|4500|28000|31000|26000|5000|breaks|smallOrder/)
     expect(out.j1.catalog.map((i) => i.name)).toEqual(['Holly 3 gal', 'Sod', 'Mulch'])
     expect(out.j1.catalog[1].options).toEqual([{ key: 'z', label: 'Zoysia' }])
-    expect(out.j1.catalog[2].fraction).toBe(true)
     expect(out.j1.mine.map((l) => l.id)).toEqual(['mine'])
     expect(out.j1.mine[0].canChange).toBe(true)
   })

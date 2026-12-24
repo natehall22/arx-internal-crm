@@ -117,8 +117,8 @@ type ProposalRow = { id: string; customer_name: string | null; proposal_number: 
 type UnsignedRow = ProposalRow & { opportunity_id: string | null; pdf_generated_at: string | null; created_at: string }
 
 /**
- * When a proposal started waiting. `sent_at` was never written when a proposal was saved as sent from the builder
- * (45 of 47 live 'sent' rows had none, 2026-11-05), so fall back to the PDF time, then creation.
+ * When a proposal started waiting. `sent_at` was never written when an OLD proposal was saved as sent from the builder
+ * (saving no longer sends, 2026-12-24; 45 of 47 live 'sent' rows had none, 2026-11-05), so fall back to the PDF time, then creation.
  */
 export function proposalWaitingSince(p: Pick<UnsignedRow, 'sent_at' | 'pdf_generated_at' | 'created_at'>): string {
   return p.sent_at || p.pdf_generated_at || p.created_at

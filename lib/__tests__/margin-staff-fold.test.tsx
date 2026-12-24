@@ -41,3 +41,15 @@ it('quick pricing keeps our cost off a phone until Staff only is open', () => {
   expect(screen.getByTestId('calc-row-cost').className).not.toContain('max-sm:hidden')
   expect(screen.getByText(/· each/)).toBeTruthy()
 })
+
+it('known costs past the sale say Below cost on the bar, even with a line that has no cost', () => {
+  const lines = [
+    { id: 'l1', pricebook_item_id: 'i1', category: 'base', name: 'Mulch', unit: 'yard', quantity: 2, unit_price: 50, line_total: 100 },
+    { id: 'l2', category: 'base', name: 'Haul', unit: 'each', quantity: 1, unit_price: 0, line_total: 0 },
+  ]
+  render(<QuoteMarginPanel lines={lines} itemsById={new Map([['i1', { id: 'i1', cost_price: 80 }]])} saleCents={10000} targetPercent={30} overheadCents={0} />)
+  expect(screen.getByTestId('margin-warnings').textContent).toContain('Below cost')
+  expect(screen.getByTestId('margin-cost').textContent).toBe('—')
+  fireEvent.click(screen.getByTestId('quote-margin-details'))
+  expect(screen.getByTestId('quote-margin-headline').textContent).toMatch(/^Below cost\. Charge at least \$/)
+})
