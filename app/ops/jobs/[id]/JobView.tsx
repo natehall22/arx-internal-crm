@@ -1,4 +1,4 @@
-import { agreementNamesFor } from '@/lib/contracts/agreement-names'
+import { agreementNamesForScreen } from '@/lib/contracts/agreement-names'
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { sumCollectedCents } from '@/lib/job-collection'
 import { requireAuth } from '@/lib/auth'
@@ -164,7 +164,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
   // The "View <agreement name>" link: the newest signed sale agreement (a split deal's later one).
   const newestSaleContract = saleContracts.length > 0 ? saleContracts[saleContracts.length - 1] : null
   const installationAgreement: { pdf_url: string | null; status: string; agreement_type?: string | null; agreement_name?: string } | null = newestSaleContract
-    ? { pdf_url: newestSaleContract.pdfUrl, status: newestSaleContract.status, agreement_type: newestSaleContract.agreementType, agreement_name: (await agreementNamesFor(admin, profile.org_id, [newestSaleContract.id])).get(newestSaleContract.id) }
+    ? { pdf_url: newestSaleContract.pdfUrl, status: newestSaleContract.status, agreement_type: newestSaleContract.agreementType, agreement_name: (await agreementNamesForScreen(admin, profile.org_id, [newestSaleContract.id])).get(newestSaleContract.id) }
     : null
 
   const supabaseService = createServiceClient()

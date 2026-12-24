@@ -48,7 +48,6 @@ import type { QuoteLinkRow } from '@/lib/quotes/links'
 import { newSigningTokenColumns, signingTokenOf } from '@/lib/signing-tokens'
 import { cleanSignatureImage } from '@/lib/signing-input'
 import { signedAgreementTitle, type DoorSaleCancelFacts } from '@/lib/contracts/terms'
-import { hasCustomAgreementName, loadOrgProfile, t } from '@/lib/org-profile'
 import { consentCheck } from '@/lib/signing/consent'
 import type { InPersonEvidence } from '@/lib/signing/in-person-rules'
 import { softWashDayHasRoom } from '@/lib/soft-wash-capacity'
@@ -214,6 +213,8 @@ export async function approveQuote(
   // link the customer holds (the link is also ended when a save makes a sent quote need approval). Nothing here tells the customer why.
   const priceHold = await quotePriceBlock(admin, orgId, p.id)
   if (priceHold) return priceHold.status === 503 ? { ok: false, status: 503, error: 'We could not finish that just now. Please try again in a moment.' } : { ok: false, status: 409, error: 'This quote can no longer be approved online. Please contact us.' }
+  // The record freezes the company's words (agreement name, price display) for good: settings that could not be read are never guessed.
+  if (ctx.settingsUnread) return { ok: false, status: 503, error: 'We could not finish that just now. Please try again in a moment.' }
   if (input.agreed !== true) return { ok: false, status: 400, error: 'Please tick the box to agree' }
   const name = cleanTypedName(input.typedName)
   if (!name) return { ok: false, status: 400, error: 'Type your full name to approve' }
@@ -303,10 +304,9 @@ export async function approveQuote(
       ...(info.template.oneVisit ? { oneVisit: { subId: ctx.softWash?.subId ?? null } } : {}),
     }
   })
-  const ownAgreementName = await companyAgreementName(admin, orgId)
   const snapshot: ApprovalSnapshot = {
     ...(ctx.showLinePrices ? {} : { linePrices: false as const }),
-    ...(ownAgreementName ? { agreementName: ownAgreementName } : {}),
+    ...(ctx.agreementName ? { agreementName: ctx.agreementName } : {}),
     proposalNumber: p.proposal_number,
     title: p.title,
     customer: { name: (p.customer_name ?? '').trim(), address: (p.customer_address ?? '').trim() },
@@ -694,17 +694,6 @@ export async function finalizeApproval(admin: SupabaseClient, orgId: string, app
     console.error('finalizeApproval failed (will be retried)', approvalId, e)
     await orgDb(admin, orgId).from('quote_approvals').update({ finalize_error: (e instanceof Error ? e.message : 'unknown').slice(0, 300), finalize_claimed_at: null }).eq('id', approvalId)
     return false
-  }
-}
-
-/** The company's own agreement name (null = the default, or not readable: a name never stops a sale). */
-async function companyAgreementName(admin: SupabaseClient, orgId: string): Promise<string | null> {
-  try {
-    const profile = await loadOrgProfile(admin, orgId)
-    return hasCustomAgreementName(profile) ? t(profile, 'agreement') : null
-  } catch (e) {
-    console.error('company agreement name not readable, using the default', e instanceof Error ? e.message : e)
-    return null
   }
 }
 

@@ -18,6 +18,7 @@ import { loadPhotoUrls } from '@/lib/entity-photo'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { isSoftWashKey, readSoftWashSettings } from '@/lib/soft-wash'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { ownAgreementName } from '@/lib/org-profile'
 import { showsLinePrices } from '@/lib/proposal-content'
 import { quoteTaxRows } from '@/lib/quotes/customer-wording'
 import { loadTemplates } from '@/lib/service-plans-db'
@@ -81,6 +82,10 @@ export type QuoteContext = {
   settings: QuoteApprovalSettings
   /** The company shows a price on each line to customers (`showsLinePrices`). Absent = no. */
   showLinePrices?: boolean
+  /** The company's own name for its agreement (absent = the default name). */
+  agreementName?: string
+  /** The company's settings could not be read: its agreement name is unknown, so an approval must wait and be tried again. */
+  settingsUnread?: true
   customerId: string | null
   /** Today in the company's time zone (YYYY-MM-DD): recurring estimates count visits from max(line start, today). */
   today: string
@@ -219,6 +224,8 @@ export async function loadQuoteContext(admin: SupabaseClient, orgId: string, pro
     tax,
     settings: readQuoteApprovalSettings(orgSettings),
     showLinePrices: showsLinePrices(orgSettings),
+    ...(ownAgreementName(orgSettings) ? { agreementName: ownAgreementName(orgSettings)! } : {}),
+    ...(orgRow.error ? { settingsUnread: true as const } : {}),
     customerId,
     today,
     recurring,

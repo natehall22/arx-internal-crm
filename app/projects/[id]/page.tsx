@@ -5,7 +5,7 @@ import BackLink from '@/components/BackLink'
 import { sumCollectedCents } from '@/lib/job-collection'
 import { requireAuth } from '@/lib/auth'
 import { agreementTitle } from '@/lib/contracts/terms'
-import { agreementNamesFor } from '@/lib/contracts/agreement-names'
+import { agreementNamesForScreen } from '@/lib/contracts/agreement-names'
 import { visibleActivities } from '@/lib/threads/legacy-feed'
 import { createServiceClient } from '@/lib/supabase/service'
 import { projectTradeNames } from '@/lib/projects-list-db'
@@ -174,7 +174,7 @@ export default async function ProjectDetailPage({
   const saleContracts = await findJobSaleContracts(supabase, profile.org_id, { proposalId: contractProposalId, opportunityId: contractOppId })
   const newestSaleContract = saleContracts.length > 0 ? saleContracts[saleContracts.length - 1] : null
   const installationAgreement: { pdf_url: string | null; status: string; agreement_type?: string | null; agreement_name?: string } | null = newestSaleContract
-    ? { pdf_url: newestSaleContract.pdfUrl, status: newestSaleContract.status, agreement_type: newestSaleContract.agreementType, agreement_name: (await agreementNamesFor(supabase, profile.org_id, [newestSaleContract.id])).get(newestSaleContract.id) }
+    ? { pdf_url: newestSaleContract.pdfUrl, status: newestSaleContract.status, agreement_type: newestSaleContract.agreementType, agreement_name: (await agreementNamesForScreen(supabase, profile.org_id, [newestSaleContract.id])).get(newestSaleContract.id) }
     : null
   const firstSaleContract = saleContracts[0] ?? null
   const originalContract: { id: string; created_at: string; payment_method: string | null } | null = firstSaleContract

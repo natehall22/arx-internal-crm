@@ -9,7 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { agreementNamesFor } from '@/lib/contracts/agreement-names'
 import { agreementTitle, DEFAULT_AGREEMENT_NAME } from '@/lib/contracts/terms'
-import { loadOrgProfile, t } from '@/lib/org-profile'
+import { loadOrgProfileStrict, t } from '@/lib/org-profile'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { SIGNING_TABLES } from '@/lib/signing-tokens'
 import { recordSigningEvent } from '@/lib/signing/events'
@@ -48,22 +48,21 @@ async function installNameFor(admin: SupabaseClient, kind: SigningKind, row: Doc
   if (kind !== 'contract' || (row.agreement_type || 'installation') !== 'installation') return DEFAULT_AGREEMENT_NAME
   if (row.quote_approval_id) return (await agreementNamesFor(admin, String(row.org_id), [String(row.id)])).get(String(row.id)) ?? DEFAULT_AGREEMENT_NAME
   if (row.customer_signed_at) return DEFAULT_AGREEMENT_NAME
-  return t(await loadOrgProfile(admin, row.org_id ? String(row.org_id) : null), 'agreement')
+  const { profile, ok } = await loadOrgProfileStrict(admin, row.org_id ? String(row.org_id) : null)
+  if (!ok) throw new Error('signing envelope: the company agreement name could not be read')
+  return t(profile, 'agreement')
 }
 
 /**
  * The ONE title a sent or signed document carries on everything the customer gets (signing page, signed PDF, emails,
  * certificate): what its envelope froze; with no envelope yet, what `ensureEnvelope` would freeze. Staff lists show the
- * same name (lib/contracts/agreement-names.ts). Never throws: an unreadable envelope falls back to the same rule.
+ * same name (lib/contracts/agreement-names.ts). THROWS when the name cannot be read: a stored PDF or an
+ * email must wait and be tried again, never go out under a guessed name.
  */
 export async function contractDocumentTitle(admin: SupabaseClient, kind: SigningKind, row: DocRow): Promise<string> {
-  try {
-    const found = await findEnvelope(admin, kind, String(row.org_id), String(row.id))
-    const frozen = found && found !== 'not_ready' ? envelopeTitle(found) : null
-    if (frozen) return frozen
-  } catch (e) {
-    console.error('[signing] envelope title not readable; using the row rule', e instanceof Error ? e.message : e)
-  }
+  const found = await findEnvelope(admin, kind, String(row.org_id), String(row.id))
+  const frozen = found && found !== 'not_ready' ? envelopeTitle(found) : null
+  if (frozen) return frozen
   return documentTitle(kind, row, await installNameFor(admin, kind, row))
 }
 

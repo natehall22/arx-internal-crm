@@ -257,7 +257,7 @@ export async function PATCH(request: NextRequest) {
       if (raw === null) return NextResponse.json({ error: 'Type a name for your agreement' }, { status: 400 })
       const name = raw && raw !== DEFAULT_AGREEMENT_NAME ? cleanAgreementName(raw) : ''
       if (name === null) {
-        return NextResponse.json({ error: `Use ${AGREEMENT_NAME_MIN} to ${AGREEMENT_NAME_MAX} letters, numbers and spaces (& ' - . , ( ) / are fine too)` }, { status: 400 })
+        return NextResponse.json({ error: `Use ${AGREEMENT_NAME_MIN} to ${AGREEMENT_NAME_MAX} letters, numbers and spaces (& ' - . , ( ) are fine too)` }, { status: 400 })
       }
       const { error } = await mergeOrgSettings(adminClient, profile.org_id, name ? { agreement: name } : {}, { path: [COMPANY_TERMS_SETTINGS_KEY], remove: name ? [] : ['agreement'] })
       if (error) return NextResponse.json({ error }, { status: 400 })

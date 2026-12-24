@@ -73,13 +73,13 @@ export const AGREEMENT_NAME_MAX = 40
 
 /**
  * Validate an agreement name: trimmed, inner spaces collapsed, 3–40 characters, plain text (letters, digits, spaces and
- * & ' ’ - . , ( ) /). null = not acceptable. It lands in PDFs, email subjects and HTML, so nothing else is allowed.
+ * & ' ’ - . , ( )). null = not acceptable. It lands in PDFs, email subjects, HTML and attachment file names (so no slash).
  */
 export function cleanAgreementName(v: unknown): string | null {
   if (typeof v !== 'string') return null
   const s = v.replace(/\s+/g, ' ').trim()
   if (s.length < AGREEMENT_NAME_MIN || s.length > AGREEMENT_NAME_MAX) return null
-  if (!/^[A-Za-z0-9 &'’.,()\/-]+$/.test(s) || !/[A-Za-z]/.test(s)) return null
+  if (!/^[A-Za-z0-9 &'’.,()-]+$/.test(s) || !/[A-Za-z]/.test(s)) return null
   return s
 }
 
@@ -88,9 +88,10 @@ function companyTerms(s: Record<string, unknown>): Partial<Terms> {
   return name ? { agreement: name } : {}
 }
 
-/** The company renamed its agreement (anything but the default word). Used where the default keeps an older wording. */
-export function hasCustomAgreementName(profile: Pick<ResolvedOrgProfile, 'terms'> | null | undefined): boolean {
-  return t(profile, 'agreement') !== BASE_TERMS.agreement
+/** Pure: the name a company gave its agreement (whole `orgs.settings`), or null when it uses the default. */
+export function ownAgreementName(settings: unknown): string | null {
+  const name = companyTerms(asObject(settings)).agreement
+  return name && name !== BASE_TERMS.agreement ? name : null
 }
 
 /** Pure: profile defaults + the company's own settings (`orgs.settings`, whole object) + the plan (`orgs.plan_entitlements`, see lib/org-features.ts). */

@@ -169,6 +169,13 @@ export function signedAgreementTitle(installName: string | null | undefined, num
   return `${base}${number ? ` ${number}` : ''}`
 }
 
+/** Settings → Agreement name: where the name really shows, by how this company's customers sign (built-in agreement, quote approval, or its own forms). */
+export function agreementNameWhere(c: { builtIn: boolean; quoteApproval: boolean }): string {
+  if (c.builtIn) return 'It shows on the signing page, the signed PDF, emails, change orders and your job screens.'
+  if (c.quoteApproval) return 'It heads the PDF made when a customer approves a quote, and shows on proposal PDFs, change orders and your job screens. Forms you upload keep their own titles.'
+  return 'It shows on proposal PDFs. Forms you upload keep their own titles.'
+}
+
 /** Inside a sentence-case label ("Installation agreement ↗"): the default keeps its lower-case second word; a company's own name prints as typed. */
 export function agreementTitleInLabel(type: string | null | undefined, installName: string = DEFAULT_AGREEMENT_NAME): string {
   if (type === 'repair') return 'Repair agreement'

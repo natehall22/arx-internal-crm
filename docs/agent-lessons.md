@@ -364,3 +364,5 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - When renaming a label, grep the test fixtures too (`e2e/fixtures.ts`), not only the specs.
 - An overflow test must also fail on split words ("Schedule / d"): text can stay inside its box and still be cut. Mark status words `data-status-word`.
 - One state has one color: grep every screen that names it before choosing or changing it.
+- 2026-12-23 · A company setting was wired into the built-in agreement, but the company that asked signs by quote approval and its PDF never showed it. Trace a setting through the flow THAT company uses (feature switches, `builtInContractsAvailable`), and make the Settings text true for the company reading it.
+- 2026-12-23 · Local golden hashes failed because installed jspdf was 4.2.0 and the lock says 4.2.1. Compare installed with locked versions before trusting (or dismissing) a golden failure; CI's `npm ci` is the judge.

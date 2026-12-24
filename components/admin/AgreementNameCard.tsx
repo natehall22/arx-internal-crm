@@ -11,7 +11,7 @@ import { AGREEMENT_NAME_MAX, cleanAgreementName } from '@/lib/org-profile'
  * `t(profile, 'agreement')`). Owners only (the page and PATCH /api/admin/settings `agreement_name` both check).
  * Only new documents use it: a sent or signed agreement keeps the name it went out under (lib/signing/envelope.ts).
  */
-export default function AgreementNameCard({ initialName }: { initialName: string }) {
+export default function AgreementNameCard({ initialName, where }: { initialName: string; /** Where the name shows for THIS company (`agreementNameWhere`). */ where: string }) {
   const [saved, setSaved] = useState(initialName)
   const [name, setName] = useState(initialName)
   const [saving, setSaving] = useState(false)
@@ -41,7 +41,7 @@ export default function AgreementNameCard({ initialName }: { initialName: string
       </CardHeader>
       <CardContent>
         <label htmlFor="agreement-name" className="block text-ui-sm text-ink">
-          What you call the agreement customers sign. It shows on the PDF, the signing page, emails and your job screens.
+          What you call the agreement customers sign. {where}{' '}
           Agreements already sent or signed keep the name they went out with.
         </label>
         <div className="mt-3 flex flex-col gap-3 sm:flex-row">

@@ -171,7 +171,14 @@ async function finishSignedContract(
   // roofing-terms PDF and no agreement email — the quote has its own record and confirmation.
   const isQuoteApproval = !!contract.quote_approval_id
   // The name this contract carries (its envelope froze it when it was sent: a renamed agreement keeps its old name here).
-  const agreementLabel = isQuoteApproval ? 'Quote approval' : await contractDocumentTitle(supabase, 'contract', contract)
+  // Unreadable = null: the signature stands, internal notes say "agreement", and the PDF and customer email wait for the next try.
+  const documentName = isQuoteApproval
+    ? 'Quote approval'
+    : await contractDocumentTitle(supabase, 'contract', contract).catch((e) => {
+        console.error('[Contract Sign] agreement name not readable (retried on the next call):', e instanceof Error ? e.message : e)
+        return null
+      })
+  const agreementLabel = documentName ?? 'Agreement'
   const printName = contract.customer_print_name
   const clientIp = contract.customer_ip
   const customerSignedAt = contract.customer_signed_at
@@ -878,7 +885,7 @@ async function finishSignedContract(
 
     // Always try to send confirmation email if customer has email
     let emailSent = false
-    if (contract.customer_email && !isQuoteApproval && !(await isDone('customer_email')) && done('pdf')) {
+    if (contract.customer_email && !isQuoteApproval && documentName && !(await isDone('customer_email')) && done('pdf')) {
       console.log('[Contract Sign] Sending confirmation email for contract', contract.id)
       
       const email = buildContractSignedEmail({
