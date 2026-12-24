@@ -534,6 +534,11 @@ export const HARNESS_FILE_CTX = {
     { key: 'paid', label: 'Paid', tab: 'money', state: 'todo' },
   ],
   next: { label: 'Mark installed', tab: 'job' },
+  proposalWord: 'Proposal',
+  proposalCount: 1,
+  acceptedProposalCount: 1,
+  declinedProposalCount: 0,
+  signedContract: true,
   tabs: ['overview', 'sales', 'job', 'money', 'files', 'notes'],
   pinned: [{ id: 'p1', body: 'Dog in back yard. Gate code 4471. Call before arrival.' }],
 }
@@ -541,6 +546,7 @@ export const HARNESS_FILE_CTX = {
 /** The lawn / service company's file (7 steps once CF-3 lands; no pinned alert). Same shape as the roofing one above. */
 export const HARNESS_FILE_CTX_LAWN = {
   ...HARNESS_FILE_CTX,
+  proposalWord: 'Quote',
   customer: { id: 'c1', name: 'Testing Tester', phone: '(704) 555-0142', email: 'tester@example.com', address_text: '12 Oak Ln, Concord NC' },
   deal: { ...HARNESS_FILE_CTX.deal, address_text: '12 Oak Ln, Concord NC' },
   deals: [HARNESS_FILE_CTX.deals[0]],

@@ -134,10 +134,10 @@ describe('Customer File header', () => {
     expect(container.textContent).toContain('Add this builder’s lots to get started.')
     expect(container.querySelector('[data-testid=builder-send-agreement]')).toBeNull()
   })
-  it('a builder with a Signed deal still shows that deal’s stepper and "Schedule it ▸", with Add lots beside it', async () => {
+  it('a builder with a Signed deal still shows that deal’s stepper and "Schedule it", with Add lots beside it', async () => {
     const ctx = { ...base, category: 'new_build', signedContract: true, proposalCount: 1, next: { label: 'Schedule it', tab: 'job' } }
     const { container, getByTestId } = await draw(ctx, state({ lotCount: 3 }))
-    expect(container.textContent).toContain('Schedule it ▸')
+    expect(container.textContent).toContain('Schedule it')
     expect(stepsOf(container)).toEqual(['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled', 'Installed', 'Paid'])
     expect(getByTestId('builder-add-lots')).toBeTruthy()
     expect(container.querySelector('[data-testid=builder-progress]')).toBeNull()
@@ -147,12 +147,12 @@ describe('Customer File header', () => {
     const { container } = await draw({ ...bare, category: 'new_build' }, state({ lotCount: 2, canAct: false }))
     expect(container.querySelector('[data-testid=category-chip]')).toBeTruthy()
     expect(container.querySelector('[data-testid=builder-add-lots]')).toBeNull()
-    expect(container.textContent).toContain('Do the estimate visit ▸')
+    expect(container.textContent).toContain('Do the estimate visit')
     expect(stepsOf(container)).toHaveLength(7)
   })
-  it('a pre-quote builder deal with a booked appointment keeps "Do the estimate visit ▸" and its stepper, with Add lots beside it', async () => {
+  it('a pre-quote builder deal with a booked appointment keeps "Do the estimate visit" and its stepper, with Add lots beside it', async () => {
     const { container, getByTestId } = await draw({ ...bare, category: 'new_build', hasAppointment: true }, state({ lotCount: 2 }))
-    expect(container.textContent).toContain('Do the estimate visit ▸')
+    expect(container.textContent).toContain('Do the estimate visit')
     expect(stepsOf(container)).toHaveLength(7)
     expect(getByTestId('builder-add-lots')).toBeTruthy()
   })

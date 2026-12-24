@@ -838,6 +838,7 @@ export default async function LeadView({
           <PanelFact label={salesperson} empty={!closerName}>{closerName || 'Unassigned'}</PanelFact>
           {(orgProfile.features.canvassing || lead.owner_user_id) && <PanelFact label="Setter" empty={!lead.owner_user_id}>{leadOwnerLabel(lead)}</PanelFact>}
           <PanelFact label="Source" empty={!lead.source}>{lead.source ? leadSourceLabel(lead.source) : 'Not set'}</PanelFact>
+          {/* roofing-ok: behind the canvassing feature switch */}
           {orgProfile.features.canvassing && lead.canvass_disposition ? <PanelFact label="Canvass result"><span className="capitalize">{lead.canvass_disposition.replace('_', ' ')}</span></PanelFact> : null}
         </RecordFacts>
       </RecordHeader>
