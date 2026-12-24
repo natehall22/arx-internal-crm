@@ -227,7 +227,7 @@ describe('package-only quote: load -> approve -> plan', () => {
     expect(signContract).not.toHaveBeenCalled() // plan-only: no installation agreement
   })
 
-  it('the approval records the name the company gave its agreement; settings that cannot be read stop it (503), nothing recorded', async () => {
+  it('an approval never records the name the company gave its agreement; settings that cannot be read stop it (503), nothing recorded', async () => {
     const { db } = await setup()
     const orgs = (db.tables.orgs ??= []) as Array<Record<string, unknown>>
     if (orgs.length === 0) orgs.push({ id: ORG })
@@ -239,7 +239,7 @@ describe('package-only quote: load -> approve -> plan', () => {
     expect(await send({ ...(real as object), from: (t: string) => (t === 'orgs' ? down : real.from(t)) })).toMatchObject({ ok: false, status: 503 })
     expect(db.tables.quote_approvals ?? []).toHaveLength(0)
     expect(await send(db.client)).toMatchObject({ ok: true })
-    expect((db.tables.quote_approvals[0] as { snapshot: { agreementName?: string } }).snapshot.agreementName).toBe('Contractor Agreement')
+    expect(JSON.stringify(db.tables.quote_approvals[0])).not.toContain('Contractor Agreement')
   })
 
   it('before migration 202612050040 (no term_end_date column) the package still sells, with no end date', async () => {

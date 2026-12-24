@@ -69,7 +69,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
 import { filesDocHref } from '@/lib/files/files-object'
 import { useOrgFeatures, useOrgProfile, useRoofingWord } from '@/hooks/useOrgFeatures'
-import { agreementTitle } from '@/lib/contracts/terms'
+import { agreementTitle, APPROVED_QUOTE_NAME } from '@/lib/contracts/terms'
 import { profileHasRoofMaterials, roofingOr, type ClientOrgProfile } from '@/lib/org-profile'
 import type { OrgFeatures } from '@/lib/org-features'
 import InsuranceClaimCard from '@/components/insurance/InsuranceClaimCard'
@@ -1412,7 +1412,7 @@ export default function JobDetailClient({
 
   // Admin/owner only — the same gate as deleting a job; the API enforces it.
   const uncancelJob = async () => {
-    if (!(await confirmDialog({ title: `Undo the cancellation of ${job.job_number}? The signed agreement will count as a sale again.`, destructive: true }))) return
+    if (!(await confirmDialog({ title: `Undo the cancellation of ${job.job_number}? The ${job.installation_agreement?.agreement_name === APPROVED_QUOTE_NAME ? 'approved quote' : 'signed agreement'} will count as a sale again.`, destructive: true }))) return
     setUncancelling(true)
     try {
       const response = await fetch(`/api/ops/jobs/${job.id}/cancel`, { method: 'DELETE' })

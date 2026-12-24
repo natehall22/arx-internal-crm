@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from '@/components/ui/toast'
 import { filesDocHref } from '@/lib/files/files-object'
 import SigningStatus from '@/components/signing/SigningStatus'
-import { agreementTitle } from '@/lib/contracts/terms'
+import { agreementTitle, APPROVED_QUOTE_NAME } from '@/lib/contracts/terms'
 
 interface ContractListItemProps {
   contract: {
@@ -40,6 +40,8 @@ export default function ContractListItem({ contract }: ContractListItemProps) {
   }
 
   const isCompleted = contract.status === 'completed'
+  // An online approval's row: approved, never "signed", and there is nothing to resend, void or certify.
+  const isQuote = contract.agreement_name === APPROVED_QUOTE_NAME
   const pdfHref = filesDocHref(null, contract.pdf_url) ?? undefined
   const label =
     contract.agreement_type === 'contingency'
@@ -53,7 +55,7 @@ export default function ContractListItem({ contract }: ContractListItemProps) {
           <span className={`px-2 py-1 rounded-full text-xs font-medium ${
             statusPillClass('contract', contract.status)
           }`}>
-            {contract.status === 'completed' ? 'Signed' :
+            {contract.status === 'completed' ? (isQuote ? 'Approved' : 'Signed') :
              contract.status === 'pending_customer' ? 'Awaiting Customer' :
              contract.status === 'voided' ? 'Voided' : contract.status}
           </span>
@@ -62,7 +64,7 @@ export default function ContractListItem({ contract }: ContractListItemProps) {
           </span>
           {contract.customer_signed_at && (
             <span className="text-sm text-green-600">
-              Signed {new Date(contract.customer_signed_at).toLocaleDateString()}
+              {isQuote ? 'Approved' : 'Signed'} {new Date(contract.customer_signed_at).toLocaleDateString()}
             </span>
           )}
         </div>
@@ -87,7 +89,7 @@ export default function ContractListItem({ contract }: ContractListItemProps) {
               rel="noopener noreferrer"
               className="text-sm font-medium text-[#2c2c2a] underline hover:no-underline"
             >
-              View signed copy (superseded)
+              {isQuote ? 'View approved copy (superseded)' : 'View signed copy (superseded)'}
             </a>
           ) : isCompleted && !contract.pdf_url ? (
             <button
@@ -101,7 +103,7 @@ export default function ContractListItem({ contract }: ContractListItemProps) {
           ) : null}
         </div>
       </div>
-      {contract.status !== 'draft' && <SigningStatus kind="contract" id={contract.id} />}
+      {contract.status !== 'draft' && !isQuote && <SigningStatus kind="contract" id={contract.id} />}
     </div>
   )
 }

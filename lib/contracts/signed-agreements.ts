@@ -16,7 +16,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 /** Agreement columns a reader may need (money: `project_cost`; callers drop it for people who may not see job money). */
 export const SIGNED_AGREEMENT_COLUMNS = [
   'id', 'opportunity_id', 'agreement_type', 'status', 'customer_signed_at', 'customer_print_name', 'customer_email', 'rep_name',
-  'project_cost', 'pdf_url', 'pdf_storage_path', 'created_at',
+  'project_cost', 'pdf_url', 'pdf_storage_path', 'created_at', 'quote_approval_id',
 ]
 
 export type SignedAgreementRow = {
@@ -32,6 +32,8 @@ export type SignedAgreementRow = {
   pdf_url: string | null
   pdf_storage_path: string | null
   created_at: string | null
+  /** Set = an online quote approval, not a signed agreement. */
+  quote_approval_id?: string | null
 }
 
 export type ContractUploadRow = { id: string; opportunity_id: string | null; file_name: string | null; storage_path: string | null; created_at: string | null }

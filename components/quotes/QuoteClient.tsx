@@ -435,7 +435,6 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
                 </div>
               </div>
             ) : null}
-            {view.agreementName ? <p className="mt-3 text-base text-[#2c2c2a]" data-testid="agreement-title">Your signed copy will be titled “{view.agreementName}”.</p> : null}
             <label className="mt-3 flex min-h-[44px] items-start gap-3 text-base text-[#2c2c2a]">
               <input type="checkbox" checked={agree} disabled={updating} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-6 w-6 shrink-0" />
               <span>{updating && view.hasOneTime ? `I approve this quote${view.terms ? ' and agree to the terms' : ''}.` : quoteAgreeLabel({ hasOneTime: view.hasOneTime, drawnSignature: !!view.drawnSignature, hasRecurring: view.recurring.length > 0, hasTerms: !!view.terms, totalCents: price.totalCents })}</span>
