@@ -5,6 +5,7 @@ import { canAccessReportsFromPermissionNames } from '@/lib/permissions'
 import { offeredTemplates } from '@/lib/reporting/offered'
 import { buildReportContext, ReportAccessError, runReport } from '@/lib/reporting/run'
 import { parseSpec } from '@/lib/reporting/report-spec'
+import { lineRecord } from '@/lib/ai-connector/record-cap'
 import { ToolError, type McpTool, type ToolContext } from '@/lib/ai-connector/tools/types'
 
 async function reportContext(ctx: ToolContext) {
@@ -53,6 +54,8 @@ export const runReportTool: McpTool = {
           truncated: result.truncated || result.rows.length > 50,
           summary: result.summary,
         },
+        // Totals name no customer; a list of records can.
+        customerRecords: parsed.spec.mode === 'summary' ? [] : result.rows.slice(0, 50).map(lineRecord),
       }
     } catch (e) {
       if (e instanceof ReportAccessError) throw new ToolError('denied')

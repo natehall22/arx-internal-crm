@@ -33,7 +33,7 @@ jest.mock('@/lib/today', () => ({
 jest.mock('@/lib/leads-waiting', () => ({ loadLeadsWaitingQueue: async () => q('leads-waiting'), leadsWaitingFailedQueue: () => q('leads-failed') }))
 jest.mock('@/lib/data-health', () => ({ loadNeedsYouForViewer: async () => ({ report: { count: 2 }, audience: 'owner' }) }))
 jest.mock('@/lib/org-profile', () => ({ applyTodayProfile: (qs: unknown) => qs }))
-jest.mock('@/lib/category-scope', () => ({ categoryScopeOf: () => null }))
+jest.mock('@/lib/category-scope', () => ({ categoryScopeOf: () => null, recordScopeOf: () => null }))
 jest.mock('@/lib/service-billing-access', () => ({ canBillService: async () => ({ bill: false }) }))
 jest.mock('@/lib/service-plans-access', () => ({ resolveServicePlanAccess: async () => null }))
 jest.mock('@/lib/payroll-admin-access', () => ({ isPayrollAdminRole: () => true }))

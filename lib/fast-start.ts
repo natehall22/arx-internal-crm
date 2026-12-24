@@ -15,7 +15,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { categoryScopeOf, customerInScope } from '@/lib/category-scope'
+import { recordScopeOf, customerInScope } from '@/lib/category-scope'
 import { tabsFor } from '@/lib/customer-file/access'
 import { createCustomerOnly } from '@/lib/customer-file/create-customer'
 import { mayQuote } from '@/lib/customer-file/quote-href'
@@ -86,7 +86,7 @@ export async function fastStartQuote(admin: SupabaseClient, ctx: { profile: Acto
     // The same rule as "New deal" on a Customer File (add-on-opportunity): may edit customer records, customer inside their limit.
     const perms = await resolveEffectivePermissionNames(admin, ctx.profile.id, ctx.profile)
     if (!canEditCustomerRecordsFromPermissionNames(perms)) return { ok: false, status: 403, error: 'Forbidden' }
-    if (!(await customerInScope(admin, orgId, categoryScopeOf(ctx.profile as never), input.customerId))) return { ok: false, status: 404, error: 'Customer not found' }
+    if (!(await customerInScope(admin, orgId, recordScopeOf(ctx.profile as never), input.customerId))) return { ok: false, status: 404, error: 'Customer not found' }
     customerId = input.customerId
     if (input.propertyId) {
       const p = await loadProperty(admin, orgId, input.propertyId, false)

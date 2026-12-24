@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { GOPHER_PREFIX, unreadWithSuggestions, withVisibleSuggestions } from '@/lib/gopher/suggestions'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
@@ -45,15 +46,16 @@ export async function GET(request: NextRequest) {
       .select('id', { count: 'exact', head: true })
       .eq('recipient_user_id', profile.id)
       .is('read_at', null)
+      .not('type', 'like', `${GOPHER_PREFIX}%`)
 
     // Notification text that points at a thread message is shown only while the person can still read that message.
     const admin = createServiceClient()
-    const rows = notifications || []
+    const rows = await withVisibleSuggestions(admin, profile, notifications || [])
     const safe = rows.some((n: { activity_id?: string | null }) => n.activity_id) ? await redactThreadNotifications(admin, await resolveThreadViewer(admin, profile), rows) : rows
 
     return NextResponse.json({ 
       notifications: safe,
-      unread_count: count || 0,
+      unread_count: unreadWithSuggestions(count || 0, rows),
     })
 
   } catch (error) {

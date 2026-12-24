@@ -17,7 +17,7 @@ import { isYmd, stageEnd } from '@/lib/job-schedule'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { isMissingProjectToolsSchema } from '@/lib/project-tools/budget-db'
 import { addDaysYmd, daysBetweenYmd, SERVICE_STEP, ymdInZone } from '@/lib/service-plans'
-import { UNLIMITED_SCOPE, filterByLeadScope, inScopeJobIds, type CategoryScope } from '@/lib/category-scope'
+import { UNLIMITED_SCOPE, filterByLeadScope, inScopeJobIds, seesEveryRecord, type CategoryScope } from '@/lib/category-scope'
 import { loadVisitsPage } from '@/lib/service-plans-db'
 import { workStatuses, type WorkFilterable, type WorkType } from '@/lib/schedule-filters'
 import { unitWaits } from '@/lib/service-billing'
@@ -114,7 +114,7 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
   }
   // Jobs outside a limited person's categories drop out (job override, else the customer's).
   const scopeRows = Array.from(jobs.values()).map((j) => ({ id: j.id, customer_id: j.customer?.id ?? null }))
-  const inScope = viewerScope.limited ? await inScopeJobIds(admin, orgId, viewerScope, scopeRows).catch((e) => (console.error('[all-work] job scope failed', e), new Set<string>())) : null
+  const inScope = !seesEveryRecord(viewerScope) ? await inScopeJobIds(admin, orgId, viewerScope, scopeRows).catch((e) => (console.error('[all-work] job scope failed', e), new Set<string>())) : null
   const live = (jobId: string) => {
     const j = jobs.get(jobId)
     if (inScope && !inScope.has(jobId)) return null

@@ -78,7 +78,7 @@ import { createProperty, loadCustomerProperties } from '@/lib/properties-db'
 import { cleanPropertyInput } from '@/lib/properties'
 import { DEFAULT_TERM_MONTHS, pausePeriodsFromChanges, readIncludedServices, refreshCurrentIncluded, servicesDueOn, termEndDate, type IncludedService, type PausePeriod } from '@/lib/service-packages'
 import { readChecklist, readServiceLines, visitChecklist, type ChecklistItem } from '@/lib/visit-checklist'
-import { filterByCustomerScope, type CategoryScope } from '@/lib/category-scope'
+import { VISIT_SCOPE_COLS, filterVisitsToScope, seesEveryRecord, type CategoryScope, type VisitScopeRow } from '@/lib/category-scope'
 
 const PAGE = 1000
 /** Ids per `in (…)` request: keeps PostgREST URLs short however many visits a screen shows. */
@@ -1706,7 +1706,7 @@ export type VisitFilter = {
   customerId?: string
   ids?: string[]
   accessNotes: boolean
-  /** A person limited to some work categories sees only visits of customers inside them. Left out = everything. */
+  /** `recordScopeOf(profile)`: a person limited to some work categories sees only visits of customers inside them, a closer only their own. Left out = everything. */
   scope?: CategoryScope
 }
 
@@ -1763,10 +1763,10 @@ export async function loadVisitStatusRows(
   orgId: string,
   opts: { from: string; to: string; scope?: CategoryScope }
 ): Promise<Array<{ id: string; status: string; scheduledDate: string; subId: string | null; userId: string | null; estimatedHours: number | null; trade: string | null; customerId: string | null }>> {
-  type Raw = { id: string; status: string; scheduled_date: string; assigned_sub_id: string | null; assigned_user_id: string | null; customer_id: string | null; estimated_hours: number | string | null; trade: string | null }
+  type Raw = { id: string; status: string; scheduled_date: string; assigned_sub_id: string | null; assigned_user_id: string | null; customer_id: string | null; service_plan_id: string | null; estimated_hours: number | string | null; trade: string | null }
   const all: Raw[] = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await visitQuery(admin, orgId, opts, 'id, status, scheduled_date, assigned_sub_id, assigned_user_id, customer_id, estimated_hours, trade')
+    const { data, error } = await visitQuery(admin, orgId, opts, 'id, status, scheduled_date, assigned_sub_id, assigned_user_id, customer_id, service_plan_id, estimated_hours, trade')
       .order('scheduled_date')
       .order('id')
       .range(from, from + 999)
@@ -1778,7 +1778,7 @@ export async function loadVisitStatusRows(
     all.push(...rows)
     if (rows.length < 1000) break
   }
-  const seen = opts.scope?.limited ? await filterByCustomerScope(admin, orgId, opts.scope, all, (r) => r.customer_id) : all
+  const seen = opts.scope ? await filterVisitsToScope(admin, orgId, opts.scope, all) : all
   return seen.map((r) => ({ id: r.id, status: r.status, scheduledDate: r.scheduled_date, subId: r.assigned_sub_id, userId: r.assigned_user_id, trade: r.trade ?? null, customerId: r.customer_id ?? null, estimatedHours: r.estimated_hours === null || r.estimated_hours === undefined || r.estimated_hours === '' ? null : Number.isFinite(Number(r.estimated_hours)) ? Number(r.estimated_hours) : null }))
 }
 
@@ -1795,7 +1795,7 @@ export async function loadVisitsPage(
   const offset = Math.max(opts.offset ?? 0, 0)
   // A fresh query per call: a builder is never reused across pages.
   const build = (cols: string, selectOpts?: { count: 'exact' }) => visitQuery(admin, orgId, opts, cols, selectOpts)
-  if (opts.scope?.limited) return loadScopedVisitsPage(admin, orgId, () => build('id, customer_id'), opts.scope, offset, limit, opts.accessNotes)
+  if (opts.scope && !seesEveryRecord(opts.scope)) return loadScopedVisitsPage(admin, orgId, () => build(VISIT_SCOPE_COLS), opts.scope, offset, limit, opts.accessNotes)
   const { data, error, count } = await build(VISIT_COLS, { count: 'exact' })
     .order('scheduled_date')
     .order('id')
@@ -1814,7 +1814,7 @@ export async function loadVisitsPage(
 }
 
 /**
- * A limited person's page: the matching visits' ids + customers are read in day order, cut to the customers inside their
+ * A limited person's (or a closer's) page: the matching visits' ids + customers are read in day order, cut to the customers inside their
  * categories, and only then paged — so `total` and `hasMore` count what they can see. Fails closed on a read error.
  */
 async function loadScopedVisitsPage(
@@ -1827,18 +1827,18 @@ async function loadScopedVisitsPage(
   accessNotes: boolean
 ): Promise<{ visits: VisitView[]; total: number; hasMore: boolean }> {
   const keep: string[] = []
-  const all: Array<{ id: string; customer_id: string | null }> = []
+  const all: VisitScopeRow[] = []
   for (let from = 0; ; from += 1000) {
     const { data, error } = await makeQuery().order('scheduled_date').order('id').range(from, from + 999)
     if (error) {
       if (isServicePlansNotReadyError(error)) return { visits: [], total: 0, hasMore: false }
       throw error
     }
-    const rows = (data ?? []) as Array<{ id: string; customer_id: string | null }>
+    const rows = (data ?? []) as VisitScopeRow[]
     all.push(...rows)
     if (rows.length < 1000) break
   }
-  const visible = await filterByCustomerScope(admin, orgId, scope, all, (r) => r.customer_id)
+  const visible = await filterVisitsToScope(admin, orgId, scope, all)
   keep.push(...visible.map((r) => r.id))
   const pageIds = keep.slice(offset, offset + limit)
   const rows = pageIds.length

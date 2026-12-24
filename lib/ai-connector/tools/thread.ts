@@ -40,6 +40,7 @@ export const getThread: McpTool = {
         more: t.nextBefore !== null,
       },
       recordIds: [args.deal_id, ...t.messages.filter((m) => m.audience !== 'private').map((m) => m.id)],
+      customerRecords: [deal.customer_id ?? `deal:${args.deal_id}`],
     }
   },
 }

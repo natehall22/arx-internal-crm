@@ -72,6 +72,7 @@ import { ROLE_GROUPS } from '@/lib/announcements'
 import { WHATS_NEW_SHOTS } from '@/lib/whats-new-shots'
 import ConnectAiCard from '@/components/ai-connector/ConnectAiCard'
 import AiChangeReview from '@/app/ai-changes/[id]/ReviewClient'
+import AiChangesBatch, { type BatchItem as AiBatchItem } from '@/app/ai-changes/BatchClient'
 import SupplierOrdersCard from '@/components/ops/SupplierOrdersCard'
 import PurchaseOrdersCard from '@/components/ops/PurchaseOrdersCard'
 import InsuranceClaimCard from '@/components/insurance/InsuranceClaimCard'
@@ -1191,6 +1192,29 @@ export default function Harness({ params, searchParams }: { params: { screen: st
           <AiChangeReview id="c1" appName="Claude" personName="Dana Whitfield" ttlMinutes={30} title="Add a note to Smith, John" lines={[{ label: 'Customer', value: 'Smith, John · 12 Oak Street' }, { label: 'Note', value: 'Called back. Wants the inspection moved to Thursday afternoon after 3 pm.' }]} links={[{ label: 'Open customer', path: '/customers/1' }]} warnings={[]} status="pending" result={null} writesOn />
         </main>
       )
+    // The redesigned review page with a price book change (Evan's case) and the batch list; ?look=precision|pearl_sage|arx_charcoal, none = plain.
+    case 'ai-change-price': {
+      const look = searchParams?.look
+      return (
+        <main className="min-h-screen bg-surface-subtle">
+          {look === 'precision' || look === 'pearl_sage' || look === 'arx_charcoal' ? <HarnessLook preset={look} /> : null}
+          <div className="mx-auto max-w-3xl px-4 py-4">
+            <AiChangeReview id="c1" appName="Claude" personName="Evan Waltz" ttlMinutes={30} title="Add a price book item" summary={'Add "Slab grade" — $400.00 per lot to Default Pricebook'} lines={HARNESS_AI_PRICE_LINES} links={[{ label: 'Open the price book', path: '/admin/proposals' }]} warnings={[]} status="pending" result={null} writesOn expiresAt={new Date(Date.now() + 23 * 60_000).toISOString()} expiresLabel="12:44 PM" othersWaiting={14} />
+          </div>
+        </main>
+      )
+    }
+    case 'ai-changes-batch': {
+      const look = searchParams?.look
+      return (
+        <main className="min-h-screen bg-surface-subtle">
+          {look === 'precision' || look === 'pearl_sage' || look === 'arx_charcoal' ? <HarnessLook preset={look} /> : null}
+          <div className="mx-auto max-w-3xl px-4 py-4">
+            <AiChangesBatch writesOn items={HARNESS_AI_BATCH} />
+          </div>
+        </main>
+      )
+    }
     case 'connect-ai':
       return <div className="mx-auto max-w-3xl p-4"><ConnectAiCard address="https://crm.example.com/mcp" companyName="Example Roofing" /></div>
     case 'settings-hub':
@@ -1807,7 +1831,6 @@ function FileSectionsSample() {
   )
 }
 
-/** A company look on <html> (as the root layout does for a signed-in company), so dialogs in portals get it too. Default: the Charcoal & Gold preset. */
 function BoardDemo() {
   const [q, setQ] = useState<URLSearchParams | null>(null)
   useEffect(() => setQ(new URLSearchParams(window.location.search)), [])
@@ -1823,6 +1846,7 @@ function BoardDemo() {
   )
 }
 
+/** A company look on <html> (as the root layout does for a signed-in company), so dialogs in portals get it too. Default: the Charcoal & Gold preset. */
 function HarnessLook({ preset = 'arx_charcoal' }: { preset?: 'arx_charcoal' | 'precision' | 'pearl_sage' }) {
   useEffect(() => {
     const el = document.documentElement
@@ -1839,3 +1863,27 @@ function HarnessLook({ preset = 'arx_charcoal' }: { preset?: 'arx_charcoal' | 'p
   }, [preset])
   return null
 }
+
+const HARNESS_AI_PRICE_LINES = [
+  { label: 'Price list', value: 'Default Pricebook (default)' },
+  { label: 'Name', value: 'Slab grade' },
+  { label: 'Price', value: '$400.00 per lot' },
+  { label: 'Category', value: 'Other' },
+  { label: 'Sales tax by default', value: 'No' },
+  { label: 'Shown to the customer', value: 'Yes' },
+]
+/** A company loading its price list: 23 items in one batch, plus one change that has its own page. */
+const HARNESS_AI_BATCH: AiBatchItem[] = [
+  ...['Slab grade', 'Pad (includes lot scrape)', 'Curb cut', 'Final grade', 'Rough grade', 'Driveway cut', 'Lot clearing', 'Silt fence', 'Sod install', 'Seed and straw', 'Mulch beds', 'Pine straw', 'Irrigation rough-in', 'Irrigation trim', 'Downspout drain', 'French drain', 'Retaining wall block', 'Tree removal', 'Stump grinding', 'Trash haul-off', 'Street sweep', 'Erosion mat', 'Punch-out visit'].map((name, i) => ({
+    id: `b${i}`,
+    title: 'Add a price book item',
+    summary: `Add "${name}" — $${275 + i * 25}.00 per lot to Default Pricebook`,
+    lines: [{ label: 'Price list', value: 'Default Pricebook (default)' }, { label: 'Name', value: name }, { label: 'Price', value: `$${275 + i * 25}.00 per lot` }, { label: 'Category', value: 'Other' }, ...(i === 1 ? [{ label: 'Description', value: 'Pad cut to plan height, compacted in lifts, lot scraped and debris hauled off' }] : []), { label: 'Sales tax by default', value: 'No' }, { label: 'Shown to the customer', value: 'Yes' }],
+    warnings: i === 3 ? ['An item with this name is already on this price list.'] : [],
+    appName: 'Claude',
+    expiresLabel: '12:44 PM',
+    batchable: true,
+    group: 'New price book items',
+  })),
+  { id: 'b99', title: 'Start a draft invoice', summary: null, lines: [{ label: 'Customer', value: 'Hall, Dana' }, { label: 'Total', value: '$1,240.00' }], warnings: [], appName: 'Claude', expiresLabel: '12:51 PM', batchable: false, group: 'Other changes' },
+]

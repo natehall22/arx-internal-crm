@@ -30,7 +30,7 @@ export default function PrintTasksView({ whoValue, whoLabel, allLabel, when, peo
         href="/today"
         label="Today"
         previousLabels={PAGE_NAMES}
-        className="mb-3 justify-center rounded border-2 border-[#111] bg-white px-4 text-base text-[#111] hover:no-underline print:hidden"
+        className="mb-3 justify-center rounded-ui border-2 border-[#111] bg-white px-4 text-base text-[#111] hover:no-underline print:hidden"
       />
       <PageHeader
         title={`Tasks — ${whoLabel} · ${PRINT_WHEN_LABELS[when]}`}

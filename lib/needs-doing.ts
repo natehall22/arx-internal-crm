@@ -13,7 +13,7 @@ import { loadQuickBooksStuckQueue } from '@/lib/quickbooks/activity'
 import { loadQuickBooksNeedsYouQueue } from '@/lib/quickbooks/connection'
 import { loadPaymentReversalsQueue } from '@/lib/online-payments/summary'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
-import { categoryScopeOf } from '@/lib/category-scope'
+import { categoryScopeOf, recordScopeOf } from '@/lib/category-scope'
 import { formatCents, formatDateShort, formatDateWeekday } from '@/lib/format'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { listReminders } from '@/lib/reminders'
@@ -112,11 +112,11 @@ export async function loadTodayQueues(
   // (company-wide). Owners already get texts in loadOwnerExceptions. Same category scope as the other visit lists.
   // A read that fails stays on the list as a "couldn’t load" row (never an empty list that looks like all clear).
   const officeVisitQueuesT = visitsOn && visitCardsOn ? () => Promise.all([
-    loadCarriedOverVisitsQueue(admin, profile.org_id, new Date(), undefined, categoryScopeOf(profile)).catch((e) => { console.error('today: carried-over visits failed', e); return loadFailedQueue('carried-over-visits', 'Visits left from earlier days') }),
-    loadUnassignedVisitsQueue(admin, profile.org_id, new Date(), undefined, categoryScopeOf(profile)).catch((e) => { console.error('today: unassigned visits failed', e); return loadFailedQueue('unassigned-visits', 'Visits with no crew') }),
+    loadCarriedOverVisitsQueue(admin, profile.org_id, new Date(), undefined, recordScopeOf(profile)).catch((e) => { console.error('today: carried-over visits failed', e); return loadFailedQueue('carried-over-visits', 'Visits left from earlier days') }),
+    loadUnassignedVisitsQueue(admin, profile.org_id, new Date(), undefined, recordScopeOf(profile)).catch((e) => { console.error('today: unassigned visits failed', e); return loadFailedQueue('unassigned-visits', 'Visits with no crew') }),
   ]).then((qs) => qs.filter((q) => q.count > 0 || q.empty.includes('couldn’t load'))) : null
   const officeTextsT = kind === 'ops' ? () => loadSmsInboxQueue(admin, profile.org_id).then((q) => (q.count > 0 ? { ...q, items: q.items.map((i) => ({ ...i, href: '' })) } : null)).catch((e) => { console.error('today: texts failed', e); return loadFailedQueue('texts-waiting', 'Texts waiting for you') }) : null
-  const visitsT = visitsOn ? () => loadServiceVisitQueues(admin, profile.org_id, new Date(), categoryScopeOf(profile)).catch((e) => { console.error('today: visits failed', e); return [] as Queue[] }) : null
+  const visitsT = visitsOn ? () => loadServiceVisitQueues(admin, profile.org_id, new Date(), recordScopeOf(profile)).catch((e) => { console.error('today: visits failed', e); return [] as Queue[] }) : null
   const closerT = kind === 'closer' ? () => loadCloserQueues(admin, profile.org_id, profile.id, new Date(), { money: true }) : null
   const opsT = kind === 'ops' ? () => loadOpsQueues(admin, profile.org_id) : null
   const ownerT = kind === 'owner' ? () => loadOwnerExceptions(admin, profile.org_id, new Date(), { money: hasFinancials(perms) }) : null

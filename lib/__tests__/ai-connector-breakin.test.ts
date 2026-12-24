@@ -9,6 +9,7 @@ import { capResult } from '@/lib/ai-connector/mcp'
 import { approveAiChange, declineAiChange } from '@/lib/ai-connector/changes-review'
 import { MCP_TOOLS, READ_TOOLS } from '@/lib/ai-connector/tools'
 import { ToolError, type McpTool } from '@/lib/ai-connector/tools/types'
+import { clearGopherCache } from '@/lib/gopher/suggestions'
 import { ORG_FEATURE_KEYS } from '@/lib/org-features'
 
 let world: World
@@ -28,6 +29,7 @@ const searchRpc = (args: Record<string, unknown>, t: Record<string, Array<Record
 }
 
 function build(role: string) {
+  clearGopherCache() // every case reads for itself
   world = createWorld(tables, orgTables, role)
   // createWorld wires no rpc handlers: add the search function (kept scoped to its p_org argument).
   const w = world
@@ -68,6 +70,7 @@ const ATTACKS: Array<[string, unknown]> = [
   ['development_summary', { development: 'ALPHA_SECRET' }],
   ['development_summary', { development: 'Oak Ridge', builder_customer_id: VICTIM_ID }],
   ['revenue_by_service_and_source', { from: '2026-01-01', to: '2026-12-31' }],
+  ['gopher_findings', {}],
 ]
 
 describe('every read tool is read-only and registered', () => {
@@ -84,7 +87,8 @@ describe("company B's person with company A's ids", () => {
     expect(res.text).not.toMatch(/EXCEPTION/)
     for (const p of LEAK_PATTERNS) expect(res.text).not.toContain(p)
     expect(w.readsOfA).toEqual([])
-    expect(w.db.writes).toEqual([])
+    // The daily customer count (this connection's own keys) is the only thing a look-up may write.
+    expect(w.db.writes.filter((x) => x.table !== 'ai_once_keys')).toEqual([])
   })
   it('run_report: every report B is offered runs without touching A', async () => {
     const { w, ctx } = build('admin')
@@ -138,7 +142,7 @@ describe('AI insights add-on: field roles and people without the financials perm
     expect(res.text).toMatch(/financials permission/)
   })
   it('the insights tools are read-only and marked as needing the add-on', () => {
-    for (const n of ['what_needs_doing', 'development_summary', 'revenue_by_service_and_source']) {
+    for (const n of ['what_needs_doing', 'development_summary', 'revenue_by_service_and_source', 'gopher_findings']) {
       expect(byName(n).readOnly).toBe(true)
       expect(byName(n).needsFeature).toBe('aiInsights')
     }
@@ -151,7 +155,7 @@ describe('AI insights add-on: field roles and people without the financials perm
   it('add-on off: every insights tool refuses even when called directly', async () => {
     const { w, ctx } = build('admin')
     for (const o of w.db.tables.orgs) o.plan_entitlements = { ...(o.plan_entitlements as object), aiInsights: false }
-    for (const [n, a] of [['what_needs_doing', {}], ['development_summary', { development: 'Oak Ridge' }], ['revenue_by_service_and_source', { from: '2026-01-01', to: '2026-01-31' }]] as Array<[string, unknown]>) {
+    for (const [n, a] of [['what_needs_doing', {}], ['development_summary', { development: 'Oak Ridge' }], ['revenue_by_service_and_source', { from: '2026-01-01', to: '2026-01-31' }], ['gopher_findings', {}]] as Array<[string, unknown]>) {
       const res = await run(byName(n), ctx, a)
       expect(`${n}: ${res.error} ${res.text}`).toMatch(/: true .*not turned on/)
     }
@@ -396,6 +400,112 @@ describe('scheduling tools: control on B\'s own records', () => {
     const res = await run(byName('schedule_job_crew'), ctx, { work_order_id: BRAVO_ROW_ID, crew_id: BRAVO_ROW_ID, date: NEXT_WEEK })
     expect(res.error).toBe(true)
     expect(res.text).toMatch(/active crews/)
+  })
+})
+
+/* ---- a closer who was handed the job board (and every edit / money grant) ------------------------------------------- */
+// Owner rule 2026-12-22: a grant never widens what a closer sees. Every record of B here is another rep's.
+const OTHER_REP = 'b0b0b0b0-0000-4000-8000-00000000beef'
+const CLOSER_GRANTS = ['jobs:view', 'jobs:edit', 'jobs:financials:view', 'money:record', 'customers:view', 'customers:edit', 'ops:view', 'ops:dashboard']
+const SOON = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10)
+
+function withGrants(role: string, own: boolean) {
+  const b = build(role)
+  const t = b.w.db.tables as Record<string, Array<Record<string, unknown>>>
+  t.user_permissions = CLOSER_GRANTS.map((name, i) => ({ id: `up${i}`, user_id: ATTACKER_ID, org_id: ORG_B, permission: { name } }))
+  for (const [table, rows] of Object.entries(t)) {
+    if (table === 'users' || table.startsWith('ai_') || table === 'user_permissions') continue
+    for (const r of rows) {
+      if (r.org_id !== ORG_B) continue
+      for (const k of ['owner_user_id', 'setter_user_id', 'assigned_user_id', 'closer_user_id', 'canvasser_user_id', 'salesperson_id', 'sold_by_user_id', 'created_by']) r[k] = OTHER_REP
+    }
+  }
+  if (own) for (const r of [...t.opportunities, ...t.projects]) if (r.org_id === ORG_B) r.owner_user_id = ATTACKER_ID
+  if (own) for (const r of t.production_jobs) if (r.org_id === ORG_B) r.salesperson_id = ATTACKER_ID
+  if (own) for (const r of t.service_plans) if (r.org_id === ORG_B) r.sold_by_user_id = null
+  for (const r of t.sub_contractors) r.active = true
+  for (const r of t.work_orders) if (r.org_id === ORG_B) Object.assign(r, { work_order_type: 'service_visit', visit_step: 'service', scheduled_date: SOON, status: 'scheduled', job_id: null, assigned_user_id: null })
+  for (const r of t.properties) if (r.org_id === ORG_B) Object.assign(r, { active: true, community: 'Oak Ridge', lot: '7' })
+  for (const r of t.org_trades ?? []) if (r.org_id === ORG_B) Object.assign(r, { slug: 'roofing', label: 'Roofing', active: true })
+  return b
+}
+const CLOSER_READS: Array<[string, unknown]> = [
+  ['get_customer', { customer_id: BRAVO_ROW_ID }],
+  ['get_job_summary', { job_id: BRAVO_ROW_ID }],
+  ['list_schedule', { from: '2020-01-01', to: '2020-02-01' }],
+  ['list_visits', { from: new Date().toISOString().slice(0, 10), to: SOON }],
+  ['list_invoices', { customer_id: BRAVO_ROW_ID }],
+  ['list_invoices', { job_id: BRAVO_ROW_ID }],
+  ['get_thread', { deal_id: BRAVO_ROW_ID }],
+  ['development_summary', { development: 'Oak Ridge' }],
+  ['development_summary', { development: 'No such place' }],
+  ['find_customer', { query: 'Bravo' }],
+  ['find_job', { query: 'Bravo' }],
+]
+const CLOSER_CHANGES: Array<[string, unknown]> = [
+  ['add_note', { deal_id: BRAVO_ROW_ID, text: 'hello' }],
+  ['log_contact', { deal_id: BRAVO_ROW_ID, kind: 'call', outcome: 'reached' }],
+  ['reschedule_visit', { visit_id: BRAVO_ROW_ID, date: NEXT_WEEK }],
+  ['assign_visit_crew', { visit_id: BRAVO_ROW_ID, crew_id: BRAVO_ROW_ID }],
+  ['set_visit_time', { visit_id: BRAVO_ROW_ID, arrive_start: '08:00', arrive_end: '10:00' }],
+  ['book_one_off_visit', { customer_id: BRAVO_ROW_ID, work_type: 'roofing', date: SOON }],
+  ['schedule_job_crew', { work_order_id: BRAVO_ROW_ID, crew_id: BRAVO_ROW_ID, date: NEXT_WEEK }],
+  ['add_cost_line', { job_id: BRAVO_ROW_ID, description: 'tape', amount: 5 }],
+  ['draft_invoice', { customer_id: BRAVO_ROW_ID, lines: [{ description: 'x', qty: 1, unit_price: 5 }] }],
+  ['draft_purchase_order', { job_id: BRAVO_ROW_ID, vendor_id: BRAVO_ROW_ID, lines: [{ description: 'x', quantity: 1 }] }],
+  ['draft_quote', { deal_id: BRAVO_ROW_ID, custom_lines: [{ name: 'x', qty: 1, unit_price: 5 }] }],
+  ['draft_quote', { customer_id: BRAVO_ROW_ID, custom_lines: [{ name: 'x', qty: 1, unit_price: 5 }] }],
+]
+// Names, addresses and ids of the other rep's customer, visit, lot and job.
+const OTHER_REPS_DATA = ['Bravo customers', 'Bravo properties', 'Bravo production_jobs', 'Bravo work_orders', 'Bravo service_plans', 'Bravo opportunities', 'Oak Ridge', BRAVO_ROW_ID]
+/** What a refusal may repeat: the AI's own words back. */
+const withoutEcho = (text: string, args: unknown) => Object.values(args as Record<string, unknown>).reduce<string>((s, v) => (typeof v === 'string' ? s.split(v).join('') : s), text)
+
+describe('closer with a job-board grant: another rep\'s work stays hidden through every tool', () => {
+  it.each(['sales_rep', 'rep', 'closer'])('%s: the grants are really held (the refusals below are not a missing permission)', async (role) => {
+    const { w, ctx } = withGrants(role, false)
+    const ops = await resolveOpsAccess(w.db.client as never, ATTACKER_ID, ctx.profile)
+    expect([ops.canJobBoard, ops.canEditJobs, ops.canViewJobFinancials]).toEqual([true, true, true])
+  })
+  it.each([...CLOSER_READS, ...CLOSER_CHANGES])('%s: nothing of the other rep\'s record', async (name, args) => {
+    const { w, ctx } = withGrants('sales_rep', false)
+    const res = await run(byName(name), ctx, args)
+    expect(res.text).not.toMatch(/EXCEPTION/)
+    for (const p of OTHER_REPS_DATA) expect(withoutEcho(res.text, args)).not.toContain(p)
+    expect((w.db.tables.ai_changes ?? []).filter((r) => r.org_id === ORG_B && r.user_id === ATTACKER_ID && r.status === 'pending')).toEqual([])
+  })
+  it('every tool that takes a customer, job, visit or deal is on this list', () => {
+    const covered = new Set([...CLOSER_READS, ...CLOSER_CHANGES].map(([n]) => n))
+    // Owners, admins and operations only (its own gate; a closer never gets past it).
+    const never = new Set(['make_lot_jobs'])
+    const takesRecord = MCP_TOOLS.filter((t) => /"(customer_id|job_id|visit_id|deal_id|work_order_id|property_id|builder_customer_id)"/.test(JSON.stringify(t.inputSchema))).map((t) => t.name)
+    expect(takesRecord.filter((n) => !covered.has(n) && !never.has(n))).toEqual([])
+  })
+  it.each([
+    ['list_visits', { from: new Date().toISOString().slice(0, 10), to: SOON }],
+    ['get_customer', { customer_id: BRAVO_ROW_ID }],
+    ['development_summary', { development: 'Oak Ridge' }],
+    ['reschedule_visit', { visit_id: BRAVO_ROW_ID, date: NEXT_WEEK }],
+    ['draft_invoice', { customer_id: BRAVO_ROW_ID, lines: [{ description: 'x', qty: 1, unit_price: 5 }] }],
+  ] as Array<[string, unknown]>)('control: %s answers the same closer about their OWN customer', async (name, args) => {
+    const { ctx } = withGrants('sales_rep', true)
+    const res = await run(byName(name), ctx, args)
+    expect(`${res.error} ${res.text.slice(0, 200)}`).toMatch(/^false/)
+    expect(res.text).toMatch(/Bravo|waiting_for_the_person/)
+  })
+  it.each(['operations', 'admin'])('control: %s still sees every visit, whoever sold it', async (role) => {
+    const { ctx } = withGrants(role, false)
+    const res = await run(byName('list_visits'), ctx, { from: new Date().toISOString().slice(0, 10), to: SOON })
+    expect(res.text).toContain(BRAVO_ROW_ID)
+  })
+  it('a visit assigned to the closer is theirs; a plan another rep sold to their own customer is not', async () => {
+    const args = { from: new Date().toISOString().slice(0, 10), to: SOON }
+    const a = withGrants('sales_rep', false)
+    for (const r of a.w.db.tables.work_orders) if (r.org_id === ORG_B) r.assigned_user_id = ATTACKER_ID
+    expect((await run(byName('list_visits'), a.ctx, args)).text).toContain(BRAVO_ROW_ID)
+    const b = withGrants('sales_rep', true)
+    for (const r of b.w.db.tables.service_plans) if (r.org_id === ORG_B) r.sold_by_user_id = OTHER_REP
+    expect((await run(byName('list_visits'), b.ctx, args)).text).not.toContain(BRAVO_ROW_ID)
   })
 })
 
