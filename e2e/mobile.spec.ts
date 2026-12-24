@@ -345,9 +345,9 @@ const SCREENS: Screen[] = [
       { name: 'contact-sheet', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).first().click(); await p.getByRole('button', { name: '+ Log contact' }).first().click(); await p.waitForSelector('text=How did it go?') } },
       // Booking: Schedule opens date + window + person (company time zone); a booked visit shows its time, "Not on calendar", Reschedule, Cancel.
       { name: 'schedule-sheet', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).first().click(); await p.getByRole('button', { name: 'Schedule', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Schedule the visit'); await p.waitForSelector('[role=dialog] >> text=Times are Eastern Time'); await p.waitForSelector('[role=dialog] >> text=Who does it') } },
-      { name: 'booked-not-on-calendar', run: async (p) => { await p.waitForSelector('text=Not on calendar'); await p.waitForSelector('text=9:00 AM – 11:00 AM'); await p.getByRole('button', { name: 'Reschedule' }).waitFor(); await p.getByRole('button', { name: 'Add to calendar' }).waitFor() } },
-      { name: 'reschedule-sheet', run: async (p) => { await p.getByRole('button', { name: 'Reschedule' }).click(); await p.waitForSelector('[role=dialog] >> text=Reschedule the visit') } },
-      { name: 'cancel-visit-sheet', run: async (p) => { await p.getByRole('button', { name: 'Cancel visit' }).first().click(); await p.waitForSelector('[role=dialog] >> text=Cancel this visit?') } },
+      { name: 'booked-not-on-calendar', run: async (p) => { await p.waitForSelector('text=Not on calendar'); await p.waitForSelector('text=9:00 AM – 11:00 AM'); await p.getByRole('button', { name: 'More', exact: true }).nth(2).click(); await p.getByRole('button', { name: 'Reschedule' }).waitFor(); await p.getByRole('button', { name: 'Add to calendar' }).waitFor() } },
+      { name: 'reschedule-sheet', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).nth(2).click(); await p.getByRole('button', { name: 'Reschedule' }).click(); await p.waitForSelector('[role=dialog] >> text=Reschedule the visit') } },
+      { name: 'cancel-visit-sheet', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).nth(2).click(); await p.getByRole('button', { name: 'Cancel visit' }).first().click(); await p.waitForSelector('[role=dialog] >> text=Cancel this visit?') } },
     ] },
   { name: 'lots-card', path: '/dev-harness/lots', ready: 'text=Oak Ridge · 3 lots',
     states: [
@@ -1278,7 +1278,7 @@ const SCREENS: Screen[] = [
       } },
     ] },
   { name: 'all-invoices', path: '/dev-harness/all-invoices', ready: 'a:visible:has-text("INV-26-00012")', mock: async (p) => {
-    await p.route('**/api/invoices', (route) => route.fulfill(json(HARNESS_ALL_INVOICES)))
+    await p.route(/\/api\/invoices(\?.*)?$/, (route) => route.fulfill(json(HARNESS_ALL_INVOICES)))
     await p.route('**/api/invoices/*', (route) => route.fulfill(json({ success: true, invoice: { ...HARNESS_CUSTOMER_INVOICES.invoices[0], items: [], payments: [] } })))
   },
     states: [

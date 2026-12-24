@@ -31,7 +31,7 @@ import { ReminderDoneButton } from '@/components/reminders/ReminderDoneButton'
 import NeedsYouList from '@/components/ops/NeedsYouList'
 import FinishSetupCard from '@/components/today/FinishSetupCard'
 import { buildFinishSetupItems } from '@/lib/finish-setup'
-import CheckupList from '@/components/checkups/CheckupList'
+import CheckupsView from '@/components/checkups/CheckupsView'
 import MoveFromJobber from '@/components/jobber-import/MoveFromJobber'
 import MoveSignedDocuments from '@/components/signed-import/MoveSignedDocuments'
 import { HARNESS_CHECKUPS, HARNESS_CHECKUP_PEOPLE, HARNESS_CHECKUP_TZ_LABEL } from '@/e2e/fixtures'
@@ -114,7 +114,7 @@ import InsideSalesPage from '@/app/inside-sales/page'
 import InstallScheduleClient from '@/app/ops/schedule/InstallScheduleClient'
 import ReferralPartnersClient from '@/app/referral-partners/ReferralPartnersClient'
 import { HARNESS_OPS_DASHBOARD } from '@/e2e/fixtures'
-import AppointmentsList from '@/components/appointments/AppointmentsList'
+import AppointmentsPage from '@/app/appointments/page'
 import { HARNESS_OPS_JOBS,
   HARNESS_LOT_JOBS, harnessBoardDemo, HARNESS_WORK_ORDERS, HARNESS_WEEK, HARNESS_CUSTOMERS, HARNESS_PROFIT_ROWS } from '@/e2e/fixtures'
 import WorkOrdersClient from '@/app/work-orders/WorkOrdersClient'
@@ -209,7 +209,7 @@ import HourlyBillingSettingsCard from '@/components/billing/HourlyBillingSetting
 import CrewIncentivesSettingsCard from '@/components/admin/CrewIncentivesSettingsCard'
 import CrewScoreboardCard from '@/components/crew/CrewScoreboardCard'
 import { HARNESS_CREW_SCOREBOARD } from '@/e2e/fixtures'
-import AllInvoices from '@/components/billing/AllInvoices'
+import BillingView from '@/components/billing/BillingView'
 import BillFinishedJobsSheet from '@/components/billing/BillFinishedJobsSheet'
 import NewInvoiceButton from '@/components/billing/NewInvoiceButton'
 import { moneyTiles } from '@/lib/billing-tiles'
@@ -732,9 +732,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       )
     case 'checkups':
       return (
-        <div className="p-3">
-          <CheckupList today="2026-11-09" people={HARNESS_CHECKUP_PEOPLE} tzLabel={HARNESS_CHECKUP_TZ_LABEL} sections={[{ id: 'overdue', title: 'Due now', empty: 'Nothing due right now.', rows: HARNESS_CHECKUPS as never }, { id: 'soon', title: 'Coming up', empty: 'Nothing coming up.', rows: [] }]} />
-        </div>
+        <>{harnessLook(searchParams)}<CheckupsView enabled assigned loadError={searchParams?.fail === '1'} today="2026-11-09" people={HARNESS_CHECKUP_PEOPLE} tzLabel={HARNESS_CHECKUP_TZ_LABEL} sections={[{ id: 'overdue', title: 'Due now', rows: (searchParams?.rows === '0' || searchParams?.fail === '1' ? [] : HARNESS_CHECKUPS) as never }, { id: 'soon', title: 'Coming up', rows: [] }]} /></>
       )
     case 'finish-setup':
       return (
@@ -859,7 +857,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'referral-partners':
       return <ReferralPartnersClient types={[{ id: 't1', name: 'Realtor' }, { id: 't2', name: 'Adjuster' }]} canManage />
     case 'ops-dashboard':
-      return <OpsDashboardView {...(HARNESS_OPS_DASHBOARD as unknown as React.ComponentProps<typeof OpsDashboardView>)} />
+      return <>{harnessLook(searchParams)}<OpsDashboardView {...(HARNESS_OPS_DASHBOARD as unknown as React.ComponentProps<typeof OpsDashboardView>)} /></>
     case 'ops-board':
       return <AtOps><OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} /></AtOps>
     case 'ops-board-demo':
@@ -1347,7 +1345,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'opportunities':
       return <>{harnessLook(searchParams)}<PipelineFrame active="deals" tabs={{ leads: true, deals: true }}><DealsView /></PipelineFrame></>
     case 'appointments':
-      return <div className="mx-auto max-w-7xl p-4"><AppointmentsList /></div>
+      return <>{harnessLook(searchParams)}<AppointmentsPage /></>
     case 'color-legend':
       return <ColorLegend />
     case 'ui-kit':
@@ -1493,8 +1491,13 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <BatchDetailDialog batchId="b1" onClose={() => undefined} />
     case 'portal-batch':
       return <PortalShell company={HARNESS_PORTAL_COMPANY} wide><PortalBatchBody doc={HARNESS_BATCH_DOC as never} /></PortalShell>
-    case 'all-invoices':
-      return <div className="mx-auto max-w-[1600px] p-4"><AllInvoices /></div>
+    case 'all-invoices': {
+      // The whole Money page. ?view=all is the All invoices tab, ?show=overdue the Overdue tile.
+      const view = searchParams?.view === 'all' ? 'all' : 'unpaid'
+      return (
+        <>{harnessLook(searchParams)}<BillingView view={view} overdue={searchParams?.show === 'overdue'} canNew servicePlans hoursOn={false} door={[]} tiles={moneyTiles({ unpaid: { owedCents: 1234500, count: 9, overdueCents: 250000, overdueCount: 2 }, unpaidCapped: false, readyToBill: 4, billed7dCents: 880000 })} /></>
+      )
+    }
     case 'customer-invoices':
       return <div className="mx-auto max-w-2xl p-4"><CustomerInvoicesCard customerId="c1" /></div>
     case 'portal-signin':
