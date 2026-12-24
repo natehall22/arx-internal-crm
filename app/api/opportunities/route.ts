@@ -60,6 +60,7 @@ export async function GET(request: NextRequest) {
       `)
       .eq('org_id', profile.org_id)
       .order('created_at', { ascending: false })
+      .order('id')
       if (leadIdFilter.length > 0) q = q.in('lead_id', leadIdFilter)
       return q
     }
@@ -83,7 +84,8 @@ export async function GET(request: NextRequest) {
     // Internal / reporting calls keep their bypass.
     const orgProfileP = loadOrgProfile(adminClient, profile.org_id)
     const dealScope = bypassRoleFilter ? ({ kind: 'all' } as const) : await loadDealScope(adminClient, { id: authContext.authUser.id, org_id: profile.org_id, role: profile.role, is_super_admin: (profile as { is_super_admin?: boolean | null }).is_super_admin })
-    const scoped = await fetchScopedDeals<any>(dealScope, buildQuery)
+    // Read in pages: the list and its numbers must never stop quietly at one read's 1,000 rows.
+    const scoped = await fetchScopedDeals<any>(dealScope, buildQuery, { paged: true })
     const opportunities = scoped.data ? scoped.data.sort((a: any, b: any) => String(b.created_at).localeCompare(String(a.created_at))) : null
     const oppsError = scoped.error
 

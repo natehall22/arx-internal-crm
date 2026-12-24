@@ -2,7 +2,14 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { ArrowRight, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Select } from '@/components/ui/field'
+import { FilterBar } from '@/components/ui/filter-bar'
+import { EmptyState } from '@/components/ui/empty-state'
+import { Segmented } from '@/components/ui/segmented'
+import { PipelineHeader } from '@/components/pipeline/PipelineFrame'
+import type { TableApi } from '@/components/ui/data-table'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { customersWonPath, dealTickerTiles, dealTileLabel, isDealTile, type PipelineStats } from '@/lib/pipeline-tiles'
 import { matchesInOtherTabs } from '@/lib/pipeline-stage'
@@ -68,6 +75,17 @@ type InsideSalesItem = {
   overdueDays?: number | null
 }
 
+/** Stats tile key -> the SQL tile whose deals it lists. */
+const TILE_OF: Record<string, 'quotes_week' | 'waiting' | 'won_week' | 'lost_week'> = { quotes: 'quotes_week', waiting: 'waiting', won: 'won_week', lost: 'lost_week' }
+
+/** Does an inside-sales row sit in this queue-type choice ('' = all)? */
+function inQueue(item: InsideSalesItem, choice: string): boolean {
+  if (!choice) return true
+  if (choice === 'callable') return item.callableNow
+  if (choice === 'waiting_rep') return !item.callableNow
+  return item.followUpKind === (choice === 'insurance' ? 'handoff' : choice)
+}
+
 export default function DealsView() {
   /** Storm alerts switched off (Settings → Features): no Storm filter or count card (same rule as /inside-sales). */
   const orgFeaturesNow = useOrgFeatures()
@@ -87,7 +105,7 @@ export default function DealsView() {
   const [wonToCustomers, setWonToCustomers] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [showFilters, setShowFilters] = useState(false)
+  const [shown, setShown] = useState(0)
   const [insideSalesItems, setInsideSalesItems] = useState<InsideSalesItem[]>([])
   const [insideSalesLoading, setInsideSalesLoading] = useState(true)
   const [insideSalesError, setInsideSalesError] = useState<string | null>(null)
@@ -142,6 +160,28 @@ export default function DealsView() {
     })()
     return () => { live = false }
   }, [tile])
+  // With a search or a filter on, the week numbers (company-wide SQL) stop matching the list: each tile then counts its own deals
+  // (the same ids a tap lists) among the rows that pass what is on screen.
+  const onScreen = tableFilters ?? filters
+  const narrowed = activeView === 'all' && !!(onScreen.q || onScreen.status || onScreen.inspection_outcome || (showProjectType && onScreen.project_type))
+  const [countIds, setCountIds] = useState<Record<string, Set<string> | null> | null>(null)
+  useEffect(() => {
+    if (!narrowed || countIds) return
+    let live = true
+    void (async () => {
+      const entries = await Promise.all(Object.values(TILE_OF).map(async (k) => {
+        try {
+          const r = await fetch(`/api/pipeline/stats?view=deals&tile=${k}`, { cache: 'no-store' })
+          const d = r.ok ? await r.json() : null
+          return [k, Array.isArray(d?.ids) ? new Set<string>(d.ids) : null] as const
+        } catch {
+          return [k, null] as const
+        }
+      }))
+      if (live) setCountIds(Object.fromEntries(entries))
+    })()
+    return () => { live = false }
+  }, [narrowed, countIds])
   const tileRef = useRef<string | null>(tile)
   tileRef.current = tile
   // A Reports -> Forecast row (/opportunities?forecast=<row>&period=quarter) opens THIS list on exactly the deals that row counted:
@@ -350,13 +390,14 @@ export default function DealsView() {
   }, [activeView, canViewInsideSalesTab, insideSalesAccessChecked, pathname, router, searchParams])
 
   const pushFiltersToUrl = useCallback(
-    (nextFilters: OpportunityListFilters, opts?: { dropTile?: boolean }) => {
+    (nextFilters: OpportunityListFilters, opts?: { dropTile?: boolean; tile?: string }) => {
       const query = buildOpportunityListQuery(nextFilters)
       const next = query ? new URLSearchParams(query) : new URLSearchParams()
       if (activeView === 'inside_sales') next.set('view', 'inside_sales')
       // A tile stays on while the person searches or filters inside it; only its chip (or Clear filters) takes it off.
       if (!opts?.dropTile && tileRef.current) next.set('tile', tileRef.current)
       if (!opts?.dropTile && forecastRef.current) { next.set('forecast', forecastRef.current.row); next.set('period', forecastRef.current.period) }
+      if (opts?.tile) { next.set('tile', opts.tile); next.delete('forecast'); next.delete('period') }
       // The open deal stays open while the list behind it is searched or filtered.
       router.replace(panelUrl(pathname, next.toString(), parsePanelState(new URLSearchParams(window.location.search))), { scroll: false })
     },
@@ -373,41 +414,21 @@ export default function DealsView() {
 
   const panel = useSidePanelUrl()
 
-  const filteredInsideSalesItems = useMemo(() => {
+  // The queue under the search, status and type filters: the tiles count these, and the queue-type choice narrows them to the list.
+  const queueRows = useMemo(() => {
     const query = deferredFilters.q.trim().toLowerCase()
     const status = deferredFilters.status.trim().toLowerCase()
     const projectType = showProjectType ? deferredFilters.project_type.trim().toLowerCase() : ''
-    const queueTypeRaw = deferredFilters.inspection_outcome.trim().toLowerCase()
-    const queueType =
-      queueTypeRaw === 'insurance' ? 'handoff' : queueTypeRaw
-
     return insideSalesItems.filter((item) => {
-      if (query) {
-        const matchesQuery = [
-          item.customerName,
-          item.customerPhone,
-          item.address_text,
-          item.assignedToName,
-          item.closerName,
-        ].some((value) => String(value || '').toLowerCase().includes(query))
-        if (!matchesQuery) return false
-      }
-
+      if (query && ![item.customerName, item.customerPhone, item.address_text, item.assignedToName, item.closerName].some((v) => String(v || '').toLowerCase().includes(query))) return false
       if (status && String(item.status || '').toLowerCase() !== status) return false
-      if (projectType && String(item.project_type || '').toLowerCase() !== projectType) return false
-
-      if (queueTypeRaw === 'callable') {
-        if (!item.callableNow) return false
-      } else if (queueTypeRaw === 'waiting_rep') {
-        if (item.callableNow) return false
-      } else {
-        if (queueType && queueType !== 'none' && item.followUpKind !== queueType) return false
-        if (queueType === 'none') return false
-      }
-
-      return true
+      return !projectType || String(item.project_type || '').toLowerCase() === projectType
     })
   }, [deferredFilters, insideSalesItems, showProjectType])
+  const filteredInsideSalesItems = useMemo(() => {
+    const choice = deferredFilters.inspection_outcome.trim().toLowerCase()
+    return queueRows.filter((item) => inQueue(item, choice))
+  }, [queueRows, deferredFilters.inspection_outcome])
 
   const setFilter = (key: 'status' | 'inspection_outcome' | 'project_type', value: string) => {
     pushFiltersToUrl({ ...filters, [key]: value, q: searchInput })
@@ -476,209 +497,131 @@ export default function DealsView() {
           ),
         }
       : undefined
-  const dealTiles: StatTile[] = dealTickerTiles(stats, t(orgWords, 'proposal'), { wonToCustomers })
+  const weekTiles = dealTickerTiles(stats, t(orgWords, 'proposal'), { wonToCustomers })
+  const dealTiles = (api: TableApi<Opportunity>): StatTile[] => {
+    const rows = narrowed && countIds ? api.matching({}) : null
+    return weekTiles.map((card) => {
+      const k = TILE_OF[card.key!]
+      // Won deals leave for the Customers page, so that tile stays a plain link there; under a filter it lists them here instead.
+      const leaves = k === 'won_week' && wonToCustomers && !narrowed
+      const ids = rows ? countIds![k] : null
+      return {
+        ...card,
+        ...(narrowed ? { money: false as const, value: ids && rows ? rows.filter((o) => ids.has(o.id)).length : null, compare: undefined, hint: 'with your filters' } : {}),
+        ...(k === 'won_week' && narrowed && stats ? { href: `/opportunities?tile=${k}` } : {}),
+        selected: tile === k,
+        onClick: leaves ? undefined : () => pushFiltersToUrl({ ...filters, q: searchInput }, tile === k ? { dropTile: true } : { tile: k }),
+      }
+    })
+  }
+
+  // The inside-sales tiles count the queue under the search, status and type filters; the tile is the queue-type filter.
+  const queueValue = filters.inspection_outcome === 'insurance' ? 'handoff' : filters.inspection_outcome
+  const queueTile = (key: string, label: string, value: string, hint?: string): StatTile => ({
+    key,
+    label,
+    value: insideSalesError ? null : queueRows.filter((i) => inQueue(i, value)).length,
+    hint,
+    href: `/opportunities?view=inside_sales${value ? `&inspection_outcome=${value}` : ''}`,
+    selected: !!value && queueValue === value,
+    onClick: () => setFilter('inspection_outcome', queueValue === value ? '' : value),
+  })
+  const queueTiles = [
+    queueTile('ready', 'Ready for calls', 'callable', 'Sorted first'),
+    queueTile('all', 'Total in queue', ''),
+    queueTile('didnt_sit', 'Didn’t sit', 'didnt_sit'),
+    queueTile('handoff', `${inspectionWord} handoff`, 'handoff'),
+    queueTile('knockback', 'Knockback', 'knockback'),
+    ...(featureTabs.showStorm ? [queueTile('storm', 'Storm (est.)', 'storm')] : []),
+  ]
+  const deals = activeView === 'all'
+  const capped = shown >= 1000 ? '+' : ''
+  const meta = deals
+    ? error
+      ? 'Opportunities: —'
+      : loading
+        ? null
+        : `${shown.toLocaleString('en-US')}${capped} ${forecastKey ? 'deals in this row' : tileActive ? (shown === 1 ? 'deal' : 'deals') : shown === 1 ? 'opportunity' : 'opportunities'}`
+    : insideSalesLoading
+      ? null
+      : insideSalesError
+        ? 'Inside sales queue: —'
+        : `${filteredInsideSalesItems.length} below · ${insideSalesCounts.readyToCall} ready for calls · waiting leads after that (already sorted)`
 
   return (
     <>
-      <div>
-        <StatTiles tiles={dealTiles} className="mb-4" />
-        <div className="flex justify-between items-center mb-4">
-          <div>
-            <p className="text-gray-700 text-sm">
-              {activeView === 'inside_sales' ? (
-                <>
-                  {filteredInsideSalesItems.length} below · {insideSalesCounts.readyToCall} ready for calls · waiting
-                  leads after that (already sorted)
-                </>
-              ) : (
-                `${stageOpportunities.length} ${forecastKey ? 'deals in this row' : tileActive ? (stageOpportunities.length === 1 ? 'deal' : 'deals') : 'opportunities'}`
-              )}
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setView('all')}
-                className={`min-h-[44px] rounded-full px-4 py-2 text-sm font-medium ${
-                  activeView === 'all' ? 'bg-gray-900 text-white' : 'border border-gray-200 bg-white text-gray-700'
-                }`}
-              >
-                All Opportunities
-              </button>
-              {insideSalesAccessChecked && canViewInsideSalesTab && (
-                <button
-                  type="button"
-                  onClick={() => setView('inside_sales')}
-                  className={`min-h-[44px] rounded-full px-4 py-2 text-sm font-medium ${
-                    activeView === 'inside_sales'
-                      ? 'bg-amber-500 text-white'
-                      : 'border border-gray-200 bg-white text-gray-700'
-                  }`}
-                >
-                  Inside Sales ({insideSalesCounts.readyToCall}/{insideSalesCounts.total})
-                </button>
-              )}
-            </div>
-          </div>
-          <button
-            onClick={() => setShowFilters(!showFilters)}
-            className={`min-h-[44px] md:hidden items-center ${activeView === 'inside_sales' ? 'flex' : 'hidden'} gap-1.5 px-3 py-2 bg-white border rounded-lg text-sm text-gray-700 shadow-sm`}
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2a1 1 0 01-.293.707L13 13.414V19a1 1 0 01-.553.894l-4 2A1 1 0 017 21v-7.586L3.293 6.707A1 1 0 013 6V4z" />
-            </svg>
-            Filters
-            {hasActiveFilters && <span className="w-2 h-2 rounded-full bg-brand-700 ml-0.5" />}
-          </button>
-        </div>
+      <div className="flex flex-col gap-4">
+        <PipelineHeader meta={meta} />
+        {insideSalesAccessChecked && canViewInsideSalesTab && (
+          <Segmented
+            label="Which list"
+            className="self-start max-sm:self-stretch"
+            value={activeView}
+            onChange={setView}
+            items={[{ value: 'all', label: 'All' }, { value: 'inside_sales', label: `Inside sales (${insideSalesCounts.readyToCall}/${insideSalesCounts.total})` }]}
+          />
+        )}
 
-        <div className={`bg-white shadow rounded-lg p-4 mb-4 sm:mb-6 ${showFilters ? 'block' : 'hidden'} md:block ${activeView === 'inside_sales' ? '' : '!hidden'}`}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
-            <div className="sm:col-span-2 lg:col-span-1">
-              <label className="block text-xs font-medium text-gray-700 mb-1">Search</label>
-              <input
-                type="text"
-                placeholder={activeView === 'inside_sales' ? 'Name, phone, address...' : 'Name, address...'}
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Status</label>
-              <select
-                value={filters.status}
-                onChange={(e) => setFilter('status', e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
-              >
+        {activeView === 'inside_sales' ? (
+          <>
+            {!insideSalesLoading && !insideSalesError && insideSalesItems.length > 0 ? <StatTiles tiles={queueTiles} /> : null}
+            <FilterBar
+              search={searchInput}
+              onSearch={setSearchInput}
+              searchPlaceholder="Name, phone, address..."
+              collapse={{ count: [filters.status, filters.inspection_outcome, showProjectType ? filters.project_type : ''].filter(Boolean).length, done: `Show ${filteredInsideSalesItems.length} ${filteredInsideSalesItems.length === 1 ? 'lead' : 'leads'}`, onClear: clearFilters, inline: false }}
+            >
+              <Select value={filters.status} onChange={(e) => setFilter('status', e.target.value)} aria-label="Status" className="w-full sm:w-auto">
                 <option value="">All statuses</option>
                 <option value="open">Open</option>
                 <option value="in_progress">In Progress</option>
-                {activeView !== 'inside_sales' && (
-                  <>
-                    <option value="negotiation">Negotiation</option>
-                    <option value="won">Won</option>
-                    <option value="lost">Lost</option>
-                  </>
-                )}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">
-                {activeView === 'inside_sales' ? 'Queue Type' : `${inspectionWord} Result`}
-              </label>
-              <select
-                value={filters.inspection_outcome}
-                onChange={(e) => setFilter('inspection_outcome', e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
-              >
-                {activeView === 'inside_sales' ? (
-                  <>
-                    <option value="">Everything in queue</option>
-                    <option value="callable">Ready for me (past wait)</option>
-                    <option value="waiting_rep">Still with rep</option>
-                    <option value="didnt_sit">Didn&apos;t sit only</option>
-                    <option value="handoff">{inspectionWord} handoff only</option>
-                    {orgFeaturesNow.canvassing && <option value="knockback">Knockback only</option>}
-                    {featureTabs.showStorm && <option value="storm">Storm only (est.)</option>}
-                  </>
-                ) : (
-                  <>
-                    <option value="">All Results</option>
-                    <option value="none">No {inspectionWord} Yet</option>
-                    {filters.inspection_outcome &&
-                      filters.inspection_outcome !== 'none' &&
-                      !inspectionOutcomeRows.some((o) => o.id === filters.inspection_outcome) && (
-                        <option value={filters.inspection_outcome}>
-                          {filters.inspection_outcome.replace(/_/g, ' ')} (legacy)
-                        </option>
-                      )}
-                    {inspectionOutcomeRows.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.label}
-                        {o.active === false ? ' — inactive' : ''}
-                      </option>
-                    ))}
-                  </>
-                )}
-              </select>
-            </div>
-            {showProjectType && (
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Project Type</label>
-              <select
-                value={filters.project_type}
-                onChange={(e) => setFilter('project_type', e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
-              >
-                <option value="">All Types</option>
-                <option value="roofing">Roofing</option>
-                <option value="siding">Siding</option>
-                <option value="windows">Windows</option>
-                <option value="mixed">Mixed</option>
-              </select>
-            </div>
-            )}
-            <div className="flex items-end">
-              {hasActiveFilters && (
-                <button
-                  onClick={clearFilters}
-                  className="w-full sm:w-auto px-4 py-2 text-sm text-gray-600 hover:text-gray-900 border border-gray-300 rounded-lg hover:bg-gray-50"
-                >
-                  Clear Filters
-                </button>
+              </Select>
+              <Select value={filters.inspection_outcome} onChange={(e) => setFilter('inspection_outcome', e.target.value)} aria-label="Queue Type" className="w-full sm:w-auto">
+                <option value="">Everything in queue</option>
+                <option value="callable">Ready for me (past wait)</option>
+                <option value="waiting_rep">Still with rep</option>
+                <option value="didnt_sit">Didn&apos;t sit only</option>
+                <option value="handoff">{inspectionWord} handoff only</option>
+                {orgFeaturesNow.canvassing && <option value="knockback">Knockback only</option>}
+                {featureTabs.showStorm && <option value="storm">Storm only (est.)</option>}
+              </Select>
+              {showProjectType && (
+                <Select value={filters.project_type} onChange={(e) => setFilter('project_type', e.target.value)} aria-label="Project Type" className="w-full sm:w-auto">
+                  <option value="">All Types</option>
+                  <option value="roofing">Roofing</option>
+                  <option value="siding">Siding</option>
+                  <option value="windows">Windows</option>
+                  <option value="mixed">Mixed</option>
+                </Select>
               )}
-            </div>
-          </div>
-        </div>
+              {hasActiveFilters ? (
+                <Button variant="secondary" className="hidden sm:inline-flex" onClick={clearFilters}>
+                  <X aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />Reset filters
+                </Button>
+              ) : null}
+            </FilterBar>
+          </>
+        ) : null}
 
         {error && (
-          <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
-            {error}
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-card border border-surface-line bg-surface p-4 text-ui-base text-ink">
+            <span>Couldn’t load opportunities. {error}</span>
+            <Button variant="secondary" onClick={() => void loadOpportunities()}>Try again</Button>
           </div>
         )}
 
         {activeView === 'inside_sales' && insideSalesError && (
-          <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
-            {insideSalesError}
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-card border border-surface-line bg-surface p-4 text-ui-base text-ink">
+            <span>{insideSalesError}</span>
+            <Button variant="secondary" onClick={() => void loadInsideSales()}>Try again</Button>
           </div>
         )}
 
-        <div className="bg-white shadow rounded-lg overflow-hidden">
           {activeView === 'inside_sales' ? (
             insideSalesLoading ? (
-              <div className="p-8 text-center text-gray-700">Loading inside sales queue...</div>
+              <p className="rounded-card border border-surface-line bg-surface p-8 text-center text-ui-base text-ink">Loading inside sales queue...</p>
             ) : filteredInsideSalesItems.length > 0 ? (
-              <div className="p-4 sm:p-6 space-y-4">
-                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 shadow-sm">
-                    <p className="text-sm font-medium text-emerald-800">Ready for calls</p>
-                    <p className="mt-2 text-3xl font-bold text-emerald-950">{insideSalesCounts.readyToCall}</p>
-                    <p className="mt-1 text-xs text-emerald-800">Sorted with ready leads first</p>
-                  </div>
-                  <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-                    <p className="text-sm font-medium text-gray-700">Total in queue</p>
-                    <p className="mt-2 text-3xl font-bold text-gray-900">{insideSalesCounts.total}</p>
-                  </div>
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
-                    <p className="text-sm font-medium text-amber-800">Didn&apos;t sit</p>
-                    <p className="mt-2 text-3xl font-bold text-amber-950">{insideSalesCounts.didntSit}</p>
-                  </div>
-                  <div className="rounded-xl border border-cyan-200 bg-cyan-50 p-4 shadow-sm">
-                    <p className="text-sm font-medium text-cyan-800">Inspection handoff</p>
-                    <p className="mt-2 text-3xl font-bold text-cyan-950">{insideSalesCounts.handoff}</p>
-                  </div>
-                  <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 shadow-sm">
-                    <p className="text-sm font-medium text-orange-800">Knockback</p>
-                    <p className="mt-2 text-3xl font-bold text-orange-950">{insideSalesCounts.knockback}</p>
-                  </div>
-                  {featureTabs.showStorm && (
-                  <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 shadow-sm">
-                    <p className="text-sm font-medium text-sky-800">Storm (est.)</p>
-                    <p className="mt-2 text-3xl font-bold text-sky-950">{insideSalesCounts.storm}</p>
-                  </div>
-                  )}
-                </div>
-
+              <div className="grid items-start gap-3 xl:grid-cols-2">
                 {filteredInsideSalesItems.map((item) => {
                   const kindLabel =
                     item.followUpKind === 'knockback'
@@ -699,7 +642,7 @@ export default function DealsView() {
                   const statusPretty = String(item.followUpStatus || 'new').replace(/_/g, ' ')
 
                   return (
-                    <div key={item.id} className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+                    <div key={item.id} className="look-card min-w-0 rounded-card border border-surface-line bg-surface p-4 text-ink shadow-card">
                       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
@@ -756,21 +699,21 @@ export default function DealsView() {
                         </div>
                         <div className="grid gap-3 text-sm sm:grid-cols-2 lg:min-w-[320px]">
                           <div>
-                            <p className="text-xs font-medium uppercase tracking-wide text-gray-600">Phone</p>
+                            <p className="text-ui-sm font-medium text-ink-muted">Phone</p>
                             <p className="mt-1 font-medium text-gray-900">
                               <PhoneLink value={item.customerPhone} empty="No phone" className="text-brand-800 hover:text-brand-900 hover:underline" />
                             </p>
                           </div>
                           <div>
-                            <p className="text-xs font-medium uppercase tracking-wide text-gray-600">Assigned</p>
+                            <p className="text-ui-sm font-medium text-ink-muted">Assigned</p>
                             <p className="mt-1 font-medium text-gray-900">{item.assignedToName || 'Unassigned'}</p>
                           </div>
                           <div>
-                            <p className="text-xs font-medium uppercase tracking-wide text-gray-600">Closer</p>
+                            <p className="text-ui-sm font-medium text-ink-muted">Closer</p>
                             <p className="mt-1 font-medium text-gray-900">{item.closerName || '—'}</p>
                           </div>
                           <div>
-                            <p className="text-xs font-medium uppercase tracking-wide text-gray-600">
+                            <p className="text-ui-sm font-medium text-ink-muted">
                               When to call
                             </p>
                             {typeof item.overdueDays === 'number' && item.overdueDays > 0 ? (
@@ -822,9 +765,9 @@ export default function DealsView() {
                         </div>
                         <Link
                           href={`/opportunities/${item.id}${insideSalesDetailQueryString ? `?${insideSalesDetailQueryString}` : ''}`}
-                          className="inline-flex shrink-0 items-center self-start rounded-lg px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 hover:text-gray-800"
+                          className="inline-flex min-h-tap shrink-0 items-center gap-1.5 self-start rounded-ui px-3 text-ui-sm font-medium text-ink hover:bg-inset"
                         >
-                          Full record →
+                          Full record<ArrowRight aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
                         </Link>
                       </div>
                     </div>
@@ -832,14 +775,12 @@ export default function DealsView() {
                 })}
               </div>
             ) : (
-              <div className="p-8 text-center text-gray-700">
-                {hasActiveFilters ? 'No inside sales follow-ups match your filters.' : 'No active inside sales follow-ups.'}
-              </div>
+              <EmptyState title={insideSalesError ? 'The queue did not load' : hasActiveFilters ? 'No inside sales follow-ups match your filters.' : 'No active inside sales follow-ups.'} action={hasActiveFilters ? <Button variant="secondary" onClick={clearFilters}>Clear filters</Button> : undefined} />
             )
           ) : (
-            <div className="p-3 sm:p-4">
+            <div className="flex flex-col gap-4">
               {otherTabLinks.length > 0 ? (
-                <p className="mb-3 text-sm text-gray-800" data-testid="other-tab-matches">
+                <p className="text-ui-base text-ink" data-testid="other-tab-matches">
                   {otherTabLinks.map((t2, i) => (
                     <span key={t2.label}>
                       {i > 0 ? ' · ' : ''}
@@ -850,8 +791,8 @@ export default function DealsView() {
                 </p>
               ) : null}
               {tile ? (
-                <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-800" data-testid="tile-chip">
-                  <span className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-gray-300 bg-white px-3 py-1 font-medium">
+                <p className="flex flex-wrap items-center gap-2 text-ui-sm text-ink" data-testid="tile-chip">
+                  <span className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-surface-line bg-surface px-3 py-1 font-medium">
                     {dealTileLabel(tile, t(orgWords, 'proposal'))}
                     <button type="button" aria-label="Remove this filter" className="min-h-[44px] min-w-[44px] text-lg leading-none" onClick={() => pushFiltersToUrl({ ...filters, q: searchInput }, { dropTile: true })}>×</button>
                   </span>
@@ -859,8 +800,8 @@ export default function DealsView() {
                 </p>
               ) : null}
               {forecastKey ? (
-                <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-800" data-testid="forecast-chip">
-                  <span className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-gray-300 bg-white px-3 py-1 font-medium">
+                <p className="flex flex-wrap items-center gap-2 text-ui-sm text-ink" data-testid="forecast-chip">
+                  <span className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-surface-line bg-surface px-3 py-1 font-medium">
                     {forecastReady && forecastIds ? forecastIds.label : forecastRowLabel(forecastKey)}
                     <button type="button" aria-label="Remove this filter" className="min-h-[44px] min-w-[44px] text-lg leading-none" onClick={() => pushFiltersToUrl({ ...filters, q: searchInput }, { dropTile: true })}>×</button>
                   </span>
@@ -873,9 +814,13 @@ export default function DealsView() {
                   {forecastActive && forecastIds && opportunities.length < 1000 && forecastIds.ids!.size > stageOpportunities.length ? <span>{forecastIds.ids!.size - stageOpportunities.length} not shown (outside your deals).</span> : null}
                 </p>
               ) : null}
+              {error ? null : (
               <OpportunitiesTable
-              onOpen={panel.open}
-                key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}|${tileActive ? tile : forecastActive ? forecastId : wonToCustomers ? 'opportunity' : ''}`}
+                onOpen={panel.open}
+                key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}|${forecastActive ? forecastId : ''}`}
+                universe={forecastActive ? undefined : opportunities}
+                above={(api) => (api.blank ? null : <StatTiles tiles={dealTiles(api)} />)}
+                onShown={setShown}
                 tab={wonToCustomers && !tileActive && !forecastActive ? 'opportunity' : null}
                 onFilterState={setTableFilters}
                 opportunities={stageOpportunities}
@@ -883,11 +828,11 @@ export default function DealsView() {
                 outcomeRows={inspectionOutcomeRows}
                 outcomeLookup={outcomeLookup}
                 initial={filters}
-                empty={emptyOpportunities}
+                empty={emptyOpportunities ?? (!hasActiveFilters && !tile && !forecastKey && opportunities.length === 0 ? { title: 'No opportunities yet', body: 'Deals show up here once a lead is moved forward.' } : undefined)}
               />
+              )}
             </div>
           )}
-        </div>
       </div>
       {activeView === 'all' ? (
         <DealPanel

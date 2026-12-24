@@ -105,7 +105,7 @@ describe('1, 4, 7. UI guards', () => {
   it('4. opportunities inside-sales view: Storm filter and Storm count card follow the Storm alerts switch', () => {
     const s = src('components/pipeline/DealsView.tsx')
     expect(s).toContain('{featureTabs.showStorm && <option value="storm">')
-    expect(s).toMatch(/\{featureTabs\.showStorm && \(\s*<div className="rounded-xl border border-sky-200/)
+    expect(s).toContain("...(featureTabs.showStorm ? [queueTile('storm'")
   })
   it('7. server pages hand the resolved switches to the client so nothing flashes', () => {
     // JobView reads the switches off the industry profile it already loads (same rule: resolveOrgFeatures).

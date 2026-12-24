@@ -4,9 +4,10 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
-import { dealTypeLabel } from '@/lib/org-profile'
-import { StatusPill } from '@/components/ui/badge'
-import { DataTable, type TableFilter, type TableView, type ViewState } from '@/components/ui/data-table'
+import { dealTypeLabel, t } from '@/lib/org-profile'
+import { Badge, StatusPill } from '@/components/ui/badge'
+import { alertClass } from '@/lib/color-code'
+import { DataTable, type TableApi, type TableFilter, type TableView, type ViewState } from '@/components/ui/data-table'
 import { buildOpportunityListQuery, type OpportunityListFilters } from '@/lib/opportunity-list-filters'
 import type { InspectionOutcomeConfigRow } from '@/lib/inspection-outcomes'
 import { getInspectionOutcomeDisplay, type OpportunityListRow } from '@/components/opportunities/opportunity-list-shared'
@@ -37,6 +38,9 @@ export default function OpportunitiesTable({
   onFilterState,
   empty,
   onOpen,
+  universe,
+  above,
+  onShown,
 }: {
   opportunities: OpportunityListRow[]
   loading: boolean
@@ -51,8 +55,13 @@ export default function OpportunitiesTable({
   empty?: { title: string; body?: string; action?: React.ReactNode }
   /** A plain click on a row opens the deal in the side panel. */
   onOpen?: (id: string) => void
+  /** Every deal the tiles may count (the list itself may be narrowed to a tab or one tile). */
+  universe?: OpportunityListRow[]
+  above?: (api: TableApi<OpportunityListRow>) => React.ReactNode
+  onShown?: (n: number) => void
 }) {
   const orgProfile = useOrgProfile()
+  const inspectionWord = t(orgProfile, 'inspection')
   const [ctx, setCtx] = useState<ViewState>({ sorting: [], search: initial.q, filters: {} })
   const qs = useMemo(
     () =>
@@ -67,42 +76,65 @@ export default function OpportunitiesTable({
     // Also when the page hands a new callback (the address changed): the table re-reports what is on screen.
   }, [ctx, onFilterState])
 
+  // A type column that says the same thing on every row is noise.
+  const mixedTypes = useMemo(() => new Set((universe ?? opportunities).map((o) => o.project_type)).size > 1, [universe, opportunities])
+  const noVisit = `No ${inspectionWord.toLowerCase()} yet`
+
   const columns = useMemo<ColumnDef<OpportunityListRow, any>[]>(
-    () => [
-      { id: 'name', header: 'Lead / customer', accessorFn: (o) => `${nameOf(o)} ${o.address_text ?? ''}`, cell: (c) => <span>{nameOf(c.row.original)}<span className="block max-w-xs truncate text-ui-sm text-ink-muted">{c.row.original.address_text || 'No address'}</span></span>, meta: { mobile: 'title' } },
-      { enableGlobalFilter: false, id: 'type', header: 'Type', accessorFn: (o) => o.project_type ?? '', cell: (c) => <span className="capitalize">{dealTypeLabel(orgProfile, c.getValue()) || '—'}</span> },
-      { enableGlobalFilter: false, id: 'status', header: 'Status', accessorFn: (o) => o.status, cell: (c) => <StatusPill domain="opportunity" value={c.getValue()} /> },
-      {
-        id: 'outcome',
-        header: 'Inspection result',
-        accessorFn: (o) => o.inspection_outcome ?? '',
-        cell: (c) => {
-          const info = getInspectionOutcomeDisplay(c.row.original.inspection_outcome, outcomeLookup)
-          return info ? <span className={`inline-flex rounded-full px-2.5 py-0.5 text-ui-sm font-medium text-ink ${info.style ? '' : info.color}`} style={info.style}>{info.label}</span> : <span className="text-ink-muted">No inspection yet</span>
+    () => {
+      const outcomePill = (o: OpportunityListRow) => {
+        const info = getInspectionOutcomeDisplay(o.inspection_outcome, outcomeLookup)
+        if (info) return <span className={`inline-flex min-h-7 items-center rounded-[8px] px-2.5 text-ui-sm font-medium text-ink ${info.style ? '' : info.color}`} style={info.style}>{info.label}</span>
+        // The gap is what needs doing, so an open deal with no visit says so in amber.
+        return ['open', 'in_progress'].includes(String(o.status)) ? <Badge className={alertClass('warning').pill}>{noVisit}</Badge> : <span className="text-ink-muted">{noVisit}</span>
+      }
+      const typeName = (o: OpportunityListRow) => dealTypeLabel(orgProfile, o.project_type) || '—'
+      return [
+        { id: 'name', header: 'Lead / customer', accessorFn: (o) => `${nameOf(o)} ${o.address_text ?? ''}`, cell: (c) => <span>{nameOf(c.row.original)}<span className="block max-w-sm truncate text-ui-sm font-normal text-ink">{c.row.original.address_text || 'No address'}</span></span>, meta: { mobile: 'title', mobileCell: nameOf } },
+        { id: 'address', header: 'Address', enableSorting: false, enableGlobalFilter: false, accessorFn: (o) => o.address_text ?? '', meta: { mobile: 'line', mobileCell: (o: OpportunityListRow) => o.address_text || 'No address' } },
+        ...(mixedTypes ? [{ enableGlobalFilter: false, id: 'type', header: 'Type', accessorFn: (o: OpportunityListRow) => o.project_type ?? '', cell: (c: any) => <span className="capitalize">{typeName(c.row.original)}</span> } as ColumnDef<OpportunityListRow, any>] : []),
+        {
+          enableGlobalFilter: false, id: 'status', header: 'Status', accessorFn: (o) => o.status, cell: (c) => <StatusPill domain="opportunity" value={c.getValue()} />,
+          meta: {
+            mobile: 'pill',
+            mobileCell: (o: OpportunityListRow) => {
+              const gap = !o.inspection_outcome && ['open', 'in_progress'].includes(String(o.status))
+              return (
+                <>
+                  {gap ? <Badge className={alertClass('warning').pill}>{noVisit}</Badge> : <StatusPill domain="opportunity" value={o.status} />}
+                  <span>{[o.inspection_outcome ? getInspectionOutcomeDisplay(o.inspection_outcome, outcomeLookup)?.label : null, o.users?.full_name ?? 'Unassigned', mixedTypes ? typeName(o) : null].filter(Boolean).join(' · ')}</span>
+                </>
+              )
+            },
+          },
         },
-      },
-      { enableGlobalFilter: false, id: 'assigned', header: 'Assigned', accessorFn: (o) => o.users?.full_name ?? 'Unassigned' },
-      { id: 'created', header: 'Created', accessorFn: (o) => o.created_at, meta: { mobile: 'hide' }, cell: (c) => (c.getValue() ? new Date(c.getValue()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—') },
-    ],
-    [outcomeLookup, orgProfile]
+        { id: 'outcome', header: `${inspectionWord} result`, accessorFn: (o) => o.inspection_outcome ?? '', cell: (c) => outcomePill(c.row.original) },
+        { enableGlobalFilter: false, id: 'assigned', header: 'Assigned', accessorFn: (o) => o.users?.full_name ?? 'Unassigned' },
+        { id: 'created', header: 'Created', accessorFn: (o) => o.created_at, cell: (c) => (c.getValue() ? new Date(c.getValue()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—') },
+      ]
+    },
+    [outcomeLookup, orgProfile, inspectionWord, noVisit, mixedTypes]
   )
 
   const filters = useMemo<TableFilter<OpportunityListRow>[]>(
     () => [
       // With stage tabs a signed deal is a customer (the Customers page), so Won would only show an empty list here.
-      { key: 'status', label: 'Status', options: (tab === 'opportunity' ? ['open', 'in_progress', 'negotiation', 'lost'] : ['open', 'in_progress', 'negotiation', 'won', 'lost']).map((v) => ({ value: v, label: v.replace(/_/g, ' ') })), accessor: (o) => String(o.status || '').toLowerCase() },
+      { key: 'status', label: 'Status', options: (tab === 'opportunity' ? ['open', 'in_progress', 'negotiation', 'lost'] : ['open', 'in_progress', 'negotiation', 'won', 'lost']).map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1).replace(/_/g, ' ') })), accessor: (o) => String(o.status || '').toLowerCase() },
       {
         key: 'outcome',
-        label: 'Inspection result',
-        options: [{ value: 'none', label: 'No inspection yet' }, ...outcomeRows.map((o) => ({ value: o.id.toLowerCase(), label: `${o.label}${o.active === false ? ' (inactive)' : ''}` }))],
+        label: `${inspectionWord} result`,
+        options: [{ value: 'none', label: noVisit }, ...outcomeRows.map((o) => ({ value: o.id.toLowerCase(), label: `${o.label}${o.active === false ? ' (inactive)' : ''}` }))],
         accessor: (o) => String(o.inspection_outcome || 'none').toLowerCase(),
       },
       // A roofing-shaped list of types: only the roofing company filters by it (the other profiles' deals are all one trade).
       ...(orgProfile.id === 'roofing' ? [{ key: 'type', label: 'Project type', options: ['roofing', 'siding', 'windows', 'mixed'].map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) })), accessor: (o: OpportunityListRow) => String(o.project_type || '').toLowerCase() }] : []),
     ],
-    [outcomeRows, orgProfile, tab]
+    [outcomeRows, orgProfile, tab, inspectionWord, noVisit]
   )
-  const views = useMemo(() => (tab === 'opportunity' ? SYSTEM_VIEWS.filter((v) => v.id !== 'sys:won') : SYSTEM_VIEWS), [tab])
+  const views = useMemo(
+    () => (tab === 'opportunity' ? SYSTEM_VIEWS.filter((v) => v.id !== 'sys:won') : SYSTEM_VIEWS).map((v) => (v.id === 'sys:no_inspection' ? { ...v, name: noVisit } : v)),
+    [tab, noVisit]
+  )
 
   return (
     <DataTable
@@ -114,6 +146,10 @@ export default function OpportunitiesTable({
       getRowHref={(o) => `/opportunities/${o.id}${qs ? `?${qs}` : ''}`}
       onRowOpen={onOpen ? (o) => onOpen(o.id) : undefined}
       searchPlaceholder="Search name or address"
+      universe={universe}
+      above={above}
+      onShown={onShown}
+      noun={['deal', 'deals']}
       filters={filters}
       systemViews={views}
       initialSorting={NEWEST}
