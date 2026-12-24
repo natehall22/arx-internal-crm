@@ -64,10 +64,19 @@ export type JobFixState = {
   open: FixKey[]
   /** Every key this viewer was checked for (a key outside this list is never called "done"). */
   checked: FixKey[]
+  /** The exact records still wrong under a key (`data-fix-item`): crew lines, invoices. */
+  items?: Partial<Record<FixKey, string[]>>
 }
 
 /** What to say on arrival for the key in the URL. */
 export function fixOutcome(requested: string | null | undefined, state: JobFixState): 'open' | 'done' | 'none' {
   if (!isFixKey(requested) || !state.checked.includes(requested)) return 'none'
   return state.open.includes(requested) ? 'open' : 'done'
+}
+
+/** The "Fix it" part of an address, to carry through a redirect: a job spot (`?fix=<issue>`) or a Needs you row (`?fix=row`). Else ''. */
+export function fixQuery(search: Record<string, string | string[] | undefined> | undefined): string {
+  const { fix, row, at } = search ?? {}
+  if (isFixKey(fix)) return `?fix=${fix}`
+  return fix === 'row' && typeof row === 'string' && typeof at === 'string' ? `?${new URLSearchParams({ fix, row, at })}` : ''
 }

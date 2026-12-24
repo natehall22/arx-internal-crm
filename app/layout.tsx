@@ -10,6 +10,7 @@ import SetterFeedbackPrompt from '@/components/SetterFeedbackPrompt'
 import DailyWelcome from '@/components/DailyWelcome'
 import SessionKeepalive from '@/components/SessionKeepalive'
 import SessionOnly from '@/components/SessionOnly'
+import FixSpotlight from '@/components/needs-you/FixSpotlight'
 import { Toaster } from '@/components/ui/toast'
 import { ConfirmHost } from '@/components/ui/confirm-dialog'
 import { getRequestHostFence } from '@/lib/company-host-server'
@@ -135,6 +136,7 @@ export default async function RootLayout({
         <ServiceWorkerRegistration />
         <InAppHistoryTracker />
         <Toaster />
+        <FixSpotlight />
         <ConfirmHost />
         <SessionOnly>
           <SessionKeepalive />

@@ -3,6 +3,7 @@
  * capped and every row links straight to where the work is done. One definition per queue — the owner view is the same
  * queues counted org-wide, "exceptions only".
  */
+import { appointmentOutcomeHref } from '@/lib/data-health'
 import { AWAITING_PAYMENT_STATUS, JOBS_TO_SCHEDULE_STATUSES, ORDER_MATERIALS_STATUSES, jobHasNothingToCollect } from '@/lib/job-queue-rules'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -43,7 +44,9 @@ export type QueueItem = { id: string; title: string; detail: string; href: strin
   /** A reminder about a customer / property when the viewer may make visits: what the "Make a visit" sheet starts with. */
   visit?: { customerId: string; propertyId: string | null; date: string; today: string; text: string }
   /** An invoice row on a job: what the Needs you list needs to link to the spot (lib/needs-you-strip.ts). */
-  jobId?: string; overdue?: boolean }
+  jobId?: string; overdue?: boolean
+  /** The record's own day and, when a row stands for several records, their spots (lib/needs-target.ts). */
+  day?: string; spots?: string[] }
 export type Queue = { id: string; title: string; count: number; items: QueueItem[]; empty: string; /** Collapsed under the list ("Upcoming (N)"); not part of `count`. */ upcoming?: QueueItem[]; /** The unpaid card only: how many of `count` are past due (the billing tiles' rule, `unpaidTotals`). Today's "Needs you" strip. */ overdue?: number }
 
 export function todayKindFor(args: { role: string | null | undefined; isSuperuser: boolean; canJobBoard: boolean; customRoleName?: string | null; customRoleDisplayName?: string | null }): TodayKind {
@@ -73,7 +76,7 @@ function ok<T extends { error: unknown }>(r: T): T {
 }
 const NY = 'America/New_York'
 
-type ApptRow = { id: string; address_text: string | null; scheduled_for: string; opportunity_id: string | null; lead_id: string | null }
+type ApptRow = { id: string; address_text: string | null; scheduled_for: string; opportunity_id: string | null; lead_id: string | null; appointment_type?: string | null }
 const apptHref = (a: ApptRow) => (a.opportunity_id ? `/opportunities/${a.opportunity_id}` : a.lead_id ? `/leads/${a.lead_id}` : '/appointments')
 
 export function apptQueue(id: string, title: string, rows: ApptRow[], count: number, empty: string, withDay = false): Queue {
@@ -86,7 +89,8 @@ export function apptQueue(id: string, title: string, rows: ApptRow[], count: num
       id: a.id,
       title: a.address_text || 'Appointment',
       detail: withDay ? `${formatDateShort(a.scheduled_for)} · ${formatTime(a.scheduled_for)}` : formatTime(a.scheduled_for),
-      href: apptHref(a),
+      // A past appointment's row opens where its outcome is logged (data health's own rule).
+      href: withDay ? appointmentOutcomeHref(a as never) : apptHref(a),
       ref: 'Appointment',
       note: withDay ? `${formatDateShort(a.scheduled_for)} · ${formatTime(a.scheduled_for)}` : formatTime(a.scheduled_for),
     })),
@@ -289,7 +293,7 @@ export async function loadCrewWeekQueue(admin: SupabaseClient, orgId: string, no
 export async function loadCloserQueues(admin: SupabaseClient, orgId: string, userId: string, now = new Date(), opts: { money?: boolean } = {}): Promise<Queue[]> {
   const { start, end } = getDateRangeForTimeFrame('today', NY)
   const since = new Date(now.getTime() - 30 * 86_400_000).toISOString()
-  const apptCols = 'id, address_text, scheduled_for, opportunity_id, lead_id'
+  const apptCols = 'id, address_text, scheduled_for, opportunity_id, lead_id, appointment_type'
   const [todayAppts, pastAppts, unsigned] = await Promise.all([
     admin.from('scheduled_appointments').select(apptCols, { count: 'exact' }).eq('org_id', orgId).eq('closer_user_id', userId).eq('status', 'scheduled').gte('scheduled_for', start.toISOString()).lt('scheduled_for', end.toISOString()).gte('scheduled_for', now.toISOString()).order('scheduled_for').limit(LIST_CAP),
     admin.from('scheduled_appointments').select(apptCols, { count: 'exact' }).eq('org_id', orgId).eq('closer_user_id', userId).eq('status', 'scheduled').is('outcome_not_recorded_at', null).lt('scheduled_for', now.toISOString()).gte('scheduled_for', since).order('scheduled_for', { ascending: false }).limit(LIST_CAP),
@@ -482,7 +486,7 @@ export async function loadOwnerExceptions(admin: SupabaseClient, orgId: string, 
   // All seven reads side by side, at most OWNER_LIST_CONCURRENCY at a time (this list runs inside Today's own capped block); a failed
   // read still fails or degrades exactly as before. Results come back in list order whatever answers first.
   const [noOutcome, stale, overdue, unscheduled, texts, leadsWaiting, sisu] = await runTasksCapped([
-    () => admin.from('scheduled_appointments').select('id, address_text, scheduled_for, opportunity_id, lead_id', { count: 'exact' }).eq('org_id', orgId).eq('status', 'scheduled').is('outcome_not_recorded_at', null).lt('scheduled_for', now.toISOString()).gte('scheduled_for', since).order('scheduled_for', { ascending: false }).limit(LIST_CAP),
+    () => admin.from('scheduled_appointments').select('id, address_text, scheduled_for, opportunity_id, lead_id, appointment_type', { count: 'exact' }).eq('org_id', orgId).eq('status', 'scheduled').is('outcome_not_recorded_at', null).lt('scheduled_for', now.toISOString()).gte('scheduled_for', since).order('scheduled_for', { ascending: false }).limit(LIST_CAP),
     () => loadUnsignedProposals(admin, orgId, { olderThan: weekAgo }),
     () => admin.from('production_jobs').select('id, job_number, address_text, scheduled_date', { count: 'exact' }).eq('org_id', orgId).eq('status', 'scheduled').lt('scheduled_date', todayYmd).order('scheduled_date').limit(LIST_CAP),
     () => admin.from('production_jobs').select('id, job_number, address_text, scheduled_date', { count: 'exact' }).eq('org_id', orgId).in('status', [...JOBS_TO_SCHEDULE_STATUSES]).is('scheduled_date', null).order('sale_date').limit(LIST_CAP),
@@ -673,7 +677,7 @@ export async function loadServiceVisitQueues(admin: SupabaseClient, orgId: strin
       items: skipped.slice(0, LIST_CAP).map((v) => {
         const why = v.skipReason ? SKIP_REASON_LABELS[v.skipReason as keyof typeof SKIP_REASON_LABELS] ?? v.skipReason : 'skipped'
         const note = `${formatDateShort(v.scheduledDate)} · ${why}`
-        return { id: v.id, title: v.planName, detail: note, href: '/ops/schedule?view=visits', ref: v.workOrderNumber ?? 'Visit', note }
+        return { id: v.id, title: v.planName, detail: note, href: '/ops/schedule?view=visits', ref: v.workOrderNumber ?? 'Visit', note, day: v.scheduledDate }
       }),
     },
   ]
@@ -698,7 +702,7 @@ export async function loadCarriedOverVisitsQueue(admin: SupabaseClient, orgId: s
     empty: 'Every earlier visit is finished or skipped.',
     items: rows.slice(0, cap).map((v) => {
       const note = `${formatDateShort(v.scheduledDate)} · ${v.subName ?? v.userName ?? 'No crew assigned'}`
-      return { id: v.id, title: v.planName, detail: note, href: '/ops/schedule?view=visits', ref: v.workOrderNumber ?? 'Visit', note }
+      return { id: v.id, title: v.planName, detail: note, href: '/ops/schedule?view=visits', ref: v.workOrderNumber ?? 'Visit', note, day: v.scheduledDate }
     }),
   }
 }
@@ -714,7 +718,7 @@ export async function loadUnassignedVisitsQueue(admin: SupabaseClient, orgId: st
     empty: 'Every visit this week has a crew.',
     items: rows.slice(0, cap).map((v) => {
       const note = `${formatDateShort(v.scheduledDate)} · no crew`
-      return { id: v.id, title: v.planName, detail: [v.address, note].filter(Boolean).join(' · '), href: '/ops/schedule?view=visits', ref: v.workOrderNumber ?? 'Visit', note }
+      return { id: v.id, title: v.planName, detail: [v.address, note].filter(Boolean).join(' · '), href: '/ops/schedule?view=visits', ref: v.workOrderNumber ?? 'Visit', note, day: v.scheduledDate }
     }),
   }
 }

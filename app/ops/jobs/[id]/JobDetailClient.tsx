@@ -2600,7 +2600,7 @@ export default function JobDetailClient({
                 body: JSON.stringify(fields),
               })
             }} />
-            {job.job_source === 'insurance' && <div className="mt-4"><InsuranceClaimCard jobId={job.id} stage={job.insurance_stage ?? null} canEdit={canEditJobs} /></div>}
+            {job.job_source === 'insurance' && <div className="mt-4" data-fix={`claim:${job.id}`}><InsuranceClaimCard jobId={job.id} stage={job.insurance_stage ?? null} canEdit={canEditJobs} /></div>}
             </div>
             )}
 

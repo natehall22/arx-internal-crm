@@ -307,7 +307,7 @@ function MessageBubble({ m, data, highlighted, onAct, onReply, onTask, parent }:
     return <li id={`m-${m.id}`} className="text-ui-sm italic text-ink-muted">Message removed</li>
   }
   return (
-    <li id={`m-${m.id}`} className={`rounded-ui border p-3 ${highlighted ? 'border-brand-700 bg-brand-50' : 'border-surface-line bg-surface'}`}>
+    <li id={`m-${m.id}`} data-fix={`message:${m.id}`} className={`rounded-ui border p-3 ${highlighted ? 'border-brand-700 bg-brand-50' : 'border-surface-line bg-surface'}`}>
       <div className="flex flex-wrap items-center gap-2 text-ui-sm text-ink-muted">
         <span className="font-semibold text-ink">{m.author_name ?? brandNames.shortName}</span>
         <span>{when(m.created_at)}</span>

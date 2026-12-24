@@ -66,9 +66,20 @@ export async function loadJobFixState(admin: SupabaseClient, userId: string, pro
   if (isInstallPastDue(row, today)) open.add('install_past_due')
   if (materialsStep) open.add('materials_to_order')
   if (row.status === AWAITING_PAYMENT_STATUS && wants('awaiting_payment') && !(collection && (collection.paidInFull || jobHasNothingToCollect(collection)))) open.add('awaiting_payment')
-  if ((unpaid?.rows ?? []).some((r) => r.jobId === jobId && invoiceDaysOverdue(r.dueAt, today, r.balanceCents) > 0)) open.add('invoice_overdue')
-  if (crewNotDone?.items.some((i) => i.href === `/ops/jobs/${jobId}`)) open.add('crew_not_done')
-  return { open: checked.filter((k) => open.has(k)), checked }
+  const lateInvoices = (unpaid?.rows ?? []).filter((r) => r.jobId === jobId && invoiceDaysOverdue(r.dueAt, today, r.balanceCents) > 0).map((r) => r.id)
+  if (lateInvoices.length) open.add('invoice_overdue')
+  const notDone = (crewNotDone?.items ?? []).filter((i) => i.href === `/ops/jobs/${jobId}`).map((i) => i.id)
+  if (notDone.length) open.add('crew_not_done')
+  const items: JobFixState['items'] = {}
+  if (lateInvoices.length) items.invoice_overdue = lateInvoices
+  if (notDone.length) items.crew_not_done = notDone
+  if (open.has('crew_past_due')) {
+    // The crew lines behind data health's rule: a day that has passed and not marked done.
+    const { data: crews } = await orgDb(admin, orgId).from('work_orders').select('id, scheduled_date, status, trade').eq('job_id', jobId).not('trade', 'is', null).not('status', 'in', '(completed,cancelled)').lt('scheduled_date', today)
+    const ids = ((crews ?? []) as unknown as Array<{ id: string }>).map((c) => c.id)
+    if (ids.length) items.crew_past_due = ids
+  }
+  return { open: checked.filter((k) => open.has(k)), checked, items }
 }
 
 /** Job id → the customer's name, for Today's sentences. A failed read is no names (the job number shows). */

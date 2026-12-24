@@ -1415,7 +1415,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                       today,
                     })
                     return (
-                    <tr key={user.id} className="block p-4 hover:bg-gray-50 align-top md:table-row md:p-0">
+                    <tr key={user.id} data-fix={`user:${user.id}`} className="block p-4 hover:bg-gray-50 align-top md:table-row md:p-0">
                       <td className="block px-0 py-2 md:table-cell md:px-6 md:py-4">
                         <div className="font-medium text-gray-900">{user.full_name}</div>
                         <div className="mt-1 text-xs text-gray-700">{compPlanRoleLabelFor(user.role, original)}</div>

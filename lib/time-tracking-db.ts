@@ -2862,7 +2862,7 @@ export async function loadOpenShiftsQueue(admin: SupabaseClient, orgId: string, 
       const zero = r.ended_at === r.started_at || (r.review_note ?? '').includes('pays 0 h')
       const note = `${day(r.started_at)} · ${zero ? 'paying 0 h until fixed' : 'stopped at the last tap'}`
       const who = names.get(r.user_id) ?? 'Someone'
-      return { id: r.id, title: who, detail: note, href: '/admin/time', ref: who, note }
+      return { id: r.id, title: who, detail: note, href: '/admin/time', ref: who, note, day: new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(r.started_at)) }
     }),
   }
 }

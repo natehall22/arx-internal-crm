@@ -31,7 +31,7 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
   return (
     <div className="border-b border-surface-line bg-surface">
       <div className="mx-auto max-w-7xl px-4 py-3">
-        <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2" data-fix={deal.lead_id ? `lead:${deal.lead_id}` : undefined}>
           <div className="min-w-0">
             <h1 className="break-words text-ui-xl font-bold text-ink">{customer.name || 'Customer'}</h1>
             {builder ? <TradeDotChip kind="category" slug={ctx.category} list={ctx.categories} data-testid="category-chip" className="mt-1">{categoryLabel(ctx.category, ctx.categories)}</TradeDotChip> : null}

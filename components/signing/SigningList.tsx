@@ -103,7 +103,7 @@ export default function SigningList({ show: initialShow = null, openId = null }:
           {listed.map((r) => {
             const waiting = r.status === 'pending' && new Date(r.expires_at).getTime() > now ? waitingLine(r.signing_order, listSigners(r)) : null
             return (
-            <li key={r.id} ref={r.id === openId ? openRow : undefined} className="scroll-mt-20 rounded-lg border-2 border-gray-300 bg-white">
+            <li key={r.id} data-fix={`signing:${r.id}`} ref={r.id === openId ? openRow : undefined} className="scroll-mt-20 rounded-lg border-2 border-gray-300 bg-white">
               <button type="button" className="flex min-h-[56px] w-full items-center justify-between gap-2 p-3 text-left" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
                 <span><span className="block text-base font-semibold">{r.title}</span><span className="block text-base">{[...r.signers].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0)).map((s) => `${s.name} (${LABEL[s.status] ?? s.status})`).join(' · ')}</span>{waiting && <span className="block text-base font-semibold">{waiting}</span>}</span>
                 <span className={`shrink-0 rounded-full px-2 py-1 text-sm font-semibold ${statusPillClass('signing', r.status)}`}>{LABEL[r.status] ?? r.status}</span>

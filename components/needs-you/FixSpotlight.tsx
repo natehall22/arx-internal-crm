@@ -1,22 +1,27 @@
 'use client'
 
 /**
- * The one "Fix it" highlight (lib/needs-fix.ts). Put it on a record page: with `?fix=<key>` in the address it asks the server
- * what is still wrong, rings every matching `data-fix` element, scrolls to the asked one and focuses it; after each save it asks
+ * The one "Fix it" highlight (lib/needs-fix.ts, lib/needs-target.ts). With `?fix=` in the address it asks the server what is
+ * still wrong, rings every matching `data-fix` element, scrolls to the asked one and focuses it; after each save it asks
  * again, and a spot whose rule now passes says "Fixed" and fades. It marks elements with its own attributes only (never
- * classes, so a re-render cannot wipe them).
+ * classes, so a re-render cannot wipe them). No page keeps a copy: a page only puts `data-fix` on the right element.
  */
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 
 import { FIX_ISSUES, fixOutcome, isFixKey, type FixKey, type JobFixState } from '@/lib/needs-fix'
+import { rowSpotLabel } from '@/lib/needs-target'
 
 export const FIXED_FADE_MS = 3500
 
-const spots = (key: FixKey) => Array.from(document.querySelectorAll<HTMLElement>(`[data-fix~="${key}"]`))
+const esc = (v: string) => v.replace(/["\\]/g, '\\$&')
+const spots = (token: string) => Array.from(document.querySelectorAll<HTMLElement>(`[data-fix~="${esc(token)}"]`))
 const onScreen = (el: HTMLElement) => el.getClientRects().length > 0
+/** A page with sections or tabs opens the one holding the element (the job page listens). */
+export const FIX_OPEN_EVENT = 'fix-open'
 
 function mark(el: HTMLElement, state: 'open' | 'fixed', text: string) {
+  if (el.getAttribute('data-fix-on') === state && el.getAttribute('data-fix-label') === text) return
   el.setAttribute('data-fix-on', state)
   el.setAttribute('data-fix-label', text)
 }
@@ -24,25 +29,67 @@ function unmark(el: HTMLElement) {
   for (const a of ['data-fix-on', 'data-fix-label', 'tabindex', 'aria-description']) el.removeAttribute(a)
 }
 
-export default function FixSpotlight({ jobId, open }: { jobId: string; /** Opens the page section holding the element, if it has sections. */ open?: (el: HTMLElement) => void }) {
+type State = { open: string[]; checked: string[]; /** Job spots with exact records behind them (a crew line, an invoice). */ items?: Record<string, string[]> }
+type Ask = { asked: string[]; url: string; label: (token: string) => string; job: boolean }
+
+/** What the address asks for: a job's own spot (`?fix=<issue>`, on the job page) or a Needs you row's (`?fix=row`). */
+function readAsk(search: string, jobId: string | undefined): Ask | null {
+  const q = new URLSearchParams(search)
+  const fix = q.get('fix')
+  if (jobId) {
+    if (!isFixKey(fix)) return null
+    return { asked: [fix], url: `/api/needs-you/fix?job=${encodeURIComponent(jobId)}`, label: (k) => FIX_ISSUES[k as FixKey].label, job: true }
+  }
+  const row = q.get('row')
+  const at = (q.get('at') ?? '').split(' ').filter(Boolean)
+  if (fix !== 'row' || !row || at.length === 0) return null
+  return { asked: at, url: `/api/needs-you/fix?row=${encodeURIComponent(row)}&at=${encodeURIComponent(at.join(' '))}`, label: () => rowSpotLabel(row), job: false }
+}
+
+/** The elements to ring for one token: the exact records when the server named them, else the whole spot. */
+function targets(token: string, state: State, patient: boolean): HTMLElement[] {
+  const all = spots(token)
+  const items = state.items?.[token]
+  if (!items?.length) return all
+  const exact = all.flatMap((el) => items.flatMap((id) => Array.from(el.querySelectorAll<HTMLElement>(`[data-fix-item="${esc(id)}"]`))))
+  // The records inside a card draw after it: wait for them before settling for the card.
+  return exact.length ? exact : patient ? [] : all
+}
+
+/**
+ * Mounted once in the app layout (Needs you rows, `?fix=row`) and on the job page with `jobId` (a job's own spots).
+ */
+export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Opens the page section holding the element, if it has sections. */ open?: (el: HTMLElement) => void }) {
   const router = useRouter()
-  const [asked, setAsked] = useState<string | null>(null)
+  const pathname = usePathname()
+  const [search, setSearch] = useState('')
   const [note, setNote] = useState<string | null>(null)
-  const openRef = useRef(open)
-  openRef.current = open
   const routerRef = useRef(router)
   routerRef.current = router
+  const openRef = useRef(open)
+  openRef.current = open
 
   useEffect(() => {
-    setAsked(new URLSearchParams(window.location.search).get('fix'))
+    setSearch(window.location.search)
+    setNote(null)
+  }, [jobId, pathname])
+
+  useEffect(() => {
+    if (!jobId) return
+    const listen = (e: Event) => openRef.current?.((e as CustomEvent<HTMLElement>).detail)
+    window.addEventListener(FIX_OPEN_EVENT, listen)
+    return () => window.removeEventListener(FIX_OPEN_EVENT, listen)
   }, [jobId])
 
   useEffect(() => {
-    if (!isFixKey(asked)) return
+    const ask = readAsk(search, jobId)
+    if (!ask) return
     let stopped = false
+    let state: State | null = null
+    let patient = true
     let arrived = false
     let moved = false
-    let shown: FixKey[] = []
+    let focused = false
     let stale = false
     // Today (and this page's server data) must not show a fixed item from the router's cache.
     const refresh = () => {
@@ -58,27 +105,37 @@ export default function FixSpotlight({ jobId, open }: { jobId: string; /** Opens
     window.addEventListener('touchmove', userMoved, { passive: true })
     window.addEventListener('pointerdown', userMoved)
 
-    const paint = (keys: FixKey[]) => {
+    const paint = () => {
+      if (!state) return
       const done = new Set<HTMLElement>()
-      // The asked-for problem labels a spot it shares with another.
-      for (const key of [...keys].sort((a, b) => Number(b === asked) - Number(a === asked))) {
-        for (const el of spots(key)) {
+      for (const token of state.open) {
+        for (const el of targets(token, state, patient)) {
           if (done.has(el)) continue
           done.add(el)
-          mark(el, 'open', FIX_ISSUES[key].label)
-          el.setAttribute('aria-description', `Needs work: ${FIX_ISSUES[key].label}`)
+          mark(el, 'open', ask.label(token))
+          el.setAttribute('aria-description', `Needs work: ${ask.label(token)}`)
         }
       }
+      // A ring whose rule now passes says so and goes.
+      document.querySelectorAll<HTMLElement>('[data-fix-on="open"]').forEach((el) => {
+        if (done.has(el)) return
+        mark(el, 'fixed', 'Fixed')
+        later(() => unmark(el), FIXED_FADE_MS)
+      })
     }
-    const go = (focus: boolean) => {
-      if (moved) return
-      const all = spots(asked)
-      if (all[0]) openRef.current?.(all[0])
+    const go = () => {
+      if (moved || !state) return
+      const first = ask.asked.find((t) => state?.open.includes(t)) ?? ask.asked[0]
+      const all = targets(first, state, patient)
+      if (!all[0]) return
+      for (let p = all[0].parentElement; p; p = p.parentElement) if (p instanceof HTMLDetailsElement) p.open = true
+      window.dispatchEvent(new CustomEvent(FIX_OPEN_EVENT, { detail: all[0] }))
       later(() => {
         const el = all.find(onScreen)
         if (!el || moved) return
         el.scrollIntoView({ block: 'start' })
-        if (focus) {
+        if (!focused) {
+          focused = true
           el.setAttribute('tabindex', '-1')
           el.focus({ preventScroll: true })
         }
@@ -86,46 +143,49 @@ export default function FixSpotlight({ jobId, open }: { jobId: string; /** Opens
     }
 
     const check = async () => {
-      let state: JobFixState
+      let next: State
       try {
-        const res = await window.fetch(`/api/needs-you/fix?job=${encodeURIComponent(jobId)}`, { cache: 'no-store' })
+        const res = await window.fetch(ask.url, { cache: 'no-store' })
         if (!res.ok) return // not theirs, or a failed read: never "fixed"
-        state = (await res.json()) as JobFixState
+        next = (await res.json()) as State
       } catch {
         return
       }
-      if (stopped || !Array.isArray(state?.open)) return
+      if (stopped || !Array.isArray(next?.open)) return
+      const before: string[] = state?.open ?? []
+      state = next
       if (!arrived) {
         arrived = true
-        const outcome = fixOutcome(asked, state)
-        if (outcome === 'done') setNote('Already done')
-        shown = state.open
-        paint(shown)
-        if (outcome !== 'open') return
-        setNote(spots(asked).length ? null : FIX_ISSUES[asked].label)
+        const asked = ask.asked.filter((t) => next.open.includes(t))
+        if (asked.length === 0) {
+          if (ask.job ? fixOutcome(ask.asked[0], next as JobFixState) === 'done' : ask.asked.some((t) => spots(t).length > 0)) setNote('Already done')
+          paint()
+          return
+        }
+        paint()
+        setNote(targets(asked[0], next, true).length ? null : ask.label(asked[0]))
         // Cards above the spot load after the page: settle on it a few times.
-        go(true)
-        for (const ms of [600, 1500, 3000]) later(() => { paint(shown); go(ms === 600) }, ms)
+        go()
+        for (const ms of [600, 1500]) later(() => { paint(); go() }, ms)
+        later(() => { patient = false; setNote(null); paint(); go() }, 3000)
         return
       }
-      const fixed = shown.filter((k) => !state.open.includes(k))
-      shown = state.open
-      const still = new Set(shown.flatMap(spots))
-      for (const key of fixed) {
-        for (const el of spots(key)) {
-          if (still.has(el)) continue
-          mark(el, 'fixed', 'Fixed')
-          later(() => unmark(el), FIXED_FADE_MS)
-        }
-      }
-      paint(shown)
-      if (fixed.length) {
+      paint()
+      if (before.some((t) => !next.open.includes(t))) {
         setNote('Fixed')
         // After "Fixed" has been read (a refresh can redraw what is under it), or on leaving if that is sooner.
         stale = true
         later(() => { setNote(null); refresh() }, FIXED_FADE_MS)
       }
     }
+
+    // Rows that draw late (a list still loading, another tab) get their ring when they appear.
+    let painting = 0
+    const watcher = new MutationObserver(() => {
+      if (painting) return
+      painting = window.setTimeout(() => { painting = 0; if (!stopped) paint() }, 120)
+    })
+    watcher.observe(document.body, { childList: true, subtree: true })
 
     // Every card saves through /api: look again after any successful change.
     const realFetch = window.fetch
@@ -144,8 +204,10 @@ export default function FixSpotlight({ jobId, open }: { jobId: string; /** Opens
 
     return () => {
       stopped = true
+      watcher.disconnect()
       if (window.fetch === watching) window.fetch = realFetch
       window.clearTimeout(pending)
+      window.clearTimeout(painting)
       timers.forEach((t) => window.clearTimeout(t))
       window.removeEventListener('wheel', userMoved)
       window.removeEventListener('touchmove', userMoved)
@@ -153,7 +215,7 @@ export default function FixSpotlight({ jobId, open }: { jobId: string; /** Opens
       document.querySelectorAll<HTMLElement>('[data-fix-on]').forEach(unmark)
       refresh()
     }
-  }, [asked, jobId])
+  }, [search, jobId])
 
   return (
     <div role="status" aria-live="polite" className="contents">

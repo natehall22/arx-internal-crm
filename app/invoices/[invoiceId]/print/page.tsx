@@ -183,7 +183,7 @@ export default async function PrintInvoicePage({
           </table>
 
           <div className="totals">
-            <div className="totals-box">
+            <div className="totals-box" data-fix={`invoice:${invoice.id}`}>
               <div className="total-row">
                 <span className="total-label">Subtotal</span>
                 <span>{formatCurrency(invoice.subtotal_cents)}</span>

@@ -7,15 +7,12 @@ import { redirect } from 'next/navigation'
 import { PageShell } from '@/components/ui/page-shell'
 import MyDayClock from '@/components/time/MyDayClock'
 import WaitingForSignatureCard from '@/components/signing/WaitingForSignatureCard'
-import { loadWaitingForSignature } from '@/lib/signing/waiting'
 import { requireAuth } from '@/lib/auth'
 import { canAccessJobBoardFromPermissionNames } from '@/lib/permissions'
 import FinishSetupCard from '@/components/today/FinishSetupCard'
 import { loadFinishSetup } from '@/lib/finish-setup'
-import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
+import { isSuperAdmin } from '@/lib/super-admin'
 import { createServiceClient } from '@/lib/supabase/service'
-import { resolveThreadViewer } from '@/lib/threads/viewer'
-import { listWaiting } from '@/lib/threads/waiting'
 import CardGrid from '@/components/dashboard/CardGrid'
 import { loadMyDayCards } from '@/lib/dashboard-cards-server'
 import { applyDashboardWords, type CardData } from '@/lib/dashboard-cards'
@@ -24,10 +21,7 @@ import { opensMyDay } from '@/lib/today'
 import { loadCrewSubIds } from '@/lib/time-tracking-db'
 import { canSeeAllReminders } from '@/lib/reminders'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
-import { hasFinancials } from '@/lib/financials-access'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
-import { callerCanAccessJobBilling } from '@/lib/finance-access'
-import { loadNeedsYouStrip } from '@/lib/today-cards-server'
 import { readTodaySettings } from '@/lib/today-cards'
 import { TodaysCrews } from '@/components/today/TodaysCrews'
 import { OperationsPulse } from '@/components/today/OperationsPulse'
@@ -35,12 +29,12 @@ import { TeamList } from '@/components/team/TeamList'
 import { canViewTeamStatus, loadTeamStatus } from '@/lib/team-status-server'
 import { todayCardKeys } from '@/lib/today-cards'
 import { Button } from '@/components/ui/button'
-import { buildNeedsYouList, todayTeamBeside } from '@/lib/needs-you-strip'
-import { loadFixCaps, loadJobNames } from '@/lib/needs-fix-server'
 import { todayGreeting } from '@/lib/today-greeting'
 import { TodayTop } from '@/components/today/TodayTop'
 import { loadTodaysCrews } from '@/lib/today-crews'
-import { loadTodayQueues, resolveTodayViewer } from '@/lib/needs-doing'
+import { resolveTodayViewer } from '@/lib/needs-doing'
+import { loadTodayNeeds } from '@/lib/today-needs-server'
+import { todayTeamBeside } from '@/lib/needs-you-strip'
 import { loadHomeActions } from '@/lib/home-server'
 
 const FOOT_LINK = 'inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4'
@@ -79,42 +73,26 @@ export default async function TodayPage() {
   const teamPromise = kind === 'owner' || kind === 'ops'
     ? orgRowPromise.then(async (row) => ((await canViewTeamStatus(admin, profile as never, perms, row?.settings ?? null)) ? loadTeamStatus(admin, profile.org_id, new Date(), { hideWhere: categoryScopeOf(profile).limited }) : null)).catch((e) => { console.error('today: team status failed', e); return null })
     : Promise.resolve(null)
-  const canOpenBillingPromise = kind === 'owner' || kind === 'ops' ? callerCanAccessJobBilling(admin, profile).catch(() => false) : Promise.resolve(false)
-  const waitingPromise = resolveThreadViewer(admin, profile).then((viewer) => listWaiting(admin, viewer)).catch(() => [])
   // Quick create: the person's own menu (reads no business data).
   const homePromise = loadHomeActions(admin, { userId: authUser.id, profile, perms, orgProfile }).catch((e) => { console.error('today: quick create failed', e); return null })
-  // Waiting for a signature (never rejects; a failed read is an empty queue).
-  const signaturesPromise = loadWaitingForSignature(admin, profile, perms)
-  const [todayQueues, finishSetup, myDayCards, waiting, signatures, timeZone, canOpenBilling, crews, team] = await Promise.all([
-    loadTodayQueues(admin, profile, { kind, perms, orgProfile }),
+  // The "Needs you" list and what it is built from: the one loader (lib/today-needs-server.ts), which the "Fix it" ring asks too.
+  const todayNeedsPromise = loadTodayNeeds(admin, authUser.id, profile, { kind, perms, orgProfile }, { orgRow: orgRowPromise, timeZone: timeZonePromise, crews: crewsPromise })
+  const [{ todayQueues, signatures, needs }, finishSetup, myDayCards, timeZone, crews, team, home] = await Promise.all([
+    todayNeedsPromise,
     finishSetupPromise,
     myDayPromise,
-    waitingPromise,
-    signaturesPromise,
     timeZonePromise,
-    canOpenBillingPromise,
     crewsPromise,
     teamPromise,
+    homePromise,
   ])
-  const { queues, needsYou } = todayQueues
-  // The "Needs you" strip: counts from lists that already exist, each gated like the page it opens (owners and office only).
-  const stripPromise = loadNeedsYouStrip(admin, profile, {
-    kind, queues, unpaidInvoices: todayQueues.unpaidInvoices, canOpenBilling, financials: hasFinancials(perms),
-    marginTarget: readTodaySettings((await orgRowPromise)?.settings).marginTarget, categoryLimited: categoryScopeOf(profile).limited, perms, timeZone,
-    stock: { equipment: orgProfile.features.equipment, inventory: orgProfile.features.inventory },
-  }).catch((e) => { console.error('today: needs-you strip failed', e); return [] })
-  const [strip, home] = await Promise.all([stripPromise, homePromise])
+  const { queues } = todayQueues
   // A crew lead's or field tech's "My day" (stops + the time clock), from the same loaders as the dashboard card; nothing for anyone else.
   const myDay = applyDashboardWords(myDayCards, orgProfile.terms)
   const myDayHasClock = myDay.some((c) => c.kind === 'list' && c.key === 'my-day' && c.clock === true)
   const hello = todayGreeting(new Date(), timeZone, (profile as { full_name?: string | null }).full_name ?? null)
-  // The one "Needs you" list: the same loads as above, one sentence and one button per record.
-  // A failed caps read links nothing that needs a permission.
-  const caps = kind === 'owner' || kind === 'ops' ? await loadFixCaps(admin, authUser.id, profile as never).catch(() => ({ edit: false, billing: false })) : { edit: false, billing: false }
-  const jobIds = [...(needsYou?.jobs.map((j) => j.jobId) ?? []), ...queues.flatMap((q) => q.items.flatMap((i) => (i.jobId ? [i.jobId] : i.href.startsWith('/ops/jobs/') ? [i.href.slice('/ops/jobs/'.length)] : [])))]
   // Today's schedule: owners and office = crews out today; a rep = their appointments; a setter = the map they work from.
   const appointments = queues.find((q) => q.id === 'today-appointments')
-  const needs = buildNeedsYouList({ queues, health: needsYou, names: await loadJobNames(admin, profile.org_id, jobIds), strip, caps, canFixPayPlans: isOwnerProfile(profile), waiting, signatures, inSchedule: [...(appointments ? [appointments.id] : []), ...(crews ? ['todays-visits'] : [])] })
   // A crew's stops (the dashboard's own My day list; its two count tiles stay on Dashboard).
   const stops = myDay.filter((c) => c.key === 'my-day')
   // The schedule keeps its Today / Week view switch for whoever had it (the owner's card list per role); same rows, no extra read.

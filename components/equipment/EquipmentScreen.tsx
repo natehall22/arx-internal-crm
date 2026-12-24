@@ -134,7 +134,7 @@ export function EquipmentScreen({ initial }: { initial: EquipmentData }) {
         <p className="text-ui-sm text-ink" data-testid="crew-checks">
           <span className="font-semibold">Rig checks today: </span>
           {data.crewChecks.map((c, i) => (
-            <span key={c.crewId} className={c.late ? 'font-semibold text-red-800' : 'text-ink'}>
+            <span key={c.crewId} data-fix={c.late ? 'count:rig-check' : undefined} className={c.late ? 'font-semibold text-red-800' : 'text-ink'}>
               {i > 0 ? ' · ' : ''}
               {c.checkedAt ? `${c.crewName} ✓ ${formatTime(c.checkedAt)}` : `${c.crewName}: not yet`}
             </span>
@@ -190,7 +190,7 @@ export function EquipmentScreen({ initial }: { initial: EquipmentData }) {
             const sel = picked.includes(r.id)
             const due = nextDueLine(r)
             return (
-              <li key={r.id} data-equipment-id={r.id}>
+              <li key={r.id} data-equipment-id={r.id} data-fix={needsYou(r) ? 'count:service-due' : undefined}>
                 <Card className={`flex h-full flex-col gap-2 p-4 ${sel ? 'ring-2 ring-brand-600' : ''}`}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">

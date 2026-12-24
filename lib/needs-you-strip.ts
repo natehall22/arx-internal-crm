@@ -9,14 +9,15 @@
  * person who manages them (lib/equipment.ts `canManageStock`). Not drawn because no source exists yet: jobs waiting on an inspection.
  */
 import type { DataHealthReport } from '@/lib/data-health'
+import { aimRow, fixSpot } from '@/lib/needs-target'
 import { FIX_ISSUES, canFix, isFixKey, jobFixHref, type FixCaps, type FixKey } from '@/lib/needs-fix'
 import { queuesToNeeds, type NeedsItem } from '@/lib/needs-doing-pure'
 import type { Queue } from '@/lib/today'
 
 export type NeedsYouStripKey = 'overdue-invoices' | 'margin-under-target' | 'pay-approvals' | 'quote-approvals' | 'ai-drafts' | 'service-due' | 'rig-check' | 'low-stock'
-export type NeedsYouStripItem = { key: NeedsYouStripKey; label: string; count: number; href?: string; tone: 'bad' | 'warn' }
+export type NeedsYouStripItem = { key: NeedsYouStripKey; label: string; count: number; href?: string; tone: 'bad' | 'warn'; /** The exact records counted, when known. */ spots?: string[] }
 
-type In = { count: number; href?: string } | null | undefined
+type In = { count: number; href?: string; spots?: string[] } | null | undefined
 export type NeedsYouStripInput = {
   overdueInvoices?: In
   marginUnderTarget?: In
@@ -37,7 +38,7 @@ export function buildNeedsYouStrip(input: NeedsYouStripInput): NeedsYouStripItem
   const out: NeedsYouStripItem[] = []
   const add = (key: NeedsYouStripKey, v: In, label: (n: number) => string, tone: 'bad' | 'warn') => {
     if (!v || !Number.isFinite(v.count) || v.count <= 0) return
-    out.push({ key, label: label(v.count), count: v.count, ...(v.href ? { href: v.href } : {}), tone })
+    out.push({ key, label: label(v.count), count: v.count, ...(v.href ? { href: v.href } : {}), tone, ...(v.spots?.length ? { spots: v.spots } : {}) })
   }
   add('overdue-invoices', input.overdueInvoices, (n) => plural(n, 'Overdue invoice', 'Overdue invoices'), 'bad')
   add('margin-under-target', input.marginUnderTarget, (n) => plural(n, 'Job under margin target', 'Jobs under margin target'), 'warn')
@@ -154,6 +155,8 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
   const { caps, names } = input
   const jobs = new Map<string, { number: string | null; issues: Array<{ key: FixKey; rank: NeedsYouRank; at: number; /** The amount or date the source already worded. */ note?: string }> }>()
   const rows: Array<NeedsYouRow & { at: number }> = []
+  // What a row's link needs beyond its key (lib/needs-target.ts).
+  const aims = new Map<string, { day?: string; spots?: string[] }>()
   let at = 0
   const addIssue = (jobId: string, key: FixKey, rank: NeedsYouRank, number: string | null, note?: string) => {
     if (!canFix(key, caps)) return
@@ -175,7 +178,8 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     const q = item.queueItem
     const id = item.source
     const rank: NeedsYouRank = later || item.severity === 'soon' ? 4 : PAY_QUEUES.has(id) ? 2 : CUSTOMER_QUEUES.has(id) || item.severity === 'late' ? 1 : 3
-    const key = item.key
+    // A builder-lot summary is its own row type (lib/needs-target.ts `lots`), whichever queue carried it.
+    const key = q?.id.startsWith('lots-') ? `lots:${q.id.slice('lots-'.length)}` : item.key
     if (!q) return void rows.push({ key, sentence: item.title, detail: item.detail, rank: 1, at: at++ })
     // Only a row that IS a job. A builder-lot summary sits in the jobs queue but opens its development board.
     if (!later && JOB_QUEUES[id] && (id === 'crew-not-done' || q.href === `/ops/jobs/${q.id}`)) {
@@ -189,6 +193,7 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
       if (q.jobId) return addIssue(q.jobId, 'invoice_overdue', 0, null, q.detail || undefined)
       return void rows.push({ key, sentence: `${q.title}: invoice overdue`, detail: shortMoneyLine(q.detail), rank: 0, kind: 'money', at: at++, ...(q.href ? { action: { label: 'Open invoice', href: q.href } } : {}) })
     }
+    if (q.day || q.spots) aims.set(key, { day: q.day, spots: q.spots })
     const row = { key, rank, at: at++ }
     const tagged = TAGS[id] ? { tag: TAGS[id] } : {}
     const built: NeedsYouRow & { at: number } = q.reminderId
@@ -226,6 +231,7 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     if (p) rows.push({ key: `appointment:${a.appointmentId}`, kind: 'people', sentence: `${a.addressText || 'Appointment'}: no outcome logged`, rank: 1, at: at++, action: { label: 'Log outcome', href: p.fixHref } })
   }
   for (const g of input.health?.payPlans ?? []) {
+    aims.set(`plan:${g.kind ?? 'no_plan'}:${g.role}`, { spots: g.people.map((p) => fixSpot(`user:${p.id}`)) })
     rows.push({
       key: `plan:${g.kind ?? 'no_plan'}:${g.role}`,
       kind: 'money',
@@ -239,6 +245,7 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     })
   }
   const ended = input.health?.endedPlans ?? []
+  if (ended.length > 0) aims.set('ended-plans', { spots: ended.map((p) => fixSpot(`user:${p.id}`)) })
   if (ended.length > 0) rows.push({ key: 'ended-plans', kind: 'money', sentence: `${ended.map((p) => p.name).join(', ')}: pay plan ended, paid nothing`, rank: 2, at: at++, action: { label: 'Assign a plan', href: '/admin/comp-plans' } })
 
   // Counts with no row of their own above.
@@ -247,10 +254,13 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     if (s.key === 'overdue-invoices' && input.queues.some((q) => q.id === 'unpaid-invoices')) continue
     if (s.key === 'ai-drafts' && have('ai-changes:')) continue
     if (s.key === 'quote-approvals' && have('unsigned-proposals:held-')) continue
+    if (s.spots) aims.set(`count:${s.key}`, { spots: s.spots })
     rows.push({ key: `count:${s.key}`, kind: needsYouKind(s.key), sentence: s.key === 'rig-check' ? s.label : `${s.count} ${s.label.charAt(0).toLowerCase()}${s.label.slice(1)}`, rank: s.key === 'overdue-invoices' ? 0 : s.tone === 'bad' ? 1 : 3, at: at++, ...(s.href ? { action: { label: STRIP_ACTION[s.key], href: s.href } } : {}) })
   }
 
   for (const w of input.waiting ?? []) {
+    const message = w.link_url?.match(/\/n\/([0-9a-fA-F-]{36})$/)?.[1]
+    if (message) aims.set(`waiting:${w.id}`, { spots: [`message:${message}`] })
     const body = w.body.length > 120 ? `${w.body.slice(0, 119)}…` : w.body
     rows.push({ key: `waiting:${w.id}`, kind: 'people', sentence: `${w.title}: ${body}`, ...(waitingFor(w.created_at, input.now) ? { detail: waitingFor(w.created_at, input.now)! } : {}), rank: w.priority === 'fyi' ? 3 : 1, at: at++, waitingId: w.id, ...(w.link_url ? { action: { label: w.blind ? 'Open the job' : 'Reply', href: w.link_url } } : {}) })
   }
@@ -263,7 +273,10 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
 
   rows.sort((a, b) => a.rank - b.rank || a.at - b.at)
   const total = rows.length + more.reduce((n, m) => n + m.count, 0)
-  return { rows: rows.map(({ at: _at, ...r }) => r), upcoming, more, total, partial: needs.items.some((i) => i.kind === 'failed'), hiddenOldAppointments: input.health?.hiddenOldAppointments ?? 0 }
+  const aimed = ({ at: _at, ...r }: NeedsYouRow & { at?: number }): NeedsYouRow =>
+    // A waiting message with no message of its own (a crew problem, a bell) has nothing to ring.
+    !r.action || (r.key.startsWith('waiting:') && !aims.has(r.key)) ? r : { ...r, action: { ...r.action, href: aimRow(r.key, r.action.href, aims.get(r.key)) } }
+  return { rows: rows.map(aimed), upcoming: upcoming.map(aimed), more, total, partial: needs.items.some((i) => i.kind === 'failed'), hiddenOldAppointments: input.health?.hiddenOldAppointments ?? 0 }
 }
 
 /**

@@ -169,7 +169,7 @@ export default function TextingSettings() {
             <p className="text-ui-base text-ink">These came from a number that isn’t on a customer, or they asked to stop. Nothing was created for them.</p>
             <ul className="divide-y divide-surface-line">
               {view.inbox.map((m) => (
-                <li key={m.id} className="flex flex-col gap-1 py-3 text-ui-base text-ink">
+                <li key={m.id} data-fix={`text:${m.id}`} className="flex flex-col gap-1 py-3 text-ui-base text-ink">
                   <span className="font-semibold">
                     <PhoneLink value={m.from} className="underline" />{' '}
                     · {when(m.at)}

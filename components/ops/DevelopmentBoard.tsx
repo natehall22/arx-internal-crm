@@ -1,5 +1,6 @@
 'use client'
 
+import { fixSpot } from '@/lib/needs-target'
 import { alertClass, statusClass } from '@/lib/color-code'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -293,6 +294,8 @@ function DevelopmentCard({ group: g, board, chip, only }: { group: GroupSummary;
 }
 
 function Detail({ board, group: g, show }: { board: BoardData; group: GroupSummary; show: LandingChipId | '' }) {
+  // A lot with a crew still to schedule carries Today's "lots to schedule" spot (lib/needs-target.ts).
+  const lotSpot = (l: BoardLot) => (Object.values(l.cells).some((c) => c.state === 'not_scheduled') ? fixSpot(`lots:${g.development}`) : undefined)
   const router = useRouter()
   const [q, setQ] = React.useState('')
   const [f, setF] = React.useState(NO_FILTERS)
@@ -415,7 +418,7 @@ function Detail({ board, group: g, show }: { board: BoardData; group: GroupSumma
         <>
         <ul className="flex flex-col gap-2 sm:hidden" data-testid="lot-cards">
           {rows.map((l) => (
-            <li key={l.propertyId} className="look-stat flex min-w-0 flex-col gap-1 rounded-ui border border-surface-line bg-surface p-3" data-testid="lot-card">
+            <li key={l.propertyId} data-fix={lotSpot(l)} className="look-stat flex min-w-0 flex-col gap-1 rounded-ui border border-surface-line bg-surface p-3" data-testid="lot-card">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="min-w-0 break-words text-ui-base font-bold text-ink">{lotLabel({ lot: l.lot }) ?? l.address}</span>
                 <StageChip stage={l.stage} />
@@ -459,7 +462,7 @@ function Detail({ board, group: g, show }: { board: BoardData; group: GroupSumma
             </thead>
             <tbody>
               {rows.map((l) => (
-                <tr key={l.propertyId} className="border-b border-surface-line last:border-b-0" data-testid="lot-row">
+                <tr key={l.propertyId} data-fix={lotSpot(l)} className="border-b border-surface-line last:border-b-0" data-testid="lot-row">
                   <th scope="row" className="sticky left-0 z-10 border-r border-surface-line bg-surface px-3 py-1 text-left font-semibold">
                     <span className="block">{lotLabel({ lot: l.lot }) ?? l.address}</span>
                     {l.lot ? <span className="block max-w-[10rem] break-words text-ui-sm font-normal">{l.address}</span> : null}

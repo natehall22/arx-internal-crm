@@ -70,7 +70,7 @@ export function InventoryScreen({ initial }: { initial: InventoryData }) {
       ) : (
         <ul className="flex flex-col gap-2">
           {rows.map((r) => (
-            <li key={r.id} data-item-id={r.id}>
+            <li key={r.id} data-item-id={r.id} data-fix={r.low ? 'count:low-stock' : undefined}>
               <a
                 href={`?open=${r.id}`}
                 onClick={openInPanel(() => panel.open(r.id))}

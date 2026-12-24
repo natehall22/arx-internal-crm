@@ -50,7 +50,7 @@ export default function SisuReviewClient({ initial }: { initial?: ReviewPayload 
           <p className="text-sm text-ink-muted">These contests are settled. Their cash goes on payroll as soon as a week is open (checked every hour).</p>
           <ul className="mt-2 divide-y divide-surface-line">
             {data.cashWaiting.map((c) => (
-              <li key={c.id} className="py-2 text-base text-ink">{c.contest}</li>
+              <li key={c.id} data-fix={`sisu:cash-${c.id}`} className="py-2 text-base text-ink">{c.contest}</li>
             ))}
           </ul>
         </section>
@@ -62,7 +62,7 @@ export default function SisuReviewClient({ initial }: { initial?: ReviewPayload 
         ) : (
           <ul className="mt-2 divide-y divide-surface-line">
             {data.prizes.map((p) => (
-              <li key={p.id} className="flex flex-wrap items-center gap-2 py-2">
+              <li key={p.id} data-fix={`sisu:prize-${p.id}`} className="flex flex-wrap items-center gap-2 py-2">
                 <span className="min-w-0 flex-1 break-words text-base text-ink"><span className="font-semibold">{p.who}</span> · {p.prize} · {p.contest}</span>
                 <Button onClick={() => act({ action: 'prize_handed_out', id: p.id }, 'Marked handed out')}>Handed out</Button>
               </li>
@@ -78,7 +78,7 @@ export default function SisuReviewClient({ initial }: { initial?: ReviewPayload 
         ) : (
           <ul className="mt-2 divide-y divide-surface-line">
             {data.flags.map((f) => (
-              <li key={`${f.kind}-${f.id}`} className="flex flex-wrap items-center gap-2 py-2">
+              <li key={`${f.kind}-${f.id}`} data-fix={`sisu:flag-${f.id}`} className="flex flex-wrap items-center gap-2 py-2">
                 <span className="min-w-0 flex-1 break-words text-base text-ink"><span className="font-semibold">{f.who}</span> · {f.what}</span>
                 {data.canReviewFlags && <Button variant="secondary" onClick={() => act({ action: 'flag_reviewed', kind: f.kind, id: f.id }, 'Reviewed')}>Reviewed</Button>}
               </li>
