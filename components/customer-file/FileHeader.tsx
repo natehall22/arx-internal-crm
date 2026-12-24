@@ -1,9 +1,15 @@
 import Link from 'next/link'
+import { ChevronRight, TriangleAlert } from 'lucide-react'
 
 import { TradeChip as TradeDotChip } from '@/components/ui/trade-chip'
 import FileActions from '@/components/customer-file/FileActions'
 import OtherWorkList from '@/components/customer-file/OtherWorkList'
-import { Badge, StatusPill } from '@/components/ui'
+import { StatusPill } from '@/components/ui'
+import ContactLine from '@/components/customer-file/ContactLine'
+import RecordHeader, { RecordFacts } from '@/components/record/RecordHeader'
+import { PanelFact } from '@/components/ui/side-panel'
+import { proposalCountLabel } from '@/lib/customer-file/stage'
+import { formatDateShort, formatMoney } from '@/lib/format'
 import Stepper from '@/components/customer-file/Stepper'
 import BuilderActions from '@/components/customer-file/BuilderActions'
 import { categoryLabel } from '@/lib/categories'
@@ -16,9 +22,9 @@ import { describeLastContact, type LastContact } from '@/lib/customer-last-conta
 import type { FileContext } from '@/lib/customer-file/load'
 import { currentStageSection, surfaceOfSection } from '@/lib/customer-file/sections'
 import { builderBarOpts, builderLeads, fileBar } from '@/lib/customer-file/bar'
-import { TAB_LABELS } from '@/lib/customer-file/access'
+import type { FileTab } from '@/lib/customer-file/access'
 
-/** Sticky identity block: who, where, how to reach them, which deal, where the deal stands, what's next, pinned alerts. */
+/** Identity card: who, where, how to reach them, which deal, where the deal stands, what's next, pinned alerts. */
 /** `lastContact`: undefined = don't show the line (roofing); null = show "No contact logged". */
 export default function FileHeader({ ctx, canSendForSignature = false, canEditCustomer = false, lastContact, builder = null, propertyAdd = null }: { ctx: FileContext; /** "+ Add property" (+ "N properties") beside the address: PropertyHeaderAdd, built by the layout (null = not for this viewer / company). */ propertyAdd?: React.ReactNode; canSendForSignature?: boolean; canEditCustomer?: boolean; lastContact?: LastContact | null; /** A builder customer (lib/customer-file/builder-state.ts): lots first. Null = the homeowner header, unchanged. */ builder?: BuilderState | null }) {
   const { customer, deal, deals, job, stages, pinned } = ctx
@@ -28,59 +34,78 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
   const quoteHref = leads ? quoteHrefFor(ctx) : null
   const base = `/c/${customer.id}/d/${deal.id}`
   const maps = deal.address_text || customer.address_text
+  const scheduled = job?.scheduled_date ? `${formatDateShort(job.scheduled_date)}` : null
+  const fact = (tab: FileTab, label: string, value: string, empty = false) =>
+    ctx.tabs.includes(tab) ? <PanelFact key={label} label={label} href={`${base}/${tab}`} empty={empty}>{value}</PanelFact> : null
+  const facts = leads
+    ? []
+    : [
+        fact('sales', `${ctx.proposalWord}s`, ctx.proposalCount > 0 ? proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount) : 'None yet', ctx.proposalCount === 0),
+        fact(ctx.tabs.includes('files') ? 'files' : 'sales', 'Agreement', ctx.approvedQuoteOnly ? 'Quote approved' : ctx.signedContract ? 'Signed' : 'Not signed', !ctx.signedContract && !ctx.approvedQuoteOnly),
+        job ? fact('job', 'Install', scheduled ?? 'Not scheduled', !scheduled) : null,
+        ctx.canViewJobBilling && job?.sale_amount != null ? fact('money', 'Sold', formatMoney(job.sale_amount, { whole: true })) : null,
+      ].filter(Boolean)
+  const dealAddressDiffers = !!deal.address_text && !!customer.address_text && squash(deal.address_text) !== squash(customer.address_text)
   return (
-    <div className="border-b border-surface-line bg-surface">
-      <div className="mx-auto max-w-7xl px-4 py-3">
-        <div className="flex flex-wrap items-start justify-between gap-2" data-fix={deal.lead_id ? `lead:${deal.lead_id}` : undefined}>
-          <div className="min-w-0">
-            <h1 className="break-words text-ui-xl font-bold text-ink">{customer.name || 'Customer'}</h1>
-            {builder ? <TradeDotChip kind="category" slug={ctx.category} list={ctx.categories} data-testid="category-chip" className="mt-1">{categoryLabel(ctx.category, ctx.categories)}</TradeDotChip> : null}
-            {lastContact !== undefined && <p className="text-ui-sm font-semibold text-ink">Last contact: {describeLastContact(lastContact)}</p>}
-            {maps && (
-              <a href={`https://maps.google.com/?q=${encodeURIComponent(maps)}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap items-center break-words text-ui-base text-brand-800 underline">
-                {maps}
-              </a>
-            )}
-            {propertyAdd}
-          </div>
-          <FileActions
-            customer={customer}
-            deal={{ id: deal.id, address_text: deal.address_text, lead_id: deal.lead_id }}
-            surface={job ? 'job' : 'overview'}
-            canEditCustomer={canEditCustomer}
-            canSendForm={canSendForSignature}
-            extraItems={quoteHref ? [{ key: 'start-quote', label: `Start ${ctx.proposalWord.toLowerCase()}`, href: quoteHref }] : []}
-          />
-        </div>
-
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-ui-sm text-ink-muted">
-          {deals.length > 1 && (
-            <nav aria-label="Deals" className="flex flex-wrap gap-1">
-              {deals.map((d) => (
-                <Link key={d.id} href={`/c/${customer.id}/d/${d.id}`} aria-current={d.id === deal.id ? 'page' : undefined} className={`inline-flex min-h-tap items-center rounded-ui border px-3 text-ui-sm ${d.id === deal.id ? 'border-brand-700 bg-brand-50 font-semibold text-ink' : 'border-surface-line text-ink'}`}>
-                  {(d.address_text || 'Deal').slice(0, 28)} · {new Date(d.created_at).getFullYear()}
-                </Link>
-              ))}
-            </nav>
-          )}
-          <OtherWorkList lines={ctx.otherWork} />
-          {job && (
+    <RecordHeader
+      name={customer.name || 'Customer'}
+      address={maps}
+      dataFix={deal.lead_id ? `lead:${deal.lead_id}` : undefined}
+      badges={
+        <>
+          {job ? (
             <>
-              <span className="font-semibold text-ink">Job {job.job_number}</span>
               <StatusPill domain="job" value={job.status} />
+              <span className="text-ui-sm font-semibold tabular-nums text-ink">Job {job.job_number}</span>
             </>
-          )}
-        </div>
+          ) : deal.status ? (
+            <StatusPill domain="opportunity" value={deal.status} />
+          ) : null}
+          {builder ? <TradeDotChip kind="category" slug={ctx.category} list={ctx.categories} data-testid="category-chip">{categoryLabel(ctx.category, ctx.categories)}</TradeDotChip> : null}
+        </>
+      }
+      meta={
+        <>
+          {dealAddressDiffers ? <p className="text-ui-sm text-ink-muted">Customer address: {customer.address_text}</p> : null}
+          <ContactLine customerId={customer.id} phone={customer.phone} email={customer.email} canEdit={canEditCustomer} />
+          {lastContact !== undefined && <p className="text-ui-sm font-semibold text-ink">Last contact: {describeLastContact(lastContact)}</p>}
+          {propertyAdd}
+        </>
+      }
+      actions={
+        <FileActions
+          customer={customer}
+          deal={{ id: deal.id, address_text: deal.address_text, lead_id: deal.lead_id }}
+          surface={job ? 'job' : 'overview'}
+          canEditCustomer={canEditCustomer}
+          canSendForm={canSendForSignature}
+          extraItems={quoteHref ? [{ key: 'start-quote', label: `Start ${ctx.proposalWord.toLowerCase()}`, href: quoteHref }] : []}
+        />
+      }
+    >
+      {deals.length > 1 && (
+        <nav aria-label="Deals" className="flex flex-wrap gap-2">
+          {deals.map((d) => (
+            <Link key={d.id} href={`/c/${customer.id}/d/${d.id}`} aria-current={d.id === deal.id ? 'page' : undefined} className={`inline-flex min-h-tap items-center rounded-ui border px-3 text-ui-sm ${d.id === deal.id ? 'border-accent bg-accent-soft font-semibold text-ink' : 'border-surface-line text-ink'}`}>
+              {(d.address_text || 'Deal').slice(0, 28)} · {new Date(d.created_at).getFullYear()}
+            </Link>
+          ))}
+        </nav>
+      )}
+      <OtherWorkList lines={ctx.otherWork} />
 
-        {builder && leads ? <p className="mt-2 text-ui-sm font-semibold text-ink" data-testid="builder-progress">{builder.progressLine}</p> : <Stepper ctx={ctx} base={base} />}
-        {/* Phone: the ONE bottom bar holds Notes (full-height sheet) and the ONE next step; from lg up Notes is the side rail and the
-            next step sits inline here. No next step on desktop = nothing to show. */}
+      {/* Where it stands, then the ONE next step. Phone: the bottom bar holds Notes (full-height sheet) and the next step; from
+          lg up Notes is the side rail and the next step sits beside the steps. */}
+      <div className="flex flex-col gap-3 border-t border-surface-line pt-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          {builder && leads ? <p className="text-ui-sm font-semibold text-ink" data-testid="builder-progress">{builder.progressLine}</p> : <Stepper ctx={ctx} base={base} />}
+        </div>
         {bar.show && (
-          <BottomBar nav inlineAt="lg" className={`lg:pt-2 ${bar.next || builder?.lots ? '' : 'lg:hidden'}`}>
+          <BottomBar nav inlineAt="lg" className={`shrink-0 ${bar.next || builder?.lots ? '' : 'lg:hidden'}`}>
             {bar.notes && <NotesSheetButton customerId={customer.id} dealId={deal.id} canSeeMoney={ctx.canViewJobBilling} surface={surfaceOfSection(currentStageSection(stages, ctx.landing))} />}
             {bar.next && (
               <Button asChild className="flex-1 lg:flex-none">
-                <Link href={`${base}/${bar.next.tab}`}>{bar.next.label} ▸</Link>
+                <Link href={`${base}/${bar.next.tab}`}>{bar.next.label}<ChevronRight aria-hidden="true" className="ml-1 h-4 w-4" strokeWidth={2} /></Link>
               </Button>
             )}
             {builder?.lots ? (
@@ -89,15 +114,22 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
             ) : null}
           </BottomBar>
         )}
-
-        {pinned.length > 0 && (
-          <ul aria-label="Pinned alerts" className="mt-2 space-y-1">
-            {pinned.slice(0, 3).map((p) => (
-              <li key={p.id} className="rounded-ui border-l-4 border-amber-600 bg-amber-50 px-3 py-2 text-ui-sm font-semibold text-ink">⚠ {p.body}</li>
-            ))}
-          </ul>
-        )}
       </div>
-    </div>
+
+      {facts.length > 0 ? <RecordFacts>{facts}</RecordFacts> : null}
+
+      {pinned.length > 0 && (
+        <ul aria-label="Pinned alerts" className="space-y-2">
+          {pinned.slice(0, 3).map((p) => (
+            <li key={p.id} className="flex items-start gap-2 rounded-box border border-amber-500 bg-amber-50 px-3 py-2 text-ui-base font-semibold text-ink">
+              <TriangleAlert aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-amber-700" strokeWidth={2} />
+              <span className="min-w-0 break-words">{p.body}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </RecordHeader>
   )
 }
+
+const squash = (v: string) => v.trim().replace(/\s+/g, ' ').toLowerCase()

@@ -1,6 +1,5 @@
 import { notFound } from 'next/navigation'
 
-import ContactLine from '@/components/customer-file/ContactLine'
 import FileTabs from '@/components/customer-file/FileTabs'
 import NeedsDoingStrip from '@/components/customer-file/NeedsDoingStrip'
 import ActiveSectionWatcher from '@/components/customer-file/ActiveSectionWatcher'
@@ -19,20 +18,6 @@ import { currentStageSection, parseOpenParam, resolveOpen, savedSections, sectio
 import { proposalCountLabel } from '@/lib/customer-file/stage'
 import { formatDateShort, formatMoney } from '@/lib/format'
 
-/** One line of where the deal stands, built from data. Money words only for people who see money. */
-export function snapshotLine(ctx: FileContext): string {
-  const cur = ctx.stages.find((s) => s.state === 'current')
-  const parts: string[] = []
-  if (cur) parts.push(`Now: ${cur.label}`)
-  else if (ctx.job?.status === 'cancelled') parts.push('Cancelled')
-  else if (ctx.activePlan) parts.push('Sold · active plan')
-  else parts.push('All steps done')
-  if (ctx.proposalCount > 0) parts.push(`${ctx.proposalWord}s ${proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount)}`)
-  if (ctx.job?.scheduled_date) parts.push(`Install ${formatDateShort(ctx.job.scheduled_date)}`)
-  if (ctx.canViewJobBilling && ctx.job?.sale_amount != null) parts.push(`${formatMoney(ctx.job.sale_amount, { whole: true })} sold`)
-  return parts.join(' · ')
-}
-
 /** What a closed section shows on its one line (from the file context only: opening is what loads the rest). */
 function summaryFor(ctx: FileContext, t: SectionTab): string {
   switch (t) {
@@ -50,7 +35,7 @@ function summaryFor(ctx: FileContext, t: SectionTab): string {
 }
 
 /**
- * The whole Customer File as ONE page: snapshot line, Needs doing, then a section per old tab (each reuses that tab's own body,
+ * The whole Customer File as ONE page: Needs doing, then a section per old tab (each reuses that tab's own body,
  * rendered only while open), with the timeline on the side (desktop rail) or as a Notes block (phone). Old tab URLs render this
  * page and scroll to their section.
  */
@@ -59,7 +44,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   const ctx = await loadFile(customerId, dealId)
   if (focus != null && !ctx.tabs.includes(focus as FileTab)) notFound()
   const base = `/c/${customerId}/d/${dealId}`
-  const { canSendForm, canEditCustomer } = await loadFileAbilities(ctx)
+  const { canSendForm } = await loadFileAbilities(ctx)
   const builder = await loadBuilderState(ctx.viewer, customerId, ctx.category).catch(() => null)
   // A builder's deal with no pipeline yet: its quote is a one-off job and lives under the header's More, not in the quick actions.
   const leads = builderLeads(ctx, builder)
@@ -72,9 +57,6 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
       <div className="space-y-4 py-4">
         <ActiveSectionWatcher />
         {focus ? <ScrollToSection id={`sec-${focus}`} /> : null}
-        {/* A builder's progress line is in the header; "Now: Lead" is the homeowner path (a builder's deal with its own pipeline keeps it). */}
-        {leads ? null : <p data-testid="snapshot-line" className="text-ui-base font-semibold text-ink">{snapshotLine(ctx)}</p>}
-        <ContactLine customerId={ctx.customer.id} phone={ctx.customer.phone} email={ctx.customer.email} canEdit={canEditCustomer} />
         <NeedsDoingStrip ctx={ctx} />
         <QuickActionBox remindTarget={ctx.job ? { jobId: ctx.job.id, customerId: ctx.customer.id } : { customerId: ctx.customer.id }} quoteHref={quoteHref} quoteLabel={`Send ${ctx.proposalWord.toLowerCase()}`} canSendForm={canSendForm} canNote={ctx.tabs.includes('notes')} />
         {allowed.map((t) => {

@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { CalendarPlus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import LeadInspectionScheduleModal from '@/components/leads/LeadInspectionScheduleModal'
 
 type Props = {
@@ -14,7 +16,7 @@ type Props = {
   stepWord?: string
 }
 
-/** Opens CRM inspection scheduling (team RR + slots) beside the workflow form. */
+/** Opens CRM inspection scheduling (team RR + slots). */
 export default function LeadWorkflowInspectionScheduler({
   leadId,
   canScheduleInspection,
@@ -36,31 +38,15 @@ export default function LeadWorkflowInspectionScheduler({
 
   return (
     <>
-      <div className="rounded-lg border border-brand-200 bg-brand-50/80 p-4">
-        <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-          <div>
-            <h3 className="text-sm font-semibold text-brand-900">{`Schedule ${stepWord}`}</h3>
-            <p className="mt-1 text-sm text-brand-900/80">
-              Use pooled availability to assign a <span className="font-medium">team round-robin</span> or pick an
-              individual closer without double-booking CRM slots.
-            </p>
-            {disabledReason && (
-              <p className="mt-2 text-sm font-medium text-amber-800">{disabledReason}</p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            disabled={!readyToSchedule}
-            className="rounded-md bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-ink"
-          >
-            Pick available slot
-          </button>
-        </div>
-        <p className="mt-3 text-xs text-brand-900/70">
-          Manual date entry below is a manager fallback and does not run round-robin selection.
-        </p>
-      </div>
+      {/* The lead page's one next step: opens the same picker (team round-robin or one person). */}
+      {readyToSchedule ? (
+        <Button type="button" className="w-full sm:w-auto" onClick={() => setOpen(true)}>
+          <CalendarPlus aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />
+          {`Book ${stepWord}`}
+        </Button>
+      ) : disabledReason ? (
+        <p className="text-ui-base text-ink">{disabledReason}</p>
+      ) : null}
 
       <LeadInspectionScheduleModal
         leadId={leadId}

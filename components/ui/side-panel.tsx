@@ -303,7 +303,7 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
  * One fact in a panel's Overview. `empty` = nothing there yet: dashed and quiet. `action` = the way to fill it: the whole tile is
  * the link. Pass `action` only to someone who may do it.
  */
-export function PanelFact({ label, children, empty, action, onSelect }: { label: string; children?: React.ReactNode; empty?: boolean; action?: { href: string; label: string }; /** The tile is a button (opens the part of the page that holds this fact). */ onSelect?: () => void }) {
+export function PanelFact({ label, children, empty, action, onSelect, href }: { label: string; children?: React.ReactNode; empty?: boolean; action?: { href: string; label: string }; /** The tile is a button (opens the part of the page that holds this fact). */ onSelect?: () => void; /** The whole tile is a link to the page or section that holds this fact. */ href?: string }) {
   const box = 'look-plain panel-tile min-w-0 text-ink'
   const body = (
     <>
@@ -312,6 +312,7 @@ export function PanelFact({ label, children, empty, action, onSelect }: { label:
     </>
   )
   if (onSelect) return <button type="button" onClick={onSelect} className={`${box} flex min-h-tap flex-col items-start text-left hover:ring-1 hover:ring-accent`}>{body}</button>
+  if (href) return <Link href={href} className={`${box} flex min-h-tap flex-col hover:ring-1 hover:ring-accent`}>{body}</Link>
   if (!action) return <div className={box}>{body}</div>
   return (
     <Link href={action.href} className={`${box} flex min-h-tap flex-col`}>

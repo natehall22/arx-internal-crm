@@ -29,7 +29,7 @@ export default async function NeedsDoingStrip({ ctx }: { ctx: FileContext }) {
   )
   const shown = items.slice(0, SHOWN)
   return (
-    <section aria-label="Needs doing" data-testid="needs-doing" className="rounded-ui border border-surface-line bg-surface p-4">
+    <section aria-label="Needs doing" data-testid="needs-doing" className="rounded-card border border-surface-line bg-surface p-4 shadow-card sm:p-5">
       <h2 className="text-ui-lg font-semibold text-ink">Needs doing</h2>
       {failed.length > 0 && <p role="alert" className="mt-1 text-ui-sm font-semibold text-ink">Couldn’t load: {failed.join(', ')}.</p>}
       {items.length === 0 && failed.length === 0 && <p className="mt-1 text-ui-base text-ink">All caught up.</p>}

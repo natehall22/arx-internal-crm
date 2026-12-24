@@ -36,7 +36,7 @@ export default async function CustomerFileLayout({ children, params }: { childre
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <FileHeader ctx={ctx} canSendForSignature={canSendForSignature} canEditCustomer={canEditCustomer} lastContact={lastContact} builder={builder} propertyAdd={headerAdds} />
-      <div className={`mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_24rem] ${fileBar(ctx, builderBarOpts(ctx, builder)).show ? 'pb-28 lg:pb-4' : ''}`}>
+      <div className={`mx-auto grid max-w-7xl gap-4 px-4 pt-3 sm:pt-4 lg:grid-cols-[minmax(0,1fr)_24rem] ${fileBar(ctx, builderBarOpts(ctx, builder)).show ? 'pb-28 lg:pb-4' : ''}`}>
         <main className="min-w-0">{children}</main>
         <aside className="hidden lg:block">
           <div className="sticky top-16">

@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { ChevronRight } from 'lucide-react'
 import { notFound } from 'next/navigation'
 
 import { CustomerDocuments, CustomerRecords } from '@/components/customer-file/CustomerRecords'
@@ -19,7 +20,6 @@ import { loadCheckupBookingContext, loadCheckups } from '@/lib/checkups'
 import { windowLabel } from '@/lib/checkup-booking'
 import { formatDate } from '@/lib/format'
 import { isFileTab, type FileTab } from '@/lib/customer-file/access'
-import { proposalCountLabel } from '@/lib/customer-file/stage'
 import { loadFile } from '@/lib/customer-file/load'
 import { loadBuilderState } from '@/lib/customer-file/builder-state'
 import { loadCustomerExtrasOnce } from '@/lib/customer-file/customer-extras'
@@ -70,7 +70,7 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null }
 async function Overview({ customerId, dealId }: { customerId: string; dealId: string }) {
   const ctx = await loadFile(customerId, dealId)
   const base = `/c/${customerId}/d/${dealId}`
-  const { job, deal, customer } = ctx
+  const { job, customer } = ctx
   // Checkups are job-side: only people with the job board see them (field roles never do).
   const admin = createServiceClient()
   const [checkups, extras] = await Promise.all([
@@ -87,23 +87,6 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
   return (
     <div className="space-y-4">
       {builder && extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} builder hideAddLots />}
-      <Card>
-        <CardHeader><CardTitle>This deal</CardTitle><StatusPill domain="opportunity" value={deal.status} /></CardHeader>
-        <CardContent>
-          <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-ui-base text-ink">
-            <dt className="text-ink-muted">Address</dt>
-            <dd>
-              {deal.address_text || customer.address_text || '—'}
-              {deal.address_text && customer.address_text && deal.address_text.trim().replace(/\s+/g, ' ').toLowerCase() !== customer.address_text.trim().replace(/\s+/g, ' ').toLowerCase() && (
-                <span className="mt-1 block text-ui-sm text-ink-muted">Deal address differs from the customer’s ({customer.address_text}).</span>
-              )}
-            </dd>
-            <dt className="text-ink-muted">Proposals</dt><dd>{ctx.proposalCount > 0 && ctx.tabs.includes('sales') ? <Link href={`${base}/sales`} className="font-semibold text-brand-800 underline">{proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount)}</Link> : ctx.proposalCount}</dd>
-            <dt className="text-ink-muted">Contract</dt><dd>{ctx.approvedQuoteOnly ? 'Quote approved' : ctx.signedContract ? 'Signed' : 'Not signed'}</dd>
-          </dl>
-        </CardContent>
-      </Card>
-
       {job && (
         <Card>
           <CardHeader><CardTitle>Job {job.job_number}</CardTitle><StatusPill domain="job" value={job.status} /></CardHeader>
@@ -112,7 +95,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
               <dt className="text-ink-muted">Install date</dt><dd>{job.scheduled_date ? new Date(`${job.scheduled_date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : 'Not scheduled'}</dd>
               {job.materials_step !== false && (<><dt className="text-ink-muted">Materials</dt><dd>{job.materials_status || '—'}{job.materials_eta ? ` · ETA ${job.materials_eta}` : ''}</dd></>)}
             </dl>
-            {ctx.tabs.includes('job') && <Link href={`${base}/job`} className="mt-3 inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline">Open the job ▸</Link>}
+            {ctx.tabs.includes('job') && <Link href={`${base}/job`} className="mt-3 inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline">Open the job<ChevronRight aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} /></Link>}
           </CardContent>
         </Card>
       )}
@@ -134,7 +117,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
 
       {checkups && checkups.length > 0 && (
         <Card>
-          <CardHeader><CardTitle>Checkups</CardTitle><Link href="/ops/checkups" className="text-ui-sm font-semibold text-brand-800 underline">All checkups ▸</Link></CardHeader>
+          <CardHeader><CardTitle>Checkups</CardTitle><Link href="/ops/checkups" className="text-ui-sm font-semibold text-brand-800 underline">All checkups</Link></CardHeader>
           <CardContent>
             <ul className="divide-y divide-surface-line">
               {checkups.map((c) => (

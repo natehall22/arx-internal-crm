@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Pencil } from 'lucide-react'
 
 import EmailLink from '@/components/EmailLink'
 import PhoneLink from '@/components/PhoneLink'
@@ -87,13 +88,13 @@ export default function ContactLine({ customerId, phone, email, canEdit }: { cus
     const opener = 'inline-flex min-h-tap items-center justify-center rounded-ui text-ink hover:bg-surface-subtle'
     return (
       <span className="inline-flex flex-wrap items-center gap-x-2 text-ui-base text-ink">
-        <span className="text-ink-muted">{label}</span>
+        <span className="sr-only">{label}</span>
         {text ? (
           <>
             {f === 'phone' ? <PhoneLink value={text} className="inline-flex min-h-tap items-center font-medium text-brand-800 underline-offset-2 hover:underline" /> : <EmailLink value={text} className="inline-flex min-h-tap items-center break-all font-medium text-brand-800 underline-offset-2 hover:underline" />}
             {canEdit ? (
               <button type="button" ref={(el) => { openers.current[f] = el }} onClick={() => start(f)} aria-label={`Edit ${label.toLowerCase()}`} className={`${opener} min-w-tap`}>
-                <span aria-hidden="true">✎</span>
+                <Pencil aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
               </button>
             ) : null}
           </>
@@ -107,7 +108,7 @@ export default function ContactLine({ customerId, phone, email, canEdit }: { cus
   }
 
   return (
-    <div className="flex flex-col gap-x-6 sm:flex-row sm:flex-wrap sm:items-center" data-testid="contact-line">
+    <div className="flex flex-wrap items-center gap-x-4" data-testid="contact-line">
       {row('phone', 'Phone')}
       {row('email', 'Email')}
       {error ? <p role="alert" className="text-ui-sm font-semibold text-danger">{error}</p> : null}
