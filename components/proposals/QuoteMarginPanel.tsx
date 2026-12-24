@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronUp } from 'lucide-react'
 
 import { BottomBar } from '@/components/ui/bottom-bar'
@@ -62,6 +62,7 @@ export default function QuoteMarginPanel({
   overheadCents,
   sectionLabel,
   tone = 'plain',
+  footer,
 }: {
   lines: readonly MarginLine[]
   itemsById: ReadonlyMap<string, CostedItem>
@@ -73,6 +74,8 @@ export default function QuoteMarginPanel({
   sectionLabel?: (raw: string) => string
   /** The company's look (lib/company-look.ts). Plain = the bar as before. */
   tone?: UiTone
+  /** The step's own buttons: they sit inside this bar, so the screen has one bottom bar. */
+  footer?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const [overheadRaw, setOverheadRaw] = useState((overheadCents / 100).toFixed(2))
@@ -257,6 +260,7 @@ export default function QuoteMarginPanel({
         {warningText ? (
           <p className="mb-1 truncate text-sm font-semibold text-[#8A1C12]" title={warningText} data-testid="margin-warnings">{warningText}</p>
         ) : null}
+        {footer ? <div className="border-t border-surface-line pt-2">{footer}</div> : null}
         </div>
       </div>
     </BottomBar>
