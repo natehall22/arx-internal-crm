@@ -45,7 +45,7 @@ export function TeamList({ people, limit, everyoneHref }: { people: TeamPerson[]
             <li key={p.userId} className="flex min-h-[52px] items-center gap-3 border-t border-surface-line py-1">
               <Avatar name={p.name} online={p.status.online} size="sm" />
               <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold text-ink">{p.name}{p.role ? <span className="font-normal text-ink-muted"> · {p.role}</span> : null}</p>
+                <p className="truncate font-semibold text-ink">{p.name}{p.role ? <span className="font-normal text-ink"> · {p.role}</span> : null}</p>
                 <p className={cn('text-ui-sm font-semibold', TEAM_TONE[p.status.tone])}>{p.status.text}</p>
               </div>
             </li>

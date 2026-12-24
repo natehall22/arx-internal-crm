@@ -83,23 +83,29 @@ function Row({ row, primary }: { row: NeedsYouRow; primary?: boolean }) {
   const has = !!(row.action || row.planFix || row.reminder || row.waitingId || phone)
   // One short button sits beside the text even on a phone; anything longer takes the line under it.
   const beside = !phone && !row.planFix && !row.waitingId && (row.reminder ? !row.action && !row.reminder.visit : !!row.action && row.action.label.length <= 14)
+  // A phone reads three short lines: who, what is wrong, the amount or how late. A computer reads one sentence.
+  const cut = row.sentence.indexOf(': ')
+  const [name, problem] = cut > 0 ? [row.sentence.slice(0, cut), row.sentence.slice(cut + 2)] : [row.sentence, '']
+  const words = problem
+    ? <><span className="max-sm:block max-sm:truncate">{name}</span><span className="max-sm:hidden">: </span><span className="max-sm:block max-sm:text-ui-sm max-sm:font-normal">{problem}</span></>
+    : name
   return (
-    <li className="relative flex flex-wrap items-center gap-x-3 gap-y-2 py-3 sm:flex-nowrap" data-needs-row={row.key}>
-      <KindChip icon={ICON[row.kind ?? 'jobs']} />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5 [text-wrap:pretty]">
+    <li className="relative flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 max-[389px]:gap-x-2 sm:flex-nowrap sm:py-3" data-needs-row={row.key}>
+      <span className="contents max-[389px]:hidden"><KindChip icon={ICON[row.kind ?? 'jobs']} /></span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0 [text-wrap:pretty] sm:gap-0.5">
         {/* The whole row opens the spot; the button says what you will do there. */}
         {row.action
-          ? <Link href={row.action.href} tabIndex={-1} className="break-words text-ui-base font-semibold text-ink after:absolute after:inset-0">{row.sentence}</Link>
-          : <span className="break-words text-ui-base font-semibold text-ink">{row.sentence}</span>}
+          ? <Link href={row.action.href} tabIndex={-1} className="break-words text-ui-base font-semibold text-ink after:absolute after:inset-0">{words}</Link>
+          : <span className="break-words text-ui-base font-semibold text-ink">{words}</span>}
         {row.detail || row.tag ? (
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm text-ink">
-            {row.tag ? <Badge className={TAG[row.tag].className}>{TAG[row.tag].label}</Badge> : null}
-            {row.detail}
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm text-ink max-sm:flex-nowrap">
+            {row.tag ? <Badge className={cn(TAG[row.tag].className, row.detail && 'max-sm:hidden')}>{TAG[row.tag].label}</Badge> : null}
+            {row.detail ? <span className="max-sm:truncate">{row.detail}</span> : null}
           </span>
         ) : null}
       </span>
       {has ? (
-        <span className={cn('relative z-10 flex shrink-0 flex-wrap items-center gap-2', !beside && 'basis-full pl-10 sm:basis-auto sm:pl-0')}>
+        <span className={cn('relative z-10 flex shrink-0 flex-wrap items-center gap-2', !beside && 'basis-full pl-10 max-[389px]:pl-0 sm:basis-auto sm:pl-0')}>
           {phone ? (
             <>
               <a href={phone} className={cn(CONTACT, ACTION_COLORS.call)}>Call</a>
@@ -128,8 +134,9 @@ function AllCaughtUp({ quiet, cleared, upcoming, footer }: { quiet: QuietDay; cl
         <div className="flex items-center gap-3">
           <KindChip icon={CheckCircle2} />
           <div className="min-w-0">
-            <h2 className="text-ui-lg font-semibold text-ink">You’re all caught up</h2>
-            <p className="text-ui-base text-ink">Nothing needs you right now. Nice work.</p>
+            {/* Before the day has started there is still one thing to do (app/globals.css swaps the words). */}
+            <h2 className="text-ui-lg font-semibold text-ink"><span className="quiet-done">You’re all caught up</span><span className="quiet-waiting">Nothing else needs you</span></h2>
+            <p className="quiet-done text-ui-base text-ink">Nothing needs you right now. Nice work.</p>
           </div>
         </div>
         {did.length ? <p className="mt-3 border-t border-surface-line pt-3 text-ui-base text-ink"><span className="font-semibold">Done today:</span> {did.join(' · ')}</p> : null}
@@ -177,10 +184,10 @@ export function NeedsYouStrip({ list, quiet, footer, progressKey }: { list: Need
     <section aria-label="Needs you">
       <Card className="p-4 sm:p-5">
         <h2 className="text-ui-lg font-semibold text-ink">{total === 0 ? 'Nothing needs you now' : `${total} ${total === 1 ? 'thing needs' : 'things need'} you`}</h2>
-        {total > 1 ? <p className="hidden text-ui-sm text-ink-muted sm:block">Most urgent first.</p> : null}
+        {total > 1 ? <p className="hidden text-ui-sm text-ink sm:block">Most urgent first.</p> : null}
         {progress}
         {chips ? (
-          <div className="mt-2 overflow-x-auto">
+          <div className={cn('mt-2 overflow-x-auto', !all && 'max-sm:hidden')}>
             <Segmented<NeedsYouKind | 'all'> label="Show" className="[&>button]:flex-none" value={kind} onChange={(v) => { setKind(v); setAll(false) }} items={[{ value: 'all', label: `All ${rows.length}` }, ...present.map((k) => ({ value: k.value, label: `${k.label} ${rows.filter((r) => r.kind === k.value).length}` }))]} />
           </div>
         ) : null}
@@ -193,7 +200,7 @@ export function NeedsYouStrip({ list, quiet, footer, progressKey }: { list: Need
         ) : null}
         <div className="flex flex-wrap items-center gap-x-6">
         {hasMore ? (
-          <button type="button" onClick={() => setAll((v) => !v)} aria-expanded={all} className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-4">
+          <button type="button" onClick={() => setAll((v) => !v)} aria-expanded={all} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">
             {all ? 'Show less' : `See all (${kind === 'all' ? total : picked.length})`}
           </button>
         ) : null}

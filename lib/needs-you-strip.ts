@@ -286,5 +286,6 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
 export function todayTeamBeside(args: { rows: number; upcoming: number; scheduleRows: number; ranges: boolean }): boolean {
   const list = args.rows === 0 ? 150 + Math.min(args.upcoming, 3) * 70 : 110 + Math.min(args.rows, 5) * 80 + (args.rows > 5 ? 60 : 0)
   const schedule = (args.ranges ? 280 : 90) + Math.max(args.scheduleRows, 1) * 64
-  return list < schedule
+  // Within 80px they end close enough together: the team goes under the list.
+  return list <= schedule + 80
 }

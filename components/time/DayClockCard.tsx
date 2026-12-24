@@ -126,6 +126,7 @@ export function DayClockCard({
   const earliest = onShift.reduce<string | null>((a, p) => (!a || p.shift!.startedAt < a ? p.shift!.startedAt : a), null)
   const startIds = selected.filter((id) => idle.some((p) => p.userId === id))
   const late = onShift.some((p) => p.shiftLate)
+  const namesUnderStart = compactNotices && multi && !started && idle.length > 0
 
   const endDay = async (ids?: string[]) => {
     setConfirmEnd(false)
@@ -220,7 +221,7 @@ export function DayClockCard({
   }
 
   return (
-    <section aria-label={title} className="flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-white p-4 text-[#2c2c2a]">
+    <section aria-label={title} data-day-not-started={started ? undefined : true} className="flex flex-col gap-3 rounded-xl border-2 border-[#2c2c2a] bg-white p-4 text-[#2c2c2a]">
       <h2 className="text-lg font-bold">{title}</h2>
       <ClockNotices clock={clock} compact={compactNotices} only={compactNotices ? 'alerts' : undefined} />
 
@@ -264,8 +265,9 @@ export function DayClockCard({
         )}
       </div>
 
-      {/* Today: nothing but the card's title above Start day, so it is on a phone's first screen. */}
-      {compactNotices ? <ClockNotices clock={clock} compact only="questions" /> : null}
+      {/* Today reads Start day, names, finish question: nothing but the card's title above the button, so it is on a phone's first screen. */}
+      {namesUnderStart ? <div className="flex justify-center">{picker(idle)}</div> : null}
+      {compactNotices ? <div className="flex flex-col gap-2 empty:hidden sm:mx-auto sm:w-full sm:max-w-[480px]"><ClockNotices clock={clock} compact only="questions" /></div> : null}
 
       {confirmEnd ? (
         <div className="flex flex-col gap-2 border-t-2 border-[#e5e3dc] pt-3">
@@ -287,7 +289,7 @@ export function DayClockCard({
 
       {paidHours > 0 ? <p className="text-center text-base font-semibold">{`${multi ? 'Crew paid today' : 'Paid today so far'}: ${hoursLabel(paidHours)}`}</p> : null}
 
-      {multi && (started || idle.length > 0) ? (
+      {multi && !namesUnderStart && (started || idle.length > 0) ? (
         <div className="flex flex-col gap-2">
           {started ? <p className="text-base font-semibold">{idle.length > 0 ? 'Tick who’s at the next stop · tick the rest to start their day' : 'Tick who’s at the next stop'}</p> : null}
           {picker(started ? people : idle)}
