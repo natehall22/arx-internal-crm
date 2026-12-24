@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, FileCheck2, MapPin, Phone } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, ChevronDown, FileCheck2, MapPin, MoreHorizontal, Phone } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -16,6 +16,8 @@ import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { groupColumnByDevelopment } from '@/lib/development-board'
 import { formatDate, formatDateDue, formatDateShort, formatPrice } from '@/lib/format'
 import { stateOf, townOf } from '@/lib/dispatch-week'
+import { outstandingCents } from '@/lib/job-collection'
+import { MoreMenu } from '@/components/ui/more-menu'
 import { openInPanel } from '@/components/ui/side-panel'
 import { propertyMapHref } from '@/lib/properties'
 import { JobCatchUpLine } from '@/components/ops/JobCatchUp'
@@ -72,6 +74,12 @@ export type WorkListContext = {
   tradeList?: ReadonlyArray<{ slug: string; label: string }>
   /** May see company dollar totals (`reports:financials`): column totals. */
   showTotals?: boolean
+  /** The payments read failed: what is still owed shows as a dash. */
+  paymentsFailed?: boolean
+  /** Where "Open schedule" goes (the install Board for service-plan companies). */
+  scheduleHref?: string
+  /** The company's words for a job, lower case (lib/org-profile.ts). */
+  words?: { job: string; jobs: string }
   /** The company's own state (its saved office address): left off job addresses. None saved = every state shows. */
   homeState?: string | null
   /** A search or chip filter is on: development cards open by themselves. */
@@ -193,6 +201,8 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
   const router = useRouter()
   // The whole card opens the job; anything interactive inside (links, buttons, the owner picker) keeps its own action.
   const openJob = (e: import("react").MouseEvent<HTMLLIElement>) => {
+    // A portal (the menu's sheet on a phone) bubbles here too: only a tap on the card itself opens the job.
+    if (!e.currentTarget.contains(e.target as Node)) return
     if ((e.target as HTMLElement).closest('a, button, select, input, textarea, label, [role="button"]')) return
     if (e.shiftKey || e.altKey) return
     // Only a selection made inside this card blocks the tap (a stale one elsewhere on the page must not).
@@ -240,11 +250,12 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       {rest.length ? <span className="shrink-0 text-ui-sm font-semibold"><span aria-hidden="true">+{rest.length}</span><span className="sr-only">{rest.map((t) => t.label).join(', ')}</span></span> : null}
     </span>
   ) : null
-  // Money already in: what is left, with the price beside it in words.
-  const money = ctx.showTotals && group === 'to_collect' && !paid && job.sale_amount && (job.collected_cents ?? 0) > 0 ? boardJobCollection(job).remainingCents : 0
-  const price = job.sale_amount ? (
+  // What is left, beside the price once money is in; a job billed by the hour has no price, so what is owed stands alone.
+  const due = ctx.showTotals && !ctx.paymentsFailed && group === 'to_collect' ? outstandingCents(boardJobCollection(job)) : 0
+  const money = due && (!job.sale_amount || (job.collected_cents ?? 0) > 0) ? due : 0
+  const price = job.sale_amount || money ? (
     <span className="min-w-0 whitespace-nowrap tabular-nums leading-4">
-      <span className="block text-ui-base font-semibold">{formatPrice(job.sale_amount)}</span>
+      {job.sale_amount ? <span className="block text-ui-base font-semibold">{formatPrice(job.sale_amount)}</span> : null}
       {money > 0 ? <span className="block text-ui-sm">{formatPrice(money / 100)} left</span> : null}
     </span>
   ) : null
@@ -272,8 +283,17 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
   // Computer, on hover or keyboard focus: call the customer or open the map without opening the job. Their room is always kept.
   const quick = 'inline-flex h-8 w-7 items-center justify-center rounded-ui text-ink hover:bg-inset focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent'
   // Never an unseen target under a finger: only where there is a mouse to hover with.
+  const schedule = group !== 'done' && job.scheduled_date ? (ctx.scheduleHref ?? '/ops/schedule') : null
+  const scheduleLink = schedule ? <Link href={schedule} aria-label={`Open schedule for ${name}`} title="Open schedule" className={quick}><CalendarDays aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></Link> : null
+  // Where there is no hover, the same link sits in the card's own menu. (A list row links the date instead.)
+  const touchMenu = schedule ? (
+    <span className="shrink-0 lg:[@media(pointer:fine)]:hidden">
+      <MoreMenu label={`More for ${job.job_number}`} icon={<MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />} items={[{ key: 'schedule', label: 'Open schedule', href: schedule }]} />
+    </span>
+  ) : null
   const quickActions = group === 'done' ? null : (
-    <span className="ml-auto hidden shrink-0 opacity-0 transition-opacity focus-within:opacity-100 group-hover/job:opacity-100 motion-reduce:transition-none lg:[@media(pointer:fine)]:flex">
+    <span className="pointer-events-none absolute right-9 top-1/2 hidden -translate-y-1/2 rounded-ui bg-surface opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/job:pointer-events-auto group-hover/job:opacity-100 motion-reduce:transition-none lg:[@media(pointer:fine)]:flex">
+      {scheduleLink}
       {job.customer?.phone ? <a href={`tel:${job.customer.phone}`} aria-label={`Call ${job.customer.name}`} title={`Call ${job.customer.phone}`} className={quick}><Phone aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></a> : null}
       {job.address_text ? <a href={propertyMapHref({ lat: null, lng: null, address_text: job.address_text })} target="_blank" rel="noopener noreferrer" aria-label={`Map of ${job.address_text}`} title="Open map" className={quick}><MapPin aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></a> : null}
     </span>
@@ -308,10 +328,10 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
         {/* Price, owner and the button sit at the bottom, so cards side by side line up. */}
         <div className="mt-auto flex flex-col gap-1">
           {price || owner ? (
-            <div className="flex min-w-0 items-center gap-x-1">
+            <div className="relative flex min-w-0 items-center gap-x-1">
               {price}
               {quickActions}
-              <span className="ml-auto lg:[@media(pointer:fine)]:ml-0 lg:[@media(pointer:fine)]:empty:ml-auto">{owner}</span>
+              <span className="ml-auto flex items-center">{touchMenu}{owner}</span>
             </div>
           ) : null}
           {actions ? <div className="flex gap-2 [&>*:first-child]:grow">{actions}</div> : null}
@@ -332,7 +352,10 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       </div>
       <div className="hidden min-w-0 min-[1700px]:block">{address}</div>
       <div className={cn('order-3 min-w-0 xl:order-none', !trades && 'hidden xl:block')}>{trades}</div>
-      <div className={cn('order-3 xl:order-none', (!date || (group === 'to_schedule' && !job.scheduled_date)) && 'hidden xl:block')}>{date}</div>
+      {/* In a table row the date itself opens the schedule: nothing is added to the row, and it works with a finger too. */}
+      <div className={cn('order-3 xl:order-none', (!date || (group === 'to_schedule' && !job.scheduled_date)) && 'hidden xl:block')}>
+        {schedule ? <Link href={schedule} title="Open schedule" aria-label={`Open schedule for ${name}, ${formatDate(job.scheduled_date!)}`} className="inline-flex min-h-tap items-center rounded-ui hover:underline xl:[@media(pointer:fine)]:min-h-0">{date}</Link> : date}
+      </div>
       <div className={cn('order-3 min-w-0 empty:hidden xl:order-none xl:empty:block', job.catch_up && 'basis-full xl:basis-auto')}>
         {status ? <div className="flex min-w-0">{status}</div> : null}
         {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} className="mt-1 xl:truncate" /> : null}
@@ -347,11 +370,13 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
 /** A stage's jobs: cards (board) or divided rows (list). A builder's development keeps its own card between them. */
 function Rows({ jobs, group, ctx, layout, gridClass }: { jobs: OpsBoardJob[]; group: WorkGroupKey; ctx: WorkListContext; layout: 'card' | 'row'; gridClass?: string }) {
   const [cap, setCap] = useState(COLUMN_CAP)
-  const shown = ctx.filtering ? jobs : jobs.slice(0, cap)
+  // Developments are put together first, then the cap counts cards: 60 lots stay one card that says 60.
+  const entries = groupColumnByDevelopment(jobs)
+  const shown = ctx.filtering ? entries : entries.slice(0, cap)
   // The one gold "Collect payment" of the stage: the first job (most urgent first) that still has money to come.
   const lead = group === 'to_collect' ? jobs.find((j) => j.status !== 'on_hold' && !isPaidUp(j as never))?.id : undefined
   const blocks: Array<{ key: string; jobs: OpsBoardJob[] } | Extract<ReturnType<typeof groupColumnByDevelopment<OpsBoardJob>>[number], { kind: 'development' }>> = []
-  for (const entry of groupColumnByDevelopment(shown)) {
+  for (const entry of shown) {
     if (entry.kind !== 'job') { blocks.push(entry); continue }
     const last = blocks[blocks.length - 1]
     if (last && !('kind' in last)) last.jobs.push(entry.job)
@@ -371,24 +396,25 @@ function Rows({ jobs, group, ctx, layout, gridClass }: { jobs: OpsBoardJob[]; gr
     <div className={layout === 'card' ? 'space-y-3 lg:space-y-2' : 'divide-y divide-surface-line'}>
       {blocks.map((b) =>
         'kind' in b ? (
-          <DevelopmentGroupCard key={b.key} name={b.name} builder={b.builder} customerId={b.customerId} jobs={b.jobs} forceOpen={ctx.filtering} renderJob={(job) => card([job], job.id)} />
+          <DevelopmentGroupCard key={b.key} name={b.name} builder={b.builder} customerId={b.customerId} jobs={b.jobs} forceOpen={ctx.filtering} words={ctx.words} renderJob={(job) => card([job], job.id)} />
         ) : (
           card(b.jobs, b.key)
         )
       )}
-      {shown.length < jobs.length ? <Button variant="secondary" className="w-full" onClick={() => setCap((c) => c + COLUMN_CAP)}>Show {Math.min(COLUMN_CAP, jobs.length - shown.length)} more</Button> : null}
+      {shown.length < entries.length ? <Button variant="secondary" className="w-full" onClick={() => setCap((c) => c + COLUMN_CAP)}>Show {Math.min(COLUMN_CAP, entries.length - shown.length)} more</Button> : null}
     </div>
   )
 }
 
 /** A column's money: what is still owed in To collect, else the jobs' prices. Nothing for people without money access, and never $0. */
 function columnTotal(jobs: OpsBoardJob[], group: WorkGroupKey): string | null {
-  const cents = jobs.reduce((sum, j) => sum + (group === 'to_collect' ? Math.max(0, j.sale_amount ? boardJobCollection(j).remainingCents : 0) : Math.round((j.sale_amount || 0) * 100)), 0)
+  const cents = jobs.reduce((sum, j) => sum + (group === 'to_collect' ? outstandingCents(boardJobCollection(j)) : Math.round((j.sale_amount || 0) * 100)), 0)
   if (cents <= 0) return null
   return `$${Math.round(cents / 100).toLocaleString('en-US')}${group === 'to_collect' ? ' due' : ''}`
 }
 
-const doneNote = (older: number) => `Closed in the last 30 days${older > 0 ? ` · ${older} older, search to find them` : ''}`
+const olderNote = (older: number) => `${older} older, search to find ${older === 1 ? 'it' : 'them'}`
+const doneNote = (older: number) => `Closed in the last 30 days${older > 0 ? ` · ${olderNote(older)}` : ''}`
 
 /**
  * The jobs, as a BOARD (a column per stage on a computer, stacked stages on a phone) or a LIST (a table on a computer). Empty stages
@@ -437,6 +463,9 @@ export function WorkList({
       {sort?.by === by ? (sort.down ? <ArrowDown aria-hidden="true" className="h-4 w-4" /> : <ArrowUp aria-hidden="true" className="h-4 w-4" />) : null}
     </button>
   )
+  const words = ctx.words ?? { job: 'job', jobs: 'jobs' }
+  const shownTotal = (g: WorkGroup<OpsBoardJob>) =>
+    !ctx.showTotals || g.key === 'done' ? null : g.key === 'to_collect' && ctx.paymentsFailed ? (g.jobs.length ? '— due' : null) : columnTotal(g.jobs, g.key)
   const shownGroups = only ? groups.filter((g) => g.key === only) : groups
   const open = shownGroups.filter((g) => g.key !== 'done')
   const done = shownGroups.find((g) => g.key === 'done')?.jobs ?? []
@@ -444,9 +473,11 @@ export function WorkList({
   const hasDone = done.length > 0 || doneOlder > 0 || doneOpen
   const nothing = open.every((g) => g.jobs.length === 0) && done.length === 0
   if (nothing && !doneOpen) {
-    return <EmptyState title={onClearFilters ? 'No jobs match.' : 'No jobs yet.'} body={onClearFilters ? undefined : 'A job shows up here when a sale is signed.'} action={onClearFilters ? <Button variant="secondary" onClick={onClearFilters}>Clear filters</Button> : undefined} />
+    const title = onClearFilters ? `No ${words.jobs} match.` : doneOlder > 0 ? `No open ${words.jobs}.` : `No ${words.jobs} yet.`
+    const body = doneOlder > 0 ? `Closed ${words.jobs}: ${olderNote(doneOlder)}.` : onClearFilters ? undefined : `A ${words.job} shows up here when a sale is signed.`
+    return <EmptyState title={title} body={body} action={onClearFilters ? <Button variant="secondary" onClick={onClearFilters}>Clear filters</Button> : undefined} />
   }
-  const doneBody = (layout: 'card' | 'row') => (done.length === 0 ? <p className="px-4 py-2 text-ui-base text-ink">No completed jobs found.</p> : <Rows jobs={sorted(done)} group="done" ctx={ctx} layout={layout} gridClass={only ? CARD_GRID : undefined} />)
+  const doneBody = (layout: 'card' | 'row') => (done.length === 0 ? <p className="px-4 py-2 text-ui-base text-ink">No completed {words.jobs} found.</p> : <Rows jobs={sorted(done)} group="done" ctx={ctx} layout={layout} gridClass={only ? CARD_GRID : undefined} />)
 
   if (view === 'board' && !only) {
     const columns: BoardColumn[] = shownGroups
@@ -458,7 +489,7 @@ export function WorkList({
         emptyLine: EMPTY_LINE[g.key],
         color: statusClass(STAGE_STATUS[g.key]).solid,
         count: g.jobs.length,
-        total: ctx.showTotals && g.key !== 'done' ? columnTotal(g.jobs, g.key) : null,
+        total: shownTotal(g),
         fold: g.key === 'done' ? { open: doneOpen, onToggle: onDoneToggle, note: doneNote(doneOlder) } : undefined,
         children: g.key === 'done' ? doneBody('card') : <Rows jobs={g.jobs} group={g.key} ctx={ctx} layout="card" />,
       }))
@@ -471,7 +502,7 @@ export function WorkList({
       <span aria-hidden="true" className={cn('h-5 w-1.5 shrink-0 rounded-full', statusClass(STAGE_STATUS[g.key]).solid)} />
       {stageLabel(g)}
       <span data-testid="group-count" className="text-ui-sm font-semibold tabular-nums">{g.jobs.length}</span>
-      {ctx.showTotals && g.key !== 'done' && columnTotal(g.jobs, g.key) ? <span data-testid="column-total" className="text-ui-sm font-medium tabular-nums">{columnTotal(g.jobs, g.key)}</span> : null}
+      {shownTotal(g) ? <span data-testid="column-total" className="text-ui-sm font-medium tabular-nums">{shownTotal(g)}</span> : null}
     </>
   )
   const table = layout === 'row'

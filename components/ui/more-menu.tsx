@@ -30,7 +30,7 @@ function usePhone(): boolean {
  * buttons/links), no menu roles. Items are data, not children, so a dialog an item opens lives OUTSIDE the menu and keeps its
  * state when the menu closes: keep that dialog in the caller and open it from `onSelect`.
  */
-export function MoreMenu({ items, label = 'More', primary = false, phoneIcon }: { items: MoreMenuItem[]; label?: string; /** On a phone the button is this icon (the label stays its name). */ phoneIcon?: React.ReactNode; /** The screen's main action (filled button). */ primary?: boolean }) {
+export function MoreMenu({ items, label = 'More', primary = false, phoneIcon, icon }: { items: MoreMenuItem[]; label?: string; /** On a phone the button is this icon (the label stays its name). */ phoneIcon?: React.ReactNode; /** A small bare icon button at every size (a card's own menu). */ icon?: React.ReactNode; /** The screen's main action (filled button). */ primary?: boolean }) {
   const phone = usePhone()
   const [open, setOpen] = React.useState(false)
   const [alignRight, setAlignRight] = React.useState(false)
@@ -78,9 +78,9 @@ export function MoreMenu({ items, label = 'More', primary = false, phoneIcon }: 
           if (r) setAlignRight(r.left + PANEL_WIDTH > window.innerWidth - 8)
           setOpen((o) => !o)
         }}
-        className={cn(buttonVariants({ variant: primary ? 'primary' : 'secondary' }), phoneIcon && 'max-sm:min-w-tap max-sm:px-0')}
+        className={icon ? 'inline-flex min-h-tap min-w-tap items-center justify-center rounded-ui text-ink hover:bg-inset focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent' : cn(buttonVariants({ variant: primary ? 'primary' : 'secondary' }), phoneIcon && 'max-sm:min-w-tap max-sm:px-0')}
       >
-        {phoneIcon ? <><span aria-hidden="true" className="sm:hidden">{phoneIcon}</span><span className="max-sm:sr-only">{label}</span></> : label}
+        {icon ? <><span aria-hidden="true">{icon}</span><span className="sr-only">{label}</span></> : phoneIcon ? <><span aria-hidden="true" className="sm:hidden">{phoneIcon}</span><span className="max-sm:sr-only">{label}</span></> : label}
       </button>
       {phone ? (
         <Dialog open={open} onOpenChange={setOpen}>

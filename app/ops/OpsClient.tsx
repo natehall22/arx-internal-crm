@@ -9,6 +9,7 @@ import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import type { ClientOrgProfile } from '@/lib/org-profile'
 import { manageSubsLabel } from '@/lib/industry-profiles'
 import Link from 'next/link'
+import { outstandingCents } from '@/lib/job-collection'
 import { jobDirectCost } from '@/lib/job-cost-ledger'
 import { handoffPreviewForJobBoard } from '@/lib/project-review'
 import { CANCELLED_JOB_STATUS, boardJobCollection, jobCancellationReasonLabel, resumeStatusForJob } from '@/lib/job-status'
@@ -74,6 +75,12 @@ interface OpsClientProps {
   quoteHref?: string | null
   /** The state of the company's saved office address; null = none saved. */
   homeState?: string | null
+  /** The day the company's week starts on (orgs.settings.scheduling.weekStartDay). */
+  weekStartDay?: number
+  /** The jobs could not all be read: say so, never an empty or short board. */
+  loadFailed?: boolean
+  /** Payments could not be read: what is owed shows as a dash. */
+  paymentsFailed?: boolean
 }
 
 function matchesActiveSearch(job: OpsBoardJob, query: string): boolean {
@@ -108,9 +115,14 @@ export default function OpsClient({
   initialView = 'board',
   quoteHref = null,
   homeState = null,
+  weekStartDay,
+  loadFailed = false,
+  paymentsFailed: initialPaymentsFailed = false,
 }: OpsClientProps) {
   // The company's words (industry profile, lib/org-profile.ts; server-resolved by the page so the first paint is right).
   const terms = useOrgProfile(orgProfile).terms
+  const words = { job: terms.job.toLowerCase(), jobs: terms.jobs.toLowerCase() }
+  const [paymentsFailed, setPaymentsFailed] = useState(initialPaymentsFailed)
   const orgFeatures = useOrgFeatures()
   const catchUpOn = catchUp?.enabled === true
   // Same notice as the first render when a refresh couldn't build the lines.
@@ -172,12 +184,13 @@ export default function OpsClient({
     setView(next)
     document.cookie = `ops_view_${viewerId ?? ''}=${next}; path=/; max-age=31536000; samesite=lax`
   }
-  const clock = useMemo(() => workClock(new Date(), timeZone), [timeZone])
+  const clock = useMemo(() => workClock(new Date(), timeZone, weekStartDay), [timeZone, weekStartDay])
 
   const loadData = useCallback(async () => {
     const response = await fetch(catchUpOn ? '/api/ops/jobs?catch_up=1' : '/api/ops/jobs')
     if (!response.ok) return
-    const { jobs: jobsData, catch_up_failed: refreshFailed } = await response.json()
+    const { jobs: jobsData, catch_up_failed: refreshFailed, payments_failed: moneyFailed } = await response.json()
+    setPaymentsFailed(moneyFailed === true)
     if (catchUpOn) setCatchUpFailed(refreshFailed === true)
 
     const transformedJobs = (jobsData || []).map((job: Record<string, unknown>) => {
@@ -254,16 +267,19 @@ export default function OpsClient({
   )
 
   // Chips narrow the list. "Mine" = the job's owner, else the company's default owner. "Stuck" = the one rule in lib/ops-groups.ts.
-  const chipped = useMemo(
+  // Everything but the date: the week chart draws its weeks from this, so picking a week does not take the others away.
+  const undated = useMemo(
     () =>
-      searched.filter((job) => {
-        if (mineOnly && (!viewerId || effectiveOwnerId(job, jobOwners.defaultOwnerId) !== viewerId)) return false
-        if (holdOnly && job.status !== 'on_hold') return false
-        if (when !== 'all' && whenBucket(job.scheduled_date, clock) !== when) return false
-        if (stuckOnly && !isStuck(job as never, jobGroup(job as never, materialsOn), clock, workBoardTargets)) return false
-        return true
-      }),
-    [searched, mineOnly, holdOnly, stuckOnly, when, viewerId, jobOwners.defaultOwnerId, materialsOn, clock, workBoardTargets]
+      searched.filter(
+        (job) => (!mineOnly || (!!viewerId && effectiveOwnerId(job, jobOwners.defaultOwnerId) === viewerId)) && (!holdOnly || job.status === 'on_hold')
+      ),
+    [searched, mineOnly, holdOnly, viewerId, jobOwners.defaultOwnerId]
+  )
+  // Every active filter. The header, the tiles and the chart count this; the columns and the list show it (less "Stuck", a tile).
+  const filtered = useMemo(() => (when === 'all' ? undated : undated.filter((job) => whenBucket(job.scheduled_date, clock) === when)), [undated, when, clock])
+  const chipped = useMemo(
+    () => (stuckOnly ? filtered.filter((job) => isStuck(job as never, jobGroup(job as never, materialsOn), clock, workBoardTargets)) : filtered),
+    [filtered, stuckOnly, materialsOn, clock, workBoardTargets]
   )
 
   // Done shows the last 30 days; a search reaches every closed job.
@@ -274,14 +290,11 @@ export default function OpsClient({
   }, [chipped, materialsOn, clock, workBoardTargets, searching])
   const doneOlder = useMemo(() => (searching ? 0 : groupWorkJobs(chipped, materialsOn).find((g) => g.key === 'done')!.jobs.filter((j) => !isRecentDone(j, clock)).length), [chipped, materialsOn, clock, searching])
 
-  const openSales = useMemo(
-    () => (canViewCompanyTotals ? searched.filter((j) => j.status !== 'collected').reduce((sum, j) => sum + (j.sale_amount || 0), 0) : 0),
-    [searched, canViewCompanyTotals]
-  )
-  const costedJobs = useMemo(
-    () => (canViewProfitability ? searched.filter((j) => j.status !== 'collected' && Boolean(j.job_costs?.hasMaterials && j.job_costs?.hasLabor)) : null),
-    [searched, canViewProfitability]
-  )
+  // The ONE classification (lib/ops-groups.ts): "open" = in an open column, for the header as for the board.
+  const tileGroups = useMemo(() => groupWorkJobs(filtered, materialsOn), [filtered, materialsOn])
+  const openJobs = useMemo(() => tileGroups.filter((g) => g.key !== 'done').flatMap((g) => g.jobs), [tileGroups])
+  const openSales = canViewCompanyTotals ? openJobs.reduce((sum, j) => sum + (j.sale_amount || 0), 0) : 0
+  const costedJobs = canViewProfitability ? openJobs.filter((j) => Boolean(j.job_costs?.hasMaterials && j.job_costs?.hasLabor)) : null
   // A money figure only when there is a number to show: nothing sold or nothing costed yet = nothing.
   const dollars = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`
   const money: Array<{ label: string; value: string }> = []
@@ -358,6 +371,9 @@ export default function OpsClient({
     onResume: (job) => void updateJobStatus(job.id, resumeStatusForJob(job)),
     tradeList: tradeList ?? jobTypeOptions.map((t) => ({ slug: t.value, label: t.label })),
     showTotals: canViewCompanyTotals,
+    paymentsFailed,
+    scheduleHref: orgFeatures.servicePlans ? '/ops/schedule?view=board' : '/ops/schedule',
+    words,
     onOpen: panel.open,
   }
 
@@ -370,29 +386,26 @@ export default function OpsClient({
   const filterCount = [mineOnly, holdOnly, when !== 'all', filterType !== 'all', filterCategory !== 'all'].filter(Boolean).length
 
   const filtering = filterCount > 0 || stuckOnly || stage !== null || searchQuery !== ''
-  // The tiles count what the search and menus leave, not what another tile narrowed, so tapping one never zeroes the rest.
-  const tileJobs = searched.filter(
-    (job) => (!mineOnly || (!!viewerId && effectiveOwnerId(job, jobOwners.defaultOwnerId) === viewerId)) && (!holdOnly || job.status === 'on_hold')
-  )
-  const tileGroups = groupWorkJobs(tileJobs, materialsOn)
+  // The tiles count every filter but each other, so tapping one never zeroes the rest.
   const inStage = (key: WorkGroupKey) => tileGroups.find((g) => g.key === key)!.jobs
-  const pickStage = (key: WorkGroupKey) => () => { setStuckOnly(false); setWhen('all'); jump(stage === key ? null : key) }
+  const pickStage = (key: WorkGroupKey) => () => { setStuckOnly(false); jump(stage === key ? null : key) }
   const stuckCount = tileGroups.reduce((n, g) => n + g.jobs.filter((j) => isStuck(j as never, g.key, clock, workBoardTargets)).length, 0)
-  const dueCents = canViewCompanyTotals ? inStage('to_collect').reduce((sum, j) => sum + (j.sale_amount ? Math.max(0, boardJobCollection(j).remainingCents) : 0), 0) : 0
+  const dueCents = canViewCompanyTotals ? inStage('to_collect').reduce((sum, j) => sum + outstandingCents(boardJobCollection(j)), 0) : 0
   const stageTile = (key: WorkGroupKey, label: string, hint: string, icon: string): StatTile => ({ key, label, hint, icon, value: inStage(key).length, onClick: pickStage(key), selected: stage === key })
   const collectCount = inStage('to_collect').length
   const labels = whenLabels(clock)
   const booked = inStage('scheduled').map((j) => whenBucket(j.scheduled_date, clock))
-  // Empty weeks at the end say nothing: the graph stops at the last one with work (or the one picked).
-  const bars = WHEN_KEYS.slice(0, Math.max(...WHEN_KEYS.map((k, i) => (booked.includes(k) || when === k ? i + 1 : 0))))
-    .filter((k) => (k !== 'none' && k !== 'past') || booked.includes(k))
+  // The weeks drawn come from every date; the counts from the filtered jobs. Empty weeks at the end say nothing.
+  const weeks = groupWorkJobs(undated, materialsOn).find((g) => g.key === 'scheduled')!.jobs.map((j) => whenBucket(j.scheduled_date, clock))
+  const bars = WHEN_KEYS.slice(0, Math.max(...WHEN_KEYS.map((k, i) => (weeks.includes(k) || when === k ? i + 1 : 0))))
+    .filter((k) => (k !== 'none' && k !== 'past') || weeks.includes(k))
     .map((k) => {
       const count = booked.filter((b) => b === k).length
       return { key: k, label: labels[k].short, count, title: `${labels[k].long}: ${count} scheduled`, color: k === 'past' ? statusClass('attention').solid : statusClass('scheduled').solid, selected: when === k }
     })
   const weekBars = (
     <MiniBars
-      label="Scheduled jobs by week"
+      label={`Scheduled ${words.jobs} by week`}
       className="w-full"
       bars={bars}
       onPick={(k) => {
@@ -417,10 +430,13 @@ export default function OpsClient({
   ].filter((t): t is NonNullable<typeof t> => t !== null) as StatTile[]
   // A phone leads with what needs doing: To schedule, Stuck, To collect, then the rest.
   const PHONE_ORDER: Record<string, number> = { to_schedule: 1, stuck: 2, to_collect: 3, scheduled: 4, in_progress: 5 }
+  // Payments unread: what is owed is unknown, so it is a dash.
+  const collectTile = tiles.findIndex((t) => t.key === 'to_collect')
+  if (paymentsFailed && canViewCompanyTotals && collectTile >= 0) tiles[collectTile] = { key: 'to_collect', label: 'To collect', hint: `${collectCount} finished`, icon: 'money', money: true, value: null, onClick: pickStage('to_collect'), selected: stage === 'to_collect' }
   for (const t of tiles) t.phoneOrder = PHONE_ORDER[t.key ?? '']
   // A stage no tile stands for (Scheduled, Done: from a link) gets its own way out.
   const linkedStage = stage && !tiles.some((t) => t.key === stage) ? WORK_GROUPS.find((g) => g.key === stage)! : null
-  const openCount = searched.filter((j) => j.status !== 'collected').length
+  const openCount = openJobs.length
   // The filter row has no box of its own; it takes the page's color only once it is stuck over the list.
   const filtersRef = useRef<HTMLDivElement>(null)
   const [stuckTop, setStuckTop] = useState(false)
@@ -431,7 +447,10 @@ export default function OpsClient({
     watch.observe(el)
     return () => watch.disconnect()
   }, [jobs.length])
-  const shownCount = groups.filter((g) => !stage || g.key === stage).reduce((n, g) => n + (g.key === 'done' && !stage ? 0 : g.jobs.length), 0)
+  // Done counts once it is open; a search whose only matches are closed opens it (below).
+  const shownCount = groups.filter((g) => !stage || g.key === stage).reduce((n, g) => n + (g.key === 'done' && !stage && !doneOpen ? 0 : g.jobs.length), 0)
+  const onlyInDone = searchQuery.trim() !== '' && !stage && groups.every((g) => g.key === 'done' || g.jobs.length === 0) && groups.some((g) => g.key === 'done' && g.jobs.length > 0)
+  useEffect(() => { if (onlyInDone) setDoneOpen(true) }, [onlyInDone, searchQuery])
   const clearFilters = () => { setStage(null); setWhen('all'); setMineOnly(false); setStuckOnly(false); setHoldOnly(false); setFilterType('all'); setFilterCategory('all') }
   // A link like /ops?stage=to_collect jumps straight to that stage.
   const startStage = searchParams?.get('stage')
@@ -462,12 +481,13 @@ export default function OpsClient({
           className="pb-0"
           meta={
             <>
-              {openCount > 0 || money.length > 0 ? (
+              {!loadFailed && (openCount > 0 || money.length > 0) ? (
                 <p data-testid="money-line" className="flex flex-wrap gap-x-4 text-ui-base text-ink">
-                  <span>{openCount} open {openCount === 1 ? 'job' : 'jobs'}</span>
+                  <span>{openCount} open {openCount === 1 ? words.job : words.jobs}</span>
                   {money.map((m) => <span key={m.label}>{m.label} <span className="font-semibold tabular-nums">{m.value}</span></span>)}
                 </p>
               ) : null}
+              {paymentsFailed && !loadFailed ? <p role="status" className="text-amber-900">Payments couldn&apos;t load. Refresh to try again.</p> : null}
               {catchUpFailed ? <p role="status" className="text-amber-900">The where-it-stands lines couldn&apos;t load. Refresh to try again.</p> : null}
             </>
           }
@@ -489,7 +509,7 @@ export default function OpsClient({
                   items={[{ value: 'board' as const, label: 'Board' }, { value: 'list' as const, label: 'List' }, { value: 'calendar' as const, label: 'Calendar', href: '/ops/schedule?view=month' }]}
                 />
                 {focus ? (
-                  <Button variant="secondary" className="hidden lg:inline-flex" onClick={() => setFocus(false)}><X aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />Exit focus</Button>
+                  <Button variant="secondary" onClick={() => setFocus(false)}><X aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />Exit focus</Button>
                 ) : (
                   <Button variant="secondary" size="icon" className="hidden lg:inline-flex" aria-label="Focus mode" title="Focus mode" onClick={() => setFocus(true)}><Eye aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} /></Button>
                 )}
@@ -501,15 +521,20 @@ export default function OpsClient({
           more={<MoreMenu phoneIcon={<MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />} items={[{ key: 'subs', label: manageSubsLabel(terms), href: '/admin/subs' }]} />}
         />
 
-        {jobs.length === 0 ? (
+        {loadFailed ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-ui-base text-ink">
+            <p>Your {words.jobs} couldn&apos;t load.</p>
+            <Button variant="secondary" onClick={() => window.location.reload()}>Try again</Button>
+          </div>
+        ) : jobs.length === 0 ? (
           <EmptyStart
-            title="No jobs yet"
-            intro="A job is sold work: the address, the date, the crew and the money in one place. It shows up here when a sale is signed."
-            steps={['Add the customer and send a quote.', 'They sign it.', 'The job appears here, ready to schedule.']}
+            title={`No ${words.jobs} yet`}
+            intro={`A ${words.job} is sold work: the address, the date, the crew and the money in one place. It shows up here when a sale is signed.`}
+            steps={['Add the customer and send a quote.', 'They sign it.', `The ${words.job} appears here, ready to schedule.`]}
             action={quoteHref ? { href: quoteHref, label: 'New quote' } : { href: '/today', label: 'Go to Today' }}
             tips={[
-              { title: 'Book the date', body: 'Schedule on the job card picks the day and the crew. Calendar shows the month.' },
-              { title: 'Get paid', body: 'Finished jobs wait under To collect until the money is in.' },
+              { title: 'Book the date', body: `Schedule on the ${words.job} card picks the day and the crew. Calendar shows the month.` },
+              { title: 'Get paid', body: `Finished ${words.jobs} wait under To collect until the money is in.` },
             ]}
           />
         ) : null}
@@ -533,7 +558,7 @@ export default function OpsClient({
             searchId="ops-job-search"
             searchPlaceholder="Name or address"
             searchClassName={filtering ? 'sm:!max-w-[15rem]' : 'sm:!max-w-sm'}
-            collapse={{ count: filterCount, done: `Show ${shownCount} ${shownCount === 1 ? 'job' : 'jobs'}`, onClear: clearFilters, inline: false }}
+            collapse={{ count: filterCount, done: `Show ${shownCount} ${shownCount === 1 ? words.job : words.jobs}`, onClear: clearFilters, inline: false }}
           >
             <div className="grid grid-cols-2 gap-2 sm:flex">
               <Chip on={mineOnly} onClick={() => setMineOnly((v) => !v)}>Mine</Chip>

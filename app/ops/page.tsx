@@ -1,7 +1,9 @@
 export const dynamic = 'force-dynamic'
 
 import { enrichJobsWithCategory, loadOrgCategories } from '@/lib/categories-db'
-import { sumCollectedCents } from '@/lib/job-collection'
+import { loadBoardPayments } from '@/lib/ops-board-money'
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { loadCrewDaySettings } from '@/lib/crew-day-db'
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { requireAuth } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
@@ -51,6 +53,7 @@ export default async function OpsPage() {
     loadWorkBoardSettings(admin, profile.org_id),
     loadJobOwnerCandidates(admin, profile.org_id).catch(() => []),
     loadOrgTimeZone(admin, profile.org_id),
+    loadCrewDaySettings(admin, profile.org_id),
   ])
   const orgProfilePromise = loadOrgProfile(admin, profile.org_id)
   // The company's saved office address: its state is left off the job addresses.
@@ -60,17 +63,25 @@ export default async function OpsPage() {
   // Settle the early reads even if the jobs read below throws first (no unobserved rejection); they are awaited for real further down.
   for (const p of [categoriesPromise, boardSettingsPromise, orgProfilePromise] as Promise<unknown>[]) p.catch(() => undefined)
 
-  const jobsRes = await supabase
-    .from('production_jobs')
-    .select(opsBoardJobsSelectEmbedded())
-    .eq('org_id', profile.org_id)
-    .order('scheduled_date', { ascending: true, nullsFirst: false })
+  // Every job (paged past the database's 1,000-row stop): the totals add them up. A failed or partial read is said, never shown.
+  let loadFailed = false
+  const jobRows = await fetchSupabaseAllPages((from, to) =>
+    supabase
+      .from('production_jobs')
+      .select(opsBoardJobsSelectEmbedded())
+      .eq('org_id', profile.org_id)
+      .order('scheduled_date', { ascending: true, nullsFirst: false })
+      .order('id')
+      .range(from, to)
+  ).catch((error) => {
+    console.error('[ops board] could not read jobs', error)
+    loadFailed = true
+    return []
+  })
 
   // Limited to some work categories: jobs outside them are not on the board (no-op for everyone else).
-  const rawJobs = await filterJobsForPerson(admin, profile, (jobsRes.data ?? []) as unknown as Array<{ id: string; customer_id?: string | null } & Record<string, unknown>>)
+  const rawJobs = await filterJobsForPerson(admin, profile, jobRows as unknown as Array<{ id: string; customer_id?: string | null } & Record<string, unknown>>)
   const jobIds = rawJobs.map((j) => j.id)
-  const collectedByJob: Record<string, number> = {}
-  const lastPaymentByJob: Record<string, string> = {}
   // Job owner (production_jobs.owner_user_id): its own tolerant read — undefined when the column isn't applied yet (the board then
   // falls back to the company's default owner). Never fails the board.
   const ownerById = new Map<string, string | null | undefined>()
@@ -78,7 +89,7 @@ export default async function OpsPage() {
   // Each enricher writes its own fields on the jobs and reads only fields the jobs query loaded (ids, project, proposal links,
   // status, property, materials status), so they run side by side. The one exception, the measured-squares fallback, reads the
   // sold squares the first enricher writes, so those two stay in order inside one chain.
-  const [catchUp, invoiceTaxByJob, moneyGates, , , , tradeList] = await Promise.all([
+  const [catchUp, invoiceTaxByJob, moneyGates, , , , tradeList, , , , payments] = await Promise.all([
     // Off by default (org setting): when off this is one settings read and the board renders exactly as before.
     attachBoardCatchUps(admin, profile.org_id, profile, rawJobs),
     // Invoice sales tax owed on top of the sale amount (lib/job-invoice-tax.ts) — feeds the board's paid chip.
@@ -95,19 +106,7 @@ export default async function OpsPage() {
     // Which jobs have a materials step (a lawn job only when what it sold needs an order; roofing: all). Sets `needs_materials` only for such companies.
     enrichJobsWithMaterialsNeed(admin, profile.org_id, rawJobs),
     ops.canViewJobFinancials ? enrichJobsWithCostLedger(admin, profile.org_id, rawJobs) : Promise.resolve(),
-    jobIds.length > 0
-      ? supabase
-          .from('job_payments')
-          .select('job_id, amount_cents, funding_status, paid_at')
-          .in('job_id', jobIds)
-          .then(({ data: paymentRows }) => {
-            // One rule for "collected" (pending payments are not money in hand): lib/job-collection.ts
-            for (const row of paymentRows || []) {
-              collectedByJob[row.job_id] = (collectedByJob[row.job_id] || 0) + sumCollectedCents([row])
-              if (sumCollectedCents([row]) > 0 && row.paid_at && (!lastPaymentByJob[row.job_id] || row.paid_at > lastPaymentByJob[row.job_id])) lastPaymentByJob[row.job_id] = row.paid_at
-            }
-          })
-      : Promise.resolve(),
+    loadBoardPayments(supabase, jobIds),
     (async () => {
       try {
         const rows = await selectJobsWithOwner<{ id: string }>(admin, profile.org_id, jobIds, 'id')
@@ -121,7 +120,7 @@ export default async function OpsPage() {
 
   const boardFinancials = hasFinancials(ops.permissions)
 
-  const [workBoard, ownerPeople, timeZone] = await boardSettingsPromise
+  const [workBoard, ownerPeople, timeZone, crewDay] = await boardSettingsPromise
 
   // Transform data to handle Supabase's array returns for joins
   const transformedJobs = rawJobs.map((job: any) => {
@@ -148,8 +147,8 @@ export default async function OpsPage() {
     const transformed = {
       ...job,
       owner_user_id: ownerById.get(job.id),
-      collected_cents: collectedByJob[job.id] || 0,
-      last_payment_at: lastPaymentByJob[job.id] ?? null,
+      collected_cents: payments?.collected[job.id] || 0,
+      last_payment_at: payments?.lastPayment[job.id] ?? null,
       invoice_tax_cents: invoiceTaxByJob.get(job.id)?.taxCents ?? 0,
       tm_invoiced_cents: collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsInvoicedCents, tm_pending: collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsPending,
       assigned_crew: Array.isArray(job.assigned_crew) ? job.assigned_crew[0] : job.assigned_crew,
@@ -190,6 +189,9 @@ export default async function OpsPage() {
       canEditCustomer={canEditCustomerRecordsFromPermissionNames(ops.permissions)}
       workBoardTargets={workBoard.targets}
       timeZone={timeZone}
+      weekStartDay={crewDay.weekStartDay}
+      loadFailed={loadFailed}
+      paymentsFailed={payments === null}
       checklists={await checklistsPromise}
       tradeList={tradeList}
       homeState={stateOf((await brandPromise).address)}
