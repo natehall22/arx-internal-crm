@@ -5,7 +5,7 @@ import { NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { geocodeAddressToLatLng } from '@/lib/lead-map-pin'
+import { dealOwnPin, findDealPin, SALE_PIN_TIMEOUT_MS } from '@/lib/deal-own-pin'
 import { canEditCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { loadProperty } from '@/lib/properties-db'
@@ -79,14 +79,14 @@ export async function POST(
     const [{ data: priorOpportunities }, { data: priorProjects }] = await Promise.all([
       supabase
         .from('opportunities')
-        .select('address_text, lat, lng, updated_at')
+        .select('lead_id, address_text, lat, lng, updated_at')
         .eq('org_id', profile.org_id)
         .eq('customer_id', customer.id)
         .order('updated_at', { ascending: false })
         .limit(5),
       supabase
         .from('projects')
-        .select('address_text, lat, lng, updated_at')
+        .select('lead_id, address_text, lat, lng, updated_at')
         .eq('org_id', profile.org_id)
         .eq('customer_id', customer.id)
         .order('updated_at', { ascending: false })
@@ -98,10 +98,8 @@ export async function POST(
       const bTime = b.updated_at ? new Date(b.updated_at).getTime() : 0
       return bTime - aTime
     })
-    // null/'' are "no coordinates" (Number(null) is 0, which used to put the new deal at 0,0).
-    const coord = (v: unknown) => (v === null || v === undefined || v === '' ? NaN : Number(v))
-    const hasCoords = (row: { lat?: unknown; lng?: unknown }) =>
-      Number.isFinite(coord(row.lat)) && Number.isFinite(coord(row.lng))
+    // dealOwnPin with no lead = "has a usable pin" (null, '' and 0,0 are none).
+    const hasCoords = (row: { lat?: number | string | null; lng?: number | string | null }) => dealOwnPin(row, null) !== null
 
     const sourceLocation = pickedProperty
       ? { address_text: pickedProperty.address_text, lat: pickedProperty.lat, lng: pickedProperty.lng }
@@ -109,11 +107,17 @@ export async function POST(
         candidateLocations.find((row) => row.address_text) ||
         null
     const opportunityAddress = sourceLocation?.address_text || customer.address_text || null
-    const opportunityLat = coord(sourceLocation?.lat)
-    const opportunityLng = coord(sourceLocation?.lng)
-    const hasSourceCoordinates = Number.isFinite(opportunityLat) && Number.isFinite(opportunityLng)
-    const geocodedCoords =
-      !hasSourceCoordinates && opportunityAddress ? await geocodeAddressToLatLng(opportunityAddress) : null
+    // A pin that is really one of this customer's leads' for another house is not copied: the address is looked up instead.
+    const leadIds = candidateLocations.map((row) => row.lead_id).filter(Boolean)
+    const leadColumns = 'address_text, lat, lng'
+    const [{ data: rowLeads }, { data: ownLeads }] = await Promise.all([
+      supabase.from('leads').select(leadColumns).eq('org_id', profile.org_id).in('id', leadIds),
+      supabase.from('leads').select(leadColumns).eq('org_id', profile.org_id).eq('customer_id', customer.id),
+    ])
+    const lender = [...(rowLeads || []), ...(ownLeads || [])].find((lead) => !dealOwnPin(sourceLocation || {}, lead))
+    const pin =
+      (sourceLocation ? dealOwnPin(sourceLocation, lender) : null) ??
+      (await findDealPin(opportunityAddress, null, SALE_PIN_TIMEOUT_MS).catch(() => null))
 
     const now = new Date().toISOString()
     const { data: opportunity, error: insertError } = await insertCustomerDealWithLead(supabase, profile.org_id, profile.id, customer, {
@@ -122,8 +126,8 @@ export async function POST(
         owner_user_id: profile.id,
         status: 'open',
         address_text: opportunityAddress,
-        lat: hasSourceCoordinates ? opportunityLat : geocodedCoords?.lat ?? null,
-        lng: hasSourceCoordinates ? opportunityLng : geocodedCoords?.lng ?? null,
+        lat: pin?.lat ?? null,
+        lng: pin?.lng ?? null,
         ...(pickedProperty ? { property_id: pickedProperty.id } : {}),
         notes: `Add-on opportunity created from customer file on ${new Date(now).toLocaleDateString()}. Use this for new post-completion scope with a separate proposal and ${t(await loadOrgProfile(supabase, profile.org_id), 'agreement')}.`,
       }, 'id')

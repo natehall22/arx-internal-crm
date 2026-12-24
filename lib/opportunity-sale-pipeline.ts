@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { soldDealPin } from '@/lib/deal-own-pin'
 import { loadOrgProfile, t } from '@/lib/org-profile'
 
 /**
@@ -95,8 +96,15 @@ export async function materializeSaleFromInspectionOutcome(
   let projectId: string | null = existingProject?.id ?? null
 
   if (!projectId) {
-    const address =
-      (options.lead.address_text || opp.address_text || '').trim() || null
+    // Crews, permits and materials go to this address: the deal's own, the lead's only when the deal has none.
+    const address = opp.address_text?.trim() || options.lead.address_text?.trim() || null
+    const { data: leadPin } = await supabase
+      .from('leads')
+      .select('address_text, lat, lng')
+      .eq('id', options.leadId)
+      .eq('org_id', orgId)
+      .maybeSingle()
+    const pin = await soldDealPin(opp, leadPin)
     const { data: project, error: projErr } = await supabase
       .from('projects')
       .insert({
@@ -108,8 +116,8 @@ export async function materializeSaleFromInspectionOutcome(
         status: 'in_progress',
         project_type: (opp.project_type as 'roofing' | 'siding' | 'windows' | 'mixed' | 'other') || 'roofing',
         address_text: address,
-        lat: opp.lat,
-        lng: opp.lng,
+        lat: pin?.lat ?? null,
+        lng: pin?.lng ?? null,
         roof_squares: opp.roof_squares,
         notes: 'Project created from inspection sale (won opportunity).',
       })

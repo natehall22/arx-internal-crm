@@ -4,6 +4,7 @@ import { storageSafeFileName } from '@/lib/files/files-object'
 import { requireAuthApi } from '@/lib/auth'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
+import { soldDealPin } from '@/lib/deal-own-pin'
 
 export const dynamic = 'force-dynamic'
 
@@ -85,6 +86,7 @@ export async function POST(
     // Create project if needed
     let projectId = existingProject?.id ?? null
     if (!projectId) {
+      const pin = await soldDealPin(opportunity, opportunity.leads)
       const { data: createdProject } = await adminClient
         .from('projects')
         .insert({
@@ -96,8 +98,8 @@ export async function POST(
           status: 'open',
           project_type: opportunity.project_type,
           address_text: opportunity.address_text,
-          lat: opportunity.lat,
-          lng: opportunity.lng,
+          lat: pin?.lat ?? null,
+          lng: pin?.lng ?? null,
           roof_squares: opportunity.roof_squares,
           siding_squares: opportunity.siding_squares,
           vents_count: opportunity.vents_count,
