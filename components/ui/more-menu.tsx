@@ -4,6 +4,7 @@ import * as React from 'react'
 
 import { buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { cn } from '@/lib/cn'
 
 export type MoreMenuItem = { key: string; label: string; href?: string; onSelect?: () => void; disabled?: boolean }
 
@@ -29,7 +30,7 @@ function usePhone(): boolean {
  * buttons/links), no menu roles. Items are data, not children, so a dialog an item opens lives OUTSIDE the menu and keeps its
  * state when the menu closes: keep that dialog in the caller and open it from `onSelect`.
  */
-export function MoreMenu({ items, label = 'More', primary = false }: { items: MoreMenuItem[]; label?: string; /** The screen's main action (filled button). */ primary?: boolean }) {
+export function MoreMenu({ items, label = 'More', primary = false, phoneIcon }: { items: MoreMenuItem[]; label?: string; /** On a phone the button is this icon (the label stays its name). */ phoneIcon?: React.ReactNode; /** The screen's main action (filled button). */ primary?: boolean }) {
   const phone = usePhone()
   const [open, setOpen] = React.useState(false)
   const [alignRight, setAlignRight] = React.useState(false)
@@ -77,9 +78,9 @@ export function MoreMenu({ items, label = 'More', primary = false }: { items: Mo
           if (r) setAlignRight(r.left + PANEL_WIDTH > window.innerWidth - 8)
           setOpen((o) => !o)
         }}
-        className={buttonVariants({ variant: primary ? 'primary' : 'secondary' })}
+        className={cn(buttonVariants({ variant: primary ? 'primary' : 'secondary' }), phoneIcon && 'max-sm:min-w-tap max-sm:px-0')}
       >
-        {label}
+        {phoneIcon ? <><span aria-hidden="true" className="sm:hidden">{phoneIcon}</span><span className="max-sm:sr-only">{label}</span></> : label}
       </button>
       {phone ? (
         <Dialog open={open} onOpenChange={setOpen}>

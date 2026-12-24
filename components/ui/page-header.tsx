@@ -19,6 +19,7 @@ export function PageHeader({
   primary,
   eyebrow,
   mark,
+  inline = false,
   className,
 }: {
   title: string
@@ -32,11 +33,13 @@ export function PageHeader({
   meta?: React.ReactNode
   more?: React.ReactNode
   primary?: React.ReactNode
+  /** The actions are small enough (icon buttons) to stay on the title's row on a phone. */
+  inline?: boolean
   className?: string
 }) {
   const hasActions = actions || more || primary
   // A lone overflow menu stays beside the title on a phone instead of taking a row of its own.
-  const onlyMore = Boolean(more) && !actions && !primary
+  const onlyMore = inline || (Boolean(more) && !actions && !primary)
   return (
     <header className={cn('look-header flex gap-3 pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between', onlyMore ? 'flex-row items-start justify-between' : 'flex-col', className)}>
       <div className="min-w-0 flex-1 sm:min-w-[14rem]">

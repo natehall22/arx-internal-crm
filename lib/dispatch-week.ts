@@ -350,6 +350,9 @@ export function townOf(address: string | null | undefined): string | null {
   return last || (parts.length > 2 ? parts[parts.length - 2] : null)
 }
 
+/** The two-letter state at the end of an address ("... Concord NC 28025" or an office address on two lines); null when there is none. */
+export const stateOf = (address: string | null | undefined): string | null => /\b([A-Z]{2})(\s+\d{5}(-\d{4})?)?\s*$/.exec(address ?? '')?.[1] ?? null
+
 /** Days since a date (sold), never negative; null = unknown. */
 export function daysWaiting(soldAt: string | null | undefined, today: string): number | null {
   return soldAt && /^\d{4}-\d{2}-\d{2}/.test(soldAt) ? Math.max(0, daysBetweenYmd(soldAt.slice(0, 10), today)) : null

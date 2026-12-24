@@ -4,7 +4,7 @@ import { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import JobPanel from '@/components/ops/JobPanel'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
-import { Eye, X } from 'lucide-react'
+import { CalendarDays, Eye, MoreHorizontal, X } from 'lucide-react'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import type { ClientOrgProfile } from '@/lib/org-profile'
 import { manageSubsLabel } from '@/lib/industry-profiles'
@@ -24,7 +24,7 @@ import { MiniBars } from '@/components/ui/mini-bars'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { Select } from '@/components/ui/field'
 import { ListCard, ListRow } from '@/components/ui/list'
-import { STAGE_STATUS, WorkList, stateOf, type WorkListContext } from '@/components/ops/WorkList'
+import { STAGE_STATUS, WorkList, type WorkListContext } from '@/components/ops/WorkList'
 import { EmptyStart } from '@/components/ui/empty-start'
 import { effectiveOwnerId } from '@/lib/job-catch-up'
 import { WORK_BOARD_TARGET_DEFAULTS, WORK_GROUPS, groupWorkJobs, isRecentDone, isStuck, jobGroup, whenBucket, whenLabels, WHEN_KEYS, workClock, type WhenKey, type WorkBoardTargets, type WorkGroupKey } from '@/lib/ops-groups'
@@ -72,6 +72,8 @@ interface OpsClientProps {
   initialView?: 'board' | 'list'
   /** Where a new sale starts, for people who may make one: the empty board's button. */
   quoteHref?: string | null
+  /** The state of the company's saved office address; null = none saved. */
+  homeState?: string | null
 }
 
 function matchesActiveSearch(job: OpsBoardJob, query: string): boolean {
@@ -105,6 +107,7 @@ export default function OpsClient({
   tradeList,
   initialView = 'board',
   quoteHref = null,
+  homeState = null,
 }: OpsClientProps) {
   // The company's words (industry profile, lib/org-profile.ts; server-resolved by the page so the first paint is right).
   const terms = useOrgProfile(orgProfile).terms
@@ -345,13 +348,6 @@ export default function OpsClient({
   const panelJob = panel.id ? (jobs.find((j) => j.id === panel.id) ?? null) : null
   const panelOwnerId = panelJob ? effectiveOwnerId(panelJob, jobOwners.defaultOwnerId) : null
 
-  // The state most jobs are in: the company's own, so cards leave it off.
-  const homeState = useMemo(() => {
-    const seen = new Map<string, number>()
-    for (const j of jobs) { const s = stateOf(j.address_text); if (s) seen.set(s, (seen.get(s) ?? 0) + 1) }
-    return Array.from(seen).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
-  }, [jobs])
-
   const listCtx: WorkListContext = {
     homeState,
     filtering: searching || mineOnly || holdOnly || stuckOnly || when !== 'all',
@@ -391,7 +387,8 @@ export default function OpsClient({
     <MiniBars
       label="Scheduled jobs by week"
       className="w-full"
-      bars={WHEN_KEYS.filter((k) => (k !== 'none' && k !== 'past') || booked.includes(k)).map((k) => {
+      // Empty weeks at the end say nothing: the graph stops at the last one with work (or the one picked).
+      bars={WHEN_KEYS.slice(0, Math.max(...WHEN_KEYS.map((k, i) => (booked.includes(k) || when === k ? i + 1 : 0)))).filter((k) => (k !== 'none' && k !== 'past') || booked.includes(k)).map((k) => {
         const count = booked.filter((b) => b === k).length
         return { key: k, label: labels[k].short, count, title: `${labels[k].long}: ${count} scheduled`, color: k === 'past' ? statusClass('attention').solid : statusClass('scheduled').solid, selected: when === k }
       })}
@@ -415,6 +412,9 @@ export default function OpsClient({
         : stageTile('to_collect', 'To collect', 'Finished, not paid', 'money')
       : null,
   ].filter((t): t is NonNullable<typeof t> => t !== null) as StatTile[]
+  // A phone leads with what needs doing: To schedule, Stuck, To collect, then the rest.
+  const PHONE_ORDER: Record<string, number> = { to_schedule: 1, stuck: 2, to_collect: 3, scheduled: 4, in_progress: 5 }
+  for (const t of tiles) t.phoneOrder = PHONE_ORDER[t.key ?? '']
   // A stage no tile stands for (Scheduled, Done: from a link) gets its own way out.
   const linkedStage = stage && !tiles.some((t) => t.key === stage) ? WORK_GROUPS.find((g) => g.key === stage)! : null
   const openCount = searched.filter((j) => j.status !== 'collected').length
@@ -468,27 +468,34 @@ export default function OpsClient({
               {catchUpFailed ? <p role="status" className="text-amber-900">The where-it-stands lines couldn&apos;t load. Refresh to try again.</p> : null}
             </>
           }
+          inline
           actions={
             <>
-            {/* Computer only: the phone has no room to give back. */}
-            <Button variant="secondary" className="hidden lg:inline-flex" onClick={() => setFocus((v) => !v)}>
-              {focus ? <X aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /> : <Eye aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />}
-              {focus ? 'Exit focus' : 'Focus mode'}
+            {/* A phone (and a company with no jobs yet) gets the calendar alone; it has one list, so no Board / List. */}
+            <Button asChild variant="secondary" size="icon" className={jobs.length > 0 ? 'lg:hidden' : undefined}>
+              <Link href="/ops/schedule?view=month" aria-label="Calendar" title="Calendar"><CalendarDays aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} /></Link>
             </Button>
-            {/* Calendar is the EXISTING schedule month view, one tap; Board and List are remembered. */}
-            <Button asChild variant="secondary" className="lg:hidden"><Link href="/ops/schedule?view=month">Calendar</Link></Button>
-            {/* A phone has one list; Board and List are a computer's two ways to see it. */}
-            <Segmented
-              className="hidden lg:inline-flex"
-              label="View"
-              value={view}
-              onChange={(v) => { if (v !== 'calendar') changeView(v) }}
-              items={[{ value: 'board' as const, label: 'Board' }, { value: 'list' as const, label: 'List' }, { value: 'calendar' as const, label: 'Calendar', href: '/ops/schedule?view=month' }]}
-            />
+            {jobs.length > 0 ? (
+              <>
+                {/* Calendar is the EXISTING schedule month view, one tap; Board and List are remembered. */}
+                <Segmented
+                  className="hidden lg:inline-flex"
+                  label="View"
+                  value={view}
+                  onChange={(v) => { if (v !== 'calendar') changeView(v) }}
+                  items={[{ value: 'board' as const, label: 'Board' }, { value: 'list' as const, label: 'List' }, { value: 'calendar' as const, label: 'Calendar', href: '/ops/schedule?view=month' }]}
+                />
+                {focus ? (
+                  <Button variant="secondary" className="hidden lg:inline-flex" onClick={() => setFocus(false)}><X aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />Exit focus</Button>
+                ) : (
+                  <Button variant="secondary" size="icon" className="hidden lg:inline-flex" aria-label="Focus mode" title="Focus mode" onClick={() => setFocus(true)}><Eye aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} /></Button>
+                )}
+              </>
+            ) : null}
             </>
           }
           // Crews & subs is not in the menu. Points at subs, not crews: the in-house crew path is retired.
-          more={<MoreMenu items={[{ key: 'subs', label: manageSubsLabel(terms), href: '/admin/subs' }]} />}
+          more={<MoreMenu phoneIcon={<MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />} items={[{ key: 'subs', label: manageSubsLabel(terms), href: '/admin/subs' }]} />}
         />
 
         {jobs.length === 0 ? (
@@ -572,7 +579,7 @@ export default function OpsClient({
             <Button variant="secondary" size="sm" onClick={() => jump(null)}>Show every stage</Button>
           </p>
         ) : null}
-        {jobs.length > 0 ? <WorkList view={view} only={stage} groups={groups} onClearFilters={filterCount > 0 || searching || stuckOnly || stage ? () => { clearFilters(); setSearchQuery('') } : undefined} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={stage && stage !== 'done' ? 0 : doneOlder} /> : null}
+        {jobs.length > 0 ? <WorkList stuck={stuckTop} view={view} only={stage} groups={groups} onClearFilters={filterCount > 0 || searching || stuckOnly || stage ? () => { clearFilters(); setSearchQuery('') } : undefined} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={stage && stage !== 'done' ? 0 : doneOlder} /> : null}
 
         {cancelledJobs.length > 0 && (
           <details>

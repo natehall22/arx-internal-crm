@@ -18,6 +18,8 @@ export type BoardColumn = {
   count: number
   /** Already formatted, or null to leave the line out (no money access). */
   total?: string | null
+  /** Said under an empty column that stays wide. */
+  emptyLine?: string
   /** A column that folds away (Done). `note` = one line shown when it is open. */
   fold?: { open: boolean; onToggle: (open: boolean) => void; note?: string }
   children: React.ReactNode
@@ -45,11 +47,19 @@ function Head({ column, rail }: { column: BoardColumn; rail: boolean }) {
 
 const headClass = 'relative flex min-h-tap flex-wrap items-center gap-x-2 text-ui-lg font-semibold text-ink lg:min-h-9 lg:text-ui-base'
 
-export function BoardColumns({ columns, className }: { columns: BoardColumn[]; className?: string }) {
-  const isRail = (c: BoardColumn) => (c.fold ? !c.fold.open : c.count === 0)
+export function BoardColumns({ columns, className, stuck = false }: { columns: BoardColumn[]; className?: string; /** The page's search row is stuck to the top: join the headings to it with one band. */ stuck?: boolean }) {
+  // Empty stages only give up their room when the others need it.
+  const crowded = columns.filter((c) => !c.fold && c.count > 0).length >= 3
+  const isRail = (c: BoardColumn) => (c.fold ? !c.fold.open : crowded && c.count === 0)
   const template = columns.map((c) => (isRail(c) ? RAIL : WIDE)).join(' ')
   return (
-    <div data-testid="board" style={{ '--board-cols': template } as React.CSSProperties} className={cn('flex flex-col gap-6 lg:grid lg:items-start lg:gap-3 lg:overflow-x-auto lg:pb-2 lg:[grid-template-columns:var(--board-cols)] xl:overflow-visible', className)}>
+    <div>
+      {stuck ? (
+        <div aria-hidden="true" className="sticky top-[3.6rem] z-[9] hidden h-0 xl:block">
+          <div className="absolute -inset-x-8 top-0 h-11 bg-[var(--theme-page,#f6f5f2)]" />
+        </div>
+      ) : null}
+    <div data-testid="board" style={{ '--board-cols': template } as React.CSSProperties} className={cn('flex flex-col gap-6 lg:grid lg:gap-3 xl:max-[1439px]:gap-2 lg:items-start lg:overflow-x-auto lg:pb-2 lg:[grid-template-columns:var(--board-cols)] xl:overflow-visible', className)}>
       {columns.map((c) => {
         const rail = isRail(c)
         if (c.fold) {
@@ -64,14 +74,15 @@ export function BoardColumns({ columns, className }: { columns: BoardColumn[]; c
           )
         }
         return (
-          <section key={c.key} id={c.id} data-group={c.key} aria-labelledby={`${c.id}-h`} className={cn('min-w-0 scroll-mt-24', rail && 'hidden lg:block lg:self-stretch')}>
-            <h2 id={`${c.id}-h`} className={cn(headClass, 'mb-2', !rail && 'max-lg:mb-0 max-lg:min-h-8', rail ? railBox : 'lg:pt-1.5 xl:sticky xl:top-[3.6rem] xl:z-10 xl:bg-[var(--theme-page,#f6f5f2)] xl:pb-1')}>
+          <section key={c.key} id={c.id} data-group={c.key} aria-labelledby={`${c.id}-h`} className={cn('min-w-0 scroll-mt-24', rail && 'lg:self-stretch', c.count === 0 && 'hidden lg:block')}>
+            <h2 id={`${c.id}-h`} className={cn(headClass, 'mb-2', !rail && 'max-lg:mb-0 max-lg:min-h-8', rail ? railBox : 'lg:px-3 lg:pt-1.5 xl:sticky xl:top-[3.6rem] xl:z-10')}>
               <Head column={c} rail={rail} />
             </h2>
-            {rail ? null : c.children}
+            {rail ? null : c.count === 0 && c.emptyLine ? <p className="rounded-card border border-dashed border-surface-line px-3 py-4 text-ui-sm text-ink">{c.emptyLine}</p> : c.children}
           </section>
         )
       })}
+    </div>
     </div>
   )
 }

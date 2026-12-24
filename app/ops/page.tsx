@@ -22,6 +22,8 @@ import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { attachBoardCatchUps, selectJobsWithOwner } from '@/lib/job-catch-up-db'
 import { loadJobOwnerCandidates } from '@/lib/job-owner'
 import { enrichJobsWithTrades } from '@/lib/job-trades-db'
+import { getOrgBrand } from '@/lib/org-brand'
+import { stateOf } from '@/lib/dispatch-week'
 import { loadWorkBoardSettings } from '@/lib/work-board-settings'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { filterJobsForPerson } from '@/lib/closer-scope'
@@ -51,6 +53,8 @@ export default async function OpsPage() {
     loadOrgTimeZone(admin, profile.org_id),
   ])
   const orgProfilePromise = loadOrgProfile(admin, profile.org_id)
+  // The company's saved office address: its state is left off the job addresses.
+  const brandPromise = getOrgBrand(admin, profile.org_id)
   // The job panel's Checklist tab: crews see job checklists on the crew day page (service plans on) once the database update is in.
   const checklistsPromise = isOrgFeatureOn(profile.org_id, 'servicePlans').then((on) => (on ? jobChecklistsReady(admin, profile.org_id) : false)).catch(() => false)
   // Settle the early reads even if the jobs read below throws first (no unobserved rejection); they are awaited for real further down.
@@ -188,6 +192,7 @@ export default async function OpsPage() {
       timeZone={timeZone}
       checklists={await checklistsPromise}
       tradeList={tradeList}
+      homeState={stateOf((await brandPromise).address)}
       quoteHref={ops.permissions.fullAccess || ops.permissions.permissionNames.has('proposals:create') ? '/proposals/builder' : null}
       // Board or List, as this person left it on this device (OpsClient writes the cookie).
       initialView={cookies().get(`ops_view_${profile.id}`)?.value === 'list' ? 'list' : 'board'}
