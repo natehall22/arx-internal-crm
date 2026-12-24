@@ -244,6 +244,15 @@ export default function ProposalDetailPage() {
         return
       }
 
+      // It moved on while this page was open (the customer approved it): nothing was marked. Show it as it is now.
+      const { already } = (await response.json().catch(() => ({}))) as { already?: string }
+      if (already) {
+        toast(already)
+        await loadProposal()
+        setSending(false)
+        return
+      }
+
       // First time marked sent: keep what the customer was shown (never blocks the send).
       if (!proposal.sent_at) {
         const snapshot = buildSnapshot()

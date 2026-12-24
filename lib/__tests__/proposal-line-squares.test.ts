@@ -4,10 +4,12 @@ import {
 } from '@/lib/proposal-line-squares'
 import {
   inferSoldRoofSquaresFromLineItems,
+  dealContractSquares,
   quoteForContractSquares,
   resolveContractTotalSquares,
   resolveProposalSoldRoofSquares,
 } from '@/lib/sold-roof-squares'
+import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 const install = (q: number, extra = {}) => ({
   id: 'abc',
@@ -91,5 +93,21 @@ describe('quoteForContractSquares', () => {
     expect(quoteForContractSquares([q('a', 'draft'), q('b', 'draft')])).toBeNull()
     expect(quoteForContractSquares([q('a', 'declined')])).toBeNull()
     expect(quoteForContractSquares(null)).toBeNull()
+  })
+})
+
+describe('dealContractSquares: what a new agreement on the deal opens with', () => {
+  const none = { measured_squares: null, sold_squares: null, sold_waste_percent: null, recommended_order_squares: null }
+  const run = (quote: Record<string, unknown> | null, lines: Array<Record<string, unknown>>, dealSquares: number | null) =>
+    dealContractSquares(createFakeDb({ proposal_line_items: lines.map((l) => ({ org_id: 'o', proposal_id: 'p1', ...l })) }).client as never, 'o', quote ? [{ id: 'p1', status: 'sent', ...none, ...quote }] : [], dealSquares)
+  const gutters = { name: 'Seamless Gutters', unit: 'lf', is_adder: true }
+  it('a gutters-only (no roof) quote gets none, even though the deal has roof squares', async () => {
+    expect(await run({}, [gutters], 24)).toBeUndefined()
+  })
+  it('a roof quote uses its own; one saved without squares, or no quote at all, still uses the deal\'s', async () => {
+    expect(await run({ sold_squares: 22 }, [gutters], 24)).toBe(22)
+    expect(await run({}, [{ name: 'Shingles', unit: 'square', is_adder: false }], 24)).toBe(24)
+    expect(await run(null, [], 24)).toBe(24)
+    expect(await run(null, [], null)).toBeUndefined()
   })
 })

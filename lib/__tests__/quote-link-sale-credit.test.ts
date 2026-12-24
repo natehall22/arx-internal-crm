@@ -2,6 +2,7 @@
 /** Sending a quote link confirms the sale credit first (like the contract screen), so signing never credits the sender. */
 let role = 'sales_rep'
 let emailOk = true
+let duringEmail: () => void = () => undefined
 jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ authUser: { id: 'u1' }, profile: { id: 'u1', org_id: 'org-1', role } }) }))
 jest.mock('@/lib/online-payments/access', () => ({ crossSiteWrite: () => false }))
 jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }), orgFeatureOffResponse: async () => null }))
@@ -17,7 +18,7 @@ jest.mock('@/lib/deal-sale-credit', () => ({
 }))
 const createQuoteLink = jest.fn(async () => ({ id: 'l1', url: 'https://x.test/q/t', expiresAt: '2030-01-01T00:00:00Z' }))
 jest.mock('@/lib/quotes/links', () => ({ createQuoteLink: (...a: unknown[]) => (createQuoteLink as (...x: unknown[]) => unknown)(...a), revokeQuoteLinks: jest.fn() }))
-jest.mock('@/lib/quotes/send', () => ({ sendQuoteLinkEmail: async () => ({ ok: emailOk }) }))
+jest.mock('@/lib/quotes/send', () => ({ sendQuoteLinkEmail: async () => { duringEmail(); return { ok: emailOk } } }))
 jest.mock('@/lib/quotes/approve', () => ({ finalizeApproval: jest.fn(), loadApproval: async () => null }))
 const ctx = {
   proposal: { id: 'p1', org_id: 'org-1', opportunity_id: 'o1', status: 'draft', customer_name: 'Pat', customer_address: '1 Main', customer_email: 'p@x.test', title: 'T', discount_amount: 0, discount_percent: 0, deposit_mode: null, deposit_value: null },
@@ -125,5 +126,14 @@ describe('quote link: only a real email marks the quote sent', () => {
   it('an email that went marks it sent with the date', async () => {
     expect((await call({ action: 'send', saleCredit })).status).toBe(200)
     expect(row()).toMatchObject({ status: 'sent', sent_at: expect.any(String) })
+  })
+  it.each(['accepted', 'declined', 'viewed'])('a quote that became %s while the email went out is not turned back to sent', async (status) => {
+    duringEmail = () => { row().status = status }
+    try {
+      expect((await call({ action: 'send', saleCredit })).status).toBe(200)
+      expect(row()).toMatchObject({ status, sent_at: null })
+    } finally {
+      duringEmail = () => undefined
+    }
   })
 })

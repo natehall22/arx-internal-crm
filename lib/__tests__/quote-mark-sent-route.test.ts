@@ -8,7 +8,9 @@ jest.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth: { getUs
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockDb.current }))
 jest.mock('@/lib/category-scope', () => ({ proposalHiddenFrom: async () => false, limitCol: async () => '' }))
 jest.mock('@/lib/sales-doc-access', () => ({ resolveSalesDocAccessBarred: async () => false }))
-jest.mock('@/lib/quote-pricing-db', () => ({ quotePriceBlock: async () => hold }))
+/** Runs while the route is between its read and its write: what the customer does at that moment. */
+let meanwhile: () => void = () => undefined
+jest.mock('@/lib/quote-pricing-db', () => ({ quotePriceBlock: async () => { meanwhile(); return hold } }))
 
 import { NextRequest } from 'next/server'
 
@@ -21,7 +23,7 @@ const seed = (p: Record<string, unknown>) => {
   mockDb.current = db.client
   return db.tables.proposals
 }
-beforeEach(() => { hold = null })
+beforeEach(() => { hold = null; meanwhile = () => undefined })
 
 it('marks a draft sent with the server\'s date, not the browser\'s', async () => {
   const rows = seed({})
@@ -40,4 +42,26 @@ it('a price that needs an owner cannot be marked sent, and a date alone writes n
   expect((await patch({ status: 'sent' })).status).toBe(409)
   expect((await patch({ sent_at: '2026-12-24T10:00:00.000Z' })).status).toBe(400)
   expect(rows[0]).toMatchObject({ status: 'draft', sent_at: null })
+})
+
+it.each([
+  ['accepted', 'Already approved'],
+  ['declined', 'Already declined'],
+  ['viewed', 'Already sent, and the customer opened it'],
+])('a quote that became %s while the page was open stays that way, before or during the tap', async (status, already) => {
+  const before = seed({ status })
+  expect(await (await patch({ status: 'sent' })).json()).toMatchObject({ already, proposal: { status } })
+  expect(before[0]).toMatchObject({ status, sent_at: null })
+  const during = seed({})
+  meanwhile = () => { during[0].status = status }
+  const res = await patch({ status: 'sent' })
+  expect(res.status).toBe(200)
+  expect(await res.json()).toMatchObject({ already, proposal: { status } })
+  expect(during[0]).toMatchObject({ status, sent_at: null })
+})
+it('an approval that already made its agreement is told the same way, not as a failure', async () => {
+  const rows = seed({ status: 'accepted' })
+  ;(mockDb.current as { from: (t: string) => { insert: (r: unknown) => unknown } }).from('order_form_contracts').insert({ id: 'c1', org_id: 'o', proposal_id: 'p1', agreement_type: 'installation', status: 'completed', quote_approval_id: 'a1' })
+  expect(await (await patch({ status: 'sent' })).json()).toMatchObject({ already: 'Already approved' })
+  expect(rows[0].status).toBe('accepted')
 })

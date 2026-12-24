@@ -60,7 +60,7 @@ import {
 } from '@/lib/inside-sales-follow-up'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { isOrgSuperuserRoleSlug, isBarredFromSalesDocAccess } from '@/lib/permissions'
-import { quoteForContractSquares, resolveContractTotalSquares } from '@/lib/sold-roof-squares'
+import { dealContractSquares } from '@/lib/sold-roof-squares'
 import {
   mapLatestInspectionByLeadId,
   mapLatestInspectionByOpportunityId,
@@ -379,10 +379,8 @@ export default async function OpportunityView({
   }
 
   // Total Squares prefill for a new installation Order Form. Prefer the proposal the customer
-  // was actually presented (quoteForContractSquares). Falls back to the opportunity's own roof_squares.
-  const squaresSourceProposal = quoteForContractSquares(proposals)
-  const contractTotalSquares =
-    resolveContractTotalSquares(squaresSourceProposal) || opportunity.roof_squares || undefined
+  // was actually presented; falls back to the opportunity's own roof_squares, never for a no-roof quote.
+  const contractTotalSquares = await dealContractSquares(supabase, profile.org_id, proposals, opportunity.roof_squares)
 
   // Latest customer-facing roof report (photo documentation PDF) — photo count joined
   // so this stays a single round trip on a hot page

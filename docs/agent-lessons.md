@@ -399,3 +399,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-24: "add it if it is missing" also undoes a deletion. Check: delete the automatic line, go Back and forward, save, and count.
 - 2026-12-24: a choice that lives only on the screen is gone on reopen, and automatic steps run again. Check: save, reopen, save again, and compare every saved field, not only the lines.
 - 2026-12-24: a success toast tested `emailed === false` but the route returns `{ ok }`, so a failed email said "Quote sent". Check: run the failure answer of every send button through the screen.
+- 2026-12-24: a status button on an open page can overwrite what the customer just did. Check: change the row between the route's read and its write; the write itself must name the status it expects.

@@ -20,7 +20,8 @@ jest.mock('@/components/quotes/QuoteLinkCard', () => ({ __esModule: true, defaul
 jest.mock('@/components/contracts/ContractModal', () => function Stub({ isOpen }: { isOpen: boolean }) { return isOpen ? <div>contract form</div> : null })
 jest.mock('@/components/proposal-pdf-render', () => ({ renderProposalPdfBlob: jest.fn() }))
 const toastOk = jest.fn()
-jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: (m: string) => toastOk(m), error: jest.fn() }) }))
+const toastPlain = jest.fn()
+jest.mock('@/components/ui/toast', () => ({ toast: Object.assign((m: string) => toastPlain(m), { success: (m: string) => toastOk(m), error: jest.fn() }) }))
 
 import QuotePage from '@/app/proposals/[id]/page'
 
@@ -39,7 +40,7 @@ beforeEach(() => {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as never
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : null })
-    return { ok: true, status: 200, json: async () => ({ proposal: { ...proposal, ...(extra.proposal as object) }, lineItems: lines, company, role: (extra.role as string) ?? 'sales_rep', current_user_id: 'u1', agreement: extra.agreement ?? null }) }
+    return { ok: true, status: 200, json: async () => ({ proposal: { ...proposal, ...(extra.proposal as object) }, lineItems: lines, company, role: (extra.role as string) ?? 'sales_rep', current_user_id: 'u1', already: extra.already, agreement: extra.agreement ?? null }) }
   }) as never
 })
 
@@ -65,6 +66,17 @@ describe('"Mark as presented or sent" on a saved quote', () => {
     await screen.findByText('Investment Summary')
     expect(screen.queryByRole('button', { name: mark })).toBeNull()
     expect(screen.getByText(/^Sent on /)).toBeTruthy()
+  })
+  it('the customer approved while the page was open: it says so and reloads as approved', async () => {
+    features.quoteApproval = true
+    render(<QuotePage />)
+    const button = await screen.findByRole('button', { name: mark })
+    extra = { proposal: { status: 'accepted', accepted_at: '2026-12-24T15:00:00Z' }, already: 'Already approved' }
+    fireEvent.click(button)
+    await waitFor(() => expect(toastPlain).toHaveBeenCalledWith('Already approved'))
+    expect(await screen.findByText('Accepted')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: mark })).toBeNull()
+    expect(toastOk).not.toHaveBeenCalled()
   })
   it.each(['sent', 'viewed', 'accepted', 'declined'])('a %s quote has no such button', async (status) => {
     features.quoteApproval = true
