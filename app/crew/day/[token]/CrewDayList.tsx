@@ -657,8 +657,8 @@ export default function CrewDayList({
   const onDay = clockOn ? people.filter((p) => p.shift) : []
   const dayStart = onDay.reduce<string | null>((a, p) => (!a || p.shift!.startedAt < a ? p.shift!.startedAt : a), null)
   const startedText =
-    dayStart && now > 0 && now - Date.parse(dayStart) < 24 * 3600_000
-      ? `${onDay.every((p) => p.onBreak) ? 'on break · ' : ''}started ${clockTime(dayStart, clock.state?.timeZone ?? 'UTC')}${onDay.length < people.length ? ` (${onDay.map((p) => p.name).join(', ')})` : ''}`
+    dayStart && !onDay.some((p) => p.shiftLate)
+      ? `${onDay.every((p) => p.onBreak) ? 'on break · ' : ''}started\u00a0${clockTime(dayStart, clock.state?.timeZone ?? 'UTC').replace(/\s/g, '\u00a0')}${onDay.length < people.length ? ` (${onDay.map((p) => p.name).join(', ')})` : ''}`
       : null
 
   // ---- Pieces of a stop card ----
@@ -1110,11 +1110,14 @@ export default function CrewDayList({
   }
 
   return (
-    <main className={`crew-skin min-h-dvh px-4 pb-10 pt-5 text-[#2c2c2a] ${lookVars ? 'bg-theme-page' : 'bg-[#f7f6f2]'}`} data-look={lookVars ? 'themed' : undefined} style={lookVars ? (lookVars as React.CSSProperties) : undefined}>
+    <main className={`crew-skin min-h-dvh px-4 pb-10 pt-3 text-[#2c2c2a] ${lookVars ? 'bg-theme-page' : 'bg-[#f7f6f2]'}`} data-look={lookVars ? 'themed' : undefined} style={lookVars ? (lookVars as React.CSSProperties) : undefined}>
       <div className="mx-auto flex max-w-md flex-col gap-4 md:max-w-xl">
         <header className="look-header">
           <div className="flex items-start justify-between gap-2">
-            <p className="text-base font-semibold">{companyName}</p>
+            <div className="min-w-0">
+              <p className="text-base font-semibold">{companyName}</p>
+              <h1 className="break-words text-2xl font-bold">{crewName}</h1>
+            </div>
             {flow.length > 0 ? (
               <details className="relative" data-testid="crew-more">
                 <summary className="inline-flex min-h-[52px] cursor-pointer list-none items-center rounded-ui border-2 border-[#2c2c2a] bg-white px-4 text-base font-semibold">More</summary>
@@ -1126,11 +1129,8 @@ export default function CrewDayList({
               </details>
             ) : null}
           </div>
-          <h1 className="text-2xl font-bold">
-            {crewName} — {formatDateWeekday(today)}
-          </h1>
           <p className="text-base" data-testid="day-line">
-            {[flow.length === 0 ? 'No stops today.' : stopsLeft === 0 ? 'All stops finished. Nice work.' : `${stopsLeft} of ${flow.length} stop${flow.length === 1 ? '' : 's'} left`, startedText].filter(Boolean).join(' · ')}
+            {[formatDateWeekday(today), flow.length === 0 ? 'No stops today.' : stopsLeft === 0 ? 'All stops finished. Nice work.' : `${stopsLeft} of ${flow.length} stop${flow.length === 1 ? '' : 's'} left`, startedText].filter(Boolean).join(' · ')}
           </p>
         </header>
         {officeNote ? (
