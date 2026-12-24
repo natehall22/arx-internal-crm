@@ -102,6 +102,49 @@ export function runCorners(points: readonly LatLngPoint[]): number {
   return corners
 }
 
+export type Side = { feet: number; a: LatLngPoint; b: LatLngPoint }
+
+/** The longest map segment of a path: where a label about it sits. */
+function longestSegment(points: readonly LatLngPoint[]): { a: LatLngPoint; b: LatLngPoint } {
+  let best = { a: points[0], b: points[1] ?? points[0] }
+  let length = 0
+  for (let i = 1; i < points.length; i++) {
+    const d = pathLengthFeet([points[i - 1], points[i]])
+    if (d > length) {
+      length = d
+      best = { a: points[i - 1], b: points[i] }
+    }
+  }
+  return best
+}
+
+/** The straight pieces of a run, split at its corners (the same bends `runCorners` counts), each with its whole feet. */
+export function straightSides(points: readonly LatLngPoint[]): Side[] {
+  if (points.length < 2) return []
+  const loop = isLoop(points)
+  let ring = loop ? points.slice(0, -1) : [...points]
+  const bendsAt = (i: number) => runCorners([ring[(i + ring.length - 1) % ring.length], ring[i], ring[(i + 1) % ring.length]]) > 0
+  if (loop) {
+    // Start a closed loop at a corner, so the side across the join is one side.
+    const first = ring.findIndex((_, i) => bendsAt(i))
+    if (first > 0) ring = [...ring.slice(first), ...ring.slice(0, first)]
+    ring = [...ring, ring[0]]
+  }
+  const sides: Side[] = []
+  let from = 0
+  for (let i = 1; i < ring.length; i++) {
+    if (i < ring.length - 1 && runCorners([ring[i - 1], ring[i], ring[i + 1]]) === 0) continue
+    const piece = ring.slice(from, i + 1)
+    const feet = runFeet(piece)
+    if (feet > 0) sides.push({ feet, ...longestSegment(piece) })
+    from = i
+  }
+  return sides
+}
+
+/** "1 · 95 ft": the label beside a run, on the map, in the list and on the crew's photo. */
+export const runLabel = (n: number, r: Pick<GutterRun, 'feet'>): string => `${n} · ${r.feet.toLocaleString('en-US')} ft`
+
 export const autoDownspouts = (feet: number, spacingFt: number): number => (feet > 0 ? Math.max(1, Math.ceil(feet / spacingFt)) : 0)
 
 export function gutterTotals(runs: readonly GutterRun[], cornersSet: number | null): GutterTotals {

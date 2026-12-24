@@ -36,6 +36,12 @@ it('updates a line of the same name instead of adding a second', async () => {
   await waitFor(() => expect(s.setLineQuantity).toHaveBeenCalledWith('l1', 159))
   expect(s.setItemQuantity).not.toHaveBeenCalled()
 })
+it('two gutter lines: says so and changes neither', async () => {
+  const s = start({ lines: [{ id: 'l1', pricebook_item_id: 'gut', name: 'Seamless Gutters', unit: 'lf' }, { id: 'l2', pricebook_item_id: 'gut', name: 'Seamless Gutters', unit: 'lf' }] })
+  await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/2 gutter lines.*159 ft/)))
+  expect(s.setLineQuantity).not.toHaveBeenCalled()
+  expect(s.setItemQuantity).not.toHaveBeenCalled()
+})
 it.each([
   [{ measurement: { feet: 159 }, item: null }, /No gutter price book item/],
   [{ measurement: null, item: ITEM }, /No gutter measurement/],

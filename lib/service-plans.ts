@@ -8,6 +8,7 @@
  * UTC-noon dates and daylight saving can never move a visit. The only clock input is "today", which the caller works out
  * in the company's own time zone (`ymdInZone`).
  */
+import { propertyAddressKey } from '@/lib/address-key'
 import { ymdInZone } from '@/lib/timezone'
 import { cleanIncludedServices, cleanTermMonths, includedInForce, includedSummary, servicesDueOn, PACKAGE_PLACEHOLDER_SEASONS, type IncludedService } from '@/lib/service-packages'
 import { HEALTH_RESULTS, HEALTH_RESULT_STYLE } from '@/lib/health-result'
@@ -1246,19 +1247,5 @@ export function describeVisitEffect(e: VisitEffect): string {
   return parts.length ? `${parts.join(', ')}. Done, skipped and today’s visits don’t change.` : 'No visits on the calendar change.'
 }
 
-const STREET_WORDS: Record<string, string> = {
-  street: 'st', avenue: 'ave', av: 'ave', road: 'rd', drive: 'dr', lane: 'ln', court: 'ct', boulevard: 'blvd', circle: 'cir',
-  place: 'pl', terrace: 'ter', highway: 'hwy', parkway: 'pkwy', trail: 'trl', square: 'sq', way: 'wy',
-  north: 'n', south: 's', east: 'e', west: 'w', northeast: 'ne', northwest: 'nw', southeast: 'se', southwest: 'sw',
-}
-
-/** Compare key for "is this the same property address": case, punctuation and common street-suffix / direction spellings ignored. */
-export function propertyAddressKey(text: string | null | undefined): string {
-  return (text ?? '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) => STREET_WORDS[w] ?? w)
-    .join('')
-}
+// Moved to lib/address-key.ts (small, so the browser bundle can use it too); re-exported for the existing importers.
+export { propertyAddressKey }

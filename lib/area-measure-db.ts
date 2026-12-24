@@ -17,6 +17,7 @@ import {
   type AreaTotals,
 } from '@/lib/area-measure'
 import { GUTTER_SETTINGS_KEY, type GutterRun, type GutterSettings, type GutterTotals } from '@/lib/gutter-measure'
+import { propertyAddressKey } from '@/lib/address-key'
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { isAreaMeasureNotReady, ofKind, type MeasurementKind } from '@/lib/gutter-measure-load'
@@ -122,9 +123,14 @@ export async function resolveAreaMeasureTarget(admin: SupabaseClient, viewer: Th
     const viaDeal = !!opportunityId && dealLeadId === leadId
     if (!companyWide && lead.owner_user_id !== viewer.userId && !viaDeal) canRead = false
     leadCustomerId = (lead.customer_id as string | null) ?? null
-    if (!address) address = (lead.address_text as string | null) ?? null
-    if (lat === null) lat = toNum(lead.lat)
-    if (lng === null) lng = toNum(lead.lng)
+    const leadAddress = lead.address_text as string | null
+    if (!address) address = leadAddress ?? null
+    // The lead's pin only for the lead's own address: a deal (or customer, or property) at another address — even a house or
+    // two away — gets no pin, and the map looks its own address up.
+    if (lat === null && (!address || propertyAddressKey(address) === propertyAddressKey(leadAddress))) {
+      lat = toNum(lead.lat)
+      lng = toNum(lead.lng)
+    }
   }
   if (!canRead) return NOT_FOUND
   // A lead named beside a customer must be that customer's (a lead the deal itself points at is already consistent).

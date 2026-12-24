@@ -131,13 +131,28 @@ describe('gutter and yard rows never count as each other', () => {
   })
   it('a yard row is never a gutter measurement', async () => {
     seed({ area_measurements: [{ ...yard, opportunity_id: 'd1' }] })
-    expect(await loadDealGutter(db.client, ORG, 'd1', 'l-1')).toBeNull()
+    expect(await loadDealGutter(db.client, ORG, 'd1')).toBeNull()
   })
 })
 
 describe('put on quote: only this deal', () => {
   it("never another deal's row, even one sharing the lead and customer", async () => {
     await save({ opportunityId: 'd2', runs: [run(400)] })
+    expect((await quote('d1')).measurement).toBeNull()
+  })
+  it("a deal's own measurement beats a newer one on its lead", async () => {
+    await save({ opportunityId: 'd1', runs: [run(159)] })
+    stamp(0, 1)
+    await save({ leadId: 'l-1', runs: [run(90)] })
+    stamp(1, 9)
+    expect((await quote('d1')).measurement.feet).toBe(159)
+  })
+  it('a lead row measured at another address never fills the deal', async () => {
+    await save({ leadId: 'l-1', runs: [run(90)] })
+    expect((await quote('d2')).measurement).toBeNull()
+    rows()[0].address_text = '5 Elm Street.'
+    expect((await quote('d1')).measurement.feet).toBe(90)
+    rows()[0].address_text = '7 Elm St'
     expect((await quote('d1')).measurement).toBeNull()
   })
   it('a lead row saved before the deal is used; the deal row wins when newer', async () => {
@@ -158,16 +173,26 @@ describe('put on quote: only this deal', () => {
       expect((await quote('d1')).item).toBeNull()
     }
   })
-  it('points at the draft of each kind only; sent quotes are never offered', async () => {
+  const draftRow = (id: string, day: number, over: Record<string, unknown> = {}) => ({ id, org_id: ORG, opportunity_id: 'd1', status: 'draft', proposal_number: `P-${id}`, total: 100, measured_squares: null, updated_at: `2026-12-${String(day).padStart(2, '0')}`, ...over })
+  const line = (proposal_id: string, over: Record<string, unknown> = {}) => ({ id: `${proposal_id}-${String(over.name ?? 'g')}`, proposal_id, unit: 'lf', name: 'Seamless Gutters', pricebook_item_id: 'gut', auto_kind: null, ...over })
+  it('names the draft each choice would update; sent quotes and other deals are never offered', async () => {
     seed({
       proposals: [
-        { id: 'sent', org_id: ORG, opportunity_id: 'd1', status: 'sent', measured_squares: 20, updated_at: '2026-12-09' },
-        { id: 'roof', org_id: ORG, opportunity_id: 'd1', status: 'draft', measured_squares: 20, updated_at: '2026-12-08' },
-        { id: 'bare', org_id: ORG, opportunity_id: 'd1', status: 'draft', measured_squares: null, updated_at: '2026-12-07' },
-        { id: 'other-deal', org_id: ORG, opportunity_id: 'd2', status: 'draft', measured_squares: null, updated_at: '2026-12-10' },
+        draftRow('sent', 9, { status: 'sent', measured_squares: 20 }),
+        draftRow('roof', 8, { measured_squares: 20, total: 6478.96, proposal_number: 'P-00192' }),
+        draftRow('gutters', 7),
+        draftRow('other-deal', 10, { opportunity_id: 'd2' }),
       ],
+      proposal_line_items: [line('gutters'), line('gutters', { name: 'Gutter guard', pricebook_item_id: null }), line('gutters', { name: 'Small order fee', pricebook_item_id: null, auto_kind: 'small_order' }), line('other-deal')],
     })
-    expect((await quote('d1')).draft).toEqual({ withOther: 'roof', gutterOnly: 'bare' })
+    expect((await quote('d1')).draft).toEqual({ withOther: { id: 'roof', number: 'P-00192', total: 6478.96 }, gutterOnly: { id: 'gutters', number: 'P-gutters', total: 100 } })
+  })
+  it('"Gutters only" never takes a siding draft, a flat-price draft with no lines, or a mixed one', async () => {
+    seed({
+      proposals: [draftRow('siding', 9), draftRow('flat', 8), draftRow('mixed', 7)],
+      proposal_line_items: [line('siding', { name: 'Vinyl siding', unit: 'sq ft', pricebook_item_id: 'sid' }), line('mixed'), line('mixed', { name: 'Fascia wrap', pricebook_item_id: 'fas' })],
+    })
+    expect((await quote('d1')).draft).toEqual({ withOther: null, gutterOnly: null })
   })
 })
 
@@ -199,6 +224,18 @@ describe('what a crew is shown', () => {
   it('nothing when gutters were not sold, unless a change order says gutter', async () => {
     expect(await crew({ soldLines: [] })).toBeNull()
     expect((await crew({ soldLines: [], changeOrderTexts: ['Add black gutters'] }))?.soldFeet).toBeNull()
+  })
+  it('signed change orders count in the sold feet', async () => {
+    expect((await crew({ changeOrderTexts: ['Add 9 ft of gutter on the porch'] }))?.soldFeet).toBe(159)
+    expect((await crew({ changeOrderTexts: ['Remove 50 lf of gutter. Add 2 squares of shingles'] }))?.soldFeet).toBe(100)
+    expect((await crew({ soldLines: [], changeOrderTexts: ['Add 40 feet of 6 inch gutter'] }))?.soldFeet).toBe(40)
+    expect((await crew({ changeOrderTexts: ['Replace 20 ft of damaged gutter board and gutter'] }))?.soldFeet).toBe(150)
+    expect((await crew({ changeOrderTexts: ['Add gutter guards, 150 ft'] }))?.soldFeet).toBe(150)
+  })
+  it('a change order that takes the gutters off shows the crew nothing', async () => {
+    expect(await crew({ changeOrderTexts: ['Remove gutters from contract'] })).toBeNull()
+    expect(await crew({ changeOrderTexts: ['Customer declined the gutters'] })).toBeNull()
+    expect(await crew({ soldLines: [], changeOrderTexts: ['Delete 150 ft of gutter'] })).toBeNull()
   })
   it("the proposal's deal wins; nothing for a deal with no measurement, or with the switch off", async () => {
     db.tables.proposals.push({ id: 'p9', org_id: ORG, opportunity_id: 'd2' })

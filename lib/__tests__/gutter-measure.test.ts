@@ -1,6 +1,7 @@
 /** @jest-environment node */
 /** Measure gutters: the pure rules (rounding, corners, loops, downspouts, typed runs, the server's own measuring) and the sold-feet rule. */
-import { autoDownspouts, closeLoop, gutterSummary, gutterTotals, isLoop, parseGutterInput, resolveGutterSettings, runCorners, runFeet } from '@/lib/gutter-measure'
+import { autoDownspouts, closeLoop, gutterSummary, gutterTotals, isLoop, parseGutterInput, resolveGutterSettings, runCorners, runFeet, straightSides,
+} from '@/lib/gutter-measure'
 import { soldGutterFeet } from '@/lib/gutter-crew'
 import { pathLengthFeet } from '@/lib/area-measure'
 
@@ -91,5 +92,17 @@ describe('words and sold feet', () => {
     ]
     expect(soldGutterFeet(lines, 'g', 'Seamless Gutters')).toBe(120)
     expect(soldGutterFeet(lines, null, null)).toBeNull()
+  })
+})
+
+describe('straight sides (the crew drawing)', () => {
+  const ft = 0.3048 / 111_320
+  const at = (n: number, e: number) => ({ lat: 35 + n * ft, lng: -80 + (e * ft) / Math.cos((35 * Math.PI) / 180) })
+  it('splits a run at its corners and keeps a slight bend in one side', () => {
+    expect(straightSides([at(0, 0), at(0, 20), at(1, 40), at(31, 40)]).map((s) => s.feet)).toEqual([40, 30])
+  })
+  it('a closed loop started mid-side still has four sides', () => {
+    const loop = [at(0, 20), at(0, 40), at(30, 40), at(30, 0), at(0, 0), at(0, 20)]
+    expect(straightSides(loop).map((s) => s.feet).sort((a, b) => a - b)).toEqual([30, 30, 40, 40])
   })
 })

@@ -48,7 +48,7 @@ export default async function GutterMeasurePage({ searchParams }: { searchParams
     const row = rows.find((r) => r.id === from)
     shown = row ? gutterFromRow(row) : null
   } else if (target.opportunityId) {
-    shown = await loadDealGutter(admin, orgId, target.opportunityId, target.leadId)
+    shown = await loadDealGutter(admin, orgId, target.opportunityId)
   } else if (target.leadId) {
     const { rows } = await loadAreaMeasurements(admin, orgId, { leadId: target.leadId }, 1, 'gutter')
     shown = rows[0] ? gutterFromRow(rows[0]) : null

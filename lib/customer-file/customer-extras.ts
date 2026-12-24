@@ -71,7 +71,7 @@ async function loadCustomerGutters(admin: SupabaseClient, viewer: ThreadViewer, 
   if (error) return null
   const deals = (await Promise.all(((data ?? []) as Array<{ id: string }>).map((d) => loadDeal(admin, viewer.orgId, d.id, viewer.categoryScope)))).filter((d): d is NonNullable<typeof d> => !!d && canOpenDeal(viewer, d))
   const entries = await Promise.all(
-    deals.map(async (d) => ({ opportunityId: d.id as string | null, label: deals.length > 1 ? d.address_text ?? null : null, latest: await loadDealGutter(admin, viewer.orgId, d.id, d.lead_id) }))
+    deals.map(async (d) => ({ opportunityId: d.id as string | null, label: deals.length > 1 ? d.address_text ?? null : null, latest: await loadDealGutter(admin, viewer.orgId, d.id) }))
   )
   if (entries.length === 0) {
     const { rows } = await loadAreaMeasurements(admin, viewer.orgId, { customerId }, 1, 'gutter')

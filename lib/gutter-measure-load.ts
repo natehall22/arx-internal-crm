@@ -4,6 +4,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { propertyAddressKey } from '@/lib/address-key'
 import { GUTTER_SETTINGS_KEY, gutterFromRow, resolveGutterSettings, type GutterMeasurement, type GutterSettings } from '@/lib/gutter-measure'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -22,27 +23,31 @@ export function ofKind<Q>(query: Q, kind: MeasurementKind): Q {
 }
 
 /**
- * The gutter measurement that belongs to ONE deal: saved on this deal, or on its lead before the deal existed (no deal id).
- * Never a row saved on another deal that shares the lead or the customer. The quote, the deal page and the crew view all read this.
+ * The gutter measurement that belongs to ONE deal. A row saved on the deal always wins; only with none does a row saved on its
+ * lead before the deal existed (no deal id) count, and only when it was measured at the deal's address (a lead and its deal can
+ * be a house or two apart). Never a row saved on another deal that shares the lead or the customer. The quote, the deal page and
+ * the crew view all read this.
  */
-export async function loadDealGutter(admin: SupabaseClient, orgId: string, dealId: string, leadId: string | null): Promise<GutterMeasurement | null> {
+export async function loadDealGutter(admin: SupabaseClient, orgId: string, dealId: string): Promise<GutterMeasurement | null> {
   const db = orgDb(admin, orgId)
   const base = () => ofKind(db.from('area_measurements').select('*'), 'gutter')
   const newest = { ascending: false }
-  const results = await Promise.all([
-    base().eq('opportunity_id', dealId).order('created_at', newest).limit(1),
-    ...(leadId ? [base().eq('lead_id', leadId).is('opportunity_id', null).order('created_at', newest).limit(1)] : []),
-  ])
-  const found: Array<Record<string, unknown>> = []
-  for (const { data, error } of results) {
-    if (error) {
-      if (isAreaMeasureNotReady(error)) return null
-      throw new Error(error.message)
-    }
-    found.push(...((data ?? []) as Array<Record<string, unknown>>))
+  const rowsOf = ({ data, error }: { data: unknown; error: { code?: string; message?: string } | null }) => {
+    if (error && !isAreaMeasureNotReady(error)) throw new Error(error.message)
+    return (data ?? []) as Array<Record<string, unknown>>
   }
-  found.sort((a, b) => (String(a.created_at) < String(b.created_at) ? 1 : -1))
-  return found[0] ? gutterFromRow(found[0] as Parameters<typeof gutterFromRow>[0]) : null
+  const read = (row: Record<string, unknown>) => gutterFromRow(row as Parameters<typeof gutterFromRow>[0])
+
+  const own = rowsOf(await base().eq('opportunity_id', dealId).order('created_at', newest).limit(1))
+  if (own[0]) return read(own[0])
+
+  const { data: deal } = await db.from('opportunities').select('lead_id, address_text').eq('id', dealId).maybeSingle()
+  const d = deal as { lead_id: string | null; address_text: string | null } | null
+  if (!d?.lead_id) return null
+  const lead = rowsOf(await base().eq('lead_id', d.lead_id).is('opportunity_id', null).order('created_at', newest).limit(20))
+  const wanted = propertyAddressKey(d.address_text)
+  const row = lead.find((r) => !wanted || propertyAddressKey(r.address_text as string | null) === wanted)
+  return row ? read(row) : null
 }
 
 export async function loadGutterSettings(admin: SupabaseClient, orgId: string): Promise<GutterSettings> {

@@ -19,7 +19,7 @@ export default async function RecordGutters({ profile, opportunityId, leadId, cl
   if (!t.ok) return null
   // A failed read hides the line, never the page.
   const latest = await (opportunityId
-    ? loadDealGutter(admin, viewer.orgId, opportunityId, t.target.leadId)
+    ? loadDealGutter(admin, viewer.orgId, opportunityId)
     : loadAreaMeasurements(admin, viewer.orgId, { leadId }, 1, 'gutter').then((r) => (r.rows[0] ? gutterFromRow(r.rows[0]) : null))
   ).catch(() => null)
   const href = `/tools/gutter-measure?${opportunityId ? `opportunity_id=${opportunityId}` : `lead_id=${leadId}`}`

@@ -146,6 +146,10 @@ export function useMeasureMap(opts: {
   return { mapDivRef, mapRef, mapReady, mapError, findAddress, propertyPoint }
 }
 
+/** A 14 px ring (white on the outline colour) with a clear middle, centred in a 44 px image. */
+const ringIcon = (outline: string) =>
+  `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" fill="none"><circle cx="22" cy="22" r="7" stroke="${outline}" stroke-width="5"/><circle cx="22" cy="22" r="7" stroke="#fff" stroke-width="2"/></svg>`)}`
+
 /**
  * Round 28 px drag handles on the points of the shape being drawn or adjusted. Rebuilt when the shape or its point count
  * changes. `onTapPoint` (optional): a handle that is tapped, not dragged.
@@ -157,10 +161,12 @@ export function useDragHandles(opts: {
   points: LatLngPoint[]
   /** The outline colour of the round handles (on the satellite photo, not screen text). null = no handles. */
   stroke: string | null
+  /** 'ring': a small ring with a clear middle (the corner under it stays visible) on a 44 px touch area. */
+  handle?: 'ring'
   onMove: (key: string, index: number, to: LatLngPoint) => void
   onTapPoint?: (key: string, index: number) => void
 }) {
-  const { mapRef, mapReady, editKey, points, stroke } = opts
+  const { mapRef, mapReady, editKey, points, stroke, handle } = opts
   const optsRef = React.useRef(opts)
   optsRef.current = opts
   React.useEffect(() => {
@@ -178,7 +184,10 @@ export function useDragHandles(opts: {
         optimized: false,
         zIndex: 10,
         title: `Point ${i + 1}`,
-        icon: { path: g.SymbolPath.CIRCLE, scale: 14, fillColor: '#ffffff', fillOpacity: 1, strokeColor: stroke, strokeWeight: 4 },
+        icon:
+          handle === 'ring'
+            ? { url: ringIcon(stroke), anchor: new g.Point(22, 22) }
+            : { path: g.SymbolPath.CIRCLE, scale: 14, fillColor: '#ffffff', fillOpacity: 1, strokeColor: stroke, strokeWeight: 4 },
       })
       const apply = (np: LatLngPoint) => optsRef.current.onMove(editKey, i, np)
       // While dragging, the clipping + totals are redone at most once per frame; the drop applies at once.

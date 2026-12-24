@@ -63,9 +63,13 @@ export function useGutterStart<I extends Item>(opts: {
       return
     }
     const item = opts.items.get(data.itemId)
-    // A line already there under the same name (another price list's copy, or typed) is the gutter line too.
-    const same = opts.lines.find((l) => !l.auto_kind && l.pricebook_item_id !== data.itemId && l.name.trim().toLowerCase() === data.itemName.trim().toLowerCase())
-    if (same) opts.setLineQuantity(same.id, data.feet)
+    // A line under the same name (another price list's copy, or typed) is a gutter line too.
+    const name = data.itemName.trim().toLowerCase()
+    const mine = opts.lines.filter((l) => !l.auto_kind && (l.pricebook_item_id === data.itemId || l.name.trim().toLowerCase() === name))
+    // Two gutter lines: which one is the measurement's is the person's call. Say the feet, change nothing.
+    // roofing-ok: gutter words only show with the gutterMeasure switch on
+    if (mine.length > 1) toast.error(`This quote has ${mine.length} gutter lines, so none was changed. Measured: ${data.feet} ft. Set the feet by hand.`)
+    else if (mine.length === 1) opts.setLineQuantity(mine[0].id, data.feet)
     else if (item) opts.setItemQuantity(item, data.feet)
     // roofing-ok: gutter words only show with the gutterMeasure switch on
     else toast.error(`${data.itemName} is not on this quote’s price list. Add the gutter line by hand.`)

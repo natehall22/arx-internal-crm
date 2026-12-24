@@ -14,7 +14,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 export type CrewGutters = {
   runs: Array<Pick<GutterRun, 'points' | 'typed' | 'feet' | 'downspouts' | 'note'>>
   totals: Pick<GutterTotals, 'feet' | 'corners' | 'downspouts'>
-  /** Feet of the gutter item on the sold quote; null when only a change order mentions gutters. */
+  /** Feet sold: the quote's gutter feet plus signed change orders; null when a change order leaves them unknown. */
   soldFeet: number | null
 }
 
@@ -26,6 +26,46 @@ export function soldGutterFeet(lines: readonly SoldLine[], itemId: string | null
   const mine = lines.filter((l) => (!!itemId && l.pricebook_item_id === itemId) || (!!name && (l.name ?? '').trim().toLowerCase() === name))
   const feet = mine.reduce((a, l) => a + (Number(l.quantity) || 0), 0)
   return feet > 0 ? Math.round(feet * 100) / 100 : null
+}
+
+const REMOVES = /\b(remove[sd]?|removing|removal|delete[sd]?|cancel\w*|take (?:off|out)|no longer|declin\w*|credit\w*|omit\w*)\b/i
+const ADDS = /\b(add\w*|additional|extra|install\w*|new)\b/i
+/** Taking the OLD gutter down, or swapping one for another, does not take gutters off the job. */
+const KEEPS = /\b(replace\w*|install\w*|add\w*|new|old|existing|damaged|rotten)\b/i
+/** Gutter guards, covers and the like are their own items: they never change the feet of gutter. */
+const NOT_THE_RUN = /gutter[- ]?(guard|cover|screen|apron|clean)\w*/gi
+const FEET = /(\d[\d,]*(?:\.\d+)?)[\s-]*(?:ft\b|feet\b|foot\b|lf\b|lin(?:ear|\.)\s*f)/i
+
+/**
+ * Are gutters on the sold job, and how many feet: the quote's gutter feet, then each SIGNED change order in order. A change
+ * order is free text (no line items), so only plain wording is read: a feet number adds to or takes off the total; a removal
+ * with no number takes gutters off; an addition with no number makes the total unknown (no warning). Pure.
+ */
+export function gutterScope(quoteFeet: number | null, changeOrderTexts: readonly string[]): { sold: boolean; feet: number | null } {
+  let sold = quoteFeet !== null
+  let feet = quoteFeet
+  for (const text of changeOrderTexts) {
+    for (const clause of text.split(/[;\n]|\.(?!\d)/)) {
+      const c = clause.replace(NOT_THE_RUN, ' ')
+      if (!/gutter/i.test(c)) continue
+      const found = FEET.exec(c)
+      const n = found ? Number(found[1].replace(/,/g, '')) : null
+      if (REMOVES.test(c) && !KEEPS.test(c)) {
+        if (n !== null && feet !== null && feet > n) feet -= n
+        else {
+          sold = false
+          feet = null
+        }
+      } else if (ADDS.test(c)) {
+        // Added to a job that had none: these are the feet. Added with no number: the total is not known.
+        feet = n === null ? null : !sold ? n : feet === null ? null : feet + n
+        sold = true
+      } else {
+        sold = true
+      }
+    }
+  }
+  return { sold, feet: sold ? feet : null }
 }
 
 /**
@@ -52,15 +92,14 @@ export async function loadCrewGutters(
       const { data } = await db.from('pricebook_items').select('name').eq('id', priceItemId).maybeSingle()
       itemName = (data as { name: string | null } | null)?.name ?? null
     }
-    const soldFeet = soldGutterFeet(input.soldLines, priceItemId, itemName)
-    if (soldFeet === null && !input.changeOrderTexts.some((t) => /gutter/i.test(t))) return null
-    const { data: deal } = await db.from('opportunities').select('lead_id').eq('id', dealId).maybeSingle()
-    const measured = await loadDealGutter(admin, orgId, dealId, (deal as { lead_id: string | null } | null)?.lead_id ?? null)
+    const scope = gutterScope(soldGutterFeet(input.soldLines, priceItemId, itemName), input.changeOrderTexts)
+    if (!scope.sold) return null
+    const measured = await loadDealGutter(admin, orgId, dealId)
     if (!measured) return null
     return {
       runs: measured.runs.map((r) => ({ points: r.points, typed: r.typed, feet: r.feet, downspouts: r.downspouts, note: r.note })),
       totals: { feet: measured.totals.feet, corners: measured.totals.corners, downspouts: measured.totals.downspouts },
-      soldFeet,
+      soldFeet: scope.feet,
     }
   } catch (e) {
     console.error('[gutter-crew] left out', e)
