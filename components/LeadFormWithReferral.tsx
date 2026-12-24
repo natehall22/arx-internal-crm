@@ -490,7 +490,7 @@ export default function LeadFormWithReferral({
                 disabled={!schedulingResources?.allowed}
                 className="min-h-[44px] rounded-ui border border-green-800 bg-white px-4 py-2 text-base font-semibold text-green-900 hover:bg-green-50 disabled:cursor-not-allowed disabled:border-gray-400 disabled:bg-gray-200 disabled:text-ink"
               >
-                {selectedSchedule ? 'Change slot' : 'Pick available slot'}
+                {selectedSchedule ? 'Change slot' : !schedulingResources && !schedulingLoadError ? 'Loading times…' : 'Pick available slot'}
               </button>
             </div>
           </div>
