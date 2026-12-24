@@ -1741,7 +1741,9 @@ export default function JobDetailClient({
             </div>
           </div>
 
-          <JobCustomerRow jobId={job.id} dealId={job.opportunity_id ?? null} customer={job.customer ?? null} barCallsOnPhone={!embedded} />
+          <div className="max-md:order-2">
+            <JobCustomerRow jobId={job.id} dealId={job.opportunity_id ?? null} customer={job.customer ?? null} barCallsOnPhone={!embedded} />
+          </div>
 
           {lotJob ? <LotJobCard jobId={job.id} info={lotJob} canEdit={canEditJobs} /> : null}
           {agreementForms.map((v) => <AgreementFormLine key={v.quoteId} view={v} showQuote={agreementForms.length > 1} />)}
@@ -1763,7 +1765,7 @@ export default function JobDetailClient({
             </div>
           )}
 
-          <div className="border-t border-surface-line pt-4">
+          <div className="border-t border-surface-line pt-4 max-md:order-1">
             <JobProgressNext
               status={job.status === 'on_hold' ? resumeStatusForJob(job) : job.status}
               materialsStep={materialsStep}
@@ -1784,6 +1786,7 @@ export default function JobDetailClient({
             {lotJob?.lotLine && !isCancelled ? <p className="mt-2 text-ui-base font-semibold text-ink" data-testid="lot-stage-line">{lotJob.lotLine}</p> : null}
           </div>
 
+          <div className="empty:hidden max-md:order-3">
           <JobReadyToPayBanner
             status={job.status}
             paymentSummary={paymentSummary}
@@ -1791,9 +1794,10 @@ export default function JobDetailClient({
             canViewBilling={canViewJobBilling}
             onMarkJobComplete={handleCompleteClick}
           />
+          </div>
 
           {/* Facts. Each opens the section that holds it. A read that has not come back shows a dash. */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
+          <div className="grid grid-cols-2 gap-3 max-md:order-4 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
             <PanelFact label="Crews" onSelect={goToCrews}>
               {jobTrades.length === 0
                 ? job.assigned_sub?.company_name || (tradesLoaded ? 'Not assigned' : '—')
