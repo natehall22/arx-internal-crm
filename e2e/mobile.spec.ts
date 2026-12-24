@@ -820,7 +820,10 @@ const SCREENS: Screen[] = [
       })),
       { name: 'notes-bar', run: async (p: Page) => { const bar = p.getByTestId('job-phone-bar'); if ((await bar.count()) && (await bar.isVisible())) { await bar.getByRole('button', { name: 'Notes' }).click(); await p.waitForSelector('[data-testid=job-side-panel] >> visible=true') } } },
       // History sits behind the header's "..." on a phone.
-      { name: 'history-open', run: async (p: Page) => { await p.getByTestId('job-phone-more-toggle').click(); await p.getByRole('button', { name: 'History', exact: true }).click(); await p.waitForSelector('text=Status: Sold → Scheduled') } },
+      { name: 'history-open', run: async (p: Page) => { await p.getByTestId('job-phone-more-toggle').click(); await p.getByRole('button', { name: 'History', exact: true }).click(); await p.waitForSelector('text=Status: Sold → Scheduled')
+        // The menu it was opened from stays mounted under the dialog, never on top of it.
+        const onTop = await p.getByTestId('job-phone-more').evaluate((menu) => { const r = menu.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!top && menu.contains(top) })
+        if (onTop) throw new Error('The More menu covers the History dialog') } },
     ] },
   { name: 'insurance-claim', path: '/dev-harness/insurance-claim', ready: 'text=Depreciation package', mock: claimScreenMock,
     states: [

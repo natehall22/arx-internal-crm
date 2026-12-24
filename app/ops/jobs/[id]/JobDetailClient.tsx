@@ -1757,7 +1757,8 @@ export default function JobDetailClient({
                       <Ellipsis aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
                     </Button>
                     {phoneMore && (
-                      <div className="absolute right-0 top-full z-[55] mt-1 flex w-64 flex-col items-stretch gap-1 rounded-box border border-surface-line bg-surface p-2 shadow-lg" data-testid="job-phone-more">
+                      /* Above the phone's bottom bars (z-40), under every dialog it opens (z-50). */
+                      <div className="absolute right-0 top-full z-[45] mt-1 flex w-64 flex-col items-stretch gap-1 rounded-box border border-surface-line bg-surface p-2 shadow-lg" data-testid="job-phone-more">
                         {isPhone ? <div className="flex flex-wrap items-center gap-2 px-3 pb-1">{methodAndTrade}</div> : null}
                         <div className="job-menu">
                         {measureLink}
@@ -1852,8 +1853,8 @@ export default function JobDetailClient({
             {liveLotStage && !isCancelled && LOT_STAGE_LABELS[liveLotStage.stage] !== LOT_STAGE_LABELS[LOT_STAGE_STEPS[liveLotStage.index]] ? (
               <p className="mt-2 text-ui-base font-semibold text-ink">Now: {LOT_STAGE_LABELS[liveLotStage.stage]}</p>
             ) : null}
-            {/* Said once: the pill says it on a phone, the strip's labels say it from `sm`. */}
-            {lotJob?.lotLine && !isCancelled ? <p className={`mt-2 text-ui-base font-semibold text-ink ${lotJob.lotLine.startsWith(`Lot: ${JOB_STATUS_CONFIG[job.status as JobStatus]?.label}`) ? 'max-sm:hidden' : ''} ${liveLotStage && lotJob.lotLine.startsWith(`Lot: ${LOT_STAGE_LABELS[LOT_STAGE_STEPS[liveLotStage.index]]}`) ? 'sm:hidden' : ''}`} data-testid="lot-stage-line">{lotJob.lotLine.replace(/^Lot:/, 'Whole lot:')}</p> : null}
+            {/* Said once, but only an exact repeat is hidden ("3 of 4 crews done" is news): the pill says it on a phone, the strip's labels say it from `sm`. */}
+            {lotJob?.lotLine && !isCancelled ? <p className={`mt-2 text-ui-base font-semibold text-ink ${lotJob.lotLine === `Lot: ${JOB_STATUS_CONFIG[job.status as JobStatus]?.label}` ? 'max-sm:hidden' : ''} ${liveLotStage && lotJob.lotLine === `Lot: ${LOT_STAGE_LABELS[LOT_STAGE_STEPS[liveLotStage.index]]}` ? 'sm:hidden' : ''}`} data-testid="lot-stage-line">{lotJob.lotLine.replace(/^Lot:/, 'Whole lot:')}</p> : null}
           </div>
 
           <div className="empty:hidden max-md:order-3">
