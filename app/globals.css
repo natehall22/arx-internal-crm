@@ -404,10 +404,30 @@ select.bg-slate-950:-webkit-autofill {
 /* A look with its own shapes (Pearl & Sage): its font, 19px cards, 21px hero, 10px buttons, 9px menu rows, a soft shadow. */
 @media screen {
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) body { font-family: var(--theme-font); }
-  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.look-card, .look-stat):not(.look-plain) { border-radius: 19px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 3px rgba(36, 44, 39, 0.05); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.look-card, .look-stat):not(.look-plain) { border-radius: 19px; box-shadow: var(--soft-shadow); }
+  /* The demo's card: a faint sage sheen over the panel inside a 1px line, one deep soft shadow. */
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) { --soft-sheen: linear-gradient(125deg, rgba(172, 189, 175, 0.08), transparent); --soft-shadow: inset 0 1px 0 rgba(212, 239, 223, 0.03), 0 14px 35px rgba(0, 0, 0, 0.07); }
+  :root[data-theme="dark"][data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) { --soft-sheen: linear-gradient(128deg, rgba(162, 199, 188, 0.03), transparent 50%); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.look-card, .look-stat):not(.look-plain, .look-stat-accent),
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(div, section, article, ul, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl).border:is(.border-gray-100, .border-surface-line):not(.look-plain, .look-stat-accent, .animate-pulse, .border-dashed, .absolute, .fixed, .sticky, .shadow-lg, [role="menu"], [role="listbox"], [role="group"], [role="dialog"], [data-look="plain"] *) { background: var(--soft-sheen) padding-box, linear-gradient(var(--theme-card), var(--theme-card)) padding-box, var(--theme-frame) border-box; box-shadow: var(--soft-shadow); }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(div, section, article, ul, details):is(.bg-white, .bg-surface):is(.rounded-xl, .rounded-2xl).border:not(.look-plain, .absolute, .fixed, .shadow-lg, [role="menu"], [role="listbox"], [role="dialog"]) { border-radius: 19px; }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .look-header:not(.look-header-flat) { border-radius: 21px; }
-  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .look-btn-primary { border-radius: 10px; box-shadow: 0 4px 18px rgba(214, 175, 111, 0.15); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .look-btn-primary { border-radius: 10px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 4px 18px rgba(214, 175, 111, 0.15); }
+  /* One primary fill: the solid brand (olive) fills wear the look's gold gradient with its dark on-accent text and icons. */
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):not(:disabled, [aria-disabled="true"], .look-plain, .rounded-xl.text-white),
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .peer:checked ~ .peer-checked\:bg-brand-700 { background-color: var(--theme-accent-fill); background-image: var(--theme-gold-gradient); color: var(--theme-on-accent); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):not(:disabled, [aria-disabled="true"], .look-plain, .rounded-xl.text-white) :is([class*="text-white"], [class*="text-brand-50"], [class*="text-brand-100"], [class*="text-brand-200"]) { color: var(--theme-on-accent); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.bg-brand-700, .bg-brand-800):not(:disabled, [aria-disabled="true"], .look-plain, .rounded-xl.text-white):is(button, a):hover { filter: brightness(0.95); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .bg-brand-200 { background-color: var(--theme-accent-fill); color: var(--theme-on-accent); }
+  /* Olive outlines take the gold too. */
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(.border-brand-700, .border-brand-800) { border-color: var(--theme-nav-bar); }
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .ring-brand-700 { --tw-ring-color: var(--theme-nav-bar); }
+  /* A finished job stage is a quiet green note, not a button. */
+  :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) [data-testid="job-progress"] li.bg-brand-700.border-brand-700 { border-color: transparent; background: rgb(var(--p-b-green-100)); color: rgb(var(--p-t-green-800)); }
+  /* Dark: a near-black button would vanish into the panel; give it the inset surface and a line. The margin bar's track and goal mark go dark. */
+  :root[data-theme="dark"][data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) :is(a, button).bg-gray-900 { background-color: #202b2e; box-shadow: inset 0 0 0 1px #5c716d; }
+  :root[data-theme="dark"][data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .home-track { background: var(--theme-track-from); }
+  :root[data-theme="dark"][data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) .home-target { background: var(--theme-heading); }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) [data-look="themed"] .look-btn-primary:not(:disabled), :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] .look-btn-primary:not(:disabled) { border-color: #ddb876; }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) aside[aria-label="Main"] a { border-radius: 9px; }
   :root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin))[data-look="themed"] nav[aria-label="Main"] { border-color: var(--theme-edge); }
@@ -432,11 +452,31 @@ select.bg-slate-950:-webkit-autofill {
 .side-panel { animation: side-panel-in 180ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .side-panel { animation: none; } }
 @media (min-width: 1280px) { html[data-side-panel] body { padding-right: 520px; } }
-[data-look="themed"] .side-panel [role="tab"][data-state="active"] { border-bottom-color: var(--theme-accent); color: var(--theme-heading); }
+/* The panel's one look, for every panel (docs: ui spec 2026-12-23): inset fact tiles, white cards, 44px fields with an accent focus
+   ring, a bottom button bar. Company look with the plain look as fallback; dark mode sets the same variables. */
+.panel-tile { border-radius: var(--ui-r-box, 12px); background: var(--ui-inset, var(--theme-page, rgb(var(--p-b-surface-subtle, 246 245 242)))); padding: 12px 16px; }
+.panel-card { border: 1px solid var(--theme-edge, #e3e1db); border-radius: var(--ui-r-card, 16px); background: var(--theme-card, rgb(var(--p-b-surface, 255 255 255))); box-shadow: 0 1px 2px rgba(20, 28, 24, 0.04), 0 10px 28px rgba(20, 28, 24, 0.05); padding: 16px; }
+@media (min-width: 640px) { .panel-card { padding: 20px; border-radius: var(--ui-r-card, 19px); } }
+html[data-theme="dark"] .panel-card { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04); }
+.panel-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.panel-facts > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+@media (max-width: 359px) { .panel-facts { grid-template-columns: minmax(0, 1fr); } }
+.side-panel .field-label { font-weight: 500; }
+.side-panel :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), select, textarea) { min-height: 44px; border: 1px solid var(--ui-field-line, #8a877d); border-radius: var(--ui-r-control, 10px); padding: 8px 12px; font-size: 16px; line-height: 24px; color: rgb(var(--p-t-ink, 44 44 42)); background-color: var(--theme-card, rgb(var(--p-b-surface, 255 255 255))); }
+.side-panel textarea { min-height: 96px; }
+html[data-theme="dark"] .side-panel :is(input, select, textarea) { --ui-field-line: #5c716d; }
+.side-panel select:not([multiple]) { appearance: none; padding-right: 40px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23807d74' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; background-size: 18px; }
+.side-panel :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), select, textarea):focus { outline: none; border-color: var(--theme-accent-ink, var(--theme-accent, #6a6119)); box-shadow: 0 0 0 1px var(--theme-accent-ink, var(--theme-accent, #6a6119)); }
+.side-panel :is(input, select, textarea):disabled { background-color: rgb(var(--p-b-gray-200, 229 231 235)); }
+.side-panel :is(.look-btn-primary, .look-btn-secondary) { border-radius: var(--ui-r-control, 10px); }
+/* Sticks to the bottom of the scrolling body (-20px = the body's bottom padding). */
+.panel-actions { position: sticky; bottom: -20px; z-index: 5; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 4px -16px 0; padding: 12px 16px; border-top: 1px solid var(--theme-edge, #e3e1db); background: var(--theme-card, rgb(var(--p-b-surface, 255 255 255))); }
+@media (min-width: 640px) { .panel-actions { margin-left: -24px; margin-right: -24px; padding-left: 24px; padding-right: 24px; } }
+@media (max-width: 639px) { .panel-actions > * { flex: 1 1 0; min-height: 48px; font-size: 16px; } }
 
 /* Schedule boards (components/schedule/schedule-kit.tsx): Week, Month and Day share these. Colors are theme utilities on the
    element; only shape, depth and motion live here. Dark mode lifts cards with a light top edge instead of a darker shadow. */
-.sched-card { border-radius: 10px; box-shadow: 0 1px 2px rgba(36, 44, 39, 0.06), 0 4px 12px rgba(36, 44, 39, 0.05); transition: transform 160ms ease-out, box-shadow 160ms ease-out, opacity 160ms ease-out; }
+.sched-card { min-width: 0; overflow-wrap: anywhere; border-radius: 10px; box-shadow: 0 1px 2px rgba(36, 44, 39, 0.06), 0 4px 12px rgba(36, 44, 39, 0.05); transition: transform 160ms ease-out, box-shadow 160ms ease-out, opacity 160ms ease-out; }
 html[data-theme="dark"] .sched-card { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 8px rgba(0, 0, 0, 0.35); }
 .sched-card:hover { box-shadow: 0 2px 4px rgba(36, 44, 39, 0.08), 0 8px 20px rgba(36, 44, 39, 0.08); }
 .sched-card[data-lifted] { transform: scale(1.02) rotate(1deg); box-shadow: 0 12px 28px rgba(36, 44, 39, 0.18), 0 4px 10px rgba(36, 44, 39, 0.1); }
@@ -458,7 +498,7 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
    company look where it sets them; each surface that stays light states its own dark text, so dark mode cannot turn it light. */
 :root { --home-sage: #5f7d67; --home-gold: #d4ad6d; }
 .home-card { border-radius: 16px; border: 1px solid var(--theme-edge, #e3e1db); background: var(--theme-card, #ffffff); color-scheme: light; box-shadow: 0 1px 2px rgba(36, 44, 39, 0.07), 0 8px 24px rgba(95, 125, 103, 0.08); }
-:root[data-look-shape="soft"] body .look-stat.look-plain.home-card { border-radius: 16px; }
+
 .home-card-link:hover { filter: brightness(0.97); }
 .home-band { background: linear-gradient(120deg, var(--theme-card, #ffffff) 35%, color-mix(in srgb, var(--home-sage) 18%, var(--theme-card, #ffffff))); }
 [data-look="themed"] .home-band .look-header.home-band-header { background: none; border: 0; padding: 0 0 1rem; margin: 0; }
@@ -466,6 +506,8 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 [data-look="themed"] .look-header.look-header-plain { background: none; border: 0; padding: 0; margin-bottom: 0; border-radius: 0; }
 /* A logo saved on a white box sits flat on the pale band; dark mode gives it a white plate so dark ink still reads. */
 .home-logo { mix-blend-mode: multiply; }
+/* The soft look's home cards are the same card as everywhere else in it. */
+:root[data-look-shape="soft"]:not(:has([data-light-only], .crew-skin)) body .home-card:not(.home-band) { border-radius: 19px; background: var(--soft-sheen), var(--theme-card); box-shadow: var(--soft-shadow); }
 html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff; border-radius: 8px; padding: 4px; }
 /* Phone: a shorter Today band, Quick create beside the summary line. */
 @media (max-width: 639px) {
@@ -521,3 +563,6 @@ html[data-theme="dark"] .home-logo { mix-blend-mode: normal; background: #ffffff
 .sched-cell-ok { box-shadow: inset 0 0 0 2px rgba(176, 141, 46, 0.9); background-color: rgba(176, 141, 46, 0.08); }
 .sched-cell-bad { box-shadow: inset 0 0 0 2px rgba(180, 35, 24, 0.7); background-color: rgba(180, 35, 24, 0.07); }
 .sched-cell-warn { box-shadow: inset 0 0 0 2px rgba(217, 119, 6, 0.75); background-color: rgba(217, 119, 6, 0.08); }
+
+/* Color coding: a warning pill carries a mark, so amber never passes for Sold's gold (lib/color-code.ts). */
+.cc-warn::before { content: ''; display: inline-block; flex: none; width: 1em; height: 1em; margin-right: 0.3em; vertical-align: -0.125em; background-color: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; }

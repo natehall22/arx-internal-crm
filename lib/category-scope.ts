@@ -38,7 +38,12 @@ import { createServiceClient } from '@/lib/supabase/service'
 /** The special value in `users.category_limit` for records that have no category. */
 export const NO_CATEGORY = '__none'
 
-export type CategoryScope = { limited: false } | { limited: true; allowed: ReadonlySet<string> }
+/**
+ * `own` = the closers' own-records rule on top of the category limit (owner decision 2026-12-22: a job-board, billing or visit grant never
+ * widens what a closer sees). Set ONLY by {@link recordScopeOf}; the job / customer / visit readers below honour it, so a list and an
+ * id door handed the same scope answer the same. Lead and deal readers ignore it (deals have their own rule, lib/deal-scope.ts).
+ */
+export type CategoryScope = ({ limited: false } | { limited: true; allowed: ReadonlySet<string> }) & { own?: { userId: string } }
 
 export const UNLIMITED_SCOPE: CategoryScope = Object.freeze({ limited: false }) as CategoryScope
 
@@ -67,6 +72,28 @@ export function categoryScopeOf(profile: ScopeProfile): CategoryScope {
   if (raw === null || raw === undefined) return UNLIMITED_SCOPE
   if (!Array.isArray(raw)) return { limited: true, allowed: new Set() }
   return { limited: true, allowed: new Set(raw.filter(isLimitValue)) }
+}
+
+/**
+ * What a person may see of job / visit / plan / invoice records: their work categories AND, for a closer, only their own customers' and
+ * jobs' records (lib/closer-scope.ts). Everyone else gets exactly `categoryScopeOf` back (no extra query anywhere).
+ */
+export function recordScopeOf(profile: ScopeProfile & { id?: string | null }): CategoryScope {
+  const scope = categoryScopeOf(profile)
+  return profile && isCloserScoped(profile) ? { ...scope, own: { userId: String(profile.id ?? '') } } : scope
+}
+
+/** Sees every record of the company (no category limit, not a closer)? Crew-wide things (a day sheet, a crew's link) ask this. */
+export function seesEveryRecord(scope: CategoryScope): boolean {
+  return !scope.limited && !scope.own
+}
+
+/** The closer rule's own jobs / customers, loaded only for a closer (the module pulls the thread readers). A failed read = none. */
+async function ownRecords(admin: SupabaseClient, orgId: string, own: { userId: string }, kind: 'job' | 'customer', ids: readonly string[]): Promise<Set<string>> {
+  const { closerCustomerIds, ownJobIds } = await import('@/lib/closer-scope')
+  const who = { scoped: true, userId: own.userId, orgId }
+  if (kind === 'job') return ownJobIds(admin, who, ids)
+  return (await closerCustomerIds(admin, who, ids)) ?? new Set()
 }
 
 /** The ONE predicate: may a person with this scope see a record whose category is `slug` (blank / null = Not set)? */
@@ -195,8 +222,10 @@ export async function customerCategoryMap(admin: SupabaseClient, orgId: string, 
 
 /** A customer in scope? Unlimited: true without a query. A customer that does not exist is not in scope. */
 export async function customerInScope(admin: SupabaseClient, orgId: string, scope: CategoryScope, customerId: string | null | undefined): Promise<boolean> {
-  if (!scope.limited) return true
+  if (seesEveryRecord(scope)) return true
   if (!customerId) return false
+  if (scope.own && !(await ownRecords(admin, orgId, scope.own, 'customer', [customerId])).has(customerId)) return false
+  if (!scope.limited) return true
   const map = await customerCategoryMap(admin, orgId, [customerId])
   return map.has(customerId) && categoryAllowed(scope, map.get(customerId))
 }
@@ -233,6 +262,10 @@ type JobRow = { id: string; customer_id?: string | null }
  * them, no query. A job's own category column missing (migration not applied) = every job follows its customer.
  */
 export async function inScopeJobIds(admin: SupabaseClient, orgId: string, scope: CategoryScope, rows: readonly JobRow[]): Promise<Set<string>> {
+  if (scope.own) {
+    const mine = await ownRecords(admin, orgId, scope.own, 'job', rows.map((r) => r.id))
+    rows = rows.filter((r) => mine.has(r.id))
+  }
   if (!scope.limited) return new Set(rows.map((r) => r.id))
   const own = new Map<string, string | null>()
   const ids = rows.map((r) => r.id)
@@ -252,7 +285,7 @@ export async function inScopeJobIds(admin: SupabaseClient, orgId: string, scope:
 
 /** Keep only the job rows in scope (rows need `id` and `customer_id`). Unlimited: the same array, no query. */
 export async function filterJobsToScope<T extends JobRow>(admin: SupabaseClient, orgId: string, scope: CategoryScope, rows: readonly T[]): Promise<T[]> {
-  if (!scope.limited) return rows as T[]
+  if (seesEveryRecord(scope)) return rows as T[]
   if (rows.length === 0) return []
   const ok = await inScopeJobIds(admin, orgId, scope, rows)
   return rows.filter((r) => ok.has(r.id))
@@ -269,8 +302,13 @@ export async function filterByCustomerScope<T>(
   rows: readonly T[],
   customerIdOf: (row: T) => string | null | undefined
 ): Promise<T[]> {
-  if (!scope.limited) return rows as T[]
+  if (seesEveryRecord(scope)) return rows as T[]
   if (rows.length === 0) return []
+  if (scope.own) {
+    const mine = await ownRecords(admin, orgId, scope.own, 'customer', rows.map((r) => customerIdOf(r) ?? '').filter(Boolean))
+    rows = rows.filter((r) => mine.has(customerIdOf(r) ?? ''))
+  }
+  if (!scope.limited) return rows as T[]
   const map = await customerCategoryMap(admin, orgId, rows.map((r) => customerIdOf(r) ?? ''))
   return rows.filter((r) => {
     const cid = customerIdOf(r)
@@ -282,7 +320,7 @@ export async function filterByCustomerScope<T>(
  * One job in scope? A job that does not exist is not in scope (callers already answer 404 for it). Unlimited: true, no query.
  */
 export async function jobInScope(admin: SupabaseClient, orgId: string, scope: CategoryScope, jobId: string): Promise<boolean> {
-  if (!scope.limited) return true
+  if (seesEveryRecord(scope)) return true
   const { data, error } = await orgDb(admin, orgId).from('production_jobs').select('id, customer_id').eq('id', jobId).maybeSingle()
   if (error) throw new Error(`category-scope: job read: ${error.message}`)
   if (!data) return false
@@ -325,7 +363,7 @@ export async function filterJobOrCustomerRows<T>(
   rows: readonly T[],
   keys: (row: T) => { jobId?: string | null; customerId?: string | null }
 ): Promise<T[]> {
-  if (!scope.limited) return rows as T[]
+  if (seesEveryRecord(scope)) return rows as T[]
   if (rows.length === 0) return []
   const withJob = rows.filter((r) => !!keys(r).jobId)
   const jobOk = await inScopeJobIds(
@@ -375,17 +413,32 @@ export async function filterByLeadScope<T>(
   })
 }
 
+/** The columns a visit list must select for {@link filterVisitsToScope}. */
+export const VISIT_SCOPE_COLS = 'id, customer_id, assigned_user_id, service_plan_id'
+export type VisitScopeRow = { id: string; customer_id: string | null; assigned_user_id?: string | null; service_plan_id?: string | null }
+
 /**
- * One service visit (a `work_orders` row of type service_visit) in scope? It follows its customer. A visit that does not exist is
- * not in scope (callers already answer "not found" for it). Unlimited: true, no query. A read error throws.
+ * Keep only visits in scope: they follow their customer's category; for a closer, only visits that are theirs (`filterVisitsToOwn`:
+ * assigned to them, or on their own customer and not sold by another rep). Everyone else: the same array, no query. Throws on a read error.
+ */
+export async function filterVisitsToScope<T extends VisitScopeRow>(admin: SupabaseClient, orgId: string, scope: CategoryScope, rows: readonly T[]): Promise<T[]> {
+  const { own, ...category } = scope
+  const kept = await filterByCustomerScope(admin, orgId, category as CategoryScope, rows, (r) => r.customer_id)
+  if (!own) return kept
+  const { filterVisitsToOwn } = await import('@/lib/closer-scope')
+  return filterVisitsToOwn(admin, { scoped: true, userId: own.userId, orgId }, kept)
+}
+
+/**
+ * One service visit (a `work_orders` row of type service_visit) in scope? The list's own rule ({@link filterVisitsToScope}). A visit that
+ * does not exist is not in scope (callers already answer "not found" for it). Unlimited: true, no query. A read error throws.
  */
 export async function visitInScope(admin: SupabaseClient, orgId: string, scope: CategoryScope, visitId: string): Promise<boolean> {
-  if (!scope.limited) return true
-  const { data, error } = await orgDb(admin, orgId).from('work_orders').select('id, customer_id').eq('id', visitId).maybeSingle()
+  if (seesEveryRecord(scope)) return true
+  const { data, error } = await orgDb(admin, orgId).from('work_orders').select(VISIT_SCOPE_COLS).eq('id', visitId).maybeSingle()
   if (error) throw new Error(`category-scope: visit read: ${error.message}`)
   if (!data) return false
-  const cid = (data as { customer_id: string | null }).customer_id
-  return cid ? customerInScope(admin, orgId, scope, cid) : categoryAllowed(scope, null)
+  return (await filterVisitsToScope(admin, orgId, scope, [data as unknown as VisitScopeRow])).length > 0
 }
 
 /**
@@ -501,33 +554,52 @@ export async function limitCol(): Promise<string> {
 
 type GateProfile = { org_id: string; id?: string } & NonNullable<ScopeProfile>
 
-/** A record that names a job, a work order and / or a customer, in scope? Job first, then work order, then customer; nothing named = Not set. */
+/** A record that names a job, a work order and / or a customer, in scope? Job first, then work order, then customer; nothing named = Not set (never a closer's own). */
 export async function refInScope(
   admin: SupabaseClient,
   orgId: string,
   scope: CategoryScope,
   ref: { jobId?: string | null; workOrderId?: string | null; customerId?: string | null }
 ): Promise<boolean> {
-  if (!scope.limited) return true
+  if (seesEveryRecord(scope)) return true
   if (ref.jobId) return jobInScope(admin, orgId, scope, ref.jobId)
   if (ref.workOrderId) return workOrderInScope(admin, orgId, scope, ref.workOrderId)
   if (ref.customerId) return customerInScope(admin, orgId, scope, ref.customerId)
-  return categoryAllowed(scope, null)
+  return !scope.own && categoryAllowed(scope, null)
 }
 
-/** One work order (visit or a job's trade crew): a job's follows the job, a visit follows its customer. Missing = not in scope. */
+/** The columns {@link workOrderInScope} and the Work orders list need. */
+type WorkOrderScopeRow = VisitScopeRow & { job_id: string | null; project_id?: string | null; created_by?: string | null }
+
+/**
+ * Keep only work orders in scope: a job's follows the job, a visit its customer. For a closer, only their own (`filterWorkOrdersToOwn`).
+ * Everyone else: the same array, no query. Throws on a read error.
+ */
+export async function filterWorkOrdersToScope<T extends WorkOrderScopeRow>(admin: SupabaseClient, orgId: string, scope: CategoryScope, rows: readonly T[]): Promise<T[]> {
+  const { own, ...category } = scope
+  let kept = rows as T[]
+  if (category.limited) {
+    // Read through the job itself: a trade crew's row does not always name its customer.
+    const ok = await Promise.all(rows.map((r) => refInScope(admin, orgId, category as CategoryScope, { jobId: r.job_id, customerId: r.customer_id })))
+    kept = rows.filter((_r, i) => ok[i])
+  }
+  if (!own) return kept
+  const { filterWorkOrdersToOwn } = await import('@/lib/closer-scope')
+  return filterWorkOrdersToOwn(admin, { scoped: true, userId: own.userId, orgId }, kept)
+}
+
+/** One work order (visit or a job's trade crew), by the list's own rule. Missing = not in scope. */
 export async function workOrderInScope(admin: SupabaseClient, orgId: string, scope: CategoryScope, workOrderId: string): Promise<boolean> {
-  if (!scope.limited) return true
-  const { data, error } = await orgDb(admin, orgId).from('work_orders').select('id, job_id, customer_id').eq('id', workOrderId).maybeSingle()
+  if (seesEveryRecord(scope)) return true
+  const { data, error } = await orgDb(admin, orgId).from('work_orders').select(`job_id, project_id, created_by, ${VISIT_SCOPE_COLS}`).eq('id', workOrderId).maybeSingle()
   if (error) throw new Error(`category-scope: work order read: ${error.message}`)
   if (!data) return false
-  const w = data as { job_id: string | null; customer_id: string | null }
-  return refInScope(admin, orgId, scope, { jobId: w.job_id, customerId: w.customer_id })
+  return (await filterWorkOrdersToScope(admin, orgId, scope, [data as unknown as WorkOrderScopeRow])).length > 0
 }
 
 /** An invoice: a job invoice follows its job, any other its customer. Missing = not in scope. */
 export async function invoiceInScope(admin: SupabaseClient, orgId: string, scope: CategoryScope, invoiceId: string): Promise<boolean> {
-  if (!scope.limited) return true
+  if (seesEveryRecord(scope)) return true
   const { data, error } = await orgDb(admin, orgId).from('job_invoices').select('id, job_id, customer_id').eq('id', invoiceId).maybeSingle()
   if (error) throw new Error(`category-scope: invoice read: ${error.message}`)
   if (!data) return false
@@ -535,18 +607,19 @@ export async function invoiceInScope(admin: SupabaseClient, orgId: string, scope
   return refInScope(admin, orgId, scope, { jobId: i.job_id, customerId: i.customer_id })
 }
 
-/** A service plan follows its customer. Missing = not in scope. */
+/** A service plan follows its customer; for a closer, one another rep sold is not theirs. Missing = not in scope. */
 export async function servicePlanInScope(admin: SupabaseClient, orgId: string, scope: CategoryScope, planId: string): Promise<boolean> {
-  if (!scope.limited) return true
+  if (seesEveryRecord(scope)) return true
   const { data, error } = await orgDb(admin, orgId).from('service_plans').select('id, customer_id').eq('id', planId).maybeSingle()
   if (error) throw new Error(`category-scope: plan read: ${error.message}`)
   if (!data) return false
-  return refInScope(admin, orgId, scope, { customerId: (data as { customer_id: string | null }).customer_id })
+  const plan = data as { id: string; customer_id: string | null }
+  return (await filterVisitsToScope(admin, orgId, scope, [{ id: plan.id, customer_id: plan.customer_id, service_plan_id: plan.id }])).length > 0
 }
 
 /** A purchase order follows its job, else its visit, else Not set. Missing = not in scope. */
 export async function purchaseOrderInScope(admin: SupabaseClient, orgId: string, scope: CategoryScope, orderId: string): Promise<boolean> {
-  if (!scope.limited) return true
+  if (seesEveryRecord(scope)) return true
   const { data, error } = await orgDb(admin, orgId).from('supplier_orders').select('id, job_id, work_order_id').eq('id', orderId).maybeSingle()
   if (error) throw new Error(`category-scope: purchase order read: ${error.message}`)
   if (!data) return false
@@ -556,7 +629,7 @@ export async function purchaseOrderInScope(admin: SupabaseClient, orgId: string,
 
 /** A door collection (cash / check a crew took) follows its customer. Missing = not in scope. */
 export async function collectionInScope(admin: SupabaseClient, orgId: string, scope: CategoryScope, collectionId: string): Promise<boolean> {
-  if (!scope.limited) return true
+  if (seesEveryRecord(scope)) return true
   const { data, error } = await orgDb(admin, orgId).from('visit_collections').select('id, customer_id').eq('id', collectionId).maybeSingle()
   if (error) throw new Error(`category-scope: collection read: ${error.message}`)
   if (!data) return false
@@ -565,7 +638,7 @@ export async function collectionInScope(admin: SupabaseClient, orgId: string, sc
 
 /**
  * The one-line gate for an id-keyed record: true = answer "not found". No limit = no query, a sync-cheap false. A read error
- * hides the record (fail closed). `inScope` is one of the *InScope helpers above.
+ * hides the record (fail closed). A closer reaches only their own records ({@link recordScopeOf}). `inScope` is one of the *InScope helpers above.
  */
 export async function recordHiddenFrom(
   admin: SupabaseClient,
@@ -573,8 +646,8 @@ export async function recordHiddenFrom(
   id: string,
   inScope: (admin: SupabaseClient, orgId: string, scope: CategoryScope, id: string) => Promise<boolean>
 ): Promise<boolean> {
-  const scope = categoryScopeOf(profile)
-  if (!scope.limited) return false
+  const scope = recordScopeOf(profile)
+  if (seesEveryRecord(scope)) return false
   try {
     return !(await inScope(admin, profile.org_id, scope, id))
   } catch (e) {
@@ -583,14 +656,14 @@ export async function recordHiddenFrom(
   }
 }
 
-/** Customer hidden from this person? Unlimited: false, no query. A read failure hides it (fail closed). */
+/** Customer hidden from this person (their categories; a closer: not their own customer)? Unlimited: false, no query. A read failure hides it (fail closed). */
 export async function customerHiddenFrom(
   admin: SupabaseClient,
-  profile: { org_id: string } & NonNullable<ScopeProfile>,
+  profile: { org_id: string; id?: string } & NonNullable<ScopeProfile>,
   customerId: string | null | undefined
 ): Promise<boolean> {
-  const scope = categoryScopeOf(profile)
-  if (!scope.limited) return false
+  const scope = recordScopeOf(profile)
+  if (seesEveryRecord(scope)) return false
   try {
     return !(await customerInScope(admin, profile.org_id, scope, customerId))
   } catch (e) {

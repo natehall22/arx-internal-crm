@@ -9,6 +9,7 @@ import { loadOrgCategories } from '@/lib/categories-db'
 import { resolveCategoryLimitInput } from '@/lib/category-scope'
 import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { canAddTeamMembers, createTeamMember, foreignOrgRef } from '@/lib/team-member-create'
+import { endAllConnections } from '@/lib/ai-connector/store'
 import { crmLoginState, enableCrmLogin, NO_LOGIN_BAN, signOutEverywhere } from '@/lib/crm-login'
 import { ACTOR_HEADER, actorIsOwner, customRoleGrantRefusal, isAdminOrOwnerAccount } from '@/lib/money-permission-guard'
 import { assignableRoles, roleChangeRefusal, SUB_LOGIN_REFUSAL, SUB_LOGIN_ROLE } from '@/lib/role-presets'
@@ -331,6 +332,8 @@ export async function PUT(request: NextRequest) {
   }
 
   if (active !== undefined) {
+    // Switched off: their AI apps end now, so turning the person back on never brings an old connection back.
+    const aiEnded = active !== false || (await endAllConnections(adminClient, profile.org_id, id, 'user_inactive'))
     try {
       if (active === false) {
         // Banned (no new sign-in or refresh) and every session ended now (lib/crm-login.ts).
@@ -338,6 +341,7 @@ export async function PUT(request: NextRequest) {
         if (!out.banned) {
           return NextResponse.json({ success: true, warning: 'Switched off, but their sign-in could not be blocked. Try again.' })
         }
+        if (!aiEnded) return NextResponse.json({ success: true, warning: 'Switched off, but their connected AI apps could not be disconnected. Disconnect them under AI connector.' })
       } else {
         // Turning a no-login person back on keeps them unable to sign in (lib/crm-login.ts); unreadable = keep the ban (fail closed).
         const login = await crmLoginState(adminClient, profile.org_id, id)

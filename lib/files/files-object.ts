@@ -231,6 +231,20 @@ function logoVersion(stored: string): string {
 }
 
 /**
+ * The stored value a `?v=` link was built from, when `v` is current AND the value changes with every upload (it carries
+ * its own `?v=`). Only then may the answer be cached for good.
+ */
+export function isCurrentLogoVersion(stored: string | null, v: string | null): boolean {
+  return !!stored && !!v && stored.includes('?v=') && logoVersion(stored) === v
+}
+
+/** `?v=` for /api/company-icon: the icon when there is one, else the logo. Null = nothing safe to cache for good. */
+export function companyIconVersion(org: OrgLogoSource): string | null {
+  const stored = storedOrgIcon(org) ?? storedOrgLogo(org)
+  return stored && stored.includes('?v=') ? logoVersion(stored) : null
+}
+
+/**
  * Link to the org's logo through `GET /api/org-logo/<orgId>`, or null when there is none. Pass `appUrl` (or `absolute: true`)
  * for an absolute URL (emails, anything rendered off-site). `variant: 'dark'` is for dark surfaces: it links the dark logo
  * when the org has one, and is otherwise exactly the main logo's link.

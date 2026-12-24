@@ -7,12 +7,14 @@
 import type { Notification } from '@/lib/types/database'
 
 export const POLL_MS = 60_000
-export const MAX_POLL_MS = 15 * 60_000
+export const MAX_POLL_MS = 5 * 60_000
 /** Focus, tab-visible and page changes never poll more often than this. */
 export const MIN_GAP_MS = 5_000
+/** A request that never answers is given up on, or it would hold the next poll back for good. */
+export const TIMEOUT_MS = 30_000
 
 export function pollDelay(failures: number): number {
-  return Math.min(POLL_MS * 2 ** failures, MAX_POLL_MS)
+  return [POLL_MS, POLL_MS, 2 * POLL_MS][failures] ?? MAX_POLL_MS
 }
 
 export interface PollState<Prompt, Result> {
@@ -35,8 +37,6 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
   private again = false
   private failures = 0
   private lastAt: number | null = null
-  /** A 401 that renewing the token did not cure: no more requests from this signed-in page. */
-  private dead = false
 
   constructor(private doc: Doc, private win: Win, private fetcher: typeof fetch = (...a) => fetch(...a)) {}
 
@@ -55,19 +55,17 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
         this.doc.removeEventListener('visibilitychange', this.wake)
         this.win.removeEventListener('focus', this.wake)
         this.clear()
-        // Nothing listens only once the person is off the signed-in app (e.g. at /login). Signing in from there does not
-        // reload the page, so start clean or the bell would stay silent until a reload.
-        this.dead = false
       }
     }
   }
 
   /** The tab was shown or focused, or the person changed page: poll now unless one just ran. */
   wake = (): void => {
-    if (this.listeners.size === 0 || this.dead) return
+    if (this.listeners.size === 0) return
     if (this.hidden()) return this.clear()
     const since = this.lastAt === null ? Infinity : Date.now() - this.lastAt
-    if (since >= MIN_GAP_MS) void this.poll()
+    // While requests are failing, coming back to the tab retries at once.
+    if (this.failures > 0 || since >= MIN_GAP_MS) void this.poll()
   }
 
   /** After the person did something (answered a prompt, marked read): poll now. */
@@ -79,14 +77,30 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
 
   /** The bell's 10 newest, read when it is opened. */
   loadList = async (): Promise<void> => {
-    if (this.dead) return
+    if (this.listeners.size === 0) return
     try {
-      const res = await this.fetcher('/api/notifications?limit=10', { cache: 'no-store' })
+      const res = await this.request('/api/notifications?limit=10', { cache: 'no-store' })
       if (!res.ok) return
       const data = await res.json()
       this.update({ notifications: data.notifications || [], unreadCount: data.unread_count || 0, listLoaded: true })
     } catch {
       /* keep what is shown */
+    }
+  }
+
+  private async request(url: string, init: RequestInit): Promise<Response> {
+    const abort = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        abort.abort()
+        reject(new Error(`no answer from ${url}`))
+      }, TIMEOUT_MS)
+    })
+    try {
+      return await Promise.race([this.fetcher(url, { ...init, signal: abort.signal }), late])
+    } finally {
+      clearTimeout(timer)
     }
   }
 
@@ -101,7 +115,7 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
 
   private schedule(ms: number) {
     this.clear()
-    if (this.listeners.size === 0 || this.dead || this.hidden()) return
+    if (this.listeners.size === 0 || this.hidden()) return
     this.timer = setTimeout(() => void this.poll(), ms)
   }
 
@@ -111,20 +125,17 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
   }
 
   private async poll(): Promise<void> {
-    if (this.inFlight || this.dead || this.listeners.size === 0 || this.hidden()) return
+    if (this.inFlight || this.listeners.size === 0 || this.hidden()) return
     this.clear()
     this.inFlight = true
     this.lastAt = Date.now()
     try {
-      let res = await this.fetcher('/api/notifications/poll', { cache: 'no-store' })
+      let res = await this.request('/api/notifications/poll', { cache: 'no-store' })
       if (res.status === 401) {
         // Middleware does not refresh /api/*, so a long-open page renews its own token once.
-        const renewed = await this.fetcher('/api/auth/refresh', { method: 'POST' })
-        if (renewed.status === 401) this.dead = true
-        else if (renewed.ok) {
-          res = await this.fetcher('/api/notifications/poll', { cache: 'no-store' })
-          if (res.status === 401) this.dead = true
-        }
+        const renewed = await this.request('/api/auth/refresh', { method: 'POST' })
+        // A 401 can also be a passing lookup or refresh failure, so it is never final: it backs off like any other error.
+        if (renewed.ok) res = await this.request('/api/notifications/poll', { cache: 'no-store' })
       }
       if (!res.ok) throw new Error(`poll ${res.status}`)
       const data = await res.json()

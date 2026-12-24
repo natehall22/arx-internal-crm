@@ -2,6 +2,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import ReviewClient from '@/app/ai-changes/[id]/ReviewClient'
+import BatchClient, { type BatchItem } from '@/app/ai-changes/BatchClient'
+import AuthorizeConsent from '@/app/oauth/authorize/AuthorizeConsent'
 
 const base = {
   id: 'c1',
@@ -112,5 +114,64 @@ describe('AI change review page', () => {
     render(<ReviewClient {...base} writesOn={false} />)
     expect(screen.getByText(/turned off for your company/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+  })
+})
+
+describe('several changes on one list', () => {
+  const item = (n: number, over: Partial<BatchItem> = {}): BatchItem => ({
+    id: `i${n}`, title: 'Add a price book item', summary: `Add "Item ${n}"`, warnings: [`warning ${n}`], appName: 'Claude', expiresLabel: '12:44 PM', batchable: true, group: 'New price book items',
+    lines: Array.from({ length: 7 }, (_, l) => ({ label: `Label ${l}`, value: `value ${n}-${l}` })), ...over,
+  })
+  afterEach(() => jest.restoreAllMocks())
+
+  it('shows every line and warning of every change, and starts with nothing ticked (security review M7)', () => {
+    render(<BatchClient writesOn items={[item(1), item(2), item(3, { batchable: false, group: 'Other changes' })]} />)
+    for (const n of [1, 2, 3]) {
+      for (let l = 0; l < 7; l++) expect(screen.getByText(`value ${n}-${l}`)).toBeInTheDocument()
+      expect(screen.getByText(`warning ${n}`)).toBeInTheDocument()
+    }
+    for (const c of screen.getAllByRole('checkbox')) expect(c).not.toBeChecked()
+    expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull()
+  })
+
+  it('Select all is under the group; one Approve sends the ticked ids; a refused one says why and cannot be sent again', async () => {
+    answer(200, { ok: true, results: [{ id: 'i1', ok: true, status: 'saved' }, { id: 'i2', ok: false, status: 'refused', final: true, error: 'This change expired.' }] })
+    render(<BatchClient writesOn items={[item(1), item(2)]} />)
+    const all = screen.getByLabelText('Select all 2')
+    expect(screen.getByText('value 2-6').compareDocumentPosition(all) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(all)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Approve 2' })))
+    expect(JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body)).toEqual({ ids: ['i1', 'i2'], decision: 'approve' })
+    expect(screen.getByText('1 saved · 1 not saved')).toBeInTheDocument()
+    expect(screen.getByText(/This change expired/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull()
+  })
+
+  it('a lost connection never claims nothing was saved', async () => {
+    global.fetch = jest.fn().mockRejectedValue(new Error('offline')) as never
+    render(<BatchClient writesOn items={[item(1)]} />)
+    fireEvent.click(screen.getByRole('checkbox'))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Approve 1' })))
+    expect(screen.getByRole('alert')).toHaveTextContent('Some changes may be saved')
+  })
+})
+
+describe('connecting an app: the chat yes is its own tick', () => {
+  const props = { ticket: 't', companyName: 'Acme', appLabel: 'Claude', claimedName: 'Claude', returnHost: 'claude.ai', asksForWrites: true, writesAvailable: true }
+  it('not offered when the company switch is off; names what may be saved; sent only when ticked', async () => {
+    const { unmount } = render(<AuthorizeConsent {...props} />)
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+    unmount()
+    answer(400, { error: 'x' })
+    render(<AuthorizeConsent {...props} chatAvailable />)
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(screen.getByText(/Add a new lead/)).toBeInTheDocument()
+    const sent = () => JSON.parse((global.fetch as jest.Mock).mock.calls.at(-1)![1].body)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Allow' })))
+    expect(sent()).toMatchObject({ allowWrites: true, allowChat: false })
+    fireEvent.click(screen.getAllByRole('checkbox')[1])
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Allow' })))
+    expect(sent()).toMatchObject({ allowWrites: true, allowChat: true })
   })
 })

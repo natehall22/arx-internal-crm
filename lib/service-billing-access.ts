@@ -33,6 +33,6 @@ export async function billingRouteAuth(): Promise<{ admin: SupabaseClient; userI
   const { feature, bill } = await canBillService(admin, profile)
   if (!feature) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   if (!bill) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  const { categoryScopeOf } = await import('@/lib/category-scope')
-  return { admin, userId: profile.id, orgId: profile.org_id, scope: categoryScopeOf(profile) }
+  const { recordScopeOf } = await import('@/lib/category-scope')
+  return { admin, userId: profile.id, orgId: profile.org_id, scope: recordScopeOf(profile) }
 }

@@ -6,6 +6,7 @@
  * `devHarnessAllowed` (lib/dev-harness.ts) in app/dev-harness/layout.tsx and middleware.ts. Keep this file a plain client page: splitting
  * it behind a server page broke its server render in production builds ("Element type is invalid", every screen fell back to client render).
  */
+import { ColorLegend } from '@/components/ui/ColorLegend'
 import DispatchDay from '@/components/schedule/DispatchDay'
 import ScheduleMonth from '@/components/schedule/ScheduleMonth'
 import SendSchedule from '@/components/schedule/SendSchedule'
@@ -70,6 +71,7 @@ import { ROLE_GROUPS } from '@/lib/announcements'
 import { WHATS_NEW_SHOTS } from '@/lib/whats-new-shots'
 import ConnectAiCard from '@/components/ai-connector/ConnectAiCard'
 import AiChangeReview from '@/app/ai-changes/[id]/ReviewClient'
+import AiChangesBatch, { type BatchItem as AiBatchItem } from '@/app/ai-changes/BatchClient'
 import SupplierOrdersCard from '@/components/ops/SupplierOrdersCard'
 import PurchaseOrdersCard from '@/components/ops/PurchaseOrdersCard'
 import InsuranceClaimCard from '@/components/insurance/InsuranceClaimCard'
@@ -441,16 +443,14 @@ const HARNESS_QUOTE_VIEW: QuoteView = {
   title: 'Spring lawn and beds',
   number: 'P-00042',
   scope: 'Weekly mowing, edging and bed cleanup.',
-  required: [{ id: 'r1', name: 'Mowing, edging and blowing (weekly)', description: 'April to October', cents: 120000, quantity: 30, unit: 'visit' }],
+  hideLinePrices: true,
+  price: { totalCents: 179760, discountCents: 0, taxRows: [{ label: 'Tax (7%)', cents: 11760 }], autoLines: [] },
+  required: [{ id: 'r1', name: 'Mowing, edging and blowing (weekly)', description: 'April to October', quantity: 30, unit: 'visit' }],
   options: [
-    { id: 'o1', name: 'Mulch refresh (6 yards)', description: 'Hardwood mulch, spread by hand', cents: 48000, defaultOn: true },
-    { id: 'o2', name: 'Driveway pressure wash', description: '', cents: 22000, defaultOn: false },
+    { id: 'o1', name: 'Mulch refresh (6 yards)', description: 'Hardwood mulch, spread by hand', defaultOn: true },
+    { id: 'o2', name: 'Driveway pressure wash', description: '', defaultOn: false },
   ],
-  lines: [
-    { id: 'r1', line_total: 1200, unit_price: 1200, unit: 'each', price_type: null, taxable: null },
-    { id: 'o1', line_total: 480, unit_price: 480, unit: 'each', price_type: null, taxable: null, is_optional: true, optional_default_on: true },
-    { id: 'o2', line_total: 220, unit_price: 220, unit: 'each', price_type: null, taxable: null, is_optional: true, optional_default_on: false },
-  ],
+  lines: [],
   tax: { kind: 'legacy', percent: 7 },
   discountPercent: 0,
   discountAmount: 0,
@@ -473,7 +473,7 @@ const HARNESS_QUOTE_RECURRING_VIEW: QuoteView = {
     { id: 'p2', name: 'Monthly shrub trimming', description: '', detail: '$60 per visit · Apr 1–Oct 31 · about 7 visits', optional: true, defaultOn: false },
   ],
   recurringTerms: ['Billed after each visit. Cancel anytime.'],
-  lines: [...HARNESS_QUOTE_VIEW.lines, { id: 'p1', line_total: 0, unit_price: 45, unit: 'visit', price_type: null, taxable: null, service_plan_template_id: 'tpl-1' }, { id: 'p2', line_total: 0, unit_price: 60, unit: 'visit', price_type: null, taxable: null, is_optional: true, optional_default_on: false, service_plan_template_id: 'tpl-2' }],
+  lines: [{ id: 'p1', line_total: 0, unit_price: 45, unit: 'visit', price_type: null, taxable: null, service_plan_template_id: 'tpl-1' }, { id: 'p2', line_total: 0, unit_price: 60, unit: 'visit', price_type: null, taxable: null, is_optional: true, optional_default_on: false, service_plan_template_id: 'tpl-2' }],
 }
 
 /** Door soft wash (16 CFR 429 notice, finger signature); `here` = signed on the rep's phone with the code setting on. */
@@ -591,7 +591,7 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
   return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6"><TodayTop eyebrow="Monday, Dec 21" greeting="Good afternoon, Evan." summary={summary} tiles={tiles} tilesLabel={role === 'field' ? 'This week' : 'Your numbers'} strip={strip} team={team} crews={crews} quickCreate={home?.quickCreate} shortcuts={home?.shortcuts} logoHref={empty || role !== 'owner' ? null : HARNESS_LOGO} setup={empty ? <FinishSetupCard items={buildFinishSetupItems({ hasLogo: false, pricebookItems: 0, crews: 0, planTemplates: 0, hasPhone: false, hasEmail: false, servicePlansOn: true, customers: 0, goals: 0, users: 1, quotes: 0 })} /> : null} /></main></div>
 }
 
-export default function Harness({ params, searchParams }: { params: { screen: string }; searchParams?: { who?: string } }) {
+export default function Harness({ params, searchParams }: { params: { screen: string }; searchParams?: { who?: string; look?: string } }) {
   const [open, setOpen] = useState(true)
 
   switch (params.screen) {
@@ -858,10 +858,10 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'ops-dashboard':
       return <OpsDashboardView {...(HARNESS_OPS_DASHBOARD as unknown as React.ComponentProps<typeof OpsDashboardView>)} />
     case 'ops-board':
-      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs timeZone={DEFAULT_TIMEZONE} />
+      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} />
     case 'ops-board-checklist':
       // The job panel with its Checklist tab (mocked /api/ops/jobs/[id]/checklist).
-      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs timeZone={DEFAULT_TIMEZONE} checklists />
+      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} checklists />
     case 'ops-board-lots':
       return <OpsClient initialJobs={HARNESS_LOT_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals timeZone={DEFAULT_TIMEZONE} />
     case 'catch-up-board':
@@ -1158,6 +1158,29 @@ export default function Harness({ params, searchParams }: { params: { screen: st
           <AiChangeReview id="c1" appName="Claude" personName="Dana Whitfield" ttlMinutes={30} title="Add a note to Smith, John" lines={[{ label: 'Customer', value: 'Smith, John · 12 Oak Street' }, { label: 'Note', value: 'Called back. Wants the inspection moved to Thursday afternoon after 3 pm.' }]} links={[{ label: 'Open customer', path: '/customers/1' }]} warnings={[]} status="pending" result={null} writesOn />
         </main>
       )
+    // The redesigned review page with a price book change (Evan's case) and the batch list; ?look=precision|pearl_sage|arx_charcoal, none = plain.
+    case 'ai-change-price': {
+      const look = searchParams?.look
+      return (
+        <main className="min-h-screen bg-surface-subtle">
+          {look === 'precision' || look === 'pearl_sage' || look === 'arx_charcoal' ? <HarnessLook preset={look} /> : null}
+          <div className="mx-auto max-w-3xl px-4 py-4">
+            <AiChangeReview id="c1" appName="Claude" personName="Evan Waltz" ttlMinutes={30} title="Add a price book item" summary={'Add "Slab grade" — $400.00 per lot to Default Pricebook'} lines={HARNESS_AI_PRICE_LINES} links={[{ label: 'Open the price book', path: '/admin/proposals' }]} warnings={[]} status="pending" result={null} writesOn expiresAt={new Date(Date.now() + 23 * 60_000).toISOString()} expiresLabel="12:44 PM" othersWaiting={14} />
+          </div>
+        </main>
+      )
+    }
+    case 'ai-changes-batch': {
+      const look = searchParams?.look
+      return (
+        <main className="min-h-screen bg-surface-subtle">
+          {look === 'precision' || look === 'pearl_sage' || look === 'arx_charcoal' ? <HarnessLook preset={look} /> : null}
+          <div className="mx-auto max-w-3xl px-4 py-4">
+            <AiChangesBatch writesOn items={HARNESS_AI_BATCH} />
+          </div>
+        </main>
+      )
+    }
     case 'connect-ai':
       return <div className="mx-auto max-w-3xl p-4"><ConnectAiCard address="https://crm.example.com/mcp" companyName="Example Roofing" /></div>
     case 'settings-hub':
@@ -1292,6 +1315,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <PipelineFrame active="deals" tabs={{ leads: true, deals: true }}><DealsView /></PipelineFrame>
     case 'appointments':
       return <div className="mx-auto max-w-7xl p-4"><AppointmentsList /></div>
+    case 'color-legend':
+      return <ColorLegend />
     case 'ui-kit':
       return <UiKitHarness />
     case 'support-access':
@@ -1773,7 +1798,7 @@ function FileSectionsSample() {
 }
 
 /** A company look on <html> (as the root layout does for a signed-in company), so dialogs in portals get it too. Default: the Charcoal & Gold preset. */
-function HarnessLook({ preset = 'arx_charcoal' }: { preset?: 'arx_charcoal' | 'precision' }) {
+function HarnessLook({ preset = 'arx_charcoal' }: { preset?: 'arx_charcoal' | 'precision' | 'pearl_sage' }) {
   useEffect(() => {
     const el = document.documentElement
     const vars = lookStyle({ preset })
@@ -1786,3 +1811,27 @@ function HarnessLook({ preset = 'arx_charcoal' }: { preset?: 'arx_charcoal' | 'p
   }, [preset])
   return null
 }
+
+const HARNESS_AI_PRICE_LINES = [
+  { label: 'Price list', value: 'Default Pricebook (default)' },
+  { label: 'Name', value: 'Slab grade' },
+  { label: 'Price', value: '$400.00 per lot' },
+  { label: 'Category', value: 'Other' },
+  { label: 'Sales tax by default', value: 'No' },
+  { label: 'Shown to the customer', value: 'Yes' },
+]
+/** A company loading its price list: 23 items in one batch, plus one change that has its own page. */
+const HARNESS_AI_BATCH: AiBatchItem[] = [
+  ...['Slab grade', 'Pad (includes lot scrape)', 'Curb cut', 'Final grade', 'Rough grade', 'Driveway cut', 'Lot clearing', 'Silt fence', 'Sod install', 'Seed and straw', 'Mulch beds', 'Pine straw', 'Irrigation rough-in', 'Irrigation trim', 'Downspout drain', 'French drain', 'Retaining wall block', 'Tree removal', 'Stump grinding', 'Trash haul-off', 'Street sweep', 'Erosion mat', 'Punch-out visit'].map((name, i) => ({
+    id: `b${i}`,
+    title: 'Add a price book item',
+    summary: `Add "${name}" — $${275 + i * 25}.00 per lot to Default Pricebook`,
+    lines: [{ label: 'Price list', value: 'Default Pricebook (default)' }, { label: 'Name', value: name }, { label: 'Price', value: `$${275 + i * 25}.00 per lot` }, { label: 'Category', value: 'Other' }, ...(i === 1 ? [{ label: 'Description', value: 'Pad cut to plan height, compacted in lifts, lot scraped and debris hauled off' }] : []), { label: 'Sales tax by default', value: 'No' }, { label: 'Shown to the customer', value: 'Yes' }],
+    warnings: i === 3 ? ['An item with this name is already on this price list.'] : [],
+    appName: 'Claude',
+    expiresLabel: '12:44 PM',
+    batchable: true,
+    group: 'New price book items',
+  })),
+  { id: 'b99', title: 'Start a draft invoice', summary: null, lines: [{ label: 'Customer', value: 'Hall, Dana' }, { label: 'Total', value: '$1,240.00' }], warnings: [], appName: 'Claude', expiresLabel: '12:51 PM', batchable: false, group: 'Other changes' },
+]

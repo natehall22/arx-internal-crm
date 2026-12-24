@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { oncePerRequest } from '@/lib/per-request'
 import { orgTimeZone } from '@/lib/timezone'
 
 /**
@@ -8,6 +9,8 @@ import { orgTimeZone } from '@/lib/timezone'
  * lib/cron-orgs pulls lib/auth (next/headers), which breaks the build there.
  */
 export async function loadOrgTimeZone(admin: SupabaseClient, orgId: string): Promise<string> {
-  const { data } = await admin.from('orgs').select('timezone').eq('id', orgId).maybeSingle()
-  return orgTimeZone(data?.timezone)
+  return oncePerRequest(admin, `timezone|${orgId}`, async () => {
+    const { data } = await admin.from('orgs').select('timezone').eq('id', orgId).maybeSingle()
+    return orgTimeZone(data?.timezone)
+  })
 }

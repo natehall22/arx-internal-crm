@@ -1,25 +1,48 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { orgIconPath, orgLogoPath, type OrgLogoVariant, signFilesObject } from '@/lib/files/files-object'
+import {
+  isCurrentLogoVersion,
+  orgIconPath,
+  orgLogoPath,
+  type OrgLogoVariant,
+  signFilesObject,
+  storedOrgDarkLogo,
+  storedOrgIcon,
+  storedOrgLogo,
+} from '@/lib/files/files-object'
 
 /** Shared by `/api/org-logo/<orgId>` (signed-in surfaces, PDFs) and `/api/company-logo` (signed-out pages). */
 export const LOGO_SIGNED_URL_TTL_SECONDS = 60 * 60
 export const LOGO_CACHE = 'public, max-age=300, s-maxage=300'
+/** For a `?v=` link that matches the stored file: a new upload makes a new link, so this one never changes. */
+export const LOGO_CACHE_VERSIONED = 'public, max-age=31536000, s-maxage=31536000, immutable'
 
-/** Signed URL of the org's own `org/<orgId>/logo.<ext>` object (or `logo-dark.<ext>` for the dark variant, falling back to the main one), or null when it has none. */
-export async function signedOrgLogoUrl(admin: SupabaseClient, orgId: string, variant: OrgLogoVariant = 'main'): Promise<string | null> {
+export type OrgImageVariant = OrgLogoVariant | 'icon'
+
+/**
+ * Signed URL of the org's own `org/<orgId>/logo.<ext>` object (`logo-dark.<ext>` for dark, falling back to the main one;
+ * `logo-icon.<ext>` for the square browser icon, no fallback), or null when it has none. `current` = the link's `?v=` is
+ * the stored file's.
+ */
+export async function signedOrgImage(admin: SupabaseClient, orgId: string, variant: OrgImageVariant, v: string | null = null): Promise<{ url: string; current: boolean } | null> {
   const { data: org } = await admin.from('orgs').select('logo_url, settings').eq('id', orgId).maybeSingle()
-  const path = orgLogoPath(orgId, org, { variant })
+  const path = variant === 'icon' ? orgIconPath(orgId, org) : orgLogoPath(orgId, org, { variant })
   if (!path) return null
-  return (await signFilesObject(admin, path, LOGO_SIGNED_URL_TTL_SECONDS)) ?? null
+  const url = await signFilesObject(admin, path, LOGO_SIGNED_URL_TTL_SECONDS)
+  if (!url) return null
+  const stored = variant === 'icon' ? storedOrgIcon(org) : path.includes('/logo-dark.') ? storedOrgDarkLogo(org) : storedOrgLogo(org)
+  const current = isCurrentLogoVersion(stored, v)
+  // The object path does not change on a re-upload, so storage's CDN can still hold the old file for a moment. The version
+  // in the address makes it a new CDN entry, so what gets cached for a year is the new file.
+  return { url: current ? `${url}${url.includes('?') ? '&' : '?'}v=${v}` : url, current }
 }
 
-/** Signed URL of the org's own square browser icon (`logo-icon.<ext>`), or null when it has none. */
+export async function signedOrgLogoUrl(admin: SupabaseClient, orgId: string, variant: OrgLogoVariant = 'main'): Promise<string | null> {
+  return (await signedOrgImage(admin, orgId, variant))?.url ?? null
+}
+
 export async function signedOrgIconUrl(admin: SupabaseClient, orgId: string): Promise<string | null> {
-  const { data: org } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
-  const path = orgIconPath(orgId, org)
-  if (!path) return null
-  return (await signFilesObject(admin, path, LOGO_SIGNED_URL_TTL_SECONDS)) ?? null
+  return (await signedOrgImage(admin, orgId, 'icon'))?.url ?? null
 }
 
 export const MAX_LOGO_BYTES = 2 * 1024 * 1024

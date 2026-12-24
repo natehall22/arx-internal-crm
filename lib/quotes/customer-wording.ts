@@ -17,6 +17,11 @@ export function quoteOpenState(p: { expires_at?: string | null; status?: string 
 
 /** The tax rows under the subtotal. */
 export function quoteTaxRows(price: Pick<QuotePrice, 'legacy' | 'exempt' | 'taxCents' | 'taxLines'>, tax: QuoteTaxMode): Array<{ label: string; cents: number }> {
+  const rows = allTaxRows(price, tax)
+  return tax.off ? rows.filter((r) => r.cents > 0) : rows
+}
+
+function allTaxRows(price: Pick<QuotePrice, 'legacy' | 'exempt' | 'taxCents' | 'taxLines'>, tax: QuoteTaxMode): Array<{ label: string; cents: number }> {
   if (price.legacy) return [{ label: legacyTaxLabel(tax.kind === 'legacy' ? tax.percent : 0), cents: price.taxCents }]
   if (price.exempt) return [{ label: 'Sales tax (exempt)', cents: 0 }]
   return price.taxLines.map((l) => ({ label: taxLineLabel(l), cents: l.amount_cents }))

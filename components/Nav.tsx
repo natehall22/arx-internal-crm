@@ -222,7 +222,7 @@ export default function Nav() {
               const Icon = icons[i.key] ?? LayoutGrid
               const active = i.href === activeHref
               return (
-                <Link key={i.href} href={i.href} aria-current={active ? 'page' : undefined} className={`${linkBase} ${active ? 'bg-gray-700 text-white' : 'text-gray-200 hover:bg-gray-800'}`}>
+                <Link key={i.href} href={i.href} prefetch={i.href === '/dashboard' ? false : undefined} aria-current={active ? 'page' : undefined} className={`${linkBase} ${active ? 'bg-gray-700 text-white' : 'text-gray-200 hover:bg-gray-800'}`}>
                   <Icon className="h-5 w-5 shrink-0" aria-hidden />
                   {i.label}
                 </Link>
@@ -234,7 +234,7 @@ export default function Nav() {
               <Settings className="h-5 w-5 shrink-0" aria-hidden />
               Settings
             </Link>
-            <Link href="/whats-new" className={`${linkBase} text-gray-200 hover:bg-gray-800`}>What&apos;s new</Link>
+            <Link href="/whats-new" prefetch={false} className={`${linkBase} text-gray-200 hover:bg-gray-800`}>What&apos;s new</Link>
             <button onClick={handleLogout} className={`${linkBase} text-left text-gray-200 hover:bg-gray-800`}>Logout</button>
           </div>
         </nav>
@@ -290,7 +290,7 @@ export default function Nav() {
           const Icon = icons[t.key] ?? LayoutGrid
           const active = t === activeTab
           return (
-            <Link key={t.key} href={t.href} aria-current={active ? 'page' : undefined} className={`flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-sm font-medium ${active ? 'text-amber-300' : 'text-gray-200'}`}>
+            <Link key={t.key} href={t.href} prefetch={t.href === '/dashboard' ? false : undefined} aria-current={active ? 'page' : undefined} className={`flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-sm font-medium ${active ? 'text-amber-300' : 'text-gray-200'}`}>
               <Icon className="h-5 w-5" aria-hidden />
               <span className="max-w-full truncate">{t.label}</span>
             </Link>

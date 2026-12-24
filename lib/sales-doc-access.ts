@@ -10,7 +10,9 @@ import { isBarredFromSalesDocAccess, isFieldRoleLike } from '@/lib/permissions'
 export async function resolveSalesDocAccessBarred(
   admin: SupabaseClient,
   userId: string,
-  profile: { role: string; custom_role_id?: string | null }
+  profile: { role: string; custom_role_id?: string | null },
+  /** Already resolved for this same person by the caller. */
+  known?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>
 ): Promise<boolean> {
   if (isBarredFromSalesDocAccess(profile.role)) {
     return true
@@ -28,7 +30,7 @@ export async function resolveSalesDocAccessBarred(
     customRoleDisplayName = customRole?.display_name ?? null
   }
 
-  const { permissionNames } = await resolveEffectivePermissionNames(admin, userId, profile)
+  const { permissionNames } = known ?? (await resolveEffectivePermissionNames(admin, userId, profile))
   return isBarredFromSalesDocAccess({
     role: profile.role,
     customRoleName,

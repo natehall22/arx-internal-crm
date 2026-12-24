@@ -1,3 +1,4 @@
+import { alertClass, HUE_CLASS, statusClass, type StatusKey } from './color-code'
 import { evaluateJobCollection } from './job-collection'
 
 /**
@@ -79,28 +80,48 @@ export function projectStatusLabelForJobStatus(jobStatus: string): string {
  * Display + board helpers
  * ------------------------------------------------------------------------ */
 
-/**
- * The one place a production job status gets its label and colors.
- * `pillClass` is for small badges; `panelClass` is for tinted board columns/strips.
- */
-export const JOB_STATUS_CONFIG: Record<
-  JobStatus,
-  { label: string; color: string; pillClass: string; panelClass: string }
-> = {
-  sold: { label: 'Sold', color: 'text-blue-700', pillClass: 'bg-blue-100', panelClass: 'bg-blue-50 border-blue-200' },
-  materials: { label: 'Material Ordering', color: 'text-amber-700', pillClass: 'bg-amber-100', panelClass: 'bg-amber-50 border-amber-200' },
-  scheduled: { label: 'Scheduled', color: 'text-purple-700', pillClass: 'bg-purple-100', panelClass: 'bg-purple-50 border-purple-200' },
-  in_progress: { label: 'In Progress', color: 'text-brand-800', pillClass: 'bg-brand-100', panelClass: 'bg-brand-50 border-brand-200' },
-  complete: { label: 'Completed', color: 'text-green-700', pillClass: 'bg-green-100', panelClass: 'bg-green-50 border-green-200' },
-  collected: { label: 'Collected', color: 'text-gray-700', pillClass: 'bg-gray-100', panelClass: 'bg-gray-50 border-gray-200' },
-  on_hold: { label: 'On Hold', color: 'text-orange-700', pillClass: 'bg-orange-100', panelClass: 'bg-orange-50 border-orange-200' },
-  cancelled: { label: 'Cancelled', color: 'text-rose-800', pillClass: 'bg-rose-100', panelClass: 'bg-rose-50 border-rose-200' },
+/** Which color-coding status each job status is (lib/color-code.ts owns the colors). */
+export const JOB_STATUS_KEY: Record<JobStatus, StatusKey> = {
+  sold: 'sold',
+  materials: 'materials',
+  scheduled: 'scheduled',
+  in_progress: 'in_progress',
+  complete: 'done',
+  collected: 'paid',
+  on_hold: 'on_hold',
+  cancelled: 'cancelled',
 }
 
-/** The board's stage columns, in order. `materials` is the "Material Ordering" stage (the company's `materialOrdering` switch). */
+const JOB_LABELS: Record<JobStatus, string> = {
+  sold: 'Sold',
+  materials: 'Ordering materials',
+  scheduled: 'Scheduled',
+  in_progress: 'In Progress',
+  complete: 'Completed',
+  collected: 'Collected',
+  on_hold: 'On Hold',
+  cancelled: 'Cancelled',
+}
+
+type JobStatusStyle = { label: string; color: string; pillClass: string; panelClass: string }
+
+const styleFor = (label: string, key: StatusKey): JobStatusStyle => {
+  const c = statusClass(key)
+  return { label, color: c.ink, pillClass: c.fill, panelClass: `${c.fill} ${c.line}` }
+}
+
+/**
+ * The one place a production job status gets its label; the colors come from lib/color-code.ts.
+ * `pillClass` is for small badges; `panelClass` is for tinted board columns/strips.
+ */
+export const JOB_STATUS_CONFIG = Object.fromEntries(
+  JOB_STATUSES.map((s) => [s, styleFor(JOB_LABELS[s], JOB_STATUS_KEY[s])])
+) as Record<JobStatus, JobStatusStyle>
+
+/** The board's stage columns, in order. `materials` is the "Ordering materials" stage (the company's `materialOrdering` switch). */
 export const BOARD_COLUMN_STATUSES = ['sold', 'materials', 'scheduled', 'in_progress', 'complete'] as const
 
-/** The board columns a company sees: without a materials-ordering step there is no "Material Ordering" column. */
+/** The board columns a company sees: without a materials-ordering step there is no "Ordering materials" column. */
 export function boardColumnStatuses(materialsOn: boolean): Array<(typeof BOARD_COLUMN_STATUSES)[number]> {
   return BOARD_COLUMN_STATUSES.filter((s) => materialsOn || s !== 'materials')
 }
@@ -115,10 +136,7 @@ export function boardColumnForStatus(status: string, materialsOn: boolean): (typ
 /** Unknown/legacy status strings render as themselves in gray — never crash, never mislabel. */
 export function jobStatusConfig(status: string | null | undefined) {
   return (
-    JOB_STATUS_CONFIG[status as JobStatus] ?? {
-      ...JOB_STATUS_CONFIG.collected,
-      label: status ? status.replace(/_/g, ' ') : 'Unknown',
-    }
+    JOB_STATUS_CONFIG[status as JobStatus] ?? styleFor(status ? status.replace(/_/g, ' ') : 'Unknown', 'cancelled')
   )
 }
 
@@ -188,14 +206,14 @@ export function paymentStatusChip(job: Partial<BoardJobCollectionFields> & Pick<
   })
   if (collection.missingSaleAmount) return null
   if (collection.paidByPayments) {
-    return { label: 'Paid in full', className: 'bg-emerald-50 text-emerald-800 border border-emerald-200' }
+    return { label: 'Paid in full', className: `border ${statusClass('paid').pill}` }
   }
   if (collection.forcedPaidInFull) {
-    return { label: 'Closed with balance', className: 'bg-amber-50 text-amber-900 border border-amber-300' }
+    return { label: 'Closed with balance', className: `border ${alertClass('warning').pill}` }
   }
   const collected = collection.collectedCents
   if (collected > 0) {
-    return { label: 'Partially paid', className: 'bg-amber-50 text-amber-800 border border-amber-200' }
+    return { label: 'Partially paid', className: `border ${alertClass('warning').pill}` }
   }
-  return { label: 'Unpaid', className: 'bg-gray-50 text-gray-700 border border-gray-200' }
+  return { label: 'Unpaid', className: `border ${HUE_CLASS.gray.pill}` }
 }

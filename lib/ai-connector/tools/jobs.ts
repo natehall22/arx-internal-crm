@@ -102,6 +102,7 @@ export const getJobSummary: McpTool = {
         ...agreements,
       },
       recordIds: [args.job_id, ...agreementIds],
+      customerRecords: [typeof j.customer_id === 'string' ? j.customer_id : `job:${args.job_id}`],
     }
   },
 }
@@ -133,6 +134,6 @@ export const listSchedule: McpTool = {
       .order('scheduled_date')
       .limit(100)
     const rows = await filterJobsForPerson(ctx.admin, ctx.profile, (data ?? []) as Array<{ id: string; customer_id: string | null } & Record<string, unknown>>)
-    return { data: { jobs: rows.map((r) => ({ id: r.id, job_number: r.job_number, status: r.status, scheduled_date: r.scheduled_date, address: wrapUntrusted(r.address_text, 300) })) }, recordIds: rows.map((r) => String(r.id)) }
+    return { data: { jobs: rows.map((r) => ({ id: r.id, job_number: r.job_number, status: r.status, scheduled_date: r.scheduled_date, address: wrapUntrusted(r.address_text, 300) })) }, recordIds: rows.map((r) => String(r.id)), customerRecords: rows.map((r) => r.customer_id ?? `job:${r.id}`) }
   },
 }

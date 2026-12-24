@@ -140,7 +140,8 @@ describe('company look: gold / navy gradients for boxes and buttons', () => {
     expect(css).toMatch(/\.look-btn-primary:not\(:disabled\)[^{]*\{[^}]*color: var\(--theme-on-accent\)/)
     expect(css).toMatch(/\.bg-theme-panel \.look-btn-secondary[^{]*\{[^}]*color: var\(--theme-on-primary\)/)
     expect(css).toMatch(/\.look-card:not\(\.look-plain\) \.look-card:not\(\.look-plain\)/)
-    expect(read('app/ai-changes/[id]/ReviewClient.tsx')).toContain('look-plain border-2 border-green-700')
+    // The AI change page (redesigned 2026-12-23) sets no colors of its own on kit cards, so it takes the company look throughout.
+    expect(read('app/ai-changes/[id]/ReviewClient.tsx')).not.toContain('look-plain')
   })
   it('Precision uses the exact gold and navy gradients; dark text reads on every gold stop', () => {
     const p = lookStyle({ preset: 'precision' })

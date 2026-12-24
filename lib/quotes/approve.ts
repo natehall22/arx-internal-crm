@@ -84,6 +84,8 @@ export type ApprovalRow = {
 }
 
 export type ApprovalSnapshot = {
+  /** `false` = the customer saw no line prices, so the stored PDF prints none. Absent = prices print (every earlier approval). */
+  linePrices?: false
   proposalNumber: string | null
   title: string | null
   /** The customer as the approved quote named them (the PDF reads this, not the live proposal). */
@@ -299,6 +301,7 @@ export async function approveQuote(
     }
   })
   const snapshot: ApprovalSnapshot = {
+    ...(ctx.showLinePrices ? {} : { linePrices: false as const }),
     proposalNumber: p.proposal_number,
     title: p.title,
     customer: { name: (p.customer_name ?? '').trim(), address: (p.customer_address ?? '').trim() },

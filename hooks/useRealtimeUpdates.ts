@@ -69,6 +69,12 @@ function loadList() {
   void getPoller()?.loadList()
 }
 
+/** After the person answers something inside the list: read the badge and the list again. */
+export function reloadNotifications() {
+  refreshNotifications()
+  loadList()
+}
+
 export function useRealtimeUpdates() {
   const [state, setState] = useState<State>(EMPTY)
 

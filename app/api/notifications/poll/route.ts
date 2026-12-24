@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { GOPHER_PREFIX, unreadWithSuggestions, withVisibleSuggestions } from '@/lib/gopher/suggestions'
+import { isOwnerProfile } from '@/lib/super-admin'
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,13 +26,25 @@ export async function GET() {
   const isCloser = ['closer', 'rep', 'sales_rep', 'admin', 'manager'].includes(role)
   const isSetter = ['setter', 'canvasser'].includes(role)
   const nothing = { data: [], error: null }
+  // Suggestions are only ever written for owners and sales managers, and count only while the person may still see them.
+  const mayHaveSuggestions = isOwnerProfile(profile) || role === 'sales_manager'
 
-  const [unread, prompts, results] = await Promise.all([
+  const [unread, suggestions, prompts, results] = await Promise.all([
     supabase
       .from('notifications')
       .select('id', { count: 'exact', head: true })
       .eq('recipient_user_id', profile.id)
-      .is('read_at', null),
+      .is('read_at', null)
+      .not('type', 'like', `${GOPHER_PREFIX}%`),
+    mayHaveSuggestions
+      ? supabase
+          .from('notifications')
+          .select('type, data, org_id, read_at')
+          .eq('recipient_user_id', profile.id)
+          .is('read_at', null)
+          .like('type', `${GOPHER_PREFIX}%`)
+          .limit(10)
+      : nothing,
     isCloser
       ? supabase
           .from('pending_status_prompts')
@@ -70,8 +85,18 @@ export async function GET() {
       : nothing,
   ])
 
+  let unreadCount: number | null = null
+  if (!unread.error && !suggestions.error) {
+    try {
+      const visible = await withVisibleSuggestions(createServiceClient(), profile, suggestions.data || [])
+      unreadCount = unreadWithSuggestions(unread.count || 0, visible)
+    } catch (e) {
+      console.error('notification poll: suggestions not checked', e)
+    }
+  }
+
   return NextResponse.json({
-    ...(unread.error ? {} : { unread_count: unread.count || 0 }),
+    ...(unreadCount === null ? {} : { unread_count: unreadCount }),
     ...(prompts.error ? {} : { prompts: prompts.data || [] }),
     ...(results.error ? {} : { results: results.data || [] }),
   })

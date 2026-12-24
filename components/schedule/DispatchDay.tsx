@@ -13,6 +13,7 @@ import { EmergencyBadge } from '@/components/schedule/EmergencyBadge'
 import { LockableArticle, LockMark } from '@/components/schedule/LockedCard'
 import {
   CustomerNoticeSheet,
+  CLAMP,
   PREVIEW_CHIP,
   FleetDownChip,
   useFleetDown,
@@ -21,7 +22,7 @@ import {
   NotAssignedTray,
   StatusMark,
   CAPACITY_FILL,
-  ScheduleEdit,
+  scheduleEditSlot,
   ScheduleJobPanel,
   ScheduleVisitPanel,
   cardTimeText,
@@ -164,6 +165,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         key={c.key}
         lock={canEdit ? c.locked : null}
         data-card={c.key}
+        title={[c.where, c.what, c.customerName].filter(Boolean).join(' · ')}
         data-job-id={c.jobId ?? undefined}
         draggable={movable}
         onDragStart={(e) => {
@@ -186,15 +188,15 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
             <span>{c.hours === null ? (c.start ? 'No hours' : '') : `${c.hours}h`}</span>
           </span>
           {c.emergency ? <EmergencyBadge className="mt-1" /> : null}
-          <span className="mt-1 block break-words text-ui-base font-bold">{c.where}</span>
-          <span className="block break-words text-ui-sm">{c.what}</span>
-          {c.customerName && c.customerName !== c.where ? <span className="block break-words text-ui-sm">{c.customerName}</span> : null}
+          <span className={`${CLAMP} mt-1 text-ui-base font-bold`}>{c.where}</span>
+          {c.what.split(' · ').map((part, i) => <span key={i} className={`${CLAMP} text-ui-sm`}>{part}</span>)}
+          {c.customerName && c.customerName !== c.where ? <span className={`${CLAMP} text-ui-sm`}>{c.customerName}</span> : null}
         </Link>
         {/* The same status look as Week / Month. */}
         <span className="mt-2 flex flex-wrap items-center gap-1.5 text-ui-sm font-semibold">
           <StatusMark card={c} saving={moves.saving(c.key)} />
         </span>
-        {c.note ? <p className="mt-1 text-ui-sm">{c.note}</p> : null}
+        {c.note ? <p title={c.note} className={`${CLAMP} mt-1 text-ui-sm`}>{c.note}</p> : null}
         {canEdit && c.locked ? <p className="mt-1"><LockMark reason={c.locked} withText /></p> : null}
         {movable && targets.length ? (
           <>
@@ -331,7 +333,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                   >
                     <h2 className="flex flex-wrap items-center gap-2 break-words text-ui-base font-bold text-ink">
                       {lane ? <NoCrewIcon /> : null}
-                      {col.name}
+                      <span title={col.name} className={CLAMP}>{col.name}</span>
                       {hints?.best === col.id ? <span /* ui-ok: best tag while dragging */ className="rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best</span> : null}
                     </h2>
                     {lane ? <p className="text-ui-sm text-ink">Has a day, needs a crew</p> : null}
@@ -390,8 +392,8 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         onClose={() => setSheet(null)}
       />
       <CustomerNoticeSheet notices={notices} onClose={() => setNotices(null)} />
-      <ScheduleJobPanel jobId={jobId} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} schedule={canEdit ? <ScheduleEdit cards={allCards.filter((c) => c.jobId === jobId)} onEdit={(card) => setSheet({ card })} /> : null} />
-      <ScheduleVisitPanel open={Boolean(panel.id?.startsWith('visit:'))} card={openCard} crewName={columns.find((c) => c.cards.some((x) => x.key === openCard?.key))?.name ?? 'Not assigned'} onClose={panel.close} guard={panel.guard} recordKey={panel.id ?? undefined} edit={canEdit && openCard ? <ScheduleEdit cards={[openCard]} onEdit={(card) => setSheet({ card })} /> : null} />
+      <ScheduleJobPanel jobId={jobId} canEditJobs={canEdit} tab={panel.tab} onTabChange={panel.setTab} onClose={panel.close} guard={panel.guard} canViewCosts={canViewCosts} canViewBilling={canViewBilling} schedule={canEdit ? scheduleEditSlot(allCards.filter((c) => c.jobId === jobId), (card) => setSheet({ card })) : null} />
+      <ScheduleVisitPanel open={Boolean(panel.id?.startsWith('visit:'))} card={openCard} crewName={columns.find((c) => c.cards.some((x) => x.key === openCard?.key))?.name ?? 'Not assigned'} onClose={panel.close} guard={panel.guard} recordKey={panel.id ?? undefined} edit={canEdit && openCard ? scheduleEditSlot([openCard], (card) => setSheet({ card })) : null} />
     </div>
   )
 }

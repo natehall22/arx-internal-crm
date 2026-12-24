@@ -1,5 +1,6 @@
 'use client'
 
+import { alertClass, HUE_CLASS, statusClass } from '@/lib/color-code'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import AddressAutocomplete from '@/components/AddressAutocomplete'
@@ -24,13 +25,13 @@ const sheet = 'fixed inset-0 z-[100] flex items-end bg-black/50 sm:items-center 
 const panel = 'flex max-h-[92dvh] w-full flex-col rounded-t-2xl bg-white sm:max-w-lg sm:rounded-xl'
 
 const STATUS_STYLE: Record<PoStatus, string> = {
-  draft: 'bg-gray-200 text-gray-900',
-  sent: 'bg-blue-100 text-blue-900',
-  acknowledged: 'bg-brand-100 text-brand-900',
-  partially_received: 'bg-amber-100 text-amber-900',
-  received: 'bg-green-100 text-green-900',
-  billed: 'bg-emerald-200 text-emerald-950',
-  cancelled: 'bg-red-100 text-red-900',
+  draft: HUE_CLASS.gray.pill,
+  sent: alertClass('info').pill,
+  acknowledged: HUE_CLASS.gold.pill,
+  partially_received: alertClass('warning').pill,
+  received: statusClass('done').pill,
+  billed: statusClass('paid').pill,
+  cancelled: statusClass('cancelled').pill,
 }
 
 const blankLine = (): Line => ({ description: '', quantity: '1', unit: '', unitCost: '', costType: 'material', costCode: '' })

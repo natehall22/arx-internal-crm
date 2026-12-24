@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 
-import { categoryScopeOf } from '@/lib/category-scope'
+import { recordScopeOf } from '@/lib/category-scope'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
@@ -22,7 +22,7 @@ export default async function CheckupsPage() {
   const { canJobBoard } = await resolveOpsAccess(admin, authUser.id, profile)
   if (!canJobBoard) redirect('/today')
 
-  const scope = categoryScopeOf(profile)
+  const scope = recordScopeOf(profile)
   const settings = await loadCheckupSettings(admin, profile.org_id)
   let loadError = false
   if (settings.enabled) {

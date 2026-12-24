@@ -270,6 +270,11 @@ export function previousSpan(now: Date, timeZone: string, dataset: ReportSpec['d
   return { start: zonedInstant(prevStart, '00:00', timeZone).toISOString(), end, vs }
 }
 
+/** Who may share one by-day read: the same view and filters, read with the same money fence and the same people's rows. */
+export function dayReadKey(spec: Pick<ReportSpec, 'dataset' | 'filters'>, ctx: Pick<ReportContext, 'finance' | 'scope' | 'scopedUserIds'>): string {
+  return JSON.stringify([spec.dataset, spec.filters, ctx.finance, ctx.scope, ctx.scopedUserIds ? [...ctx.scopedUserIds].sort() : null])
+}
+
 export async function loadDashboardCardData(
   admin: SupabaseClient,
   args: { profile: Profile; viewer: DashboardViewerInfo; cards: Array<{ card: DashboardCard; goal: number | null }>; features: OrgFeatures | null; now?: Date; roleSettings?: DashboardRoleSettings; /** Also read each week / month report card over the same span one period earlier (Today's trend line). */ compare?: boolean; /** Already read by the caller (one read per page load). */ timeZone?: string; perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>; /** Dashboard only: also read the deeper charts (Profit's six-month margin). */ charts?: boolean; /** Only these tiles read a trend line (Today's four); left out = every one that can. */ sparks?: ReadonlySet<string> }
@@ -318,6 +323,35 @@ export async function loadDashboardCardData(
     const d = await runReport(admin, ctx, { ...spec, groupBy: '@day' }, { bounds: zonedDayBounds(spec.dataset, from, win.today, win.timeZone), day: { timeZone: win.timeZone } })
     return d.truncated ? undefined : weeklySeries(d.rows.map((row) => ({ day: String(row.group), value: Number(row.value) || 0 })), win.today)
   }
+  // Money in and billed (rpt_revenue) is dated by day and costly for the database to plan, and Today read it once per card per
+  // span. One by-day read answers a card's span, the one before and its weekly line; cards on the same view share it.
+  const dailyReads = new Map<string, Promise<ReportResult>>()
+  const fromDays = async (ctx: ReportContext, src: Extract<CardSource, { kind: 'report' }>, span: { start: string; end: string }, wantSpark: boolean) => {
+    if (src.spec.metric.kind !== 'sum' || src.range === 'spec' || !DATASETS[src.spec.dataset].dateColumnIsDay) return null
+    const sameRead = (o: ReportSpec) => o.dataset === src.spec.dataset && JSON.stringify(o.filters) === JSON.stringify(src.spec.filters)
+    const columns = Array.from(new Set(allowed.flatMap(({ card }) => (card.source.kind === 'report' && card.source.spec.metric.kind === 'sum' && sameRead(card.source.spec) ? [card.source.spec.metric.column] : []))))
+    const sparkFrom = addDaysYmd(win.today, -(SPARK_WEEKS * 7 - 1))
+    const lastMonthStart = `${addDaysYmd(win.monthStart, -1).slice(0, 7)}-01`
+    const start = sparkFrom < lastMonthStart ? sparkFrom : lastMonthStart
+    const end = win.monthEnd > win.weekEnd ? win.monthEnd : win.weekEnd
+    const key = dayReadKey(src.spec, ctx)
+    let read = dailyReads.get(key)
+    if (!read) {
+      const spec: ReportSpec = { ...src.spec, groupBy: '@day', metric: { kind: 'sum', column: columns[0] }, alsoSum: columns.slice(1), sortBy: undefined, limit: undefined }
+      read = runReport(admin, ctx, spec, { bounds: { start, end }, day: { timeZone: win.timeZone } })
+      dailyReads.set(key, read)
+    }
+    const r = await read
+    if (r.truncated) return null
+    const field = src.spec.metric.column === columns[0] ? 'value' : `sum_${src.spec.metric.column}`
+    const days = r.rows.map((row) => ({ day: String(row.group), value: Number(row[field]) || 0 }))
+    const total = (b: { start: string; end: string }) => Math.round(days.reduce((t, d) => (d.day >= b.start && d.day <= b.end ? t + d.value : t), 0) * 100) / 100
+    return {
+      value: total(cardBounds(win, src.spec.dataset, src.range)),
+      previous: total(span),
+      spark: wantSpark ? weeklySeries(days.filter((d) => d.day >= sparkFrom && d.day <= win.today), win.today) : undefined,
+    }
+  }
   const userNames = async (ids: string[]) => {
     const out = new Map<string, string>()
     if (ids.length === 0) return out
@@ -355,9 +389,15 @@ export async function loadDashboardCardData(
         // Today's trend: the same spec, viewer scope and money fence over the same span one period earlier, read alongside the
         // current number. A failed earlier read = no trend line.
         const span = args.compare && src.spec.metric.kind !== 'rate' && src.range !== 'spec' && src.read === 'total' ? previousSpan(now, win.timeZone, src.spec.dataset, src.range) : null
+        const wantSpark = !!args.compare && (!args.sparks || args.sparks.has(card.key)) && card.display === 'money' && src.range !== 'spec' && src.read === 'total' && src.spec.metric.kind === 'sum'
+        if (span) {
+          // A failed combined read falls back to the separate reads below.
+          const d = await fromDays(ctx, src, span, wantSpark).catch((e) => { console.error('dashboard card: by-day read failed', card.key, e); return null })
+          if (d) return { ...tile(card, goal, d.value), previous: d.previous, vs: span.vs, ...(d.spark ? { spark: d.spark } : {}) }
+        }
         const prevP = span ? runReport(admin, ctx, src.spec, { bounds: { start: span.start, end: span.end } }).then((p) => p.summary?.value ?? 0, (e) => { console.error('dashboard card: previous period failed', card.key, e); return null }) : null
         // The sparkline: the same spec, scope and money fence by the company's day over the last eight weeks, read alongside.
-        const sparkP = args.compare && (!args.sparks || args.sparks.has(card.key)) && card.display === 'money' && src.range !== 'spec' && src.read === 'total' && src.spec.metric.kind === 'sum'
+        const sparkP = wantSpark
           ? weeklySpark(ctx, src.spec).catch((e) => { console.error('dashboard card: weekly line failed', card.key, e); return undefined })
           : null
         const r = await runCard(ctx, src)
@@ -646,13 +686,13 @@ export async function saveDashboardRoleSettings(
  * they get the ops preset (office audience + the job board) — the same rule as `roleViewer`. Everyone else's menu item is
  * unchanged by role dashboards (anyone with a preset already sees it; no preset = no change). Fails closed (false).
  */
-export async function opsHasRoleDashboard(admin: SupabaseClient, profile: Profile, orgSettings: unknown): Promise<boolean> {
+export async function opsHasRoleDashboard(admin: SupabaseClient, profile: Profile, orgSettings: unknown, perms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>): Promise<boolean> {
   try {
     if (!readDashboardRoleSettings(orgSettings).roleDashboards) return false
     if (String(profile.role) !== 'operations' || isSuperAdmin(profile)) return false
-    const viewer = await resolveDashboardViewer(admin, profile)
+    const viewer = await resolveDashboardViewer(admin, profile, { perms })
     if (roleForAudiences(viewer.audiences) !== 'ops') return false
-    return (await resolveOpsAccess(admin, profile.id, profile)).canJobBoard
+    return (await resolveOpsAccess(admin, profile.id, profile, perms)).canJobBoard
   } catch (e) {
     console.error('opsHasRoleDashboard failed', e)
     return false

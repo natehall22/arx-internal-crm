@@ -269,11 +269,13 @@ export async function fetchClientMetadata(clientId: string, extra: readonly stri
 export const CIMD_STALE_FALLBACK_MS = 30 * 24 * 3_600_000
 
 /** The client for a sign-in / token request. A metadata-document client is refreshed when we last saw it over an hour ago. */
-export async function loadClient(admin: SupabaseClient, clientId: unknown, extra: readonly string[], fetcher?: MetadataFetcher): Promise<AiClient | null> {
+export async function loadClient(admin: SupabaseClient, clientId: unknown, extra: readonly string[], fetcher?: MetadataFetcher, opts: { knownOnly?: boolean } = {}): Promise<AiClient | null> {
   if (typeof clientId !== 'string' || !clientId || clientId.length > 512) return null
   const { data } = await admin.from('ai_oauth_clients').select('client_id, client_name, redirect_uris, kind, metadata_url, last_seen_at').eq('client_id', clientId).maybeSingle()
   const row = data as (AiClient & { last_seen_at: string }) | null
   if (row && (row.kind === 'dcr' || Date.now() - new Date(row.last_seen_at).getTime() < 3_600_000)) return row
+  // `knownOnly`: never fetch an address nobody has signed in with (the token step; the sign-in page is where an app is first read).
+  if (!row && opts.knownOnly) return null
   if (!isMetadataClientId(clientId)) return null
   const checked = await checkClientMetadata(clientId, extra, fetcher ?? guardedFetchMetadata)
   if (!checked.ok) {

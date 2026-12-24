@@ -14,7 +14,7 @@ jest.mock('@/lib/customer-file/quote-href', () => ({ mayQuote: jest.fn(() => tru
 jest.mock('@/lib/customer-file/access', () => ({ tabsFor: jest.fn(() => ({})) }))
 jest.mock('@/lib/effective-permissions', () => ({ resolveEffectivePermissionNames: jest.fn(async () => ({ fullAccess: true, permissionNames: new Set() })) }))
 jest.mock('@/lib/permissions', () => ({ canEditCustomerRecordsFromPermissionNames: jest.fn(() => true) }))
-jest.mock('@/lib/category-scope', () => ({ categoryScopeOf: jest.fn(() => null), customerInScope: jest.fn(async () => true) }))
+jest.mock('@/lib/category-scope', () => ({ recordScopeOf: jest.fn(() => null), customerInScope: jest.fn(async () => true) }))
 jest.mock('@/lib/properties-db', () => ({ loadProperty: jest.fn(async (_a: unknown, _o: string, id: string) => (id === 'lot-1' ? { id: 'lot-1', customer_id: 'builder-1', active: true, address_text: '14 Oak Ridge Ln', lat: 30.1, lng: -84.3 } : null)) }))
 // The ONE customer door: matches an existing customer by name (no duplicate), else makes one.
 jest.mock('@/lib/customer-file/create-customer', () => ({
@@ -225,7 +225,7 @@ describe('Builder save guards and the New quote header', () => {
   const page = readFileSync(join(process.cwd(), 'app/proposals/builder/page.tsx'), 'utf8')
   const actions = readFileSync(join(process.cwd(), 'components/proposals/NewQuoteActions.tsx'), 'utf8')
   it('a PUT never moves a quote to another deal and checks the deal it attaches', () => {
-    expect(put).toMatch(/\.select\('id, org_id, status, sent_at, opportunity_id, updated_at'\)/)
+    expect(put).toMatch(/\.select\('id, org_id, status, sent_at, opportunity_id, updated_at(?:, [a-z_]+)*'\)/)
     expect(put).toMatch(/if \(storedDealId && bodyDealId !== storedDealId\) \{\n\s+return NextResponse\.json\(\{ error: '[^']+' \}, \{ status: 409 \}\)/)
     expect(put).toMatch(/!storedDealId && bodyDealId && \(await dealHiddenFrom\(adminClient, profile, bodyDealId\)\)/)
   })

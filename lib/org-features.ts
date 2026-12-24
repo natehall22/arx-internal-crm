@@ -23,6 +23,7 @@
  * through `loadOrgFeatures` here; client components get the resolved map from `/api/me/effective-permissions`
  * (`flags.features`, hook `useOrgFeatures`).
  */
+import { oncePerRequest } from '@/lib/per-request'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { INDUSTRY_PROFILES, storedProfileId } from '@/lib/industry-profiles'
@@ -134,7 +135,7 @@ export const ORG_FEATURE_DEFS = {
   // Paid add-on, priced per company (never per person; owner 2026-12-22). The price is the owner's call: none in code.
   aiInsights: {
     label: `${AI_ADDON_NAME} (AI insights)`,
-    description: `${AI_ADDON_NAME}: gives connected AI apps three more look-ups: what needs doing today, a development’s lots with their notes and problems, and revenue by service and lead source. Each person still sees only what they can see in the CRM; money needs the financials permission. Needs the AI connector on.`,
+    description: `${AI_ADDON_NAME}: suggests where to market or knock doors when work gathers in one area, and gives connected AI apps more look-ups: those areas, what needs doing today, a development’s lots with their notes and problems, and revenue by service and lead source. Each person still sees only what they can see in the CRM; money needs the financials permission. Needs the AI connector on.`,
     defaultOn: false,
     requires: 'aiConnector',
     // The platform owner decides it per company (owner 2026-12-22): only the plan, never the company's own switch; a NULL plan = off.
@@ -167,7 +168,7 @@ export const ORG_FEATURE_DEFS = {
   },
   materialOrdering: {
     label: 'Materials ordering step',
-    description: 'The “Material Ordering” stage on the job board, the Start Materials / Mark Ordered buttons and the “Order materials” next step. Turn off for work with no supplier orders (mowing, grading): jobs go from Sold straight to Scheduled.',
+    description: 'The “Ordering materials” stage on the job board, the Start Materials / Mark Ordered buttons and the “Order materials” next step. Turn off for work with no supplier orders (mowing, grading): jobs go from Sold straight to Scheduled.',
   },
   softWash: {
     label: 'Soft wash sold at the door',
@@ -302,6 +303,10 @@ export function parseOrgFeaturesPatch(body: unknown): { set: Partial<OrgFeatures
  */
 let warnedNoPlanColumn = false
 export async function readOrgFeatureSettings(client: SupabaseClient, orgId: string): Promise<{ features: unknown; profile?: unknown; entitlements: unknown }> {
+  return oncePerRequest(client, `features|${orgId}`, () => readOrgFeatureSettingsRow(client, orgId))
+}
+
+async function readOrgFeatureSettingsRow(client: SupabaseClient, orgId: string): Promise<{ features: unknown; profile?: unknown; entitlements: unknown }> {
   const base = 'features:settings->features, profile:settings->profile'
   let res = await client.from('orgs').select(`${base}, entitlements:plan_entitlements`).eq('id', orgId).maybeSingle()
   if (isMissingColumn(res.error, 'plan_entitlements')) {

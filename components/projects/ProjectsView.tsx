@@ -1,5 +1,7 @@
 'use client'
 
+import { TradeChip as TradeDotChip } from '@/components/ui/trade-chip'
+import { statusPillClass } from '@/lib/status'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
@@ -9,22 +11,17 @@ import { PROJECT_FILTERS, isProjectFilter, type ProjectFilter, type ProjectListR
 
 const FILTER_LABELS: Record<ProjectFilter, string> = { all: 'All', active: 'Active', done: 'Done', cancelled: 'Cancelled' }
 
-function statusBadgeClass(status: string) {
-  if (status === 'collected') return 'bg-gray-100 text-gray-800'
-  if (status === 'complete') return 'bg-green-100 text-green-800'
-  if (status === 'on hold') return 'bg-orange-100 text-orange-800'
-  if (status === 'cancelled') return 'bg-rose-100 text-rose-800'
-  return 'bg-blue-100 text-blue-800'
-}
+/** The row's status word ("on hold", "complete") is a job status with spaces. */
+const statusBadgeClass = (status: string) => statusPillClass('job', status.replace(/ /g, '_'))
 
-function TradeChips({ trades }: { trades: TradeChip[] }) {
+function TradeChips({ trades, all }: { trades: TradeChip[]; all: TradeChip[] }) {
   if (trades.length === 0) return <span className="text-sm text-gray-700">—</span>
   return (
     <span className="flex flex-wrap gap-1" data-testid="trade-chips">
       {trades.map((t) => (
-        <span key={t.slug} className="rounded-full bg-emerald-50 px-2 py-0.5 text-sm font-medium text-emerald-900">
+        <TradeDotChip key={t.slug} slug={t.slug} list={all}>
           {t.label}
-        </span>
+        </TradeDotChip>
       ))}
     </span>
   )
@@ -111,7 +108,7 @@ export default function ProjectsView({ rows, trades, projectsError, userId }: Pr
                 </div>
                 {row.address && <p className="mt-0.5 text-sm text-gray-700 line-clamp-2">{row.address}</p>}
                 <div className="mt-2">
-                  <TradeChips trades={row.trades} />
+                  <TradeChips trades={row.trades} all={trades} />
                 </div>
                 <p className="mt-2 text-sm text-gray-700">
                   Closer <span className="font-semibold text-gray-900">{row.closer}</span>
@@ -149,7 +146,7 @@ export default function ProjectsView({ rows, trades, projectsError, userId }: Pr
                       <span className="text-sm text-gray-900">{row.closer}</span>
                     </td>
                     <td className="px-4 py-2.5">
-                      <TradeChips trades={row.trades} />
+                      <TradeChips trades={row.trades} all={trades} />
                     </td>
                     <td className="px-4 py-2.5 whitespace-nowrap">
                       <span className={`text-sm font-medium px-2 py-0.5 rounded-full capitalize ${statusBadgeClass(row.status)}`}>{row.status}</span>

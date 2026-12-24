@@ -24,7 +24,12 @@ const MANAGER_LIKE = new Set(['manager', 'sales_manager', 'regional_manager', 'o
 const CLOSER_LIKE = new Set(['rep', 'sales_rep', 'closer'])
 
 /** The one place a user becomes a ThreadViewer (the thing every thread read/write rule takes). */
-export async function resolveThreadViewer(admin: SupabaseClient, profile: ViewerProfile): Promise<ThreadViewer> {
+export async function resolveThreadViewer(
+  admin: SupabaseClient,
+  profile: ViewerProfile,
+  /** The person's permissions when the caller already resolved them. */
+  known?: Parameters<typeof resolveOpsAccess>[3]
+): Promise<ThreadViewer> {
   const role = String(profile.role || '').toLowerCase().trim()
   let customRoleName: string | null = null
   let customRoleDisplayName: string | null = null
@@ -35,8 +40,8 @@ export async function resolveThreadViewer(admin: SupabaseClient, profile: Viewer
   }
   const insideSales = isInsideSalesRoleLike({ role, customRoleName, customRoleDisplayName })
   const [ops, pricingBarred] = await Promise.all([
-    resolveOpsAccess(admin, profile.id, { role: profile.role, custom_role_id: profile.custom_role_id ?? null }),
-    resolveSalesDocAccessBarred(admin, profile.id, { role: profile.role, custom_role_id: profile.custom_role_id ?? null }),
+    resolveOpsAccess(admin, profile.id, { role: profile.role, custom_role_id: profile.custom_role_id ?? null }, known),
+    resolveSalesDocAccessBarred(admin, profile.id, { role: profile.role, custom_role_id: profile.custom_role_id ?? null }, known),
   ])
   const ownerLike = isOrgSuperuserRoleSlug(role) || isSuperAdmin(profile)
   const categoryScope = await resolveCategoryScope(admin, profile)

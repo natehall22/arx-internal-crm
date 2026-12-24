@@ -40,7 +40,7 @@ jest.mock('@/lib/ai-connector/tools', () => {
   }
   const insight = { ...stub, name: 'insight', title: 'Insight', needsFeature: 'aiInsights' as const, run: async () => ({ data: { ok: true }, recordIds: [] }) }
   const all = [stub, change, insight]
-  return { MCP_TOOLS: all, toolByName: (n: string) => all.find((t) => t.name === n) }
+  return { MCP_TOOLS: all, toolByName: (n: string) => all.find((t) => t.name === n), changeToolByName: () => undefined }
 })
 
 const ORG = 'org-a'

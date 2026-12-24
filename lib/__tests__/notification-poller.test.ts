@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import fs from 'fs'
 import path from 'path'
-import { MAX_POLL_MS, MIN_GAP_MS, NotificationPoller, POLL_MS, pollDelay } from '@/lib/notification-poller'
+import { MAX_POLL_MS, MIN_GAP_MS, NotificationPoller, POLL_MS, TIMEOUT_MS, pollDelay } from '@/lib/notification-poller'
 import { isPublicPath } from '@/lib/public-paths'
 
 function setup(answers: Array<{ status: number; body?: unknown }> = []) {
@@ -70,18 +70,28 @@ it('quick focus changes do not add requests', async () => {
   expect(t.calls).toHaveLength(2)
 })
 
-it('backs off while requests fail and returns to a minute on success', async () => {
-  expect([0, 1, 2, 3, 20].map(pollDelay)).toEqual([60_000, 120_000, 240_000, 480_000, MAX_POLL_MS])
+it('backs off 1, 2, then 5 minutes while requests fail, and returns to a minute on success', async () => {
+  expect([0, 1, 2, 3, 20].map(pollDelay)).toEqual([60_000, 60_000, 120_000, MAX_POLL_MS, MAX_POLL_MS])
+  const t = setup([{ status: 500 }, { status: 500 }, { status: 500 }])
+  await run(100)
+  for (const [wait, total] of [[POLL_MS, 2], [2 * POLL_MS, 3], [5 * POLL_MS, 4], [POLL_MS, 5]]) {
+    await run(wait - 1)
+    expect(t.calls).toHaveLength(total - 1)
+    await run(1)
+    expect(t.calls).toHaveLength(total)
+  }
+})
+
+it('retries at once when the tab is focused or shown while failing', async () => {
   const t = setup([{ status: 500 }, { status: 500 }])
   await run(100)
-  await run(POLL_MS)
-  expect(t.calls).toHaveLength(1)
-  await run(POLL_MS)
+  t.handlers.focus()
+  await run(0)
   expect(t.calls).toHaveLength(2)
-  await run(4 * POLL_MS)
+  t.show('hidden')
+  t.show('visible')
+  await run(0)
   expect(t.calls).toHaveLength(3)
-  await run(POLL_MS)
-  expect(t.calls).toHaveLength(4)
 })
 
 it('renews an expired token and retries', async () => {
@@ -92,28 +102,26 @@ it('renews an expired token and retries', async () => {
 })
 
 it.each([
-  ['the token cannot be renewed', [{ status: 401 }, { status: 401 }], 2],
-  ['the renewed token is still refused', [{ status: 401 }, { status: 200 }, { status: 401 }], 3],
-])('stops for good when %s', async (_name, answers, requests) => {
-  const t = setup(answers)
+  ['the refresh also answers 401', [{ status: 401 }, { status: 401 }]],
+  ['the renewed token is refused once', [{ status: 401 }, { status: 200 }, { status: 401 }]],
+])('a passing 401 does not silence notifications when %s', async (_name, answers) => {
+  const t = setup([...answers])
   await run(100)
-  await run(60 * 60_000)
-  t.show('hidden')
-  t.show('visible')
-  t.handlers.focus()
-  t.poller.refresh()
-  await t.poller.loadList()
-  await run(60 * 60_000)
-  expect(t.calls).toHaveLength(requests)
+  expect(t.last().unreadCount).toBe(0)
+  await run(POLL_MS)
+  expect(t.last().unreadCount).toBe(2)
+  const n = t.calls.length
+  await run(POLL_MS)
+  expect(t.calls).toHaveLength(n + 1)
 })
 
-it('starts clean after the person has been off the signed-in app (signed in again)', async () => {
-  const t = setup([{ status: 401 }, { status: 401 }])
+it('a request that never answers does not stop the polling', async () => {
+  const doc = { visibilityState: 'visible' as const, addEventListener: () => undefined, removeEventListener: () => undefined }
+  const fetcher = jest.fn(() => new Promise<Response>(() => undefined))
+  new NotificationPoller(doc as any, doc as any, fetcher as any).subscribe(() => undefined)
   await run(100)
-  t.stop()
-  t.poller.subscribe(() => undefined)
-  await run(100)
-  expect(t.calls).toHaveLength(3)
+  await run(TIMEOUT_MS + POLL_MS)
+  expect(fetcher).toHaveBeenCalledTimes(2)
 })
 
 // Pages with no sign-in must never start the poller: the popups sit inside SessionOnly, and no public page draws the bell.

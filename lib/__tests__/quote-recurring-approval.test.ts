@@ -296,7 +296,7 @@ describe('a quote with no recurring line (roofing / ARX) is exactly as before', 
 describe('customer view', () => {
   const company = { name: 'Precision', phone: '', email: '', logoHref: null }
   it('shows one-time lines as today and the recurring part apart, with its terms line', () => {
-    const v = buildQuoteView({ ctx: makeCtx([oneTime('a', 400), recurring('r1', 45), recurring('r2', 60, { is_optional: true, name: 'Shrub trimming' })]), state: 'open', company, approval: null })
+    const v = buildQuoteView({ ctx: { ...makeCtx([oneTime('a', 400), recurring('r1', 45), recurring('r2', 60, { is_optional: true, name: 'Shrub trimming' })]), showLinePrices: true }, state: 'open', company, approval: null })
     expect(v.required.map((l) => l.id)).toEqual(['a'])
     expect(v.options).toEqual([])
     expect(v.hasOneTime).toBe(true)

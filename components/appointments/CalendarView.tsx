@@ -1,5 +1,6 @@
 'use client'
 
+import { appointmentHue, HUE_CLASS } from '@/lib/color-code'
 import { MIXED_JOB_TYPE } from '@/lib/org-trades'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import {
@@ -450,17 +451,10 @@ export default function CalendarView() {
     return new Date(dateStr).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'America/New_York' })
   }
 
-  /** Color-codes by appointment TYPE when scheduled; falls back to status color for terminal states. */
+  /** Color coding (lib/color-code.ts): dark text on the tint with a solid stripe; the words say the same thing. */
   const getTypeColor = (type: string | null | undefined, status: string) => {
-    if (status === 'cancelled') return 'bg-red-500'
-    if (status === 'completed') return 'bg-green-600'
-    if (status === 'no_show') return 'bg-amber-500'
-    const t = type || 'inspection'
-    if (t === 'close') return 'bg-emerald-500'
-    if (t === 'insurance_follow_up') return 'bg-orange-400'
-    if (t === 'insurance_call') return 'bg-purple-500'
-    if (t === 'adjuster_meeting') return 'bg-sky-600'
-    return 'bg-brand-800' // inspection: dark olive, clearly apart from the amber "no show"
+    const c = HUE_CLASS[appointmentHue(type, status)]
+    return `${c.fill} ${c.ink} border-l-4 ${c.stripe}`
   }
 
   const isToday = (date: Date) => ymdInBusinessTz(date) === ymdInBusinessTz(new Date())
@@ -705,24 +699,11 @@ export default function CalendarView() {
               <span className="font-semibold text-gray-900">{summaryAppointmentCount}</span>{' '}
               appointment{summaryAppointmentCount === 1 ? '' : 's'}
             </span>
-            <span className="flex items-center gap-1 text-xs text-gray-700">
-              <span className="inline-block w-2.5 h-2.5 rounded-full bg-brand-700" /> Inspection
-            </span>
-            <span className="flex items-center gap-1 text-xs text-gray-700">
-              <span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500" /> Close
-            </span>
-            <span className="flex items-center gap-1 text-xs text-gray-700">
-              <span className="inline-block w-2.5 h-2.5 rounded-full bg-orange-400" /> Follow-up
-            </span>
-            <span className="flex items-center gap-1 text-xs text-gray-700">
-              <span className="inline-block w-2.5 h-2.5 rounded-full bg-green-600" /> Completed
-            </span>
-            <span className="flex items-center gap-1 text-xs text-gray-700">
-              <span className="inline-block w-2.5 h-2.5 rounded-full bg-red-500" /> Cancelled
-            </span>
-            <span className="flex items-center gap-1 text-xs text-gray-700">
-              <span className="inline-block w-2.5 h-2.5 rounded-full bg-amber-500" /> No-show
-            </span>
+            {([['Inspection', 'gold'], ['Close', 'teal'], ['Follow-up', 'clay'], ['Completed', 'sage'], ['Cancelled', 'gray'], ['No-show', 'red']] as const).map(([label, hue]) => (
+              <span key={label} className="flex items-center gap-1 text-xs text-gray-700">
+                <span className={`inline-block w-2.5 h-2.5 rounded-full ${HUE_CLASS[hue].solid}`} /> {label}
+              </span>
+            ))}
           </div>
         )}
         {!loading && currentUser && (
@@ -806,7 +787,7 @@ export default function CalendarView() {
                             key={apt.id}
                             onClick={() => setSelectedAppointment(apt)}
                             title={`${appointmentKindLabel(apt.appointment_type)}${appointmentNeedsCloser(apt) ? ' — needs rep' : ''}`}
-                            className={`w-full text-left px-1.5 py-0.5 rounded text-xs text-white truncate ${getTypeColor(apt.appointment_type, apt.status)} ${
+                            className={`w-full text-left px-1.5 py-0.5 rounded text-xs truncate ${getTypeColor(apt.appointment_type, apt.status)} ${
                               appointmentNeedsCloser(apt) ? 'ring-2 ring-amber-300 ring-inset' : ''
                             } ${apt.status === 'cancelled' ? 'opacity-60' : ''}`}
                           >
@@ -865,7 +846,7 @@ export default function CalendarView() {
                             <button
                               key={apt.id}
                               onClick={() => setSelectedAppointment(apt)}
-                              className={`w-full text-left px-2 py-1 rounded text-xs text-white mb-1 ${getTypeColor(apt.appointment_type, apt.status)} ${
+                              className={`w-full text-left px-2 py-1 rounded text-xs mb-1 ${getTypeColor(apt.appointment_type, apt.status)} ${
                                 appointmentNeedsCloser(apt) ? 'ring-2 ring-amber-300' : ''
                               } ${apt.status === 'cancelled' ? 'opacity-60' : ''}`}
                             >
@@ -911,7 +892,7 @@ export default function CalendarView() {
                         <button
                           key={apt.id}
                           onClick={() => setSelectedAppointment(apt)}
-                          className={`w-full text-left px-3 py-2 rounded-lg text-white mb-2 ${getTypeColor(apt.appointment_type, apt.status)} ${
+                          className={`w-full text-left px-3 py-2 rounded-lg mb-2 ${getTypeColor(apt.appointment_type, apt.status)} ${
                             appointmentNeedsCloser(apt) ? 'ring-2 ring-amber-300' : ''
                           } ${apt.status === 'cancelled' ? 'opacity-60' : ''}`}
                         >
@@ -962,7 +943,7 @@ export default function CalendarView() {
                         <span className="text-sm text-gray-700">
                           {formatTime(apt.scheduled_for)}
                         </span>
-                        <span className={`text-xs font-medium px-1.5 py-0.5 rounded text-white ${getTypeColor(apt.appointment_type, apt.status)}`}>
+                        <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${getTypeColor(apt.appointment_type, apt.status)}`}>
                           {appointmentKindLabel(apt.appointment_type)}
                         </span>
                         {appointmentNeedsCloser(apt) && (
@@ -993,14 +974,14 @@ export default function CalendarView() {
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-xl shadow-xl max-w-md w-full flex flex-col max-h-[90vh] overflow-hidden">
             {/* Sticky header */}
-            <div className={`px-6 py-4 shrink-0 ${getTypeColor(selectedAppointment.appointment_type, selectedAppointment.status)} text-white`}>
+            <div className={`px-6 py-4 shrink-0 ${getTypeColor(selectedAppointment.appointment_type, selectedAppointment.status)}`}>
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold text-lg">
                   {appointmentKindLabel(selectedAppointment.appointment_type)} Details
                 </h3>
                 <button
                   onClick={() => setSelectedAppointment(null)}
-                  className="p-1 hover:bg-white/20 rounded"
+                  className="p-1 hover:bg-white/40 rounded"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -1153,7 +1134,7 @@ export default function CalendarView() {
                 <h3 className="font-semibold text-lg">🔨 Scheduled Job</h3>
                 <button
                   onClick={() => setSelectedJob(null)}
-                  className="p-1 hover:bg-white/20 rounded"
+                  className="p-1 hover:bg-white/40 rounded"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

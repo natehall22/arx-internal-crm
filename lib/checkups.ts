@@ -9,7 +9,7 @@
  * and only once a checkup is within CHECKUP_LEAD_DAYS of due. Nothing is ever deleted: declined / can't reach are
  * statuses. Schedule + labels: lib/checkups-settings.ts.
  */
-import { inScopeJobIds, type CategoryScope } from '@/lib/category-scope'
+import { UNLIMITED_SCOPE, inScopeJobIds, recordScopeOf, seesEveryRecord, type CategoryScope } from '@/lib/category-scope'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
@@ -195,6 +195,35 @@ export async function ensureCheckups(admin: SupabaseClient, orgId: string, now =
   return { created }
 }
 
+type CheckupScopeRow = { production_job_id: string; customer_id: string | null; assigned_user_id?: string | null; booked_user_id?: string | null }
+
+/**
+ * Checkups follow their JOB: a person limited to some work categories sees those on jobs inside them; a closer only those on jobs they
+ * sold, plus the ones they are to do themselves (assigned or booked to them). Everyone else: the same rows, no query. Throws on a read error.
+ */
+async function filterCheckupsToScope<T extends CheckupScopeRow>(admin: SupabaseClient, orgId: string, scope: CategoryScope, rows: T[]): Promise<T[]> {
+  if (seesEveryRecord(scope)) return rows
+  const { own, ...category } = scope
+  const jobs = rows.map((r) => ({ id: r.production_job_id, customer_id: r.customer_id }))
+  const [inCategory, inScope] = await Promise.all([inScopeJobIds(admin, orgId, category as CategoryScope, jobs), inScopeJobIds(admin, orgId, scope, jobs)])
+  const toDo = (r: T) => !!own?.userId && (r.assigned_user_id === own.userId || r.booked_user_id === own.userId)
+  return rows.filter((r) => inScope.has(r.production_job_id) || (toDo(r) && inCategory.has(r.production_job_id)))
+}
+
+/** The one door of every checkup route: true = answer "not found". A failed read hides it. */
+export async function checkupHiddenFrom(admin: SupabaseClient, profile: Parameters<typeof recordScopeOf>[0] & { org_id: string }, checkupId: string): Promise<boolean> {
+  const scope = recordScopeOf(profile)
+  if (seesEveryRecord(scope)) return false
+  try {
+    const { data, error } = await admin.from('job_checkups').select('*').eq('id', checkupId).eq('org_id', profile.org_id).maybeSingle()
+    if (error || !data) return true
+    return (await filterCheckupsToScope(admin, profile.org_id, scope, [data as CheckupScopeRow])).length === 0
+  } catch (e) {
+    console.error('[checkups] gate failed closed', e)
+    return true
+  }
+}
+
 /** Checkups with their job/customer, oldest due first. Optionally one customer's, only open ones, or only ones closed since a moment (newest first). */
 export async function loadCheckups(
   admin: SupabaseClient,
@@ -215,9 +244,7 @@ export async function loadCheckups(
   if (error && isCalendarColumnError(error)) ({ data, error } = await run(COLS))
   if (error) throw error
   const allRows = (data ?? []) as unknown as CheckupRow[]
-  // A person limited to some work categories sees only checkups on jobs inside them (job override, else customer).
-  const keep = opts.scope?.limited ? await inScopeJobIds(admin, orgId, opts.scope, allRows.map((r) => ({ id: r.production_job_id, customer_id: r.customer_id }))) : null
-  const rows = keep ? allRows.filter((r) => keep.has(r.production_job_id)) : allRows
+  const rows = await filterCheckupsToScope(admin, orgId, opts.scope ?? UNLIMITED_SCOPE, allRows)
   if (rows.length === 0) return []
 
   const jobIds = Array.from(new Set(rows.map((r) => r.production_job_id)))

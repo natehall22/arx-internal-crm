@@ -1,3 +1,4 @@
+import { statusPillClass } from '@/lib/status'
 export type InvoiceStatus = 'draft' | 'sent' | 'partially_paid' | 'paid' | 'void'
 /** 'service' = recurring service billed to a customer without a job (migration 202611110060). */
 export type InvoiceKind = 'deposit' | 'final' | 'standard' | 'service'
@@ -133,13 +134,9 @@ export function invoiceStatusColor(status: InvoiceStatus, balanceCents?: number 
   return INVOICE_STATUS_COLORS[status]
 }
 
-export const INVOICE_STATUS_COLORS: Record<InvoiceStatus, string> = {
-  draft: 'bg-gray-100 text-gray-700',
-  sent: 'bg-blue-100 text-blue-700',
-  partially_paid: 'bg-amber-100 text-amber-700',
-  paid: 'bg-green-100 text-green-700',
-  void: 'bg-red-100 text-red-700',
-}
+export const INVOICE_STATUS_COLORS = Object.fromEntries(
+  (['draft', 'sent', 'partially_paid', 'paid', 'void'] as const).map((s) => [s, statusPillClass('invoice', s)])
+) as Record<InvoiceStatus, string>
 
 export const INVOICE_KIND_LABELS: Record<InvoiceKind, string> = {
   deposit: 'Deposit',

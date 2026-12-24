@@ -4,14 +4,9 @@ import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 
 /** Bits shared by the rep store (StoreClient) and Manage store (StoreManageClient). Display only: no points math here. */
 
+import { statusPillClass } from '@/lib/status'
+
 export const STATUS_WORDS: Record<string, string> = { requested: 'Waiting', approved: 'Approved', handed_out: 'Delivered', declined: 'Declined', cancelled: 'Cancelled' }
-const STATUS_TONE: Record<string, string> = {
-  requested: 'border-amber-300 bg-amber-50 text-amber-950',
-  approved: 'border-blue-300 bg-blue-50 text-blue-950',
-  handed_out: 'border-emerald-300 bg-emerald-50 text-emerald-950',
-  declined: 'border-red-300 bg-red-50 text-red-900',
-  cancelled: 'border-surface-line bg-gray-100 text-ink',
-}
 
 /** Store cards stay plain white (a product grid), whatever the company's look; the look's colors come in through the tokens. */
 export const card = 'look-card look-plain rounded-ui border border-surface-line bg-white p-4 shadow-sm'
@@ -38,7 +33,7 @@ export function redemptionCostLabel(points: number | string): string {
 }
 
 export function StatusChip({ status }: { status: string }) {
-  return <span className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-sm font-semibold ${STATUS_TONE[status] ?? STATUS_TONE.cancelled}`}>{STATUS_WORDS[status] ?? status}</span>
+  return <span className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-sm font-semibold ${statusPillClass('prize_request', status)}`}>{STATUS_WORDS[status] ?? status}</span>
 }
 
 /** A prize's photo (cover, white behind it), or the company's flat tint with a gift mark when there is none. `className` sets the size. */
