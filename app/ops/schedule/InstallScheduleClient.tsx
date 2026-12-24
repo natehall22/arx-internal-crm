@@ -76,6 +76,8 @@ export type WeekBoardProps = {
   initialDay?: string | null
   /** Fleet is on and this person manages it: a crew shows gear that is out of service today (read-only). */
   fleetOn?: boolean
+  /** Opened by a weather warning (`?fix=spot`): the remembered filter is not restored. */
+  weatherTap?: boolean
 }
 
 const LABEL_W = 180
@@ -89,7 +91,7 @@ const browserToday = () => {
 
 type Avail = { source: string; subs: Map<string, { shareStatus: string; busy: Set<string> }>; rsvp: Record<string, string | null> }
 
-export default function InstallScheduleClient({ today: todayProp, weekStartDay = DEFAULT_SCHEDULE_WEEK_START, dayHours = DEFAULT_CREW_DAY_HOURS, visitsOn = false, canEdit = true, canViewCosts = false, canViewBilling = false, initialDay = null, fleetOn = false }: WeekBoardProps = {}) {
+export default function InstallScheduleClient({ today: todayProp, weekStartDay = DEFAULT_SCHEDULE_WEEK_START, dayHours = DEFAULT_CREW_DAY_HOURS, visitsOn = false, canEdit = true, canViewCosts = false, canViewBilling = false, initialDay = null, fleetOn = false, weatherTap = false }: WeekBoardProps = {}) {
   const today = todayProp ?? browserToday()
   const [start, setStart] = React.useState(() => weekStartOf(initialDay ?? today, weekStartDay))
   const days = React.useMemo(() => weekDays(start), [start])
@@ -382,6 +384,8 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
           show={{ tech: false }}
           statusChoices={['needs_scheduling', 'scheduled']}
           viewsKey="sched_board"
+          // A weather tap points at jobs: open unfiltered so none is hidden. The remembered filter is kept for the next visit.
+          ignoreRemembered={weatherTap}
           oneRow
           total={new Set([...Array.from(weekKeys), ...queueKeys]).size}
           shown={allCards.size}
