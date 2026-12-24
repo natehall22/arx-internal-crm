@@ -85,7 +85,7 @@ const apptHref = (a: ApptRow) => (a.opportunity_id ? `/opportunities/${a.opportu
 
 /** Past appointments still waiting for an outcome: not one already logged, not one with nowhere to log it. */
 async function awaitingOutcome(admin: SupabaseClient, orgId: string, rows: ApptRow[], count: number): Promise<{ rows: ApptRow[]; count: number }> {
-  const logged = await loggedCloseAppointmentIds(admin, orgId, rows.map((r) => r.id))
+  const logged = await loggedCloseAppointmentIds(admin, orgId, rows)
   const keep = rows.filter((r) => !logged.has(r.id) && outcomeSpot(r))
   return { rows: keep, count: Math.max(keep.length, count - (rows.length - keep.length)) }
 }

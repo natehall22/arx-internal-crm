@@ -17,6 +17,7 @@ import { AWAITING_PAYMENT_STATUS, isInstallPastDue, isJobAwaitingMaterials, isJo
 import { canFix, isFixKey, type FixCaps, type FixKey, type JobFixState } from '@/lib/needs-fix'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
+import { withEveryRow } from '@/lib/list-cap'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadCrewNotDoneQueue } from '@/lib/today'
@@ -56,7 +57,8 @@ export async function loadJobFixState(admin: SupabaseClient, userId: string, pro
     isJobAwaitingMaterials(row) ? loadMaterialsPolicy(admin, orgId).then(async (policy) => policy === 'off' ? false : policy !== 'per_job' || jobHasMaterialsStep(await loadMaterialsNeed(admin, orgId, [row as never]), jobId)) : false,
     // A job with no customer on it: its own id stands in (it matches no customer), so only the job's invoices come back.
     wants('invoice_overdue') ? loadUnpaidInvoices(admin, orgId, { customerId: row.customer_id ?? jobId, jobIds: [jobId] }) : null,
-    wants('crew_not_done') ? loadCrewNotDoneQueue(admin, orgId, now) : null,
+    // Every row, not the page's first few: this job's crew line may be past the cut.
+    wants('crew_not_done') ? withEveryRow(() => loadCrewNotDoneQueue(admin, orgId, now)) : null,
   ])
 
   const open = new Set<FixKey>()

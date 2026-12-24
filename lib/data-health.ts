@@ -498,12 +498,20 @@ export function appointmentNeedsOutcome(appt: HealthAppointmentRow, now: Date): 
  * A close appointment's outcome is written to `close_appointments` (app/api/close-appointments/submit), which leaves the calendar
  * row `scheduled`. These are the appointments whose outcome is already in: nothing may ask for it again. A failed read throws.
  */
-export async function loggedCloseAppointmentIds(admin: SupabaseClient, orgId: string, ids: string[]): Promise<Set<string>> {
+export async function loggedCloseAppointmentIds(admin: SupabaseClient, orgId: string, appts: ReadonlyArray<{ id: string; scheduled_for: string }>): Promise<Set<string>> {
   const out = new Set<string>()
+  const setFor = new Map(appts.map((a) => [a.id, Date.parse(a.scheduled_for)]))
+  const ids = appts.map((a) => a.id)
   for (let i = 0; i < ids.length; i += 200) {
-    const { data, error } = await admin.from('close_appointments').select('scheduled_appointment_id').eq('org_id', orgId).in('scheduled_appointment_id', ids.slice(i, i + 200)).not('outcome_submitted_at', 'is', null)
+    const { data, error } = await admin.from('close_appointments').select('scheduled_appointment_id, scheduled_for, outcome_submitted_at').eq('org_id', orgId).in('scheduled_appointment_id', ids.slice(i, i + 200)).not('outcome_submitted_at', 'is', null)
     if (error) throw error
-    for (const r of (data ?? []) as Array<{ scheduled_appointment_id: string }>) out.add(r.scheduled_appointment_id)
+    for (const r of (data ?? []) as Array<{ scheduled_appointment_id: string; scheduled_for: string; outcome_submitted_at: string }>) {
+      const now = setFor.get(r.scheduled_appointment_id)
+      if (now === undefined) continue
+      // The outcome is for the time the calendar shows now: logged for that same time (however early the rep arrived), or after it.
+      // Logged for an earlier time and the appointment then moved (not home, rescheduled): ask again.
+      if (Date.parse(r.scheduled_for) === now || Date.parse(r.outcome_submitted_at) >= now) out.add(r.scheduled_appointment_id)
+    }
   }
   return out
 }
@@ -791,7 +799,7 @@ export async function loadDataHealthWithRows(
         .order('scheduled_for', { ascending: false })
         .range(from, to)
     )
-    const logged = await loggedCloseAppointmentIds(admin, orgId, appts.map((a) => a.id))
+    const logged = await loggedCloseAppointmentIds(admin, orgId, appts)
     appointmentHealth = appts
       .filter((a) => !logged.has(a.id))
       .map((a) => ({

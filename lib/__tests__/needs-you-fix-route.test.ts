@@ -5,9 +5,8 @@ import { NextRequest } from 'next/server'
 const state = { rows: [] as Array<{ key: string; action?: { href: string } }>, partial: false }
 jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ authUser: { id: 'u1' }, profile: { id: 'u1', org_id: 'o1', role: 'owner' } }) }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
-jest.mock('@/lib/needs-doing', () => ({ resolveTodayViewer: async () => ({ kind: 'owner' }) }))
 jest.mock('@/lib/needs-fix-server', () => ({ loadJobFixState: async () => null }))
-jest.mock('@/lib/today-needs-server', () => ({ loadTodayNeeds: async () => ({ needs: { rows: state.rows, upcoming: [], partial: state.partial } }) }))
+jest.mock('@/lib/today-needs-server', () => ({ loadTodayViewer: async () => ({ viewer: { kind: 'owner' }, failed: false }), loadTodayNeeds: async () => ({ needs: { rows: state.rows, upcoming: [], partial: state.partial } }) }))
 
 import { GET } from '@/app/api/needs-you/fix/route'
 

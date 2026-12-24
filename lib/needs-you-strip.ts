@@ -106,6 +106,8 @@ export type NeedsYouListInput = {
   strip: NeedsYouStripItem[]
   caps: FixCaps
   canFixPayPlans?: boolean
+  /** May open an invoice's own page (billing). Left out = `caps.billing`. */
+  canOpenInvoices?: boolean
   /** Queues the page draws under "Today's schedule": not repeated here. */
   inSchedule?: readonly string[]
   /** Messages waiting on this person (lib/threads/waiting.ts) and forms sent but not signed (lib/signing/waiting.ts). */
@@ -200,7 +202,9 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
       // Not due yet = nothing to do today.
       if (!q.overdue) return
       if (q.jobId && caps.billing) return addIssue(q.jobId, 'invoice_overdue', 0, null, q.detail || undefined)
-      return void rows.push({ key, sentence: `${q.title}: invoice overdue`, detail: shortMoneyLine(q.detail), rank: 0, kind: 'money', at: at++, ...(q.href ? { action: { label: 'Open invoice', href: q.href } } : {}) })
+      // The invoice page turns away anyone without billing: they get the job instead.
+      const open = input.canOpenInvoices ?? caps.billing ? (q.href ? { label: 'Open invoice', href: q.href } : null) : q.jobId ? { label: 'Open job', href: `/ops/jobs/${q.jobId}` } : null
+      return void rows.push({ key, sentence: `${q.title}: invoice overdue`, detail: shortMoneyLine(q.detail), rank: 0, kind: 'money', at: at++, ...(open ? { action: open } : {}) })
     }
     if (q.day || q.spots) aims.set(key, { day: q.day, spots: q.spots })
     const row = { key, rank, at: at++ }

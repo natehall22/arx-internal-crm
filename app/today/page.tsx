@@ -32,8 +32,7 @@ import { Button } from '@/components/ui/button'
 import { todayGreeting } from '@/lib/today-greeting'
 import { TodayTop } from '@/components/today/TodayTop'
 import { loadTodaysCrews } from '@/lib/today-crews'
-import { resolveTodayViewer } from '@/lib/needs-doing'
-import { loadTodayNeeds } from '@/lib/today-needs-server'
+import { loadTodayViewer, loadTodayNeeds } from '@/lib/today-needs-server'
 import { todayTeamBeside } from '@/lib/needs-you-strip'
 import { loadHomeActions } from '@/lib/home-server'
 
@@ -43,7 +42,7 @@ export default async function TodayPage() {
   const { authUser, profile } = await requireAuth()
   const admin = createServiceClient()
   // Permissions, the company's industry profile and the Today kind: the one resolver (lib/needs-doing.ts), shared with the AI connector.
-  const { perms, orgProfile, kind } = await resolveTodayViewer(admin, authUser.id, profile)
+  const { viewer: { perms, orgProfile, kind }, failed: viewerFailed } = await loadTodayViewer(admin, authUser.id, profile)
 
   // Setters work in the field: on a phone, Today IS the canvass app (unless the company switched door knocking off).
   const canvassOn = kind === 'setter' && orgProfile.features.canvassing
@@ -76,7 +75,7 @@ export default async function TodayPage() {
   // Quick create: the person's own menu (reads no business data).
   const homePromise = loadHomeActions(admin, { userId: authUser.id, profile, perms, orgProfile }).catch((e) => { console.error('today: quick create failed', e); return null })
   // The "Needs you" list and what it is built from: the one loader (lib/today-needs-server.ts), which the "Fix it" ring asks too.
-  const todayNeedsPromise = loadTodayNeeds(admin, authUser.id, profile, { kind, perms, orgProfile }, { orgRow: orgRowPromise, timeZone: timeZonePromise, crews: crewsPromise })
+  const todayNeedsPromise = loadTodayNeeds(admin, authUser.id, profile, { kind, perms, orgProfile }, { viewerFailed, orgRow: orgRowPromise, timeZone: timeZonePromise, crews: crewsPromise })
   const [{ todayQueues, signatures, needs }, finishSetup, myDayCards, timeZone, crews, team, home] = await Promise.all([
     todayNeedsPromise,
     finishSetupPromise,

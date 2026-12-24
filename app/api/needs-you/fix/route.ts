@@ -6,11 +6,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { resolveTodayViewer } from '@/lib/needs-doing'
 import { loadJobFixState } from '@/lib/needs-fix-server'
 import { spotsOfHref } from '@/lib/needs-target'
-import { watchReads } from '@/lib/read-watch'
-import { loadTodayNeeds } from '@/lib/today-needs-server'
+import { trackFailedReads, watchReads } from '@/lib/read-watch'
+import { loadTodayNeeds, loadTodayViewer } from '@/lib/today-needs-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -33,8 +32,8 @@ export async function GET(req: NextRequest) {
     if (row.length > 200 || asked.length === 0 || asked.length > 100) return NextResponse.json({ error: 'Which row?' }, { status: 400 })
     try {
       const admin = createServiceClient()
-      const viewer = await resolveTodayViewer(admin, ctx.authUser.id, ctx.profile as never)
-      const { needs } = await loadTodayNeeds(admin, ctx.authUser.id, ctx.profile as never, viewer, {}, row)
+      const { viewer, failed } = await loadTodayViewer(admin, ctx.authUser.id, ctx.profile as never)
+      const { needs } = await loadTodayNeeds(admin, ctx.authUser.id, ctx.profile as never, viewer, { viewerFailed: failed }, row)
       const listed = [...needs.rows, ...needs.upcoming].find((r) => r.key === row)
       const href = listed?.action?.href ?? listed?.href
       const spots = href ? spotsOfHref(href) : []
@@ -51,8 +50,8 @@ export async function GET(req: NextRequest) {
   if (!UUID.test(job)) return NextResponse.json({ error: 'Which job?' }, { status: 400 })
   try {
     const watch = watchReads(createServiceClient())
-    const state = await loadJobFixState(watch.client, ctx.authUser.id, ctx.profile as never, job)
-    if (watch.failed() && (!state || state.open.length < state.checked.length)) return unchecked()
+    const { value: state, failed } = await trackFailedReads(() => loadJobFixState(watch.client, ctx.authUser.id, ctx.profile as never, job))
+    if ((failed || watch.failed()) && (!state || state.open.length < state.checked.length)) return unchecked()
     if (!state) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     return NextResponse.json(state)
   } catch (e) {

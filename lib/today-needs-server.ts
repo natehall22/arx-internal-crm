@@ -15,7 +15,7 @@ import { loadTodayQueues, resolveTodayViewer } from '@/lib/needs-doing'
 import { loadFixCaps, loadJobNames } from '@/lib/needs-fix-server'
 import { rowType } from '@/lib/needs-target'
 import { buildNeedsYouList } from '@/lib/needs-you-strip'
-import { watchReads } from '@/lib/read-watch'
+import { trackFailedReads, watchReads } from '@/lib/read-watch'
 import { loadWaitingForSignature } from '@/lib/signing/waiting'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
@@ -30,6 +30,13 @@ type Viewer = Awaited<ReturnType<typeof resolveTodayViewer>>
 
 /** Owners and office get the company's schedule on Today, so its visits are not repeated as rows. Not a category-limited person. */
 export const seesCompanySchedule = (profile: Profile, kind: Viewer['kind']): boolean => (kind === 'owner' || kind === 'ops') && !categoryScopeOf(profile).limited
+
+/** Who is looking. `failed` = their permissions or the company's settings could not be read, so modules may be missing. */
+export async function loadTodayViewer(admin: SupabaseClient, userId: string, profile: Profile): Promise<{ viewer: Viewer; failed: boolean }> {
+  const watch = watchReads(admin)
+  const { value, failed } = await trackFailedReads(() => resolveTodayViewer(watch.client, userId, profile))
+  return { viewer: value, failed: failed || watch.failed() }
+}
 
 /** The queues behind one row type; `health` = data health (job, appointment and pay-plan rows). */
 function readsFor(type: string): Set<string> {
@@ -46,7 +53,7 @@ export async function loadTodayNeeds(
   profile: Profile,
   viewer: Viewer,
   /** Reads the page already has in flight; left out, they are made here. */
-  shared: { orgRow?: Promise<{ settings?: unknown } | null>; timeZone?: Promise<string>; crews?: Promise<unknown> } = {},
+  shared: { viewerFailed?: boolean; orgRow?: Promise<{ settings?: unknown } | null>; timeZone?: Promise<string>; crews?: Promise<unknown> } = {},
   /** Check one row: only its lists are read. */
   row?: string
 ) {
@@ -67,7 +74,8 @@ export async function loadTodayNeeds(
       !type || type === 'waiting' ? or(resolveThreadViewer(db, profile).then((v) => listWaiting(db, v)), [], 'messages') : [],
       !type || type === 'signature' ? loadWaitingForSignature(db, profile, perms) : { items: [], total: 0, mayOpenForms: false, maySend: false },
       shared.timeZone ?? or(loadOrgTimeZone(db, profile.org_id), DEFAULT_TIMEZONE, 'time zone'),
-      office ? or(callerCanAccessJobBilling(db, profile), false, 'billing access') : false,
+      // Anyone who can be shown an invoice row: without this the row opens the job, not a page that would turn them away.
+      or(callerCanAccessJobBilling(db, profile), false, 'billing access'),
       // The page knows whether the schedule loaded; the check only needs to know it has one.
       shared.crews ?? Promise.resolve(seesCompanySchedule(profile, kind) ? true : null),
     ])
@@ -75,7 +83,7 @@ export async function loadTodayNeeds(
     // The counts from lists that already exist, each gated like the page it opens (owners and office only).
     const strip = counts
       ? await or(loadNeedsYouStrip(db, profile, {
-        kind, queues, unpaidInvoices: todayQueues.unpaidInvoices, canOpenBilling, financials: hasFinancials(perms),
+        kind, queues, unpaidInvoices: todayQueues.unpaidInvoices, canOpenBilling: office && canOpenBilling, financials: hasFinancials(perms),
         marginTarget: readTodaySettings((await orgRow)?.settings).marginTarget, categoryLimited: categoryScopeOf(profile).limited, perms, timeZone,
         stock: { equipment: orgProfile.features.equipment, inventory: orgProfile.features.inventory },
       }), [], 'counts')
@@ -84,10 +92,14 @@ export async function loadTodayNeeds(
     const caps = office ? await or(loadFixCaps(db, userId, profile as never), { edit: false, billing: false, canJobBoard: false }, 'permissions') : { edit: false, billing: false }
     const jobIds = [...(needsYou?.jobs.map((j) => j.jobId) ?? []), ...queues.flatMap((q) => q.items.flatMap((i) => (i.jobId ? [i.jobId] : i.href.startsWith('/ops/jobs/') ? [i.href.slice('/ops/jobs/'.length)] : [])))]
     const needs = buildNeedsYouList({
-      queues, health: needsYou, names: await loadJobNames(db, profile.org_id, jobIds), strip, caps, canFixPayPlans: isOwnerProfile(profile), waiting, signatures,
+      queues, health: needsYou, names: await loadJobNames(db, profile.org_id, jobIds), strip, caps, canOpenInvoices: canOpenBilling, canFixPayPlans: isOwnerProfile(profile), waiting, signatures,
       inSchedule: [...(queues.some((q) => q.id === 'today-appointments') ? ['today-appointments'] : []), ...(crews ? ['todays-visits'] : [])],
     })
-    return { todayQueues, signatures, needs: { ...needs, partial: needs.partial || failed || watch.failed() } }
+    return { todayQueues, signatures, needs: { ...needs, partial: needs.partial || failed || watch.failed() || !!shared.viewerFailed } }
   }
-  return row ? withEveryRow(load) : load()
+  const run = async () => {
+    const { value, failed: unread } = await trackFailedReads(load)
+    return unread ? { ...value, needs: { ...value.needs, partial: true } } : value
+  }
+  return row ? withEveryRow(run) : run()
 }
