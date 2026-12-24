@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { ChevronRight } from 'lucide-react'
 
 import Nav from '@/components/Nav'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -71,8 +72,9 @@ export default async function MyDayPage({ searchParams }: { searchParams?: { cre
             .sort((a, b) => a.name.localeCompare(b.name))
             .map((c) => (
               <li key={c.id}>
-                <Link href={`/my-day?crew=${encodeURIComponent(c.id)}`} className="flex min-h-[52px] items-center rounded-ui border border-surface-line bg-white px-4 text-lg font-semibold text-ink">
+                <Link href={`/my-day?crew=${encodeURIComponent(c.id)}`} className="flex min-h-[64px] items-center justify-between gap-3 rounded-card border border-surface-line bg-white px-4 text-lg font-semibold text-ink shadow-sm">
                   {c.name}
+                  <ChevronRight aria-hidden className="h-6 w-6 shrink-0" />
                 </Link>
               </li>
             ))}
