@@ -14,12 +14,15 @@ export function JobSectionHeader({
   summary,
   needsAttention,
   onToggle,
+  joined = false,
 }: {
   tab: Exclude<JobTab, 'notes'>
   open: boolean
   summary: string | null
   needsAttention: boolean
   onToggle: (tab: JobTab) => void
+  /** The open section's first card continues this header as one card. */
+  joined?: boolean
 }) {
   return (
     <div id={`job-section-${tab}`} style={{ order: JOB_SECTION_BASE[tab] }} className="scroll-mt-20">
@@ -27,7 +30,7 @@ export function JobSectionHeader({
         type="button"
         aria-expanded={open}
         onClick={() => onToggle(tab)}
-        className="flex min-h-[44px] w-full items-center gap-3 rounded-ui border bg-white px-4 py-2 text-left shadow-sm"
+        className={`flex min-h-[44px] w-full items-center gap-3 border bg-white px-4 py-2 text-left shadow-sm ${open && joined ? 'rounded-t-xl border-b-0' : 'rounded-ui'}`}
       >
         <span className="text-lg font-semibold text-[#2c2c2a]">{JOB_SECTION_TITLES[tab]}</span>
         {needsAttention ? <Badge tone="warning" className="font-semibold">Needs you</Badge> : null}

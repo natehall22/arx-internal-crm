@@ -54,6 +54,10 @@ interface Props {
   canSeeAmounts?: boolean
   /** After a cost is saved from a crew row: the page refreshes the job's cost totals and profit. */
   onCostAdded?: () => void
+  /** The crew written on the job itself (older finished jobs have it without a crew row). The header's Crews tile reads the same. */
+  recordCrew?: string | null
+  /** Shown at the bottom of the card (the job page's run sheet row). */
+  footer?: React.ReactNode
 }
 
 function formatTradeDate(iso: string): string {
@@ -72,7 +76,7 @@ function formatTradeDate(iso: string): string {
  * has its own day(s), sub, invite and photo link, and is marked done on its own
  * as it finishes. Replaces the single "who and when" card.
  */
-export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, canAddCost = false, canSeeAmounts = true, onCostAdded }: Props) {
+export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, canAddCost = false, canSeeAmounts = true, onCostAdded, recordCrew = null, footer }: Props) {
   const [trades, setTrades] = useState<JobTradeView[]>([])
   const [canEdit, setCanEdit] = useState(false)
   const [rollEnabled, setRollEnabled] = useState(false)
@@ -253,10 +257,10 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
 
   return (
     <div id="job-trades" className="bg-white rounded-xl shadow-sm border p-4 sm:p-6 scroll-mt-20">
-      <div className="flex items-start justify-between gap-3 mb-4">
-        <h2 className="text-base sm:text-lg font-semibold text-[#2c2c2a]">Crews</h2>
+      <div className="flex items-start justify-end gap-3 empty:hidden">
+        <h2 className="sr-only">Crews</h2>
         {trades.length > 1 && (
-          <span className="shrink-0 rounded-full bg-gray-100 px-2.5 py-1 text-sm font-medium text-[#2c2c2a]">
+          <span className="mb-2 shrink-0 rounded-full bg-gray-100 px-2.5 py-1 text-sm font-medium text-[#2c2c2a]">
             {doneCount}/{trades.length} done
           </span>
         )}
@@ -268,7 +272,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
         <p className="text-sm text-red-800">{loadError}</p>
       ) : (
         <ul className="divide-y divide-gray-100">
-          {trades.length === 0 && <li className="py-3 text-sm text-[#57574f]">No crews on this job yet.</li>}
+          {trades.length === 0 && <li className="py-3 text-sm text-[#57574f]">{recordCrew ? `${recordCrew} is on this job. No crew days are set.` : 'No crews on this job yet.'}</li>}
           {trades.map((t) => {
             const done = t.status === 'completed'
             const busy = busyId === t.id
@@ -346,7 +350,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         className={`min-h-[44px] rounded-lg px-3 text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 ${
                           t.scheduled_date
                             ? 'border border-gray-300 text-[#2c2c2a] hover:bg-gray-50'
-                            : 'bg-brand-700 text-white hover:bg-brand-800'
+                            : 'border border-gray-300 text-[#2c2c2a] hover:bg-gray-50'
                         }`}
                       >
                         {t.scheduled_date ? 'Change' : 'Schedule'}
@@ -357,7 +361,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         type="button"
                         disabled={busy}
                         onClick={() => void act(t, 'complete')}
-                        className="min-h-[44px] rounded-lg bg-emerald-700 px-3 text-sm font-medium text-white hover:bg-emerald-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                        className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                       >
                         Mark done
                       </button>
@@ -454,7 +458,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
             type="button"
             disabled={!addTrade || busyId === 'add'}
             onClick={() => void submitAddTrade()}
-            className="min-h-[44px] w-full shrink-0 rounded-lg border border-brand-600 px-4 text-sm font-medium text-brand-900 hover:bg-brand-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300 sm:w-auto"
+            className="min-h-[44px] w-full shrink-0 rounded-lg border border-gray-300 px-4 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300 sm:w-auto"
           >
             + Add
           </button>
@@ -475,6 +479,8 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
           {notice.text}
         </p>
       )}
+
+      {footer}
 
       {scheduling && (
         <ScheduleJobModal

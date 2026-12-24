@@ -111,12 +111,13 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
   }
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-6">
-      <div className="flex items-center justify-between mb-4">
+    <div className="bg-white rounded-xl shadow-sm border px-4 py-2">
+      <div className="flex flex-wrap items-center gap-x-3">
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">Work Orders</h2>
+        {!loading && !loadError && workOrders.length === 0 ? <p className="text-sm text-gray-700">No work orders for this job</p> : null}
         <Link
           href={`/work-orders/new?job_id=${jobId}${projectId ? `&project_id=${projectId}` : ''}`}
-          className="min-h-[44px] flex items-center text-sm text-brand-700 hover:text-brand-900 font-medium"
+          className="ml-auto min-h-[44px] flex items-center text-sm text-brand-700 hover:text-brand-900 font-medium"
         >
           + New Work Order
         </Link>
@@ -131,9 +132,7 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
             Try again
           </button>
         </div>
-      ) : workOrders.length === 0 ? (
-        <p className="text-sm text-gray-700">No work orders for this job</p>
-      ) : (
+      ) : workOrders.length === 0 ? null : (
         <div className="space-y-3">
           {openWorkOrders.map(wo => (
             <Link
