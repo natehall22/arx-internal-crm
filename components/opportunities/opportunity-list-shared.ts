@@ -20,6 +20,9 @@ export type OpportunityListRow = {
   inspection_outcome: string | null
   inspection_notes: string | null
   inspection_date: string | null
+  /** For the search only (digits find the person); the list does not draw them. */
+  lead_phone?: string | null
+  customer_phone?: string | null
 }
 
 export const opportunityStatusColors: Record<string, string> = Object.fromEntries(

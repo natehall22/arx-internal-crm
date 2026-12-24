@@ -242,7 +242,9 @@ describe('forecast list screens', () => {
   it('the deals list says what it cannot show, how jobs map to deals, and counts "deals in this row"', () => {
     const v = read('components/pipeline/DealsView.tsx')
     expect(v).toContain('not shown (outside your deals)')
-    expect(v).toContain('Only the first 1,000 deals load')
+    // The deals are read in pages now: the screen must not claim a 1,000 limit it no longer has.
+    expect(v).not.toContain('first 1,000 deals')
+    expect(readFileSync(join(process.cwd(), 'app/api/opportunities/route.ts'), 'utf8')).toContain('paged: true')
     expect(v).toContain("'job' : 'jobs'}") // "N jobs on M deals"
     expect(v).toContain('deals in this row')
     expect(v).toContain('appointments have')
