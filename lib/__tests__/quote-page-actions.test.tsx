@@ -42,7 +42,7 @@ it('Mark as sent patches the status once and says nothing was emailed', async ()
   await waitFor(() => expect(toastOk).toHaveBeenCalledWith('Marked as sent. Nothing was emailed.'))
   const patches = calls.filter((c) => c.method === 'PATCH')
   expect(patches).toHaveLength(1)
-  expect(patches[0].body.status).toBe('sent')
+  expect(patches[0].body).toEqual({ status: 'sent' }) // the date is the server's
 })
 
 it('with online approval off, Download PDF is a button on the page, not a menu row', async () => {

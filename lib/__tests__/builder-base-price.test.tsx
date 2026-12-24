@@ -73,7 +73,7 @@ const back = () => fireEvent.click(screen.getAllByRole('button', { name: /^←?B
 const go = () => tap(/^Continue/)
 const chipNamed = (label: string) => fireEvent.click(screen.getByText(label, { selector: 'button span' }))
 const saveDraft = async (): Promise<Line[]> => {
-  tap('Save Draft')
+  tap(/^Save (proposal|quote|bid)$/)
   await waitFor(() => expect(saves).toHaveLength(1))
   return saves[0].lineItems
 }
@@ -322,6 +322,19 @@ describe('companies without the roofing-type step keep their price-book base, on
     features = { ...features, squaresPricing: false }
     view.rerender(<Builder />)
     expect(names(await walk())).toEqual(['Sod installation'])
+  })
+})
+
+describe('saving never sends', () => {
+  it('one save button that says what it does, and no status in what it saves', async () => {
+    await open({ roofingTypes: [ARCH], measurement: MEASURED })
+    go(); go(); go(); go()
+    tap(/^Review /)
+    expect(screen.queryByRole('button', { name: /Save Draft|^Create / })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save proposal' }))
+    await waitFor(() => expect(saves).toHaveLength(1))
+    expect(saves[0].proposal).not.toHaveProperty('status')
+    expect(saves[0].proposal).not.toHaveProperty('sent_at')
   })
 })
 

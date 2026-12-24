@@ -60,7 +60,7 @@ import {
 } from '@/lib/inside-sales-follow-up'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { isOrgSuperuserRoleSlug, isBarredFromSalesDocAccess } from '@/lib/permissions'
-import { resolveContractTotalSquares } from '@/lib/sold-roof-squares'
+import { quoteForContractSquares, resolveContractTotalSquares } from '@/lib/sold-roof-squares'
 import {
   mapLatestInspectionByLeadId,
   mapLatestInspectionByOpportunityId,
@@ -379,13 +379,8 @@ export default async function OpportunityView({
   }
 
   // Total Squares prefill for a new installation Order Form. Prefer the proposal the customer
-  // was actually presented — an accepted one if it exists, otherwise the latest sent one, since
-  // only ~5% of proposals ever get marked accepted and gating on that left the field blank for
-  // reps to hand-type. Falls back to the opportunity's own roof_squares.
-  const squaresSourceProposal =
-    (proposals || []).find((p) => p?.status === 'accepted') ??
-    (proposals || []).find((p) => p?.status === 'sent') ??
-    null
+  // was actually presented (quoteForContractSquares). Falls back to the opportunity's own roof_squares.
+  const squaresSourceProposal = quoteForContractSquares(proposals)
   const contractTotalSquares =
     resolveContractTotalSquares(squaresSourceProposal) || opportunity.roof_squares || undefined
 

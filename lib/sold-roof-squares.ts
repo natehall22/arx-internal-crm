@@ -117,3 +117,12 @@ export function resolveProposalWastePercent(
 ): number | null {
   return roundSquares(proposal?.sold_waste_percent) ?? inferSoldWastePercentFromLineItems(lineItems)
 }
+
+/**
+ * The quote whose squares prefill a new agreement on a deal: the accepted one, else the latest sent one, else the deal's ONLY quote
+ * (saving a quote no longer marks it sent). With several drafts nobody has said which one the customer is taking: none.
+ */
+export function quoteForContractSquares<T extends { status?: string | null }>(proposals: readonly T[] | null | undefined): T | null {
+  const list = proposals ?? []
+  return list.find((p) => p.status === 'accepted') ?? list.find((p) => p.status === 'sent') ?? (list.length === 1 && list[0].status === 'draft' ? list[0] : null)
+}

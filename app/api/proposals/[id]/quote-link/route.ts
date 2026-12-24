@@ -111,7 +111,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
 /**
  * POST { action }:
  *  - 'send' { email? }  make a fresh link (older ones stop working) and email it; the link is returned too, to copy.
- *  - 'link'             a fresh link only (to paste into a text).
+ *  - 'link'             a fresh link only (to paste into a text): the quote is not sent until someone taps "Mark as sent".
  *  - 'revoke'           stop the live link.
  *  - 'deposit' { mode: 'none'|'percent'|'fixed'|null, value? }  this quote's own deposit (null = the company's default).
  *  - 'finish'           finish an approval that stopped half way.
@@ -174,14 +174,20 @@ export async function POST(request: Request, { params }: { params: { id: string 
     const savedCredit = await saveDealSaleCredit(admin, { orgId, opportunityId: ctx.proposal.opportunity_id as string, actor: profile, next, reason: typeof credit.reason === 'string' ? credit.reason : null })
     if (!savedCredit.ok) return NextResponse.json({ error: savedCredit.error }, { status: savedCredit.status })
     const link = await createQuoteLink(admin, orgId, params.id, profile.id, ctx.settings.linkDays)
-    // Out with the customer = sent (the same stamp the builder writes; "waiting for approval" reads it).
-    if (ctx.proposal.status === 'draft') await orgDb(admin, orgId).from('proposals').update({ status: 'sent', sent_at: new Date().toISOString() }).eq('id', params.id).eq('status', 'draft')
     let emailed: { ok: boolean; error?: string } | null = null
     if (body.action === 'send') {
       const to = typeof body.email === 'string' && body.email.trim() ? body.email.trim() : ctx.proposal.customer_email ?? ''
       const word = t(await loadOrgProfile(admin, orgId), 'proposal')
       emailed = await sendQuoteLinkEmail(admin, orgId, { to, customerName: ctx.proposal.customer_name, url: link.url, title: ctx.proposal.title ?? '', expiresAt: link.expiresAt, proposalWord: word })
-      if (emailed.ok) await orgDb(admin, orgId).from('quote_links').update({ sent_to: to, sent_at: new Date().toISOString() }).eq('id', link.id)
+      if (emailed.ok) {
+        const now = new Date().toISOString()
+        await orgDb(admin, orgId).from('quote_links').update({ sent_to: to, sent_at: now }).eq('id', link.id)
+        // Really emailed = sent. A link made to text, or an email that failed, leaves the quote a draft until someone taps "Mark as sent".
+        if (ctx.proposal.status === 'draft') {
+          const { error } = await orgDb(admin, orgId).from('proposals').update({ status: 'sent', sent_at: now }).eq('id', params.id).eq('status', 'draft')
+          if (error) console.error('[quote-link] emailed, but the quote could not be marked sent', error)
+        }
+      }
     }
     return NextResponse.json({ ...(await status(admin, orgId, params.id)), url: link.url, emailed })
   }

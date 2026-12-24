@@ -230,10 +230,7 @@ export default function ProposalDetailPage() {
       const response = await fetch(`/api/proposals/${proposalId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          status: 'sent',
-          sent_at: new Date().toISOString()
-        })
+        body: JSON.stringify({ status: 'sent' })
       })
 
       if (!response.ok) {
@@ -863,7 +860,7 @@ export default function ProposalDetailPage() {
           <div id="next-step" className={`flex min-w-0 scroll-mt-4 flex-col gap-4 lg:col-start-3 lg:row-span-2 lg:row-start-1 ${accepted ? 'max-lg:order-first' : ''}`} data-testid="quote-next">
             <div data-fix={`quote:${proposal.id}`} className="flex flex-col gap-4 [&>*]:!mt-0">
               <PriceApprovalCard proposalId={proposal.id} />
-              {linkCard ? <QuoteLinkCard proposalId={proposal.id} /> : null}
+              {linkCard ? <QuoteLinkCard proposalId={proposal.id} onSent={() => void loadProposal()} onMarkSent={() => void sendProposal()} marking={sending} /> : null}
             </div>
             {contractAction || markSent ? (
               <Card className="flex flex-col gap-2 p-4">

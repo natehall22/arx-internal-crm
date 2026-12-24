@@ -4,6 +4,7 @@ import {
 } from '@/lib/proposal-line-squares'
 import {
   inferSoldRoofSquaresFromLineItems,
+  quoteForContractSquares,
   resolveContractTotalSquares,
   resolveProposalSoldRoofSquares,
 } from '@/lib/sold-roof-squares'
@@ -78,5 +79,17 @@ describe('keepLinesWhenRoofingTypeChanges', () => {
       'Seamless Gutters',
       'Roofing adder',
     ])
+  })
+})
+
+describe('quoteForContractSquares', () => {
+  const q = (id: string, status: string) => ({ id, status })
+  it('accepted, else sent, else the only quote on the deal (a draft); several drafts: none', () => {
+    expect(quoteForContractSquares([q('a', 'draft'), q('b', 'sent'), q('c', 'accepted')])?.id).toBe('c')
+    expect(quoteForContractSquares([q('a', 'draft'), q('b', 'sent')])?.id).toBe('b')
+    expect(quoteForContractSquares([q('a', 'draft')])?.id).toBe('a')
+    expect(quoteForContractSquares([q('a', 'draft'), q('b', 'draft')])).toBeNull()
+    expect(quoteForContractSquares([q('a', 'declined')])).toBeNull()
+    expect(quoteForContractSquares(null)).toBeNull()
   })
 })

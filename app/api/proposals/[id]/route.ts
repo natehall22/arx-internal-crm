@@ -265,7 +265,7 @@ export async function PATCH(
 
     // Whitelist updateable fields to prevent mass-assignment
     const ALLOWED_FIELDS = new Set([
-      'status', 'sent_at', 'accepted_at', 'declined_at', 'declined_reason',
+      'status', 'accepted_at', 'declined_at', 'declined_reason',
       'inspection_notes', 'pdf_generated_at', 'cover_image_url',
       'customer_name', 'customer_email', 'customer_phone', 'customer_address',
       // Money fields (total/subtotal/tax_rate) are NOT patchable: only the builder save (POST/PUT
@@ -305,7 +305,7 @@ export async function PATCH(
     // Get current proposal state before update
     const { data: currentProposal } = await adminClient
       .from('proposals')
-      .select('status, opportunity_id, customer_name, customer_email, customer_phone, customer_address, total, created_by')
+      .select('status, sent_at, opportunity_id, customer_name, customer_email, customer_phone, customer_address, total, created_by')
       .eq('id', params.id)
       .eq('org_id', profile.org_id)
       .single()
@@ -315,9 +315,11 @@ export async function PATCH(
     }
     const proposalSnapshot = currentProposal
     // Price lock: marking a quote sent (the stamp the follow-up queues read) is refused while it needs an owner's OK.
-    if (currentProposal.status !== 'sent' && (body.status === 'sent' || (body.status === undefined && body.sent_at != null))) {
+    if (currentProposal.status !== 'sent' && body.status === 'sent') {
       const priceHold = await quotePriceBlock(adminClient, profile.org_id, params.id)
       if (priceHold) return NextResponse.json({ error: priceHold.error, code: priceHold.status === 503 ? 'price_check_unknown' : 'price_approval_needed' }, { status: priceHold.status })
+      // The server's own stamp, once: a quote that was ever sent keeps its first date.
+      if (!currentProposal.sent_at) body.sent_at = new Date().toISOString()
     }
 
     // Update proposal

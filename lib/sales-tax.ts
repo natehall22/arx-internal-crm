@@ -209,9 +209,9 @@ export function billsTax(settings: { enabled: boolean } | null | undefined, taxa
   return taxable === true && settings?.enabled !== false
 }
 
-/** Has the customer possibly been shown this quote's total? (their `/q` link, or marked sent) */
-export function quoteWasSent(p: { status?: unknown; sent_at?: unknown } | null | undefined): boolean {
-  return !!p && (!!p.sent_at || p.status === 'sent' || p.status === 'viewed')
+/** Has the customer possibly been shown this quote's total? (emailed or marked sent, or they opened a link that was only texted: `viewed_at`) */
+export function quoteWasSent(p: { status?: unknown; sent_at?: unknown; viewed_at?: unknown } | null | undefined): boolean {
+  return !!p && (!!p.sent_at || !!p.viewed_at || p.status === 'sent' || p.status === 'viewed')
 }
 
 /**

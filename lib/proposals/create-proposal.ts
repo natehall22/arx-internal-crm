@@ -51,28 +51,13 @@ export function withoutLockFields<T extends Record<string, unknown>>(lines: read
 
 /**
  * After the proposal and its lines are saved with the lock on: decide the approval state from the STORED rows and log the changes. The
- * browser's own numbers play no part. A quote that was asked to go out ("sent") is marked sent here, only now, only when the gate is clear
- * (nothing is written and then taken back); a check that could not finish leaves it unsent and says so.
+ * browser's own numbers play no part. A save never sends: the gate itself is read where a quote goes out (`quotePriceBlock`).
  */
-export async function settleAndGate(admin: SupabaseClient, orgId: string, proposalId: string, actor: Actor, free: boolean, band: number, send: { wanted: boolean; sentAtBefore: string | null } | null) {
+export async function settleAndGate(admin: SupabaseClient, orgId: string, proposalId: string, actor: Actor, free: boolean, band: number) {
   const r = await settlePriceState(admin, orgId, proposalId, actor, free)
   if (r.error || !r.assessment) return { failed: true as const, error: r.error ?? 'failed' }
-  let notSent = false
-  let sentNow: { status: string; sent_at: string } | null = null
-  if (send?.wanted) {
-    if (r.blocked) notSent = true
-    else {
-      // Only the first time: a quote that was ever sent keeps its original date.
-      const patch = { status: 'sent', sent_at: send.sentAtBefore ?? new Date().toISOString() }
-      const { data, error } = await admin.from('proposals').update(patch).eq('id', proposalId).eq('org_id', orgId).select('id')
-      if (error || (data ?? []).length === 0) return { failed: true as const, error: error?.message ?? 'not updated' }
-      sentNow = patch
-    }
-  }
-  return { failed: false as const, sentNow, summary: { state: r.state, belowPercent: r.assessment.belowPercent, bandPercent: band, listTotalCents: r.assessment.listTotalCents, quotedNetCents: r.assessment.quotedNetCents, ...(notSent ? { notSent: true } : {}) } }
+  return { failed: false as const, summary: { state: r.state, belowPercent: r.assessment.belowPercent, bandPercent: band, listTotalCents: r.assessment.listTotalCents, quotedNetCents: r.assessment.quotedNetCents } }
 }
-
-export const PRICE_CHECK_FAILED = 'Your changes were saved, but the price check could not finish, so the quote was not sent. Try again in a moment.'
 
 const SOLD_SQUARE_FIELDS = [
   'measured_squares',
@@ -419,7 +404,7 @@ export async function createProposal(
       return { ok: false, status: 400, error: `Failed to save proposal line items: ${lineItemsError.message}` }
     }
   }
-  const gate = lock.on ? await settleAndGate(adminClient, orgId, newProposal.id, actor, lock.free, lock.settings.repBandPercent, null) : null
+  const gate = lock.on ? await settleAndGate(adminClient, orgId, newProposal.id, actor, lock.free, lock.settings.repBandPercent) : null
   if (gate?.failed) console.error('[builder] price check after create failed', gate.error) // the quote is a draft: nothing went out, and the send gate recomputes on its own
   return { ok: true, proposal: newProposal, ...(planned.plan.priceAdjusted ? { priceNote: PRICE_NOTE } : {}), ...(gate && !gate.failed ? { priceApproval: gate.summary } : {}) }
 }

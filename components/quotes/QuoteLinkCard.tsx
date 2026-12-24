@@ -34,7 +34,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month
  * Staff side of quote approval, on the proposal page (switch `quoteApproval`): send the customer's link, copy it, stop it,
  * set this quote's own deposit, and see the approval. Route /api/proposals/[id]/quote-link; rules lib/quotes/*.
  */
-export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
+export default function QuoteLinkCard({ proposalId, onSent, onMarkSent, marking = false }: { proposalId: string; /** The quote was emailed: the page reloads its status. */ onSent?: () => void; /** The page's own "Mark as sent". */ onMarkSent?: () => void; marking?: boolean }) {
   const [s, setS] = useState<Status | null>(null)
   const [busy, setBusy] = useState(false)
   const [email, setEmail] = useState('')
@@ -85,12 +85,14 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
     }
     setBusy(true)
     const res = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
-    const d = res ? ((await res.json().catch(() => ({}))) as Status & { url?: string; emailed?: boolean; error?: string }) : null
+    const d = res ? ((await res.json().catch(() => ({}))) as Status & { url?: string; emailed?: { ok: boolean } | null; error?: string }) : null
     setBusy(false)
     if (!res?.ok || !d) return toast.error(d?.error || 'Something went wrong')
     if (d.url) setUrl(d.url)
     apply(d)
-    if (ok) toast.success(body.action === 'send' && d.emailed === false ? 'Link made, but the email did not send. Copy the link instead.' : ok)
+    if (body.action === 'send' && !d.emailed?.ok) return toast.error('Link made, but the email did not send. Copy the link and text it instead.')
+    if (ok) toast.success(ok)
+    if (body.action === 'send') onSent?.()
   }
 
   async function copy() {
@@ -192,12 +194,18 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
             </label>
             <div className="flex flex-wrap gap-3">
               <Button className="min-h-tap" loading={busy} disabled={s.problems.length > 0 || !email.trim()} onClick={() => void act({ action: 'send', email: email.trim() }, 'Quote sent')}>Email quote link</Button>
-              <Button className="min-h-tap" variant="secondary" loading={busy} disabled={s.problems.length > 0} onClick={() => void act({ action: 'link' }, 'Link ready')}>Get link to text</Button>
+              <Button className="min-h-tap" variant="secondary" loading={busy} disabled={s.problems.length > 0} onClick={() => void act({ action: 'link' }, 'Link ready. Not sent yet.')}>Get link to text</Button>
             </div>
             {url ? (
               <div className="flex flex-col gap-2">
                 <input readOnly value={url} aria-label="Quote link" onFocus={(e) => e.currentTarget.select()} className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink" />
                 <Button className="min-h-tap self-start" variant="secondary" onClick={() => void copy()}>Copy link</Button>
+              </div>
+            ) : null}
+            {s.status === 'draft' && s.link?.active && onMarkSent ? (
+              <div className="flex flex-col gap-2 rounded-ui border border-surface-line p-3" data-testid="link-not-sent">
+                <p>Copying the link sends nothing. After you text it, tap Mark as sent.</p>
+                <Button className="min-h-tap self-start" loading={marking} onClick={onMarkSent}>Mark as sent</Button>
               </div>
             ) : null}
             {s.link ? (

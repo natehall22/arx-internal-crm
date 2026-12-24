@@ -169,7 +169,7 @@ describe('Scratch pad (builder source rules)', () => {
     expect(afterGuard.indexOf('savingRef.current = true')).toBeLessThan(afterGuard.search(/\bawait\b/))
   })
   it('Save as quote saves the SAME lines and totals onto the Fast start deal (no re-pricing in between)', () => {
-    expect(page).toMatch(/onDone=\{\(r\) => \{ setScratchSheetOpen\(false\); void saveProposal\(true, r\) \}\}/)
+    expect(page).toMatch(/onDone=\{\(r\) => \{ setScratchSheetOpen\(false\); void saveProposal\(r\) \}\}/)
     expect(page).toMatch(/opportunity_id: attach\?\.opportunityId \|\| effectiveOpportunityId \|\| null/)
   })
   it('the builder remounts on every URL change, so Just price it never inherits an earlier quote', () => {
@@ -246,7 +246,6 @@ describe('Builder save guards and the New quote header', () => {
     expect(put).toMatch(/updateError\.code === 'PGRST116'/)
     expect(put).toMatch(/Failed to clear line items: \$\{delErr\.message\}`, proposal: updated \}/)
     expect(put).toMatch(/Failed to save proposal line items: \$\{lineItemsError\.message\}`, proposal: updated \}/)
-    expect(put).toMatch(/code: 'price_check_failed', proposal: updated \}/)
     expect(page).toMatch(/if \(typeof data\?\.proposal\?\.updated_at === 'string'\) setLoadedUpdatedAt\(data\.proposal\.updated_at\)/)
   })
   it('header: placeholder only while loading, dropped once Fast start is not enabled', () => {

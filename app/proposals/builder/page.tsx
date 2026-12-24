@@ -396,8 +396,6 @@ function ProposalBuilder() {
   }, [lineItems, itemsById, chargeEdits])
   const [editingProposalId, setEditingProposalId] = useState<string | null>(null)
   const [resolvedOpportunityId, setResolvedOpportunityId] = useState<string | null>(null)
-  /** When editing, preserve sent/viewed so Save does not downgrade status */
-  const [initialProposalStatus, setInitialProposalStatus] = useState<string | null>(null)
   /** The quote's updated_at when this page loaded it; sent with every save so a changed quote is refused, not overwritten. */
   const [loadedUpdatedAt, setLoadedUpdatedAt] = useState<string | null>(null)
   const [financingProgramsList, setFinancingProgramsList] = useState<FinancingProgramOption[]>([])
@@ -548,7 +546,6 @@ function ProposalBuilder() {
         const p = data.existingProposal.proposal as Record<string, unknown>
         setEditingProposalId(String(p.id))
         setChargeEdits(Object.fromEntries(Object.entries(overridesOf(readFrozenSmallOrderRules(p.small_order_rules))).map(([id, o]) => [id, { price: o.price, reason: o.reason ?? '' }])))
-        setInitialProposalStatus(typeof p.status === 'string' ? p.status : null)
         setLoadedUpdatedAt(typeof p.updated_at === 'string' ? p.updated_at : null)
         if (data.opportunityIdFromProposal) {
           setResolvedOpportunityId(String(data.opportunityIdFromProposal))
@@ -619,7 +616,6 @@ function ProposalBuilder() {
         setStep(4)
       } else {
         setEditingProposalId(null)
-        setInitialProposalStatus(null)
         setResolvedOpportunityId(null)
         setSavedProposalWastePercent(null)
         setSavedProposalSquares(null)
@@ -1197,7 +1193,7 @@ function ProposalBuilder() {
     }
   }
 
-  const saveProposal = async (asDraft: boolean = true, attach?: FastStartDone) => {
+  const saveProposal = async (attach?: FastStartDone) => {
     // Scratch pad: nothing is written until the customer is set through Fast start; its sheet calls back here with the deal.
     if (scratch && !attach && !resolvedOpportunityId) { setScratchSheetOpen(true); return }
     // Line prices follow the item row's list: a customer priced from another list (a builder) never gets the scratch list's prices.
@@ -1242,16 +1238,6 @@ function ProposalBuilder() {
     try {
       const totals = calculateTotals()
 
-      const statusForSave =
-        editingProposalId &&
-        asDraft &&
-        initialProposalStatus &&
-        ['sent', 'viewed'].includes(initialProposalStatus)
-          ? initialProposalStatus
-          : asDraft
-            ? 'draft'
-            : 'sent'
-
       const proposalData = {
         opportunity_id: attach?.opportunityId || effectiveOpportunityId || null,
         customer_name: who.customer_name,
@@ -1259,7 +1245,6 @@ function ProposalBuilder() {
         customer_phone: who.customer_phone,
         customer_address: who.customer_address,
         title: form.title,
-        status: statusForSave,
         subtotal: totals.subtotal,
         discount_amount: totals.discountAmount,
         discount_percent: form.discount_percent,
@@ -1595,7 +1580,7 @@ function ProposalBuilder() {
             : step === 5
               ? scratch
                 ? {
-                    buttons: <>{backTo(simple ? 1 : 4)}<button type="button" onClick={() => void saveProposal(true)} disabled={saving || recurringNeedsPrice} data-testid="scratch-save" className={goldBtn}>{saving ? 'Saving...' : `Save as ${pwLower}`}</button></>,
+                    buttons: <>{backTo(simple ? 1 : 4)}<button type="button" onClick={() => void saveProposal()} disabled={saving || recurringNeedsPrice} data-testid="scratch-save" className={goldBtn}>{saving ? 'Saving...' : `Save as ${pwLower}`}</button></>,
                   }
                 : {
                     hint: recurringNeedsPrice ? 'Enter a price on each recurring service to continue.' : undefined,
@@ -1607,8 +1592,8 @@ function ProposalBuilder() {
                   buttons: (
                     <>
                       {backTo(5)}
-                      <button type="button" onClick={() => saveProposal(true)} disabled={saving} className={quietBtn}>{saving ? 'Saving...' : 'Save Draft'}</button>
-                      <button type="button" onClick={() => saveProposal(false)} disabled={saving} className={goldBtn}>{saving ? 'Saving...' : `Create ${pw}`}</button>
+                      {/* Saving never sends: the quote page it opens has the link to email and Mark as sent. */}
+                      <button type="button" onClick={() => void saveProposal()} disabled={saving} className={goldBtn}>{saving ? 'Saving...' : `Save ${pwLower}`}</button>
                     </>
                   ),
                 }
@@ -3532,7 +3517,7 @@ function ProposalBuilder() {
           title={`Save as ${pwLower}`}
           actionLabel={`Save ${pwLower}`}
           onClose={() => setScratchSheetOpen(false)}
-          onDone={(r) => { setScratchSheetOpen(false); void saveProposal(true, r) }}
+          onDone={(r) => { setScratchSheetOpen(false); void saveProposal(r) }}
         />
       )}
       {!marginBarOn && (
