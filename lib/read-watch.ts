@@ -18,7 +18,7 @@ export async function trackFailedReads<T>(run: () => Promise<T>): Promise<{ valu
 }
 
 /** Answers that are not failures: no row on a single(), and the two "not migrated yet" cases their readers already handle. */
-const expected = (e: { code?: string; message?: string }) => e.code === 'PGRST116' || e.code === '42P01' || (e.code === '42703' && !!e.message?.includes('plan_entitlements'))
+const expected = (e: { code?: string; message?: string }) => e.code === 'PGRST116' || e.code === '42P01' || (e.code === '42703' && !!/entitlements/.test(e.message ?? ''))
 
 export type ReadWatch = { client: SupabaseClient; failed: () => boolean }
 
