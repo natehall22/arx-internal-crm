@@ -615,6 +615,8 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 
 /* Color coding: a warning pill carries a mark, so amber never passes for Sold's gold (lib/color-code.ts). */
 .cc-warn::before { content: ''; display: inline-block; flex: none; width: 1em; height: 1em; margin-right: 0.3em; vertical-align: -0.125em; background-color: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; }
+/* Ordering materials is a step, not a problem: the job page shows its plain dot. */
+.plain-dot.cc-warn.cc-warn::before { -webkit-mask: none !important; mask: none !important; width: 6px !important; height: 6px !important; border-radius: 9999px !important; margin-right: 0; vertical-align: middle; }
 /* In a kit pill the mark takes the dot's place (components/ui/badge.tsx): square it off. */
 .cc-warn.cc-warn::before { width: 0.95em; height: 0.95em; margin-right: 0; border-radius: 0; }
 
@@ -658,4 +660,36 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
   background: #ffffff;
   color: #2c2c2a;
   font-weight: 700;
+}
+
+/* Job page section cards: every block is one row of its card, 1px apart, 56px or more, with no card chrome of its own.
+   !important: a company look styles white cards with long selectors, and a row is not a card. */
+.job-rows > [data-job-tab],
+.job-rows > [data-job-tab].job-group > * { @apply border-t border-surface-line; border-width: 1px 0 0 !important; border-radius: 0 !important; box-shadow: none !important; margin: 0; padding: 12px 16px; min-height: 56px; }
+.job-rows > [data-job-tab]:not(.job-group) > :is(div, section, details),
+.job-rows > [data-job-tab].job-group > * > :is(div, section, details).bg-white { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent !important; margin: 0; padding: 0; }
+.job-rows > [data-job-tab].job-group { padding: 0; min-height: 0; border: 0 !important; }
+.job-rows > [data-job-tab]:empty,
+.job-rows > [data-job-tab].job-group > :empty { display: none; }
+.job-rows h2, .job-rows h3 { font-size: 16px; line-height: 1.4; font-weight: 600; }
+.job-rows .text-xs, .job-rows [class*="text-[10px]"], .job-rows [class*="text-[11px]"], .job-rows [class*="text-[12px]"], .job-rows [class*="text-[13px]"] { font-size: 14px; line-height: 1.45; }
+/* A "Fix it" ring inside a section card sits inside its own row: the card clips anything drawn outside, and the row rules above strip shadows. */
+.job-rows [data-fix-on] { box-shadow: inset 0 0 0 3px var(--theme-accent, #b8860b) !important; border-radius: 12px !important; padding: 8px 12px !important; }
+.job-rows [data-fix-on='fixed'] { box-shadow: inset 0 0 0 3px #15803d !important; }
+/* The claim inside its folded line is part of the row, not a card in it. */
+.job-rows #claim-card { border: 0 !important; box-shadow: none !important; background: transparent !important; padding: 0 !important; margin-top: 0; }
+.job-rows .uppercase { text-transform: none; letter-spacing: normal; }
+
+/* Job page "…" menus: plain left-aligned 44px rows, whatever button or link sits inside. */
+.job-menu, .job-menu div { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+.job-menu :is(a, button) { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; text-align: left; font-size: 16px; font-weight: 500; }
+.job-menu :is(a, button):not(.text-danger):not(:disabled) { color: inherit; }
+.job-menu :is(a, button):not(:disabled):hover { background: rgba(0, 0, 0, 0.05); }
+.job-menu .sr-only { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: nowrap; }
+@media (max-width: 639px) {
+  .job-menu-sm, .job-menu-sm div { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+  .job-menu-sm :is(a, button) { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; text-align: left; font-size: 16px; font-weight: 500; }
+  .job-menu-sm :is(a, button):not(.text-danger):not(:disabled) { color: inherit; }
+  .job-menu-sm :is(a, button):not(:disabled):hover { background: rgba(0, 0, 0, 0.05); }
+  .job-menu-sm .sr-only { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: nowrap; }
 }

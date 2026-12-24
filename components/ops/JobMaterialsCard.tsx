@@ -44,7 +44,6 @@ interface JobMaterialsCardProps {
   /** Called after this card adds, edits or deletes a cost. */
   onLedgerMutated?: () => void
   onAttachReceiptInvoice?: () => void
-  registerOpenAddJobCost?: (openForm: (() => void) | null) => void
   /** From financed sale — lender dealer fee (read-only COGS line). */
   dealerFeeAmount?: number | null
 }
@@ -68,7 +67,6 @@ export default function JobMaterialsCard({
   ledgerVersion = 0,
   onLedgerMutated,
   onAttachReceiptInvoice,
-  registerOpenAddJobCost,
   dealerFeeAmount,
 }: JobMaterialsCardProps) {
   const [lines, setLines] = useState<CostLine[]>([])
@@ -101,14 +99,6 @@ export default function JobMaterialsCard({
     loadLines()
   }, [loadLines, ledgerVersion])
 
-  useEffect(() => {
-    if (!registerOpenAddJobCost) return
-    registerOpenAddJobCost(() => setSheet({ line: null }))
-    return () => {
-      registerOpenAddJobCost(null)
-    }
-  }, [registerOpenAddJobCost])
-
   const afterMutation = () => {
     loadLines()
     onLedgerMutated?.()
@@ -134,22 +124,22 @@ export default function JobMaterialsCard({
     new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount)
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-6">
-      <div className="flex items-center justify-between mb-4">
+    <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">{title}</h2>
         <div className="flex items-center gap-2">
-          {onAttachReceiptInvoice && (
+          {onAttachReceiptInvoice && lines.length > 0 && (
             <button
               type="button"
               onClick={onAttachReceiptInvoice}
-              className="min-h-[44px] text-sm px-3 py-2 border border-brand-700 text-brand-800 rounded-lg hover:bg-brand-50"
+              className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50"
             >
               Attach Receipt / Invoice
             </button>
           )}
           <button
             onClick={() => setSheet({ line: null })}
-            className="min-h-[44px] text-sm px-3 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
+            className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50"
           >
             + Add a cost
           </button>
@@ -157,18 +147,20 @@ export default function JobMaterialsCard({
       </div>
 
       {/* Total — the same ledger the Financials card and every report read. */}
-      <div className="p-3 bg-amber-50 rounded-lg mb-4">
-        <div className="text-xs text-gray-700 mb-1">Total job costs</div>
-        <div className="text-lg font-semibold text-gray-900">
+      {(loading || !summary || summary.lineCount > 0) && (
+      <div className="mb-2 flex flex-wrap items-baseline gap-x-2">
+        <div className="text-sm text-gray-900">Total job costs</div>
+        <div className="text-base font-semibold text-gray-900">
           {loading ? '...' : summary ? formatCurrency(summary.total) : '—'}
         </div>
         {!loading && summary && summary.lineCount > 0 && (
-          <div className="mt-1 text-xs text-gray-800">
+          <div className="w-full text-sm text-gray-800">
             Materials {formatCurrency(summary.materials)} · Labor {formatCurrency(summary.labor)}
             {summary.other !== 0 ? ` · Other ${formatCurrency(summary.other)}` : ''}
           </div>
         )}
       </div>
+      )}
 
       {/* "Materials ordered" is recorded on the Job documents banner (where the order is sent),
           not with a delivery picker here — see lib/job-status-events.ts. */}
@@ -178,7 +170,7 @@ export default function JobMaterialsCard({
           <div className="flex items-center justify-between gap-2">
             <div>
               <p className="text-sm font-medium text-gray-900">Lender / dealer fee</p>
-              <p className="text-xs text-gray-700">Financing program cost from the sold proposal (not editable).</p>
+              <p className="text-sm text-gray-900">Financing program cost from the sold proposal (not editable).</p>
             </div>
             <span className="text-lg font-semibold text-amber-900 tabular-nums">{formatCurrency(dealerFeeAmount)}</span>
           </div>
@@ -202,9 +194,9 @@ export default function JobMaterialsCard({
       )}
 
       {loading ? (
-        <div className="text-center py-4 text-gray-700">Loading...</div>
+        <div className="text-center py-4 text-gray-900">Loading...</div>
       ) : lines.length === 0 ? (
-        <div className="text-center py-4 text-gray-700 text-sm">No costs added yet</div>
+        <p className="text-gray-900 text-sm">No costs added yet</p>
       ) : (
         <div className="space-y-2">
           {lines.map((line) => {
@@ -212,7 +204,7 @@ export default function JobMaterialsCard({
             const isCredit = amount != null && amount < 0
             const amountText = amount == null ? '—' : formatCurrency(amount)
             const pillText = isCredit ? 'Return' : JOB_COST_TYPE_LABELS[normalizeJobCostType(line.cost_type, 'other')]
-            const pillClass = `px-2 py-1 text-xs font-medium rounded-full whitespace-nowrap ${
+            const pillClass = `px-2 py-1 text-sm font-medium rounded-full whitespace-nowrap ${
               isCredit ? 'bg-red-100 text-red-800' : typePill[line.cost_type] || 'bg-gray-200 text-gray-900'
             }`
             return (
@@ -229,11 +221,11 @@ export default function JobMaterialsCard({
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                     {line.vendors?.name && (
-                      <span className="text-xs text-gray-700 break-words">{line.vendors.name}</span>
+                      <span className="text-sm text-gray-900 break-words">{line.vendors.name}</span>
                     )}
                     <span className={`sm:hidden ${pillClass}`}>{pillText}</span>
                   </div>
-                  {!line.approved && <div className="mt-1 text-xs text-gray-700">Waiting for admin review</div>}
+                  {!line.approved && <div className="mt-1 text-sm text-gray-700">Waiting for admin review</div>}
                 </div>
                 <div className="flex items-center gap-2 sm:flex-shrink-0">
                   <span

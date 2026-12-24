@@ -34,6 +34,23 @@ test('the spot is highlighted, stays while broken, and clears once fixed', async
   await expect(spot).not.toHaveAttribute('data-fix-on', /.*/, { timeout: 10_000 })
 })
 
+test('a slow fix check: the page is already at the spot, and rings only once the answer is in', async ({ page }) => {
+  await mock(page, { fixed: false })
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => { answer = resolve })
+  await page.route('**/api/needs-you/fix**', async (route) => {
+    await held
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ open: ['permit_pending'], checked: ['permit_pending'] }) })
+  })
+  await page.goto('/dev-harness/job-page?fix=permit_pending')
+  const spot = page.locator('[data-fix~="permit_pending"]')
+  await expect(spot).toBeInViewport()
+  await expect(page.locator('[data-fix-on]')).toHaveCount(0)
+  answer()
+  await expect(spot).toHaveAttribute('data-fix-on', 'open')
+  await expect(spot).toBeFocused()
+})
+
 test('already fixed by someone else: says so, no highlight', async ({ page }) => {
   await mock(page, { fixed: true })
   await page.goto('/dev-harness/job-page?fix=permit_pending')

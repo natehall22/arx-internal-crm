@@ -77,10 +77,11 @@ describe('Billing (hourly) card placement', () => {
   })
   it('renders inside the Money tab, hidden on the other tabs, before Payments', () => {
     const at = client.indexOf('id="billing-setup-section"')
+    expect(client).toContain('MONEY TAB')
     expect(at).toBeGreaterThan(client.indexOf('MONEY TAB'))
     expect(at).toBeLessThan(client.indexOf('id="payments-section"'))
     expect(client.slice(at - 80, at + 120)).toContain("className={onTab('money')}")
-    // the overview slot renders only detailsSlot
-    expect(client).toContain('{detailsSlot ? <div className="mb-4 sm:mb-6">{detailsSlot}</div> : null}')
+    // the overview slot renders only detailsSlot (once, beside the sections)
+    expect(client.match(/\{detailsSlot\}/g)).toHaveLength(1)
   })
 })

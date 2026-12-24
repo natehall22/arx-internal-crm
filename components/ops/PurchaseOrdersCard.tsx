@@ -298,11 +298,12 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
   const draftTotal = draft ? poTotalCents(draft.lines.map((l) => ({ quantity: Number(l.quantity) || 0, unitCostCents: Math.round((Number(l.unitCost.replace(/[$,]/g, '')) || 0) * 100) }))) : 0
 
   return (
-    <section aria-label="Purchase orders" className="mt-4 rounded-lg border border-[#d3d1c7] bg-white p-4 text-[#2c2c2a]">
+    <section aria-label="Purchase orders" className="mt-3 rounded-xl border border-[#d3d1c7] bg-white px-4 py-3 text-[#2c2c2a]">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="m-0 text-lg font-bold">Purchase orders</h3>
+        <h3 className="m-0 text-base font-semibold sm:text-lg max-sm:flex-1">Purchase orders</h3>
+        {general.length === 0 && materials.length === 0 && <p className="m-0 min-w-0 flex-1 basis-40 text-sm max-sm:order-last max-sm:flex-none max-sm:basis-full">No purchase orders on this {jobId ? 'job' : 'visit'} yet.</p>}
         {data.canEdit && !data.target.cancelled && (
-          <button type="button" className={primary} onClick={() => startNew()}>+ Purchase order</button>
+          <button type="button" className={btn} onClick={() => startNew()}>+ Purchase order</button>
         )}
       </div>
       {data.canEdit && !data.target.cancelled && (data.suggestedLines?.length ?? 0) > 0 && general.length === 0 && (
@@ -313,9 +314,8 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
         </div>
       )}
       {message && <p role="status" className="mb-0 mt-3 rounded-lg border border-[#d3d1c7] bg-[#f7f6f2] p-3 text-sm">{message}</p>}
-      {general.length === 0 && materials.length === 0 && <p className="mb-0 mt-3 text-sm">No purchase orders on this {jobId ? 'job' : 'visit'} yet.</p>}
 
-      <ul className="m-0 mt-3 list-none space-y-3 p-0">
+      <ul className="m-0 mt-3 list-none space-y-3 p-0 empty:hidden">
         {general.map((po) => {
           const money = data.showMoney
           return (

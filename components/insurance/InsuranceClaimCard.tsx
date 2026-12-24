@@ -10,7 +10,7 @@ import { CLAIM_INVOICE_INFO, CLAIM_INVOICE_KINDS, MORTGAGE_CHECK_LABELS, MORTGAG
 
 const field = 'min-h-[44px] rounded-lg border border-gray-300 px-3 text-base text-gray-900 bg-white'
 const btn = 'min-h-[44px] rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300'
-const btnPrimary = 'min-h-[44px] rounded-lg bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'
+const btnPrimary = 'min-h-[44px] rounded-lg border border-gray-400 bg-white px-4 text-sm font-semibold text-gray-900 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink'
 
 const usd = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 const dollars = (cents: number | null | undefined) => (cents == null ? '' : (cents / 100).toFixed(2))
@@ -29,7 +29,7 @@ type MoneyView = NonNullable<ClaimView['money']>
  * follows the stages (carrier vs homeowner, one tap to make the stage invoice), the mortgage-company check, the adjuster
  * meeting and the depreciation package. Reads/writes /api/ops/jobs/[id]/claim*.
  */
-export default function InsuranceClaimCard({ jobId, stage, canEdit }: { jobId: string; stage: string | null; canEdit: boolean }) {
+export default function InsuranceClaimCard({ jobId, stage, canEdit, onNextStep }: { jobId: string; stage: string | null; canEdit: boolean; /** The job page's folded line names the next step. */ onNextStep?: (step: string | null) => void }) {
   const [claim, setClaim] = useState<ClaimView | null>(null)
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
@@ -45,12 +45,13 @@ export default function InsuranceClaimCard({ jobId, stage, canEdit }: { jobId: s
 
   const apply = useCallback((c: ClaimView) => {
     setClaim(c)
+    onNextStep?.(c.settings?.nextSteps ? (c.next?.step ?? null) : null)
     setStep(c.manualStep?.step ?? '')
     setDue(c.manualStep?.dueOn ?? '')
     setDed(dollars(c.money?.deductibleCents))
     setSupReq(dollars(c.money?.supplementRequestedCents))
     setMortCo(c.mortgage?.company ?? '')
-  }, [])
+  }, [onNextStep])
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/ops/jobs/${jobId}/claim`, { cache: 'no-store' }).catch(() => null)
