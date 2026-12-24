@@ -204,7 +204,7 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
               <p>
                 {s.link.revoked ? 'Link stopped' : s.link.active ? `Works until ${day(s.link.expiresAt)}` : 'Link expired'}
-                {s.link.firstOpenedAt ? ` · Opened ${day(s.link.lastOpenedAt ?? s.link.firstOpenedAt)}` : ' · Not opened yet'}
+                {s.link.firstOpenedAt ? ` · Opened ${day(s.link.lastOpenedAt ?? s.link.firstOpenedAt)}` : <> · <span className="whitespace-nowrap">Not opened yet</span></>}
                 {/* Only when it went somewhere other than what the Send to box holds. */}
                 {s.link.sentTo && s.link.sentTo !== email.trim() ? <span className="block break-all">Sent to {s.link.sentTo}</span> : null}
               </p>

@@ -119,8 +119,8 @@ export default function ProposalDetailPage() {
   const showVisibilityToggle = roofingOr(orgProfile, true, false)
   /** Admin line table under 400px: header and rows share these columns. */
   const narrowRow = showVisibilityToggle
-    ? 'max-[399px]:grid max-[399px]:grid-cols-[minmax(0,1fr)_5.5rem_2.75rem] max-[399px]:items-center max-[399px]:gap-x-1 max-[399px]:p-2'
-    : 'max-[399px]:grid max-[399px]:grid-cols-[minmax(0,1fr)_5.5rem] max-[399px]:items-center max-[399px]:gap-x-1 max-[399px]:p-2'
+    ? 'max-[399px]:grid max-[399px]:grid-cols-[minmax(0,1fr)_5rem_2.75rem] max-[399px]:items-center max-[399px]:gap-x-1 max-[399px]:px-1.5 max-[399px]:py-2'
+    : 'max-[399px]:grid max-[399px]:grid-cols-[minmax(0,1fr)_5rem] max-[399px]:items-center max-[399px]:gap-x-1 max-[399px]:px-1.5 max-[399px]:py-2'
   /** "30.8 squares", "1 square": the unit agrees with the number. */
   const quantityText = (item: { quantity: number; unit: string }) =>
     `${formatQty(item.quantity)} ${!item.unit || item.unit === 'percent' ? item.unit ?? '' : item.quantity === 1 ? perUnitLabel(item.unit) : unitLabel(item.unit)}`
@@ -1000,7 +1000,7 @@ export default function ProposalDetailPage() {
                           <td className="px-2 py-3 sm:px-4 max-[399px]:contents">
                             <p className="font-medium text-gray-900 max-[399px]:col-span-full">{item.name}</p>
                             <p className="text-sm text-gray-700 max-[399px]:hidden">{item.category}</p>
-                            <p className="text-sm text-gray-700 sm:hidden">{quantityText(item)} × {formatUnitPrice(item.unit_price)}</p>
+                            <p className="whitespace-nowrap text-sm text-gray-700 sm:hidden">{quantityText(item)} × {formatUnitPrice(item.unit_price)}</p>
                           </td>
                           <td className="hidden whitespace-nowrap px-4 py-3 text-right text-gray-900 sm:table-cell">{quantityText(item)}</td>
                           <td className="hidden px-4 py-3 text-right text-gray-900 sm:table-cell">{formatUnitPrice(item.unit_price)}</td>

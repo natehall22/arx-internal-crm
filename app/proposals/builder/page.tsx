@@ -2226,7 +2226,7 @@ function ProposalBuilder() {
                             </div>
                             <p className="shrink-0 font-bold tabular-nums text-ink">{formatMoney(item.line_total || 0)}</p>
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <input
                               type="number"
                               value={quantityDrafts[item.id] ?? formatQty(item.quantity)}
@@ -2244,6 +2244,8 @@ function ProposalBuilder() {
                               step="0.1"
                             />
                             <span className="min-w-0 text-sm text-gray-700">{getUnitLabel(item.unit)} × {formatUnitPrice(item.unit_price)}</span>
+                            {/* Phones: a line of its own under the quantity; from 640px on the quantity row. */}
+                            {lineSwitches(item, 'max-sm:order-last max-sm:basis-full sm:ml-3')}
                             <span className="ml-auto">
                             <button
                               onClick={() => removeLineItem(item.id)}
@@ -2256,7 +2258,6 @@ function ProposalBuilder() {
                             </button>
                             </span>
                           </div>
-                          {lineSwitches(item)}
                             {stale && (
                               <div className="mt-2 p-3 bg-amber-50 border border-amber-300 rounded-lg" data-testid="stale-squares-warning">
                                 <p className="text-sm text-gray-900">
@@ -2676,7 +2677,7 @@ function ProposalBuilder() {
                         <div className="flex items-center gap-2">
                           <p className="text-sm text-gray-700 first-letter:uppercase">{simple ? priceListCategoryLabel(adder.adder_category || adder.category) : (adder.adder_category || adder.category)}</p>
                           {needsQuantityInput(adder.unit) && !isPercent && (
-                            <span className="px-2 py-0.5 bg-amber-100 text-amber-700 text-sm font-medium rounded-full">
+                            <span className="whitespace-nowrap px-2 py-0.5 bg-amber-100 text-amber-700 text-sm font-medium rounded-full">
                               Qty required
                             </span>
                           )}
