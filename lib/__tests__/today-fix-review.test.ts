@@ -100,7 +100,7 @@ describe('who is shown what', () => {
   const list = (queues: Queue[], caps = { edit: true, billing: true }) => buildNeedsYouList({ queues, health: null, strip: [], caps })
   it('office staff without billing keep their overdue job invoices and jobs waiting on payment, as plain rows', () => {
     const queues: Queue[] = [
-      { id: 'awaiting-payment', title: 'Waiting on payment', count: 1, empty: '', href: undefined, items: [{ id: 'j1', title: 'Pat', detail: '', href: '/ops/jobs/j1', ref: 'Job 1', note: '' }] },
+      { id: 'awaiting-payment', title: 'Waiting on payment', count: 1, empty: '', items: [{ id: 'j1', title: 'Pat', detail: '', href: '/ops/jobs/j1', ref: 'Job 1', note: '' }] },
       { id: 'unpaid-invoices', title: 'Unpaid', count: 1, empty: '', items: [{ id: 'i1', title: 'Dana', detail: '$50.00 owed', href: '/invoices/i1', ref: '', note: '', jobId: 'j2', overdue: true }] },
     ]
     const rows = list(queues, { edit: true, billing: false }).rows

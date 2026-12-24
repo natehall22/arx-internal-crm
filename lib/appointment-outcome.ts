@@ -2,7 +2,7 @@
  * Where a past appointment's outcome is logged. Its own file because the Needs you list is also drawn in the browser, and
  * lib/data-health.ts (which re-exports these) is server only.
  */
-type OutcomeAppointment = { id: string; appointment_type?: string | null; lead_id?: string | null; opportunity_id: string | null }
+type OutcomeAppointment = { id: string; appointment_type?: string | null; lead_id?: string | null; opportunity_id?: string | null }
 
 /** Where the outcome for this appointment is logged today (one tap from the list). */
 export function appointmentOutcomeHref(appt: OutcomeAppointment): string {
