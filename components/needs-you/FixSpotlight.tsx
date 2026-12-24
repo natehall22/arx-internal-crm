@@ -20,13 +20,15 @@ const onScreen = (el: HTMLElement) => el.getClientRects().length > 0
 /** A page with sections or tabs opens the one holding the element (the job page listens). */
 export const FIX_OPEN_EVENT = 'fix-open'
 
-function mark(el: HTMLElement, state: 'open' | 'fixed', text: string) {
+function mark(el: HTMLElement, state: 'open' | 'fixed', text: string, spot = false) {
+  // A plain pointer gets a thin ring only (app/globals.css).
+  if (spot) el.setAttribute('data-fix-spot', '')
   if (el.getAttribute('data-fix-on') === state && el.getAttribute('data-fix-label') === text) return
   el.setAttribute('data-fix-on', state)
   el.setAttribute('data-fix-label', text)
 }
 function unmark(el: HTMLElement) {
-  for (const a of ['data-fix-on', 'data-fix-label', 'tabindex', 'aria-description']) el.removeAttribute(a)
+  for (const a of ['data-fix-on', 'data-fix-spot', 'data-fix-label', 'tabindex', 'aria-description']) el.removeAttribute(a)
 }
 
 type State = { open: string[]; checked: string[]; /** Job spots with exact records behind them (a crew line, an invoice). */ items?: Record<string, string[]> }
@@ -119,7 +121,7 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
         for (const el of targets(token, state, patient)) {
           if (done.has(el)) continue
           done.add(el)
-          mark(el, 'open', ask.label(token))
+          mark(el, 'open', ask.label(token), !ask.url)
           el.setAttribute('aria-description', ask.url ? `Needs work: ${ask.label(token)}` : ask.label(token))
         }
       }
@@ -147,7 +149,8 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
         landed = true
         if (gaveUp) settled = true
         // Focus belongs to a ringed spot only.
-        if (!focused && el.hasAttribute('data-fix-on')) {
+        // A pointer at a schedule card does not take focus (a second outline on one card only); a form field does.
+        if (!focused && el.hasAttribute('data-fix-on') && (ask.url || el.matches('input, textarea, select'))) {
           focused = true
           el.setAttribute('tabindex', '-1')
           el.focus({ preventScroll: true })
@@ -189,7 +192,8 @@ export default function FixSpotlight({ jobId, open }: { jobId?: string; /** Open
           return
         }
         paint()
-        setNote(targets(asked[0], next, true).length ? null : ask.label(asked[0]))
+        // A pointer's reason is already on the card: never a floating copy over it.
+        setNote(!ask.url || targets(asked[0], next, true).length ? null : ask.label(asked[0]))
         // Cards above the spot load after the page: settle on it a few times.
         go()
         for (const ms of [600, 1500]) later(() => { paint(); go() }, ms)

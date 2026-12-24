@@ -1,4 +1,4 @@
-import { dayOutlook, defaultLimits, forecastDays, parseLimits, readLimits, scheduleDayHref, topWarning, weekWeather, workByDay, type GridProperties, type LimitTrade } from '@/lib/weather-work'
+import { MAX_SPOTS, dayOutlook, defaultLimits, forecastDays, parseLimits, readLimits, scheduleDayHref, topWarning, weekWeather, workByDay, type GridProperties, type LimitTrade } from '@/lib/weather-work'
 import { DEFAULT_ORG_TRADES } from '@/lib/org-trades'
 import { INDUSTRY_PROFILES } from '@/lib/industry-profiles'
 
@@ -27,13 +27,31 @@ describe('limits', () => {
     expect(roofLimits.cold).toMatchObject({ on: true, warnF: 50, strongF: 40, trades: ['roofing'] })
   })
 
-  it('every profile: indoor trades are never offered, and non-roofing wind is spraying only', () => {
-    for (const profile of Object.values(INDUSTRY_PROFILES)) {
-      const trades = (profile.trades ?? []).map((t) => ({ slug: t.label.toLowerCase().replace(/[^a-z]+/g, '_'), label: t.label }))
-      const limits = defaultLimits(false, trades)
-      const picked = [...limits.rain.trades, ...limits.wind.trades, ...limits.cold.trades]
-      expect(picked.filter((s) => /plumb|electric|hvac|finish/.test(s))).toEqual([])
-    }
+  // Every trade label of every profile, by hand: true = warns by default. When unsure it is false.
+  const EXPECTED: Record<string, Record<string, boolean>> = {
+    roofing: { Roofing: true, Gutters: true, Siding: true, Windows: true, Other: false },
+    lawn_landscape: { 'Lawn care': true, Landscaping: true, 'Tractor / land work': true, 'Clean-up': true, 'Soft wash / pressure washing': true },
+    exterior_cleaning: { 'Pressure washing': true, 'Soft wash': true, 'Window cleaning': true, 'Gutter cleaning': true },
+    home_builder: { 'Site work': true, Foundation: true, Framing: true, Roofing: true, Plumbing: false, Electrical: false, HVAC: false, Finishes: false },
+    service_trades: { Plumbing: false, HVAC: false, Electrical: false, 'Drain & sewer': false, 'Install & replacement': false },
+  }
+
+  it.each(Object.values(INDUSTRY_PROFILES).map((p) => [p.id, p] as const))('%s: which trades warn by default', (id, profile) => {
+    const trades = (profile.trades ?? DEFAULT_ORG_TRADES).map((t) => ({ slug: t.label.toLowerCase().replace(/[^a-z]+/g, '_'), label: t.label }))
+    expect(trades.map((t) => t.label).sort()).toEqual(Object.keys(EXPECTED[id]).sort())
+    const limits = defaultLimits(id === 'roofing', trades)
+    expect(Object.fromEntries(trades.map((t) => [t.label, limits.rain.trades.includes(t.slug)]))).toEqual(EXPECTED[id])
+    for (const slug of [...limits.wind.trades, ...limits.cold.trades]) expect(limits.rain.trades).toContain(slug)
+  })
+
+  it('a company’s own unclear trades do not warn; a clearly outdoor one does', () => {
+    const t = (label: string) => ({ slug: label.toLowerCase().replace(/[^a-z]+/g, '_'), label })
+    const warns = (label: string) => defaultLimits(false, [t(label)]).rain.trades.length === 1
+    for (const label of ['Tile', 'Painting', 'Trim', 'Carpentry', 'Repairs', 'Install & replacement']) expect([label, warns(label)]).toEqual([label, false])
+    for (const label of ['Exterior painting', 'Tile roofing', 'Fencing', 'Concrete', 'Mowing', 'Snow removal']) expect([label, warns(label)]).toEqual([label, true])
+  })
+
+  it('lawn and washing starting numbers', () => {
     const lawn = [{ slug: 'lawn_care', label: 'Lawn care' }, { slug: 'soft_wash', label: 'Soft wash / pressure washing' }]
     expect(defaultLimits(false, lawn)).toMatchObject({ rain: { pct: 60, trades: ['lawn_care', 'soft_wash'] }, wind: { mph: 15, measure: 'wind', trades: ['soft_wash'] }, cold: { on: false, trades: [] } })
     // "roof wash" is not a roofing trade.
@@ -124,11 +142,22 @@ describe('work against the forecast', () => {
     expect(run(wet, [trade('a', day, { status: 'completed' })]).warnings).toEqual([])
   })
 
-  it('cold is yellow under 50 and stronger under 40', () => {
-    const at = (v: number) => run({ ...dry, cold: { v, full: true } }, [trade('a', day)]).warnings[0]
-    expect(at(50)).toBeUndefined()
-    expect(at(49)).toMatchObject({ strong: false, short: '49°F' })
-    expect(at(39)).toMatchObject({ strong: true })
+  it('cold warns only under the strong limit; 40 to 50 is a quiet note on a day that stays under 50', () => {
+    const at = (v: number, high: number) => run({ ...dry, cold: { v, full: true }, high }, [trade('a', day)])
+    expect(at(39, 70)).toMatchObject({ status: 'warn', cool: null, warnings: [{ strong: true, short: 'Cold, 39°', line: '1 roof on Thursday, cold, 39°' }] })
+    expect(at(40, 49)).toMatchObject({ status: 'good', warnings: [], cool: 'Cool, 40°' })
+    expect(at(46, 49)).toMatchObject({ warnings: [], cool: 'Cool, 46°' })
+    expect(at(46, 50)).toMatchObject({ warnings: [], cool: null })
+    expect(at(50, 49)).toMatchObject({ cool: null })
+    // Never the top line, and nothing for work the cold limit does not cover.
+    expect(topWarning([at(46, 49)])).toBeNull()
+    expect(run({ ...dry, cold: { v: 46, full: true }, high: 49 }, [trade('a', day, { trade: 'other' })]).cool).toBeNull()
+  })
+
+  it('a very busy day keeps the link short', () => {
+    const refs = Array.from({ length: 200 }, (_, i) => `wo:${i}@${day}`)
+    const at = new URL(scheduleDayHref(day, { refs, short: '70% rain' }), 'http://x.test').searchParams.get('at')!
+    expect(at.split(' ')).toHaveLength(MAX_SPOTS)
   })
 
   it('cancelled and skipped work is left out; a two-day crew is on both days', () => {

@@ -24,6 +24,7 @@ import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { assignOutcomeMessage, busyDatesInRange, lockLabel, NEEDS_CREW, needsCrew as isNeedsCrew, UNASSIGNED, capacityTone, type CapacityTone, type DayVisitRow, type DispatchCard, type DispatchTone, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
 import {
   bestFit,
+  isWeekend,
   crewDoesTrade,
   customerNotices,
   customerNoticeText,
@@ -74,7 +75,7 @@ const at = (ymd: string) => new Date(`${ymd}T12:00:00Z`)
 export const ymdFmt = (ymd: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { ...o, timeZone: 'UTC' }).format(at(ymd))
 export const weekdayShort = (ymd: string) => ymdFmt(ymd, { weekday: 'short' })
 export const dayLabel = (ymd: string) => ymdFmt(ymd, { weekday: 'short', month: 'short', day: 'numeric' })
-export const isWeekend = (ymd: string) => [0, 6].includes(at(ymd).getUTCDay())
+export { isWeekend }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Moves: every drop, Move… pick and Undo

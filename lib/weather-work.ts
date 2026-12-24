@@ -23,7 +23,9 @@ export type WeatherLimits = {
 
 export type LimitTrade = { slug: string; label: string; active?: boolean }
 
-const INDOOR = /interior|drywall|floor|cabinet|counter ?top|plumb|electric|hvac|insulat|carpet|appliance|finish|house ?clean|janitor/i
+const INDOOR = /interior|drywall|floor|cabinet|counter ?top|plumb|electric|hvac|insulat|carpet|appliance|finishes|house ?clean|janitor/i
+/** Work that is clearly done outside. Anything else ("Painting", "Tile", "Install & replacement") is offered but not picked: when unsure, do not warn. */
+const OUTDOOR = /roof|gutter|siding|window|exterior|lawn|landscap|hardscape|mow|sod\b|irrigation|tree|snow|tractor|land work|clean.?up|\bwash|soft.?wash|pressure.?wash|power.?wash|spray|fertiliz|weed|site work|grading|excavat|foundation|framing|concrete|masonry|paving|fenc|deck/i
 const SPRAYING = /soft.?wash|spray|fertiliz|weed/i
 const ROOF = /^roof/i
 
@@ -32,12 +34,12 @@ const words = (t: LimitTrade) => `${t.slug} ${t.label}`
 export const outdoorTrades = <T extends LimitTrade>(trades: readonly T[]): T[] => trades.filter((t) => t.active !== false && !INDOOR.test(words(t)))
 
 /**
- * The starting limits. Roofing: rain 50%, gusts 25 mph, yellow under 50°F and stronger under 40°F (shingle makers' cold-weather
- * bulletins). Everyone else: rain 60%, wind 15 mph on spraying work only, no cold limit unless they have a roofing trade.
- * The rain and wind numbers are starting guesses the owner can change.
+ * The starting limits. Roofing: rain 50%, gusts 25 mph. Everyone else: rain 60%, wind 15 mph on spraying work only, no cold limit
+ * unless they have a roofing trade. Cold: a warning under 40°F, a quiet "Cool" note under 50°F (shingle makers' cold-weather
+ * bulletins). The rain and wind numbers are starting guesses the owner can change.
  */
 export function defaultLimits(roofingCompany: boolean, trades: readonly LimitTrade[]): WeatherLimits {
-  const outdoor = outdoorTrades(trades).filter((t) => t.slug !== 'other')
+  const outdoor = outdoorTrades(trades).filter((t) => OUTDOOR.test(words(t)))
   const all = outdoor.map((t) => t.slug)
   const roofs = outdoor.filter((t) => ROOF.test(t.slug) || ROOF.test(t.label)).map((t) => t.slug)
   const spraying = outdoor.filter((t) => SPRAYING.test(words(t))).map((t) => t.slug)
@@ -94,7 +96,7 @@ export function parseLimits(body: unknown, trades: readonly LimitTrade[]): { ok:
   const warnF = int(cold.warnF, -20, 100)
   const strongF = int(cold.strongF, -20, 100)
   if (warnF === null || strongF === null) return fail('Temperatures must be whole numbers from -20 to 100')
-  if (strongF > warnF) return fail('The stronger temperature can’t be warmer than the first one')
+  if (strongF > warnF) return fail('The warning temperature can’t be warmer than the “Cool” one')
   const start = int(hours.start, 0, 23)
   const end = int(hours.end, 1, 24)
   if (start === null || end === null || start >= end) return fail('Working hours must end after they start')
@@ -241,7 +243,7 @@ export function workByDay(days: readonly string[], scheduled: readonly TradeRow[
 }
 
 export type Warning = { day: string; key: LimitKey; strong: boolean; /** "70% rain" */ short: string; count: number; /** "2 roofs on Thursday, 70% rain" */ line: string; refs: string[] }
-export type DayOutlook = { day: string; forecast: DayForecast | null; /** Jobs and visits booked; null = the schedule could not be read. */ jobs: number | null; status: 'good' | 'open' | 'warn' | 'unknown'; warnings: Warning[] }
+export type DayOutlook = { day: string; forecast: DayForecast | null; /** Jobs and visits booked; null = the schedule could not be read. */ jobs: number | null; status: 'good' | 'open' | 'warn' | 'unknown'; warnings: Warning[]; /** "Cool, 46°": a quiet note, never a warning. */ cool: string | null }
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
 
@@ -252,18 +254,26 @@ function noun(trades: ReadonlySet<string>, count: number, label: (slug: string) 
   return slug === 'roofing' ? `roof${s}` : `${label(slug).toLowerCase()} job${s}` // roofing-ok: only for a company whose work is the roofing trade
 }
 
-const RULES: ReadonlyArray<{ key: LimitKey; read: (f: DayForecast, l: WeatherLimits) => Reading; hit: (v: number, l: WeatherLimits) => boolean; strong: (v: number, l: WeatherLimits) => boolean; short: (v: number, l: WeatherLimits) => string }> = [
-  { key: 'rain', read: (f) => f.rain, hit: (v, l) => v >= l.rain.pct, strong: () => false, short: (v) => `${v}% rain` },
-  { key: 'wind', read: (f, l) => (l.wind.measure === 'gust' ? f.gust : f.wind), hit: (v, l) => v >= l.wind.mph, strong: () => false, short: (v, l) => `${v} mph ${l.wind.measure === 'gust' ? 'gusts' : 'wind'}` },
-  { key: 'cold', read: (f) => f.cold, hit: (v, l) => v < l.cold.warnF, strong: (v, l) => v < l.cold.strongF, short: (v) => `${v}°F` },
+const RULES: ReadonlyArray<{ key: LimitKey; read: (f: DayForecast, l: WeatherLimits) => Reading; hit: (v: number, l: WeatherLimits) => boolean; short: (v: number, l: WeatherLimits) => string }> = [
+  { key: 'rain', read: (f) => f.rain, hit: (v, l) => v >= l.rain.pct, short: (v) => `${v}% rain` },
+  { key: 'wind', read: (f, l) => (l.wind.measure === 'gust' ? f.gust : f.wind), hit: (v, l) => v >= l.wind.mph, short: (v, l) => `${v} mph ${l.wind.measure === 'gust' ? 'gusts' : 'wind'}` },
+  // Only the strong limit warns (Nathan, 2026-12-24: anything milder would warn most winter days).
+  { key: 'cold', read: (f) => f.cold, hit: (v, l) => v < l.cold.strongF, short: (v) => `Cold, ${v}°` },
 ]
+
+/** Cool but no warning: the coldest working hour is under the milder limit AND the day never gets above it. */
+function coolNote(f: DayForecast | null, mine: readonly DayWork[], l: WeatherLimits): string | null {
+  if (!f || !l.cold.on || !mine.some((w) => !w.done && l.cold.trades.includes(w.trade))) return null
+  const v = f.cold.v
+  return v !== null && f.high !== null && v >= l.cold.strongF && v < l.cold.warnF && f.high < l.cold.warnF ? `Cool, ${v}°` : null
+}
 
 /** What one day says. `work` null = the schedule could not be read (no counts, no "Good", no "Open day"). */
 export function dayOutlook(day: string, today: string, forecast: DayForecast | null, work: readonly DayWork[] | null, limits: WeatherLimits, label: (slug: string) => string): DayOutlook {
-  if (!work) return { day, forecast, jobs: null, status: 'unknown', warnings: [] }
+  if (!work) return { day, forecast, jobs: null, status: 'unknown', warnings: [], cool: null }
   const mine = work.filter((w) => w.day === day)
   const jobs = new Set(mine.map((w) => w.job)).size
-  if (!mine.length) return { day, forecast, jobs: 0, status: 'open', warnings: [] }
+  if (!mine.length) return { day, forecast, jobs: 0, status: 'open', warnings: [], cool: null }
   const warnings: Warning[] = []
   let complete = true
   for (const rule of RULES) {
@@ -275,11 +285,11 @@ export function dayOutlook(day: string, today: string, forecast: DayForecast | n
       const count = new Set(affected.map((w) => w.job)).size
       const short = rule.short(reading.v, limits)
       const when = day === today ? 'today' : `on ${WEEKDAYS[weekdayOfYmd(day)]}`
-      warnings.push({ day, key: rule.key, strong: rule.strong(reading.v, limits), short, count, line: `${count} ${noun(new Set(affected.map((w) => w.trade)), count, label)} ${when}, ${short}`, refs: affected.map((w) => w.ref) })
+      warnings.push({ day, key: rule.key, strong: rule.key === 'cold', short, count, line: `${count} ${noun(new Set(affected.map((w) => w.trade)), count, label)} ${when}, ${short.replace(/^Cold/, 'cold')}`, refs: affected.map((w) => w.ref) })
     } else if (!reading.full) complete = false
   }
   // A missing forecast day is blank even for work no rule covers.
-  return { day, forecast, jobs, status: warnings.length ? 'warn' : forecast && complete ? 'good' : 'unknown', warnings }
+  return { day, forecast, jobs, status: warnings.length ? 'warn' : forecast && complete ? 'good' : 'unknown', warnings, cool: warnings.length ? null : coolNote(forecast, mine, limits) }
 }
 
 /** The one line on top: the soonest warned day, its first warning (rain, then wind, then cold), and how many more there are. */
@@ -288,12 +298,15 @@ export function topWarning(days: readonly DayOutlook[]): { warning: Warning; mor
   return all.length ? { warning: all[0], more: all.length - 1 } : null
 }
 
+/** Cards named in one link; a very busy day rings the first ones (the address stays a sane length). */
+export const MAX_SPOTS = 25
+
 /** That day on the Week schedule; a warning also rings its cards (components/needs-you/FixSpotlight.tsx, `fix=spot`). */
 export function scheduleDayHref(day: string, warning?: Pick<Warning, 'refs' | 'short'> | null): string {
   const q = new URLSearchParams({ view: 'week', day })
   if (warning) {
     q.set('fix', 'spot')
-    q.set('at', warning.refs.join(' '))
+    q.set('at', warning.refs.slice(0, MAX_SPOTS).join(' '))
     q.set('why', warning.short)
   }
   return `/ops/schedule?${q.toString()}`

@@ -329,7 +329,7 @@ export default function CardGrid({ cards, scoreboard }: { cards: CardData[]; sco
               : c.kind === 'goal' ? <GoalCard g={c} />
               : c.kind === 'scoreboard' ? (scoreboard ? <div className="sm:col-span-2 lg:col-span-4"><FilterNote note={c.filterNote} className="mb-2 px-1" /><TeamScoreboardCard {...scoreboard} /></div> : null)
               // Financial performance (moved from Today, 2026-12-23): the same panel, loading its other periods itself.
-              : c.kind === 'weather' ? <div className="sm:col-span-2" data-card={c.key}><WeatherCard /></div>
+              : c.kind === 'weather' ? <div className="sm:col-span-2" data-card={c.key}><WeatherCard wide /></div>
               : c.kind === 'performance' ? <div className="sm:col-span-2" data-card={c.key}><FinancialPerformance data={c} /></div>
               // Whole screens and classic sections are drawn by the role dashboard itself, never inside the grid; the pulse is Today-only.
               : c.kind === 'widget' || c.kind === 'classic' || c.kind === 'pulse' ? null

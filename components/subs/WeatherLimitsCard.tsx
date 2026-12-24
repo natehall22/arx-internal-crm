@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import type { LimitKey, LimitTrade, WeatherLimits } from '@/lib/weather-work'
 
+const CHECK = 'h-5 w-5 shrink-0 accent-[var(--theme-accent-ink,#6a6119)]'
 const FIELD = 'min-h-tap rounded-ui border border-surface-line bg-white px-3 text-ui-base text-ink'
 const hourWords = (h: number) => (h === 0 || h === 24 ? 'midnight' : h === 12 ? 'noon' : h < 12 ? `${h} AM` : `${h - 12} PM`)
 
@@ -80,18 +81,19 @@ export default function WeatherLimitsCard() {
     <fieldset className="mt-4 border-t border-surface-line pt-3">
       <legend className="sr-only">{title}</legend>
       <label className="flex min-h-tap items-center gap-3 text-ui-base font-semibold text-ink">
-        <input type="checkbox" checked={limits[key].on} onChange={(e) => set(key, { on: e.target.checked })} className="h-5 w-5 shrink-0" />
+        <input type="checkbox" checked={limits[key].on} onChange={(e) => set(key, { on: e.target.checked })} className={CHECK} />
         {title}
       </label>
       {limits[key].on ? (
         <>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{body}</div>
-          <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={`${title}: which work`}>
+          <p className="mt-2 text-ui-sm font-semibold text-ink">Warn for:</p>
+          <div className="mt-1 flex flex-wrap gap-2" role="group" aria-label={`${title}: which work`}>
             {trades.map((t) => {
               const on = limits[key].trades.includes(t.slug)
               return (
                 <label key={t.slug} className={`flex min-h-tap max-w-full items-center gap-2 rounded-ui border px-3 text-ui-sm text-ink ${on ? 'border-accent bg-accent-soft font-semibold' : 'border-surface-line bg-surface'}`}>
-                  <input type="checkbox" checked={on} onChange={() => set(key, { trades: on ? limits[key].trades.filter((s) => s !== t.slug) : [...limits[key].trades, t.slug] })} className="h-5 w-5 shrink-0" />
+                  <input type="checkbox" checked={on} onChange={() => set(key, { trades: on ? limits[key].trades.filter((s) => s !== t.slug) : [...limits[key].trades, t.slug] })} className={CHECK} />
                   <span className="break-words text-ink">{t.label}</span>
                 </label>
               )
@@ -104,7 +106,7 @@ export default function WeatherLimitsCard() {
   )
 
   const hour = (label: string, value: number, options: number[], onPick: (h: number) => void) => (
-    <select aria-label={label} value={value} onChange={(e) => onPick(Number(e.target.value))} className={`${FIELD} w-32`}>
+    <select aria-label={label} value={value} onChange={(e) => onPick(Number(e.target.value))} className={`${FIELD} min-w-0 flex-1 sm:w-32 sm:flex-none`}>
       {options.map((h) => <option key={h} value={h}>{hourWords(h)}</option>)}
     </select>
   )
@@ -125,14 +127,15 @@ export default function WeatherLimitsCard() {
       ))}
       {rule('cold', 'Cold', (
         <>
-          {number('warnF', 'Warn under', '°F')}
-          {number('strongF', 'Strong warning under', '°F')}
+          {number('strongF', 'Warn under', '°F')}
+          {number('warnF', 'Say “Cool” under', '°F')}
+          <p className="basis-full text-ui-sm text-ink">“Cool” is a quiet note, only when the day’s high stays under it too.</p>
         </>
       ))}
       <div className="mt-4 border-t border-surface-line pt-3">
         <p className="text-ui-base font-semibold text-ink">Working hours</p>
         <p className="text-ui-sm text-ink">Weather outside these hours doesn’t warn.</p>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="mt-2 flex items-center gap-2">
           {hour('Work starts', limits.hours.start, [4, 5, 6, 7, 8, 9, 10], (start) => change({ ...limits, hours: { ...limits.hours, start } }))}
           <span className="text-ui-base text-ink">to</span>
           {hour('Work ends', limits.hours.end, [14, 15, 16, 17, 18, 19, 20, 21], (end) => change({ ...limits, hours: { ...limits.hours, end } }))}

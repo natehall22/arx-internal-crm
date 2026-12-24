@@ -26,6 +26,10 @@ it('a weather link rings only the named cards on that day, with the reason, and 
   expect(view.getByTestId('a')).toHaveAttribute('data-fix-on', 'open')
   expect(view.getByTestId('a')).toHaveAttribute('data-fix-label', '70% rain')
   expect(view.getByTestId('b')).not.toHaveAttribute('data-fix-on')
+  // A thin ring only: no floating bubble over the card and no focus outline on it.
+  expect(view.getByTestId('a')).toHaveAttribute('data-fix-spot')
+  expect(view.getByTestId('a')).not.toHaveAttribute('tabindex')
+  expect(view.queryByText('70% rain')).toBeNull()
   expect(fetchSpy).not.toHaveBeenCalled()
   expect(window.fetch).toBe(fetchSpy)
   jest.useRealTimers()

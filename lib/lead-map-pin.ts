@@ -32,6 +32,14 @@ function parseCoordinate(value: number | string | null | undefined): number | nu
 }
 
 export async function geocodeAddressToLatLng(address: string): Promise<LatLng | null> {
+  const hit = await geocodeAddress(address)
+  return hit ? { lat: hit.lat, lng: hit.lng } : null
+}
+
+/** The geocoder's first match with what it matched on: `partial` = only part of the address was found; `state` is the 2-letter code. */
+export type GeocodeHit = LatLng & { partial: boolean; state: string | null; stateName: string | null; zip: string | null }
+
+export async function geocodeAddress(address: string, opts: { timeoutMs?: number } = {}): Promise<GeocodeHit | null> {
   const apiKey = googleMapsServerKey()
   if (!apiKey || !address.trim()) return null
 
@@ -42,6 +50,7 @@ export async function geocodeAddressToLatLng(address: string): Promise<LatLng | 
 
     const response = await fetch(url.toString(), {
       cache: 'no-store',
+      ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
     })
 
     if (!response.ok) {
@@ -51,7 +60,11 @@ export async function geocodeAddressToLatLng(address: string): Promise<LatLng | 
 
     const data = (await response.json()) as {
       status?: string
-      results?: Array<{ geometry?: { location?: { lat?: number; lng?: number } } }>
+      results?: Array<{
+        geometry?: { location?: { lat?: number; lng?: number } }
+        partial_match?: boolean
+        address_components?: Array<{ long_name?: string; short_name?: string; types?: string[] }>
+      }>
       error_message?: string
     }
 
@@ -65,7 +78,16 @@ export async function geocodeAddressToLatLng(address: string): Promise<LatLng | 
       return null
     }
 
-    return { lat: location.lat, lng: location.lng }
+    const part = (type: string) => data.results?.[0]?.address_components?.find((c) => c.types?.includes(type))
+    const state = part('administrative_area_level_1')
+    return {
+      lat: location.lat,
+      lng: location.lng,
+      partial: data.results?.[0]?.partial_match === true,
+      state: state?.short_name ?? null,
+      stateName: state?.long_name ?? null,
+      zip: part('postal_code')?.short_name ?? null,
+    }
   } catch (error) {
     console.error('Lead pin geocode failed:', error)
     return null

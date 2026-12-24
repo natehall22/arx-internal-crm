@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Sun, TriangleAlert, type LucideIcon } from 'lucide-react'
 
 import type { ForecastState } from '@/components/weather/useForecast'
@@ -42,24 +41,43 @@ export function WarningLine({ top, className }: { top: { warning: Warning; more:
   )
 }
 
-/** One day header's weather on the Week schedule: sky, high / low, and the warning when its work is affected. */
+/** One day header's weather on the Week schedule: sky, high / low, one pill per warning (or the quiet "Cool" note). */
 export function DayWeather({ outlook, className }: { outlook: DayOutlook | undefined; className?: string }) {
   if (!outlook?.forecast) return null
-  const { forecast, warnings } = outlook
+  const { forecast, warnings, cool } = outlook
   return (
-    <span data-testid="day-weather" className={cn('flex min-w-0 flex-wrap items-center justify-center gap-1 text-ui-sm font-semibold text-ink', className)}>
+    // Under 400px it always takes its own line under the date.
+    <span data-testid="day-weather" className={cn('flex min-w-0 flex-wrap items-center justify-center gap-1 text-ui-sm font-semibold text-ink', className, 'max-[399px]:ml-0 max-[399px]:basis-full max-[399px]:justify-start')}>
       <Sky icon={forecast.icon} className="h-4 w-4" />
       <span className="whitespace-nowrap tabular-nums">{temps(forecast)}</span>
-      {warnings.length ? <span className={cn('rounded-[8px] px-1.5 text-center', WARN_TONE(warnings.some((w) => w.strong)))}>{warnings.map((w) => w.short).join(', ')}</span> : null}
+      {warnings.map((w) => <span key={w.key} className={cn('whitespace-nowrap rounded-[8px] px-1 text-center', WARN_TONE(w.strong))}>{w.short}</span>)}
+      {cool ? <span className="whitespace-nowrap font-medium">{cool}</span> : null}
     </span>
   )
 }
 
-/** Above the Week board: the soonest warning, or why there is no forecast. */
+/** The address box itself, ringed (components/needs-you/FixSpotlight.tsx). */
+export const ADDRESS_HREF = `/admin/settings?${new URLSearchParams({ fix: 'spot', at: 'company:missing_company_address', why: 'Add your address' }).toString()}`
+
+/** Why there is no forecast, and what to do about it. */
+export function ForecastProblem({ status, canSetAddress, className }: { status: 'failed' | 'no_address' | 'bad_address'; canSetAddress: boolean; className?: string }) {
+  if (status === 'failed') return <p role="status" className={cn('py-2 text-ui-base font-semibold text-ink', className)}>Forecast couldn’t load</p>
+  const words = status === 'no_address' ? 'Add your business address to see the weather' : 'Check your business address (street, city, state, ZIP) to see the weather'
+  if (!canSetAddress) return <p role="status" className={cn('py-2 text-ui-base font-semibold text-ink', className)}>Ask the owner to {status === 'no_address' ? 'add' : 'check'} the business address</p>
+  // A plain link: the ring reads the address when the page loads.
+  return <a href={ADDRESS_HREF} className={cn('flex min-h-tap items-center text-ui-base font-semibold text-ink underline underline-offset-4', className)}>{words}</a>
+}
+
+/** Above the Week board: the soonest warning and where the forecast is for, or why there is none. */
 export function WeekWeatherNote({ forecast, outlooks }: { forecast: ForecastState; outlooks: ReadonlyMap<string, DayOutlook> }) {
   if (forecast.state === 'loading' || forecast.state === 'hidden') return null
-  const status = forecast.state === 'ready' ? forecast.data.status : 'failed'
-  if (status === 'failed') return <p role="status" className="text-ui-sm font-semibold text-ink">Forecast couldn’t load</p>
-  if (status === 'no_address') return <Link href="/admin/settings" className="flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">Add your business address in Settings</Link>
-  return <WarningLine top={topWarning(Array.from(outlooks.values()))} />
+  if (forecast.state === 'error') return <ForecastProblem status="failed" canSetAddress={false} />
+  const { status, canSetAddress, near } = forecast.data
+  if (status !== 'ok') return <ForecastProblem status={status} canSetAddress={canSetAddress} />
+  return (
+    <div className="flex flex-col gap-1">
+      <WarningLine top={topWarning(Array.from(outlooks.values()))} />
+      {near ? <p className="text-ui-sm text-ink">Weather near {near}</p> : null}
+    </div>
+  )
 }

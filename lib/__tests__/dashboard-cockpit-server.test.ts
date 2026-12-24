@@ -53,6 +53,7 @@ jest.mock('@/lib/reporting/run', () => {
   return { ...actual, runReport: (...a: unknown[]) => runReport(...a), buildReportContext: jest.fn(async () => ({ orgId: 'o1', userId: 'u1', scope: 'all', finance: true, canExport: true, scopedUserIds: null })) }
 })
 
+import { resolveOpsAccess } from '@/lib/ops-access'
 import { loadDashboardCardData, loadRoleDashboard, resolvePageFilters, type ActiveDashboardFilters } from '@/lib/dashboard-cards-server'
 import { DRILL_CAP } from '@/lib/dashboard-role-loaders'
 import { DASHBOARD_CARDS, cardsForViewer, dashboardCardByKey, type ChartData, type DashboardAudience, type LeaderboardData, type TileData } from '@/lib/dashboard-cards'
@@ -222,6 +223,12 @@ describe('category limits, one card per number, links', () => {
     expect(loadServicePlans).not.toHaveBeenCalled()
     expect(loadVisits).not.toHaveBeenCalled()
     expect((await load(['unpaid-overdue', 'active-plans', 'visits-done-week'], null, { feats })).map((c) => c.key)).toEqual(['unpaid-overdue', 'active-plans', 'visits-done-week'])
+  })
+  it('"Weather and work" is left out for someone without the job board (never an empty cell)', async () => {
+    expect((await load(['weather-work'], null, {})).map((c) => c.key)).toEqual(['weather-work'])
+    ;(resolveOpsAccess as jest.Mock).mockResolvedValue({ canJobBoard: false })
+    expect(await load(['weather-work'], null, {})).toEqual([])
+    ;(resolveOpsAccess as jest.Mock).mockResolvedValue({ canJobBoard: true })
   })
   it('a limited crew member keeps their own crew visits', async () => {
     const viewer = { ...ownerViewer, audiences: new Set<DashboardAudience>(['crew']) as never, financials: false, books: false, ledSubIds: ['s1'] as never }

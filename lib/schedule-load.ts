@@ -33,12 +33,13 @@ export async function getJson<T>(url: string): Promise<T> {
 const VISIT_PAGES = 4
 
 /** One read of a day range: crews, trade crews and the to-be-scheduled list (install-schedule), plus visits (service plans). */
-export async function loadSchedule(start: string, end: string, visitsOn: boolean): Promise<ScheduleData> {
+export async function loadSchedule(start: string, end: string, visitsOn: boolean, opts: { /** Look only: neither route creates trade crews or visits. */ readOnly?: boolean } = {}): Promise<ScheduleData> {
+  const ro = opts.readOnly ? '&readOnly=1' : ''
   const visitsRead = async () => {
     const out: DayVisitRow[] = []
     let more = false
     for (let page = 0; page < VISIT_PAGES; page++) {
-      const r = await getJson<{ visits: DayVisitRow[]; hasMore?: boolean }>(`/api/ops/visits?from=${start}&to=${end}&offset=${out.length}`)
+      const r = await getJson<{ visits: DayVisitRow[]; hasMore?: boolean }>(`/api/ops/visits?from=${start}&to=${end}&offset=${out.length}${ro}`)
       out.push(...(r.visits ?? []))
       more = Boolean(r.hasMore)
       if (!more) break
@@ -46,7 +47,7 @@ export async function loadSchedule(start: string, end: string, visitsOn: boolean
     return { visits: out, more, failed: false }
   }
   const [board, visits] = await Promise.all([
-    getJson<{ subs: Array<{ id: string; company_name: string | null; services?: string[] | null; phone?: string | null; scheduling_email?: string | null; can_email?: boolean }>; scheduled: ScheduledRow[]; unscheduled: QueueRow[]; orgTrades: ScheduleData['trades']; rollEnabled?: boolean; holidays?: Record<string, string> }>(`/api/ops/install-schedule?start=${start}&end=${end}`),
+    getJson<{ subs: Array<{ id: string; company_name: string | null; services?: string[] | null; phone?: string | null; scheduling_email?: string | null; can_email?: boolean }>; scheduled: ScheduledRow[]; unscheduled: QueueRow[]; orgTrades: ScheduleData['trades']; rollEnabled?: boolean; holidays?: Record<string, string> }>(`/api/ops/install-schedule?start=${start}&end=${end}${ro}`),
     visitsOn ? visitsRead().catch(() => ({ visits: [] as DayVisitRow[], more: false, failed: true })) : Promise.resolve({ visits: [] as DayVisitRow[], more: false, failed: false }),
   ])
   return {

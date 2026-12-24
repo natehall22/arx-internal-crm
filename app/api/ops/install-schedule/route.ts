@@ -125,27 +125,30 @@ export async function GET(request: Request) {
 
   const orgId = profile.org_id
 
-  // Trades are created lazily from each job's current assignment (see
-  // ensureJobTrades) — do it for every job the board could show before reading.
-  const [{ data: openJobs }, { data: windowJobs }] = await Promise.all([
-    adminClient
-      .from('production_jobs')
-      .select('id')
-      .eq('org_id', orgId)
-      .in('status', OPEN_JOB_STATUSES)
-      .is('cancelled_at', null),
-    adminClient
-      .from('production_jobs')
-      .select('id')
-      .eq('org_id', orgId)
-      .gte('scheduled_date', lookbackStart)
-      .lte('scheduled_date', end),
-  ])
-  await ensureJobTrades(
-    adminClient,
-    orgId,
-    [...(openJobs || []), ...(windowJobs || [])].map((j: { id: string }) => j.id)
-  )
+  // `?readOnly=1` (the weather card, on Today and the Dashboard): only read. Nothing is created from a page that is not the schedule.
+  if (new URL(request.url).searchParams.get('readOnly') !== '1') {
+    // Trades are created lazily from each job's current assignment (see
+    // ensureJobTrades) — do it for every job the board could show before reading.
+    const [{ data: openJobs }, { data: windowJobs }] = await Promise.all([
+      adminClient
+        .from('production_jobs')
+        .select('id')
+        .eq('org_id', orgId)
+        .in('status', OPEN_JOB_STATUSES)
+        .is('cancelled_at', null),
+      adminClient
+        .from('production_jobs')
+        .select('id')
+        .eq('org_id', orgId)
+        .gte('scheduled_date', lookbackStart)
+        .lte('scheduled_date', end),
+    ])
+    await ensureJobTrades(
+      adminClient,
+      orgId,
+      [...(openJobs || []), ...(windowJobs || [])].map((j: { id: string }) => j.id)
+    )
+  }
 
   const [subsRes, scheduledRes, openTradesRes] = await Promise.all([
     adminClient
