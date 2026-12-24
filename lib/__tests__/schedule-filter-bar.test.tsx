@@ -27,4 +27,12 @@ describe('ScheduleFilterBar', () => {
     expect(screen.getByRole('button', { name: 'Old trade' }).getAttribute('aria-pressed')).toBe('true')
     expect((screen.getByLabelText('Crews') as HTMLSelectElement).value).toBe('gone')
   })
+
+  it('a filter that hides nothing says nothing; a list that gives no counts still says it is filtered', () => {
+    const on = { ...EMPTY_FILTERS, trades: ['lawn'] }
+    const { rerender } = render(<ScheduleFilterBar value={on} onChange={() => undefined} options={options} trades={trades} total={3} shown={3} />)
+    expect(screen.queryByRole('status')).toBeNull()
+    rerender(<ScheduleFilterBar value={on} onChange={() => undefined} options={options} trades={trades} />)
+    expect(screen.getByRole('status').textContent).toContain('Filtered')
+  })
 })

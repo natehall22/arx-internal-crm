@@ -28,7 +28,7 @@ import { loadOrgProfile, t } from '@/lib/org-profile'
  * (components/schedule/schedule-kit.tsx): drag and drop, Undo, capacity against the company crew day, Not assigned on the
  * right. Replaces the separate /ops/schedule and /ops/calendar screens (/ops/calendar redirects here).
  */
-export default async function JobsSchedulePage({ searchParams }: { searchParams?: { view?: string; from?: string; focus?: string; day?: string } }) {
+export default async function JobsSchedulePage({ searchParams }: { searchParams?: { view?: string; from?: string; focus?: string; day?: string; fix?: string } }) {
   const { authUser, profile } = await requireAuth()
   const admin = createServiceClient()
   const access = await resolveOpsAccess(admin, authUser.id, profile)
@@ -99,7 +99,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
       ) : calendar && board ? (
         <ScheduleMonth {...board} visitsOn={visitsOn} />
       ) : board ? (
-        <InstallScheduleClient embedded {...board} visitsOn={visitsOn} />
+        <InstallScheduleClient embedded {...board} visitsOn={visitsOn} weatherTap={searchParams?.fix === 'spot'} />
       ) : null}
     </div>
   )

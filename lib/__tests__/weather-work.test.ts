@@ -192,6 +192,16 @@ describe('work against the forecast', () => {
     expect(o.warnings).toEqual([])
   })
 
+  it('a day with nothing booked but over a limit is not "open": it says which, cold first, and only for limits that cover work', () => {
+    expect(run(dry, []).over).toBeUndefined()
+    expect(run(wet, [])).toMatchObject({ status: 'open', jobs: 0, warnings: [], over: { word: 'Rain', short: '70% rain' } })
+    expect(run({ ...wet, high: 36 }, []).over).toEqual({ word: 'Cold', short: 'Cold, high 36°' })
+    expect(run({ ...dry, gust: { v: 31, full: true } }, []).over).toEqual({ word: 'Wind', short: '31 mph gusts' })
+    expect(topWarning([run(wet, [])])).toBeNull()
+    const none = { ...roofLimits, rain: { ...roofLimits.rain, on: false }, cold: { ...roofLimits.cold, trades: [] } }
+    expect(dayOutlook(day, '2026-03-10', { ...wet, high: 20 }, [], none, label).over).toBeUndefined()
+  })
+
   it('the line names the soonest day’s worst problem and counts the rest; the tap rings all of them', () => {
     const bad = run({ ...wet, high: 36, gust: { v: 31, full: true } }, [trade('a', day), trade('g', day, { trade: 'gutters' })])
     expect(bad.warnings.map((w) => w.key)).toEqual(['cold', 'rain', 'wind'])

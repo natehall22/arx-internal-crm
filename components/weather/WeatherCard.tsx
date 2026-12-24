@@ -92,15 +92,16 @@ function Week({ facts, forecast, work }: { facts: CompanyAnswer; forecast: Forec
  * warning's own words (a steady-wind limit says "18 mph wind"); rain and gusts that warn nothing are read from the forecast. */
 function spoken(row: DayOutlook, today: string, off: boolean, holiday: boolean): string {
   const f = row.forecast
-  const warned = (key: string) => row.warnings.find((w) => w.key === key)?.short
+  const warned = (key: 'rain' | 'wind' | 'cold') => row.warnings.find((w) => w.key === key)?.short ?? (row.over?.word.toLowerCase() === key ? row.over.short : undefined)
+  const empty = holiday ? 'holiday' : off ? 'weekend' : row.over ? row.over.word.toLowerCase() : 'open'
   return [
     row.day === today ? 'Today' : WEEKDAYS[weekdayOfYmd(row.day)],
     f && f.high !== null ? `high ${f.high}` : null,
     f && f.low !== null ? `low ${f.low}` : null,
     warned('rain') ?? (f && f.rain.v !== null ? `${f.rain.v}% rain` : null),
     warned('wind') ?? (f && f.gust.v !== null ? `gusts ${f.gust.v}` : null),
-    warned('cold') ? 'cold' : null, // the high is already said
-    row.jobs ? `${row.jobs} ${row.jobs === 1 ? 'job' : 'jobs'}` : row.jobs === 0 ? (holiday ? 'holiday' : off ? 'weekend' : 'open') : null,
+    row.warnings.some((w) => w.key === 'cold') ? 'cold' : null, // the high is already said
+    row.jobs ? `${row.jobs} ${row.jobs === 1 ? 'job' : 'jobs'}` : row.jobs === 0 ? empty : null,
   ].filter(Boolean).join(', ')
 }
 
@@ -125,7 +126,7 @@ function DayColumn({ row, today, off, holiday }: { row: DayOutlook; today: strin
               <span className="inline-flex items-center gap-0.5 min-[400px]:hidden"><Hammer aria-hidden="true" className="h-3 w-3" />{row.jobs}</span>
               <span className="max-[399px]:hidden">{row.jobs} {row.jobs === 1 ? 'job' : 'jobs'}</span>
             </>
-          ) : row.jobs === 0 ? (off ? '–' : 'Open') : ''}
+          ) : row.jobs === 0 ? (off ? '–' : row.over?.word ?? 'Open') : ''}
         </span>
       </a>
     </li>
