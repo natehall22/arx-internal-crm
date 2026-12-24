@@ -126,6 +126,7 @@ const QUEUE_WORDS: Record<string, [problem: string, action: string]> = {
   'unsigned-proposals': ['quote waiting for a signature', 'Open quote'],
   'leads-waiting': ['waiting for a call', 'Call'],
   'no-outcome': ['appointment has no outcome', 'Log outcome'],
+  'outcomes-to-log': ['appointment has no outcome', 'Log outcome'],
   'ai-changes': ['needs your approval', 'Review'],
   'unpaid-invoices': ['', 'Open invoice'],
 }
@@ -176,7 +177,8 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     const rank: NeedsYouRank = later || item.severity === 'soon' ? 4 : PAY_QUEUES.has(id) ? 2 : CUSTOMER_QUEUES.has(id) || item.severity === 'late' ? 1 : 3
     const key = item.key
     if (!q) return void rows.push({ key, sentence: item.title, detail: item.detail, rank: 1, at: at++ })
-    if (!later && JOB_QUEUES[id]) {
+    // Only a row that IS a job. A builder-lot summary sits in the jobs queue but opens its development board.
+    if (!later && JOB_QUEUES[id] && (id === 'crew-not-done' || q.href === `/ops/jobs/${q.id}`)) {
       const jobId = id === 'crew-not-done' ? q.href.split('/').pop() ?? '' : q.id
       const issue = JOB_QUEUES[id]
       return addIssue(jobId, issue, rank, id === 'crew-not-done' ? null : q.ref.replace(/^Job\s*/, '') || null, id === 'crew-not-done' ? undefined : q.note || undefined)
