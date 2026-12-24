@@ -403,3 +403,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-24: a status button on an open page can overwrite what the customer just did. Check: change the row between the route's read and its write; the write itself must name the status it expects.
 - 2026-12-24: the dark theme puts a white ground behind every data-URL image, so custom map markers showed as white squares. Check: shoot any new marker icon in dark mode; map boxes carry `map-surface`.
 - 2026-12-24: a computed stage can have a SQL twin (tickers) beside the TS rule. Check: grep the migrations for the status list before changing the rule, and run the same cases through both.
+- 2026-12-24: a panel under a map that changes height re-centres the map and moves the ground under the thumb. Check: print a landmark's screen position before and after every tap; it must not change.
