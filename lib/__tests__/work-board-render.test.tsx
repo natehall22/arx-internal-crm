@@ -79,11 +79,35 @@ describe('Work board: no job is lost', () => {
     expect(got).not.toContain('cancelled')
   })
 
-  it('the Old board is gone: no switch, no column board, no view prop', () => {
-    const { container } = rtlRender(<OpsClient initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />)
-    expect(Array.from(container.querySelectorAll('button')).some((b) => /old board/i.test(b.textContent ?? ''))).toBe(false)
-    expect(container.querySelector('[data-column]')).toBeNull()
-    expect(container.querySelector('[data-lane]')).toBeNull()
+  it('one job is drawn once in either view, and Calendar is a link to the existing month view', () => {
+    const { container, getByRole, getAllByRole } = rtlRender(<OpsClient initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />)
+    expect(container.querySelector('[data-testid="board"]')).not.toBeNull()
+    // Two of them: the phone's button and the one in the computer's view switch.
+    for (const a of getAllByRole('link', { name: 'Calendar' })) expect(a.getAttribute('href')).toBe('/ops/schedule?view=month')
+    fireEvent.click(getByRole('button', { name: 'List' }))
+    expect(container.querySelector('[data-testid="board"]')).toBeNull()
+    expect(container.querySelector('[data-testid="table-head"]')).not.toBeNull()
+    expect(document.cookie).toContain('ops_view_=list')
+  })
+
+  it('without company-money access there is no total, no balance and no pipeline value', () => {
+    const jobs = [mk('part', { status: 'complete', collected_cents: 250000 })]
+    const html = rtlRender(<OpsClient initialJobs={jobs as never} orgId="o" canViewProfitability={false} timeZone={TZ} />).container.innerHTML
+    expect(html).not.toContain('column-total')
+    expect(html).not.toContain(' left</span>')
+    expect(html).not.toContain('$7,500')
+    expect(html).not.toContain('Pipeline value')
+    const money = rtlRender(<OpsClient initialJobs={jobs as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />).container.innerHTML
+    expect(money).toContain('$7,500')
+  })
+
+  it('tiles leave out what has nothing to say and filter the board', () => {
+    const jobs = [mk('a', { status: 'sold', sale_date: new Date().toISOString().slice(0, 10) }), mk('b', { status: 'in_progress' })]
+    const { container } = rtlRender(<OpsClient initialJobs={jobs as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />)
+    const tiles = () => Array.from(container.querySelectorAll('[data-testid="filter-tiles"] button[aria-pressed]')) as HTMLElement[]
+    expect(tiles().map((t) => t.textContent)).not.toEqual(expect.arrayContaining([expect.stringContaining('To collect')]))
+    fireEvent.click(tiles().find((t) => t.textContent!.includes('In progress'))!)
+    expect(ids(container.innerHTML)).toEqual(['b'])
   })
 
   it('a lot job with no sale amount that is complete is Done, not To collect', () => {
@@ -94,17 +118,11 @@ describe('Work board: no job is lost', () => {
     expect(collect).not.toContain('lot-complete')
   })
 
-  it('stage strip counts equal the jobs in each group', () => {
-    const html = render()
-    const sections = html.split(/<section[^>]*id="work-group-/).slice(1)
-    const strip = Array.from(html.matchAll(/href="#work-group-([a-z_]+)"[^>]*>[\s\S]*?<\/a>/g))
-    expect(strip.length).toBe(5)
-    for (const sec of sections) {
-      const key = sec.slice(0, sec.indexOf('"'))
-      const n = ids(sec.split('</section>')[0]).length
-      const tile = strip.find((m) => m[1] === key)![0]
-      expect(tile.replace(/<[^>]+>/g, ' ')).toMatch(new RegExp(`\\b${n}\\b`))
-    }
+  it('column counts equal the jobs in each column', () => {
+    const { container } = rtlRender(<OpsClient initialJobs={JOBS.filter((j) => !j.development) as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />)
+    const columns = Array.from(container.querySelectorAll('[data-group]'))
+    expect(columns.length).toBeGreaterThanOrEqual(4)
+    for (const column of columns) expect(column.querySelector('[data-testid="group-count"]')!.textContent).toBe(String(column.querySelectorAll('[data-job-id]').length))
   })
 
   it('a development is collapsed by default (lots behind a tap) and opens by itself on a filter or a flagged job', () => {

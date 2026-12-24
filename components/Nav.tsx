@@ -262,7 +262,7 @@ export default function Nav() {
               <Search className="h-5 w-5" aria-hidden />
             </button>
             {canAddPartner && (
-              <Link href="/referral-partners?add=1" className="look-topicon inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2 text-sm font-semibold text-gray-200 hover:bg-gray-700 sm:px-3" title="Add a Referral Partner" aria-label="+ Partner">
+              <Link href="/referral-partners?add=1" className="look-topicon inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-gray-500 px-2 text-sm font-semibold text-gray-100 hover:bg-gray-700 sm:px-3" title="Add a Referral Partner" aria-label="+ Partner">
                 {/* Phone: just "+", so the company's name keeps its room next to the theme button. */}
                 <span className="text-xl leading-none sm:hidden" aria-hidden>+</span>
                 <span className="hidden sm:inline">+ Partner</span>
@@ -278,7 +278,8 @@ export default function Nav() {
           <div className="flex gap-1 overflow-x-auto border-t border-gray-700 px-2 md:hidden look-toptabs" role="tablist" aria-label={activeSection.label}>
             {activeSection.children.map((c) => (
               <Link key={c.href} href={c.href} aria-current={isActive(c.href) ? 'page' : undefined} className={`flex min-h-[44px] shrink-0 items-center border-b-2 px-3 text-sm font-medium ${isActive(c.href) ? 'border-amber-400 text-white' : 'border-transparent text-gray-300'}`}>
-                {c.label}
+                {/* The sidebar's own words for the page ("Jobs"), so phone and computer agree. */}
+                {groups.flatMap((g) => g.items).find((i) => i.href === c.href)?.label ?? c.label}
               </Link>
             ))}
           </div>

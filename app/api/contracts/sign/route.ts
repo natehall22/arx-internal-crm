@@ -587,7 +587,7 @@ async function finishSignedContract(
                 jobId: existingJob.id,
                 projectId,
                 userId: contract.created_by ?? null,
-                saleAmount: contract.project_cost ?? null,
+                saleAmount: contract.project_cost ?? null, byQuoteApproval: isQuoteApproval,
               })
               if (proposalFinancing.dealer_fee_amount != null || contract.proposal_id) {
                 await supabase
@@ -783,7 +783,7 @@ async function finishSignedContract(
               jobId: existingJob.id,
               projectId,
               userId: contract.created_by ?? null,
-              saleAmount: contract.project_cost ?? null,
+              saleAmount: contract.project_cost ?? null, byQuoteApproval: isQuoteApproval,
             })
             if (
               proposalFinancingExisting.dealer_fee_amount != null ||

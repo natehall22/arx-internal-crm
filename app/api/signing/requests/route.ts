@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 
+import { proposalHiddenFrom } from '@/lib/category-scope'
 import { checkAgreementSend, linkDevelopmentAgreement } from '@/lib/development-agreements-db'
 import { voidRequest } from '@/lib/signing/requests/sign'
-import { firstForeignRef } from '@/lib/supabase/org-db'
+import { firstForeignRef, orgDb } from '@/lib/supabase/org-db'
 import { canSendDocuments, signingReadScope } from '@/lib/signing/access'
 import { listSigningRequests } from '@/lib/signing/requests/list'
 import { createRequest, inviteSigners, type NewSigner } from '@/lib/signing/requests/db'
@@ -61,6 +62,23 @@ export async function POST(request: NextRequest) {
   if (payload.jobId) refs.jobId = ['production_jobs', String(payload.jobId)]
   if (await firstForeignRef(g.admin, orgId, refs)) return json({ error: 'Not found' }, 404)
 
+  // The company's agreement for an approved quote (the "Send <agreement>" button): the quote must be one this person may open, on this deal.
+  let quoteId: string | null = null
+  if (payload.quoteId) {
+    const id = String(payload.quoteId)
+    const { data } = await orgDb(g.admin, orgId).from('proposals').select('id, opportunity_id').eq('id', id).maybeSingle()
+    const quote = data as { id: string; opportunity_id: string | null } | null
+    if (!quote || (await proposalHiddenFrom(g.admin, g.profile as never, id))) return json({ error: 'Not found' }, 404)
+    if (payload.opportunityId && quote.opportunity_id !== String(payload.opportunityId)) return json({ error: 'That quote is on another deal' }, 400)
+    payload.opportunityId = quote.opportunity_id
+    quoteId = quote.id
+  }
+  // Sent from a deal with no customer named: the deal's own customer, so the signed copy is filed on them.
+  if (!payload.customerId && payload.opportunityId) {
+    const { data } = await orgDb(g.admin, orgId).from('opportunities').select('customer_id').eq('id', String(payload.opportunityId)).maybeSingle()
+    payload.customerId = (data as { customer_id?: string | null } | null)?.customer_id ?? null
+  }
+
   // A development agreement: a builder's one signature for every lot in a development (lib/development-agreements.ts). It is this same
   // request, plus a link row, so the builder + development must be real and not already signed or waiting.
   let development: string | null = null
@@ -116,7 +134,7 @@ export async function POST(request: NextRequest) {
     }
   }
   const tokens = new Map(signers.map((s) => [s.id, s.token]))
-  const result = await inviteSigners(g.admin, row, firstWave(row.signing_order, signers), tokens)
+  const result = await inviteSigners(g.admin, row, firstWave(row.signing_order, signers), tokens, quoteId)
   const base = await tryOrgAppUrl(orgId, 'signature request links')
   return json({
     id: row.id, sent: result.sent, failed: result.failed,

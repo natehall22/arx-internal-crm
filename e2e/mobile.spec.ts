@@ -769,11 +769,13 @@ const SCREENS: Screen[] = [
     ] },
   { name: 'ops-board', path: '/dev-harness/ops-board', ready: 'text=26-0041',
     states: [
-      // The Work list is the default: one list grouped by stage, every job once, the stage strip jumps to a group.
-      { name: 'stage-jump', run: async (p) => { await p.getByRole('link', { name: /Scheduled/ }).first().click(); await p.waitForTimeout(300) } },
+      // The tiles filter the board; List and Board are one switch; Calendar is a link to the existing month view.
+      { name: 'stage-tile', run: async (p) => { await p.getByRole('button', { name: /^Scheduled/ }).first().click(); await p.locator('#work-group-scheduled').waitFor(); if (await p.locator('#work-group-in_progress').count()) throw new Error('only the picked stage should show') } },
+      // A phone has one list and the Calendar link; Board / List are a computer's.
+      { name: 'calendar-link', run: async (p) => { if ((await p.getByRole('link', { name: 'Calendar', exact: true }).first().getAttribute('href')) !== '/ops/schedule?view=month') throw new Error('Calendar should open the month view') } },
       { name: 'mine-chip', run: async (p) => { await p.getByRole('button', { name: /^Filters/ }).click(); await p.getByRole('button', { name: 'Mine', exact: true }).click(); await p.waitForTimeout(200) } },
       { name: 'on-hold-chip', run: async (p) => { await p.getByRole('button', { name: /^Filters/ }).click(); await p.getByRole('button', { name: 'On hold', exact: true }).click(); await p.waitForTimeout(200) } },
-      { name: 'done-fold', run: async (p) => { await p.getByRole('link', { name: /Done/ }).first().click(); await p.locator('#work-group-done summary').waitFor() } },
+      { name: 'done-fold', run: async (p) => { const done = p.locator('#work-group-done'); if (await done.count()) await done.locator('summary').click() } },
       // A row opens in the side panel (the list stays); the address carries it, and Back closes it.
       { name: 'job-panel', run: async (p) => {
         await p.getByRole('link', { name: /26-0041/ }).first().click()
@@ -2023,8 +2025,7 @@ const SCREENS: Screen[] = [
   { name: 'catch-up-board', path: '/dev-harness/catch-up-board', ready: "text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true",
     states: [
       { name: 'stuck-chip', run: async (p) => {
-        await p.getByRole('button', { name: /^Filters/ }).click()
-        await p.getByRole('button', { name: 'Stuck', exact: true }).click()
+        await p.getByTestId('filter-tiles').getByRole('button', { name: /^Stuck/ }).click()
         await p.waitForSelector("text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true")
       } },
       { name: 'mine-chip', run: async (p) => {

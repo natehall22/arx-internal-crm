@@ -1,9 +1,10 @@
+import { DEFAULT_WEEK_START_DAY, weekStartOf } from '@/lib/dispatch-week'
 import { effectiveOwnerId, jobNextStepGap } from '@/lib/job-catch-up'
 import { isJobToSchedule, jobHasNothingToCollect } from '@/lib/job-queue-rules'
 import { jobStage } from '@/lib/ops-stages'
 import { boardJobCollection, resumeStatusForJob, type BoardJobCollectionFields } from '@/lib/job-status'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
-import { daysBetweenYmd, ymdInZone } from '@/lib/service-plans'
+import { addDaysYmd, daysBetweenYmd, ymdInZone } from '@/lib/service-plans'
 
 /**
  * The Work board's groups: ONE list by stage, every job in exactly one group. "On hold" is a filter, not a group: a paused job
@@ -82,9 +83,9 @@ const LEVEL_RANK = { red: 2, amber: 1, none: 0 } as const
 type AgingJob = Pick<OpsBoardJob, 'status' | 'scheduled_date' | 'sale_date' | 'started_at' | 'completed_at'>
 const ymd = (v: string | null | undefined) => (v ? v.slice(0, 10) : null)
 
-/** The company's day (`orgs.timezone`) and today in it. */
-export type WorkClock = { todayYmd: string; timeZone: string }
-export const workClock = (now: Date, timeZone: string): WorkClock => ({ todayYmd: ymdInZone(now, timeZone), timeZone })
+/** The company's day (`orgs.timezone`), today in it, and the day its week starts on (`orgs.settings.scheduling.weekStartDay`). */
+export type WorkClock = { todayYmd: string; timeZone: string; weekStartDay?: number }
+export const workClock = (now: Date, timeZone: string, weekStartDay: number = DEFAULT_WEEK_START_DAY): WorkClock => ({ todayYmd: ymdInZone(now, timeZone), timeZone, weekStartDay })
 
 /** A timestamp's calendar day in the company's zone (never a UTC slice). Not a valid instant = null. */
 function dayOfInstant(t: string | null | undefined, timeZone: string): string | null {
@@ -196,4 +197,35 @@ export function groupWorkJobs<J extends GroupJob & AgingJob>(
     }
     return { key: g.key, label: g.label, jobs: [...list].sort(cmp) }
   })
+}
+
+/* ------------------------------------------------------------------------ *
+ * When the work is booked (the board's date filter and week bars)
+ * ------------------------------------------------------------------------ */
+
+export const WHEN_KEYS = ['past', 'w0', 'w1', 'w2', 'w3', 'later', 'none'] as const
+export type WhenKey = (typeof WHEN_KEYS)[number]
+
+/** Which bucket an install date falls in, counted from the company's today: before today, this week, the next three, later, or no date. */
+export function whenBucket(scheduledDate: string | null | undefined, clock: WorkClock): WhenKey {
+  const day = ymd(scheduledDate)
+  if (!day) return 'none'
+  if (day < clock.todayYmd) return 'past'
+  const weeks = Math.floor(daysBetweenYmd(weekStartOf(clock.todayYmd, clock.weekStartDay ?? DEFAULT_WEEK_START_DAY), day) / 7)
+  return weeks <= 0 ? 'w0' : weeks === 1 ? 'w1' : weeks === 2 ? 'w2' : weeks === 3 ? 'w3' : 'later'
+}
+
+/** `long` for the menu, hover and screen readers; `short` fits under a bar. */
+export function whenLabels(clock: WorkClock): Record<WhenKey, { long: string; short: string }> {
+  const first = weekStartOf(clock.todayYmd, clock.weekStartDay ?? DEFAULT_WEEK_START_DAY)
+  const at = (weeks: number) => new Date(`${addDaysYmd(first, weeks * 7)}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  return {
+    past: { long: 'Date passed', short: 'Late' },
+    w0: { long: 'This week', short: 'This wk' },
+    w1: { long: 'Next week', short: 'Next wk' },
+    w2: { long: `Week of ${at(2)}`, short: at(2).replace(' ', '\u00a0') },
+    w3: { long: `Week of ${at(3)}`, short: at(3).replace(' ', '\u00a0') },
+    later: { long: 'Later', short: 'Later' },
+    none: { long: 'No date yet', short: 'No date' },
+  }
 }

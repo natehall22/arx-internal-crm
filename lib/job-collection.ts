@@ -118,5 +118,8 @@ export function evaluateJobCollection(input: JobCollectionInput): JobCollection 
   }
 }
 
+/** Still to collect, by the rule's own answer: nothing once paid in full (forced included), never negative. */
+export const outstandingCents = (c: Pick<JobCollection, 'paidInFull' | 'remainingCents'>): number => (c.paidInFull ? 0 : Math.max(0, c.remainingCents))
+
 /** Columns a caller must select from production_jobs to evaluate collection. */
 export const JOB_COLLECTION_COLUMNS = 'sale_amount, allow_close_with_balance, close_balance_by'

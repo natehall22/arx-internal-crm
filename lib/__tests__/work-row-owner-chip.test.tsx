@@ -22,11 +22,11 @@ describe('owner chip', () => {
     expect(html).toContain('aria-label="Owner: Tester Man"')
     expect(html).toContain('>TM</span>')
   })
-  it('shows a dash under the title when nobody owns it', () => {
+  it('says "No owner" in words when nobody owns it', () => {
     const html = renderToStaticMarkup(<WorkRow job={{ ...(job as object), owner_user_id: null } as never} group="scheduled" ctx={ctx(null, [])} />)
-    expect(html).toContain('>Owner</span>')
+    expect(html).not.toContain('>Owner</span>')
     expect(html).toContain('aria-label="No owner"')
-    expect(html).toContain('>—</span>')
+    expect(html).toContain('>No owner</span>')
   })
 })
 

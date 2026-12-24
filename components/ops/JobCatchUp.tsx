@@ -20,7 +20,7 @@ export function JobCatchUpLine({ catchUp, className = '' }: { catchUp: JobCatchU
     <p
       data-testid="catch-up-line"
       data-stuck={catchUp.stuck ? 'true' : 'false'}
-      title={catchUp.stuck ? catchUp.reasons.join(' ') : undefined}
+      title={catchUp.stuck ? catchUp.reasons.join(' ') : catchUp.line}
       className={`text-sm leading-snug break-words ${catchUp.stuck ? 'rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-amber-950' : INK} ${className}`}
     >
       {catchUp.stuck && <span className="mr-1 font-semibold">Stuck ·</span>}

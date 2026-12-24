@@ -6,6 +6,7 @@ import { CountTo } from '@/components/ui/count-to'
 import { HomeIcon } from '@/components/home/HomeIcon'
 import { Sparkline } from '@/components/ui/sparkline'
 import { computeStatChange } from '@/lib/stat-change'
+import { hueColor } from '@/lib/color-code'
 
 export type StatTone = 'neutral' | 'good' | 'warn' | 'bad'
 type StatTileBase = {
@@ -16,6 +17,13 @@ type StatTileBase = {
   valueNode?: ReactNode
   /** Makes the whole tile a tap target to the list behind the number. */
   href?: string
+  /** Makes the tile a filter of the list on the same page; `selected` = that filter is on. A row with one of these is a filter row. */
+  onClick?: () => void
+  selected?: boolean
+  /** Filter tiles, phone: place in the swiping row when it differs from the computer's. */
+  phoneOrder?: number
+  /** Filter tiles, computer only: a small graph beside the number (MiniBars); the tile gets twice the width. */
+  extra?: ReactNode
   hint?: string
   /** The hint in fewer words for a phone (home tiles). */
   shortHint?: string
@@ -64,6 +72,28 @@ function Bullet({ share, target }: { share: number; target: number }) {
 const VALUE_TONE: Record<StatTone, string> = { neutral: 'text-ink', good: 'text-green-800', warn: 'text-amber-900', bad: 'text-red-800' }
 
 /**
+ * The filter form of the row (Jobs): the home card look, one row across on a computer with a hint and icon; on a phone one row of
+ * small name-over-number tiles that swipes sideways, so the list below starts high up. The tile that is on has a gold edge and fill.
+ */
+function FilterTiles({ tiles, className }: { tiles: StatTile[]; className?: string }) {
+  return (
+    <div data-testid="filter-tiles" className={cn('-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-3 pt-0.5 -mb-2.5 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:gap-3 lg:overflow-visible lg:px-0', className)}>
+      {tiles.map((t, i) => (
+        <div key={t.key ?? `${i}-${t.label}`} style={{ '--phone-order': t.phoneOrder ?? i } as React.CSSProperties} className={cn('look-stat look-plain home-card flex min-w-[7.5rem] shrink-0 grow snap-start max-lg:!shadow-none max-lg:[order:var(--phone-order)] lg:min-w-[9rem] lg:flex-1 lg:shrink', tiles.length < 4 && 'lg:max-w-[16rem]', t.extra && 'lg:min-w-0 lg:max-w-[36rem] lg:flex-[2.6]', t.selected && '!border-accent ring-2 ring-accent')}>
+          <button type="button" onClick={t.onClick} aria-pressed={t.selected === true} title={t.hint} className={cn('relative flex min-h-tap min-w-0 flex-1 flex-col justify-center rounded-[inherit] px-3 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent motion-reduce:transition-none lg:min-h-28 lg:justify-start lg:p-4', t.extra && 'lg:flex-none lg:pr-2', t.selected ? 'bg-accent-soft' : 'hover:bg-inset')}>
+            {t.icon && !t.extra ? <span className="absolute right-3 top-3 hidden min-[1400px]:block [&>span]:h-8 [&>span]:w-8"><HomeIcon name={t.icon} /></span> : null}
+            <span className={cn('home-label min-w-0 truncate', t.icon && !t.extra && 'min-[1400px]:pr-7')}>{t.label}</span>
+            <span className={cn('home-value whitespace-nowrap', 'max-lg:!text-[1.25rem] max-lg:!leading-7', String(t.value).length > 6 && 'lg:max-2xl:!text-[1.375rem]', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])} style={t.tone === 'warn' ? { color: hueColor('amber') } : undefined}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</span>
+            {t.hint ? <span className={cn('hidden w-full truncate text-ui-sm lg:block', t.selected ? 'font-semibold text-ink' : 'text-ink-muted')}>{t.selected ? 'Showing these' : t.hint}</span> : null}
+          </button>
+          {t.extra ? <div className="hidden min-w-0 flex-[2.8] items-end py-2 pr-3 lg:flex">{t.extra}</div> : null}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/**
  * The ONE number-tile row (Today, Dashboard, Billing, the Customer File overview): 2 across on a phone, at most 4 across from sm up.
  * Every tile is a real number from an existing loader; give it an `href` and it is a tap target to the list behind it.
  * A tile whose `value` is a plain NUMBER (a count) moves: it counts up from 0 every time the page opens, and from the old number to the
@@ -71,6 +101,7 @@ const VALUE_TONE: Record<StatTone, string> = { neutral: 'text-ink', good: 'text-
  * (Promoted from Today's KpiTiles; the old per-screen Tile/Kpi/Stat copies move onto this as their screens are restyled.)
  */
 export function StatTiles({ tiles, className, compact = false }: { tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean; }) {
+  if (tiles.some((t) => t.onClick)) return <FilterTiles tiles={tiles} className={className} />
   // The home screens' tiles carry an icon: bigger numbers, one-line changes, up to four across on a wide screen.
   const home = tiles.some((t) => !!t.icon)
   // Three home tiles make one row of three (none left alone); with real numbers a phone is too narrow for that, so it keeps two.

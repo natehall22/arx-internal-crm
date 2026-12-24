@@ -228,7 +228,7 @@ export async function sendInvitations(admin: SupabaseClient, loaded: { request: 
   return inviteSigners(admin, loaded.request, firstWave(loaded.request.signing_order, loaded.signers), tokens)
 }
 
-export async function inviteSigners(admin: SupabaseClient, request: RequestRow, due: readonly SignerRow[], tokens: Map<string, string>): Promise<{ sent: number; failed: string[] }> {
+export async function inviteSigners(admin: SupabaseClient, request: RequestRow, due: readonly SignerRow[], tokens: Map<string, string>, /** The approved quote this form is the agreement for: kept on the append-only "sent" record (`meta.quote_id`). */ quoteId: string | null = null): Promise<{ sent: number; failed: string[] }> {
   const env = await ensureRequestEnvelope(admin, request, due)
   let sent = 0
   const failed: string[] = []
@@ -239,7 +239,7 @@ export async function inviteSigners(admin: SupabaseClient, request: RequestRow, 
     sent++
     // org-scope-ok: filtered by the signer id and the loaded request row's company
     await admin.from('signature_request_signers').update({ notified_at: new Date().toISOString() }).eq('id', s.id).eq('org_id', request.org_id)
-    if (env !== 'not_ready') await recordSigningEvent(admin, { org_id: request.org_id, envelope_id: env.id, doc_kind: REQUEST_KIND, doc_id: request.id, event: 'sent', signer_key: s.role_key, actor_type: 'system', actor_email: s.email, meta: { role: s.role_label } })
+    if (env !== 'not_ready') await recordSigningEvent(admin, { org_id: request.org_id, envelope_id: env.id, doc_kind: REQUEST_KIND, doc_id: request.id, event: 'sent', signer_key: s.role_key, actor_type: 'system', actor_email: s.email, meta: { role: s.role_label, ...(quoteId ? { quote_id: quoteId } : {}) } })
   }
   return { sent, failed }
 }

@@ -14,7 +14,7 @@ import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import type { DirectoryEntry } from '@/lib/directory'
 import { loadDirectory } from '@/lib/directory-db'
-import { signFilesObject } from '@/lib/files/files-object'
+import { signStoredDocument } from '@/lib/files/stored-document'
 import { REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG } from '@/lib/final-photo-tags'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
@@ -175,7 +175,7 @@ export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: str
           await db.from('photos').select('storage_path').in('work_order_id', visits).in('photo_tag', [...REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG]).is('deleted_at', null).order('created_at', { ascending: false }).limit(8)
         )
         // Job and visit photos are private files with no generic link: short-lived signed links, for photos already read company-scoped.
-        const links = await Promise.all(photos.map((p) => signFilesObject(admin, p.storage_path as string)))
+        const links = await Promise.all(photos.map((p) => signStoredDocument(admin, orgId, p.storage_path as string, 60 * 10)))
         return links.filter((l): l is string => !!l)
       })
     }

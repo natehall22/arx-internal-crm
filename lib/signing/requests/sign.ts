@@ -5,11 +5,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { renderCustomerEmail } from '@/lib/customer-email-layout'
-import { newDocumentInsert } from '@/lib/files/documents'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { cleanPrintName, cleanSignatureImage } from '@/lib/signing-input'
 import { buildCertificatePdf } from '@/lib/signing/certificate'
-import { emailCompanyFromBrand } from '@/lib/signing/complete'
+import { emailCompanyFromBrand, fileSignedCopies } from '@/lib/signing/complete'
 import { consentCheck } from '@/lib/signing/consent'
 import { patchEnvelope } from '@/lib/signing/envelope'
 import { listSigningEvents, recordSigningEvent } from '@/lib/signing/events'
@@ -236,11 +235,9 @@ export async function completeRequest(admin: SupabaseClient, orgId: string, requ
     if (settings.autoFile && request.customer_id && !env.filed_at) {
       const claimed = await patchEnvelope(admin, env, { filed_at: new Date().toISOString() }, { isNull: 'filed_at' })
       if (claimed) {
-        const common = { orgId, jobId: request.job_id, customerId: request.customer_id, category: 'contract', uploadedBy: request.created_by as string, mimeType: 'application/pdf' }
-        const rows: Array<Record<string, unknown>> = [{ ...newDocumentInsert({ ...common, documentRole: 'signed_executed', storagePath: signedPath, filename: `${request.title}.pdf`, title: `Signed — ${request.title}` }), is_protected: true }]
-        if (certificatePath) rows.push({ ...newDocumentInsert({ ...common, documentRole: 'supporting_attachment', storagePath: certificatePath, filename: `${request.title} - certificate of completion.pdf`, title: `Certificate of completion — ${request.title}` }), is_protected: true })
-        const { error } = await admin.from('documents').insert(rows)
-        if (error) await patchEnvelope(admin, env, { filed_at: null })
+        // The ONE filing (lib/signing/complete.ts): on the customer only, never on the job, whose file list every crew role on it can read.
+        const filed = await fileSignedCopies(admin, { orgId, customerId: request.customer_id, linkedRecordType: null, linkedRecordId: requestId, uploadedBy: request.created_by as string, path: signedPath, certificatePath, title: request.title })
+        if (filed === 'failed') await patchEnvelope(admin, env, { filed_at: null })
         else await recordSigningEvent(admin, { ...base, event: 'filed', actor_type: 'system', meta: { customerId: request.customer_id } })
       }
     }

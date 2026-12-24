@@ -129,6 +129,40 @@ const job = (n: number, over: Record<string, unknown> = {}) => ({
   project: { id: `p-${n}`, scope_of_work: 'Full replacement', product_summary: 'Duration Driftwood' }, ...over,
 })
 export const HARNESS_OPS_JOBS = [job(1), job(2, { status: 'sold', materials_status: 'not_ordered' }), job(3, { status: 'complete' }), job(4, { status: 'scheduled' })]
+/**
+ * A believable week of work for design screenshots and the board's states: varied customers, trades and dates, counted from
+ * today so "late" and "this week" stay true. `n` jobs (0, 1, 200...). Screen: /dev-harness/ops-board-demo?n=.
+ */
+export function harnessBoardDemo(n = 22, now = new Date()) {
+  const day = (offset: number) => new Date(now.getTime() + offset * 86_400_000).toISOString().slice(0, 10)
+  const at = (offset: number) => `${day(offset)}T15:00:00Z`
+  const names = ['Dana Whitfield', 'Marcus and Lena Ortiz', 'Pat Lee', 'Priya Raman', 'Harold Benson', 'Sunrise Church of Concord', 'Tomika Greene', 'Jon Bartlett', 'Carla Mendes', 'Devon Pruitt', 'Grace Okafor', 'Ray Kimball', 'Nora Vance', 'Luis Ferreira', 'The Hendersons', 'Amy Zhou', 'Cedar Hollow HOA', 'Walt Jennings', 'Keisha Boyd', 'Owen Marsh', 'Ines Calderon', 'Bill Stratton']
+  const streets = ['112 Maple Street, Concord NC', '48 Briar Lane, Kannapolis NC', '2310 Odell School Road, Concord NC', '17 Foxglove Court, Harrisburg NC', '904 Union Street South, Concord NC', '63 Larkin Drive, Mooresville NC', '5 Heron Cove, Davidson NC', '781 Pitts School Road, Concord NC', '29 Juniper Way, Fort Mill SC', '1406 Rogers Lake Road, Kannapolis NC']
+  const trades = [['roofing', 'Roofing'], ['roofing', 'Roofing'], ['gutters', 'Gutters'], ['siding', 'Siding'], ['windows', 'Windows']].map(([slug, label]) => ({ slug, label }))
+  // [status, install day from today, sold days ago, started days ago, finished days ago, collected share, has crew]
+  const shapes: Array<[string, number | null, number, number | null, number | null, number, boolean]> = [
+    ['sold', null, 2, null, null, 0, false], ['scheduled', 2, 12, null, null, 0, true], ['in_progress', -1, 20, 1, null, 0.3, true],
+    ['complete', -9, 30, 10, 8, 0.4, true], ['sold', null, 11, null, null, 0, false], ['scheduled', 9, 9, null, null, 0, true],
+    ['scheduled', -3, 25, null, null, 0, true], ['complete', -24, 48, 24, 21, 0, true], ['scheduled', 4, 6, null, null, 0, false],
+    ['in_progress', -2, 18, 2, null, 0, true], ['sold', null, 4, null, null, 0, false], ['scheduled', 16, 8, null, null, 0, true],
+    ['complete', -4, 22, 5, 3, 0.5, true], ['collected', -15, 40, 16, 14, 1, true], ['scheduled', 1, 10, null, null, 0, true],
+  ]
+  const crew = ['Alvarez Crew', 'Bright Gutters', 'Piedmont Siding']
+  return Array.from({ length: n }, (_, i) => {
+    const [status, install, sold, started, finished, share, hasCrew] = shapes[i % shapes.length]
+    const price = [18450, 9800, 2350, 26900, 14200, 4100, 31250, 7600][i % 8]
+    return {
+      id: `demo-${i + 1}`, project_id: `demo-p-${i + 1}`, job_number: `26-${String(101 + i).padStart(4, '0')}`, status, job_type: trades[i % trades.length].slug,
+      trades: i % 9 === 4 ? [trades[0], trades[2]] : [trades[i % trades.length]],
+      address_text: streets[i % streets.length], sale_amount: price, collected_cents: Math.round(price * share * 100), sale_date: day(-sold),
+      scheduled_date: install === null ? null : day(install), started_at: started === null ? null : at(-started), completed_at: finished === null ? null : at(-finished),
+      materials_status: status === 'sold' ? 'not_ordered' : 'ordered', permit_status: 'approved', priority: 'normal',
+      assigned_crew: null, assigned_sub: hasCrew ? { id: `s${i % 3}`, company_name: crew[i % 3] } : null,
+      customer: { id: `demo-c-${i + 1}`, name: names[i % names.length], phone: '7045550100' }, salesperson: { id: 'u1', full_name: 'Nathan Hall' }, project: null,
+    }
+  })
+}
+
 /** A builder's development with lots in one stage: the board shows one "Oak Ridge Estates" card (lib/development-board.ts groupColumnByDevelopment). */
 const lotJob = (n: number, lotNo: string) => job(n, { status: 'sold', job_type: 'lawn', scheduled_date: null, materials_status: 'not_ordered', customer: { id: 'b1', name: 'Hartwell Homes', phone: '7045550100' }, development: { name: 'Oak Ridge Estates', key: 'oak ridge estates', lot: lotNo } })
 export const HARNESS_LOT_JOBS = [job(1), lotJob(5, '12'), lotJob(6, '13'), lotJob(7, '14'), job(4, { status: 'scheduled' })]

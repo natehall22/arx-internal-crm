@@ -1137,7 +1137,7 @@ export default function ProposalDetailPage() {
               <div className="mt-8 pt-8 border-t">
                 <h3 className="text-lg font-semibold text-gray-900 mb-4">Next Step</h3>
                 <div className="flex gap-4 items-center">
-                  {!builtInContracts ? (
+                  {!builtInContracts && orgFeatures.quoteApproval && proposal.status === 'accepted' ? null /* the approval card above has the one Send button */ : !builtInContracts ? (
                     <Link href={sendFormHref({ opportunityId: proposal.opportunity_id, name: proposal.customer_name, email: proposal.customer_email })} className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800">
                       Send an agreement
                     </Link>

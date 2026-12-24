@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { orgTimeZone } from '@/lib/timezone'
 
 /**
@@ -76,6 +77,12 @@ export async function loadJobInvoiceFacts(client: SupabaseClient, jobIds: readon
       res = await client.from('job_invoices').select('id, job_id, status, total_cents').in('job_id', chunk)
     }
     if (res.error) throw new Error(`invoice facts: ${res.error.message}`)
+    // A full page means there may be more (the database stops at 1,000 rows): what is owed must come from all of them.
+    if ((res.data?.length ?? 0) >= 1000) {
+      const columns = taxReady ? 'id, job_id, status, tax_cents, total_cents' : 'id, job_id, status, total_cents'
+      // org-scope-ok: same company-scoped job ids
+      res = { data: await fetchSupabaseAllPages((from, to) => client.from('job_invoices').select(columns).in('job_id', chunk).order('id').range(from, to)), error: null }
+    }
     const drafts = new Set<string>()
     const invoiceRows: Array<{ id: string; job_id: string; draft: boolean; total: number; tax: number }> = []
     for (const r of (res.data ?? []) as Array<{ id: string; job_id: string; status: string | null; tax_cents?: number | null; total_cents: number | null }>) {

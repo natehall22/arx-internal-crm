@@ -11,9 +11,9 @@ import { formatDate } from '@/lib/format'
 import { isJobPastDue } from '@/lib/job-status'
 
 /** "4 jobs · 4 lots": every job counted, lots counted by distinct lot number (a job with no lot number is one lot). */
-export function developmentCountLabel(jobs: Array<{ id: string; development?: { lot: string | null } | null }>): string {
+export function developmentCountLabel(jobs: Array<{ id: string; development?: { lot: string | null } | null }>, words: { job: string; jobs: string } = { job: 'job', jobs: 'jobs' }): string {
   const lots = new Set(jobs.map((j) => (j.development?.lot ? `lot:${j.development.lot}` : `job:${j.id}`)))
-  return `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} · ${lots.size} ${lots.size === 1 ? 'lot' : 'lots'}`
+  return `${jobs.length} ${jobs.length === 1 ? words.job : words.jobs} · ${lots.size} ${lots.size === 1 ? 'lot' : 'lots'}`
 }
 
 /**
@@ -27,7 +27,10 @@ export default function DevelopmentGroupCard({
   jobs,
   renderJob,
   forceOpen = false,
+  words,
 }: {
+  /** The company's words for a job, lower case. */
+  words?: { job: string; jobs: string }
   name: string
   builder: string | null
   customerId: string | null
@@ -63,15 +66,15 @@ export default function DevelopmentGroupCard({
         type="button"
         onClick={() => setExpanded(!expanded)}
         aria-expanded={expanded}
-        aria-label={`${name}, ${developmentCountLabel(jobs)}. ${expanded ? 'Collapse' : 'Expand'}`}
-        className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left"
+        aria-label={`${name}, ${developmentCountLabel(jobs, words)}. ${expanded ? 'Collapse' : 'Expand'}`}
+        className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 text-left"
       >
-        <span className="min-w-0">
+        <span className="min-w-0 flex-1 basis-32">
           <span className="block truncate text-ui-base font-semibold text-ink">{name}</span>
           {builder && <span className="block truncate text-ui-sm text-ink-muted">{builder}</span>}
         </span>
         <span className="flex shrink-0 items-center gap-2">
-          <span className="rounded-[8px] bg-inset px-2.5 py-1 text-ui-sm font-medium text-ink">{developmentCountLabel(jobs)}</span>
+          <span className="rounded-[8px] bg-inset px-2.5 py-1 text-ui-sm font-medium text-ink">{developmentCountLabel(jobs, words)}</span>
           <ChevronDown aria-hidden="true" className={`h-5 w-5 text-ink-muted transition-transform ${expanded ? 'rotate-180' : ''}`} strokeWidth={1.75} />
         </span>
       </button>

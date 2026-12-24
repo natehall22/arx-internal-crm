@@ -23,3 +23,8 @@ export function TradeChip({ kind = 'trade', slug, list, hue, className, children
     </span>
   )
 }
+
+/** The same colored dot alone, where the words do not fit (a board card): name the trade beside it for hover and screen readers. */
+export function TradeDot({ slug, list }: Pick<Props, 'slug' | 'list'>) {
+  return <span aria-hidden="true" data-dot className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: categoryColor('trade', slug, list).solid }} />
+}

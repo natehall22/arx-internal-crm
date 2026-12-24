@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
+import AgreementFormLine from '@/components/signing/AgreementFormLine'
+import type { AgreementFormView } from '@/lib/signing/agreement-form'
 import { creditLaneWords } from '@/lib/sale-credit-words'
 import { Button, Card, CardContent, CardHeader, CardTitle, toast } from '@/components/ui'
 
@@ -19,6 +21,8 @@ type Status = {
   problems: string[]
   link: { active: boolean; expiresAt: string; revoked: boolean; firstOpenedAt: string | null; lastOpenedAt: string | null; sentTo: string | null; sentAt: string | null } | null
   approval: { typedName: string; approvedAt: string; ip: string | null; totalCents: number; recurringEstimateCents?: number; /** The estimate includes a membership package: it is a term total, not a first season. */ recurringIsTerm?: boolean; planOnly?: boolean; depositCents: number; finalized: boolean; error: string | null; jobId: string | null; chosen: string[]; declined: string[] } | null
+  /** The company's separate agreement (only on the first read, for an approved quote). */
+  agreement?: AgreementFormView | null
 }
 
 const money = (c: number) => (c / 100).toLocaleString(undefined, { style: 'currency', currency: 'USD' })
@@ -43,7 +47,7 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
 
   const base = `/api/proposals/${proposalId}/quote-link`
   const apply = useCallback((d: Status) => {
-    setS(d)
+    setS((was) => ({ agreement: was?.agreement, ...d }))
     setEmail((e) => e || d.customerEmail || '')
     setMode(d.deposit.overridden ? d.deposit.mode : 'default')
     setValue(d.deposit.overridden ? String(d.deposit.mode === 'percent' ? d.deposit.percent : (d.deposit.fixedCents / 100).toFixed(2)) : '')
@@ -122,6 +126,7 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
                 <Button className="min-h-tap self-start" loading={busy} onClick={() => void act({ action: 'finish' }, 'Finished')}>Finish setup</Button>
               </div>
             ) : null}
+            {s.agreement ? <div className="mt-2"><AgreementFormLine view={s.agreement} /></div> : null}
           </div>
         ) : (
           <>
