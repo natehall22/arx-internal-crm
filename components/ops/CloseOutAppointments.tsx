@@ -3,6 +3,8 @@
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
+import { Button } from '@/components/ui/button'
+
 type Preview = { count: number; oldest: string | null; newest: string | null; recentBatches: Array<{ batchId: string; closed: number; at: string; reverted: boolean }> }
 
 /** Owner only: close out the old past appointments with no outcome (shows the count first, confirm, undo available). */
@@ -43,7 +45,7 @@ export default function CloseOutAppointments({ hidden }: { hidden: number }) {
   }
 
   return (
-    <div className="mt-3 rounded-lg border border-gray-200 p-3" data-card="closeout">
+    <div className="mt-3 rounded-card border border-surface-line bg-surface p-4" data-card="closeout">
       <p className="text-sm text-[#2c2c2a]">
         {hidden > 0 ? (
           <><b>{hidden} older appointment{hidden === 1 ? '' : 's'}</b> with no outcome are hidden from this list (more than 14 days old).</>
@@ -52,19 +54,19 @@ export default function CloseOutAppointments({ hidden }: { hidden: number }) {
         )}
       </p>
       {!preview ? (
-        <button type="button" onClick={load} disabled={busy} className="mt-1 inline-flex min-h-[44px] items-center text-sm font-semibold text-[#2b0a3d] underline underline-offset-2">
+        <Button variant="secondary" onClick={load} disabled={busy} className="mt-2 h-auto whitespace-normal">
           {hidden > 0 ? 'Close out old appointments…' : 'Close-out history / undo…'}
-        </button>
+        </Button>
       ) : (
         <div className="mt-2 flex flex-col gap-2 text-sm text-[#2c2c2a]">
           <p>
             This marks <b>{preview.count}</b> appointment{preview.count === 1 ? '' : 's'} (from {preview.oldest?.slice(0, 10)} to {preview.newest?.slice(0, 10)}) as <b>&ldquo;outcome not recorded&rdquo;</b>. They stay in the history, stop counting in sit/close rates, and you can undo it.
           </p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy || preview.count === 0} onClick={() => post({ confirm: preview.count })} className="inline-flex min-h-[44px] items-center rounded-lg bg-[#2b0a3d] px-4 text-sm font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">
+            <Button disabled={busy || preview.count === 0} onClick={() => post({ confirm: preview.count })}>
               Close out {preview.count}
-            </button>
-            <button type="button" onClick={() => setPreview(null)} className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 px-4 text-sm font-semibold">Cancel</button>
+            </Button>
+            <Button variant="secondary" onClick={() => setPreview(null)}>Cancel</Button>
           </div>
           {preview.recentBatches.filter((b) => !b.reverted).map((b) => (
             <button key={b.batchId} type="button" disabled={busy} onClick={() => post({ undoBatch: b.batchId })} className="inline-flex min-h-[44px] items-center text-left text-sm font-semibold underline underline-offset-2">

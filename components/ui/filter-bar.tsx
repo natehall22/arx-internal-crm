@@ -31,7 +31,7 @@ export function FilterBar({ search, onSearch, searchPlaceholder = 'Search', sear
   }, [open, close])
   return (
     <div className={cn('flex flex-wrap items-center gap-2', className)} role="search">
-      <div className={cn(collapse ? 'min-w-0 flex-1 sm:w-full sm:max-w-xs sm:flex-none' : 'w-full sm:max-w-xs', searchClassName)}>
+      <div className={cn(collapse ? 'min-w-[11rem] flex-1 sm:w-full sm:max-w-xs sm:flex-none' : 'w-full sm:max-w-xs', searchClassName)}>
         <Input id={searchId} name={searchId} type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder={searchPlaceholder} aria-label={searchPlaceholder} onClear={() => onSearch('')} icon={<Search className="h-[18px] w-[18px]" strokeWidth={1.75} />} />
       </div>
       {collapse ? (

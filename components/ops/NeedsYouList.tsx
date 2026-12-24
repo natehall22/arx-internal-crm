@@ -5,17 +5,21 @@ import { useState } from 'react'
 
 import CloseOutAppointments from '@/components/ops/CloseOutAppointments'
 import FixPayPlanButton from '@/components/ops/FixPayPlanButton'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Segmented } from '@/components/ui/segmented'
+import { cn } from '@/lib/cn'
+import { formatDate } from '@/lib/format'
 import type { DataHealthReport } from '@/lib/data-health'
+import { stripCountry } from '@/lib/places-address'
 import { buildNeedsView, TOP_N, type NeedsFilter } from '@/lib/needs-you-view'
 
-const AREA_LABEL: Record<string, string> = {
-  money: 'Money',
-  credit: 'Sale credit',
-  ops: 'Ops',
-  sales: 'Sales',
-}
+const CARD = 'look-card rounded-card border bg-surface p-4 shadow-card'
 
-const LINK = 'inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center rounded-lg bg-[#2b0a3d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#3d1257]'
+/** One problem, one button. Full width under its words on a phone. */
+function Fix({ href, label }: { href: string; label: string }) {
+  return <Button asChild variant="secondary" className="h-auto w-full shrink-0 whitespace-normal text-center hover:border-accent hover:bg-accent-soft sm:w-auto"><Link href={href}>{label}</Link></Button>
+}
 
 /**
  * "Needs you": one card per job with all its issues (what holds pay on an open job first), pay-plan items as one card at the
@@ -29,107 +33,98 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
   const view = buildNeedsView(report, filter)
   const jobs = showAllJobs ? view.jobs : view.jobs.slice(0, TOP_N)
   const appts = showAllAppts ? view.appointments : view.appointments.slice(0, TOP_N)
-  const chip = (f: NeedsFilter, label: string, n: number) => (
-    <button
-      key={f}
-      type="button"
-      onClick={() => {
-        setFilter(f)
-        setShowAllJobs(false)
-        setShowAllAppts(false)
-      }}
-      aria-pressed={filter === f}
-      className={`inline-flex min-h-[44px] items-center rounded-full border px-4 text-sm font-semibold ${filter === f ? 'border-[#2c2c2a] bg-[#2c2c2a] text-white' : 'border-gray-300 bg-white text-[#2c2c2a]'}`}
-    >
-      {label} ({n})
-    </button>
-  )
+  const pick = (f: NeedsFilter) => {
+    setFilter(f)
+    setShowAllJobs(false)
+    setShowAllAppts(false)
+  }
   const nothing = view.plans.length === 0 && view.ended.length === 0 && view.jobs.length === 0 && view.appointments.length === 0
 
   return (
-    <section className="bg-white rounded-xl shadow-sm border p-4 sm:p-6 mb-6" aria-labelledby="needs-you-heading">
-      <div className="flex items-baseline justify-between gap-3 mb-1">
-        <h2 id="needs-you-heading" className="text-lg font-semibold text-[#2c2c2a]">
+    <section className="mb-6 text-ink" aria-labelledby="needs-you-heading">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h2 id="needs-you-heading" className="text-ui-xl font-semibold">
           Needs you
         </h2>
-        <span className="text-sm font-medium text-[#2c2c2a]">{report.count === 0 ? 'All clear' : `${report.count} to fix`}</span>
+        <span className="text-ui-base font-semibold tabular-nums">{report.count === 0 ? 'All clear' : `${report.count} to fix`}</span>
       </div>
-      <p className="text-sm text-[#57574f] mb-3">
-        {audience === 'owner' ? 'Jobs with missing or conflicting info. Payroll won’t pay a job marked “Holds pay” until it’s fixed.' : 'Jobs and appointments with missing info.'}
+      <p className="mb-3 mt-1 text-ui-base">
+        {audience === 'owner' ? 'Payroll won’t pay a job marked “Holds pay” until it’s fixed.' : 'Jobs and appointments with missing info.'}
       </p>
 
       {report.count === 0 ? (
-        <p className="text-sm text-[#2c2c2a]">Nothing needs you right now.</p>
+        <p className={cn(CARD, 'border-surface-line text-ui-base')}>Nothing needs you right now.</p>
       ) : (
         <>
           {audience === 'owner' && (
-            <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Filter by type">
-              {chip('all', 'All', view.counts.all)}
-              {chip('money', 'Money', view.counts.money)}
-              {chip('ops', 'Ops', view.counts.ops)}
-            </div>
+            <Segmented
+              label="Filter by type"
+              value={filter}
+              onChange={pick}
+              className="mb-3 w-full sm:w-auto"
+              items={[{ value: 'all', label: `All (${view.counts.all})` }, { value: 'money', label: `Money (${view.counts.money})` }, { value: 'ops', label: `Ops (${view.counts.ops})` }]}
+            />
           )}
 
-          {nothing ? <p className="text-sm text-[#2c2c2a]">Nothing of that type.</p> : null}
+          {nothing ? <p className="text-ui-base">Nothing of that type.</p> : null}
 
-          {view.ended.length > 0 && (
-            <div className="mb-3 rounded-lg border border-gray-200 p-3" data-card="ended-plans">
-              <p className="text-sm font-semibold text-[#2c2c2a]">
-                <span className="mr-1.5 rounded bg-gray-100 px-1.5 py-0.5 text-xs font-semibold">Money</span>
-                {view.ended.length} {view.ended.length === 1 ? 'person has' : 'people have'} no pay plan because theirs was ended
-                <span className="ml-1.5 rounded bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-800">Paid nothing</span>
-              </p>
-              <p className="mt-1 text-sm text-[#57574f] break-words">{view.ended.map((p) => `${p.name} (${p.roleLabel}, ended ${p.endedOn})`).join('; ')}</p>
-              <Link href="/admin/comp-plans" className={`${LINK} mt-2`}>Assign a plan</Link>
-            </div>
-          )}
+          {view.ended.length > 0 || view.plans.length > 0 ? (
+            <div className="mb-3 grid items-start gap-3 xl:grid-cols-2">
+              {view.ended.length > 0 && (
+                <div className={cn(CARD, 'border-surface-line')} data-card="ended-plans">
+                  <p className="flex flex-wrap items-start justify-between gap-2 text-ui-base font-semibold">
+                    <span>{view.ended.length} {view.ended.length === 1 ? 'person has' : 'people have'} no pay plan because theirs was ended</span>
+                    <Badge tone="danger">Paid nothing</Badge>
+                  </p>
+                  <p className="mb-3 mt-1 break-words text-ui-base">{view.ended.map((p) => `${p.name} (${p.roleLabel}, ended ${formatDate(p.endedOn)})`).join('; ')}</p>
+                  <Fix href="/admin/comp-plans" label="Assign a plan" />
+                </div>
+              )}
 
-          {view.plans.length > 0 && (
-            <div className="mb-3 rounded-lg border border-gray-200 p-3" data-card="pay-plans">
-              <p className="text-sm font-semibold text-[#2c2c2a]">
-                <span className="mr-1.5 rounded bg-gray-100 px-1.5 py-0.5 text-xs font-semibold">Money</span>
-                Pay plans
-                <span className="ml-1.5 rounded bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-800">Paid nothing</span>
-              </p>
-              <ul className="mt-2 divide-y divide-gray-200">
-                {view.plans.map((gap) => (
-                  <li key={`plan-${gap.kind ?? 'no_plan'}-${gap.role}`} className="py-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <span className="text-sm text-[#2c2c2a]">
-                      <span className="font-semibold">
-                        {gap.people.length} {gap.people.length === 1 ? 'person has' : 'people have'} no pay plan{gap.kind === 'sale_date' ? ' on a sale date — those jobs wait' : ''}
-                      </span>
-                      <span className="block text-[#57574f] break-words">{gap.roleLabel}: {gap.people.map((p) => (p.detail ? `${p.name} (${p.detail})` : p.name)).join(', ')}</span>
-                    </span>
-                    {gap.suggestion && canFixPayPlans ? (
-                      <FixPayPlanButton role={gap.role} compPlanId={gap.suggestion.id} label={`Use ${gap.suggestion.name} (${gap.suggestion.ratePercent}%) for all ${gap.roleLabel}s`} />
-                    ) : (
-                      <Link href="/admin/comp-plans" className={LINK}>Choose a plan</Link>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              {view.plans.length > 0 && (
+                <div className={cn(CARD, 'border-surface-line')} data-card="pay-plans">
+                  <p className="flex flex-wrap items-start justify-between gap-2 text-ui-base font-semibold">
+                    <span>Pay plans</span>
+                    <Badge tone="danger">Paid nothing</Badge>
+                  </p>
+                  <ul className="divide-y divide-surface-line">
+                    {view.plans.map((gap) => (
+                      <li key={`plan-${gap.kind ?? 'no_plan'}-${gap.role}`} className="flex flex-col gap-2 py-3 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+                        <span className="min-w-0 text-ui-base">
+                          <span className="font-semibold">
+                            {gap.people.length} {gap.people.length === 1 ? 'person has' : 'people have'} no pay plan{gap.kind === 'sale_date' ? ' on a sale date — those jobs wait' : ''}
+                          </span>
+                          <span className="block break-words">{gap.roleLabel}: {gap.people.map((p) => (p.detail ? `${p.name} (${p.detail})` : p.name)).join(', ')}</span>
+                        </span>
+                        {gap.suggestion && canFixPayPlans ? (
+                          <FixPayPlanButton role={gap.role} compPlanId={gap.suggestion.id} label={`Use ${gap.suggestion.name} (${gap.suggestion.ratePercent}%) for all ${gap.roleLabel}s`} />
+                        ) : (
+                          <Fix href="/admin/comp-plans" label="Choose a plan" />
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
-          )}
+          ) : null}
 
           {view.jobs.length > 0 && (
-            <ul className="space-y-3" data-card="jobs">
+            <ul className="grid items-start gap-3 xl:grid-cols-2" data-card="jobs">
               {jobs.map(({ job, openHolds }) => (
-                <li key={job.jobId} className={`rounded-lg border p-3 ${openHolds ? 'border-red-300' : 'border-gray-200'}`} data-job={job.jobNumber}>
-                  <div className="flex flex-wrap items-baseline gap-x-2">
-                    <Link href={`/ops/jobs/${job.jobId}`} className="inline-flex min-h-[44px] items-center font-semibold text-[#2c2c2a] underline underline-offset-2">
-                      Job {job.jobNumber}
-                    </Link>
-                    {job.addressText && <span className="text-sm text-[#57574f] break-words">{job.addressText}</span>}
-                  </div>
-                  <ul className="mt-1.5 space-y-1.5">
+                <li key={job.jobId} className={cn(CARD, 'min-w-0', openHolds ? 'border-red-300' : 'border-surface-line')} data-job={job.jobNumber}>
+                  <Link href={`/ops/jobs/${job.jobId}`} className="flex min-h-tap flex-wrap content-center items-baseline gap-x-2">
+                    <span className="text-ui-lg font-semibold underline underline-offset-2">Job {job.jobNumber}</span>
+                    {job.addressText && <span className="min-w-0 break-words text-ui-base">{stripCountry(job.addressText)}</span>}
+                  </Link>
+                  <ul className="divide-y divide-surface-line">
                     {job.problems.map((p) => (
-                      <li key={p.code} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                        <span className="text-sm text-[#2c2c2a]">
-                          <span className="mr-1.5 rounded bg-gray-100 px-1.5 py-0.5 text-xs font-semibold text-[#2c2c2a]">{AREA_LABEL[p.area] ?? p.area}</span>
+                      <li key={p.code} className="flex flex-col gap-2 py-3 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                        <span className="min-w-0 text-ui-base">
                           {p.message}
-                          {p.blocksPay && <span className="ml-1.5 rounded bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-800">Holds pay</span>}
+                          {p.blocksPay && <Badge tone="danger" className="ml-2 whitespace-nowrap">Holds pay</Badge>}
                         </span>
-                        <Link href={p.fixHref} className={LINK}>{p.fixLabel}</Link>
+                        <Fix href={p.fixHref} label={p.fixLabel} />
                       </li>
                     ))}
                   </ul>
@@ -138,32 +133,31 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
             </ul>
           )}
           {view.jobs.length > TOP_N && (
-            <button type="button" aria-expanded={showAllJobs} onClick={() => setShowAllJobs((v) => !v)} className="mt-2 inline-flex min-h-[44px] items-center text-sm font-semibold text-[#2b0a3d] underline underline-offset-2">
+            <Button variant="secondary" aria-expanded={showAllJobs} onClick={() => setShowAllJobs((v) => !v)} className="mt-3 w-full sm:w-auto">
               {showAllJobs ? 'Show fewer jobs' : `Show all (${view.jobs.length})`}
-            </button>
+            </Button>
           )}
 
           {view.appointments.length > 0 && (
-            <div className="mt-3 rounded-lg border border-gray-200 p-3" data-card="appointments">
-              <p className="text-sm font-semibold text-[#2c2c2a]">
-                <span className="mr-1.5 rounded bg-gray-100 px-1.5 py-0.5 text-xs font-semibold">Ops</span>
+            <div className={cn(CARD, 'mt-3 border-surface-line')} data-card="appointments">
+              <p className="text-ui-base font-semibold">
                 {view.appointments.length} past appointment{view.appointments.length === 1 ? '' : 's'} with no outcome logged
               </p>
-              <ul className="mt-2 divide-y divide-gray-200">
+              <ul className="divide-y divide-surface-line">
                 {appts.map((appt) => (
-                  <li key={appt.appointmentId} className="py-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <span className="text-sm text-[#2c2c2a]">
+                  <li key={appt.appointmentId} className="flex flex-col gap-2 py-3 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                    <span className="min-w-0 text-ui-base">
                       {appt.problems[0]?.message}
-                      {appt.addressText && <span className="ml-1 text-[#57574f]">· {appt.addressText}</span>}
+                      {appt.addressText && <span className="ml-1">· {stripCountry(appt.addressText)}</span>}
                     </span>
-                    {appt.problems[0] && <Link href={appt.problems[0].fixHref} className={LINK}>{appt.problems[0].fixLabel}</Link>}
+                    {appt.problems[0] && <Fix href={appt.problems[0].fixHref} label={appt.problems[0].fixLabel} />}
                   </li>
                 ))}
               </ul>
               {view.appointments.length > TOP_N && (
-                <button type="button" aria-expanded={showAllAppts} onClick={() => setShowAllAppts((v) => !v)} className="mt-1 inline-flex min-h-[44px] items-center text-sm font-semibold text-[#2b0a3d] underline underline-offset-2">
+                <Button variant="secondary" aria-expanded={showAllAppts} onClick={() => setShowAllAppts((v) => !v)} className="mt-3 w-full sm:w-auto">
                   {showAllAppts ? 'Show fewer' : `Show all (${view.appointments.length})`}
-                </button>
+                </Button>
               )}
             </div>
           )}

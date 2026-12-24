@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+
+import { Button } from '@/components/ui/button'
 import { useRouter } from 'next/navigation'
 
 /** One tap: make `planName` the default pay plan for everyone in this role from today (owners only; the server checks). */
@@ -30,14 +32,9 @@ export default function FixPayPlanButton({ role, compPlanId, label }: { role: st
 
   return (
     <span className="flex flex-col gap-1 w-full sm:w-auto">
-      <button
-        type="button"
-        onClick={run}
-        disabled={busy}
-        className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center rounded-lg bg-[#2b0a3d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#3d1257] disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-      >
+      <Button variant="secondary" onClick={run} disabled={busy} className="h-auto w-full whitespace-normal sm:w-auto">
         {busy ? 'Saving…' : label}
-      </button>
+      </Button>
       {error && <span className="text-sm text-red-800" role="alert">{error}</span>}
     </span>
   )
