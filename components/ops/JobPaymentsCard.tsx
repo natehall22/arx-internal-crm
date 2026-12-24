@@ -108,31 +108,34 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
         </button>
       </div>
 
-      {!loading && summary && summary.payments.length === 0 ? (
-        <p className="text-sm text-gray-900">Nothing recorded yet. {formatCurrency(remainingCents)} of {formatCurrency(saleAmountCents)} remaining.</p>
-      ) : (
-      <>
-      {/* Summary stats on one line (two on a phone), then the progress bar */}
-      <dl className="mt-3 mb-2 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
-        {[
-          ['Sale Amount', formatCurrency(saleAmountCents)],
-          ['Collected', formatCurrency(collectedCents)],
-          ['Remaining', formatCurrency(remainingCents)],
-          ['% Collected', `${percentCollected}%`],
-        ].map(([label, value]) => (
-          <div key={label}>
-            <dt className="text-sm text-gray-700">{label}</dt>
-            <dd className="text-base font-semibold tabular-nums text-gray-900">{value}</dd>
-          </div>
-        ))}
-      </dl>
-
-      <div className="mb-3 h-2 bg-gray-200 rounded-full overflow-hidden">
-        <div className="h-full bg-green-500 transition-all duration-300 rounded-full" style={{ width: `${Math.min(percentCollected, 100)}%` }} />
-      </div>
-
-      </>
-      )}
+      {/* How much is in and how much is still owed, then the share of the sale. */}
+      {!loading && summary ? (
+        saleAmountCents <= 0 && collectedCents <= 0 ? null : (
+          <>
+            <dl className="mt-3 flex gap-3">
+              {(summary.paid_in_full || (saleAmountCents > 0 && remainingCents <= 0)
+                ? [['Paid in full', collectedCents, 'bg-green-100']] as const
+                : collectedCents > 0
+                  ? [['Collected', collectedCents, 'bg-green-100'], ['Still owed', remainingCents, 'bg-amber-100']] as const
+                  : [['Still owed', remainingCents, 'bg-amber-100']] as const
+              ).map(([label, cents, tint]) => (
+                <div key={label} className={`min-w-0 flex-1 rounded-[12px] px-3 py-2 ${tint}`}>
+                  <dt className="text-sm text-gray-900">{label}</dt>
+                  <dd className="text-lg font-semibold tabular-nums text-gray-900">{formatCurrency(cents)}</dd>
+                </div>
+              ))}
+            </dl>
+            {collectedCents > 0 && saleAmountCents > 0 ? (
+              <>
+                <p className="mt-2 text-sm tabular-nums text-gray-900">{percentCollected}% of {formatCurrency(saleAmountCents)}</p>
+                <div className="mb-3 mt-1 h-2 overflow-hidden rounded-full bg-gray-200">
+                  <div className="h-full rounded-full bg-green-500" style={{ width: `${Math.min(percentCollected, 100)}%` }} />
+                </div>
+              </>
+            ) : null}
+          </>
+        )
+      ) : null}
 
       {/* Payments List - Mobile card layout, desktop table */}
       {loading ? (
@@ -241,7 +244,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
           </div>
         </>
       ) : summary ? null : (
-        <p className="text-sm text-gray-900">No payments recorded</p>
+        <p className="mt-2 text-sm text-gray-900">No payments recorded</p>
       )}
 
       {undoing && (
