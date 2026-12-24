@@ -393,7 +393,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
         </div>
       ) : null}
       {!shown && !error ? <p className="text-ui-sm text-ink">Loading…</p> : null}
-      <WeekWeatherNote forecast={forecast} outlooks={weather} />
+      <WeekWeatherNote forecast={forecast} />
       {shown?.visitsFailed ? <p role="status" className="text-ui-sm font-semibold text-ink">Visits couldn’t load, so hours here are job crews only.</p> : null}
       {shown?.moreVisits ? <p role="status" className="text-ui-sm font-semibold text-ink">Not every visit fits this week’s view. See the Visits tab for the full list.</p> : null}
       {shown && shown.crews.length === 0 ? <p className="rounded-ui border border-surface-line bg-surface p-3 text-ui-sm text-ink">No crews yet. Add them under Settings, Crews &amp; subcontractors.</p> : null}

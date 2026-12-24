@@ -1,4 +1,4 @@
-import { MAX_SPOTS, dayOutlook, defaultLimits, forecastDays, parseLimits, readLimits, scheduleDayHref, topWarning, weekWeather, workByDay, type DayForecast, type GridProperties, type LimitTrade } from '@/lib/weather-work'
+import { MAX_SPOTS, dayHref, dayOutlook, defaultLimits, forecastDays, parseLimits, readLimits, scheduleDayHref, topWarning, weekWeather, workByDay, type DayForecast, type GridProperties, type LimitTrade } from '@/lib/weather-work'
 import { DEFAULT_ORG_TRADES } from '@/lib/org-trades'
 import { INDUSTRY_PROFILES } from '@/lib/industry-profiles'
 
@@ -122,9 +122,9 @@ describe('work against the forecast', () => {
   const dry: DayForecast = { ...forecastDays(grid(), new Date('2026-03-10T12:00:00Z'), ZONE, roofLimits.hours)[2], high: 70 }
   const run = (f: typeof wet | null, rows: ReturnType<typeof trade>[] | null) => dayOutlook(day, '2026-03-10', f, rows ? workByDay([day], rows, []) : null, roofLimits, label)
 
-  it('"2 roofs on Thursday, 70% rain", two crews on one job counting once', () => {
+  it('"2 roofs Thursday, 70% rain", two crews on one job counting once', () => {
     const o = run(wet, [trade('a', day), trade('b', day), trade('c', day, { job_id: 'job-b' })])
-    expect(o.warnings[0].line).toBe('2 roofs on Thursday, 70% rain')
+    expect(o.warnings[0].line).toBe('2 roofs Thursday, 70% rain')
     expect(o.warnings[0].refs).toEqual(['wo:a', 'wo:b', 'wo:c'])
     expect(o.jobs).toBe(2)
     expect(topWarning([o])?.warning.short).toBe('70% rain')
@@ -144,7 +144,7 @@ describe('work against the forecast', () => {
 
   it('cold reads the day’s one high: a warning under 40, a quiet note under 50, nothing without a high', () => {
     const at = (high: number | null) => run({ ...dry, high }, [trade('a', day)])
-    expect(at(39)).toMatchObject({ status: 'warn', cool: null, warnings: [{ strong: true, pill: 'Cold', short: 'Cold, high 39°', line: '1 roof on Thursday, cold, high 39°' }] })
+    expect(at(39)).toMatchObject({ status: 'warn', cool: null, warnings: [{ strong: true, pill: 'Cold', short: 'Cold, high 39°', line: '1 roof Thursday, cold, high 39°' }] })
     expect(at(40)).toMatchObject({ status: 'good', warnings: [], cool: 'Cool' })
     expect(at(49)).toMatchObject({ warnings: [], cool: 'Cool' })
     expect(at(50)).toMatchObject({ warnings: [], cool: null })
@@ -181,7 +181,7 @@ describe('work against the forecast', () => {
     const out = week.map((d) => dayOutlook(d.day, '2026-12-25', d, work, roofLimits, label))
     expect(out.map((o) => o.status)).toEqual(['good', 'open', 'warn', 'good', 'open', 'good', 'open'])
     expect(out.map((o) => o.cool)).toEqual(['Cool', null, null, null, null, null, null])
-    expect(topWarning(out)?.warning.line).toBe('1 roof on Sunday, 68% rain')
+    expect(topWarning(out)?.warning.line).toBe('1 roof Sunday, 68% rain')
   })
 
   it('late in the day, with the morning’s hours gone from the feed, today keeps its high and does not turn "Cold"', () => {
@@ -194,6 +194,15 @@ describe('work against the forecast', () => {
     const o = dayOutlook('2026-03-10', '2026-03-10', out, workByDay(['2026-03-10'], [trade('a', '2026-03-10')], []), roofLimits, label)
     expect(o.warnings).toEqual([])
     expect(o.cool).toBe('Cool')
+  })
+
+  it('the line names the soonest day’s worst problem and counts the rest; the tap rings all of them', () => {
+    const bad = run({ ...wet, high: 36, gust: { v: 31, full: true } }, [trade('a', day), trade('g', day, { trade: 'gutters' })])
+    expect(bad.warnings.map((w) => w.key)).toEqual(['cold', 'rain', 'wind'])
+    const later = { ...run(wet, [trade('a', day)]), day: '2026-03-13' }
+    const top = topWarning([later, bad])!
+    expect([top.outlook.day, top.warning.short, top.more]).toEqual([day, 'Cold, high 36°', 3])
+    expect(new URL(dayHref(bad), 'http://x.test').searchParams.get('at')).toBe(`wo:a@${day} wo:g@${day}`)
   })
 
   it('a very busy day keeps the link short', () => {
@@ -210,7 +219,7 @@ describe('work against the forecast', () => {
   it('a lawn company never reads roofing words', () => {
     const lawn = [{ slug: 'lawn_care', label: 'Lawn care' }]
     const o = dayOutlook(day, '2026-03-10', wet, workByDay([day], [trade('a', day, { trade: 'lawn_care' })], []), defaultLimits(false, lawn), () => 'Lawn care')
-    expect(o.warnings[0].line).toBe('1 lawn care job on Thursday, 70% rain')
+    expect(o.warnings[0].line).toBe('1 lawn care job Thursday, 70% rain')
   })
 
   it('the Week header map only holds forecast days, and the link carries the cards', () => {

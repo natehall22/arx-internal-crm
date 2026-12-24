@@ -1,9 +1,9 @@
-import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Sun, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { ChevronRight, Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Sun, TriangleAlert, type LucideIcon } from 'lucide-react'
 
 import type { ForecastState } from '@/components/weather/useForecast'
 import { cn } from '@/lib/cn'
 import { statusClass } from '@/lib/color-code'
-import { scheduleDayHref, topWarning, type DayForecast, type DayOutlook, type SkyIcon, type Warning } from '@/lib/weather-work'
+import { dayHref, topWarning, type DayForecast, type DayOutlook, type SkyIcon } from '@/lib/weather-work'
 
 const ICONS: Record<SkyIcon, [LucideIcon, string]> = {
   sun: [Sun, 'Sunny'], partly: [CloudSun, 'Partly cloudy'], cloud: [Cloud, 'Cloudy'], rain: [CloudRain, 'Rain'],
@@ -24,36 +24,41 @@ export function temps(f: Pick<DayForecast, 'high' | 'low'> | null | undefined): 
   return f.high === null ? `/ ${f.low}°` : `${f.high}° / ${f.low}°`
 }
 
-/** The status colors (lib/color-code.ts), so a warning reads the same as "Needs a crew" / "Overdue" on every look. */
-export const WARN_TONE = (strong: boolean) => statusClass(strong ? 'attention' : 'waiting').pill
+/** The status colors (lib/color-code.ts) as a tint with dark text. No pill mark here: a day column and a header have no room for it,
+ * and the words or the spoken name always say what is wrong. */
+export const WARN_TONE = (strong: boolean) => statusClass(strong ? 'attention' : 'waiting').pill.replace(' cc-warn', '')
 
-/** The one line on top. A plain link, so the highlight also works when already on the schedule. */
-export function WarningLine({ top, className }: { top: { warning: Warning; more: number } | null; className?: string }) {
+/** The one line on top of the card: only when something is wrong, the whole line a tap (a plain link, so the ring also works). */
+export function WarningLine({ top }: { top: ReturnType<typeof topWarning> }) {
   if (!top) return null
-  const { warning, more } = top
-  const refs = warning.refs.map((r) => `${r}@${warning.day}`)
+  const { warning, more, outlook } = top
   return (
-    <a href={scheduleDayHref(warning.day, { refs, short: warning.short })} data-testid="weather-warning" className={cn('flex min-h-tap items-center gap-2 rounded-ui border px-3 py-2 text-ui-base font-semibold', WARN_TONE(warning.strong).replace(' cc-warn', ''), className)}>
-      <TriangleAlert aria-hidden="true" className="h-5 w-5 shrink-0" />
+    <a href={dayHref(outlook)} data-testid="weather-warning" className={cn('flex min-h-tap items-center gap-1.5 rounded-[8px] border px-2 text-ui-sm font-semibold leading-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent', WARN_TONE(warning.strong))}>
+      <TriangleAlert aria-hidden="true" className="h-4 w-4 shrink-0" />
       <span className="min-w-0 flex-1 break-words">
         {warning.line}
-        {more > 0 ? <> <span className="whitespace-nowrap text-ui-sm">+{more} more</span></> : null}
+        {more > 0 ? <> <span className="whitespace-nowrap">+{more} more</span></> : null}
       </span>
+      <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0" />
     </a>
   )
 }
 
-/** One day header's weather on the Week schedule: sky, high / low, one pill per warning (or the quiet "Cool" note). */
+/** One day header's weather on the Week schedule: sky, high / low and one pill for the worst problem, which rings the day's jobs. */
 export function DayWeather({ outlook, className }: { outlook: DayOutlook | undefined; className?: string }) {
   if (!outlook?.forecast) return null
-  const { forecast, warnings, cool } = outlook
+  const { forecast } = outlook
+  const worst = outlook.warnings[0]
   return (
     // Under 400px it always takes its own line under the date.
-    <span data-testid="day-weather" className={cn('flex min-w-0 flex-wrap items-center justify-center gap-1 text-ui-sm font-semibold text-ink', className, 'max-[399px]:ml-0 max-[399px]:basis-full max-[399px]:justify-start')}>
+    <span data-testid="day-weather" className={cn('flex min-w-0 max-w-full flex-wrap items-center justify-center gap-1 text-ui-sm font-semibold text-ink', className, 'max-[399px]:ml-0 max-[399px]:basis-full max-[399px]:justify-start')}>
       <Sky icon={forecast.icon} className="h-4 w-4" />
       <span className="whitespace-nowrap tabular-nums">{temps(forecast)}</span>
-      {warnings.map((w) => <span key={w.key} className={cn('inline-flex items-center gap-1 whitespace-nowrap rounded-[8px] border px-1 text-center', WARN_TONE(w.strong))}>{w.pill}</span>)}
-      {cool ? <span className="whitespace-nowrap font-medium">{cool}</span> : null}
+      {worst ? (
+        <a href={dayHref(outlook)} aria-label={`${worst.short}, show the jobs`} className="inline-flex min-h-tap min-w-tap max-w-full items-center justify-center rounded-[8px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          <span className={cn('rounded-[8px] border px-1 text-center', WARN_TONE(worst.strong))}>{worst.pill}</span>
+        </a>
+      ) : null}
     </span>
   )
 }
@@ -61,25 +66,20 @@ export function DayWeather({ outlook, className }: { outlook: DayOutlook | undef
 /** The address box itself, ringed (components/needs-you/FixSpotlight.tsx). */
 export const ADDRESS_HREF = `/admin/settings?${new URLSearchParams({ fix: 'spot', at: 'company:missing_company_address', why: 'Add your address' }).toString()}`
 
-/** Why there is no forecast, and what to do about it. */
+/** Why there is no forecast, in one line. */
 export function ForecastProblem({ status, canSetAddress, className }: { status: 'failed' | 'no_address' | 'bad_address'; canSetAddress: boolean; className?: string }) {
-  if (status === 'failed') return <p role="status" className={cn('py-2 text-ui-base font-semibold text-ink', className)}>Forecast couldn’t load</p>
-  const words = status === 'no_address' ? 'Add your business address to see the weather' : 'Check your business address (street, city, state, ZIP) to see the weather'
-  if (!canSetAddress) return <p role="status" className={cn('py-2 text-ui-base font-semibold text-ink', className)}>Ask an admin to {status === 'no_address' ? 'add' : 'check'} the business address</p>
+  const line = cn('flex min-h-tap items-center text-ui-sm font-semibold leading-tight text-ink', className)
+  if (status === 'failed') return <p role="status" className={line}>Forecast couldn’t load</p>
+  const verb = status === 'no_address' ? 'add' : 'check'
+  if (!canSetAddress) return <p role="status" className={line}>Ask an admin to {verb} the business address</p>
   // A plain link: the ring reads the address when the page loads.
-  return <a href={ADDRESS_HREF} className={cn('flex min-h-tap items-center text-ui-base font-semibold text-ink underline underline-offset-4', className)}>{words}</a>
+  return <a href={ADDRESS_HREF} className={cn(line, 'underline underline-offset-4')}>{status === 'no_address' ? 'Add' : 'Check'} your business address for weather</a>
 }
 
-/** Above the Week board: the soonest warning and where the forecast is for, or why there is none. */
-export function WeekWeatherNote({ forecast, outlooks }: { forecast: ForecastState; outlooks: ReadonlyMap<string, DayOutlook> }) {
+/** Above the Week board: only why there is no forecast. With one, the day headers carry it. */
+export function WeekWeatherNote({ forecast }: { forecast: ForecastState }) {
   if (forecast.state === 'loading' || forecast.state === 'hidden') return null
   if (forecast.state === 'error') return <ForecastProblem status="failed" canSetAddress={false} />
-  const { status, canSetAddress, near } = forecast.data
-  if (status !== 'ok') return <ForecastProblem status={status} canSetAddress={canSetAddress} />
-  return (
-    <div className="flex flex-col gap-1">
-      <WarningLine top={topWarning(Array.from(outlooks.values()))} />
-      {near ? <p className="text-ui-sm text-ink">Weather near {near}</p> : null}
-    </div>
-  )
+  const { status, canSetAddress } = forecast.data
+  return status === 'ok' ? null : <ForecastProblem status={status} canSetAddress={canSetAddress} />
 }

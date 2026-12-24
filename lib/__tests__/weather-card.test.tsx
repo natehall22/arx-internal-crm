@@ -18,19 +18,49 @@ const schedule = (over: object = {}) => (loadSchedule as jest.Mock).mockResolved
 
 beforeEach(() => jest.clearAllMocks())
 
-it('warns on top, counts only the scheduled rows the schedule route gave this viewer, and links to that day', async () => {
+const columns = () => screen.getAllByTestId('weather-day')
+
+it('one line when something is wrong, then seven day columns that say everything out loud', async () => {
   serve(200, answer({}))
   schedule()
   render(<WeatherCard />)
   const top = await screen.findByTestId('weather-warning')
-  expect(top).toHaveTextContent('2 roofs on Thursday, 70% rain')
+  expect(top).toHaveTextContent('2 roofs Thursday, 70% rain')
+  expect(top).not.toHaveTextContent('more')
   expect(top.getAttribute('href')).toContain('at=wo%3Aa%402026-03-12+wo%3Ab%402026-03-12')
-  expect(screen.getAllByText('Open day')).toHaveLength(4)
-  expect(screen.getByText('2 jobs')).toBeInTheDocument()
   expect(loadSchedule).toHaveBeenCalledWith('2026-03-10', '2026-03-16', false, { readOnly: true })
-  expect(screen.getByText('Near Kannapolis')).toBeInTheDocument()
-  // 10 and 11, 13 and 16 are weekdays; 14 and 15 March 2026 are the weekend.
-  expect(screen.getAllByText('Weekend')).toHaveLength(2)
+  expect(screen.getByText('Weather · Kannapolis')).toBeInTheDocument()
+  expect(columns()).toHaveLength(7)
+  const thursday = screen.getByRole('link', { name: 'Thursday, high 60, low 40, 70% rain, gusts 8, 2 jobs' })
+  expect(thursday).toHaveTextContent('Thu')
+  expect(thursday).toHaveTextContent('60°')
+  expect(thursday).toHaveTextContent('2 jobs')
+  expect(thursday.getAttribute('href')).toBe(top.getAttribute('href'))
+  expect(thursday.className).toContain('bg-cc-amber')
+  // No lows, no "Good", no "Cool" to read.
+  expect(screen.queryByText(/40°|Good|Cool/)).toBeNull()
+  // Wednesday is a free workday, Saturday an empty weekend.
+  expect(columns()[1]).toHaveTextContent('Open')
+  expect(columns()[1].getAttribute('href')).toBe('/ops/schedule?view=week&day=2026-03-11')
+  expect(columns()[4]).toHaveTextContent('–')
+})
+
+it('nothing wrong: no line at all', async () => {
+  serve(200, answer({ days: Array.from({ length: 7 }, (_, i) => day(i, 0)) }))
+  schedule()
+  render(<WeatherCard />)
+  expect(await screen.findByRole('link', { name: /Thursday, .* 2 jobs/ })).toBeInTheDocument()
+  expect(screen.queryByTestId('weather-warning')).toBeNull()
+})
+
+it('two problems on a day: the worst is named, the rest counted, and a strong one is red', async () => {
+  serve(200, answer({ days: Array.from({ length: 7 }, (_, i) => (i === 2 ? { ...day(i, 70), high: 36, gust: { v: 31, full: true } } : day(i, 0))) }))
+  schedule()
+  render(<WeatherCard />)
+  const top = await screen.findByTestId('weather-warning')
+  expect(top).toHaveTextContent('2 roofs Thursday, cold, high 36° +2 more')
+  const thursday = screen.getByRole('link', { name: 'Thursday, high 36, low 40, 70% rain, gusts 31, cold, 2 jobs' })
+  expect(thursday.className).toContain('bg-cc-red')
 })
 
 it.each(['failed', 'no_address', 'bad_address'] as const)('%s: the title and why, never seven empty rows', async (status) => {
@@ -38,28 +68,16 @@ it.each(['failed', 'no_address', 'bad_address'] as const)('%s: the title and why
   schedule()
   render(<WeatherCard />)
   expect(await screen.findByText(status === 'failed' ? 'Forecast couldn’t load' : /your business address/)).toBeInTheDocument()
-  expect(screen.getByText('Weather and work')).toBeInTheDocument()
   expect(screen.queryAllByTestId('weather-day')).toHaveLength(0)
-  expect(screen.queryByText(/^Near /)).toBeNull()
+  expect(screen.queryByText(/^Weather · /)).toBeNull()
 })
 
 it('jobs never wait on the forecast', async () => {
   global.fetch = jest.fn((url: string) => (url.endsWith('company=1') ? Promise.resolve({ ok: true, status: 200, json: async () => answer({}) }) : new Promise(() => undefined))) as never
   schedule()
   render(<WeatherCard />)
-  expect(await screen.findByText('2 jobs')).toBeInTheDocument()
-  expect(screen.queryByText('Good')).toBeNull()
-})
-
-it('two warnings on one day are two pills', async () => {
-  serve(200, answer({ days: Array.from({ length: 7 }, (_, i) => (i === 2 ? { ...day(i, 70), gust: { v: 31, full: true } } : day(i, 0))) }))
-  schedule()
-  render(<WeatherCard />)
-  const rain = await screen.findByText('70% rain', { selector: 'span' })
-  const gust = screen.getByText('31 mph gusts', { selector: 'span' })
-  expect(rain).not.toBe(gust)
-  expect(rain.className).toContain('whitespace-nowrap')
-  expect(gust.className).toContain('whitespace-nowrap')
+  expect(await screen.findByRole('link', { name: 'Thursday, 2 jobs' })).toBeInTheDocument()
+  expect(screen.queryByTestId('weather-warning')).toBeNull()
 })
 
 it('a failed schedule claims no open or good days', async () => {
@@ -67,15 +85,15 @@ it('a failed schedule claims no open or good days', async () => {
   ;(loadSchedule as jest.Mock).mockRejectedValue(new Error('x'))
   render(<WeatherCard />)
   expect(await screen.findByText('Schedule couldn’t load')).toBeInTheDocument()
-  expect(screen.queryByText('Open day')).toBeNull()
-  expect(screen.queryByText('Good')).toBeNull()
+  expect(screen.queryByText('Open')).toBeNull()
+  expect(screen.queryByText(/jobs?$/)).toBeNull()
 })
 
 it('no address links to the address box for someone who can save it, and only asks otherwise', async () => {
   serve(200, answer({ status: 'no_address', days: [] }))
   schedule()
   const first = render(<WeatherCard />)
-  const link = await screen.findByRole('link', { name: 'Add your business address to see the weather' })
+  const link = await screen.findByRole('link', { name: 'Add your business address for weather' })
   expect(link.getAttribute('href')).toBe('/admin/settings?fix=spot&at=company%3Amissing_company_address&why=Add+your+address')
   first.unmount()
   serve(200, answer({ status: 'no_address', days: [], canSetAddress: false }))

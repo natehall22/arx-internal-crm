@@ -242,7 +242,7 @@ export function workByDay(days: readonly string[], scheduled: readonly TradeRow[
   return out
 }
 
-export type Warning = { day: string; key: LimitKey; strong: boolean; /** "70% rain", "Cold, high 36°" */ short: string; /** In the day's row or header: "70% rain", "Cold" */ pill: string; count: number; /** "2 roofs on Thursday, 70% rain" */ line: string; refs: string[] }
+export type Warning = { day: string; key: LimitKey; strong: boolean; /** "70% rain", "Cold, high 36°" */ short: string; /** In the day's row or header: "70% rain", "Cold" */ pill: string; count: number; /** "2 roofs Thursday, 70% rain" */ line: string; refs: string[] }
 export type DayOutlook = { day: string; forecast: DayForecast | null; /** Jobs and visits booked; null = the schedule could not be read. */ jobs: number | null; status: 'good' | 'open' | 'warn' | 'unknown'; warnings: Warning[]; /** "Cool": a quiet note, never a warning. */ cool: string | null }
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
@@ -284,22 +284,31 @@ export function dayOutlook(day: string, today: string, forecast: DayForecast | n
     if (reading.v !== null && rule.hit(reading.v, limits)) {
       const count = new Set(affected.map((w) => w.job)).size
       const short = rule.short(reading.v, limits)
-      const when = day === today ? 'today' : `on ${WEEKDAYS[weekdayOfYmd(day)]}`
+      const when = day === today ? 'today' : WEEKDAYS[weekdayOfYmd(day)]
       warnings.push({ day, key: rule.key, strong: rule.key === 'cold', short, pill: rule.pill ?? short, count, line: `${count} ${noun(new Set(affected.map((w) => w.trade)), count, label)} ${when}, ${short.replace(/^Cold/, 'cold')}`, refs: affected.map((w) => w.ref) })
     } else if (!reading.full) complete = false
   }
+  // The worst first (a strong one, else rain before wind): it is the one named on the line, the column and the header pill.
+  warnings.sort((a, b) => Number(b.strong) - Number(a.strong))
   // A missing forecast day is blank even for work no rule covers.
   return { day, forecast, jobs, status: warnings.length ? 'warn' : forecast && complete ? 'good' : 'unknown', warnings, cool: warnings.length ? null : coolNote(forecast, mine, limits) }
 }
 
-/** The one line on top: the soonest warned day, its first warning (rain, then wind, then cold), and how many more there are. */
-export function topWarning(days: readonly DayOutlook[]): { warning: Warning; more: number } | null {
-  const all = days.flatMap((d) => d.warnings)
-  return all.length ? { warning: all[0], more: all.length - 1 } : null
+/** The one line on top: the soonest warned day's worst problem, and how many more problems there are. */
+export function topWarning(days: readonly DayOutlook[]): { warning: Warning; more: number; outlook: DayOutlook } | null {
+  const warned = [...days].filter((d) => d.warnings.length).sort((a, b) => a.day.localeCompare(b.day))
+  if (!warned.length) return null
+  return { warning: warned[0].warnings[0], more: warned.reduce((n, d) => n + d.warnings.length, 0) - 1, outlook: warned[0] }
 }
 
 /** Cards named in one link; a very busy day rings the first ones (the address stays a sane length). */
 export const MAX_SPOTS = 25
+
+/** A day's tap: that day on the schedule, ringing every job any of its warnings is about, labelled with the worst. */
+export function dayHref(o: Pick<DayOutlook, 'day' | 'warnings'>): string {
+  const refs = Array.from(new Set(o.warnings.flatMap((w) => w.refs))).map((r) => `${r}@${o.day}`)
+  return scheduleDayHref(o.day, o.warnings.length ? { refs, short: o.warnings[0].short } : null)
+}
 
 /** That day on the Week schedule; a warning also rings its cards (components/needs-you/FixSpotlight.tsx, `fix=spot`). */
 export function scheduleDayHref(day: string, warning?: Pick<Warning, 'refs' | 'short'> | null): string {

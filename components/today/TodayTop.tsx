@@ -26,7 +26,7 @@ export function TodayTop({ eyebrow, greeting, quickCreate, dashboardHref, setup,
   quiet?: QuietDay | null
   needsFooter?: ReactNode
   schedule?: ReactNode
-  /** Weather and work: under Needs you on a computer, after the day on a phone. */
+  /** Weather and work (a short strip): under Needs you, so a phone reads it before the day's list. */
   weather?: ReactNode
   /** Who is where (owners and office). */
   team?: ReactNode
@@ -58,16 +58,16 @@ export function TodayTop({ eyebrow, greeting, quickCreate, dashboardHref, setup,
       {clock ? <div className="today-clock empty:hidden">{clock}</div> : null}
       {clock ? <div className="today-date-after px-1 text-ui-sm">{dateLine}</div> : null}
       {setup}
-      {/* A computer uses its width: the list (and weather) on the left, the day on the right. A phone reads list, day, weather, team.
+      {/* A computer uses its width: the list and the weather on the left, the day on the right. A phone reads list, weather, day, team.
           On a phone the two columns dissolve (`contents`) and `order-*` sets that reading order. */}
       <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-x-6">
         <div className="contents lg:col-start-1 lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
           <div className="order-1 min-w-0">{needs ? <NeedsYouStrip list={needs} quiet={quiet} footer={needsFooter} progressKey={progressKey} /> : null}</div>
-          {weather ? <div className="order-3 min-w-0 empty:hidden">{weather}</div> : null}
+          {weather ? <div className="order-2 min-w-0 empty:hidden">{weather}</div> : null}
           {teamBeside && team ? <div className="order-4 min-w-0">{team}</div> : null}
         </div>
         <div className="contents lg:col-start-2 lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
-          <div className="order-2 flex min-w-0 flex-col gap-4 empty:hidden">{schedule}</div>
+          <div className="order-3 flex min-w-0 flex-col gap-4 empty:hidden">{schedule}</div>
           {!teamBeside && team ? <div className="order-4 min-w-0">{team}</div> : null}
         </div>
       </div>
