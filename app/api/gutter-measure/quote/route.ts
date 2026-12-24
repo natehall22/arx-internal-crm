@@ -5,6 +5,7 @@ import { loadGutterItems } from '@/lib/gutter-measure-server'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { loadOrgProfile, roofingOr } from '@/lib/org-profile'
 import { isPerSquareUnit } from '@/lib/proposal-line-squares'
+import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { orgDb } from '@/lib/supabase/org-db'
 import { threadAuth } from '@/lib/threads/api'
 
@@ -25,6 +26,8 @@ export async function GET(request: Request) {
   if (ctx instanceof NextResponse) return ctx
   const off = await orgFeatureOffResponse(ctx.viewer.orgId, 'gutterMeasure')
   if (off) return off
+  // Draft numbers and totals are sales documents: field roles never read them, even on their own deal.
+  if (await resolveSalesDocAccessBarred(ctx.admin, ctx.profile.id, ctx.profile)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const opportunityId = new URL(request.url).searchParams.get('opportunity_id')
   if (!opportunityId) return NextResponse.json({ error: 'Pick a deal first' }, { status: 400 })
   const t = await resolveAreaMeasureTarget(ctx.admin, ctx.viewer, { opportunityId })

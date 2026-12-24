@@ -38,6 +38,40 @@ function capZoomToImagery(g: any, map: any) {
   })
 }
 
+/** The latitude `px` screen pixels below `lat` at a zoom (Web Mercator, as Google draws it). */
+export function latBelow(lat: number, zoom: number, px: number): number {
+  const world = 256 * 2 ** zoom
+  const s = Math.sin((lat * Math.PI) / 180)
+  const y = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * world + px
+  return (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / world))) * 180) / Math.PI
+}
+
+/**
+ * Keeps the ground where it is on screen when the panel under the map changes height: the map's top edge stays put, so the
+ * centre has to move by half the change. The centre before the change is remembered (not read back), so it does not matter
+ * what Google itself does on a resize.
+ */
+function keepGroundStill(map: any, el: HTMLElement): () => void {
+  if (typeof ResizeObserver === 'undefined') return () => {}
+  let height = el.clientHeight
+  let center = map.getCenter?.()
+  map.addListener('idle', () => {
+    center = map.getCenter?.()
+  })
+  const watch = new ResizeObserver(() => {
+    const now = el.clientHeight
+    if (!center || now === height || !height || !now) {
+      height = now || height
+      return
+    }
+    map.setCenter({ lat: latBelow(center.lat(), map.getZoom(), (now - height) / 2), lng: center.lng() })
+    center = map.getCenter()
+    height = now
+  })
+  watch.observe(el)
+  return () => watch.disconnect()
+}
+
 /** True below 1024 px (phones and tablets): the map takes the whole screen with a bottom tool bar instead of a side panel. */
 export function useCompactLayout(): boolean {
   const [compact, setCompact] = React.useState(false)
@@ -61,6 +95,8 @@ export function useMeasureMap(opts: {
   address: string
   initialPoints: LatLngPoint[]
   mapsApiKey?: string
+  /** The ground stays still on screen when the panel changes the map's height. */
+  keepGround?: boolean
   onTap: (p: LatLngPoint) => void
   onAddressFound: () => void
   onAddressNotFound: () => void
@@ -93,7 +129,8 @@ export function useMeasureMap(opts: {
 
   React.useEffect(() => {
     let cancelled = false
-    const { lat, lng, address, initialPoints, mapsApiKey } = optsRef.current
+    let stopKeeping = () => {}
+    const { lat, lng, address, initialPoints, mapsApiKey, keepGround } = optsRef.current
     loadGoogleMaps({ apiKey: mapsApiKey })
       .then(() => {
         if (cancelled || !mapDivRef.current) return
@@ -133,11 +170,13 @@ export function useMeasureMap(opts: {
         } else if (address.trim()) {
           findAddress(address)
         }
+        if (keepGround) stopKeeping = keepGroundStill(map, mapDivRef.current)
         setMapReady(true)
       })
       .catch((e: unknown) => setMapError(e instanceof Error ? e.message : 'The map could not load'))
     return () => {
       cancelled = true
+      stopKeeping()
     }
     // The map is created once; props only seed it.
     // eslint-disable-next-line react-hooks/exhaustive-deps

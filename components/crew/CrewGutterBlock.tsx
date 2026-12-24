@@ -6,7 +6,7 @@
  */
 import * as React from 'react'
 
-import { addRunLabel } from '@/components/area-measure/gutter-map-label'
+import { addRunLabel, middleOf } from '@/components/area-measure/gutter-map-label'
 import { gutterSummary, runSummary, straightSides } from '@/lib/gutter-measure'
 import { loadGoogleMaps } from '@/lib/google-maps-client'
 import type { CrewGutters } from '@/lib/gutter-crew'
@@ -33,7 +33,8 @@ function RunDrawing({ runs }: { runs: CrewGutters['runs'] }) {
   // Side lengths sit outside the drawing's middle, so they read away from the house.
   const mid = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
   return (
-    // roofing-ok: gutter words only show with the gutterMeasure switch on
+    <div className="relative">
+    {/* roofing-ok: gutter words only show with the gutterMeasure switch on */}
     <svg viewBox={box.join(' ')} className="max-h-80 w-full rounded-ui border border-surface-line bg-white text-ink" role="img" aria-label="Drawing of the gutter runs, north up" data-testid="crew-gutter-drawing">
       {lines.map((l) => (
         <g key={l.n}>
@@ -68,10 +69,10 @@ function RunDrawing({ runs }: { runs: CrewGutters['runs'] }) {
           </g>
         )
       })}
-      <text x={box[0] + box[2] - u * 3} y={box[1] + u * 9} textAnchor="end" fontSize={u * 8} fontWeight="700" fill="currentColor">
-        N ↑
-      </text>
     </svg>
+    {/* Pinned to the card's corner, whatever shape the drawing is. */}
+    <span className="pointer-events-none absolute right-2 top-2 text-base font-bold text-ink">N ↑</span>
+    </div>
   )
 }
 
@@ -93,7 +94,7 @@ function SatelliteRuns({ runs, mapsApiKey }: { runs: CrewGutters['runs']; mapsAp
           if (r.typed) return
           new g.Polyline({ map, path: r.points, strokeColor: '#000000', strokeWeight: 7, zIndex: 1 })
           new g.Polyline({ map, path: r.points, strokeColor: '#ffcc00', strokeWeight: 4, zIndex: 2 })
-          addRunLabel(g, map, r, i + 1)
+          addRunLabel(g, map, r, i + 1, middleOf(runs))
         })
       })
       .catch(() => setFailed(true))

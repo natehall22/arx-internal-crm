@@ -9,6 +9,7 @@ import { loadGutterItems } from '@/lib/gutter-measure-server'
 import { requireOrgFeaturePage } from '@/lib/org-features-server'
 import { loadOrgProfile, roofingOr } from '@/lib/org-profile'
 import { orgDb } from '@/lib/supabase/org-db'
+import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
@@ -70,7 +71,7 @@ export default async function GutterMeasurePage({ searchParams }: { searchParams
   }
 
   const canEditSettings = isSuperAdmin(profile as never)
-  const [settings, items, orgProfile] = await Promise.all([loadGutterSettings(admin, orgId), loadGutterItems(admin, orgId), loadOrgProfile(admin, orgId)])
+  const [settings, items, orgProfile, quoteBarred] = await Promise.all([loadGutterSettings(admin, orgId), loadGutterItems(admin, orgId), loadOrgProfile(admin, orgId), resolveSalesDocAccessBarred(admin, profile.id, profile)])
 
   return (
     <div className="min-h-screen bg-surface-subtle">
@@ -81,6 +82,7 @@ export default async function GutterMeasurePage({ searchParams }: { searchParams
         lng={target.lng}
         refs={{ customerId: target.customerId, propertyId: target.propertyId, opportunityId: target.opportunityId, leadId: target.leadId }}
         forLabel={forLabel}
+        canQuote={!quoteBarred}
         canSave={target.canWrite}
         cannotSaveReason={target.canWrite ? null : 'Your role can look at measurements but not save them.'}
         settings={settings}

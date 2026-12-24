@@ -1821,6 +1821,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
           lng={-84.375}
           refs={{ customerId: 'cust-1', propertyId: null, opportunityId: 'opp-1', leadId: null }}
           forLabel="Pat Lee"
+          canQuote
           canSave
           cannotSaveReason={null}
           settings={{ priceItemId: 'gut', downspoutSpacingFt: 35 }}

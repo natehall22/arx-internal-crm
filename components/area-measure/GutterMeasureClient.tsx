@@ -15,14 +15,14 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import * as React from 'react'
 
-import { addRunLabel } from '@/components/area-measure/gutter-map-label'
+import { addRunLabel, middleOf } from '@/components/area-measure/gutter-map-label'
 import { useCompactLayout, useDragHandles, useMeasureMap } from '@/components/area-measure/map-engine'
 import { Button, Input } from '@/components/ui'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import {
-  DOWNSPOUT_SPACING,
   GUTTER_LIMITS,
   GUTTER_SHAPE_TYPE,
+  LOOP_SNAP_FEET,
   autoDownspouts,
   closeLoop,
   gutterSummary,
@@ -33,6 +33,7 @@ import {
   type GutterRun,
   type GutterSettings,
 } from '@/lib/gutter-measure'
+import { pathLengthFeet } from '@/lib/area-measure'
 import type { LatLngPoint } from '@/lib/polygon-region'
 
 export type GutterMeasureClientProps = {
@@ -41,6 +42,8 @@ export type GutterMeasureClientProps = {
   lng: number | null
   refs: { customerId: string | null; propertyId: string | null; opportunityId: string | null; leadId: string | null }
   forLabel: string | null
+  /** May open sales documents. Field roles measure and save but are never offered a quote. */
+  canQuote: boolean
   canSave: boolean
   cannotSaveReason: string | null
   settings: GutterSettings
@@ -85,7 +88,7 @@ const linkBtn = 'min-h-tap text-ui-base font-semibold text-brand-800 underline'
 const stepBtn = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui border border-surface-line bg-surface text-xl font-bold text-ink disabled:border-gray-400 disabled:bg-gray-100'
 
 export default function GutterMeasureClient(props: GutterMeasureClientProps) {
-  const { refs, canSave, cannotSaveReason, canEditSettings, backHref, roofWords } = props
+  const { refs, canQuote, canSave, cannotSaveReason, canEditSettings, backHref, roofWords } = props
   const router = useRouter()
   const overlaysRef = React.useRef<any[]>([])
 
@@ -121,6 +124,9 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
   const sig = sigOf(runs, cornersSet)
   const [savedSig, setSavedSig] = React.useState<string | null>(() => (props.initial ? sigOf(props.initial.runs, props.initial.cornersSet) : null))
   const unsaved = runs.length > 0 && sig !== savedSig
+  /** Leaving now would lose something: unsaved runs, or points of the run being drawn. */
+  const atRisk = unsaved || !!draft?.length
+  const quoting = !!refs.opportunityId && canQuote
   const draftRef = React.useRef(draft)
   draftRef.current = draft
 
@@ -132,6 +138,9 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
   }
   const addPoint = (p: LatLngPoint) => {
     clearNotes()
+    // Aiming at the first point again closes the loop and finishes the run.
+    const d = draftRef.current
+    if (d && d.length >= 3 && pathLengthFeet([p, d[0]]) <= LOOP_SNAP_FEET) return finishRun([...d, d[0]])
     setDraft((d) => (d && d.length < GUTTER_LIMITS.maxPoints ? [...d, p] : d))
   }
 
@@ -141,6 +150,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
     address: addressText,
     initialPoints: runs.flatMap((r) => r.points),
     mapsApiKey: props.mapsApiKey,
+    keepGround: true,
     onTap: (p) => {
       if (typing !== null || choice) return
       if (sheetOpen && compact) return setSheetOpen(false)
@@ -177,13 +187,15 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
     draftRef.current = points
     setDraft(points)
   }
-  /** One point back; with none left, the run is over. */
-  const undoPoint = () => setDraft((d) => (d && d.length > 1 ? d.slice(0, -1) : null))
+  /** One point back. With none left the same button reads Cancel and ends the run; with no runs yet, this is the opening screen. */
+  const undoPoint = () => setDraft((d) => (!d?.length ? null : d.slice(0, -1)))
   const draftFeet = draft && draft.length >= 2 ? runFeet(closeLoop(draft)) : 0
-  function finishRun() {
-    if (!draft || draftFeet < 1) return
-    const points = closeLoop(draft)
+  function finishRun(drawn: LatLngPoint[] | null = draftRef.current) {
+    if (!drawn) return
+    const points = closeLoop(drawn)
     const feet = runFeet(points)
+    if (feet < 1) return
+    draftRef.current = null
     setRuns((list) => [...list, { id: newId(), type: GUTTER_SHAPE_TYPE, points, typed: false, feet, downspouts: autoDownspouts(feet, settings.downspoutSpacingFt), downspoutsSet: false, note: null }])
     setDraft(null)
     clearNotes()
@@ -232,6 +244,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
       hit.addListener('click', onClick)
       overlaysRef.current.push(hit)
     }
+    const middle = middleOf(runs)
     runs.forEach((r, i) => {
       if (r.typed) return
       const select = draft
@@ -241,7 +254,8 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
             setSelectedId(r.id)
           }
       line(r.points, r.id === selectedId ? SELECTED_COLOR : LINE_COLOR, r.id === selectedId ? 6 : 4, select)
-      overlaysRef.current.push(addRunLabel(g, map, r, i + 1, select))
+      // The selected run's feet are in the status line: its label would sit on the line while a ring is dragged.
+      if (r.id !== selectedId) overlaysRef.current.push(addRunLabel(g, map, r, i + 1, middle, select))
     })
     if (draft && draft.length > 1) line(draft, SELECTED_COLOR, 5)
   }, [runs, draft, selectedId, mapReady, mapRef])
@@ -266,9 +280,10 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
         })
       )
     },
-    // "To close a loop, end on the first point": tapping its handle puts a point exactly there.
+    // Tapping the first point closes the loop and finishes the run; the rings can still fix it.
     onTapPoint: (key, i) => {
-      if (key === 'draft' && i === 0) setDraft((d) => (d && d.length >= 3 && !isLoop(d) ? [...d, d[0]] : d))
+      const d = draftRef.current
+      if (key === 'draft' && i === 0 && d && d.length >= 3) finishRun([...d, d[0]])
     },
   })
 
@@ -279,14 +294,14 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
   }, [draft, mapReady, mapRef])
 
   React.useEffect(() => {
-    if (!unsaved) return
+    if (!atRisk) return
     const h = (e: BeforeUnloadEvent) => {
       e.preventDefault()
       e.returnValue = ''
     }
     window.addEventListener('beforeunload', h)
     return () => window.removeEventListener('beforeunload', h)
-  }, [unsaved])
+  }, [atRisk])
 
   // The map owns the screen on a phone: the page behind must not scroll under a drawing finger.
   const compact = useCompactLayout()
@@ -402,21 +417,25 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
     }
   }
 
+  const Tap = mouse ? 'Click' : 'Tap'
+  /** While drawing: the feet once there are two points (and the total beside other runs), else what to do. */
+  const drawn = draft?.length ?? 0
+  const feetLine = drawn >= 2 ? `${draftFeet} ft${runs.length > 0 ? `, ${(gutterTotals(runs, cornersSet).feet + draftFeet).toLocaleString('en-US')} ft total` : ''}` : null
   const status = draft
-    ? draft.length === 0
+    ? drawn === 0
       // roofing-ok: gutter words only show with the gutterMeasure switch on
-      ? 'Tap each end and corner of the gutter.'
-      : draft.length < 3
+      ? `${Tap} each end and corner of the gutter.`
+      : drawn === 1
         ? 'Now the next end or corner.'
-        : 'Tap the first point to close the loop.'
+        : drawn >= 3 && runs.length === 0
+          ? `${Tap} the first point to close`
+          : null
     : selected
-      ? 'Drag the rings to fix this run.'
+      ? `${selected.feet} ft. Drag the rings to fix this run.`
       : runs.length === 0
         // roofing-ok: gutter words only show with the gutterMeasure switch on
-        ? 'Tap each end and corner of the gutter.'
-        : 'Tap the map for the next run, or tap a run to fix it.'
-  // Between the first and third point a phone shows just the feet.
-  const quietStatus = !hint && !!draft && draft.length > 0 && draft.length < 3
+        ? `${Tap} each end and corner of the gutter.`
+        : `${Tap} the map for the next run, or ${Tap.toLowerCase()} a run to fix it.`
   const drawing = draft !== null
   /** Phones: the run list takes the toolbar's place, so it never reaches up over the header. */
   const listOnly = sheetOpen && !drawing && !choice && typing === null
@@ -432,6 +451,11 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
   }, [wantPicker, sheetOpen, companyOpen])
 
   const canTarget = !mouse
+  /** Back to where the screen opened when there is nothing yet; else to the idle bar. */
+  const cancelTyping = () => {
+    setTyping(null)
+    if (runs.length === 0 && canSave) setDraft([])
+  }
   const startButtons = (
     <div className="grid grid-cols-2 gap-1.5">
       <Button variant="secondary" onClick={() => startRun()}>
@@ -451,7 +475,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
         <Link
           href={backHref}
           onClick={(e) => {
-            if (!unsaved) return
+            if (!atRisk) return
             e.preventDefault()
             // roofing-ok: gutter words only show with the gutterMeasure switch on
             void confirmDialog({ title: 'Leave without saving these gutters?', confirmLabel: 'Leave', cancelLabel: 'Keep measuring' }).then((leave) => {
@@ -508,8 +532,18 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
         {/* roofing-ok: gutter words only show with the gutterMeasure switch on */}
         <aside aria-label="Gutter tools" className="relative flex shrink-0 flex-col border-t border-surface-line bg-surface lg:min-h-0 lg:w-[23rem] lg:border-l lg:border-t-0">
           <div className={`flex shrink-0 flex-col p-2 lg:gap-2 lg:p-3 ${listOnly ? 'max-lg:hidden ' : ''}${drawing ? 'gap-1.5 max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'gap-2'}`}>
-            {choice || typing !== null ? null : (
-              <p className={`text-ui-sm font-semibold text-ink lg:text-ui-base ${quietStatus ? 'max-lg:sr-only' : ''}`} role="status" data-testid="gutter-status">
+            {choice || typing !== null ? null : drawing ? (
+              // One line of one height from the first tap to Done, so the map (and the house on it) never moves.
+              <p className="flex h-7 items-baseline gap-2 overflow-hidden whitespace-nowrap text-ink" role="status" data-testid="gutter-status">
+                {feetLine && !hint ? (
+                  <span className="text-lg font-bold leading-7" data-testid="gutter-drawing-feet">
+                    {feetLine}
+                  </span>
+                ) : null}
+                {hint || status ? <span className="min-w-0 truncate text-sm font-semibold leading-7">{hint ?? status}</span> : null}
+              </p>
+            ) : (
+              <p className="text-ui-sm font-semibold text-ink lg:text-ui-base" role="status" data-testid="gutter-status">
                 {hint ?? status}
               </p>
             )}
@@ -543,39 +577,28 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
                 </button>
               </div>
             ) : draft ? (
-              <>
-                {draft.length > 0 || runs.length > 0 ? (
-                  <>
-                    <p className="text-lg font-bold leading-6 text-ink" data-testid="gutter-drawing-feet">
-                      {draftFeet} ft{runs.length > 0 ? `, ${(totals.feet + draftFeet).toLocaleString('en-US')} ft total` : ''}
-                    </p>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      <Button variant="secondary" onClick={undoPoint}>
-                        Undo
-                      </Button>
-                      {canTarget ? (
-                        <Button className="col-span-2" onClick={addAtTarget} disabled={!mapReady}>
-                          Add point
-                        </Button>
-                      ) : null}
-                      <Button variant="secondary" className={canTarget ? '' : 'col-span-3'} onClick={finishRun} disabled={draftFeet < 1}>
-                        Done
-                      </Button>
-                    </div>
-                  </>
+              <div className="grid h-11 grid-cols-4 gap-1.5">
+                {drawn === 0 && runs.length === 0 ? (
+                  <Button variant="secondary" className={`whitespace-nowrap !px-1 ${canTarget ? 'col-span-2' : 'col-span-4'}`} onClick={openTyping}>
+                    Type a length
+                  </Button>
                 ) : (
-                  <>
-                    {canTarget ? (
-                      <Button onClick={addAtTarget} disabled={!mapReady}>
-                        Add point
-                      </Button>
-                    ) : null}
-                    <Button variant="secondary" onClick={openTyping}>
-                      Type a length
-                    </Button>
-                  </>
+                  <Button variant="secondary" onClick={undoPoint}>
+                    {drawn === 0 ? 'Cancel' : 'Undo'}
+                  </Button>
                 )}
-              </>
+                {canTarget ? (
+                  <Button className="col-span-2" onClick={addAtTarget} disabled={!mapReady}>
+                    Add point
+                  </Button>
+                ) : null}
+                {drawn === 0 && runs.length === 0 ? null : (
+                  // With a mouse there is no "Add point", so Done is the gold one once there is a line.
+                  <Button variant={!canTarget && draftFeet >= 1 ? 'primary' : 'secondary'} className={canTarget ? '' : 'col-span-3'} onClick={() => finishRun()} disabled={draftFeet < 1}>
+                    Done
+                  </Button>
+                )}
+              </div>
             ) : typing !== null ? (
               <form
                 className="flex flex-col gap-1.5"
@@ -590,7 +613,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
                 </label>
                 <Input aria-label="Where is it? (optional)" placeholder="Where? (back porch)" value={typingWhere} maxLength={GUTTER_LIMITS.maxNote} onChange={(e) => setTypingWhere(e.target.value)} />
                 <div className="grid grid-cols-2 gap-1.5">
-                  <Button type="button" variant="secondary" onClick={() => setTyping(null)}>
+                  <Button type="button" variant="secondary" onClick={cancelTyping}>
                     Cancel
                   </Button>
                   <Button type="submit" disabled={!typedOk}>
@@ -608,9 +631,6 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
             data-testid="gutter-details"
             className={`${sheetOpen && !drawing && !choice ? '' : 'max-lg:hidden'} flex flex-col gap-3 overflow-y-auto border-t border-surface-line bg-surface p-3 max-lg:absolute max-lg:inset-x-0 max-lg:bottom-full max-lg:max-h-[55dvh] max-lg:shadow-lg lg:min-h-0 lg:flex-1`}
           >
-            {/* roofing-ok: gutter words only show with the gutterMeasure switch on */}
-            {props.forLabel ? <p className="break-words text-ui-base font-semibold text-ink lg:hidden">Gutters for {props.forLabel}</p> : null}
-            {runs.length === 0 ? <p className="text-ui-base text-ink">No runs yet.</p> : null}
             {runs.map((r, i) => (
               <section key={r.id} aria-label={`Run ${i + 1}`} data-testid="gutter-run" className={`flex flex-col gap-1 rounded-ui border p-1 pl-2 ${r.id === selectedId ? 'border-brand-700 bg-brand-50' : 'border-surface-line'}`}>
                 <div className="flex items-center gap-2">
@@ -718,9 +738,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
                       Save
                     </Button>
                   </form>
-                  <p className="text-ui-sm text-ink">
-                    Starting number {DOWNSPOUT_SPACING.default}. A new run gets one downspout for every {settings.downspoutSpacingFt} ft.
-                  </p>
+                  <p className="text-ui-sm text-ink">New runs get one downspout for every {settings.downspoutSpacingFt} ft.</p>
                     {settingsMsg ? (
                       <p className="text-ui-base text-ink" role="status">
                         {settingsMsg}
@@ -762,7 +780,7 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
               </p>
             ) : !canSave && cannotSaveReason ? (
               <p className="text-ui-sm text-ink">{cannotSaveReason}</p>
-            ) : !refs.opportunityId && runs.length > 0 ? (
+            ) : !refs.opportunityId && canQuote && runs.length > 0 ? (
               // roofing-ok: gutter words only show with the gutterMeasure switch on
               <p className="text-ui-sm text-ink">To put this on a quote, open Measure gutters from the deal.</p>
             ) : null}
@@ -770,10 +788,10 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
               <button type="button" aria-expanded={sheetOpen} onClick={() => setSheetOpen((v) => !v)} className="inline-flex min-h-tap shrink-0 items-center gap-1 rounded-ui border border-surface-line bg-surface px-2 text-ui-sm font-semibold text-ink lg:hidden">
                 Runs ({runs.length}) <span aria-hidden>{sheetOpen ? '▼' : '▲'}</span>
               </button>
-              <Button className="min-w-0 flex-1" variant={refs.opportunityId ? 'secondary' : 'primary'} onClick={() => void once(save)} disabled={!canSave || !unsaved || drawing || busy}>
+              <Button className="min-w-0 flex-1" variant={quoting ? 'secondary' : 'primary'} onClick={() => void once(save)} disabled={!canSave || !unsaved || drawing || busy}>
                 {runs.length > 0 && !unsaved ? 'Saved' : 'Save'}
               </Button>
-              {refs.opportunityId ? (
+              {quoting ? (
                 <Button className="min-w-0 flex-[2]" onClick={() => void putOnQuote()} disabled={runs.length === 0 || drawing || busy || (unsaved && !canSave)}>
                   Put on quote
                 </Button>

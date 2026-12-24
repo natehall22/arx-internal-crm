@@ -59,7 +59,7 @@ function seed(extra: Record<string, Array<Record<string, unknown>>> = {}) {
 
 jest.mock('@/lib/threads/api', () => {
   const actual = jest.requireActual('@/lib/threads/api')
-  return { ...actual, threadAuth: async () => ({ admin: db.client, profile: { id: viewer.userId, org_id: viewer.orgId, role: 'x' }, viewer }) }
+  return { ...actual, threadAuth: async () => ({ admin: db.client, profile: { id: viewer.userId, org_id: viewer.orgId, role: viewer.setterLike ? 'setter' : 'sales_rep' }, viewer }) }
 })
 jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ profile: { id: 'u-me', org_id: ORG, role: 'admin', is_super_admin: superAdmin } }) }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => db.client }))
@@ -105,6 +105,14 @@ describe('switch, company fence, roles', () => {
     viewer = baseViewer({ ownerLike: false, setterLike: true })
     expect((await save({ opportunityId: 'd1', runs: [run(40)] })).status).toBe(403)
     expect(rows()).toHaveLength(0)
+  })
+  it('a field role on their own deal measures but is told nothing about its quotes', async () => {
+    seed({ proposals: [{ id: 'p1', org_id: ORG, opportunity_id: 'd1', status: 'draft', proposal_number: 'P-00192', total: 6478.96, measured_squares: 20, updated_at: '2026-12-08' }] })
+    await save({ opportunityId: 'd1', runs: [run(40)] })
+    viewer = baseViewer({ ownerLike: false, setterLike: true })
+    const res = await quoteRoute.GET(req('GET', '/api/gutter-measure/quote?opportunity_id=d1'))
+    expect(res.status).toBe(403)
+    expect(await res.text()).not.toMatch(/P-00192|6478/)
   })
   it('a save is a new row with the company stamped and the totals computed here', async () => {
     expect((await save({ opportunityId: 'd1', runs: [run(40), run(80)], corners: 2, totals: { feet: 1 } })).status).toBe(201)
@@ -231,6 +239,12 @@ describe('what a crew is shown', () => {
     expect((await crew({ soldLines: [], changeOrderTexts: ['Add 40 feet of 6 inch gutter'] }))?.soldFeet).toBe(40)
     expect((await crew({ changeOrderTexts: ['Replace 20 ft of damaged gutter board and gutter'] }))?.soldFeet).toBe(150)
     expect((await crew({ changeOrderTexts: ['Add gutter guards, 150 ft'] }))?.soldFeet).toBe(150)
+  })
+  it('taking a part off, or taking the run down to put it back, keeps the crew block', async () => {
+    for (const text of ['Remove and reinstall gutters', 'Remove and re-hang the gutters', 'Remove one downspout', 'Remove one downspout from the gutter', 'Remove one gutter downspout', 'Delete gutter guards', 'Take off gutters for fascia work and put them back']) {
+      expect([text, (await crew({ changeOrderTexts: [text] }))?.soldFeet]).toEqual([text, 150])
+    }
+    expect(await crew({ changeOrderTexts: ['Remove gutters and downspouts'] })).toBeNull()
   })
   it('a change order that takes the gutters off shows the crew nothing', async () => {
     expect(await crew({ changeOrderTexts: ['Remove gutters from contract'] })).toBeNull()

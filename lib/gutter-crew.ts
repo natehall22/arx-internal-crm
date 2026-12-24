@@ -31,9 +31,9 @@ export function soldGutterFeet(lines: readonly SoldLine[], itemId: string | null
 const REMOVES = /\b(remove[sd]?|removing|removal|delete[sd]?|cancel\w*|take (?:off|out)|no longer|declin\w*|credit\w*|omit\w*)\b/i
 const ADDS = /\b(add\w*|additional|extra|install\w*|new)\b/i
 /** Taking the OLD gutter down, or swapping one for another, does not take gutters off the job. */
-const KEEPS = /\b(replace\w*|install\w*|add\w*|new|old|existing|damaged|rotten)\b/i
-/** Gutter guards, covers and the like are their own items: they never change the feet of gutter. */
-const NOT_THE_RUN = /gutter[- ]?(guard|cover|screen|apron|clean)\w*/gi
+const KEEPS = /\b(replace\w*|re-?(?:install|hang|attach|set)\w*|put (?:it |them )?back|install\w*|add\w*|new|old|existing|damaged|rotten)\b/i
+/** Gutter guards, covers, downspouts and the like are parts: adding or removing one never changes the feet of gutter. */
+const NOT_THE_RUN = /gutter[- ]?(guard|cover|screen|apron|clean)\w*|(?:gutter[- ]?)?(?:downspout|elbow|end ?cap|splash ?(?:block|guard)|extension|hanger)s?(?: (?:from|on|off)(?: of)?(?: the)? gutters?)?/gi
 const FEET = /(\d[\d,]*(?:\.\d+)?)[\s-]*(?:ft\b|feet\b|foot\b|lf\b|lin(?:ear|\.)\s*f)/i
 
 /**
