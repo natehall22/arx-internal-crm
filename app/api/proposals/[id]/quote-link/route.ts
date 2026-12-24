@@ -18,6 +18,7 @@ import { plansForQuoteLines } from '@/lib/quotes/recurring-plans'
 import { sendQuoteLinkEmail } from '@/lib/quotes/send'
 import { depositCents, effectiveDeposit, isDepositMode } from '@/lib/quotes/settings'
 import { diffSaleCredit, loadDealSaleCredit, saveDealSaleCredit, SALE_CREDIT_EDIT_ROLES, type SaleCreditChange } from '@/lib/deal-sale-credit'
+import { loadAgreementForms } from '@/lib/signing/agreement-form-db'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -102,7 +103,9 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   if (await proposalHiddenFrom(c.admin, c.profile, params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const s = await status(c.admin, c.profile.org_id, params.id)
   if (!s) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  return NextResponse.json(s)
+  // The separate agreement, once approved (lib/signing/agreement-form-db.ts decides who sees what).
+  const agreement = s.approval ? (await loadAgreementForms(c.admin, c.profile as never, { proposalId: params.id }))[0] ?? null : null
+  return NextResponse.json({ ...s, agreement })
 }
 
 /**

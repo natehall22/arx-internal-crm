@@ -112,18 +112,18 @@ function seed() {
       { id: 'c-b1', org_id: B, opportunity_id: 'opp-b1', project_address: '9 Bea Ln', project_cost: 1, status: 'pending_customer', signing_token: 'b1b1b1b1-0000-4000-8000-000000000003', token_expires_at: iso(3), created_at: iso(-1) },
     ],
     documents: [
-      { id: 'doc-a1', org_id: A, customer_id: 'a1', job_id: null, title: 'OTHER-CUSTOMER-SECRET', filename: 'a1.pdf', storage_path: 'A/a1.pdf', shared_with_customer: true, status: 'active', deleted_at: null, created_at: iso(-2) },
-      { id: 'doc-a2', org_id: A, customer_id: 'a2', job_id: null, title: 'Bob agreement', filename: 'a2.pdf', storage_path: 'A/a2.pdf', shared_with_customer: true, status: 'active', deleted_at: null, created_at: iso(-2) },
-      { id: 'doc-a2-private', org_id: A, customer_id: 'a2', job_id: null, title: 'INTERNAL-NOTE', filename: 'p.pdf', storage_path: 'A/p.pdf', shared_with_customer: false, status: 'active', deleted_at: null, created_at: iso(-2) },
-      { id: 'doc-a2-job', org_id: A, customer_id: null, job_id: 'job-a2', title: 'Job paper', filename: 'j.pdf', storage_path: 'A/j.pdf', shared_with_customer: true, status: 'active', deleted_at: null, created_at: iso(-1) },
-      { id: 'doc-b1', org_id: B, customer_id: 'b1', job_id: null, title: 'OTHER-CUSTOMER-SECRET', filename: 'b1.pdf', storage_path: 'B/b1.pdf', shared_with_customer: true, status: 'active', deleted_at: null, created_at: iso(-2) },
+      { id: 'doc-a1', org_id: A, customer_id: 'a1', job_id: null, title: 'OTHER-CUSTOMER-SECRET', filename: 'a1.pdf', storage_path: `${A}/a1.pdf`, shared_with_customer: true, status: 'active', deleted_at: null, created_at: iso(-2) },
+      { id: 'doc-a2', org_id: A, customer_id: 'a2', job_id: null, title: 'Bob agreement', filename: 'a2.pdf', storage_path: `${A}/a2.pdf`, shared_with_customer: true, status: 'active', deleted_at: null, created_at: iso(-2) },
+      { id: 'doc-a2-private', org_id: A, customer_id: 'a2', job_id: null, title: 'INTERNAL-NOTE', filename: 'p.pdf', storage_path: `${A}/p.pdf`, shared_with_customer: false, status: 'active', deleted_at: null, created_at: iso(-2) },
+      { id: 'doc-a2-job', org_id: A, customer_id: null, job_id: 'job-a2', title: 'Job paper', filename: 'j.pdf', storage_path: `${A}/j.pdf`, shared_with_customer: true, status: 'active', deleted_at: null, created_at: iso(-1) },
+      { id: 'doc-b1', org_id: B, customer_id: 'b1', job_id: null, title: 'OTHER-CUSTOMER-SECRET', filename: 'b1.pdf', storage_path: `${B}/b1.pdf`, shared_with_customer: true, status: 'active', deleted_at: null, created_at: iso(-2) },
     ],
     photos: [
-      { id: 'ph-a2', org_id: A, job_id: null, work_order_id: 'wo-a2-done', caption: 'After mow', filename: 'x.jpg', mime_type: 'image/jpeg', storage_path: 'A/x.jpg', deleted_at: null, created_at: iso(-3) },
-      { id: 'ph-a2-deleted', org_id: A, job_id: null, work_order_id: 'wo-a2-done', caption: 'INTERNAL-NOTE', filename: 'y.jpg', mime_type: 'image/jpeg', storage_path: 'A/y.jpg', deleted_at: iso(-1), created_at: iso(-3) },
-      { id: 'ph-a2-pdf', org_id: A, job_id: null, work_order_id: 'wo-a2-done', caption: 'INTERNAL-NOTE', filename: 'y.pdf', mime_type: 'application/pdf', storage_path: 'A/y.pdf', deleted_at: null, created_at: iso(-3) },
-      { id: 'ph-a2-job', org_id: A, job_id: 'job-a2', work_order_id: null, caption: 'INTERNAL-NOTE', filename: 'job.jpg', mime_type: 'image/jpeg', storage_path: 'A/job.jpg', deleted_at: null, created_at: iso(-3) },
-      { id: 'ph-a1', org_id: A, job_id: null, work_order_id: 'wo-a1', caption: 'OTHER-CUSTOMER-SECRET', filename: 'z.jpg', mime_type: 'image/jpeg', storage_path: 'A/z.jpg', deleted_at: null, created_at: iso(-3) },
+      { id: 'ph-a2', org_id: A, job_id: null, work_order_id: 'wo-a2-done', caption: 'After mow', filename: 'x.jpg', mime_type: 'image/jpeg', storage_path: `${A}/x.jpg`, deleted_at: null, created_at: iso(-3) },
+      { id: 'ph-a2-deleted', org_id: A, job_id: null, work_order_id: 'wo-a2-done', caption: 'INTERNAL-NOTE', filename: 'y.jpg', mime_type: 'image/jpeg', storage_path: `${A}/y.jpg`, deleted_at: iso(-1), created_at: iso(-3) },
+      { id: 'ph-a2-pdf', org_id: A, job_id: null, work_order_id: 'wo-a2-done', caption: 'INTERNAL-NOTE', filename: 'y.pdf', mime_type: 'application/pdf', storage_path: `${A}/y.pdf`, deleted_at: null, created_at: iso(-3) },
+      { id: 'ph-a2-job', org_id: A, job_id: 'job-a2', work_order_id: null, caption: 'INTERNAL-NOTE', filename: 'job.jpg', mime_type: 'image/jpeg', storage_path: `${A}/job.jpg`, deleted_at: null, created_at: iso(-3) },
+      { id: 'ph-a1', org_id: A, job_id: null, work_order_id: 'wo-a1', caption: 'OTHER-CUSTOMER-SECRET', filename: 'z.jpg', mime_type: 'image/jpeg', storage_path: `${A}/z.jpg`, deleted_at: null, created_at: iso(-3) },
     ],
     threads: [],
     activities: [
@@ -439,9 +439,9 @@ describe('isolation: customer a2 sees only a2', () => {
     for (const [k, id] of [['document', 'doc-a1'], ['document', 'doc-b1'], ['document', 'doc-a2-private'], ['photo', 'ph-a1'], ['photo', 'ph-a2-deleted'], ['photo', 'ph-a2-pdf'], ['photo', 'ph-a2-job'], ['document', 'ph-a2'], ['photo', 'doc-a2']] as const) {
       expect(await findPortalFile(admin(), s, k, id)).toBeNull()
     }
-    expect(await findPortalFile(admin(), s, 'document', 'doc-a2')).toEqual({ storagePath: 'A/a2.pdf', filename: 'a2.pdf' })
-    expect(await findPortalFile(admin(), s, 'document', 'doc-a2-job')).toMatchObject({ storagePath: 'A/j.pdf' })
-    expect(await findPortalFile(admin(), s, 'photo', 'ph-a2')).toMatchObject({ storagePath: 'A/x.jpg' })
+    expect(await findPortalFile(admin(), s, 'document', 'doc-a2')).toEqual({ storagePath: `${A}/a2.pdf`, filename: 'a2.pdf' })
+    expect(await findPortalFile(admin(), s, 'document', 'doc-a2-job')).toMatchObject({ storagePath: `${A}/j.pdf` })
+    expect(await findPortalFile(admin(), s, 'photo', 'ph-a2')).toMatchObject({ storagePath: `${A}/x.jpg` })
   })
   test('routes: pay / files for another customer’s id are 404; signed out is 401; cross-site is 403', async () => {
     const s = await sessionFor(A, 'a2')
@@ -456,7 +456,7 @@ describe('isolation: customer a2 sees only a2', () => {
     }
     const ok = await filesGET(new Request(`https://${A}.crm.test/api/portal/files/document/doc-a2`), { params: { kind: 'document', id: 'doc-a2' } })
     expect(ok.status).toBe(302)
-    expect(ok.headers.get('location')).toContain('A/a2.pdf')
+    expect(ok.headers.get('location')).toContain(`${A}/a2.pdf`)
     expect((await payPOST(post('/api/portal/invoices/inv-a2/pay', {}, { origin: 'https://evil.test' }), { params: { id: 'inv-a2' } })).status).toBe(403)
     mockCookie = undefined
     expect((await payPOST(post('/api/portal/invoices/inv-a2/pay', {}), { params: { id: 'inv-a2' } })).status).toBe(401)

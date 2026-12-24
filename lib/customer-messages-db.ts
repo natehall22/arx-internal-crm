@@ -1508,10 +1508,10 @@ export async function messagePhotos(admin: SupabaseClient, row: MessageRow, now:
   if (!visitId) return []
   // The one "what may a customer see" rule (lib/customer-visit-photos.ts), shared with the portal.
   const photos = await loadCustomerVisitPhotos(admin, row.org_id, [visitId], { limit: 40 })
-  const { signFilesObject } = await import('@/lib/files/files-object')
+  const { signStoredDocument } = await import('@/lib/files/stored-document')
   const out: string[] = []
   for (const p of photos.slice().reverse()) {
-    const url = await signFilesObject(admin, p.storage_path, 3600)
+    const url = await signStoredDocument(admin, row.org_id, p.storage_path, 3600)
     if (url) out.push(url)
   }
   return out

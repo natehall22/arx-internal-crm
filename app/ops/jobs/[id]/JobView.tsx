@@ -1,3 +1,4 @@
+import { loadAgreementForms } from '@/lib/signing/agreement-form-db'
 import { agreementNamesForScreen } from '@/lib/contracts/agreement-names'
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { sumCollectedCents } from '@/lib/job-collection'
@@ -574,6 +575,8 @@ export default async function JobView({ params, embedded = false, initialTab = n
       return null
     })
   }
+  // The company's separate agreement on the approved quote this job came from (nothing for a company with built-in contracts).
+  const agreementForms = (jobRes.data as { status?: string | null }).status === 'cancelled' ? [] : await loadAgreementForms(admin, { ...profile, id: authUser.id }, { jobId: jobRes.data.id as string })
   // The type tag: the original company keeps the raw type, other industries the trade's own name. A job of several trades names each one (never "mixed").
   const { job_type: jobType, status: jobStatus } = jobRes.data as { job_type?: string | null; status?: string | null }
   const tradeList = await loadOrgTrades(admin, profile.org_id)
@@ -589,6 +592,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
   return (
     <JobDetailClient
       lotJob={lotJob}
+      agreementForms={agreementForms}
       jobTypeLabel={jobTypeLabel}
       tradeList={tradeList.map(({ slug, label }) => ({ slug, label }))}
       lotLabel={lot}

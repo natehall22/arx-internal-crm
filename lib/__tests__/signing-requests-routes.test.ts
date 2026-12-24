@@ -175,3 +175,26 @@ describe('Sign in order from a saved form (2026-12-21)', () => {
     expect(db.tables.signature_templates.length).toBe(before + 2)
   })
 })
+
+describe('the agreement for an approved quote (2026-12-24)', () => {
+  const signers = [{ roleKey: 'tenant', name: 'Olive', email: 'olive@x.test' }]
+  beforeEach(() => {
+    perms = { fullAccess: false, permissionNames: new Set(['contracts:send']) }
+    seed({ customDocuments: true })
+    db.tables.opportunities = [{ id: 'd1', org_id: 'org-a', customer_id: 'c1' }, { id: 'd2', org_id: 'org-a', customer_id: 'c1' }]
+    db.tables.proposals = [{ id: 'p1', org_id: 'org-a', opportunity_id: 'd1' }, { id: 'px', org_id: 'org-b', opportunity_id: 'dx' }]
+    db.tables.customers = [{ id: 'c1', org_id: 'org-a' }]
+  })
+  const post = (o: object) => send(req('http://x/y', { title: 'L', templateId: 't1', signers, ...o }))
+  it('stores the quote on the "sent" record and takes the deal and customer from the quote', async () => {
+    expect((await post({ quoteId: 'p1' })).status).toBe(201)
+    expect(db.tables.signature_requests.slice(-1)[0]).toMatchObject({ opportunity_id: 'd1', customer_id: 'c1' })
+    expect(db.tables.signing_events.filter((e: any) => e.event === 'sent').map((e: any) => e.meta.quote_id)).toEqual(['p1'])
+  })
+  it('refuses another company\'s quote and one on another deal; an ordinary form stores nothing', async () => {
+    expect((await post({ quoteId: 'px' })).status).toBe(404)
+    expect((await post({ quoteId: 'p1', opportunityId: 'd2' })).status).toBe(400)
+    expect((await post({})).status).toBe(201)
+    expect('quote_id' in (db.tables.signing_events.filter((e: any) => e.event === 'sent')[0] as any).meta).toBe(false)
+  })
+})

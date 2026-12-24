@@ -16,6 +16,8 @@ import { dealInspectionState, missingInspectionBasics } from '@/lib/deal-inspect
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
 import { formatDateTimeInTimezone, orgTimeZone, timeZoneLabel } from '@/lib/timezone'
 import { maySendForms } from '@/lib/signing/access'
+import AgreementFormLine from '@/components/signing/AgreementFormLine'
+import { loadAgreementForms } from '@/lib/signing/agreement-form-db'
 import { loadHasSaleFlow } from '@/lib/signing/sale-flow'
 import { sendFormHref } from '@/lib/signing/send-form-href'
 import { workStepLink } from '@/lib/customer-file/next-step'
@@ -45,6 +47,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const [orgProfile, features] = await Promise.all([loadOrgProfile(admin, orgId), getOrgFeatures(orgId)])
   // Agreements/forms are sent from /signing only by someone maySendForms allows; a company with a sale flow calls it a form.
   const [canSendForm, saleFlow] = await Promise.all([maySendForms(admin, orgId, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id }), loadHasSaleFlow(admin, orgId)])
+  const agreementForms = await loadAgreementForms(admin, { ...profile, id: authUser.id }, { opportunityId: dealId })
   const lane = creditLaneWords(features.canvassing)
   const inspWord = t(orgProfile, 'inspection')
   const propWord = t(orgProfile, 'proposal')
@@ -198,7 +201,8 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
           <CardTitle>Agreements</CardTitle>
           {canSendForm && <Link href={sendFormHref({ customerId, opportunityId: dealId, name: ctx.customer.name, email: ctx.customer.email })} className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-4 text-ui-sm font-semibold text-ink">{saleFlow ? 'Send a form' : 'Send an agreement'}</Link>}
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-3">
+          {agreementForms.map((v) => <AgreementFormLine key={v.quoteId} view={v} showQuote={agreementForms.length > 1} />)}
           {(contracts ?? []).length === 0 ? <p className="text-ink-muted">No agreements yet.</p> : (
             <div className="space-y-3">{(await withAgreementNames(admin, orgId, contracts)).map((c) => <ContractListItem key={c.id} contract={c as never} />)}</div>
           )}
