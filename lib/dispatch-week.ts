@@ -11,6 +11,7 @@
  * Days are the company's calendar days (bare YYYY-MM-DD): no clock math, so DST cannot shift a column.
  */
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
+import { STATES } from '@/lib/jobber-import/values'
 import { capacityTone, crewLoad, dispatchCards, UNASSIGNED, type CrewLoad, type DayVisitRow, type DispatchCard, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
 import { calendarDaySpan, installDaysOrDefault, type InstallDays } from '@/lib/job-trades'
 import { subServicesMatchTrade } from '@/lib/org-trades'
@@ -342,12 +343,40 @@ export function createMoveGate() {
 
 export type TraySort = 'oldest' | 'town' | 'trade'
 
-/** The town of an address ("12 Elm St, Concord NC 28025" → "Concord"); null when it can't be told. */
-export function townOf(address: string | null | undefined): string | null {
+const ZIP = String.raw`(\s+\d{5}(-\d{4})?)?\s*$`
+const STATE_CODE = new RegExp(String.raw`\s*\b([A-Z]{2})\b` + ZIP)
+const STATE_NAME = new RegExp(String.raw`(?:^|\s+)(${Object.keys(STATES).sort((a, b) => b.length - a.length).join('|')})` + ZIP, 'i')
+
+/** The state at the end of an address part, as a code, and what is left of the part. A spelled-out name counts when a ZIP
+ *  follows it or it is a whole part after street and town ("Washington" alone can be a town). */
+function endState(part: string, wholePartCounts: boolean): { state: string | null; rest: string } {
+  const code = STATE_CODE.exec(part)
+  if (code) return { state: code[1], rest: part.slice(0, code.index).trim() }
+  const name = STATE_NAME.exec(part)
+  if (name && (name[2] || (wholePartCounts && name.index === 0))) return { state: STATES[name[1].toLowerCase()], rest: part.slice(0, name.index).trim() }
+  return { state: null, rest: part }
+}
+
+/** Comma-separated parts, without a trailing country and with a ZIP written on its own put back after the state. */
+function addressParts(address: string | null | undefined): string[] {
   const parts = (address ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+  if (parts.length > 2 && /^(usa|u\.s\.a\.|united states)$/i.test(parts[parts.length - 1])) parts.pop()
+  if (parts.length > 2 && /^\d{5}(-\d{4})?$/.test(parts[parts.length - 1])) parts.splice(-2, 2, parts.slice(-2).join(' '))
+  return parts
+}
+
+/** The town of an address ("12 Elm St, Concord NC 28025" or "..., Concord, North Carolina 28025" → "Concord"); null when it can't be told. */
+export function townOf(address: string | null | undefined): string | null {
+  const parts = addressParts(address)
   if (parts.length < 2) return null
-  const last = parts[parts.length - 1].replace(/\s*\b[A-Z]{2}\b(\s+\d{5}(-\d{4})?)?$/, '').trim()
+  const last = endState(parts[parts.length - 1], parts.length > 2).rest
   return last || (parts.length > 2 ? parts[parts.length - 2] : null)
+}
+
+/** The state at the end of an address, as two letters (also from a spelled-out name, or an office address on two lines); null when there is none. */
+export function stateOf(address: string | null | undefined): string | null {
+  const parts = addressParts(address)
+  return parts.length ? endState(parts[parts.length - 1], parts.length > 2).state : null
 }
 
 /** Days since a date (sold), never negative; null = unknown. */

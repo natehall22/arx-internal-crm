@@ -112,7 +112,7 @@ import ReferralPartnersClient from '@/app/referral-partners/ReferralPartnersClie
 import { HARNESS_OPS_DASHBOARD } from '@/e2e/fixtures'
 import AppointmentsList from '@/components/appointments/AppointmentsList'
 import { HARNESS_OPS_JOBS,
-  HARNESS_LOT_JOBS, HARNESS_WORK_ORDERS, HARNESS_WEEK, HARNESS_CUSTOMERS, HARNESS_PROFIT_ROWS } from '@/e2e/fixtures'
+  HARNESS_LOT_JOBS, harnessBoardDemo, HARNESS_WORK_ORDERS, HARNESS_WEEK, HARNESS_CUSTOMERS, HARNESS_PROFIT_ROWS } from '@/e2e/fixtures'
 import WorkOrdersClient from '@/app/work-orders/WorkOrdersClient'
 import CustomersPageClient from '@/components/customers/CustomersPageClient'
 import { customerTiles } from '@/lib/customer-tiles'
@@ -870,6 +870,9 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <OpsDashboardView {...(HARNESS_OPS_DASHBOARD as unknown as React.ComponentProps<typeof OpsDashboardView>)} />
     case 'ops-board':
       return <AtOps><OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} /></AtOps>
+    case 'ops-board-demo':
+      // Realistic jobs in the Pearl & Sage look; ?n= how many (0, 1, 200), ?money=0 = a person without company-money access, ?look=none = plain.
+      return <BoardDemo />
     case 'ops-board-checklist':
       // The job panel with its Checklist tab (mocked /api/ops/jobs/[id]/checklist).
       return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals canViewJobBilling viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} checklists />
@@ -1828,6 +1831,24 @@ function FileSectionsSample() {
   )
 }
 
+function BoardDemo() {
+  const [q, setQ] = useState<URLSearchParams | null>(null)
+  useEffect(() => setQ(new URLSearchParams(window.location.search)), [])
+  if (!q) return null
+  const money = q.get('money') !== '0'
+  const trades = [{ slug: 'roofing', label: 'Roofing' }, { slug: 'gutters', label: 'Gutters' }, { slug: 'siding', label: 'Siding' }, { slug: 'windows', label: 'Windows' }]
+  // ?owners=gone = some jobs belong to a person who left and some to nobody (no company default either).
+  const gone = q.get('owners') === 'gone'
+  const demo = harnessBoardDemo(Number(q.get('n') ?? 22))
+  const jobs = gone ? demo.map((j, i) => (i % 2 ? { ...j, owner_user_id: i % 4 === 1 ? 'u-gone' : null } : j)) : demo
+  return (
+    <AtOps>
+      {q.get('look') === 'none' ? null : <HarnessLook preset="pearl_sage" />}
+      <OpsClient initialJobs={jobs as never} orgId="org-1" canViewProfitability={money} canViewCompanyTotals={money} viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: gone ? null : HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} tradeList={trades} quoteHref="/proposals/builder" homeState="NC" />
+    </AtOps>
+  )
+}
+
 /** A company look on <html> (as the root layout does for a signed-in company), so dialogs in portals get it too. Default: the Charcoal & Gold preset. */
 function HarnessLook({ preset = 'arx_charcoal' }: { preset?: 'arx_charcoal' | 'precision' | 'pearl_sage' }) {
   useEffect(() => {
@@ -1835,7 +1856,10 @@ function HarnessLook({ preset = 'arx_charcoal' }: { preset?: 'arx_charcoal' | 'p
     const vars = lookStyle({ preset })
     for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v)
     el.dataset.look = 'themed'
+    // The root layout's rule (app/layout.tsx): a look with a light menu gets the soft shape.
+    if (vars['--theme-nav-surface' as keyof typeof vars] === 'light') el.dataset.lookShape = 'soft'
     return () => {
+      delete el.dataset.lookShape
       for (const k of Object.keys(vars)) el.style.removeProperty(k)
       delete el.dataset.look
     }

@@ -11,7 +11,7 @@ import { cn } from '@/lib/cn'
  * On a phone, everything but the search box goes behind one "Filters" button beside it, in a bottom sheet (UI spec 10).
  * The controls are the SAME elements at every width (never two copies): from 640px up they sit in the row as usual.
  */
-export type FilterCollapse = { /** Filters that are on. */ count: number; /** The sheet's done button, e.g. "Show 12 jobs". */ done: string; onClear: () => void }
+export type FilterCollapse = { /** Filters that are on. */ count: number; /** The sheet's done button, e.g. "Show 12 jobs". */ done: string; onClear: () => void; /** false = the page draws its own way out beside the filters (computer). */ inline?: boolean }
 
 /** Search box + filter controls, on the page with no box. Wraps on a phone unless `collapse` puts the controls in a sheet. */
 export function FilterBar({ search, onSearch, searchPlaceholder = 'Search', searchId, children, className, searchClassName, collapse }: { search: string; onSearch: (v: string) => void; searchPlaceholder?: string; searchId?: string; children?: React.ReactNode; className?: string; searchClassName?: string; collapse?: FilterCollapse }) {
@@ -57,7 +57,7 @@ export function FilterBar({ search, onSearch, searchPlaceholder = 'Search', sear
               <Button className="flex-1" onClick={close}>{collapse.done}</Button>
             </div>
           </div>
-          {collapse.count > 0 ? <Button variant="ghost" className="hidden sm:inline-flex" onClick={collapse.onClear}>Clear</Button> : null}
+          {collapse.count > 0 && collapse.inline !== false ? <Button variant="ghost" className="hidden sm:inline-flex" onClick={collapse.onClear}>Clear</Button> : null}
         </>
       ) : children}
     </div>

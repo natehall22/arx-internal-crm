@@ -19,6 +19,7 @@ export function PageHeader({
   primary,
   eyebrow,
   mark,
+  inline = false,
   className,
 }: {
   title: string
@@ -32,14 +33,16 @@ export function PageHeader({
   meta?: React.ReactNode
   more?: React.ReactNode
   primary?: React.ReactNode
+  /** The actions are small enough (icon buttons) to stay on the title's row on a phone, with `meta` on a full-width row under it. */
+  inline?: boolean
   className?: string
 }) {
   const hasActions = actions || more || primary
   // A lone overflow menu stays beside the title on a phone instead of taking a row of its own.
-  const onlyMore = Boolean(more) && !actions && !primary
+  const onlyMore = inline || (Boolean(more) && !actions && !primary)
   return (
-    <header className={cn('look-header flex gap-3 pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between', onlyMore ? 'flex-row items-start justify-between' : 'flex-col', className)}>
-      <div className="min-w-0 flex-1 sm:min-w-[14rem]">
+    <header className={cn('look-header flex gap-3 pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between', onlyMore ? 'flex-row items-start justify-between' : 'flex-col', inline && 'max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-y-0', className)}>
+      <div className={cn('min-w-0 flex-1 sm:min-w-[14rem]', inline && 'max-sm:contents')}>
         {back ? <BackLink href={back.href} label={back.label} /> : null}
         {mark ? (
           <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -50,10 +53,10 @@ export function PageHeader({
         {/* eslint-disable-next-line no-restricted-syntax -- the one page title */}
         <h1 className="look-h1 text-balance break-words text-ui-title text-ink">{title}</h1>
         {subtitle ? <p className="text-ui-base text-ink-muted">{subtitle}</p> : null}
-        {meta ? <div className="text-ui-sm text-ink-muted">{meta}</div> : null}
+        {meta ? <div className={cn('text-ui-sm text-ink-muted', inline && 'max-sm:col-span-2 max-sm:row-start-2')}>{meta}</div> : null}
       </div>
       {hasActions ? (
-        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+        <div className={cn('flex flex-wrap items-center gap-2 sm:justify-end', inline && 'max-sm:col-start-2 max-sm:row-start-1')}>
           {actions}
           {more}
           {primary}

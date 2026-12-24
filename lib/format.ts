@@ -66,6 +66,10 @@ export const formatDateLong = (v: Maybe<string | Date>) => inTz(v, 'MMMM d, yyyy
 export const formatDateShort = (v: Maybe<string | Date>) => inTz(v, 'MMM d', true)
 /** Thu, Oct 22 */
 export const formatDateWeekday = (v: Maybe<string | Date>) => inTz(v, 'EEE, MMM d', true)
+/** A job's date on a card: "Mon, Dec 21"; in another year than `today` (yyyy-MM-dd), "Dec 21, 2027". */
+export const formatDateDue = (v: Maybe<string>, today: string) => (v?.slice(0, 4) === today?.slice(0, 4) ? formatDateWeekday(v) : formatDate(v))
+/** $1,234 · cents only when there are some. */
+export const formatPrice = (v: Maybe<number | string>) => formatMoney(v, { whole: Number(v) % 1 === 0 })
 /** 3:30 PM */
 export const formatTime = (v: Maybe<string | Date>) => inTz(v, 'h:mm a')
 /** Oct 22, 3:30 PM */

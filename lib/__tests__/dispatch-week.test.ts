@@ -15,6 +15,7 @@ import {
   runBatch,
   runRequests,
   shiftMonth,
+  stateOf,
   townOf,
   trayCards,
   undoRequests,
@@ -209,6 +210,21 @@ describe('Not assigned tray', () => {
     expect(groupTray(items, 'town').map((g) => g.label)).toEqual(['Concord', 'Other'])
     expect([townOf('12 Elm St, Concord NC 28025'), townOf('1 Main, Mount Pleasant, SC'), townOf('no comma')]).toEqual(['Concord', 'Mount Pleasant', null])
     expect([waitingTag(6), waitingTag(9), waitingTag(null)]).toEqual([null, 'Waiting 9 days', null])
+  })
+})
+
+describe('addresses with a spelled-out state', () => {
+  it('keeps the town and reads the state', () => {
+    for (const address of [
+      '40219 Harbor Blvd, Apartment 14B, Huntersville, North Carolina 28078',
+      '1 Main St, Huntersville, North Carolina',
+      '1 Main St, Huntersville North Carolina 28078',
+      '1 Main St, Huntersville, North Carolina, 28078',
+      '1 Main St, Huntersville, NC 28078, USA',
+    ]) expect([townOf(address), stateOf(address)]).toEqual(['Huntersville', 'NC'])
+    expect([townOf('5 Oak Rd, Beckley, West Virginia 25801'), stateOf('5 Oak Rd, Beckley, West Virginia 25801')]).toEqual(['Beckley', 'WV'])
+    // A town named like a state is still a town.
+    expect([townOf('1 Main St, Washington'), townOf('9 Bay Ct, Virginia Beach, VA'), townOf('2 Elm, Port Washington, NY 11050')]).toEqual(['Washington', 'Virginia Beach', 'Port Washington'])
   })
 })
 

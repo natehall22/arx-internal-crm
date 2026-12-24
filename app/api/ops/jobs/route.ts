@@ -1,5 +1,6 @@
 import { hasFinancials } from '@/lib/financials-access'
-import { sumCollectedCents } from '@/lib/job-collection'
+import { loadBoardPayments } from '@/lib/ops-board-money'
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { enrichJobsWithDevelopment } from '@/lib/lot-jobs-queue'
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { NextResponse } from 'next/server'
@@ -303,41 +304,33 @@ export async function GET(request: Request) {
     const id = searchParams.get('id')
     if (id !== null && !isUuid(id)) return NextResponse.json({ error: 'Invalid job id' }, { status: 400 })
 
-    let query = adminClient
-      .from('production_jobs')
-      .select(opsBoardJobsSelectEmbedded())
-      .eq('org_id', profile.org_id)
-      .order('created_at', { ascending: false })
+    const read = () => {
+      let query = adminClient
+        .from('production_jobs')
+        .select(opsBoardJobsSelectEmbedded())
+        .eq('org_id', profile.org_id)
+        .order('created_at', { ascending: false })
+        .order('id')
 
-    if (id !== null) {
-      query = query.eq('id', id)
+      if (id !== null) query = query.eq('id', id)
+      if (status && status !== 'all') query = query.eq('status', status)
+      if (crew_id) query = query.eq('assigned_crew_id', crew_id)
+      if (date_from) query = query.gte('scheduled_date', date_from)
+      if (date_to) query = query.lte('scheduled_date', date_to)
+      return query
     }
 
-    if (status && status !== 'all') {
-      query = query.eq('status', status)
-    }
-
-    if (crew_id) {
-      query = query.eq('assigned_crew_id', crew_id)
-    }
-
-    if (date_from) {
-      query = query.gte('scheduled_date', date_from)
-    }
-
-    if (date_to) {
-      query = query.lte('scheduled_date', date_to)
-    }
-
-    const { data: jobs, error } = await query
-
-    if (error) {
+    // Every job, past the database's 1,000-row stop: the Jobs page adds them up.
+    let jobs: unknown[]
+    try {
+      jobs = await fetchSupabaseAllPages((from, to) => read().range(from, to))
+    } catch (error) {
       console.error('Error fetching jobs:', error)
       return NextResponse.json({ error: 'Failed to fetch jobs' }, { status: 500 })
     }
 
     // Limited to some work categories: jobs outside them are not on the board (no-op for everyone else).
-    const jobList = await filterJobsForPerson(adminClient, profile, (jobs ?? []) as unknown as Array<{ id: string; customer_id?: string | null } & Record<string, unknown>>)
+    const jobList = await filterJobsForPerson(adminClient, profile, jobs as unknown as Array<{ id: string; customer_id?: string | null } & Record<string, unknown>>)
     await enrichOpsJobsWithPayrollSentAt(adminClient, profile.org_id, jobList)
     await enrichOpsJobsWithSoldSquares(adminClient, profile.org_id, jobList)
     await enrichOpsJobsWithMeasureSoldSquaresFallback(adminClient, profile.org_id, jobList)
@@ -351,24 +344,14 @@ export async function GET(request: Request) {
     // `catch_up_failed` lets the board show the same "couldn't load" notice as the first render.
     const catchUp = searchParams.get('catch_up') === '1' ? await attachBoardCatchUps(adminClient, profile.org_id, profile, jobList) : null
     const jobIds = jobList.map((j) => j.id)
-    const collectedByJob: Record<string, number> = {}
     // Invoice sales tax owed on top of the sale amount (lib/job-invoice-tax.ts) — feeds the board's paid chip.
     const invoiceTaxByJob = jobIds.length > 0 ? await loadJobInvoiceFacts(adminClient, jobIds) : new Map<string, JobInvoiceFacts>()
-    if (jobIds.length > 0) {
-      // org-scope-ok: job ids come from this company's own board read above (then cut to the person's work categories)
-      const { data: paymentRows } = await adminClient
-        .from('job_payments')
-        .select('job_id, amount_cents, funding_status')
-        .in('job_id', jobIds)
-      for (const row of paymentRows || []) {
-        const jid = row.job_id as string
-        collectedByJob[jid] = (collectedByJob[jid] || 0) + sumCollectedCents([row as { amount_cents: number; funding_status?: string | null }])
-      }
-    }
+    // null = the payments read failed: the money fields are left out so the page keeps what it had, and says so.
+    const payments = await loadBoardPayments(adminClient, jobIds)
 
     const withPayments = jobList.map((j) => ({
       ...j,
-      collected_cents: collectedByJob[j.id] || 0,
+      ...(payments ? { collected_cents: payments.collected[j.id] || 0 } : {}),
       invoice_tax_cents: invoiceTaxByJob.get(j.id)?.taxCents ?? 0,
       tm_invoiced_cents: collectionInvoiceFields(invoiceTaxByJob.get(j.id)).timeAndMaterialsInvoicedCents, tm_pending: collectionInvoiceFields(invoiceTaxByJob.get(j.id)).timeAndMaterialsPending,
     }))
@@ -379,7 +362,7 @@ export async function GET(request: Request) {
       // books stays true: the board's paid chip reads collected_cents (TODO: server-side paid flag, then gate on money:record).
       { financials: hasFinancials(listAccess.permissions), books: true }
     )
-    return NextResponse.json(catchUp?.failed ? { jobs: safeJobs, catch_up_failed: true } : { jobs: safeJobs })
+    return NextResponse.json({ jobs: safeJobs, ...(catchUp?.failed ? { catch_up_failed: true } : {}), ...(payments ? {} : { payments_failed: true }) })
 
   } catch (error) {
     console.error('Error in GET /api/ops/jobs:', error)
