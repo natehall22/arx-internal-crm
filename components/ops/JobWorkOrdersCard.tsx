@@ -144,13 +144,13 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
               <div className="flex items-start justify-between">
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-mono text-gray-700">{wo.work_order_number}</span>
-                    <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusPillClass('work_order', wo.status)}`}>
+                    <span className="text-sm font-mono text-gray-700">{wo.work_order_number}</span>
+                    <span className={`px-2 py-0.5 text-sm font-medium rounded-full ${statusPillClass('work_order', wo.status)}`}>
                       {wo.status.replace('_', ' ')}
                     </span>
                   </div>
                   <p className="text-sm font-medium text-gray-900 mt-1 break-words">{wo.title}</p>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-xs text-gray-700">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-sm text-gray-700">
                     <span>{typeLabels[wo.work_order_type] || wo.work_order_type}</span>
                     {wo.scheduled_date && (
                       <>
@@ -203,8 +203,8 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
                         <div className="flex items-start justify-between mb-2">
                           <div>
                             <div className="flex items-center gap-2">
-                              <span className="text-xs font-mono text-gray-700">{wo.work_order_number}</span>
-                              <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 text-green-800">
+                              <span className="text-sm font-mono text-gray-700">{wo.work_order_number}</span>
+                              <span className="px-2 py-0.5 text-sm font-medium rounded-full bg-green-100 text-green-800">
                                 Completed
                               </span>
                             </div>
@@ -212,14 +212,14 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
                           </div>
                           <Link
                             href={`/work-orders/${wo.id}`}
-                            className="text-xs text-brand-700 hover:text-brand-900"
+                            className="text-sm text-brand-700 hover:text-brand-900"
                           >
                             View →
                           </Link>
                         </div>
                         
                         {completedByName && (
-                          <p className="text-xs text-gray-600 mb-2">
+                          <p className="text-sm text-gray-600 mb-2">
                             Completed by: <span className="font-medium">{completedByName}</span>
                             {wo.completed_at && (
                               <span className="text-gray-600 ml-2">
@@ -232,7 +232,7 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
                         {/* Sub Completion Note */}
                         {wo.sub_completion_notes && (
                           <div className="mb-3">
-                            <p className="text-xs font-medium text-gray-700 mb-1">Completion Note:</p>
+                            <p className="text-sm font-medium text-gray-700 mb-1">Completion Note:</p>
                             <p className="text-sm text-gray-700 bg-white p-2 rounded border">
                               {wo.sub_completion_notes}
                             </p>
@@ -244,7 +244,7 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
                           <div className="space-y-2">
                             {workDonePhotos.length > 0 && (
                               <div>
-                                <p className="text-xs font-medium text-gray-700 mb-1">
+                                <p className="text-sm font-medium text-gray-700 mb-1">
                                   Work Done Photos ({workDonePhotos.length})
                                 </p>
                                 <div className="grid grid-cols-4 gap-1">
@@ -267,7 +267,7 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
                                     </a>
                                   ))}
                                   {workDonePhotos.length > 4 && (
-                                    <div className="aspect-square bg-gray-200 rounded flex items-center justify-center text-xs text-gray-600">
+                                    <div className="aspect-square bg-gray-200 rounded flex items-center justify-center text-sm text-gray-600">
                                       +{workDonePhotos.length - 4}
                                     </div>
                                   )}
@@ -277,7 +277,7 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
                             
                             {cleanupPhotos.length > 0 && (
                               <div>
-                                <p className="text-xs font-medium text-gray-700 mb-1">
+                                <p className="text-sm font-medium text-gray-700 mb-1">
                                   Cleanup Photos ({cleanupPhotos.length})
                                 </p>
                                 <div className="grid grid-cols-4 gap-1">
@@ -300,7 +300,7 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
                                     </a>
                                   ))}
                                   {cleanupPhotos.length > 4 && (
-                                    <div className="aspect-square bg-gray-200 rounded flex items-center justify-center text-xs text-gray-600">
+                                    <div className="aspect-square bg-gray-200 rounded flex items-center justify-center text-sm text-gray-600">
                                       +{cleanupPhotos.length - 4}
                                     </div>
                                   )}

@@ -111,25 +111,25 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
       {/* Summary stats + progress bar directly under Collected / Remaining */}
       <div className="grid grid-cols-2 gap-2 sm:gap-3 mb-2">
         <div className="p-3 bg-gray-50 rounded-lg">
-          <div className="text-xs text-gray-700 mb-1">Sale Amount</div>
+          <div className="text-sm text-gray-700 mb-1">Sale Amount</div>
           <div className="text-base sm:text-lg font-semibold text-gray-900">
             {formatCurrency(saleAmountCents)}
           </div>
         </div>
         <div className="p-3 bg-brand-50 rounded-lg">
-          <div className="text-xs text-gray-700 mb-1">% Collected</div>
+          <div className="text-sm text-gray-700 mb-1">% Collected</div>
           <div className="text-base sm:text-lg font-semibold text-brand-800">
             {percentCollected}%
           </div>
         </div>
         <div className="p-3 bg-green-50 rounded-lg">
-          <div className="text-xs text-gray-700 mb-1">Collected</div>
+          <div className="text-sm text-gray-700 mb-1">Collected</div>
           <div className="text-base sm:text-lg font-semibold text-green-700">
             {formatCurrency(collectedCents)}
           </div>
         </div>
         <div className="p-3 bg-amber-50 rounded-lg">
-          <div className="text-xs text-gray-700 mb-1">Remaining</div>
+          <div className="text-sm text-gray-700 mb-1">Remaining</div>
           <div className={`text-base sm:text-lg font-semibold ${remainingCents > 0 ? 'text-amber-700' : 'text-green-700'}`}>
             {formatCurrency(remainingCents)}
           </div>
@@ -137,7 +137,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
       </div>
 
       <div className="mb-4 sm:mb-6">
-        <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-wide text-gray-700">
+        <div className="mb-1 flex items-center justify-between text-sm text-gray-700">
           <span>Collected</span>
           <span>Remaining</span>
         </div>
@@ -163,7 +163,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
                     <div className="font-medium text-gray-900">
                       {formatCurrency(payment.amount_cents)}
                     </div>
-                    <div className="text-xs text-gray-600">
+                    <div className="text-sm text-gray-600">
                       {new Date(payment.paid_at + 'T12:00:00').toLocaleDateString('en-US', {
                         month: 'short',
                         day: 'numeric',
@@ -181,7 +181,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
                     </button>
                   )}
                 </div>
-                <div className="flex flex-wrap gap-2 text-xs">
+                <div className="flex flex-wrap gap-2 text-sm">
                   <span className="px-2 py-1 bg-white rounded text-gray-700">
                     {paymentTypeLabel(profileId, payment.payment_type)}
                   </span>
@@ -193,7 +193,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
                   </span>
                 </div>
                 {payment.note && (
-                  <p className="mt-2 text-xs text-gray-600 break-words">{payment.note}</p>
+                  <p className="mt-2 text-sm text-gray-600 break-words">{payment.note}</p>
                 )}
               </div>
             ))}
@@ -204,13 +204,13 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b">
-                  <th className="text-left py-2 text-xs font-medium text-gray-700">Date</th>
-                  <th className="text-left py-2 text-xs font-medium text-gray-700">Type</th>
-                  <th className="text-left py-2 text-xs font-medium text-gray-700">Payer</th>
-                  <th className="text-left py-2 text-xs font-medium text-gray-700">Method</th>
-                  <th className="text-right py-2 text-xs font-medium text-gray-700">Amount</th>
-                  <th className="text-left py-2 text-xs font-medium text-gray-700 pl-3">Note</th>
-                  <th className="text-right py-2 text-xs font-medium text-gray-700"></th>
+                  <th className="text-left py-2 text-sm font-medium text-gray-700">Date</th>
+                  <th className="text-left py-2 text-sm font-medium text-gray-700">Type</th>
+                  <th className="text-left py-2 text-sm font-medium text-gray-700">Payer</th>
+                  <th className="text-left py-2 text-sm font-medium text-gray-700">Method</th>
+                  <th className="text-right py-2 text-sm font-medium text-gray-700">Amount</th>
+                  <th className="text-left py-2 text-sm font-medium text-gray-700 pl-3">Note</th>
+                  <th className="text-right py-2 text-sm font-medium text-gray-700"></th>
                 </tr>
               </thead>
               <tbody>
@@ -236,7 +236,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
                     <td className="py-2 text-right font-medium text-gray-900">
                       {formatCurrency(payment.amount_cents)}
                     </td>
-                    <td className="py-2 text-gray-700 text-xs pl-3 max-w-[150px] truncate" title={payment.note || ''}>
+                    <td className="py-2 text-gray-700 text-sm pl-3 max-w-[150px] truncate" title={payment.note || ''}>
                       {payment.note || '—'}
                     </td>
                     <td className="py-2 text-right">

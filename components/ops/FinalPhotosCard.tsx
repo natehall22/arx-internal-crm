@@ -164,7 +164,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-base sm:text-lg font-semibold text-[#2c2c2a]">Final Photos</h2>
         <span
-          className={`text-xs px-2 py-1 rounded-full font-medium ${
+          className={`text-sm px-2 py-1 rounded-full font-medium ${
             !required ? 'bg-gray-100 text-[#2c2c2a]' : allRequiredDone ? 'bg-emerald-100 text-emerald-900 ring-1 ring-emerald-200' : 'bg-amber-100 text-amber-900'
           }`}
         >
@@ -268,7 +268,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
                   {hasPhoto ? '✓' : '📷'}
                 </span>
                 <span className={`truncate ${isRequired ? 'font-medium text-[#2c2c2a]' : ''}`}>{tag.label}</span>
-                {isRequired && !hasPhoto && <span className="text-xs ml-auto text-amber-800">*</span>}
+                {isRequired && !hasPhoto && <span className="text-sm ml-auto text-amber-800">*</span>}
               </button>
             )
           })}
@@ -301,7 +301,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
                   loading="lazy"
                 />
                 <div className="absolute inset-x-0 bottom-0 pointer-events-none">
-                  <span className="block w-full px-1.5 py-1 bg-black/70 text-white text-xs truncate">
+                  <span className="block w-full px-1.5 py-1 bg-black/70 text-white text-sm truncate">
                     {lightboxEntries[i]?.caption}
                   </span>
                 </div>

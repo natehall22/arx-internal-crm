@@ -256,7 +256,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
       <div className="flex items-start justify-between gap-3 mb-4">
         <h2 className="text-base sm:text-lg font-semibold text-[#2c2c2a]">Crews</h2>
         {trades.length > 1 && (
-          <span className="shrink-0 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-[#2c2c2a]">
+          <span className="shrink-0 rounded-full bg-gray-100 px-2.5 py-1 text-sm font-medium text-[#2c2c2a]">
             {doneCount}/{trades.length} done
           </span>
         )}
@@ -280,15 +280,15 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-base font-semibold text-[#2c2c2a]">{t.label}</span>
                       {done ? (
-                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-900">
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-sm font-semibold text-emerald-900">
                           Done
                         </span>
                       ) : t.scheduled_date ? (
-                        <span className="rounded-full bg-brand-100 px-2 py-0.5 text-xs font-semibold text-brand-900">
+                        <span className="rounded-full bg-brand-100 px-2 py-0.5 text-sm font-semibold text-brand-900">
                           Scheduled
                         </span>
                       ) : (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-sm font-semibold text-amber-900">
                           Not scheduled
                         </span>
                       )}
@@ -319,17 +319,17 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                       </p>
                     )}
                     {t.sub && !t.sub.has_scheduling_email && !done && (
-                      <p className="mt-0.5 text-xs font-medium text-[#9a3412]">No scheduling email — sub isn&apos;t sent the invite</p>
+                      <p className="mt-0.5 text-sm font-medium text-[#9a3412]">No scheduling email — sub isn&apos;t sent the invite</p>
                     )}
                     {t.calendar_sync_error && (
-                      <p className="mt-0.5 text-xs font-medium text-[#9a3412]">Calendar invite failed — reschedule to retry</p>
+                      <p className="mt-0.5 text-sm font-medium text-[#9a3412]">Calendar invite failed — reschedule to retry</p>
                     )}
                     {rollEnabled && (t.roll_count ?? 0) > 0 ? <MoveHistory workOrderId={t.id} rolls={t.roll_count ?? 0} className="mt-1 block" /> : null}
                     {t.scheduled_date && t.photos_required === false && t.photo_count > 0 && (
-                      <p className="mt-0.5 text-xs text-[#2c2c2a]">Photos: {t.photo_count}</p>
+                      <p className="mt-0.5 text-sm text-[#2c2c2a]">Photos: {t.photo_count}</p>
                     )}
                     {t.scheduled_date && t.photos_required !== false && (
-                      <p className={`mt-0.5 text-xs ${requiredDone === 4 ? 'text-emerald-800' : 'text-[#57574f]'}`}>
+                      <p className={`mt-0.5 text-sm ${requiredDone === 4 ? 'text-emerald-800' : 'text-[#57574f]'}`}>
                         Photos {requiredDone}/4{t.photo_count > requiredDone ? ` · ${t.photo_count} total` : ''}
                       </p>
                     )}

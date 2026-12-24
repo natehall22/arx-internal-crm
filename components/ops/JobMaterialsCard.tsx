@@ -158,12 +158,12 @@ export default function JobMaterialsCard({
 
       {/* Total — the same ledger the Financials card and every report read. */}
       <div className="p-3 bg-amber-50 rounded-lg mb-4">
-        <div className="text-xs text-gray-700 mb-1">Total job costs</div>
+        <div className="text-sm text-gray-700 mb-1">Total job costs</div>
         <div className="text-lg font-semibold text-gray-900">
           {loading ? '...' : summary ? formatCurrency(summary.total) : '—'}
         </div>
         {!loading && summary && summary.lineCount > 0 && (
-          <div className="mt-1 text-xs text-gray-800">
+          <div className="mt-1 text-sm text-gray-800">
             Materials {formatCurrency(summary.materials)} · Labor {formatCurrency(summary.labor)}
             {summary.other !== 0 ? ` · Other ${formatCurrency(summary.other)}` : ''}
           </div>
@@ -178,7 +178,7 @@ export default function JobMaterialsCard({
           <div className="flex items-center justify-between gap-2">
             <div>
               <p className="text-sm font-medium text-gray-900">Lender / dealer fee</p>
-              <p className="text-xs text-gray-700">Financing program cost from the sold proposal (not editable).</p>
+              <p className="text-sm text-gray-700">Financing program cost from the sold proposal (not editable).</p>
             </div>
             <span className="text-lg font-semibold text-amber-900 tabular-nums">{formatCurrency(dealerFeeAmount)}</span>
           </div>
@@ -212,7 +212,7 @@ export default function JobMaterialsCard({
             const isCredit = amount != null && amount < 0
             const amountText = amount == null ? '—' : formatCurrency(amount)
             const pillText = isCredit ? 'Return' : JOB_COST_TYPE_LABELS[normalizeJobCostType(line.cost_type, 'other')]
-            const pillClass = `px-2 py-1 text-xs font-medium rounded-full whitespace-nowrap ${
+            const pillClass = `px-2 py-1 text-sm font-medium rounded-full whitespace-nowrap ${
               isCredit ? 'bg-red-100 text-red-800' : typePill[line.cost_type] || 'bg-gray-200 text-gray-900'
             }`
             return (
@@ -229,11 +229,11 @@ export default function JobMaterialsCard({
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                     {line.vendors?.name && (
-                      <span className="text-xs text-gray-700 break-words">{line.vendors.name}</span>
+                      <span className="text-sm text-gray-700 break-words">{line.vendors.name}</span>
                     )}
                     <span className={`sm:hidden ${pillClass}`}>{pillText}</span>
                   </div>
-                  {!line.approved && <div className="mt-1 text-xs text-gray-700">Waiting for admin review</div>}
+                  {!line.approved && <div className="mt-1 text-sm text-gray-700">Waiting for admin review</div>}
                 </div>
                 <div className="flex items-center gap-2 sm:flex-shrink-0">
                   <span
