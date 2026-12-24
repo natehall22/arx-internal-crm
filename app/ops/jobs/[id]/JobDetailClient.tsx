@@ -488,7 +488,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
             className={`min-h-[44px] px-4 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
               !isInsurance
                 ? 'bg-gray-100 text-gray-900 border-gray-900 font-semibold'
-                : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
+                : 'bg-white text-gray-900 border-gray-300 hover:bg-gray-50'
             }`}
           >
             Retail
@@ -498,7 +498,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
             className={`min-h-[44px] px-4 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
               isInsurance
                 ? 'bg-gray-100 text-gray-900 border-gray-900 font-semibold'
-                : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
+                : 'bg-white text-gray-900 border-gray-300 hover:bg-gray-50'
             }`}
           >
             {/* roofing-ok: insurance-gated */}
@@ -512,7 +512,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
           {/* Stage */}
           <div>
             {/* roofing-ok: insurance-gated */}
-            <label className="block text-sm font-medium text-gray-700 mb-1">Claim stage</label>
+            <label className="block text-sm font-medium text-gray-900 mb-1">Claim stage</label>
             <select
               value={job.insurance_stage || ''}
               onChange={e => onUpdate({ insurance_stage: e.target.value || null })}
@@ -524,7 +524,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
               ))}
             </select>
             {job.insurance_stage && (
-              <p className="text-sm text-gray-600 mt-1">
+              <p className="text-sm text-gray-900 mt-1">
                 Forecast probability: {INSURANCE_STAGES.find(s => s.value === job.insurance_stage)?.probability ?? 0}%
               </p>
             )}
@@ -534,7 +534,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
           <div className="grid grid-cols-2 gap-3">
             <div>
               {/* roofing-ok: insurance-gated */}
-              <label className="block text-sm font-medium text-gray-700 mb-1">Claim number</label>
+              <label className="block text-sm font-medium text-gray-900 mb-1">Claim number</label>
               <input
                 type="text"
                 defaultValue={job.claim_number || ''}
@@ -545,7 +545,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
             </div>
             <div>
               {/* roofing-ok: insurance-gated */}
-              <label className="block text-sm font-medium text-gray-700 mb-1">Insurance company</label>
+              <label className="block text-sm font-medium text-gray-900 mb-1">Insurance company</label>
               <input
                 type="text"
                 defaultValue={job.insurance_company || ''}
@@ -558,10 +558,10 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
 
           {/* Payment amounts */}
           <div>
-            <p className="text-sm font-medium text-gray-700 mb-2">Payment amounts</p>
+            <p className="text-sm font-medium text-gray-900 mb-2">Payment amounts</p>
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="block text-sm text-gray-600 mb-1">ACV ($)</label>
+                <label className="block text-sm text-gray-900 mb-1">ACV ($)</label>
                 <input
                   type="number"
                   defaultValue={job.acv_amount ?? ''}
@@ -571,7 +571,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
                 />
               </div>
               <div>
-                <label className="block text-sm text-gray-600 mb-1">Depreciation ($)</label>
+                <label className="block text-sm text-gray-900 mb-1">Depreciation ($)</label>
                 <input
                   type="number"
                   defaultValue={job.depreciation_amount ?? ''}
@@ -581,7 +581,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
                 />
               </div>
               <div>
-                <label className="block text-sm text-gray-600 mb-1">Supplements ($)</label>
+                <label className="block text-sm text-gray-900 mb-1">Supplements ($)</label>
                 <input
                   type="number"
                   defaultValue={job.supplement_amount ?? ''}
@@ -592,7 +592,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
               </div>
             </div>
             {(job.acv_amount || job.depreciation_amount || job.supplement_amount) && (
-              <p className="text-sm text-gray-700 mt-2">
+              <p className="text-sm text-gray-900 mt-2">
                 Total expected: ${(
                   (job.acv_amount || 0) +
                   (job.depreciation_amount || 0) +
@@ -1682,7 +1682,7 @@ export default function JobDetailClient({
                 {loadingNotes ? (
                   <p className="text-gray-700 text-sm">Loading notes...</p>
                 ) : jobNotes.length === 0 ? (
-                  <p className="text-gray-700 text-sm">No notes yet</p>
+                  <p className="text-gray-900 text-sm">No notes yet</p>
                 ) : (
                   <div className="space-y-4">
                     {jobNotes.map((note) => (
@@ -1745,7 +1745,7 @@ export default function JobDetailClient({
                           : `Collected ${paymentSummary.collected_dollars.toLocaleString('en-US', { style: 'currency', currency: 'USD' })} of ${paymentSummary.sale_amount_dollars.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}`
                       }
                     >
-                      {full ? 'Paid in full' : partial ? 'Partially paid' : 'Unpaid'}
+                      {full ? 'Paid in full' : partial ? <><span className="sm:hidden">Part paid</span><span className="max-sm:hidden">Partially paid</span></> : 'Unpaid'}
                     </Badge>
                   )
                 })()}
@@ -1757,7 +1757,9 @@ export default function JobDetailClient({
                       <Ellipsis aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
                     </Button>
                     {phoneMore && (
-                      <div className="absolute right-0 top-full z-[55] mt-1 flex w-64 flex-col items-stretch gap-2 rounded-box border border-surface-line bg-surface p-3 shadow-lg" data-testid="job-phone-more">
+                      <div className="absolute right-0 top-full z-[55] mt-1 flex w-64 flex-col items-stretch gap-1 rounded-box border border-surface-line bg-surface p-2 shadow-lg" data-testid="job-phone-more">
+                        {isPhone ? <div className="flex flex-wrap items-center gap-2 px-3 pb-1">{methodAndTrade}</div> : null}
+                        <div className="job-menu">
                         {measureLink}
                         <JobHistoryButton jobId={job.id} />
                         {rowInMenu && job.customer ? (
@@ -1766,8 +1768,8 @@ export default function JobDetailClient({
                             <Link href={`/customers/${job.customer.id}`} className={buttonVariants({ variant: 'secondary' })}>View customer</Link>
                           </>
                         ) : null}
-                        {isPhone ? <div className="flex flex-wrap items-center gap-2">{methodAndTrade}</div> : null}
                         {overflowAllowed ? <div className="border-t border-surface-line pt-1" onClick={() => setPhoneMore(false)}>{overflowItems}</div> : null}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1849,8 +1851,8 @@ export default function JobDetailClient({
             {liveLotStage && !isCancelled && LOT_STAGE_LABELS[liveLotStage.stage] !== LOT_STAGE_LABELS[LOT_STAGE_STEPS[liveLotStage.index]] ? (
               <p className="mt-2 text-ui-base font-semibold text-ink">Now: {LOT_STAGE_LABELS[liveLotStage.stage]}</p>
             ) : null}
-            {/* From `sm` the strip names the stages, so a line that only repeats this job's stage is phone-only. */}
-            {lotJob?.lotLine && !isCancelled ? <p className={`mt-2 text-ui-base font-semibold text-ink ${liveLotStage && lotJob.lotLine.startsWith(`Lot: ${LOT_STAGE_LABELS[LOT_STAGE_STEPS[liveLotStage.index]]}`) ? 'sm:hidden' : ''}`} data-testid="lot-stage-line">{lotJob.lotLine.replace(/^Lot:/, 'Whole lot:')}</p> : null}
+            {/* Said once: the pill says it on a phone, the strip's labels say it from `sm`. */}
+            {lotJob?.lotLine && !isCancelled ? <p className={`mt-2 text-ui-base font-semibold text-ink ${lotJob.lotLine.startsWith(`Lot: ${JOB_STATUS_CONFIG[job.status as JobStatus]?.label}`) ? 'max-sm:hidden' : ''} ${liveLotStage && lotJob.lotLine.startsWith(`Lot: ${LOT_STAGE_LABELS[LOT_STAGE_STEPS[liveLotStage.index]]}`) ? 'sm:hidden' : ''}`} data-testid="lot-stage-line">{lotJob.lotLine.replace(/^Lot:/, 'Whole lot:')}</p> : null}
           </div>
 
           <div className="empty:hidden max-md:order-3">
@@ -2022,9 +2024,9 @@ export default function JobDetailClient({
             </div>
           {canShowCompletionCertificateBoardLink(job.status) && (
             <div data-job-tab="crews" className={`${isOpen('crews') ? '' : 'hidden'} flex flex-wrap items-center gap-3 rounded-xl border bg-white p-3 shadow-sm`}>
-              <div className="min-w-0 flex-1 basis-48">
-                <p className="text-sm font-semibold text-[#2c2c2a]">Finish up</p>
-                <p className="text-sm text-[#2c2c2a]">Certificate of completion: make the PDF, email it to the customer.</p>
+              <div className="min-w-0 flex-1 basis-48 max-sm:contents">
+                <p className="text-sm font-semibold text-[#2c2c2a] max-sm:flex-1">Finish up</p>
+                <p className="text-sm text-[#2c2c2a] max-sm:order-last max-sm:basis-full">Certificate of completion: make the PDF, email it to the customer.</p>
               </div>
               <button
                 type="button"
@@ -2039,8 +2041,8 @@ export default function JobDetailClient({
             {/* Permit — recorded with one tap at each real step (needs one → applied → approved).
                 Before this the status had no way to be set, so every job said "Not needed". */}
             <div data-job-tab="crews" className={`flex flex-wrap items-center gap-x-3 gap-y-2 bg-white rounded-xl shadow-sm border p-4 ${!isOpen('crews') ? 'hidden' : ''}`} data-fix="permit_pending">
-              <h2 className="text-base sm:text-lg font-semibold text-gray-900">Permit</h2>
-              <p className="min-w-0 flex-1 basis-40 text-sm text-[#2c2c2a]">
+              <h2 className="text-base sm:text-lg font-semibold text-gray-900 max-sm:flex-1">Permit</h2>
+              <p className="min-w-0 flex-1 basis-40 text-sm text-[#2c2c2a] max-sm:order-last max-sm:flex-none max-sm:basis-full">
                 {!job.permit_required
                   ? 'No permit on file.'
                   : job.permit_status === 'approved'
@@ -2050,7 +2052,7 @@ export default function JobDetailClient({
                       : `Permit applied for${job.permit_number ? ` · #${job.permit_number}` : ''} — waiting on approval`}
               </p>
               {job.status !== 'cancelled' && (
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2 max-sm:justify-end">
                   {!job.permit_required && (
                     <button
                       type="button"
@@ -2080,7 +2082,7 @@ export default function JobDetailClient({
                       type="button"
                       onClick={() => void updatePermit('not_needed')}
                       disabled={saving}
-                      className="min-h-[44px] px-4 py-2 text-sm font-medium text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
+                      className="min-h-[44px] px-4 py-2 max-sm:px-0 text-sm font-medium text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
                     >
                       {saving ? 'Saving…' : 'No permit needed'}
                     </button>
@@ -2260,7 +2262,7 @@ export default function JobDetailClient({
                         <h2 className="text-base font-semibold text-gray-900">Financials</h2>
                         <Info aria-hidden="true" className="h-4 w-4 text-gray-900" strokeWidth={1.75} />
                       </summary>
-                      <p className="text-sm text-gray-700">
+                      <p className="text-sm text-gray-900">
                         Total contract minus the commission payroll pays on it, every job cost (Materials tab and Photos &amp; files are one list), and any lender dealer fee — admin &amp; owner only.
                       </p>
                     </details>
@@ -2279,7 +2281,7 @@ export default function JobDetailClient({
                           return !current
                         })
                       }}
-                      className="min-h-[40px] rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                      className="min-h-[40px] rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50"
                     >
                       {editingFinancialSource ? 'Cancel' : 'Edit source'}
                     </button>
@@ -2289,7 +2291,7 @@ export default function JobDetailClient({
                   <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
                     <div className="grid gap-3 sm:grid-cols-2">
                       <label className="block">
-                        <span className="mb-1 block text-sm font-medium text-gray-700">
+                        <span className="mb-1 block text-sm font-medium text-gray-900">
                           Payment method
                         </span>
                         <select
@@ -2308,7 +2310,7 @@ export default function JobDetailClient({
                         </select>
                       </label>
                       <label className="block">
-                        <span className="mb-1 block text-sm font-medium text-gray-700">
+                        <span className="mb-1 block text-sm font-medium text-gray-900">
                           Proposal source
                         </span>
                         <select
@@ -2328,7 +2330,7 @@ export default function JobDetailClient({
                         </select>
                       </label>
                     </div>
-                    <div className="mt-3 space-y-1 text-sm text-gray-600">
+                    <div className="mt-3 space-y-1 text-sm text-gray-900">
                       {financialSourceDraft.paymentMethod === 'finance' ? (
                         <>
                           <p>
@@ -2372,7 +2374,7 @@ export default function JobDetailClient({
                           })
                         }}
                         disabled={savingFinancialSource}
-                        className="min-h-[40px] rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+                        className="min-h-[40px] rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
                       >
                         Close
                       </button>
@@ -2381,14 +2383,14 @@ export default function JobDetailClient({
                 )}
                 <div className="grid gap-x-8 gap-y-1 text-sm sm:grid-cols-2 sm:text-base">
                   <div className="flex justify-between gap-4">
-                    <span className="text-gray-700">Total contract</span>
+                    <span className="text-gray-900">Total contract</span>
                     <span className="font-medium text-gray-900 tabular-nums">
                       {job.sale_amount !== null ? formatCents(saleAmountCents) : '—'}
                     </span>
                   </div>
                   {(loanInfoLabel || job.financing_program_id) && (
                     <div className="flex justify-between gap-4">
-                      <span className="text-gray-700">Loan info</span>
+                      <span className="text-gray-900">Loan info</span>
                       <span className="font-medium text-gray-900 text-right">
                         {loanInfoLabel || 'Financed'}
                       </span>
@@ -2396,7 +2398,7 @@ export default function JobDetailClient({
                   )}
                   {dealerFeeCents > 0 && (
                     <div className="flex justify-between gap-4">
-                      <span className="text-gray-700">Dealer fee</span>
+                      <span className="text-gray-900">Dealer fee</span>
                       <span className="font-medium text-amber-900 tabular-nums">
                         {formatCents(dealerFeeCents)}
                       </span>
@@ -2404,33 +2406,33 @@ export default function JobDetailClient({
                   )}
                   {dealerFeeCents > 0 && (
                     <div className="flex justify-between gap-4">
-                      <span className="text-gray-700">Net to {companyShortName || 'the company'}</span>
+                      <span className="text-gray-900">Net to {companyShortName || 'the company'}</span>
                       <span className="font-medium text-gray-900 tabular-nums">
                         {formatCents(netToArxCents)}
                       </span>
                     </div>
                   )}
                   <div className="flex justify-between gap-4">
-                    <span className="text-gray-700">Commission{jobCommission ? ` (${COMMISSION_SOURCE_LABEL[jobCommission.source]})` : ''}</span>
+                    <span className="text-gray-900">Commission{jobCommission ? ` (${COMMISSION_SOURCE_LABEL[jobCommission.source]})` : ''}</span>
                     <span className="font-medium text-gray-900 tabular-nums">
                       {commissionCents != null ? formatCents(commissionCents) : jobCommission === undefined ? '…' : '—'}
                     </span>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <span className="text-gray-700">Labor</span>
+                    <span className="text-gray-900">Labor</span>
                     <span className="font-medium text-gray-900 tabular-nums">
                       {costSummary ? formatCents(laborCostCents) : '—'}
                     </span>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <span className="text-gray-700">Materials</span>
+                    <span className="text-gray-900">Materials</span>
                     <span className="font-medium text-gray-900 tabular-nums">
                       {costSummary ? formatCents(materialCostCents) : '—'}
                     </span>
                   </div>
                   {otherCostCents !== 0 && (
                     <div className="flex justify-between gap-4">
-                      <span className="text-gray-700">Other job costs</span>
+                      <span className="text-gray-900">Other job costs</span>
                       <span className="font-medium text-gray-900 tabular-nums">
                         {formatCents(otherCostCents)}
                       </span>
@@ -2448,7 +2450,7 @@ export default function JobDetailClient({
                     </span>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <span className="text-gray-700">Margin</span>
+                    <span className="text-gray-900">Margin</span>
                     <span className="font-semibold text-gray-900 tabular-nums">
                       {job.sale_amount !== null && costSummary && profit ? `${profitPercent}%` : '—'}
                     </span>

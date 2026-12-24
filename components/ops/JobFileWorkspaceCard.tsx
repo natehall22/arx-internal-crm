@@ -1271,89 +1271,6 @@ export default function JobFileWorkspaceCard({
               Upload files, set category and role, then save. Drag-and-drop supported.
             </div>
           )}
-          <div
-            id="completion-certificate-tools"
-            className={compact ? 'mb-3 scroll-mt-28 border-b border-gray-200 pb-3' : 'mb-3 scroll-mt-28 rounded-lg border border-emerald-200 bg-emerald-50 p-3'}
-          >
-            <div className="flex flex-col gap-3">
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-gray-900">Certificate of Completion</p>
-                <p className="text-xs text-gray-900">
-                  {completionCertificate
-                    ? 'Attached in documents for this customer/job.'
-                    : 'A simple proof-of-completion PDF for the customer’s records.'}
-                </p>
-                <div className="mt-2">
-                  <label className="block text-sm text-gray-900">
-                    Work type on certificate
-                  </label>
-                  <input
-                    type="text"
-                    value={certWorkDescription}
-                    onChange={(e) => setCertWorkDescription(e.target.value)}
-                    disabled={!certMetaLoaded}
-                    placeholder={certJobTypePlaceholder ? `Default: ${certJobTypePlaceholder}` : rw('e.g. Roofing and Interior Work', 'e.g. Exterior and Interior Work')}
-                    className="mt-1 min-h-[34px] w-full sm:w-72 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-sm text-gray-900 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
-                  />
-                </div>
-              </div>
-              <div className="flex min-w-0 flex-wrap items-stretch gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleGenerateCompletionCertificate(Boolean(completionCertificate))}
-                  disabled={certificateBusy || tableUnavailable}
-                  className="min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2 rounded-lg border border-emerald-700 bg-white text-sm font-medium text-emerald-800 hover:bg-emerald-100 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
-                >
-                  {certificateBusy ? 'Working...' : completionCertificate ? 'Regenerate' : 'Generate'}
-                </button>
-                <div
-                  className={`min-h-[44px] min-w-0 flex-1 basis-56 rounded-lg border px-3 py-2 text-sm flex flex-col justify-center ${
-                    customerCertificateRecipient
-                      ? 'border-emerald-200 bg-white text-gray-900'
-                      : 'border-amber-200 bg-amber-50/80 text-amber-950'
-                  }`}
-                  title={
-                    customerCertificateRecipient
-                      ? 'Email is always sent to the customer on file'
-                      : 'No valid customer email'
-                  }
-                >
-                  {customerCertificateRecipient ? (
-                    <>
-                      <span className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
-                        Customer
-                      </span>
-                      <span className="truncate">{customerCertificateRecipient}</span>
-                    </>
-                  ) : (
-                    <span className="text-xs leading-snug">No customer email on file — add it on the customer.</span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={handleEmailCompletionCertificate}
-                  disabled={
-                    certificateBusy || !canEmailCompletionCertificate || !customerCertificateRecipient
-                  }
-                  title={
-                    !canEmailCompletionCertificate
-                      ? 'Mark the job complete before emailing the certificate.'
-                      : !customerCertificateRecipient
-                        ? 'Add a customer email on the customer record first.'
-                        : 'Send certificate PDF to the customer'
-                  }
-                  className="min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2 rounded-lg bg-emerald-700 text-sm font-medium text-white hover:bg-emerald-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-                >
-                  Email certificate
-                </button>
-              </div>
-            </div>
-            {!canEmailCompletionCertificate && (
-              <p className="mt-2 text-xs text-emerald-900">
-                Email unlocks after the job is marked complete.
-              </p>
-            )}
-          </div>
           <p className="text-sm text-gray-700 mb-3">Drawings, permit sets, contracts, change orders, and supporting files.</p>
 
           {pendingRevision && (
@@ -1523,6 +1440,89 @@ export default function JobFileWorkspaceCard({
                 </table>
               </div>
               </>
+            )}
+          </div>
+          <div
+            id="completion-certificate-tools"
+            className={compact ? 'mt-3 scroll-mt-28 border-t border-gray-200 pt-3' : 'mt-3 scroll-mt-28 rounded-lg border border-gray-200 p-3'}
+          >
+            <div className="flex flex-col gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-gray-900">Certificate of Completion</p>
+                <p className="text-xs text-gray-900">
+                  {completionCertificate
+                    ? 'Attached in documents for this customer/job.'
+                    : 'A simple proof-of-completion PDF for the customer’s records.'}
+                </p>
+                <div className="mt-2">
+                  <label className="block text-sm text-gray-900">
+                    Work type on certificate
+                  </label>
+                  <input
+                    type="text"
+                    value={certWorkDescription}
+                    onChange={(e) => setCertWorkDescription(e.target.value)}
+                    disabled={!certMetaLoaded}
+                    placeholder={certJobTypePlaceholder ? `Default: ${certJobTypePlaceholder}` : rw('e.g. Roofing and Interior Work', 'e.g. Exterior and Interior Work')}
+                    className="mt-1 min-h-[44px] w-full sm:w-72 rounded-lg border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+                  />
+                </div>
+              </div>
+              <div className="flex min-w-0 flex-wrap items-stretch gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleGenerateCompletionCertificate(Boolean(completionCertificate))}
+                  disabled={certificateBusy || tableUnavailable}
+                  className="min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+                >
+                  {certificateBusy ? 'Working...' : completionCertificate ? 'Regenerate' : 'Generate'}
+                </button>
+                <div
+                  className={`min-h-[44px] min-w-0 flex-1 basis-56 rounded-lg border px-3 py-2 text-sm flex flex-col justify-center ${
+                    customerCertificateRecipient
+                      ? 'border-gray-200 bg-white text-gray-900'
+                      : 'border-amber-200 bg-amber-50/80 text-amber-950'
+                  }`}
+                  title={
+                    customerCertificateRecipient
+                      ? 'Email is always sent to the customer on file'
+                      : 'No valid customer email'
+                  }
+                >
+                  {customerCertificateRecipient ? (
+                    <>
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-gray-900">
+                        Customer
+                      </span>
+                      <span className="truncate">{customerCertificateRecipient}</span>
+                    </>
+                  ) : (
+                    <span className="text-xs leading-snug">No customer email on file — add it on the customer.</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleEmailCompletionCertificate}
+                  disabled={
+                    certificateBusy || !canEmailCompletionCertificate || !customerCertificateRecipient
+                  }
+                  title={
+                    !canEmailCompletionCertificate
+                      ? 'Mark the job complete before emailing the certificate.'
+                      : !customerCertificateRecipient
+                        ? 'Add a customer email on the customer record first.'
+                        : 'Send certificate PDF to the customer'
+                  }
+                  className="min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                >
+                  Email certificate
+                </button>
+              </div>
+            </div>
+            {!canEmailCompletionCertificate && (
+              <p className="mt-2 text-xs text-gray-900">
+                Email unlocks after the job is marked complete.
+              </p>
             )}
           </div>
         </section>

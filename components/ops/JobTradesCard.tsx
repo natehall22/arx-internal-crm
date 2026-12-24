@@ -299,15 +299,25 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         {t.before_you.map(beforeYouText).join(' · ')}
                       </p>
                     )}
-                    {(t.scheduled_date || t.sub) && (
-                      <p className="mt-1 text-sm text-[#2c2c2a]">
-                        {t.scheduled_date ? `${formatTradeDate(t.scheduled_date)} · ${formatInstallDays(t.install_days)}${t.install_days === 0.5 && t.scheduled_time_start ? ` · starts ${formatWallClock12h(t.scheduled_time_start)}` : ''}` : ''}
-                        {t.scheduled_date && t.sub ? ' · ' : ''}
-                        {t.sub ? <span>{t.sub.company_name}</span> : null}
-                        {t.sub?.phone && ' '}
-                        {t.sub?.phone && <PhoneLink value={t.sub.phone} className="inline-flex min-h-tap items-center text-brand-800 hover:underline" />}
-                      </p>
-                    )}
+                    {/* A phone: the date and company, then the number and the photo count on one line. */}
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-[#2c2c2a]">
+                      {(t.scheduled_date || t.sub) && (
+                        <span className="max-sm:basis-full">
+                          {t.scheduled_date ? `${formatTradeDate(t.scheduled_date)} · ${formatInstallDays(t.install_days)}${t.install_days === 0.5 && t.scheduled_time_start ? ` · starts ${formatWallClock12h(t.scheduled_time_start)}` : ''}` : ''}
+                          {t.scheduled_date && t.sub ? ' · ' : ''}
+                          {t.sub ? <span>{t.sub.company_name}</span> : null}
+                        </span>
+                      )}
+                      {t.sub?.phone && <PhoneLink value={t.sub.phone} className="inline-flex min-h-tap items-center text-brand-800 hover:underline" />}
+                      {t.scheduled_date && t.photos_required === false && t.photo_count > 0 && (
+                        <span className="sm:basis-full">Photos: {t.photo_count}</span>
+                      )}
+                      {t.scheduled_date && t.photos_required !== false && (
+                        <span className={`sm:basis-full ${requiredDone === 4 ? 'text-emerald-800' : ''}`}>
+                          Photos {requiredDone}/4{t.photo_count > requiredDone ? ` · ${t.photo_count} total` : ''}
+                        </span>
+                      )}
+                    </div>
                     {t.sub && !t.sub.has_scheduling_email && !done && (
                       <p className="mt-0.5 text-sm font-medium text-[#9a3412]">No scheduling email — sub isn&apos;t sent the invite</p>
                     )}
@@ -315,14 +325,6 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                       <p className="mt-0.5 text-sm font-medium text-[#9a3412]">Calendar invite failed — reschedule to retry</p>
                     )}
                     {rollEnabled && (t.roll_count ?? 0) > 0 ? <MoveHistory workOrderId={t.id} rolls={t.roll_count ?? 0} className="mt-1 block" /> : null}
-                    {t.scheduled_date && t.photos_required === false && t.photo_count > 0 && (
-                      <p className="mt-0.5 text-sm text-[#2c2c2a]">Photos: {t.photo_count}</p>
-                    )}
-                    {t.scheduled_date && t.photos_required !== false && (
-                      <p className={`mt-0.5 text-sm ${requiredDone === 4 ? 'text-emerald-800' : 'text-[#2c2c2a]'}`}>
-                        Photos {requiredDone}/4{t.photo_count > requiredDone ? ` · ${t.photo_count} total` : ''}
-                      </p>
-                    )}
                   </div>
                 </div>
 
@@ -364,7 +366,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                           <Ellipsis aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
                         </summary>
                         {/* A menu over the rows below: left edge on a phone, right edge on a desktop. */}
-                        <div className="absolute left-0 top-full z-30 mt-1 flex w-60 max-w-full flex-col items-stretch gap-2 rounded-box border border-surface-line bg-surface p-2 shadow-lg lg:left-auto lg:right-0 lg:max-w-none">
+                        <div className="job-menu absolute left-0 top-full z-30 mt-1 w-60 max-w-full rounded-box border border-surface-line bg-surface p-2 shadow-lg lg:left-auto lg:right-0 lg:max-w-none">
                           {t.crew_link_url && !done && (
                             <button
                               type="button"

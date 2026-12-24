@@ -37,8 +37,8 @@ export default function JobReadyToPayBanner({
   })
   if (collection.missingSaleAmount) return null
   const fullyPaid = collection.paidByPayments
-  /** Hide once job is collected. A cancelled job is never collected. */
-  if (!fullyPaid || status === 'collected' || status === 'cancelled') return null
+  /** Once the job is completed the pill and the Next line say it. Hidden once collected too. A cancelled job is never collected. */
+  if (!fullyPaid || status === 'complete' || status === 'collected' || status === 'cancelled') return null
 
   const scrollPayments = () => {
     document.getElementById('payments-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -53,7 +53,7 @@ export default function JobReadyToPayBanner({
       </p>
       <Button type="button" variant="secondary" onClick={scrollPayments}>Payments</Button>
       {/* "Mark as collected" is the header's one button. A job not yet in progress has no other way to be marked done. */}
-      {status !== 'complete' && status !== 'in_progress' && status !== 'on_hold' && (
+      {status !== 'in_progress' && status !== 'on_hold' && (
         <Button type="button" variant="secondary" onClick={() => onMarkJobComplete?.()}>Mark job complete</Button>
       )}
     </div>

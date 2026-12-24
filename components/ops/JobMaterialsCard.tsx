@@ -149,7 +149,7 @@ export default function JobMaterialsCard({
       {/* Total — the same ledger the Financials card and every report read. */}
       {(loading || !summary || summary.lineCount > 0) && (
       <div className="mb-2 flex flex-wrap items-baseline gap-x-2">
-        <div className="text-sm text-gray-700">Total job costs</div>
+        <div className="text-sm text-gray-900">Total job costs</div>
         <div className="text-base font-semibold text-gray-900">
           {loading ? '...' : summary ? formatCurrency(summary.total) : '—'}
         </div>
@@ -170,7 +170,7 @@ export default function JobMaterialsCard({
           <div className="flex items-center justify-between gap-2">
             <div>
               <p className="text-sm font-medium text-gray-900">Lender / dealer fee</p>
-              <p className="text-sm text-gray-700">Financing program cost from the sold proposal (not editable).</p>
+              <p className="text-sm text-gray-900">Financing program cost from the sold proposal (not editable).</p>
             </div>
             <span className="text-lg font-semibold text-amber-900 tabular-nums">{formatCurrency(dealerFeeAmount)}</span>
           </div>
@@ -194,9 +194,9 @@ export default function JobMaterialsCard({
       )}
 
       {loading ? (
-        <div className="text-center py-4 text-gray-700">Loading...</div>
+        <div className="text-center py-4 text-gray-900">Loading...</div>
       ) : lines.length === 0 ? (
-        <p className="text-gray-700 text-sm">No costs added yet</p>
+        <p className="text-gray-900 text-sm">No costs added yet</p>
       ) : (
         <div className="space-y-2">
           {lines.map((line) => {
@@ -221,7 +221,7 @@ export default function JobMaterialsCard({
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                     {line.vendors?.name && (
-                      <span className="text-sm text-gray-700 break-words">{line.vendors.name}</span>
+                      <span className="text-sm text-gray-900 break-words">{line.vendors.name}</span>
                     )}
                     <span className={`sm:hidden ${pillClass}`}>{pillText}</span>
                   </div>

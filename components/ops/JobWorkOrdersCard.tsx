@@ -113,10 +113,10 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
   return (
     <div className="bg-white rounded-xl shadow-sm border px-4 py-2">
       <div className="flex flex-wrap items-center gap-x-3">
-        <h2 className="text-base sm:text-lg font-semibold text-gray-900">Work Orders</h2>
-        {!loading && !loadError && workOrders.length === 0 ? <p className="text-sm text-gray-700">No work orders for this job</p> : null}
+        <h2 className="text-base sm:text-lg font-semibold text-gray-900 max-sm:flex-1">Work Orders</h2>
+        {!loading && !loadError && workOrders.length === 0 ? <p className="text-sm text-gray-900 max-sm:order-last max-sm:basis-full">No work orders for this job</p> : null}
         {!loading && loadError ? (
-          <p className="flex items-center gap-2 text-sm text-gray-900" role="alert">
+          <p className="flex items-center gap-2 text-sm text-gray-900 max-sm:order-last max-sm:basis-full" role="alert">
             Could not load.
             <button type="button" onClick={() => { setLoading(true); void loadWorkOrders() }} className="min-h-[44px] rounded-ui border px-3 text-sm font-medium text-gray-900">Try again</button>
           </p>
@@ -133,23 +133,23 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
         <p className="text-sm text-gray-700">Loading...</p>
       ) : loadError ? null
       : workOrders.length === 0 ? null : (
-        <div className="space-y-3">
+        <div>
           {openWorkOrders.map(wo => (
             <Link
               key={wo.id}
               href={`/work-orders/${wo.id}`}
-              className="block p-3 border rounded-lg hover:bg-gray-50 active:bg-gray-100 transition-colors min-h-[60px]"
+              className="block border-t border-surface-line py-3 hover:bg-gray-50 active:bg-gray-100 transition-colors min-h-[60px]"
             >
               <div className="flex items-start justify-between">
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-mono text-gray-700">{wo.work_order_number}</span>
-                    <span className={`px-2 py-0.5 text-sm font-medium rounded-full ${statusPillClass('work_order', wo.status)}`}>
+                    <span className="text-sm tabular-nums text-gray-900">{wo.work_order_number}</span>
+                    <span className={`px-2 py-0.5 text-sm font-medium capitalize rounded-full ${statusPillClass('work_order', wo.status)}`}>
                       {wo.status.replace('_', ' ')}
                     </span>
                   </div>
                   <p className="text-sm font-medium text-gray-900 mt-1 break-words">{wo.title}</p>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-sm text-gray-700">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-sm text-gray-900">
                     <span>{typeLabels[wo.work_order_type] || wo.work_order_type}</span>
                     {wo.scheduled_date && (
                       <>
@@ -160,7 +160,7 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
                     {getAssigneeName(wo) && (
                       <>
                         <span className="hidden sm:inline">•</span>
-                        <span className="truncate max-w-[120px]">{getAssigneeName(wo)}</span>
+                        <span className="break-words">{getAssigneeName(wo)}</span>
                       </>
                     )}
                   </div>
@@ -198,11 +198,11 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
                     const completedByName = getCompletedByName(wo)
                     
                     return (
-                      <div key={wo.id} className="p-3 bg-green-50 border border-green-200 rounded-lg">
+                      <div key={wo.id} className="border-t border-surface-line py-3">
                         <div className="flex items-start justify-between mb-2">
                           <div>
                             <div className="flex items-center gap-2">
-                              <span className="text-sm font-mono text-gray-700">{wo.work_order_number}</span>
+                              <span className="text-sm tabular-nums text-gray-900">{wo.work_order_number}</span>
                               <span className="px-2 py-0.5 text-sm font-medium rounded-full bg-green-100 text-green-800">
                                 Completed
                               </span>

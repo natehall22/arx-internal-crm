@@ -679,3 +679,17 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 /* The claim inside its folded line is part of the row, not a card in it. */
 .job-rows #claim-card { border: 0 !important; box-shadow: none !important; background: transparent !important; padding: 0 !important; margin-top: 0; }
 .job-rows .uppercase { text-transform: none; letter-spacing: normal; }
+
+/* Job page "…" menus: plain left-aligned 44px rows, whatever button or link sits inside. */
+.job-menu, .job-menu div { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+.job-menu :is(a, button) { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; text-align: left; font-size: 16px; font-weight: 500; }
+.job-menu :is(a, button):not(.text-danger):not(:disabled) { color: inherit; }
+.job-menu :is(a, button):not(:disabled):hover { background: rgba(0, 0, 0, 0.05); }
+.job-menu .sr-only { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: nowrap; }
+@media (max-width: 639px) {
+  .job-menu-sm, .job-menu-sm div { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+  .job-menu-sm :is(a, button) { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; text-align: left; font-size: 16px; font-weight: 500; }
+  .job-menu-sm :is(a, button):not(.text-danger):not(:disabled) { color: inherit; }
+  .job-menu-sm :is(a, button):not(:disabled):hover { background: rgba(0, 0, 0, 0.05); }
+  .job-menu-sm .sr-only { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: nowrap; }
+}

@@ -165,8 +165,8 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
   if (!opened && !loading && finalPhotos.length === 0 && !portal?.canShare) {
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-white px-4 py-2 shadow-sm" onDragEnter={() => setOpened(true)} data-testid="final-photos-empty">
-        <h2 className="text-base sm:text-lg font-semibold text-[#2c2c2a]">Final Photos</h2>
-        <p className="min-w-0 flex-1 text-sm text-[#2c2c2a]">{required ? 'None yet · 4 per crew' : 'None yet'}</p>
+        <h2 className="text-base sm:text-lg font-semibold text-[#2c2c2a] max-sm:flex-1">Final Photos</h2>
+        <p className="min-w-0 flex-1 text-sm text-[#2c2c2a] max-sm:order-last max-sm:flex-none max-sm:basis-full">{required ? 'None yet · 4 per crew' : 'None yet'}</p>
         <button type="button" onClick={() => setOpened(true)} className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50">Add photos</button>
       </div>
     )

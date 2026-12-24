@@ -100,7 +100,7 @@ export function JobProgressNext({
       ) : null}
       <div className="flex flex-wrap items-center gap-2" data-testid="job-next" data-fix={dataFix}>
         {next ? (
-          <p className="min-w-0 flex-1 basis-56 text-ui-base text-ink">
+          <p className="min-w-0 flex-1 basis-56 text-ui-base text-ink max-md:basis-32">
             <span className="mr-1.5 font-semibold">Next:</span>
             {next.text}
           </p>
