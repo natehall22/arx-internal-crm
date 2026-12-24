@@ -47,7 +47,7 @@ export default function RecordHeader({
             ) : null}
           </div>
           {actions ? <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:justify-self-end">{actions}</div> : null}
-          {meta ? <div className="min-w-0 lg:col-start-1">{meta}</div> : null}
+          {meta ? <div className="min-w-0 space-y-2 lg:col-start-1">{meta}</div> : null}
         </div>
         {children}
       </Card>
