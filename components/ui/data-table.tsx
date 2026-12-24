@@ -457,7 +457,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
       {above ? above({ chosen, search, matching: (patch) => applyTableFilters(searched, filters, { ...chosen, ...patch }), selected, pick, blank }) : null}
       {/* Nothing to filter yet: the page's own buttons stay. */}
       {blank ? (toolbar ? <div className="flex flex-wrap items-center gap-2">{toolbar}</div> : null) : (
-      <FilterBar search={search} onSearch={setSearch} searchPlaceholder={searchPlaceholder} searchClassName="sm:max-w-[15rem]" actions={toolbar} collapse={{ count: onCount, done: `Show ${shownCount.toLocaleString('en-US')} ${shownCount === 1 ? noun[0] : noun[1]}`, onClear: reset, inline: false }}>
+      <FilterBar search={search} onSearch={setSearch} searchPlaceholder={searchPlaceholder} searchClassName={searchPlaceholder.length <= 24 ? 'sm:max-w-[15rem]' : undefined} actions={toolbar} collapse={{ count: onCount, done: `Show ${shownCount.toLocaleString('en-US')} ${shownCount === 1 ? noun[0] : noun[1]}`, onClear: reset, inline: false }}>
         {store || (systemViews ?? []).length > 0 ? (
           <Select value={shownView} onChange={(e) => applyView(e.target.value)} aria-label="Saved views" className="w-full sm:w-auto">
             <option value="">All (default view)</option>
