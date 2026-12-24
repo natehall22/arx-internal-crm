@@ -69,3 +69,24 @@ test('a page opened from Today says so and goes back there', async ({ page }) =>
     await page.screenshot({ path: `${process.env.SHOT_DIR}/back-to-today-${test.info().project.name}.png` })
   }
 })
+
+/** A Needs you row's spot (lib/needs-target.ts): the one ring from the app layout, on any page that names the element. */
+test('a Today row rings its exact record and clears when the list drops it', async ({ page }) => {
+  const state = { listed: true }
+  await page.route('**/api/**', (route) => route.fulfill({ status: route.request().method() === 'GET' ? 404 : 200, contentType: 'application/json', body: '{}' }))
+  await page.goto('/dev-harness/checkups')
+  const id = ((await page.locator('[data-fix^="checkup:"]').first().getAttribute('data-fix')) ?? '').slice('checkup:'.length)
+  expect(id).not.toBe('')
+  await page.route('**/api/needs-you/fix**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ open: state.listed ? [`checkup:${id}`] : [], checked: [`checkup:${id}`] }) }))
+  await page.goto(`/dev-harness/checkups?fix=row&row=checkups-due:${id}&at=checkup:${id}`)
+  const spot = page.locator(`[data-fix~="checkup:${id}"]`)
+  await expect(spot).toHaveAttribute('data-fix-on', 'open')
+  await expect(spot).toHaveAttribute('data-fix-label', 'Checkup due')
+  await expect(spot).toBeFocused()
+  await expect(page.locator('[data-fix-on]')).toHaveCount(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  state.listed = false
+  await page.evaluate(() => fetch('/api/checkups', { method: 'POST' }))
+  await expect(page.getByTestId('fix-note')).toHaveText('Fixed')
+  await expect(spot).not.toHaveAttribute('data-fix-on', /.*/, { timeout: 10_000 })
+})
