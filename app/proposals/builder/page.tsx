@@ -5,7 +5,7 @@ import { categoryLabel } from '@/lib/categories'
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Check, ChevronDown } from 'lucide-react'
-import { formatDate, formatMoney, formatUnitPrice } from '@/lib/format'
+import { formatDate, formatMoney, formatItemPrice, formatUnitPrice } from '@/lib/format'
 import { byPackagePrice, packageQuoteLine, withOnlyPackage, startDefaultFor, startingPlan, withStartingLine, type PackageTileData } from '@/lib/quotes/package-quote'
 import PackageTile, { packageMoney } from '@/components/service-plans/PackageTile'
 import { monthYearLabel } from '@/lib/service-packages'
@@ -2295,7 +2295,7 @@ function ProposalBuilder() {
                               min="0"
                               step="0.1"
                             />
-                            <span className="min-w-0 text-sm text-gray-700">{getUnitLabel(item.unit)} × {formatUnitPrice(item.unit_price)}</span>
+                            <span className="min-w-0 text-sm text-gray-700">{item.unit === 'percent' ? `${formatItemPrice(item.unit_price, item.unit)} of total` : `${getUnitLabel(item.unit)} × ${formatUnitPrice(item.unit_price)}`}</span>
                             {/* Phones: a line of its own under the quantity; from 640px on the quantity row. */}
                             {lineSwitches(item, 'max-sm:order-last max-sm:basis-full sm:ml-3')}
                             <span className="ml-auto">
@@ -3249,7 +3249,7 @@ function ProposalBuilder() {
                           <p className="text-sm text-gray-700">{item.category}</p>
                         </div>
                         <div className="text-right">
-                          <p className="font-bold text-ink">{readPriceOptions(item.price_options).length > 0 ? 'from ' : ''}{formatUnitPrice((item.unit_price || 0))}</p>
+                          <p className="font-bold text-ink">{readPriceOptions(item.price_options).length > 0 ? 'from ' : ''}{formatItemPrice(item.unit_price || 0, item.unit)}</p>
                           <p className="text-sm text-gray-600">{perUnitPhrase(item.unit)}</p>
                         </div>
                       </button>

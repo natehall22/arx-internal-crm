@@ -34,6 +34,13 @@ export function formatUnitPrice(v: Maybe<number | string>): string {
   return n == null ? EMPTY : UNIT_PRICE.format(n)
 }
 
+/** A price-book price as shown: a percentage item reads "3%", never "$3.00". Display only. */
+export function formatItemPrice(v: Maybe<number | string>, unit: string | null | undefined): string {
+  if (unit !== 'percent') return formatUnitPrice(v)
+  const n = num(v)
+  return n == null ? EMPTY : `${n}%`
+}
+
 /** Money stored as integer cents. */
 export function formatCents(cents: Maybe<number | string>): string {
   const n = num(cents)

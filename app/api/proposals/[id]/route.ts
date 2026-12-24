@@ -176,15 +176,19 @@ export async function GET(
       measurement = measurementData
     }
 
-    const { data: signedSaleAgreement } = await adminClient
+    // This quote's own sale agreements: a signed one, else one still out for signature (voided ones are not read).
+    const { data: saleAgreements } = await adminClient
       .from('order_form_contracts')
-      .select('id')
+      .select('id, status, pdf_url')
       .eq('org_id', profile.org_id)
       .eq('proposal_id', params.id)
       .in('agreement_type', SALE_AGREEMENT_TYPES)
-      .eq('status', 'completed')
-      .limit(1)
-      .maybeSingle()
+      .in('status', ['completed', 'pending_customer'])
+      .order('created_at', { ascending: false })
+      .limit(20)
+    const agreements = (saleAgreements ?? []) as Array<{ status: string; pdf_url: string | null }>
+    const signedSaleAgreement = agreements.find((a) => a.status === 'completed')
+    const waitingAgreement = signedSaleAgreement ? null : agreements.find((a) => a.status === 'pending_customer')
 
     const companyBrand = company ? resolveOrgBrand(company) : null
     const orgProfile = resolveOrgProfile(company?.settings)
@@ -213,6 +217,7 @@ export async function GET(
       // The words on the PDF's cover / process / why-us pages, resolved once here (lib/proposal-content.ts) so the snapshot holds what was shown.
       content: resolveProposalContent(company, orgProfile, { approvalAuthorizes }),
       has_completed_installation_contract: Boolean(signedSaleAgreement),
+      agreement: signedSaleAgreement ? { state: 'signed', pdfUrl: signedSaleAgreement.pdf_url } : waitingAgreement ? { state: 'waiting', pdfUrl: null } : null,
       role: profile.role,
       current_user_id: user.id,
     })
