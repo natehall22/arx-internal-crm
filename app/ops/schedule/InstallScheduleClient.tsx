@@ -76,6 +76,8 @@ export type WeekBoardProps = {
   initialDay?: string | null
   /** Fleet is on and this person manages it: a crew shows gear that is out of service today (read-only). */
   fleetOn?: boolean
+  /** Opened by a weather warning (`?fix=spot`): the remembered filter is not restored. */
+  weatherTap?: boolean
 }
 
 const LABEL_W = 180
@@ -89,7 +91,7 @@ const browserToday = () => {
 
 type Avail = { source: string; subs: Map<string, { shareStatus: string; busy: Set<string> }>; rsvp: Record<string, string | null> }
 
-export default function InstallScheduleClient({ today: todayProp, weekStartDay = DEFAULT_SCHEDULE_WEEK_START, dayHours = DEFAULT_CREW_DAY_HOURS, visitsOn = false, canEdit = true, canViewCosts = false, canViewBilling = false, initialDay = null, fleetOn = false }: WeekBoardProps = {}) {
+export default function InstallScheduleClient({ today: todayProp, weekStartDay = DEFAULT_SCHEDULE_WEEK_START, dayHours = DEFAULT_CREW_DAY_HOURS, visitsOn = false, canEdit = true, canViewCosts = false, canViewBilling = false, initialDay = null, fleetOn = false, weatherTap = false }: WeekBoardProps = {}) {
   const today = todayProp ?? browserToday()
   const [start, setStart] = React.useState(() => weekStartOf(initialDay ?? today, weekStartDay))
   const days = React.useMemo(() => weekDays(start), [start])
@@ -175,9 +177,11 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     [trades, shown]
   )
 
-  const byDay = React.useMemo(() => {
+  const { byDay, weekKeys } = React.useMemo(() => {
     const out = new Map<string, DispatchCard[]>()
-    if (!shown) return out
+    // Every card of the week before filtering, for the "N hidden" count.
+    const weekKeys = new Set<string>()
+    if (!shown) return { byDay: out, weekKeys }
     const raw = cardsByDay({ days, today, scheduled: shown.scheduled, visits: shown.visits, tradeLabel: label, dayHours })
     const all = new Map<string, DispatchCard>()
     raw.forEach((cards) => cards.forEach((c) => all.set(c.key, c)))
@@ -185,9 +189,10 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     const cards = withPendingQueue(Array.from(all.values()), trayCards(shown.queue, today, label), moves.pending)
     for (const d of days) {
       const list = cards.filter((c) => c.start !== null && d >= c.start && d < addDaysYmd(c.start, c.kind === 'trade' ? calendarDaySpan(c.installDays) : 1))
+      list.forEach((c) => weekKeys.add(c.key))
       out.set(d, filterWork(list.map(filterRow), filters).map((r) => r.c))
     }
-    return out
+    return { byDay: out, weekKeys }
   }, [shown, days, today, label, dayHours, moves.pending, filters, filterRow])
 
   const crews = React.useMemo(() => {
@@ -197,11 +202,11 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   const rows = React.useMemo(() => weekRows(crews, days, byDay, true), [crews, days, byDay])
   const cellCardsOn = React.useCallback((day: string, crew: string) => (byDay.get(day) ?? []).filter((c) => c.column === crew), [byDay])
 
-  const tray = React.useMemo(() => {
-    if (!shown) return []
+  const { tray, queueKeys } = React.useMemo(() => {
+    if (!shown) return { tray: [], queueKeys: [] }
     const queueCards = trayCards(shown.queue, today, label).filter((c) => !moves.pending[c.key])
     const visible = filterWork(queueCards.map(filterRow), { ...filters, crew: '' }).map((r) => r.c)
-    return trayItems(visible, shown.queue)
+    return { tray: trayItems(visible, shown.queue), queueKeys: trayItems(queueCards, shown.queue).map((t) => t.card.key) }
   }, [shown, today, label, moves.pending, filters, filterRow])
 
   const allCards = React.useMemo(() => {
@@ -379,8 +384,10 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
           show={{ tech: false }}
           statusChoices={['needs_scheduling', 'scheduled']}
           viewsKey="sched_board"
+          // A weather tap points at jobs: open unfiltered so none is hidden. The remembered filter is kept for the next visit.
+          ignoreRemembered={weatherTap}
           oneRow
-          total={allCards.size}
+          total={new Set([...Array.from(weekKeys), ...queueKeys]).size}
           shown={allCards.size}
         />
         </div>

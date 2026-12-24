@@ -376,7 +376,7 @@ export async function GET(request: NextRequest) {
       ? settle(readAll<{ id: string }>(() => applyFilters(pipelineLeads('id')).order('updated_at', { ascending: false }).order('id')))
       : null
 
-    // Stage tabs: which lead rows have moved past LEAD (their deal has a sent quote / is won) and which stage-LEAD deals have no
+    // Stage tabs: which lead rows have moved past LEAD (their deal has a quote / is won) and which stage-LEAD deals have no
     // lead row for this person. A failed read shows every record (as before the tabs) rather than hiding any.
     let stageExcluded: Set<string> | null = null
     let orphanDealIds: string[] = []

@@ -116,8 +116,8 @@ describe('one loaded card → one Today tile', () => {
   })
 
   it('a table is its first column added up; a list is its count', () => {
-    const lb: CardData = { kind: 'leaderboard', key: 'deals-by-stage', label: 'Deals by stage', columns: [{ key: 'n', label: 'Deals', format: 'count' }], rows: [{ id: 'lead', name: 'No quote sent yet', values: [4] }, { id: 'quote', name: 'Quote sent, not signed', values: [3] }], empty: '', failed: false }
-    expect(todayTile(lb, { marginTarget: null })).toMatchObject({ label: 'Pipeline · open deals', value: 7, hint: 'No quote sent yet 4 · Quote sent, not signed 3' })
+    const lb: CardData = { kind: 'leaderboard', key: 'deals-by-stage', label: 'Deals by stage', columns: [{ key: 'n', label: 'Deals', format: 'count' }], rows: [{ id: 'lead', name: 'No quote yet', values: [4] }, { id: 'quote', name: 'Quoted, not signed', values: [3] }], empty: '', failed: false }
+    expect(todayTile(lb, { marginTarget: null })).toMatchObject({ label: 'Pipeline · open deals', value: 7, hint: 'No quote yet 4 · Quoted, not signed 3' })
     expect(todayTile({ ...lb, failed: true } as CardData, { marginTarget: null })!.value).toBeNull()
     expect(todayTile({ kind: 'list', key: 'my-quotes-out', label: 'Quotes', count: 5, rows: [], empty: '', failed: false }, { marginTarget: null })!.value).toBe(5)
   })

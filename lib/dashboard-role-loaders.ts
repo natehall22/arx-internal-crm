@@ -959,7 +959,7 @@ async function workDistribution(ctx: RoleCtx, card: DashboardCard, inPlay: JobsI
 }
 const NO_DIVISION = '__none'
 
-/** Open deals by the pipeline's own stage rule (lib/pipeline-stage-db.ts): no quote sent yet vs a quote waiting on a signature. */
+/** Open deals by the pipeline's own stage rule (lib/pipeline-stage-db.ts): no quote yet vs quoted (presented or not) and unsigned. */
 async function dealsByStage(ctx: RoleCtx, card: DashboardCard): Promise<LeaderboardData> {
   // A salesperson (managers included) sees their OWN deals here, like every other sales card: the deal scope is asked for as a rep
   // ('self'), which only ever narrows (the team view is the scoreboard). An owner sees the company.
@@ -967,13 +967,13 @@ async function dealsByStage(ctx: RoleCtx, card: DashboardCard): Promise<Leaderbo
   const deals = await loadViewerStageDeals(ctx.admin, asViewer as never)
   // Open = OPEN_DEAL_STATUSES (`open` and `in_progress`, moving to close): the one list the forecast reads too.
   const open = deals.filter((d) => dealIsOpen(d.status))
-  const sent = open.filter((d) => d.quoteSent).length
+  const quoted = open.filter((d) => d.quoted).length
   return {
     kind: 'leaderboard', key: card.key, label: card.label, group: card.group, failed: false, bars: true, empty: 'No open deals.',
     columns: [{ key: 'n', label: 'Deals', format: 'count' }],
     rows: open.length === 0 ? [] : [
-      { id: 'lead', name: 'No quote sent yet', values: [open.length - sent] },
-      { id: 'quote', name: 'Quote sent, not signed', values: [sent] },
+      { id: 'lead', name: 'No quote yet', values: [open.length - quoted] },
+      { id: 'quote', name: 'Quoted, not signed', values: [quoted] },
     ],
   }
 }

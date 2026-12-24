@@ -47,6 +47,19 @@ it('one line when something is wrong, then seven day columns that say everything
   expect(columns()[4]).toHaveTextContent('–')
 })
 
+it('a workday with nothing booked but over a limit says why instead of "Open", untinted', async () => {
+  serve(200, answer({ days: Array.from({ length: 7 }, (_, i) => day(i, i === 1 || i === 4 ? 90 : 0)) }))
+  schedule()
+  render(<WeatherCard />)
+  const wednesday = await screen.findByRole('link', { name: 'Wednesday, high 60, low 40, 90% rain, gusts 8, rain' })
+  expect(wednesday).toHaveTextContent('Rain')
+  expect(wednesday).not.toHaveTextContent('Open')
+  expect(wednesday.className).not.toContain('bg-cc-')
+  expect(screen.queryByTestId('weather-warning')).toBeNull()
+  // A weekend stays a weekend.
+  expect(columns()[4]).toHaveTextContent('–')
+})
+
 it('nothing wrong: no line at all', async () => {
   serve(200, answer({ days: Array.from({ length: 7 }, (_, i) => day(i, 0)) }))
   schedule()

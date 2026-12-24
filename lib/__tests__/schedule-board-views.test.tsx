@@ -86,3 +86,33 @@ it('Dec 25 from the board read is flagged in Week, Month, a drag over it and the
   expect(screen.getByRole('button', { name: 'Fri, Dec 25, Christmas Day' })).toBeTruthy()
   global.fetch = was
 })
+
+it('Week says how many cards the remembered filter hides, and nothing when it hides none', async () => {
+  const was = global.fetch
+  const serve = (slug: string) => jest.fn(async (url: string) => ({ ok: true, json: async () => (String(url).includes('table-views') ? { views: [{ id: 'v', name: '__last', state: { search: '', filters: { trades: slug } } }] } : String(url).includes('install-schedule?') ? { subs: crews, scheduled: [job('w1', 's1'), job('w2', null)], unscheduled: [], orgTrades: trades } : { subs: [] }) })) as unknown as typeof fetch
+  global.fetch = serve('gutters')
+  const hidden = render(<InstallScheduleClient today={DAY} weekStartDay={1} canEdit />)
+  expect(await screen.findByText('Filtered — 2 hidden')).toBeTruthy()
+  hidden.unmount()
+  global.fetch = serve('roofing')
+  render(<InstallScheduleClient today={DAY} weekStartDay={1} canEdit />)
+  await screen.findByRole('button', { name: 'Roofing', pressed: true })
+  expect(screen.queryByText(/hidden$/)).toBeNull()
+  global.fetch = was
+})
+
+it('a weather tap opens the week unfiltered and leaves the saved filter for the next visit', async () => {
+  const was = global.fetch
+  const fetched = jest.fn(async (url: string) => ({ ok: true, json: async () => (String(url).includes('table-views') ? { views: [{ id: 'v', name: '__last', state: { search: '', filters: { trades: 'gutters' } } }] } : String(url).includes('install-schedule?') ? { subs: crews, scheduled: [job('w1', 's1'), job('w2', null)], unscheduled: [], orgTrades: trades } : { subs: [] }) }))
+  global.fetch = fetched as unknown as typeof fetch
+  const tapped = render(<InstallScheduleClient today={DAY} weekStartDay={1} canEdit weatherTap />)
+  expect((await screen.findAllByText('w1')).length).toBeGreaterThan(0)
+  await act(async () => void (await new Promise((r) => setTimeout(r, 900))))
+  expect(screen.queryByText(/hidden$/)).toBeNull()
+  expect(fetched.mock.calls.filter((c) => (c as unknown as [string, RequestInit?])[1]?.method === 'POST')).toHaveLength(0)
+  tapped.unmount()
+  // The next normal visit: their filter is back.
+  render(<InstallScheduleClient today={DAY} weekStartDay={1} canEdit />)
+  expect(await screen.findByText('Filtered — 2 hidden')).toBeTruthy()
+  global.fetch = was
+})

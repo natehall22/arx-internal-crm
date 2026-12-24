@@ -1,5 +1,5 @@
 /** The staff quote page: "Mark as presented or sent" emails nothing and says so; delivery stays a visible button; a tax-off quote shows no zero tax row. */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 const features = { quoteApproval: false }
 const brand = { original: false }
@@ -46,16 +46,20 @@ beforeEach(() => {
 
 describe('"Mark as presented or sent" on a saved quote', () => {
   const mark = 'Mark as presented or sent'
-  it.each([['online approval off', false], ['online approval on', true]])('%s: a visible button at the top, not in More; one tap patches the status once', async (_n, on) => {
+  it.each([['online approval off', false], ['online approval on', true]])('%s: in the Next step card, at the top on phones, not in More; one tap patches the status once', async (_n, on) => {
     features.quoteApproval = on
     render(<QuotePage />)
-    const button = await screen.findByRole('button', { name: mark })
-    // Before the quote itself, beside the send button: what the page opens on after a save.
-    expect(button.compareDocumentPosition(screen.getByText('Investment Summary')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.getByTestId('quote-send-row').contains(button)).toBe(true)
+    await screen.findByText('Investment Summary')
+    // Two places for one action, never both on screen: the top row on phones, the Next step card from 1024px.
+    const top = within(screen.getByTestId('quote-send-row')).getByRole('button', { name: mark })
+    const card = within(screen.getByTestId('quote-next')).getByRole('button', { name: mark })
+    expect(screen.getByTestId('quote-send-row').className).toMatch(/\blg:hidden\b/)
+    expect(card.className).toMatch(/\bmax-lg:hidden\b/)
+    expect(top.compareDocumentPosition(screen.getByText('Investment Summary')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(!!screen.queryByRole('link', { name: 'Send proposal' })).toBe(on)
     openMore()
-    expect(screen.getAllByText(mark)).toHaveLength(1)
+    expect(screen.getAllByText(mark)).toHaveLength(2)
+    const button = on ? top : card
     extra = { proposal: { status: 'sent', sent_at: '2026-12-24T15:00:00Z' } }
     fireEvent.click(button)
     fireEvent.click(button)
@@ -67,10 +71,23 @@ describe('"Mark as presented or sent" on a saved quote', () => {
     expect(screen.queryByRole('button', { name: mark })).toBeNull()
     expect(screen.getByText(/^Sent on /)).toBeTruthy()
   })
+  it('it is the one gold button; Create Contract is plain until the quote is presented', async () => {
+    brand.original = true
+    const gold = /look-btn-primary/
+    const view = render(<QuotePage />)
+    await screen.findByText('Investment Summary')
+    const next = within(screen.getByTestId('quote-next'))
+    expect(next.getByRole('button', { name: mark }).className).toMatch(gold)
+    expect(next.getByRole('button', { name: 'Create Contract' }).className).not.toMatch(gold)
+    view.unmount()
+    extra = { proposal: { status: 'sent' } }
+    render(<QuotePage />)
+    expect((await screen.findByRole('button', { name: 'Create Contract' })).className).toMatch(gold)
+  })
   it('the customer approved while the page was open: it says so and reloads as approved', async () => {
     features.quoteApproval = true
     render(<QuotePage />)
-    const button = await screen.findByRole('button', { name: mark })
+    const [button] = await screen.findAllByRole('button', { name: mark })
     extra = { proposal: { status: 'accepted', accepted_at: '2026-12-24T15:00:00Z' }, already: 'Already approved' }
     fireEvent.click(button)
     await waitFor(() => expect(toastPlain).toHaveBeenCalledWith('Already approved'))

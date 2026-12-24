@@ -656,7 +656,11 @@ export default function ProposalDetailPage() {
     ...(canDeleteProposal ? [{ key: 'delete', label: `Delete ${word.toLowerCase()}`, disabled: deletingProposal, onSelect: () => void handleDeleteProposal() }] : []),
   ]
 
-  const contractGold = !linkCard || accepted
+  // Most quotes are shown in person, never emailed: one tap says the customer has it (status Sent), so it joins the waiting lists.
+  const markSent = proposal.status === 'draft' && !hasCompletedInstallationContract
+  // One gold button on the page: Email quote link when there is a link card, else this one, else the contract.
+  const markSentButton = (className: string) => <Button variant={linkCard ? 'secondary' : 'primary'} className={`min-h-[48px] w-full ${className}`} loading={sending} onClick={() => void sendProposal()}>{MARK_SENT_LABEL}</Button>
+  const contractGold = accepted || (!linkCard && !markSent)
   const contractClass = buttonVariants({ variant: contractGold ? 'primary' : 'secondary', className: 'min-h-[48px] w-full' })
   const contractProps = {
     proposalId: proposal.id,
@@ -697,8 +701,6 @@ export default function ProposalDetailPage() {
   ) : (
     <Link href="/opportunities" className={contractClass}>Create Contract</Link>
   )
-  // Most quotes are shown in person, never emailed: one tap says the customer has it (status Sent), so it joins the waiting lists.
-  const markSent = proposal.status === 'draft' && !hasCompletedInstallationContract
   // A declined quote has nothing left to do, so the quote takes the whole width.
   const mainSpan = declined ? 'lg:col-span-3' : 'lg:col-span-2'
 
@@ -727,11 +729,11 @@ export default function ProposalDetailPage() {
           // A phone keeps More on the back-link row; a visible Download PDF needs the row under the title.
           className={pdfButton ? undefined : 'max-sm:flex-row max-sm:items-start max-sm:justify-between'}
         />
-        {/* A phone shows the quote first; this jumps to the send card under it. Wider screens have the card beside it. */}
+        {/* A phone shows the quote first, so its send buttons sit on top. Wider screens have the Next step card beside the quote. */}
         {(linkCard && !accepted && !declined) || markSent ? (
-          <div className="mb-4 flex flex-col gap-2 empty:hidden sm:flex-row" data-testid="quote-send-row">
-            {linkCard && !accepted && !declined ? <a href="#next-step" className={buttonVariants({ className: 'min-h-[48px] w-full sm:flex-1 lg:hidden' })}>Send {word.toLowerCase()}</a> : null}
-            {markSent ? <Button variant={linkCard ? 'secondary' : 'primary'} className="min-h-[48px] w-full sm:flex-1 lg:flex-none lg:w-auto" loading={sending} onClick={() => void sendProposal()}>{MARK_SENT_LABEL}</Button> : null}
+          <div className="mb-4 flex flex-col gap-2 sm:flex-row lg:hidden" data-testid="quote-send-row">
+            {linkCard && !accepted && !declined ? <a href="#next-step" className={buttonVariants({ className: 'min-h-[48px] w-full sm:flex-1' })}>Send {word.toLowerCase()}</a> : null}
+            {markSent ? markSentButton('sm:flex-1') : null}
           </div>
         ) : null}
 
@@ -901,9 +903,10 @@ export default function ProposalDetailPage() {
               <PriceApprovalCard proposalId={proposal.id} />
               {linkCard ? <QuoteLinkCard proposalId={proposal.id} onSent={() => void loadProposal()} onMarkSent={() => void sendProposal()} marking={sending} /> : null}
             </div>
-            {contractAction ? (
-              <Card className="flex flex-col gap-2 p-4">
+            {contractAction || markSent ? (
+              <Card className={`flex flex-col gap-2 p-4${contractAction ? '' : ' max-lg:hidden'}`}>
                 <h3 className="text-base font-semibold text-ink">Next step</h3>
+                {markSent ? markSentButton('max-lg:hidden') : null}
                 {contractAction}
               </Card>
             ) : null}

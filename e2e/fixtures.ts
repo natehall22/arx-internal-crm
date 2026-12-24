@@ -339,7 +339,7 @@ export const HARNESS_ROLE_SALES: RoleFixture = {
     { kind: 'tile', key: 'won-vs-lost', label: 'Won vs lost', display: 'count', value: 4, goal: null, sub: '3 lost · 9 still open' },
     { kind: 'goal', key: 'monthly-goal', label: 'Monthly goal', goalType: 'both', whose: 'mine', dollars: { value: 43200, goal: 60000 }, sales: { value: 4, goal: 6 } },
     { kind: 'list', key: 'my-appointments-today', label: 'Today’s appointments', count: 2, failed: false, empty: 'No more appointments today.', rows: [{ id: 'a1', title: '112 Maple St', detail: '9:00 AM', href: '/appointments/a1' }, { id: 'a2', title: '48 Briar Ln', detail: '4:15 PM', href: '/appointments/a2' }] },
-    { kind: 'leaderboard', key: 'deals-by-stage', label: 'Deals by stage', bars: true, failed: false, empty: 'No open deals.', columns: [{ key: 'n', label: 'Deals', format: 'count' }], rows: [{ id: 'lead', name: 'No quote sent yet', values: [6] }, { id: 'quote', name: 'Quote sent, not signed', values: [5] }] },
+    { kind: 'leaderboard', key: 'deals-by-stage', label: 'Deals by stage', bars: true, failed: false, empty: 'No open deals.', columns: [{ key: 'n', label: 'Deals', format: 'count' }], rows: [{ id: 'lead', name: 'No quote yet', values: [6] }, { id: 'quote', name: 'Quoted, not signed', values: [5] }] },
     { kind: 'scoreboard', key: 'classic-team-scoreboard', label: 'Team scoreboard' },
   ],
   layout: ['dollars-sold-month', 'win-rate', 'quotes-sent-week', 'won-vs-lost', 'monthly-goal', 'my-appointments-today', 'deals-by-stage', 'classic-team-scoreboard'],

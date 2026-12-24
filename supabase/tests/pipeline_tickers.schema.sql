@@ -18,3 +18,4 @@ CREATE TABLE order_form_contracts (id uuid PRIMARY KEY, org_id uuid, opportunity
 \i supabase/migrations/202612030120_deal_scope_team.sql
 \i supabase/migrations/202612040020_pipeline_leads_view.sql
 \i supabase/migrations/202612040030_pipeline_tickers.sql
+\i supabase/migrations/202612240090_stage_saved_quote.sql
