@@ -8,7 +8,7 @@ import { ymdInZone } from '@/lib/service-plans'
 
 /** Tool description sentence: an empty or missing list is NOT proof the customer has no agreement. */
 export const AGREEMENTS_NOTE =
-  'Signed agreements are listed when you have access to them; when none are listed, the person may not have access, so never conclude the customer has no agreement.'
+  'Signed agreements are listed when you have access to them; when none are listed, the person may not have access, so never conclude the customer has no agreement. approved_quotes lists quotes the customer approved online: each is a sale with its own PDF, but not a signed agreement.'
 
 /**
  * May this person see signed agreements? The same gate the CRM applies before opening a signed contract PDF or a contract

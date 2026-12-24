@@ -35,6 +35,7 @@ jest.mock('@/lib/customer-message-channels', () => {
 jest.mock('@/lib/company-links', () => ({ tryOrgAppUrl: jest.fn(async () => 'https://precision.example.com') }))
 jest.mock('@/lib/files/files-object', () => ({
   orgLogoHref: () => null,
+  ...jest.requireActual('@/lib/files/files-object'),
   signFilesObject: async (_a: unknown, p: string) => `https://storage.test/${p}`,
 }))
 const online = { ready: false, settings: { autopay: false } }
@@ -386,7 +387,7 @@ describe('on the way / done', () => {
   it('done: queued 15 minutes out, cancelled if reopened, photos link when there are photos; catch-up marking sends nothing', async () => {
     const db = seed({
       work_orders: [visit('v1', { scheduled_date: '2026-11-11', status: 'completed' }), visit('v2', { scheduled_date: '2026-11-10', status: 'completed', customer_id: 'c2' })],
-      photos: [{ id: 'ph1', org_id: ORG, work_order_id: 'v1', storage_path: 'org/x/visit/a.jpg', mime_type: 'image/jpeg', deleted_at: null, created_at: '2026-11-11T14:00:00Z' }],
+      photos: [{ id: 'ph1', org_id: ORG, work_order_id: 'v1', storage_path: `${ORG}/visits/v1/photos/a.jpg`, mime_type: 'image/jpeg', deleted_at: null, created_at: '2026-11-11T14:00:00Z' }],
     })
     expect(await queueVisitDone(admin(db), ORG, 'v1', MORNING)).toEqual({ status: 'queued' })
     expect(await queueVisitDone(admin(db), ORG, 'v1', MORNING)).toEqual({ status: 'already' })
@@ -397,7 +398,9 @@ describe('on the way / done', () => {
     const done = sends.find((s) => s.subject === 'Your visit is done')!
     expect(done.text).toMatch(/See the photos: https:\/\/precision\.example\.com\/m\//)
     const row = rows(db).find((m) => m.kind === 'visit_done')!
-    expect(await messagePhotos(admin(db), row, new Date(MORNING.getTime() + 20 * 60_000))).toEqual(['https://storage.test/org/x/visit/a.jpg'])
+    // Visit photos are uploaded to `project-files` (lib/job-photo-upload.ts): signed from there.
+    Object.assign(db.client as object, { storage: { from: (bucket: string) => ({ createSignedUrl: async (p: string) => ({ data: { signedUrl: `https://storage.test/${bucket}/${p}` }, error: null }) }) } })
+    expect(await messagePhotos(admin(db), row, new Date(MORNING.getTime() + 20 * 60_000))).toEqual([`https://storage.test/project-files/${ORG}/visits/v1/photos/a.jpg`])
     expect(await messagePhotos(admin(db), row, new Date(MORNING.getTime() + 91 * 86_400_000))).toEqual([])
 
     const db2 = seed({ work_orders: [visit('v1', { scheduled_date: '2026-11-11', status: 'completed' })] })

@@ -29,6 +29,8 @@ export async function reinstateCancelledJob(
     projectId: string
     userId: string | null
     saleAmount: number | null
+    /** Brought back by an approved quote, not a signed agreement (words only). */
+    byQuoteApproval?: boolean
   }
 ): Promise<boolean> {
   const { data: job } = await supabase
@@ -73,7 +75,7 @@ export async function reinstateCancelledJob(
       orgId: args.orgId,
       jobId: args.jobId,
       userId: args.userId,
-      body: `Job reinstated by a new signed agreement (was cancelled: ${jobCancellationReasonLabel(job.cancellation_reason)}${job.cancellation_notes ? ` — ${job.cancellation_notes}` : ''})`,
+      body: `Job reinstated by a new ${args.byQuoteApproval ? 'approved quote' : 'signed agreement'} (was cancelled: ${jobCancellationReasonLabel(job.cancellation_reason)}${job.cancellation_notes ? ` — ${job.cancellation_notes}` : ''})`,
       kind: 'system',
     })
   }

@@ -12,7 +12,7 @@ import { LIMITS, type PlacedField, type RoleDef } from '@/lib/signing/requests/t
 
 type Row = { key: string; label: string; name: string; email: string; company?: boolean }
 type TemplateLite = { id: string; name: string; page_count: number; roles: RoleDef[] }
-type Prefill = { templateId?: string; customerId?: string; opportunityId?: string; jobId?: string; name?: string; email?: string; /** A builder's development: this send is its development agreement (lib/development-agreements.ts). */ development?: string }
+type Prefill = { templateId?: string; customerId?: string; opportunityId?: string; jobId?: string; name?: string; email?: string; /** What the document starts out titled (kept when a saved form is picked). */ title?: string; /** The approved quote this is the agreement for. */ quoteId?: string; /** A builder's development: this send is its development agreement (lib/development-agreements.ts). */ development?: string }
 
 /** Straight from the browser to storage through a one-time signed URL (no PDF in a function body; our cap is LIMITS.maxPdfBytes). */
 async function uploadPdf(file: File): Promise<string> {
@@ -44,7 +44,7 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
   const [senderValues, setSenderValues] = useState<Record<string, string>>({})
   const [file, setFile] = useState<File | null>(null)
   const [bytes, setBytes] = useState<ArrayBuffer | null>(null)
-  const [title, setTitle] = useState(prefill.development ? `Development agreement: ${prefill.development}` : '')
+  const [title, setTitle] = useState(prefill.development ? `Development agreement: ${prefill.development}` : prefill.title ?? '')
   const [rows, setRows] = useState<Row[]>([{ key: 'customer', label: mode === 'template' ? 'Signer' : 'Customer', name: prefill.name ?? '', email: prefill.email ?? '' }])
   const [message, setMessage] = useState('')
   const [days, setDays] = useState(14)
@@ -85,7 +85,7 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
     setTemplate(t)
     setTemplateFields(d.fields)
     setSenderValues({})
-    setTitle(t.name)
+    setTitle(prefill.title ?? t.name)
     setInOrder(d.signingOrder === 'serial')
     setRows(t.roles.map((r, i) => (r.company ? { key: r.key, label: r.label, name: me?.name ?? '', email: me?.email ?? '', company: true } : { key: r.key, label: r.label, name: i === 0 ? prefill.name ?? '' : '', email: i === 0 ? prefill.email ?? '' : '' })))
   }
@@ -121,7 +121,7 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
       // By key, in the order on screen (a saved form's rows can be reordered, so its roles and the rows no longer line up by index).
       const signers = rows.map((r) => ({ roleKey: r.key, name: r.name.trim(), email: r.email.trim() }))
       const uploadPath = !template && file ? await uploadPdf(file) : undefined
-      const res = await post('/api/signing/requests', { uploadPath, title: title.trim(), templateId: template?.id, senderValues: template ? senderValues : undefined, roles, fields: template ? templateFields : fields, signers, signingOrder: inOrder ? 'serial' : 'parallel', roleOrder: template && inOrder ? rows.map((r) => r.key) : undefined, message: message.trim() || undefined, expiresInDays: days, customerId: prefill.customerId, opportunityId: prefill.opportunityId, jobId: prefill.jobId, development: prefill.development })
+      const res = await post('/api/signing/requests', { uploadPath, title: title.trim(), templateId: template?.id, senderValues: template ? senderValues : undefined, roles, fields: template ? templateFields : fields, signers, signingOrder: inOrder ? 'serial' : 'parallel', roleOrder: template && inOrder ? rows.map((r) => r.key) : undefined, message: message.trim() || undefined, expiresInDays: days, customerId: prefill.customerId, opportunityId: prefill.opportunityId, jobId: prefill.jobId, quoteId: prefill.quoteId, development: prefill.development })
       const d = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(d.error || 'Could not send')
       toast.success(d.failed?.length ? `Created, but we could not email ${d.failed.join(', ')}. Use the list to send it again.` : 'Sent for signature')
