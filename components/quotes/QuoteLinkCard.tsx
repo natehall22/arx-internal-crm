@@ -30,11 +30,14 @@ const money = (c: number) => (c / 100).toLocaleString(undefined, { style: 'curre
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 
+/** The one tap that says the customer has the quote, on paper, on a screen or by text. The status it sets is still "Sent". */
+export const MARK_SENT_LABEL = 'Mark as presented or sent'
+
 /**
  * Staff side of quote approval, on the proposal page (switch `quoteApproval`): send the customer's link, copy it, stop it,
  * set this quote's own deposit, and see the approval. Route /api/proposals/[id]/quote-link; rules lib/quotes/*.
  */
-export default function QuoteLinkCard({ proposalId, onSent, onMarkSent, marking = false }: { proposalId: string; /** The quote was emailed: the page reloads its status. */ onSent?: () => void; /** The page's own "Mark as sent". */ onMarkSent?: () => void; marking?: boolean }) {
+export default function QuoteLinkCard({ proposalId, onSent, onMarkSent, marking = false }: { proposalId: string; /** The quote was emailed: the page reloads its status. */ onSent?: () => void; /** The page's own "Mark as presented or sent". */ onMarkSent?: () => void; marking?: boolean }) {
   const [s, setS] = useState<Status | null>(null)
   const [busy, setBusy] = useState(false)
   const [email, setEmail] = useState('')
@@ -204,8 +207,8 @@ export default function QuoteLinkCard({ proposalId, onSent, onMarkSent, marking 
             ) : null}
             {s.status === 'draft' && s.link?.active && onMarkSent ? (
               <div className="flex flex-col gap-2 rounded-ui border border-surface-line p-3" data-testid="link-not-sent">
-                <p>Copying the link sends nothing. After you text it, tap Mark as sent.</p>
-                <Button className="min-h-tap self-start" loading={marking} onClick={onMarkSent}>Mark as sent</Button>
+                <p>Copying the link sends nothing. After you text it, tap {MARK_SENT_LABEL}.</p>
+                <Button className="min-h-tap self-start" loading={marking} onClick={onMarkSent}>{MARK_SENT_LABEL}</Button>
               </div>
             ) : null}
             {s.link ? (

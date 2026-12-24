@@ -531,7 +531,7 @@ export async function PUT(request: NextRequest) {
       opportunity_id: proposal.opportunity_id ? String(proposal.opportunity_id) : null,
       title: proposal.title ? String(proposal.title) : roofingOr(orgProfile, 'Roofing Proposal', t(orgProfile, 'proposal')),
       // Saving never sends and never un-sends: a draft / sent / viewed quote keeps its status and sent_at, whatever the browser says.
-      // Only an emailed quote link or "Mark as sent" makes a quote sent. Any other state (expired) opens again as a draft, as before.
+      // Only an emailed quote link or "Mark as presented or sent" makes a quote sent. Any other state (expired) opens again as a draft, as before.
       ...(['draft', 'sent', 'viewed'].includes(String(existing.status)) ? {} : { status: 'draft' }),
       subtotal: roundMoney(Number(proposal.subtotal) || 0),
       discount_amount: roundMoney(Number(proposal.discount_amount) || 0),

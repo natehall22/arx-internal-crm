@@ -23,7 +23,7 @@ import SatelliteImageEditor from '@/components/SatelliteImageEditor'
 import { userCanDeleteProposal } from '@/lib/proposal-delete-access'
 import { isCountedLine } from '@/lib/quotes/pricing'
 import PriceApprovalCard from '@/components/quotes/PriceApprovalCard'
-import QuoteLinkCard from '@/components/quotes/QuoteLinkCard'
+import QuoteLinkCard, { MARK_SENT_LABEL } from '@/components/quotes/QuoteLinkCard'
 import { useOrgBrandNames, useOrgFeatures, useOrgProfile, useOrgTimeZone } from '@/hooks/useOrgFeatures'
 import { sendFormHref } from '@/lib/signing/send-form-href'
 import { builtInContractsAvailable, roofingOr, t } from '@/lib/org-profile'
@@ -627,7 +627,7 @@ export default function ProposalDetailPage() {
     }
   }
 
-  // Less-used actions, plain rows. Mark as sent sits in the Next step card when there is no quote link card.
+  // Less-used actions, plain rows.
   // With online approval off nothing can be sent from here, so the PDF is the way to deliver: it is a button, not a menu row.
   const pdfButton = !orgFeatures.quoteApproval
   const downloadPdf = () => { setPdfTheme('print'); void generatePDF('print') }
@@ -643,7 +643,6 @@ export default function ProposalDetailPage() {
     ...(pdfButton ? [] : [{ key: 'pdf', label: generating ? 'Making PDF…' : 'Download PDF', disabled: generating, onSelect: downloadPdf }]),
     { key: 'pdf-dark', label: 'Download PDF, dark (iPad)', disabled: generating, onSelect: () => { setPdfTheme('dark'); void generatePDF('dark') } },
     ...(proposal.pdf_url ? [{ key: 'view', label: 'View saved PDF', onSelect: () => { window.open(proposal.pdf_url as string, '_blank', 'noopener,noreferrer') } }] : []),
-    ...(proposal.status === 'draft' && linkCard ? [{ key: 'sent', label: 'Mark as sent', disabled: sending, onSelect: () => void sendProposal() }] : []),
     ...(!declined ? [{ key: 'decline', label: `Decline ${word.toLowerCase()}`, onSelect: () => void declineProposal() }] : []),
     ...(canDeleteProposal ? [{ key: 'delete', label: `Delete ${word.toLowerCase()}`, disabled: deletingProposal, onSelect: () => void handleDeleteProposal() }] : []),
   ]
@@ -689,7 +688,8 @@ export default function ProposalDetailPage() {
   ) : (
     <Link href="/opportunities" className={contractClass}>Create Contract</Link>
   )
-  const markSent = proposal.status === 'draft' && !linkCard
+  // Most quotes are shown in person, never emailed: one tap says the customer has it (status Sent), so it joins the waiting lists.
+  const markSent = proposal.status === 'draft' && !hasCompletedInstallationContract
   // A declined quote has nothing left to do, so the quote takes the whole width.
   const mainSpan = declined ? 'lg:col-span-3' : 'lg:col-span-2'
 
@@ -719,7 +719,12 @@ export default function ProposalDetailPage() {
           className={pdfButton ? undefined : 'max-sm:flex-row max-sm:items-start max-sm:justify-between'}
         />
         {/* A phone shows the quote first; this jumps to the send card under it. Wider screens have the card beside it. */}
-        {linkCard && !accepted && !declined ? <a href="#next-step" className={buttonVariants({ className: 'mb-4 min-h-[48px] w-full lg:hidden' })}>Send {word.toLowerCase()}</a> : null}
+        {(linkCard && !accepted && !declined) || markSent ? (
+          <div className="mb-4 flex flex-col gap-2 empty:hidden sm:flex-row" data-testid="quote-send-row">
+            {linkCard && !accepted && !declined ? <a href="#next-step" className={buttonVariants({ className: 'min-h-[48px] w-full sm:flex-1 lg:hidden' })}>Send {word.toLowerCase()}</a> : null}
+            {markSent ? <Button variant={linkCard ? 'secondary' : 'primary'} className="min-h-[48px] w-full sm:flex-1 lg:flex-none lg:w-auto" loading={sending} onClick={() => void sendProposal()}>{MARK_SENT_LABEL}</Button> : null}
+          </div>
+        ) : null}
 
         {accepted && (
           <div className="mb-4 flex flex-col gap-3 rounded-box border border-green-300 bg-green-50 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -887,11 +892,10 @@ export default function ProposalDetailPage() {
               <PriceApprovalCard proposalId={proposal.id} />
               {linkCard ? <QuoteLinkCard proposalId={proposal.id} onSent={() => void loadProposal()} onMarkSent={() => void sendProposal()} marking={sending} /> : null}
             </div>
-            {contractAction || markSent ? (
+            {contractAction ? (
               <Card className="flex flex-col gap-2 p-4">
                 <h3 className="text-base font-semibold text-ink">Next step</h3>
                 {contractAction}
-                {markSent ? <Button variant="secondary" className="min-h-[48px] w-full" loading={sending} onClick={() => void sendProposal()}>Mark as sent</Button> : null}
               </Card>
             ) : null}
           </div>

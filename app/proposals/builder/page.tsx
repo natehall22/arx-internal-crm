@@ -1592,7 +1592,7 @@ function ProposalBuilder() {
                   buttons: (
                     <>
                       {backTo(5)}
-                      {/* Saving never sends: the quote page it opens has the link to email and Mark as sent. */}
+                      {/* Saving never sends: the quote page it opens has the link to email and Mark as presented or sent. */}
                       <button type="button" onClick={() => void saveProposal()} disabled={saving} className={goldBtn}>{saving ? 'Saving...' : `Save ${pwLower}`}</button>
                     </>
                   ),

@@ -111,7 +111,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
 /**
  * POST { action }:
  *  - 'send' { email? }  make a fresh link (older ones stop working) and email it; the link is returned too, to copy.
- *  - 'link'             a fresh link only (to paste into a text): the quote is not sent until someone taps "Mark as sent".
+ *  - 'link'             a fresh link only (to paste into a text): the quote is not sent until someone taps "Mark as presented or sent".
  *  - 'revoke'           stop the live link.
  *  - 'deposit' { mode: 'none'|'percent'|'fixed'|null, value? }  this quote's own deposit (null = the company's default).
  *  - 'finish'           finish an approval that stopped half way.
@@ -182,7 +182,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
       if (emailed.ok) {
         const now = new Date().toISOString()
         await orgDb(admin, orgId).from('quote_links').update({ sent_to: to, sent_at: now }).eq('id', link.id)
-        // Really emailed = sent. A link made to text, or an email that failed, leaves the quote a draft until someone taps "Mark as sent".
+        // Really emailed = sent. A link made to text, or an email that failed, leaves the quote a draft until someone taps "Mark as presented or sent".
         if (ctx.proposal.status === 'draft') {
           const { error } = await orgDb(admin, orgId).from('proposals').update({ status: 'sent', sent_at: now }).eq('id', params.id).eq('status', 'draft')
           if (error) console.error('[quote-link] emailed, but the quote could not be marked sent', error)

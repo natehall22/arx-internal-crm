@@ -49,14 +49,14 @@ describe('sent means emailed or marked', () => {
     render(<QuoteLinkCard proposalId="p1" {...props} />)
     await waitFor(() => expect(screen.getByTestId('quote-terms').textContent).toContain('Sam Rivera'))
   }
-  it('a link to text says it sent nothing and offers Mark as sent', async () => {
+  it('a link to text says it sent nothing and offers the mark button', async () => {
     const onMarkSent = jest.fn()
     const onSent = jest.fn()
     posted = { ...card, emailed: null }
     await open({ onMarkSent, onSent })
     fireEvent.click(screen.getByRole('button', { name: 'Get link to text' }))
     expect((await screen.findByTestId('link-not-sent')).textContent).toContain('Copying the link sends nothing')
-    fireEvent.click(screen.getByRole('button', { name: 'Mark as sent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as presented or sent' }))
     expect(onMarkSent).toHaveBeenCalledTimes(1)
     expect(onSent).not.toHaveBeenCalled()
   })

@@ -1,5 +1,5 @@
 /** @jest-environment node */
-/** "Mark as sent" (PATCH /api/proposals/[id]): the server stamps the date once, and the price gate still stands in front of it. */
+/** "Mark as presented or sent" (PATCH /api/proposals/[id]): the server stamps the date once, and the price gate still stands in front of it. */
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://proj.supabase.co'
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon'
 const mockDb = { current: null as unknown }

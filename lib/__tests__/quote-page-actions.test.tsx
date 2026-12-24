@@ -1,4 +1,4 @@
-/** The staff quote page: "Mark as sent" emails nothing and says so; delivery stays a visible button; a tax-off quote shows no zero tax row. */
+/** The staff quote page: "Mark as presented or sent" emails nothing and says so; delivery stays a visible button; a tax-off quote shows no zero tax row. */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const features = { quoteApproval: false }
@@ -16,7 +16,7 @@ jest.mock('@/hooks/useOrgFeatures', () => ({
 }))
 jest.mock('@/components/proposals/ProposalSnapshotHistory', () => function Stub() { return null })
 jest.mock('@/components/quotes/PriceApprovalCard', () => function Stub() { return null })
-jest.mock('@/components/quotes/QuoteLinkCard', () => function Stub() { return <div>link card</div> })
+jest.mock('@/components/quotes/QuoteLinkCard', () => ({ __esModule: true, default: function Stub() { return <div>link card</div> }, MARK_SENT_LABEL: jest.requireActual('@/components/quotes/QuoteLinkCard').MARK_SENT_LABEL }))
 jest.mock('@/components/contracts/ContractModal', () => function Stub({ isOpen }: { isOpen: boolean }) { return isOpen ? <div>contract form</div> : null })
 jest.mock('@/components/proposal-pdf-render', () => ({ renderProposalPdfBlob: jest.fn() }))
 const toastOk = jest.fn()
@@ -43,13 +43,36 @@ beforeEach(() => {
   }) as never
 })
 
-it('Mark as sent patches the status once and says nothing was emailed', async () => {
-  render(<QuotePage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Mark as sent' }))
-  await waitFor(() => expect(toastOk).toHaveBeenCalledWith('Marked as sent. Nothing was emailed.'))
-  const patches = calls.filter((c) => c.method === 'PATCH')
-  expect(patches).toHaveLength(1)
-  expect(patches[0].body).toEqual({ status: 'sent' }) // the date is the server's
+describe('"Mark as presented or sent" on a saved quote', () => {
+  const mark = 'Mark as presented or sent'
+  it.each([['online approval off', false], ['online approval on', true]])('%s: a visible button at the top, not in More; one tap patches the status once', async (_n, on) => {
+    features.quoteApproval = on
+    render(<QuotePage />)
+    const button = await screen.findByRole('button', { name: mark })
+    // Before the quote itself, beside the send button: what the page opens on after a save.
+    expect(button.compareDocumentPosition(screen.getByText('Investment Summary')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByTestId('quote-send-row').contains(button)).toBe(true)
+    expect(!!screen.queryByRole('link', { name: 'Send proposal' })).toBe(on)
+    openMore()
+    expect(screen.getAllByText(mark)).toHaveLength(1)
+    extra = { proposal: { status: 'sent', sent_at: '2026-12-24T15:00:00Z' } }
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await waitFor(() => expect(toastOk).toHaveBeenCalledWith('Marked as sent. Nothing was emailed.'))
+    const patches = calls.filter((c) => c.method === 'PATCH')
+    expect(patches).toHaveLength(1)
+    expect(patches[0].body).toEqual({ status: 'sent' }) // the date is the server's
+    await screen.findByText('Investment Summary')
+    expect(screen.queryByRole('button', { name: mark })).toBeNull()
+    expect(screen.getByText(/^Sent on /)).toBeTruthy()
+  })
+  it.each(['sent', 'viewed', 'accepted', 'declined'])('a %s quote has no such button', async (status) => {
+    features.quoteApproval = true
+    extra = { proposal: { status } }
+    render(<QuotePage />)
+    await screen.findByText('Investment Summary')
+    expect(screen.queryByRole('button', { name: mark })).toBeNull()
+  })
 })
 
 it('with online approval off, Download PDF is a button on the page, not a menu row', async () => {
