@@ -123,9 +123,9 @@ function OwnerChip({ job, owners, inTable = false }: { job: OpsBoardJob; owners:
   }
   // A person we can name is a chip (32px inside a 44px tap area); nobody, or a person who left, is said in plain words.
   const chip = Boolean(id && name)
-  const cls = 'inline-flex min-h-tap min-w-tap items-center justify-center rounded-box text-ui-sm font-semibold [@media(pointer:fine)]:min-h-8 [@media(pointer:fine)]:min-w-8'
+  const cls = 'inline-flex min-h-tap min-w-tap items-center justify-end rounded-box text-ui-sm font-semibold [@media(pointer:fine)]:min-h-8 [@media(pointer:fine)]:min-w-8'
   const shown = (
-    <span className={cn('inline-flex h-8 min-w-8 items-center justify-center rounded-box px-1 text-center', 'whitespace-nowrap', chip ? 'bg-accent-soft text-accent' : id ? 'text-ink' : 'text-red-900')}>{id ? label : 'No owner'}</span>
+    <span className={cn('inline-flex h-8 min-w-8 items-center justify-center rounded-box px-1 text-center', chip ? 'whitespace-nowrap bg-accent-soft text-accent' : id ? 'text-ink' : 'text-red-900', !chip && (inTable ? 'whitespace-nowrap xl:h-auto xl:whitespace-normal xl:leading-4' : 'whitespace-nowrap'))}>{id ? label : 'No owner'}</span>
   )
   return (
     <div className="flex shrink-0 items-center gap-1">
@@ -181,7 +181,8 @@ function jobStatusMark(job: OpsBoardJob, group: WorkGroupKey, ctx: WorkListConte
 
 /**
  * One job, drawn as a board card or a list row (a table row on a wide screen): customer, number, address, trade, date, one status,
- * owner, the price (the server leaves it out for people without money access) and at most one next-step button. Every button lands on
+ * owner, the price (`sale_amount`, which the server sends to everyone who can open Jobs: the listed exception in lib/ops-access.ts;
+ * column totals and what is left to collect need money access) and at most one next-step button. Every button lands on
  * a screen that already exists: Schedule -> the job's crew card, Collect payment -> its payments card. A tap anywhere else opens the job.
  * `lead` = the job in its column that needs the money button most.
  */
@@ -249,17 +250,20 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
   ) : null
   // Street, then town: when both do not fit one line the town goes under the street, so an ordinary address is never cut.
   const [street, ...place] = shortAddress(job.address_text, ctx.homeState).split(' · ')
+  // The dot sits in the gap before the town: a town that wraps starts the line, where the dot is clipped away.
   const address = (
-    <p className="flex min-w-0 flex-wrap gap-x-1" title={job.address_text}>
-      <span className="max-w-full truncate">{street}{place.length ? ' ·' : ''}</span>
-      {place.length ? <span className="max-w-full truncate">{place.join(' · ')}</span> : null}
+    <p className="flex min-w-0 flex-wrap gap-x-3 overflow-hidden" title={job.address_text}>
+      <span className="max-w-full truncate">{street}</span>
+      {place.length ? (
+        <span className="relative flex min-w-0 max-w-full before:absolute before:-left-2 before:content-['·']"><span className="truncate">{place.join(' · ')}</span></span>
+      ) : null}
     </p>
   )
   const number = <span className="whitespace-nowrap text-ui-sm font-normal tabular-nums">{job.job_number}</span>
   const name = `${job.priority === 'urgent' ? 'Urgent · ' : ''}${job.customer?.name || '—'}`
   const title = (
     // A full tap target on a phone even when the name fits one line.
-    <Link href={`/ops/jobs/${job.id}`} onClick={inPanel} title={name} aria-label={layout === 'card' ? `${name} ${job.job_number}` : undefined} className="block min-h-tap text-ui-base font-semibold text-ink hover:underline lg:min-h-0">
+    <Link href={`/ops/jobs/${job.id}`} onClick={inPanel} title={name} aria-label={layout === 'card' ? `${name} ${job.job_number}` : undefined} className={cn('block min-h-tap text-ui-base font-semibold text-ink hover:underline lg:min-h-0', layout === 'card' && 'max-lg:-my-[11px] max-lg:py-[11px]')}>
       <span className="line-clamp-2 break-words">{name}{layout === 'row' ? <> {number}</> : null}</span>
     </Link>
   )
@@ -281,7 +285,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       <li {...shared} className="look-card ui-settle group/job flex min-w-0 cursor-pointer flex-col gap-1 rounded-card border border-surface-line bg-surface p-3 text-ink shadow-card transition hover:border-accent hover:shadow-md motion-safe:hover:-translate-y-0.5">
         <div className="min-w-0 text-ui-sm">
           {title}
-          <p className="flex min-w-0 items-center gap-1.5 max-lg:-mt-2.5">
+          <p className="flex min-w-0 items-center gap-1.5">
             {number}
             {first ? (
               <span className="flex min-w-0 items-center gap-1.5" title={job.trades!.map((t) => t.label).join(', ')}>

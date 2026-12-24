@@ -1837,11 +1837,14 @@ function BoardDemo() {
   if (!q) return null
   const money = q.get('money') !== '0'
   const trades = [{ slug: 'roofing', label: 'Roofing' }, { slug: 'gutters', label: 'Gutters' }, { slug: 'siding', label: 'Siding' }, { slug: 'windows', label: 'Windows' }]
-  const jobs = harnessBoardDemo(Number(q.get('n') ?? 22))
+  // ?owners=gone = some jobs belong to a person who left and some to nobody (no company default either).
+  const gone = q.get('owners') === 'gone'
+  const demo = harnessBoardDemo(Number(q.get('n') ?? 22))
+  const jobs = gone ? demo.map((j, i) => (i % 2 ? { ...j, owner_user_id: i % 4 === 1 ? 'u-gone' : null } : j)) : demo
   return (
     <AtOps>
       {q.get('look') === 'none' ? null : <HarnessLook preset="pearl_sage" />}
-      <OpsClient initialJobs={jobs as never} orgId="org-1" canViewProfitability={money} canViewCompanyTotals={money} viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} tradeList={trades} quoteHref="/proposals/builder" homeState="NC" />
+      <OpsClient initialJobs={jobs as never} orgId="org-1" canViewProfitability={money} canViewCompanyTotals={money} viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: gone ? null : HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} tradeList={trades} quoteHref="/proposals/builder" homeState="NC" />
     </AtOps>
   )
 }
