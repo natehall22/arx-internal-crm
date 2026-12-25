@@ -27,52 +27,88 @@ export function isExactAddress(result: any): boolean {
 /** A finger or mouse that travels further than this was panning. Also how near a second tap is to be the same spot. */
 const TAP_SLOP_PX = 8
 const DOUBLE_TAP_MS = 500
-/** Under the pointer: Google's buttons and links, and clickable lines and shapes (SVG paths). */
-const NOT_THE_MAP = 'a, button, [role="button"], path, .gmnoprint, .gm-style-cc'
+/** Google's buttons and links. */
+const CONTROLS = 'a, button, [role="button"], .gmnoprint, .gm-style-cc'
+/** A tap this near the first point closes the shape: the reach of its ring. */
+const CLOSE_PX = 22
+/** The map moved twice this recently: it is still gliding, and a touch on it only stops it. */
+const GLIDE_MS = 100
 
 /**
- * Every tap on the map counts once. The tap is the DOM click, placed by the map's own projection: Google's map "click" drops
- * a tap that follows another within about 300 ms, wherever it lands. A pan, a pinch and a press on a handle, label, line or
- * control are not taps; the same spot twice in a moment is one.
+ * Every tap on the map counts once.
+ *
+ * Idle, the tap is Google's map "click": Google knows its own lines, labels and shapes, which take the click to be selected.
+ * While drawing it is the DOM click, placed by the map's own projection, because Google's "click" drops a tap that follows
+ * another within about 300 ms, wherever it lands. Which of the two counts is settled as the pointer goes down, so a tap
+ * that ends a drawing is not heard twice. A pan, a pinch, a press that stops a gliding map, and a press on a handle, label
+ * or control are not taps (a line is: a new point may sit on a finished one). The same spot twice in a moment is one.
  */
-function listenForTaps(g: any, map: any, el: HTMLElement, onTap: (p: LatLngPoint) => void): () => void {
+function listenForTaps(
+  g: any,
+  map: any,
+  el: HTMLElement,
+  opts: { onTap: (p: LatLngPoint) => void; isDrawing: () => boolean; closeAt: () => LatLngPoint | null }
+): () => void {
   // Only here for its projection and its panes.
   const view = new g.OverlayView()
   view.onAdd = view.draw = view.onRemove = () => {}
   view.setMap(map)
-  /** Markers and clickable shapes take their events in these panes. */
-  const onOverlay = (t: EventTarget | null) => {
-    if (!(t instanceof Element)) return false
+  /** Handles and clickable labels take their events in these panes. */
+  const onOverlay = (t: Element) => {
+    if (t.closest('svg')) return false
     const panes = view.getPanes?.()
-    return !!t.closest(NOT_THE_MAP) || !!panes?.overlayMouseTarget?.contains(t) || !!panes?.floatPane?.contains(t)
+    return !!panes?.overlayMouseTarget?.contains(t) || !!panes?.floatPane?.contains(t)
   }
-  let down: { x: number; y: number; tap: boolean } | null = null
+  let movedAt = 0
+  let movedBefore = 0
+  map.addListener('center_changed', () => {
+    movedBefore = movedAt
+    movedAt = Date.now()
+  })
+  let down: { x: number; y: number; still: boolean; drawing: boolean; control: boolean; overlay: boolean } | null = null
+  /** The press in progress (or the last one) began while drawing, so Google's click for it is not ours. */
+  let drawingPress = false
   let last: { x: number; y: number; at: number } | null = null
-  const near = (a: { x: number; y: number }, e: MouseEvent) => Math.hypot(e.clientX - a.x, e.clientY - a.y) <= TAP_SLOP_PX
-  // What is under the pointer is judged as it goes down: a handle's own click may have redrawn it by the time it comes up.
+  const near = (a: { x: number; y: number }, b: { x: number; y: number }, px = TAP_SLOP_PX) => Math.hypot(b.x - a.x, b.y - a.y) <= px
+  const at = (e: MouseEvent) => ({ x: e.clientX, y: e.clientY })
+  const once = (spot: { x: number; y: number } | null, p: LatLngPoint) => {
+    const now = Date.now()
+    if (spot && last && now - last.at < DOUBLE_TAP_MS && near(last, spot)) return
+    last = spot ? { ...spot, at: now } : null
+    opts.onTap(p)
+  }
+  // What is under the pointer is judged as it goes down: it may have been redrawn by the time it comes up.
   const pointerdown = (e: PointerEvent) => {
     if (e.isPrimary === false) {
-      if (down) down.tap = false
+      if (down) down.still = false
       return
     }
-    down = { x: e.clientX, y: e.clientY, tap: !onOverlay(e.target) }
+    const t = e.target instanceof Element ? e.target : null
+    const gliding = Date.now() - movedBefore < GLIDE_MS
+    drawingPress = opts.isDrawing()
+    down = { ...at(e), still: !gliding, drawing: drawingPress, control: !!t?.closest(CONTROLS), overlay: !!t && onOverlay(t) }
   }
   const pointermove = (e: PointerEvent) => {
-    if (down && e.isPrimary !== false && !near(down, e)) down.tap = false
+    if (down && e.isPrimary !== false && !near(down, at(e))) down.still = false
   }
   const click = (e: MouseEvent) => {
-    const from = down
-    down = null
-    if (!from?.tap || !near(from, e)) return
+    const press = down
+    if (!press?.drawing || !press.still || press.control || !near(press, at(e))) return
     const projection = view.getProjection()
     if (!projection) return
-    const at = Date.now()
-    if (last && at - last.at < DOUBLE_TAP_MS && near(last, e)) return
-    last = { x: e.clientX, y: e.clientY, at }
     const box = el.getBoundingClientRect()
-    const p = projection.fromContainerPixelToLatLng(new g.Point(e.clientX - box.left, e.clientY - box.top))
-    if (p) onTap({ lat: p.lat(), lng: p.lng() })
+    const pixel = { x: e.clientX - box.left, y: e.clientY - box.top }
+    // The first point closes the shape, whether or not Google would report a click on its ring.
+    const first = opts.closeAt()
+    if (first && near(projection.fromLatLngToContainerPixel(new g.LatLng(first.lat, first.lng)), pixel, CLOSE_PX)) return once(at(e), first)
+    if (press.overlay) return
+    const p = projection.fromContainerPixelToLatLng(new g.Point(pixel.x, pixel.y))
+    if (p) once(at(e), { lat: p.lat(), lng: p.lng() })
   }
+  map.addListener('click', (e: any) => {
+    if (drawingPress || !e?.latLng) return
+    once(down, { lat: e.latLng.lat(), lng: e.latLng.lng() })
+  })
   // Capture: Google's own handlers must not be able to keep an event from us.
   el.addEventListener('pointerdown', pointerdown, true)
   el.addEventListener('pointermove', pointermove, true)
@@ -170,6 +206,10 @@ export function useMeasureMap(opts: {
   /** The ground stays still on screen when the panel changes the map's height. */
   keepGround?: boolean
   onTap: (p: LatLngPoint) => void
+  /** A shape or run is being drawn (read as the pointer goes down). */
+  isDrawing: () => boolean
+  /** While drawing: the point that closes the shape when tapped (`onTap` gets exactly it), or null. */
+  closeAt?: () => LatLngPoint | null
   onAddressFound: () => void
   /** The map went near the address, not to the house (`ADDRESS_NOT_EXACT`). */
   onAddressNotExact: () => void
@@ -236,7 +276,11 @@ export function useMeasureMap(opts: {
           disableDoubleClickZoom: true,
         })
         mapRef.current = map
-        stopTaps = listenForTaps(g, map, mapDivRef.current, (p) => optsRef.current.onTap(p))
+        stopTaps = listenForTaps(g, map, mapDivRef.current, {
+          onTap: (p) => optsRef.current.onTap(p),
+          isDrawing: () => optsRef.current.isDrawing(),
+          closeAt: () => optsRef.current.closeAt?.() ?? null,
+        })
         if (initialPoints.length > 0) {
           // Re-opened measurement: fit the drawn shapes (with a margin), but never closer than the photo goes.
           const b = new g.LatLngBounds()
@@ -286,7 +330,7 @@ const ringIcon = (outline: string) =>
 
 /**
  * Round 28 px drag handles on the points of the shape being drawn or adjusted. Rebuilt when the shape or its point count
- * changes. `onTapPoint` (optional): a handle that is tapped, not dragged.
+ * changes.
  */
 export function useDragHandles(opts: {
   mapRef: React.MutableRefObject<any>
@@ -298,7 +342,6 @@ export function useDragHandles(opts: {
   /** 'ring': a small ring with a clear middle (the corner under it stays visible) on a 44 px touch area. */
   handle?: 'ring'
   onMove: (key: string, index: number, to: LatLngPoint) => void
-  onTapPoint?: (key: string, index: number) => void
 }) {
   const { mapRef, mapReady, editKey, points, stroke, handle } = opts
   const optsRef = React.useRef(opts)
@@ -343,7 +386,6 @@ export function useDragHandles(opts: {
         pending = null
         apply({ lat: e.latLng.lat(), lng: e.latLng.lng() })
       })
-      if (optsRef.current.onTapPoint) m.addListener('click', () => optsRef.current.onTapPoint?.(editKey, i))
       return m
     })
     return () => {

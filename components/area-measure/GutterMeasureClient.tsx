@@ -151,6 +151,9 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
     initialPoints: runs.flatMap((r) => r.points),
     mapsApiKey: props.mapsApiKey,
     keepGround: true,
+    isDrawing: () => draftRef.current !== null,
+    // Tapping the first point closes the loop and finishes the run; the rings can still fix it.
+    closeAt: () => ((draftRef.current?.length ?? 0) >= 3 ? draftRef.current![0] : null),
     onTap: (p) => {
       if (typing !== null || choice) return
       if (sheetOpen && compact) return setSheetOpen(false)
@@ -280,11 +283,6 @@ export default function GutterMeasureClient(props: GutterMeasureClientProps) {
           return refit(r, r.points.map((q, j) => (j === i || (closed && i === 0 && j === r.points.length - 1) ? to : q)))
         })
       )
-    },
-    // Tapping the first point closes the loop and finishes the run; the rings can still fix it.
-    onTapPoint: (key, i) => {
-      const d = draftRef.current
-      if (key === 'draft' && i === 0 && d && d.length >= 3) finishRun([...d, d[0]])
     },
   })
 

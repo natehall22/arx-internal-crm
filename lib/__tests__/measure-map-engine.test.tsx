@@ -8,6 +8,9 @@ jest.mock('@/lib/google-maps-client', () => ({ loadGoogleMaps: () => Promise.res
 const ll = (lat: number, lng: number) => ({ lat: () => lat, lng: () => lng })
 /** What the stand-in Google map itself called a "click". */
 let googleClicks: number
+let mapEvents: Record<string, Array<(e?: unknown) => void>>
+let drawing: boolean
+let closing: { lat: number; lng: number } | null
 let pane: HTMLElement
 let center = ll(0, 0)
 let zoom = 0
@@ -15,21 +18,25 @@ let found: unknown[]
 
 beforeEach(() => {
   googleClicks = 0
+  mapEvents = {}
+  drawing = true
+  closing = null
   jest.spyOn(Date, 'now').mockReturnValue(1_000)
   ;(window as any).google = {
     maps: {
       // Like Google: the DOM click always happens; the map's own "click" is silently dropped for a tap within 300 ms of one.
       Map: function (this: any, div: HTMLElement) {
         let reported = -Infinity
-        div.addEventListener('click', () => {
+        div.addEventListener('click', (e) => {
           if (Date.now() - reported < 300) return void (reported = -Infinity)
           reported = Date.now()
           googleClicks++
+          mapEvents.click?.forEach((f) => f({ latLng: ll(1, e.clientX) }))
         })
         pane = div.appendChild(document.createElement('div'))
         return {
           div,
-          addListener: () => {},
+          addListener: (name: string, f: (e?: unknown) => void) => (mapEvents[name] ??= []).push(f),
           getZoom: () => zoom,
           setZoom: (z: number) => (zoom = z),
           getCenter: () => center,
@@ -39,6 +46,9 @@ beforeEach(() => {
       Point: function (this: any, x: number, y: number) {
         return { x, y }
       },
+      LatLng: function (this: any, lat: number, lng: number) {
+        return ll(lat, lng)
+      },
       OverlayView: function () {
         let map: any
         return {
@@ -46,6 +56,12 @@ beforeEach(() => {
           getPanes: () => ({ overlayMouseTarget: pane }),
           // Web Mercator about the centre of a 390 x 500 map.
           getProjection: () => ({
+            fromLatLngToContainerPixel: (q: ReturnType<typeof ll>) => {
+              const z = map.getZoom()
+              const world = 256 * 2 ** z
+              const y = (lat: number) => Math.asinh(Math.tan((lat * Math.PI) / 180)) / (2 * Math.PI)
+              return { x: 195 + ((q.lng() - map.getCenter().lng()) * world) / 360, y: 250 + (y(map.getCenter().lat()) - y(q.lat())) * world }
+            },
             fromContainerPixelToLatLng: (p: { x: number; y: number }) => {
               const z = map.getZoom()
               return ll(latBelow(map.getCenter().lat(), z, p.y - 250), map.getCenter().lng() + ((p.x - 195) * 360) / (256 * 2 ** z))
@@ -67,6 +83,8 @@ function Screen({ address, lat = null, lng = null }: { address: string; lat?: nu
   const [hint, setHint] = require('react').useState('')
   engine = useMeasureMap({
     lat, lng, address, initialPoints: [], onTap,
+    isDrawing: () => drawing,
+    closeAt: () => closing,
     onAddressFound: () => setHint(''),
     onAddressNotExact: () => setHint(ADDRESS_NOT_EXACT),
     onAddressNotFound: () => setHint('not found'),
@@ -170,15 +188,86 @@ describe('taps', () => {
     expect(onTap).not.toHaveBeenCalled()
   })
 
-  it('adds nothing for a handle, label or line, a zoom button or a Google link, or a click with no press', () => {
-    const handle = pane.appendChild(document.createElement('div'))
-    const inside = (html: string) => {
-      const box = map.appendChild(document.createElement('div'))
-      box.innerHTML = html
-      return box.querySelector('[data-hit]')!
-    }
+  const inside = (html: string, parent: Element = map) => {
+    const box = parent.appendChild(document.createElement('div'))
+    box.innerHTML = html
+    return box.querySelector('[data-hit]')!
+  }
+
+  it('adds a point over a finished line, however Google draws it', () => {
     later(0)
-    for (const el of [handle, inside('<svg><path data-hit></path></svg>'), inside('<button><img data-hit></button>'), inside('<a href="#"><img data-hit></a>'), inside('<div class="gm-style-cc"><span data-hit></span></div>')]) {
+    tap(100, 100, inside('<svg><path data-hit></path></svg>'))
+    later(1_000)
+    tap(200, 100, inside('<svg><path data-hit></path></svg>', pane))
+    later(1_000)
+    tap(300, 100, inside('<canvas data-hit></canvas>'))
+    expect(onTap).toHaveBeenCalledTimes(3)
+  })
+
+  it('leaves idle taps to Google, so a tap on a line, label or shape selects it', () => {
+    drawing = false
+    later(0)
+    tap(100, 100, inside('<svg><path data-hit></path></svg>'))
+    // One tap, and it is the one Google reported (its stand-in point), not one of ours.
+    expect(onTap.mock.calls).toEqual([[{ lat: 1, lng: 100 }]])
+  })
+
+  it('does not hear the tap that ends a drawing a second time through Google', () => {
+    onTap.mockImplementationOnce(() => (drawing = false))
+    later(0)
+    tap(100)
+    expect(googleClicks).toBe(1)
+    expect(onTap).toHaveBeenCalledTimes(1)
+  })
+
+  it('counts a double tap once when the first tap starts a drawing', () => {
+    drawing = false
+    onTap.mockImplementationOnce(() => (drawing = true))
+    later(0)
+    tap(100)
+    later(150)
+    tap(101)
+    expect(onTap).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes on the first point by distance, on its ring or beside it', () => {
+    const ring = pane.appendChild(document.createElement('div'))
+    later(0)
+    tap(200, 100, ring)
+    expect(onTap).not.toHaveBeenCalled()
+    // Where x = 200, y = 100 is on the ground.
+    closing = { lat: latBelow(30, 20, -150), lng: -84 + (5 * 360) / (256 * 2 ** 20) }
+    later(1_000)
+    tap(215, 110, ring)
+    later(1_000)
+    tap(182, 100)
+    expect(onTap.mock.calls).toEqual([[closing], [closing]])
+    later(1_000)
+    tap(240, 100)
+    expect(onTap.mock.calls[2][0]).not.toEqual(closing)
+  })
+
+  it('adds nothing for the tap that stops a gliding map, and counts the next one', () => {
+    const moved = () => mapEvents.center_changed.forEach((f) => f())
+    later(0)
+    moved()
+    later(16)
+    moved()
+    later(16)
+    tap(100)
+    expect(onTap).not.toHaveBeenCalled()
+    later(400)
+    // One jump of the centre (the panel changing height) is not a glide.
+    moved()
+    later(20)
+    tap(100)
+    expect(onTap).toHaveBeenCalledTimes(1)
+  })
+
+  it('adds nothing for a handle or label, a zoom button or a Google link, or a click with no press', () => {
+    const handle = pane.appendChild(document.createElement('div'))
+    later(0)
+    for (const el of [handle, inside('<button><img data-hit></button>'), inside('<a href="#"><img data-hit></a>'), inside('<div class="gm-style-cc"><span data-hit></span></div>')]) {
       tap(100, 100, el)
       later(1_000)
     }
