@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 /**
- * The second-look advice changes nothing that is saved: a saved roof is re-opened in the real measure tool and saved
+ * The second-look changes (notes, controls) change nothing that is saved: a saved roof is re-opened in the real measure tool and saved
  * again, and the POST body must be byte for byte the one the tool sent before the change
  * (fixtures/roof-save-payload.json, written by this same test on origin/main: WRITE_ROOF_PAYLOAD=1).
  */
@@ -101,8 +101,4 @@ it('saves the same bytes as before', async () => {
   const file = path.join(__dirname, 'fixtures', 'roof-save-payload.json')
   if (process.env.WRITE_ROOF_PAYLOAD === '1') fs.writeFileSync(file, posted!)
   expect(posted).toBe(fs.readFileSync(file, 'utf8'))
-  if (process.env.WRITE_ROOF_PAYLOAD !== '1') {
-    // the advice was on screen while that save happened
-    expect(screen.getAllByTestId('scan-check')[0].textContent).toContain('You drew 17.9 sq. Laser scan says 28.4 sq.')
-  }
 }, 30000)

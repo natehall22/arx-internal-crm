@@ -126,8 +126,8 @@ Nathan's goal: measure complex roofs ourselves — **no paid EagleView/Hover rep
 
 ## Roof "second look": advice only (2026-12-24)
 - `lib/roof-second-look.ts` + `components/roof-measure/SecondLook.tsx`, staff only. Nothing here changes squares, what is saved (`lib/__tests__/roof-second-look-save-payload.test.tsx`: byte-for-byte) or a quote, and nothing blocks.
-- Quote builder (roofing, squares pricing): sold (waste % or biggest by-the-square line, caps and add-ons out) **over 30%** more than measured asks "Is part of the roof not measured?". 30 not 25: at 25 the saved quotes gave two false alarms and no extra real case (few cases).
-- Measure tool: "You drew X. Laser scan says Y." only when the drawing is under 0.88 of the scan (same line as the footprint check), from the `lidar_draft` already loaded (no new call), flat planes out, same house only. Never when the drawing is bigger. It misses a short garage inside a full total and anything the scan did not see.
-- Notes: at most one (a squares doubt) is open; the rest fold. A new squares warning must be added to `SQUARES_DOUBT`.
+- Quote builder (roofing, squares pricing): sold (waste % or biggest by-the-square line, caps and add-ons out) **over 30%** more than measured asks "Did you miss part of the roof?". 30 not 25: at 25 the saved quotes gave two false alarms and no extra real case (few cases). Silent with no measurement, and above 20x (a typing slip).
+- **No laser-scan number beside the drawn total** (replayed and dropped: the v2 scan read 19.2 on a roof drawn 16.67 that the carrier puts at 16.61).
+- Notes: one is open (ranked in `NOTE_RANK`), the rest behind "N more". "Complex roof ... ridge lines are estimated" always stays open (639 Spring St: 33 ft read, 83 actual). Plainer words are display only (`measureNoteWords`).
 - A newer measurement on a quote is already offered by the builder (`loadQuoteMeasurements`): do not add a second version.
 - `globals.css` forces dark ink on inputs and selects: form controls on this dark tool are `bg-white text-ink`.

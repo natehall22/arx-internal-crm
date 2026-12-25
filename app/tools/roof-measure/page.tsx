@@ -41,8 +41,7 @@ import {
 } from '@/lib/roof-edge-slope-correction'
 import { coveredAutoLf, mergeDrawnAndAutoLf } from '@/lib/roof-drawn-line-supersede'
 import { AddDormerButton, DormerDraftBanner } from '@/components/roof-measure/DormerControls'
-import { MeasureNotes, ScanCheck } from '@/components/roof-measure/SecondLook'
-import { outlineCentre, scanShortfall, scanSquaresFrom, type ScanAnswer } from '@/lib/roof-second-look'
+import { MeasureNotes } from '@/components/roof-measure/SecondLook'
 import { LidarLoadBanner, LidarVersionOwnerCard, lidarLoadInfoFrom, pendingLowSlopeSqft, replaceWithOldLoad, type LidarLoadInfo } from '@/components/roof-measure/LidarVersionControls'
 import { DORMER_KIND_LABELS, DORMER_MIN_COVERAGE, dormerCoverage, dormerGroups, dropDormerBoundaryEdges, reconcileDormers, type DormerKind } from '@/lib/roof-dormer'
 import { dsmPitchDisagreesWithSolar, DSM_PITCH_DISAGREE_THRESHOLD_DEG } from '@/lib/solar-dsm'
@@ -583,12 +582,6 @@ export default function RoofMeasurePage() {
   const lidarEdgesRef = useRef<LidarEdgePayload[] | null>(null)
   /** Lidar's own log of the last Load roof; saved under raw_data.lidar_draft. */
   const lidarDraftRef = useRef<unknown>(null)
-  /** The same answer's squares, for the advisory second number only. Outlives "Clear all" (the rep then draws by hand). */
-  const scanAnswerRef = useRef<ScanAnswer | null>(null)
-  const rememberScan = (lidarDraft: unknown, facetPoints: Point[]) => {
-    const squares = scanSquaresFrom(lidarDraft)
-    scanAnswerRef.current = squares == null ? null : { squares, at: outlineCentre(facetPoints) }
-  }
   const solarCoverageInFlightRef = useRef<string | null>(null)
   /**
    * Last `/api/ai/detect-roof` `facet_source` (solar_mask_plane, vision, …), updated synchronously so
@@ -934,7 +927,6 @@ export default function RoofMeasurePage() {
     const restoredFeatures = (saved.linear_features || []).filter((feature) => feature.points?.length >= 2)
     lidarEdgesRef.current = Array.isArray(saved.lidar_edges) ? saved.lidar_edges : null
     lidarDraftRef.current = saved.lidar_draft ?? null
-    rememberScan(saved.lidar_draft, (saved.facets || []).flatMap((f) => f.points || []))
     if (restoredFacets.length === 0 && restoredFeatures.length === 0) return false
 
     polygonsRef.current.forEach((polygon) => polygon.setMap(null))
@@ -1347,7 +1339,6 @@ export default function RoofMeasurePage() {
     clearHdGroundOverlay()
     clearNcAerialGroundOverlay()
     lidarDraftRef.current = null // a new session must not save the previous address's lidar log
-    scanAnswerRef.current = null
     ncAerialLoadSeqRef.current += 1
     setNcAerialLoading(false)
     setHdOverlayEnabled(false)
@@ -1857,7 +1848,6 @@ export default function RoofMeasurePage() {
 
       lidarEdgesRef.current = Array.isArray(data.lidar_edges) ? (data.lidar_edges as LidarEdgePayload[]) : null
       lidarDraftRef.current = data.lidar_draft ?? null
-      rememberScan(data.lidar_draft, (data.facets || []).flatMap((f: any) => (f.lat_lng_vertices || []).map((p: any) => ({ lat: Number(p.lat), lng: Number(p.lng) }))))
       setLidarLoadInfo(lidarLoadInfoFrom(data))
       setLastLoadWasLidar(data.detection_mode === 'lidar')
 
@@ -3725,10 +3715,6 @@ export default function RoofMeasurePage() {
 
   const unresolvedPitchCount = facets.filter((facet) => !facet.pitch || facet.pitch === 'Unset').length
   const hasAnyRoofPitchSet = facets.some((f) => f.pitch && f.pitch !== 'Unset')
-  // Advisory only, from what is already on screen: never part of the saved measurement.
-  const scanCheck = measurements && unresolvedPitchCount === 0
-    ? scanShortfall(measurements.total_squares, scanAnswerRef.current, outlineCentre(facets.flatMap((f) => f.points || [])))
-    : null
   const selectedFacetData = selectedFacet ? facets.find((f) => f.id === selectedFacet) ?? null : null
   const selectedFacetNumber = selectedFacetData ? facets.findIndex((f) => f.id === selectedFacetData.id) + 1 : 0
 
@@ -4454,6 +4440,20 @@ export default function RoofMeasurePage() {
               </div>
             )}
 
+            {facets.length >= 9 && (
+              <div className="mt-4 p-3 bg-amber-900/20 rounded border border-amber-700/30">
+                {linearFeatures.filter((feature) => feature.type === 'ridge').length === 0 && (
+                  <p className="text-xs text-amber-300">
+                    Complex roof detected: ridge lines are estimated. Add ridge lines for better production accuracy.
+                  </p>
+                )}
+                {linearFeatures.filter((feature) => feature.type === 'valley').length === 0 && (
+                  <p className="text-xs text-amber-300 mt-1">
+                    Valley lines are estimated too. Add valley lines when available.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Totals */}
@@ -4519,12 +4519,6 @@ export default function RoofMeasurePage() {
                 </div>
               </div>
               
-              {scanCheck && (
-                <div className="mt-3">
-                  <ScanCheck check={scanCheck} />
-                </div>
-              )}
-
               {/* Key metrics */}
               <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-gray-400">
                 <div className="flex justify-between">
@@ -4705,9 +4699,9 @@ export default function RoofMeasurePage() {
                 </div>
               </div>
               
-              {/* Validation notes: at most one in the open */}
+              {/* Validation notes */}
               <div className="mt-3">
-                <MeasureNotes notes={measurements.validation_notes} quiet={!!scanCheck || !!lidarAdditionNote} />
+                <MeasureNotes notes={measurements.validation_notes} shownAbove={lidarAdditionNote} />
               </div>
               
               <button
@@ -5382,10 +5376,9 @@ export default function RoofMeasurePage() {
                 </div>
               </div>
               
-              {/* Laser scan and notes */}
-              <div className="mb-6 space-y-3">
-                <ScanCheck check={scanCheck} />
-                <MeasureNotes notes={measurements.validation_notes} quiet={!!scanCheck} />
+              {/* Validation notes */}
+              <div className="mb-6">
+                <MeasureNotes notes={measurements.validation_notes} />
               </div>
 
               {measurements.solar_overlap_detected && (

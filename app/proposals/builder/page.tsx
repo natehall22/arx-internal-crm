@@ -661,7 +661,7 @@ function ProposalBuilder() {
   const staleSquareLines = findStaleSquareLines(lineItems, totalSquaresWithWaste)
   // Advisory: selling far more than was measured usually means part of the roof is not in the measurement.
   const soldOver = squaresOn && !withoutRoof && !gutterOnly && roofingOr(orgProfile, true, false)
-    ? soldOverMeasured({ measuredSquares: baseSquares, wastePercent: effectiveWastePercent, lines: lineItems })
+    ? soldOverMeasured({ measuredSquares: measurementData || savedProposalSquares != null ? baseSquares : null, wastePercent: effectiveWastePercent, lines: lineItems })
     : null
   const rawBundleCount = totalSquaresWithWaste * BUNDLES_PER_SQUARE
   const roundedBundles = Math.ceil(rawBundleCount)

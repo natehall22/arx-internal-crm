@@ -1,9 +1,8 @@
 /**
- * "Second look" at a roof's squares (2026-12-24): advisory words only. Nothing here changes a measurement, a quote or
+ * "Second look" at a roof's squares and measuring notes (2026-12-24): advisory words only. Nothing here changes a measurement, a quote or
  * what is saved, and nothing blocks. The thresholds were replayed on the first company's saved roofs and quotes before building
  * (few cases: treat them as a starting point, not a measured accuracy).
  */
-import { solarCoverageShortfall } from '@/lib/roof-measure-solar-overlap'
 import { isCapLine, isPerSquareUnit } from '@/lib/proposal-line-squares'
 
 /**
@@ -11,6 +10,9 @@ import { isCapLine, isPerSquareUnit } from '@/lib/proposal-line-squares'
  * known false alarms (28%, 29%, both measured right) and no extra real case.
  */
 export const SOLD_OVER_MEASURED_PCT = 30
+
+/** Sold at more than this many times the measurement is a typing slip (square feet in a squares box), not a missed section. */
+const JUNK_SOLD_TIMES = 20
 
 type QuoteLine = Parameters<typeof isCapLine>[0] & { is_adder?: boolean | null }
 
@@ -26,85 +28,53 @@ export function soldOverMeasured(input: { measuredSquares: number | null | undef
     .reduce((max, l) => Math.max(max, Number(l.quantity) || 0), 0)
   const waste = Number.isFinite(input.wastePercent) ? input.wastePercent : 0
   const sold = Math.max(measured * (1 + waste / 100), biggestLine)
+  if (sold > measured * JUNK_SOLD_TIMES) return null
   const percent = (sold / measured - 1) * 100
   // Rounded to 0.1 so 26 sq on 20 sq is exactly 30, not 30.000000000000004.
   if (Math.round(percent * 10) / 10 <= SOLD_OVER_MEASURED_PCT) return null
   return { measured, sold, percent: Math.round(percent) }
 }
 
-type LidarDraftLike = {
-  totals?: { squares?: unknown } | null
-  planes?: Array<{ low_slope?: unknown; outline_sqft?: unknown }> | null
-}
+/** Stays open beside whatever else is: on a complex roof with no ridge drawn the estimated ridge footage can be far short. */
+const ALWAYS_OPEN = /^Complex roof detected: ridge lines are estimated/
 
-/**
- * The laser scan's shingle squares out of the lidar answer the tool already has (`lidar_draft`): no new lookup. Flat /
- * low-slope planes come out, because they are not in the drawn squares until the rep adds them. Null when there is none.
- */
-export function scanSquaresFrom(lidarDraft: unknown): number | null {
-  const d = (lidarDraft ?? null) as LidarDraftLike | null
-  const total = Number(d?.totals?.squares)
-  if (!Number.isFinite(total) || total <= 0) return null
-  const flat = (Array.isArray(d?.planes) ? d.planes : [])
-    .filter((p) => p?.low_slope === true)
-    .reduce((sum, p) => sum + (Number(p.outline_sqft) || 0) / 100, 0)
-  const squares = total - flat
-  return squares > 0 ? squares : null
-}
-
-type LatLng = { lat: number; lng: number }
-export type ScanAnswer = { squares: number; at: LatLng | null }
-
-/** The middle of a set of outlines' corners; null when there are none. */
-export function outlineCentre(points: LatLng[]): LatLng | null {
-  const ok = points.filter((p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lng))
-  if (ok.length === 0) return null
-  return { lat: ok.reduce((s, p) => s + p.lat, 0) / ok.length, lng: ok.reduce((s, p) => s + p.lng, 0) / ok.length }
-}
-
-/** Roughly 40 m: the scan is for one house; a drawing somewhere else is not compared with it. */
-const SAME_HOUSE_METERS = 40
-
-/**
- * The scan's squares, only when the drawn total is well under them (same 0.88 line as the footprint check) — never when
- * the drawing is bigger: the scan can miss additions built since it was flown and other buildings. Both are squares of
- * roof surface. `solarCoverageShortfall` takes sq ft, hence x100.
- */
-export function scanShortfall(drawnSquares: number, scan: ScanAnswer | null, drawnCentre: LatLng | null): { drawn: number; scan: number } | null {
-  if (!scan || !Number.isFinite(drawnSquares) || drawnSquares <= 0) return null
-  if (scan.at && drawnCentre) {
-    const north = (drawnCentre.lat - scan.at.lat) * 111_320
-    const east = (drawnCentre.lng - scan.at.lng) * 111_320 * Math.cos((scan.at.lat * Math.PI) / 180)
-    if (Math.hypot(north, east) > SAME_HOUSE_METERS) return null
-  }
-  if (!solarCoverageShortfall(drawnSquares * 100, scan.squares * 100)) return null
-  return { drawn: drawnSquares, scan: scan.squares }
-}
-
-/** Notes that put the SQUARES in doubt. Everything else (line lengths, "look similar", downslope) folds away. */
-const SQUARES_DOUBT: RegExp[] = [
-  /smaller than Google's footprint/,
-  /newer than our 2016/,
-  /above Google Solar's reference/,
+/** Which note opens first: earlier rules win, so a real problem is never folded behind a weaker note. */
+const NOTE_RANK: RegExp[] = [
+  // overlap
   /^Polygon overlap detected/,
+  /above Google Solar's reference/,
+  // a section drawn twice
   /use the same Google Solar plane/,
   /20%\+ above estimated roof footprint/,
-  /dormer sits less than 90%/,
+  // squares that may be missing or wrong
+  /smaller than Google's footprint/,
+  /newer than our 2016/,
   /^Solar bounding-box \/ whole-mask geometry/,
+  /dormer sits less than 90%/,
+  // could be drawn twice
+  /^Sections \d+ and \d+ look (very )?similar/,
 ]
 
+/** Plainer words on screen only: the saved note is the tool's own. */
+export function measureNoteWords(note: string): string {
+  const twice = note.match(/^Sections (\d+) and (\d+) look (?:very )?similar/)
+  if (twice) return `Sections ${twice[1]} and ${twice[2]} look the same. Did you draw one twice?`
+  const slope = note.match(/^(\d+) sections? may need manual downslope/)
+  if (slope) return `Check the downslope arrow on ${slope[1]} section${slope[1] === '1' ? '' : 's'}. It should point to the gutter edge.` // roofing-ok: roof measuring tool only
+  return note
+}
+
 /**
- * At most ONE note in the open; the rest stay one tap away (none is deleted, and the saved list is untouched).
- * `quiet` = a squares line is already on screen (the scan, or the "newer than the survey" banner): open none.
+ * What is open and what waits behind "N more": the ridge warning (when there) plus ONE other note, the highest ranked.
+ * `shownAbove` is a note already on screen elsewhere (the "newer than the survey" banner). The saved list is untouched.
  */
-export function splitMeasureNotes(notes: string[], quiet = false): { headline: string | null; rest: string[] } {
-  let headline: string | null = null
-  if (!quiet) {
-    for (const rule of SQUARES_DOUBT) {
-      headline = notes.find((n) => rule.test(n)) ?? null
-      if (headline) break
-    }
+export function splitMeasureNotes(notes: string[], shownAbove: string | null = null): { open: string[]; rest: string[] } {
+  const rank = (note: string) => {
+    const at = NOTE_RANK.findIndex((rule) => rule.test(note))
+    return at === -1 ? NOTE_RANK.length : at
   }
-  const at = headline == null ? -1 : notes.indexOf(headline)
-  return { headline, rest: notes.filter((_, i) => i !== at) }
+  const listed = notes.filter((n) => n !== shownAbove)
+  const open = listed.filter((n) => ALWAYS_OPEN.test(n))
+  const others = listed.filter((n) => !ALWAYS_OPEN.test(n)).sort((a, b) => rank(a) - rank(b))
+  return { open: [...open, ...others.slice(0, 1)], rest: others.slice(1) }
 }
