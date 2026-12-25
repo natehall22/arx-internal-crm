@@ -4,7 +4,7 @@
  * (few cases: treat them as a starting point, not a measured accuracy).
  */
 import { solarCoverageShortfall } from '@/lib/roof-measure-solar-overlap'
-import { isCapLine, isPerSquareUnit, type SquareLineLike } from '@/lib/proposal-line-squares'
+import { isCapLine, isPerSquareUnit } from '@/lib/proposal-line-squares'
 
 /**
  * Quote: ask when more than this % over the measured squares is being sold. 30, not 25: at 25 the saved quotes gave two
@@ -12,7 +12,7 @@ import { isCapLine, isPerSquareUnit, type SquareLineLike } from '@/lib/proposal-
  */
 export const SOLD_OVER_MEASURED_PCT = 30
 
-type QuoteLine = SquareLineLike & { is_adder?: boolean | null }
+type QuoteLine = Parameters<typeof isCapLine>[0] & { is_adder?: boolean | null }
 
 /**
  * How much more is sold than was measured, when that is worth asking about; null otherwise. "Sold" is the larger of the
