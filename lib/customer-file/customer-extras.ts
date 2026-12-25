@@ -14,7 +14,10 @@ import { definitionsForViewer, valuesForViewer, type CustomFieldDefinition } fro
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { listDevelopmentsForCustomer } from '@/lib/developments-db'
 import { activeTrades, loadOrgTrades } from '@/lib/org-trades'
-import { loadAreaMeasurements, type AreaMeasurementRow } from '@/lib/area-measure-db'
+import { loadAreaMeasurements, loadDealGutter, type AreaMeasurementRow } from '@/lib/area-measure-db'
+import { gutterFromRow, type GutterMeasurement } from '@/lib/gutter-measure'
+import { canOpenDeal } from '@/lib/threads/api'
+import { loadDeal } from '@/lib/threads/get-thread'
 import { categoryScopeOf } from '@/lib/category-scope'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -34,6 +37,8 @@ export type CustomerExtras = {
   servicePlans: boolean
   /** Yard measurement card (lawn & landscape companies only; null = the company doesn't use it). */
   areaMeasure: { rows: AreaMeasurementRow[]; canMeasure: boolean } | null
+  /** Measure gutters (switch `gutterMeasure`): one entry per open deal, else the customer itself. */
+  gutters?: { canMeasure: boolean; entries: Array<{ opportunityId: string | null; label: string | null; latest: GutterMeasurement | null }> } | null
   /** Developments + lots (property tools on, viewer may edit): the company's development names and trades for the property form and "Add lots". Null = off. */
   lots: { developments: string[]; trades: Array<{ slug: string; label: string }>; canCreateJobs: boolean; /** This builder's development agreement status per development (`developmentKey`). */ agreements: Record<string, AgreementStatus>; canSendAgreement: boolean; /** The viewer may open Jobs → Developments (the board page's own rule: job-board access, not a field role, not limited to some work categories). */ canOpenBoard: boolean } | null
 }
@@ -58,6 +63,21 @@ async function canSendAgreementFor(admin: SupabaseClient, viewer: ThreadViewer):
   const { data } = await orgDb(admin, viewer.orgId).from('users').select('role, custom_role_id').eq('id', viewer.userId).maybeSingle()
   if (!data) return false
   return maySendForms(admin, viewer.orgId, { id: viewer.userId, ...(data as { role: string; custom_role_id?: string | null }) }).catch(() => false)
+}
+
+/** The customer's gutter lines: each deal the viewer may open (that deal's own measurement), else the customer's newest. */
+async function loadCustomerGutters(admin: SupabaseClient, viewer: ThreadViewer, customerId: string, canMeasure: boolean): Promise<CustomerExtras['gutters']> {
+  const { data, error } = await orgDb(admin, viewer.orgId).from('opportunities').select('id, status').eq('customer_id', customerId).neq('status', 'lost').order('created_at', { ascending: false }).limit(5)
+  if (error) return null
+  const deals = (await Promise.all(((data ?? []) as Array<{ id: string }>).map((d) => loadDeal(admin, viewer.orgId, d.id, viewer.categoryScope)))).filter((d): d is NonNullable<typeof d> => !!d && canOpenDeal(viewer, d))
+  const entries = await Promise.all(
+    deals.map(async (d) => ({ opportunityId: d.id as string | null, label: deals.length > 1 ? d.address_text ?? null : null, latest: await loadDealGutter(admin, viewer.orgId, d.id) }))
+  )
+  if (entries.length === 0) {
+    const { rows } = await loadAreaMeasurements(admin, viewer.orgId, { customerId }, 1, 'gutter')
+    entries.push({ opportunityId: null, label: null, latest: rows[0] ? gutterFromRow(rows[0]) : null })
+  }
+  return { canMeasure, entries }
 }
 
 /** null = the viewer may not read this customer's records (or no such customer in their company). */
@@ -85,6 +105,7 @@ export async function loadCustomerExtras(admin: SupabaseClient, viewer: ThreadVi
     : null
   // A failed read (e.g. the table is not there yet) hides the card; it never breaks the Customer File.
   const area = areaOn ? await loadAreaMeasurements(admin, viewer.orgId, { customerId }).catch(() => null) : null
+  const gutters = (await isOrgFeatureOn(viewer.orgId, 'gutterMeasure')) ? await loadCustomerGutters(admin, viewer, customerId, access.edit).catch(() => null) : null
   // Field roles see only fields marked visible to them (lib/custom-fields.ts definitionsForViewer) — values included.
   const visible = definitionsForViewer(defs.definitions, isFieldRole(viewer))
   const propertyFields = visible.filter((d) => d.entity === 'property')
@@ -98,6 +119,7 @@ export async function loadCustomerExtras(admin: SupabaseClient, viewer: ThreadVi
     customerValues: valuesForViewer(values, visible.filter((d) => d.entity === 'customer')),
     servicePlans: plansOn,
     areaMeasure: area && area.ready ? { rows: area.rows, canMeasure: access.edit } : null,
+    gutters,
     lots,
   }
 }

@@ -10,6 +10,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isContactScoped, myLeadIds } from '@/lib/contact-scope'
 import { dealInViewerScope } from '@/lib/deal-scope'
+import { dealOwnPin, findDealPin } from '@/lib/deal-own-pin'
+import { propertyAddressKey } from '@/lib/service-plans'
 import { canDeleteDeal, deleteDealGuarded, dealDeleteBlock, loadDealDeleteFacts } from '@/lib/deal-delete-guard'
 
 export const dynamic = 'force-dynamic'
@@ -134,7 +136,7 @@ export async function PATCH(
 
     const { data: existingOpp, error: existingErr } = await adminClient
       .from('opportunities')
-      .select('id, setter_user_id, owner_user_id, lead_id')
+      .select('id, setter_user_id, owner_user_id, lead_id, address_text, lat, lng')
       .eq('id', params.id)
       .eq('org_id', profile.org_id)
       .single()
@@ -210,6 +212,21 @@ export async function PATCH(
         .eq('org_id', profile.org_id)
         .single()
       referredPartnerChanged = (currentPartner?.referral_partner_id ?? null) !== (nextPartnerId ?? null)
+    }
+
+    // The pin follows the address: a new address (or a pin that is really the lead's house) is looked up again, else cleared.
+    if (Object.prototype.hasOwnProperty.call(updateData, 'address_text')) {
+      const address = typeof updateData.address_text === 'string' ? updateData.address_text : null
+      const { data: lead } = existingOpp.lead_id
+        ? await adminClient.from('leads').select('address_text, lat, lng').eq('id', existingOpp.lead_id).eq('org_id', profile.org_id).maybeSingle()
+        : { data: null }
+      const moved = propertyAddressKey(address) !== propertyAddressKey(existingOpp.address_text)
+      const borrowed = existingOpp.lat != null && !dealOwnPin({ ...existingOpp, address_text: address }, lead)
+      if (moved || borrowed) {
+        const pin = await findDealPin(address, lead)
+        updateData.lat = pin?.lat ?? null
+        updateData.lng = pin?.lng ?? null
+      }
     }
 
     const { data: opportunity, error } = await adminClient

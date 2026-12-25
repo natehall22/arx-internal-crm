@@ -42,6 +42,11 @@ export function missingRpc(...names: string[]): Record<string, () => never> {
   return Object.fromEntries(names.map((fn) => [fn, () => { throw Object.assign(new Error(`Could not find the function public.${fn} in the schema cache`), { code: 'PGRST202' }) }]))
 }
 
+/** A column, or a json path (`totals->gutter`) as PostgREST filters it. */
+function jsonAt(row: Row, column: string): unknown {
+  return column.split(/->>?/).reduce<unknown>((v, key) => (v && typeof v === 'object' ? (v as Row)[key] : undefined), row)
+}
+
 export function createFakeDb(
   seed: Record<string, Row[]>,
   opts: {
@@ -221,8 +226,8 @@ export function createFakeDb(
       eq(c: string, v: unknown) { filters.push((r) => { const cell = c.includes('.') ? embeddedValue(r, c) : r[c]; return cell !== null && typeof cell === 'object' && typeof v === 'string' ? jsonEq(cell, v) : cell === v }); return api },
       neq(c: string, v: unknown) { filters.push((r) => r[c] !== v); return api },
       in(c: string, v: unknown[]) { const [col, key] = c.split('->>'); filters.push((r) => v.includes(key ? (r[col] as Row | null)?.[key] : r[c])); return api },
-      is(c: string, v: unknown) { filters.push((r) => (v === null ? r[c] == null : r[c] === v)); return api },
-      not(c: string, o: string, v: unknown) { filters.push((r) => (o === 'is' ? !(v === null ? r[c] == null : r[c] === v) : o === 'in' ? !String(v).replace(/[()]/g, '').split(',').includes(String(r[c])) : true)); return api },
+      is(c: string, v: unknown) { filters.push((r) => (v === null ? jsonAt(r, c) == null : jsonAt(r, c) === v)); return api },
+      not(c: string, o: string, v: unknown) { filters.push((r) => (o === 'is' ? !(v === null ? jsonAt(r, c) == null : jsonAt(r, c) === v) : o === 'in' ? !String(v).replace(/[()]/g, '').split(',').includes(String(r[c])) : true)); return api },
       // Postgres (I)LIKE: % = any run (newlines too), _ = one character.
       ilike(c: string, v: string) { filters.push((r) => likeMatch(r[c], v, true)); return api },
       like(c: string, v: string) { filters.push((r) => likeMatch(r[c], v, false)); return api },

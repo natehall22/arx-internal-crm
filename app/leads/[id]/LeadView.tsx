@@ -21,6 +21,7 @@ import DeleteLeadButton from '@/components/DeleteLeadButton'
 import CreateOpportunityFromLeadButton from '@/components/leads/CreateOpportunityFromLeadButton'
 import LocationMap from '@/components/LocationMap'
 import LeadYardMeasure from '@/components/area-measure/LeadYardMeasure'
+import RecordGutters from '@/components/area-measure/RecordGutters'
 import CategoryField from '@/components/categories/CategoryField'
 import { getCalendarClient } from '@/lib/calendar/connection'
 import type { CalendarEvent } from '@/lib/calendar/provider'
@@ -1184,6 +1185,7 @@ export default async function LeadView({
 
           {/* Yard measurement: lawn & landscape companies only (renders nothing otherwise). */}
           <LeadYardMeasure profile={profile as never} leadId={params.id} />
+          <RecordGutters profile={profile as never} leadId={params.id} className="rounded-card border border-surface-line bg-surface p-4 shadow-card sm:p-5" />
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">

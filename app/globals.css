@@ -697,3 +697,7 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
   .job-menu-sm :is(a, button):not(:disabled):hover { background: rgba(0, 0, 0, 0.05); }
   .job-menu-sm .sr-only { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: nowrap; }
 }
+
+/* Measure screens: a map marker is a data-URL image on the satellite photo. The dark theme's white ground for signatures
+   and QR codes (lib/theme-tokens.ts) must not paint a box behind it, or over the map's canvas. */
+.map-surface :is(canvas, img[src^="data:image"]) { background-color: transparent !important; }

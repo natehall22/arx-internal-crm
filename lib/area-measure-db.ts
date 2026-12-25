@@ -16,8 +16,11 @@ import {
   type AreaShape,
   type AreaTotals,
 } from '@/lib/area-measure'
+import { GUTTER_SETTINGS_KEY, type GutterRun, type GutterSettings, type GutterTotals } from '@/lib/gutter-measure'
+import { propertyAddressKey } from '@/lib/address-key'
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import { mergeOrgSettings } from '@/lib/org-settings'
+import { isAreaMeasureNotReady, ofKind, type MeasurementKind } from '@/lib/gutter-measure-load'
 import { orgDb } from '@/lib/supabase/org-db'
 import { canOpenDeal } from '@/lib/threads/api'
 import { loadDeal } from '@/lib/threads/get-thread'
@@ -120,9 +123,14 @@ export async function resolveAreaMeasureTarget(admin: SupabaseClient, viewer: Th
     const viaDeal = !!opportunityId && dealLeadId === leadId
     if (!companyWide && lead.owner_user_id !== viewer.userId && !viaDeal) canRead = false
     leadCustomerId = (lead.customer_id as string | null) ?? null
-    if (!address) address = (lead.address_text as string | null) ?? null
-    if (lat === null) lat = toNum(lead.lat)
-    if (lng === null) lng = toNum(lead.lng)
+    const leadAddress = lead.address_text as string | null
+    if (!address) address = leadAddress ?? null
+    // The lead's pin only for the lead's own address: a deal (or customer, or property) at another address — even a house or
+    // two away — gets no pin, and the map looks its own address up.
+    if (lat === null && (!address || propertyAddressKey(address) === propertyAddressKey(leadAddress))) {
+      lat = toNum(lead.lat)
+      lng = toNum(lead.lng)
+    }
   }
   if (!canRead) return NOT_FOUND
   // A lead named beside a customer must be that customer's (a lead the deal itself points at is already consistent).
@@ -182,14 +190,11 @@ function asRow(r: Record<string, unknown>): AreaMeasurementRow {
 }
 
 /** Is the "table not there yet" error (migration not applied)? Then screens show nothing and the save says so. */
-export function isAreaMeasureNotReady(error: { code?: string; message?: string } | null | undefined): boolean {
-  if (!error) return false
-  const message = error.message ?? ''
-  return error.code === '42P01' || error.code === 'PGRST205' || (/area_measurements/.test(message) && /does not exist|schema cache/.test(message))
-}
+export { isAreaMeasureNotReady, loadDealGutter, loadGutterSettings, type MeasurementKind } from '@/lib/gutter-measure-load'
 
 export const AREA_MEASURE_NOT_READY = 'Measure yard needs a database update first. Nothing was saved.'
 
+/** What a row holds. Yard and gutter shapes never share a row (lib/gutter-measure.ts). */
 /**
  * THE loader: every measurement of a property / customer / deal / lead, newest first (history included). Pass the refs that
  * `resolveAreaMeasureTarget` returned.
@@ -203,11 +208,12 @@ export async function loadAreaMeasurements(
   admin: SupabaseClient,
   orgId: string,
   where: { customerId?: string | null; propertyId?: string | null; opportunityId?: string | null; leadId?: string | null },
-  limit = 50
+  limit = 50,
+  kind: MeasurementKind = 'yard'
 ): Promise<{ ready: boolean; rows: AreaMeasurementRow[] }> {
   const db = orgDb(admin, orgId)
   const cap = Math.min(Math.max(limit, 1), 200)
-  const base = () => db.from('area_measurements').select(COLUMNS).order('created_at', { ascending: false }).limit(cap)
+  const base = () => ofKind(db.from('area_measurements').select(COLUMNS), kind).order('created_at', { ascending: false }).limit(cap)
   // One or more "who it hangs off" queries, merged below.
   const queries: Array<PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>> = []
   if (where.propertyId) queries.push(base().eq('property_id', where.propertyId))
@@ -281,17 +287,15 @@ export type SaveInput = {
   createdBy: string
 }
 
-/**
- * Save a measurement as a NEW row (older ones are kept). Totals are recomputed here from the shapes with the company's
- * own settings — never taken from the request.
- */
-export async function saveAreaMeasurement(
+type SaveResult = { ok: true; row: AreaMeasurementRow } | { ok: false; status: 500 | 503; error: string }
+
+/** The ONE insert into `area_measurements`: every save is a NEW row (older ones are kept). */
+async function insertMeasurement(
   admin: SupabaseClient,
   orgId: string,
-  input: SaveInput
-): Promise<{ ok: true; row: AreaMeasurementRow } | { ok: false; status: 500 | 503; error: string }> {
-  const settings = await loadAreaMeasureSettings(admin, orgId)
-  const totals = computeTotals(input.shapes, settings)
+  input: Omit<SaveInput, 'shapes'>,
+  values: Record<string, unknown>
+): Promise<SaveResult> {
   const t = input.target
   const { data, error } = await orgDb(admin, orgId)
     .from('area_measurements')
@@ -303,14 +307,8 @@ export async function saveAreaMeasurement(
       address_text: input.address ? input.address.slice(0, 500) : null,
       lat: input.lat,
       lng: input.lng,
-      shapes: input.shapes,
-      lawn_sqft: totals.lawnSqft,
-      bed_sqft: totals.bedSqft,
-      cutout_sqft: totals.cutoutSqft,
-      line_feet: totals.lineFeet,
-      totals,
-      settings,
       created_by: input.createdBy,
+      ...values,
     })
     .select(COLUMNS)
     .single()
@@ -319,4 +317,41 @@ export async function saveAreaMeasurement(
     return { ok: false, status: 500, error: 'Could not save the measurement' }
   }
   return { ok: true, row: asRow(data as Record<string, unknown>) }
+}
+
+/**
+ * Save a yard measurement. Totals are recomputed here from the shapes with the company's own settings — never taken from
+ * the request.
+ */
+export async function saveAreaMeasurement(admin: SupabaseClient, orgId: string, input: SaveInput): Promise<SaveResult> {
+  const settings = await loadAreaMeasureSettings(admin, orgId)
+  const totals = computeTotals(input.shapes, settings)
+  return insertMeasurement(admin, orgId, input, {
+    shapes: input.shapes,
+    lawn_sqft: totals.lawnSqft,
+    bed_sqft: totals.bedSqft,
+    cutout_sqft: totals.cutoutSqft,
+    line_feet: totals.lineFeet,
+    totals,
+    settings,
+  })
+}
+
+/** Save a gutter measurement: runs and totals already measured here by `parseGutterInput`. The yard columns stay 0. */
+export async function saveGutterMeasurement(
+  admin: SupabaseClient,
+  orgId: string,
+  input: Omit<SaveInput, 'shapes'> & { runs: GutterRun[]; totals: GutterTotals; settings: GutterSettings }
+): Promise<SaveResult> {
+  return insertMeasurement(admin, orgId, input, {
+    shapes: input.runs,
+    totals: { gutter: input.totals },
+    settings: { downspoutSpacingFt: input.settings.downspoutSpacingFt },
+  })
+}
+
+// ---- gutter company settings (read: lib/gutter-measure-load.ts) ----
+/** The ONE writer of the gutter settings (owners only — the route checks): a per-key merge at path ['gutterMeasure']. */
+export async function saveGutterSettings(admin: SupabaseClient, orgId: string, patch: Partial<GutterSettings>): Promise<{ error: string | null }> {
+  return mergeOrgSettings(admin, orgId, { ...patch }, { path: [GUTTER_SETTINGS_KEY] })
 }

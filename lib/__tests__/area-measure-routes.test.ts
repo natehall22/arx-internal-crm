@@ -6,6 +6,7 @@
 import { NextResponse } from 'next/server'
 
 import { AREA_MEASURE_DEFAULTS, houseOutlinePerimeterFeet, pathLengthFeet, polygonAreaSqft } from '@/lib/area-measure'
+import { resolveAreaMeasureTarget } from '@/lib/area-measure-db'
 import { mergeSettingsAt } from '@/lib/org-settings'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import type { ThreadViewer } from '@/lib/threads/visibility'
@@ -420,5 +421,27 @@ describe('house settings (owner only)', () => {
     expect((await settingsRoute.PATCH(patch({ storyHeightFt: 30 }))).status).toBe(400)
     expect((await settingsRoute.PATCH(patch({ wallCalibration: 0 }))).status).toBe(400)
     expect((await settingsRoute.PATCH(patch({ wallCalibration: '1.1' }))).status).toBe(400)
+  })
+})
+
+describe("a lead's map pin is only for the lead's own address (yard and gutters share this)", () => {
+  const target = async (where: { opportunityId: string }) => {
+    const t = await resolveAreaMeasureTarget(db.client, baseViewer({ ownerLike: true }), where)
+    if (!t.ok) throw new Error(t.error)
+    return t.target
+  }
+  const deal = (id: string, address_text: string | null) => ({ id, org_id: ORG, customer_id: 'c1', lead_id: 'l-near', owner_user_id: 'u-me', setter_user_id: null, address_text, status: 'open' })
+  beforeEach(() => {
+    db.tables.leads.push({ id: 'l-near', org_id: ORG, owner_user_id: 'u-me', customer_id: 'c1', address_text: '12 Pine Drive', lat: 30.2, lng: -84.3 })
+  })
+  it('a deal a house or two away gets no pin, so the map looks up its own address', async () => {
+    db.tables.opportunities.push(deal('d-next', '16 Pine Dr'))
+    expect(await target({ opportunityId: 'd-next' })).toMatchObject({ address: '16 Pine Dr', lat: null, lng: null })
+  })
+  it('the same address written another way, or no address of its own, keeps the pin', async () => {
+    db.tables.opportunities.push(deal('d-same', '12 pine dr.'), deal('d-bare', null))
+    expect(await target({ opportunityId: 'd-same' })).toMatchObject({ lat: 30.2, lng: -84.3 })
+    db.tables.customers[0].address_text = null
+    expect(await target({ opportunityId: 'd-bare' })).toMatchObject({ address: '12 Pine Drive', lat: 30.2 })
   })
 })

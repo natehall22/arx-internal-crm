@@ -151,6 +151,11 @@ export const ORG_FEATURE_DEFS = {
     description: 'Draw lawns, beds, cut-outs and edging on the satellite photo of a property to get square feet, acres, feet of edging and an estimate of mulch or pine straw. Saved to the customer or lead with the older measurements kept.',
     defaultOn: false,
   },
+  gutterMeasure: {
+    label: 'Measure gutters',
+    description: 'Trace gutter runs on the satellite photo of a house: feet per run, corners and downspouts. Saved to the deal or lead, put on a quote with your own gutter price, and shown to the crew.',
+    defaultOn: false,
+  },
   reminders: {
     label: 'Reminders (assign a follow-up)',
     description: 'Tasks: a “New task” button on Today and a “Tasks” button on jobs, customers and referral partners — type it, pick a person and a day, and they get a bell, a line on their Today screen, and another bell that morning. Owners and office see everyone’s.',
