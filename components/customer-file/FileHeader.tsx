@@ -101,7 +101,7 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
           {builder && leads ? <p className="text-ui-sm font-semibold text-ink" data-testid="builder-progress">{builder.progressLine}</p> : <Stepper ctx={ctx} base={base} />}
         </div>
         {bar.show && (
-          <BottomBar nav inlineAt="lg" className={`shrink-0 ${bar.next || builder?.lots ? '' : 'lg:hidden'}`}>
+          <BottomBar nav inlineAt="lg" className={`shrink-0 lg:pt-0 ${bar.next || builder?.lots ? '' : 'lg:hidden'}`}>
             {bar.notes && <NotesSheetButton customerId={customer.id} dealId={deal.id} canSeeMoney={ctx.canViewJobBilling} surface={surfaceOfSection(currentStageSection(stages, ctx.landing))} />}
             {bar.next && (
               <Button asChild className="flex-1 lg:flex-none">

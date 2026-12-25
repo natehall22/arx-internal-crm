@@ -1274,7 +1274,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         <div className="min-h-screen bg-surface-subtle">
           <FileHeader ctx={HARNESS_FILE_CTX as never} />
           <div className="mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
-            <main className="h-[2400px]"><FileSectionsSample /></main>
+            <main className="h-[2400px] min-w-0"><FileSectionsSample /></main>
             <aside className="hidden lg:block"><div className="sticky top-16"><ThreadPanel customerId="c1" dealId="d2" canSeeMoney /></div></aside>
           </div>
         </div>
@@ -1841,8 +1841,6 @@ export default function Harness({ params, searchParams }: { params: { screen: st
 function FileSectionsSample() {
   return (
     <div className="mx-auto max-w-7xl space-y-3 p-4">
-      <p className="text-ui-base font-semibold text-ink">Now: Installed · Proposals 1 · accepted · Install Dec 3</p>
-      <ContactLine customerId="c1" phone="(704) 555-0142" email="ashley@example.com" canEdit />
       <QuickActionBox remindTarget={{ customerId: 'c1' }} quoteHref="/proposals/builder?opportunity_id=d2" quoteLabel="Send quote" canSendForm canNote />
       <section aria-label="Needs doing" className="rounded-ui border border-surface-line bg-surface p-4">
         <h2 className="text-ui-lg font-semibold text-ink">Needs doing</h2>

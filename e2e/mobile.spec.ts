@@ -1100,13 +1100,13 @@ const SCREENS: Screen[] = [
       { name: 'header-edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).click(); await p.getByRole('button', { name: 'Edit customer' }).click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } },
       // "+ Add property" sits in the header beside the address on load (the Properties card lives in Overview, which may be closed): 44px, the one add form; the buried "+ Add another property" link is gone.
       { name: 'header-add-property', run: async (p) => {
-        const btn = p.locator('div.border-b', { has: p.getByRole('heading', { level: 1 }) }).getByRole('button', { name: '+ Add property' })
+        const btn = p.getByTestId('record-header').getByRole('button', { name: '+ Add property' })
         await btn.waitFor({ state: 'visible' })
         const box = await btn.boundingBox()
         if (!box || box.height < 44) throw new Error(`header + Add property is ${box?.height}px tall`)
         if (await p.getByRole('button', { name: '+ Add another property' }).count()) throw new Error('the buried add link still shows beside the header button')
         // "New deal" (the one deal creator) is in the same header row, 44px, without opening Overview; the two buttons fit side by side or wrap inside the phone width.
-        const deal = p.locator('div.border-b', { has: p.getByRole('heading', { level: 1 }) }).getByRole('button', { name: 'New deal', exact: true })
+        const deal = p.getByTestId('record-header').getByRole('button', { name: 'New deal', exact: true })
         await deal.waitFor({ state: 'visible' })
         const db = await deal.boundingBox()
         if (!db || db.height < 44) throw new Error(`header New deal is ${db?.height}px tall`)
@@ -3367,7 +3367,7 @@ test('customer file header / desktop: every action control is 44px tall, More ho
   await page.setViewportSize({ width: 1200, height: 800 })
   await page.goto('/dev-harness/customer-file-lawn')
   await page.waitForSelector('text=Testing Tester')
-  const header = page.locator('h1').locator('xpath=ancestor::div[contains(@class,"border-b")][1]')
+  const header = page.getByTestId('record-header')
   const heights = await header.locator('a[aria-label^="Call"], a[aria-label^="Text"], a[aria-label^="Email"], button:has-text("More")').evaluateAll((els) => els.map((e) => ({ t: (e.textContent || '').trim(), h: Math.round(e.getBoundingClientRect().height) })))
   expect(heights.length).toBeGreaterThanOrEqual(3)
   for (const x of heights) expect(x.h, `${x.t} is ${x.h}px tall`).toBeGreaterThanOrEqual(44)

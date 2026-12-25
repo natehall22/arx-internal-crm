@@ -33,7 +33,7 @@ export default function RecordHeader({
   return (
     <div className="mx-auto max-w-7xl px-4 pt-3 sm:pt-4">
       {back ? <BackLink href={back.href} label={back.label} /> : null}
-      <Card className="flex flex-col gap-3 p-4 sm:p-5" data-testid="record-header">
+      <Card className="flex flex-col gap-3 p-4 sm:p-5 lg:gap-2 lg:py-4" data-testid="record-header">
         {/* Phone order: who and where, then Call / Text / Email, then the small lines. From lg the buttons sit top right. */}
         <div className="grid grid-cols-1 gap-x-6 gap-y-2 lg:grid-cols-[minmax(0,1fr)_auto]" data-fix={dataFix}>
           <div className="min-w-0">
@@ -47,7 +47,7 @@ export default function RecordHeader({
             ) : null}
           </div>
           {actions ? <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:justify-self-end">{actions}</div> : null}
-          {meta ? <div className="min-w-0 space-y-2 lg:col-start-1">{meta}</div> : null}
+          {meta ? <div className="min-w-0 space-y-2 lg:col-start-1 lg:flex lg:flex-wrap lg:items-center lg:gap-x-4 lg:gap-y-2 lg:space-y-0">{meta}</div> : null}
         </div>
         {children}
       </Card>
