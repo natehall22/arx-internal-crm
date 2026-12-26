@@ -13,7 +13,7 @@
 import { createHash } from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { mayAccessDealDoc } from '@/lib/deal-scope'
+import { proposalHiddenFrom } from '@/lib/category-scope'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -144,7 +144,7 @@ export async function loadProposalSnapshot(admin: SupabaseClient, orgId: string,
 
 /**
  * Who may read or write a proposal's snapshots: exactly who may read the proposal (`GET /api/proposals/[id]`) — not barred from
- * sales documents (setters, inside sales, call center), and a closer only on deals they are on. Another company's proposal is 404.
+ * sales documents (setters, inside sales, call center), and the shared proposal gate (a closer only quotes they made or on their deals; work categories). Another company's proposal is 404.
  */
 export async function resolveSnapshotAccess(
   admin: SupabaseClient,
@@ -153,8 +153,8 @@ export async function resolveSnapshotAccess(
   proposalId: string
 ): Promise<{ ok: true } | { ok: false; status: 403 | 404 }> {
   if (await resolveSalesDocAccessBarred(admin, userId, profile)) return { ok: false, status: 403 }
-  const { data: proposal } = await orgDb(admin, profile.org_id).from('proposals').select('id, created_by, opportunity_id').eq('id', proposalId).maybeSingle()
+  const { data: proposal } = await orgDb(admin, profile.org_id).from('proposals').select('id').eq('id', proposalId).maybeSingle()
   if (!proposal) return { ok: false, status: 404 }
-  if (!(await mayAccessDealDoc(admin, { id: userId, role: profile.role, is_super_admin: profile.is_super_admin }, proposal as { created_by?: string | null; opportunity_id?: string | null }))) return { ok: false, status: 404 }
+  if (await proposalHiddenFrom(admin, { ...profile, id: userId }, proposalId)) return { ok: false, status: 404 }
   return { ok: true }
 }

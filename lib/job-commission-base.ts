@@ -7,7 +7,7 @@
  * stays tax-included. It is set automatically when a contract or a change order is signed.
  * Nobody types it. Locked by a test: a dealer fee must never reduce the base.
  * Sales tax is read from the job's proposal (`proposals.tax_amount`); contracts and change
- * orders only carry the tax-included total.
+ * orders only carry the tax-included total. An uploaded contract whose price matches no quote states its own (`salesTaxInSale`).
  *
  * Before this, five places wrote `commission_comp_base` / `commission_pre_tax_subtotal`
  * and they disagreed: contract signing (twice — new project and existing project, both
@@ -39,6 +39,7 @@
  * unchanged; a base that moves after the job was paid gets the same change lines (followPaidCommissionBase).
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { uploadedContractTax } from '@/lib/contracts/terms'
 import { enqueueRecordEvent } from '@/lib/integrations'
 import { roundMoney } from '@/lib/money'
 import { loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
@@ -86,6 +87,16 @@ export type JobSaleTotals =
       contractTotal: number | null
       firstChangeOrderOriginal: number | null
     }
+
+/**
+ * Pure: the sales tax inside a sale's signed total. An uploaded contract may state its own (typed because no quote says it); every other
+ * signed contract carries its quote's tax. One answer for the writer below and the data-health check.
+ */
+export function salesTaxInSale(contracts: ReadonlyArray<{ signing_steps?: unknown }>, quoteTax: number): number {
+  const stated = contracts.map((c) => uploadedContractTax(c))
+  const own = stated.reduce<number>((sum, t) => sum + (t ?? 0), 0)
+  return roundMoney(own + (stated.length === 0 || stated.some((t) => t === null) ? quoteTax : 0))
+}
 
 function money(value: number | null | undefined): number {
   return roundMoney(Number(value) || 0)
@@ -194,16 +205,18 @@ export async function loadSignedSaleInputs(
   if (opportunityId) anchors.push(['opportunity_id', opportunityId])
   let contracts: SignedContractAmount[] = []
   let contractProposalId: string | null = null
+  let signedRows: Array<{ signing_steps?: unknown }> = []
   for (const [column, value] of anchors) {
     const { data, error } = await admin
       .from('order_form_contracts')
-      .select('id, project_cost, proposal_id')
+      .select('id, project_cost, proposal_id, signing_steps')
       .eq('org_id', orgId)
       .eq(column, value)
       .eq('status', 'completed')
       .in('agreement_type', [...SALE_AGREEMENT_TYPES])
     if (error) return { error }
     if (data && data.length > 0) {
+      signedRows = data
       contracts = data.map((row) => ({ id: row.id as string, projectCost: row.project_cost as number | null }))
       contractProposalId = (data.find((row) => row.proposal_id)?.proposal_id as string | undefined) ?? null
       break
@@ -240,7 +253,7 @@ export async function loadSignedSaleInputs(
 
   return {
     contracts,
-    salesTax,
+    salesTax: salesTaxInSale(signedRows, salesTax),
     taxProposalId,
     changeOrders: (coRows || []).map((row) => ({
       id: row.id as string,

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { CompanyLookupUnavailableError, requireAuthApi } from '@/lib/auth'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -23,6 +24,8 @@ export async function GET(req: Request) {
     if (e instanceof CompanyLookupUnavailableError) return companyLookupUnavailableResponse()
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+  const featureOff = await orgFeatureOffResponse(profile.org_id, 'canvassing')
+  if (featureOff) return featureOff
   const sinceRaw = new URL(req.url).searchParams.get('since') ?? ''
   const since = new Date(sinceRaw)
   if (!sinceRaw || Number.isNaN(since.getTime()) || Date.now() - since.getTime() > MAX_WINDOW_MS) {

@@ -459,15 +459,44 @@ export async function filterDealsToScope<T extends { customer_id?: string | null
   return rows.filter((r) => (r.customer_id ? keepC.has(r) : r.lead_id ? keepL.has(r) : categoryAllowed(scope, null)))
 }
 
+/** A closer's own-records answer for one deal / project (lib/closer-scope.ts, loaded only for a closer). Everyone else: false, no query. */
+async function hiddenFromCloser(admin: SupabaseClient, profile: { org_id: string; id?: string } & NonNullable<ScopeProfile>, link: { kind: 'deal' | 'project' | 'job'; id: string }): Promise<boolean> {
+  if (!isCloserScoped(profile)) return false
+  const { ownScopeOfProfile, workHiddenFromOwnScope } = await import('@/lib/closer-scope')
+  return workHiddenFromOwnScope(admin, ownScopeOfProfile(profile), link)
+}
+
+/**
+ * A sales document (quote, measurement, agreement, change order) for a closer: theirs when they made it, or when the deal / project / job
+ * it is on is theirs. true = answer "not found". A document tied to nothing belongs to its maker only. Everyone else: false, no query.
+ */
+export async function salesDocHiddenFromCloser(
+  admin: SupabaseClient,
+  profile: { org_id: string; id?: string } & NonNullable<ScopeProfile>,
+  doc: { created_by?: string | null; opportunity_id?: string | null; project_id?: string | null; job_id?: string | null }
+): Promise<boolean> {
+  if (!isCloserScoped(profile)) return false
+  if (doc.created_by && doc.created_by === profile.id) return false
+  // Any one of its links being theirs is enough, as in the database's own policy.
+  for (const [kind, id] of [['deal', doc.opportunity_id], ['job', doc.job_id], ['project', doc.project_id]] as const) if (id && !(await hiddenFromCloser(admin, profile, { kind, id }))) return false
+  return true
+}
+
 /**
  * The one-line deal route gate: true = answer "not found". No limit = no query. A limited person's read failing hides the deal
  * (fail closed). A deal that does not exist is hidden too (callers already answer 404 for it).
+ * Also THE door for closers' own-records rule, as `jobHiddenFrom` is for jobs: a closer reaches only their own deals by id.
  */
 export async function dealHiddenFrom(
   admin: SupabaseClient,
   profile: { org_id: string; id?: string } & NonNullable<ScopeProfile>,
   dealId: string
 ): Promise<boolean> {
+  return (await hiddenFromCloser(admin, profile, { kind: 'deal', id: dealId })) || (await dealOutsideCategories(admin, profile, dealId))
+}
+
+/** The work-category half of the deal gate (no limit = no query; a read error hides). */
+async function dealOutsideCategories(admin: SupabaseClient, profile: { org_id: string } & NonNullable<ScopeProfile>, dealId: string): Promise<boolean> {
   const scope = categoryScopeOf(profile)
   if (!scope.limited) return false
   try {
@@ -482,7 +511,7 @@ export async function dealHiddenFrom(
 
 /**
  * Proposal route gate: true = answer "not found". A proposal follows its deal (customer, else lead); one with no deal is Not set.
- * No limit = no query; a read error hides it (fail closed).
+ * A closer reaches only quotes they made or quotes on their own deals. No limit and not a closer = no query; a read error hides it.
  */
 export async function proposalHiddenFrom(
   admin: SupabaseClient,
@@ -490,13 +519,17 @@ export async function proposalHiddenFrom(
   proposalId: string
 ): Promise<boolean> {
   const scope = categoryScopeOf(profile)
-  if (!scope.limited) return false
+  const closer = isCloserScoped(profile)
+  if (!scope.limited && !closer) return false
   try {
-    const { data, error } = await orgDb(admin, profile.org_id).from('proposals').select('id, opportunity_id').eq('id', proposalId).maybeSingle()
+    const { data, error } = await orgDb(admin, profile.org_id).from('proposals').select('id, created_by, opportunity_id, project_id').eq('id', proposalId).maybeSingle()
     if (error || !data) return true
-    const oppId = (data as { opportunity_id: string | null }).opportunity_id
+    const doc = data as { created_by: string | null; opportunity_id: string | null; project_id: string | null }
+    if (closer && (await salesDocHiddenFromCloser(admin, profile, doc))) return true
+    if (!scope.limited) return false
+    const oppId = doc.opportunity_id
     if (!oppId) return !categoryAllowed(scope, null)
-    return await dealHiddenFrom(admin, profile, oppId)
+    return await dealOutsideCategories(admin, profile, oppId)
   } catch (e) {
     console.error('[category-scope] proposal gate failed closed', e)
     return true
@@ -674,13 +707,15 @@ export async function customerHiddenFrom(
 
 /**
  * A project follows its production job (override, else customer); a project with no job follows its own customer, else its deal's
- * customer / lead; one with none of those is Not set. Unlimited: false, no query. A read failure hides it.
+ * customer / lead; one with none of those is Not set. Unlimited: false, no query. A read failure hides it. A closer reaches only a
+ * project they own or whose deal is theirs.
  */
 export async function projectHiddenFrom(
   admin: SupabaseClient,
-  profile: { org_id: string } & NonNullable<ScopeProfile>,
+  profile: { org_id: string; id?: string } & NonNullable<ScopeProfile>,
   projectId: string
 ): Promise<boolean> {
+  if (await hiddenFromCloser(admin, profile, { kind: 'project', id: projectId })) return true
   const scope = categoryScopeOf(profile)
   if (!scope.limited) return false
   try {
@@ -691,7 +726,7 @@ export async function projectHiddenFrom(
     if (error || !project) return true
     const p = project as { customer_id: string | null; opportunity_id: string | null }
     if (p.customer_id) return !(await customerInScope(admin, profile.org_id, scope, p.customer_id))
-    if (p.opportunity_id) return await dealHiddenFrom(admin, { ...profile, org_id: profile.org_id }, p.opportunity_id)
+    if (p.opportunity_id) return await dealOutsideCategories(admin, profile, p.opportunity_id)
     return !categoryAllowed(scope, null)
   } catch (e) {
     console.error('[category-scope] project gate failed closed', e)

@@ -100,6 +100,8 @@ import CrewPhotoCapture from '@/app/crew/[token]/CrewPhotoCapture'
 import JobProjectTools from '@/components/project-tools/JobProjectTools'
 import SelectionClient from '@/components/selections/SelectionClient'
 import { HARNESS_PUBLIC_SELECTION } from '@/e2e/fixtures'
+import UnsentDoorsNotice from '@/app/(canvass-app)/canvass/components/UnsentDoorsNotice'
+import { signOutOfThisPhone } from '@/lib/sign-out'
 import MovedHostNotice, { type HandoffDeps } from '@/app/(canvass-app)/canvass/components/MovedHostNotice'
 import { HARNESS_CONTRACT } from '@/e2e/fixtures'
 import { DEFAULT_DOCUMENT_BRAND } from '@/lib/org-brand'
@@ -273,6 +275,7 @@ const HARNESS_MESSAGES_VIEW = {
   blockers: ['The database needs an update before any email can go out (migration 202611120050).'],
   samples: Object.fromEntries(MESSAGE_KINDS.map((k) => [k, { subject: HARNESS_MESSAGE_SAMPLES[k].subject, html: HARNESS_MESSAGE_SAMPLES[k].html }])) as Record<(typeof MESSAGE_KINDS)[number], { subject: string; html: string }>,
 }
+import ContractUpload, { ContractFiles } from '@/components/ContractUpload'
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
 import ItemPricingRules, { emptyRules, type RulesForm } from '@/components/admin/ItemPricingRules'
 import PrintTasksView from '@/app/reminders/print/PrintTasksView'
@@ -632,6 +635,12 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return open ? (
         <CompleteJobModal variant="collect" jobId="job-1" remainingCents={123456} canForce onClose={() => setOpen(false)} onConfirm={() => setOpen(false)} />
       ) : <p>closed</p>
+    case 'contract-upload':
+      return <div className="mx-auto max-w-3xl p-4"><ContractUpload opportunityId="opp-1" defaultPrice={16325.5} today="2026-12-26" /></div>
+    case 'contract-waiting':
+      return <div className="mx-auto max-w-3xl p-4"><ContractUpload opportunityId="opp-1" today="2026-12-26" waitingFile="A very long file name for the signed contract at 9 Oak Street final version.pdf" /></div>
+    case 'contract-files':
+      return <div className="mx-auto max-w-3xl p-4"><ContractFiles opportunityId="opp-1" recordedPrice={16325.5} canCorrect /></div>
     case 'sale-credit':
       return (
         <ContractModal
@@ -1891,6 +1900,20 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     }
     case 'pay-week':
       return <div className="mx-auto max-w-3xl p-4"><PayWeekClient /></div>
+    case 'unsent-doors':
+    case 'unsent-doors-reload':
+      return (
+        <div className="h-screen bg-gray-100">
+          <UnsentDoorsNotice
+            others={3}
+            unclaimed={[{ created_at: '2026-12-24T20:10:00Z' }, { created_at: '2026-12-24T22:02:00Z' }]}
+            login={{ name: 'Jordan Vale', email: 'jordan@example.test', company: 'Example Lawn & Landscape' }}
+            signedInAsOther={params.screen === 'unsent-doors-reload'}
+            onClaim={() => undefined}
+          />
+          <button type="button" onClick={() => void signOutOfThisPhone()} className="m-4 min-h-[48px] rounded-lg border border-gray-400 bg-white px-4 text-base text-gray-900">Sign Out</button>
+        </div>
+      )
     case 'moved-host-pending':
       return <div className="h-screen bg-gray-100"><MovedHostNotice target={HANDOFF_TARGET} deps={HANDOFF_PENDING} /></div>
     case 'moved-host-attention':

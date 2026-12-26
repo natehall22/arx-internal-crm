@@ -11,7 +11,18 @@ import { jobPhotoUploadSteps } from '@/components/job/useJobPhotoQueue'
 import { handoffTarget, handoffView, withTimeout, type PendingCounts } from '@/lib/host-handoff'
 import { flushPhotoQueue, indexedDbPhotoStore, MAX_ATTEMPTS } from '@/lib/job-photo-queue'
 import { listAllPendingPhotos, removePendingPhoto, uploadReportPhoto } from '@/lib/inspection-report/pending-store'
+import { splitDoors } from '@/lib/canvass-door-owner'
+import { pageViewerId } from '@/lib/canvass-device'
 import { useOfflineStore } from '../lib/offlineStore'
+
+/** Doors that can still go from this login, and the ones that can't (refused by the server, or knocked under another login). */
+function doorCounts(): Pick<PendingCounts, 'knocks' | 'knocksNeedingAttention'> {
+  const { pendingLeads, viewer } = useOfflineStore.getState()
+  // Until the page knows who is signed in, every door counts as waiting.
+  const mine = viewer ? splitDoors(pendingLeads, viewer).mine : pendingLeads
+  const knocks = mine.filter((l) => !l.sync_error).length
+  return { knocks, knocksNeedingAttention: pendingLeads.length - knocks }
+}
 
 export type HandoffDeps = {
   /** Send everything that can be sent. `retryFailed` also re-tries job photos that had stopped retrying. */
@@ -31,7 +42,7 @@ const browserDeps: HandoffDeps = {
       }
     }
     if (typeof indexedDB === 'undefined') return
-    await withTimeout(flushPhotoQueue(store, jobPhotoUploadSteps()), FLUSH_TIMEOUT_MS).catch((e) => console.error('[moved-host] job photos', e))
+    await withTimeout(flushPhotoQueue(store, jobPhotoUploadSteps(), { skip: (p) => !!p.owner && p.owner !== pageViewerId() }), FLUSH_TIMEOUT_MS).catch((e) => console.error('[moved-host] job photos', e))
 
     for (const photo of await withTimeout(listAllPendingPhotos(), IDB_TIMEOUT_MS).catch(() => [])) {
       try {
@@ -43,8 +54,6 @@ const browserDeps: HandoffDeps = {
     }
   },
   async count() {
-    const leads = useOfflineStore.getState().pendingLeads
-    const knocksNeedingAttention = leads.filter((l) => l.sync_error).length
     let photosUnreadable = false
     // Photo storage may be missing, blocked or hung (private mode, storage pressure): never wait on it forever.
     const safeCount = async (read: () => Promise<unknown[]>) => {
@@ -57,7 +66,7 @@ const browserDeps: HandoffDeps = {
       }
     }
     const [jobPhotos, reportPhotos] = await Promise.all([safeCount(() => indexedDbPhotoStore().list()), safeCount(() => listAllPendingPhotos())])
-    return { knocks: leads.length - knocksNeedingAttention, knocksNeedingAttention, jobPhotos, reportPhotos, photosUnreadable }
+    return { ...doorCounts(), jobPhotos, reportPhotos, photosUnreadable }
   },
 }
 
@@ -131,10 +140,7 @@ export default function MovedHostNotice({ target: targetProp, deps = browserDeps
   // The knock queue also syncs on its own (page load, 'online'): keep its count live between runs.
   useEffect(() => {
     if (!target || deps !== browserDeps) return
-    return useOfflineStore.subscribe((s) => {
-      const attention = s.pendingLeads.filter((l) => l.sync_error).length
-      setCounts((c) => (c ? { ...c, knocks: s.pendingLeads.length - attention, knocksNeedingAttention: attention } : c))
-    })
+    return useOfflineStore.subscribe(() => setCounts((c) => (c ? { ...c, ...doorCounts() } : c)))
   }, [target, deps])
 
   const view = handoffView({ counts, flushing, online, failedRuns })
@@ -181,7 +187,7 @@ export default function MovedHostNotice({ target: targetProp, deps = browserDeps
           )}
           {view.attention && (
             <p className="text-base">
-              <strong>{view.attention}</strong> could not be saved by the server and need attention. They stay saved on this
+              <strong>{view.attention}</strong> could not be sent from this login (refused, or knocked under another login). They stay saved on this
               phone at this address. Tell your manager before you clear this app.
             </p>
           )}

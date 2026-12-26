@@ -1,25 +1,14 @@
 import { dealHiddenFrom, proposalHiddenFrom } from '@/lib/category-scope'
-import { contractPriceMismatch, quotePriceBlock } from '@/lib/quote-pricing-db'
-import { loadQuoteContext, priceForSelection } from '@/lib/quotes/load'
-import { defaultSelectedIds } from '@/lib/quotes/pricing'
+import { agreementAmountRefusal, quotePriceRefusal } from '@/lib/quotes/agreement-price'
 import { NextRequest, NextResponse } from 'next/server'
 import { orgAppUrl } from '@/lib/company-links'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
-import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getOrgBrandResult, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import { builtInContractsAvailable, loadOrgProfileStrict, t } from '@/lib/org-profile'
-import {
-  saveDealSaleCredit,
-  loadDealSaleCredit,
-  diffSaleCredit,
-  SALE_CREDIT_EDIT_ROLES,
-  isSelfGenSetterClearOnly,
-  type SaleCreditChange,
-} from '@/lib/deal-sale-credit'
-import { isSuperAdmin } from '@/lib/super-admin'
+import { confirmSaleCredit } from '@/lib/confirm-sale-credit'
 import { agreementTitle, cleanRoofColor } from '@/lib/contracts/terms'
 import { buildContractReadyEmail } from '@/lib/contracts/customer-emails'
 import { getDocumentBrand } from '@/lib/org-brand'
@@ -162,58 +151,23 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Proposal not found' }, { status: 404 })
       }
       // Price lock: an agreement for a quote that is priced past the rep's limit cannot be sent until an owner approves it.
-      const priceHold = await quotePriceBlock(supabase, profile.org_id, proposalId)
-      if (priceHold) return NextResponse.json({ error: priceHold.error, code: priceHold.status === 503 ? 'price_check_unknown' : 'price_approval_needed' }, { status: priceHold.status })
+      const priceHold = await quotePriceRefusal(supabase, profile.org_id, proposalId)
+      if (priceHold) return NextResponse.json({ error: priceHold.error, code: priceHold.code }, { status: priceHold.status })
     }
 
     // Price lock: a person who may not price freely cannot get round the quote's price with the agreement screen. The agreement must come
     // from a quote and carry that quote's own one-time total (a typed amount is refused).
     if (needsProjectPrice) {
-      const mismatch = await contractPriceMismatch(supabase, profile.org_id, { ...profile, id: authUser.id }, { proposalId: typeof proposalId === 'string' && proposalId ? proposalId : null, projectCost: safeProjectCost }, async (id) => {
-        const ctx = await loadQuoteContext(supabase, profile.org_id, id)
-        if (!ctx) return null
-        const totals = [priceForSelection(ctx, defaultSelectedIds(ctx.lines)).totalCents]
-        const { data: pr } = await orgDb(supabase, profile.org_id).from('proposals').select('financed_contract_total').eq('id', id).maybeSingle()
-        const fin = Number((pr as { financed_contract_total?: number | string | null } | null)?.financed_contract_total)
-        if (Number.isFinite(fin) && fin > 0) totals.push(Math.round(fin * 100))
-        return totals
-      })
-      if (mismatch) return NextResponse.json({ error: mismatch.error, code: mismatch.status === 503 ? 'price_check_unknown' : 'price_amount_mismatch' }, { status: mismatch.status })
+      const mismatch = await agreementAmountRefusal(supabase, profile.org_id, { ...profile, id: authUser.id }, { proposalId: typeof proposalId === 'string' && proposalId ? proposalId : null, projectCost: safeProjectCost })
+      if (mismatch) return NextResponse.json({ error: mismatch.error, code: mismatch.code }, { status: mismatch.status })
     }
 
     // Sale credit (closer / setter / self-generated) is confirmed here, on the signing screen,
     // and saved with the deal before the agreement goes out. Once a sale agreement is signed
     // the same writer only lets an owner change it (lib/deal-sale-credit.ts).
     if (opportunityId && needsProjectPrice && saleCredit && typeof saleCredit === 'object') {
-      const next: SaleCreditChange = {}
-      if ('closerUserId' in saleCredit) next.closerUserId = saleCredit.closerUserId || null
-      if ('setterUserId' in saleCredit) next.setterUserId = saleCredit.setterUserId || null
-      if (typeof saleCredit.isSelfGenerated === 'boolean') next.isSelfGenerated = saleCredit.isSelfGenerated
-      if (!next.closerUserId) {
-        return NextResponse.json({ error: 'Pick who closed this sale.' }, { status: 400 })
-      }
-      // Anyone who can send a contract may CONFIRM the stored credit; only owners (or a super
-      // admin) may change it — otherwise a rep could credit themselves before signing.
-      if (!SALE_CREDIT_EDIT_ROLES.has(String(profile.role || '').toLowerCase()) && !isSuperAdmin(profile)) {
-        const stored = await loadDealSaleCredit(supabase, profile.org_id, opportunityId)
-        const changes = stored ? diffSaleCredit(stored.credit, next) : next
-        if (Object.keys(changes).length > 0 && !(stored && isSelfGenSetterClearOnly(stored.credit, changes))) {
-          return NextResponse.json(
-            { error: 'Only an owner or admin can change who gets credit for this sale.' },
-            { status: 403 }
-          )
-        }
-      }
-      const savedCredit = await saveDealSaleCredit(supabase, {
-        orgId: profile.org_id,
-        opportunityId,
-        actor: profile,
-        next,
-        reason: typeof saleCredit.reason === 'string' ? saleCredit.reason : null,
-      })
-      if (!savedCredit.ok) {
-        return NextResponse.json({ error: savedCredit.error }, { status: savedCredit.status })
-      }
+      const credit = await confirmSaleCredit(supabase, { orgId: profile.org_id, opportunityId, actor: profile, input: saleCredit })
+      if (!credit.ok) return NextResponse.json({ error: credit.error }, { status: credit.status })
     }
 
     // Supersede any unsigned contract still out with the customer. Voided, not deleted:

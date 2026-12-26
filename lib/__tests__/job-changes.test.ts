@@ -73,9 +73,9 @@ describe('recordJobChanges', () => {
   it('never throws into the caller (write error or thrown error)', async () => {
     const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
     const boom = { from: () => { throw new Error('db down') } }
-    await expect(recordJobChanges(boom as never, 'org-1', J1, 'u1', 'status', [{ field: 'status', label: 'Status', old: 'a', new: 'b' }])).resolves.toBeUndefined()
+    await expect(recordJobChanges(boom as never, 'org-1', J1, 'u1', 'status', [{ field: 'status', label: 'Status', old: 'a', new: 'b' }])).resolves.toBe(false)
     const failing = { from: () => ({ insert: () => ({ error: { message: 'relation does not exist' } }) }) }
-    await expect(recordJobChanges(failing as never, 'org-1', J1, 'u1', 'status', [{ field: 'status', label: 'Status', old: 'a', new: 'b' }])).resolves.toBeUndefined()
+    await expect(recordJobChanges(failing as never, 'org-1', J1, 'u1', 'status', [{ field: 'status', label: 'Status', old: 'a', new: 'b' }])).resolves.toBe(false)
     spy.mockRestore()
   })
 })

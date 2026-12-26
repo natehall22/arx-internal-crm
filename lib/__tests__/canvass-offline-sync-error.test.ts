@@ -1,6 +1,6 @@
 import { useOfflineStore } from '@/app/(canvass-app)/canvass/lib/offlineStore'
 
-const lead = (id: string) => ({ id, client_lead_id: `c-${id}`, lat: 1, lng: 2, status: 'new', created_at: '2026-11-10T12:00:00Z', synced: false })
+const lead = (id: string) => ({ id, client_lead_id: `c-${id}`, lat: 1, lng: 2, status: 'new', queued_by: { userId: 'u-1', orgId: 'o-1' }, created_at: '2026-11-10T12:00:00Z', synced: false })
 
 function respond(status: number) {
   global.fetch = jest.fn().mockResolvedValue({ ok: status < 300, status, text: async () => 'nope' }) as unknown as typeof fetch
@@ -8,7 +8,8 @@ function respond(status: number) {
 
 beforeEach(() => {
   localStorage.clear()
-  useOfflineStore.setState({ pendingLeads: [], isSyncing: false, syncLockAt: null })
+  useOfflineStore.setState({ pendingLeads: [], isSyncing: false, syncLockAt: null, signedInAsOther: false })
+  useOfflineStore.getState().setViewer({ userId: 'u-1', orgId: 'o-1' }, true)
   jest.spyOn(console, 'error').mockImplementation(() => undefined)
 })
 afterEach(() => jest.restoreAllMocks())

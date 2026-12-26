@@ -166,21 +166,23 @@ const YARD_MAPS_STUB = `(function () {
   class LatLng { constructor(a, b) { this._a = a; this._b = b } lat() { return this._a } lng() { return this._b } }
   const ll = (p) => (p instanceof LatLng ? p : new LatLng(p.lat, p.lng))
   class Base { constructor(o) { this.o = o || {}; this.l = {} } addListener(n, f) { (this.l[n] = this.l[n] || []).push(f); return { remove() {} } } emit(n, e) { (this.l[n] || []).forEach((f) => f(e)) } setMap(m) { this.map = m } }
+  const at = (m, x, y) => { const r = m.div.getBoundingClientRect(); return new LatLng(m.c.lat() - (y - r.height / 2) * 1e-6, m.c.lng() + (x - r.width / 2) * 1e-6) }
   class Map extends Base {
-    constructor(div, o) { super(o); this.c = ll(o.center); this.z = o.zoom; window.__yardMapObj = this; div.style.background = '#556b2f'; const self = this
-      div.addEventListener('click', (ev) => { const r = div.getBoundingClientRect(); const dx = ev.clientX - r.left - r.width / 2; const dy = ev.clientY - r.top - r.height / 2
-        self.emit('click', { latLng: new LatLng(self.c.lat() - dy * 1e-6, self.c.lng() + dx * 1e-6) }) }) }
+    constructor(div, o) { super(o); this.c = ll(o.center); this.z = o.zoom; window.__yardMapObj = this; div.style.background = '#556b2f'; this.div = div; const self = this
+      div.addEventListener('click', (ev) => { const r = div.getBoundingClientRect(); self.emit('click', { latLng: at(self, ev.clientX - r.left, ev.clientY - r.top) }) }) }
     setOptions(o) { Object.assign(this.o, o); window.__yardCursor = o.draggableCursor } getCenter() { return this.c } setCenter(c) { this.c = ll(c) } setZoom(z) { this.z = z; window.__yardZoom = z } getZoom() { return this.z } fitBounds(b, pad) { window.__yardFit = { pad } }
   }
   class Marker extends Base { constructor(o) { super(o); this.map = o.map; window.__yardMarkers = window.__yardMarkers || []; window.__yardMarkers.push(this) } setMap(m) { this.map = m; if (!m) window.__yardMarkers = (window.__yardMarkers || []).filter((x) => x !== this) } }
   class Poly extends Base { constructor(o) { super(o); this.map = o.map; window.__yardPolys = window.__yardPolys || []; window.__yardPolys.push(this) } setMap(m) { this.map = m; if (!m) window.__yardPolys = (window.__yardPolys || []).filter((x) => x !== this) } }
+  class OverlayView { setMap(m) { this.m = m } getPanes() { return null }
+    getProjection() { const m = this.m; return { fromContainerPixelToLatLng: (p) => at(m, p.x, p.y), fromLatLngToContainerPixel: (q) => { const r = m.div.getBoundingClientRect(); return { x: r.width / 2 + (q.lng() - m.c.lng()) / 1e-6, y: r.height / 2 - (q.lat() - m.c.lat()) / 1e-6 } } } } }
   class Bounds { extend() {} }
   class Point { constructor(x, y) { this.x = x; this.y = y } }
   class MaxZoomService { getMaxZoomAtLatLng(c, cb) { (window.__yardMaxReplies = window.__yardMaxReplies || []).push(cb) } }
   class Geocoder { geocode(req, cb) { cb([{ geometry: { location: new LatLng(30.2, -84.3) } }], 'OK') } }
   const M = 111320
   const xy = (p) => { const q = ll(p); return [q.lng() * M * Math.cos((q.lat() * Math.PI) / 180), q.lat() * M] }
-  window.google = { maps: { Map, Marker, Polygon: Poly, Polyline: Poly, LatLng, LatLngBounds: Bounds, Point, MaxZoomService, Geocoder, SymbolPath: { CIRCLE: 0 },
+  window.google = { maps: { Map, Marker, OverlayView, Polygon: Poly, Polyline: Poly, LatLng, LatLngBounds: Bounds, Point, MaxZoomService, Geocoder, SymbolPath: { CIRCLE: 0 },
     geometry: { spherical: {
       computeArea(path) { const pts = path.map(xy); let a = 0; for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length; a += pts[i][0] * pts[j][1] - pts[j][0] * pts[i][1] } return Math.abs(a) / 2 },
       computeLength(path) { const pts = path.map(xy); let d = 0; for (let i = 1; i < pts.length; i++) d += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return d },
@@ -293,6 +295,40 @@ const SCREENS: Screen[] = [
         await p.waitForTimeout(250)
       }
       await p.waitForSelector('text=Sale credit')
+    } }] },
+  { name: 'contract-upload', path: '/dev-harness/contract-upload', ready: 'text=Upload and create job',
+    states: [
+      { name: 'no-file', run: async (p) => {
+        await p.getByRole('button', { name: 'Upload and create job' }).click()
+        await p.waitForSelector('text=Choose the signed contract first.')
+      } },
+    ] },
+  // A signed contract already on the deal: only its answers are missing.
+  { name: 'contract-waiting', path: '/dev-harness/contract-waiting', ready: 'text=Create the job',
+    states: [
+      { name: 'asks-for-tax', run: async (p) => {
+        await p.route('**/api/opportunities/*/contract', (r) => r.fulfill({ status: 400, json: { code: 'tax_needed', kept: true, suggestedTax: 686.92, error: 'Does this price include sales tax? Choose No, or type how much tax is in it.' } }))
+        await p.getByLabel('Contract price').fill('10500')
+        await p.getByRole('button', { name: 'Create the job' }).click()
+        await p.getByRole('radio', { name: 'Yes' }).check()
+        if ((await p.getByLabel('Sales tax in the price').inputValue()) !== '686.92') throw new Error('The suggested tax must be filled in')
+      } },
+      { name: 'office-has-to-finish', run: async (p) => {
+        await p.route('**/api/opportunities/*/contract', (r) => r.fulfill({ status: 409, json: { code: 'office_price', kept: true, error: 'The contract is saved on this deal. The price is not the quote’s total, so an admin, owner or office person needs to enter it to finish the sale.' } }))
+        await p.getByRole('button', { name: 'Create the job' }).click()
+        await p.waitForSelector('text=an admin, owner or office person needs')
+      } },
+      { name: 'finish-the-job', run: async (p) => {
+        await p.route('**/api/opportunities/*/contract', (r) => r.fulfill({ status: 503, json: { code: 'not_finished', error: 'The contract is saved, but the job is not ready yet. Wait two minutes and try again.' } }))
+        await p.getByRole('button', { name: 'Create the job' }).click()
+        await p.waitForSelector('text=its job was not created yet')
+      } },
+    ] },
+  { name: 'contract-files', path: '/dev-harness/contract-files', ready: 'text=Add file',
+    states: [{ name: 'correct', run: async (p) => {
+      await p.getByRole('button', { name: 'Correct the price or file' }).click()
+      await p.getByRole('button', { name: 'Save the correction' }).click()
+      await p.waitForSelector('text=Say why this is being corrected.')
     } }] },
   { name: 'finish-setup', path: '/dev-harness/finish-setup', ready: 'text=Get set up' },
   // Settings -> Users: phones get stacked cards, desktop gets a table that must fit its card (no clipped actions).
@@ -2331,6 +2367,23 @@ const SCREENS: Screen[] = [
   { name: 'admin-settings', path: '/dev-harness/admin-settings', ready: 'text=Customer-facing brand',
     states: [{ name: 'editing-brand', run: async (p) => { await p.getByLabel('Website').fill('example.test/roofing'); await p.waitForTimeout(200) } }] },
   { name: 'admin-settings-readonly', path: '/dev-harness/admin-settings-readonly', ready: 'text=Only an owner can change these' },
+  // Doors waiting on a shared phone (2026-12-26): another login's, ones with no name, and the warning at sign-out.
+  { name: 'unsent-doors', path: '/dev-harness/unsent-doors', ready: 'text=belong to another login',
+    states: [
+      { name: 'not-mine-hides-the-question', run: async (p) => { await p.getByRole('button', { name: 'Not mine' }).click(); await p.waitForSelector('text=Did you knock', { state: 'detached' }); await p.waitForSelector('text=belong to another login') } },
+      { name: 'confirm-names-login-and-company', run: async (p) => {
+        await p.getByRole('button', { name: 'Yes, send as Jordan' }).click()
+        await p.waitForSelector('text=Send 2 unsent doors as Jordan Vale?')
+        await p.waitForSelector('text=Company: Example Lawn & Landscape')
+      } },
+      { name: 'sign-out-warning', run: async (p) => {
+        await p.evaluate(() => localStorage.setItem('canvass-offline-store', JSON.stringify({ state: { pendingLeads: [{ id: '1' }, { id: '2' }, { id: '3' }] }, version: 0 })))
+        await p.getByRole('button', { name: 'Sign Out', exact: true }).click()
+        await p.waitForSelector('text=3 unsent doors on this phone')
+        await p.waitForSelector('text=Stay signed in')
+      } },
+    ] },
+  { name: 'unsent-doors-reload', path: '/dev-harness/unsent-doors-reload', ready: 'text=Someone else signed in on this phone' },
   { name: 'moved-host-pending', path: '/dev-harness/moved-host-pending', ready: 'text=Try again' },
   { name: 'moved-host-attention', path: '/dev-harness/moved-host-attention', ready: 'text=Continue anyway to crm.example.test' },
   { name: 'moved-host-ready', path: '/dev-harness/moved-host-ready', ready: 'text=Tap to continue at crm.example.test' },

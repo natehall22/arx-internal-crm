@@ -8,6 +8,8 @@ import { syncJobSaleForProjectOrJob } from '@/lib/job-commission-base'
 import { enrichCustomerFromContract, resolveCustomerDisplayName, upsertCustomer } from '@/lib/customers'
 import { resolveProposalSoldRoofSquares } from '@/lib/sold-roof-squares'
 import { createServiceClient } from '@/lib/supabase/service'
+import { isUploadedContract, uploadedSaleDay } from '@/lib/contracts/terms'
+import { derivedUuid } from '@/lib/derived-uuid'
 import { reinstateCancelledJob } from '@/lib/job-cancellation'
 import { applyContractSignedStatuses } from '@/lib/job-status-events'
 import { depositRequiredFraction } from '@/lib/job-pipeline'
@@ -38,6 +40,16 @@ function pickEmbeddedLead(leads: unknown): EmbeddedLeadRow | null {
   if (leads == null) return null
   if (Array.isArray(leads)) return (leads[0] as EmbeddedLeadRow | undefined) ?? null
   return leads as EmbeddedLeadRow
+}
+
+const jobOfProject = (supabase: AdminSupabaseClient, orgId: string, projectId: string) =>
+  supabase.from('production_jobs').select('id, job_number').eq('org_id', orgId).eq('project_id', projectId).maybeSingle()
+
+/** An uploaded contract that a signature or an approval has voided since it was read (never true for a contract signed here). */
+async function uploadLost(supabase: AdminSupabaseClient, contract: Record<string, any>): Promise<boolean> {
+  if (!isUploadedContract(contract)) return false
+  const { data } = await supabase.from('order_form_contracts').select('status').eq('id', contract.id).eq('org_id', contract.org_id).maybeSingle()
+  return (data as { status?: string } | null)?.status !== 'completed'
 }
 
 async function ensureDealerFeeCostLine(
@@ -278,7 +290,7 @@ async function finishSignedContract(
     let voidOk = !contract.opportunity_id
     if (contract.opportunity_id && !(await isDone('void_older'))) {
       try {
-        const { data: voided, error: voidError } = await supabase
+        let older = supabase
           .from('order_form_contracts')
           .update({ status: 'voided', updated_at: new Date().toISOString() })
           .eq('org_id', contract.org_id)
@@ -286,7 +298,9 @@ async function finishSignedContract(
           .eq('agreement_type', rawAgreementType)
           .neq('id', contract.id)
           .neq('status', 'voided')
-          .select('id')
+        // An uploaded file never voids a finished signature: signed here in the same moment, the signature stands and voids the upload.
+        if (isUploadedContract(contract)) older = older.neq('status', 'completed')
+        const { data: voided, error: voidError } = await older.select('id')
 
         if (voidError) {
           console.error('[Contract Sign] Error voiding older contracts:', voidError)
@@ -339,6 +353,8 @@ async function finishSignedContract(
           })
           .eq('id', contract.opportunity_id)
       }
+    } else if (await uploadLost(supabase, contract)) {
+      // Signed or approved here while this upload was being saved: that sale makes the job, this one makes nothing.
     } else try {
       let existingProject: { id: string } | null = null
       let oppForProject: {
@@ -430,6 +446,8 @@ async function finishSignedContract(
         const { data: project, error: projectInsertError } = await supabase
           .from('projects')
           .insert({
+            // One project per deal in the database itself: two sales finishing at once collide on the id instead of making two jobs.
+            ...(contract.opportunity_id ? { id: derivedUuid(`deal-project:${contract.opportunity_id}`) } : {}),
             org_id: contract.org_id,
             customer_id: customerId,
             lead_id: opportunity?.lead_id || null,
@@ -455,7 +473,11 @@ async function finishSignedContract(
           .select('id')
           .single()
 
-        if (projectInsertError) {
+        if (projectInsertError?.code === '23505' && contract.opportunity_id) {
+          const { data: theirs } = await supabase.from('projects').select('id').eq('org_id', contract.org_id).eq('opportunity_id', contract.opportunity_id).maybeSingle()
+          existingProject = theirs
+        }
+        if (projectInsertError && !existingProject) {
           projectCreateError = projectInsertError.message
           console.error('[Contract Sign] Project insert failed (opportunity not marked won):', projectInsertError)
         }
@@ -516,11 +538,7 @@ async function finishSignedContract(
             }
 
             // Check if production job already exists for this project
-            const { data: existingJob } = await supabase
-              .from('production_jobs')
-              .select('id, job_number')
-              .eq('project_id', projectId)
-              .maybeSingle()
+            let { data: existingJob } = await jobOfProject(supabase, contract.org_id, projectId)
 
             if (!existingJob) {
               // Determine job type from contract scope
@@ -531,6 +549,7 @@ async function finishSignedContract(
               const { data: newJob, error: jobError } = await supabase
                 .from('production_jobs')
                 .insert({
+                  id: derivedUuid(`project-job:${projectId}`), // one job per project, like the project above
                   org_id: contract.org_id,
                   project_id: projectId,
                   customer_id: customerId,
@@ -538,7 +557,7 @@ async function finishSignedContract(
                   address_text: contract.project_address || '',
                   accepted_proposal_id: contract.proposal_id || null,
                   salesperson_id: opportunity?.owner_user_id ?? contract.created_by,
-                  sale_date: await orgTodayYmd(supabase, contract.org_id),
+                  sale_date: uploadedSaleDay(contract) ?? (await orgTodayYmd(supabase, contract.org_id)),
                   sale_amount: contract.project_cost || null,
                   deposit_required_percent: depositRequiredFraction(contract.deposit_amount, contract.project_cost),
                   created_by: contract.created_by,
@@ -554,7 +573,8 @@ async function finishSignedContract(
                 .select('id, job_number')
                 .single()
 
-              if (jobError) {
+              if (jobError?.code === '23505') existingJob = (await jobOfProject(supabase, contract.org_id, projectId)).data
+              if (jobError && !existingJob) {
                 console.error('[Contract Sign] Error creating production job:', jobError)
               } else if (newJob) {
                 console.log('[Contract Sign] Production job created:', newJob.job_number)
@@ -580,7 +600,8 @@ async function finishSignedContract(
                   body: `Production job ${newJob.job_number} auto-created from ${madeFrom}.`,
                 })
               }
-            } else {
+            }
+            if (existingJob) {
               console.log('[Contract Sign] Production job already exists:', existingJob.job_number)
               await reinstateCancelledJob(supabase, {
                 orgId: contract.org_id,
@@ -610,7 +631,8 @@ async function finishSignedContract(
             console.error('[Contract Sign] Error in job creation:', jobCreationError)
           }
         }
-      } else {
+      }
+      if (existingProject) {
         projectId = existingProject.id
         const soldRoofSquares = (await getProposalSoldRoofSquares(supabase, contract.proposal_id)) ?? contract.total_squares
 
@@ -721,11 +743,7 @@ async function finishSignedContract(
             .eq('id', projectId)
             .single()
 
-          const { data: existingJob } = await supabase
-            .from('production_jobs')
-            .select('id, job_number')
-            .eq('project_id', projectId)
-            .maybeSingle()
+          let { data: existingJob } = await jobOfProject(supabase, contract.org_id, projectId)
 
           if (!existingJob) {
             const jobType = contract.scope_roof_replacement || contract.scope_roof_repair ? 'roofing' : 
@@ -735,6 +753,7 @@ async function finishSignedContract(
             const { data: newJob, error: jobError } = await supabase
               .from('production_jobs')
               .insert({
+                id: derivedUuid(`project-job:${projectId}`), // one job per project, like the project above
                 org_id: contract.org_id,
                 project_id: projectId,
                 customer_id: projectData?.customer_id || null,
@@ -742,7 +761,7 @@ async function finishSignedContract(
                 address_text: contract.project_address || '',
                 accepted_proposal_id: contract.proposal_id || null,
                 salesperson_id: projectData?.owner_user_id || contract.created_by,
-                sale_date: await orgTodayYmd(supabase, contract.org_id),
+                sale_date: uploadedSaleDay(contract) ?? (await orgTodayYmd(supabase, contract.org_id)),
                 sale_amount: contract.project_cost || null,
                 deposit_required_percent: depositRequiredFraction(contract.deposit_amount, contract.project_cost),
                 created_by: contract.created_by,
@@ -753,7 +772,8 @@ async function finishSignedContract(
               .select('id, job_number')
               .single()
 
-            if (jobError) {
+            if (jobError?.code === '23505') existingJob = (await jobOfProject(supabase, contract.org_id, projectId)).data
+            if (jobError && !existingJob) {
               console.error('[Contract Sign] Error creating production job for existing project:', jobError)
             } else if (newJob) {
               console.log('[Contract Sign] Production job created for existing project:', newJob.job_number)
@@ -777,7 +797,8 @@ async function finishSignedContract(
                 body: `Production job ${newJob.job_number} auto-created from ${madeFrom}.`,
               })
             }
-          } else {
+          }
+          if (existingJob) {
             await reinstateCancelledJob(supabase, {
               orgId: contract.org_id,
               jobId: existingJob.id,

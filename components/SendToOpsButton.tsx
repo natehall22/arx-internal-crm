@@ -60,7 +60,7 @@ export default function SendToOpsButton({
       const data = await response.json()
 
       if (!response.ok) {
-        if (response.status === 409) {
+        if (response.status === 409 && data.job_id) {
           // Job already exists
           toast(`Production job already exists: ${data.job_number}`)
           if (canOpenOpsJobDetail) {
@@ -70,7 +70,10 @@ export default function SendToOpsButton({
           }
           return
         }
-        throw new Error(data.error || 'Failed to create production job')
+        toast.error(data.error || 'Failed to create production job')
+        // Something on the deal has to be answered first (who closed it, the contract's price): take them there.
+        if (data.opportunity_id) router.push(`/opportunities/${data.opportunity_id}#contract-section`)
+        return
       }
 
       toast.success(`Production job ${data.job.job_number} created!`)

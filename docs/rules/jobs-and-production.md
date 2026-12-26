@@ -11,7 +11,7 @@ Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headin
 
 ## Project tools (2026-11-12) — feature `projectTools` (default OFF; home_builder profile ON)
 
-Budget vs actual, selections & allowances, job schedule stages, daily log. Migration `202611120080` (NOT applied; DB test `supabase/tests/run-project-tools.sh`). ARX unchanged until a company turns the switch on. Code: `lib/project-tools/*` (server), `lib/cost-codes.ts` + `lib/selections.ts` + `lib/job-schedule.ts` (pure), `components/project-tools/*`, customer page `/s/[token]`.
+Budget vs actual, selections & allowances, job schedule stages, daily log. Migration `202611120080` (applied 2026-11-12; DB test `supabase/tests/run-project-tools.sh`). ARX unchanged until a company turns the switch on. Code: `lib/project-tools/*` (server), `lib/cost-codes.ts` + `lib/selections.ts` + `lib/job-schedule.ts` (pure), `components/project-tools/*`, customer page `/s/[token]`.
 
 - **Budget:** a cost code is a nullable label on THE ledger (`job_cost_lines.cost_code`; null = its `cost_type`'s default code). Company list = `org_cost_codes` (empty = defaults Materials/Labor/Sub/Permit/Dump/Equipment/Other; turned off, never deleted). Budgets = `job_budget_lines` written ONLY by SQL `set_job_budget_line` (line + `job_budget_changes` history in one txn). Actuals come only from `loadJobCostLedger(..., { withCostCodes: true })`; never a second reader. The dealer-fee line is never in a budget comparison.
 

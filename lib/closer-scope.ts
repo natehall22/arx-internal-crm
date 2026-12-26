@@ -366,6 +366,22 @@ export async function ownerOfLinks(admin: SupabaseClient, who: OwnScope, links: 
   return out
 }
 
+/**
+ * THE one-line gate for a deal / project id from a URL or body: true = answer "not found". Only a closer (rep / sales_rep / closer, never an
+ * owner) can be refused; everyone else costs no query. A failed read hides it (fails closed). Asked by `dealHiddenFrom` and
+ * `projectHiddenFrom` (lib/category-scope.ts), so every route behind those two has it.
+ */
+export async function workHiddenFromOwnScope(admin: SupabaseClient, who: OwnScope, link: WorkLink): Promise<boolean> {
+  if (!who.scoped) return false
+  if (!who.userId) return true
+  try {
+    return (await ownerOfLinks(admin, who, [link])).get(linkKey(link)) !== 'own'
+  } catch (e) {
+    console.error('[closer-scope] record gate failed closed', e)
+    return true
+  }
+}
+
 /** Does anyone else have work (a live job or a deal) on this customer? Throws on a read error. */
 async function othersWorkOnCustomer(admin: SupabaseClient, who: OwnScope, customerId: string): Promise<boolean> {
   const f = (await factsForCustomers(admin, who.orgId, [customerId])).get(customerId)

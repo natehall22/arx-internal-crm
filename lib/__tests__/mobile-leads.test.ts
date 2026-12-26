@@ -9,6 +9,8 @@ jest.mock('@supabase/supabase-js', () => ({
   createClient: jest.fn(),
 }))
 
+jest.mock('@/lib/org-features-server', () => ({ orgFeatureOffResponse: async () => null })) // Door knocking on; off is in two-companies-same-street.test.ts
+
 jest.mock('next/server', () => ({
   NextResponse: {
     json: (body: unknown, init?: { status?: number }) => ({

@@ -8,9 +8,10 @@ const push = jest.fn()
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
 jest.mock('@/lib/google-maps-client', () => ({ loadGoogleMaps: () => new Promise(() => {}) }))
 let tapMap: (p: { lat: number; lng: number }) => void
+let mapOpts: { isDrawing: () => boolean; closeAt: () => unknown }
 jest.mock('@/components/area-measure/map-engine', () => {
   const actual = jest.requireActual('@/components/area-measure/map-engine')
-  return { ...actual, useMeasureMap: (o: { onTap: typeof tapMap }) => ((tapMap = o.onTap), actual.useMeasureMap(o)) }
+  return { ...actual, useMeasureMap: (o: { onTap: typeof tapMap } & typeof mapOpts) => ((tapMap = o.onTap), (mapOpts = o), actual.useMeasureMap(o)) }
 })
 const confirm = jest.fn(async (_opts: unknown) => false)
 jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: (o: unknown) => confirm(o) }))
@@ -76,6 +77,17 @@ it('Back in the middle of a run asks before dropping the points', () => {
   tap(at(0, 0))
   fireEvent.click(screen.getByRole('link', { name: 'Back' }))
   expect(confirm).toHaveBeenCalledTimes(1)
+})
+
+it('tells the map when a run is being drawn, and where it closes', () => {
+  fresh()
+  tap(at(0, 0))
+  tap(at(0, 40))
+  expect([mapOpts.isDrawing(), mapOpts.closeAt()]).toEqual([true, null])
+  tap(at(30, 40))
+  expect(mapOpts.closeAt()).toEqual(at(0, 0))
+  tap(at(0, 0))
+  expect([mapOpts.isDrawing(), mapOpts.closeAt()]).toEqual([false, null])
 })
 
 it('tapping the first point closes the loop and finishes the run', () => {

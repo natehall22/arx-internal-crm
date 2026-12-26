@@ -1,3 +1,4 @@
+import { appointmentHiddenFromCloser } from '@/lib/contact-scope'
 import { mapScheduledAppointmentWriteError } from '@/lib/scheduled-appointment-errors'
 import { sessionUserRefusal } from '@/lib/supabase/active-session'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
@@ -191,7 +192,7 @@ export async function POST(request: NextRequest) {
     // Service role: same as /api/inspections/status — RLS + missing public.users rows caused "Profile not found".
     const { data: profile, error: profileError } = await admin
       .from('users')
-      .select('org_id, full_name')
+      .select('id, org_id, full_name, role, is_super_admin')
       .eq('id', user.id)
       .maybeSingle()
     if (profileError) {
@@ -215,6 +216,9 @@ export async function POST(request: NextRequest) {
       .single()
 
     if (appointmentError || !originalAppointment) {
+      return NextResponse.json({ error: 'Original appointment not found' }, { status: 404 })
+    }
+    if (await appointmentHiddenFromCloser(admin, profile, originalAppointment)) {
       return NextResponse.json({ error: 'Original appointment not found' }, { status: 404 })
     }
 

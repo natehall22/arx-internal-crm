@@ -1,12 +1,12 @@
 import { loadOrgProfile, t } from '@/lib/org-profile'
 import { insertCustomerDealWithLead } from '@/lib/new-deal'
-import { categoryScopeOf, customerInScope } from '@/lib/category-scope'
+import { customerHiddenFrom } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { dealOwnPin, findDealPin, SALE_PIN_TIMEOUT_MS } from '@/lib/deal-own-pin'
-import { canEditCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
+import { canEditCustomerRecordsFromPermissionNames } from '@/lib/permissions'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { loadProperty } from '@/lib/properties-db'
 
@@ -19,7 +19,7 @@ export async function POST(
   try {
     const { profile } = await requireAuthApi()
     const supabase = createServiceClient()
-    if (!(await customerInScope(supabase, profile.org_id, categoryScopeOf(profile), params.id))) return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
+    if (await customerHiddenFrom(supabase, profile, params.id)) return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
     const customerPermissions = await resolveEffectivePermissionNames(supabase, profile.id, profile)
     if (!canEditCustomerRecordsFromPermissionNames(customerPermissions)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
@@ -41,28 +41,6 @@ export async function POST(
       return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
     }
 
-    if (isRepLikeCustomerRecordRole(profile.role)) {
-      const [{ data: ownedProjects }, { data: ownedOpportunities }] = await Promise.all([
-        supabase
-          .from('projects')
-          .select('id')
-          .eq('org_id', profile.org_id)
-          .eq('customer_id', customer.id)
-          .eq('owner_user_id', profile.id)
-          .limit(1),
-        supabase
-          .from('opportunities')
-          .select('id')
-          .eq('org_id', profile.org_id)
-          .eq('customer_id', customer.id)
-          .eq('owner_user_id', profile.id)
-          .limit(1),
-      ])
-
-      if ((ownedProjects || []).length === 0 && (ownedOpportunities || []).length === 0) {
-        return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-      }
-    }
 
     // Optional property picked in the Customer File (lib/properties.ts). It must be one of THIS customer's active
     // properties; the deal then uses its address. Without one, the address comes from the customer's latest deal as before

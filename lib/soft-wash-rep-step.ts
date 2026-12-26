@@ -11,7 +11,9 @@ export type RepStep = {
   sentTo: string
 }
 
-const slot = (token: string) => `softwash-inperson:${token}`
+/** Cleared at sign-out with the rest of what canvass leaves on a phone (lib/canvass-device.ts). */
+export const REP_STEP_PREFIX = 'softwash-inperson:'
+const slot = (token: string) => `${REP_STEP_PREFIX}${token}`
 
 export function saveRepStep(token: string, step: RepStep): void {
   try {

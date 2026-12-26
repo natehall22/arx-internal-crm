@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 
 /**
  * PATCH { category: slug | null } — set or clear a lead's work category (the lead page's one-tap picker). Same access as the
- * lead page's own edits: reps only their own leads, and anyone whose contact scope hides the lead gets "not found".
+ * lead page's own edits: anyone whose contact scope hides the lead (closers and field roles: not their own work) gets "not found".
  */
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
   let ctx
@@ -21,9 +21,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   }
   const { profile } = ctx
   const admin = createServiceClient()
-  let own = admin.from('leads').select('id').eq('id', params.id).eq('org_id', profile.org_id)
-  if (profile.role === 'rep') own = own.eq('owner_user_id', profile.id)
-  const { data: found } = await own.maybeSingle()
+  const { data: found } = await admin.from('leads').select('id').eq('id', params.id).eq('org_id', profile.org_id).maybeSingle()
   if (!found || !(await leadInScope(admin, profile.org_id, categoryScopeOf(profile), params.id)) || !(await mayReadLead(admin, profile, params.id))) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
   const body = (await request.json().catch(() => null)) as { category?: unknown } | null
   if (!body || !('category' in body)) return NextResponse.json({ error: 'category is required (use null to clear)' }, { status: 400 })

@@ -20,7 +20,6 @@ import FeedbackButton from './FeedbackButton'
 import AnnouncementBanner from './AnnouncementBanner'
 import { BackHome } from './BackLink'
 import Heartbeat from './Heartbeat'
-import { clearMotionMemory } from '@/lib/count-motion'
 
 export default function Nav() {
   const pathname = usePathname()
@@ -129,20 +128,10 @@ export default function Nav() {
   }, [pathname])
 
   const handleLogout = async () => {
-    // The dashboard's remembered numbers (count motion) belong to this person: forget them on this device.
-    clearMotionMemory()
-    // Crew day data on this phone (saved pages, sent taps) belongs to this person too (a shared truck phone).
-    await import('@/lib/crew-sign-out').then((m) => m.forgetCrewDataOnSignOut()).catch(() => undefined)
-    try {
-      // The session lives in an httpOnly cookie the browser client cannot clear: the server route expires it.
-      await fetch('/api/auth/logout', { method: 'POST' })
-      // Force redirect to login page
-      window.location.href = '/login'
-    } catch (error) {
-      console.error('Logout error:', error)
-      // Still redirect even if signOut fails
-      window.location.href = '/login'
-    }
+    // Warns about unsent doors and photos, forgets this person's data on the phone, ends the session (lib/sign-out.ts).
+    await import('@/lib/sign-out').then((m) => m.signOutOfThisPhone()).catch(() => {
+      window.location.href = '/api/auth/logout' // the page's code could not load (no signal, new version): the plain sign-out link
+    })
   }
 
   const hasFullNavAccess = effectiveFullAccess || isOrgSuperuserRoleSlug(userRole ?? '')

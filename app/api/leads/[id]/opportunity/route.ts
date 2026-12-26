@@ -2,6 +2,7 @@ import { insertOpportunityRow } from '@/lib/new-deal'
 import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { categoryScopeOf, leadInScope, limitCol } from '@/lib/category-scope'
+import { leadHiddenFromCloser } from '@/lib/contact-scope'
 import { customerIdForLead } from '@/lib/customer-file/ensure-customer'
 import { NextRequest, NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
@@ -84,17 +85,13 @@ export async function POST(
 
     const leadId = params.id
     if (!(await leadInScope(adminClient, profile.org_id, categoryScopeOf(profile), leadId))) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
-    let leadQuery = adminClient
+    if (await leadHiddenFromCloser(adminClient, profile, leadId)) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
+    const { data: lead, error: leadError } = await adminClient
       .from('leads')
       .select('*')
       .eq('id', leadId)
       .eq('org_id', profile.org_id)
-
-    if (profile.role === 'rep') {
-      leadQuery = leadQuery.eq('owner_user_id', profile.id)
-    }
-
-    const { data: lead, error: leadError } = await leadQuery.maybeSingle()
+      .maybeSingle()
 
     if (leadError) {
       console.error('Create opportunity from lead — lead query error:', leadError)

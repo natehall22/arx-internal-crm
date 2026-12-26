@@ -18,6 +18,8 @@ pgrun "$PGBIN/pg_ctl -D $WORK/data -o '-p $PGPORT_ -k $WORK -c fsync=off -c sync
 export PGHOST="$WORK" PGPORT="$PGPORT_" PGUSER=postgres PGDATABASE=postgres
 supabase/tests/money/build_db.sh || { echo "test-money: the database did not build (see the failing migrations above)" >&2; exit 1; }
 psql -X -q -c "alter role authenticator password null" >/dev/null
+# The helper migrations in both orders, on their own small databases in this same throwaway Postgres.
+supabase/tests/run-own-id-both-orders.sh || exit 1
 cat > "$WORK/pgrst.conf" <<CONF
 db-uri = "postgres://authenticator@127.0.0.1:$PGPORT_/postgres"
 db-schemas = "public"

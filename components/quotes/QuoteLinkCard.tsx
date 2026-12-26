@@ -3,7 +3,8 @@
 import { ChevronDown } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
-import { useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
+import { useOrgFeatures } from '@/hooks/useOrgFeatures'
+import { SaleCreditFields, saleCreditBody, useSaleCredit } from '@/components/quotes/SaleCreditFields'
 import AgreementFormLine from '@/components/signing/AgreementFormLine'
 import type { AgreementFormView } from '@/lib/signing/agreement-form'
 import { creditLaneWords } from '@/lib/sale-credit-words'
@@ -45,12 +46,10 @@ export default function QuoteLinkCard({ proposalId, onSent, onMarkSent, marking 
   const [value, setValue] = useState('')
   const [url, setUrl] = useState('')
   const laneWords = creditLaneWords(useOrgFeatures().canvassing)
-  const rw = useRoofingWord()
-  const [credit, setCredit] = useState<{ closerUserId: string; setterUserId: string; isSelfGenerated: boolean } | null>(null)
-  const [canChange, setCanChange] = useState(true)
+  const creditState = useSaleCredit(s?.opportunityId ?? null)
+  const { credit, users } = creditState
   /** Decided once, when the sale credit arrives: picking a closer must not fold the setter away. */
   const [termsOpen, setTermsOpen] = useState<boolean | null>(null)
-  const [users, setUsers] = useState<Array<{ id: string; full_name: string | null }>>([])
 
   const base = `/api/proposals/${proposalId}/quote-link`
   const apply = useCallback((d: Status) => {
@@ -60,23 +59,6 @@ export default function QuoteLinkCard({ proposalId, onSent, onMarkSent, marking 
     setValue(d.deposit.overridden ? String(d.deposit.mode === 'percent' ? d.deposit.percent : (d.deposit.fixedCents / 100).toFixed(2)) : '')
   }, [])
 
-  const oppId = s?.opportunityId ?? null
-  useEffect(() => {
-    if (!oppId) return
-    void Promise.all([
-      fetch(`/api/opportunities/${oppId}/sale-credit`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
-      fetch('/api/users').then((r) => (r.ok ? r.json() : { users: [] })),
-    ])
-      .then(([c, u]) => {
-        if (c) {
-          setCredit({ closerUserId: c.closerUserId || '', setterUserId: c.setterUserId || '', isSelfGenerated: c.isSelfGenerated === true })
-          setCanChange(c.canChange !== false)
-        }
-        setUsers(u?.users ?? [])
-      })
-      .catch(() => null)
-  }, [oppId])
-
   useEffect(() => {
     void fetch(base, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => d && apply(d)).catch(() => null)
   }, [base, apply])
@@ -84,7 +66,7 @@ export default function QuoteLinkCard({ proposalId, onSent, onMarkSent, marking 
   async function act(body: Record<string, unknown>, ok?: string) {
     if ((body.action === 'send' || body.action === 'link')) {
       if (!credit?.closerUserId) return toast.error(laneWords.pickCloserShort)
-      body = { ...body, saleCredit: { closerUserId: credit.closerUserId, setterUserId: credit.isSelfGenerated ? null : credit.setterUserId || null, isSelfGenerated: credit.isSelfGenerated } }
+      body = { ...body, saleCredit: saleCreditBody(credit) }
     }
     setBusy(true)
     const res = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
@@ -168,27 +150,7 @@ export default function QuoteLinkCard({ proposalId, onSent, onMarkSent, marking 
               ) : null}
               <Button className="min-h-tap self-start" variant="secondary" loading={busy} onClick={saveDeposit}>Save deposit</Button>
             </fieldset>
-            {credit ? (
-              <fieldset className="flex flex-col gap-2">
-                <legend className="font-semibold">Sale credit (what commission is paid on)</legend>
-                <select value={credit.closerUserId} disabled={!canChange} onChange={(e) => setCredit({ ...credit, closerUserId: e.target.value })} aria-label={laneWords.closer} className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink disabled:bg-gray-200">
-                  <option value="">{laneWords.pickCloser}</option>
-                  {users.map((u) => <option key={u.id} value={u.id}>{u.full_name || 'Unnamed'}</option>)}
-                </select>
-                {laneWords.showSetter && (
-                  <>
-                <select value={credit.isSelfGenerated ? '' : credit.setterUserId} disabled={!canChange || credit.isSelfGenerated} onChange={(e) => setCredit({ ...credit, setterUserId: e.target.value })} aria-label={rw('Setter', 'Field rep')} className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink disabled:bg-gray-200">
-                  <option value="">{rw('No setter', 'No field rep')}</option>
-                  {users.map((u) => <option key={u.id} value={u.id}>{u.full_name || 'Unnamed'}</option>)}
-                </select>
-                <label className="flex min-h-tap items-center gap-3">
-                  <input type="checkbox" className="h-5 w-5" checked={credit.isSelfGenerated} disabled={!canChange} onChange={(e) => setCredit({ ...credit, isSelfGenerated: e.target.checked })} />
-                  <span>{rw('The closer found this customer themselves', 'The salesperson found this customer themselves')}</span>
-                </label>
-                  </>
-                )}
-              </fieldset>
-            ) : null}
+            <SaleCreditFields state={creditState} />
               </div>
             </details>
             <label className="flex flex-col gap-1">

@@ -5,6 +5,9 @@ jest.mock('@/lib/auth', () => ({
   requireAuthApi: jest.fn(),
 }))
 
+// The one-step database function is not there yet: the route's own steps run. The function: push-token-claim.test.ts.
+jest.mock('@/lib/push-token-claim', () => ({ claimPhoneToken: async () => false }))
+
 jest.mock('@supabase/supabase-js', () => ({
   createClient: jest.fn(),
 }))
@@ -73,7 +76,10 @@ describe('POST/DELETE /api/mobile/push-token', () => {
     } as never)
 
     const upsert = jest.fn().mockResolvedValue({ error: null })
-    const from = jest.fn().mockReturnValue({ upsert })
+    const release: Record<string, jest.Mock> = {}
+    for (const k of ['delete', 'eq', 'neq']) release[k] = jest.fn(() => release)
+    release.lt = jest.fn().mockResolvedValue({ error: null })
+    const from = jest.fn().mockReturnValue({ upsert, ...release })
     mockCreateClient.mockReturnValue({ from } as never)
 
     const token = 'b'.repeat(64)

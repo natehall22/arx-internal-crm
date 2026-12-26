@@ -17,9 +17,8 @@ import { approvalOneTimeCents, approvalHasPackage, approvalRecurringEstimateCent
 import { plansForQuoteLines } from '@/lib/quotes/recurring-plans'
 import { sendQuoteLinkEmail } from '@/lib/quotes/send'
 import { depositCents, effectiveDeposit, isDepositMode } from '@/lib/quotes/settings'
-import { diffSaleCredit, loadDealSaleCredit, saveDealSaleCredit, SALE_CREDIT_EDIT_ROLES, type SaleCreditChange } from '@/lib/deal-sale-credit'
+import { confirmSaleCredit } from '@/lib/confirm-sale-credit'
 import { loadAgreementForms } from '@/lib/signing/agreement-form-db'
-import { isSuperAdmin } from '@/lib/super-admin'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -159,20 +158,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
     // Sale credit (closer / setter / self-generated) is confirmed by the sender BEFORE the quote goes out, exactly like the
     // contract screen, and saved with the deal through the one writer. Without it the signing pipeline would fall back to
     // whoever created the contract as the closer. Anyone may confirm the stored credit; only owners / admins may change it.
-    const credit = body.saleCredit && typeof body.saleCredit === 'object' ? (body.saleCredit as Record<string, unknown>) : null
-    if (!credit) return NextResponse.json({ error: 'Confirm who gets credit for this sale first.' }, { status: 400 })
-    const next: SaleCreditChange = {}
-    if ('closerUserId' in credit) next.closerUserId = typeof credit.closerUserId === 'string' && credit.closerUserId ? credit.closerUserId : null
-    if ('setterUserId' in credit) next.setterUserId = typeof credit.setterUserId === 'string' && credit.setterUserId ? credit.setterUserId : null
-    if (typeof credit.isSelfGenerated === 'boolean') next.isSelfGenerated = credit.isSelfGenerated
-    if (!next.closerUserId) return NextResponse.json({ error: 'Pick who closed this sale.' }, { status: 400 })
-    if (!SALE_CREDIT_EDIT_ROLES.has(String(profile.role || '').toLowerCase()) && !isSuperAdmin(profile)) {
-      const stored = await loadDealSaleCredit(admin, orgId, ctx.proposal.opportunity_id as string)
-      const changes = stored ? diffSaleCredit(stored.credit, next) : next
-      if (Object.keys(changes).length > 0) return NextResponse.json({ error: 'Only an owner or admin can change who gets credit for this sale.' }, { status: 403 })
-    }
-    const savedCredit = await saveDealSaleCredit(admin, { orgId, opportunityId: ctx.proposal.opportunity_id as string, actor: profile, next, reason: typeof credit.reason === 'string' ? credit.reason : null })
-    if (!savedCredit.ok) return NextResponse.json({ error: savedCredit.error }, { status: savedCredit.status })
+    const credit = await confirmSaleCredit(admin, { orgId, opportunityId: ctx.proposal.opportunity_id as string, actor: profile, input: body.saleCredit })
+    if (!credit.ok) return NextResponse.json({ error: credit.error }, { status: credit.status })
     const link = await createQuoteLink(admin, orgId, params.id, profile.id, ctx.settings.linkDays)
     let emailed: { ok: boolean; error?: string } | null = null
     if (body.action === 'send') {

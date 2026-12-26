@@ -42,13 +42,6 @@ function getSessionFromRequest(req: NextRequest) {
   return null
 }
 
-function canViewOpportunity(profile: { role: string; id: string }, opportunity: { owner_user_id: string | null }) {
-  if (profile.role === 'rep') {
-    return opportunity.owner_user_id === profile.id
-  }
-  return true
-}
-
 export async function GET(request: NextRequest) {
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
@@ -103,10 +96,6 @@ export async function GET(request: NextRequest) {
 
     if (await dealHiddenFrom(admin, profile, opportunityId)) {
       return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })
-    }
-
-    if (!canViewOpportunity(profile, opportunity)) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
     let closerName: string | null = null

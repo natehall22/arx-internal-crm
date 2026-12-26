@@ -7,7 +7,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { agreementTitle, APPROVED_QUOTE_NAME, DEFAULT_AGREEMENT_NAME } from '@/lib/contracts/terms'
+import { agreementTitle, APPROVED_QUOTE_NAME, DEFAULT_AGREEMENT_NAME, isUploadedContract, UPLOADED_CONTRACT_NAME } from '@/lib/contracts/terms'
 import { loadOrgProfileStrict, t } from '@/lib/org-profile'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { SIGNING_TABLES } from '@/lib/signing-tokens'
@@ -46,6 +46,7 @@ export function envelopeTitle(env: Pick<EnvelopeRow, 'documents'> | null | undef
 async function installNameFor(admin: SupabaseClient, kind: SigningKind, row: DocRow): Promise<string> {
   if (kind !== 'contract' || (row.agreement_type || 'installation') !== 'installation') return DEFAULT_AGREEMENT_NAME
   if (row.quote_approval_id) return APPROVED_QUOTE_NAME
+  if (isUploadedContract(row)) return UPLOADED_CONTRACT_NAME
   if (row.customer_signed_at) return DEFAULT_AGREEMENT_NAME
   const { profile, ok } = await loadOrgProfileStrict(admin, row.org_id ? String(row.org_id) : null)
   if (!ok) throw new Error('signing envelope: the company agreement name could not be read')

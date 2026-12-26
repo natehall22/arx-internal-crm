@@ -52,10 +52,9 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       if (missing.length > 0) return NextResponse.json({ error: `Save ${missing.join(', ')} before scheduling.` }, { status: 400 })
     }
 
-    // A rep may only reach leads they own (the lead route enforces it), so a rep's own lead is theirs.
     // Never a deactivated user as the lead's owner.
     let ownerId = profile.id
-    if (profile.role !== 'rep' && deal.setter_user_id) {
+    if (deal.setter_user_id) {
       const { data: setter } = await admin.from('users').select('id, active').eq('id', deal.setter_user_id).eq('org_id', profile.org_id).maybeSingle()
       if (setter && setter.active !== false) ownerId = setter.id as string
     }

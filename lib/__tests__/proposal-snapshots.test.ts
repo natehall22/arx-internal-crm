@@ -100,10 +100,9 @@ describe('access (same rule as reading the proposal)', () => {
     expect(await resolveSnapshotAccess(d.client as never, prof({ role: 'setter' }), 'u9', P1)).toEqual({ ok: false, status: 403 })
   })
   it("a closer is 404 on a deal that is not theirs, ok on their own", async () => {
-    const other = db(seed(), { my_opportunity_ids: () => [] })
-    expect(await resolveSnapshotAccess(other.client as never, prof({ role: 'rep' }), 'u9', P1)).toEqual({ ok: false, status: 404 })
-    const own = db(seed(), { my_opportunity_ids: () => ['opp-1'] })
-    expect(await resolveSnapshotAccess(own.client as never, prof({ role: 'rep' }), 'u9', P1)).toEqual({ ok: true })
+    const on = (owner: string) => db({ ...seed(), opportunities: [{ id: 'opp-1', org_id: 'org-1', owner_user_id: owner }], scheduled_appointments: [], leads: [] } as never)
+    expect(await resolveSnapshotAccess(on('else').client as never, prof({ role: 'rep' }), 'u9', P1)).toEqual({ ok: false, status: 404 })
+    expect(await resolveSnapshotAccess(on('u9').client as never, prof({ role: 'rep' }), 'u9', P1)).toEqual({ ok: true })
   })
 })
 

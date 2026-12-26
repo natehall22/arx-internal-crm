@@ -265,7 +265,7 @@ describe('MEDIUM 4 — every id-keyed record route: limited gets 404, in scope a
     ['app/api/leads/[id]/route.ts', /leadInScope|categoryAllowed/],
     ['app/api/opportunities/[id]/route.ts', /dealHiddenFrom/],
     ['app/api/proposals/[id]/route.ts', /proposalHiddenFrom/],
-    ['app/api/customers/[id]/route.ts', /customerInScope/],
+    ['app/api/customers/[id]/route.ts', /customerHiddenFrom/],
     ['app/api/appointments/[id]/route.ts', /filterByLeadScope/],
     ['app/api/invoice-batches/route.ts', /!seesEveryRecord\(recordScopeOf\(profile\)\)/],
     ['app/api/invoice-batches/[batchId]/route.ts', /!seesEveryRecord\(recordScopeOf\(profile\)\)/],

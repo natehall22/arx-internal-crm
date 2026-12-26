@@ -1,77 +1,25 @@
+import { dealHiddenFrom } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { User } from '@/lib/types/database'
 import { getOrgBrand, getUserPhone, type OrgBrand } from '@/lib/org-brand'
 import { normalizeReportDoc, REPORT_BUCKET, ReportDoc, ReportPhotoMeta, seedReportDoc } from './types'
 
-const REP_LIKE_ROLES = ['rep', 'sales_rep', 'closer'] as const
+type ReportProfile = Pick<User, 'id' | 'role' | 'org_id'> & { is_super_admin?: boolean | null; category_limit?: unknown }
 
-type OpportunityAccessFields = {
-  owner_user_id: string | null
-  setter_user_id: string | null
-  leads?: { closer_user_id?: string | null } | { closer_user_id?: string | null }[] | null
-}
-
-function closerUserIdFromLead(leads: OpportunityAccessFields['leads']): string | null {
-  if (!leads) return null
-  const leadRow = Array.isArray(leads) ? leads[0] : leads
-  return leadRow?.closer_user_id ?? null
-}
-
-/** Field reps/closers may only touch reports for opportunities they're assigned to. */
-export function repCanAccessOpportunity(
-  profile: Pick<User, 'id' | 'role'>,
-  opp: Pick<OpportunityAccessFields, 'owner_user_id' | 'setter_user_id'> & {
-    closerUserIdFromLead?: string | null
-  }
-): boolean {
-  if (!REP_LIKE_ROLES.includes(profile.role as (typeof REP_LIKE_ROLES)[number])) {
-    return true
-  }
-  const isOwner = opp.owner_user_id === profile.id
-  const isSetter = opp.setter_user_id === profile.id
-  const isLeadCloser = opp.closerUserIdFromLead === profile.id
-  return isOwner || isSetter || isLeadCloser
-}
-
-export async function assertRepCanAccessOpportunity(
-  admin: SupabaseClient,
-  profile: Pick<User, 'id' | 'role' | 'org_id'>,
-  opportunityId: string
-): Promise<{ ok: true } | { ok: false; status: 403 | 404 }> {
-  const { data: opp } = await admin
-    .from('opportunities')
-    .select('id, owner_user_id, setter_user_id, leads(closer_user_id)')
-    .eq('id', opportunityId)
-    .eq('org_id', profile.org_id)
-    .maybeSingle()
-  if (!opp) return { ok: false, status: 404 }
-  if (
-    !repCanAccessOpportunity(profile, {
-      ...opp,
-      closerUserIdFromLead: closerUserIdFromLead(opp.leads),
-    })
-  ) {
-    return { ok: false, status: 403 }
-  }
-  return { ok: true }
-}
-
+/** Who may touch a report: whoever may open its deal (the shared gate: closers their own, work categories). */
 export async function assertRepCanAccessReport(
   admin: SupabaseClient,
-  profile: Pick<User, 'id' | 'role' | 'org_id'>,
+  profile: ReportProfile,
   report: Pick<ReportRow, 'opportunity_id'>
-): Promise<{ ok: true } | { ok: false; status: 403 | 404 }> {
-  return assertRepCanAccessOpportunity(admin, profile, report.opportunity_id)
+): Promise<{ ok: true } | { ok: false; status: 404 }> {
+  return (await dealHiddenFrom(admin, profile, report.opportunity_id)) ? { ok: false, status: 404 } : { ok: true }
 }
 
 export function opportunityAccessResponse(
-  result: { ok: false; status: 403 | 404 }
+  result: { ok: false; status: 404 }
 ): NextResponse {
-  return NextResponse.json(
-    { error: result.status === 403 ? 'Forbidden' : 'Not found' },
-    { status: result.status }
-  )
+  return NextResponse.json({ error: 'Not found' }, { status: result.status })
 }
 
 /** requireAuthApi() throws — map its errors to 401 instead of a generic 500. */
@@ -169,7 +117,7 @@ export async function attachSignedUrls(
  */
 export async function getOrCreateReport(
   admin: SupabaseClient,
-  params: { opportunityId: string; profile: Pick<User, 'id' | 'role' | 'org_id'> }
+  params: { opportunityId: string; profile: ReportProfile }
 ): Promise<{ report: ReportRow; created: boolean } | { error: string; status: number }> {
   const { opportunityId, profile } = params
   const orgId = profile.org_id
@@ -177,20 +125,12 @@ export async function getOrCreateReport(
 
   const { data: opp } = await admin
     .from('opportunities')
-    .select('id, org_id, address_text, customer_id, lead_id, owner_user_id, setter_user_id, leads(closer_user_id)')
+    .select('id, org_id, address_text, customer_id, lead_id')
     .eq('id', opportunityId)
     .eq('org_id', orgId)
     .maybeSingle()
   if (!opp) return { error: 'Opportunity not found', status: 404 }
-  if (
-    !repCanAccessOpportunity(profile, {
-      owner_user_id: opp.owner_user_id,
-      setter_user_id: opp.setter_user_id,
-      closerUserIdFromLead: closerUserIdFromLead(opp.leads),
-    })
-  ) {
-    return { error: 'Forbidden', status: 403 }
-  }
+  if (await dealHiddenFrom(admin, profile, opportunityId)) return { error: 'Opportunity not found', status: 404 }
 
   const { data: existing } = await admin
     .from('inspection_reports')

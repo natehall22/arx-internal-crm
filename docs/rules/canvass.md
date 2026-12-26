@@ -31,6 +31,10 @@ Roof-age and storm/hail layers are their own features, `canvassRoofAge`, `canvas
 
 - **Gates:** `/api/canvass/roof-age` → `canvassRoofAge`, `/api/canvass/weather` → `canvassWeather` (403), mobile capabilities `weather_overlay`, and the canvass page: env flag (`NEXT_PUBLIC_CANVASS_ROOF_AGE`, `NEXT_PUBLIC_CANVASS_WEATHER_OVERLAY`, global kill switches) AND the company switch. `CanvassMap` clears and aborts a layer when its prop goes false.
 
+- **Solar answers and permit records (2026-12-26):** a rep's yes / no belongs to their company (`solar_candidate_answers`, migration `202612260100`, NOT applied; until then it goes on the shared candidate row). The gathered permit records (`solar_installs`) and homeowner names answer only for the original company (`orgs.original_brand`) until the owner decides otherwise. Storm tables are read on the server only (migration `202612260120`, NOT applied), so the Storm layer switch is the only way in.
+
+- **Phone alert hand-over in one step (2026-12-26):** `claim_phone_token` (migration `202612260130`, NOT applied) through `lib/push-token-claim.ts`; the push-token route keeps its own two steps until the function is there.
+
 - **Solar:** `/api/canvass/solar` + `/verify` → `canvassSolar`; web toggle needs `NEXT_PUBLIC_CANVASS_SOLAR` AND the switch. **Native app:** `/api/mobile/capabilities` returns `roof_age_layer` and `solar_layer` (env AND switch); the iOS Layers sheet hides Roof age unless `roof_age_layer`. The iOS app has no solar-panel layer (its "Solar Home pins" toggle is a pin type, not this layer). Older builds ignore the new keys.
 
 - **Not touched:** the weather-refresh / swath crons are global (not per company). No migration.
@@ -46,6 +50,11 @@ Sisu 444 bonus retired 2026-12-02; tables left.
 - **Pin follow-ups (2026-12-21):** "Follow up" on a saved pin makes a timed task for the rep on their own calendar; rules in `customers-and-threads.md` → "Pin follow-ups". One-pin visibility check: `lib/canvass-pin-access.ts` (KR-115). `/canvass?lead=<id>` opens that pin's sheet.
 
 - Offline-first: Zustand + IndexedDB queue syncs when connectivity returns
+
+- **Whose door is it (2026-12-26, two companies on one browser):** every door waiting on a phone carries the person and company it was knocked under (`queued_by`); rules in `lib/canvass-door-owner.ts`, used by the queue (`canvass/lib/offlineStore.ts`) and by `POST /api/canvass/lead` (409 `DOOR_OWNER_MISMATCH` when the tag is not the session; no tag = the iPhone app, accepted). Only the signed-in person's own doors are shown, sent or cleared, and only after the server has said who that is in this page load. Someone else's stay and are counted ("belong to another login"). Doors saved before the tag: the pin's `owner_user_id` is the tag; with none, the person is ASKED, never guessed, and a second step names the login and the company before anything is sent. Job photos carry `owner` the same way; report photos do not (they record no person and the report belongs to one company). Never remove unsent doors at sign-out or on a change of person.
+- **A phone changes hands:** every sign-out button calls `signOutOfThisPhone` (`lib/sign-out.ts`: warns about unsent doors and photos, then forgets the person's data); a new person without a sign-out is caught on the next page load (`forgetCanvassIfPersonChanged`, `lib/canvass-device.ts`). New canvass data kept on a phone goes into `forgetCanvassOnThisPhone`, or carries its person.
+- **Push tokens:** `POST /api/mobile/push-token` takes the same phone off everyone who registered it earlier, in any company.
+- **Door knocking off:** the canvass routes answer 403. `data` still answers with people and teams but no pins or areas, and `availability` / `team-availability` stay open, because office booking screens use them; so does booking on an existing lead through `POST /api/canvass/lead`. A company that can't be read right now answers 503 there, so the phone keeps the door.
 
 - Rep geo-tagging: captures rep's physical GPS at knock time (`rep_lat/lng/accuracy/captured_at`) — separate from pin lat/lng (property address)
 

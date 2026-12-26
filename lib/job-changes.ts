@@ -79,7 +79,7 @@ export function splitStatusChange(changes: FieldChange[]): { status: FieldChange
   return { status: changes.filter((c) => c.field === 'status'), rest: changes.filter((c) => c.field !== 'status') }
 }
 
-/** THE writer. Skips an empty list; logs and carries on if the write fails (table not there yet, network, anything). */
+/** THE writer (true = recorded, or nothing to record). Skips an empty list; logs and carries on if the write fails (table not there yet, network, anything). */
 export async function recordJobChanges(
   admin: SupabaseClient,
   orgId: string,
@@ -88,18 +88,20 @@ export async function recordJobChanges(
   source: JobChangeSource,
   changes: FieldChange[],
   note?: string | null
-): Promise<void> {
+): Promise<boolean> {
   // A change whose old and new read the same on screen ("(empty) → (empty)", 8 → "8") is not a change.
   // Compared in FULL (never the shortened text): only null / '' / undefined count as equal.
   changes = changes.filter((c) => !sameValue(c.old === '' ? null : c.old, c.new === '' ? null : c.new))
-  if (!changes.length && !note) return
+  if (!changes.length && !note) return true
   try {
     const { error } = await orgDb(admin, orgId)
       .from('production_job_changes')
       .insert({ job_id: jobId, changed_by: userId, source, changes, note: note ? note.slice(0, 500) : null })
     if (error) console.error('[job-changes] not recorded', jobId, source, error.message)
+    return !error
   } catch (e) {
     console.error('[job-changes] not recorded', jobId, source, e instanceof Error ? e.message : e)
+    return false
   }
 }
 

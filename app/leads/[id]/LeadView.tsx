@@ -105,15 +105,11 @@ export default async function LeadView({
   const { profile } = await requireAuth()
   const supabase = createServiceClient()
 
-  let leadQuery = supabase
+  const leadQuery = supabase
     .from('leads')
     .select('*, users:users!leads_owner_user_id_fkey(full_name)')
     .eq('id', params.id)
     .eq('org_id', profile.org_id)
-
-  if (profile.role === 'rep') {
-    leadQuery = leadQuery.eq('owner_user_id', profile.id)
-  }
 
   const { data: lead } = await leadQuery.single()
 
@@ -121,7 +117,7 @@ export default async function LeadView({
     notFound()
   }
 
-  // Setters / canvassers open only their own leads (lib/contact-scope.ts; same rule as the database).
+  // Setters / canvassers / closers open only their own leads (lib/contact-scope.ts; same rule as the database).
   if (!(await mayReadLead(supabase, profile, params.id))) {
     notFound()
   }
@@ -239,14 +235,11 @@ export default async function LeadView({
     const supabase = createServiceClient()
     
     // Verify user has access to this lead
-    let leadQuery = supabase
+    const leadQuery = supabase
       .from('leads')
       .select('id')
       .eq('id', params.id)
       .eq('org_id', profile.org_id)
-    if (profile.role === 'rep') {
-      leadQuery = leadQuery.eq('owner_user_id', profile.id)
-    }
     const { data: accessCheck } = await leadQuery.single()
     if (!accessCheck || !(await mayReadLead(supabase, profile, params.id))) return
 
@@ -295,14 +288,11 @@ export default async function LeadView({
       : ''
     const canvassNotes = String(formData.get('canvass_notes') ?? '')
 
-    let leadQuery = supabase
+    const leadQuery = supabase
       .from('leads')
       .select('*')
       .eq('id', params.id)
       .eq('org_id', profile.org_id)
-    if (profile.role === 'rep') {
-      leadQuery = leadQuery.eq('owner_user_id', profile.id)
-    }
     const { data: freshLead } = await leadQuery.single()
 
     if (!freshLead || !(await mayReadLead(supabase, profile, params.id))) return

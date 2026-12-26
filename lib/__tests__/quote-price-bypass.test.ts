@@ -90,8 +90,9 @@ describe('H5 / H4 are wired where the money moves', () => {
   const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), 'utf8')
   it('the agreement route checks the amount against the quote for people who may not price freely', () => {
     const src = read('app/api/contracts/create/route.ts')
-    expect(src).toContain('contractPriceMismatch(')
-    expect(src.indexOf('contractPriceMismatch(')).toBeLessThan(src.indexOf('Sale credit (closer'))
+    expect(read('lib/quotes/agreement-price.ts')).toContain('contractPriceMismatch(')
+    expect(src).toContain('agreementAmountRefusal(')
+    expect(src.indexOf('agreementAmountRefusal(')).toBeLessThan(src.indexOf('Sale credit (closer'))
   })
   it('the customer approval runs the same gate', () => {
     expect(read('lib/quotes/approve.ts')).toContain('quotePriceBlock(')

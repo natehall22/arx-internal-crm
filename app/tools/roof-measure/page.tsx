@@ -41,6 +41,7 @@ import {
 } from '@/lib/roof-edge-slope-correction'
 import { coveredAutoLf, mergeDrawnAndAutoLf } from '@/lib/roof-drawn-line-supersede'
 import { AddDormerButton, DormerDraftBanner } from '@/components/roof-measure/DormerControls'
+import { MeasureNotes } from '@/components/roof-measure/SecondLook'
 import { LidarLoadBanner, LidarVersionOwnerCard, lidarLoadInfoFrom, pendingLowSlopeSqft, replaceWithOldLoad, type LidarLoadInfo } from '@/components/roof-measure/LidarVersionControls'
 import { DORMER_KIND_LABELS, DORMER_MIN_COVERAGE, dormerCoverage, dormerGroups, dropDormerBoundaryEdges, reconcileDormers, type DormerKind } from '@/lib/roof-dormer'
 import { dsmPitchDisagreesWithSolar, DSM_PITCH_DISAGREE_THRESHOLD_DEG } from '@/lib/solar-dsm'
@@ -3859,7 +3860,7 @@ export default function RoofMeasurePage() {
                 onChange={(e) => setAddress(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && searchAddress()}
                 placeholder="Start typing an address..."
-                className="flex-1 px-3 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white placeholder-gray-400 text-sm"
+                className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-gray-400 bg-white px-3 py-2 text-base text-ink placeholder-gray-600"
                 autoComplete="off"
               />
               <button
@@ -4289,7 +4290,7 @@ export default function RoofMeasurePage() {
                       <select
                         value={PITCH_OPTIONS.some((option) => option.value === facet.pitch) ? facet.pitch : ''}
                         onChange={(e) => updateFacetPitch(facet.id, e.target.value)}
-                        className="mt-1 w-full bg-gray-700 border border-gray-500 rounded px-2 py-1.5 text-xs text-white"
+                        className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-400 bg-white px-2 py-2 text-base font-semibold text-ink"
                       >
                         <option value="" disabled>
                           {facet.suggested_pitch
@@ -4357,7 +4358,7 @@ export default function RoofMeasurePage() {
                       <select
                         value={facet.section_type || 'main_roof'}
                         onChange={(e) => updateFacetSectionType(facet.id, e.target.value as SectionType)}
-                        className="mt-1 w-full bg-gray-700 border border-gray-500 rounded px-2 py-1.5 text-xs text-white"
+                        className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-400 bg-white px-2 py-2 text-base font-semibold text-ink"
                       >
                         {SECTION_TYPE_OPTIONS.map((option) => (
                           <option key={option.value} value={option.value}>
@@ -4439,20 +4440,6 @@ export default function RoofMeasurePage() {
               </div>
             )}
 
-            {facets.length >= 9 && (
-              <div className="mt-4 p-3 bg-amber-900/20 rounded border border-amber-700/30">
-                {linearFeatures.filter((feature) => feature.type === 'ridge').length === 0 && (
-                  <p className="text-xs text-amber-300">
-                    Complex roof detected: ridge lines are estimated. Add ridge lines for better production accuracy.
-                  </p>
-                )}
-                {linearFeatures.filter((feature) => feature.type === 'valley').length === 0 && (
-                  <p className="text-xs text-amber-300 mt-1">
-                    Valley lines are estimated too. Add valley lines when available.
-                  </p>
-                )}
-              </div>
-            )}
           </div>
 
           {/* Totals */}
@@ -4699,14 +4686,9 @@ export default function RoofMeasurePage() {
               </div>
               
               {/* Validation notes */}
-              {measurements.validation_notes && measurements.validation_notes.length > 0 && (
-                <div className="mt-3 p-2 bg-yellow-900/20 rounded border border-yellow-700/30">
-                  <p className="text-xs text-yellow-400 font-medium mb-1">Notes:</p>
-                  {measurements.validation_notes.map((note, i) => (
-                    <p key={i} className="text-xs text-yellow-300/70">• {note}</p>
-                  ))}
-                </div>
-              )}
+              <div className="mt-3">
+                <MeasureNotes notes={measurements.validation_notes} shownAbove={lidarAdditionNote} />
+              </div>
               
               <button
                 onClick={() => setShowSaveModal(true)}
@@ -4894,7 +4876,7 @@ export default function RoofMeasurePage() {
                   PITCH_OPTIONS.some((option) => option.value === selectedFacetData.pitch) ? selectedFacetData.pitch : ''
                 }
                 onChange={(e) => updateFacetPitch(selectedFacetData.id, e.target.value)}
-                className="mt-1 w-full bg-gray-800 border border-gray-500 rounded-lg px-2 py-2 text-sm text-white"
+                className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-400 bg-white px-2 py-2 text-base font-semibold text-ink"
               >
                 <option value="" disabled>
                   {selectedFacetData.suggested_pitch
@@ -5135,7 +5117,7 @@ export default function RoofMeasurePage() {
                   <input
                     value={estimateConfig.roofType}
                     onChange={(e) => setEstimateConfig((prev) => ({ ...prev, roofType: e.target.value }))}
-                    className="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white text-sm"
+                    className="min-h-[44px] w-full rounded-lg border border-gray-400 bg-white px-3 py-2 text-base text-ink"
                   />
                 </div>
                 <div>
@@ -5146,7 +5128,7 @@ export default function RoofMeasurePage() {
                     onChange={(e) =>
                       setEstimateConfig((prev) => ({ ...prev, wasteFactor: Number(e.target.value) || 0 }))
                     }
-                    className="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white text-sm"
+                    className="min-h-[44px] w-full rounded-lg border border-gray-400 bg-white px-3 py-2 text-base text-ink"
                   />
                 </div>
                 <div>
@@ -5155,7 +5137,7 @@ export default function RoofMeasurePage() {
                     type="number"
                     value={estimateConfig.layers}
                     onChange={(e) => setEstimateConfig((prev) => ({ ...prev, layers: Number(e.target.value) || 1 }))}
-                    className="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white text-sm"
+                    className="min-h-[44px] w-full rounded-lg border border-gray-400 bg-white px-3 py-2 text-base text-ink"
                   />
                 </div>
                 <div>
@@ -5168,7 +5150,7 @@ export default function RoofMeasurePage() {
                         replaceDecking: e.target.value as EstimateConfig['replaceDecking'],
                       }))
                     }
-                    className="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white text-sm"
+                    className="min-h-[44px] w-full rounded-lg border border-gray-400 bg-white px-3 py-2 text-base text-ink"
                   >
                     <option value="always">always</option>
                     <option value="if_needed">if_needed</option>
@@ -5183,7 +5165,7 @@ export default function RoofMeasurePage() {
                   <input
                     value={estimateConfig.manufacturer}
                     onChange={(e) => setEstimateConfig((prev) => ({ ...prev, manufacturer: e.target.value }))}
-                    className="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white text-sm"
+                    className="min-h-[44px] w-full rounded-lg border border-gray-400 bg-white px-3 py-2 text-base text-ink"
                     placeholder="Owens Corning"
                   />
                 </div>
@@ -5192,7 +5174,7 @@ export default function RoofMeasurePage() {
                   <input
                     value={estimateConfig.productLine}
                     onChange={(e) => setEstimateConfig((prev) => ({ ...prev, productLine: e.target.value }))}
-                    className="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white text-sm"
+                    className="min-h-[44px] w-full rounded-lg border border-gray-400 bg-white px-3 py-2 text-base text-ink"
                     placeholder="Duration"
                   />
                 </div>
@@ -5203,7 +5185,7 @@ export default function RoofMeasurePage() {
                 <input
                   value={estimateConfig.preferredColor || ''}
                   onChange={(e) => setEstimateConfig((prev) => ({ ...prev, preferredColor: e.target.value }))}
-                  className="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white text-sm"
+                  className="min-h-[44px] w-full rounded-lg border border-gray-400 bg-white px-3 py-2 text-base text-ink"
                   placeholder="Estate Gray"
                 />
               </div>
@@ -5380,17 +5362,10 @@ export default function RoofMeasurePage() {
                 </div>
               </div>
               
-              {/* Validation Notes */}
-              {measurements.validation_notes && measurements.validation_notes.length > 0 && (
-                <div className="mb-6 p-4 bg-yellow-50 rounded-lg border border-yellow-200">
-                  <h4 className="text-xs font-medium text-yellow-800 uppercase mb-2">Verification Notes</h4>
-                  <ul className="text-sm text-yellow-700 space-y-1">
-                    {measurements.validation_notes.map((note, i) => (
-                      <li key={i}>• {note}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+              {/* Validation notes */}
+              <div className="mb-6">
+                <MeasureNotes notes={measurements.validation_notes} />
+              </div>
 
               {measurements.solar_overlap_detected && (
                 <div className="mb-6 p-4 bg-amber-50 rounded-lg border border-amber-300">
