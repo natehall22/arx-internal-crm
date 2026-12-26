@@ -26,6 +26,7 @@ import { loadVisits } from '@/lib/service-plans-db'
 import { jobCollections } from '@/lib/job-collection-db'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
 import { WAITING_QUOTE_STATUSES } from '@/lib/proposal-tiles'
+import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { unpaidTotals } from '@/lib/billing-tiles'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
@@ -806,6 +807,56 @@ export function loadFailedQueue(id: string, title: string): Queue {
 
 export function unpaidInvoicesFailedQueue(): Queue {
   return { id: 'unpaid-invoices', title: 'Unpaid invoices', count: 0, empty: 'Unpaid invoices couldn’t load today.', items: [] }
+}
+
+/**
+ * Signed contracts uploaded on a deal that are not a sale yet: the price or the credit waits for the office (lib/contracts/uploaded-contract.ts).
+ * Off the list by itself: recorded or signed another way, voided, the deal lost, or a job made (a cancelled one too: that is undone first).
+ */
+export async function loadContractsToFinishQueue(admin: SupabaseClient, orgId: string, cap = cut()): Promise<Queue> {
+  const db = orgDb(admin, orgId)
+  // `project_id` is set on a deal's contract files the moment the sale exists, so this stays a short read.
+  const files = (ok(await db.from('files').select('opportunity_id, storage_path, file_name, created_at').eq('tag', 'contract').is('project_id', null).not('opportunity_id', 'is', null).order('created_at', { ascending: false }).limit(1000)).data ?? []) as Array<{ opportunity_id: string; storage_path: string; file_name: string | null; created_at: string }>
+  const newest = new Map<string, (typeof files)[number]>()
+  for (const f of files) if (!newest.has(f.opportunity_id)) newest.set(f.opportunity_id, f)
+  const waiting: Array<{ id: string; name: string | null; address: string | null; file: (typeof files)[number] }> = []
+  const ids = Array.from(newest.keys())
+  for (let i = 0; i < ids.length; i += 100) {
+    const some = ids.slice(i, i + 100)
+    const [deals, contracts, projects] = await Promise.all([
+      db.from('opportunities').select('id, status, address_text, customers(name), leads(homeowner_name)').in('id', some).neq('status', 'lost'),
+      db.from('order_form_contracts').select('opportunity_id, status, agreement_type, pdf_storage_path').in('opportunity_id', some).in('status', ['completed', 'voided']),
+      db.from('projects').select('id, opportunity_id').in('opportunity_id', some),
+    ])
+    const done = new Set<string>()
+    for (const c of (ok(contracts).data ?? []) as Array<{ opportunity_id: string; status: string; agreement_type: string; pdf_storage_path: string | null }>) {
+      if ((c.status === 'completed' && (SALE_AGREEMENT_TYPES as readonly string[]).includes(c.agreement_type)) || c.pdf_storage_path === newest.get(c.opportunity_id)?.storage_path) done.add(c.opportunity_id)
+    }
+    const dealOf = new Map(((ok(projects).data ?? []) as Array<{ id: string; opportunity_id: string }>).map((p) => [p.id, p.opportunity_id]))
+    if (dealOf.size) {
+      const jobs = (ok(await db.from('production_jobs').select('project_id').in('project_id', Array.from(dealOf.keys()))).data ?? []) as Array<{ project_id: string }>
+      for (const j of jobs) done.add(dealOf.get(j.project_id)!)
+    }
+    type Named<K extends string> = { [k in K]: string | null } | null
+    for (const d of (ok(deals).data ?? []) as Array<{ id: string; address_text: string | null; customers: Named<'name'>; leads: Named<'homeowner_name'> }>) {
+      if (!done.has(d.id)) waiting.push({ id: d.id, name: d.customers?.name || d.leads?.homeowner_name || null, address: d.address_text, file: newest.get(d.id)! })
+    }
+  }
+  waiting.sort((a, b) => a.file.created_at.localeCompare(b.file.created_at))
+  return {
+    id: 'contracts-to-finish',
+    title: 'Signed contracts to finish',
+    count: waiting.length,
+    empty: '',
+    items: waiting.slice(0, cap).map((w) => ({
+      id: w.id,
+      title: w.name || w.address || 'Deal',
+      detail: [w.name ? w.address : null, `uploaded ${formatDateShort(w.file.created_at)}`].filter(Boolean).join(' · '),
+      href: `/opportunities/${w.id}#contract-section`,
+      ref: 'Signed contract',
+      note: 'waiting for the office',
+    })),
+  }
 }
 
 /**

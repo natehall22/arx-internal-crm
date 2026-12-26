@@ -8,6 +8,7 @@ import { syncJobSaleForProjectOrJob } from '@/lib/job-commission-base'
 import { enrichCustomerFromContract, resolveCustomerDisplayName, upsertCustomer } from '@/lib/customers'
 import { resolveProposalSoldRoofSquares } from '@/lib/sold-roof-squares'
 import { createServiceClient } from '@/lib/supabase/service'
+import { claimLeadProject } from '@/lib/contracts/lead-project'
 import { isUploadedContract, uploadedSaleDay } from '@/lib/contracts/terms'
 import { derivedUuid } from '@/lib/derived-uuid'
 import { reinstateCancelledJob } from '@/lib/job-cancellation'
@@ -376,22 +377,17 @@ async function finishSignedContract(
       }
 
       if (contract.opportunity_id) {
-        const { data: byOpp } = await supabase
+        const { data: byOpp, error: byOppError } = await supabase
           .from('projects')
           .select('id')
           .eq('org_id', contract.org_id)
           .eq('opportunity_id', contract.opportunity_id)
           .maybeSingle()
+        // Unknown is not "none": the next call on this contract tries again instead of making a second project.
+        if (byOppError) throw new Error(`deal project: ${byOppError.message}`)
         existingProject = byOpp
-      }
-      if (!existingProject && oppForProject?.lead_id) {
-        const { data: byLead } = await supabase
-          .from('projects')
-          .select('id')
-          .eq('org_id', contract.org_id)
-          .eq('lead_id', oppForProject.lead_id)
-          .maybeSingle()
-        existingProject = byLead
+        // Else a project made from the lead before any deal was on it. One that is another deal's stays that deal's: this deal makes its own.
+        if (!existingProject && oppForProject?.lead_id) existingProject = await claimLeadProject(supabase, contract.org_id, oppForProject.lead_id, contract.opportunity_id)
       }
 
       if (!existingProject) {
@@ -635,14 +631,6 @@ async function finishSignedContract(
       if (existingProject) {
         projectId = existingProject.id
         const soldRoofSquares = (await getProposalSoldRoofSquares(supabase, contract.proposal_id)) ?? contract.total_squares
-
-        if (contract.opportunity_id) {
-          await supabase
-            .from('projects')
-            .update({ opportunity_id: contract.opportunity_id })
-            .eq('id', existingProject.id)
-            .is('opportunity_id', null)
-        }
 
         if (soldRoofSquares != null) {
           await supabase

@@ -1528,6 +1528,7 @@ export default async function OpportunityView({
 
         {/* Not sold yet, or an upload that still has no job: the sale. Sold by an approved quote or an upload: more pages, corrections. */}
         {(!signedSale && !hasLiveJob) || unfinishedUpload ? (
+          <div data-fix={`contract:${params.id}`} className="scroll-mt-20">
           <ContractUpload
             compact={embedded}
             opportunityId={params.id}
@@ -1536,6 +1537,7 @@ export default async function OpportunityView({
             today={ymdInZone(new Date(), orgTimeZone(orgSettings?.timezone))}
             defaultPrice={acceptedProposal ? Number(acceptedProposal.financed_contract_total) || Number(acceptedProposal.total) || null : null}
           />
+          </div>
         ) : hasLiveJob || signedSale?.quote_approval_id || isUploadedContract(signedSale) ? (
           <ContractFiles opportunityId={params.id} recordedPrice={Number(signedSale?.project_cost) || null} canCorrect={isUploadedContract(signedSale) && canCancelJob} />
         ) : null}

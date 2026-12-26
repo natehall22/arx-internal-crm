@@ -1,3 +1,4 @@
+import { claimLeadProject } from '@/lib/contracts/lead-project'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -87,34 +88,12 @@ export async function POST(request: NextRequest) {
     }
 
     if (opportunity.lead_id) {
-      const { data: leadProjects } = await admin
-        .from('projects')
-        .select('id, opportunity_id')
-        .eq('org_id', profile.org_id)
-        .eq('lead_id', opportunity.lead_id)
-        .order('created_at', { ascending: false })
-        .limit(1)
-
-      const byLead = leadProjects?.[0] ?? null
-
-      if (byLead?.id) {
-        if (byLead.opportunity_id && byLead.opportunity_id !== opportunityId) {
-          return NextResponse.json(
-            {
-              error:
-                'This lead already has a project linked to a different opportunity. Resolve manually in the database.',
-              conflicting_project_id: byLead.id,
-              conflicting_opportunity_id: byLead.opportunity_id,
-            },
-            { status: 409 }
-          )
-        }
-
-        await admin.from('projects').update({ opportunity_id: opportunityId }).eq('id', byLead.id)
-
+      // The lead's project from before any deal; another deal's project is never touched (this deal gets its own below).
+      const byLead = await claimLeadProject(admin, profile.org_id, opportunity.lead_id, opportunityId)
+      if (byLead) {
         const customerId = await resolveCustomerIdForRepair(admin, profile.org_id, contract, opportunity)
         if (customerId) {
-          await admin.from('projects').update({ customer_id: customerId }).eq('id', byLead.id)
+          await admin.from('projects').update({ customer_id: customerId }).eq('id', byLead.id).eq('org_id', profile.org_id)
           await admin.from('opportunities').update({ customer_id: customerId }).eq('id', opportunityId)
           await admin.from('leads').update({ customer_id: customerId }).eq('id', opportunity.lead_id)
         }

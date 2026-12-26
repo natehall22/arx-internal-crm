@@ -70,7 +70,7 @@ const TAGS: Record<string, NeedsYouTag> = {
 }
 
 export type NeedsYouKind = 'money' | 'jobs' | 'people'
-const MONEY = /invoice|payment|collect|commission|bonus|pay|margin|cash|quickbooks|sale_amount|^no_(closer|setter|signed)|self_gen|door/
+const MONEY = /contracts|invoice|payment|collect|commission|bonus|pay|margin|cash|quickbooks|sale_amount|^no_(closer|setter|signed)|self_gen|door/
 const PEOPLE = /lead|text|quote|proposal|waiting|signature|appointment|outcome|storm|reminder|message|ai/
 export const needsYouKind = (what: string): NeedsYouKind => (MONEY.test(what) ? 'money' : PEOPLE.test(what) ? 'people' : 'jobs')
 
@@ -131,6 +131,7 @@ const PLAIN_JOB_PROBLEM: Partial<Record<FixKey, string>> = { awaiting_payment: '
 
 /** Everything else: how its sentence ends and what the button says. Unlisted queues use their title and "Open". */
 const QUEUE_WORDS: Record<string, [problem: string, action: string]> = {
+  'contracts-to-finish': ['signed contract waiting for its price or credit', 'Finish sale'],
   'unsigned-proposals': ['quote waiting for a signature', 'Open quote'],
   'leads-waiting': ['waiting for a call', 'Call'],
   'no-outcome': ['no outcome logged', 'Log outcome'],
@@ -141,7 +142,7 @@ const QUEUE_WORDS: Record<string, [problem: string, action: string]> = {
 
 /** Money first among what holds up pay: these queues are about pay, not customers. */
 const PAY_QUEUES = new Set(['commission-changes-waiting', 'open-shifts', 'payment-reversals', 'customer-messages-blocked', 'quickbooks-reconnect', 'quickbooks-stuck'])
-const CUSTOMER_QUEUES = new Set(['jobs-to-schedule', 'unscheduled-jobs', 'overdue-installs', 'unsigned-proposals', 'leads-waiting', 'texts-waiting', 'skipped-visits', 'carried-over-visits', 'storm-hits', 'insurance-claims', 'crew-not-done', 'today-appointments'])
+const CUSTOMER_QUEUES = new Set(['contracts-to-finish', 'jobs-to-schedule', 'unscheduled-jobs', 'overdue-installs', 'unsigned-proposals', 'leads-waiting', 'texts-waiting', 'skipped-visits', 'carried-over-visits', 'storm-hits', 'insurance-claims', 'crew-not-done', 'today-appointments'])
 
 const STRIP_ACTION: Record<NeedsYouStripKey, string> = { 'overdue-invoices': 'Open billing', 'margin-under-target': 'Review', 'pay-approvals': 'Approve', 'quote-approvals': 'Review', 'ai-drafts': 'Review', 'service-due': 'Open', 'rig-check': 'Open', 'low-stock': 'Restock' }
 
