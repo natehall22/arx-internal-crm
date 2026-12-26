@@ -14,8 +14,13 @@
  * A "no" is equally valuable and must be recorded, not discarded: it's how the
  * layer stops asking the same wrong question, and it's the only feedback we get
  * on the detector's real-world accuracy.
+ *
+ * The answer belongs to the company that gave it (`solar_candidate_answers`, migration 202612260100): the shared detection is not
+ * changed, so another company still gets its own question. Until that migration is applied the answer goes on the shared row.
  */
 
+import { isMissingTable } from '@/lib/supabase/errors'
+import { orgDb } from '@/lib/supabase/org-db'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { NextRequest, NextResponse } from 'next/server'
@@ -54,6 +59,18 @@ export async function POST(request: NextRequest) {
 
   const admin = createServiceClient()
 
+  const { data: candidate, error: candidateError } = await admin.from('solar_candidates').select('id, lat, lng').eq('id', candidateId).maybeSingle()
+  if (candidateError) return NextResponse.json({ error: 'Could not save' }, { status: 500 })
+  // Already purged, or a stale id from a map the rep has had open a while.
+  if (!candidate) return NextResponse.json({ error: 'Candidate not found' }, { status: 404 })
+  const { error: answerError } = await orgDb(admin, auth.profile.org_id).from('solar_candidate_answers').upsert(
+    { candidate_id: candidate.id, has_solar: hasSolar, lat: candidate.lat, lng: candidate.lng, answered_by: auth.authUser.id, answered_at: new Date().toISOString() },
+    { onConflict: 'org_id,candidate_id' }
+  )
+  if (!answerError) return NextResponse.json({ ok: true, candidateId: candidate.id, hasSolar })
+  if (!isMissingTable(answerError)) return NextResponse.json({ error: 'Could not save' }, { status: 500 })
+
+  // Before the migration: the shared row, as it always was.
   const patch: Record<string, unknown> = {
     verified_has_solar: hasSolar,
     verified_at: new Date().toISOString(),
@@ -77,7 +94,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Could not save' }, { status: 500 })
   }
   if (!data) {
-    // Already purged, or a stale id from a map the rep has had open a while.
     return NextResponse.json({ error: 'Candidate not found' }, { status: 404 })
   }
 
