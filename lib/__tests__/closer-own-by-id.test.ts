@@ -162,6 +162,17 @@ describe('the one gate', () => {
       expect((await answer(reschedule(req('POST', undefined, { original_appointment_id: 's-other', new_scheduled_for: '2027-01-05T10:00' })))).status).not.toBe(404)
     }
   })
+  it('a visit whose owner cannot be read is refused and nothing is written, even with an own lead named beside it', async () => {
+    for (const over of [{}, { category_limit: ['roofing'] }]) {
+      seed(user('me', 'sales_rep', over))
+      const client = mockDb.client as unknown as { from: (t: string) => Record<string, unknown> }
+      const from = client.from.bind(client)
+      const down: Record<string, unknown> = { select: () => down, eq: () => down, maybeSingle: async () => ({ data: null, error: { message: 'down' } }) }
+      client.from = (t) => (t === 'scheduled_appointments' ? down : from(t))
+      expect((await answer(inspectionStatus(req('POST', undefined, { appointment_id: 's-other', lead_id: 'l-mine', outcome: 'not_home' })))).status).toBe(503)
+      expect(mockDb.writes).toEqual([])
+    }
+  })
   it('a lead read by id follows the same rule', async () => {
     seed(user('me', 'sales_rep'))
     expect(await mayReadLead(mockDb.client as never, me as never, 'l-mine')).toBe(true)
