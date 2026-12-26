@@ -181,7 +181,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
             {data.canEditItems && <Link href="/sisu/store/manage" className={`${primaryBtn} mt-3 inline-flex items-center`}>Add the first prize</Link>}
           </div>
         ) : (
-          <ul className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <ul className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {prizes.map((it) => <PrizeCard key={it.id} it={it} sending={sending} onRequest={request} />)}
           </ul>
         )}

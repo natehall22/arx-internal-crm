@@ -76,6 +76,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
   return (
     <div className="space-y-4">
       <PageHeader className="pb-0" title={board.name} subtitle={`${board.formatLabel} · ${board.metricLabel}`} />
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
       <Card className="p-4">
         <p className="text-sm text-ink">
           <Badge tone={board.phase === 'live' ? 'success' : 'neutral'} className="mr-2">{PHASE_WORDS[board.phase]}</Badge>
@@ -97,6 +98,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
           </ul>
         )}
       </Card>
+      <div className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
 
       {board.teams && (
         <section className="look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Teams">
@@ -154,11 +156,13 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
         </section>
       )}
 
+      </div>
       {board.canCancel && (
         <button type="button" onClick={cancel} className="min-h-[44px] w-full rounded-ui border border-red-300 bg-white px-4 text-base font-semibold text-red-800">
           Cancel contest
         </button>
       )}
+      </div>
     </div>
   )
 }

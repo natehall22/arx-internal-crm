@@ -791,6 +791,12 @@ const SCREENS: Screen[] = [
       const hrefs = await p.locator('section[aria-label="Referral partners at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
       if (hrefs.length !== 4 || !hrefs.slice(0, 3).every((h) => h && h.startsWith('/referral-partners?scope='))) throw new Error(`partner tiles should open list scopes: ${hrefs.join(' ')}`)
     } }] },
+  { name: 'referral-partner', path: '/dev-harness/referral-partner', ready: 'text=Touch history', mock: async (p) => {
+    await p.route('**/api/referral-partners/rp1', (route) => route.fulfill(json({ partner: HARNESS_PARTNERS.partners[0], can_work: true, can_manage: true, touches: [], assignment_log: [], referred_count: 3, jobs_sold: 1, revenue_sold: 14200 }))) },
+    states: [{ name: 'admin-open', run: async (p) => { await p.getByRole('button', { name: 'Reassign or open up' }).click(); await p.waitForSelector('text=Mark Company Relationship') } }] },
+  { name: 'referral-partners-manage', path: '/dev-harness/referral-partners-manage', ready: 'text=Partner types', mock: async (p) => {
+    await p.route('**/api/referral-partners/reports**', (route) => route.fulfill(json({ rows: [{ name: 'Concord Realty Group of the Carolinas', assigned_to: 'Sam Closer', referred: 3, jobs_sold: 1, revenue: 14200 }] })))
+    await p.route('**/api/referral-partner-types', (route) => route.fulfill(json({ types: [{ id: 't1', name: 'Realtor', is_active: true, inactivity_days: 60 }] }))) } },
   { name: 'inside-sales', path: '/dev-harness/inside-sales', ready: 'text=Featherstonehaugh' },
   { name: 'incentives', path: '/dev-harness/incentives', ready: 'text=Doors Knocked',
     states: [{ name: 'leaderboard', run: async (p) => { await p.getByRole('button', { name: /Leaderboard/i }).first().click(); await p.waitForSelector('text=Bartholomew >> visible=true') } }] },
