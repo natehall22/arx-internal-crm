@@ -26,6 +26,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { addDaysToDateOnly } from '@/lib/date-only'
 import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
+import { salesTaxInSale } from '@/lib/job-commission-base'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { loadEndedPlanPeople, loadPayPlanGaps, type EndedPlanPerson, type PayPlanGap } from '@/lib/comp-plan-defaults-db'
@@ -558,25 +559,29 @@ export function payabilityFromProblems(
  * Loader
  * ------------------------------------------------------------------------ */
 
-type ContractRow = { opportunity_id: string | null; proposal_id: string | null; project_cost: number | string | null }
+type ContractRow = { opportunity_id: string | null; proposal_id: string | null; project_cost: number | string | null; signing_steps?: unknown }
 
 /**
  * Batch form of the job → signed-contract lookup in `findJobSignedContracts`
  * (lib/job-contract.ts): the job's proposal first, then its deal; `completed`
  * sale agreements only. Kept in step with that function's precedence.
  */
-export function contractTotalForJob(
+export function contractTotalForJob(...args: Parameters<typeof contractsForJob>): number | null {
+  const rows = contractsForJob(...args)
+  return rows.length === 0 ? null : round2(rows.reduce((sum, r) => sum + (num(r.project_cost) ?? 0), 0))
+}
+
+function contractsForJob(
   ids: { proposalId: string | null; opportunityId: string | null },
   byProposal: Map<string, ContractRow[]>,
   byOpportunity: Map<string, ContractRow[]>
-): number | null {
+): ContractRow[] {
   // ALL of the job's completed sale agreements count, whichever way they link: split cash/finance deals sign two agreements,
   // one possibly on the proposal and one on the opportunity. Union (each agreement once), never "proposal else opportunity".
   const seen = new Set<ContractRow>()
   for (const r of (ids.proposalId ? byProposal.get(ids.proposalId) : undefined) ?? []) seen.add(r)
   for (const r of (ids.opportunityId ? byOpportunity.get(ids.opportunityId) : undefined) ?? []) seen.add(r)
-  if (seen.size === 0) return null
-  return round2(Array.from(seen).reduce((sum, r) => sum + (num(r.project_cost) ?? 0), 0))
+  return Array.from(seen)
 }
 
 function groupBy<T>(rows: T[], key: (row: T) => string | null | undefined): Map<string, T[]> {
@@ -670,7 +675,7 @@ export async function loadDataHealthWithRows(
     fetchSupabaseAllPages<ContractRow>((from, to) =>
       admin
         .from('order_form_contracts')
-        .select('opportunity_id, proposal_id, project_cost')
+        .select('opportunity_id, proposal_id, project_cost, signing_steps')
         .eq('org_id', orgId)
         .eq('status', 'completed')
         .in('agreement_type', [...SALE_AGREEMENT_TYPES])
@@ -760,7 +765,7 @@ export async function loadDataHealthWithRows(
     const problems = evaluateJobHealth({
       job,
       contractTotal: contractTotalForJob({ proposalId, opportunityId }, contractsByProposal, contractsByOpportunity),
-      salesTax: proposalId ? taxByProposal.get(proposalId) ?? 0 : 0,
+      salesTax: salesTaxInSale(contractsForJob({ proposalId, opportunityId }, contractsByProposal, contractsByOpportunity), proposalId ? taxByProposal.get(proposalId) ?? 0 : 0),
       changeOrderDelta: round2(cos.reduce((s, c) => s + delta(c), 0)),
       commissionableChangeOrderDelta: round2(cos.filter((c) => c.is_commissionable !== false).reduce((s, c) => s + delta(c), 0)),
       paidCents: sumCollectedCents(paymentsByJob.get(job.id) ?? []),

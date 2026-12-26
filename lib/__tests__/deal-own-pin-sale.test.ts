@@ -2,6 +2,7 @@
 /** Selling a deal (or adding one) never carries the neighbour's pin: every place that copies a deal's pin. */
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://proj.supabase.co'
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon'
+process.env.SIGNING_TOKEN_SECRET = 'test-signing-secret'
 const mockDb = { current: null as unknown }
 const profile = { id: 'u1', org_id: 'o', role: 'admin', is_super_admin: true }
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockDb.current }))
@@ -9,7 +10,7 @@ jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ authUser: { id: 
 jest.mock('@/lib/supabase/active-session', () => ({ getActiveSessionUser: async () => ({ data: { user: { id: 'u1' } }, error: null }) }))
 jest.mock('@/lib/category-scope', () => ({ dealHiddenFrom: async () => false, proposalHiddenFrom: async () => false, customerInScope: async () => true, customerHiddenFrom: async () => false, categoryScopeOf: () => null, limitCol: async () => '' }))
 jest.mock('@/lib/sales-doc-access', () => ({ resolveSalesDocAccessBarred: async () => false }))
-jest.mock('@/lib/effective-permissions', () => ({ resolveEffectivePermissionNames: async () => [] }))
+jest.mock('@/lib/effective-permissions', () => ({ resolveEffectivePermissionNames: async () => ({ fullAccess: true, permissionNames: new Set() }) }))
 jest.mock('@/lib/permissions', () => ({ ...jest.requireActual('@/lib/permissions'), canEditCustomerRecordsFromPermissionNames: () => true }))
 jest.mock('@/lib/google-server-key', () => ({ googleMapsServerKey: () => 'key' }))
 jest.mock('next/cache', () => ({ revalidatePath: () => undefined }))
@@ -24,7 +25,7 @@ import { materializeSaleFromInspectionOutcome } from '@/lib/opportunity-sale-pip
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 const LEAD = { id: 'l1', org_id: 'o', customer_id: null, address_text: '608 Beavers Cove Ln NW, Concord, NC 28027, USA', lat: 35.4, lng: -80.6 }
-const DEAL = { id: 'd1', org_id: 'o', lead_id: 'l1', customer_id: 'c1', status: 'won', address_text: '612 Beavers Cove Ln NW, Concord, NC 28027, USA', lat: 35.4, lng: -80.6 }
+const DEAL = { id: 'd1', org_id: 'o', lead_id: 'l1', customer_id: 'c1', owner_user_id: 'u1', status: 'won', address_text: '612 Beavers Cove Ln NW, Concord, NC 28027, USA', lat: 35.4, lng: -80.6 }
 const OWN = { lat: 35.4012, lng: -80.6009 }
 const NONE = { lat: null, lng: null }
 let geocoded: string[] = []
@@ -35,10 +36,9 @@ function seed(deal: Record<string, unknown> = {}) {
     users: [profile], orgs: [{ id: 'o', settings: {} }], leads: [LEAD], opportunities: [{ ...DEAL, ...deal }],
     customers: [{ id: 'c1', org_id: 'o', name: 'Pat', address_text: LEAD.address_text }],
     proposals: [{ id: 'p1', org_id: 'o', opportunity_id: 'd1', status: 'accepted', total: 1, project_id: null }],
-    projects: [],
+    projects: [], files: [],
   }, { relations: { opportunities: { leads: { table: 'leads', fk: 'lead_id' } } } })
-  const storage = { from: () => ({ upload: async () => ({ error: null }) }) }
-  mockDb.current = Object.assign(db.client, { storage })
+  mockDb.current = db.client
   return db.tables
 }
 
@@ -55,10 +55,9 @@ const SALES: Array<[string, () => Promise<unknown>]> = [
     expect((await patchProposal(req('PATCH', JSON.stringify({ status: 'accepted' })), { params: { id: 'p1' } })).status).toBe(200)
   }],
   ['signed contract uploaded', async () => {
-    const form = new FormData()
-    form.set('signed_contract', new File(['x'], 'c.pdf', { type: 'application/pdf' }))
-    const request = { formData: async () => form } as unknown as NextRequest
-    expect((await upload(request, { params: { id: 'd1' } })).status).toBe(200)
+    // The file is already on the deal; its price and credit are confirmed.
+    await (mockDb.current as { from: (t: string) => any }).from('files').insert({ org_id: 'o', opportunity_id: 'd1', tag: 'contract', storage_path: 'org/o/c.pdf', file_name: 'c.pdf' })
+    expect((await upload(req('POST', JSON.stringify({ price: '9000', sale_credit: { closerUserId: 'u1', setterUserId: null, isSelfGenerated: false } })), { params: { id: 'd1' } })).status).toBe(200)
   }],
 ]
 

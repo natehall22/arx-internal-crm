@@ -60,10 +60,16 @@ describe('every way a quote goes out asks the gate', () => {
   const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), 'utf8')
   it.each([
     'app/api/proposals/[id]/quote-link/route.ts',
-    'app/api/contracts/create/route.ts',
     'app/api/proposals/[id]/route.ts',
   ])('%s calls quotePriceBlock', (file) => {
     expect(read(file)).toContain('quotePriceBlock(')
+  })
+  it('an agreement, sent or uploaded signed, asks it through the one agreement check', () => {
+    expect(read('lib/quotes/agreement-price.ts')).toContain('quotePriceBlock(')
+    for (const f of ['app/api/contracts/create/route.ts', 'lib/contracts/uploaded-contract.ts']) {
+      expect(read(f)).toContain('quotePriceRefusal(')
+      expect(read(f)).toContain('agreementAmountRefusal(')
+    }
   })
   it('the builder save settles the price state and never stores list_price / price_reason with the lock off', () => {
     // POST creates through THE proposal writer (lib/proposals/create-proposal.ts, which holds the lock helpers); PUT stays in the route.

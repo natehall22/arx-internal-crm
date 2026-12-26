@@ -296,6 +296,40 @@ const SCREENS: Screen[] = [
       }
       await p.waitForSelector('text=Sale credit')
     } }] },
+  { name: 'contract-upload', path: '/dev-harness/contract-upload', ready: 'text=Upload and create job',
+    states: [
+      { name: 'no-file', run: async (p) => {
+        await p.getByRole('button', { name: 'Upload and create job' }).click()
+        await p.waitForSelector('text=Choose the signed contract first.')
+      } },
+    ] },
+  // A signed contract already on the deal: only its answers are missing.
+  { name: 'contract-waiting', path: '/dev-harness/contract-waiting', ready: 'text=Create the job',
+    states: [
+      { name: 'asks-for-tax', run: async (p) => {
+        await p.route('**/api/opportunities/*/contract', (r) => r.fulfill({ status: 400, json: { code: 'tax_needed', kept: true, suggestedTax: 686.92, error: 'Does this price include sales tax? Choose No, or type how much tax is in it.' } }))
+        await p.getByLabel('Contract price').fill('10500')
+        await p.getByRole('button', { name: 'Create the job' }).click()
+        await p.getByRole('radio', { name: 'Yes' }).check()
+        if ((await p.getByLabel('Sales tax in the price').inputValue()) !== '686.92') throw new Error('The suggested tax must be filled in')
+      } },
+      { name: 'office-has-to-finish', run: async (p) => {
+        await p.route('**/api/opportunities/*/contract', (r) => r.fulfill({ status: 409, json: { code: 'office_price', kept: true, error: 'The contract is saved on this deal. The price is not the quote’s total, so an admin, owner or office person needs to enter it to finish the sale.' } }))
+        await p.getByRole('button', { name: 'Create the job' }).click()
+        await p.waitForSelector('text=an admin, owner or office person needs')
+      } },
+      { name: 'finish-the-job', run: async (p) => {
+        await p.route('**/api/opportunities/*/contract', (r) => r.fulfill({ status: 503, json: { code: 'not_finished', error: 'The contract is saved, but the job is not ready yet. Wait two minutes and try again.' } }))
+        await p.getByRole('button', { name: 'Create the job' }).click()
+        await p.waitForSelector('text=its job was not created yet')
+      } },
+    ] },
+  { name: 'contract-files', path: '/dev-harness/contract-files', ready: 'text=Add file',
+    states: [{ name: 'correct', run: async (p) => {
+      await p.getByRole('button', { name: 'Correct the price or file' }).click()
+      await p.getByRole('button', { name: 'Save the correction' }).click()
+      await p.waitForSelector('text=Say why this is being corrected.')
+    } }] },
   { name: 'finish-setup', path: '/dev-harness/finish-setup', ready: 'text=Get set up' },
   // Settings -> Users: phones get stacked cards, desktop gets a table that must fit its card (no clipped actions).
   { name: 'admin-users', path: '/dev-harness/admin-users', ready: 'text=Long Name Teammate',

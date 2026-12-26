@@ -15,6 +15,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { renderCustomerEmail, type EmailCompany } from '@/lib/customer-email-layout'
+import { isUploadedContract } from '@/lib/contracts/terms'
 import { newDocumentInsert } from '@/lib/files/documents'
 import { getDocumentBrand, type DocumentBrand } from '@/lib/org-brand'
 import { buildCertificatePdf } from '@/lib/signing/certificate'
@@ -62,6 +63,8 @@ export async function completeEnvelope(
   try {
     const row = await loadDocRow(admin, args.kind, args.orgId, args.docId)
     if (!row) return { ok: false, reason: 'not_found' }
+    // Signed outside the CRM: there is no e-signature evidence, so no certificate may say there was.
+    if (args.kind === 'contract' && isUploadedContract(row)) return { ok: true, skipped: 'not_ready' }
     const signed = !!row.customer_signed_at && (row.status === 'completed' || row.status === 'voided')
     if (!signed) return { ok: false, reason: 'not_signed' }
     const path = storagePathOf(row)

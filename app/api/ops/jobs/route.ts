@@ -21,6 +21,7 @@ import { enrichJobsWithCategory } from '@/lib/categories-db'
 import { enrichJobsWithTrades } from '@/lib/job-trades-db'
 import { enrichJobsWithCostLedger } from '@/lib/job-cost-ledger'
 import { enrichJobsWithMaterialsNeed } from '@/lib/job-materials-need'
+import { newestContractFile } from '@/lib/contracts/contract-file'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import {
   enrichOpsJobsWithMeasureSoldSquaresFallback,
@@ -100,7 +101,7 @@ export async function POST(request: Request) {
     const { data: opportunityForSource } = project.opportunity_id
       ? await adminClient
           .from('opportunities')
-          .select('job_source, insurance_stage')
+          .select('job_source, insurance_stage, owner_user_id')
           .eq('id', project.opportunity_id)
           .eq('org_id', profile.org_id)
           .maybeSingle()
@@ -166,9 +167,19 @@ export async function POST(request: Request) {
       signedSaleAgreement = data ?? null
     }
 
+    // A signed contract waiting on the deal: its price, tax and credit are confirmed there, once, before it becomes a sale.
+    if (!signedSaleAgreement && project.opportunity_id && (await newestContractFile(adminClient, profile.org_id, project.opportunity_id))) {
+      return NextResponse.json({ error: 'The signed contract is on the deal. Confirm its price and who closed it there, and the job is created.', code: 'finish_upload', opportunity_id: project.opportunity_id }, { status: 409 })
+    }
+    // The credit is the deal's closer: never whoever pressed the button, never the project's earlier owner.
+    const closerId = opportunityForSource ? (opportunityForSource.owner_user_id as string | null) : (project.owner_user_id as string | null)
+    if (opportunityForSource && !closerId) {
+      return NextResponse.json({ error: 'Choose who closed this deal first, then send it to operations.', code: 'closer_needed', opportunity_id: project.opportunity_id }, { status: 409 })
+    }
+
     if (!signedSaleAgreement && !hasLegacySignedContract) {
       return NextResponse.json(
-        { error: 'Jobs can only be pushed to the job board after a signed Installation or Repair Agreement.' },
+        { error: 'This deal has no signed contract yet. Upload the signed contract on the deal, or get the quote approved, then try again.' },
         { status: 400 }
       )
     }
@@ -214,7 +225,7 @@ export async function POST(request: Request) {
         lat: project.lat,
         lng: project.lng,
         accepted_proposal_id: acceptedProposalId,
-        salesperson_id: project.owner_user_id,
+        salesperson_id: closerId,
         sale_date: await orgTodayYmd(adminClient, profile.org_id),
         sale_amount: finalSaleAmount,
         dealer_fee_amount: resolvedFinancials.dealer_fee_amount,
@@ -256,7 +267,7 @@ export async function POST(request: Request) {
     // Optionally update project status
     await adminClient
       .from('projects')
-      .update({ status: 'in_progress' })
+      .update({ status: 'in_progress', owner_user_id: closerId })
       .eq('id', project_id)
 
     // Create activity log

@@ -30,7 +30,7 @@ function seed(opts: { contractCost: number; changeOrders: Array<{ id: string; st
     projects: [
       { id: 'proj-1', org_id: 'org-1', opportunity_id: 'opp-1', project_type: 'roofing', customer_id: 'cust-1', address_text: '12 Elm St', owner_user_id: 'u-closer' },
     ],
-    opportunities: [{ id: 'opp-1', org_id: 'org-1', job_source: 'retail', insurance_stage: null }],
+    opportunities: [{ id: 'opp-1', org_id: 'org-1', job_source: 'retail', insurance_stage: null, owner_user_id: 'u-closer' }],
     proposals: [
       { id: 'prop-1', org_id: 'org-1', project_id: 'proj-1', opportunity_id: 'opp-1', accepted_at: '2026-10-01T12:00:00Z', subtotal: 19000, tax_amount: 400, dealer_fee_amount: null, dealer_fee_percent: null, financing_program_id: null, financed_contract_total: null },
     ],

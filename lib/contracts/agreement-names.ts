@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { APPROVED_QUOTE_NAME, DEFAULT_AGREEMENT_NAME } from '@/lib/contracts/terms'
+import { APPROVED_QUOTE_NAME, DEFAULT_AGREEMENT_NAME, isUploadedContract, UPLOADED_CONTRACT_NAME } from '@/lib/contracts/terms'
 import { isMissingTable } from '@/lib/supabase/errors'
 
 /**
@@ -15,14 +15,17 @@ export async function agreementNamesFor(admin: SupabaseClient, orgId: string, co
   if (ids.length === 0) return names
   const [envelopes, contracts] = await Promise.all([
     admin.from('signing_envelopes').select('doc_id, documents').eq('org_id', orgId).eq('doc_kind', 'contract').in('doc_id', ids),
-    admin.from('order_form_contracts').select('id, quote_approval_id').eq('org_id', orgId).in('id', ids),
+    admin.from('order_form_contracts').select('id, quote_approval_id, signing_steps').eq('org_id', orgId).in('id', ids),
   ])
   for (const { error } of [envelopes, contracts]) if (error && !isMissingTable(error)) throw new Error(`agreement names: ${error.message}`)
   for (const e of (envelopes.data ?? []) as Array<{ doc_id: string; documents: Array<{ role?: string; title?: string }> | null }>) {
     const title = (e.documents ?? []).find((d) => d?.role === 'agreement')?.title?.trim()
     if (title) names.set(e.doc_id, title)
   }
-  for (const c of (contracts.data ?? []) as Array<{ id: string; quote_approval_id: string | null }>) if (c.quote_approval_id) names.set(c.id, APPROVED_QUOTE_NAME)
+  for (const c of (contracts.data ?? []) as Array<{ id: string; quote_approval_id: string | null; signing_steps?: unknown }>) {
+    if (c.quote_approval_id) names.set(c.id, APPROVED_QUOTE_NAME)
+    else if (isUploadedContract(c)) names.set(c.id, UPLOADED_CONTRACT_NAME)
+  }
   return names
 }
 

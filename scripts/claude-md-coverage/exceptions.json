@@ -227,5 +227,9 @@
   {
     "old": "a non-draft proposal = opportunity;",
     "reason": "Owner decision 2026-12-24: a saved quote, presented or not, makes the deal an Opportunity (docs/rules/sales-and-leads.md, dealIsQuoted)."
+  },
+  {
+    "old": "Migration `202611120080` (NOT applied;",
+    "reason": "Fact corrected 2026-12-26: the live database has all six project-tools tables and records the migration as applied 2026-11-12 (docs/rules/jobs-and-production.md)."
   }
 ]

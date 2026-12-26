@@ -608,10 +608,10 @@ const HOME_BUILDER_SCHEDULE_TEMPLATES: readonly ScheduleTemplate[] = [
 const homeBuilder: IndustryProfile = {
   id: 'home_builder',
   proposalContent: HOME_BUILDER_PROPOSAL_CONTENT,
-  version: 11,
+  version: 12,
   label: 'Home builder',
   description: 'New homes and major remodels run as projects with many trades and subcontractors.',
-  features: { canvassing: false, incentives: false, projectTools: true, customerPortal: true, masterInvoices: true, aiTasks: false, ...ROOF_ONLY_OFF },
+  features: { canvassing: false, incentives: false, projectTools: true, customerPortal: true, masterInvoices: true, quoteApproval: true, aiTasks: false, ...ROOF_ONLY_OFF },
   trades: [
     { label: 'Site work', matchKeywords: ['site work', 'grading', 'excavat', 'clearing'] },
     { label: 'Foundation', matchKeywords: ['foundation', 'footing', 'slab'] },

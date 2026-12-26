@@ -220,7 +220,8 @@ export async function POST(request: NextRequest) {
     if (statusScope.limited) {
       let leadForScope: string | null = directLeadId ?? null
       if (appointment_id) {
-        const { data: apptRow } = await supabase.from('scheduled_appointments').select('lead_id').eq('id', appointment_id).eq('org_id', profile.org_id).maybeSingle()
+        const { data: apptRow, error: scopeError } = await supabase.from('scheduled_appointments').select('lead_id').eq('id', appointment_id).eq('org_id', profile.org_id).maybeSingle()
+        if (scopeError) return NextResponse.json({ error: 'Could not check this visit. Please try again.' }, { status: 503 })
         leadForScope = (apptRow as { lead_id?: string | null } | null)?.lead_id ?? leadForScope
       }
       if (!(await leadInScope(supabase, profile.org_id, statusScope, leadForScope))) {
@@ -230,9 +231,11 @@ export async function POST(request: NextRequest) {
 
     // A closer records results only on their own visits and leads. Checked before anything is written.
     if (isCloserScoped(profile)) {
-      const { data: appt } = appointment_id
+      const { data: appt, error: apptError } = appointment_id
         ? await supabase.from('scheduled_appointments').select('closer_user_id, canvasser_user_id, inside_sales_booked_by_user_id, lead_id, opportunity_id').eq('id', appointment_id).eq('org_id', profile.org_id).maybeSingle()
-        : { data: null }
+        : { data: null, error: null }
+      // Whose visit it is could not be read: never "nobody's, so go ahead".
+      if (apptError) return NextResponse.json({ error: 'Could not check this visit. Please try again.' }, { status: 503 })
       const hidden = appt ? await appointmentHiddenFromCloser(supabase, profile, appt) : !!directLeadId && (await leadHiddenFromCloser(supabase, profile, directLeadId))
       if (hidden) return NextResponse.json({ error: 'Neither appointment nor lead found' }, { status: 404 })
     }

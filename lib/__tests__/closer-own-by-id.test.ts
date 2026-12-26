@@ -113,7 +113,7 @@ const ROUTES: Array<[string, (which: string) => Promise<Response>]> = [
   ['proposals/[id]', (w) => answer(proposalRead(req('GET'), at(`q-${w}`)))],
   ['proposals/[id]/quote-link', (w) => answer(quoteLinkRead(req('GET'), at(`q-${w}`)))],
   ['signing-link/contract/[id]', (w) => answer(signingLink(req('GET'), { params: { kind: 'contract', id: `k-${w}` } }))],
-  ['opportunities/[id]/contract', (w) => answer(uploadContract({ formData: async () => new FormData() } as unknown as NextRequest, at(`d-${w}`)))],
+  ['opportunities/[id]/contract', (w) => answer(uploadContract(req('POST', undefined, {}), at(`d-${w}`)))],
 ]
 
 beforeEach(() => { for (const m of ['log', 'warn', 'error'] as const) jest.spyOn(console, m).mockImplementation(() => undefined) })
@@ -160,6 +160,17 @@ describe('the one gate', () => {
       seed(user('setter', role))
       expect((await answer(appointmentPatch(req('PATCH', undefined, {}), at('s-other')))).status).not.toBe(404)
       expect((await answer(reschedule(req('POST', undefined, { original_appointment_id: 's-other', new_scheduled_for: '2027-01-05T10:00' })))).status).not.toBe(404)
+    }
+  })
+  it('a visit whose owner cannot be read is refused and nothing is written, even with an own lead named beside it', async () => {
+    for (const over of [{}, { category_limit: ['roofing'] }]) {
+      seed(user('me', 'sales_rep', over))
+      const client = mockDb.client as unknown as { from: (t: string) => Record<string, unknown> }
+      const from = client.from.bind(client)
+      const down: Record<string, unknown> = { select: () => down, eq: () => down, maybeSingle: async () => ({ data: null, error: { message: 'down' } }) }
+      client.from = (t) => (t === 'scheduled_appointments' ? down : from(t))
+      expect((await answer(inspectionStatus(req('POST', undefined, { appointment_id: 's-other', lead_id: 'l-mine', outcome: 'not_home' })))).status).toBe(503)
+      expect(mockDb.writes).toEqual([])
     }
   })
   it('a lead read by id follows the same rule', async () => {
