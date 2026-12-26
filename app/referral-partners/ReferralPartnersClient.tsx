@@ -5,6 +5,10 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
 
 import { usePartnerSearch } from '@/components/referral-partners/usePartnerSearch'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { PageHeader } from '@/components/ui/page-header'
+import { PageShell } from '@/components/ui/page-shell'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { partnerScopeFromParam, partnerTiles, type PartnerScope, type PartnerSummary } from '@/lib/referral-partner-tiles'
 import {
@@ -17,13 +21,6 @@ import {
 import { formatPhone } from '@/lib/format'
 
 type Scope = PartnerScope
-
-const SCOPES: Array<{ id: Scope; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'mine', label: 'Assigned To me' },
-  { id: 'opening', label: 'Opening soon' },
-  { id: 'open', label: 'Open' },
-]
 
 export function OwnerBadge({ partner }: { partner: Pick<PartnerListItem, 'status' | 'assignee' | 'is_mine'> }) {
   const tone: Record<ReferralPartnerStatus, string> = {
@@ -68,112 +65,88 @@ export default function ReferralPartnersClient({
   }, [addParam])
   const { partners, loading, error } = usePartnerSearch(query, scope)
 
+  // The tiles ARE the filters: tap one to see those partners, tap it again for everyone. They stay real links.
+  const filterTiles = tiles.map((tile) => {
+    const to = tile.key === 'jobs' ? null : (tile.key as Scope)
+    if (!to) return canManage ? tile : { ...tile, onClick: () => setScope('mine') }
+    return { ...tile, selected: scope === to, onClick: () => setScope(scope === to ? 'all' : to) }
+  })
+
   return (
-    <div className="mx-auto max-w-3xl px-3 py-4 sm:px-6">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-[#2c2c2a]">Referral Partners</h1>
-        <div className="flex items-center gap-3">
-          {canManage && (
-            <Link href="/referral-partners/manage" className="inline-flex min-h-tap items-center text-sm font-semibold text-brand-800 hover:underline">
-              Manage
-            </Link>
-          )}
-          <button
-            type="button"
-            onClick={() => setAdding((v) => !v)}
-            className="min-h-tap rounded-lg bg-gray-800 px-3 text-sm font-semibold text-white hover:bg-gray-700"
-          >
-            {adding ? 'Close' : '+ Add Partner'}
-          </button>
-        </div>
-      </div>
-
-      <section aria-label="Referral partners at a glance" className="mb-3"><StatTiles tiles={tiles} /></section>
-
-      <input
-        type="search"
-        autoFocus={!adding}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search name, company or phone"
-        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-base text-[#2c2c2a]"
+    <PageShell nav={false} width="list">
+      <PageHeader
+        title="Referral Partners"
+        className="pb-0"
+        actions={canManage ? <Link href="/referral-partners/manage" className={buttonVariants({ variant: 'secondary' })}>Manage</Link> : undefined}
+        primary={<Button type="button" onClick={() => setAdding((v) => !v)}>{adding ? 'Close' : 'Add partner'}</Button>}
       />
 
-      {adding && (
-        <AddPartnerForm
-          types={types}
-          initialName={query.match(/\d/) ? '' : query}
-          initialPhone={query.match(/^[\d\s()+.-]+$/) ? query : ''}
-        />
-      )}
+      <section aria-label="Referral partners at a glance"><StatTiles tiles={filterTiles} /></section>
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        {SCOPES.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            onClick={() => setScope(s.id)}
-            className={`min-h-tap rounded-full px-4 text-sm font-semibold ${
-              scope === s.id ? 'bg-gray-800 text-white' : 'bg-white text-[#2c2c2a] border border-gray-300'
-            }`}
-          >
-            {s.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search partners"
+          placeholder="Search name, company or phone"
+          className="min-h-tap w-full rounded-ui border border-[var(--ui-field-line,#8a877d)] bg-white px-3 text-base text-[#2c2c2a] sm:max-w-sm"
+        />
+        {scope !== 'all' ? <Button type="button" variant="secondary" onClick={() => setScope('all')}>Show all partners</Button> : null}
       </div>
 
-      <div className="mt-3 space-y-2">
-        {error && <p className="rounded-lg bg-red-50 p-3 text-sm font-medium text-red-900">{error}</p>}
-        {loading && partners.length === 0 && <div className="h-20 animate-pulse rounded-lg bg-gray-200" />}
+      {adding && (
+        <div className="max-w-xl">
+          <AddPartnerForm
+            types={types}
+            initialName={query.match(/\d/) ? '' : query}
+            initialPhone={query.match(/^[\d\s()+.-]+$/) ? query : ''}
+          />
+        </div>
+      )}
+
+      <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {error && <p className="col-span-full rounded-lg bg-red-50 p-3 text-sm font-medium text-red-900">{error}</p>}
+        {loading && partners.length === 0 && <div className="col-span-full h-20 animate-pulse rounded-card bg-gray-200" />}
         {!loading && !error && partners.length === 0 && (
-          <div className="rounded-lg border border-dashed border-gray-300 bg-white p-6 text-center">
+          <Card className="col-span-full p-6 text-center">
             {query || scope !== 'all' ? (
-              <p className="text-sm text-[#2c2c2a]">
+              <p className="text-ui-base">
                 No match.{' '}
                 {query && (
-                  <button type="button" onClick={() => setAdding(true)} className="font-semibold text-brand-800">
+                  <button type="button" onClick={() => setAdding(true)} className="min-h-tap font-semibold underline">
                     Add &ldquo;{query}&rdquo;
                   </button>
                 )}
               </p>
             ) : (
-              <p className="text-sm text-[#2c2c2a]">
+              <p className="text-ui-base">
                 Add the agents and partners you network with. They&apos;re yours, and you get paid on jobs they send.
               </p>
             )}
-          </div>
+          </Card>
         )}
         {partners.map((p) => (
           <PartnerRow key={p.id} partner={p} />
         ))}
       </div>
-    </div>
+    </PageShell>
   )
 }
 
 function PartnerRow({ partner }: { partner: PartnerListItem }) {
   const opens = formatOpensIn(partner.days_until_open)
   return (
-    <Link
-      href={`/referral-partners/${partner.id}`}
-      className="block rounded-lg border border-gray-200 bg-white p-3 hover:border-gray-400"
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="truncate text-base font-semibold text-[#2c2c2a]">{partner.name}</p>
-          <p className="truncate text-sm text-gray-700">
-            {[partner.company, partnerTypeLabel(partner), partner.phone ? formatPhone(partner.phone) : null].filter(Boolean).join(' · ')}
-          </p>
-        </div>
+    <Link href={`/referral-partners/${partner.id}`} className="look-card block h-full rounded-card border border-surface-line bg-surface p-3 shadow-card hover:border-accent">
+      <p className="break-words text-ui-base font-semibold text-ink">{partner.name}</p>
+      <p className="break-words text-ui-sm text-ink">
+        {[partner.company, partnerTypeLabel(partner), partner.phone ? formatPhone(partner.phone) : null].filter(Boolean).join(' · ')}
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         <OwnerBadge partner={partner} />
+        {partner.similar ? <span className="text-ui-sm font-medium">Similar spelling</span> : null}
+        {partner.is_mine && opens ? <span className="text-ui-sm font-medium">{opens}</span> : null}
       </div>
-      {(opens || partner.similar) && (
-        <p className="mt-1 text-xs font-medium text-gray-700">
-          {partner.similar ? 'Similar spelling' : ''}
-          {partner.similar && opens ? ' · ' : ''}
-          {partner.is_mine ? opens : ''}
-        </p>
-      )}
     </Link>
   )
 }
@@ -283,13 +256,9 @@ function AddPartnerForm({
       )}
       {error && <p className="text-sm font-medium text-red-800">{error}</p>}
 
-      <button
-        type="submit"
-        disabled={saving}
-        className="w-full rounded-lg bg-brand-800 px-4 py-3 text-base font-semibold text-white hover:bg-brand-900 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-      >
+      <Button type="submit" size="lg" disabled={saving} className="w-full">
         {saving ? 'Saving…' : 'Save — Assigned To me'}
-      </button>
+      </Button>
     </form>
   )
 }

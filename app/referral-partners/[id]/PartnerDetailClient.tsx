@@ -5,6 +5,10 @@ import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 
 import TouchButtons from '@/components/referral-partners/TouchButtons'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { PageHeader } from '@/components/ui/page-header'
+import { PageShell } from '@/components/ui/page-shell'
 import {
   assignedToLabel,
   formatOpensIn,
@@ -89,114 +93,103 @@ export default function PartnerDetailClient({
   const opens = formatOpensIn(partner.days_until_open)
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 px-3 py-4 sm:px-6">
-      <Link href="/referral-partners" className="text-sm font-semibold text-brand-800">
-        ← Referral Partners
-      </Link>
-
-      <div className="rounded-xl border border-gray-200 bg-white p-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold text-[#2c2c2a]">{partner.name}</h1>
-            <p className="text-sm text-gray-700">
-              {[partner.company, partnerTypeLabel(partner)].filter(Boolean).join(' · ')}
-            </p>
-          </div>
-          <OwnerBadge partner={partner} />
-        </div>
-        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-[#2c2c2a]">
-          {partner.phone && (
-            <PhoneLink value={partner.phone} className="inline-flex min-h-tap items-center font-semibold text-brand-800" />
-          )}
-          {partner.email && (
-            <EmailLink value={partner.email} className="inline-flex min-h-tap items-center break-all font-semibold text-brand-800" />
-          )}
-        </div>
-        <div className="mt-3">
-          <RemindButton target={{ partnerId: partner.id }} />
-        </div>
-        {partner.notes && <p className="mt-2 whitespace-pre-wrap text-sm text-[#2c2c2a]">{partner.notes}</p>}
-      </div>
-
-      {detail.can_work && partner.status === 'assigned' && (
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <h2 className="mb-2 text-sm font-semibold text-[#2c2c2a]">Log a touch</h2>
-          <TouchButtons partnerId={partner.id} onLogged={() => void load()} />
-        </div>
-      )}
+    <PageShell nav={false}>
+      <PageHeader
+        title={partner.name}
+        subtitle={[partner.company, partnerTypeLabel(partner)].filter(Boolean).join(' · ')}
+        back={{ href: '/referral-partners', label: 'Referral Partners' }}
+        meta={<OwnerBadge partner={partner} />}
+        className="pb-0"
+      />
 
       {partner.status === 'open' && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-[#2c2c2a]">
-          This partner is open. Ask an admin to assign it.
-        </div>
+        <p className="rounded-card border border-amber-300 bg-amber-50 p-4 text-ui-base text-[#2c2c2a]">This partner is open. Ask an admin to assign it.</p>
       )}
 
-      <div className="grid grid-cols-3 gap-2 text-center">
-        <Fact
-          label="Last touched"
-          value={partner.status === 'assigned' || partner.status === 'open' ? dateFmt(partner.last_touched_at) : '—'}
-        />
-        <Fact
-          label="Opens up"
-          value={partner.status === 'company_relationship' ? 'Never' : (opens ?? '—').replace('Opens ', '')}
-        />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Fact label="Last touched" value={partner.status === 'assigned' || partner.status === 'open' ? dateFmt(partner.last_touched_at) : '—'} />
+        <Fact label="Opens up" value={partner.status === 'company_relationship' ? 'Never' : (opens ?? '—').replace('Opens ', '')} />
         <Fact label="Jobs sold" value={detail.revenue_hidden ? String(detail.jobs_sold) : `${detail.jobs_sold} · ${money.format(detail.revenue_sold)}`} />
-      </div>
-      <p className="-mt-2 text-center text-xs text-gray-700">{detail.referred_count} referred in total</p>
-
-      {detail.can_work && <EditSection detail={detail} types={types} onSaved={() => void load()} />}
-      {detail.can_manage && <ManageSection detail={detail} reps={reps} onDone={() => void load()} />}
-
-      <div className="rounded-xl border border-gray-200 bg-white p-4">
-        <h2 className="mb-2 text-sm font-semibold text-[#2c2c2a]">Touch history</h2>
-        {detail.touches.length === 0 ? (
-          <p className="text-sm text-gray-700">No touches logged yet.</p>
-        ) : (
-          <ul className="divide-y divide-gray-100">
-            {detail.touches.map((t) => (
-              <li key={t.id} className="py-2 text-sm text-[#2c2c2a]">
-                <span className="font-semibold">{t.body}</span>{' '}
-                <span className="text-gray-700">
-                  · {t.user?.full_name ?? 'Someone'} · {dateFmt(t.created_at)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <Fact label="Referred in total" value={String(detail.referred_count)} />
       </div>
 
-      {detail.assignment_log.length > 0 && (
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <h2 className="mb-2 text-sm font-semibold text-[#2c2c2a]">Assignment history</h2>
-          <ul className="divide-y divide-gray-100">
-            {detail.assignment_log.map((l) => (
-              <li key={l.id} className="py-2 text-sm text-[#2c2c2a]">
-                <span className="font-semibold">
-                  {l.to_status === 'assigned'
-                    ? `Assigned To ${l.to_user?.full_name ?? 'unknown'}`
-                    : l.to_status === 'open'
-                      ? 'Opened up'
-                      : 'Company Relationship'}
-                </span>{' '}
-                <span className="text-gray-700">
-                  · {l.reason}
-                  {l.by?.full_name ? ` · ${l.by.full_name}` : ''} · {dateFmt(l.created_at)}
-                </span>
-              </li>
-            ))}
-          </ul>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-4">
+          <Card className="p-4">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-ui-base">
+              {partner.phone && <PhoneLink value={partner.phone} className="inline-flex min-h-tap items-center font-semibold underline" />}
+              {partner.email && <EmailLink value={partner.email} className="inline-flex min-h-tap items-center break-all font-semibold underline" />}
+            </div>
+            {partner.notes && <p className="mt-2 whitespace-pre-wrap text-ui-base">{partner.notes}</p>}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <RemindButton target={{ partnerId: partner.id }} />
+              {detail.can_work && <EditSection detail={detail} types={types} onSaved={() => void load()} />}
+            </div>
+          </Card>
+
+          {detail.can_work && partner.status === 'assigned' && (
+            <Card className="p-4">
+              <h2 className="mb-2 text-ui-lg font-semibold">Log a touch</h2>
+              <TouchButtons partnerId={partner.id} onLogged={() => void load()} />
+            </Card>
+          )}
+
+          {detail.can_manage && <ManageSection detail={detail} reps={reps} onDone={() => void load()} />}
         </div>
-      )}
-    </div>
+
+        <div className="flex min-w-0 flex-col gap-4">
+          <Card className="p-4">
+            <h2 className="mb-2 text-ui-lg font-semibold">Touch history</h2>
+            {detail.touches.length === 0 ? (
+              <p className="text-ui-base">No touches logged yet.</p>
+            ) : (
+              <ul className="divide-y divide-surface-line">
+                {detail.touches.map((t) => (
+                  <li key={t.id} className="py-2 text-ui-base">
+                    <span className="font-semibold">{t.body}</span>{' '}
+                    <span>
+                      · {t.user?.full_name ?? 'Someone'} · {dateFmt(t.created_at)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          {detail.assignment_log.length > 0 && (
+            <Card className="p-4">
+              <h2 className="mb-2 text-ui-lg font-semibold">Assignment history</h2>
+              <ul className="divide-y divide-surface-line">
+                {detail.assignment_log.map((l) => (
+                  <li key={l.id} className="py-2 text-ui-base">
+                    <span className="font-semibold">
+                      {l.to_status === 'assigned'
+                        ? `Assigned To ${l.to_user?.full_name ?? 'unknown'}`
+                        : l.to_status === 'open'
+                          ? 'Opened up'
+                          : 'Company Relationship'}
+                    </span>{' '}
+                    <span>
+                      · {l.reason}
+                      {l.by?.full_name ? ` · ${l.by.full_name}` : ''} · {dateFmt(l.created_at)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </div>
+      </div>
+    </PageShell>
   )
 }
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-gray-200 bg-white px-2 py-3">
-      <p className="text-sm font-bold text-[#2c2c2a]">{value}</p>
-      <p className="text-[11px] font-medium text-gray-700">{label}</p>
-    </div>
+    <Card className="px-4 py-3">
+      <p className="text-ui-sm font-medium">{label}</p>
+      <p className="text-ui-lg font-semibold tabular-nums">{value}</p>
+    </Card>
   )
 }
 
@@ -237,13 +230,13 @@ function EditSection({
 
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="text-sm font-semibold text-brand-800">
+      <Button type="button" variant="secondary" onClick={() => setOpen(true)}>
         Edit details
-      </button>
+      </Button>
     )
   }
   return (
-    <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-4">
+    <div className="w-full space-y-2">
       <select value={form.type_id} onChange={(e) => setForm({ ...form, type_id: e.target.value })} className={input}>
         {types.map((t) => (
           <option key={t.id} value={t.id}>
@@ -261,7 +254,7 @@ function EditSection({
       <textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} rows={2} placeholder="Notes" className={input} />
       {error && <p className="text-sm font-medium text-red-800">{error}</p>}
       <div className="flex gap-3">
-        <button
+        <Button
           type="button"
           disabled={busy}
           onClick={async () => {
@@ -286,13 +279,12 @@ function EditSection({
               setBusy(false)
             }
           }}
-          className="rounded-lg bg-gray-800 px-4 py-2 text-sm font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
         >
           Save
-        </button>
-        <button type="button" onClick={() => setOpen(false)} className="text-sm font-semibold text-gray-700">
+        </Button>
+        <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
           Cancel
-        </button>
+        </Button>
       </div>
     </div>
   )
@@ -307,6 +299,7 @@ function ManageSection({
   reps: Array<{ id: string; full_name: string | null }>
   onDone: () => void
 }) {
+  const [open, setOpen] = useState(false)
   const [userId, setUserId] = useState('')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
@@ -327,9 +320,16 @@ function ManageSection({
   }
 
   const input = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]'
+  if (!open) {
+    return (
+      <Button type="button" variant="secondary" onClick={() => setOpen(true)} className="self-start">
+        Reassign or open up
+      </Button>
+    )
+  }
   return (
-    <div className="space-y-2 rounded-xl border border-gray-300 bg-white p-4">
-      <h2 className="text-sm font-semibold text-[#2c2c2a]">Admin</h2>
+    <Card className="space-y-2 p-4">
+      <h2 className="text-ui-lg font-semibold">Reassign or open up</h2>
       <select value={userId} onChange={(e) => setUserId(e.target.value)} className={input}>
         <option value="">Assigned To…</option>
         {reps.map((r) => (
@@ -340,36 +340,21 @@ function ManageSection({
       </select>
       <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (required)" className={input} />
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={busy || !userId || !reason.trim()}
-          onClick={() => run({ action: 'reassign', user_id: userId })}
-          className="rounded-lg bg-gray-800 px-3 py-2 text-sm font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-        >
+        <Button type="button" disabled={busy || !userId || !reason.trim()} onClick={() => run({ action: 'reassign', user_id: userId })}>
           Reassign
-        </button>
+        </Button>
         {detail.partner.status !== 'company_relationship' && (
-          <button
-            type="button"
-            disabled={busy || !reason.trim()}
-            onClick={() => run({ action: 'company_relationship' })}
-            className="rounded-lg border border-gray-400 px-3 py-2 text-sm font-semibold text-[#2c2c2a] disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
-          >
+          <Button type="button" variant="secondary" disabled={busy || !reason.trim()} onClick={() => run({ action: 'company_relationship' })}>
             Mark Company Relationship
-          </button>
+          </Button>
         )}
         {detail.partner.status !== 'open' && (
-          <button
-            type="button"
-            disabled={busy || !reason.trim()}
-            onClick={() => run({ action: 'open' })}
-            className="rounded-lg border border-gray-400 px-3 py-2 text-sm font-semibold text-[#2c2c2a] disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
-          >
+          <Button type="button" variant="secondary" disabled={busy || !reason.trim()} onClick={() => run({ action: 'open' })}>
             Make open
-          </button>
+          </Button>
         )}
       </div>
       {error && <p className="text-sm font-medium text-red-800">{error}</p>}
-    </div>
+    </Card>
   )
 }

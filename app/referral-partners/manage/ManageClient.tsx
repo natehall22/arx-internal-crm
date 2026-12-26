@@ -1,8 +1,11 @@
 'use client'
 
-import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 
+import { Button } from '@/components/ui/button'
+import { PageHeader } from '@/components/ui/page-header'
+import { PageShell } from '@/components/ui/page-shell'
+import { Segmented } from '@/components/ui/segmented'
 import { csvToPartnerRows } from '@/lib/referral-partners-csv'
 
 type Rep = { id: string; full_name: string | null }
@@ -20,17 +23,14 @@ const REPORTS: Array<{ id: Report; label: string }> = [
 
 export default function ManageClient({ reps }: { reps: Rep[] }) {
   return (
-    <div className="mx-auto max-w-4xl space-y-6 px-3 py-4 sm:px-6">
-      <div>
-        <Link href="/referral-partners" className="text-sm font-semibold text-brand-800">
-          ← Referral Partners
-        </Link>
-        <h1 className="mt-1 text-2xl font-bold text-[#2c2c2a]">Manage Referral Partners</h1>
-      </div>
+    <PageShell nav={false}>
+      <PageHeader title="Manage Referral Partners" back={{ href: '/referral-partners', label: 'Referral Partners' }} className="pb-0" />
       <Reports />
-      <ImportCsv reps={reps} />
-      <Types />
-    </div>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <ImportCsv reps={reps} />
+        <Types />
+      </div>
+    </PageShell>
   )
 }
 
@@ -61,22 +61,13 @@ function Reports() {
   }
 
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-4">
+    <section className="look-card rounded-card border border-surface-line bg-surface p-4 shadow-card">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h2 className="mr-2 text-base font-semibold text-[#2c2c2a]">Reports</h2>
-        {REPORTS.map((r) => (
-          <button
-            key={r.id}
-            type="button"
-            onClick={() => setKind(r.id)}
-            className={`rounded-full px-3 py-1 text-sm font-semibold ${kind === r.id ? 'bg-gray-800 text-white' : 'border border-gray-300 text-[#2c2c2a]'}`}
-          >
-            {r.label}
-          </button>
-        ))}
+        <h2 className="mr-2 text-ui-lg font-semibold">Reports</h2>
+        <Segmented label="Report" value={kind} items={REPORTS.map((r) => ({ value: r.id, label: r.label }))} onChange={setKind} />
       </div>
       {kind === 'rep' && (
-        <p className="mb-2 text-xs text-gray-700">
+        <p className="mb-2 text-ui-sm">
           Counted from the partner owner recorded on each sold job, so a later reassignment never moves past jobs.
         </p>
       )}
@@ -123,8 +114,8 @@ function ImportCsv({ reps }: { reps: Rep[] }) {
   const rows = text.trim() ? csvToPartnerRows(text) : []
 
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-4">
-      <h2 className="text-base font-semibold text-[#2c2c2a]">Import contacts</h2>
+    <section className="look-card rounded-card border border-surface-line bg-surface p-4 shadow-card">
+      <h2 className="text-ui-lg font-semibold">Import contacts</h2>
       <p className="mb-2 text-sm text-gray-700">
         CSV with columns name, phone, company, email, type, notes. Every row is Assigned To the rep you pick.
       </p>
@@ -144,7 +135,7 @@ function ImportCsv({ reps }: { reps: Rep[] }) {
         className="mb-2 block w-full text-sm text-[#2c2c2a]"
       />
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder="…or paste CSV here" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-[#2c2c2a]" />
-      <button
+      <Button
         type="button"
         disabled={busy || !userId || rows.length === 0}
         onClick={async () => {
@@ -167,10 +158,10 @@ function ImportCsv({ reps }: { reps: Rep[] }) {
             setBusy(false)
           }
         }}
-        className="mt-2 rounded-lg bg-gray-800 px-4 py-2 text-sm font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+        className="mt-2"
       >
         {busy ? 'Importing…' : `Import ${rows.length || ''} rows`}
-      </button>
+      </Button>
       {error && <p className="mt-2 text-sm font-medium text-red-800">{error}</p>}
       {result && (
         <div className="mt-2 text-sm text-[#2c2c2a]">
@@ -215,14 +206,14 @@ function Types() {
   }
 
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-4">
-      <h2 className="mb-2 text-base font-semibold text-[#2c2c2a]">Partner types</h2>
+    <section className="look-card rounded-card border border-surface-line bg-surface p-4 shadow-card">
+      <h2 className="mb-2 text-ui-lg font-semibold">Partner types</h2>
       <ul className="divide-y divide-gray-100">
         {types.map((t) => (
           <li key={t.id} className="flex items-center justify-between gap-2 py-2 text-sm text-[#2c2c2a]">
             <span className={t.is_active ? 'font-medium' : 'text-gray-700 line-through'}>{t.name}</span>
             <span className="flex items-center gap-2">
-              <label className="text-xs text-gray-700">Opens after</label>
+              <label className="text-ui-sm">Opens after</label>
               <input
                 defaultValue={t.inactivity_days}
                 type="number"
@@ -233,11 +224,11 @@ function Types() {
                 }}
                 className="w-16 rounded border border-gray-300 px-1 py-1 text-[#2c2c2a]"
               />
-              <span className="text-xs text-gray-700">days</span>
+              <span className="text-ui-sm">days</span>
               <button
                 type="button"
                 onClick={() => save({ id: t.id, name: t.name, inactivity_days: t.inactivity_days, is_active: !t.is_active })}
-                className="text-xs font-semibold text-brand-800"
+                className="min-h-tap min-w-[44px] text-ui-sm font-semibold underline"
               >
                 {t.is_active ? 'Hide' : 'Show'}
               </button>
@@ -248,17 +239,16 @@ function Types() {
       <div className="mt-3 flex gap-2">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New type" className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 text-[#2c2c2a]" />
         <input value={days} onChange={(e) => setDays(e.target.value)} type="number" min={8} className="w-20 rounded-lg border border-gray-300 px-2 py-2 text-[#2c2c2a]" />
-        <button
+        <Button
           type="button"
           disabled={!name.trim()}
           onClick={async () => {
             await save({ name, inactivity_days: Number(days) })
             setName('')
           }}
-          className="rounded-lg bg-gray-800 px-3 py-2 text-sm font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
         >
           Add
-        </button>
+        </Button>
       </div>
       {error && <p className="mt-2 text-sm font-medium text-red-800">{error}</p>}
     </section>
