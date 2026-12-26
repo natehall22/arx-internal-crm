@@ -89,3 +89,9 @@ describe('measuring notes', () => {
     ]) expect(page).toContain(words)
   })
 })
+
+it('says the drawn-ridge note in plain words', () => {
+  expect(measureNoteWords('Manual ridge lines replaced the auto-estimated ridge length — verify total ridge LF before quoting.')).toBe(
+    "We're using the ridge lines you drew. Check the ridge total before you quote."
+  )
+})
