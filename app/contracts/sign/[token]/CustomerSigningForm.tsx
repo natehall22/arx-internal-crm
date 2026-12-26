@@ -449,7 +449,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                       placeholder="Initials"
                       value={initialsChangeOrders}
                       onChange={e => setInitialsChangeOrders(e.target.value.toUpperCase())}
-                      className="w-24 shrink-0 px-1 py-1 border border-[#a8a69f] rounded-md text-center font-medium text-black bg-white"
+                      className="cust-initials w-24 shrink-0 px-1 py-1 border border-[#a8a69f] rounded-md text-center font-medium text-black bg-white"
                       style={{ color: '#000000' }}
                       maxLength={4}
                     />
@@ -473,7 +473,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                         aria-label={`Initials for ${ack.label}`}
                         value={value}
                         onChange={e => setValue(e.target.value.toUpperCase())}
-                        className="w-24 shrink-0 px-1 py-1 border border-[#a8a69f] rounded-md text-center font-medium text-black bg-white"
+                        className="cust-initials w-24 shrink-0 px-1 py-1 border border-[#a8a69f] rounded-md text-center font-medium text-black bg-white"
                         style={{ color: '#000000' }}
                         maxLength={4}
                       />
@@ -496,7 +496,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                       placeholder="Initials"
                       value={initialsInsurance}
                       onChange={e => setInitialsInsurance(e.target.value.toUpperCase())}
-                      className="w-24 shrink-0 px-1 py-1 border border-[#a8a69f] rounded-md text-center font-medium text-black bg-white"
+                      className="cust-initials w-24 shrink-0 px-1 py-1 border border-[#a8a69f] rounded-md text-center font-medium text-black bg-white"
                       style={{ color: '#000000' }}
                       maxLength={4}
                     />

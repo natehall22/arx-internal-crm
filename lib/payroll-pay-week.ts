@@ -426,9 +426,11 @@ export async function loadWeekMinimums(
   /** Each person's lines for the week WITHOUT a minimum line (composeWeek), from which the plan's basis is summed. */
   linesByUser: Map<string, PayWeekLine[]>,
   plans: Map<string, Record<string, unknown> | null> = new Map(),
-  planCache?: PlanDayCache
+  planCache?: PlanDayCache,
+  /** The week's stored yes/no answers, when the caller already started that read (`loadMinimumDecisions`). */
+  decisionsRead?: ReturnType<typeof loadMinimumDecisions>
 ): Promise<{ minimums: WeekMinimum[]; asks: MinimumAsk[]; notMet: Set<string> }> {
-  const decisions = await loadMinimumDecisions(admin, orgId, period.id)
+  const decisions = await (decisionsRead ?? loadMinimumDecisions(admin, orgId, period.id))
   if (period.status !== 'open') {
     const minimums = Array.from(decisions.entries())
       .filter(([, d]) => d.amount > 0)
@@ -487,8 +489,8 @@ export async function planWeekAdvances(
   return { ...plan, adjustments: plan.items.map((r) => ({ id: `advance:${r.advanceId}`, userId: r.userId, jobId: null, amount: -r.amount, reason: r.reason, kind: 'advance_recovery', periodId: period.id })) }
 }
 
-export async function loadUnits(admin: SupabaseClient, orgId: string, period: PayWeekPeriod, userIds: string[]): Promise<Map<string, number>> {
-  const res = await loadWeekUnitEarnings(admin, orgId, period, userIds)
+export async function loadUnits(admin: SupabaseClient, orgId: string, period: PayWeekPeriod, userIds: string[], planCache?: PlanDayCache): Promise<Map<string, number>> {
+  const res = await loadWeekUnitEarnings(admin, orgId, period, userIds, undefined, undefined, planCache)
   return new Map(Array.from(res.entries()).map(([id, v]) => [id, v.total]))
 }
 

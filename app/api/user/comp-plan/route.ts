@@ -135,6 +135,7 @@ export async function GET(request: NextRequest) {
         effective_from: assignment.effective_from,
         effective_to: assignment.effective_to,
         override_percentage: assignment.override_percentage ?? null,
+        hourly_rate_override: assignment.hourly_rate_override ?? null,
       }
     })
 

@@ -46,7 +46,7 @@ export function MyPayNow({ pay, failed, retry }: { pay: MyPaySummary | null; fai
         {nothing ? null : estimate ? <Badge tone="warning">Not approved yet</Badge> : <Badge tone="success" className="before:hidden"><Check aria-hidden="true" className="h-4 w-4" strokeWidth={2.25} />Approved</Badge>}
       </div>
       <p className="mt-0.5 text-[2.25rem] font-semibold leading-[2.75rem] tracking-tight tabular-nums">{nothing ? (estimate ? 'Nothing yet' : 'Nothing this time') : estimate ? `About ${formatMoney(now.amount, { whole: true })}` : formatMoney(now.amount)}</p>
-      <p className="mt-0.5 text-ui-base font-semibold">{!estimate ? `Payday ${day}` : now.paydayPassed ? `Payday was ${day}. Waiting for approval.` : `Expected ${day}`}</p>
+      <p className="mt-0.5 text-ui-base font-semibold">{!estimate || (nothing && !now.paydayPassed) ? `Payday ${day}` : now.paydayPassed ? `Payday was ${day}. Waiting for approval.` : `Expected ${day}`}</p>
       <p className="text-ui-sm">For work {weekWords(now.weekStart, now.weekEnd)}</p>
     </div>
   )

@@ -46,19 +46,14 @@ const PAY_SOURCES = {
   payroll_adjustments: 'payroll_adjustments!payroll_adjustments_payroll_period_id_fkey(user_id)',
 } as const
 
-/** One query finds the approved weeks this person has pay on; one statement then gives the amount (more only if a week came to $0). */
-async function loadLastCheck(admin: SupabaseClient, orgId: string, userId: string, currentId: string | null): Promise<MyPaySummary['last']> {
+/** One query finds the approved weeks this person has pay on, latest first. */
+async function loadPaidWeekIds(admin: SupabaseClient, orgId: string, userId: string): Promise<string[]> {
   let q = admin.from('payroll_periods').select(`id, ${Object.values(PAY_SOURCES).join(', ')}`).eq('org_id', orgId).in('status', ['locked', 'paid'])
   // Only this person's rows come back in each child list.
   for (const child of Object.keys(PAY_SOURCES)) q = q.eq(`${child}.user_id`, userId)
   const { data, error } = await q.order('cutoff_at', { ascending: false }).limit(WEEKS_BACK)
   if (error) throw error
-  for (const p of (data ?? []) as unknown as Array<{ id: string } & Record<string, unknown[]>>) {
-    if (p.id === currentId || !Object.keys(PAY_SOURCES).some((child) => p[child]?.length)) continue
-    const paid = await statementTotal(admin, orgId, p.id, userId)
-    if (paid.amount > 0) return { periodId: p.id, ...paid }
-  }
-  return null
+  return ((data ?? []) as unknown as Array<{ id: string } & Record<string, unknown[]>>).filter((p) => Object.keys(PAY_SOURCES).some((child) => p[child]?.length)).map((p) => p.id)
 }
 
 /** The same thing on weeks already approved: lines written since Sunday whose job became payable since Sunday. */
@@ -77,7 +72,24 @@ export async function loadMyPaySummary(admin: SupabaseClient, orgId: string, use
   const start = addDaysYmd(today, -weekdayOfYmd(today))
   const end = addDaysYmd(start, 6)
   const [from, to] = [start, addDaysYmd(start, 7)].map((d) => localInstant(d, '00:00', EASTERN_TZ).toISOString())
-  const [mine, approved] = await Promise.all([loadMyWeek(admin, orgId, userId, now), loadApprovedSince(admin, orgId, userId, from)])
+  // Each statement is built once. The latest paid week's is started while the current check is worked out: it is this check or the last one.
+  const statements = new Map<string, ReturnType<typeof statementTotal>>()
+  const statement = (periodId: string) => {
+    let s = statements.get(periodId)
+    if (!s) {
+      statements.set(periodId, (s = statementTotal(admin, orgId, periodId, userId)))
+      s.catch(() => undefined) // thrown where it is awaited
+    }
+    return s
+  }
+  const [mine, approved, paidWeekIds] = await Promise.all([
+    loadMyWeek(admin, orgId, userId, now),
+    loadApprovedSince(admin, orgId, userId, from),
+    loadPaidWeekIds(admin, orgId, userId).then((ids) => {
+      if (ids[0]) statement(ids[0])
+      return ids
+    }),
+  ])
   const inWeek = (l: EarnedLine) => new Date(l.at) >= new Date(from) && new Date(l.at) < new Date(to)
   // A job on an approved week counts from its stored lines only.
   const stored = new Set(approved.map((l) => l.jobId))
@@ -88,9 +100,17 @@ export async function loadMyPaySummary(admin: SupabaseClient, orgId: string, use
   if (mine.period) {
     const { period, draft, paydayPassed } = mine
     const periodId = period.id === UNSAVED_WEEK_ID ? null : period.id
-    const amount = draft || !periodId ? mine.amount : (await statementTotal(admin, orgId, periodId, userId)).amount
+    const amount = draft || !periodId ? mine.amount : (await statement(periodId)).amount
     current = { periodId, amount, state: draft ? 'estimate' : 'approved', weekStart: period.weekStart, weekEnd: period.weekEnding, payDate: period.payDate, paydayPassed }
     if (mine.coming.length) coming = { amount: roundMoney(mine.coming.reduce((s, c) => s + c.amount, 0)), jobs: new Set(mine.coming.map((c) => c.jobId)).size }
   }
-  return { current, coming, last: await loadLastCheck(admin, orgId, userId, current?.periodId ?? null), calendarWeek }
+  let last: MyPaySummary['last'] = null
+  for (const periodId of paidWeekIds) {
+    if (periodId === current?.periodId) continue
+    const paid = await statement(periodId)
+    if (paid.amount <= 0) continue
+    last = { periodId, ...paid }
+    break
+  }
+  return { current, coming, last, calendarWeek }
 }
