@@ -1,7 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react'
-import Nav from '@/components/Nav'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Chip } from '@/components/ui/filter-bar'
+import { PageHeader } from '@/components/ui/page-header'
+import { PageShell } from '@/components/ui/page-shell'
+import { StatTiles } from '@/components/ui/stat-tiles'
 import Link from 'next/link'
 import CloseScheduleModal, { type CloseScheduleConfirm } from '@/components/appointments/CloseScheduleModal'
 import { FEEDBACK_PROMPT_DISPLAY_TIMEZONE } from '@/lib/scheduling-prompt'
@@ -11,7 +17,6 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { formatPhone } from '@/lib/format'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { insideSalesFeatureTabs } from '@/lib/inside-sales-follow-up'
-import { CountTo } from '@/components/ui/count-to'
 
 type ActivityRow = {
   id: string
@@ -451,76 +456,25 @@ export default function InsideSalesPage() {
   }
 
   function kindChip(item: QueueItem) {
-    if (item.followUpKind === 'knockback') {
-      const reason = (item.knockback_reason || 'knockback').replace(/_/g, ' ')
-      return (
-        <span className="rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-bold uppercase text-orange-900">
-          {reason}
-        </span>
-      )
-    }
-    if (item.followUpKind === 'didnt_sit') {
-      return (
-        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold uppercase text-amber-900">
-          Didn&apos;t sit
-        </span>
-      )
-    }
-    if (item.followUpKind === 'storm') {
-      return (
-        <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold uppercase text-sky-900">
-          Storm (est.)
-        </span>
-      )
-    }
-    return (
-      <span className="rounded-full bg-cyan-100 px-2.5 py-0.5 text-xs font-bold uppercase text-cyan-900">
-        {item.followUpOutcomeLabel || 'Handoff'}
-      </span>
-    )
+    const reason = (item.knockback_reason || 'knockback').replace(/_/g, ' ')
+    const word =
+      item.followUpKind === 'knockback'
+        ? reason.charAt(0).toUpperCase() + reason.slice(1)
+        : item.followUpKind === 'didnt_sit'
+          ? 'Didn’t sit'
+          : item.followUpKind === 'storm'
+            ? 'Storm (est.)'
+            : item.followUpOutcomeLabel || 'Handoff'
+    return <Badge tone="neutral">{word}</Badge>
   }
 
   function urgencyBadge(item: QueueItem) {
-    if (!item.callableNow) {
-      return (
-        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-          {item.eligibleAtIso ? `Opens ${formatEtDateTime(item.eligibleAtIso)}` : 'Waiting on rep'}
-        </span>
-      )
-    }
-    if (typeof item.overdueDays === 'number' && item.overdueDays > 0) {
-      return (
-        <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-bold text-white">
-          OVERDUE {item.overdueDays} day{item.overdueDays === 1 ? '' : 's'}
-        </span>
-      )
-    }
-    if (item.priorityTier === 1) {
-      return (
-        <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-800">
-          DUE NOW{item.follow_up_at ? ` — ${formatEtDateTime(item.follow_up_at)}` : ''}
-        </span>
-      )
-    }
-    if (item.follow_up_at && new Date(item.follow_up_at).getTime() > Date.now()) {
-      return (
-        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-          Scheduled {formatEtDateTime(item.follow_up_at)}
-        </span>
-      )
-    }
-    if (item.attemptCount === 0 && item.priorityTier === 2) {
-      return (
-        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-900">
-          NEW — call first
-        </span>
-      )
-    }
-    return (
-      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
-        Ready to call
-      </span>
-    )
+    if (!item.callableNow) return <Badge tone="neutral">{item.eligibleAtIso ? `Opens ${formatEtDateTime(item.eligibleAtIso)}` : 'Waiting on rep'}</Badge>
+    if (typeof item.overdueDays === 'number' && item.overdueDays > 0) return <Badge tone="danger">Overdue {item.overdueDays} day{item.overdueDays === 1 ? '' : 's'}</Badge>
+    if (item.priorityTier === 1) return <Badge tone="danger">Due now{item.follow_up_at ? ` — ${formatEtDateTime(item.follow_up_at)}` : ''}</Badge>
+    if (item.follow_up_at && new Date(item.follow_up_at).getTime() > Date.now()) return <Badge tone="neutral">Scheduled {formatEtDateTime(item.follow_up_at)}</Badge>
+    if (item.attemptCount === 0 && item.priorityTier === 2) return <Badge tone="success">New — call first</Badge>
+    return <Badge tone="success">Ready to call</Badge>
   }
 
   function factLine(item: QueueItem) {
@@ -559,7 +513,7 @@ export default function InsideSalesPage() {
             {chips.map((chip) => (
               <span
                 key={chip}
-                className="rounded-md bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-900 border border-purple-200"
+                className="rounded-md border border-surface-line bg-inset px-2 py-0.5 text-ui-sm font-medium text-ink"
               >
                 {chip}
               </span>
@@ -617,61 +571,39 @@ export default function InsideSalesPage() {
 
   function renderActions(item: QueueItem) {
     return (
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => openLogModal(item)}
-          className="inline-flex min-h-tap items-center rounded-lg bg-gray-900 px-3 text-sm font-semibold text-white hover:bg-gray-700"
-        >
-          Log Call
-        </button>
-        {item.followUpKind !== 'knockback' && (
-          <button
-            type="button"
-            onClick={() => openScheduleBack(item)}
-            className="inline-flex min-h-tap items-center rounded-lg bg-brand-100 px-3 text-sm font-medium text-brand-900 hover:bg-brand-200"
-          >
-            Schedule Back
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => openLogModal(item, 'reschedule')}
-          className="inline-flex min-h-tap items-center rounded-lg bg-amber-100 px-3 text-sm font-medium text-amber-900 hover:bg-amber-200"
-        >
-          Reschedule
-        </button>
-        <button
-          type="button"
-          onClick={() => handleQuickAction(item, 'mark_unresponsive')}
-          disabled={isPending}
-          className="inline-flex min-h-tap items-center rounded-lg bg-slate-100 px-3 text-sm font-medium text-slate-800 hover:bg-slate-200 disabled:bg-gray-200 disabled:text-ink"
-        >
-          Unresponsive
-        </button>
-        <button
-          type="button"
-          onClick={() => handleQuickAction(item, 'mark_lost')}
-          disabled={isPending}
-          className="inline-flex min-h-tap items-center rounded-lg bg-red-100 px-3 text-sm font-medium text-red-900 hover:bg-red-200 disabled:bg-gray-200 disabled:text-ink"
-        >
-          Lost
-        </button>
-        <Link
-          href={`/opportunities/${item.id}`}
-          className="inline-flex min-h-tap items-center rounded-lg px-3 text-sm font-medium text-gray-700 hover:bg-gray-50"
-        >
-          Full record →
-        </Link>
+      <div>
+        <Button type="button" size="lg" className="w-full" onClick={() => openLogModal(item)}>
+          Log call
+        </Button>
+        <p className="mb-1 mt-3 text-ui-sm font-medium text-ink">What happened?</p>
+        <div className="flex flex-wrap gap-2">
+          {item.followUpKind !== 'knockback' && (
+            <Button type="button" variant="secondary" onClick={() => openScheduleBack(item)}>
+              Schedule back
+            </Button>
+          )}
+          <Button type="button" variant="secondary" onClick={() => openLogModal(item, 'reschedule')}>
+            Reschedule
+          </Button>
+          <Button type="button" variant="secondary" disabled={isPending} onClick={() => handleQuickAction(item, 'mark_unresponsive')}>
+            Unresponsive
+          </Button>
+          <Button type="button" variant="secondary" disabled={isPending} onClick={() => handleQuickAction(item, 'mark_lost')}>
+            Lost
+          </Button>
+          <Link href={`/opportunities/${item.id}`} className="inline-flex min-h-tap items-center px-2 text-ui-sm font-semibold text-ink underline">
+            Full record
+          </Link>
+        </div>
       </div>
     )
   }
 
   function renderRow(item: QueueItem) {
     return (
-      <div key={item.id} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-        <div className="flex flex-col gap-3">
-          {renderCardBody(item)}
+      <div key={item.id} className="look-card rounded-card border border-surface-line bg-surface p-4 shadow-card">
+        <div className="flex h-full flex-col justify-between gap-3">
+          <div>{renderCardBody(item)}</div>
           {renderActions(item)}
         </div>
       </div>
@@ -700,52 +632,51 @@ export default function InsideSalesPage() {
   // Inside-sales rep: one lead at a time — the queue decides, the rep dials.
   if (viewerIsRep) {
     return (
-      <div className="min-h-screen bg-gray-50">
-        <Nav />
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-2xl font-bold text-gray-900">Next Call</h1>
-            <p className="text-sm font-medium text-gray-600">
-              {upNextItems.length} to call · {loggedToday} logged today
-            </p>
-          </div>
+      <PageShell width="detail">
+        <PageHeader title="Next Call" meta={`${upNextItems.length} to call · ${loggedToday} logged today`} className="pb-0" />
 
-          {error && (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700 text-sm">{error}</div>
-          )}
-          {actionError && !modalItem && (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700 text-sm">
-              {actionError}
-            </div>
-          )}
+        {error && <div className="rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
+        {actionError && !modalItem && <div className="rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-700">{actionError}</div>}
 
-          {loading ? (
-            <div className="rounded-xl border bg-white p-8 text-center text-gray-700">Loading…</div>
-          ) : workItem ? (
-            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+        {loading ? (
+          <Card className="p-8 text-center">Loading…</Card>
+        ) : workItem ? (
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+            <Card className="p-4 sm:p-6">
               {renderCardBody(workItem, true)}
-              <div className="mt-5 border-t pt-4">{renderActions(workItem)}</div>
+              <div className="mt-5 border-t border-surface-line pt-4">{renderActions(workItem)}</div>
               <div className="mt-3 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setWorkIndex((i) => Math.min(i + 1, Math.max(workQueue.length - 1, 0)))}
-                  className="inline-flex min-h-tap items-center rounded-lg px-3 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                >
-                  Skip →
-                </button>
+                <Button type="button" variant="secondary" onClick={() => setWorkIndex((i) => Math.min(i + 1, Math.max(workQueue.length - 1, 0)))}>
+                  Skip
+                </Button>
               </div>
-            </div>
-          ) : (
-            <div className="rounded-2xl border bg-white p-8 text-center text-gray-700">
-              <p className="text-lg font-semibold">Nothing to call right now. 🎉</p>
-              {nextScheduled?.follow_up_at && (
-                <p className="mt-2 text-sm text-gray-700">
-                  Next scheduled call: {formatEtDateTime(nextScheduled.follow_up_at)} — {nextScheduled.customerName}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
+            </Card>
+            {workQueue.length > 1 ? (
+              <Card className="hidden p-2 lg:block">
+                <h2 className="px-2 py-1 text-ui-lg font-semibold">Up next</h2>
+                <ul className="max-h-[32rem] divide-y divide-surface-line overflow-y-auto">
+                  {workQueue.map((q, i) => (
+                    <li key={q.id}>
+                      <button type="button" aria-current={q.id === workItem.id ? 'true' : undefined} onClick={() => setWorkIndex(i)} className={`flex min-h-tap w-full items-center justify-between gap-3 rounded-box px-2 py-2 text-left hover:bg-inset ${q.id === workItem.id ? 'bg-accent-soft' : ''}`}>
+                        <span className="min-w-0 break-words text-ui-base font-medium">{q.customerName}</span>
+                        <span className="shrink-0">{urgencyBadge(q)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ) : null}
+          </div>
+        ) : (
+          <Card className="p-8 text-center">
+            <p className="text-ui-lg font-semibold">Nothing to call right now.</p>
+            {nextScheduled?.follow_up_at && (
+              <p className="mt-2 text-ui-base">
+                Next scheduled call: {formatEtDateTime(nextScheduled.follow_up_at)} — {nextScheduled.customerName}
+              </p>
+            )}
+          </Card>
+        )}
 
         {modalItem && renderLogModal()}
 
@@ -757,90 +688,52 @@ export default function InsideSalesPage() {
           users={scheduleUsers}
           teams={scheduleTeams}
         />
-      </div>
+      </PageShell>
     )
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Inside Sales</h1>
-            <p className="text-gray-700 mt-1 text-sm">Calls are ordered for you — start at the top.</p>
-          </div>
-          {upNextItems.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setWorkIndex(0)
-                setSessionLogged(0)
-                setWorkMode(true)
-              }}
-              className="rounded-lg bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-emerald-700"
-            >
-              ▶ Start Calling ({upNextItems.length})
-            </button>
-          )}
-        </div>
+    <div className="min-h-screen bg-surface-subtle">
+      <PageShell width="list">
+        <PageHeader
+          title="Inside Sales"
+          subtitle="Calls are ordered for you — start at the top."
+          className="pb-0"
+          primary={upNextItems.length > 0 ? (
+            <Button type="button" onClick={() => { setWorkIndex(0); setSessionLogged(0); setWorkMode(true) }}>
+              Start calling ({upNextItems.length})
+            </Button>
+          ) : undefined}
+        />
 
-        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl border border-red-200 bg-red-50 p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-red-800">Due / overdue</p>
-            <p className="mt-1 text-2xl font-bold text-red-950"><CountTo value={counts ? counts.dueNow : null} /></p>
-          </div>
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Never called</p>
-            <p className="mt-1 text-2xl font-bold text-emerald-950"><CountTo value={counts ? counts.neverAttempted : null} /></p>
-          </div>
-          <div className="rounded-xl border border-gray-200 bg-white p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-gray-700">Ready now</p>
-            <p className="mt-1 text-2xl font-bold text-gray-900"><CountTo value={counts ? counts.readyToCall : null} /></p>
-          </div>
-          <div className="rounded-xl border border-brand-200 bg-brand-50 p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-brand-900">Logged today</p>
-            <p className="mt-1 text-2xl font-bold text-brand-900"><CountTo value={counts ? loggedToday : null} /></p>
-          </div>
-        </div>
+        <StatTiles
+          tiles={[
+            { label: 'Due / overdue', value: counts ? counts.dueNow : null, tone: counts && counts.dueNow > 0 ? 'bad' : undefined },
+            { label: 'Never called', value: counts ? counts.neverAttempted : null },
+            { label: 'Ready now', value: counts ? counts.readyToCall : null },
+            { label: 'Logged today', value: counts ? loggedToday : null },
+          ]}
+        />
 
-        {error && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700 text-sm">{error}</div>
-        )}
-        {actionError && !modalItem && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700 text-sm">{actionError}</div>
-        )}
+        {error && <div className="rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
+        {actionError && !modalItem && <div className="rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-700">{actionError}</div>}
 
-        <div className="mb-6 flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
           {tabDefs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`rounded-full px-4 py-2 text-sm font-medium flex items-center gap-2 ${
-                activeTab === tab.id ? 'bg-gray-900 text-white' : 'border border-gray-200 bg-white text-gray-700'
-              }`}
-            >
-              {tab.label} ({tab.count})
-              {tab.alert && tab.alert > 0 ? (
-                <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">{tab.alert}</span>
-              ) : null}
-            </button>
+            <Chip key={tab.id} on={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}>
+              {tab.label} ({tab.count}){tab.alert && tab.alert > 0 ? ` · ${tab.alert} due` : ''}
+            </Chip>
           ))}
         </div>
 
         {loading ? (
-          <div className="rounded-xl border bg-white p-8 text-center text-gray-700">Loading queue…</div>
+          <Card className="p-8 text-center">Loading queue…</Card>
         ) : tabItems[activeTab].length > 0 ? (
-          <div className="space-y-4">{tabItems[activeTab].map(renderRow)}</div>
+          <div className="grid gap-4 lg:grid-cols-2">{tabItems[activeTab].map(renderRow)}</div>
         ) : (
-          <div className="rounded-xl border bg-white p-8 text-center text-gray-600">
-            {activeTab === 'up_next'
-              ? 'Nothing to call right now. Great work! 🎉'
-              : 'No leads in this queue.'}
-          </div>
+          <Card className="p-8 text-center">{activeTab === 'up_next' ? 'Nothing to call right now.' : 'No leads in this queue.'}</Card>
         )}
-      </div>
+      </PageShell>
 
       {/* Work mode: one lead at a time, ordered by the engine */}
       {workMode && (
@@ -868,13 +761,13 @@ export default function InsideSalesPage() {
                     onClick={() => setWorkIndex((i) => Math.min(i + 1, Math.max(workQueue.length - 1, 0)))}
                     className="inline-flex min-h-tap items-center rounded-lg px-3 text-sm font-medium text-gray-700 hover:bg-gray-50"
                   >
-                    Skip →
+                    Skip
                   </button>
                 </div>
               </div>
             ) : (
               <div className="rounded-2xl bg-white p-8 text-center text-gray-700">
-                Queue cleared. Nothing left to call. 🎉
+                Queue cleared. Nothing left to call.
               </div>
             )}
           </div>
@@ -995,7 +888,7 @@ export default function InsideSalesPage() {
                 type="button"
                 onClick={handleModalSubmit}
                 disabled={isPending}
-                className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                className="look-btn-primary min-h-tap rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
               >
                 {isPending ? 'Saving…' : 'Save'}
               </button>
