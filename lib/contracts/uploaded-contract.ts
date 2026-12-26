@@ -24,6 +24,7 @@ import { isUnfinishedUpload, isUploadedContract, uploadedContractTax } from '@/l
 import { soldDealPin, type PinnedPlace } from '@/lib/deal-own-pin'
 import { derivedUuid } from '@/lib/derived-uuid'
 import { canRecordMoney } from '@/lib/financials-access'
+import { isAccepted, isDraft, liveQuotes } from '@/lib/contracts/live-quotes'
 import { recordJobChanges } from '@/lib/job-changes'
 import { DEALER_FEE_COST_LINE_DESCRIPTION } from '@/lib/job-cost-ledger'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
@@ -112,8 +113,6 @@ const OFFICE_CREDIT = {
   error: 'The contract is saved on this deal. Only an owner or admin can change who gets credit, so ask one of them to finish it here.',
 } as const
 
-const isAccepted = (q: Quote) => q.status === 'accepted' || !!q.accepted_at
-const isDraft = (q: Quote) => q.status === 'draft' && !isAccepted(q)
 const amount = (v: unknown) => roundMoney(Number(v) || 0)
 const same = (a: number, b: unknown) => amount(b) > 0 && Math.abs(a - amount(b)) <= 0.01
 /** What a quote sells for: its financed total when it has one, else its total (what the agreement screen prefills). */
@@ -152,8 +151,7 @@ async function dealQuotes(admin: SupabaseClient, orgId: string, opportunityId: s
     .eq('opportunity_id', opportunityId)
     .order('created_at', { ascending: false })
   if (error) throw new Error(`deal quotes: ${error.message}`)
-  const open = ((data ?? []) as unknown as Quote[]).filter((q) => q.status !== 'declined')
-  const quotes = open.some((q) => !isDraft(q)) ? open.filter((q) => !isDraft(q)) : open
+  const quotes = liveQuotes((data ?? []) as unknown as Quote[])
   const accepted = quotes.filter(isAccepted).sort((a, b) => String(b.accepted_at ?? '').localeCompare(String(a.accepted_at ?? '')))
   return { accepted, all: [...accepted, ...quotes.filter((q) => !isAccepted(q))] }
 }

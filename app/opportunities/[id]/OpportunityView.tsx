@@ -1263,6 +1263,8 @@ export default async function OpportunityView({
             leadId={leadRow?.id ?? null}
             inspectionAppointmentId={inspectionAppointment?.id ?? null}
             hideWhenEmpty={hideInspectionEmptyCard || !isRoofing}
+            cardClass={card}
+            titleClass={cardTitle}
           />
         </div>
 
@@ -1493,9 +1495,9 @@ export default async function OpportunityView({
         {embedded && !orderFormContracts?.length ? (
           <EmptyRow id="contract-section" title="Contract" action={contractButton} />
         ) : (
-        <div id="contract-section" className="scroll-mt-20 bg-white shadow rounded-lg p-6 mb-6">
+        <div id="contract-section" className={`scroll-mt-20 ${card}`}>
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-bold text-gray-900">Contract</h2>
+            <h2 className={cardTitle}>Contract</h2>
             {contractButton}
           </div>
 

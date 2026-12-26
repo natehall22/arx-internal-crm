@@ -109,7 +109,7 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
             {bar.next?.waiting ? (
               <p className="flex min-h-tap flex-1 items-center justify-center text-ui-base font-semibold text-ink lg:flex-none">{bar.next.label}</p>
             ) : bar.next ? (
-              <Button asChild className="flex-1 lg:flex-none">
+              <Button asChild className={bar.next.href ? 'file-bar-quiet flex-1 lg:flex-none' : 'flex-1 lg:flex-none'}>
                 {bar.next.href ? (
                   // A full page load: the highlight (FixSpotlight) reads the address on arrival, also when Sales is already the page.
                   <a href={bar.next.href}>{bar.next.label}<ChevronRight aria-hidden="true" className="ml-1 h-4 w-4" strokeWidth={2} /></a>

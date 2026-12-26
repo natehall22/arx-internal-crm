@@ -46,6 +46,9 @@ type Props = {
   inspectionAppointmentId: string | null
   /** When true, renders nothing if there is no submitted result yet (banner handles the CTA). */
   hideWhenEmpty?: boolean
+  /** The host page's card and card-title styles, so this card matches its neighbours. */
+  cardClass?: string
+  titleClass?: string
 }
 
 export default function InspectionResultReadOnlyCard({
@@ -53,6 +56,8 @@ export default function InspectionResultReadOnlyCard({
   leadId,
   inspectionAppointmentId,
   hideWhenEmpty = false,
+  cardClass = 'bg-white shadow rounded-lg p-6 mb-6',
+  titleClass = 'text-xl font-bold text-gray-900',
 }: Props) {
   const [loading, setLoading] = useState(true)
   const [existing, setExisting] = useState<InspectionResult | null>(null)
@@ -107,8 +112,8 @@ export default function InspectionResultReadOnlyCard({
 
   if (loading) {
     return (
-      <div className="bg-white shadow rounded-lg p-6 mb-6">
-        <h2 className="text-xl font-bold text-gray-900 mb-2">Close visit debrief</h2>
+      <div className={cardClass}>
+        <h2 className={`${titleClass} mb-2`}>Close visit debrief</h2>
         <p className="text-sm text-gray-600">Loading…</p>
       </div>
     )
@@ -117,8 +122,8 @@ export default function InspectionResultReadOnlyCard({
   if (!existing?.submitted_at) {
     if (hideWhenEmpty) return null
     return (
-      <div className="bg-white shadow rounded-lg p-6 mb-6">
-        <h2 className="text-xl font-bold text-gray-900 mb-2">Close visit debrief</h2>
+      <div className={cardClass}>
+        <h2 className={`${titleClass} mb-2`}>Close visit debrief</h2>
         <p className="text-sm text-gray-600 mb-4">
           Photos, briefing for the closer, and scheduling the close appointment are completed from{' '}
           <strong>Inspection feedback</strong> when you choose <strong>Moving to Close</strong> (lead or
@@ -139,8 +144,8 @@ export default function InspectionResultReadOnlyCard({
   }
 
   return (
-    <div className="bg-white shadow rounded-lg p-6 mb-6">
-      <h2 className="text-xl font-bold text-gray-900 mb-4">Close visit debrief</h2>
+    <div className={cardClass}>
+      <h2 className={`${titleClass} mb-4`}>Close visit debrief</h2>
       <div className="space-y-4">
         <div className="flex items-center gap-3">
           <span
