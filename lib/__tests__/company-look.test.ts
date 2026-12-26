@@ -28,9 +28,17 @@ import {
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 
-describe('company look: one setting, Plain by default', () => {
-  it('nothing stored, an unknown preset, or a broken value = Plain: no variables, original classes (ARX unchanged)', () => {
-    for (const s of [undefined, {}, { look: null }, { look: 'cream_gold' }, { look: { preset: 'disco' } }]) {
+describe('company look: one setting, Pearl & Sage when none is chosen', () => {
+  it('settings read with no look chosen = Pearl & Sage', () => {
+    for (const s of [{}, { daily_welcome_enabled: false }, { look: {} }, { look: { customerButton: '#1a2b3c' } }]) {
+      expect(readCompanyLook(s)).toEqual({ preset: 'pearl_sage' })
+      expect(uiToneOf(s)).toBe('themed')
+      expect(mobileLook(s).preset).toBe('pearl_sage')
+    }
+  })
+
+  it('no settings at all (signed out, failed read), a stored Plain, an unknown preset or a broken value = Plain: no variables, original classes', () => {
+    for (const s of [undefined, null, 'x', [], { look: null }, { look: 'cream_gold' }, { look: { preset: 'plain' } }, { look: { preset: 'disco' } }]) {
       expect(readCompanyLook(s)).toEqual({ preset: 'plain' })
       expect(uiToneOf(s)).toBe('plain')
     }

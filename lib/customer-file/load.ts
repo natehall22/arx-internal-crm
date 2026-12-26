@@ -164,6 +164,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     hasProposal: proposalCount > 0,
     signed: signedContract,
     byApproval: approvedQuoteOnly || (!signedContract && orgProfile.features.quoteApproval && orgProfile.id !== 'roofing'),
+    quoteGiven: hasGivenQuote(proposalRows),
     recurring: activePlan,
     job: job
       ? {

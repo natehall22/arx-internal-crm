@@ -9,8 +9,10 @@ export type StageInput = {
   inspectionSet: boolean
   hasProposal: boolean
   signed: boolean
-  /** The sale step is an online quote approval, not a signature: the step reads "Approved". Absent = "Signed", as always. */
+  /** The sale step is an online quote approval, not a signature: the step reads "Approval", "Awaiting approval" or "Approved". Absent = "Signed", as always. */
   byApproval?: boolean
+  /** The customer has been given a quote (lib/contracts/live-quotes.ts `hasGivenQuote`): only then is an approval being waited on. */
+  quoteGiven?: boolean
   /** Won, no job, and the customer has an active recurring service plan (a plan sold on the spot has no quote or contract): past every pre-sale step, the plan's visits are the schedule, so nothing is left to "do". Absent = false; every other deal is unchanged. */
   recurring?: boolean
   job: null | {
@@ -22,7 +24,14 @@ export type StageInput = {
   }
 }
 
-export type StageStep = { key: string; label: string; tab: FileTab; state: 'done' | 'current' | 'todo' }
+export type StageStep = {
+  key: string
+  label: string
+  tab: FileTab
+  state: 'done' | 'current' | 'todo'
+  /** Set on the sale step when the sale is a quote approval (the label changes with where it stands). */
+  byApproval?: boolean
+}
 
 export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): StageStep[] {
   const j = i.job
@@ -40,7 +49,7 @@ export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): Stag
     ['lead', 'Lead', 'sales'],
     ['inspection', terms.inspection, 'sales'],
     ['proposal', terms.proposal, 'sales'],
-    ['signed', i.byApproval ? 'Approved' : 'Signed', 'sales'],
+    ['signed', 'Signed', 'sales'],
     ['scheduled', 'Scheduled', 'job'],
     ['installed', terms.installed, 'job'],
     ['paid', 'Paid', 'money'],
@@ -48,12 +57,12 @@ export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): Stag
   // The current step is the first one not done.
   // A recurring plan has no install to finish or collect on this deal: no step is "current".
   const firstOpen = sold ? -1 : done.findIndex((d) => !d)
-  return defs.map(([key, label, tab], idx) => ({
-    key,
-    label,
-    tab,
-    state: done[idx] ? 'done' : idx === firstOpen ? 'current' : 'todo',
-  }))
+  return defs.map(([key, label, tab], idx) => {
+    const state: StageStep['state'] = done[idx] ? 'done' : idx === firstOpen ? 'current' : 'todo'
+    // Never "Approved" before it is: a quote-approval company's sale step is named by where it stands.
+    const approval = state === 'done' ? 'Approved' : state === 'current' && i.quoteGiven ? 'Awaiting approval' : 'Approval'
+    return key === 'signed' && i.byApproval ? { key, label: approval, tab, state, byApproval: true } : { key, label, tab, state }
+  })
 }
 
 /** "Schedule ▸"-style next action for the header, by what's open. */
@@ -65,7 +74,7 @@ export function nextAction(steps: StageStep[], cancelled: boolean, terms: StageT
     lead: `Set the ${terms.inspection.toLowerCase()}`,
     inspection: `Do the ${terms.inspection.toLowerCase()}`,
     proposal: `Build the ${terms.proposal.toLowerCase()}`,
-    signed: cur.label === 'Approved' ? 'Get it approved' : 'Get it signed',
+    signed: cur.byApproval ? 'Get it approved' : 'Get it signed',
     scheduled: `Schedule the ${terms.install.toLowerCase()}`,
     installed: `Mark ${terms.installed.toLowerCase()}`,
     paid: 'Collect payment',

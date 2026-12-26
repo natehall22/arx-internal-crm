@@ -3,8 +3,9 @@
  * has their own unique look and colors"). Settings → Company & features → Look, owners only.
  *
  * Stored at `orgs.settings.look` = { preset, primary?, accent?, card? }, written only by PATCH /api/admin/settings
- * `type: 'look'` (`isSuperAdmin`) through `mergeOrgSettings` path ['look'] (top-level writes refused). Nothing stored = Plain:
- * the white/gray screens every company had, with no variables set and the original classes (the original company unchanged).
+ * `type: 'look'` (`isSuperAdmin`) through `mergeOrgSettings` path ['look'] (top-level writes refused). A company whose settings were
+ * read and that has chosen no look = Pearl & Sage (2026-12-26). Plain (stored, unreadable, or no settings at all: signed out,
+ * a failed read) is the white/gray screens, with no variables set and the original classes.
  * This is the STAFF look only; a quote template's `accent_color` stays the customer-document color.
  *
  * ONE place maps a look to CSS variables (`lookVars`); the root layout puts them on <html> for the signed-in company on every
@@ -690,12 +691,21 @@ export function parseCustomerButtonPatch(body: unknown): { set: Record<string, s
 // Stored setting
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-/** Plain unless a known preset is stored. Unknown or broken values read as Plain. */
+/** What a company that has chosen no look gets (2026-12-26). */
+export const DEFAULT_LOOK_PRESET: LookPreset = 'pearl_sage'
+
+/**
+ * A known stored preset wins (a stored `plain` stays Plain). A settings object with no `look`, or a `look` holding only the
+ * customer button color, has chosen nothing = DEFAULT_LOOK_PRESET. No settings object (signed out, failed read) and unknown
+ * or broken values read as Plain.
+ */
 export function readCompanyLook(settings: unknown): CompanyLook {
-  const s = settings && typeof settings === 'object' && !Array.isArray(settings) ? (settings as Record<string, unknown>) : {}
-  const raw = s[LOOK_SETTINGS_KEY]
-  const l = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
-  const preset = (LOOK_PRESETS as readonly string[]).includes(String(l.preset)) ? (l.preset as LookPreset) : 'plain'
+  const read = !!settings && typeof settings === 'object' && !Array.isArray(settings)
+  const raw = read ? (settings as Record<string, unknown>)[LOOK_SETTINGS_KEY] : undefined
+  const isLook = !!raw && typeof raw === 'object' && !Array.isArray(raw)
+  const l = isLook ? (raw as Record<string, unknown>) : {}
+  const unchosen = read && (raw === undefined || (isLook && !('preset' in l)))
+  const preset = unchosen ? DEFAULT_LOOK_PRESET : (LOOK_PRESETS as readonly string[]).includes(String(l.preset)) ? (l.preset as LookPreset) : 'plain'
   const out: CompanyLook = { preset }
   for (const k of ['primary', 'accent', 'card'] as const) if (isHexColor(l[k])) out[k] = (l[k] as string).toLowerCase()
   return out
