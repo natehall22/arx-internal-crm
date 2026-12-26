@@ -123,3 +123,11 @@ Nathan's goal: measure complex roofs ourselves — **no paid EagleView/Hover rep
 
 ## Measure tool calibration memory (moved from Active Initiatives, 2026-12-03)
 - **Measure tool calibration memory** — post-install ground truth for AI tuning only (not CRM UI). Nathan tells the assistant a job's tool output vs. actual order/reorder outcome; the assistant appends a row to `data/measure-tool-memory/installs.csv` (primary — measured/ordered/actual/delta) and, only when non-obvious, a short note in `docs/measure-tool/lessons-learned.md`. Never fabricate a number the user didn't give. `@`-mention both when tuning waste, hip LF, or cap ordering in `app/tools/roof-measure/`.
+
+## Roof "second look": advice only (2026-12-24)
+- `lib/roof-second-look.ts` + `components/roof-measure/SecondLook.tsx`, staff only. Nothing here changes squares, what is saved (`lib/__tests__/roof-second-look-save-payload.test.tsx`: byte-for-byte) or a quote, and nothing blocks.
+- Quote builder (roofing, squares pricing): sold (waste % or biggest by-the-square line, caps and add-ons out) **over 30%** more than measured asks "Did you miss part of the roof?". 30 not 25: at 25 the saved quotes gave two false alarms and no extra real case (few cases). Silent with no measurement, and above 20x (a typing slip).
+- **No laser-scan number beside the drawn total** (replayed and dropped: the v2 scan read 19.2 on a roof drawn 16.67 that the carrier puts at 16.61).
+- Notes: one is open (ranked in `NOTE_RANK`), the rest behind "N more". The ridge warning always stays open (639 Spring St: 33 ft read, 83 actual) and is said only in the notes card. "Sections look similar" is never the open note (it is on most saves; a plain gable triggers it) and all pairs are one note. Plainer words are display only.
+- A newer measurement on a quote is already offered by the builder (`loadQuoteMeasurements`): do not add a second version.
+- `globals.css` forces dark ink on inputs and selects: form controls on this dark tool are `bg-white text-ink`.
