@@ -31,7 +31,7 @@ beforeEach(() => {
   global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ permissions: [] }) })) as never
 })
 
-const create = { label: 'Create the job', tab: 'sales', href: `${base}/sales?fix=spot&at=unfinished_upload&why=Create%20the%20job` }
+const create = { label: 'Create the job', tab: 'sales', href: `${base}/sales?fix=spot&at=unfinished_upload&why=Finish%20here` }
 const waiting = { label: 'Waiting on the office', tab: 'sales', waiting: true }
 
 describe('a saved signed contract with no job', () => {
