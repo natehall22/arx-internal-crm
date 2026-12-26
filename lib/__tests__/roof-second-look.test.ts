@@ -44,21 +44,30 @@ describe('measuring notes', () => {
   const overlap = overlapValidationNote({ detected: true, blocksSave: false, ratio: 1.2, drawnFlatSqft: 1200, solarGroundSqft: 1000, fromVision: false, manualDrawFacetCount: 1 })!
   const plane = 'Multiple sections use the same Google Solar plane (#2) — remove duplicates or assign unique outlines.'
 
+  const words = (got: ReturnType<typeof splitMeasureNotes>) => ({ open: got.open.map((n) => n.words), rest: got.rest.map((n) => n.words) })
+  const same = (count: string) => `${count} the same. Two matching sides are normal. Remove one only if they cover the same spot.`
+
   it('opens one note, the strongest, and keeps the rest', () => {
-    expect(splitMeasureNotes([lf, similar, slope, short, plane, overlap])).toEqual({ open: [overlap], rest: [plane, short, similar, lf, slope] })
-    expect(splitMeasureNotes([lf, similar])).toEqual({ open: [similar], rest: [lf] })
+    expect(words(splitMeasureNotes([lf, slope, short, plane, overlap]))).toEqual({ open: [overlap], rest: [plane, short, lf, measureNoteWords(slope)] })
     expect(splitMeasureNotes([])).toEqual({ open: [], rest: [] })
   })
-  it('keeps the complex-roof ridge warning open beside it', () => {
-    expect(splitMeasureNotes([lf, ridge, overlap])).toEqual({ open: [ridge, overlap], rest: [lf] })
-    expect(splitMeasureNotes([ridge])).toEqual({ open: [ridge], rest: [] })
+  it('never opens "look the same", and says all pairs once', () => {
+    expect(splitMeasureNotes([similar])).toEqual({ open: [], rest: [{ words: same('1 pair of sections looks'), pairs: ['Sections 1 and 2'] }] })
+    const got = splitMeasureNotes([similar, lf, mixed])
+    expect(words(got)).toEqual({ open: [lf], rest: [same('2 pairs of sections look')] })
+    expect(got.rest[0].pairs).toEqual(['Sections 1 and 2', 'Sections 3 and 4'])
+  })
+  it('keeps the ridge warning open beside one other, and drops the linear-footage line it already covers', () => {
+    const guess = 'Ridge lines are a guess on this roof. Draw them in.'
+    expect(words(splitMeasureNotes([lf, ridge, overlap]))).toEqual({ open: [guess, overlap], rest: [] })
+    expect(words(splitMeasureNotes([lf, ridge]))).toEqual({ open: [guess], rest: [] })
   })
   it('does not repeat the note already in the banner above', () => {
-    expect(splitMeasureNotes([short, lf], short)).toEqual({ open: [lf], rest: [] })
+    expect(words(splitMeasureNotes([short, lf], short))).toEqual({ open: [lf], rest: [] })
   })
-  it('says two of them in plain words', () => {
-    expect(measureNoteWords(similar)).toBe('Sections 1 and 2 look the same. Did you draw one twice?')
-    expect(measureNoteWords(mixed)).toBe('Sections 3 and 4 look the same. Did you draw one twice?')
+  it('says the guessed lines and the downslope check in plain words', () => {
+    expect(measureNoteWords('Complex roof detected: hip lines are estimated. Draw hip lines for production accuracy.')).toBe('Hip lines are a guess on this roof. Draw them in.')
+    expect(measureNoteWords('Complex roof detected: valley lines are estimated. Draw valley lines to improve accuracy.')).toBe('Valley lines are a guess on this roof. Draw them in.')
     expect(measureNoteWords(slope)).toBe('Check the downslope arrow on 3 sections. It should point to the gutter edge.')
     expect(measureNoteWords(slope.replace('3 sections', '1 section'))).toBe('Check the downslope arrow on 1 section. It should point to the gutter edge.')
     expect(measureNoteWords(lf)).toBe(lf)
@@ -67,6 +76,9 @@ describe('measuring notes', () => {
     const page = fs.readFileSync(path.join(process.cwd(), 'app/tools/roof-measure/page.tsx'), 'utf8')
     for (const words of [
       ridge,
+      lf,
+      'hip lines are estimated',
+      'valley lines are estimated',
       'look very similar (same pitch/size/level)',
       'look similar (one auto-loaded, one hand-drawn)',
       'may need manual downslope',

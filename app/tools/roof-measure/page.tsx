@@ -4440,20 +4440,6 @@ export default function RoofMeasurePage() {
               </div>
             )}
 
-            {facets.length >= 9 && (
-              <div className="mt-4 p-3 bg-amber-900/20 rounded border border-amber-700/30">
-                {linearFeatures.filter((feature) => feature.type === 'ridge').length === 0 && (
-                  <p className="text-xs text-amber-300">
-                    Complex roof detected: ridge lines are estimated. Add ridge lines for better production accuracy.
-                  </p>
-                )}
-                {linearFeatures.filter((feature) => feature.type === 'valley').length === 0 && (
-                  <p className="text-xs text-amber-300 mt-1">
-                    Valley lines are estimated too. Add valley lines when available.
-                  </p>
-                )}
-              </div>
-            )}
           </div>
 
           {/* Totals */}

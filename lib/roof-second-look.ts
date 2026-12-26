@@ -43,7 +43,7 @@ const NOTE_RANK: RegExp[] = [
   // overlap
   /^Polygon overlap detected/,
   /above Google Solar's reference/,
-  // a section drawn twice
+  // a section drawn twice (the tool is sure: same plane, or far over the footprint)
   /use the same Google Solar plane/,
   /20%\+ above estimated roof footprint/,
   // squares that may be missing or wrong
@@ -51,14 +51,19 @@ const NOTE_RANK: RegExp[] = [
   /newer than our 2016/,
   /^Solar bounding-box \/ whole-mask geometry/,
   /dormer sits less than 90%/,
-  // could be drawn twice
-  /^Sections \d+ and \d+ look (very )?similar/,
 ]
+
+/** "Look similar" is true of the two halves of any plain gable: never the open note, and all pairs are said once. */
+const SAME_PAIR = /^Sections (\d+) and (\d+) look (?:very )?similar/
+const LINES_GUESSED = /^Complex roof detected: (ridge|hip|valley) lines are estimated/
+const LINEAR_CHECK = 'Linear footage may need verification'
+
+export type MeasureNoteLine = { words: string; pairs?: string[] }
 
 /** Plainer words on screen only: the saved note is the tool's own. */
 export function measureNoteWords(note: string): string {
-  const twice = note.match(/^Sections (\d+) and (\d+) look (?:very )?similar/)
-  if (twice) return `Sections ${twice[1]} and ${twice[2]} look the same. Did you draw one twice?`
+  const guessed = note.match(LINES_GUESSED)
+  if (guessed) return `${guessed[1][0].toUpperCase()}${guessed[1].slice(1)} lines are a guess on this roof. Draw them in.` // roofing-ok: roof measuring tool only
   const slope = note.match(/^(\d+) sections? may need manual downslope/)
   if (slope) return `Check the downslope arrow on ${slope[1]} section${slope[1] === '1' ? '' : 's'}. It should point to the gutter edge.` // roofing-ok: roof measuring tool only
   return note
@@ -68,13 +73,24 @@ export function measureNoteWords(note: string): string {
  * What is open and what waits behind "N more": the ridge warning (when there) plus ONE other note, the highest ranked.
  * `shownAbove` is a note already on screen elsewhere (the "newer than the survey" banner). The saved list is untouched.
  */
-export function splitMeasureNotes(notes: string[], shownAbove: string | null = null): { open: string[]; rest: string[] } {
+export function splitMeasureNotes(notes: string[], shownAbove: string | null = null): { open: MeasureNoteLine[]; rest: MeasureNoteLine[] } {
   const rank = (note: string) => {
     const at = NOTE_RANK.findIndex((rule) => rule.test(note))
     return at === -1 ? NOTE_RANK.length : at
   }
-  const listed = notes.filter((n) => n !== shownAbove)
+  const linesSaid = notes.some((n) => LINES_GUESSED.test(n))
+  const listed = notes.filter((n) => n !== shownAbove && !SAME_PAIR.test(n) && !(linesSaid && n === LINEAR_CHECK))
+  const pairs = notes.flatMap((n) => {
+    const m = n.match(SAME_PAIR)
+    return m ? [`Sections ${m[1]} and ${m[2]}`] : []
+  })
+  const line = (note: string): MeasureNoteLine => ({ words: measureNoteWords(note) })
   const open = listed.filter((n) => ALWAYS_OPEN.test(n))
   const others = listed.filter((n) => !ALWAYS_OPEN.test(n)).sort((a, b) => rank(a) - rank(b))
-  return { open: [...open, ...others.slice(0, 1)], rest: others.slice(1) }
+  const rest = others.slice(1).map(line)
+  if (pairs.length > 0) {
+    const count = pairs.length === 1 ? '1 pair of sections looks' : `${pairs.length} pairs of sections look`
+    rest.unshift({ words: `${count} the same. Two matching sides are normal. Remove one only if they cover the same spot.`, pairs })
+  }
+  return { open: [...open, ...others.slice(0, 1)].map(line), rest }
 }
