@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Chip } from '@/components/ui/filter-bar'
 import { PageHeader } from '@/components/ui/page-header'
@@ -14,7 +14,9 @@ import { FEEDBACK_PROMPT_DISPLAY_TIMEZONE } from '@/lib/scheduling-prompt'
 import { EASTERN_TZ, easternDatetimeLocalToUtcIso } from '@/lib/eastern-datetime'
 import { suggestedNextAttemptDays, type HandoffContext } from '@/lib/inside-sales-priority'
 import { formatInTimeZone } from 'date-fns-tz'
-import { formatPhone } from '@/lib/format'
+import { formatPhone, telHref } from '@/lib/format'
+import { cn } from '@/lib/cn'
+import { BottomBar, ON_TAB_BAR } from '@/components/ui/bottom-bar'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { insideSalesFeatureTabs } from '@/lib/inside-sales-follow-up'
 
@@ -502,12 +504,12 @@ export default function InsideSalesPage() {
           <h3 className={`font-bold text-gray-900 ${large ? 'text-2xl' : 'text-base'}`}>{item.customerName}</h3>
           {renderPhone(item.customerPhone, large)}
         </div>
-        <p className="mt-0.5 text-sm text-gray-600">{item.address_text || 'No address'}</p>
+        {!large && <p className="mt-0.5 text-sm text-gray-600">{item.address_text || 'No address'}</p>}
         <p className={`mt-2 text-gray-800 ${large ? 'text-base' : 'text-sm'}`}>
           {item.story}{' '}
           <span className="font-semibold text-gray-900">→ {item.objective}</span>
         </p>
-        <p className="mt-1 text-xs font-medium text-gray-700">{factLine(item)}</p>
+        <p className="mt-1 text-sm font-medium text-gray-700">{factLine(item)}</p>
         {chips.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {chips.map((chip) => (
@@ -557,25 +559,44 @@ export default function InsideSalesPage() {
             Rep said: {item.handoffContext.context_line}
           </p>
         )}
+        {large && <p className="mt-2 text-sm text-gray-600">{item.address_text || 'No address'}</p>}
         {item.inspection_notes && (
           <p className={`mt-2 text-sm text-gray-600 ${large ? '' : 'line-clamp-2'}`}>
             Closer notes: {item.inspection_notes}
           </p>
         )}
         {item.lastAttemptSummary && (
-          <p className="mt-1 text-xs text-gray-700 truncate">Last: {item.lastAttemptSummary}</p>
+          <p className="mt-1 truncate text-sm text-gray-700">Last: {item.lastAttemptSummary}</p>
         )}
       </>
     )
   }
 
-  function renderActions(item: QueueItem) {
+  /** Phone, one lead at a time: Call and Log call stay on screen above the tab bar, however long the card is. */
+  function renderCallBar(item: QueueItem) {
+    const href = telHref(item.customerPhone)
     return (
-      <div>
-        <Button type="button" size="lg" className="w-full" onClick={() => openLogModal(item)}>
+      <>
+        {href && (
+          <a href={href} draggable={false} className={cn(buttonVariants({ variant: 'secondary', size: 'lg' }), 'flex-1')}>
+            Call
+          </a>
+        )}
+        <Button type="button" size="lg" className="flex-[2]" onClick={() => openLogModal(item)}>
           Log call
         </Button>
-        <p className="mb-1 mt-3 text-ui-sm font-medium text-ink">What happened?</p>
+      </>
+    )
+  }
+
+  /** `pinned`: the phone already has Log call in the bar at the bottom, so the card's own shows from tablet up. */
+  function renderActions(item: QueueItem, pinned = false) {
+    return (
+      <div>
+        <Button type="button" size="lg" className={cn('w-full', pinned && 'hidden sm:inline-flex')} onClick={() => openLogModal(item)}>
+          Log call
+        </Button>
+        <p className={cn('mb-1 text-ui-sm font-medium text-ink', pinned ? 'sm:mt-3' : 'mt-3')}>What happened?</p>
         <div className="flex flex-wrap gap-2">
           {item.followUpKind !== 'knockback' && (
             <Button type="button" variant="secondary" onClick={() => openScheduleBack(item)}>
@@ -632,7 +653,7 @@ export default function InsideSalesPage() {
   // Inside-sales rep: one lead at a time — the queue decides, the rep dials.
   if (viewerIsRep) {
     return (
-      <PageShell width="detail">
+      <PageShell width="detail" className={workItem ? 'max-sm:pb-36' : undefined}>
         <PageHeader title="Next Call" meta={`${upNextItems.length} to call · ${loggedToday} logged today`} className="pb-0" />
 
         {error && <div className="rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
@@ -644,7 +665,7 @@ export default function InsideSalesPage() {
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
             <Card className="p-4 sm:p-6">
               {renderCardBody(workItem, true)}
-              <div className="mt-5 border-t border-surface-line pt-4">{renderActions(workItem)}</div>
+              <div className="mt-5 border-t border-surface-line pt-4">{renderActions(workItem, true)}</div>
               <div className="mt-3 flex justify-end">
                 <Button type="button" variant="secondary" onClick={() => setWorkIndex((i) => Math.min(i + 1, Math.max(workQueue.length - 1, 0)))}>
                   Skip
@@ -655,12 +676,12 @@ export default function InsideSalesPage() {
               <Card className="hidden p-2 lg:block">
                 <h2 className="px-2 py-1 text-ui-lg font-semibold">Up next</h2>
                 <ul className="max-h-[32rem] divide-y divide-surface-line overflow-y-auto">
-                  {workQueue.map((q, i) => (
+                  {workQueue.map((q) => (
                     <li key={q.id}>
-                      <button type="button" aria-current={q.id === workItem.id ? 'true' : undefined} onClick={() => setWorkIndex(i)} className={`flex min-h-tap w-full items-center justify-between gap-3 rounded-box px-2 py-2 text-left hover:bg-inset ${q.id === workItem.id ? 'bg-accent-soft' : ''}`}>
+                      <div aria-current={q.id === workItem.id ? 'true' : undefined} className={`flex min-h-tap w-full items-center justify-between gap-3 rounded-box px-2 py-2 ${q.id === workItem.id ? 'bg-accent-soft' : ''}`}>
                         <span className="min-w-0 break-words text-ui-base font-medium">{q.customerName}</span>
                         <span className="shrink-0">{urgencyBadge(q)}</span>
-                      </button>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -676,6 +697,11 @@ export default function InsideSalesPage() {
               </p>
             )}
           </Card>
+        )}
+
+        {/* Flush on the tab bar, so the card never shows through between the two. */}
+        {workItem && !loading && !modalItem && (
+          <BottomBar nav className={cn(ON_TAB_BAR, 'sm:hidden')}>{renderCallBar(workItem)}</BottomBar>
         )}
 
         {modalItem && renderLogModal()}
@@ -738,7 +764,7 @@ export default function InsideSalesPage() {
       {/* Work mode: one lead at a time, ordered by the engine */}
       {workMode && (
         <div className="fixed inset-0 z-40 bg-gray-900/95 overflow-y-auto">
-          <div className="mx-auto max-w-2xl px-4 py-8">
+          <div className="mx-auto max-w-2xl px-4 py-8 max-sm:pb-28">
             <div className="mb-4 flex items-center justify-between text-white">
               <p className="text-sm font-semibold">
                 Call session · {Math.min(workIndex + 1, workQueue.length)} of {workQueue.length} · logged {sessionLogged}
@@ -754,7 +780,8 @@ export default function InsideSalesPage() {
             {workItem ? (
               <div className="rounded-2xl bg-white p-6 shadow-2xl">
                 {renderCardBody(workItem, true)}
-                <div className="mt-5 border-t pt-4">{renderActions(workItem)}</div>
+                <div className="mt-5 border-t pt-4">{renderActions(workItem, true)}</div>
+                <BottomBar className="sm:hidden">{renderCallBar(workItem)}</BottomBar>
                 <div className="mt-3 flex justify-end">
                   <button
                     type="button"

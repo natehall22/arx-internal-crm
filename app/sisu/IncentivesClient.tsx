@@ -1,9 +1,10 @@
 'use client'
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, SlidersHorizontal } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { GoalRing } from '@/components/ui/goal-ring'
+import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
 import { Segmented } from '@/components/ui/segmented'
@@ -406,7 +407,7 @@ function ThisWeekHero({
   return (
     <Card className="p-4 sm:p-6">
       <div className="flex items-center gap-4 sm:gap-6">
-        {pct != null ? <GoalRing share={pct / 100} label={`${Math.round(pct)} percent of the weekly ${primaryLabel.toLowerCase()} goal`} size={132} /> : null}
+        {pct != null ? <GoalRing over share={pct / 100} label={`${Math.round(pct)} percent of the weekly ${primaryLabel.toLowerCase()} goal`} size={132} /> : null}
         <div className="min-w-0">
           <p className="whitespace-nowrap text-ui-value tabular-nums">
             <CountTo value={primaryValue} />
@@ -453,11 +454,14 @@ function ThisWeekHero({
           <>
             <StatChip label={words.inspectionsSet} value={metrics.inspectionsSet} />
             <StatChip label="Doors Knocked" value={metrics.doorsKnocked} />
-            {goal?.weekly_revenue_target != null && <StatChip label="Revenue goal" value={`$${goal.weekly_revenue_target.toLocaleString()}`} />}
           </>
         )}
       </div>
 
+      {/* A target only (this page has no sold-revenue figure), so it reads as a sentence, never as a number earned. */}
+      {!isSetterLike && goal?.weekly_revenue_target != null ? (
+        <p className="mt-3 text-ui-base">Revenue goal this week: <span className="font-semibold tabular-nums">${goal.weekly_revenue_target.toLocaleString()}</span></p>
+      ) : null}
       {earnedFromHeats > 0 ? (
         <p className="mt-3 text-ui-base">
           <span className="font-semibold tabular-nums"><CountTo value={earnedFromHeats} format="money" /></span> won in heats · pays after approval
@@ -802,7 +806,7 @@ function SpiffCard({
           isUrgent ? 'text-red-700' : countdownLabel === 'Ended' ? 'text-gray-600' : 'text-amber-700'
         }`}>
           {isUrgent && <span className="w-1.5 h-1.5 rounded-full bg-red-600 animate-pulse inline-block" />}
-          {countdownLabel}
+          {countdownLabel === 'Ended' ? 'Ended, counting' : countdownLabel}
         </span>
       </div>
     </div>
@@ -818,10 +822,12 @@ function SpiffsSection({
   syncing: boolean
   flashingSpiffIds: Set<string>
 }) {
+  // A heat whose time is up can still be on screen until it is counted: it is not "active".
+  const running = spiffs.filter((s) => new Date(s.ends_at).getTime() > Date.now()).length
   return (
     <section>
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-ui-lg font-semibold">Active heats{spiffs.length > 0 ? ` (${spiffs.length})` : ''}</h2>
+        <h2 className="text-ui-lg font-semibold">{spiffs.length === 0 ? 'Active heats' : running > 0 ? `Active heats (${running})` : 'Heats being counted'}</h2>
         {syncing ? <span className="text-ui-sm">Syncing…</span> : null}
       </div>
       {spiffs.length === 0 ? (
@@ -1172,6 +1178,7 @@ export function LeaderboardSection({
 }) {
   const words = useSisuWords()
   const [viewTab, setViewTab] = useState<LeaderboardViewTab>('rankings')
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [showFullList, setShowFullList] = useState(false)
   const [profileEntry, setProfileEntry] = useState<LeaderboardEntry | null>(null)
   const [filter, setFilter] = useState<LeaderboardFilter>(DEFAULT_LEADERBOARD_FILTER)
@@ -1291,71 +1298,27 @@ export function LeaderboardSection({
 
   return (
     <section ref={listRef} className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-base font-bold text-ink">Leaderboard</h2>
-          <p className="text-xs capitalize text-gray-700">{periodLabel}</p>
-          {activeAsOf != null && !activeLoading && (
-            <p className="text-[10px] text-gray-600 mt-0.5 uppercase tracking-wide">
-              Updated {formatDataRecency(activeAsOf)}
-            </p>
-          )}
-        </div>
-        <div className="look-seg-pill grid grid-cols-2 rounded-full border border-surface-line bg-white p-1 text-xs font-bold shrink-0">
-          {(['setters', 'closers'] as const).map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setActiveRoleTab(tab)}
-              className={`look-chip ${activeRoleTab === tab ? 'look-chip-on ' : ''}min-h-tap rounded-full px-3 py-1.5 transition ${
-                activeRoleTab === tab
-                  ? 'bg-brand-700 text-white'
-                  : 'text-gray-600 hover:text-ink'
-              }`}
-            >
-              {words.lane(tab)}
-            </button>
-          ))}
-        </div>
+      <h2 className="sr-only">Rankings</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Segmented label="Leaderboard group" value={activeRoleTab} items={(['setters', 'closers'] as const).map((tab) => ({ value: tab, label: words.lane(tab) }))} onChange={setActiveRoleTab} />
+        <Button type="button" variant="secondary" aria-expanded={filtersOpen} aria-controls="sisu-board-filters" onClick={() => setFiltersOpen((v) => !v)}>
+          <SlidersHorizontal aria-hidden className="mr-2 h-4 w-4" />Filter
+        </Button>
       </div>
-
-      <div role="group" aria-label="Leaderboard scope" className="look-seg-pill grid grid-cols-3 rounded-full border border-surface-line bg-white p-1 text-xs font-bold">
-        {LEADERBOARD_SCOPES.map((scope) => (
-          <button
-            key={scope}
-            type="button"
-            aria-pressed={activeScope === scope}
-            onClick={() => setFilter({ ...filter, scope })}
-            className={`look-chip ${activeScope === scope ? 'look-chip-on ' : ''}min-h-tap rounded-full px-3 py-1.5 transition ${
-              activeScope === scope ? 'bg-brand-700 text-white' : 'text-ink hover:bg-surface-subtle'
-            }`}
-          >
-            {SCOPE_LABELS[scope]}
-          </button>
-        ))}
-      </div>
-
-      <LeaderboardFilterControls filter={filter} onChange={setFilter} />
-
-      <div className="look-seg-pill grid grid-cols-2 rounded-full border border-surface-line bg-white p-1 text-xs font-bold">
-        {([
-          ['rankings', 'Rankings'],
-          ['movers', 'Top Movers'],
-        ] as const).map(([tab, label]) => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => setViewTab(tab)}
-            className={`look-chip ${viewTab === tab ? 'look-chip-on ' : ''}min-h-tap rounded-full px-3 py-1.5 transition ${
-              viewTab === tab
-                ? 'bg-violet-600 text-white'
-                : 'text-gray-600 hover:text-ink'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {/* What is showing, so a closed Filter never hides why the list looks the way it does. */}
+      <p className="text-ui-sm font-medium">
+        <span className="capitalize">{periodLabel}</span>
+        {activeScope ? ` · ${SCOPE_LABELS[activeScope]}` : ''}
+        {viewTab === 'movers' ? ' · Top Movers' : ''}
+        {activeAsOf != null && !activeLoading ? ` · Updated ${formatDataRecency(activeAsOf)}` : ''}
+      </p>
+      {filtersOpen && (
+        <Card id="sisu-board-filters" className="flex flex-col items-start gap-3 p-3">
+          <Segmented label="Leaderboard scope" value={(activeScope ?? '') as LeaderboardScope} items={LEADERBOARD_SCOPES.map((scope) => ({ value: scope, label: SCOPE_LABELS[scope] }))} onChange={(scope) => setFilter({ ...filter, scope })} />
+          <LeaderboardFilterControls filter={filter} onChange={setFilter} />
+          <Segmented label="Show" value={viewTab} items={[{ value: 'rankings', label: 'Rankings' }, { value: 'movers', label: 'Top Movers' }]} onChange={setViewTab} />
+        </Card>
+      )}
 
       {!isFilterReady(filter) ? (
         <div className="rounded-2xl border border-dashed border-gray-300 bg-surface-subtle p-6 text-center text-sm font-semibold text-gray-700">
@@ -1610,7 +1573,10 @@ export default function IncentivesClient({
     <PageShell nav={false}>
       <PageHeader
         title={mainView === 'stats' ? 'This week' : 'Leaderboard'}
-        mark={<img src="/brand/sisu-logo-dark.svg" alt="Sisu" width={116} height={60} className="h-7 w-auto" />}
+        mark={<>
+          <img src="/brand/sisu-logo-dark.svg" alt="Sisu" width={116} height={60} className="sisu-mark-on-light h-7 w-auto" />
+          <img src="/brand/sisu-logo.svg" alt="Sisu" width={116} height={60} className="sisu-mark-on-dark h-7 w-auto" />
+        </>}
         actions={<><Segmented label="View" value={mainView} items={[{ value: 'stats', label: 'My Sisu' }, { value: 'leaderboard', label: 'Leaderboard' }]} onChange={setMainView} />{links}</>}
         className="pb-0"
       />

@@ -857,15 +857,15 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'projects':
       return <ProjectsView {...(HARNESS_PROJECTS as unknown as React.ComponentProps<typeof ProjectsView>)} />
     case 'sisu-contest':
-      return <div className="mx-auto max-w-5xl p-4"><ContestBoardClient contestId="c1" initial={HARNESS_SISU_CONTEST as unknown as React.ComponentProps<typeof ContestBoardClient>['initial']} /></div>
+      return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-5xl p-4"><ContestBoardClient contestId="c1" initial={HARNESS_SISU_CONTEST as unknown as React.ComponentProps<typeof ContestBoardClient>['initial']} /></div></div>
     case 'sisu-contests':
-      return <div className="mx-auto max-w-7xl p-4"><ContestsClient initial={HARNESS_SISU_CONTESTS as unknown as React.ComponentProps<typeof ContestsClient>['initial']} /></div>
+      return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-7xl p-4"><ContestsClient initial={HARNESS_SISU_CONTESTS as unknown as React.ComponentProps<typeof ContestsClient>['initial']} /></div></div>
     case 'sisu-store':
-      return <div className="mx-auto max-w-5xl p-4"><HarnessLook /><StoreClient initial={HARNESS_SISU_STORE as unknown as React.ComponentProps<typeof StoreClient>['initial']} /></div>
+      return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-5xl p-4"><HarnessLook /><StoreClient initial={HARNESS_SISU_STORE as unknown as React.ComponentProps<typeof StoreClient>['initial']} /></div></div>
     case 'sisu-store-empty':
-      return <div className="mx-auto max-w-5xl p-4"><HarnessLook /><StoreClient initial={{ ...(HARNESS_SISU_STORE as unknown as Extract<React.ComponentProps<typeof StoreClient>['initial'], { available: true }>), items: [], mine: [], activity: [], canGet: null, earn: [], next: null, points: { balance: 0, held: 0, available: 0, history: [] }, canEditItems: false }} /></div>
+      return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-5xl p-4"><HarnessLook /><StoreClient initial={{ ...(HARNESS_SISU_STORE as unknown as Extract<React.ComponentProps<typeof StoreClient>['initial'], { available: true }>), items: [], mine: [], activity: [], canGet: null, earn: [], next: null, points: { balance: 0, held: 0, available: 0, history: [] }, canEditItems: false }} /></div></div>
     case 'sisu-store-manage':
-      return <div className="mx-auto max-w-3xl p-4"><HarnessLook /><StoreManageClient initial={HARNESS_SISU_STORE_MANAGE as unknown as React.ComponentProps<typeof StoreManageClient>['initial']} /></div>
+      return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-3xl p-4"><HarnessLook /><StoreManageClient initial={HARNESS_SISU_STORE_MANAGE as unknown as React.ComponentProps<typeof StoreManageClient>['initial']} /></div></div>
     case 'incentives':
       return <IncentivesClient {...(HARNESS_INCENTIVES as unknown as React.ComponentProps<typeof IncentivesClient>)} />
     case 'inside-sales':

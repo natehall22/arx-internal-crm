@@ -1,4 +1,5 @@
 /** Sales team screens (UI batch 7): the partner tiles filter the list, and nothing admin is open until asked for. */
+import { GoalRing } from '@/components/ui/goal-ring'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }), useSearchParams: () => new URLSearchParams(), usePathname: () => '/referral-partners' }))
@@ -43,5 +44,14 @@ describe('referral partners', () => {
     fireEvent.click(open)
     expect(screen.getByRole('button', { name: 'Make open' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Mark Company Relationship' })).toBeTruthy()
+  })
+})
+
+describe('goal ring past the goal', () => {
+  it('shows more than 100% when asked to, with a full ring', () => {
+    const { container } = render(<GoalRing over instant share={1.5} label="150 percent" />)
+    expect(container.textContent).toBe('150%')
+    const [drawn, whole] = container.querySelector('[data-ring-fill]')!.getAttribute('stroke-dasharray')!.split(' ')
+    expect(drawn).toBe(whole)
   })
 })

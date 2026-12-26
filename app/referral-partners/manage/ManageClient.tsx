@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
 import { Segmented } from '@/components/ui/segmented'
@@ -26,7 +27,7 @@ export default function ManageClient({ reps }: { reps: Rep[] }) {
     <PageShell nav={false}>
       <PageHeader title="Manage Referral Partners" back={{ href: '/referral-partners', label: 'Referral Partners' }} className="pb-0" />
       <Reports />
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <ImportCsv reps={reps} />
         <Types />
       </div>
@@ -78,7 +79,22 @@ function Reports() {
       ) : rows.length === 0 ? (
         <p className="text-sm text-gray-700">Nothing to show yet.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+        {/* Phone: one card per row, so no column is cut off. */}
+        <ul className="divide-y divide-surface-line sm:hidden">
+          {rows.map((row, i) => (
+            <li key={i} className="py-3">
+              <p className="break-words text-ui-base font-semibold">{row[kind === 'rep' ? 'rep' : 'name'] ?? '—'}</p>
+              <p className="text-ui-base tabular-nums">
+                {kind === 'cooling'
+                  ? `Opens in ${row.days_until_open ?? '—'} day${Number(row.days_until_open) === 1 ? '' : 's'}`
+                  : [kind === 'partner' ? `${row.referred ?? 0} referred` : null, `${row.jobs_sold ?? 0} sold`, money.format(Number(row.revenue ?? 0))].filter(Boolean).join(' · ')}
+              </p>
+              {kind !== 'rep' && <p className="text-ui-sm">Assigned To {row.assigned_to ?? '—'}</p>}
+            </li>
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto sm:block">
           <table className="w-full text-left text-sm text-[#2c2c2a]">
             <thead>
               <tr className="border-b border-gray-200">
@@ -100,6 +116,7 @@ function Reports() {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </section>
   )
@@ -108,6 +125,7 @@ function Reports() {
 function ImportCsv({ reps }: { reps: Rep[] }) {
   const [userId, setUserId] = useState('')
   const [text, setText] = useState('')
+  const [fileName, setFileName] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ created: number; skipped: Array<{ row: number; name: string; reason: string }> } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -125,14 +143,16 @@ function ImportCsv({ reps }: { reps: Rep[] }) {
           <option key={r.id} value={r.id}>{r.full_name ?? r.id}</option>
         ))}
       </select>
-      <input
-        type="file"
+      <FileDropZone
         accept=".csv,text/csv"
-        onChange={async (e) => {
-          const file = e.target.files?.[0]
-          if (file) setText(await file.text())
+        multiple={false}
+        label="Drop a CSV file here or tap to choose"
+        hint={fileName ? `Read ${fileName}` : undefined}
+        className="mb-2"
+        onFiles={async ([file]) => {
+          setText(await file.text())
+          setFileName(file.name)
         }}
-        className="mb-2 block min-h-tap w-full py-2 text-base text-[#2c2c2a]"
       />
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder="…or paste CSV here" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]" />
       <Button
@@ -152,6 +172,7 @@ function ImportCsv({ reps }: { reps: Rep[] }) {
             if (!res.ok) throw new Error(json.error || 'Import failed')
             setResult(json)
             setText('')
+            setFileName('')
           } catch (e) {
             setError(e instanceof Error ? e.message : 'Import failed')
           } finally {

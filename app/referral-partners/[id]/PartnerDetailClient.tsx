@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 
 import TouchButtons from '@/components/referral-partners/TouchButtons'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
@@ -18,6 +18,9 @@ import {
 import { OwnerBadge } from '../ReferralPartnersClient'
 import PhoneLink from '@/components/PhoneLink'
 import EmailLink from '@/components/EmailLink'
+import { MessageSquare, Phone } from 'lucide-react'
+import { cn } from '@/lib/cn'
+import { telHref } from '@/lib/format'
 
 type Detail = {
   partner: PartnerListItem
@@ -106,6 +109,18 @@ export default function PartnerDetailClient({
         <p className="rounded-card border border-amber-300 bg-amber-50 p-4 text-ui-base text-[#2c2c2a]">This partner is open. Ask an admin to assign it.</p>
       )}
 
+      {/* What the person came to do: reach them, then say that you did. */}
+      {detail.can_work && partner.status === 'assigned' && (
+        <Card className="p-4">
+          <h2 className="mb-2 text-ui-lg font-semibold">Log a touch</h2>
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-4">
+            <ContactButtons phone={partner.phone} />
+            <TouchButtons partnerId={partner.id} onLogged={() => void load()} />
+          </div>
+        </Card>
+      )}
+      {!(detail.can_work && partner.status === 'assigned') && <ContactButtons phone={partner.phone} />}
+
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Fact label="Last touched" value={partner.status === 'assigned' || partner.status === 'open' ? dateFmt(partner.last_touched_at) : '—'} />
         <Fact label="Opens up" value={partner.status === 'company_relationship' ? 'Never' : (opens ?? '—').replace('Opens ', '')} />
@@ -126,13 +141,6 @@ export default function PartnerDetailClient({
               {detail.can_work && <EditSection detail={detail} types={types} onSaved={() => void load()} />}
             </div>
           </Card>
-
-          {detail.can_work && partner.status === 'assigned' && (
-            <Card className="p-4">
-              <h2 className="mb-2 text-ui-lg font-semibold">Log a touch</h2>
-              <TouchButtons partnerId={partner.id} onLogged={() => void load()} />
-            </Card>
-          )}
 
           {detail.can_manage && <ManageSection detail={detail} reps={reps} onDone={() => void load()} />}
         </div>
@@ -181,6 +189,22 @@ export default function PartnerDetailClient({
         </div>
       </div>
     </PageShell>
+  )
+}
+
+/** Call and Text in one tap. Nothing without a dialable number (the server only sends the phone to people who may see it). */
+function ContactButtons({ phone }: { phone: string | null }) {
+  const href = telHref(phone)
+  if (!href) return null
+  return (
+    <div className="flex shrink-0 gap-2">
+      <a href={href} draggable={false} className={cn(buttonVariants({ variant: 'primary' }), 'flex-1 lg:flex-none')}>
+        <Phone aria-hidden className="mr-2 h-4 w-4" />Call
+      </a>
+      <a href={href.replace(/^tel:/, 'sms:')} draggable={false} className={cn(buttonVariants({ variant: 'secondary' }), 'flex-1 lg:flex-none')}>
+        <MessageSquare aria-hidden className="mr-2 h-4 w-4" />Text
+      </a>
+    </div>
   )
 }
 

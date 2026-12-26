@@ -13,7 +13,7 @@ export const card = 'look-card look-plain rounded-ui border border-surface-line 
 export const input = 'mt-1 block min-h-[44px] w-full rounded-ui border border-surface-line bg-white px-3 text-base text-ink'
 /** The company's main color (a theme token, never one company's hex), so every company sees its own look. */
 export const primaryFill = 'bg-theme-primary text-theme-on-primary hover:bg-theme-primary hover:brightness-95'
-export const primaryBtn = `min-h-[44px] rounded-ui px-4 text-base font-semibold ${primaryFill} disabled:bg-gray-200 disabled:text-ink disabled:hover:brightness-100`
+export const primaryBtn = `store-primary min-h-[44px] rounded-ui px-4 text-base font-semibold ${primaryFill} disabled:bg-gray-200 disabled:text-ink disabled:hover:brightness-100`
 export const secondaryBtn = 'min-h-[44px] rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink hover:bg-surface-subtle disabled:bg-gray-200 disabled:text-ink'
 /** The one accent (progress, "You can get this"): the company's accent token. */
 export const accentFill = 'bg-theme-accent-fill text-theme-on-accent'

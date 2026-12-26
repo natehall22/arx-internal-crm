@@ -5,11 +5,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { formatInTimeZone } from 'date-fns-tz'
 
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { toast } from '@/components/ui/toast'
 import type { ContestListItem } from '@/lib/sisu-contests-db'
 import { timeRemainingLabel } from '@/lib/incentive-metrics'
+import { CONTEST_PHASE_WORDS, contestWhen, phaseNow } from '@/lib/sisu-contest-display'
 import { teamCashCeiling } from '@/lib/sisu-cash'
 
 type FormOptions = { canCreate: boolean; canSetCash: boolean; reps: Array<{ id: string; name: string }>; teams: Array<{ id: string; name: string; members?: number }>; timeZone: string }
@@ -29,7 +30,6 @@ const METRICS = [
   { id: 'sales', label: 'Sales' },
 ] as const
 
-const PHASE: Record<ContestListItem['phase'], string> = { upcoming: 'Coming up', live: 'Live', ended: 'Results coming', settled: 'Final', cancelled: 'Cancelled' }
 const input = 'mt-1 block min-h-[44px] w-full rounded-ui border border-surface-line bg-white px-3 text-base text-ink'
 
 type Tier = { place: number; cash: string; points: string; prize: string }
@@ -57,7 +57,7 @@ export default function ContestsClient({ initial }: { initial?: ContestsPayload 
         className="pb-0"
         title="Contests"
         subtitle="Blitzes, rep vs rep, team vs team and seasons"
-        actions={<Link href="/sisu/store" className="look-btn-secondary inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Prize store</Link>}
+        actions={<Link href="/sisu/store" className={buttonVariants({ variant: 'secondary' })}>Prize store</Link>}
         primary={data.form?.canCreate ? <Button onClick={() => setOpen((v) => !v)}>{open ? 'Close' : 'New contest'}</Button> : undefined}
       />
       {open && data.form && <div className="max-w-2xl"><CreateForm form={data.form} onDone={() => { setOpen(false); void load() }} /></div>}
@@ -65,23 +65,23 @@ export default function ContestsClient({ initial }: { initial?: ContestsPayload 
         <p className="rounded-ui border border-surface-line bg-white p-4 text-base text-ink-muted">No contests right now.</p>
       ) : (
         <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" aria-label="Contests">
-          {data.contests.map((c) => (
+          {data.contests.map((c) => {
+            const phase = phaseNow(c.phase, c.startsAt, c.endsAt)
+            return (
             <li key={c.id}>
               <Link href={`/sisu/contests/${c.id}`} className="look-card block h-full rounded-card border border-surface-line bg-surface p-4 shadow-card hover:border-accent">
-                <span className="flex items-start justify-between gap-2">
-                  <span className="min-w-0 break-words text-lg font-bold text-ink">{c.name}</span>
-                  <Badge tone={c.phase === 'live' ? 'success' : 'neutral'} className="shrink-0">{PHASE[c.phase]}</Badge>
+                <span className="flex flex-wrap items-start justify-between gap-2">
+                  <span className="min-w-[13rem] flex-1 break-words text-lg font-bold text-ink">{c.name}</span>
+                  <Badge tone={phase === 'live' ? 'success' : 'neutral'} className="shrink-0">{phase === 'live' ? `Live · ${timeRemainingLabel(c.endsAt)}` : CONTEST_PHASE_WORDS[phase]}</Badge>
                 </span>
                 <span className="mt-1 block text-sm text-ink">
                   {c.formatLabel} · {c.metricLabel} · {c.entrants} in{c.entered ? ' · you’re in' : ''}
                 </span>
-                <span className="mt-1 block text-sm text-ink-muted">
-                  {formatInTimeZone(new Date(c.startsAt), tz, 'EEE MMM d, h:mm a')} → {formatInTimeZone(new Date(c.endsAt), tz, 'EEE MMM d, h:mm a')}
-                </span>
-                {c.phase === 'live' ? <span className="mt-2 block text-base font-semibold text-ink">{timeRemainingLabel(c.endsAt)}</span> : null}
+                <span className="mt-1 block text-sm text-ink-muted">{contestWhen(c.startsAt, c.endsAt, tz)}</span>
               </Link>
             </li>
-          ))}
+            )
+          })}
         </ul>
       )}
     </div>

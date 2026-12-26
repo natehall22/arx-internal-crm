@@ -30,7 +30,7 @@ export function OwnerBadge({ partner }: { partner: Pick<PartnerListItem, 'status
   }
   return (
     <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${tone[partner.status]}`}>
-      {partner.is_mine ? 'Assigned To you' : `Assigned To: ${assignedToLabel(partner)}`.replace('Assigned To: Open', 'Open')}
+      {partner.is_mine ? 'Yours' : `Assigned To: ${assignedToLabel(partner)}`.replace('Assigned To: Open', 'Open')}
     </span>
   )
 }
