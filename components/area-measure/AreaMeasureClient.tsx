@@ -163,6 +163,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
     address: addressText,
     initialPoints: shapes.flatMap((s) => s.points),
     mapsApiKey,
+    isDrawing: () => draftRef.current !== null,
     onTap: (p) => {
       if (!draftRef.current) {
         setHint('Pick Lawn, Bed, Cut-out, Line or House first, then tap the map.')

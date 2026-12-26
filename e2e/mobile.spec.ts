@@ -166,21 +166,23 @@ const YARD_MAPS_STUB = `(function () {
   class LatLng { constructor(a, b) { this._a = a; this._b = b } lat() { return this._a } lng() { return this._b } }
   const ll = (p) => (p instanceof LatLng ? p : new LatLng(p.lat, p.lng))
   class Base { constructor(o) { this.o = o || {}; this.l = {} } addListener(n, f) { (this.l[n] = this.l[n] || []).push(f); return { remove() {} } } emit(n, e) { (this.l[n] || []).forEach((f) => f(e)) } setMap(m) { this.map = m } }
+  const at = (m, x, y) => { const r = m.div.getBoundingClientRect(); return new LatLng(m.c.lat() - (y - r.height / 2) * 1e-6, m.c.lng() + (x - r.width / 2) * 1e-6) }
   class Map extends Base {
-    constructor(div, o) { super(o); this.c = ll(o.center); this.z = o.zoom; window.__yardMapObj = this; div.style.background = '#556b2f'; const self = this
-      div.addEventListener('click', (ev) => { const r = div.getBoundingClientRect(); const dx = ev.clientX - r.left - r.width / 2; const dy = ev.clientY - r.top - r.height / 2
-        self.emit('click', { latLng: new LatLng(self.c.lat() - dy * 1e-6, self.c.lng() + dx * 1e-6) }) }) }
+    constructor(div, o) { super(o); this.c = ll(o.center); this.z = o.zoom; window.__yardMapObj = this; div.style.background = '#556b2f'; this.div = div; const self = this
+      div.addEventListener('click', (ev) => { const r = div.getBoundingClientRect(); self.emit('click', { latLng: at(self, ev.clientX - r.left, ev.clientY - r.top) }) }) }
     setOptions(o) { Object.assign(this.o, o); window.__yardCursor = o.draggableCursor } getCenter() { return this.c } setCenter(c) { this.c = ll(c) } setZoom(z) { this.z = z; window.__yardZoom = z } getZoom() { return this.z } fitBounds(b, pad) { window.__yardFit = { pad } }
   }
   class Marker extends Base { constructor(o) { super(o); this.map = o.map; window.__yardMarkers = window.__yardMarkers || []; window.__yardMarkers.push(this) } setMap(m) { this.map = m; if (!m) window.__yardMarkers = (window.__yardMarkers || []).filter((x) => x !== this) } }
   class Poly extends Base { constructor(o) { super(o); this.map = o.map; window.__yardPolys = window.__yardPolys || []; window.__yardPolys.push(this) } setMap(m) { this.map = m; if (!m) window.__yardPolys = (window.__yardPolys || []).filter((x) => x !== this) } }
+  class OverlayView { setMap(m) { this.m = m } getPanes() { return null }
+    getProjection() { const m = this.m; return { fromContainerPixelToLatLng: (p) => at(m, p.x, p.y), fromLatLngToContainerPixel: (q) => { const r = m.div.getBoundingClientRect(); return { x: r.width / 2 + (q.lng() - m.c.lng()) / 1e-6, y: r.height / 2 - (q.lat() - m.c.lat()) / 1e-6 } } } } }
   class Bounds { extend() {} }
   class Point { constructor(x, y) { this.x = x; this.y = y } }
   class MaxZoomService { getMaxZoomAtLatLng(c, cb) { (window.__yardMaxReplies = window.__yardMaxReplies || []).push(cb) } }
   class Geocoder { geocode(req, cb) { cb([{ geometry: { location: new LatLng(30.2, -84.3) } }], 'OK') } }
   const M = 111320
   const xy = (p) => { const q = ll(p); return [q.lng() * M * Math.cos((q.lat() * Math.PI) / 180), q.lat() * M] }
-  window.google = { maps: { Map, Marker, Polygon: Poly, Polyline: Poly, LatLng, LatLngBounds: Bounds, Point, MaxZoomService, Geocoder, SymbolPath: { CIRCLE: 0 },
+  window.google = { maps: { Map, Marker, OverlayView, Polygon: Poly, Polyline: Poly, LatLng, LatLngBounds: Bounds, Point, MaxZoomService, Geocoder, SymbolPath: { CIRCLE: 0 },
     geometry: { spherical: {
       computeArea(path) { const pts = path.map(xy); let a = 0; for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length; a += pts[i][0] * pts[j][1] - pts[j][0] * pts[i][1] } return Math.abs(a) / 2 },
       computeLength(path) { const pts = path.map(xy); let d = 0; for (let i = 1; i < pts.length; i++) d += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return d },
