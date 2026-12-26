@@ -392,10 +392,6 @@
   "app/ops/schedule/InstallScheduleClient.tsx": {
     "pill": 1
   },
-  "app/page.tsx": {
-    "radius": 9,
-    "shadow": 2
-  },
   "app/pricebook/page.tsx": {
     "h1": 1,
     "radius": 1,
@@ -903,14 +899,6 @@
   },
   "components/jobs/AINoteSummary.tsx": {
     "radius": 1
-  },
-  "components/landing/RoofModel.tsx": {
-    "radius": 2
-  },
-  "components/landing/RoofStory.tsx": {
-    "h1": 1,
-    "radius": 3,
-    "shadow": 1
   },
   "components/leads/LeadInspectionScheduleModal.tsx": {
     "radius": 6,

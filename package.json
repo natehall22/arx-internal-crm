@@ -85,7 +85,6 @@
     "sharp": "^0.35.6",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.0",
-    "three": "^0.169.0",
     "unpdf": "1.7.0",
     "zod": "^3.22.4",
     "zustand": "^5.0.11"
@@ -101,7 +100,6 @@
     "@types/react": "^18",
     "@types/react-dom": "^18",
     "@types/sharp": "^0.31.1",
-    "@types/three": "^0.169.0",
     "autoprefixer": "^10.0.1",
     "eslint": "^8",
     "eslint-config-next": "14.2.35",
