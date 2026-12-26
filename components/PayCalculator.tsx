@@ -21,6 +21,7 @@ import {
   withCount,
   type PayCalcInputs,
   type PayCalcSetup,
+  type PayPart,
 } from '@/lib/pay-calculator'
 
 const whole = (n: number) => formatMoney(n, { whole: true })
@@ -99,14 +100,25 @@ function Stepper({ label, hint, value, max, step = 1, money, decimals, onChange 
   )
 }
 
-function Answer({ big, after, line, small, compact }: { big: string; after?: string; line: string; small: string; compact: boolean }) {
+function Answer({ big, after, parts, small, compact }: { big: string; after?: string; parts: PayPart[]; small: string; compact: boolean }) {
   return (
     <div role="status" data-testid="pay-answer" className={cn('mx-4 shrink-0 rounded-ui bg-accent-soft px-4 text-ink sm:mx-5', compact ? 'mr-16 py-2 sm:mr-16' : 'py-3')}>
       <p className="flex flex-wrap items-baseline gap-x-2 font-semibold tabular-nums">
-        <span className={compact ? 'text-ui-title' : after === 'a month' ? 'text-[2.5rem] leading-[2.75rem] tracking-tight' : 'text-[2rem] leading-[2.75rem] tracking-tight'}>{big}</span>
+        <span className={compact ? 'text-ui-title' : 'text-[2.5rem] leading-[2.75rem] tracking-tight'}>{big}</span>{' '}
         {after ? <span className="text-ui-base font-medium">{after}</span> : null}
       </p>
-      <p className="text-ui-base font-medium tabular-nums">{line}</p>
+      {parts.length === 1 ? (
+        <p className="text-ui-base font-medium tabular-nums">{parts[0].text}</p>
+      ) : (
+        <ul className={compact ? undefined : 'mt-1'}>
+          {parts.map((p) => (
+            <li key={p.text} className="flex justify-between gap-3 text-ui-sm font-medium tabular-nums">
+              <span className="min-w-0">{p.text}</span>
+              <span className="font-semibold">{whole(p.amount)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {compact ? null : <p className="mt-1 text-ui-sm tabular-nums">{small}</p>}
     </div>
   )
@@ -138,14 +150,27 @@ function Calculator({ setup, compact, bodyRef }: { setup: PayCalcSetup; compact:
     }
   }
 
-  const jobsLeft = backwards ? (need ?? PAY_CALC_MAX.jobs) : inputs.jobs
+  const mostFound = !asks.jobs ? PAY_CALC_MAX.jobs : backwards && driver.kind === 'jobs' ? (need ?? PAY_CALC_MAX.jobs) : inputs.jobs
+  const say = (text: string): PayPart[] => [{ text, amount: 0 }]
   const answer = !backwards
-    ? { big: whole(pay.monthly), after: 'a month', line: pay.line, small: `Estimate. About ${whole(pay.yearly)} a year at this pace.` }
+    ? pay.weekly !== null
+      ? { big: whole(pay.weekly), after: 'a week', parts: pay.parts, small: `Estimate: ${whole(pay.monthly)} a month, ${whole(pay.yearly)} a year.` }
+      : { big: whole(pay.monthly), after: 'a month', parts: pay.parts, small: `Estimate. About ${whole(pay.yearly)} a year at this pace.` }
     : !goal
-      ? { big: 'Set your goal', line: 'Type what you want to make a month.', small: 'Estimate. Sales can change from month to month.' }
+      ? { big: 'Set your goal', parts: say('Type what you want to make each month.'), small: 'Estimate. Sales can change from month to month.' }
       : need === null
-        ? { big: 'Too far', line: 'That goal is out of reach at these numbers.', small: 'Estimate. Try a smaller goal or a bigger job price.' }
-        : { big: `You need ${formatNumber(need)} ${counted(need)}`, after: driver.kind === 'hours' ? 'a week' : undefined, line: pay.line, small: `Estimate: ${whole(pay.monthly)} a month, ${whole(pay.yearly)} a year.` }
+        ? { big: 'Too far', parts: say('That goal is out of reach at these numbers.'), small: 'Estimate. Try a smaller goal or a bigger job price.' }
+        : { big: `${formatNumber(need)} ${counted(need)}`, after: driver.kind === 'hours' ? 'a week' : 'a month', parts: pay.parts, small: `Estimate: ${whole(pay.monthly)} a month, ${whole(pay.yearly)} a year.` }
+  const priceIsExample = asks.price && !setup.recent?.avgPrice
+  const basis =
+    setup.recent && asks.jobs
+      ? `Based on your last ${setup.recent.jobs} jobs.${priceIsExample ? ' Example price.' : ''}`
+      : driver.kind !== 'hours'
+        ? 'These are example numbers. Put in your own.'
+        : priceIsExample && inputs.found > 0
+          ? 'Example price.'
+          : ''
+  const notes = [pay.rate ? `You earn ${pay.rate}.` : '', basis, setup.plan?.is_manager_plan ? 'Pay from your team’s sales is not counted here.' : ''].filter(Boolean).join(' ')
 
   return (
     <>
@@ -162,17 +187,17 @@ function Calculator({ setup, compact, bodyRef }: { setup: PayCalcSetup; compact:
           className="flex w-full"
         />
         <div className="mt-1 divide-y divide-surface-line">
-          {backwards ? <Stepper label="I want to make" hint="A month" money step={500} max={PAY_CALC_MAX.goal} value={goal} onChange={setGoal} /> : null}
+          {backwards ? <Stepper label="I want to make" hint="Each month" money step={500} max={PAY_CALC_MAX.goal} value={goal} onChange={setGoal} /> : null}
           {asks.jobs && !(backwards && driver.kind === 'jobs') ? (
             <Stepper label={setter ? 'Sold jobs a month' : 'Jobs a month'} hint={setter ? 'From visits you set' : undefined} max={PAY_CALC_MAX.jobs} value={inputs.jobs} onChange={(jobs) => set({ jobs, found: Math.min(inputs.found, jobs) })} />
           ) : null}
-          {asks.price ? <Stepper label="Average job price" hint="Before sales tax" money step={500} max={PAY_CALC_MAX.price} value={inputs.price} onChange={(price) => set({ price })} /> : null}
+          {asks.price && (asks.perSale || inputs.found > 0) ? <Stepper label="Average job price" hint="Before sales tax" money step={500} max={PAY_CALC_MAX.price} value={inputs.price} onChange={(price) => set({ price })} /> : null}
           {asks.found ? (
             <Stepper
-              label="How many did you find yourself?"
-              hint={<span className="font-semibold text-accent">+{formatMoney(pay.perFoundJob - pay.perJob, { whole: Number.isInteger(pay.perFoundJob - pay.perJob) })} each</span>}
-              max={jobsLeft}
-              value={Math.min(inputs.found, jobsLeft)}
+              label="Jobs you found"
+              hint={<span className="font-semibold text-accent">{pay.foundAdds}</span>}
+              max={mostFound}
+              value={Math.min(inputs.found, mostFound)}
               onChange={(found) => set({ found })}
             />
           ) : null}
@@ -190,10 +215,7 @@ function Calculator({ setup, compact, bodyRef }: { setup: PayCalcSetup; compact:
             {t.next ? <p className="mt-0.5 text-ui-sm">{t.next}</p> : null}
           </div>
         ))}
-        <p className="mt-2 text-ui-sm text-ink">
-          {setup.recent && asks.jobs ? `Started from your last ${setup.recent.jobs} sold jobs.${asks.price && setup.recent.avgPrice === null ? ' Example price.' : ''}` : driver.kind !== 'hours' ? 'These are example numbers. Put in your own.' : null}
-          {setup.plan?.is_manager_plan ? ' Pay from your team’s sales is not counted here.' : null}
-        </p>
+        {notes ? <p className="mt-2 text-pretty text-ui-sm text-ink">{notes}</p> : null}
       </div>
     </>
   )

@@ -32,9 +32,9 @@ function payrollJob(s: PayCalcSetup, base: number, found: boolean, sits = 0, rat
 
 test('the owner’s example: $16,500 pays $1,155, or $2,145 on a job they found', () => {
   const r = calculatePay(closer, inp({ jobs: 4 }))
-  expect(r).toMatchObject({ monthly: 4620, yearly: 55440, perJob: 1155, perFoundJob: 2145, line: '4 jobs × $1,155' })
-  expect(calculatePay(closer, inp({ jobs: 4, found: 1 }))).toMatchObject({ monthly: 5610, line: '3 jobs × $1,155 + 1 you found × $2,145' })
-  expect(calculatePay(closer, inp({ jobs: 2, found: 2 })).line).toBe('2 jobs you found × $2,145')
+  expect(r).toMatchObject({ monthly: 4620, yearly: 55440, perJob: 1155, perFoundJob: 2145, weekly: null, rate: '7% a job', foundAdds: '+6%, $990 each', parts: [{ text: '4 jobs × $1,155', amount: 4620 }] })
+  expect(calculatePay(closer, inp({ jobs: 4, found: 1 }))).toMatchObject({ monthly: 5610, parts: [{ text: '3 jobs × $1,155 + 1 you found × $2,145', amount: 5610 }] })
+  expect(calculatePay(closer, inp({ jobs: 2, found: 2 })).parts[0].text).toBe('2 jobs you found × $2,145')
 })
 
 describe('equals payroll for the same jobs', () => {
@@ -58,7 +58,7 @@ describe('equals payroll for the same jobs', () => {
   })
   test('a flat tier bonus is paid once a month, not per job', () => {
     const s = setup({ base_percentage: 5, volume_bonuses: [{ min_volume: 20, max_volume: 300, bonus_type: 'flat', bonus_value: 500, tier_metric: 'sits' }] }, { side: 'setter' })
-    expect(calculatePay(s, inp({ jobs: 4, price: 10000, sits: 20 }))).toMatchObject({ monthly: 2500, line: '4 jobs × $500 + $500 bonus' })
+    expect(calculatePay(s, inp({ jobs: 4, price: 10000, sits: 20 }))).toMatchObject({ monthly: 2500, parts: [{ text: '4 jobs × $500 + $500 bonus', amount: 2500 }] })
     expect(calculatePay(s, inp({ jobs: 4, price: 10000, sits: 19 })).monthly).toBe(2000)
     expect(calculatePay(s, inp({ jobs: 0, price: 10000, sits: 20 })).monthly).toBe(0)
   })
@@ -73,19 +73,47 @@ describe('equals payroll for the same jobs', () => {
     const units = computePeriodUnitEarningsFromCounts({ components: extractPeriodUnitComponents(plan as never), sitCount: 30, saleCount: 8 }).total
     const r = calculatePay(s, inp({ jobs: 8, sits: 30, hours: 40 }))
     expect(r.yearly).toBeCloseTo(units * 12 + computeHourlyEarnings({ regularHours: 40, overtimeHours: 0, hourlyRate: 5 }).total * 52, 2)
+    // One line per part of pay, adding up to the month.
+    expect(r.parts).toEqual([{ text: '30 sits × $10', amount: 300 }, { text: '8 sales × $5', amount: 40 }, { text: '40 hours a week × $5', amount: 866.67 }])
+    expect(r.monthly).toBeCloseTo(r.parts.reduce((a, p) => a + p.amount, 0), 1)
     expect(asksFor(s)).toMatchObject({ jobs: true, price: false, found: false, sits: true, hours: true })
   })
   test('hourly pays overtime after the company’s own weekly limit', () => {
     const s = setup({ plan_type: 'hourly' }, { hourlyRate: 20 })
-    expect(calculatePay(s, inp({ hours: 40 }))).toMatchObject({ yearly: 41600, line: '40 hours a week × $20' })
+    expect(calculatePay(s, inp({ hours: 40 }))).toMatchObject({ weekly: 800, yearly: 41600, rate: '', parts: [{ text: '40 hours × $20', amount: 800 }] })
     expect(calculatePay(s, inp({ hours: 50 })).yearly).toBe(computeHourlyEarnings({ regularHours: 40, overtimeHours: 10, hourlyRate: 20 }).total * 52)
+    expect(calculatePay(s, inp({ hours: 50 })).parts).toEqual([{ text: '40 hours × $20', amount: 800 }, { text: '10 overtime × $30', amount: 300 }])
     expect(calculatePay({ ...s, overtimeAfterHours: 0 }, inp({ hours: 50 })).yearly).toBe(52000)
   })
   test('unit plans', () => {
     const s = setup({ plan_type: 'unit_based', unit_rate: 12, unit_type: 'square' })
     expect(asksFor(s)).toMatchObject({ jobs: false, price: false, units: ['square'], driver: { kind: 'unit', unitType: 'square' } })
-    expect(calculatePay(s, inp({ units: { square: 25 } }))).toMatchObject({ monthly: 300, line: '25 squares × $12' })
+    expect(calculatePay(s, inp({ units: { square: 25 } }))).toMatchObject({ monthly: 300, weekly: null, parts: [{ text: '25 squares × $12', amount: 300 }] })
   })
+})
+
+test('the self-generated line is paid on top of hourly and unit plans too, as payroll does', () => {
+  const hourly = setup({ plan_type: 'hourly' }, { hourlyRate: 20, selfGenRatePercent: 6 })
+  expect(asksFor(hourly)).toMatchObject({ perSale: false, jobs: false, found: true, driver: { kind: 'hours' } })
+  expect(calculatePay(hourly, inp()).weekly).toBe(800) // none found: just the hours
+  const r = calculatePay(hourly, inp({ found: 2 }))
+  expect(r.parts[0]).toEqual({ text: '2 jobs you found × $990', amount: 2 * payrollJob(hourly, 16500, true) })
+  expect(r).toMatchObject({ weekly: null, yearly: 1980 * 12 + 800 * 52, foundAdds: '+6%, $990 each' })
+  const unit = setup({ plan_type: 'unit_based', unit_rate: 12, unit_type: 'square' }, { selfGenRatePercent: 6 })
+  expect(calculatePay(unit, inp({ found: 1, units: { square: 25 } })).monthly).toBeCloseTo(300 + payrollJob(unit, 16500, true), 2)
+  expect(asksFor({ ...hourly, side: 'setter' }).found).toBe(false)
+  expect(asksFor(setup({ plan_type: 'hourly' }, { hourlyRate: 20 })).found).toBe(false)
+})
+
+test('the rate in words is the plan’s own', () => {
+  const rate = (s: PayCalcSetup, x = {}) => calculatePay(s, inp(x)).rate
+  expect(rate(setup({ base_percentage: 7 }, { overridePercentage: 9.5 }))).toBe('9.5% a job')
+  expect(rate(setup({ plan_type: 'flat_rate', flat_amount: 400 }))).toBe('$400 a job')
+  expect(rate(setup({ plan_type: 'hybrid', hybrid_components: [{ type: 'percentage', rate: 4 }, { type: 'flat_per_job', rate: 150 }] }))).toBe('4% + $150 a job')
+  expect(rate(setup({ plan_type: 'tiered', tiers: [{ min: 0, max: 10000, rate: 5 }, { min: 10001, max: null, rate: 8 }] }), { price: 9000 })).toBe('5% a job')
+  // Cut by the job's pool cap: dollars, because the plan's percent is not what lands.
+  expect(rate(setup({ base_percentage: 25 }), { price: 10000 })).toBe('$1,800 a job')
+  expect(calculatePay(setup({ base_percentage: 15 }, { selfGenRatePercent: 6 }), inp()).foundAdds).toBe('+$495 each')
 })
 
 describe('only asks what the plan uses', () => {
@@ -104,7 +132,7 @@ describe('only asks what the plan uses', () => {
     expect(asksFor(setup(tier('closing_rate'), { side: 'setter' })).sits).toBe(false)
   })
   test('a flat plan with only an hourly rate asks hours alone', () => {
-    expect(asksFor(setup({ plan_type: 'flat_rate', flat_amount: 0 }, { hourlyRate: 23, selfGenRatePercent: 6 }))).toMatchObject({ jobs: false, price: false, found: false, hours: true, driver: { kind: 'hours' } })
+    expect(asksFor(setup({ plan_type: 'flat_rate', flat_amount: 0 }, { hourlyRate: 23 }))).toMatchObject({ jobs: false, price: false, found: false, hours: true, driver: { kind: 'hours' } })
   })
   test('no plan, or a plan with no rates, never gives a number', () => {
     expect(asksFor(setup(null)).driver).toBeNull()
@@ -146,7 +174,7 @@ describe('working backwards is the exact inverse', () => {
 })
 
 test('zero jobs, blank and huge input', () => {
-  expect(calculatePay(closer, inp({ jobs: 0 }))).toMatchObject({ monthly: 0, yearly: 0, line: '0 jobs × $1,155' })
+  expect(calculatePay(closer, inp({ jobs: 0 }))).toMatchObject({ monthly: 0, yearly: 0, parts: [{ text: '0 jobs × $1,155', amount: 0 }] })
   expect(parseTyped('', 99)).toBe(0)
   expect(parseTyped('abc', 99)).toBe(0)
   expect(parseTyped('$16,500.75', PAY_CALC_MAX.price)).toBe(16500)
@@ -170,8 +198,8 @@ test('tier words say where they are and what the next one takes, and the next on
     { min_volume: 30, max_volume: 39.9, bonus_type: 'percentage', bonus_value: 1, tier_metric: 'closing_rate' },
     { min_volume: 40, max_volume: null, bonus_type: 'percentage', bonus_value: 2, tier_metric: 'closing_rate' },
   ] })
-  expect(tierStatuses(s, inp({ jobs: 4, sits: 12 }))).toEqual([{ now: 'You close 33.3%: +1% on every job', next: '1 more job from the same sits gets you +2% on every job' }])
+  expect(tierStatuses(s, inp({ jobs: 4, sits: 12 }))).toEqual([{ now: 'You close 33.3%: +1% on every job', next: 'Close 1 more: +2% on every job' }])
   expect(calculatePay(s, inp({ jobs: 5, sits: 12 })).perJob).toBe(1485)
-  expect(tierStatuses(s, inp({ sits: 0 }))[0]).toEqual({ now: 'Add your sits to see your close rate', next: 'Close 30% to get +1% on every job' })
+  expect(tierStatuses(s, inp({ sits: 0 }))[0]).toEqual({ now: 'Add your sits to see your close rate', next: 'Close 30%: +1% on every job' })
   expect(tierStatuses(closer, inp())).toEqual([])
 })

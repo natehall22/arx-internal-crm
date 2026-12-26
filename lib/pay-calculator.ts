@@ -95,21 +95,22 @@ function paysPerSale(setup: PayCalcSetup): boolean {
 }
 
 export type Driver = { kind: 'jobs' | 'sits' | 'hours' } | { kind: 'unit'; unitType: string }
-export type PayCalcAsks = { jobs: boolean; price: boolean; found: boolean; sits: boolean; hours: boolean; units: string[]; closeRate: boolean; /** What "work backwards" counts. null = nothing on this plan pays. */ driver: Driver | null }
+export type PayCalcAsks = { /** The plan itself pays on each sale (percent or flat). */ perSale: boolean; jobs: boolean; price: boolean; found: boolean; sits: boolean; hours: boolean; units: string[]; closeRate: boolean; /** What "work backwards" counts. null = nothing on this plan pays. */ driver: Driver | null }
 
 /** Only the questions this person's plan uses. */
 export function asksFor(setup: PayCalcSetup): PayCalcAsks {
   const perSale = paysPerSale(setup)
   const units = setup.plan ? unitRates(setup.plan).map((u) => u.unitType) : []
   const tiers = liveTiers(setup)
-  const found = perSale && setup.side === 'closer' && setup.selfGenRatePercent > 0
   const closeRate = tiers.some((t) => volumeBonusTierMetric(t.tier_metric) === 'closing_rate')
   const jobs = perSale || units.includes('sale')
   const sits = tiers.length > 0 || units.includes('sit')
   const hours = Boolean(setup.plan && setup.hourlyRate && setup.hourlyRate > 0)
   const other = units.filter((u) => u !== 'sale' && u !== 'sit')
   const driver: Driver | null = jobs ? { kind: 'jobs' } : units.includes('sit') ? { kind: 'sits' } : other.length ? { kind: 'unit', unitType: other[0] } : hours ? { kind: 'hours' } : null
-  return { jobs, price: percentPays(setup) || found, found, sits, hours, units: other, closeRate, driver }
+  // Payroll pays the self-generated line on top of ANY plan (hourly and unit plans too), to whoever closed the job.
+  const found = driver !== null && setup.side === 'closer' && setup.selfGenRatePercent > 0
+  return { perSale, jobs, price: percentPays(setup) || found, found, sits, hours, units: other, closeRate, driver }
 }
 
 /** Where the inputs begin: their own recent numbers, else one job at a round price (clearly an example, never a company figure). */
@@ -122,19 +123,34 @@ export function startingInputs(setup: PayCalcSetup): PayCalcInputs {
 }
 
 /** One job's pay to this person, after the job's pool cap (their own lines only: nobody else's pay is known here). */
-function payForOneJob(setup: PayCalcSetup, price: number, found: boolean, sits: number, closeRatePct: number | null): { net: number; flatBonus: number } {
-  if (!setup.plan || !paysPerSale(setup)) return { net: 0, flatBonus: 0 }
+function payForOneJob(setup: PayCalcSetup, price: number, found: boolean, sits: number, closeRatePct: number | null): { net: number; flatBonus: number; ratePercent: number; capped: boolean } {
+  if (!setup.plan) return { net: 0, flatBonus: 0, ratePercent: 0, capped: false }
   const calc = calculateCommissionFromPlanForSale({ plan: setup.plan, commissionableAmount: price, periodSits: sits, periodClosingRatePct: closeRatePct, overridePercentage: setup.overridePercentage })
   const raw = new Map([[poolKey(ME, 'sales_rep'), calc.countsTowardPoolCap ? calc.totalAmount : 0]])
   if (found) {
     for (const line of withDerivedSelfGen([], { creditUserId: ME, conflictWithSetter: false }, setup.selfGenRatePercent)) raw.set(poolKey(ME, line.role), resolveAdditiveParticipantAmount(line, price).amount)
   }
   let net = 0
-  scaleCommissionsToPool(raw, commissionPoolCap(price)).scaled.forEach((v) => (net += v))
-  return { net: roundMoney(net), flatBonus: calc.volumeBonusFlat }
+  const pool = scaleCommissionsToPool(raw, commissionPoolCap(price))
+  pool.scaled.forEach((v) => (net += v))
+  return { net: roundMoney(net), flatBonus: calc.volumeBonusFlat, ratePercent: calc.effectiveRate, capped: pool.enforced }
 }
 
-export type PayCalcResult = { monthly: number; yearly: number; perJob: number; perFoundJob: number; /** "3 jobs × $1,155 + 1 you found × $2,145" */ line: string }
+export type PayPart = { text: string; /** A month, except hourly pay on its own (a week). */ amount: number }
+export type PayCalcResult = {
+  monthly: number
+  yearly: number
+  /** Set when hours are the only pay: the week's pay, which is what the hours multiply out to. */
+  weekly: number | null
+  perJob: number
+  perFoundJob: number
+  /** Each thing that pays, with what it adds. One part = `text` explains the big number by itself. */
+  parts: PayPart[]
+  /** "7% a job", "$400 a job", "4% + $150 a job". Blank when the plan pays nothing per job. */
+  rate: string
+  /** What finding the job adds: "+6%, $990 each" (dollars alone when the job's pool cap cuts it). */
+  foundAdds: string
+}
 
 const dollars = (n: number) => formatMoney(n, { whole: Number.isInteger(n) })
 export const unitWord = (unitType: string, n: number): string => {
@@ -146,41 +162,52 @@ export const jobWord = (n: number) => (n === 1 ? 'job' : 'jobs')
 export function calculatePay(setup: PayCalcSetup, inputs: PayCalcInputs): PayCalcResult {
   const asks = asksFor(setup)
   const jobs = asks.jobs ? inputs.jobs : 0
-  const found = asks.found ? Math.min(inputs.found, jobs) : 0
+  const found = asks.found ? (asks.jobs ? Math.min(inputs.found, jobs) : inputs.found) : 0
   const closeRate = setup.side === 'closer' ? closingRatePct(jobs, inputs.sits) : null
   const plain = payForOneJob(setup, inputs.price, false, inputs.sits, closeRate)
   const mine = payForOneJob(setup, inputs.price, asks.found, inputs.sits, closeRate)
-  const parts: string[] = []
-  let perMonth = 0
-  let perWeek = 0
+  const parts: PayPart[] = []
 
-  if (paysPerSale(setup)) {
-    perMonth += (jobs - found) * plain.net + found * mine.net
-    if (jobs - found > 0 || found === 0) parts.push(`${jobs - found} ${jobWord(jobs - found)} × ${dollars(plain.net)}`)
-    if (found > 0) parts.push(`${found} ${jobs === found ? `${jobWord(found)} ` : ''}you found × ${dollars(mine.net)}`)
+  if (asks.perSale) {
+    const words: string[] = []
+    if (jobs - found > 0 || found === 0) words.push(`${jobs - found} ${jobWord(jobs - found)} × ${dollars(plain.net)}`)
+    if (found > 0) words.push(`${found} ${jobs === found ? `${jobWord(found)} ` : ''}you found × ${dollars(mine.net)}`)
     // Payroll pays a flat tier bonus once a month, on one job, outside the pool cap.
-    if (jobs > 0 && plain.flatBonus > 0) {
-      perMonth += plain.flatBonus
-      parts.push(`${dollars(plain.flatBonus)} bonus`)
-    }
+    const bonus = jobs > 0 ? plain.flatBonus : 0
+    if (bonus > 0) words.push(`${dollars(bonus)} bonus`)
+    parts.push({ text: words.join(' + '), amount: roundMoney((jobs - found) * plain.net + found * mine.net + bonus) })
+  } else if (found > 0) {
+    parts.push({ text: `${found} ${jobWord(found)} you found × ${dollars(mine.net)}`, amount: roundMoney(found * mine.net) })
   }
   for (const { unitType, rate } of setup.plan ? unitRates(setup.plan) : []) {
     const count = unitType === 'sale' ? jobs : unitType === 'sit' ? inputs.sits : inputs.units[unitType] ?? 0
-    perMonth += roundMoney(count * rate)
-    parts.push(`${count} ${unitWord(unitType, count)} × ${dollars(rate)}`)
+    parts.push({ text: `${count} ${unitWord(unitType, count)} × ${dollars(rate)}`, amount: roundMoney(count * rate) })
   }
+  const perMonth = roundMoney(parts.reduce((sum, p) => sum + p.amount, 0))
+  let perWeek = 0
+  const hoursOnly = asks.hours && parts.length === 0
   if (asks.hours) {
     const split = splitOvertime(inputs.hours * 3600, setup.overtimeAfterHours)
     const rate = setup.hourlyRate as number
-    perWeek = computeHourlyEarnings({ ...split, hourlyRate: rate }).total
-    parts.push(`${inputs.hours} ${inputs.hours === 1 ? 'hour' : 'hours'} a week × ${dollars(rate)}${split.overtimeHours > 0 ? ' with overtime' : ''}`)
+    const pay = computeHourlyEarnings({ ...split, hourlyRate: rate })
+    perWeek = pay.total
+    const perHoursWord = `${split.regularHours} ${split.regularHours === 1 ? 'hour' : 'hours'}${hoursOnly ? '' : ' a week'}`
+    const shown = (amount: number) => (hoursOnly ? amount : roundMoney(amount * WEEKS_PER_MONTH))
+    parts.push({ text: `${perHoursWord} × ${dollars(rate)}`, amount: shown(pay.regularEarnings) })
+    if (split.overtimeHours > 0) parts.push({ text: `${roundMoney(split.overtimeHours)} overtime × ${dollars(roundMoney(pay.overtimeEarnings / split.overtimeHours))}`, amount: shown(pay.overtimeEarnings) })
   }
+  const extra = roundMoney(mine.net - plain.net)
+  const flat = setup.plan?.plan_type === 'hybrid' ? sumHybridSaleComponents(setup.plan.hybrid_components).flatPerJob : 0
+  const percent = `${plain.ratePercent}%`
   return {
     monthly: roundMoney(perMonth + perWeek * WEEKS_PER_MONTH),
     yearly: roundMoney(perMonth * 12 + perWeek * 52),
+    weekly: hoursOnly ? perWeek : null,
     perJob: plain.net,
     perFoundJob: mine.net,
-    line: parts.join(' + '),
+    parts,
+    rate: !asks.perSale ? '' : `${plain.capped || !(percentPays(setup) && plain.ratePercent > 0) ? dollars(plain.net) : flat > 0 ? `${percent} + ${dollars(flat)}` : percent} a job`,
+    foundAdds: `${mine.capped ? '+' : `+${setup.selfGenRatePercent}%, `}${dollars(extra)} each`,
   }
 }
 
@@ -219,13 +246,13 @@ export function tierStatuses(setup: PayCalcSetup, inputs: PayCalcInputs): TierSt
       const min = Number(next.min_volume) || 0
       if (metric === 'sits') {
         const more = Math.ceil(min - inputs.sits)
-        nextText = `${more} more ${more === 1 ? 'sit' : 'sits'} gets you ${bonus(next)}`
-      } else if (rate === null) nextText = `Close ${min}% to get ${bonus(next)}`
+        nextText = `Sit ${more} more: ${bonus(next)}`
+      } else if (rate === null) nextText = `Close ${min}%: ${bonus(next)}`
       else {
         let need = inputs.jobs + 1
         while (need <= inputs.sits && (closingRatePct(need, inputs.sits) ?? 0) < min) need++
         const more = need - inputs.jobs
-        nextText = need > inputs.sits ? `Close ${min}% to get ${bonus(next)}` : `${more} more ${jobWord(more)} from the same sits gets you ${bonus(next)}`
+        nextText = need > inputs.sits ? `Close ${min}%: ${bonus(next)}` : `Close ${more} more: ${bonus(next)}`
       }
     }
     return [{ now: `${at}${reached.length ? `: ${reached.map(bonus).join(' and ')}` : value === null ? '' : ': no bonus yet'}`, next: nextText }]

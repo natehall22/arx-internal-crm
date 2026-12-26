@@ -3845,7 +3845,7 @@ test('pay calculator: the answer and the questions fit without scrolling, both w
   await expect(answer).toContainText('$4,620')
   await expect(answer).toContainText('4 jobs × $1,155')
   const screen = page.viewportSize()!.height
-  for (const el of [answer, dialog.getByRole('textbox', { name: 'Jobs a month' }), dialog.getByRole('textbox', { name: 'Average job price' }), dialog.getByRole('textbox', { name: 'How many did you find yourself?' })]) {
+  for (const el of [answer, dialog.getByRole('textbox', { name: 'Jobs a month' }), dialog.getByRole('textbox', { name: 'Average job price' }), dialog.getByRole('textbox', { name: 'Jobs you found' })]) {
     const b = (await el.boundingBox())!
     expect(b.y).toBeGreaterThanOrEqual(0)
     expect(b.y + b.height).toBeLessThanOrEqual(screen)
@@ -3854,14 +3854,14 @@ test('pay calculator: the answer and the questions fit without scrolling, both w
     const box = (await b.boundingBox())!
     expect(Math.min(box.width, box.height), (await b.getAttribute('aria-label')) ?? (await b.innerText())).toBeGreaterThanOrEqual(43.5)
   }
-  await dialog.getByRole('button', { name: 'More: How many did you find yourself?' }).click()
+  await dialog.getByRole('button', { name: 'More: Jobs you found' }).click()
   await expect(answer).toContainText('$5,610')
   await expect(answer).toContainText('3 jobs × $1,155 + 1 you found × $2,145')
   // Turned round at the same numbers it says the same number of jobs.
   await dialog.getByRole('button', { name: 'Start from a goal' }).click()
-  await expect(answer).toContainText('You need 4 jobs')
+  await expect(answer).toContainText('4 jobs a month')
   await dialog.getByRole('textbox', { name: 'I want to make' }).fill('9000')
-  await expect(answer).toContainText('You need 7 jobs')
+  await expect(answer).toContainText('7 jobs a month')
   await dialog.getByRole('button', { name: 'Count my jobs' }).click()
   await expect(dialog.getByRole('textbox', { name: 'Jobs a month' })).toHaveValue('7')
   await expectNoSidewaysScroll(page)
@@ -3890,8 +3890,11 @@ test('pay calculator: the answer stays in view above the phone keyboard', async 
 test('pay calculator: only what the plan uses, and no number without a plan', async ({ page }) => {
   let dialog = await openPayCalculator(page, { ...PAY_CALC, selfGenRatePercent: 0, recent: null })
   await expect(dialog.getByTestId('pay-answer')).toContainText('$700')
-  await expect(dialog.getByText('How many did you find yourself?')).toHaveCount(0)
+  await expect(dialog.getByText('Jobs you found')).toHaveCount(0)
   await expect(dialog.getByText('Sits a month')).toHaveCount(0)
+  dialog = await openPayCalculator(page, { ...PAY_CALC, plan: { id: 'p', plan_type: 'hourly' }, hourlyRate: 22.5, selfGenRatePercent: 0, recent: null })
+  await expect(dialog.getByTestId('pay-answer')).toContainText('$900 a week')
+  await expect(dialog.getByTestId('pay-answer')).toContainText('40 hours × $22.50')
   dialog = await openPayCalculator(page, { ...PAY_CALC, plan: null, recent: null })
   await expect(dialog.getByText('You don’t have a pay plan yet')).toBeVisible()
   expect(await dialog.innerText()).not.toMatch(/\$|\d/)
