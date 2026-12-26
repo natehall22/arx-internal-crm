@@ -74,6 +74,8 @@ describe('the header', () => {
   it('shows one button to the row', async () => {
     await draw(create)
     expect(screen.getByRole('link', { name: /Create the job/ })).toHaveAttribute('href', create.href)
+    // Outline on a phone (globals.css), so the row's button is the one gold button.
+    expect(screen.getByRole('link', { name: /Create the job/ })).toHaveClass('file-bar-quiet')
   })
   it('shows words and no button while the office has it', async () => {
     await draw(waiting)
