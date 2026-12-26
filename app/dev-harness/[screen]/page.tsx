@@ -1885,7 +1885,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
           <UnsentDoorsNotice
             others={3}
             unclaimed={[{ created_at: '2026-12-24T20:10:00Z' }, { created_at: '2026-12-24T22:02:00Z' }]}
-            viewerName="Jordan Vale"
+            login={{ name: 'Jordan Vale', email: 'jordan@example.test', company: 'Example Lawn & Landscape' }}
             signedInAsOther={params.screen === 'unsent-doors-reload'}
             onClaim={() => undefined}
           />

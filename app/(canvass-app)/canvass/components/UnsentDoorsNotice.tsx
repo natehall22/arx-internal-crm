@@ -6,6 +6,8 @@
  */
 import { useState } from 'react'
 
+import { confirmDialog } from '@/components/ui/confirm-dialog'
+
 const doors = (n: number) => `${n} unsent door${n === 1 ? '' : 's'}`
 
 /** "Dec 24, 3:10 PM", in the phone's own time (when the person was out knocking). */
@@ -25,17 +27,29 @@ function knockedWhen(list: Array<{ created_at: string }>): string {
 export default function UnsentDoorsNotice({
   others,
   unclaimed,
-  viewerName,
+  login,
   signedInAsOther,
   onClaim,
 }: {
   others: number
   unclaimed: Array<{ created_at: string }>
-  viewerName: string | null
+  /** Who is signed in and for which company, as the server said: named before doors with no name are sent as theirs. */
+  login: { name: string | null; email: string | null; company: string | null }
   signedInAsOther: boolean
   onClaim: () => void
 }) {
   const [notMine, setNotMine] = useState(false)
+  const claim = async () => {
+    const who = login.name?.trim() || login.email || 'this login'
+    const ok = await confirmDialog({
+      title: `Send ${doors(unclaimed.length)} as ${who}?`,
+      emphasis: login.company ? `Company: ${login.company}` : undefined,
+      description: `${login.email && login.email !== who ? `Signed in as ${login.email}.\n` : ''}They go on this company’s map and count as ${who}’s doors. If someone else used this phone, tap Go back.`,
+      confirmLabel: 'Yes, I knocked them',
+      cancelLabel: 'Go back',
+    })
+    if (ok) onClaim()
+  }
   const ask = unclaimed.length > 0 && !notMine
   if (others === 0 && !ask && !signedInAsOther) return null
 
@@ -65,8 +79,8 @@ export default function UnsentDoorsNotice({
             <button type="button" onClick={() => setNotMine(true)} className={`${button} border-gray-400 bg-white text-gray-900`}>
               Not mine
             </button>
-            <button type="button" onClick={onClaim} className={`${button} border-indigo-700 bg-indigo-700 text-white`}>
-              Yes, send as {viewerName?.trim().split(/\s+/)[0] || 'me'}
+            <button type="button" onClick={() => void claim()} className={`${button} border-indigo-700 bg-indigo-700 text-white`}>
+              Yes, send as {login.name?.trim().split(/\s+/)[0] || 'me'}
             </button>
           </div>
         </div>

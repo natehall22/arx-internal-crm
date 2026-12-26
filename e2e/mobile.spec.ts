@@ -2335,6 +2335,11 @@ const SCREENS: Screen[] = [
   { name: 'unsent-doors', path: '/dev-harness/unsent-doors', ready: 'text=belong to another login',
     states: [
       { name: 'not-mine-hides-the-question', run: async (p) => { await p.getByRole('button', { name: 'Not mine' }).click(); await p.waitForSelector('text=Did you knock', { state: 'detached' }); await p.waitForSelector('text=belong to another login') } },
+      { name: 'confirm-names-login-and-company', run: async (p) => {
+        await p.getByRole('button', { name: 'Yes, send as Jordan' }).click()
+        await p.waitForSelector('text=Send 2 unsent doors as Jordan Vale?')
+        await p.waitForSelector('text=Company: Example Lawn & Landscape')
+      } },
       { name: 'sign-out-warning', run: async (p) => {
         await p.evaluate(() => localStorage.setItem('canvass-offline-store', JSON.stringify({ state: { pendingLeads: [{ id: '1' }, { id: '2' }, { id: '3' }] }, version: 0 })))
         await p.getByRole('button', { name: 'Sign Out', exact: true }).click()

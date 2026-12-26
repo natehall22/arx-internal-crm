@@ -318,6 +318,8 @@ export default function CanvassPage() {
       setProfile({
         id: data.currentUserId,
         full_name: data.currentUserName,
+        email: data.currentUserEmail,
+        org_name: data.orgName,
         role: data.currentUserRole,
         org_id: data.orgId,
         canManageCanvassTerritories: !!data.canManageCanvassTerritories,
@@ -825,7 +827,7 @@ export default function CanvassPage() {
       <UnsentDoorsNotice
         others={viewer ? waiting.others.length : 0}
         unclaimed={viewerConfirmed ? waiting.unclaimed : []}
-        viewerName={profile?.full_name ?? null}
+        login={{ name: profile?.full_name ?? null, email: profile?.email ?? null, company: profile?.org_name ?? null }}
         signedInAsOther={signedInAsOther}
         onClaim={claimUnclaimed}
       />
