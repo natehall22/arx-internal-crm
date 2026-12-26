@@ -1719,7 +1719,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return (
         <div className="min-h-screen bg-surface-subtle">
           <FileHeader ctx={HARNESS_FILE_CTX as never} canSendForSignature />
-          <div className="mx-auto max-w-3xl p-4"><QuickActionBox remindTarget={{ customerId: 'c1' }} quoteHref="/proposals/builder?opportunity_id=d2" quoteLabel="Send quote" canSendForm canNote /></div>
+          {/* The real file leaves room under its fixed action bar (app/c/.../layout.tsx). */}
+          <div className="mx-auto max-w-3xl p-4 pb-28 lg:pb-4"><QuickActionBox remindTarget={{ customerId: 'c1' }} quoteHref="/proposals/builder?opportunity_id=d2" quoteLabel="Send quote" canSendForm canNote /></div>
         </div>
       )
     case 'customer-page-with-deal':
