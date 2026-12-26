@@ -172,9 +172,10 @@ it('only the known writers change a deal’s setter / closer, a project’s owne
     if (/\b\w*[uU]pdate\w*\.(owner_user_id|setter_user_id|salesperson_id) = /.test(src) && /from\('(opportunities|projects|production_jobs)'\)/.test(src)) found.add(p)
   }
   expect(Array.from(found).sort()).toEqual([
-    'app/api/contracts/sign/route.ts', // the sale itself: the project's owner onto its job
+    'app/api/contracts/sign/route.ts', // the sale itself: the deal's closer onto its job
     'app/api/ops/jobs/route.ts', // Send to operations: the deal's own closer
     'app/leads/[id]/LeadView.tsx', // the lead's own row
+    'lib/contracts/job-closer.ts', // a job made at the sale: the deal's closer onto its project
     'lib/contracts/uploaded-contract.ts', // the sale itself: the deal's confirmed closer
     'lib/deal-sale-credit.ts',
     'lib/lead-credit-sync.ts',
