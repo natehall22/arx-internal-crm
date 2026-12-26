@@ -1,4 +1,5 @@
 import { cache } from 'react'
+import { jobFileNext } from '@/lib/customer-file/job-next'
 import { pickDefaultDealRow } from '@/lib/customer-file/default-deal'
 import { notFound } from 'next/navigation'
 
@@ -58,6 +59,8 @@ export type FileContext = {
   tabLabels: Record<FileTab, string>
   /** The company's word for a proposal (industry profile: Proposal / Quote / Bid). */
   proposalWord: string
+  /** The company's word for the install step (roofing: 'Install'). */
+  installWord?: string
   landing: FileTab
   pinned: ThreadMessage[]
   canViewJobBilling: boolean
@@ -110,7 +113,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   if (projectId) {
     const { data } = await admin
       .from('production_jobs')
-      .select('id, job_number, status, project_id, linked_proposal_id, accepted_proposal_id, sale_amount, scheduled_date, completed_at, payroll_sent_at, materials_status, materials_eta, job_source')
+      .select('id, job_number, status, project_id, linked_proposal_id, accepted_proposal_id, sale_amount, scheduled_date, completed_at, payroll_sent_at, allow_close_with_balance, close_balance_by, materials_status, materials_eta, job_source')
       .eq('project_id', projectId)
       .eq('org_id', viewer.orgId)
       .order('created_at', { ascending: false })
@@ -169,6 +172,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   }, orgProfile.terms)
 
   const hasJob = !!job
+  const canBill = await callerCanAccessJobBilling(admin, profile)
   const prefs = (profile as { ui_prefs?: Record<string, unknown> | null }).ui_prefs ?? null
   const pinned = await getPinned(admin, viewer, dealRow)
   // Work category (customers.category): read separately so a missing column can never break the file.
@@ -191,13 +195,14 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     stages,
     activePlan,
     hasAppointment: visits.booked,
-    next: nextAction(stages, cancelled, orgProfile.terms),
+    next: job ? await jobFileNext(admin, viewer.orgId, job, nextAction(stages, cancelled, orgProfile.terms), canBill) : nextAction(stages, cancelled, orgProfile.terms),
     tabs: tabsFor(viewer, { hasJob }),
     tabLabels: tabLabelsFor(orgProfile.terms),
     proposalWord: orgProfile.terms.proposal,
+    installWord: orgProfile.terms.install,
     landing: defaultTab(viewer, { hasJob }),
     pinned,
-    canViewJobBilling: await callerCanAccessJobBilling(admin, profile),
+    canViewJobBilling: canBill,
     signedContract,
     approvedQuoteOnly,
     proposalCount,

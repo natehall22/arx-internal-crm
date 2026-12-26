@@ -39,7 +39,7 @@ export function JobSection({
         <button type="button" aria-expanded={open} onClick={() => onToggle(tab)} className="flex min-h-[56px] w-full items-center gap-3 px-4 py-3 text-left">
           <span className="text-base font-semibold text-ink">{JOB_SECTION_TITLES[tab]}</span>
           {needsAttention ? <Badge tone="warning" className="font-semibold">Needs you</Badge> : null}
-          {!open && summary ? <span className="min-w-0 flex-1 truncate text-base text-ink">{summary}</span> : <span className="flex-1" />}
+          {!open && summary ? <span className={`min-w-0 flex-1 ${tab === 'money' && summary.includes('sold') ? '' : 'truncate '}text-base text-ink`}>{summary}</span> : <span className="flex-1" />}
           {open && aside ? <span className="text-base tabular-nums text-ink">{aside}</span> : null}
           <Chevron aria-hidden="true" className="h-5 w-5 shrink-0 text-ink" strokeWidth={1.75} />
         </button>

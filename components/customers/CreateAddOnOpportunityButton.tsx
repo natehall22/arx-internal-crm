@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { Button, Dialog, DialogContent, DialogFooter } from '@/components/ui'
+import { buttonVariants } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import PackageTile from '@/components/service-plans/PackageTile'
 import { useQuotePackages } from '@/hooks/useQuotePackages'
@@ -19,6 +20,8 @@ interface Props {
   customerName?: string | null
   /** In the Customer File header: the buttons sit in one wrapping row beside "+ Add property" instead of stacked at the right. */
   inline?: boolean
+  /** The Customer File header lists "New deal" in its More menu on a phone, so the button hides there. */
+  phoneInMore?: boolean
 }
 
 /**
@@ -26,7 +29,7 @@ interface Props {
  * Jobber import). "Quote a package" is the same deal + the quote builder opened with that package on it (`quoteBuilderHref`);
  * offered only when GET /api/quote-packages lists packages this person may quote (never for a roofing company).
  */
-export default function CreateAddOnOpportunityButton({ customerId, customerName = null, inline = false }: Props) {
+export default function CreateAddOnOpportunityButton({ customerId, customerName = null, inline = false, phoneInMore = false }: Props) {
   const router = useRouter()
   const [pickPackage, setPickPackage] = useState(false)
   const packages = useQuotePackages()
@@ -126,8 +129,11 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
       <button
         type="button"
         onClick={() => void start(null)}
+        data-phone-more={phoneInMore ? 'new-deal' : undefined}
         disabled={creating}
-        className="inline-flex min-h-tap items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed text-sm font-medium"
+        className={inline
+          ? buttonVariants({ variant: 'secondary', className: phoneInMore ? 'min-h-tap max-sm:hidden' : 'min-h-tap' }) // beside a record's address: never a second solid button
+          : 'inline-flex min-h-tap items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed text-sm font-medium'}
       >
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />

@@ -24,12 +24,14 @@ export default async function NeedsDoingStrip({ ctx }: { ctx: FileContext }) {
   const { items, failed } = await loadRecordNeeds(
     admin,
     ctx.viewer.orgId,
-    { id: ctx.profile.id, fieldRole: isFieldRole(ctx.viewer), money, reminders: orgProfile.features.reminders },
+    { id: ctx.profile.id, fieldRole: isFieldRole(ctx.viewer), money, reminders: orgProfile.features.reminders, quote: orgProfile.id === 'roofing' ? undefined : { word: orgProfile.terms.proposal, byApproval: orgProfile.features.quoteApproval && orgProfile.id !== 'home_builder' } },
     { customerId: ctx.customer.id, dealId: ctx.deal.id, jobId: ctx.job?.id ?? null }
   )
   const shown = items.slice(0, SHOWN)
+  // The header already names the one next step: an empty card must not claim "All caught up" under it.
+  if (items.length === 0 && failed.length === 0 && ctx.next) return null
   return (
-    <section aria-label="Needs doing" data-testid="needs-doing" className="rounded-ui border border-surface-line bg-surface p-4">
+    <section aria-label="Needs doing" data-testid="needs-doing" className="rounded-card border border-surface-line bg-surface p-4 shadow-card sm:p-5">
       <h2 className="text-ui-lg font-semibold text-ink">Needs doing</h2>
       {failed.length > 0 && <p role="alert" className="mt-1 text-ui-sm font-semibold text-ink">Couldn’t load: {failed.join(', ')}.</p>}
       {items.length === 0 && failed.length === 0 && <p className="mt-1 text-ui-base text-ink">All caught up.</p>}

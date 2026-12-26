@@ -88,6 +88,7 @@ export default async function CustomerCards({
   dealId = null,
   category,
   addProperty,
+  hideContact = false,
 }: {
   viewer: ThreadViewer
   customer: CustomerLike
@@ -98,6 +99,8 @@ export default async function CustomerCards({
   dealId?: string | null
   /** No-deal page: the "+ Add property" button (PropertyHeaderAdd) under the address on the contact card. */
   addProperty?: React.ReactNode
+  /** A builder's file: the header already says who and how to reach them, so no contact card under it. */
+  hideContact?: boolean
   /** Work category field, shown when the company uses categories or this customer has one. */
   category?: { value: string | null; list: Category[]; canEdit: boolean }
 }) {
@@ -123,7 +126,7 @@ export default async function CustomerCards({
 
   return (
     <>
-      <CustomerInfoCard
+      {hideContact ? null : <CustomerInfoCard
         customer={customer}
         // With a deal the file header carries Edit (every tab); with none there is no header, so the card does.
         canEdit={access.edit && canEditRecords && !dealId}
@@ -134,7 +137,7 @@ export default async function CustomerCards({
             <RemindButton target={{ customerId: customer.id }} />
           </div>
         )}
-      />
+      />}
 
       {category && (category.list.some((c) => c.active) || category.value) ? (
         <Card>
@@ -156,7 +159,7 @@ export default async function CustomerCards({
 
       {account && <AccountCard customerId={customer.id} customerName={customer.name} leads={account.leads} projects={account.projects} activities={account.activities} />}
 
-      {showReferrals && <div id="referrals"><ReferralsSection customerId={customer.id} customerName={customer.name || undefined} orgId={viewer.orgId} canManage={isReferralManagerRole(profile.role)} /></div>}
+      {showReferrals && <div id="referrals"><ReferralsSection compact customerId={customer.id} customerName={customer.name || undefined} orgId={viewer.orgId} canManage={isReferralManagerRole(profile.role)} /></div>}
     </>
   )
 }

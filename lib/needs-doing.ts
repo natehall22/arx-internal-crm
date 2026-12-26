@@ -185,6 +185,8 @@ export type RecordNeedsViewer = {
   money: boolean
   /** Reminders switch is on for the company. */
   reminders: boolean
+  /** Left out = "Quote ... waiting for a signature". */
+  quote?: { word: string; byApproval: boolean }
 }
 
 /**
@@ -203,6 +205,8 @@ export async function loadRecordNeeds(
   const today = await orgTodayYmd(admin, orgId, now)
 
   if (!viewer.fieldRole && scope.dealId) {
+    // The company's own word for it ("Bid"), and what the customer has to do (sign it, or approve it online).
+    const word = viewer.quote?.word ?? 'Quote'
     try {
       const open = await listUnsignedProposals(admin, orgId, { opportunityId: scope.dealId })
       for (const p of open) {
@@ -210,17 +214,17 @@ export async function loadRecordNeeds(
         items.push({
           key: `proposal:${p.id}`,
           kind: 'proposal',
-          title: `Quote ${p.proposal_number ?? ''} waiting for a signature`.replace('  ', ' '),
+          title: `${word} ${p.proposal_number ?? ''} waiting for ${viewer.quote?.byApproval ? 'approval' : 'a signature'}`.replace('  ', ' '),
           detail: days === 0 ? 'Sent today' : `Sent ${days} day${days === 1 ? '' : 's'} ago`,
-          ref: p.proposal_number ? `Quote ${p.proposal_number}` : 'Quote',
+          ref: p.proposal_number ? `${word} ${p.proposal_number}` : word,
           severity: days >= 3 ? 'late' : 'soon',
-          action: { label: 'Open quote', href: `/proposals/${p.id}` },
+          action: { label: `Open ${word.toLowerCase()}`, href: `/proposals/${p.id}` },
           source: 'unsigned-proposals',
         })
       }
     } catch (e) {
       console.error('needs-doing: unsigned proposals failed', e)
-      failed.push('Quotes')
+      failed.push(`${word}s`)
     }
   }
 

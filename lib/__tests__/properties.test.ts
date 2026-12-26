@@ -114,7 +114,7 @@ describe('header "+ Add property"', () => {
     expect(card.match(/Add a property/g)).toHaveLength(1) // one add dialog
     expect(card.match(/propertiesDisplayMode\(/g)).toHaveLength(1) // one display rule; the header face renders after it
     expect(card.indexOf("if (mode === 'none') return null")).toBeLessThan(card.indexOf('if (headerOnly)'))
-    expect(card).toContain('canEdit ? (\n            <Button type="button" variant="secondary" onClick={openNew}>') // only people who may edit
+    expect(card).toContain('canEdit ? (\n            <Button type="button" variant="secondary" onClick={openNew} data-phone-more="add-property" className={phoneInMore ? \'max-sm:hidden\' : undefined}>') // only people who may edit
     const layout = await read('app/c/[customerId]/d/[dealId]/layout.tsx')
     expect(layout).toContain('HeaderAddActions')
     expect(layout).toContain('property={!builder}')

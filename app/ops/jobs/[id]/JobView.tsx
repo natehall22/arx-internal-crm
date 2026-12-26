@@ -45,6 +45,9 @@ interface PageProps {
   initialTab?: string | null
   /** The Customer File thread, shown as the Notes tab on a phone (the file's side panel carries it on a desktop). */
   notesSlot?: React.ReactNode
+  /** In the Customer File: what the file adds to the job's Money and Files parts (they exist once on that page). */
+  moneySlot?: React.ReactNode
+  filesSlot?: React.ReactNode
 }
 
 type FinancialSourceProposalOption = {
@@ -79,7 +82,7 @@ const jobSelectWithoutPaymentMethod = `
 `
 
 /** The job page body, shared by /ops/jobs/[id] and the Customer File's Job tab. */
-export default async function JobView({ params, embedded = false, initialTab = null, notesSlot }: PageProps) {
+export default async function JobView({ params, embedded = false, initialTab = null, notesSlot, moneySlot, filesSlot }: PageProps) {
   const { authUser, profile } = await requireAuth()
   const admin = createServiceClient()
   const opsAccess = await resolveOpsAccess(
@@ -605,6 +608,8 @@ export default async function JobView({ params, embedded = false, initialTab = n
       embedded={embedded}
       initialTab={initialTab}
       notesSlot={notesSlot}
+      moneySlot={moneySlot}
+      filesSlot={filesSlot}
       initialJob={transformedJob as any}
       paymentMethod={resolvedPaymentMethod}
       materialsCoverageOverrides={materialsCoverageOverrides}

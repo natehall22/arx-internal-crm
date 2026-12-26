@@ -1,16 +1,25 @@
 import { requireAuth } from '@/lib/auth'
+import { DEFAULT_TIMEZONE } from '@/lib/timezone'
+import { leadVisitState } from '@/lib/lead-visit'
 import { AddressAutocompleteInForm } from '@/components/AddressAutocomplete'
-import BackLink from '@/components/BackLink'
 import { visibleActivities } from '@/lib/threads/legacy-feed'
 import { saleCreditLockBlock } from '@/lib/deal-sale-credit'
 import { createServiceClient } from '@/lib/supabase/service'
 import Nav from '@/components/Nav'
+import { ChevronRight, Pencil, SlidersHorizontal } from 'lucide-react'
+import RecordHeader, { RecordFacts } from '@/components/record/RecordHeader'
+import ContactActions from '@/components/customer/ContactActions'
+import EmailLink from '@/components/EmailLink'
+import PhoneLink from '@/components/PhoneLink'
+import { Badge } from '@/components/ui/badge'
+import { buttonVariants } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { PanelFact } from '@/components/ui/side-panel'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import LeadReferralInfo from '@/components/LeadReferralInfo'
-import DeleteLeadButton from '@/components/DeleteLeadButton'
-import CreateOpportunityFromLeadButton from '@/components/leads/CreateOpportunityFromLeadButton'
+import LeadMore from '@/components/leads/LeadMore'
 import LocationMap from '@/components/LocationMap'
 import LeadYardMeasure from '@/components/area-measure/LeadYardMeasure'
 import RecordGutters from '@/components/area-measure/RecordGutters'
@@ -37,7 +46,7 @@ import {
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 import { reconcileStaleFormField } from '@/lib/stale-form-field'
 import { leadSourceEditOptions, leadSourceLabel } from '@/lib/lead-sources'
-import { formatPhone } from '@/lib/format'
+import { formatPhone, isPlaceholderEmail } from '@/lib/format'
 import { mayReadLead } from '@/lib/contact-scope'
 import { dispositionLabel, loadOrgProfile, outcomeLabel, t } from '@/lib/org-profile'
 
@@ -704,379 +713,126 @@ export default async function LeadView({
     : isAdmin || isOwner
 
   const canScheduleInspection = await userHasSchedulingCreate(supabase, profile.id, profile)
-  const hasActiveInspectionSlot = (appointments ?? []).some(
-    (a) =>
-      (a.status === 'scheduled' || a.status === 'confirmed') &&
-      (!a.appointment_type || a.appointment_type === 'inspection')
-  )
-
   const missingInspectionBasics = [
     !String(lead.homeowner_name || '').trim() ? 'name' : null,
     !String(lead.phone || '').trim() ? 'phone' : null,
     !String(lead.address_text || '').trim() ? 'address' : null,
   ].filter((field): field is string => Boolean(field))
 
-  const activeInspectionSlot = (appointments ?? []).find(
-    (a) =>
-      (a.status === 'scheduled' || a.status === 'confirmed') &&
-      (!a.appointment_type || a.appointment_type === 'inspection')
+  const hasUpdates = Boolean(inspectionUpdates && inspectionUpdates.length > 0)
+  const { active: activeInspectionSlot, bookedFor, waitingOnOutcome, logId } = leadVisitState(appointments, lead, hasUpdates)
+  const hasActiveInspectionSlot = Boolean(activeInspectionSlot)
+  const stepName = t(orgProfile, 'inspection')
+  const stepWord = stepName.toLowerCase()
+  const outcome = effectiveInspection?.inspection_outcome ?? null
+  const outcomeText = outcome ? effectiveInspectionOutcomeConfig?.label || outcome.replace(/_/g, ' ') : null
+  const due = bookedFor ? new Date(bookedFor).getTime() <= Date.now() : false
+  const feedbackHref = logId
+    ? `/appointments/feedback?id=${logId}&lead_id=${params.id}`
+    : `/appointments/feedback?lead_id=${params.id}`
+  const email = lead.email && !isPlaceholderEmail(lead.email) ? lead.email : null
+  const serviceRequested = (lead as { service_requested?: string | null }).service_requested ?? null
+  const salesperson = orgProfile.features.canvassing ? 'Closer' : 'Salesperson'
+
+  // "Tue, Dec 29, 2:00 PM"
+  const bookedText = (iso: string) => new Date(iso).toLocaleString('en-US', { timeZone: DEFAULT_TIMEZONE, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  const booking = (secondary: boolean) => (
+    <LeadWorkflowInspectionScheduler
+      secondary={secondary}
+      stepWord={t(orgProfile, 'inspection').toLowerCase()}
+      leadId={params.id}
+      canScheduleInspection={canScheduleInspection}
+      hasActiveInspectionSlot={hasActiveInspectionSlot}
+      missingFields={missingInspectionBasics}
+      activeInspectionLabel={null}
+    />
   )
+  // The status badge: a booked visit is good news; it only warns once its time has passed with no result.
+  const visitStage = lead.status === 'inspection' || lead.status === 'appointment'
+  const overdue = waitingOnOutcome && due
+  const statusTone = lead.status === 'won' ? 'success' : lead.status === 'lost' ? 'danger' : lead.status === 'new' ? 'info' : visitStage ? (overdue ? 'warning' : 'info') : 'warning'
+  const statusText = visitStage && bookedFor && !due ? `${stepName} booked` : lead.status === 'inspection' ? stepName : lead.status.replace('_', ' ').replace(/^./, (c: string) => c.toUpperCase())
+
+  // The ONE next step, from where the lead stands.
+  let nextText: string
+  let next: React.ReactNode = null
+  if (opportunity) {
+    nextText = 'This lead has a deal. Carry on there.'
+    next = <Link href={`/opportunities/${opportunity.id}`} className={buttonVariants({ className: 'w-full sm:w-auto' })}>Open the deal<ChevronRight aria-hidden="true" className="h-4 w-4" strokeWidth={2} /></Link>
+  } else if (lead.status === 'lost') {
+    nextText = 'Marked as lost.'
+  } else if (waitingOnOutcome) {
+    nextText = bookedFor ? `${stepName} ${due ? 'was' : 'is'} booked for ${bookedText(bookedFor)}.` : `Log what you found at the ${stepWord}.`
+    next = (
+      <Link href={feedbackHref} className={buttonVariants({ variant: due || !bookedFor ? 'primary' : 'secondary', className: 'w-full sm:w-auto' })}>{`Log the ${stepWord}`}</Link>
+    )
+  } else if (hasActiveInspectionSlot) {
+    nextText = bookedFor ? `${stepName} is booked for ${bookedText(bookedFor)}.` : `${stepName} is booked.`
+  } else if (missingInspectionBasics.length > 0 && canScheduleInspection) {
+    nextText = `Add the ${missingInspectionBasics.join(' and ')} to book the ${stepWord}.`
+    next = <a href="#edit-contact" className={buttonVariants({ className: 'w-full sm:w-auto' })}>{`Add ${missingInspectionBasics.join(' and ')}`}</a>
+  } else {
+    nextText = hasUpdates ? `${stepName} is logged.` : `No ${stepWord} booked yet.`
+    next = booking(false)
+  }
+  // Nothing active on the books = a Book button stays on the page (quieter when something else is the next step).
+  const extraBook = !hasActiveInspectionSlot && (Boolean(opportunity) || lead.status === 'lost' || waitingOnOutcome) && canScheduleInspection && missingInspectionBasics.length === 0
+
+  const card = 'p-4 sm:p-5'
+  const cardTitle = 'text-ui-lg font-semibold text-ink'
+  const summary = 'flex min-h-12 cursor-pointer select-none items-center gap-2 text-ui-base font-semibold text-ink'
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-surface-subtle pb-8">
       {!embedded && <Nav />}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="mb-6">
-          <BackLink href="/leads" label="Leads" />
-        </div>
-
-        <div className="bg-white shadow rounded-lg p-6 mb-6">
-          <div className="flex items-center justify-between mb-4">
-            <h1 className="text-2xl font-bold text-gray-900">Lead Details</h1>
-            {canDelete && (
-              <DeleteLeadButton leadId={params.id} />
-            )}
-          </div>
-          <form action={updateLeadInfo}>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="text-sm font-medium text-gray-700">{t(orgProfile, 'leadName')}</label>
-                <input
-                  type="text"
-                  name="homeowner_name"
-                  defaultValue={lead.homeowner_name || ''}
-                  placeholder="Enter name"
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-600 focus:ring-1 focus:ring-brand-600"
-                />
-              </div>
-              <div>
-                <label className="text-sm font-medium text-gray-700">Phone</label>
-                <input
-                  type="tel"
-                  name="phone"
-                  defaultValue={lead.phone || ''}
-                  placeholder="Enter phone"
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-600 focus:ring-1 focus:ring-brand-600"
-                />
-              </div>
-              <div>
-                <label className="text-sm font-medium text-gray-700">Email</label>
-                <input
-                  type="email"
-                  name="email"
-                  defaultValue={lead.email || ''}
-                  placeholder="Enter email"
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-600 focus:ring-1 focus:ring-brand-600"
-                />
-              </div>
-              <div>
-                <label className="text-sm font-medium text-gray-700">Address</label>
-                <AddressAutocompleteInForm
-                  type="text"
-                  name="address_text"
-                  autoComplete="street-address"
-                  defaultValue={lead.address_text || ''}
-                  placeholder="Enter address"
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-base focus:border-brand-600 focus:ring-1 focus:ring-brand-600"
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label className="text-sm font-medium text-gray-700">Notes</label>
-                <textarea
-                  name="notes"
-                  defaultValue={lead.notes || ''}
-                  placeholder="Add notes about this lead..."
-                  rows={3}
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-600 focus:ring-1 focus:ring-brand-600"
-                />
-              </div>
-              <div className="md:col-span-2">
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-brand-700 text-white text-sm font-medium rounded-md hover:bg-brand-800"
-                >
-                  Save Changes
-                </button>
-              </div>
-            </div>
-          </form>
-
-          {/* Read-only info */}
-          <div className="mt-6 pt-6 border-t border-gray-200">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-              <div>
-                <span className="text-gray-700">Status:</span>
-                <span className="ml-2 text-gray-900 capitalize">{lead.status.replace('_', ' ')}</span>
-              </div>
-              {(orgProfile.features.canvassing || lead.owner_user_id) && (
-              <div>
-                <span className="text-gray-700">Setter:</span>
-                <span className="ml-2 text-gray-900">{leadOwnerLabel(lead)}</span>
-              </div>
-              )}
-              <div>
-                <span className="text-gray-700">{`${orgProfile.features.canvassing ? 'Closer' : 'Salesperson'}:`}</span>
-                <span className="ml-2 text-gray-900">{closerName || 'Unassigned'}</span>
-              </div>
-              {orgProfile.features.canvassing && (
-              <div>
-                <span className="text-gray-700">Canvass disposition:</span>
-                <span className="ml-2 text-gray-900 capitalize">
-                  {lead.canvass_disposition?.replace('_', ' ') || 'Not set'}
-                </span>
-              </div>
-              )}
-              {effectiveInspection?.inspection_outcome && (
-                <div>
-                  <span className="text-gray-700">{`${t(orgProfile, 'inspection')} outcome:`}</span>
-                  <span className="ml-2 text-gray-900">
-                    {effectiveInspectionOutcomeConfig?.label ||
-                      effectiveInspection.inspection_outcome.replace(/_/g, ' ')}
-                  </span>
-                </div>
-              )}
-              {lead.inspection_scheduled_for && (
-                <div className="col-span-2">
-                  <span className="text-gray-700">{`${t(orgProfile, 'inspection')}:`}</span>
-                  <span className="ml-2 text-gray-900">
-                    {formatEasternDateTime(lead.inspection_scheduled_for)}
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {lead.lat && lead.lng && (
-            <div className="mt-4 pt-4 border-t border-gray-200">
-              <h3 className="text-sm font-medium text-gray-700 mb-2">Location</h3>
-              <LocationMap 
-                lat={lead.lat} 
-                lng={lead.lng} 
-                address={lead.address_text}
-              />
-            </div>
-          )}
-        </div>
-
-        {/* Referral Info - shows if source is referral */}
-        <div className="mb-6">
-          <LeadReferralInfo
-            leadId={params.id}
-            leadName={lead.homeowner_name}
-            leadPhone={lead.phone}
-            leadEmail={lead.email}
-            leadAddress={lead.address_text}
-            orgId={profile.org_id}
-            source={lead.source}
-          />
-        </div>
-
-        {(lead as { service_requested?: string | null }).service_requested ? (
-          <p className="mb-6 text-base font-semibold text-gray-900">
-            Service requested: {(lead as { service_requested?: string | null }).service_requested}
+      <RecordHeader
+        back={{ href: '/leads', label: 'Leads' }}
+        name={lead.homeowner_name || 'No name yet'}
+        address={lead.address_text}
+        badges={
+          <>
+            <Badge tone={statusTone}>{statusText}</Badge>
+            {serviceRequested ? <span className="text-ui-sm font-semibold text-ink">{serviceRequested}</span> : null}
+          </>
+        }
+        meta={
+          <p className="flex flex-wrap items-center gap-x-4 text-ui-base text-ink">
+            {lead.phone ? <PhoneLink value={lead.phone} className="inline-flex min-h-tap items-center font-medium text-ink" /> : <span className="text-ink-muted">No phone yet</span>}
+            {email ? <EmailLink value={email} className="inline-flex min-h-tap items-center break-all font-medium text-ink" /> : null}
           </p>
-        ) : null}
-
-        <div className="mb-6">
-          <CategoryField url={`/api/leads/${params.id}/category`} value={(lead as { category?: string | null }).category ?? null} />
-        </div>
-
-        <div className="bg-white shadow rounded-lg p-6 mb-6" data-fix={`lead:${lead.id}`}>
-          <h2 className="text-xl font-bold text-gray-900 mb-4">Lead Workflow</h2>
-          <form
-            action={updateLead}
-            className="space-y-6"
-          >
-            <LeadWorkflowInspectionScheduler
-              stepWord={t(orgProfile, 'inspection').toLowerCase()}
-              leadId={params.id}
-              canScheduleInspection={canScheduleInspection}
-              hasActiveInspectionSlot={hasActiveInspectionSlot}
-              missingFields={missingInspectionBasics}
-              activeInspectionLabel={
-                activeInspectionSlot?.scheduled_for ? formatEasternDateTime(activeInspectionSlot.scheduled_for) : null
-              }
-            />
-
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-              <div>
-                <label className="text-sm font-medium text-gray-700">Source</label>
-                {/* Baseline for reconcileStaleFormField — see effectiveSource. */}
-                <input type="hidden" name="source_baseline" value={lead.source ?? ''} />
-                <select
-                  name="source"
-                  defaultValue={lead.source ?? ''}
-                  className="mt-2 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                >
-                  <option value="">Select source</option>
-                  {leadSources.map((source) => (
-                    <option key={source} value={source}>
-                      {leadSourceLabel(source)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {orgProfile.features.canvassing ? (
-              <div>
-                <label className="text-sm font-medium text-gray-700">Canvass disposition</label>
-                <select
-                  name="canvass_disposition"
-                  defaultValue={lead.canvass_disposition || ''}
-                  className="mt-2 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                >
-                  <option value="">Select disposition</option>
-                  {canvassDispositions.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              ) : (
-                <input type="hidden" name="canvass_disposition" value={lead.canvass_disposition || ''} />
-              )}
-              <div>
-                <label className="text-sm font-medium text-gray-700">Status</label>
-                <select
-                  name="status"
-                  defaultValue={lead.status}
-                  className="mt-2 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                >
-                  {leadStatuses.map((status) => (
-                    <option key={status} value={status}>
-                      {status === 'inspection' ? t(orgProfile, 'inspection').toLowerCase() : status.replace('_', ' ')}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
-              <div className="mb-4">
-                <h3 className="text-sm font-semibold text-gray-900">Manual scheduling fallback</h3>
-                <p className="mt-1 text-xs text-gray-600">
-                  Manager-only path for correcting an appointment. It does not run team round-robin availability.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                {orgProfile.features.canvassing ? (
-                <div>
-                  <label className="text-sm font-medium text-gray-700">
-                    Setter {!canEditLeadAttribution && <span className="text-gray-600 font-normal">(ask a manager to change)</span>}
-                  </label>
-                  {/* Baseline for the stale-form guard in updateLead — see effectiveSetterId. */}
-                  <input type="hidden" name="owner_user_id_baseline" value={lead.owner_user_id || ''} />
-                  <select
-                    name="owner_user_id"
-                    defaultValue={lead.owner_user_id || ''}
-                    disabled={!canEditLeadAttribution}
-                    className="mt-2 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:bg-gray-200 disabled:text-gray-700"
-                  >
-                    <option value="">Unassigned</option>
-                    {(closers || []).map((u: any) => (
-                      <option key={u.id} value={u.id}>
-                        {u.full_name || u.id} ({u.role})
-                      </option>
-                    ))}
-                  </select>
-                  <p className="mt-1 text-xs text-gray-700">
-                    Door-knock / canvass attribution.
-                  </p>
-                </div>
-                ) : (
-                  <>
-                    <input type="hidden" name="owner_user_id_baseline" value={lead.owner_user_id || ''} />
-                    <input type="hidden" name="owner_user_id" value={lead.owner_user_id || ''} />
-                  </>
-                )}
-                <div>
-                  <label className="text-sm font-medium text-gray-700">{orgProfile.features.canvassing ? 'Closer' : 'Salesperson'}</label>
-                  {/* Baseline for reconcileStaleFormField — see effectiveCloserId. */}
-                  <input type="hidden" name="closer_user_id_baseline" value={lead.closer_user_id || ''} />
-                  <select
-                    name="closer_user_id"
-                    defaultValue={lead.closer_user_id || ''}
-                    disabled={!canEditLeadAttribution}
-                    className="mt-2 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:bg-gray-200 disabled:text-gray-700"
-                  >
-                    <option value="">Unassigned</option>
-                    {(closers || []).map((closer: any) => (
-                      <option key={closer.id} value={closer.id}>
-                        {closer.full_name || closer.id} ({closer.role})
-                      </option>
-                    ))}
-                  </select>
-                  <p className="mt-1 text-xs text-gray-700">
-                    Synced to payroll as opportunity owner.
-                  </p>
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-gray-700">{`${t(orgProfile, 'inspection')} scheduled for (ET)`}</label>
-                  <input
-                    name="inspection_scheduled_for"
-                    type="datetime-local"
-                    defaultValue={toEasternDatetimeLocal(lead.inspection_scheduled_for)}
-                    disabled={!canEditLeadAttribution}
-                    className="mt-2 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:bg-gray-200 disabled:text-gray-700"
-                  />
-                  {!canEditLeadAttribution && (
-                    <p className="mt-1 text-xs text-gray-700">
-                      Use the slot picker above, or ask a manager for manual edits.
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {orgProfile.features.canvassing ? (
-            <div>
-              <label className="text-sm font-medium text-gray-700">Canvass notes</label>
-              <textarea
-                name="canvass_notes"
-                defaultValue={lead.canvass_notes || ''}
-                rows={3}
-                className="mt-2 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-              />
-            </div>
-            ) : (
-              <input type="hidden" name="canvass_notes" value={lead.canvass_notes || ''} />
-            )}
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                className="h-10 w-full rounded-md bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800 sm:w-auto sm:min-w-40"
-              >
-                Update lead
-              </button>
-            </div>
-          </form>
-          <div className="mt-4 text-sm text-gray-600">
-            {opportunity ? (
-              <span>
-                Opportunity created.{' '}
-                <Link
-                  href={`/opportunities/${opportunity.id}`}
-                  className="text-brand-700 hover:text-brand-900"
-                >
-                  View opportunity →
-                </Link>
-              </span>
-            ) : (
-              <span>{`Opportunity will be created based on ${t(orgProfile, 'inspection').toLowerCase()} outcome.`}</span>
-            )}
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2 [&>div:empty]:hidden">
+            <ContactActions dealId={opportunity?.id ?? null} phone={lead.phone} email={email} surface="sales" showLog={false} />
+            <LeadMore leadId={params.id} hasOpportunity={Boolean(opportunity)} canDelete={canDelete} />
           </div>
+        }
+      >
+        <div className="flex flex-col gap-2 border-t border-surface-line pt-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-ui-base font-semibold text-ink">{nextText}</p>
+          {next || extraBook ? <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">{next}{extraBook ? booking(true) : null}</div> : null}
         </div>
+        <RecordFacts>
+          {/* A booked visit is already in the sentence above: no second copy of its date. */}
+          {outcomeText || !bookedFor ? (
+            <PanelFact label={stepName} empty={!outcomeText}>
+              {outcomeText ? <span className="capitalize">{outcomeText}</span> : 'Not booked'}
+            </PanelFact>
+          ) : null}
+          <PanelFact label={salesperson} empty={!closerName}>{closerName || 'Unassigned'}</PanelFact>
+          {(orgProfile.features.canvassing || lead.owner_user_id) && <PanelFact label="Setter" empty={!lead.owner_user_id}>{leadOwnerLabel(lead)}</PanelFact>}
+          <PanelFact label="Source" empty={!lead.source}>{lead.source ? leadSourceLabel(lead.source) : 'Not set'}</PanelFact>
+          {/* roofing-ok: behind the canvassing feature switch */}
+          {orgProfile.features.canvassing && lead.canvass_disposition ? <PanelFact label="Canvass result"><span className="capitalize">{lead.canvass_disposition.replace('_', ' ')}</span></PanelFact> : null}
+        </RecordFacts>
+      </RecordHeader>
 
-        {/* Yard measurement: lawn & landscape companies only (renders nothing otherwise). */}
-        <LeadYardMeasure profile={profile as never} leadId={params.id} />
-        <RecordGutters profile={profile as never} leadId={params.id} className="bg-white shadow rounded-lg p-6 mb-6" />
-
-        {/* Inspection Status Section */}
-        {(lead.status === 'inspection' || (appointments && appointments.length > 0) || (inspectionUpdates && inspectionUpdates.length > 0)) && (
-          <div className="bg-white shadow rounded-lg p-6 mb-6">
-            <h2 className="text-xl font-bold text-gray-900 mb-4">{t(orgProfile, 'inspection')} Status</h2>
-            
-            {inspectionUpdates && inspectionUpdates.length > 0 ? (
+      {/* The next step in the header is the one filled button: buttons in the cards below are outlines (.file-quiet). */}
+      <div className="file-quiet mx-auto grid max-w-7xl gap-4 px-4 pt-4 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start">
+        <div className="flex min-w-0 flex-col gap-4">
+          {hasUpdates && inspectionUpdates && (
+            <Card className={card}>
+              <h2 className={`${cardTitle} mb-3`}>{stepName}</h2>
               <div className="space-y-4">
                 {/* Latest outcome summary */}
                 <div className="p-4 rounded-lg bg-gray-50 border">
@@ -1092,7 +848,7 @@ export default async function LeadView({
                       inspectionUpdates[0].outcome === 'no_problems_found' ? 'bg-gray-100 text-gray-700' :
                       'bg-gray-100 text-gray-700'
                     }`}>
-                      {inspectionUpdates[0].outcome === 'sale' ? '✓ Sale' :
+                      {inspectionUpdates[0].outcome === 'sale' ? 'Sale' :
                        inspectionUpdates[0].outcome === 'moving_to_close' ? 'Moving to Close' :
                        inspectionUpdates[0].outcome === 'insurance_follow_up' ? outcomeLabel(orgProfile, 'insurance_follow_up', 'Insurance Follow Up') :
                        inspectionUpdates[0].outcome === 'said_no' ? 'Said No' :
@@ -1102,7 +858,7 @@ export default async function LeadView({
                        inspectionUpdates[0].outcome === 'no_problems_found' ? outcomeLabel(orgProfile, 'no_problems_found', 'No Problems Found') :
                        inspectionOutcomeDisplayLabel(inspectionOutcomeRows, inspectionUpdates[0].outcome, outcomeLabel(orgProfile, inspectionUpdates[0].outcome, ''))}
                     </span>
-                    <span className="text-xs text-gray-700">
+                    <span className="text-ui-sm text-ink-muted">
                       {formatEasternDateTime(inspectionUpdates[0].created_at)}
                     </span>
                   </div>
@@ -1142,7 +898,7 @@ export default async function LeadView({
                             }`}>
                               {inspectionOutcomeDisplayLabel(inspectionOutcomeRows, update.outcome, outcomeLabel(orgProfile, update.outcome, ''))}
                             </span>
-                            <span className="text-xs text-gray-700">
+                            <span className="text-ui-sm text-ink-muted">
                               {formatEasternDateTime(update.created_at)}
                             </span>
                           </div>
@@ -1155,100 +911,313 @@ export default async function LeadView({
                   </details>
                 )}
               </div>
-            ) : (
-              /* No inspection updates yet */
-              <div className="p-4 rounded-lg bg-amber-50 border border-amber-200">
-                <div className="flex items-start gap-3">
-                  <div className="flex-shrink-0">
-                    <svg className="w-6 h-6 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                    </svg>
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="text-sm font-medium text-amber-800">{`${t(orgProfile, 'inspection')} Flow Not Updated`}</h3>
-                    <p className="text-sm text-amber-700 mt-1">
-                      {`The ${t(orgProfile, 'inspection').toLowerCase()} outcome has not been recorded yet. `}
-                      {(appointments && appointments.length > 0 && appointments[0].scheduled_for) ? (
-                        <span>
-                          {' '}{`${t(orgProfile, 'inspection')} was scheduled for`}{' '}
-                          {formatEasternDateTime(appointments[0].scheduled_for)}.
-                        </span>
-                      ) : lead.inspection_scheduled_for ? (
-                        <span>
-                          {' '}{`${t(orgProfile, 'inspection')} was scheduled for`}{' '}
-                          {formatEasternDateTime(lead.inspection_scheduled_for)}.
-                        </span>
-                      ) : null}
+            </Card>
+          )}
+
+          <Card className={card} data-fix={`lead:${lead.id}`}>
+            <h2 className={`${cardTitle} mb-2`}>Details</h2>
+            {lead.notes ? <p className="whitespace-pre-wrap break-words text-ui-base text-ink">{lead.notes}</p> : <p className="text-ui-base text-ink-muted">No notes on this lead yet.</p>}
+            {orgProfile.features.canvassing && lead.canvass_notes ? (
+              <p className="mt-2 whitespace-pre-wrap break-words text-ui-base text-ink"><span className="text-ink-muted">Canvass: </span>{lead.canvass_notes}</p>
+            ) : null}
+            <div className="mt-3">
+              <CategoryField url={`/api/leads/${params.id}/category`} value={(lead as { category?: string | null }).category ?? null} />
+            </div>
+            <details id="edit-contact" className="mt-3 scroll-mt-16 border-t border-surface-line pt-1" open={missingInspectionBasics.length > 0}>
+              <summary className={summary}><Pencil aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />Edit contact and notes</summary>
+              <div className="pt-2">
+          <form action={updateLeadInfo}>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="text-ui-sm font-medium text-ink">{t(orgProfile, 'leadName')}</label>
+                <input
+                  type="text"
+                  name="homeowner_name"
+                  defaultValue={lead.homeowner_name || ''}
+                  placeholder="Enter name"
+                  className="mt-1 w-full min-h-tap rounded-ui border border-gray-400 px-3 py-2 text-base text-ink"
+                />
+              </div>
+              <div>
+                <label className="text-ui-sm font-medium text-ink">Phone</label>
+                <input
+                  type="tel"
+                  name="phone"
+                  defaultValue={lead.phone || ''}
+                  placeholder="Enter phone"
+                  className="mt-1 w-full min-h-tap rounded-ui border border-gray-400 px-3 py-2 text-base text-ink"
+                />
+              </div>
+              <div>
+                <label className="text-ui-sm font-medium text-ink">Email</label>
+                <input
+                  type="email"
+                  name="email"
+                  defaultValue={lead.email || ''}
+                  placeholder="Enter email"
+                  className="mt-1 w-full min-h-tap rounded-ui border border-gray-400 px-3 py-2 text-base text-ink"
+                />
+              </div>
+              <div>
+                <label className="text-ui-sm font-medium text-ink">Address</label>
+                <AddressAutocompleteInForm
+                  type="text"
+                  name="address_text"
+                  autoComplete="street-address"
+                  defaultValue={lead.address_text || ''}
+                  placeholder="Enter address"
+                  className="mt-1 w-full min-h-tap rounded-ui border border-gray-400 px-3 py-2 text-base text-ink"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="text-ui-sm font-medium text-ink">Notes</label>
+                <textarea
+                  name="notes"
+                  defaultValue={lead.notes || ''}
+                  placeholder="Add notes about this lead..."
+                  rows={3}
+                  className="mt-1 w-full min-h-tap rounded-ui border border-gray-400 px-3 py-2 text-base text-ink"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <button
+                  type="submit"
+                  className={buttonVariants({ variant: 'secondary', className: 'w-full sm:w-auto' })}
+                >
+                  Save Changes
+                </button>
+              </div>
+            </div>
+          </form>
+
+              </div>
+            </details>
+            <details className="mt-2 border-t border-surface-line pt-1">
+              <summary className={summary}><SlidersHorizontal aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />{`Status, source and people`}</summary>
+              <div className="pt-2">
+          <form
+            action={updateLead}
+            className="space-y-6"
+          >
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <div>
+                <label className="text-ui-sm font-medium text-ink">Source</label>
+                {/* Baseline for reconcileStaleFormField — see effectiveSource. */}
+                <input type="hidden" name="source_baseline" value={lead.source ?? ''} />
+                <select
+                  name="source"
+                  defaultValue={lead.source ?? ''}
+                  className="mt-2 w-full min-h-tap rounded-ui border border-gray-400 px-3 py-2 text-base text-ink"
+                >
+                  <option value="">Select source</option>
+                  {leadSources.map((source) => (
+                    <option key={source} value={source}>
+                      {leadSourceLabel(source)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {orgProfile.features.canvassing ? (
+              <div>
+                <label className="text-ui-sm font-medium text-ink">Canvass disposition</label>
+                <select
+                  name="canvass_disposition"
+                  defaultValue={lead.canvass_disposition || ''}
+                  className="mt-2 w-full min-h-tap rounded-ui border border-gray-400 px-3 py-2 text-base text-ink"
+                >
+                  <option value="">Select disposition</option>
+                  {canvassDispositions.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              ) : (
+                <input type="hidden" name="canvass_disposition" value={lead.canvass_disposition || ''} />
+              )}
+              <div>
+                <label className="text-ui-sm font-medium text-ink">Status</label>
+                <select
+                  name="status"
+                  defaultValue={lead.status}
+                  className="mt-2 w-full min-h-tap rounded-ui border border-gray-400 px-3 py-2 text-base text-ink"
+                >
+                  {leadStatuses.map((status) => (
+                    <option key={status} value={status}>
+                      {status === 'inspection' ? t(orgProfile, 'inspection').toLowerCase() : status.replace('_', ' ')}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
+              <div className="mb-4">
+                <h3 className="text-sm font-semibold text-gray-900">Manual scheduling fallback</h3>
+                <p className="mt-1 text-ui-sm text-ink-muted">
+                  Manager-only path for correcting an appointment. It does not run team round-robin availability.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {orgProfile.features.canvassing ? (
+                <div>
+                  <label className="text-ui-sm font-medium text-ink">
+                    Setter {!canEditLeadAttribution && <span className="text-gray-600 font-normal">(ask a manager to change)</span>}
+                  </label>
+                  {/* Baseline for the stale-form guard in updateLead — see effectiveSetterId. */}
+                  <input type="hidden" name="owner_user_id_baseline" value={lead.owner_user_id || ''} />
+                  <select
+                    name="owner_user_id"
+                    defaultValue={lead.owner_user_id || ''}
+                    disabled={!canEditLeadAttribution}
+                    className="mt-2 w-full min-h-tap rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-ink disabled:bg-gray-200 disabled:text-gray-700"
+                  >
+                    <option value="">Unassigned</option>
+                    {(closers || []).map((u: any) => (
+                      <option key={u.id} value={u.id}>
+                        {u.full_name || u.id} ({u.role})
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-ui-sm text-ink-muted">
+                    Door-knock / canvass attribution.
+                  </p>
+                </div>
+                ) : (
+                  <>
+                    <input type="hidden" name="owner_user_id_baseline" value={lead.owner_user_id || ''} />
+                    <input type="hidden" name="owner_user_id" value={lead.owner_user_id || ''} />
+                  </>
+                )}
+                <div>
+                  <label className="text-ui-sm font-medium text-ink">{orgProfile.features.canvassing ? 'Closer' : 'Salesperson'}</label>
+                  {/* Baseline for reconcileStaleFormField — see effectiveCloserId. */}
+                  <input type="hidden" name="closer_user_id_baseline" value={lead.closer_user_id || ''} />
+                  <select
+                    name="closer_user_id"
+                    defaultValue={lead.closer_user_id || ''}
+                    disabled={!canEditLeadAttribution}
+                    className="mt-2 w-full min-h-tap rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-ink disabled:bg-gray-200 disabled:text-gray-700"
+                  >
+                    <option value="">Unassigned</option>
+                    {(closers || []).map((closer: any) => (
+                      <option key={closer.id} value={closer.id}>
+                        {closer.full_name || closer.id} ({closer.role})
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-ui-sm text-ink-muted">
+                    Synced to payroll as opportunity owner.
+                  </p>
+                </div>
+                <div>
+                  <label className="text-ui-sm font-medium text-ink">{`${t(orgProfile, 'inspection')} scheduled for (ET)`}</label>
+                  <input
+                    name="inspection_scheduled_for"
+                    type="datetime-local"
+                    defaultValue={toEasternDatetimeLocal(lead.inspection_scheduled_for)}
+                    disabled={!canEditLeadAttribution}
+                    className="mt-2 w-full min-h-tap rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-ink disabled:bg-gray-200 disabled:text-gray-700"
+                  />
+                  {!canEditLeadAttribution && (
+                    <p className="mt-1 text-ui-sm text-ink-muted">
+                      Use the slot picker above, or ask a manager for manual edits.
                     </p>
-                    <Link
-                      href={appointments && appointments.length > 0 
-                        ? `/appointments/feedback?id=${appointments[0].id}&lead_id=${params.id}` 
-                        : `/appointments/feedback?lead_id=${params.id}`
-                      }
-                      className="inline-flex items-center gap-2 mt-3 px-4 py-2 bg-amber-600 text-white text-sm font-medium rounded-lg hover:bg-amber-700"
-                    >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                      </svg>
-                      Update Inspection Status
-                    </Link>
-                  </div>
+                  )}
                 </div>
               </div>
+            </div>
+
+            {orgProfile.features.canvassing ? (
+            <div>
+              <label className="text-ui-sm font-medium text-ink">Canvass notes</label>
+              <textarea
+                name="canvass_notes"
+                defaultValue={lead.canvass_notes || ''}
+                rows={3}
+                className="mt-2 w-full min-h-tap rounded-ui border border-gray-400 px-3 py-2 text-base text-ink"
+              />
+            </div>
+            ) : (
+              <input type="hidden" name="canvass_notes" value={lead.canvass_notes || ''} />
             )}
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white shadow rounded-lg p-6">
-            <h2 className="text-xl font-bold text-gray-900 mb-4">Activities</h2>
-            <div className="space-y-4">
-              {activities && activities.length > 0 ? (
-                activities.map((activity: any) => (
-                  <div key={activity.id} className="border-b border-gray-200 pb-3">
-                    <div className="flex justify-between">
-                      <span className="text-sm font-medium text-gray-900">
-                        {activity.users?.full_name || 'Unknown'}
-                      </span>
-                      <span className="text-xs text-gray-700">
-                        {formatEasternDate(activity.created_at)}
-                      </span>
-                    </div>
-                    <p className="text-sm text-gray-600 mt-1 capitalize">
-                      {activity.type.replace('_', ' ')}
-                    </p>
-                    <p className="text-sm text-gray-800 mt-1">{activity.body}</p>
-                  </div>
-                ))
-              ) : (
-                <p className="text-gray-700 text-sm">No activities</p>
-              )}
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                className={buttonVariants({ variant: 'secondary', className: 'w-full sm:w-auto sm:min-w-40' })}
+              >
+                Update lead
+              </button>
             </div>
+          </form>
+              </div>
+            </details>
+          </Card>
+
+          <div className="empty:hidden">
+            <LeadReferralInfo
+              leadId={params.id}
+              leadName={lead.homeowner_name}
+              leadPhone={lead.phone}
+              leadEmail={lead.email}
+              leadAddress={lead.address_text}
+              orgId={profile.org_id}
+              source={lead.source}
+            />
           </div>
 
-          <div className="bg-white shadow rounded-lg p-6">
-            <h2 className="text-xl font-bold text-gray-900 mb-4">Files & Photos</h2>
-            <div className="space-y-2">
-              {files && files.length > 0 ? (
-                files.map((file: any) => (
-                  <div key={file.id} className="flex items-center justify-between p-2 border rounded">
-                    <span className="text-sm text-gray-900">{file.file_name}</span>
-                    <span className="text-xs text-gray-700 capitalize">{file.tag}</span>
-                  </div>
-                ))
-              ) : (
-                <p className="text-gray-700 text-sm">No files</p>
-              )}
-            </div>
-          </div>
+          {/* Yard measurement: lawn & landscape companies only (renders nothing otherwise). */}
+          <LeadYardMeasure profile={profile as never} leadId={params.id} />
+          <RecordGutters profile={profile as never} leadId={params.id} className="rounded-card border border-surface-line bg-surface p-4 shadow-card sm:p-5" />
         </div>
-      </div>
 
-      <div className="mt-20 pt-10 border-t border-gray-100">
-        <CreateOpportunityFromLeadButton
-          leadId={params.id}
-          hasOpportunity={Boolean(opportunity)}
-        />
+        <div className="flex min-w-0 flex-col gap-4">
+          <Card className={card}>
+            <h2 className={`${cardTitle} mb-2`}>Notes and activity</h2>
+            {activities && activities.length > 0 ? (
+              <ul className="divide-y divide-surface-line">
+                {activities.map((activity: any) => (
+                  <li key={activity.id} className="py-2">
+                    <p className="text-ui-sm text-ink-muted">
+                      <span className="font-semibold text-ink">{activity.users?.full_name || 'Unknown'}</span>
+                      {' · '}
+                      <span className="capitalize">{activity.type.replace('_', ' ')}</span>
+                      {' · '}
+                      {formatEasternDate(activity.created_at)}
+                    </p>
+                    <p className="whitespace-pre-wrap break-words text-ui-base text-ink">{activity.body}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-ui-base text-ink-muted">Nothing logged yet.</p>
+            )}
+          </Card>
+
+          <Card className={card}>
+            <h2 className={`${cardTitle} mb-2`}>Files and photos</h2>
+            {files && files.length > 0 ? (
+              <ul className="divide-y divide-surface-line">
+                {files.map((file: any) => (
+                  <li key={file.id} className="flex items-center justify-between gap-3 py-2">
+                    <span className="min-w-0 break-all text-ui-base text-ink">{file.file_name}</span>
+                    <span className="shrink-0 text-ui-sm capitalize text-ink-muted">{file.tag}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-ui-base text-ink-muted">No files yet.</p>
+            )}
+          </Card>
+
+          {lead.lat && lead.lng && (
+            <Card className={card}>
+              <h2 className={`${cardTitle} mb-2`}>Location</h2>
+              <LocationMap lat={lead.lat} lng={lead.lng} address={lead.address_text} />
+            </Card>
+          )}
+        </div>
       </div>
     </div>
   )
