@@ -648,6 +648,7 @@ export default async function LeadView({
 
     revalidatePath(`/leads/${params.id}`)
     revalidatePath('/dashboard')
+    const { data: linkedOpps } = await supabase.from('opportunities').select('id').eq('lead_id', params.id).eq('org_id', profile.org_id)
     for (const opportunity of linkedOpps || []) {
       revalidatePath(`/opportunities/${opportunity.id}`)
     }
