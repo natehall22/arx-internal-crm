@@ -14,6 +14,8 @@ export type Row = { name: string; line: string }
 export type Trade = {
   id: TradeId
   label: string
+  /** Who this is for: the line above the headline. */
+  who: string
   /** The headline, three short lines. */
   headline: [string, string, string]
   /** The one sentence under it. */
@@ -31,7 +33,7 @@ export type Trade = {
   /** What this company calls the people it sends out. */
   worker: 'crew' | 'tech'
   /** The large card in the opening: a drawing (Drawing.tsx) over two lines. */
-  card: Tile & { sub: string; foot: string }
+  card: Tile & { sub: string }
   /** Twelve different backdrop tiles. */
   tiles: Tile[]
   work: string
@@ -77,6 +79,7 @@ export const TRADES: Trade[] = [
     {
       id: 'lawn',
       label: 'Lawn and landscape',
+      who: 'CRM for lawn and landscape companies',
       headline: ['Every property.', 'Every visit.', 'On schedule.'],
       say: 'Measure the yard, send the quote, and keep every mowing visit on the calendar.',
       customer: 'Mercer',
@@ -95,7 +98,6 @@ export const TRADES: Trade[] = [
         title: 'Today’s route',
         sub: 'Crew B · Thursday, Mar 11',
         lines: [['9:15 Fern Street', 'On site', 'good'], ['10:30 Cole Avenue', 'Next', 'wait']],
-        foot: 'Stops in route order, with a Best order button',
       },
       board: [
         ['Crew A', [['8:00 AM', 'Mercer', 'Beds and mulch'], ['1:00 PM', 'Diaz', 'Weekly mowing']]],
@@ -125,6 +127,7 @@ export const TRADES: Trade[] = [
     {
       id: 'cleaning',
       label: 'Exterior cleaning',
+      who: 'CRM for exterior cleaning companies',
       headline: ['Every customer.', 'Every wash.', 'On repeat.'],
       say: 'Quote the wash, book the crew, and let repeat visits schedule themselves.',
       customer: 'Ellis',
@@ -143,7 +146,6 @@ export const TRADES: Trade[] = [
         title: 'Ellis · window plan',
         sub: '92 Harbor Court · visits by month',
         lines: [['How often', 'Every 3 months'], ['Each visit', '$180']],
-        foot: 'The plan puts each visit on the calendar',
       },
       board: [
         ['Crew A', [['8:00 AM', 'Ellis', 'House wash'], ['1:00 PM', 'Diaz', 'Driveway']]],
@@ -173,6 +175,7 @@ export const TRADES: Trade[] = [
     {
       id: 'service',
       label: 'Service trades',
+      who: 'CRM for plumbing, HVAC and electrical companies',
       headline: ['Every call.', 'Every tech.', 'On time.'],
       say: 'Book the arrival window, send the tech, and flag the emergencies.',
       customer: 'Navarro',
@@ -191,7 +194,6 @@ export const TRADES: Trade[] = [
         title: 'Lopez · no heat',
         sub: '31 Juniper Street',
         lines: [['Arrive', '10 to 12'], ['Alert to Tech B', 'Sent', 'good']],
-        foot: 'Emergencies are flagged in red',
       },
       board: [
         ['Tech A', [['8–10 AM', 'Navarro', 'Water heater'], ['1–3 PM', 'Diaz', 'Panel check']]],
@@ -225,6 +227,7 @@ export const TRADES: Trade[] = [
     {
       id: 'builder',
       label: 'Home building',
+      who: 'CRM for home builders',
       headline: ['Every lot.', 'Every trade.', 'On track.'],
       say: 'Bids, selections, stages and lot billing in one project.',
       customer: 'Bell',
@@ -243,7 +246,6 @@ export const TRADES: Trade[] = [
         title: 'Orchard Run',
         sub: 'Lots 5 to 12',
         lines: [['Lot 12 framing', 'In progress', 'good'], ['Lot 12 roofing', 'Mon, Mar 22', 'wait']],
-        foot: 'Each lot shows its stage',
       },
       board: [
         ['Site work partner', [['7:00 AM', 'Bell · Lot 14', 'New home'], ['2:00 PM', 'Lot 10', 'Staking']]],
@@ -273,6 +275,7 @@ export const TRADES: Trade[] = [
     {
       id: 'roofing',
       label: 'Roofing',
+      who: 'CRM for roofing companies',
       headline: ['Every inspection.', 'Every claim.', 'On one file.'],
       say: 'Door, inspection, claim, proposal and install on one file.',
       customer: 'Whitfield',
@@ -291,7 +294,6 @@ export const TRADES: Trade[] = [
         title: 'Whitfield · roof measured',
         sub: '418 Alder Ridge Drive',
         lines: [['Squares and pitch', '14.9 · 8/12'], ['Proposal', '$9,850']],
-        foot: 'Signed Monday, Mar 8',
       },
       board: [
         ['Crew A', [['7:00 AM', 'Whitfield', 'New roof']]],
@@ -322,7 +324,9 @@ export const TRADES: Trade[] = [
   ),
 ]
 
+/** What the one-time startup covers, the same three things as today's live page. */
 export const SETUP = [
-  { title: 'Custom setup', body: 'Shaped around your team, your paperwork and your handoffs before day one.' },
-  { title: 'Business coaching', body: 'Optional help with costs, sales habits and cleaner operations.' },
+  { title: 'Custom setup', body: 'Your team, paperwork and handoffs, set up before day one.' },
+  { title: 'Custom development', body: 'A workflow or report you need that doesn’t exist yet gets built.' },
+  { title: 'Business coaching', body: 'If you want it: costs, sales habits and cleaner operations.' },
 ] as const

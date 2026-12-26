@@ -24,7 +24,7 @@ export default function Showing() {
       </summary>
       <div>
         {TRADES.map((t) => (
-          <button key={t.id} type="button" onClick={(e) => pick(e, t.id)}>{t.label}</button>
+          <button key={t.id} type="button" data-id={t.id} onClick={(e) => pick(e, t.id)}>{t.label}</button>
         ))}
       </div>
     </details>

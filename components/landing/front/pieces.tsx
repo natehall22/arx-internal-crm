@@ -27,7 +27,6 @@ export function HeroPanel({ t }: { t: Trade }) {
       </div>
       <div className={s.art}><Drawing id={t.id} /></div>
       <Lines lines={c.lines} />
-      <p className={s.cardFoot}>{c.foot}</p>
     </div>
   )
 }

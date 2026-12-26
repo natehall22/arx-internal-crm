@@ -57,9 +57,9 @@ const VIEWS = [
   { id: 'owner', name: 'Owner', title: 'The owner', body: 'What each job leaves you.', Screen: OwnerScreen },
 ]
 
-const Pause = () => (
+const Pause = ({ id }: { id: string }) => (
   <label className={s.pause}>
-    <input type="checkbox" id="pause-ask" aria-label="Pause motion" />
+    <input type="checkbox" id={id} aria-label="Pause motion" />
     <span aria-hidden="true" />
   </label>
 )
@@ -86,7 +86,10 @@ export default function FrontPage() {
 
       <section className={s.open} data-opening>
         <div className={s.words}>
-          <p className={s.eyebrow}>Built by contractors.</p>
+          <div className={`${s.stack} ${s.eyebrow}`}>
+            {TRADES.map((t) => <p key={t.id} data-card={t.id}>{t.who}</p>)}
+          </div>
+          {/* eslint-disable-next-line no-restricted-syntax -- the sales page's headline, not an app page title (PageHeader) */}
           <h1>
             <span className={s.stack}>
               {TRADES.map((t) => (
@@ -103,7 +106,10 @@ export default function FrontPage() {
           <div className={s.stack}>
             {TRADES.map((t) => <div key={t.id} data-card={t.id}><HeroPanel t={t} /></div>)}
           </div>
-          <p className={s.sample}>Sample data</p>
+          <div className={s.sample}>
+            <span>Sample data</span>
+            <Pause id="pause-top" />
+          </div>
         </div>
         <fieldset className={s.switch}>
           <legend className={s.hidden}>Show this page for your kind of business</legend>
@@ -155,7 +161,7 @@ export default function FrontPage() {
           <div className={s.askWall}>
             <ByTrade>{(t) => <Wall t={t} />}</ByTrade>
           </div>
-          <p className={s.underWall}><Pause /></p>
+          <p className={s.underWall}><Pause id="pause-ask" /></p>
         </div>
       </section>
 
@@ -194,32 +200,32 @@ export default function FrontPage() {
       </section>
 
       <section id="pricing" className={s.pricing}>
-        <div className={s.two} data-rise="">
-          <div>
-            <h2>Pricing</h2>
-            <p className={s.price}><b>$35</b> per person, per month</p>
-            <p className={s.startup}><span>One-time startup</span><b>$1,200</b></p>
-            <div className={s.priceBook}>{BOOK}</div>
+        <div className={s.priceIn} data-rise="">
+          <h2>Pricing</h2>
+          <div className={s.priceRow}>
+            <p className={s.figure}>$35</p>
+            <p className={s.per}>per person, per month</p>
           </div>
-          <div>
-            <p className={s.kicker}>The startup covers</p>
-            <ul className={s.setup}>
-              {SETUP.map((x) => (
-                <li key={x.title}>
-                  <b>{x.title}</b>
-                  <p>{x.body}</p>
-                </li>
-              ))}
-            </ul>
-            <p className={s.extra}>Need something we don’t have? We price it with you first.</p>
+          <div className={s.priceRow}>
+            <p className={s.figure}>$1,200</p>
+            <div>
+              <p className={s.per}>one time, to start. It covers:</p>
+              <ul className={s.setup}>
+                {SETUP.map((x) => (
+                  <li key={x.title}><b>{x.title}.</b> {x.body}</li>
+                ))}
+              </ul>
+            </div>
           </div>
+          <div className={s.priceBook}>{BOOK}</div>
         </div>
       </section>
 
       <section className={s.close}>
         <div data-rise="">
-          <h2>First we learn how you work.</h2>
-          <p>A walkthrough is a working session: how leads come in, where jobs get stuck, and how work reaches your crews.</p>
+          <h2>Bring us the job that slipped through.</h2>
+          <p>In a walkthrough we follow it from the first call to the final invoice, and show you how {PRODUCT_NAME} would carry it.</p>
+          <p className={s.built}>Built by contractors.</p>
           {BOOK}
         </div>
       </section>
