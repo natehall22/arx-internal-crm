@@ -16,7 +16,7 @@ export function isPerSquareUnit(unit: string | null | undefined): boolean {
 }
 
 /** Ridge/hip cap lines are per-square but deliberately a few tenths of a square; never "stale". */
-function isCapLine(item: SquareLineLike): boolean {
+export function isCapLine(item: SquareLineLike): boolean {
   return /-cap-auto$/.test(item.id) || /^(ridge|hip) cap\b/i.test(item.name || '')
 }
 

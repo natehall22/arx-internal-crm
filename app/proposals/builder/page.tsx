@@ -16,6 +16,8 @@ import { BUNDLES_PER_SQUARE, CAP_LF_PER_BUNDLE } from '@/lib/roof-shingle-consta
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { roofingOr, t } from '@/lib/org-profile'
 import { BASE_TERMS, INDUSTRY_PROFILES } from '@/lib/industry-profiles'
+import { SoldOverCheck } from '@/components/roof-measure/SecondLook'
+import { soldOverMeasured } from '@/lib/roof-second-look'
 import { findStaleSquareLines, isPerSquareUnit, keepLinesWhenRoofingTypeChanges, quoteSavedWithoutRoof } from '@/lib/proposal-line-squares'
 import { formatNumericDraft, formatQty, parseDraftFloat, previewNumber } from '@/lib/numeric-input-draft'
 import { toast } from '@/components/ui/toast'
@@ -657,6 +659,10 @@ function ProposalBuilder() {
   const totalSquaresWithWaste = baseSquares + wasteSquares
   const bannerSquares = bannerSquaresDisplay(baseSquares, effectiveWastePercent, savedProposalWastePercent != null || wasteStepSeen)
   const staleSquareLines = findStaleSquareLines(lineItems, totalSquaresWithWaste)
+  // Advisory: selling far more than was measured usually means part of the roof is not in the measurement.
+  const soldOver = squaresOn && !withoutRoof && !gutterOnly && roofingOr(orgProfile, true, false)
+    ? soldOverMeasured({ measuredSquares: measurementData || savedProposalSquares != null ? baseSquares : null, wastePercent: effectiveWastePercent, lines: lineItems })
+    : null
   const rawBundleCount = totalSquaresWithWaste * BUNDLES_PER_SQUARE
   const roundedBundles = Math.ceil(rawBundleCount)
   const bundleRoundedSquares = roundedBundles / BUNDLES_PER_SQUARE
@@ -1745,6 +1751,7 @@ function ProposalBuilder() {
             {measurementData.facet_count ? <span className="max-[399px]:hidden"> · {measurementData.facet_count} sections</span> : null}
           </p>
         )}
+        {step > 1 && <SoldOverCheck check={soldOver} />}
         {measurementData && roofingOr(orgProfile, true, false) && step === 1 && (
           <div className={`mb-4 rounded-2xl border border-gray-200 bg-white p-4 text-ink`} data-testid="measurement-banner">
             <h3 className="text-base font-semibold">{rw('Roof Measurement Loaded', 'Measurement Loaded')}</h3>
