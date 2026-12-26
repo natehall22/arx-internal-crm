@@ -62,7 +62,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   return (
     <>
       <FileTabs base={base} tabs={ctx.tabs} open={open} labels={ctx.tabLabels} canBill={ctx.canViewJobBilling} />
-      <div className="space-y-4 py-4">
+      <div className="file-quiet space-y-4 py-4">
         <ActiveSectionWatcher />
         {focus ? <ScrollToSection id={folded(focus) ? `job-section-${focus}` : `sec-${focus}`} /> : null}
         <NeedsDoingStrip ctx={ctx} />

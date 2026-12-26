@@ -46,16 +46,12 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null }
       // who may see pricing — gets the Overview-style Sales cards; pricing-barred / setter-like viewers keep the page (it
       // already hides sales documents from them).
       if (!ctx.viewer.pricingBarred && !ctx.viewer.setterLike && (await loadOrgProfile(createServiceClient(), ctx.viewer.orgId)).id !== 'roofing') {
-        return <div className="file-quiet"><SalesTab customerId={customerId} dealId={dealId} /></div>
+        return <SalesTab customerId={customerId} dealId={dealId} />
       }
-      return (
-        <div className="file-quiet">
-          <OpportunityView params={{ id: dealId }} embedded notesBeside={ctx.tabs.includes('notes')} />
-        </div>
-      )
+      return <OpportunityView params={{ id: dealId }} embedded notesBeside={ctx.tabs.includes('notes')} />
     case 'job':
       return ctx.job ? (
-        <div className="file-quiet"><JobView
+        <JobView
           params={{ id: ctx.job.id }}
           embedded
           initialTab={jobTab}
@@ -66,7 +62,7 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null }
             </div>
           }
           filesSlot={<div className="space-y-4 p-4"><Files customerId={customerId} dealId={dealId} inJob /></div>}
-        /></div>
+        />
       ) : notFound()
     case 'money':
       return ctx.job ? (
