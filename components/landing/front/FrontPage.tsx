@@ -3,9 +3,12 @@
  * variant "calm": headline with a real screen beside it. variant "house": the animated house is the hero.
  */
 import Link from 'next/link'
+import type { ReactNode } from 'react'
 import { PRODUCT_NAME } from '@/lib/product'
 import AskBox from './AskBox'
 import { HEADLINE_LINES, LEDE, REASONS, SETUP, TRADES } from './copy'
+import PhoneTabs from './PhoneTabs'
+import Rows from './Rows'
 import { serif } from './fonts'
 import HouseHero from './HouseHero'
 import PhoneBar from './PhoneBar'
@@ -27,21 +30,41 @@ function Mark() {
 
 const BOOK = <Link href="/trial" className={s.button} data-book>Book a walkthrough</Link>
 
+const Split = ({ title, body, screen }: { title: string; body: string; screen: ReactNode }) => (
+  <article className={s.split}>
+    <div>
+      <h3>{title}</h3>
+      <p>{body}</p>
+    </div>
+    <div className={s.shot}>{screen}</div>
+  </article>
+)
+
+const TODAY_SPLIT = {
+  name: 'Today',
+  panel: <Split title="Start the day knowing what needs you" body="The jobs that need you today, and the button that fixes each one." screen={<TodayScreen />} />,
+}
+
 const SPLITS = [
   {
-    title: 'One file for every customer',
-    body: 'Calls, quotes, the signed contract, photos and payments, with the next step at the top. Each person sees only what their role allows.',
-    screen: <CustomerFile />,
+    name: 'Customer file',
+    panel: (
+      <Split
+        title="One file for every customer"
+        body="Calls, quotes, the signed contract, photos and payments, with the next step at the top. Each person sees only what their role allows."
+        screen={<CustomerFile />}
+      />
+    ),
   },
   {
-    title: 'A schedule the whole crew can trust',
-    body: 'See who is where this week and what still needs a date. Crews get their day on their phone.',
-    screen: <Schedule />,
-  },
-  {
-    title: 'Measure, then quote',
-    body: 'Trace a roof from the aerial for squares, ridge and hips. Lawn companies can measure yards too.',
-    screen: <RoofMeasure />,
+    name: 'Schedule',
+    panel: (
+      <Split
+        title="A schedule the whole crew can trust"
+        body="See who is where this week and what still needs a date. Crews get their day on their phone."
+        screen={<Schedule />}
+      />
+    ),
   },
 ]
 
@@ -68,7 +91,7 @@ export default function FrontPage({ variant }: { variant: 'calm' | 'house' }) {
         <div className={s.heroIn}>
           <div className={s.heroText}>
             <ul className={s.for} aria-label="Built for">
-              {TRADES.map((t) => <li key={t.name}>{t.name}</li>)}
+              {TRADES.map((t) => <li key={t.title}>{t.title}</li>)}
             </ul>
             <h1>{HEADLINE_LINES.map((line) => <span key={line}>{line} </span>)}</h1>
             <p className={s.lede}>{LEDE}</p>
@@ -91,37 +114,21 @@ export default function FrontPage({ variant }: { variant: 'calm' | 'house' }) {
       <section className={`${s.band} ${s.white}`} aria-labelledby="trades">
         <div className={s.in}>
           <h2 id="trades">Set up for your kind of work</h2>
-          <ul className={s.trades}>
-            {TRADES.map((t) => (
-              <li key={t.name}>
-                <h3>{t.name}</h3>
-                <p>{t.body}</p>
-              </li>
-            ))}
-          </ul>
+          <Rows items={TRADES} className={s.trades} />
         </div>
       </section>
 
       <section id="platform" className={`${s.band} ${s.cream}`}>
         <div className={s.in}>
-          {house ? (
-            <article className={s.split}>
-              <div>
-                <h3>Start the day knowing what needs you</h3>
-                <p>Overdue money, jobs with no date and quotes waiting for an answer, in one short list.</p>
-              </div>
-              <div className={s.shot}><TodayScreen /></div>
-            </article>
-          ) : null}
-          {SPLITS.map((x) => (
-            <article key={x.title} className={s.split}>
-              <div>
-                <h3>{x.title}</h3>
-                <p>{x.body}</p>
-              </div>
-              <div className={s.shot}>{x.screen}</div>
-            </article>
-          ))}
+          <PhoneTabs label="Screens" tabs={house ? [TODAY_SPLIT, ...SPLITS] : SPLITS} />
+          {/* Not on phones: the house at the top already shows the measuring. */}
+          <div className={`${s.pane} ${s.wideOnly} ${house ? s.flip : ''}`}>
+            <Split
+              title="Measure, then quote"
+              body="Trace a roof from the aerial for squares, ridge and hips. Lawn companies can measure yards too."
+              screen={<RoofMeasure />}
+            />
+          </div>
         </div>
       </section>
 
@@ -134,16 +141,8 @@ export default function FrontPage({ variant }: { variant: 'calm' | 'house' }) {
 
       <section id="why" className={`${s.band} ${s.night}`}>
         <div className={s.in}>
-          <h2 className={s.big}>Built by a roofing company.</h2>
-          <p className={s.intro}>We run our own storm and insurance roofing business on it every day.</p>
-          <ul className={s.reasons}>
-            {REASONS.map((r) => (
-              <li key={r.title}>
-                <h3>{r.title}</h3>
-                <p>{r.body}</p>
-              </li>
-            ))}
-          </ul>
+          <h2 className={s.big}>Why {PRODUCT_NAME}</h2>
+          <Rows items={REASONS} className={s.reasons} />
         </div>
       </section>
 
@@ -161,7 +160,7 @@ export default function FrontPage({ variant }: { variant: 'calm' | 'house' }) {
         <div className={`${s.in} ${s.two}`}>
           <div>
             <h2>Pricing</h2>
-            <p className={s.price}><b>$35</b> / seat / month</p>
+            <p className={s.price}><b>$35</b> per person, per month</p>
             <p className={s.startup}><span>One-time startup</span><b>$1,200</b></p>
             {BOOK}
           </div>
@@ -175,6 +174,7 @@ export default function FrontPage({ variant }: { variant: 'calm' | 'house' }) {
                 </li>
               ))}
             </ul>
+            <p className={s.extra}>Need something we don’t have? We price it with you first.</p>
           </div>
         </div>
       </section>

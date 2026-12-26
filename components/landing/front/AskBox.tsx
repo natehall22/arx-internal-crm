@@ -9,7 +9,7 @@ const ASKS = [
   { q: 'What needs my attention today?', a: `One thing: ${JOB.name}’s crew is booked for ${JOB.installDay}, and the materials aren’t ordered.` },
   { q: 'When is the Whitfield install?', a: `${JOB.installDay} at 7:00 AM, Crew A, ${JOB.street}.` },
   { q: 'What does she still owe?', a: `${JOB.balance}. She paid a ${JOB.deposit} deposit on March 5 on a ${JOB.price} job.` },
-  { q: 'Add a note: the gate code is 4127.', a: `Ready to add it to ${JOB.name}’s file. It is saved only when you tap Approve.` },
+  { q: 'Add a note: call before you arrive.', a: `Ready to add it to ${JOB.name}’s file. It is saved only when you tap Approve.` },
 ]
 
 export default function AskBox() {

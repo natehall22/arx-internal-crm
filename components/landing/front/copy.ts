@@ -29,10 +29,10 @@ export const JOB = {
 } as const
 
 export const TRADES = [
-  { name: 'Roofing', body: 'Door knocking, inspections, insurance claims, roof measuring and pricing by the square.' },
-  { name: 'Lawn & landscape', body: 'Recurring visits, yard measuring, hourly billing and quotes your customer approves online.' },
-  { name: 'Exterior cleaning', body: 'One-off and repeat jobs, service plans and quotes your customer approves online.' },
-  { name: 'Home building', body: 'Projects with many trades and subcontractors, lots and developments, and combined invoices.' },
+  { title: 'Roofing', body: 'Door knocking, inspections, insurance claims, roof measuring and pricing by the square.' },
+  { title: 'Lawn & landscape', body: 'Recurring visits, yard measuring, hourly billing and quotes your customer approves online.' },
+  { title: 'Exterior cleaning', body: 'One-off and repeat jobs, service plans and quotes your customer approves online.' },
+  { title: 'Home building', body: 'Projects with many trades and subcontractors, lots and developments, and combined invoices.' },
 ] as const
 
 export const REASONS = [
@@ -43,6 +43,5 @@ export const REASONS = [
 
 export const SETUP = [
   { title: 'Custom setup', body: 'Shaped around your team, your paperwork and your handoffs before day one.' },
-  { title: 'Custom development', body: 'A workflow or report we don’t have yet is scoped with you first.' },
   { title: 'Business coaching', body: 'Optional help with costs, sales habits and cleaner operations.' },
 ] as const

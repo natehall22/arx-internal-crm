@@ -12,10 +12,12 @@ export default function HouseScene({
   progress,
   fallback,
   lawnStrength,
+  pinOnWalk,
 }: {
   progress: MutableRefObject<StoryProgress>
   fallback: ReactNode
   lawnStrength?: number
+  pinOnWalk?: boolean
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
@@ -28,7 +30,7 @@ export default function HouseScene({
         if (disposed || !hostRef.current) return
         unmount = mountHouseScene(hostRef.current, progress, () => {
           if (!disposed) setStatus('ready')
-        }, lawnStrength)
+        }, lawnStrength, pinOnWalk)
       })
       .catch((err) => {
         console.warn('[landing] 3D scene unavailable, using CSS fallback', err)
@@ -38,7 +40,7 @@ export default function HouseScene({
       disposed = true
       unmount?.()
     }
-  }, [progress, lawnStrength])
+  }, [progress, lawnStrength, pinOnWalk])
 
   return (
     <>

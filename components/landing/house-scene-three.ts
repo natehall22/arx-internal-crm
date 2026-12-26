@@ -328,7 +328,9 @@ export function mountHouseScene(
   progress: { current: StoryProgress },
   onFirstFrame: () => void,
   /** 1 = the lawn as built; lower fades it into the page. */
-  lawnStrength = 1
+  lawnStrength = 1,
+  /** Stands the lead pin on the front walk, clear of the frame's faded edge, with a white dot. */
+  pinOnWalk = false
 ): () => void {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
   if (!renderer.getContext()) throw new Error('no webgl context')
@@ -587,11 +589,11 @@ export function mountHouseScene(
   const tip = new THREE.Mesh(new THREE.ConeGeometry(0.43, 1.25, 32), mPin)
   tip.rotation.x = Math.PI
   tip.position.y = 0.72
-  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), new THREE.MeshStandardMaterial({ color: 0x1a1917, roughness: 0.4 }))
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), new THREE.MeshStandardMaterial({ color: pinOnWalk ? 0xffffff : 0x1a1917, roughness: 0.4 }))
   dot.position.set(0, 1.58, 0.36)
   for (const m of [head, tip]) m.castShadow = true
   pin.add(head, tip, dot)
-  pin.position.set(-3.2, 0, D / 2 + 4.2)
+  pin.position.set(pinOnWalk ? 0 : -3.2, 0, D / 2 + (pinOnWalk ? 3.4 : 4.2))
   scene.add(pin)
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.6, 48), mRing)
   ring.rotation.x = -Math.PI / 2
@@ -661,7 +663,7 @@ export function mountHouseScene(
     pin.visible = pinT > 0.01
     mPin.opacity = pinT
     pin.position.y = (1 - pinT) * 7 + (reduced ? 0 : Math.sin(t * 2.6) * 0.12 * pinT)
-    pin.rotation.y = reduced ? 0 : Math.sin(t * 0.8) * 0.4
+    pin.rotation.y = (pinOnWalk ? az : 0) + (reduced ? 0 : Math.sin(t * 0.8) * (pinOnWalk ? 0.15 : 0.4))
     const pulse = reduced ? 0.5 : (t * 0.6) % 1
     ring.visible = pinT > 0.01
     ring.scale.setScalar(1 + pulse * 3.5)

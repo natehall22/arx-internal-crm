@@ -5,6 +5,7 @@
 import { Check, ChevronLeft, ChevronRight, CircleDollarSign, Hammer } from 'lucide-react'
 
 import { JOB } from './copy'
+import PhoneTabs from './PhoneTabs'
 import s from './front.module.css'
 
 const Pill = ({ tone, children }: { tone: 'blue' | 'gray'; children: React.ReactNode }) => <span className={`${s.pill} ${s[tone]}`}>{children}</span>
@@ -92,13 +93,13 @@ export function Schedule() {
         </div>
         <div className={s.grid}>
           <b className={s.colHead}>Crew</b>
-          {days.map(([d, n]) => <span key={d} className={s.colHead}>{d} <b>{n}</b></span>)}
+          {days.map(([d, n]) => <span key={d} className={`${s.colHead} ${d === 'Wed' ? s.wideOnly : ''}`}>{d} <b>{n}</b></span>)}
           <b>Crew A</b>
           <span />
           <span>
             <span className={s.event}><b>{JOB.name}</b>7:00 AM</span>
           </span>
-          <span />
+          <span className={s.wideOnly} />
         </div>
       </div>
     </div>
@@ -145,42 +146,62 @@ export function ThreeViews() {
   )
   return (
     <div className={s.views}>
-      <article>
-        <h3>The office</h3>
-        <p>Money in, money owed and what still has to be ordered.</p>
-        <div className={`${s.app} ${s.viewApp}`}>
-          <div className={s.appCard}>
-            <b className={s.appH}><CircleDollarSign size={18} aria-hidden="true" /> Money</b>
-            <Lines rows={[['Sold', JOB.price], ['Deposit, Mar 5', JOB.deposit], ['Balance owed', JOB.balance], ['Materials', 'Not ordered']]} />
-            <span className={`${s.gold} ${s.goldWide}`}>Order materials</span>
-          </div>
-        </div>
-      </article>
-      <article>
-        <h3>The crew</h3>
-        <p>Their day on a phone: where to go and one tap to start. No prices.</p>
-        <div className={`${s.app} ${s.viewApp}`}>
-          <div className={s.appCard}>
-            <b className={s.appH}>{JOB.installDay}</b>
-            <b>{JOB.name}</b>
-            <span className={s.link}>{JOB.street}</span>
-            <span>7:00 AM · Roofing · {JOB.squares} squares</span>
-            <div className={s.pair}><span>Directions</span><span>Call</span></div>
-            <span className={`${s.gold} ${s.goldWide}`}>Start job</span>
-          </div>
-        </div>
-      </article>
-      <article>
-        <h3>The owner</h3>
-        <p>What the job sold for, what it costs and what is left.</p>
-        <div className={`${s.app} ${s.viewApp}`}>
-          <div className={s.appCard}>
-            <b className={s.appH}>Job cost</b>
-            <Lines rows={[['Sold', JOB.price], ['Materials', '$2,350'], ['Labor', '$1,980'], ['Dump and permit', '$420']]} />
-            <p className={s.total}><span>Left before pay and overhead</span><b>$5,100</b></p>
-          </div>
-        </div>
-      </article>
+      <PhoneTabs
+        label="Who is looking"
+        tabs={[
+          {
+            name: 'Office',
+            panel: (
+            <article>
+              <h3>The office</h3>
+              <p>Money in, money owed and what still has to be ordered.</p>
+              <div className={`${s.app} ${s.viewApp}`}>
+                <div className={s.appCard}>
+                  <b className={s.appH}><CircleDollarSign size={18} aria-hidden="true" /> Money</b>
+                  <Lines rows={[['Sold', JOB.price], ['Deposit, Mar 5', JOB.deposit], ['Balance owed', JOB.balance], ['Materials', 'Not ordered']]} />
+                  <span className={`${s.gold} ${s.goldWide}`}>Order materials</span>
+                </div>
+              </div>
+            </article>
+            ),
+          },
+          {
+            name: 'Crew',
+            panel: (
+            <article>
+              <h3>The crew</h3>
+              <p>Their day on a phone: where to go and one tap to start. No prices.</p>
+              <div className={`${s.app} ${s.viewApp}`}>
+                <div className={s.appCard}>
+                  <b className={s.appH}>{JOB.installDay}</b>
+                  <b>{JOB.name}</b>
+                  <span className={s.link}>{JOB.street}</span>
+                  <span>7:00 AM · Roofing · {JOB.squares} squares</span>
+                  <div className={s.pair}><span>Directions</span><span>Call</span></div>
+                  <span className={`${s.gold} ${s.goldWide}`}>Start job</span>
+                </div>
+              </div>
+            </article>
+            ),
+          },
+          {
+            name: 'Owner',
+            panel: (
+            <article>
+              <h3>The owner</h3>
+              <p>What the job sold for, what it costs and what is left.</p>
+              <div className={`${s.app} ${s.viewApp}`}>
+                <div className={s.appCard}>
+                  <b className={s.appH}>Job cost, estimated</b>
+                  <Lines rows={[['Sold', JOB.price], ['Materials', '$2,350'], ['Labor', '$1,980'], ['Dump and permit', '$420']]} />
+                  <p className={s.total}><span>Left before pay and overhead</span><b>$5,100</b></p>
+                </div>
+              </div>
+            </article>
+            ),
+          },
+        ]}
+      />
     </div>
   )
 }

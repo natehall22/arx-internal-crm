@@ -71,6 +71,7 @@ export default function HouseHero() {
         <HouseScene
           progress={progress}
           lawnStrength={0.5}
+          pinOnWalk
           fallback={
             <div className="absolute inset-0 flex items-center justify-center">
               <div className="h-[520px] w-[640px] scale-[0.55] lg:scale-100" style={{ perspective: '1700px' }}>
