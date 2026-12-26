@@ -3,7 +3,9 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import CanvassReportIssue from '../components/CanvassReportIssue'
-import { clearMotionMemory } from '@/lib/count-motion'
+import { useOfflineStore } from '../lib/offlineStore'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { splitDoors } from '@/lib/canvass-door-owner'
 
 export default function CanvassSettingsPage() {
   const [profile, setProfile] = useState<any>(null)
@@ -42,6 +44,7 @@ export default function CanvassSettingsPage() {
         role: data.currentUserRole,
         org_id: data.orgId,
       })
+      if (data.currentUserId && data.orgId) useOfflineStore.getState().setViewer({ userId: data.currentUserId, orgId: data.orgId }, true)
       setLoading(false)
     } catch (error) {
       console.error('Error loading profile:', error)
@@ -75,15 +78,23 @@ export default function CanvassSettingsPage() {
   }
 
   const handleLogout = async () => {
-    clearMotionMemory()
-    await import('@/lib/crew-sign-out').then((m) => m.forgetCrewDataOnSignOut()).catch(() => undefined)
-    await fetch('/api/auth/logout', { method: 'POST' })
-    window.location.href = '/login'
+    // Warns about unsent doors and photos, forgets this person's data on the phone, ends the session (lib/sign-out.ts).
+    await import('@/lib/sign-out').then((m) => m.signOutOfThisPhone()).catch(() => {
+      window.location.href = '/api/auth/logout'
+    })
   }
 
   const handleClearCache = async () => {
-    if (confirm('Clear all cached data? This will remove offline pins.')) {
-      localStorage.removeItem('canvass-offline-store')
+    // Only this person's own waiting doors can go, and only after they are told how many. Another login's doors always stay.
+    const { pendingLeads, viewer, discardMine } = useOfflineStore.getState()
+    const mine = splitDoors(pendingLeads, viewer).mine.length
+    const ok = await confirmDialog(
+      mine > 0
+        ? { title: `Delete ${mine} unsent door${mine === 1 ? '' : 's'}?`, description: 'They were never sent and will be gone for good. To keep them, cancel and open the map where you have signal.', confirmLabel: 'Delete and clear', destructive: true }
+        : { title: 'Clear saved files?', description: 'The app loads them again the next time you have signal.', confirmLabel: 'Clear' }
+    )
+    if (ok) {
+      discardMine()
       if ('caches' in window) {
         const cacheNames = await caches.keys()
         // Only the canvass app's own caches: never the crew page's crew-* caches (same origin, same Cache Storage).

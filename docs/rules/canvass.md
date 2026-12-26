@@ -47,6 +47,11 @@ Sisu 444 bonus retired 2026-12-02; tables left.
 
 - Offline-first: Zustand + IndexedDB queue syncs when connectivity returns
 
+- **Whose door is it (2026-12-26, two companies on one browser):** every door waiting on a phone carries the person and company it was knocked under (`queued_by`); rules in `lib/canvass-door-owner.ts`, used by the queue (`canvass/lib/offlineStore.ts`) and by `POST /api/canvass/lead` (409 `DOOR_OWNER_MISMATCH` when the tag is not the session; no tag = the iPhone app, accepted). Only the signed-in person's own doors are shown, sent or cleared, and only after the server has said who that is in this page load. Someone else's stay and are counted ("belong to another login"). Doors saved before the tag: the pin's `owner_user_id` is the tag; with none, the person is ASKED, never guessed. Job photos carry `owner` the same way; report photos do not (they record no person and the report belongs to one company). Never remove unsent doors at sign-out or on a change of person.
+- **A phone changes hands:** every sign-out button calls `signOutOfThisPhone` (`lib/sign-out.ts`: warns about unsent doors and photos, then forgets the person's data); a new person without a sign-out is caught on the next page load (`forgetCanvassIfPersonChanged`, `lib/canvass-device.ts`). New canvass data kept on a phone goes into `forgetCanvassOnThisPhone`, or carries its person.
+- **Push tokens:** `POST /api/mobile/push-token` takes the same phone off everyone who registered it earlier, in any company.
+- **Door knocking off:** the canvass routes answer 403. `data` still answers with people and teams but no pins or areas, and `availability` / `team-availability` stay open, because office booking screens use them; so does booking on an existing lead through `POST /api/canvass/lead`. A company that can't be read right now answers 503 there, so the phone keeps the door.
+
 - Rep geo-tagging: captures rep's physical GPS at knock time (`rep_lat/lng/accuracy/captured_at`) — separate from pin lat/lng (property address)
 
 - Territory assignment and visibility controls per role

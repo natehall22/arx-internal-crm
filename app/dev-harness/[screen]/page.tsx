@@ -98,6 +98,8 @@ import CrewPhotoCapture from '@/app/crew/[token]/CrewPhotoCapture'
 import JobProjectTools from '@/components/project-tools/JobProjectTools'
 import SelectionClient from '@/components/selections/SelectionClient'
 import { HARNESS_PUBLIC_SELECTION } from '@/e2e/fixtures'
+import UnsentDoorsNotice from '@/app/(canvass-app)/canvass/components/UnsentDoorsNotice'
+import { signOutOfThisPhone } from '@/lib/sign-out'
 import MovedHostNotice, { type HandoffDeps } from '@/app/(canvass-app)/canvass/components/MovedHostNotice'
 import { HARNESS_CONTRACT } from '@/e2e/fixtures'
 import { DEFAULT_DOCUMENT_BRAND } from '@/lib/org-brand'
@@ -1876,6 +1878,20 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     }
     case 'pay-week':
       return <div className="mx-auto max-w-3xl p-4"><PayWeekClient /></div>
+    case 'unsent-doors':
+    case 'unsent-doors-reload':
+      return (
+        <div className="h-screen bg-gray-100">
+          <UnsentDoorsNotice
+            others={3}
+            unclaimed={[{ created_at: '2026-12-24T20:10:00Z' }, { created_at: '2026-12-24T22:02:00Z' }]}
+            viewerName="Jordan Vale"
+            signedInAsOther={params.screen === 'unsent-doors-reload'}
+            onClaim={() => undefined}
+          />
+          <button type="button" onClick={() => void signOutOfThisPhone()} className="m-4 min-h-[48px] rounded-lg border border-gray-400 bg-white px-4 text-base text-gray-900">Sign Out</button>
+        </div>
+      )
     case 'moved-host-pending':
       return <div className="h-screen bg-gray-100"><MovedHostNotice target={HANDOFF_TARGET} deps={HANDOFF_PENDING} /></div>
     case 'moved-host-attention':

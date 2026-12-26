@@ -17,6 +17,7 @@ import {
 } from '@/lib/canvass-territories'
 import { canManageCanvassTerritories } from '@/lib/canvass-territory-manager-roles'
 import { canReceiveCanvassAppointment } from '@/lib/canvass-appointment-eligibility'
+import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { redactLeadsForViewer } from '@/lib/contact-scope'
 
@@ -209,7 +210,9 @@ export async function GET(request: NextRequest) {
     // A person limited to some work categories sees only pins inside them (no limit: the same query).
     const scopeFilter = categoryOrFilter(categoryScopeOf(profile))
     if (scopeFilter) leadsQuery = leadsQuery.or(scopeFilter)
-    const { data: leadsRaw, error: leadsError } = await leadsQuery
+    // Door knocking off: no pins and no areas. The people, teams and lengths stay: office booking screens read them from here too.
+    const canvassingOn = await isOrgFeatureOn(profile.org_id, 'canvassing')
+    const { data: leadsRaw, error: leadsError } = canvassingOn ? await leadsQuery : { data: [], error: null }
 
     if (leadsError) {
       console.error('Leads error:', leadsError)
@@ -285,11 +288,9 @@ export async function GET(request: NextRequest) {
       60
     )
 
-    const assignedTerritories = await fetchAssignedTerritoriesForMap(
-      adminClient,
-      profile.org_id,
-      user.id
-    )
+    const assignedTerritories = canvassingOn
+      ? await fetchAssignedTerritoriesForMap(adminClient, profile.org_id, user.id)
+      : []
 
     console.log('Canvass data response:', {
       leadsCount: leads?.length || 0,

@@ -14,6 +14,7 @@
 'use client'
 
 import { useState, useCallback, useRef, useEffect } from 'react'
+import { phoneChangedHands, PIN_EXCLUDE_FILTER_KEY, VIEWPORT_CACHE_PREFIX } from '@/lib/canvass-device'
 import { isExcludeDispositionFilter } from '@/lib/canvass-pin-filter'
 
 // Minimal pin data from viewport API
@@ -58,7 +59,7 @@ export interface FullPinData {
 }
 
 // Cache configuration
-const CACHE_PREFIX = 'cvp_v2:'  // Canvass Viewport v2
+const CACHE_PREFIX = VIEWPORT_CACHE_PREFIX
 const DEBOUNCE_MS = 400  // Increased to reduce flicker during pan/zoom
 const MIN_ZOOM_FOR_FETCH = 10
 const TILE_PRECISION = 3  // Decimal places for tile keys (lower = larger tiles)
@@ -137,7 +138,7 @@ interface UseViewportLeadsReturn {
   setDispositionFilter: (d: string | null) => void
 }
 
-const EXCLUDE_FILTER_STORAGE_KEY = 'canvass:pin-exclude-filter'
+const EXCLUDE_FILTER_STORAGE_KEY = PIN_EXCLUDE_FILTER_KEY
 
 export function useViewportLeads(): UseViewportLeadsReturn {
   const [state, setState] = useState<ViewportState>({
@@ -157,7 +158,7 @@ export function useViewportLeads(): UseViewportLeadsReturn {
   // showing only hot leads would look like the other pins vanished.
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(EXCLUDE_FILTER_STORAGE_KEY)
+      const saved = phoneChangedHands() ? null : localStorage.getItem(EXCLUDE_FILTER_STORAGE_KEY)
       if (saved && isExcludeDispositionFilter(saved)) setDispositionFilter(saved)
     } catch {
       // storage blocked (private mode) — default to all pins
@@ -196,7 +197,7 @@ export function useViewportLeads(): UseViewportLeadsReturn {
   // Load cached tile keys on mount
   useEffect(() => {
     try {
-      const cached = sessionStorage.getItem(`${CACHE_PREFIX}tiles`)
+      const cached = phoneChangedHands() ? null : sessionStorage.getItem(`${CACHE_PREFIX}tiles`)
       if (cached) {
         fetchedTilesRef.current = new Set(JSON.parse(cached))
       }

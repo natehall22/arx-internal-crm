@@ -7,9 +7,14 @@ type Queue = ReturnType<typeof useJobPhotoQueue>
 /** Photos waiting on this phone, and the ones that were refused (with Try again / Remove). */
 export default function PhotoQueueNotice({ queue, className = '' }: { queue: Queue; className?: string }) {
   const waiting = queue.pending - queue.failed.count
-  if (queue.pending === 0) return null
+  if (queue.pending === 0 && queue.held === 0) return null
   return (
     <div className={`space-y-2 ${className}`} role="status">
+      {queue.held > 0 && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-[#2c2c2a]">
+          {queue.held} unsent photo{queue.held === 1 ? ' belongs' : 's belong'} to another login. Sign in as them to send.
+        </p>
+      )}
       {waiting > 0 && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-[#2c2c2a]">
           {waiting} photo{waiting === 1 ? '' : 's'} saved on this phone, {queue.flushing ? 'uploading now…' : 'waiting for signal. They upload by themselves.'}

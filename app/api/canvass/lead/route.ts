@@ -30,6 +30,8 @@ import { isCanvassDoorEligible } from '@/lib/canvass-lead-attribution'
 import { knockSourceToLog } from '@/lib/door-counts'
 import { isContactScoped, LEAD_CONTACT_FIELDS, myLeadIds } from '@/lib/contact-scope'
 import { categoryScopeOf, leadInScope } from '@/lib/category-scope'
+import { DOOR_OWNER_MISMATCH, doorTagMismatch } from '@/lib/canvass-door-owner'
+import { getOrgFeatureState, orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -301,13 +303,38 @@ async function checkCloserAvailability(
   }
 }
 
+/**
+ * Door knocking off for the company = refused. A company that could not be read right now is NOT "off": that answers 503, which the
+ * web and iPhone queues keep and send again (a 403 would read as a final no and cost the rep the door).
+ */
+async function doorKnockingRefusal(orgId: string): Promise<NextResponse | null> {
+  const state = await getOrgFeatureState(orgId)
+  if (state.features.canvassing) return null
+  if (state.failed) return NextResponse.json({ error: 'Could not check your company right now. Try again.' }, { status: 503 })
+  return orgFeatureOffResponse(orgId, 'canvassing')
+}
+
 export async function POST(request: Request) {
   try {
     const { profile, authUser } = await requireAuthApi()
     const supabase = createServiceClient()
     const body = await request.json().catch(() => ({}))
 
+    // A door carries the person and company it was knocked under. Another login's door is refused before anything is read or
+    // written; the phone keeps it for them.
+    if (doorTagMismatch(body, profile)) {
+      return NextResponse.json(
+        { error: 'This phone is signed in as someone else now, so this door was not saved to their account. It belongs to the login it was knocked under.', code: DOOR_OWNER_MISMATCH },
+        { status: 409 }
+      )
+    }
+
     const leadId = String(body.lead_id || '')
+    // Door knocking off = no pins saved. Booking an inspection on an existing lead stays open: the deal page books through here too.
+    if (!(leadId && body.schedule_inspection)) {
+      const featureOff = await doorKnockingRefusal(profile.org_id)
+      if (featureOff) return featureOff
+    }
     // Category limit: a pin outside the person's work categories is not theirs to touch (same answer as not found).
     if (leadId && !(await leadInScope(supabase, profile.org_id, categoryScopeOf(profile), leadId))) {
       return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
@@ -1424,6 +1451,9 @@ export async function DELETE(request: Request) {
     if (!profile) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    const featureOff = await doorKnockingRefusal(profile.org_id)
+    if (featureOff) return featureOff
 
     const { searchParams } = new URL(request.url)
     const leadId = searchParams.get('id')

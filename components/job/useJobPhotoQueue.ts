@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { multipartFilenameForUpload } from '@/lib/files/storage'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
-import { enqueuePhotos, flushPhotoQueue, MAX_ATTEMPTS, indexedDbPhotoStore, memoryPhotoStore, type UploadSteps } from '@/lib/job-photo-queue'
+import { enqueuePhotos, flushPhotoQueue, MAX_ATTEMPTS, indexedDbPhotoStore, memoryPhotoStore, type QueuedPhoto, type UploadSteps } from '@/lib/job-photo-queue'
+import { pageViewerId } from '@/lib/canvass-device'
 import { uploadToSignedUrl } from '@/lib/supabase/client'
 
 /**
@@ -21,6 +22,9 @@ export async function shrinkQueuedPhoto(item: { blob: Blob; filename: string; mi
   const patch: { blob: Blob; filename: string; mime: string | null; size: number } = { blob: out as Blob, filename: out.name, mime: out.type || null, size: out.size }
   return item.keepOriginal ? { ...patch, original: item.blob, originalMime: item.mime, originalFilename: item.filename } : patch
 }
+
+/** Taken by someone else who used this phone: kept for them, never uploaded under this login. Photos saved before the tag (2026-12-26) go as before (the job itself belongs to one company, and the server checks it). */
+const notMine = (p: QueuedPhoto) => !!p.owner && p.owner !== pageViewerId()
 
 /** One flush at a time per job across every card on the page, so two cards never upload the same photo twice. */
 const flushLocks = new Map<string, Promise<unknown>>()
@@ -68,13 +72,17 @@ export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled 
   const steps = useMemo<UploadSteps>(() => jobPhotoUploadSteps(), [])
 
   const [pending, setPending] = useState(0)
+  /** Photos on this phone that belong to another login. */
+  const [held, setHeld] = useState(0)
   const [failed, setFailed] = useState<{ count: number; lastError: string | null }>({ count: 0, lastError: null })
   const [flushing, setFlushing] = useState(false)
   const uploadedCb = useRef(onUploaded)
   uploadedCb.current = onUploaded
 
   const refresh = useCallback(async () => {
-    const list = await store.list(jobId)
+    const all = await store.list(jobId)
+    const list = all.filter((p) => !notMine(p))
+    setHeld(all.length - list.length)
     setPending(list.length)
     const bad = list.filter((p) => p.attempts >= MAX_ATTEMPTS)
     setFailed({ count: bad.length, lastError: bad[0]?.lastError ?? null })
@@ -85,7 +93,7 @@ export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled 
     const run = prev.catch(() => undefined).then(async () => {
       setFlushing(true)
       try {
-        const r = await flushPhotoQueue(store, steps, { jobId, prepare: shrinkQueuedPhoto })
+        const r = await flushPhotoQueue(store, steps, { jobId, prepare: shrinkQueuedPhoto, skip: notMine })
         await refresh()
         if (r.uploaded > 0) window.dispatchEvent(new CustomEvent(UPLOADED_EVENT, { detail: jobId }))
         return r
@@ -109,7 +117,7 @@ export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled 
       const usable = files.filter((f) => f.size > 0)
       if (usable.length === 0) return null
       try {
-        await enqueuePhotos(store, usable.map((file, i) => ({ jobId, file, tag: meta.tag, workOrderId: meta.workOrderId, filename: multipartFilenameForUpload(file, `photo_${i + 1}`), keepOriginal })))
+        await enqueuePhotos(store, usable.map((file, i) => ({ jobId, file, tag: meta.tag, workOrderId: meta.workOrderId, filename: multipartFilenameForUpload(file, `photo_${i + 1}`), keepOriginal, owner: pageViewerId() })))
       } catch {
         throw new Error('Could not save the photos on this phone (storage is full or blocked). Free some space and try again.')
       }
@@ -121,11 +129,11 @@ export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled 
 
   /** Failed photos: try them again, or throw them away. */
   const retryFailed = useCallback(async () => {
-    for (const p of (await store.list(jobId)).filter((x) => x.attempts >= MAX_ATTEMPTS)) await store.update(p.id, { attempts: 0, lastError: null, reg: null })
+    for (const p of (await store.list(jobId)).filter((x) => x.attempts >= MAX_ATTEMPTS && !notMine(x))) await store.update(p.id, { attempts: 0, lastError: null, reg: null })
     return flush()
   }, [store, jobId, flush])
   const removeFailed = useCallback(async () => {
-    for (const p of (await store.list(jobId)).filter((x) => x.attempts >= MAX_ATTEMPTS)) await store.remove(p.id)
+    for (const p of (await store.list(jobId)).filter((x) => x.attempts >= MAX_ATTEMPTS && !notMine(x))) await store.remove(p.id)
     await refresh()
   }, [store, jobId, refresh])
 
@@ -144,5 +152,5 @@ export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled 
     }
   }, [enabled, refresh, flush])
 
-  return { pending, failed, flushing, add, flush, retryFailed, removeFailed }
+  return { pending, held, failed, flushing, add, flush, retryFailed, removeFailed }
 }

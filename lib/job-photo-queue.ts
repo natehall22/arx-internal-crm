@@ -20,7 +20,7 @@ export type QueuedPhoto = {
    * `/api/crew/day/<token>/visits/<id>/photos` or a lot trade's `/api/crew/<token>/photos`); `jobId` then holds the stop id.
    */
   base?: string | null
-  /** A crew photo taken on a My day page: the signed-in person; it uploads only while that person is signed in here. */
+  /** The signed-in person who took it (job photos, and crew photos on a My day page): it uploads only while that person is signed in here. */
   owner?: string | null
   /**
    * Claim evidence (a photo for an insurance job): BOTH files go up. `blob` becomes the shrunk display copy (what screens, the
@@ -113,8 +113,8 @@ export async function flushPhotoQueue(
   let offline = false
   for (const queued of items) {
     let item = queued
-    if (item.attempts >= MAX_ATTEMPTS) { failed++; continue }
     if (opts.skip?.(item)) continue
+    if (item.attempts >= MAX_ATTEMPTS) { failed++; continue }
     const steps = opts.stepsFor ? opts.stepsFor(item) : baseSteps
     try {
       if (!item.reg && opts.prepare) {
