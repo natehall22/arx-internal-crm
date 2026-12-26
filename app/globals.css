@@ -139,6 +139,11 @@ textarea[class*="bg-white"]::placeholder {
   color: #6b7280 !important;
 }
 
+/* The customer's "Initials" boxes: a word they must act on, so it is dark, not placeholder gray. */
+input.cust-initials[class*="bg-white"]::placeholder {
+  color: #2c2c2a !important;
+}
+
 /* Ensure inputs in modals/white backgrounds have dark text */
 .bg-white input,
 .bg-white textarea,
