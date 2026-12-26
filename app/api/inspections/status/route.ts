@@ -40,7 +40,7 @@ import {
 import { bookInsuranceCallAppointment } from '@/lib/insurance-call-appointment'
 import { createServiceClient } from '@/lib/supabase/service'
 import { closeOutLeadAppointments } from '@/lib/job-status-events'
-import { isSaleCreditLocked } from '@/lib/deal-sale-credit'
+import { visitCreditForDeal } from '@/lib/lead-credit-sync'
 
 /** Supabase may return embedded FK rows as object or single-element array. */
 function firstEmbeddedRow<T extends { id?: string }>(row: T | T[] | null | undefined): T | null {
@@ -618,23 +618,11 @@ export async function POST(request: NextRequest) {
         opportunityUpdate.follow_up_at = null
       }
 
-      if (appointment?.closer_user_id) {
-        opportunityUpdate.owner_user_id = appointment.closer_user_id
-      }
-      const setterFromAppt =
-        appointment?.canvasser_user_id || lead?.owner_user_id || null
-      if (setterFromAppt) {
-        opportunityUpdate.setter_user_id = setterFromAppt
-      }
-
-      // Sale credit is locked once a sale agreement is signed (lib/deal-sale-credit.ts) — logging
-      // an inspection outcome again must not silently re-credit a signed deal.
-      if (
-        ('owner_user_id' in opportunityUpdate || 'setter_user_id' in opportunityUpdate) &&
-        (await isSaleCreditLocked(supabase, profile.org_id, opportunityId).catch(() => true))
-      ) {
-        delete opportunityUpdate.owner_user_id
-        delete opportunityUpdate.setter_user_id
+      // Who ran and set the visit goes on an open deal; a sold deal, or credit someone set by hand, stays (lib/lead-credit-sync.ts).
+      try {
+        Object.assign(opportunityUpdate, await visitCreditForDeal(supabase, { orgId: profile.org_id, opportunityId, visit: appointment, leadSetterId: lead?.owner_user_id }))
+      } catch (e) {
+        console.error('Sale credit left as it is (could not be read):', e instanceof Error ? e.message : e)
       }
 
       console.log('=== UPDATING EXISTING OPPORTUNITY ===')

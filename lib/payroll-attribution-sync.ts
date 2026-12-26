@@ -14,24 +14,12 @@ export async function syncCloserAttributionDownstream(
   params: {
     orgId: string
     closerUserId: string | null
-    opportunityId?: string | null
-    leadId?: string | null
+    /** One deal, by id: never "every project on the lead" (another deal's credit is not this one's). */
+    opportunityId: string
   }
 ): Promise<void> {
-  const { orgId, closerUserId, opportunityId, leadId } = params
-
-  let projectQuery = supabase
-    .from('projects')
-    .select('id')
-    .eq('org_id', orgId)
-
-  if (opportunityId) {
-    projectQuery = projectQuery.eq('opportunity_id', opportunityId)
-  } else if (leadId) {
-    projectQuery = projectQuery.eq('lead_id', leadId)
-  } else {
-    return
-  }
+  const { orgId, closerUserId, opportunityId } = params
+  const projectQuery = supabase.from('projects').select('id').eq('org_id', orgId).eq('opportunity_id', opportunityId)
 
   const { data: projects, error: fetchError } = await projectQuery
   if (fetchError) {
