@@ -2,18 +2,14 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import PayCalculator from '@/components/PayCalculator'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { canUseManagerStatementView } from '@/lib/payroll-statement-roles'
-import {
-  applyFirstMatchingVolumeBonus,
-  formatVolumeBonusTierRange,
-  volumeBonusTierInRange,
-} from '@/lib/volume-bonus-display'
+import { formatVolumeBonusTierRange } from '@/lib/volume-bonus-display'
 import {
   formatCompPlanUnitShortLabel,
   getCompPlanUnitHint,
 } from '@/lib/comp-plan-unit-types'
-import { previewNumber } from '@/lib/numeric-input-draft'
 import { parseDateValue, ymdOfLocalDate } from '@/lib/timezone'
 
 interface Commission {
@@ -94,25 +90,7 @@ export default function CommissionWidget() {
   const [compPlanDetails, setCompPlanDetails] = useState<CompPlanDetails | null>(null)
   const [userRole, setUserRole] = useState<string>('')
   const [showCompPlanModal, setShowCompPlanModal] = useState(false)
-  const [showCalculatorModal, setShowCalculatorModal] = useState(false)
-  
-  // Calculator state
-  const [calcAvgSalePrice, setCalcAvgSalePrice] = useState('13500')
-  const [calcJobsClosed, setCalcJobsClosed] = useState('4')
-  const [calcPeriodSits, setCalcPeriodSits] = useState('12')
-
-  const calcAvgSalePriceNum = previewNumber(calcAvgSalePrice)
-  const calcJobsClosedNum = previewNumber(calcJobsClosed)
-  const calcPeriodSitsNum = previewNumber(calcPeriodSits)
-
-  // Commission is on the full sale amount — the dealer fee is never deducted.
-  const commissionablePerJob = calcAvgSalePriceNum
-  const monthlyCommissionableVolume = commissionablePerJob * calcJobsClosedNum
-  const widgetTierValues = {
-    periodSits: calcPeriodSitsNum,
-    periodClosingRatePct:
-      calcPeriodSitsNum > 0 ? Math.round((calcJobsClosedNum / calcPeriodSitsNum) * 1000) / 10 : null,
-  }
+  const [showCalculator, setShowCalculator] = useState(false)
 
   useEffect(() => {
     setMounted(true)
@@ -412,19 +390,16 @@ export default function CommissionWidget() {
           My Comp Plan
         </button>
         
-        {/* Comp Calculator Button - Hidden for hourly, unit_based, and hybrid plans */}
-        {compPlanDetails && !['hourly', 'unit_based', 'hybrid'].includes(compPlanDetails.plan_type) && (
-          <button 
-            onClick={() => setShowCalculatorModal(true)}
-            className="flex items-center justify-center gap-2 w-full min-h-[44px] py-2 px-4 bg-green-50 text-green-600 rounded-lg hover:bg-green-100 transition-colors text-sm font-medium"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-            </svg>
-            Comp Calculator
-          </button>
-        )}
-        
+        <button 
+          onClick={() => setShowCalculator(true)}
+          className="flex items-center justify-center gap-2 w-full min-h-[44px] py-2 px-4 bg-green-50 text-green-800 rounded-lg hover:bg-green-100 transition-colors text-sm font-medium"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+          </svg>
+          What could I make?
+        </button>
+
         <Link
           href="/commissions/statement"
           className="flex items-center justify-center gap-2 w-full min-h-[44px] py-2 px-4 bg-violet-50 text-violet-700 rounded-lg hover:bg-violet-100 transition-colors text-sm font-medium"
@@ -443,17 +418,6 @@ export default function CommissionWidget() {
             Team pay statements
           </Link>
         )}
-
-        {/* Advanced Estimator Link */}
-        <Link 
-          href="/commissions/estimator"
-          className="flex items-center justify-center gap-2 w-full min-h-[44px] py-2 px-4 bg-brand-50 text-brand-700 rounded-lg hover:bg-brand-100 transition-colors text-sm font-medium"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-          </svg>
-          Advanced Estimator
-        </Link>
       </div>
 
       {/* Comp Plan Modal */}
@@ -680,248 +644,7 @@ export default function CommissionWidget() {
         </div>
       )}
 
-      {/* Comp Calculator Modal */}
-      {showCalculatorModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto">
-            <div className="p-6 border-b sticky top-0 bg-white rounded-t-2xl">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xl font-bold text-gray-900">Comp Calculator</h2>
-                <button 
-                  onClick={() => setShowCalculatorModal(false)}
-                  className="p-2 hover:bg-gray-100 rounded-lg"
-                >
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-              <p className="text-gray-700 text-sm mt-1">
-                {isSetterLikeRole(userRole) ? 'Setter' : 
-                 userRole === 'manager' || userRole === 'sales_manager' ? 'Manager' : 'Closer'} Commission Calculator
-              </p>
-            </div>
-            
-            <div className="p-6">
-              {/* Inputs */}
-              <div className="space-y-4 mb-6">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Avg financed total per job
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-700">$</span>
-                    <input
-                      type="number"
-                      value={calcAvgSalePrice}
-                      onChange={(e) => setCalcAvgSalePrice(e.target.value)}
-                      className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 text-lg"
-                    />
-                  </div>
-                  <div className="flex gap-2 mt-2">
-                    {[10000, 13500, 16500, 25000, 30000].map(price => (
-                      <button
-                        key={price}
-                        onClick={() => setCalcAvgSalePrice(String(price))}
-                        className={`px-3 py-1 text-xs rounded-full border transition-colors ${
-                          calcAvgSalePriceNum === price 
-                            ? 'bg-brand-700 text-white border-brand-700' 
-                            : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
-                        }`}
-                      >
-                        ${(price / 1000).toFixed(price % 1000 === 0 ? 0 : 1)}k
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Monthly Jobs Closed {isSetterLikeRole(userRole) && '(from personal sets)'}
-                  </label>
-                  <input
-                    type="number"
-                    value={calcJobsClosed}
-                    onChange={(e) => setCalcJobsClosed(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 text-lg"
-                    min="0"
-                  />
-                  <div className="flex gap-2 mt-2">
-                    {[2, 4, 8, 12, 16, 20].map(jobs => (
-                      <button
-                        key={jobs}
-                        onClick={() => setCalcJobsClosed(String(jobs))}
-                        className={`px-3 py-1 text-xs rounded-full border transition-colors ${
-                          calcJobsClosedNum === jobs 
-                            ? 'bg-brand-700 text-white border-brand-700' 
-                            : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
-                        }`}
-                      >
-                        {jobs}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Sits in period (for sit / close-rate tiers)
-                  </label>
-                  <input
-                    type="number"
-                    value={calcPeriodSits}
-                    onChange={(e) => setCalcPeriodSits(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 text-lg"
-                    min="0"
-                  />
-                  <p className="text-xs text-gray-700 mt-1">
-                    Close rate for tiers = jobs closed ÷ sits. Align with your dashboard period when possible.
-                  </p>
-                </div>
-              </div>
-              
-              {/* Commission Tiers Table */}
-              {compPlanDetails && compPlanDetails.volume_bonuses && compPlanDetails.volume_bonuses.length > 0 && (
-                <div className="mb-6 p-4 bg-gray-50 rounded-xl">
-                  <h4 className="text-sm font-semibold text-gray-700 mb-3">Commission Tiers</h4>
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="text-left text-gray-700">
-                        <th className="pb-2">Tier (sits / close %)</th>
-                        <th className="pb-2 text-right">Bonus</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-200">
-                      <tr>
-                        <td className="py-2">Base rate</td>
-                        <td className="py-2 text-right font-medium">
-                          {compPlanDetails.plan_type === 'flat_rate' 
-                            ? `$${compPlanDetails.flat_rate?.toLocaleString() || 0}` 
-                            : `${compPlanDetails.base_percentage || 0}%`}
-                        </td>
-                      </tr>
-                      {compPlanDetails.volume_bonuses.map((tier: VolumeTier, idx: number) => {
-                        const nextTier = compPlanDetails.volume_bonuses[idx + 1]
-                        const isActive = volumeBonusTierInRange(tier, widgetTierValues, {
-                          nextMinVolume: nextTier?.min_volume ?? null,
-                        })
-                        return (
-                          <tr key={idx} className={isActive ? 'bg-brand-50' : ''}>
-                            <td className="py-2">
-                              {formatVolumeBonusTierRange(tier, {
-                                nextMinVolume: nextTier?.min_volume ?? null,
-                              })}
-                            </td>
-                            <td className="py-2 text-right font-medium">
-                              {tier.bonus_type === 'percentage' 
-                                ? `+${tier.bonus_value}%` 
-                                : `+$${tier.bonus_value}/sale`}
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              
-              {/* Results */}
-              <div className="bg-gradient-to-br from-green-500 to-emerald-600 rounded-xl p-6 text-white">
-                <p className="text-green-100 text-sm font-medium mb-1">Estimated Monthly Commissions</p>
-                <p className="text-4xl font-bold mb-4">
-                  ${(() => {
-                    if (!compPlanDetails) return 0
-                    if (compPlanDetails.plan_type === 'flat_rate') {
-                      return ((compPlanDetails.flat_rate || 0) * calcJobsClosedNum).toLocaleString()
-                    }
-                    const monthlyVolume = monthlyCommissionableVolume
-                    const { extraRatePct, flatPerSale } = applyFirstMatchingVolumeBonus(
-                      compPlanDetails.volume_bonuses,
-                      widgetTierValues
-                    )
-                    const rate = (compPlanDetails.base_percentage || 0) + extraRatePct
-                    return (
-                      monthlyVolume * (rate / 100) +
-                      flatPerSale * calcJobsClosedNum
-                    ).toLocaleString(undefined, { maximumFractionDigits: 0 })
-                  })()}
-                </p>
-                
-                <div className="grid grid-cols-2 gap-4 pt-4 border-t border-white/20">
-                  <div>
-                    <p className="text-green-100 text-xs">Commission Rate</p>
-                    <p className="text-xl font-bold">
-                      {(() => {
-                        if (!compPlanDetails) return '0%'
-                        if (compPlanDetails.plan_type === 'flat_rate') {
-                          return `$${compPlanDetails.flat_rate?.toLocaleString() || 0}/job`
-                        }
-                        const { extraRatePct } = applyFirstMatchingVolumeBonus(
-                          compPlanDetails.volume_bonuses,
-                          widgetTierValues
-                        )
-                        return `${(compPlanDetails.base_percentage || 0) + extraRatePct}%`
-                      })()}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-green-100 text-xs">Commission per Job</p>
-                    <p className="text-xl font-bold">
-                      ${(() => {
-                        if (!compPlanDetails || calcJobsClosedNum === 0) return 0
-                        if (compPlanDetails.plan_type === 'flat_rate') {
-                          return (compPlanDetails.flat_rate || 0).toLocaleString()
-                        }
-                        const { extraRatePct, flatPerSale } = applyFirstMatchingVolumeBonus(
-                          compPlanDetails.volume_bonuses,
-                          widgetTierValues
-                        )
-                        const rate = (compPlanDetails.base_percentage || 0) + extraRatePct
-                        return (commissionablePerJob * (rate / 100) + flatPerSale).toLocaleString(undefined, {
-                          maximumFractionDigits: 0,
-                        })
-                      })()}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-green-100 text-xs">Annual Projection</p>
-                    <p className="text-xl font-bold">
-                      ${(() => {
-                        if (!compPlanDetails) return 0
-                        if (compPlanDetails.plan_type === 'flat_rate') {
-                          return ((compPlanDetails.flat_rate || 0) * calcJobsClosedNum * 12).toLocaleString()
-                        }
-                        const monthlyVolume = monthlyCommissionableVolume
-                        const { extraRatePct, flatPerSale } = applyFirstMatchingVolumeBonus(
-                          compPlanDetails.volume_bonuses,
-                          widgetTierValues
-                        )
-                        const rate = (compPlanDetails.base_percentage || 0) + extraRatePct
-                        return (
-                          (monthlyVolume * (rate / 100) + flatPerSale * calcJobsClosedNum) *
-                          12
-                        ).toLocaleString(undefined, { maximumFractionDigits: 0 })
-                      })()}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-green-100 text-xs">Net commissionable volume</p>
-                    <p className="text-xl font-bold">${monthlyCommissionableVolume.toLocaleString()}</p>
-                  </div>
-                </div>
-              </div>
-              
-              {!hasCompPlan && (
-                <div className="mt-4 p-4 bg-amber-50 rounded-lg border border-amber-100">
-                  <p className="text-sm text-amber-700">
-                    <strong>Note:</strong> You don't have a comp plan assigned. These calculations use default rates. Contact your manager to get your actual plan set up.
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <PayCalculator open={showCalculator} onClose={() => setShowCalculator(false)} />
     </div>
   )
 }

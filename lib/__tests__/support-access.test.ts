@@ -446,12 +446,12 @@ describe("screens that read the staff member's own token are refused inside a su
   })
 
   test('pages that stopped reading the token (2026-12-23: their data comes from requireAuthApi routes) are no longer refused', async () => {
-    // The three pages read the database from the browser with the staff member's own token; they now call server routes that
+    // These pages (and the estimator page, since removed) read the database from the browser with the staff member's own token; they now call server routes that
     // see the support session (or, for /api/user/comp-plan, are themselves refused). No page is left on the list.
     expect(SUPPORT_OWN_TOKEN_ROUTES.filter((r) => !r.startsWith('/api/'))).toEqual([])
     for (const l of ['view', 'full'] as const) {
       const c = (await sessionCookie({ l })).value
-      for (const p of ['/admin/campaigns', '/canvass/stats', '/commissions/estimator']) {
+      for (const p of ['/admin/campaigns', '/canvass/stats']) {
         const res = await middleware(mk('GET', p, c))
         expect(res.status).not.toBe(403)
       }
