@@ -1,5 +1,6 @@
 /** Small pieces of the product, drawn from one trade's sample day (copy.ts). */
 import { costLines, type Line, type Trade } from './copy'
+import Drawing from './Drawing'
 import s from './front.module.css'
 
 export function Lines({ lines }: { lines: Line[] }) {
@@ -15,15 +16,16 @@ export function Lines({ lines }: { lines: Line[] }) {
   )
 }
 
-/** The large card in the opening. */
-export function HeroCard({ t }: { t: Trade }) {
+/** The opening's panel: one short title, the trade's drawing as the largest thing, two facts. */
+export function HeroPanel({ t }: { t: Trade }) {
   const c = t.card
   return (
-    <div className={s.heroCard}>
-      <span className={s.sampleMark}>Sample</span>
-      {c.tag === 'urgent' ? <p className={s.tag}>Emergency</p> : null}
-      <p className={s.cardTitle}>{c.title}</p>
-      <p className={s.cardSub}>{c.sub}</p>
+    <div className={s.panel}>
+      <div className={s.panelHead}>
+        <p className={s.cardTitle}>{c.title}</p>
+        <p className={s.cardSub}>{c.sub}</p>
+      </div>
+      <div className={s.art}><Drawing id={t.id} /></div>
       <Lines lines={c.lines} />
       <p className={s.cardFoot}>{c.foot}</p>
     </div>
@@ -31,7 +33,7 @@ export function HeroCard({ t }: { t: Trade }) {
 }
 
 /**
- * A quiet backdrop: two columns of dark tiles drifting upward (CSS transform only), twelve different ones so none shows twice.
+ * The "ask" section's wall: two columns of dark tiles (one on a phone) drifting upward (CSS transform only), twelve different ones.
  * Decoration only (hidden from screen readers). Stops with the pause button, and never starts under reduced motion.
  */
 export function Wall({ t }: { t: Trade }) {
@@ -72,14 +74,24 @@ export function FilePiece({ t }: { t: Trade }) {
   )
 }
 
-export function WeekPiece({ t }: { t: Trade }) {
+/** The Day view: one column per crew or tech. */
+export function DayColumns({ t }: { t: Trade }) {
   return (
-    <div className={s.piece}>
-      <p className={s.pieceHead}><b>Tuesday, Mar 16</b><span>Schedule</span></p>
-      <ul className={s.day}>
-        <li className={s.mine}><span>{t.starts}</span><b>{t.customer}</b><span>{t.work} · {t.who}</span></li>
-        {t.day.map(([when, who, what]) => <li key={who}><span>{when}</span><b>{who}</b><span>{what}</span></li>)}
-      </ul>
+    <div className={s.columns}>
+      {t.board.map(([name, cards], i) => (
+        <div key={name}>
+          <h3>{name}</h3>
+          <ul>
+            {cards.map(([when, who, what], j) => (
+              <li key={who} className={i === 0 && j === 0 ? s.mine : undefined}>
+                <span>{when}</span>
+                <b>{who}</b>
+                <span>{what}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </div>
   )
 }

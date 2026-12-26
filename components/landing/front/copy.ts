@@ -5,19 +5,18 @@
  * Finished jobs (past due, reviews) never appear on today's work.
  */
 
-/** Headline; the other two offered to the owner: "Run the whole company from one customer file." and "Know where every job stands." */
-export const HEADLINE_LINES = ['Every job,', 'from first call', 'to final invoice.'] as const
-
 export type TradeId = 'lawn' | 'cleaning' | 'service' | 'builder' | 'roofing'
 /** A list line: words, value, and an optional small signal. */
 export type Line = [string, string, ('good' | 'wait' | 'urgent')?]
 export type Tile = { title: string; lines: Line[] }
-export type Row = { name: string; line: string; detail: Line[] }
+export type Row = { name: string; line: string }
 
 export type Trade = {
   id: TradeId
   label: string
-  /** The one sentence under the headline. */
+  /** The headline, three short lines. */
+  headline: [string, string, string]
+  /** The one sentence under it. */
   say: string
   customer: string
   number: string
@@ -31,15 +30,13 @@ export type Trade = {
   nextStep: string
   /** What this company calls the people it sends out. */
   worker: 'crew' | 'tech'
-  /** The large card in the opening: the trade's most telling moment. */
-  card: Tile & { sub: string; tag?: 'urgent'; foot: string }
+  /** The large card in the opening: a drawing (Drawing.tsx) over two lines. */
+  card: Tile & { sub: string; foot: string }
   /** Twelve different backdrop tiles. */
   tiles: Tile[]
-  /** Tuesday's board: the sample job's start and who takes it, then two other stops. */
-  starts: string
-  who: string
   work: string
-  day: [string, string, string][]
+  /** Tuesday's Day view: a column per crew or tech, each card time, who, what. The sample job is the first card. */
+  board: [string, [string, string, string][]][]
   office: [string, string, string][]
   phone: { who: string; where: string; what: string; when: string; button: string; urgent?: boolean }
   rows: Row[]
@@ -71,16 +68,16 @@ function build(t: Omit<Trade, 'tiles'>, tiles: Tile[]): Trade {
   return { ...t, tiles: [...tiles.slice(0, 5), job, ...tiles.slice(5), cost] }
 }
 
-const booked: Line[] = [['Sent', 'Thu, Mar 4'], ['Opened', 'Thu, Mar 4'], ['Approved', 'Mon, Mar 8']]
-const onlineQuotes: Row = { name: 'Quotes approved online', line: 'The customer opens a link and approves it.', detail: booked }
-const clockRow: Row = { name: 'Time clock and hourly billing', line: 'Hours clocked on a phone become invoice lines.', detail: [['Clock in', 'One tap'], ['Hours', 'On the job'], ['Billing', 'By the hour, visit or month']] }
-const portalRow: Row = { name: 'Customer portal', line: 'Customers see their own visits, quotes and invoices.', detail: [['Sign in', 'A link by email'], ['They see', 'Visits, quotes, invoices'], ['They can', 'Pay and message you']] }
+const onlineQuotes: Row = { name: 'Quotes approved online', line: 'The customer opens a link and approves it.' }
+const clockRow: Row = { name: 'Time clock and hourly billing', line: 'Hours clocked on a phone become invoice lines.' }
+const portalRow: Row = { name: 'Customer portal', line: 'Customers see their own visits, quotes and invoices.' }
 
 export const TRADES: Trade[] = [
   build(
     {
       id: 'lawn',
       label: 'Lawn and landscape',
+      headline: ['Every property.', 'Every visit.', 'On schedule.'],
       say: 'Measure the yard, send the quote, and keep every mowing visit on the calendar.',
       customer: 'Mercer',
       number: 'Project 27-0018',
@@ -97,12 +94,14 @@ export const TRADES: Trade[] = [
       card: {
         title: 'Today’s route',
         sub: 'Crew B · Thursday, Mar 11',
-        lines: [['8:00 Larkspur Court', 'Done', 'good'], ['9:15 Fern Street', 'On site', 'good'], ['10:30 Cole Avenue', 'Next', 'wait'], ['1:00 Birch Lane', 'Later']],
-        foot: 'Weekly mowing plans fill the route',
+        lines: [['9:15 Fern Street', 'On site', 'good'], ['10:30 Cole Avenue', 'Next', 'wait']],
+        foot: 'Stops in route order, with a Best order button',
       },
-      starts: '8:00 AM',
-      who: 'Crew A',
-      day: [['8:30 AM', 'Gray', 'Crew B · fertilizing'], ['1:00 PM', 'Hunt', 'Crew C · aeration']],
+      board: [
+        ['Crew A', [['8:00 AM', 'Mercer', 'Beds and mulch'], ['1:00 PM', 'Diaz', 'Weekly mowing']]],
+        ['Crew B', [['8:30 AM', 'Gray', 'Fertilizing'], ['11:00 AM', 'Nolan', 'Mowing']]],
+        ['Crew C', [['10:00 AM', 'Kim', 'Cleanup'], ['1:00 PM', 'Hunt', 'Aeration']]],
+      ],
       office: [['Mercer', 'Approved, no date yet', 'Schedule'], ['Lopez', 'Quote not opened', 'Follow up'], ['Ortiz', 'Invoice past due', 'Remind']],
       phone: { who: 'Crew B', where: '9 Fern Street', what: 'Weekly mowing', when: '9:15 AM', button: 'Finish job' },
       rows: [onlineQuotes, clockRow, portalRow],
@@ -126,6 +125,7 @@ export const TRADES: Trade[] = [
     {
       id: 'cleaning',
       label: 'Exterior cleaning',
+      headline: ['Every customer.', 'Every wash.', 'On repeat.'],
       say: 'Quote the wash, book the crew, and let repeat visits schedule themselves.',
       customer: 'Ellis',
       number: 'Job 27-0042',
@@ -141,16 +141,18 @@ export const TRADES: Trade[] = [
       work: 'House wash',
       card: {
         title: 'Ellis · window plan',
-        sub: '92 Harbor Court',
-        lines: [['Next visit', 'Wed, Jun 16'], ['Then', 'Wed, Sep 15'], ['How often', 'Every 3 months'], ['Each visit', '$180']],
-        foot: 'The plan books each visit by itself',
+        sub: '92 Harbor Court · visits by month',
+        lines: [['How often', 'Every 3 months'], ['Each visit', '$180']],
+        foot: 'The plan puts each visit on the calendar',
       },
-      starts: '8:00 AM',
-      who: 'Crew A',
-      day: [['8:30 AM', 'Gray', 'Crew B · windows'], ['1:00 PM', 'Hunt', 'Crew C · gutters']],
+      board: [
+        ['Crew A', [['8:00 AM', 'Ellis', 'House wash'], ['1:00 PM', 'Diaz', 'Driveway']]],
+        ['Crew B', [['8:30 AM', 'Gray', 'Windows'], ['11:00 AM', 'Nolan', 'House wash']]],
+        ['Crew C', [['9:00 AM', 'Kim', 'Soft wash'], ['1:00 PM', 'Hunt', 'Gutters']]],
+      ],
       office: [['Ellis', 'Approved, no date yet', 'Schedule'], ['Lopez', 'Quote not opened', 'Follow up'], ['Ortiz', 'Invoice past due', 'Remind']],
       phone: { who: 'Crew B', where: '15 Orchard Street', what: 'Window cleaning', when: '9:00 AM', button: 'Mark done' },
-      rows: [onlineQuotes, { name: 'Door knocking map', line: 'A pin for every door your reps visit.', detail: [['Doors', 'Saved on the map'], ['Call back', 'Who and when'], ['Work areas', 'Set by you']] }],
+      rows: [onlineQuotes, { name: 'Door knocking map', line: 'A pin for every door your reps visit.' }],
       todayAnswer: 'Crew A is at Dunn, Crew B is on Orchard Street, and Crew C starts at Vega at 1:00.',
       pastDue: 'Ortiz $385 and Hale $210',
     },
@@ -171,6 +173,7 @@ export const TRADES: Trade[] = [
     {
       id: 'service',
       label: 'Service trades',
+      headline: ['Every call.', 'Every tech.', 'On time.'],
       say: 'Book the arrival window, send the tech, and flag the emergencies.',
       customer: 'Navarro',
       number: 'Job 27-0114',
@@ -187,17 +190,18 @@ export const TRADES: Trade[] = [
       card: {
         title: 'Lopez · no heat',
         sub: '31 Juniper Street',
-        tag: 'urgent',
-        lines: [['Arrive', '10 to 12'], ['Tech', 'Tech B'], ['Booked', 'Today, 9:20'], ['Alert to Tech B', 'Sent', 'good']],
-        foot: 'Emergencies show first, in red',
+        lines: [['Arrive', '10 to 12'], ['Alert to Tech B', 'Sent', 'good']],
+        foot: 'Emergencies are flagged in red',
       },
-      starts: '8–10 AM',
-      who: 'Tech A',
-      day: [['10–12', 'Gray', 'Tech B · leak repair'], ['1–3 PM', 'Nolan', 'Tech C · tune-up']],
+      board: [
+        ['Tech A', [['8–10 AM', 'Navarro', 'Water heater'], ['1–3 PM', 'Diaz', 'Panel check']]],
+        ['Tech B', [['10–12', 'Gray', 'Leak repair'], ['3–5 PM', 'Ford', 'Drain']]],
+        ['Tech C', [['9–11 AM', 'Kim', 'AC repair'], ['1–3 PM', 'Nolan', 'Tune-up']]],
+      ],
       office: [['Navarro', 'Approved, no date yet', 'Schedule'], ['Walsh', 'Quote not opened', 'Follow up'], ['Ortiz', 'Invoice past due', 'Remind']],
       phone: { who: 'Tech B', where: '31 Juniper Street', what: 'No heat', when: '10 to 12', button: 'Start job', urgent: true },
       rows: [
-        { name: 'Card and bank payments', line: 'Customers pay from a link; it records itself.', detail: [['Pay by', 'Card or bank'], ['For', 'Invoices and deposits'], ['Money goes to', 'Your Stripe account']] },
+        { name: 'Card and bank payments', line: 'Customers pay from a link; it records itself.' },
         clockRow,
         portalRow,
       ],
@@ -221,6 +225,7 @@ export const TRADES: Trade[] = [
     {
       id: 'builder',
       label: 'Home building',
+      headline: ['Every lot.', 'Every trade.', 'On track.'],
       say: 'Bids, selections, stages and lot billing in one project.',
       customer: 'Bell',
       number: 'Project 27-0007',
@@ -235,17 +240,19 @@ export const TRADES: Trade[] = [
       worker: 'crew',
       work: 'New home',
       card: {
-        title: 'Lot 12 · Orchard Run',
-        sub: 'New home build',
-        lines: [['Permits', 'Done', 'good'], ['Foundation', 'Done', 'good'], ['Framing', 'Day 9 of 15', 'good'], ['Roofing', 'Next', 'wait']],
+        title: 'Orchard Run',
+        sub: 'Lots 5 to 12',
+        lines: [['Lot 12 framing', 'In progress', 'good'], ['Lot 12 roofing', 'Mon, Mar 22', 'wait']],
         foot: 'Each lot shows its stage',
       },
-      starts: '7:00 AM',
-      who: 'Site work partner',
-      day: [['7:00 AM', 'Lot 12', 'Framing partner'], ['1:00 PM', 'Lot 9', 'Finishes partner']],
+      board: [
+        ['Site work partner', [['7:00 AM', 'Bell · Lot 14', 'New home'], ['2:00 PM', 'Lot 10', 'Staking']]],
+        ['Framing partner', [['7:00 AM', 'Lot 12', 'Framing']]],
+        ['Finishes partner', [['8:00 AM', 'Lot 9', 'Paint'], ['1:00 PM', 'Lot 11', 'Insulation']]],
+      ],
       office: [['Bell', 'Signed, no start date', 'Schedule'], ['Walsh', 'Bid not opened', 'Follow up'], ['Lot 11', 'Cabinets not chosen', 'Ask']],
-      phone: { who: 'Framing partner', where: 'Lot 12, Orchard Run', what: 'Framing, day 9 of 15', when: '7:00 AM', button: 'Mark done' },
-      rows: [portalRow, { name: 'Stage templates', line: 'Start a new home or remodel from a list of stages.', detail: [['New home', 'Permits to walkthrough'], ['Remodel', 'Demo to punch list'], ['Days', 'You set them']] }],
+      phone: { who: 'Framing partner', where: 'Lot 12, Orchard Run', what: 'Framing', when: '7:00 AM', button: 'Mark done' },
+      rows: [portalRow, { name: 'Stage templates', line: 'Start a new home or remodel from a list of stages.' }],
       todayAnswer: 'Framing is on Lot 12, finishes are on Lot 9, and plumbing starts on Lot 11 at 1:00.',
       pastDue: 'Ortiz $18,400 and Hale $6,200',
     },
@@ -266,6 +273,7 @@ export const TRADES: Trade[] = [
     {
       id: 'roofing',
       label: 'Roofing',
+      headline: ['Every inspection.', 'Every claim.', 'On one file.'],
       say: 'Door, inspection, claim, proposal and install on one file.',
       customer: 'Whitfield',
       number: 'Job 27-0031',
@@ -282,17 +290,19 @@ export const TRADES: Trade[] = [
       card: {
         title: 'Whitfield · roof measured',
         sub: '418 Alder Ridge Drive',
-        lines: [['Squares', '14.9'], ['Pitch', '8/12'], ['Ridge and hips', '104 ft'], ['Proposal', '$9,850']],
+        lines: [['Squares and pitch', '14.9 · 8/12'], ['Proposal', '$9,850']],
         foot: 'Signed Monday, Mar 8',
       },
-      starts: '7:00 AM',
-      who: 'Crew A',
-      day: [['8:00 AM', 'Gray', 'Crew B · repair'], ['1:00 PM', 'Hunt', 'Crew C · gutters']],
+      board: [
+        ['Crew A', [['7:00 AM', 'Whitfield', 'New roof']]],
+        ['Crew B', [['8:00 AM', 'Gray', 'Repair'], ['1:00 PM', 'Diaz', 'Repair']]],
+        ['Crew C', [['9:00 AM', 'Kim', 'Gutters'], ['1:00 PM', 'Hunt', 'Gutters']]],
+      ],
       office: [['Whitfield', 'Sold, no install date', 'Schedule'], ['Reed', 'Proposal not signed', 'Follow up'], ['Ortiz', 'Invoice past due', 'Remind']],
       phone: { who: 'Crew A', where: '63 Mill Pond Road', what: 'Roof replacement', when: '7:00 AM', button: 'Mark done' },
       rows: [
-        { name: 'Contracts signed online', line: 'The homeowner signs; the PDF stays on the file.', detail: [['Sent', 'Mon, Mar 8'], ['Signed', 'Mon, Mar 8'], ['Kept', 'On the file']] },
-        { name: 'Roof age and solar', line: 'Extra layers on the door knocking map.', detail: [['Roof age', 'From county records'], ['Solar homes', 'Marked on the map'], ['Storms', 'Recent hail and wind']] },
+        { name: 'Contracts signed online', line: 'The homeowner signs; the PDF stays on the file.' },
+        { name: 'Roof age and solar', line: 'Extra layers on the door knocking map.' },
       ],
       todayAnswer: 'Crew A is at Dunn, Crew B is on a repair at Vega, and Crew C does gutters at 1:00.',
       pastDue: 'Ortiz $2,150 and Hale $640',

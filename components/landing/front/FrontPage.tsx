@@ -1,17 +1,17 @@
 /**
  * PROTOTYPE front page (not live: served only by /dev-harness/front, which is 404 in production).
- * The product is the picture, and a five-way trade switch rewrites every sample on the page. The switch is radio buttons and
+ * The product is built into the page (a dark panel with a drawing per trade), and a five-way trade switch rewrites every sample on the page. The switch is radio buttons and
  * CSS only (front.module.css), so it works from the keyboard, never moves on its own and needs no JavaScript.
  */
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { PRODUCT_NAME } from '@/lib/product'
 import AskBox from './AskBox'
-import { balance, HEADLINE_LINES, money, SETUP, TRADES, type Trade } from './copy'
+import { balance, money, SETUP, TRADES, type Trade } from './copy'
 import { serif } from './fonts'
 import Motion from './Motion'
 import PhoneBar from './PhoneBar'
-import { CrewPhone, FilePiece, HeroCard, Lines, OfficeScreen, OwnerScreen, Wall, WeekPiece } from './pieces'
+import { CrewPhone, DayColumns, FilePiece, HeroPanel, OfficeScreen, OwnerScreen, Wall } from './pieces'
 import Showing from './Showing'
 import s from './front.module.css'
 
@@ -57,9 +57,9 @@ const VIEWS = [
   { id: 'owner', name: 'Owner', title: 'The owner', body: 'What each job leaves you.', Screen: OwnerScreen },
 ]
 
-const Pause = ({ id, className }: { id: string; className: string }) => (
-  <label className={`${s.pause} ${className}`}>
-    <input type="checkbox" id={id} aria-label="Pause motion" />
+const Pause = () => (
+  <label className={s.pause}>
+    <input type="checkbox" id="pause-ask" aria-label="Pause motion" />
     <span aria-hidden="true" />
   </label>
 )
@@ -87,28 +87,34 @@ export default function FrontPage() {
       <section className={s.open} data-opening>
         <div className={s.words}>
           <p className={s.eyebrow}>Built by contractors.</p>
-          <h1>{HEADLINE_LINES.map((line) => <span key={line}>{line} </span>)}</h1>
+          <h1>
+            <span className={s.stack}>
+              {TRADES.map((t) => (
+                <span key={t.id} data-card={t.id}>{t.headline.map((line) => <span key={line}>{line} </span>)}</span>
+              ))}
+            </span>
+          </h1>
           <div className={s.stack}>
             {TRADES.map((t) => <p key={t.id} className={s.say} data-card={t.id}>{t.say}</p>)}
           </div>
           <div className={s.book}>{BOOK}</div>
         </div>
         <div className={s.stage}>
-          <div className={s.backdrop}>
-            <ByTrade>{(t) => <Wall t={t} />}</ByTrade>
+          <div className={s.stack}>
+            {TRADES.map((t) => <div key={t.id} data-card={t.id}><HeroPanel t={t} /></div>)}
           </div>
-          <div className={`${s.stack} ${s.front}`}>
-            {TRADES.map((t) => <div key={t.id} data-card={t.id}><HeroCard t={t} /></div>)}
-          </div>
+          <p className={s.sample}>Sample data</p>
         </div>
-        <Pause id="pause-top" className={s.pauseTop} />
         <fieldset className={s.switch}>
           <legend className={s.hidden}>Show this page for your kind of business</legend>
           <span className={s.switchSay} aria-hidden="true">What do you do?</span>
           {TRADES.map((t, i) => (
             <label key={t.id}>
               <input type="radio" name="trade" id={`t-${t.id}`} defaultChecked={i === 0} />
-              <span>{t.label}</span>
+              <span>
+                <b>{t.label}</b>
+                {t.id === 'service' ? <small>Plumbing, HVAC, electrical, drain</small> : null}
+              </span>
             </label>
           ))}
         </fieldset>
@@ -117,24 +123,26 @@ export default function FrontPage() {
       <section id="product" className={`${s.splits} ${s.white}`}>
         <article className={s.split} data-rise="">
           <div className={s.tell}>
-            <h2>Open one file. See the whole job.</h2>
+            <h2>Every job, from first call to final invoice.</h2>
             <p>Every call, note, photo, price and payment stays with the customer, with the next step at the top.</p>
           </div>
           <div className={s.show}><ByTrade>{(t) => <FilePiece t={t} />}</ByTrade></div>
         </article>
-        <article className={`${s.split} ${s.flip}`} data-rise="">
-          <div className={s.tell}>
-            <ByTrade>
-              {(t) => (
-                <>
-                  <h2>Give it a {t.worker} and a day.</h2>
-                  <p>The whole week in one place. Each {t.worker} gets their day on a phone.</p>
-                </>
-              )}
-            </ByTrade>
-          </div>
-          <div className={s.show}><ByTrade>{(t) => <WeekPiece t={t} />}</ByTrade></div>
-        </article>
+      </section>
+
+      <section className={`${s.schedule} ${s.white}`}>
+        <ByTrade>
+          {(t) => (
+            <div className={s.wide} data-rise="">
+              <div className={s.schedHead}>
+                <h2>Give it a {t.worker} and a day.</h2>
+                <p>One column for each {t.worker}. Each {t.worker} gets their day on a phone.</p>
+              </div>
+              <p className={s.date}>Tuesday, Mar 16</p>
+              <DayColumns t={t} />
+            </div>
+          )}
+        </ByTrade>
       </section>
 
       <section className={s.asking}>
@@ -147,7 +155,7 @@ export default function FrontPage() {
           <div className={s.askWall}>
             <ByTrade>{(t) => <Wall t={t} />}</ByTrade>
           </div>
-          <p className={s.underWall}><span>Sample data</span><Pause id="pause-ask" className={s.pauseAsk} /></p>
+          <p className={s.underWall}><Pause /></p>
         </div>
       </section>
 
@@ -158,7 +166,7 @@ export default function FrontPage() {
           {VIEWS.map((v, i) => (
             <label key={v.id}>
               <input type="radio" name="who" id={`w-${v.id}`} defaultChecked={i === 0} />
-              <span>{v.name}</span>
+              {v.id === 'crew' ? <span><ByTrade>{(t) => <>{t.worker === 'tech' ? 'Tech' : 'Crew'}</>}</ByTrade></span> : <span>{v.name}</span>}
             </label>
           ))}
         </fieldset>
@@ -173,18 +181,14 @@ export default function FrontPage() {
         </div>
         <ByTrade>
           {(t) => (
-            <div className={s.rows}>
+            <ul className={s.rows}>
               {t.rows.map((r) => (
-                <details key={r.name}>
-                  <summary>
-                    <h3>{r.name}</h3>
-                    <span>{r.line}</span>
-                    <i aria-hidden="true" />
-                  </summary>
-                  <div className={s.detail}><Lines lines={r.detail} /></div>
-                </details>
+                <li key={r.name}>
+                  <h3>{r.name}</h3>
+                  <p>{r.line}</p>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </ByTrade>
       </section>
