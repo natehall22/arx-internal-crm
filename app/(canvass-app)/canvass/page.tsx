@@ -11,11 +11,14 @@ import StormPeekSheet from './components/StormPeekSheet'
 import SolarVerifySheet, { type SolarCandidatePeek } from './components/SolarVerifySheet'
 import SyncStatus from './components/SyncStatus'
 import MovedHostNotice from './components/MovedHostNotice'
+import UnsentDoorsNotice from './components/UnsentDoorsNotice'
 import { lookupPinStorm } from './lib/weather-overlay'
 import { recordSuccessfulInspectionSubmit } from './lib/inspectionSubmitCooldown'
 import { useOfflineStore } from './lib/offlineStore'
 import { useGeolocation, isUsableFix } from './lib/useGeolocation'
 import { useViewportLeads, ViewportPin, FullPinData } from './lib/useViewportLeads'
+import { offlineDoorOwner, writeDeviceOwner } from '@/lib/canvass-device'
+import { DOOR_OWNER_MISMATCH, doorTagFields, splitDoors, type DoorOwner } from '@/lib/canvass-door-owner'
 import type { AssignedTerritoryMapPayload } from '@/lib/canvass-territories'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 import { formatPhone } from '@/lib/format'
@@ -66,6 +69,8 @@ export type CanvassPin = {
   rep_lng?:             number | null
   rep_geo_accuracy?:    number | null
   rep_geo_captured_at?: string | null
+  /** The person and company this door was knocked under, on doors waiting on the phone (lib/canvass-door-owner.ts). */
+  queued_by?: DoorOwner | null
   /** Set when the server refused this queued knock with a 4xx a retry will not fix (lib/host-handoff.ts). */
   sync_error?: { status: number; message: string; at: string } | null
 }
@@ -115,6 +120,8 @@ export default function CanvassPage() {
   const [prefillAddress, setPrefillAddress] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const [profile, setProfile] = useState<any>(null)
+  /** The server answered "no" when asked who is signed in (not a lost signal). */
+  const [serverRefused, setServerRefused] = useState(false)
   const [viewMode, setViewMode] = useState<'map' | 'list'>('map')
   
   // Users and teams for scheduling
@@ -169,7 +176,9 @@ export default function CanvassPage() {
   const [updateReady, setUpdateReady] = useState(false)
   const swRegistrationRef = useRef<ServiceWorkerRegistration | null>(null)
   const [fixNotice, setFixNotice] = useState<string | null>(null)
-  const { pendingLeads, addLead, syncLeads, isOnline, isSyncing } = useOfflineStore()
+  const { pendingLeads, addLead, syncLeads, isOnline, isSyncing, viewer, viewerConfirmed, signedInAsOther, setViewer, noteSignedInAsOther, claimUnclaimed } = useOfflineStore()
+  // Doors waiting on this phone: only the signed-in person's own are shown and sent (the store sends the same split).
+  const waiting = useMemo(() => splitDoors(pendingLeads, viewer), [pendingLeads, viewer])
   
   const { 
     pins: viewportPins, 
@@ -248,13 +257,36 @@ export default function CanvassPage() {
     }
   }, [loading, profile, workAreasParam, router])
 
-  // Sync pending leads when online; wait until prior pass finishes so partial
-  // failures retry when isSyncing clears (without overlapping loops).
+  // Send this person's waiting doors: at once when there is a new one to send, else every 20 s while any is left.
+  const lastTriedCount = useRef(-1)
   useEffect(() => {
-    if (isOnline && pendingLeads.length > 0 && !isSyncing) {
-      syncLeads()
+    if (!isOnline || !viewerConfirmed || waiting.mine.length === 0) {
+      lastTriedCount.current = -1
+      return
     }
-  }, [isOnline, pendingLeads.length, isSyncing])
+    if (isSyncing) return
+    if (lastTriedCount.current !== waiting.mine.length) {
+      lastTriedCount.current = waiting.mine.length
+      void syncLeads()
+    }
+    const t = window.setInterval(() => void syncLeads(), 20_000)
+    return () => window.clearInterval(t)
+  }, [isOnline, viewerConfirmed, waiting.mine.length, isSyncing, syncLeads])
+
+  // Opened with no signal: ask who is signed in as soon as there is some (nothing is sent before). Never while a door is being typed:
+  // a signed-out answer goes to the sign-in page.
+  useEffect(() => {
+    if (loading || viewerConfirmed || signedInAsOther || !isOnline || showLeadModal) return
+    if (serverRefused) return // it answered and said no (e.g. a support session): asking again won't change it
+    void loadData()
+    const t = window.setInterval(() => void loadData(), 20_000)
+    return () => window.clearInterval(t)
+  }, [loading, viewerConfirmed, signedInAsOther, isOnline, showLeadModal, serverRefused])
+
+  /** The server can't be reached: doors are filed under the person this page was made for, and wait. */
+  const assumeViewer = () => {
+    if (!useOfflineStore.getState().viewer) setViewer(offlineDoorOwner(), false)
+  }
 
   const loadData = async () => {
     try {
@@ -271,6 +303,11 @@ export default function CanvassPage() {
           return
         }
         console.error('Failed to load canvass data:', response.status)
+        if (response.status >= 500) assumeViewer()
+        else {
+          setServerRefused(true)
+          setViewer(null, false)
+        }
         setLoading(false)
         return
       }
@@ -285,6 +322,12 @@ export default function CanvassPage() {
         org_id: data.orgId,
         canManageCanvassTerritories: !!data.canManageCanvassTerritories,
       })
+      
+      if (data.currentUserId && data.orgId) {
+        const owner = { userId: data.currentUserId, orgId: data.orgId }
+        writeDeviceOwner(owner)
+        setViewer(owner, true)
+      }
       
       // Store users and teams for scheduling
       if (data.users) {
@@ -323,6 +366,7 @@ export default function CanvassPage() {
       setLoading(false)
     } catch (error) {
       console.error('Error in loadData:', error)
+      assumeViewer()
       setLoading(false)
     }
   }
@@ -357,7 +401,7 @@ export default function CanvassPage() {
 
   const displayPins: DisplayPin[] = useMemo(() => {
     const merged: DisplayPin[] = [
-      ...pendingLeads.map((lead) => ({ ...lead, synced: false } as CanvassPin)),
+      ...waiting.mine.map((lead) => ({ ...lead, synced: false } as CanvassPin)),
       ...viewportPins,
     ]
     const byDisposition =
@@ -368,7 +412,7 @@ export default function CanvassPage() {
     const now = Date.now()
     // Unsynced (offline) pins are the rep's own fresh knocks: a time filter never hides them.
     return byDisposition.filter((p) => ('synced' in p && p.synced === false) || matchesCanvassTimeFilter(p as { t?: string; created_at?: string }, timeFilter, now))
-  }, [pendingLeads, viewportPins, dispositionFilter, timeFilter])
+  }, [waiting.mine, viewportPins, dispositionFilter, timeFilter])
 
   const handlePinClick = useCallback(async (pin: DisplayPin) => {
     setPeekLocation(null)
@@ -480,6 +524,7 @@ export default function CanvassPage() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               lead_id: selectedPin.id,
+              ...doorTagFields(viewer),
               homeowner_name: leadData.homeowner_name,
               phone: leadData.phone,
               email: leadData.email,
@@ -515,6 +560,7 @@ export default function CanvassPage() {
           } else {
             const errorData = await response.json().catch(() => ({}))
             console.error('Failed to update lead - API error:', errorData)
+            if ((errorData as { code?: string }).code === DOOR_OWNER_MISMATCH) noteSignedInAsOther()
             const msg =
               typeof (errorData as { error?: string }).error === 'string'
                 ? (errorData as { error: string }).error
@@ -589,6 +635,7 @@ export default function CanvassPage() {
               canvass_notes: leadData.notes,
               source: 'canvass',
               client_lead_id: newPin.client_lead_id,
+              ...doorTagFields(viewer),
               knocked_at: knockedAt,
               // Scheduling fields
               schedule_inspection: leadData.schedule_inspection,
@@ -621,14 +668,21 @@ export default function CanvassPage() {
             }
           } else {
             const errorData = await response.json().catch(() => ({}))
-            const msg =
-              typeof (errorData as { error?: string }).error === 'string'
-                ? (errorData as { error: string }).error
-                : 'Could not save lead. Please try again.'
-            const rrDetail = (errorData as { round_robin_detail?: string }).round_robin_detail
-            if (rrDetail) console.error('Canvass schedule detail:', rrDetail)
-            alert(msg)
-            createFailed = true
+            const someoneElse = (errorData as { code?: string }).code === DOOR_OWNER_MISMATCH
+            if (someoneElse) noteSignedInAsOther()
+            if (someoneElse && !leadData.schedule_inspection) {
+              // Another login took over this browser: the door is this page's person's, so it waits here for them.
+              addLead(newPin)
+            } else {
+              const msg =
+                typeof (errorData as { error?: string }).error === 'string'
+                  ? (errorData as { error: string }).error
+                  : 'Could not save lead. Please try again.'
+              const rrDetail = (errorData as { round_robin_detail?: string }).round_robin_detail
+              if (rrDetail) console.error('Canvass schedule detail:', rrDetail)
+              alert(msg)
+              createFailed = true
+            }
           }
         } catch (error) {
           console.error('Failed to create lead:', error)
@@ -762,11 +816,19 @@ export default function CanvassPage() {
             </p>
           </div>
         </div>
-        <SyncStatus pendingCount={pendingLeads.length} isOnline={isOnline} isSyncing={isSyncing} />
+        <SyncStatus pendingCount={waiting.mine.length} isOnline={isOnline} isSyncing={isSyncing} />
       </header>
 
       {/* Only on an old app address: sends what is saved on this phone, then links to the new address. */}
       <MovedHostNotice />
+
+      <UnsentDoorsNotice
+        others={viewer ? waiting.others.length : 0}
+        unclaimed={viewerConfirmed ? waiting.unclaimed : []}
+        viewerName={profile?.full_name ?? null}
+        signedInAsOther={signedInAsOther}
+        onClaim={claimUnclaimed}
+      />
 
       {/* Main Content */}
       <main className="flex-1 relative overflow-hidden">

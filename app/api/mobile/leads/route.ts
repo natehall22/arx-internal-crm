@@ -2,6 +2,7 @@ import { applyCategoryScope, categoryScopeOf } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { getAttributedCanvassLeadUserId } from '@/lib/canvass-lead-attribution'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -29,6 +30,9 @@ export async function GET() {
     if (!profile?.org_id) {
       return NextResponse.json({ error: 'Profile not found' }, { status: 404 })
     }
+
+    const featureOff = await orgFeatureOffResponse(profile.org_id, 'canvassing')
+    if (featureOff) return featureOff
 
     // Over-fetch by 1 to detect hasMore; SQL prefilter then apply attribution helper.
     const { data: rows, error } = await applyCategoryScope(admin

@@ -73,7 +73,10 @@ describe('POST/DELETE /api/mobile/push-token', () => {
     } as never)
 
     const upsert = jest.fn().mockResolvedValue({ error: null })
-    const from = jest.fn().mockReturnValue({ upsert })
+    const release: Record<string, jest.Mock> = {}
+    for (const k of ['delete', 'eq', 'neq']) release[k] = jest.fn(() => release)
+    release.lt = jest.fn().mockResolvedValue({ error: null })
+    const from = jest.fn().mockReturnValue({ upsert, ...release })
     mockCreateClient.mockReturnValue({ from } as never)
 
     const token = 'b'.repeat(64)

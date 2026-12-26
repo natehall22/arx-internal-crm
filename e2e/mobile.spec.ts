@@ -2329,6 +2329,18 @@ const SCREENS: Screen[] = [
   { name: 'admin-settings', path: '/dev-harness/admin-settings', ready: 'text=Customer-facing brand',
     states: [{ name: 'editing-brand', run: async (p) => { await p.getByLabel('Website').fill('example.test/roofing'); await p.waitForTimeout(200) } }] },
   { name: 'admin-settings-readonly', path: '/dev-harness/admin-settings-readonly', ready: 'text=Only an owner can change these' },
+  // Doors waiting on a shared phone (2026-12-26): another login's, ones with no name, and the warning at sign-out.
+  { name: 'unsent-doors', path: '/dev-harness/unsent-doors', ready: 'text=belong to another login',
+    states: [
+      { name: 'not-mine-hides-the-question', run: async (p) => { await p.getByRole('button', { name: 'Not mine' }).click(); await p.waitForSelector('text=Did you knock', { state: 'detached' }); await p.waitForSelector('text=belong to another login') } },
+      { name: 'sign-out-warning', run: async (p) => {
+        await p.evaluate(() => localStorage.setItem('canvass-offline-store', JSON.stringify({ state: { pendingLeads: [{ id: '1' }, { id: '2' }, { id: '3' }] }, version: 0 })))
+        await p.getByRole('button', { name: 'Sign Out', exact: true }).click()
+        await p.waitForSelector('text=3 unsent doors on this phone')
+        await p.waitForSelector('text=Stay signed in')
+      } },
+    ] },
+  { name: 'unsent-doors-reload', path: '/dev-harness/unsent-doors-reload', ready: 'text=Someone else signed in on this phone' },
   { name: 'moved-host-pending', path: '/dev-harness/moved-host-pending', ready: 'text=Try again' },
   { name: 'moved-host-attention', path: '/dev-harness/moved-host-attention', ready: 'text=Continue anyway to crm.example.test' },
   { name: 'moved-host-ready', path: '/dev-harness/moved-host-ready', ready: 'text=Tap to continue at crm.example.test' },

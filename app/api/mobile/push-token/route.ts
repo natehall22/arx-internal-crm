@@ -5,7 +5,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 export const dynamic = 'force-dynamic'
 
 /**
- * POST /api/mobile/push-token — register / refresh an APNs device token.
+ * POST /api/mobile/push-token — register / refresh an APNs device token. A phone belongs to the LAST person who registered it:
+ * the same token comes off every other user, in any company, so a phone that changes hands stops getting the last person's alerts.
  * DELETE /api/mobile/push-token — remove a token on sign-out.
  */
 export async function POST(request: NextRequest) {
@@ -48,6 +49,7 @@ export async function POST(request: NextRequest) {
           : 'production'
 
     const admin = createServiceClient()
+    const seenAt = new Date().toISOString()
     const { error } = await admin.from('mobile_device_tokens').upsert(
       {
         user_id: userId,
@@ -55,7 +57,7 @@ export async function POST(request: NextRequest) {
         device_token: deviceToken,
         platform: 'ios',
         environment,
-        last_seen_at: new Date().toISOString(),
+        last_seen_at: seenAt,
       },
       { onConflict: 'user_id,device_token' }
     )
@@ -63,6 +65,20 @@ export async function POST(request: NextRequest) {
     if (error) {
       console.error('mobile push-token upsert', error)
       return NextResponse.json({ error: error.message }, { status: 500 })
+    }
+
+    // Save first, then take it off everyone who registered it EARLIER: if two people's requests cross, the newest one keeps the
+    // phone and it never ends up with nobody.
+    // org-scope-ok: the last person may be in another company, which is the case this exists for; only this device's rows match
+    const { error: releaseError } = await admin
+      .from('mobile_device_tokens')
+      .delete()
+      .eq('device_token', deviceToken)
+      .neq('user_id', userId)
+      .lt('last_seen_at', seenAt)
+    if (releaseError) {
+      console.error('mobile push-token release from the last person', releaseError)
+      return NextResponse.json({ error: 'Could not register this phone. Try again.' }, { status: 500 })
     }
 
     return NextResponse.json({ ok: true })

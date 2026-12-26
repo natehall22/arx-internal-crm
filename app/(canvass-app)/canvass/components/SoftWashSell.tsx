@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
+import { SOFT_WASH_KEY_PREFIX } from '@/lib/canvass-device'
 import { DOOR_SALE_CANCEL_STATEMENT } from '@/lib/contracts/terms'
 import { dollars as money } from '@/lib/soft-wash'
 import { saveRepStep, tokenFromQuoteUrl } from '@/lib/soft-wash-rep-step'
@@ -29,7 +30,7 @@ function newKey(): string {
 
 /** One key per pin and answer set: the same answers again (a retry) reuse it; changed answers are a new sale. */
 function keyFor(leadId: string, answers: string): string {
-  const slot = `softwash-key:${leadId}`
+  const slot = `${SOFT_WASH_KEY_PREFIX}${leadId}`
   try {
     const raw = sessionStorage.getItem(slot)
     const saved = raw ? (JSON.parse(raw) as { key?: string; answers?: string }) : null
@@ -106,7 +107,7 @@ function SoftWashSheet({ setup, leadId, initial, address, onClose }: { setup: Se
 
   function close() {
     // A finished sale frees the key: the next sale at this house is a new one.
-    if (done) try { sessionStorage.removeItem(`softwash-key:${leadId}`) } catch { /* private mode */ }
+    if (done) try { sessionStorage.removeItem(`${SOFT_WASH_KEY_PREFIX}${leadId}`) } catch { /* private mode */ }
     onClose()
   }
 

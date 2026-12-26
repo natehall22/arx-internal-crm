@@ -4,6 +4,7 @@ import {
   fetchOrgAppointmentTypesFromTable,
   getInspectionDurationFromTable,
 } from '@/lib/org-appointment-types'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -21,6 +22,9 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
     const { profile } = authContext
+    // Only the iPhone app's canvass booking sheet reads this.
+    const featureOff = await orgFeatureOffResponse(profile.org_id, 'canvassing')
+    if (featureOff) return featureOff
     const adminClient = createServiceClient()
 
     const { data: teams, error: teamsError } = await adminClient

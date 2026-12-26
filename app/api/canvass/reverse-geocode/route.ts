@@ -4,6 +4,7 @@ import {
   reverseGeocodeLatLng,
   type ReverseGeocodeResult,
 } from '@/lib/canvass-reverse-geocode'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { NextRequest, NextResponse } from 'next/server'
 
 export const dynamic = 'force-dynamic'
@@ -26,11 +27,14 @@ function jsonFromResult(result: ReverseGeocodeResult, status: number) {
 }
 
 export async function GET(request: NextRequest) {
+  let orgId: string | null
   try {
-    await requireAuthApi()
+    orgId = (await requireAuthApi()).profile.org_id
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+  const featureOff = await orgFeatureOffResponse(orgId, 'canvassing')
+  if (featureOff) return featureOff
 
   const coords = parseReverseGeocodeQuery(request.nextUrl.searchParams)
   if (!coords) {
@@ -48,11 +52,14 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  let orgId: string | null
   try {
-    await requireAuthApi()
+    orgId = (await requireAuthApi()).profile.org_id
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+  const featureOff = await orgFeatureOffResponse(orgId, 'canvassing')
+  if (featureOff) return featureOff
 
   let body: Body
   try {
