@@ -1,6 +1,12 @@
 'use client'
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ChevronRight } from 'lucide-react'
+import { Card } from '@/components/ui/card'
+import { GoalRing } from '@/components/ui/goal-ring'
+import { PageHeader } from '@/components/ui/page-header'
+import { PageShell } from '@/components/ui/page-shell'
+import { Segmented } from '@/components/ui/segmented'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { inspectionsSetLabel, roofingOr, t, type ClientOrgProfile } from '@/lib/org-profile'
 import type { User } from '@/lib/types/database'
@@ -33,16 +39,6 @@ import {
   TIME_FRAME_SELECT_LABELS,
   type TimeFrame,
 } from '@/lib/time-frames'
-import { formatDateShort } from '@/lib/format'
-
-type ApprovedBonus = {
-  id: string
-  bonus_type: string
-  amount: number
-  source_id: string | null
-  status: string
-  scheduled_pay_date: string | null
-}
 
 /**
  * The company's words on this screen (industry profile): roofing keeps "Setters", "Closers" and "Inspections Set" exactly; a
@@ -63,21 +59,6 @@ export function sisuWords(p: ClientOrgProfile | null): SisuWords {
 }
 function useSisuWords(): SisuWords {
   return sisuWords(useContext(SisuProfileContext))
-}
-
-function formatBonusChipLabel(bonus: ApprovedBonus): string {
-  const amountLabel = `$${bonus.amount.toLocaleString()}`
-  const payDateLabel = bonus.scheduled_pay_date
-    ? formatDateShort(bonus.scheduled_pay_date)
-    : null
-  if (bonus.status === 'paid') {
-    return payDateLabel
-      ? `✓ ${amountLabel} paid · ${payDateLabel} payroll`
-      : `✓ ${amountLabel} paid`
-  }
-  return payDateLabel
-    ? `✓ ${amountLabel} pays ${payDateLabel}`
-    : `✓ ${amountLabel} bonus approved`
 }
 
 function DataRecencyLabel({ asOf }: { asOf: Date | string | null | undefined }) {
@@ -305,7 +286,7 @@ export function RepProfileModal({
         </div>
 
         <div className={`grid gap-2 mb-6 ${showDoors ? 'grid-cols-3' : 'grid-cols-2'}`}>
-          <StatChip label={primaryLabel} value={entry.primary_metric} accent />
+          <StatChip label={primaryLabel} value={entry.primary_metric} />
           {showDoors && <StatChip label="Doors" value={entry.doors_knocked} />}
           <StatChip label="Badges" value={badgeCount} />
         </div>
@@ -360,30 +341,11 @@ function ProgressBar({
 
 // ─── Stat chip ────────────────────────────────────────────────────────────────
 
-function StatChip({
-  label,
-  value,
-  accent = false,
-  updatedAt,
-}: {
-  label: string
-  value: string | number
-  accent?: boolean
-  updatedAt?: Date | string | null
-}) {
+function StatChip({ label, value }: { label: string; value: string | number }) {
   return (
-    <div
-      className={`look-stat ${accent ? 'look-stat-accent ' : ''}min-w-[5.5rem] flex-1 rounded-xl p-3 text-center ${
-        accent ? 'bg-brand-50 border border-brand-200' : 'bg-gray-100 border border-surface-line'
-      }`}
-    >
-      <div className="look-stat-value text-base sm:text-xl font-bold text-ink whitespace-nowrap tabular-nums">{typeof value === 'number' ? <CountTo value={value} /> : value}</div>
-      <div className="text-xs text-gray-700 mt-0.5 break-words">{label}</div>
-      {updatedAt != null && (
-        <div className="mt-1">
-          <DataRecencyLabel asOf={updatedAt} />
-        </div>
-      )}
+    <div className="look-stat min-w-[6.5rem] flex-1 rounded-box bg-inset px-3 py-3 text-center">
+      <div className="look-stat-value whitespace-nowrap text-ui-lg font-semibold tabular-nums text-ink">{typeof value === 'number' ? <CountTo value={value} /> : value}</div>
+      <div className="mt-0.5 break-words text-ui-sm text-ink">{label}</div>
     </div>
   )
 }
@@ -398,8 +360,6 @@ interface HeroProps {
   leaderboard: LeaderboardResponse | null
   currentUserId: string
   onOpenLeaderboard: () => void
-  metricsAsOf: string
-  leaderboardAsOf: Date | null
 }
 
 function ThisWeekHero({
@@ -410,8 +370,6 @@ function ThisWeekHero({
   leaderboard,
   currentUserId,
   onOpenLeaderboard,
-  metricsAsOf,
-  leaderboardAsOf,
 }: HeroProps) {
   const words = useSisuWords()
   // Choose primary metric based on role
@@ -430,7 +388,6 @@ function ThisWeekHero({
   }
 
   const pct = primaryGoal != null && primaryGoal > 0 ? (primaryValue / primaryGoal) * 100 : null
-  const barColor = pct != null ? progressBarColor(pct) : 'bg-blue-500'
 
   const earnedFromHeats = cashWonFromHeats(activeSpiffs)
 
@@ -447,139 +404,66 @@ function ThisWeekHero({
   const pace = computeOnPaceStatus(metrics, goal)
 
   return (
-    <section
-      className="look-card rounded-2xl overflow-hidden border border-surface-line bg-gradient-to-br from-white via-indigo-50 to-surface-subtle"
-    >
-      {/* Top accent strip */}
-      <div className="look-accent-bar h-1 w-full bg-brand-700" />
-
-      <div className="p-6">
-        {/* Dominant earnings display */}
-        <div className="text-center mb-5">
-          <p
-            className="look-stat-value text-5xl sm:text-6xl font-black text-amber-800 leading-none tracking-tight"
-          >
-            <CountTo value={earnedFromHeats} format="money" />
+    <Card className="p-4 sm:p-6">
+      <div className="flex items-center gap-4 sm:gap-6">
+        {pct != null ? <GoalRing share={pct / 100} label={`${Math.round(pct)} percent of the weekly ${primaryLabel.toLowerCase()} goal`} size={132} /> : null}
+        <div className="min-w-0">
+          <p className="whitespace-nowrap text-ui-value tabular-nums">
+            <CountTo value={primaryValue} />
+            {primaryGoal != null ? <span className="text-ui-lg font-semibold"> / {primaryGoal}</span> : null}
           </p>
-          <p className="look-ink-text text-sm font-semibold text-amber-800 mt-2 uppercase tracking-widest">
-            won in heats · pays after approval
-          </p>
-          <div className="mt-2">
-            <DataRecencyLabel asOf={metricsAsOf} />
+          <p className="text-ui-base font-medium">{primaryLabel}</p>
+          {pct == null ? <p className="mt-1 text-ui-sm">No goal set — contact your manager to set a target.</p> : null}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {isSetterLike ? (
+              <>
+                <OnPaceChip onPace={pace.inspections} label={words.inspections} />
+                {goal?.weekly_doors_target != null && <OnPaceChip onPace={pace.doors} label="doors" />}
+              </>
+            ) : (
+              <OnPaceChip onPace={pace.sales} label="sales" />
+            )}
           </div>
         </div>
+      </div>
 
-        {/* Rank mini-widget — tap to open leaderboard */}
-        {myRankEntry != null && (
-          <button
-            type="button"
-            onClick={onOpenLeaderboard}
-            className="look-card w-full mb-6 rounded-xl border border-brand-600 bg-brand-50 px-4 py-3 text-left transition hover:border-brand-700 hover:bg-brand-100 active:scale-[0.99]"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-sm font-bold text-ink">
-                #<CountTo value={myRankEntry.rank} instant /> {words.lane(roleTab)}
-                {myRankEntry.rank > 1 && gapBehind > 0 && personAbove != null && (
-                  <span className="look-ink-text text-brand-700 font-medium">
-                    {' '}
-                    · <CountTo value={gapBehind} instant /> behind {firstNameOnly(personAbove.full_name)}
-                  </span>
-                )}
-                {myRankEntry.rank === 1 && (
-                  <span className="text-amber-800 font-medium"> · Leading the pack</span>
-                )}
-              </p>
-              <span className="look-ink-text text-xs font-semibold text-brand-700 shrink-0">View →</span>
-            </div>
-            {leaderboardAsOf != null && (
-              <p className="mt-1.5 text-[10px] text-brand-800 uppercase tracking-wide">
-                Rankings updated {formatDataRecency(leaderboardAsOf)}
-              </p>
-            )}
-          </button>
-        )}
-
-        <p className="look-ink-text text-xs font-semibold uppercase tracking-widest text-brand-700 mb-4">
-          This Week
-        </p>
-
-        {/* Primary metric with electric indigo glow */}
-        <div className="flex flex-wrap items-end gap-2 sm:gap-3 mb-1">
-          <span
-            className="look-stat-value text-5xl sm:text-6xl font-black text-ink leading-none tabular-nums"
-          >
-            <CountTo value={primaryValue} />
-          </span>
-          {primaryGoal != null && (
-            <span className="text-2xl font-bold text-gray-600 mb-1">/ {primaryGoal}</span>
-          )}
-        </div>
-
-        <p className="text-sm font-semibold text-gray-800 mb-4">{primaryLabel}</p>
-
-        {/* Progress bar */}
-        {pct != null ? (
-          <>
-            <ProgressBar pct={pct} colorClass={barColor} height="h-3" />
-            <p className="text-xs text-gray-700 mt-2 tabular-nums">
-              <CountTo value={primaryValue} /> of {primaryGoal} —{' '}
-              <span
-                className={
-                  pct >= 80
-                    ? 'text-emerald-700 font-semibold'
-                    : pct >= 50
-                    ? 'text-amber-800 font-semibold'
-                    : 'text-blue-700 font-semibold'
-                }
-              >
-                <CountTo value={Math.round(pct)} format="percent" /> to goal
+      {myRankEntry != null && (
+        <button type="button" onClick={onOpenLeaderboard} className="mt-4 flex min-h-tap w-full items-center justify-between gap-3 rounded-box border border-surface-line px-4 py-2 text-left text-ui-base hover:border-accent hover:bg-accent-soft">
+          <span className="font-semibold">
+            #<CountTo value={myRankEntry.rank} instant /> {words.lane(roleTab)}
+            {myRankEntry.rank > 1 && gapBehind > 0 && personAbove != null ? (
+              <span className="font-medium">
+                {' '}· <CountTo value={gapBehind} instant /> behind {firstNameOnly(personAbove.full_name)}
               </span>
-            </p>
+            ) : null}
+            {myRankEntry.rank === 1 ? <span className="font-medium"> · Leading the pack</span> : null}
+          </span>
+          <ChevronRight aria-hidden className="h-5 w-5 shrink-0" />
+        </button>
+      )}
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        {isSetterLike ? (
+          <>
+            <StatChip label="Doors Knocked" value={metrics.doorsKnocked} />
+            <StatChip label="Closed Sales" value={metrics.closedSales} />
+            {goal?.weekly_doors_target != null && <StatChip label="Door goal" value={`${metrics.doorsKnocked}/${goal.weekly_doors_target}`} />}
           </>
         ) : (
-          <p className="text-xs text-gray-700 mt-1">No goal set — contact your manager to set a target.</p>
+          <>
+            <StatChip label={words.inspectionsSet} value={metrics.inspectionsSet} />
+            <StatChip label="Doors Knocked" value={metrics.doorsKnocked} />
+            {goal?.weekly_revenue_target != null && <StatChip label="Revenue goal" value={`$${goal.weekly_revenue_target.toLocaleString()}`} />}
+          </>
         )}
-
-        {/* On-pace signal */}
-        <div className="mt-3 flex flex-wrap gap-2">
-          {isSetterLike ? (
-            <>
-              <OnPaceChip onPace={pace.inspections} label={words.inspections} />
-              {goal?.weekly_doors_target != null && (
-                <OnPaceChip onPace={pace.doors} label="doors" />
-              )}
-            </>
-          ) : (
-            <OnPaceChip onPace={pace.sales} label="sales" />
-          )}
-        </div>
-
-        {/* Secondary chips */}
-        <div className="flex flex-wrap gap-2 mt-5">
-          {isSetterLike ? (
-            <>
-              <StatChip label="Doors Knocked" value={metrics.doorsKnocked} updatedAt={metricsAsOf} />
-              <StatChip label="Closed Sales" value={metrics.closedSales} updatedAt={metricsAsOf} />
-              {goal?.weekly_doors_target != null && (
-                <StatChip
-                  label="Door Goal"
-                  value={`${metrics.doorsKnocked}/${goal.weekly_doors_target}`}
-                  accent
-                />
-              )}
-            </>
-          ) : (
-            <>
-              <StatChip label={words.inspectionsSet} value={metrics.inspectionsSet} updatedAt={metricsAsOf} />
-              <StatChip label="Doors Knocked" value={metrics.doorsKnocked} updatedAt={metricsAsOf} />
-              {goal?.weekly_revenue_target != null && (
-                <StatChip label="Rev Goal" value={`$${goal.weekly_revenue_target.toLocaleString()}`} accent />
-              )}
-            </>
-          )}
-        </div>
       </div>
-    </section>
+
+      {earnedFromHeats > 0 ? (
+        <p className="mt-3 text-ui-base">
+          <span className="font-semibold tabular-nums"><CountTo value={earnedFromHeats} format="money" /></span> won in heats · pays after approval
+        </p>
+      ) : null}
+    </Card>
   )
 }
 
@@ -845,7 +729,7 @@ function SpiffCard({
 
   return (
     <div
-      className={`${spiff.qualified || urgencyBorderClass !== 'border-gray-300' ? '' : 'look-card '}relative flex-shrink-0 w-[min(18rem,85vw)] sm:w-72 rounded-2xl border p-5 flex flex-col gap-3 transition-all ${
+      className={`${spiff.qualified || urgencyBorderClass !== 'border-gray-300' ? '' : 'look-card '}relative w-full rounded-2xl border p-5 flex flex-col gap-3 transition-all ${
         spiff.qualified
           ? 'border-emerald-600 bg-gradient-to-br from-emerald-50 to-white shadow-[0_0_20px_rgba(16,185,129,0.15)]'
           : `${urgencyBorderClass} bg-white`
@@ -853,13 +737,13 @@ function SpiffCard({
     >
       {/* Urgency badge */}
       {isLastChance && (
-        <div className="absolute top-3 left-3 rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white shadow-lg">
-          LAST CHANCE
+        <div className="absolute top-3 left-3 rounded-full bg-red-600 px-2.5 py-0.5 text-ui-sm font-semibold text-white">
+          Last chance
         </div>
       )}
       {isHurry && (
-        <div className="absolute top-3 left-3 rounded-full bg-amber-500 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-gray-900 shadow-lg">
-          HURRY
+        <div className="absolute top-3 left-3 rounded-full bg-amber-500 px-2.5 py-0.5 text-ui-sm font-semibold text-gray-900">
+          Ends soon
         </div>
       )}
 
@@ -929,49 +813,23 @@ function SpiffsSection({
   spiffs,
   syncing,
   flashingSpiffIds,
-  syncedAt,
 }: {
   spiffs: HeatWithProgress[]
   syncing: boolean
   flashingSpiffIds: Set<string>
-  syncedAt: Date | null
 }) {
   return (
     <section>
-      <div className="flex items-center justify-between gap-2 mb-4">
-        <div className="flex items-center gap-2">
-          <h2 className="text-base font-bold text-ink">Active Heats</h2>
-          {spiffs.length > 0 && (
-            <span className="rounded-full bg-brand-700 text-white text-xs font-bold px-2 py-0.5">
-              {spiffs.length}
-            </span>
-          )}
-        </div>
-        {syncing ? (
-          <span className="text-[10px] text-gray-600 uppercase tracking-wide">Syncing…</span>
-        ) : (
-          <DataRecencyLabel asOf={syncedAt} />
-        )}
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="text-ui-lg font-semibold">Active heats{spiffs.length > 0 ? ` (${spiffs.length})` : ''}</h2>
+        {syncing ? <span className="text-ui-sm">Syncing…</span> : null}
       </div>
-
       {spiffs.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-gray-300 bg-surface-subtle p-8 text-center">
-          <div className="text-4xl mb-3">🎯</div>
-          <p className="font-semibold text-gray-700">No active Heats right now</p>
-          <p className="text-sm text-gray-600 mt-1">
-            Something good is coming. Check back soon.
-          </p>
-        </div>
+        <Card className="p-4 text-ui-base">No active heats right now.</Card>
       ) : (
-        <div className="flex gap-3 overflow-x-auto pb-2 -mx-4 px-4 snap-x snap-mandatory">
+        <div className="grid gap-3 sm:grid-cols-2">
           {spiffs.map((s) => (
-            <div key={s.id} className="snap-start">
-              <SpiffCard
-                spiff={s}
-                isSyncing={syncing}
-                isQualificationFlashing={flashingSpiffIds.has(s.id)}
-              />
-            </div>
+            <SpiffCard key={s.id} spiff={s} isSyncing={syncing} isQualificationFlashing={flashingSpiffIds.has(s.id)} />
           ))}
         </div>
       )}
@@ -1039,11 +897,9 @@ function BadgeItem({ badge }: { badge: BadgeWithEarned }) {
 function BadgesSection({
   badges,
   metrics,
-  metricsAsOf,
 }: {
   badges: BadgeWithEarned[]
   metrics: LiveMetrics
-  metricsAsOf: string
 }) {
   const earned = badges.filter((b) => b.earned)
   const locked = badges.filter((b) => !b.earned)
@@ -1055,26 +911,10 @@ function BadgesSection({
 
   return (
     <section>
-      <div className="flex items-center justify-between gap-2 mb-5">
-        <div className="flex items-center gap-3">
-          <span className="text-2xl">🏆</span>
-          <div>
-            <h2 className="text-lg font-black text-ink tracking-tight">Trophy Case</h2>
-            <p className="text-xs text-amber-800 font-semibold uppercase tracking-widest">
-              {earned.length} earned
-            </p>
-          </div>
-        </div>
-        <DataRecencyLabel asOf={metricsAsOf} />
-      </div>
-
+      <h2 className="mb-3 text-ui-lg font-semibold">Trophy case{earned.length > 0 ? ` (${earned.length} earned)` : ''}</h2>
 
       {earned.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-gray-300 bg-surface-subtle p-8 text-center mb-4">
-          <div className="text-4xl mb-2">🎯</div>
-          <p className="font-bold text-ink">Start your trophy case</p>
-          <p className="text-sm text-gray-600 mt-1">Hit your first milestone to earn a badge.</p>
-        </div>
+        <p className="mb-3 text-ui-base">Hit your first milestone to earn a badge.</p>
       ) : (
         <div className="grid grid-cols-2 gap-3 mb-4">
           {earned.map((b) => (
@@ -1092,10 +932,10 @@ function BadgesSection({
 
       {locked.length > 0 && (
         <div className="mt-2">
-          <p className="text-xs text-gray-600 font-semibold uppercase tracking-widest mb-3">
+          <p className="mb-2 text-ui-base font-medium">
             Up for grabs · {locked.length}
           </p>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {locked.map((b) => (
               <BadgeItem key={b.id} badge={b} />
             ))}
@@ -1597,92 +1437,6 @@ export function LeaderboardSection({
 
 // ─── Status bar ───────────────────────────────────────────────────────────────
 
-function StatusBar({
-  activeSpiffs,
-  leaderboard,
-  currentUserId,
-  isSetterLike,
-  approvedBonuses,
-  onOpenLeaderboard,
-  metrics,
-  goal,
-}: {
-  activeSpiffs: HeatWithProgress[]
-  leaderboard: LeaderboardResponse | null
-  currentUserId: string
-  isSetterLike: boolean
-  approvedBonuses: ApprovedBonus[]
-  onOpenLeaderboard: () => void
-  metrics: LiveMetrics
-  goal: UserIncentiveGoal | null
-}) {
-  const words = useSisuWords()
-  const pace = computeOnPaceStatus(metrics, goal)
-  const earnedFromHeats = cashWonFromHeats(activeSpiffs)
-
-  const roleTab: LeaderboardRoleTab = isSetterLike ? 'setters' : 'closers'
-  const roleRows = leaderboard?.[roleTab] ?? []
-  const myRankEntry = roleRows.find((e) => e.user_id === currentUserId)
-
-
-  const chips: {
-    label: string
-    value: string
-    amber?: boolean
-    onClick?: () => void
-    key?: string
-  }[] = []
-
-  if (earnedFromHeats > 0) {
-    chips.push({ label: 'Won', value: `$${earnedFromHeats.toLocaleString()}`, amber: true })
-  }
-
-  if (myRankEntry) {
-    chips.push({
-      label: `${words.lane(roleTab)} rank`,
-      value: `#${myRankEntry.rank}`,
-      onClick: onOpenLeaderboard,
-    })
-  }
-
-
-
-  const primaryPace = isSetterLike ? pace.inspections : pace.sales
-  if (primaryPace != null) {
-    chips.push({
-      label: 'Pace',
-      value: primaryPace ? 'On track' : 'Behind',
-      amber: primaryPace,
-    })
-  }
-
-  if (chips.length === 0) return null
-
-  return (
-    <div className="flex flex-wrap gap-2">
-      {chips.map((chip) => (
-        <button
-          key={chip.key ?? chip.label}
-          type="button"
-          disabled={!chip.onClick}
-          onClick={chip.onClick}
-          className={`flex min-h-tap items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-            chip.amber
-              ? 'border-amber-600 bg-amber-50 text-amber-800'
-              : chip.onClick
-              ? 'border-brand-600 bg-brand-50 text-brand-700 hover:border-brand-700 cursor-pointer'
-              : 'border-gray-300 bg-white text-gray-700 cursor-default'
-          }`}
-        >
-          <span className="text-gray-600 font-normal">{chip.label}</span>
-          <span>{chip.value}</span>
-          {chip.onClick && <span className="text-brand-700 ml-0.5">→</span>}
-        </button>
-      ))}
-    </div>
-  )
-}
-
 // ─── Qualification toast ──────────────────────────────────────────────────────
 
 function QualificationToast({ heat, onDismiss }: { heat: HeatWithProgress; onDismiss: () => void }) {
@@ -1719,10 +1473,10 @@ interface IncentivesClientProps {
   activeSpiffs: HeatWithProgress[]
   earnedBadges: BadgeWithEarned[]
   isSetterLike: boolean
-  approvedBonuses: ApprovedBonus[]
-  metricsAsOf: string
   /** The company's industry profile, resolved on the server (first paint in its own words). Left out = roofing until loaded. */
   orgProfile?: ClientOrgProfile | null
+  /** Contests / Prize store buttons for the header, when this person has them. */
+  links?: ReactNode
 }
 
 export default function IncentivesClient({
@@ -1732,14 +1486,12 @@ export default function IncentivesClient({
   activeSpiffs: initialActiveSpiffs,
   earnedBadges,
   isSetterLike,
-  approvedBonuses,
-  metricsAsOf,
   orgProfile,
+  links,
 }: IncentivesClientProps) {
   const companyProfile = useOrgProfile(orgProfile)
   const [activeSpiffs, setActiveSpiffs] = useState(initialActiveSpiffs)
   const [syncingHeats, setSyncingHeats] = useState(false)
-  const [spiffsSyncedAt, setSpiffsSyncedAt] = useState<Date | null>(null)
   const [leaderboardAsOf, setLeaderboardAsOf] = useState<Date | null>(null)
   const [flashingSpiffIds, setFlashingSpiffIds] = useState<Set<string>>(() => new Set())
   const [toastHeat, setToastHeat] = useState<HeatWithProgress | null>(null)
@@ -1756,15 +1508,6 @@ export default function IncentivesClient({
   const [leaderboardError, setLeaderboardError] = useState(false)
   const initialActiveSpiffsRef = useRef(initialActiveSpiffs)
   const profileIdRef = useRef(profile.id)
-  const hour = new Date().getHours()
-  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
-  const initials = (profile.full_name ?? '')
-    .split(' ')
-    .map((n: string) => n[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase() || '?'
-
   useEffect(() => {
     let cancelled = false
 
@@ -1782,8 +1525,6 @@ export default function IncentivesClient({
 
         const json: unknown = await response.json()
         if (!Array.isArray(json)) return
-
-        if (!cancelled) setSpiffsSyncedAt(new Date())
 
         const progressRows = json.filter(isSisuSyncProgress)
         if (progressRows.length === 0) return
@@ -1866,96 +1607,16 @@ export default function IncentivesClient({
 
   return (
     <SisuProfileContext.Provider value={companyProfile}>
-    <main className="max-w-2xl mx-auto px-4 pb-16 pt-6 space-y-8">
-      {/* Branded hero header + tab switcher */}
-      <div className="space-y-3">
-        <div className="look-header look-header-flat relative overflow-hidden rounded-2xl border border-brand-200 bg-gradient-to-br from-white via-indigo-50 to-surface-subtle px-4 py-4 shadow-sm sm:px-5 sm:py-4">
-          <div
-            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-500/50 to-transparent"
-            aria-hidden="true"
-          />
-          <div
-            className="pointer-events-none absolute -right-6 -top-10 h-28 w-28 rounded-full bg-brand-500/15 blur-3xl"
-            aria-hidden="true"
-          />
-          <div
-            className="pointer-events-none absolute -bottom-6 left-4 h-20 w-20 rounded-full bg-amber-500/10 blur-2xl"
-            aria-hidden="true"
-          />
-
-          <div className="relative flex items-center gap-3 sm:gap-4">
-            <div className="relative shrink-0">
-              <div
-                className="absolute -inset-0.5 rounded-full bg-gradient-to-br from-brand-500/70 to-violet-600/70 opacity-75 blur-[2px]"
-                aria-hidden="true"
-              />
-              <div
-                className="relative flex h-11 w-11 items-center justify-center rounded-full border border-brand-200 bg-white text-sm font-bold text-ink ring-1 ring-brand-500/40 sm:h-12 sm:w-12"
-                aria-hidden="true"
-              >
-                {initials}
-              </div>
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <p className="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-gray-600">
-                {greeting}
-              </p>
-
-              <img
-                src="/brand/sisu-logo-dark.svg"
-                alt="Sisu"
-                width={116}
-                height={60}
-                className="h-7 w-auto max-w-[min(100%,11rem)] object-contain object-left sm:h-8"
-              />
-
-              <p className="mt-1.5 text-[10px] font-bold uppercase tracking-[0.28em] text-amber-800 sm:text-[11px]">
-                GRIT PAYS
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="look-seg-pill grid grid-cols-2 rounded-2xl border border-surface-line bg-white p-1 text-sm font-bold ">
-          {([
-            ['stats', 'My Sisu'],
-            ['leaderboard', 'Leaderboard'],
-          ] as const).map(([view, label]) => (
-            <button
-              key={view}
-              type="button"
-              onClick={() => setMainView(view)}
-              className={`look-chip ${mainView === view ? 'look-chip-on ' : ''}min-h-tap rounded-xl px-4 py-2.5 transition-all duration-150 ${
-                mainView === view
-                  ? 'bg-brand-700 text-white shadow-sm ring-1 ring-brand-500/30'
-                  : 'text-gray-600 hover:bg-gray-100 hover:text-ink'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Status bar — always visible regardless of tab */}
-      <StatusBar
-        activeSpiffs={activeSpiffs}
-        leaderboard={leaderboard}
-        currentUserId={profile.id}
-        isSetterLike={isSetterLike}
-        approvedBonuses={approvedBonuses}
-        onOpenLeaderboard={() => setMainView('leaderboard')}
-        metrics={liveMetrics}
-        goal={goal}
+    <PageShell nav={false}>
+      <PageHeader
+        title={mainView === 'stats' ? 'This week' : 'Leaderboard'}
+        mark={<img src="/brand/sisu-logo-dark.svg" alt="Sisu" width={116} height={60} className="h-7 w-auto" />}
+        actions={<><Segmented label="View" value={mainView} items={[{ value: 'stats', label: 'My Sisu' }, { value: 'leaderboard', label: 'Leaderboard' }]} onChange={setMainView} />{links}</>}
+        className="pb-0"
       />
 
       {mainView === 'stats' ? (
-        <>
-          {/* Section 1 — Badges */}
-          <BadgesSection badges={earnedBadges} metrics={liveMetrics} metricsAsOf={metricsAsOf} />
-
-          {/* Section 2 — Hero */}
+        <div className="grid items-start gap-4 lg:grid-cols-2">
           <ThisWeekHero
             isSetterLike={isSetterLike}
             metrics={liveMetrics}
@@ -1964,19 +1625,12 @@ export default function IncentivesClient({
             leaderboard={leaderboard}
             currentUserId={profile.id}
             onOpenLeaderboard={() => setMainView('leaderboard')}
-            metricsAsOf={metricsAsOf}
-            leaderboardAsOf={leaderboardAsOf}
           />
-
-
-          {/* Section 4 — SPIFFs */}
-          <SpiffsSection
-            spiffs={activeSpiffs}
-            syncing={syncingHeats}
-            flashingSpiffIds={flashingSpiffIds}
-            syncedAt={spiffsSyncedAt ?? new Date(metricsAsOf)}
-          />
-        </>
+          <div className="flex min-w-0 flex-col gap-4">
+            <SpiffsSection spiffs={activeSpiffs} syncing={syncingHeats} flashingSpiffIds={flashingSpiffIds} />
+            <BadgesSection badges={earnedBadges} metrics={liveMetrics} />
+          </div>
+        </div>
       ) : (
         <LeaderboardSection
           leaderboard={leaderboard}
@@ -1990,7 +1644,7 @@ export default function IncentivesClient({
       )}
 
       {toastHeat && <QualificationToast heat={toastHeat} onDismiss={() => setToastHeat(null)} />}
-    </main>
+    </PageShell>
     </SisuProfileContext.Provider>
   )
 }
