@@ -5,8 +5,8 @@ import Link from 'next/link'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { inspectionsSetLabel, pageHidden, roofingOr, sitsLabel, type ClientOrgProfile } from '@/lib/org-profile'
 import type { OrgFeatures } from '@/lib/org-features'
+import { cn } from '@/lib/cn'
 import CommissionWidget from '@/components/CommissionWidget'
-import PayCalculator from '@/components/PayCalculator'
 import UnpaidReferralsAlert from '@/components/UnpaidReferralsAlert'
 import MyPartnersCard from '@/components/referral-partners/MyPartnersCard'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
@@ -18,11 +18,6 @@ import {
 } from '@/lib/time-frames'
 import { isBarredFromProjectsUi } from '@/lib/permissions'
 import { isDashboardPersonalKpiOrgWide } from '@/lib/dashboard-personal-kpi-scope'
-import { formatVolumeBonusTierRange } from '@/lib/volume-bonus-display'
-import {
-  formatCompPlanUnitShortLabel,
-  getCompPlanUnitHint,
-} from '@/lib/comp-plan-unit-types'
 import GoalBar from '@/components/dashboard/GoalBar'
 import { CountTo } from '@/components/ui/count-to'
 import { useRankSlide } from '@/components/ui/use-rank-slide'
@@ -31,43 +26,6 @@ import { showsCommissionWidget } from '@/lib/dashboard-roles'
 import TeamScoreboardView, { scoreboardFlags, type TeamMemberStat } from '@/components/dashboard/TeamScoreboardView'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { CLASSIC_SECTIONS, type ClassicSection } from '@/lib/dashboard-cards'
-
-interface HybridComponent {
-  type: 'hourly' | 'percentage' | 'flat_per_job' | 'per_unit'
-  rate: number
-  unit_type?: string
-  description?: string
-}
-
-interface CompPlanDetails {
-  id: string
-  name: string
-  plan_type: string
-  base_percentage: number | null
-  flat_rate: number | null
-  flat_amount: number | null
-  hourly_rate: number | null
-  unit_rate: number | null
-  unit_type: string | null
-  hybrid_components: HybridComponent[] | null
-  volume_bonuses: any[]
-  is_manager_plan: boolean
-  personal_sales_enabled: boolean
-  /** @deprecated Management overlays are calculated by payroll, not this dashboard. */
-  team_override_enabled?: false
-  /** @deprecated Kept only for response compatibility. */
-  team_overrides?: never[]
-  readme?: string
-}
-
-interface VolumeTier {
-  min_volume: number
-  max_volume: number | null
-  bonus_type: 'percentage' | 'flat'
-  bonus_value: number
-  tier_metric?: 'closing_rate' | 'sits' | null
-}
-
 
 // Timeframe option set lives in lib/time-frames.ts so the dashboard picker, the
 // Sisu leaderboard picker and the API routes that validate it cannot drift.
@@ -542,6 +500,7 @@ export default function DashboardClient({
   embedded = false,
 }: DashboardClientProps) {
   const show = (section: ClassicSection) => sections.includes(section)
+  const payBeside = !embedded && !show('pay') && showsCommissionWidget(profile?.role)
   const wantsTeamStats = sections.includes('team-scoreboard')
   /** Company feature switches (Settings → Features), resolved on the server: hides Start Canvassing / badges when off. */
   const orgFeatures = useOrgFeatures(serverOrgFeatures)
@@ -571,18 +530,8 @@ export default function DashboardClient({
     efficiency: stats.efficiency,
   })
   const [loadingPersonalStats, setLoadingPersonalStats] = useState(false)
-  const [weeklyPay, setWeeklyPay] = useState<number>(0)
-  const [hasCompPlan, setHasCompPlan] = useState<boolean | null>(null)
-  const [compPlanDetails, setCompPlanDetails] = useState<CompPlanDetails | null>(null)
-  const [showCompPlanModal, setShowCompPlanModal] = useState(false)
-  const [showCalculator, setShowCalculator] = useState(false)
   /** First timeframe-driven fetch: avoid skeleton/spinner when SSR already matched default "week". */
   const initialTimeframeFetchRef = useRef(true)
-
-  useEffect(() => {
-    loadWeeklyPay()
-    loadCompPlanDetails()
-  }, [])
 
   useEffect(() => {
     setFilteredSetterStats(setterTeamStats)
@@ -700,47 +649,8 @@ export default function DashboardClient({
   const boardRef = useRef<HTMLDivElement | null>(null)
   useRankSlide(boardRef, loadingStats ? '' : [...filteredSetterStats, ...filteredCloserStats].map((m) => m.id).join(','), timeFrame === 'custom' ? undefined : `${profile.id}:classic:${timeFrame}:board:order`)
 
-  const loadCompPlanDetails = async () => {
-    console.log('loadCompPlanDetails: Starting via API...')
-    try {
-      const res = await fetch('/api/user/comp-plan')
-      
-      if (!res.ok) {
-        console.error('Comp plan API error:', res.status)
-        setHasCompPlan(false)
-        return
-      }
-      
-      const data = await res.json()
-      console.log('Comp plan API response:', data)
-      
-      if (data.hasCompPlan && data.compPlan) {
-        setCompPlanDetails(data.compPlan)
-        setHasCompPlan(true)
-        console.log('Comp plan loaded successfully:', data.compPlan.name, 'with readme:', !!data.compPlan.readme)
-      } else {
-        console.log('No comp plan found:', data.reason || 'not assigned')
-        setHasCompPlan(false)
-      }
-    } catch (err) {
-      console.error('Error loading comp plan:', err)
-      setHasCompPlan(false)
-    }
-  }
-
-  const loadWeeklyPay = async () => {
-    try {
-      const res = await fetch('/api/commissions/weekly')
-      if (res.ok) {
-        const data = await res.json()
-        setWeeklyPay(data.weeklyTotal || 0)
-      }
-    } catch (error) {
-      console.error('Failed to load weekly pay:', error)
-      setWeeklyPay(0)
-    }
-  }
-
+  // With nothing beside it, the main column takes the whole width.
+  const hasSide = !embedded && (Boolean(prompts.reminder) || payBeside)
 
   return (
     <>
@@ -1027,49 +937,7 @@ export default function DashboardClient({
         )}
         {show('pay') && (
           <>
-        {/* Estimated pay - prominent display for reps */}
-        <div className="bg-brand-700 rounded-xl shadow-lg p-4 sm:p-6 mb-6 sm:mb-8 text-white">
-          <div className="flex items-center justify-between">
-            <div className="min-w-0 flex-1">
-              <p className="text-brand-100 text-xs sm:text-sm font-medium mb-1">Estimated Pay This Week</p>
-              <p className="text-2xl sm:text-4xl font-bold">${weeklyPay.toLocaleString()}</p>
-              {hasCompPlan === false ? (
-                <p className="text-brand-100 text-xs mt-1 sm:mt-2">Ask a manager to assign your comp plan.</p>
-              ) : (
-                <p className="text-brand-100 text-xs mt-1 sm:mt-2">Based on funded/closed work this week.</p>
-              )}
-            </div>
-            <div className="w-12 h-12 sm:w-16 sm:h-16 bg-white/20 rounded-full flex items-center justify-center flex-shrink-0 ml-3">
-              <svg className="w-6 h-6 sm:w-8 sm:h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            </div>
-          </div>
-          
-          {/* Comp Plan Action Buttons */}
-          <div className="flex gap-2 mt-4 pt-4 border-t border-white/20">
-            <button 
-              onClick={() => setShowCompPlanModal(true)}
-              className="flex-auto flex items-center justify-center gap-1.5 whitespace-nowrap py-2 px-2 sm:gap-2 sm:px-3 min-h-[44px] bg-white/20 hover:bg-white/30 rounded-lg transition-colors text-sm font-medium"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-              My Comp Plan
-            </button>
-            
-            <button 
-              onClick={() => setShowCalculator(true)}
-              className="flex-auto flex items-center justify-center gap-1.5 whitespace-nowrap py-2 px-2 sm:gap-2 sm:px-3 min-h-[44px] bg-white/20 hover:bg-white/30 rounded-lg transition-colors text-sm font-medium"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-              </svg>
-              What could I make?
-            </button>
-          </div>
-        </div>
-
+            <div className="mb-6 sm:mb-8"><CommissionWidget role={profile.role} wide /></div>
           </>
         )}
         {/* My Goals widget */}
@@ -1093,9 +961,9 @@ export default function DashboardClient({
           />
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+        <div className={cn('grid grid-cols-1 gap-4 sm:gap-6', hasSide && 'lg:grid-cols-3')}>
           {/* Progress Section */}
-          <div className="lg:col-span-2 space-y-4 sm:space-y-6">
+          <div className={cn('space-y-4 sm:space-y-6', hasSide && 'lg:col-span-2')}>
         {show('progress') && (
           <>
             {/* Weekly Progress */}
@@ -1184,209 +1052,17 @@ export default function DashboardClient({
         )}
           </div>
 
-          {/* Sidebar */}
-          <div className="space-y-4 sm:space-y-6">
-            {/* Pending Status Updates */}
-            {embedded ? null : prompts.reminder}
+          {hasSide ? (
+            <div className="space-y-4 sm:space-y-6">
+              {/* Pending Status Updates */}
+              {prompts.reminder}
 
-            {/* Commission Widget - for sales reps and setters */}
-            {!embedded && showsCommissionWidget(profile?.role) && <CommissionWidget />}
-          </div>
+              {/* A company that hides the pay section keeps My pay here, for the people who always had it: once per screen. */}
+              {payBeside && <CommissionWidget role={profile.role} />}
+            </div>
+          ) : null}
         </div>
       </div>
-
-      {/* Comp Plan Modal */}
-      {showCompPlanModal && (
-        <div 
-          className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-50 sm:p-4"
-          onClick={() => setShowCompPlanModal(false)}
-        >
-          <div 
-            className="bg-white rounded-t-2xl sm:rounded-2xl shadow-xl w-full sm:max-w-lg max-h-[85vh] sm:max-h-[90vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="p-4 sm:p-6 border-b sticky top-0 bg-white rounded-t-2xl z-10">
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg sm:text-xl font-bold text-gray-900">My Compensation Plan</h2>
-                <button 
-                  type="button"
-                  onClick={() => setShowCompPlanModal(false)}
-                  className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-                >
-                  <svg className="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-            
-            <div className="p-4 sm:p-6">
-              {!hasCompPlan || !compPlanDetails ? (
-                <div className="text-center py-8">
-                  <div className="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <svg className="w-8 h-8 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                    </svg>
-                  </div>
-                  <h3 className="text-lg font-medium text-gray-900 mb-2">No Comp Plan Assigned</h3>
-                  <p className="text-gray-700">Contact your manager to get a compensation plan assigned to your account.</p>
-                </div>
-              ) : (
-                <div className="space-y-4 sm:space-y-6">
-                  {/* Plan Name & Type */}
-                  <div className="bg-brand-700 rounded-xl p-3 sm:p-4 text-white">
-                    <p className="text-brand-100 text-xs sm:text-sm">Your Plan</p>
-                    <h3 className="text-xl sm:text-2xl font-bold">{compPlanDetails.name}</h3>
-                    <p className="text-brand-100 text-xs sm:text-sm mt-1 capitalize">{compPlanDetails.plan_type.replace('_', ' ')} Plan</p>
-                  </div>
-                  
-                  {/* Base Rate - varies by plan type */}
-                  <div className="bg-gray-50 rounded-xl p-3 sm:p-4">
-                    <h4 className="font-semibold text-gray-900 mb-2 text-sm sm:text-base">
-                      {compPlanDetails.plan_type === 'hourly' ? 'Hourly Rate' : 
-                       compPlanDetails.plan_type === 'unit_based' ? 'Per Unit Rate' :
-                       compPlanDetails.plan_type === 'hybrid' ? 'Compensation Components' :
-                       'Base Commission Rate'}
-                    </h4>
-                    {compPlanDetails.plan_type === 'hourly' ? (
-                      <p className="text-xl sm:text-2xl font-bold text-green-600">${compPlanDetails.hourly_rate?.toLocaleString() || 0}/hour</p>
-                    ) : compPlanDetails.plan_type === 'flat_rate' ? (
-                      <p className="text-xl sm:text-2xl font-bold text-green-600">${(compPlanDetails.flat_rate || compPlanDetails.flat_amount)?.toLocaleString() || 0} per job</p>
-                    ) : compPlanDetails.plan_type === 'unit_based' ? (
-                      <div>
-                        <p className="text-xl sm:text-2xl font-bold text-green-600">
-                          ${compPlanDetails.unit_rate?.toLocaleString() || 0} per {compPlanDetails.unit_type || 'unit'}
-                        </p>
-                        {getCompPlanUnitHint(compPlanDetails.unit_type) && (
-                          <p className="text-xs sm:text-sm text-gray-700 mt-1">
-                            {getCompPlanUnitHint(compPlanDetails.unit_type)}
-                          </p>
-                        )}
-                      </div>
-                    ) : compPlanDetails.plan_type === 'hybrid' && compPlanDetails.hybrid_components ? (
-                      <div className="space-y-2">
-                        {compPlanDetails.hybrid_components.map((comp, idx) => (
-                          <div key={idx} className="flex items-center justify-between p-2 bg-white rounded-lg border text-sm">
-                            <span className="text-gray-700 capitalize">
-                              {comp.type === 'hourly' ? 'Hourly Rate' :
-                               comp.type === 'percentage' ? 'Commission' :
-                               comp.type === 'flat_per_job' ? 'Per Job' :
-                               `Per ${formatCompPlanUnitShortLabel(comp.unit_type)}`}
-                              {comp.description && <span className="text-gray-700 text-xs ml-1">({comp.description})</span>}
-                            </span>
-                            <span className="font-semibold text-green-600">
-                              {comp.type === 'hourly' ? `$${comp.rate}/hr` :
-                               comp.type === 'percentage' ? `${comp.rate}%` :
-                               comp.type === 'flat_per_job' ? `$${comp.rate}/job` :
-                               `$${comp.rate}/${comp.unit_type || 'unit'}`}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-xl sm:text-2xl font-bold text-green-600">{compPlanDetails.base_percentage || 0}% of sale</p>
-                    )}
-                  </div>
-                  
-                  {/* Plan Type Notices */}
-                  {compPlanDetails.plan_type === 'hourly' && (
-                    <div className="bg-blue-50 rounded-xl p-4 border border-blue-100">
-                      <h4 className="font-semibold text-blue-900 mb-2">Hourly Compensation</h4>
-                      <p className="text-sm text-blue-800">
-                        Your compensation is based on hours worked. Track your hours through the time tracking system.
-                      </p>
-                    </div>
-                  )}
-                  
-                  {compPlanDetails.plan_type === 'hybrid' && (
-                    <div className="bg-purple-50 rounded-xl p-4 border border-purple-100">
-                      <h4 className="font-semibold text-purple-900 mb-2">Hybrid Compensation</h4>
-                      <p className="text-sm text-purple-800">
-                        Your pay combines multiple components. Each component is calculated separately and added together.
-                      </p>
-                    </div>
-                  )}
-                  
-                  {compPlanDetails.plan_type === 'unit_based' && (
-                    <div className="bg-teal-50 rounded-xl p-4 border border-teal-100">
-                      <h4 className="font-semibold text-teal-900 mb-2">Per-Unit Compensation</h4>
-                      <p className="text-sm text-teal-800">
-                        Your pay is based on the quantity of work completed. Track your units through job completion records.
-                      </p>
-                    </div>
-                  )}
-                  
-                  {/* Bonus tiers (sits / close rate) */}
-                  {compPlanDetails.volume_bonuses && compPlanDetails.volume_bonuses.length > 0 && (
-                    <div className="bg-gray-50 rounded-xl p-3 sm:p-4">
-                      <h4 className="font-semibold text-gray-900 mb-2 sm:mb-3 text-sm sm:text-base">Bonus Tiers</h4>
-                      <p className="text-xs sm:text-sm text-gray-600 mb-2 sm:mb-3">
-                        Tiers use sits or close rate (see team stats for your current period).
-                      </p>
-                      <div className="space-y-2">
-                        {compPlanDetails.volume_bonuses.map((tier: VolumeTier, idx: number) => {
-                          const nextTier = compPlanDetails.volume_bonuses[idx + 1]
-                          return (
-                            <div key={idx} className="flex items-center justify-between p-2 sm:p-3 bg-white rounded-lg border">
-                              <span className="text-gray-700 text-sm">
-                                {formatVolumeBonusTierRange(tier, {
-                                  nextMinVolume: nextTier?.min_volume ?? null,
-                                })}
-                              </span>
-                              <span className="font-semibold text-green-600 text-sm">
-                                {tier.bonus_type === 'percentage' ? `+${tier.bonus_value}%` : `+$${tier.bonus_value}`}
-                              </span>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )}
-                  
-                  
-                  {/* Custom Readme */}
-                  {compPlanDetails.readme && (
-                    <div className="bg-blue-50 rounded-xl p-3 sm:p-4 border border-blue-100">
-                      <h4 className="font-semibold text-blue-900 mb-2 text-sm sm:text-base">Additional Details</h4>
-                      <div className="text-xs sm:text-sm text-blue-800 whitespace-pre-wrap">{compPlanDetails.readme}</div>
-                    </div>
-                  )}
-                  
-                  {/* Tips */}
-                  <div className="bg-amber-50 rounded-xl p-3 sm:p-4 border border-amber-100">
-                    <h4 className="font-semibold text-amber-900 mb-2 text-sm sm:text-base">Tips</h4>
-                    <ul className="text-xs sm:text-sm text-amber-800 space-y-1 list-disc list-inside">
-                      {compPlanDetails.plan_type === 'hourly' ? (
-                        <>
-                          <li>Log your hours accurately and on time</li>
-                          <li>Overtime may be available - check with your manager</li>
-                        </>
-                      ) : compPlanDetails.plan_type === 'unit_based' ? (
-                        <>
-                          <li>Track your completed units accurately for each job</li>
-                          <li>More units completed = higher earnings</li>
-                        </>
-                      ) : compPlanDetails.plan_type === 'hybrid' ? (
-                        <>
-                          <li>Your pay combines multiple compensation types</li>
-                          <li>Track both hours and production for accurate pay</li>
-                        </>
-                      ) : (
-                        <>
-                          <li>Commission uses net sale after dealer fees (financed jobs)</li>
-                          <li>Focus on quality to maximize close rate</li>
-                        </>
-                      )}
-                    </ul>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      <PayCalculator open={showCalculator} onClose={() => setShowCalculator(false)} />
     </>
   )
 }

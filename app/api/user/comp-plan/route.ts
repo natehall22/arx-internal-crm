@@ -4,6 +4,7 @@ import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavail
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
+import { loadActiveCompPlanForUser } from '@/lib/payroll-export'
 import { loadPayCalculator } from '@/lib/pay-calculator-db'
 
 export const dynamic = 'force-dynamic'
@@ -95,44 +96,12 @@ export async function GET(request: NextRequest) {
 
     const todayStr = await orgTodayYmd(supabase, profile.org_id)
 
-    // Get the user's active comp plan assignment using service role (bypasses RLS)
-    const { data: userCompPlan, error } = await supabase
-      .from('user_comp_plans')
-      .select('*, comp_plans(*)')
-      .eq('user_id', user.id)
-      .eq('org_id', profile.org_id)
-      .lte('effective_from', todayStr)
-      .or(`effective_to.is.null,effective_to.gte.${todayStr}`)
-      .order('effective_from', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-
-    if (error) {
-      console.error('Error fetching comp plan:', error)
-      return NextResponse.json({ error: 'Failed to fetch comp plan' }, { status: 500 })
-    }
-
-    let plan = userCompPlan?.comp_plans as any
-    let assignment = userCompPlan
-
-    if (!plan) {
-      const { data: defaultPlan } = await supabase
-        .from('comp_plans')
-        .select('*')
-        .eq('org_id', profile.org_id)
-        .eq('is_default', true)
-        .eq('is_active', true)
-        .limit(1)
-        .maybeSingle()
-
-      if (!defaultPlan) {
-        return NextResponse.json({ hasCompPlan: false, compPlan: null, role: profile.role ?? null })
-      }
-
-      plan = defaultPlan
-      assignment = null
-    } else if (plan.is_active === false) {
-      return NextResponse.json({ hasCompPlan: false, compPlan: null, reason: 'inactive', role: profile.role ?? null })
+    // The same answer payroll gets for a job sold today: the person's assignment, else their role's default plan, with the plan
+    // version in force. (An inactive plan still pays whoever is on it, so it still shows.)
+    const assignment = await loadActiveCompPlanForUser(supabase, user.id, profile.org_id, todayStr)
+    const plan = assignment?.comp_plans as any
+    if (!assignment || !plan) {
+      return NextResponse.json({ hasCompPlan: false, compPlan: null, role: profile.role ?? null })
     }
 
     return NextResponse.json({
@@ -163,9 +132,9 @@ export async function GET(request: NextRequest) {
         readme: plan.readme,
       },
       assignment: {
-        effective_from: assignment?.effective_from ?? todayStr,
-        effective_to: assignment?.effective_to ?? null,
-        override_percentage: assignment?.override_percentage ?? null,
+        effective_from: assignment.effective_from,
+        effective_to: assignment.effective_to,
+        override_percentage: assignment.override_percentage ?? null,
       }
     })
 

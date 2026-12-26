@@ -149,7 +149,8 @@ export default function RoleDashboard({ firstName: _firstName, role, cards, layo
           )}
         </>
       )}
-      {frame && !focus ? <RoleFrameBottom frame={frame} /> : null}
+      {/* My pay shows once: in the pay section when this dashboard has it, else down here. */}
+      {frame && !focus && !cards.some((c) => c.kind === 'classic' && c.section === 'pay') ? <RoleFrameBottom frame={frame} /> : null}
       {focus ? null : <DashboardShortcuts items={shortcuts} className="mt-4 sm:mt-6" />}
     </div>
   )

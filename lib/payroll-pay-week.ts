@@ -15,7 +15,7 @@ import { loadOpenDisputes } from '@/lib/payroll-disputes'
 import { loadHourlyRoster, loadPlanForWeek, loadWeekPeople, PLAN_READ_CONCURRENCY, type HourlyRosterRow, type PlanDayCache } from '@/lib/payroll-hours'
 import { mapLimit } from '@/lib/map-limit'
 import { planPayrollPeriod, type PlannedPayoutRow, type WaitingJob } from '@/lib/payroll-period-materialization'
-import { advanceOutstanding, describeAdvanceRule, loadAdvances, planAdvanceRecoveries, type AdvanceRow, type RecoveryItem } from '@/lib/payroll-advances'
+import { advanceOutstanding, describeAdvanceRule, loadAdvances, planAdvanceRecoveries, type AdvanceRow, type RecoveryItem, type RecoveryPlan } from '@/lib/payroll-advances'
 import { buildMultiStateWarnings, loadPayrollStates } from '@/lib/payroll-state-warnings'
 import { adjustmentPayTypeLabel, streetOf, SYSTEM_ADJUSTMENTS } from '@/lib/payroll-pay-sheet'
 import { personRawTotal, payableTotal, type PayLineKind } from '@/lib/payroll-week-total'
@@ -340,11 +340,22 @@ export async function resolvePayWeekPeriod(admin: SupabaseClient, orgId: string,
   return placePeriod(admin, orgId, row, s)
 }
 
-/** The current pay week if it already exists — never creates one (a rep opening My pay is a read). */
+/** The current pay week if it already exists — never creates one. */
 export async function findCurrentPayWeekPeriod(admin: SupabaseClient, orgId: string, now: Date): Promise<PayWeekPeriod | null> {
   const s = await loadPayWeekSchedule(admin, orgId)
   const row = await findWeekNear(admin, orgId, lastCutoffAtOrBefore(now, s), s)
   return row ? placePeriod(admin, orgId, row, s) : null
+}
+
+/** The id a week has here while the office has not opened it: matches no stored row. */
+export const UNSAVED_WEEK_ID = '00000000-0000-0000-0000-000000000000'
+
+/** The week closing at `target`: the stored one, else the same week worked out from the schedule. Reads only; never creates one. */
+export async function payWeekAt(admin: SupabaseClient, orgId: string, target: Date, s: PayWeekSchedule): Promise<PayWeekPeriod> {
+  const row = await findWeekNear(admin, orgId, target, s)
+  if (row) return placePeriod(admin, orgId, row, s)
+  const cutoffAt = target.toISOString()
+  return toPeriod({ id: UNSAVED_WEEK_ID, period_label: null, cutoff_at: cutoffAt, scheduled_pay_date: payDateFor(target, s), status: 'open' }, s, await loadPrevCutoff(admin, orgId, null, cutoffAt))
 }
 
 async function loadNames(admin: SupabaseClient, orgId: string, ids: string[]) {
@@ -445,6 +456,35 @@ export async function loadWeekMinimums(
     else if (out.state === 'not_met') notMet.add(p.id)
   }
   return { minimums, asks, notMet }
+}
+
+/**
+ * What an open week takes back on each advance, planned from each person's check before recoveries (`pay`) and the weekly minimum that
+ * protects it, with the adjustment lines it adds. The Pay screen (so Approve too) and My pay both call this one function.
+ */
+export async function planWeekAdvances(
+  admin: SupabaseClient,
+  orgId: string,
+  period: PayWeekPeriod,
+  advances: AdvanceRow[],
+  pay: Map<string, number>,
+  /** People the office said did not meet the minimum: no minimum is paid, so none is protected. */
+  minimumNotMet: Set<string>,
+  plansSeen: Map<string, Record<string, unknown> | null> = new Map(),
+  planCache?: PlanDayCache
+): Promise<RecoveryPlan & { adjustments: PayrollAdjustment[] }> {
+  const floors = new Map<string, number>()
+  const ids = Array.from(new Set(advances.map((a) => a.userId)))
+  const plans = await mapLimit(ids, PLAN_READ_CONCURRENCY, async (id) => {
+    const seen = plansSeen.get(id)
+    return seen !== undefined ? seen : ((await loadPlanForWeek(admin, id, orgId, period.cutoffAt, { leftOrSaved: true, clock: period.clock, cache: planCache }))?.comp_plans as Record<string, unknown> | null) ?? null
+  })
+  ids.forEach((id, i) => {
+    const rule = parseWeeklyMinimum(plans[i]?.weekly_minimum)
+    if (rule && !minimumNotMet.has(id)) floors.set(id, weekMinimumFor(rule, periodLength(period)))
+  })
+  const plan = planAdvanceRecoveries({ weekEnding: period.weekEnding, advances, pay, floors })
+  return { ...plan, adjustments: plan.items.map((r) => ({ id: `advance:${r.advanceId}`, userId: r.userId, jobId: null, amount: -r.amount, reason: r.reason, kind: 'advance_recovery', periodId: period.id })) }
 }
 
 export async function loadUnits(admin: SupabaseClient, orgId: string, period: PayWeekPeriod, userIds: string[]): Promise<Map<string, number>> {
@@ -651,27 +691,10 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
   let recoveries: RecoveryItem[] = []
   let limitedAdvances = new Set<string>()
   if (draft && advances.length > 0) {
-    const pay = new Map(people.map((p) => [p.userId, p.raw]))
-    const floors = new Map<string, number>()
-    const advanceIds = Array.from(new Set(advances.map((a) => a.userId)))
-    const advancePlans = await mapLimit(advanceIds, PLAN_READ_CONCURRENCY, async (id) => {
-      const seen = plansSeen.get(id)
-      return seen !== undefined ? seen : ((await loadPlanForWeek(admin, id, orgId, period.cutoffAt, { leftOrSaved: true, clock: period.clock, cache: planCache }))?.comp_plans as Record<string, unknown> | null) ?? null
-    })
-    for (let i = 0; i < advanceIds.length; i++) {
-      const id = advanceIds[i]
-      const plan = advancePlans[i]
-      const rule = parseWeeklyMinimum(plan?.weekly_minimum)
-      // The minimum only protects the check when it is actually paid this week (the office said "not met" = no minimum, no floor).
-      if (rule && !minimumNotMet.has(id)) floors.set(id, weekMinimumFor(rule, periodLength(period)))
-    }
-    const plan = planAdvanceRecoveries({ weekEnding: period.weekEnding, advances, pay, floors })
+    const plan = await planWeekAdvances(admin, orgId, period, advances, new Map(people.map((p) => [p.userId, p.raw])), minimumNotMet, plansSeen, planCache)
     recoveries = plan.items
     limitedAdvances = new Set(plan.limited.map((l) => l.advanceId))
-    if (recoveries.length) {
-      const virtual: PayrollAdjustment[] = recoveries.map((r) => ({ id: `advance:${r.advanceId}`, userId: r.userId, jobId: null, amount: -r.amount, reason: r.reason, kind: 'advance_recovery', periodId: period.id }))
-      ;({ people, jobs: jobViews } = composeWeek({ ...composeInputs, adjustments: [...adjustments, ...virtual] }))
-    }
+    if (recoveries.length) ({ people, jobs: jobViews } = composeWeek({ ...composeInputs, adjustments: [...adjustments, ...plan.adjustments] }))
     for (const l of plan.limited) {
       const nm = names.get(l.userId)?.name ?? 'Someone'
       warnings.push({ code: 'advance_limited', text: `${nm}'s advance: ${fmtMoney(l.taken)} of ${fmtMoney(l.wanted)} comes out this week${l.because === 'minimum' ? ' so the check stays at their weekly minimum (you can allow it to go lower on the advance)' : ' because the check is not big enough'}. The rest stays owed.` })

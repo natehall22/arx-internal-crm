@@ -123,6 +123,8 @@ export function createFakeDb(
     let selectCols = '*'
     let head = false
     let count = false
+    /** `.eq('children.col', v)` on a child list limits the list (PostgREST without `!inner`), never the parent rows. */
+    const childFilters: Array<{ name: string; col: string; v: unknown }> = []
 
     const embed = (r: Row): Row => {
       const out = { ...r }
@@ -130,7 +132,7 @@ export function createFakeDb(
         const name = m[1]
         const rl = rel[table]?.[name]
         // many: a child list (child[fk] = this row's id), e.g. job_invoices → job_invoice_items(*).
-        if (rl) out[name] = rl.many ? (tables[rl.table] ?? []).filter((x) => x[rl.fk] === r.id) : (tables[rl.table] ?? []).find((x) => x.id === r[rl.fk]) ?? null
+        if (rl) out[name] = rl.many ? (tables[rl.table] ?? []).filter((x) => x[rl.fk] === r.id && childFilters.every((f) => f.name !== name || x[f.col] === f.v)) : (tables[rl.table] ?? []).find((x) => x.id === r[rl.fk]) ?? null
       }
       // JSON path with an alias: `features:settings->features` (`->>` = text). Rows keep every column besides.
       // Only when the row has the source column (tests that seed the alias key itself keep it).
@@ -223,8 +225,8 @@ export function createFakeDb(
       delete() { op = 'delete'; return api },
       // `rel.col` filters an embedded parent (e.g. `.eq('production_jobs.org_id', org)` with `production_jobs!inner(...)`).
       // A jsonb column compared with JSON text (`.eq('payments', '[...]')`) compares as JSON, like PostgREST.
-      eq(c: string, v: unknown) { filters.push((r) => { const cell = c.includes('.') ? embeddedValue(r, c) : r[c]; return cell !== null && typeof cell === 'object' && typeof v === 'string' ? jsonEq(cell, v) : cell === v }); return api },
-      neq(c: string, v: unknown) { filters.push((r) => r[c] !== v); return api },
+      eq(c: string, v: unknown) { const [child, childCol] = c.split('.'); if (childCol && rel[table]?.[child]?.many) { childFilters.push({ name: child, col: childCol, v }); return api } filters.push((r) => { const cell = c.includes('.') ? embeddedValue(r, c) : r[c]; return cell !== null && typeof cell === 'object' && typeof v === 'string' ? jsonEq(cell, v) : cell === v }); return api },
+      neq(c: string, v: unknown) { const [child, childCol] = c.split('.'); if (childCol && rel[table]?.[child]?.many) { childFilters.push({ name: child, col: childCol, v }); return api } filters.push((r) => r[c] !== v); return api },
       in(c: string, v: unknown[]) { const [col, key] = c.split('->>'); filters.push((r) => v.includes(key ? (r[col] as Row | null)?.[key] : r[c])); return api },
       is(c: string, v: unknown) { filters.push((r) => (v === null ? jsonAt(r, c) == null : jsonAt(r, c) === v)); return api },
       not(c: string, o: string, v: unknown) { filters.push((r) => (o === 'is' ? !(v === null ? jsonAt(r, c) == null : jsonAt(r, c) === v) : o === 'in' ? !String(v).replace(/[()]/g, '').split(',').includes(String(r[c])) : true)); return api },
