@@ -67,20 +67,15 @@
 /* Desktop: after the draw-in, one quiet sign per drawing, about every 6 seconds. */
 .liveIn, .liveRing, .liveTrace { opacity: 0; }
 .liveTrace { stroke-dasharray: .16 2; }
-@keyframes stepOn { 0%, 30% { transform: none; opacity: 1; } 50%, 86% { transform: translateY(65px); opacity: 1; } 93% { transform: translateY(65px); opacity: 0; } 100% { transform: none; opacity: 0; } }
-@keyframes glow { 0%, 25%, 80%, 100% { opacity: 0; } 45%, 60% { opacity: .9; } }
+@keyframes glow { 0% { opacity: 0; transform: scale(.94); } 20% { opacity: .95; transform: none; } 50% { opacity: .35; transform: scale(1.07); } 75% { opacity: .95; transform: none; } 100% { opacity: 0; transform: scale(.94); } }
 @keyframes comeIn { 0%, 30% { opacity: 0; } 42%, 88% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes trace { 0%, 25% { stroke-dashoffset: .16; opacity: 1; } 70% { stroke-dashoffset: -1; opacity: 1; } 71%, 100% { stroke-dashoffset: -1; opacity: 0; } }
-.page:has(:global(#t-lawn):checked) .stack > [data-card='lawn'] .liveDot,
-.page:has(:global(#t-cleaning):checked) .stack > [data-card='cleaning'] .liveDot,
-.page:has(:global(#t-service):checked) .stack > [data-card='service'] .liveDot,
-.page:has(:global(#t-builder):checked) .stack > [data-card='builder'] .liveDot,
-.page:has(:global(#t-roofing):checked) .stack > [data-card='roofing'] .liveDot { animation: stepOn 6s ease-in-out 2s infinite; }
+@media (min-width: 960px) {
 .page:has(:global(#t-lawn):checked) .stack > [data-card='lawn'] .liveRing,
 .page:has(:global(#t-cleaning):checked) .stack > [data-card='cleaning'] .liveRing,
 .page:has(:global(#t-service):checked) .stack > [data-card='service'] .liveRing,
 .page:has(:global(#t-builder):checked) .stack > [data-card='builder'] .liveRing,
-.page:has(:global(#t-roofing):checked) .stack > [data-card='roofing'] .liveRing { animation: glow 6s ease-in-out 1s infinite; }
+.page:has(:global(#t-roofing):checked) .stack > [data-card='roofing'] .liveRing { animation: glow 6s ease-in-out 1.2s infinite; transform-box: fill-box; transform-origin: center; }
 .page:has(:global(#t-lawn):checked) .stack > [data-card='lawn'] .liveIn,
 .page:has(:global(#t-cleaning):checked) .stack > [data-card='cleaning'] .liveIn,
 .page:has(:global(#t-service):checked) .stack > [data-card='service'] .liveIn,
@@ -91,8 +86,9 @@
 .page:has(:global(#t-service):checked) .stack > [data-card='service'] .liveTrace,
 .page:has(:global(#t-builder):checked) .stack > [data-card='builder'] .liveTrace,
 .page:has(:global(#t-roofing):checked) .stack > [data-card='roofing'] .liveTrace { animation: trace 6s linear 1.5s infinite; }
+}
 .page:has(:global(#pause-top):checked) .stack .drawTall * { animation-play-state: paused !important; }
-.drawTall { display: none; }
+.drawTall, .drawMid { display: none; }
 /* The product, built into the page: a dark panel divided by hairlines. */
 .stage { position: relative; order: 2; flex: 1 1 auto; min-height: 0; display: flex; margin-top: 6px; margin-bottom: 6px; background: #141413; border-top: 1px solid #34332f; border-bottom: 1px solid #34332f; }
 .stage > .stack { flex: 1; min-width: 0; }
@@ -296,8 +292,10 @@
 .phoneBar .button { width: 100%; }
 
 /* A tall phone has room for a bigger drawing. */
-@media (max-width: 959px) and (min-height: 760px) {
-  .draw { height: 150px; }
+@media (max-width: 959px) and (min-height: 800px) {
+  .draw { display: none; }
+  .art { min-height: 0; }
+  .drawMid { display: block; position: absolute; top: 4px; bottom: 4px; left: 10px; width: calc(100% - 20px); height: calc(100% - 8px); max-height: 250px; margin: auto 0; font-size: 13.6px; fill: #f2f0eb; }
 }
 @media (min-width: 640px) {
   .columns { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
@@ -382,7 +380,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .wallCol { animation: none; }
-  .page .draw *, .page .drawTall * { animation: none !important; }
+  .page .draw *, .page .drawTall *, .page .drawMid * { animation: none !important; }
   .page .sample label { display: none; }
   .pause { display: none; }
   .button, .header, .piece, .page [data-rise], .stack > [data-card] { transition: none; }

@@ -1,7 +1,8 @@
 /**
  * One drawing per trade, each of something the product shows: route order (Visits board), visits by month (package editor),
  * the Day view's column per tech with Not assigned and the Emergency badge, the Developments lot grid, roof measure.
- * Two layouts of the same facts: a low one for a phone and a tall one that fills the desktop panel.
+ * Two layouts of the same facts: a low one for a short phone, and a tall one (320 wide; its height H is 260 on a desktop,
+ * 212 on a tall phone, so the words come out about 20px and 16px).
  * s.pop / s.stroke / s.drop play once when the trade is picked; on desktop one s.live* part then repeats every 6 seconds
  * (front.module.css). All of it is still under reduced motion.
  */
@@ -20,7 +21,7 @@ const WARM = '#4a3f24'
 const RED = '#b3261e'
 
 const at = (seconds: number) => ({ '--d': `${seconds}s` }) as CSSProperties
-type Art = () => JSX.Element
+type Art = (p: { H: number }) => JSX.Element
 
 const STOPS = [['8:00', 'Larkspur'], ['9:15', 'Fern'], ['10:30', 'Cole'], ['1:00', 'Birch']]
 const stopFill = (i: number) => (i === 0 ? INK : i === 1 ? GOLD : OFF)
@@ -41,24 +42,26 @@ function RouteLow() {
   )
 }
 
-function RouteTall() {
+function RouteTall({ H }: { H: number }) {
+  const step = H / 4
+  const top = step / 2
   return (
     <>
-      <path className={s.stroke} pathLength={1} d="M50 32V227" stroke={INK} strokeWidth={3} fill="none" />
+      <path className={s.stroke} pathLength={1} d={`M50 ${top}V${top + 3 * step}`} stroke={INK} strokeWidth={3} fill="none" />
       {STOPS.map(([time, name], i) => {
-        const y = 32 + i * 65
+        const y = top + i * step
         return (
           <g key={name} className={s.pop} style={at(i * 0.18)}>
-            <circle cx={50} cy={y} r={21} fill={stopFill(i)} stroke={INK} strokeWidth={2} />
-            <text x={50} y={y + 5} textAnchor="middle" fontSize={14} fontWeight={700} fill={i < 2 ? DARK : INK}>{i + 1}</text>
-            <text x={92} y={y - 3} fontSize={16} fontWeight={700}>{name}</text>
-            <text x={92} y={y + 15} fill="#c9c6c0">{time}</text>
-            <path d={`M92 ${y + 30}H316`} stroke="#34332f" />
+            <circle cx={50} cy={y} r={step * 0.32} fill={stopFill(i)} stroke={INK} strokeWidth={2} />
+            <text x={50} y={y + 5} textAnchor="middle" fontWeight={700} fill={i < 2 ? DARK : INK}>{i + 1}</text>
+            <text x={92} y={y - 3} fontSize="1.4em" fontWeight={700}>{name}</text>
+            <text x={92} y={y + 16} fill="#c9c6c0">{time}</text>
+            <path d={`M92 ${y + step * 0.46}H316`} stroke="#34332f" />
           </g>
         )
       })}
-      {/* the crew moves on to the next stop */}
-      <circle className={s.liveDot} cx={50} cy={97} r={27} fill="none" stroke={GOLD} strokeWidth={3.5} />
+      {/* where the crew is now: stop 2, pulsing in place */}
+      <circle className={s.liveRing} cx={50} cy={top + step} r={step * 0.42} fill="none" stroke={GOLD} strokeWidth={3.5} />
     </>
   )
 }
@@ -84,14 +87,17 @@ function Months({ cols, w, h, stepX, stepY }: { cols: number; w: number; h: numb
     </>
   )
 }
-const MonthsLow: Art = () => <Months cols={6} w={45} h={50} stepX={50.6} stepY={58} />
+const MonthsLow = () => <Months cols={6} w={45} h={50} stepX={50.6} stepY={58} />
 /** Tall: three across. The next visit (June) is softly picked out. */
-const MonthsTall: Art = () => (
-  <>
-    <Months cols={3} w={100} h={57} stepX={108} stepY={67} />
-    <rect className={s.liveRing} x={217} y={68} width={100} height={57} rx={7} fill="none" stroke={INK} strokeWidth={4} />
-  </>
-)
+const MonthsTall: Art = ({ H }) => {
+  const h = H / 4 - 8
+  return (
+    <>
+      <Months cols={3} w={100} h={h} stepX={108} stepY={H / 4 + 1} />
+      <rect className={s.liveRing} x={217} y={H / 4 + 2} width={100} height={h} rx={7} fill="none" stroke={INK} strokeWidth={4} />
+    </>
+  )
+}
 
 function Block({ x, y, w, h, top, bottom, more, red }: { x: number; y: number; w: number; h: number; top: string; bottom: string; more?: string; red?: boolean }) {
   const fill = red ? '#fff' : INK
@@ -131,24 +137,27 @@ function DayLow() {
   )
 }
 
-function DayTall() {
+function DayTall({ H }: { H: number }) {
+  const h = H > 240 ? 60 : 56
+  const second = 28 + h + 6
+  const free = second + h + (H > 240 ? 26 : 6)
   return (
     <>
       <Techs step={110} w={100} hours />
-      <Block x={0} y={28} w={100} h={60} top="8–10" bottom="Dunn" more="Tune-up" />
-      <Block x={0} y={94} w={100} h={60} top="3–5" bottom="Hunt" more="Drain" />
-      <Block x={220} y={28} w={100} h={60} top="1–3" bottom="Vega" more="AC repair" />
-      <Block x={110} y={28} w={100} h={108} top="Emergency" bottom="10–12 Lopez" more="No heat" red />
+      <Block x={0} y={28} w={100} h={h} top="8–10" bottom="Dunn" more="Tune-up" />
+      <Block x={0} y={second} w={100} h={h} top="3–5" bottom="Hunt" more="Drain" />
+      <Block x={220} y={28} w={100} h={h} top="1–3" bottom="Vega" more="AC repair" />
+      <Block x={110} y={28} w={100} h={2 * h + 6} top="Emergency" bottom="10–12 Lopez" more="No heat" red />
       {/* the tech taps "On my way" */}
       <g className={s.liveIn}>
-        <rect x={117} y={102} width={86} height={24} rx={12} fill="#fff" />
-        <text x={160} y={118} textAnchor="middle" fontWeight={700} fill={DARK}>On my way</text>
+        <rect x={115} y={second + h - 32} width={90} height={24} rx={12} fill="#fff" />
+        <text x={160} y={second + h - 15} textAnchor="middle" fontWeight={700} fill={DARK}>On my way</text>
       </g>
       <g className={s.pop} style={at(0.3)}>
-        <rect x={1} y={180} width={318} height={76} rx={9} fill="none" stroke={LINE} strokeDasharray="5 4" />
-        <text x={12} y={200} fill="#c9c6c0">Not assigned</text>
-        <rect x={10} y={209} width={300} height={39} rx={7} fill={PALE} />
-        <text x={20} y={233}><tspan fontWeight={700}>Navarro</tspan> · water heater</text>
+        <rect x={1} y={free} width={318} height={H - free - 2} rx={9} fill="none" stroke={LINE} strokeDasharray="5 4" />
+        <text x={12} y={free + 19} fill="#c9c6c0">Not assigned</text>
+        <rect x={10} y={free + 27} width={300} height={H - free - 35} rx={7} fill={PALE} />
+        <text x={20} y={(free + 27 + H - 8) / 2 + 5}><tspan fontWeight={700}>Navarro</tspan> · water heater</text>
       </g>
     </>
   )
@@ -172,32 +181,41 @@ function House({ x, y, stage, lit }: { x: number; y: number; stage: string; lit:
   )
 }
 
-function Lots({ tall }: { tall?: boolean }) {
+/** `H` set = the tall layout, with a house in each lot. */
+function Lots({ H }: { H?: number }) {
+  const tall = !!H
   const w = tall ? 77 : 86
-  const h = tall ? 124 : 52
+  const h = H ? H / 2 - 6 : 52
+  const gap = tall ? 9 : 5
+  const house = (x: number, y: number, stage: string, lit: boolean) => (
+    <g transform={`translate(${x} ${y + 28}) scale(${(h - 62) / 62})`}>
+      <House x={0} y={0} stage={stage} lit={lit} />
+    </g>
+  )
+  const scale = (h - 62) / 62
   return (
     <>
       {LOTS.map(([n, stage, fill], i) => {
         const x = (i % 4) * (w + 4)
-        const y = Math.floor(i / 4) * (h + (tall ? 10 : 5))
+        const y = Math.floor(i / 4) * (h + gap)
         const lit = n === 12
         const ink = lit ? DARK : INK
         return (
           <g key={n} className={s.pop} style={at(i * 0.07)}>
             <rect x={x + 1} y={y + 1} width={w - (tall ? 1 : 0)} height={h} rx={7} fill={fill} stroke={lit ? INK : '#55544f'} strokeWidth={lit ? 2.5 : 1} />
             <text x={x + 1 + w / 2} y={y + 22} textAnchor="middle" fontWeight={700} fill={ink}>Lot {n}</text>
-            {tall ? <House x={x + w / 2 - 19} y={y + 30} stage={stage} lit={lit} /> : null}
-            <text x={x + 1 + w / 2} y={y + (tall ? 106 : 42)} textAnchor="middle" fontSize={tall ? undefined : 13.5} fill={ink}>{stage}</text>
+            {tall ? house(x + w / 2 - 19 * scale, y, stage, lit) : null}
+            <text x={x + 1 + w / 2} y={tall ? y + h - 16 : y + 42} textAnchor="middle" fontSize={tall ? '0.92em' : 13.5} fill={ink}>{stage}</text>
           </g>
         )
       })}
       {tall ? (
         // Lot 10 starts
         <g className={s.liveIn}>
-          <rect x={w + 5} y={h + 11} width={w - 1} height={h} rx={7} fill={WARM} stroke={GOLD} strokeWidth={2} />
-          <text x={w + 5 + w / 2} y={h + 32} textAnchor="middle" fontWeight={700}>Lot 10</text>
-          <House x={w + 5 + w / 2 - 20} y={h + 40} stage="In progress" lit={false} />
-          <text x={w + 5 + w / 2} y={h + 116} textAnchor="middle">In progress</text>
+          <rect x={w + 5} y={h + gap + 1} width={w - 1} height={h} rx={7} fill={WARM} stroke={GOLD} strokeWidth={2} />
+          <text x={w + 5 + w / 2} y={h + gap + 22} textAnchor="middle" fontWeight={700}>Lot 10</text>
+          {house(w + 5 + w / 2 - 20 * scale, h + gap, 'In progress', false)}
+          <text x={w + 5 + w / 2} y={2 * h + gap - 16} textAnchor="middle">In progress</text>
         </g>
       ) : null}
     </>
@@ -214,41 +232,47 @@ function RoofLow() {
       <g className={s.pop} style={at(0.55)}>
         <path d="M84 52L176 26M132 82L176 82" stroke={LINE} fill="none" />
         <text x={180} y={31} fontWeight={700}>Ridge 13 ft</text>
+        <text x={180} y={59}>14.9 squares</text>
         <text x={180} y={87} fontWeight={700}>Hips 91 ft</text>
       </g>
     </>
   )
 }
 
-function RoofTall() {
-  const hips = 'M10 10L114 114L10 218M310 10L206 114L310 218'
+function RoofTall({ H }: { H: number }) {
+  const bottom = H - 42
+  const mid = (10 + bottom) / 2
+  // hips run at 45 degrees in plan, so the ridge starts as far in from the eave as half the depth
+  const a = 10 + (mid - 10)
+  const b = 320 - a
+  const hips = `M10 10L${a} ${mid}L10 ${bottom}M310 10L${b} ${mid}L310 ${bottom}`
   return (
     <>
-      <path className={s.stroke} pathLength={1} d="M10 10H310V218H10Z" fill={PALE} stroke={INK} strokeWidth={2} />
+      <path className={s.stroke} pathLength={1} d={`M10 10H310V${bottom}H10Z`} fill={PALE} stroke={INK} strokeWidth={2} />
       <path className={s.stroke} style={at(0.25)} pathLength={1} d={hips} fill="none" stroke={INK} strokeWidth={2} />
-      <path className={s.stroke} style={at(0.5)} pathLength={1} d="M114 114H206" stroke={GOLD} strokeWidth={7} />
+      <path className={s.stroke} style={at(0.5)} pathLength={1} d={`M${a} ${mid}H${b}`} stroke={GOLD} strokeWidth={7} />
       {/* the measured lines trace */}
-      {['M10 10L114 114H206L310 10', 'M10 218L114 114H206L310 218'].map((d) => (
+      {[`M10 10L${a} ${mid}H${b}L310 10`, `M10 ${bottom}L${a} ${mid}H${b}L310 ${bottom}`].map((d) => (
         <path key={d} className={s.liveTrace} pathLength={1} d={d} fill="none" stroke={GOLD} strokeWidth={5} strokeLinecap="round" />
       ))}
-      <g className={s.pop} style={at(0.55)} fontWeight={700} textAnchor="middle">
-        <text x={160} y={102}>Ridge 13 ft</text>
-        <text x={160} y={46}>Hips 91 ft</text>
-        <text x={160} y={196}>Pitch 8/12</text>
-        <text x={160} y={246} fontSize={14}>14.9 squares</text>
+      <g className={s.pop} style={at(0.55)} fontWeight={700}>
+        <text x={160} y={mid - 12} textAnchor="middle">Ridge 13 ft</text>
+        {/* beside the upper left hip */}
+        <text x={58} y={42}>Hips 91 ft</text>
+        <text x={160} y={bottom - 22} textAnchor="middle">Pitch 8/12</text>
+        <text x={160} y={H - 10} textAnchor="middle" fontSize="1.35em">14.9 squares</text>
       </g>
     </>
   )
 }
 
-const LotsLow: Art = () => <Lots />
-const LotsTall: Art = () => <Lots tall />
+const LotsLow = () => <Lots />
 
-const DRAWINGS: Record<TradeId, { say: string; low: [number, Art]; tall: Art }> = {
+const DRAWINGS: Record<TradeId, { say: string; low: [number, () => JSX.Element]; tall: Art }> = {
   lawn: { say: 'Four stops in route order: Larkspur, Fern, Cole, Birch', low: [300, RouteLow], tall: RouteTall },
   cleaning: { say: 'Visits by month: March, June, September and December', low: [300, MonthsLow], tall: MonthsTall },
   service: { say: 'Day view by tech, with an emergency from 10 to 12 for Tech B', low: [300, DayLow], tall: DayTall },
-  builder: { say: 'Lots 5 to 12, each with its stage', low: [358, LotsLow], tall: LotsTall },
+  builder: { say: 'Lots 5 to 12, each with its stage', low: [358, LotsLow], tall: Lots as Art },
   roofing: { say: 'Measured roof outline with ridge and hips', low: [280, RoofLow], tall: RoofTall },
 }
 
@@ -259,9 +283,12 @@ export default function Drawing({ id }: { id: TradeId }) {
       <svg className={s.draw} viewBox={`0 0 ${width} 112`} role="img" aria-label={say}>
         <Low />
       </svg>
-      <svg className={s.drawTall} viewBox="0 0 320 260" role="img" aria-label={say}>
-        <Tall />
-      </svg>
+      {([[s.drawTall, 260], [s.drawMid, 212]] as const).map(([name, H]) => (
+        // 320 of drawing, two spare on each side so no border is sliced
+        <svg key={H} className={name} viewBox={`-2 0 324 ${H}`} role="img" aria-label={say}>
+          <Tall H={H} />
+        </svg>
+      ))}
     </>
   )
 }

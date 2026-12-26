@@ -293,7 +293,7 @@ export const TRADES: Trade[] = [
       card: {
         title: 'Whitfield · roof measured',
         sub: '418 Alder Ridge Drive',
-        lines: [['Squares and pitch', '14.9 · 8/12'], ['Proposal', '$9,850']],
+        lines: [['Signed', 'Mon, Mar 8'], ['Proposal', '$9,850']],
       },
       board: [
         ['Crew A', [['7:00 AM', 'Whitfield', 'New roof']]],
