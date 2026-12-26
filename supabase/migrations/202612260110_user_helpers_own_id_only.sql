@@ -24,15 +24,24 @@ as $function$
     and (u.role::text <> 'sub' or coalesce(u.is_super_admin, false));
 $function$;
 
+-- Keeps the return type the database has (text on the live one, the old role type on a copy built from the baseline schema).
+do $do$
+declare
+  v_type text := pg_get_function_result('public.get_user_role(uuid)'::regprocedure);
+begin
+  execute format($def$
 create or replace function public.get_user_role(user_uuid uuid)
- returns text
+ returns %1$s
  language sql
  security definer
  set search_path to 'public', 'extensions', 'pg_temp'
 as $function$
-  SELECT role::TEXT FROM users WHERE id = user_uuid
+  SELECT role::TEXT::%1$s FROM users WHERE id = user_uuid
     AND (coalesce(auth.role(), 'service_role') = 'service_role' or user_uuid = auth.uid());
-$function$;
+$function$
+$def$, v_type);
+end;
+$do$;
 
 create or replace function public.user_has_permission(user_uuid uuid, permission_name text)
  returns boolean

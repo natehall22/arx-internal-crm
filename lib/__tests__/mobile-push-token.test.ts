@@ -5,6 +5,9 @@ jest.mock('@/lib/auth', () => ({
   requireAuthApi: jest.fn(),
 }))
 
+// The one-step database function is not there yet: the route's own steps run. The function: push-token-claim.test.ts.
+jest.mock('@/lib/push-token-claim', () => ({ claimPhoneToken: async () => false }))
+
 jest.mock('@supabase/supabase-js', () => ({
   createClient: jest.fn(),
 }))

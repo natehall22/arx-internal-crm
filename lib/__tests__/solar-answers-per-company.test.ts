@@ -15,9 +15,8 @@ let tableThere = true
 
 jest.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
-    ...db.client,
     from: (t: string) => {
-      const q = db.client.from(t) as unknown
+      const q = (db.client as unknown as { from: (t: string) => unknown }).from(t)
       if (t !== 'solar_candidate_answers' || tableThere) return q
       const missing: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => ok({ data: null, error: { code: 'PGRST205', message: 'not in the schema cache' } }) }
       for (const m of ['select', 'upsert', 'eq', 'gte', 'lte', 'limit']) missing[m] = () => missing

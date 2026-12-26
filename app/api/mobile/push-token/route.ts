@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { claimPhoneToken } from '@/lib/push-token-claim'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -46,6 +47,9 @@ export async function POST(request: NextRequest) {
         : process.env.APNS_ENVIRONMENT === 'sandbox'
           ? 'sandbox'
           : 'production'
+
+    // One step in the database; the two steps below run only until that function is there.
+    if (await claimPhoneToken({ userId, orgId: profile.org_id as string, deviceToken, environment })) return NextResponse.json({ ok: true })
 
     const admin = createServiceClient()
     const { error } = await admin.from('mobile_device_tokens').upsert(
