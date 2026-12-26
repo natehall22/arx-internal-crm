@@ -16,13 +16,52 @@ as $function$
     and (u.role::text <> 'sub' or coalesce(u.is_super_admin, false));
 $function$;
 
+-- If the two-step migration (202612220600) is applied, its check stays on the next two; otherwise these are the live bodies exactly.
+do $do$
+declare
+  v_two_step boolean := to_regprocedure('public.mfa_level_ok()') is not null;
+begin
+  execute format($def$
 create or replace function public.get_user_role(user_uuid uuid)
  returns text
  language sql
  security definer
  set search_path to 'public', 'extensions', 'pg_temp'
 as $function$
-  SELECT role::TEXT FROM users WHERE id = user_uuid;
+  SELECT role::TEXT FROM users WHERE id = user_uuid%s;
+$function$
+$def$, case when v_two_step then ' and public.mfa_level_ok()' else '' end);
+
+  execute format($def$
+create or replace function public.get_sub_id_for_user(user_uuid uuid)
+ returns uuid
+ language sql
+ security definer
+ set search_path to 'public', 'extensions', 'pg_temp'
+as $function$
+  SELECT id FROM sub_contractors WHERE user_id = user_uuid%s LIMIT 1;
+$function$
+$def$, case when v_two_step then ' and public.mfa_level_ok()' else '' end);
+end;
+$do$;
+
+create or replace function public.is_admin_or_manager(user_uuid uuid)
+ returns boolean
+ language sql
+ security definer
+ set search_path to 'public', 'extensions', 'pg_temp'
+as $function$
+  SELECT COALESCE(role::text, '') IN (
+    'admin',
+    'owner',
+    'regional_manager',
+    'sales_manager',
+    'regional_setter_manager',
+    'setter_manager',
+    'manager' -- legacy value in older environments
+  )
+  FROM users
+  WHERE id = user_uuid;
 $function$;
 
 create or replace function public.user_has_permission(user_uuid uuid, permission_name text)

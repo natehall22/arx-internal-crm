@@ -2,7 +2,8 @@
 -- NOT APPLIED. Any signed-in person could hand these functions someone else's user id, in any company, and read back that person's
 -- company, role, permissions, or a list of their company's user ids. Now a signed-in person gets an answer about their own id
 -- only (null / false otherwise). Server code (service role) and SQL run directly in the database are unchanged.
--- Checked on the live database 2026-12-26: every row-security policy calls these with auth.uid() (220 + 17), no other function,
+-- Checked on the live database 2026-12-26: every row-security policy calls these with auth.uid() (get_user_org_id 220, is_admin_or_manager 26,
+-- get_user_role 17; get_sub_id_for_user none), no other function,
 -- view or app code calls them, and get_canvass_visible_user_ids has no caller at all.
 -- The function bodies are the live ones with the one check added. No app change needed; works before or after any deploy.
 -- Rollback: run supabase/rollbacks/202612260110_user_helpers_own_id_only.rollback.sql (the live definitions of 2026-12-26).
@@ -24,10 +25,14 @@ as $function$
     and (u.role::text <> 'sub' or coalesce(u.is_super_admin, false));
 $function$;
 
--- Keeps the return type the database has (text on the live one, the old role type on a copy built from the baseline schema).
+-- These three share a file with, or sit beside, the two-step migration (202612220600), which adds `mfa_level_ok()` to the first two.
+-- Either file may be applied first: each one writes both checks. mfa_level_ok() is added here only when it is already there.
+-- get_user_role keeps the return type the database has (text on the live one, the old role type on a copy built from the baseline).
 do $do$
 declare
   v_type text := pg_get_function_result('public.get_user_role(uuid)'::regprocedure);
+  v_own text := $c$(coalesce(auth.role(), 'service_role') = 'service_role' or user_uuid = auth.uid())$c$;
+  v_two_step text := case when to_regprocedure('public.mfa_level_ok()') is null then '' else ' and public.mfa_level_ok()' end;
 begin
   execute format($def$
 create or replace function public.get_user_role(user_uuid uuid)
@@ -37,11 +42,43 @@ create or replace function public.get_user_role(user_uuid uuid)
  set search_path to 'public', 'extensions', 'pg_temp'
 as $function$
   SELECT role::TEXT::%1$s FROM users WHERE id = user_uuid
-    AND (coalesce(auth.role(), 'service_role') = 'service_role' or user_uuid = auth.uid());
+    AND %2$s%3$s;
 $function$
-$def$, v_type);
+$def$, v_type, v_own, v_two_step);
+
+  execute format($def$
+create or replace function public.get_sub_id_for_user(user_uuid uuid)
+ returns uuid
+ language sql
+ security definer
+ set search_path to 'public', 'extensions', 'pg_temp'
+as $function$
+  SELECT id FROM sub_contractors WHERE user_id = user_uuid
+    AND %1$s%2$s LIMIT 1;
+$function$
+$def$, v_own, v_two_step);
 end;
 $do$;
+
+create or replace function public.is_admin_or_manager(user_uuid uuid)
+ returns boolean
+ language sql
+ security definer
+ set search_path to 'public', 'extensions', 'pg_temp'
+as $function$
+  SELECT COALESCE(role::text, '') IN (
+    'admin',
+    'owner',
+    'regional_manager',
+    'sales_manager',
+    'regional_setter_manager',
+    'setter_manager',
+    'manager' -- legacy value in older environments
+  )
+  FROM users
+  WHERE id = user_uuid
+    AND (coalesce(auth.role(), 'service_role') = 'service_role' or user_uuid = auth.uid());
+$function$;
 
 create or replace function public.user_has_permission(user_uuid uuid, permission_name text)
  returns boolean

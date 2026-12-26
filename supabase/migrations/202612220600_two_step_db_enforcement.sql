@@ -73,6 +73,8 @@ revoke all on public.user_mfa_backup_codes from anon, authenticated;
 -- Settings match live exactly (pg_get_functiondef / proconfig, 2026-12-22, after 202612220237 section 5): VOLATILE, SECURITY DEFINER,
 -- search_path = public, extensions, pg_temp. CREATE OR REPLACE without a SET clause would drop 0237's pinned search_path.
 -- get_canvass_visible_user_ids is rebuilt from its own pg_get_functiondef, so its SET clause is carried over as is.
+-- Both also answer only about the person asking (2026-12-26), the same check migration 202612260110 writes: the two files may be
+-- applied in either order and neither takes the other's check away (supabase/tests/run-own-id-both-orders.sh).
 do $role$
 begin
   -- live returns text (`SELECT role::TEXT ...`); an older copy whose return type differs is left alone with a notice.
@@ -80,7 +82,7 @@ begin
     execute $f$create or replace function public.get_user_role(user_uuid uuid)
       returns text language sql volatile security definer
       set search_path to 'public', 'extensions', 'pg_temp'
-      as $b$ select role::text from users where id = user_uuid and public.mfa_level_ok(); $b$$f$;
+      as $b$ select role::text from users where id = user_uuid and (coalesce(auth.role(), 'service_role') = 'service_role' or user_uuid = auth.uid()) and public.mfa_level_ok(); $b$$f$;
   else
     raise notice 'get_user_role does not return text here: not guarded';
   end if;
@@ -90,7 +92,7 @@ $role$;
 create or replace function public.get_sub_id_for_user(user_uuid uuid)
 returns uuid language sql volatile security definer
 set search_path to 'public', 'extensions', 'pg_temp'
-as $$ select id from sub_contractors where user_id = user_uuid and public.mfa_level_ok() limit 1; $$;
+as $$ select id from sub_contractors where user_id = user_uuid and (coalesce(auth.role(), 'service_role') = 'service_role' or user_uuid = auth.uid()) and public.mfa_level_ok() limit 1; $$;
 
 do $guard$
 declare def text;
@@ -141,9 +143,11 @@ $st$;
 --     execute format('drop policy if exists two_step_required on %I.%I', r.schemaname, r.tablename);
 --   end loop;
 -- end $$;
--- -- get_user_role / get_sub_id_for_user: live bodies and settings as of 2026-12-22 (post-0237), read with pg_get_functiondef.
--- create or replace function public.get_user_role(user_uuid uuid) returns text language sql volatile security definer set search_path to 'public', 'extensions', 'pg_temp' as $$ SELECT role::TEXT FROM users WHERE id = user_uuid; $$;
--- create or replace function public.get_sub_id_for_user(user_uuid uuid) returns uuid language sql volatile security definer set search_path to 'public', 'extensions', 'pg_temp' as $$ SELECT id FROM sub_contractors WHERE user_id = user_uuid LIMIT 1; $$;
+-- -- get_user_role / get_sub_id_for_user: the two-step check goes, "only about the person asking" stays (nothing calls them about
+-- -- anyone else). To take that off too, and get the exact live bodies of 2026-12-22 back, run AFTER this one:
+-- --   supabase/rollbacks/202612260110_user_helpers_own_id_only.rollback.sql
+-- create or replace function public.get_user_role(user_uuid uuid) returns text language sql volatile security definer set search_path to 'public', 'extensions', 'pg_temp' as $$ SELECT role::TEXT FROM users WHERE id = user_uuid AND (coalesce(auth.role(), 'service_role') = 'service_role' or user_uuid = auth.uid()); $$;
+-- create or replace function public.get_sub_id_for_user(user_uuid uuid) returns uuid language sql volatile security definer set search_path to 'public', 'extensions', 'pg_temp' as $$ SELECT id FROM sub_contractors WHERE user_id = user_uuid AND (coalesce(auth.role(), 'service_role') = 'service_role' or user_uuid = auth.uid()) LIMIT 1; $$;
 -- do $$ declare def text; begin
 --   select pg_get_functiondef('public.get_canvass_visible_user_ids(uuid)'::regprocedure) into def;
 --   def := regexp_replace(def, E'\n  IF NOT public\\.mfa_level_ok\\(\\) THEN\n    RETURN;\n  END IF;', '', '');
