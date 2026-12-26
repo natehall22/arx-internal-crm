@@ -18,6 +18,7 @@ import { NextRequest } from 'next/server'
 
 import { POST as signContract } from '@/app/api/contracts/sign/route'
 import { confirmSaleCredit } from '@/lib/confirm-sale-credit'
+import { claimLeadProject } from '@/lib/contracts/lead-project'
 import { listContractFile, newestContractFile, type ContractFile } from '@/lib/contracts/contract-file'
 import { isUnfinishedUpload, isUploadedContract, uploadedContractTax } from '@/lib/contracts/terms'
 import { soldDealPin, type PinnedPlace } from '@/lib/deal-own-pin'
@@ -242,9 +243,7 @@ async function finish(admin: SupabaseClient, orgId: string, deal: Deal, contract
   if (!token) return NOT_FINISHED
   const projectOf = async () =>
     (await db.from('projects').select('id, contract_pdf_path').eq('opportunity_id', deal.id).limit(1)).data?.[0] as { id: string; contract_pdf_path: string | null } | undefined
-  const before =
-    (await projectOf()) ??
-    (deal.lead_id ? ((await db.from('projects').select('id, contract_pdf_path').eq('lead_id', deal.lead_id).is('opportunity_id', null).limit(1)).data?.[0] as { id: string; contract_pdf_path: string | null } | undefined) : undefined)
+  const before = (await projectOf()) ?? (deal.lead_id ? await claimLeadProject(admin, orgId, deal.lead_id, deal.id) : null)
   // The pipeline credits an existing project's owner: make that the deal's confirmed closer, never whoever had the project before.
   const { data: credited } = await db.from('opportunities').select('owner_user_id').eq('id', deal.id).maybeSingle()
   const closer = (credited as { owner_user_id: string | null } | null)?.owner_user_id
@@ -352,15 +351,15 @@ export async function recordUploadedContract(
     return done
   }
 
-  // The pipeline's own project match: this deal's, else its lead's not yet tied to a deal.
+  // The pipeline's own project match: this deal's, else its lead's not yet tied to a deal (claimLeadProject ties it at the sale).
   const { data: own, error: ownError } = await db.from('projects').select('id, opportunity_id').eq('opportunity_id', deal.id).limit(1)
-  const { data: byLead, error: leadError } = deal.lead_id && !own?.length ? await db.from('projects').select('id, opportunity_id').eq('lead_id', deal.lead_id).limit(1) : { data: [], error: null }
+  const { data: byLead, error: leadError } = deal.lead_id && !own?.length ? await db.from('projects').select('id, opportunity_id').eq('lead_id', deal.lead_id).is('opportunity_id', null).order('created_at', { ascending: true }).limit(1) : { data: [], error: null }
   if (ownError || leadError) throw new Error('deal project could not be read')
   const project = ((own?.[0] ?? byLead?.[0]) as { id: string; opportunity_id: string | null } | undefined) ?? null
   const { data: jobRows, error: jobError } = project ? await db.from('production_jobs').select('id, job_number, status').eq('project_id', project.id) : { data: [], error: null }
   if (jobError) throw new Error(`deal job: ${jobError.message}`)
   const jobs = (jobRows ?? []) as Array<{ id: string; job_number: string | null; status: string | null }>
-  const live = project && (!project.opportunity_id || project.opportunity_id === deal.id) ? jobs.find((j) => j.status !== CANCELLED_JOB_STATUS) : undefined
+  const live = jobs.find((j) => j.status !== CANCELLED_JOB_STATUS)
   const signed = existing.find((c) => c.status === 'completed')
 
   const onlyFile = async (): Promise<UploadedContractResult> => {
@@ -375,9 +374,6 @@ export async function recordUploadedContract(
     const again = cleanContractPrice(input.price)
     if (isUploadedContract(signed) && live && (again === null || same(again, signed.project_cost))) return { ok: true, projectId: project!.id, jobId: live.id, jobNumber: live.job_number, already: true }
     return ALREADY_SIGNED
-  }
-  if (project?.opportunity_id && project.opportunity_id !== deal.id) {
-    return { ok: false, status: 409, code: 'other_deal', error: 'This lead already has a project from another deal. Upload the contract on that deal, or add a new deal from the customer file.' }
   }
   if (live) return onlyFile()
   if (jobs.length) {

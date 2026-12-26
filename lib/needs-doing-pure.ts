@@ -40,6 +40,7 @@ const QUEUE_SEVERITY: Record<string, NeedsSeverity> = {
   'quickbooks-reconnect': 'blocks_pay',
   'quickbooks-stuck': 'blocks_pay',
   'unpaid-invoices': 'late',
+  'contracts-to-finish': 'late',
   'unsigned-proposals': 'late',
   'leads-waiting': 'late',
   'skipped-visits': 'late',

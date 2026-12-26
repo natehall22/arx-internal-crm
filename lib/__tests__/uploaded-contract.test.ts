@@ -175,10 +175,15 @@ describe('uploading the signed contract', () => {
     expect(ownerNotice).toHaveBeenCalledTimes(1)
   })
 
-  it('a lead whose project belongs to another deal is refused, never merged into it', async () => {
-    const t = seed({ projects: [{ id: 'p', org_id: 'o', opportunity_id: 'other', lead_id: 'l' }] })
-    expect(await send('9000')).toMatchObject({ status: 409, body: { code: 'other_deal' } })
-    expect(t.order_form_contracts).toHaveLength(0)
+  it('a lead whose project belongs to another deal: this deal gets its own project and job, the other is untouched', async () => {
+    const other = { id: 'p', org_id: 'o', opportunity_id: 'other', lead_id: 'l', owner_user_id: 'someone', status: 'in_progress' }
+    const job = { id: 'j', org_id: 'o', project_id: 'p', status: 'sold', sale_amount: 5000 }
+    const t = seed({ projects: [other], production_jobs: [job] })
+    expect((await send('9000')).status).toBe(200)
+    expect([t.projects.length, t.production_jobs.length]).toEqual([2, 2])
+    expect([t.projects[0], t.production_jobs[0]]).toEqual([other, job])
+    expect(t.projects[1]).toMatchObject({ opportunity_id: 'd', owner_user_id: 'closer' })
+    expect(t.production_jobs[1]).toMatchObject({ project_id: t.projects[1].id, sale_amount: 9000, salesperson_id: 'closer' })
   })
 })
 

@@ -13,6 +13,7 @@ jest.mock('@/lib/today', () => ({
   loadAiChangesQueue: async () => q('ai'),
   loadCloserQueues: async () => [q('closer-a'), q('closer-b')],
   loadCrewNotDoneQueue: async () => q('crew-not-done'),
+  loadContractsToFinishQueue: async () => q('contracts-to-finish'),
   loadDoorCollectionsQueue: async () => q('door'),
   loadOpsQueues: async () => [q('ops-a')],
   loadOwnerExceptions: async () => [q('owner-a'), q('owner-b')],
@@ -57,7 +58,7 @@ const run = (kind: 'owner' | 'ops' | 'closer' | 'setter' | 'crew', fin = false) 
 describe('Today queues per kind (roofing / ARX)', () => {
   it('owner: commission changes, unpaid invoices, then the owner exceptions, plus the Needs-you report', async () => {
     const r = await run('owner', true)
-    expect(r.queues.map((x) => x.id)).toEqual(['commission', 'unpaid-invoices', 'owner-a', 'owner-b'])
+    expect(r.queues.map((x) => x.id)).toEqual(['commission', 'contracts-to-finish', 'unpaid-invoices', 'owner-a', 'owner-b'])
     expect(r.needsYouAudience).toBe('owner')
     expect(r.needsYou).toEqual({ count: 2 })
   })
