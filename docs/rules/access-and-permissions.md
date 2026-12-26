@@ -4,6 +4,8 @@
 
 Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headings and dates).
 
+- **Database helpers answer only about the person asking (2026-12-26, migration `202612260110`, NOT applied):** `get_user_org_id`, `get_user_role` and `user_has_permission` give a signed-in person nothing about anyone else's id; row rules call them with `auth.uid()` only, and new ones must too. `get_canvass_visible_user_ids` is closed to signed-in people (no caller).
+
 ## Core rules for this area (moved verbatim from the old CLAUDE.md "Key Rules — Never Violate")
 
 - **Field roles never see production or money (2026-10-24).** Setters, canvassers, inside sales / call center — by role slug or custom-role NAME, never inferred from permissions — get every `jobs:*` / `ops:*` permission (and `admin:full`) stripped in `resolveEffectivePermissionNames`, are denied Production/Crew threads and the Job/Money tabs in `lib/threads/visibility.ts` + `lib/customer-file/access.ts`, and the SQL `can_view_job_board()` / `message_visible_to()` mirror it (`job-notes-rls-parity.test.ts` keeps TS and SQL equal). The deny runs BEFORE any grant.

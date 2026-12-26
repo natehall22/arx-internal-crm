@@ -31,6 +31,8 @@ Roof-age and storm/hail layers are their own features, `canvassRoofAge`, `canvas
 
 - **Gates:** `/api/canvass/roof-age` → `canvassRoofAge`, `/api/canvass/weather` → `canvassWeather` (403), mobile capabilities `weather_overlay`, and the canvass page: env flag (`NEXT_PUBLIC_CANVASS_ROOF_AGE`, `NEXT_PUBLIC_CANVASS_WEATHER_OVERLAY`, global kill switches) AND the company switch. `CanvassMap` clears and aborts a layer when its prop goes false.
 
+- **Solar answers and permit records (2026-12-26):** a rep's yes / no belongs to their company (`solar_candidate_answers`, migration `202612260100`, NOT applied; until then it goes on the shared candidate row). The gathered permit records (`solar_installs`) and homeowner names answer only for the original company (`orgs.original_brand`) until the owner decides otherwise. Storm tables are read on the server only (migration `202612260120`, NOT applied), so the Storm layer switch is the only way in.
+
 - **Solar:** `/api/canvass/solar` + `/verify` → `canvassSolar`; web toggle needs `NEXT_PUBLIC_CANVASS_SOLAR` AND the switch. **Native app:** `/api/mobile/capabilities` returns `roof_age_layer` and `solar_layer` (env AND switch); the iOS Layers sheet hides Roof age unless `roof_age_layer`. The iOS app has no solar-panel layer (its "Solar Home pins" toggle is a pin type, not this layer). Older builds ignore the new keys.
 
 - **Not touched:** the weather-refresh / swath crons are global (not per company). No migration.
