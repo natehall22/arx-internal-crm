@@ -24,7 +24,7 @@ export default async function NeedsDoingStrip({ ctx }: { ctx: FileContext }) {
   const { items, failed } = await loadRecordNeeds(
     admin,
     ctx.viewer.orgId,
-    { id: ctx.profile.id, fieldRole: isFieldRole(ctx.viewer), money, reminders: orgProfile.features.reminders, quote: orgProfile.id === 'roofing' ? undefined : { word: orgProfile.terms.proposal, byApproval: orgProfile.features.quoteApproval && orgProfile.id !== 'home_builder' } },
+    { id: ctx.profile.id, fieldRole: isFieldRole(ctx.viewer), money, reminders: orgProfile.features.reminders, quote: { word: orgProfile.terms.proposal, byApproval: orgProfile.features.quoteApproval && orgProfile.id !== 'roofing' && orgProfile.id !== 'home_builder' } },
     { customerId: ctx.customer.id, dealId: ctx.deal.id, jobId: ctx.job?.id ?? null }
   )
   const shown = items.slice(0, SHOWN)

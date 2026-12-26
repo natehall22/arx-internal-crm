@@ -139,11 +139,12 @@ export default function PayrollAttributionEditor({
     <details ref={rowRef} className="bg-white rounded-xl shadow-sm border px-4 py-1">
       <summary className="flex min-h-[44px] cursor-pointer flex-wrap items-center gap-x-3">
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">Payroll attribution</h2>
-        <span className="min-w-0 flex-1 text-sm text-gray-900">
+        {/* Phone: the names get their own full line under the title and "Change". */}
+        <span className="order-last min-w-0 basis-full text-sm text-gray-900 sm:order-none sm:flex-1 sm:basis-0">
           {/* roofing-ok: the card's own two role names, as on its fields below */}
           {`Setter ${display.setter_name || '—'} · Closer ${display.closer_name || '—'}`}
         </span>
-        <span className="text-sm font-semibold text-gray-900 underline underline-offset-2">{canEdit ? 'Change' : 'Details'}</span>
+        <span className="ml-auto text-sm font-semibold text-gray-900 underline underline-offset-2">{canEdit ? 'Change' : 'Details'}</span>
       </summary>
       <div className="pb-3 pt-2">
       <p className="text-sm text-gray-700 mb-4">

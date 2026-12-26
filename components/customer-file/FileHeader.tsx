@@ -16,7 +16,7 @@ import { categoryLabel } from '@/lib/categories'
 import type { BuilderState } from '@/lib/builder-customer'
 import { quoteHrefFor } from '@/lib/customer-file/quote-href'
 import NotesSheetButton from '@/components/customer-file/NotesSheetButton'
-import { BottomBar } from '@/components/ui/bottom-bar'
+import { BottomBar, ON_TAB_BAR } from '@/components/ui/bottom-bar'
 import { Button } from '@/components/ui/button'
 import { describeLastContact, type LastContact } from '@/lib/customer-last-contact'
 import type { FileContext } from '@/lib/customer-file/load'
@@ -41,7 +41,7 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
     ? []
     : [
         fact('sales', `${ctx.proposalWord}s`, ctx.proposalCount > 0 ? proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount) : 'None yet', ctx.proposalCount === 0),
-        fact(ctx.tabs.includes('files') ? 'files' : 'sales', 'Agreement', ctx.approvedQuoteOnly ? 'Quote approved' : ctx.signedContract ? 'Signed' : 'Not signed', !ctx.signedContract && !ctx.approvedQuoteOnly),
+        fact(ctx.tabs.includes('files') ? 'files' : 'sales', 'Agreement', ctx.approvedQuoteOnly ? `${ctx.proposalWord} approved` : ctx.signedContract ? 'Signed' : 'Not signed', !ctx.signedContract && !ctx.approvedQuoteOnly),
         job ? fact('job', ctx.installWord ?? 'Install', scheduled ?? 'Not scheduled', !scheduled) : null,
         ctx.canViewJobBilling && job?.sale_amount != null ? fact('money', 'Sold', formatMoney(job.sale_amount, { whole: true })) : null,
       ].filter(Boolean)
@@ -104,7 +104,7 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
           {builder && leads ? <p className="text-ui-sm font-semibold text-ink" data-testid="builder-progress">{builder.progressLine}</p> : <Stepper ctx={ctx} base={base} />}
         </div>
         {bar.show && (
-          <BottomBar nav inlineAt="lg" className={`shrink-0 lg:pt-0 ${bar.next || builder?.lots ? '' : 'lg:hidden'}`}>
+          <BottomBar nav inlineAt="lg" className={`${ON_TAB_BAR} shrink-0 lg:pt-0 ${bar.next || builder?.lots ? '' : 'lg:hidden'}`}>
             {bar.notes && <NotesSheetButton customerId={customer.id} dealId={deal.id} canSeeMoney={ctx.canViewJobBilling} surface={surfaceOfSection(currentStageSection(stages, ctx.landing))} />}
             {bar.next && (
               <Button asChild className="flex-1 lg:flex-none">

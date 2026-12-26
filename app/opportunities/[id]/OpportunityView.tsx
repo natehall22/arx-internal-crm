@@ -573,8 +573,8 @@ export default async function OpportunityView({
                   <Link href={`/proposals/${proposal.id}`} className="flex-1 block p-4 min-w-0">
                     <div className="flex items-center justify-between">
                       <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-gray-900">{proposal.proposal_number}</span>
+                        <div className={embedded ? 'flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2' : 'flex items-center gap-2'}>
+                          <span className="whitespace-nowrap font-medium text-gray-900">{proposal.proposal_number}</span>
                           <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
                             proposal.status === 'draft' ? 'bg-gray-100 text-gray-700' :
                             statusPillClass('proposal', proposal.status)
@@ -597,7 +597,8 @@ export default async function OpportunityView({
                       </div>
                     </div>
                   </Link>
-                  <div className="flex items-center pr-2 border-l border-gray-100">
+                  {/* Nothing to delete = no cell: its border was a stray line. */}
+                  <div className="flex items-center pr-2 border-l border-gray-100 empty:hidden">
                     <DeleteProposalButton
                       proposalId={proposal.id}
                       proposalNumber={proposal.proposal_number}
@@ -1258,14 +1259,14 @@ export default async function OpportunityView({
         {/* Roof Report — customer-facing photo documentation PDF (roofing / insurance only) */}
         {showRoofReport && (
         <div id="roof-report-section" className={`scroll-mt-20 ${card}`}>
-          <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center justify-between gap-3 mb-2">
             <h2 className={cardTitle}>Roof Report</h2>
             <Link
               href={`/opportunities/${params.id}/report`}
               prefetch={false}
               className="px-4 py-2 bg-[#B0904E] text-[#2B2A28] text-sm font-bold rounded-lg hover:brightness-105"
             >
-              {inspectionReport ? 'Open Report Builder' : '📷 Start Roof Report'}
+              {inspectionReport ? 'Open Report Builder' : embedded ? 'Start report' : '📷 Start Roof Report'}
             </Link>
           </div>
           {inspectionReport ? (
@@ -1563,8 +1564,8 @@ export default async function OpportunityView({
           )}
 
           {embedded && visibleFiles.length === 0 ? null : (
-          <div className="bg-white shadow rounded-lg p-6">
-            <h2 className="text-xl font-bold text-gray-900 mb-4">{embedded ? 'Deal files' : 'Files'}</h2>
+          <div className={embedded ? card : 'bg-white shadow rounded-lg p-6'}>
+            <h2 className={`${cardTitle} mb-4`}>{embedded ? 'Deal files' : 'Files'}</h2>
             <div className="space-y-2">
               {visibleFiles.length > 0 ? (
                 visibleFiles.map((file: any) => {
