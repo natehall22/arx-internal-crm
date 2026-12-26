@@ -27,7 +27,7 @@ import { applyOrgTradesSeed, planOrgTradesSeed, readOrgTradesForSeed, type OrgTr
 import { INDUSTRY_PROFILE_IDS, INDUSTRY_PROFILES, isIndustryProfileId, storedProfileId, type IndustryProfileId } from '@/lib/industry-profiles'
 import { orgHasFieldCrews, SERVICE_PRESET_NAMES } from '@/lib/role-presets'
 import { ORG_PROFILE_SETTINGS_KEY } from '@/lib/org-profile'
-import { isOrgFeature, ORG_FEATURE_KEYS, resolveOrgEntitlements, resolveOrgFeatures, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
+import { isOrgFeature, ORG_FEATURE_KEYS, ORG_FEATURES_SETTINGS_KEY, resolveOrgEntitlements, resolveOrgFeatures, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 import { DEMO_FEATURES } from '@/lib/demo-company-data'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { applyDemoCompany } from '@/lib/demo-company-apply'
@@ -231,13 +231,28 @@ async function writePlan(client: SupabaseClient, orgId: string, want: OrgFeature
 }
 
 /**
+ * What every NEW company gets on top of its industry profile, whatever its type (2026-12-26), so it can sell and connect its books
+ * from day one. Never in the shared roofing profile: the original company runs on it.
+ *  - `plan`: allowed. QuickBooks stays off until the owner turns it on and connects it.
+ *  - `on`: also switched on. Quote approval is how a company without built-in contracts sells online.
+ */
+export const NEW_COMPANY_MODULES = { plan: ['quoteApproval', 'quickbooks'], on: ['quoteApproval'] } as const satisfies Record<string, readonly OrgFeature[]>
+
+/** Pure: the switches a new company needs saved (its plan allows them and its profile does not already turn them on). */
+export function newCompanySwitches(profile: IndustryProfileId | null, plan: OrgFeatures): Partial<OrgFeatures> {
+  const byProfile = resolveOrgFeatures(profile ? { features: {}, profile: { id: profile } } : {})
+  return Object.fromEntries(NEW_COMPANY_MODULES.on.filter((k) => plan[k] && !byProfile[k]).map((k) => [k, true]))
+}
+
+/**
  * Pure: the plan a seeded company gets. Default = everything its industry profile turns on (roofing / no profile = the
  * original features); a demo company also gets every module its sample data uses (DEMO_FEATURES); the seed file's
- * `entitlements` then override key by key. Every key is written (a left-out key would mean "not in plan").
+ * `entitlements` then override key by key. `newCompany` adds NEW_COMPANY_MODULES; an existing company never gets them here. Every key is written (a left-out key would mean "not in plan").
  */
-export function seedEntitlements(input: Pick<CompanySeedInput, 'profile' | 'demo' | 'entitlements'>): OrgFeatures {
+export function seedEntitlements(input: Pick<CompanySeedInput, 'profile' | 'demo' | 'entitlements'>, opts: { newCompany?: boolean } = {}): OrgFeatures {
   const base = resolveOrgFeatures(input.profile ? { features: {}, profile: { id: input.profile } } : {})
   const out = { ...base }
+  if (opts.newCompany) for (const k of NEW_COMPANY_MODULES.plan) out[k] = true
   if (input.demo) for (const k of ORG_FEATURE_KEYS) if (DEMO_FEATURES[k] === true) out[k] = true
   for (const k of ORG_FEATURE_KEYS) {
     const o = input.entitlements?.[k]
@@ -481,8 +496,16 @@ export async function runCompanySeed(client: SupabaseClient, input: CompanySeedI
   // ---- plan (orgs.plan_entitlements, server-only; lib/org-features.ts) ----
   // A NEW company gets its profile's modules (+ the seed file's overrides). An existing company is only changed when the
   // seed file names `entitlements` (or it is the demo company); otherwise its plan (NULL = everything allowed) is left alone.
-  const wantPlan = seedEntitlements(input)
+  const wantPlan = seedEntitlements(input, { newCompany: !org })
   if (!org) {
+    const switches = newCompanySwitches(input.profile, wantPlan)
+    if (Object.keys(switches).length) {
+      say(`features: turn on ${Object.keys(switches).join(', ')}`)
+      if (opts.apply) {
+        const { error } = await mergeOrgSettings(client, orgId, switches, { path: [ORG_FEATURES_SETTINGS_KEY] })
+        if (error) throw new Error(`features: ${error}`)
+      }
+    }
     // The company row was created with an EMPTY plan ({} = nothing entitled), so a seed that stops half way can never leave it
     // with everything allowed; the real plan is written below through set_plan_entitlement(), one log row per module.
     if (opts.apply) await writePlan(client, orgId, wantPlan, null)
@@ -556,7 +579,7 @@ export async function runCompanySeed(client: SupabaseClient, input: CompanySeedI
 
   // The system "Field Tech" preset (crew members) for a company whose profile has crews (service plans / time clock); one per
   // company, idempotent (SQL create_service_role_presets, migration 202611300020). A roofing company without those switches gets none.
-  const wantPlanForPresets = seedEntitlements(input)
+  const wantPlanForPresets = wantPlan
   const profileForPresets = input.profile ?? storedProfileId({ profile: org?.profile })
   // Same answer as the Add User screen: profile defaults + the company's saved switches + its plan (lib/role-presets.ts).
   const planForPresets = !org || input.entitlements || input.demo ? wantPlanForPresets : org.plan_entitlements

@@ -296,6 +296,21 @@ const SCREENS: Screen[] = [
       }
       await p.waitForSelector('text=Sale credit')
     } }] },
+  { name: 'contract-upload', path: '/dev-harness/contract-upload', ready: 'text=Upload and create job',
+    states: [
+      { name: 'price-missing', run: async (p) => {
+        await p.locator('input[type=file]').setInputFiles({ name: 'A very long file name for the signed contract at 9 Oak Street final version.pdf', mimeType: 'application/pdf', buffer: Buffer.from('x') })
+        await p.getByLabel('Contract price').fill('')
+        await p.getByRole('button', { name: 'Upload and create job' }).click()
+        await p.waitForSelector('text=Type the contract price from the signed contract.')
+      } },
+      { name: 'finish-the-job', run: async (p) => {
+        await p.route('**/api/opportunities/*/contract', (r) => r.fulfill({ status: 503, json: { code: 'not_finished', error: 'The contract is saved, but the job is not ready yet. Wait two minutes and try again.' } }))
+        await p.getByLabel('Contract price').fill('9000')
+        await p.getByRole('button', { name: 'Upload and create job' }).click()
+        await p.waitForSelector('text=Create the job')
+      } },
+    ] },
   { name: 'finish-setup', path: '/dev-harness/finish-setup', ready: 'text=Get set up' },
   // Settings -> Users: phones get stacked cards, desktop gets a table that must fit its card (no clipped actions).
   { name: 'admin-users', path: '/dev-harness/admin-users', ready: 'text=Long Name Teammate',
