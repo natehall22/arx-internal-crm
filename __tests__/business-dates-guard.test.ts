@@ -19,7 +19,6 @@ const ALLOWED_ISO: Record<string, [number, string]> = {
   'app/api/admin/comp-plan-overlays/route.ts': [1, 'round-trip check that a typed YYYY-MM-DD is a real day'],
   'app/api/admin/comp-rates/route.ts': [1, 'round-trip check that a typed YYYY-MM-DD is a real day'],
   'app/api/admin/employee-agreements/route.ts': [1, 'round-trip check that a typed YYYY-MM-DD is a real day'],
-  'app/api/commissions/weekly/route.ts': [2, 'calendar arithmetic on a YYYY-MM-DD anchored in UTC (no clock involved)'],
   'app/api/cron/storm-opportunity-alerts/route.ts': [1, 'retention / look-back window, a day either way is harmless'],
   'app/api/cron/weather-refresh/route.ts': [2, 'NOAA report day is the stored UTC key; moving it would duplicate cached storms (and a retention cutoff)'],
   'app/api/cron/weather-swaths-ingest/route.ts': [1, 'retention / look-back window, a day either way is harmless'],
