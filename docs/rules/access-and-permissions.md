@@ -4,7 +4,7 @@
 
 Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headings and dates).
 
-- **Database helpers answer only about the person asking (2026-12-26, migration `202612260110`, NOT applied):** `get_user_org_id`, `get_user_role` and `user_has_permission` give a signed-in person nothing about anyone else's id; row rules call them with `auth.uid()` only, and new ones must too. `get_canvass_visible_user_ids` is closed to signed-in people (no caller).
+- **Database helpers answer only about the person asking (2026-12-26, migration `202612260110`, NOT applied):** `get_user_org_id`, `get_user_role`, `get_sub_id_for_user`, `is_admin_or_manager` and `user_has_permission` give a signed-in person nothing about anyone else's id; row rules call them with `auth.uid()` only, and new ones must too. `get_canvass_visible_user_ids` is closed to signed-in people (no caller). The two-step migration (`202612220600`) writes the same check, so the two may be applied in either order (`supabase/tests/run-own-id-both-orders.sh`, run by the money suite).
 
 ## Core rules for this area (moved verbatim from the old CLAUDE.md "Key Rules — Never Violate")
 
