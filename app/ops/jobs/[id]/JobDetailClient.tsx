@@ -615,6 +615,9 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
 /** Shown under a disabled Cancel Job for everyone but admins and owners. */
 const CANCEL_JOB_NOT_ALLOWED = 'Only an admin or owner can cancel a sold job.'
 
+/** Phone tap sizes for every control on the job. Kept as one plain string so Tailwind sees each class whole. */
+const PHONE_TAPS = 'max-sm:[&_button]:min-h-[44px] max-sm:[&_select]:min-h-[44px] max-sm:[&_select]:text-base max-sm:[&_input:not([type=checkbox]):not([type=radio]):not([type=file])]:min-h-[44px] max-sm:[&_input]:text-base max-sm:[&_textarea]:text-base'
+
 export default function JobDetailClient({
   initialJob,
   paymentMethod,
@@ -1721,7 +1724,7 @@ export default function JobDetailClient({
   )
 
   return (
-    <div className={`${embedded ? '' : 'min-h-screen bg-surface-subtle '}max-sm:[&_button]:min-h-[44px] max-sm:[&_select]:min-h-[44px] max-sm:[&_select]:text-base max-sm:[&_input:not([type=checkbox]):not([type=radio]):not([type=file])]:min-h-[44px] max-sm:[&_input]:text-base max-sm:[&_textarea]:text-base`}>
+    <div className={embedded ? PHONE_TAPS : `min-h-screen bg-surface-subtle ${PHONE_TAPS}`}>
       {!embedded && <Nav />}
 
       {/* Inside the Customer File the cards sit on the file's own page: no second ground, width or padding. */}
