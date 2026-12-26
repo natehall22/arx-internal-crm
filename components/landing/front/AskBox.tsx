@@ -1,30 +1,68 @@
 'use client'
 
-import { useState } from 'react'
-import { JOB } from './copy'
+import { useEffect, useRef, useState } from 'react'
 import s from './front.module.css'
 
-/** Example questions for the "connect your own AI" feature. Buttons, not a text box: nothing here looks like you can type. */
-const ASKS = [
-  { q: 'What needs my attention today?', a: `One thing: ${JOB.name}’s crew is booked for ${JOB.installDay}, and the materials aren’t ordered.` },
-  { q: 'When is the Whitfield install?', a: `${JOB.installDay} at 7:00 AM, Crew A, ${JOB.street}.` },
-  { q: 'What does she still owe?', a: `${JOB.balance}. She paid a ${JOB.deposit} deposit on March 5 on a ${JOB.price} job.` },
-  { q: 'Add a note: call before you arrive.', a: `Ready to add it to ${JOB.name}’s file. It is saved only when you tap Approve.` },
-]
-
-export default function AskBox() {
+/**
+ * Example questions for the "connect your own AI" feature; each is something the connector's tools answer (lib/ai-connector).
+ * One types itself, then the next, while on screen. A tap stops it; reduced motion and no JavaScript show a full question.
+ */
+export default function AskBox({ asks }: { asks: { q: string; a: string }[] }) {
   const [i, setI] = useState(0)
+  const [typed, setTyped] = useState<number | null>(null)
+  const [auto, setAuto] = useState(true)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const el = ref.current
+    if (!auto || !el || !('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    let seen = false
+    let n = 0
+    let at = 0
+    const io = new IntersectionObserver(([e]) => (seen = e.isIntersecting))
+    io.observe(el)
+    const timer = window.setInterval(() => {
+      if (!seen || document.hidden) return
+      n += 1
+      // a full question rests for about four seconds before the next one starts
+      if (n > asks[at].q.length + 80) {
+        at = (at + 1) % asks.length
+        n = 0
+        setI(at)
+      }
+      setTyped(Math.min(n, asks[at].q.length))
+    }, 50)
+    return () => {
+      io.disconnect()
+      window.clearInterval(timer)
+    }
+  }, [auto, asks])
+
+  const done = typed === null || typed >= asks[i].q.length
   return (
-    <div className={s.ask}>
-      <p className={s.askLabel}>Tap a question to see an example answer</p>
+    <div ref={ref} className={s.ask}>
+      <p className={s.box}>
+        <span aria-hidden="true">{asks[i].q.slice(0, typed ?? asks[i].q.length)}</span>
+        <span className={s.hidden}>{asks[i].q}</span>
+      </p>
+      <p className={s.answer} style={{ visibility: done ? 'visible' : 'hidden' }}>{asks[i].a}</p>
+      <p className={s.askLabel}>Tap a question</p>
       <div className={s.askList}>
-        {ASKS.map((x, n) => (
-          <button key={x.q} type="button" aria-pressed={n === i} onClick={() => setI(n)}>
+        {asks.map((x, n) => (
+          <button
+            key={x.q}
+            type="button"
+            aria-pressed={n === i}
+            onClick={() => {
+              setAuto(false)
+              setTyped(null)
+              setI(n)
+            }}
+          >
             {x.q}
           </button>
         ))}
       </div>
-      <p className={s.answer} aria-live="polite">{ASKS[i].a}</p>
     </div>
   )
 }
