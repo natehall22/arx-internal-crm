@@ -88,7 +88,8 @@ export async function loadWeekPeople(supabase: SupabaseClient, orgId: string, pe
  */
 export type PlanDayCache = Map<string, Promise<Awaited<ReturnType<typeof loadActiveCompPlanForUser>>>>
 
-function planOnDay(supabase: SupabaseClient, userId: string, orgId: string, day: string, cache?: PlanDayCache) {
+/** One person's plan on one day, read once per `cache`. */
+export function planOnDay(supabase: SupabaseClient, userId: string, orgId: string, day: string, cache?: PlanDayCache) {
   if (!cache) return loadActiveCompPlanForUser(supabase, userId, orgId, day)
   const key = `${orgId}|${userId}|${day}`
   let p = cache.get(key)

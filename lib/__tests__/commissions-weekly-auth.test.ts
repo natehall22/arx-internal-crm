@@ -243,4 +243,7 @@ test('My Comp Plan shows a rep on the role default the plan payroll pays them on
   expect((await (await GET()).json()).hasCompPlan).toBe(true)
   as('s1', 'setter')
   expect(await ask()).toMatchObject({ hasCompPlan: false, compPlan: null })
+  db.tables.user_comp_plans = [{ user_id: 'c1', org_id: ORG, comp_plan_id: 'plan-closer', effective_from: '2026-01-01', effective_to: null, override_percentage: null, hourly_rate_override: 24 }]
+  as('c1', 'sales_rep')
+  expect((await ask()).assignment.hourly_rate_override).toBe(24)
 })

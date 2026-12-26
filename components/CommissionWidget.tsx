@@ -1,14 +1,14 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { Calculator, ChevronRight, FileText, Receipt, Users } from 'lucide-react'
 
 import PayCalculator from '@/components/PayCalculator'
-import { MyCompPlanDialog, type MyCompPlan } from '@/components/payroll/MyCompPlanDialog'
+import { MyCompPlanDialog } from '@/components/payroll/MyCompPlanDialog'
 import { MyPayNow } from '@/components/payroll/MyPayNow'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { useMyPay } from '@/hooks/useMyPay'
+import { useMyCompPlan, useMyPay } from '@/hooks/useMyPay'
 import { cn } from '@/lib/cn'
 import { COMMISSION_ROLES } from '@/lib/comp-plan-defaults'
 import { formatDateWeekday, formatMoney } from '@/lib/format'
@@ -24,36 +24,21 @@ const icon = { 'aria-hidden': true, className: 'h-5 w-5 shrink-0', strokeWidth: 
  */
 export default function CommissionWidget({ role, wide = false }: { role?: string | null; /** Drawn across the page: from 1024px the check sits beside the rows. */ wide?: boolean }) {
   const { pay, failed, retry } = useMyPay()
-  const [compPlanDetails, setCompPlanDetails] = useState<MyCompPlan | null>(null)
-  const [planState, setPlanState] = useState<'loading' | 'ready' | 'failed'>('loading')
-  const [planAttempt, setPlanAttempt] = useState(0)
+  const compPlan = useMyCompPlan()
+  const payEverFailed = useRef(false)
+  if (failed) payEverFailed.current = true
   const [showCompPlanModal, setShowCompPlanModal] = useState(false)
   const [showCalculator, setShowCalculator] = useState(false)
   const userRole = role ?? ''
-  const hasCompPlan = compPlanDetails !== null
-
-  useEffect(() => {
-    let live = true
-    setPlanState('loading')
-    fetch('/api/user/comp-plan', { cache: 'no-store' })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const body = (await res.json()) as { hasCompPlan?: boolean; compPlan?: MyCompPlan | null; assignment?: { override_percentage?: number | null } }
-        if (!live) return
-        setCompPlanDetails(body.hasCompPlan && body.compPlan ? { ...body.compPlan, override_percentage: body.assignment?.override_percentage ?? null } : null)
-        setPlanState('ready')
-      })
-      .catch(() => live && setPlanState('failed'))
-    return () => {
-      live = false
-    }
-  }, [planAttempt])
+  const hasCompPlan = !!compPlan.value
 
   // Someone whose role does not earn commission (an owner, the office) is never told to ask for a plan. With no plan and no pay of any
-  // kind there is nothing to show them; until that is known the card stays out of the way instead of flashing.
+  // kind there is nothing to show them; until that is known the card stays out of the way instead of flashing. Pay that could not be
+  // loaded is not "no pay": the card stays, with the error, through every retry.
   const earns = COMMISSION_ROLES.has(userRole)
   const showPlan = earns || hasCompPlan
-  if (!showPlan && !pay?.current?.amount && !pay?.coming && !pay?.last) return null
+  const nothingToShow = pay ? !pay.current?.amount && !pay.coming && !pay.last : !payEverFailed.current
+  if (!showPlan && nothingToShow) return null
 
   return (
     <Card data-testid="my-pay-card" className={wide ? 'lg:grid lg:grid-cols-2' : undefined}>
@@ -110,7 +95,7 @@ export default function CommissionWidget({ role, wide = false }: { role?: string
         ) : null}
       </div>
 
-      <MyCompPlanDialog open={showCompPlanModal} onClose={() => setShowCompPlanModal(false)} plan={compPlanDetails} failed={planState === 'failed'} loading={planState === 'loading'} retry={() => setPlanAttempt((n) => n + 1)} />
+      <MyCompPlanDialog open={showCompPlanModal} onClose={() => setShowCompPlanModal(false)} plan={compPlan.value} failed={compPlan.failed} loading={compPlan.value === undefined} retry={compPlan.retry} />
       <PayCalculator open={showCalculator} onClose={() => setShowCalculator(false)} />
     </Card>
   )
