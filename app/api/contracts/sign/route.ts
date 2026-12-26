@@ -8,6 +8,7 @@ import { syncJobSaleForProjectOrJob } from '@/lib/job-commission-base'
 import { enrichCustomerFromContract, resolveCustomerDisplayName, upsertCustomer } from '@/lib/customers'
 import { resolveProposalSoldRoofSquares } from '@/lib/sold-roof-squares'
 import { createServiceClient } from '@/lib/supabase/service'
+import { isUploadedContract, uploadedSaleDay } from '@/lib/contracts/terms'
 import { reinstateCancelledJob } from '@/lib/job-cancellation'
 import { applyContractSignedStatuses } from '@/lib/job-status-events'
 import { depositRequiredFraction } from '@/lib/job-pipeline'
@@ -278,7 +279,7 @@ async function finishSignedContract(
     let voidOk = !contract.opportunity_id
     if (contract.opportunity_id && !(await isDone('void_older'))) {
       try {
-        const { data: voided, error: voidError } = await supabase
+        let older = supabase
           .from('order_form_contracts')
           .update({ status: 'voided', updated_at: new Date().toISOString() })
           .eq('org_id', contract.org_id)
@@ -286,7 +287,9 @@ async function finishSignedContract(
           .eq('agreement_type', rawAgreementType)
           .neq('id', contract.id)
           .neq('status', 'voided')
-          .select('id')
+        // An uploaded file never voids a finished signature: signed here in the same moment, the signature stands and voids the upload.
+        if (isUploadedContract(contract)) older = older.neq('status', 'completed')
+        const { data: voided, error: voidError } = await older.select('id')
 
         if (voidError) {
           console.error('[Contract Sign] Error voiding older contracts:', voidError)
@@ -538,7 +541,7 @@ async function finishSignedContract(
                   address_text: contract.project_address || '',
                   accepted_proposal_id: contract.proposal_id || null,
                   salesperson_id: opportunity?.owner_user_id ?? contract.created_by,
-                  sale_date: await orgTodayYmd(supabase, contract.org_id),
+                  sale_date: uploadedSaleDay(contract) ?? (await orgTodayYmd(supabase, contract.org_id)),
                   sale_amount: contract.project_cost || null,
                   deposit_required_percent: depositRequiredFraction(contract.deposit_amount, contract.project_cost),
                   created_by: contract.created_by,
@@ -742,7 +745,7 @@ async function finishSignedContract(
                 address_text: contract.project_address || '',
                 accepted_proposal_id: contract.proposal_id || null,
                 salesperson_id: projectData?.owner_user_id || contract.created_by,
-                sale_date: await orgTodayYmd(supabase, contract.org_id),
+                sale_date: uploadedSaleDay(contract) ?? (await orgTodayYmd(supabase, contract.org_id)),
                 sale_amount: contract.project_cost || null,
                 deposit_required_percent: depositRequiredFraction(contract.deposit_amount, contract.project_cost),
                 created_by: contract.created_by,

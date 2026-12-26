@@ -174,6 +174,20 @@ export function isUnfinishedUpload(c: { status: string; signing_steps?: unknown;
   return c.status === 'completed' && isUploadedContract(c) && !c.signing_finalized_at
 }
 
+/**
+ * Facts typed with an uploaded contract, kept in `signing_steps` beside its marker: the sales tax inside its price (only when no quote
+ * says it) and the day the sale counts (lib/contracts/uploaded-contract.ts). null = not stated.
+ */
+export function uploadedContractTax(row: { signing_steps?: unknown } | null | undefined): number | null {
+  const v = isUploadedContract(row) ? (row?.signing_steps as Record<string, unknown>).uploaded_tax : null
+  const n = typeof v === 'string' && v !== '' ? Number(v) : NaN
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+export function uploadedSaleDay(row: { signing_steps?: unknown } | null | undefined): string | null {
+  const v = isUploadedContract(row) ? (row?.signing_steps as Record<string, unknown>).uploaded_sale_day : null
+  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null
+}
+
 /** Why a quote with a finished sale agreement can no longer be edited. */
 export function lockedQuoteError(row: { quote_approval_id?: string | null }): string {
   return row.quote_approval_id ? 'This quote is approved, so it can no longer be edited' : 'Cannot edit a proposal after a signed Installation or Repair Agreement exists'

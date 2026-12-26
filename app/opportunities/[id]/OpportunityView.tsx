@@ -7,7 +7,7 @@ import { requireAuth } from '@/lib/auth'
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
 import { dealInspectionState, missingInspectionBasics } from '@/lib/deal-inspection-schedule'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
-import { formatDateTimeInTimezone, orgTimeZone, timeZoneLabel } from '@/lib/timezone'
+import { formatDateTimeInTimezone, orgTimeZone, timeZoneLabel, ymdInZone } from '@/lib/timezone'
 import { createServiceClient } from '@/lib/supabase/service'
 import { dealInViewerScope, pageNeedsDealScopeCheck } from '@/lib/deal-scope'
 import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
@@ -24,13 +24,15 @@ import OpportunityYardAndPlans from '@/components/opportunities/OpportunityYardA
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
-import ContractUpload from '@/components/ContractUpload'
+import ContractUpload, { ContractFiles } from '@/components/ContractUpload'
 import DeleteOpportunityButton from '@/components/DeleteOpportunityButton'
 import { canDeleteDeal } from '@/lib/deal-delete-guard'
 import LinkCustomerButton from '@/components/customers/LinkCustomerButton'
 import CreateContractButton from '@/components/contracts/CreateContractButton'
 import ContractListItem from '@/components/contracts/ContractListItem'
-import { APPROVED_QUOTE_NAME, isUnfinishedUpload } from '@/lib/contracts/terms'
+import { newestContractFile } from '@/lib/contracts/contract-file'
+import { APPROVED_QUOTE_NAME, isUnfinishedUpload, isUploadedContract } from '@/lib/contracts/terms'
+import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { withAgreementNames } from '@/lib/contracts/agreement-names'
 import CloseAppointmentStatusSection from '@/components/opportunities/CloseAppointmentStatusSection'
 import DeleteRoofMeasurementButton from '@/components/opportunities/DeleteRoofMeasurementButton'
@@ -98,7 +100,7 @@ export default async function OpportunityView({
   }
   // Use service client to bypass RLS
   const supabase = createServiceClient()
-  const { canJobBoard } = await resolveOpsAccess(supabase, authUser.id, profile)
+  const { canJobBoard, canCancelJob } = await resolveOpsAccess(supabase, authUser.id, profile)
 
   const opportunityQuery = supabase
     .from('opportunities')
@@ -369,7 +371,7 @@ export default async function OpportunityView({
     try {
       const { data } = await supabase
         .from('order_form_contracts')
-        .select('id, status, customer_signed_at, pdf_url, created_at, agreement_type, signing_steps, signing_finalized_at')
+        .select('id, status, customer_signed_at, pdf_url, created_at, agreement_type, signing_steps, signing_finalized_at, project_cost, quote_approval_id')
         .eq('opportunity_id', params.id)
         .order('created_at', { ascending: false })
       orderFormContracts = await withAgreementNames(supabase, profile.org_id, data)
@@ -404,6 +406,9 @@ export default async function OpportunityView({
   const orgProfile = await loadOrgProfile(createServiceClient(), profile.org_id)
   const orgFeatures = await getOrgFeatures(profile.org_id)
   const unfinishedUpload = !!orderFormContracts?.some((c: any) => isUnfinishedUpload(c))
+  const signedSale = orderFormContracts?.find((c: any) => c.status === 'completed' && (SALE_AGREEMENT_TYPES as readonly string[]).includes(c.agreement_type)) as any
+  // A signed file on the deal whose price or credit still has to be confirmed.
+  const waitingContract = signedSale || isSalesDocBarredViewer ? null : await newestContractFile(supabase, profile.org_id, params.id)
   const builtInContracts = builtInContractsAvailable(orgProfile, usesOriginalCompanyAssets(orgBrand))
 
   // Fetch the most recent inspection appointment linked to this opportunity
@@ -1472,14 +1477,18 @@ export default async function OpportunityView({
 
           </div>
 
-        {/* Only show manual contract upload if no completed order form contract exists, or an uploaded one still has no job */}
-        {(!orderFormContracts?.some((c: any) => c.status === 'completed') || unfinishedUpload) && (
+        {/* Not sold yet, or an upload that still has no job: the sale. Sold by an approved quote or an upload: more pages, corrections. */}
+        {!signedSale || unfinishedUpload ? (
           <ContractUpload
             opportunityId={params.id}
             unfinished={unfinishedUpload}
+            waitingFile={waitingContract?.name ?? null}
+            today={ymdInZone(new Date(), orgTimeZone(orgSettings?.timezone))}
             defaultPrice={acceptedProposal ? Number(acceptedProposal.financed_contract_total) || Number(acceptedProposal.total) || null : null}
           />
-        )}
+        ) : (signedSale.quote_approval_id || isUploadedContract(signedSale)) ? (
+          <ContractFiles opportunityId={params.id} recordedPrice={Number(signedSale.project_cost) || null} canCorrect={isUploadedContract(signedSale) && canCancelJob} />
+        ) : null}
         </>
         )}
 

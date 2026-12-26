@@ -21,7 +21,7 @@ import { enrichJobsWithCategory } from '@/lib/categories-db'
 import { enrichJobsWithTrades } from '@/lib/job-trades-db'
 import { enrichJobsWithCostLedger } from '@/lib/job-cost-ledger'
 import { enrichJobsWithMaterialsNeed } from '@/lib/job-materials-need'
-import { findUploadedContractFile, recordUploadedContract } from '@/lib/contracts/uploaded-contract'
+import { newestContractFile } from '@/lib/contracts/contract-file'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import {
   enrichOpsJobsWithMeasureSoldSquaresFallback,
@@ -41,7 +41,6 @@ function roundMoney(n: number): number {
 export async function POST(request: Request) {
   try {
     let authUser: { id: string }
-    let ctxProfile: Awaited<ReturnType<typeof requireAuthApi>>['profile']
     let profile: {
       id: string
       org_id: string
@@ -51,7 +50,6 @@ export async function POST(request: Request) {
     try {
       const ctx = await requireAuthApi()
       authUser = ctx.authUser
-      ctxProfile = ctx.profile
       profile = ctx.profile as typeof profile
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -103,7 +101,7 @@ export async function POST(request: Request) {
     const { data: opportunityForSource } = project.opportunity_id
       ? await adminClient
           .from('opportunities')
-          .select('job_source, insurance_stage')
+          .select('job_source, insurance_stage, owner_user_id')
           .eq('id', project.opportunity_id)
           .eq('org_id', profile.org_id)
           .maybeSingle()
@@ -169,14 +167,14 @@ export async function POST(request: Request) {
       signedSaleAgreement = data ?? null
     }
 
-    // A signed contract uploaded on the deal before uploads were recorded as sales: record it now, the same way.
-    const uploadedPath = !signedSaleAgreement && project.opportunity_id ? await findUploadedContractFile(adminClient, profile.org_id, project.opportunity_id) : null
-    if (uploadedPath) {
-      const made = await recordUploadedContract(adminClient, profile.org_id, ctxProfile, { opportunityId: project.opportunity_id, price: sale_amount, storeFile: async () => uploadedPath })
-      if (!made.ok) return NextResponse.json({ error: made.error, code: made.code }, { status: made.status })
-      const imported = await importProjectReviewNoteToJob(adminClient, { jobId: made.jobId, projectId: project_id, actorUserId: authUser.id })
-      if (!imported.ok) console.warn('Project review → job note import:', imported.error)
-      return NextResponse.json({ success: true, job: { id: made.jobId, job_number: made.jobNumber }, message: `Production job ${made.jobNumber} created successfully` })
+    // A signed contract waiting on the deal: its price, tax and credit are confirmed there, once, before it becomes a sale.
+    if (!signedSaleAgreement && project.opportunity_id && (await newestContractFile(adminClient, profile.org_id, project.opportunity_id))) {
+      return NextResponse.json({ error: 'The signed contract is on the deal. Confirm its price and who closed it there, and the job is created.', code: 'finish_upload', opportunity_id: project.opportunity_id }, { status: 409 })
+    }
+    // The credit is the deal's closer: never whoever pressed the button, never the project's earlier owner.
+    const closerId = opportunityForSource ? (opportunityForSource.owner_user_id as string | null) : (project.owner_user_id as string | null)
+    if (opportunityForSource && !closerId) {
+      return NextResponse.json({ error: 'Choose who closed this deal first, then send it to operations.', code: 'closer_needed', opportunity_id: project.opportunity_id }, { status: 409 })
     }
 
     if (!signedSaleAgreement && !hasLegacySignedContract) {
@@ -227,7 +225,7 @@ export async function POST(request: Request) {
         lat: project.lat,
         lng: project.lng,
         accepted_proposal_id: acceptedProposalId,
-        salesperson_id: project.owner_user_id,
+        salesperson_id: closerId,
         sale_date: await orgTodayYmd(adminClient, profile.org_id),
         sale_amount: finalSaleAmount,
         dealer_fee_amount: resolvedFinancials.dealer_fee_amount,
@@ -269,7 +267,7 @@ export async function POST(request: Request) {
     // Optionally update project status
     await adminClient
       .from('projects')
-      .update({ status: 'in_progress' })
+      .update({ status: 'in_progress', owner_user_id: closerId })
       .eq('id', project_id)
 
     // Create activity log

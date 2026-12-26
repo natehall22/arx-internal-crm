@@ -1,103 +1,78 @@
-import { dealHiddenFrom } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
-import { storageSafeFileName } from '@/lib/files/files-object'
+
 import { requireAuthApi } from '@/lib/auth'
+import { dealHiddenFrom } from '@/lib/category-scope'
+import { readContractUpload, type ContractFile } from '@/lib/contracts/contract-file'
+import { correctUploadedContract, recordUploadedContract, type UploadedContractResult } from '@/lib/contracts/uploaded-contract'
+import { crossSiteWrite } from '@/lib/online-payments/access'
+import { resolveOpsAccess } from '@/lib/ops-access'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
-import { recordUploadedContract } from '@/lib/contracts/uploaded-contract'
 
 export const dynamic = 'force-dynamic'
 
-// POST - Upload signed contract: it counts like one signed here (lib/contracts/uploaded-contract.ts makes the sale and the job).
-// No file = finish an upload whose job was not made.
-export async function POST(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+type Body = { upload_path?: unknown; file_name?: unknown; price?: unknown; sales_tax?: unknown; signed_on?: unknown; sale_credit?: unknown; file_only?: unknown; reason?: unknown }
+
+/** Signed in, may handle sales documents, and the deal is theirs to open (closers: their own only; the shared gate). */
+async function gate(request: NextRequest, opportunityId: string) {
+  if (crossSiteWrite(request)) return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) }
+  let auth: Awaited<ReturnType<typeof requireAuthApi>>
   try {
-    let authContext: Awaited<ReturnType<typeof requireAuthApi>>
-    try {
-      authContext = await requireAuthApi()
-    } catch {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-    if (await dealHiddenFrom(createServiceClient(), authContext.profile, params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    auth = await requireAuthApi()
+  } catch {
+    return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
+  }
+  const admin = createServiceClient()
+  if (await dealHiddenFrom(admin, auth.profile, opportunityId)) return { error: NextResponse.json({ error: 'Not found' }, { status: 404 }) }
+  if (await resolveSalesDocAccessBarred(admin, auth.authUser.id, auth.profile)) return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) }
+  const body = ((await request.json().catch(() => null)) ?? {}) as Body
+  let file: ContractFile | null = null
+  if (body.upload_path) {
+    const read = await readContractUpload(admin, auth.profile.org_id, opportunityId, body.upload_path, body.file_name)
+    if (!read.ok) return { error: NextResponse.json({ error: read.error, code: 'file_refused' }, { status: read.status }) }
+    file = read.file
+  }
+  return { admin, profile: auth.profile, body, file }
+}
 
-    const adminClient = createServiceClient()
-    const profile = authContext.profile
+function answer(result: UploadedContractResult, message: string) {
+  if (!result.ok) return NextResponse.json({ error: result.error, code: result.code, kept: result.kept, suggestedTax: result.suggestedTax }, { status: result.status })
+  return NextResponse.json({ success: true, projectId: result.projectId, jobId: result.jobId, jobNumber: result.jobNumber, filed: result.filed, countsFrom: result.countsFrom, message })
+}
 
-    if (await resolveSalesDocAccessBarred(adminClient, authContext.authUser.id, profile)) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-    }
-    const opportunityId = params.id
+function failed(error: unknown) {
+  console.error('Contract upload API error:', error)
+  return NextResponse.json({ error: 'The contract could not be saved. Please try again.' }, { status: 500 })
+}
 
-    // Get the form data
-    const formData = await request.formData()
-    const picked = formData.get('signed_contract') as File | null
-    const file = picked && picked.size > 0 ? picked : null
-    if (file && !/\.(pdf|docx?|png|jpe?g)$/i.test(file.name)) {
-      return NextResponse.json({ error: 'Upload a PDF, Word file or photo of the signed contract' }, { status: 400 })
-    }
-
-    // Verify opportunity exists and user has access
-    const { data: opportunity, error: oppError } = await adminClient
-      .from('opportunities')
-      .select('id')
-      .eq('id', opportunityId)
-      .eq('org_id', profile.org_id)
-      .single()
-    
-    if (oppError || !opportunity) {
-      return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })
-    }
-
-    let storedPath: string | null = null
-    const result = await recordUploadedContract(adminClient, profile.org_id, profile, {
-      opportunityId,
-      price: formData.get('contract_price'),
-      storeFile: file && (async () => {
-        const path = `org/${profile.org_id}/opportunities/${opportunityId}/contracts/${Date.now()}_${storageSafeFileName(file.name)}`
-        const { error } = await adminClient.storage.from('files').upload(path, Buffer.from(await file.arrayBuffer()), { contentType: file.type, upsert: false })
-        if (error) {
-          console.error('Contract upload error:', error)
-          return null
-        }
-        storedPath = path
-        return path
-      }),
+/**
+ * POST - the deal's signed contract: it counts like one signed here (lib/contracts/uploaded-contract.ts makes the sale and the job).
+ * The file was sent straight to storage first (./upload). No file = the one waiting on the deal, or finish a sale whose job was not made.
+ */
+export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
+  try {
+    const g = await gate(request, params.id)
+    if (g.error) return g.error
+    const { body } = g
+    const result = await recordUploadedContract(g.admin, g.profile.org_id, g.profile, {
+      opportunityId: params.id, file: g.file, price: body.price, salesTax: body.sales_tax, signedOn: body.signed_on, saleCredit: body.sale_credit, fileOnly: body.file_only === true,
     })
-
-    // The file is listed on the deal whenever it was stored, also when a later step has to be tried again.
-    if (file && storedPath) {
-      const projectId = result.ok ? result.projectId : null
-      // Read now: the sale may have just made the customer.
-      const { data: deal } = await adminClient.from('opportunities').select('customer_id').eq('id', opportunityId).eq('org_id', profile.org_id).maybeSingle()
-      await adminClient.from('files').insert({
-        org_id: profile.org_id,
-        opportunity_id: opportunityId,
-        project_id: projectId,
-        customer_id: deal?.customer_id ?? null,
-        user_id: profile.id,
-        storage_path: storedPath,
-        file_name: file.name,
-        mime_type: file.type,
-        tag: 'contract',
-      })
-      await adminClient.from('activities').insert({
-        org_id: profile.org_id,
-        opportunity_id: opportunityId,
-        user_id: profile.id,
-        type: 'status_change',
-        body: result.ok ? (result.filed ? 'Signed contract uploaded.' : 'Signed contract uploaded. Job created.') : 'Signed contract uploaded. The job was not created yet.',
-      })
-    }
-
-    if (!result.ok) return NextResponse.json({ error: result.error, code: result.code }, { status: result.status })
-    return NextResponse.json({ success: true, projectId: result.projectId, jobId: result.jobId, jobNumber: result.jobNumber, message: result.filed ? 'Contract saved. This deal already has a job.' : 'Contract uploaded. Job created.' })
+    const r = result.ok ? result : null
+    return answer(result, r?.already ? 'This contract is already saved. Opening its job.' : r?.filed ? 'File saved. No new sale was made.' : 'Contract uploaded. Job created.')
   } catch (error) {
-    console.error('Contract upload API error:', error)
-    return NextResponse.json({ 
-      error: error instanceof Error ? error.message : 'Failed to upload contract' 
-    }, { status: 500 })
+    return failed(error)
+  }
+}
+
+/** PATCH - admins and owners put right a wrong price or file, until money or payroll has moved on the job. */
+export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+  try {
+    const g = await gate(request, params.id)
+    if (g.error) return g.error
+    if (!(await resolveOpsAccess(g.admin, g.profile.id, g.profile)).canCancelJob) return NextResponse.json({ error: 'Only an admin or owner can correct a signed contract.' }, { status: 403 })
+    const { body } = g
+    return answer(await correctUploadedContract(g.admin, g.profile.org_id, g.profile, { opportunityId: params.id, file: g.file, price: body.price, salesTax: body.sales_tax, reason: body.reason }), 'Contract corrected.')
+  } catch (error) {
+    return failed(error)
   }
 }

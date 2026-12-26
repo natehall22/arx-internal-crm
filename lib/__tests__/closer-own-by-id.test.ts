@@ -113,7 +113,7 @@ const ROUTES: Array<[string, (which: string) => Promise<Response>]> = [
   ['proposals/[id]', (w) => answer(proposalRead(req('GET'), at(`q-${w}`)))],
   ['proposals/[id]/quote-link', (w) => answer(quoteLinkRead(req('GET'), at(`q-${w}`)))],
   ['signing-link/contract/[id]', (w) => answer(signingLink(req('GET'), { params: { kind: 'contract', id: `k-${w}` } }))],
-  ['opportunities/[id]/contract', (w) => answer(uploadContract({ formData: async () => new FormData() } as unknown as NextRequest, at(`d-${w}`)))],
+  ['opportunities/[id]/contract', (w) => answer(uploadContract(req('POST', undefined, {}), at(`d-${w}`)))],
 ]
 
 beforeEach(() => { for (const m of ['log', 'warn', 'error'] as const) jest.spyOn(console, m).mockImplementation(() => undefined) })

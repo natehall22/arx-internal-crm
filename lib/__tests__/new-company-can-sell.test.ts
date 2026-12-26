@@ -51,7 +51,6 @@ async function newCompany(profile: IndustryProfileId | null) {
   )
   const client = Object.assign(mockDb.client, {
     auth: { admin: { listUsers: async () => ({ data: { users: [] }, error: null }), createUser: async () => ({ data: { user: { id: OWNER } }, error: null }) } },
-    storage: { from: () => ({ upload: async () => ({ error: null }) }) },
   })
   const parsed = parseCompanySeedInput({ org: { name: 'New Co', phone: '5555550100', email: 'office@new.example', address: '1 Main St' }, owner: { email: 'owner@new.example', fullName: 'New Owner' }, ...(profile ? { profile } : {}) })
   if (!parsed.ok) throw new Error(parsed.errors.join())
@@ -94,10 +93,8 @@ describe.each(TYPES)('a new company, %s, on day one', (_name, profile) => {
 
   it('or uploads the contract it had signed on paper, with the same result', async () => {
     const { orgId, t } = await newCompany(profile)
-    const form = new FormData()
-    form.set('signed_contract', new File(['x'], 'signed.pdf', { type: 'application/pdf' }))
-    form.set('contract_price', '25000')
-    const res = await uploadContract({ formData: async () => form } as unknown as NextRequest, { params: { id: 'deal' } })
+    t.files.push({ id: 'f', org_id: orgId, opportunity_id: 'deal', tag: 'contract', storage_path: 'signed.pdf', file_name: 'signed.pdf' })
+    const res = await uploadContract(new NextRequest('http://x.test/api', { method: 'POST', body: JSON.stringify({ price: '25000', sale_credit: { closerUserId: OWNER, setterUserId: null, isSelfGenerated: false } }) }), { params: { id: 'deal' } })
     expect({ status: res.status, body: await res.json() }).toMatchObject({ status: 200, body: { success: true } })
     expect(t.production_jobs).toEqual([expect.objectContaining({ org_id: orgId, sale_amount: 25000, commission_comp_base: 25000, salesperson_id: OWNER })])
     expect(t.opportunities[0].status).toBe('won')
