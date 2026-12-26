@@ -4,6 +4,7 @@ import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavail
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
+import { loadPayCalculator } from '@/lib/pay-calculator-db'
 
 export const dynamic = 'force-dynamic'
 
@@ -78,12 +79,18 @@ export async function GET(request: NextRequest) {
 
     const { data: profile } = await supabase
       .from('users')
-      .select('org_id, role')
+      .select('org_id, role, custom_role_id')
       .eq('id', user.id)
       .maybeSingle()
 
     if (!profile?.org_id) {
       return NextResponse.json({ error: 'User profile not found' }, { status: 404 })
+    }
+
+    // The pay calculator (components/PayCalculator.tsx): the signed-in person's own plan and rates as payroll resolves them today.
+    // Nothing in the request can name another person.
+    if (request.nextUrl.searchParams.get('calculator') === '1') {
+      return NextResponse.json({ calculator: await loadPayCalculator(supabase, { id: user.id, org_id: profile.org_id, role: profile.role ?? '', custom_role_id: profile.custom_role_id }) })
     }
 
     const todayStr = await orgTodayYmd(supabase, profile.org_id)

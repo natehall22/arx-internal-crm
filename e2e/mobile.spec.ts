@@ -3824,3 +3824,75 @@ for (const [screen, width] of [['ops-schedule', 1024], ['ops-schedule', 1280], [
       expect(await spills(page, '[role=dialog] [data-card], [role=dialog] aside li')).toEqual([])
     } else expect(await spills(page, 'aside[aria-label="Not assigned"] li')).toEqual([])
   })
+
+// ----- "What could I make?" (components/PayCalculator.tsx), opened from the dashboard's Estimated pay card -----
+const PAY_CALC = { plan: { id: 'p', plan_type: 'percentage', base_percentage: 7 }, overridePercentage: null, hourlyRate: null, overtimeAfterHours: 40, selfGenRatePercent: 6, side: 'closer', recent: { jobs: 12, perMonth: 4, avgPrice: 16500 } }
+async function openPayCalculator(page: Page, calculator: Record<string, unknown>) {
+  await mockApi(page)
+  await page.route('**/api/user/comp-plan*', (route) => route.fulfill(json(new URL(route.request().url()).searchParams.has('calculator') ? { calculator } : { hasCompPlan: false, compPlan: null })))
+  await page.goto('/dev-harness/dashboard')
+  const dialog = page.getByRole('dialog', { name: 'What could I make?' })
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await page.getByRole('button', { name: 'What could I make?' }).first().click({ timeout: 2000 })
+    await expect(dialog).toBeVisible({ timeout: 2000 })
+  }).toPass()
+  return dialog
+}
+
+test('pay calculator: the answer and the questions fit without scrolling, both ways round', async ({ page }) => {
+  const dialog = await openPayCalculator(page, PAY_CALC)
+  const answer = dialog.getByTestId('pay-answer')
+  await expect(answer).toContainText('$4,620')
+  await expect(answer).toContainText('4 jobs × $1,155')
+  const screen = page.viewportSize()!.height
+  for (const el of [answer, dialog.getByRole('textbox', { name: 'Jobs a month' }), dialog.getByRole('textbox', { name: 'Average job price' }), dialog.getByRole('textbox', { name: 'How many did you find yourself?' })]) {
+    const b = (await el.boundingBox())!
+    expect(b.y).toBeGreaterThanOrEqual(0)
+    expect(b.y + b.height).toBeLessThanOrEqual(screen)
+  }
+  for (const b of await dialog.getByRole('button').all()) {
+    const box = (await b.boundingBox())!
+    expect(Math.min(box.width, box.height), (await b.getAttribute('aria-label')) ?? (await b.innerText())).toBeGreaterThanOrEqual(43.5)
+  }
+  await dialog.getByRole('button', { name: 'More: How many did you find yourself?' }).click()
+  await expect(answer).toContainText('$5,610')
+  await expect(answer).toContainText('3 jobs × $1,155 + 1 you found × $2,145')
+  // Turned round at the same numbers it says the same number of jobs.
+  await dialog.getByRole('button', { name: 'Start from a goal' }).click()
+  await expect(answer).toContainText('You need 4 jobs')
+  await dialog.getByRole('textbox', { name: 'I want to make' }).fill('9000')
+  await expect(answer).toContainText('You need 7 jobs')
+  await dialog.getByRole('button', { name: 'Count my jobs' }).click()
+  await expect(dialog.getByRole('textbox', { name: 'Jobs a month' })).toHaveValue('7')
+  await expectNoSidewaysScroll(page)
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toBeHidden()
+})
+
+test('pay calculator: the answer stays in view above the phone keyboard', async ({ page }) => {
+  const dialog = await openPayCalculator(page, PAY_CALC)
+  const price = dialog.getByRole('textbox', { name: 'Average job price' })
+  await price.click()
+  // A phone keyboard shrinks only the visual viewport.
+  const free = page.viewportSize()!.height - 260
+  await page.evaluate((h) => {
+    Object.defineProperty(window.visualViewport, 'height', { get: () => h, configurable: true })
+    window.visualViewport!.dispatchEvent(new Event('resize'))
+  }, free)
+  await price.fill('20000')
+  const answer = dialog.getByTestId('pay-answer')
+  await expect(answer).toContainText('$5,600')
+  for (const el of [answer, price]) {
+    await expect.poll(async () => { const b = (await el.boundingBox())!; return b.y >= 0 && b.y + b.height <= free }).toBe(true)
+  }
+})
+
+test('pay calculator: only what the plan uses, and no number without a plan', async ({ page }) => {
+  let dialog = await openPayCalculator(page, { ...PAY_CALC, selfGenRatePercent: 0, recent: null })
+  await expect(dialog.getByTestId('pay-answer')).toContainText('$700')
+  await expect(dialog.getByText('How many did you find yourself?')).toHaveCount(0)
+  await expect(dialog.getByText('Sits a month')).toHaveCount(0)
+  dialog = await openPayCalculator(page, { ...PAY_CALC, plan: null, recent: null })
+  await expect(dialog.getByText('You don’t have a pay plan yet')).toBeVisible()
+  expect(await dialog.innerText()).not.toMatch(/\$|\d/)
+})

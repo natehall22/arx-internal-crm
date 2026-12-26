@@ -1,4 +1,5 @@
 import { calculateCommissionFromPlanForSale, type CompPlanForCalc } from '@/lib/calculate-commission-from-plan'
+import { closingRatePct } from '@/lib/commission-payroll'
 import {
   getSitOutcomeNormalizedIdSet,
   type InspectionOutcomeConfigRow,
@@ -8,6 +9,9 @@ import { fetchEffectiveSitOpportunitiesInPeriod } from '@/lib/dashboard-sit-metr
 import { getCustomDateRange } from '@/lib/date-ranges'
 import { EASTERN_TZ, getEasternMonthKey } from '@/lib/eastern-datetime'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+
+// Pure per-job pay math lives in lib/commission-payroll.ts (no database import) so the pay calculator runs the same functions.
+export { poolKey, resolveAdditiveParticipantAmount, scaleCommissionsToPool, type AdditiveParticipantAmount } from '@/lib/commission-payroll'
 
 export type PayrollParticipant = { userId: string; role: 'sales_rep' | 'setter' | 'owner' }
 
@@ -79,37 +83,6 @@ export async function loadAdditiveDealCommissionParticipants(
     premierPricingAmount:
       row.premier_pricing_amount != null ? Number(row.premier_pricing_amount) : null,
   }))
-}
-
-export type AdditiveParticipantAmount = {
-  amount: number
-  basis: 'flat' | 'percent' | 'none'
-}
-
-/**
- * Resolve what an additive participant earns on one job.
- *
- * **Precedence:** an explicit `override_amount` (flat dollars) wins over
- * `override_percent`. A row carrying neither pays nothing and is dropped by the
- * caller rather than written as a $0 line.
- *
- * `premier_pricing_amount` is deliberately NOT included — it is surfaced on the
- * statement as its own figure and has never had defined payout semantics. Folding
- * it in here would invent a payment rule nobody agreed to.
- */
-export function resolveAdditiveParticipantAmount(
-  participant: DealCommissionRoleParticipant,
-  commissionBase: number
-): AdditiveParticipantAmount {
-  const flat = participant.overrideAmount
-  if (flat != null && Number.isFinite(flat)) {
-    return { amount: roundMoney(flat), basis: 'flat' }
-  }
-  const pct = participant.overridePercent
-  if (pct != null && Number.isFinite(pct)) {
-    return { amount: roundMoney(roundMoney(commissionBase) * (pct / 100)), basis: 'percent' }
-  }
-  return { amount: 0, basis: 'none' }
 }
 
 /**
@@ -645,65 +618,8 @@ export function periodSitsAndCloseRateForParticipant(input: {
   const sales = input.salesByOwnerMonth.get(key) || 0
   return {
     periodSits: sits,
-    periodClosingRatePct: sits > 0 ? Math.round((sales / sits) * 1000) / 10 : null,
+    periodClosingRatePct: closingRatePct(sales, sits),
   }
-}
-
-/**
- * Key for one payable line inside the pool-cap calculation.
- *
- * User id alone is not enough: one person can hold two paying roles on the same
- * job (closing it and inspecting it), and those must scale as two separate lines
- * rather than collapsing into a single map entry.
- */
-export function poolKey(userId: string, role: string): string {
-  return `${userId}|${role}`
-}
-
-export function scaleCommissionsToPool(
-  rawByUser: Map<string, number>,
-  poolCap: number
-): { scaled: Map<string, number>; enforced: boolean } {
-  let sum = 0
-  rawByUser.forEach((v) => {
-    sum += v
-  })
-  sum = roundMoney(sum)
-  if (sum <= poolCap || sum <= 0) {
-    return { scaled: new Map(rawByUser), enforced: false }
-  }
-  // Full precision on purpose. Rounding the factor itself to cents lets the scaled
-  // total drift ABOVE the cap — e.g. a $2,520 cap on $3,010 of raw commission gives
-  // 0.83721..., which rounds to 0.84 and pays out $2,528.40.
-  const factor = poolCap / sum
-  const scaled = new Map<string, number>()
-  rawByUser.forEach((v, k) => {
-    scaled.set(k, roundMoney(v * factor))
-  })
-
-  // Rounding each line to cents can still leave the total a few cents over. Take
-  // that drift off the largest line so the cap is a real ceiling. Ties break on the
-  // lower key so the same inputs always produce the same payout split.
-  let scaledTotal = 0
-  scaled.forEach((v) => {
-    scaledTotal += v
-  })
-  const drift = roundMoney(roundMoney(scaledTotal) - poolCap)
-  if (drift > 0) {
-    let adjustKey: string | null = null
-    let adjustValue = -Infinity
-    scaled.forEach((v, k) => {
-      if (v > adjustValue || (v === adjustValue && adjustKey != null && k < adjustKey)) {
-        adjustValue = v
-        adjustKey = k
-      }
-    })
-    if (adjustKey != null) {
-      scaled.set(adjustKey, Math.max(0, roundMoney(adjustValue - drift)))
-    }
-  }
-
-  return { scaled, enforced: true }
 }
 
 export function computeRawCommissionForParticipant(input: {
