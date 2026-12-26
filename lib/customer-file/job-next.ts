@@ -67,7 +67,7 @@ export async function loadUpload(
 export function uploadNext(upload: Upload | null, stage: Next, base: string): Next {
   if (!upload) return stage
   if (!upload.mayFinish) return { label: 'Waiting on the office', tab: 'sales', waiting: true }
-  return { label: 'Create the job', tab: 'sales', href: `${base}/sales?fix=spot&at=${UPLOAD_SPOT}&why=${encodeURIComponent('Create the job')}` }
+  return { label: 'Create the job', tab: 'sales', href: `${base}/sales?fix=spot&at=${UPLOAD_SPOT}&why=${encodeURIComponent('Finish here')}` }
 }
 
 export async function jobFileNext(admin: SupabaseClient, orgId: string, job: Job, stage: Next, canBill: boolean): Promise<Next> {

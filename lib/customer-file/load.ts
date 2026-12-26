@@ -2,6 +2,7 @@ import { cache } from 'react'
 import { jobFileNext, loadUpload, uploadNext, type Next, type Upload } from '@/lib/customer-file/job-next'
 import { pickDefaultDealRow } from '@/lib/customer-file/default-deal'
 import { notFound } from 'next/navigation'
+import { hasGivenQuote } from '@/lib/contracts/live-quotes'
 import { isUnfinishedUpload } from '@/lib/contracts/terms'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 
@@ -133,7 +134,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   }
 
   const [proposals, contracts, orgProfile, outcomeRes, visits] = await Promise.all([
-    admin.from('proposals').select('id, status').eq('opportunity_id', dealId).eq('org_id', viewer.orgId).limit(500),
+    admin.from('proposals').select('id, status, accepted_at').eq('opportunity_id', dealId).eq('org_id', viewer.orgId).limit(500),
     admin.from('order_form_contracts').select('id, quote_approval_id, status, agreement_type, signing_steps, signing_finalized_at').eq('opportunity_id', dealId).eq('org_id', viewer.orgId).eq('status', 'completed').limit(200),
     loadOrgProfile(admin, viewer.orgId),
     admin.from('opportunities').select('inspection_outcome').eq('id', dealId).eq('org_id', viewer.orgId).maybeSingle(),
@@ -141,7 +142,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   ])
   // Closers: other reps' work on this customer, exists only (no query for anyone else).
   const otherWork = await otherWorkLinesOn(admin, ownScopeOfViewer(viewer), customerId, orgProfile.terms.job)
-  const proposalRows = (proposals.data ?? []) as Array<{ status: string | null }>
+  const proposalRows = (proposals.data ?? []) as Array<{ status: string | null; accepted_at?: string | null }>
   const proposalCount = proposalRows.length
   const acceptedProposalCount = proposalRows.filter((p) => p.status === 'accepted').length
   const declinedProposalCount = proposalRows.filter((p) => p.status === 'declined').length
@@ -180,7 +181,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   const upload = job || dealRow.status === 'lost' ? null : await loadUpload(admin, viewer.orgId, dealId, { userId: profile.id, profile }, {
     unfinished: ((contracts.data ?? []) as unknown as Array<Parameters<typeof isUnfinishedUpload>[0]>).some(isUnfinishedUpload),
     signed: ((contracts.data ?? []) as Array<{ agreement_type?: string }>).some((c) => (SALE_AGREEMENT_TYPES as readonly string[]).includes(c.agreement_type ?? '')),
-    quoteGiven: proposalRows.some((p) => p.status !== 'draft'),
+    quoteGiven: hasGivenQuote(proposalRows),
   })
   const canBill = await callerCanAccessJobBilling(admin, profile)
   const prefs = (profile as { ui_prefs?: Record<string, unknown> | null }).ui_prefs ?? null
