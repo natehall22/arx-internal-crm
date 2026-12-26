@@ -119,7 +119,7 @@ function ImportCsv({ reps }: { reps: Rep[] }) {
       <p className="mb-2 text-sm text-gray-700">
         CSV with columns name, phone, company, email, type, notes. Every row is Assigned To the rep you pick.
       </p>
-      <select value={userId} onChange={(e) => setUserId(e.target.value)} className="mb-2 w-full rounded-lg border border-gray-300 px-3 py-2 text-[#2c2c2a]">
+      <select value={userId} onChange={(e) => setUserId(e.target.value)} className="mb-2 min-h-tap w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]">
         <option value="">Assigned To…</option>
         {reps.map((r) => (
           <option key={r.id} value={r.id}>{r.full_name ?? r.id}</option>
@@ -132,9 +132,9 @@ function ImportCsv({ reps }: { reps: Rep[] }) {
           const file = e.target.files?.[0]
           if (file) setText(await file.text())
         }}
-        className="mb-2 block w-full text-sm text-[#2c2c2a]"
+        className="mb-2 block min-h-tap w-full py-2 text-base text-[#2c2c2a]"
       />
-      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder="…or paste CSV here" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-[#2c2c2a]" />
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder="…or paste CSV here" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]" />
       <Button
         type="button"
         disabled={busy || !userId || rows.length === 0}
@@ -222,7 +222,7 @@ function Types() {
                   const next = Number(e.target.value)
                   if (next !== t.inactivity_days) void save({ id: t.id, name: t.name, inactivity_days: next })
                 }}
-                className="w-16 rounded border border-gray-300 px-1 py-1 text-[#2c2c2a]"
+                className="min-h-tap w-20 rounded border border-gray-300 px-2 text-base text-[#2c2c2a]"
               />
               <span className="text-ui-sm">days</span>
               <button
@@ -237,8 +237,8 @@ function Types() {
         ))}
       </ul>
       <div className="mt-3 flex gap-2">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New type" className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 text-[#2c2c2a]" />
-        <input value={days} onChange={(e) => setDays(e.target.value)} type="number" min={8} className="w-20 rounded-lg border border-gray-300 px-2 py-2 text-[#2c2c2a]" />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New type" className="min-h-tap min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]" />
+        <input value={days} onChange={(e) => setDays(e.target.value)} type="number" min={8} className="min-h-tap w-20 rounded-lg border border-gray-300 px-2 py-2 text-base text-[#2c2c2a]" />
         <Button
           type="button"
           disabled={!name.trim()}

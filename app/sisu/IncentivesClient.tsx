@@ -827,7 +827,7 @@ function SpiffsSection({
       {spiffs.length === 0 ? (
         <Card className="p-4 text-ui-base">No active heats right now.</Card>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(16rem,100%),1fr))]">
           {spiffs.map((s) => (
             <SpiffCard key={s.id} spiff={s} isSyncing={syncing} isQualificationFlashing={flashingSpiffIds.has(s.id)} />
           ))}

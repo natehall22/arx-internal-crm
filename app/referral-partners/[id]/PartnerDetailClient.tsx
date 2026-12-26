@@ -225,7 +225,7 @@ function EditSection({
   })
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const input = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]'
+  const input = 'min-h-tap w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]'
   const isOther = types.find((t) => t.id === form.type_id)?.name.toLowerCase() === 'other'
 
   if (!open) {
@@ -319,7 +319,7 @@ function ManageSection({
     }
   }
 
-  const input = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]'
+  const input = 'min-h-tap w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]'
   if (!open) {
     return (
       <Button type="button" variant="secondary" onClick={() => setOpen(true)} className="self-start">
