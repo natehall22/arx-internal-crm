@@ -2,13 +2,14 @@
 
 import { useState } from 'react'
 import CompanyMark from '@/components/CompanyMark'
-import { CustomerNotice, CUSTOMER_PRIMARY, given, SignProgress } from '@/components/customer/ui'
+import { CustomerNotice, CUSTOMER_LINK, CUSTOMER_PRIMARY, given, SignProgress } from '@/components/customer/ui'
 import SignaturePad from '@/components/contracts/SignaturePad'
 import PhoneLink from '@/components/PhoneLink'
 import ConsentBlock from '@/components/signing/ConsentBlock'
 import DeclineBox from '@/components/signing/DeclineBox'
 import { useSigningBeacon } from '@/components/signing/useSigningBeacon'
 import type { ConsentDisclosure } from '@/lib/signing/consent'
+import { customerPageVars } from '@/lib/company-look'
 import type { DocumentBrand } from '@/lib/org-brand'
 import {
   agreementTitle,
@@ -70,9 +71,11 @@ interface CustomerSigningFormProps {
   agreementLabel?: string
   /** The company's own logo, when it has one (the letterhead name prints either way). */
   logoHref?: string | null
+  /** The company's customer button color ('' = near-black). */
+  color?: string
 }
 
-export default function CustomerSigningForm({ contract, token, brand, cancellationNotice, consent = null, declineEnabled = false, agreementLabel: title, logoHref = null }: CustomerSigningFormProps) {
+export default function CustomerSigningForm({ contract, token, brand, cancellationNotice, consent = null, declineEnabled = false, agreementLabel: title, logoHref = null, color }: CustomerSigningFormProps) {
   useSigningBeacon('contract', token)
   const [consentAccepted, setConsentAccepted] = useState(false)
   const [declined, setDeclined] = useState(false)
@@ -190,7 +193,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
     }
   }
 
-  const company = { name: brand.name, logoHref }
+  const company = { name: brand.name, logoHref, color }
 
   if (declined) {
     return (
@@ -218,7 +221,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
   }
 
   return (
-    <div className="min-h-screen bg-[#f7f6f2] py-4 sm:py-8 px-3 sm:px-4">
+    <div style={customerPageVars(color)} className="min-h-screen bg-[#f7f6f2] py-4 sm:py-8 px-3 sm:px-4">
       <div className="max-w-3xl mx-auto">
         <div className="bg-white rounded-xl shadow-lg overflow-clip">
           {/* Header */}
@@ -255,7 +258,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                 </div>
                 <div>
                   <span className="text-ink">Phone Number:</span>
-                  <span className="ml-2 font-medium text-black"><PhoneLink value={contract.customer_phone} empty="N/A" /></span>
+                  <span className="ml-2 font-medium text-black"><PhoneLink value={contract.customer_phone} empty="N/A" className={CUSTOMER_LINK} /></span>
                 </div>
                 <div>
                   <span className="text-ink">Email:</span>
@@ -275,7 +278,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                       value="phone"
                       checked={preferredContact === 'phone'}
                       onChange={() => setPreferredContact('phone')}
-                      className="w-5 h-5 border-gray-300 accent-brand-700 focus:ring-brand-600"
+                      className="w-5 h-5 border-gray-300 accent-[var(--cust-btn,#211f1d)] focus:ring-[#211F1D]"
                     />
                     <span className="text-base font-medium text-black">Phone</span>
                   </label>
@@ -286,7 +289,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                       value="email"
                       checked={preferredContact === 'email'}
                       onChange={() => setPreferredContact('email')}
-                      className="w-5 h-5 border-gray-300 accent-brand-700 focus:ring-brand-600"
+                      className="w-5 h-5 border-gray-300 accent-[var(--cust-btn,#211f1d)] focus:ring-[#211F1D]"
                     />
                     <span className="text-base font-medium text-black">Email</span>
                   </label>
@@ -393,7 +396,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                 onClick={() => setShowTerms(!showTerms)}
                 aria-expanded={showTerms}
                 aria-controls={showTerms ? 'agreement-terms' : undefined}
-                className="flex min-h-[44px] items-center gap-2 text-accent text-base font-semibold"
+                className="flex min-h-[44px] items-center gap-2 text-[#211F1D] underline underline-offset-4 text-base font-semibold"
               >
                 <svg className={`w-4 h-4 transition-transform ${showTerms ? 'rotate-90' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -426,7 +429,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                     onClick={() => setShowCancellation(!showCancellation)}
                     aria-expanded={showCancellation}
                     aria-controls={showCancellation ? 'notice-of-cancellation' : undefined}
-                    className="mt-2 flex min-h-[44px] items-center gap-2 text-accent text-base font-semibold"
+                    className="mt-2 flex min-h-[44px] items-center gap-2 text-[#211F1D] underline underline-offset-4 text-base font-semibold"
                   >
                     <svg className={`w-4 h-4 transition-transform ${showCancellation ? 'rotate-90' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -548,7 +551,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                         type="text"
                         value={printName}
                         onChange={e => setPrintName(e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-black bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-black bg-white focus:ring-2 focus:ring-[#211F1D] focus:border-[#211F1D]"
                         style={{ color: '#000000' }}
                         required
                       />
@@ -577,16 +580,11 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                   <h3 className="font-medium text-black mb-3">{brand.name}</h3>
                   <div className="space-y-3">
                     <div>
-                      <label className="block text-base text-ink mb-1">Print Name</label>
-                      <input
-                        type="text"
-                        value={contract.rep_name}
-                        disabled
-                        className="w-full px-3 py-2 border border-gray-200 rounded-lg bg-gray-100 text-black"
-                      />
+                      <p className="text-base text-ink">Print Name</p>
+                      <p className="text-base font-semibold text-black">{contract.rep_name}</p>
                     </div>
                     <div>
-                      <label className="block text-base text-ink mb-1">Signature</label>
+                      <p className="text-base text-ink mb-1">Signature</p>
                       {contract.rep_signature_data && (
                         <div className="border border-gray-200 rounded-lg p-2 bg-gray-50">
                           <img 
@@ -598,22 +596,12 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                       )}
                     </div>
                     <div>
-                      <label className="block text-base text-ink mb-1">Title</label>
-                      <input
-                        type="text"
-                        value={contract.rep_title}
-                        disabled
-                        className="w-full px-3 py-2 border border-gray-200 rounded-lg bg-gray-100 text-black"
-                      />
+                      <p className="text-base text-ink">Title</p>
+                      <p className="text-base font-semibold text-black">{contract.rep_title}</p>
                     </div>
                     <div>
-                      <label className="block text-base text-ink mb-1">Date</label>
-                      <input
-                        type="text"
-                        value={new Date(contract.rep_signed_at).toLocaleDateString()}
-                        disabled
-                        className="w-full px-3 py-2 border border-gray-200 rounded-lg bg-gray-100 text-black"
-                      />
+                      <p className="text-base text-ink">Date</p>
+                      <p className="text-base font-semibold text-black">{new Date(contract.rep_signed_at).toLocaleDateString()}</p>
                     </div>
                   </div>
                 </div>

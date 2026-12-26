@@ -5,6 +5,7 @@ import { CUSTOMER_LINK, CUSTOMER_PRIMARY, CUSTOMER_SECONDARY, given } from '@/co
 import { formatDate } from '@/lib/format'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { customerPageVars } from '@/lib/company-look'
 import { quantityWithUnit } from '@/lib/price-list'
 import { PhotoBanner } from '@/components/ui/photo-banner'
 import SignaturePad from '@/components/contracts/SignaturePad'
@@ -74,6 +75,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
       // No storage: the reloaded page shows the new quote without the note.
     }
   }, [token])
+  const nameRef = useRef<HTMLInputElement>(null)
   const typed = useRef(name)
   typed.current = name
   const reloadChanged = useCallback(() => {
@@ -146,7 +148,12 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
     setError(null)
     if (updating) return
     if (view!.doorNotice === null) return setError('This agreement can’t be signed online yet. Please contact us.')
-    if (name.trim().length < 2) return setError('Type your full name to approve')
+    // No name yet: take them to the box instead of showing a mistake.
+    if (name.trim().length < 2) {
+      nameRef.current?.scrollIntoView?.({ block: 'center' })
+      nameRef.current?.focus({ preventScroll: true })
+      return
+    }
     if (view!.drawnSignature && !signature) return setError('Sign with your finger in the box to approve')
     if (view!.inPerson && !consent) return setError('Please tick the box to agree to sign electronically')
     if (here && view!.inPerson!.codeRequired && code.replace(/\D/g, '').length !== 6) return setError('Type the 6-digit code from your email')
@@ -242,13 +249,13 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
       <h1 className="mt-1 text-2xl font-semibold text-[#2c2c2a]">{view.customerName ? `For ${view.customerName}` : 'Your quote'}</h1>
       {view.address ? <p className="mt-1 text-base text-[#2c2c2a]">{view.address}</p> : null}
       {view.scope ? <p className="mt-3 whitespace-pre-line text-base text-[#2c2c2a]">{view.scope}</p> : null}
-      {changed && !a ? <p role="status" className="mt-4 rounded-ui border border-brand-700 bg-[#f1efe8] p-3 text-base font-semibold text-[#2c2c2a]">We changed this quote while you had it open. Please look it over again before you approve.</p> : null}
+      {changed && !a ? <p role="status" className="mt-4 rounded-ui border border-[#211F1D] bg-[#f1efe8] p-3 text-base font-semibold text-[#2c2c2a]">We changed this quote while you had it open. Please look it over again before you approve.</p> : null}
 
       {a ? (
         <div className="mt-5 rounded-xl border border-[#1f7a3d] bg-[#e8f5ec] p-4">
           <h2 className="text-xl font-semibold text-[#2c2c2a]">Approved — thank you!</h2>
           <p className="mt-1 text-base text-[#2c2c2a]">Approved by {a.typedName} on {formatDate(a.approvedAt)}.</p>
-          {a.copyHref ? <p className="mt-2"><a href={a.copyHref} className="inline-flex min-h-[44px] items-center text-base font-semibold text-accent">Download your approved copy (PDF)</a></p> : null}
+          {a.copyHref ? <p className="mt-2"><a href={a.copyHref} className="inline-flex min-h-[44px] items-center text-base font-semibold underline underline-offset-4">Download your approved copy (PDF)</a></p> : null}
           {a.chosenNames.length > 0 ? <p className="mt-2 text-base text-[#2c2c2a]">Included: {a.chosenNames.join(', ')}</p> : null}
           {view.hasOneTime ? <p className="mt-2 text-lg font-semibold text-[#2c2c2a]">Total {money(a.totalCents)}</p> : null}
           {a.depositState === 'paid' ? <p className="mt-1 text-base font-semibold text-[#2c2c2a]">Deposit {money(a.depositCents)} paid. Thank you!</p> : null}
@@ -291,10 +298,10 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
               const on = a ? a.chosenNames.includes(o.name) : picked.has(o.id)
               return (
                 <li key={o.id}>
-                  <label className={`flex min-h-[56px] items-start gap-3 rounded-xl border p-3 ${on ? 'border-brand-700 bg-[#f1efe8]' : 'border-[#d6d3c9]'} ${a ? '' : 'cursor-pointer'}`}>
+                  <label className={`flex min-h-[56px] items-start gap-3 rounded-xl border p-3 ${on ? 'border-[#211F1D] bg-[#f1efe8]' : 'border-[#d6d3c9]'} ${a ? '' : 'cursor-pointer'}`}>
                     <input
                       type="checkbox"
-                      className="mt-1 h-6 w-6 shrink-0 accent-brand-700"
+                      className="mt-1 h-6 w-6 shrink-0 accent-[var(--cust-btn,#211f1d)]"
                       checked={on}
                       disabled={!!a}
                       onChange={(e) => choose(o.id, e.target.checked)}
@@ -337,13 +344,13 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
               return (
                 <li key={r.id}>
                   {/* With a photo the banner sits INSIDE the label (tapping it ticks an optional plan) and the label clips it to the same corners. */}
-                  <label className={`${r.imageUrl ? 'block overflow-hidden' : 'flex min-h-[56px] items-start gap-3 p-3'} rounded-xl border ${on ? 'border-brand-700 bg-[#f1efe8]' : 'border-[#d6d3c9]'} ${r.optional && !a ? 'cursor-pointer' : ''}`}>
+                  <label className={`${r.imageUrl ? 'block overflow-hidden' : 'flex min-h-[56px] items-start gap-3 p-3'} rounded-xl border ${on ? 'border-[#211F1D] bg-[#f1efe8]' : 'border-[#d6d3c9]'} ${r.optional && !a ? 'cursor-pointer' : ''}`}>
                     {r.imageUrl ? <PhotoBanner src={r.imageUrl} alt={r.name} /> : null}
                     <span className={r.imageUrl ? 'flex min-h-[56px] items-start gap-3 p-3' : 'contents'}>
                       {r.optional ? (
                         <input
                           type="checkbox"
-                          className="mt-1 h-6 w-6 shrink-0 accent-brand-700"
+                          className="mt-1 h-6 w-6 shrink-0 accent-[var(--cust-btn,#211f1d)]"
                           checked={on}
                           disabled={!!a}
                           onChange={(e) => choose(r.id, e.target.checked)}
@@ -395,12 +402,12 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
           {view.doorNotice ? <DoorNotice n={view.doorNotice} /> : null}
           {view.doorNotice === null ? <p role="alert" className="mt-5 rounded-ui border border-[#9b1c1c] p-3 text-base font-semibold text-[#9b1c1c]">This agreement can’t be signed online yet. Please contact us.</p> : null}
           {view.inPerson ? (
-            <section className="mt-5 rounded-ui border border-brand-700 p-4" aria-label="Sign electronically" data-testid="in-person">
+            <section className="mt-5 rounded-ui border border-[#211F1D] p-4" aria-label="Sign electronically" data-testid="in-person">
               {here ? <p className="text-base font-semibold text-[#2c2c2a]">Signing on our representative’s phone</p> : null}
               <h2 className="mt-1 text-lg font-semibold text-[#2c2c2a]">{view.inPerson!.disclosure.heading}</h2>
               {view.inPerson!.disclosure.paragraphs.map((p) => <p key={p} className="mt-2 text-base text-[#2c2c2a]">{p}</p>)}
               <label className="mt-3 flex min-h-[44px] items-start gap-3 text-base text-[#2c2c2a]">
-                <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-6 w-6 shrink-0 accent-brand-700" />
+                <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-6 w-6 shrink-0 accent-[var(--cust-btn,#211f1d)]" />
                 <span>{view.inPerson!.disclosure.checkboxLabel}</span>
               </label>
               {here && view.inPerson!.codeRequired ? (
@@ -427,7 +434,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
             {view.doorNotice ? <p className="mb-3 text-base font-bold text-[#2c2c2a]" data-testid="cancel-statement">{DOOR_SALE_CANCEL_STATEMENT}</p> : null}
             <label className="block">
               <span className="text-base font-semibold text-[#2c2c2a]">{view.drawnSignature ? 'Your full name' : 'Type your full name to approve'}</span>
-              <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" className="mt-1 min-h-[48px] w-full rounded-lg border border-[#a8a69f] bg-white px-3 text-base text-[#2c2c2a]" />
+              <input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" className="mt-1 min-h-[48px] w-full rounded-lg border border-[#a8a69f] bg-white px-3 text-base text-[#2c2c2a]" />
             </label>
             {view.drawnSignature ? (
               <div className="mt-3" data-testid="quote-signature">
@@ -438,7 +445,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
               </div>
             ) : null}
             <label className="mt-3 flex min-h-[44px] items-start gap-3 text-base text-[#2c2c2a]">
-              <input type="checkbox" checked={agree} disabled={updating} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-6 w-6 shrink-0 accent-brand-700" />
+              <input type="checkbox" checked={agree} disabled={updating} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-6 w-6 shrink-0 accent-[var(--cust-btn,#211f1d)]" />
               <span>{updating && view.hasOneTime ? `I approve this quote${view.terms ? ' and agree to the terms' : ''}.` : quoteAgreeLabel({ hasOneTime: view.hasOneTime, drawnSignature: !!view.drawnSignature, hasRecurring: view.recurring.length > 0, hasTerms: !!view.terms, totalCents: price.totalCents })}</span>
             </label>
             {error ? <p role="alert" className="mt-3 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
@@ -459,6 +466,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
             <button type="button" onClick={() => void approve()} disabled={busy !== null || done || updating} className={`${CUSTOMER_PRIMARY} flex-1 lg:w-full lg:flex-none`}>
               {busy === 'approve' ? 'Approving…' : 'Approve'}
             </button>
+            {name.trim().length < 2 ? <p className="hidden text-center text-base lg:block">Next: type your name</p> : null}
           </div>
         </div>
       ) : null}
@@ -502,7 +510,7 @@ function Row({ label, value, bold }: { label: string; value: string; bold?: bool
 
 function Shell({ children, company, bottomBar }: { children: React.ReactNode; company?: QuoteView['company']; bottomBar?: boolean }) {
   return (
-    <main className={`mx-auto min-h-screen max-w-xl bg-white px-4 py-5 text-[#2c2c2a] ${bottomBar ? 'pb-32 lg:max-w-5xl lg:px-6 lg:pb-10' : 'pb-10'}`}>
+    <main style={customerPageVars(company?.color)} className={`mx-auto min-h-screen max-w-xl bg-white px-4 py-5 text-[#2c2c2a] ${bottomBar ? 'pb-32 lg:max-w-5xl lg:px-6 lg:pb-10' : 'pb-10'}`}>
       {company ? (
         <header className="mb-4 flex items-center gap-3">
           <CompanyMark name={company.name} logoHref={company.logoHref} />

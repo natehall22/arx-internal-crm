@@ -34,7 +34,7 @@ export default async function PortalEnterPage({ searchParams }: { searchParams: 
         ) : (
           <>
             <h1 className="text-2xl font-semibold">This link is not complete</h1>
-            <a href="/portal" className="mt-3 inline-flex min-h-[48px] items-center text-lg font-semibold text-accent">Get a new sign-in link</a>
+            <a href="/portal" className="mt-3 inline-flex min-h-[48px] items-center text-lg font-semibold underline underline-offset-4">Get a new sign-in link</a>
           </>
         )}
       </Panel>

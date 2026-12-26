@@ -10,7 +10,7 @@ import { esignDisclosure } from '@/lib/signing/consent'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { contractDocumentTitle, ensureEnvelope } from '@/lib/signing/envelope'
 import { CustomerNotice, CUSTOMER_PRIMARY, given } from '@/components/customer/ui'
-import { loadCompanyLogo } from '@/lib/portal/brand'
+import { loadCompanyFace } from '@/lib/portal/brand'
 import CustomerSigningForm from './CustomerSigningForm'
 
 export default async function ContractSigningPage({
@@ -25,7 +25,7 @@ export default async function ContractSigningPage({
   // Company identity from the contract's org (no contract → the default identity).
   const brand = await getDocumentBrand(supabase, contract?.org_id)
 
-  const company = { name: brand.name, logoHref: contract ? await loadCompanyLogo(supabase, contract.org_id) : null }
+  const company = { name: brand.name, ...(contract ? await loadCompanyFace(supabase, contract.org_id) : { logoHref: null, color: '' }) }
 
   if (!contract) {
     return (
@@ -108,6 +108,7 @@ export default async function ContractSigningPage({
       declineEnabled={signing.declineEnabled && !contract.quote_approval_id}
       agreementLabel={agreementLabel}
       logoHref={company.logoHref}
+      color={company.color}
     />
   )
 }

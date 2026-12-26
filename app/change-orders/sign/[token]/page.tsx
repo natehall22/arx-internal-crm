@@ -6,7 +6,7 @@ import { findBySigningTokenOnThisHost } from '@/lib/signing-fence'
 import { esignDisclosure } from '@/lib/signing/consent'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { CustomerNotice } from '@/components/customer/ui'
-import { loadCompanyLogo } from '@/lib/portal/brand'
+import { loadCompanyFace } from '@/lib/portal/brand'
 import CustomerSigningForm from './CustomerSigningForm'
 
 export default async function ChangeOrderSigningPage({
@@ -32,8 +32,8 @@ export default async function ChangeOrderSigningPage({
   }
 
   const brand = await getDocumentBrand(supabase, changeOrder.org_id)
-  const logoHref = await loadCompanyLogo(supabase, changeOrder.org_id)
-  const company = { name: brand.casualName, logoHref }
+  const face = await loadCompanyFace(supabase, changeOrder.org_id)
+  const company = { name: brand.casualName, ...face }
 
   if (!changeOrder.token_expires_at || new Date(changeOrder.token_expires_at) < new Date()) {
     return (
@@ -66,7 +66,8 @@ export default async function ChangeOrderSigningPage({
       consent={signing.consentStep ? esignDisclosure({ name: brand.name, phone: brand.phone, email: brand.email }) : null}
       declineEnabled={signing.declineEnabled}
       companyName={brand.casualName}
-      logoHref={logoHref}
+      logoHref={face.logoHref}
+      color={face.color}
     />
   )
 }

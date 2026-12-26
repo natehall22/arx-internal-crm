@@ -2,11 +2,11 @@ export const dynamic = 'force-dynamic'
 
 import Link from 'next/link'
 
-import { CustomerNotice, CUSTOMER_PRIMARY } from '@/components/customer/ui'
+import { CustomerNotice, CUSTOMER_PRIMARY, type CustomerFace } from '@/components/customer/ui'
 import { getAuthContext } from '@/lib/auth'
 import SignerFlow, { type SignerField } from '@/components/signing/SignerFlow'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
-import { loadCompanyLogo } from '@/lib/portal/brand'
+import { loadCompanyFace } from '@/lib/portal/brand'
 import { parseAutoValue } from '@/lib/signing/requests/auto-dates'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { esignDisclosure } from '@/lib/signing/consent'
@@ -15,7 +15,7 @@ import { canSignNow, signingWave } from '@/lib/signing/requests/types'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
-function Message({ title, body, company }: { title: string; body: string; company?: { name: string; logoHref: string | null } }) {
+function Message({ title, body, company }: { title: string; body: string; company?: CustomerFace }) {
   return (
     <CustomerNotice title={title} company={company}>
       <p className="text-base">{body}</p>
@@ -30,8 +30,8 @@ export default async function SignPage({ params }: { params: { token: string } }
   if (!found) return <Message title="Link not found" body="This signing link is not valid. Please ask the sender for a new one." />
   const { signer, request, signers, fields } = found
   const brand = await getDocumentBrand(admin, request.org_id)
-  const logoHref = await loadCompanyLogo(admin, request.org_id)
-  const company = { name: brand.name, logoHref }
+  const face = await loadCompanyFace(admin, request.org_id)
+  const company = { name: brand.name, ...face }
   if (request.status === 'voided') return <Message company={company} title="No longer open" body={`${brand.name} cancelled this document. Please contact them if you have questions.`} />
   if (request.status === 'declined') return <Message company={company} title="Not signed" body={`This document was declined, so it is closed. Please contact ${brand.name}.`} />
   if (request.status === 'pending' && signer.status !== 'signed' && requestExpired(request)) return <Message company={company} title="This link has expired" body={`Please ask ${brand.name} to send you a new one.`} />
@@ -58,7 +58,8 @@ export default async function SignPage({ params }: { params: { token: string } }
       token={params.token}
       title={request.title}
       companyName={brand.name}
-      logoHref={logoHref}
+      logoHref={face.logoHref}
+      color={face.color}
       signerName={signer.name}
       roleLabel={signer.role_label}
       fields={view}

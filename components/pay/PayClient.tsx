@@ -1,6 +1,7 @@
 'use client'
 
 import CompanyMark from '@/components/CompanyMark'
+import { customerPageVars } from '@/lib/company-look'
 import { CUSTOMER_LINK, CUSTOMER_PRIMARY, given } from '@/components/customer/ui'
 import { useState } from 'react'
 
@@ -61,7 +62,7 @@ export default function PayClient({ token, view, returned }: { token: string; vi
   const contact = [given(company.phone), company.email].filter(Boolean).join(' · ')
 
   return (
-    <Shell logo={company.logoHref} name={company.name}>
+    <Shell logo={company.logoHref} name={company.name} color={company.color}>
       {view.kind === 'save_card' ? (
         view.cardOnFile && returned ? (
           <Done title="Card saved" text={`${view.cardOnFile} will be charged automatically when an invoice is sent. Thank you!`} />
@@ -139,9 +140,9 @@ export default function PayClient({ token, view, returned }: { token: string; vi
   )
 }
 
-function Shell({ children, logo, name }: { children: React.ReactNode; logo?: string | null; name?: string }) {
+function Shell({ children, logo, name, color }: { children: React.ReactNode; logo?: string | null; name?: string; color?: string }) {
   return (
-    <main className="min-h-[100dvh] bg-[#f7f6f2] px-4 py-8">
+    <main style={customerPageVars(color)} className="min-h-[100dvh] bg-[#f7f6f2] px-4 py-8">
       <div className="mx-auto max-w-md">
         {logo || name ? (
           <div className="mb-4 flex items-center gap-3"><CompanyMark name={name ?? ''} logoHref={logo} /></div>

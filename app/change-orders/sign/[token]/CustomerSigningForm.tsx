@@ -7,6 +7,7 @@ import SignaturePad from '@/components/contracts/SignaturePad'
 import ConsentBlock from '@/components/signing/ConsentBlock'
 import DeclineBox from '@/components/signing/DeclineBox'
 import { useSigningBeacon } from '@/components/signing/useSigningBeacon'
+import { customerPageVars } from '@/lib/company-look'
 import { CHANGE_ORDER_AGREEMENT } from '@/lib/contracts/terms'
 import type { ConsentDisclosure } from '@/lib/signing/consent'
 
@@ -24,11 +25,12 @@ interface CustomerSigningFormProps {
   declineEnabled?: boolean
   companyName?: string
   logoHref?: string | null
+  color?: string
 }
 
-export default function CustomerSigningForm({ changeOrder, token, consent = null, declineEnabled = false, companyName: givenName, logoHref = null }: CustomerSigningFormProps) {
+export default function CustomerSigningForm({ changeOrder, token, consent = null, declineEnabled = false, companyName: givenName, logoHref = null, color }: CustomerSigningFormProps) {
   const companyName = givenName || 'the company'
-  const company = givenName ? { name: givenName, logoHref } : undefined
+  const company = givenName ? { name: givenName, logoHref, color } : undefined
   useSigningBeacon('change-order', token)
   const [consentAccepted, setConsentAccepted] = useState(false)
   const [declined, setDeclined] = useState(false)
@@ -108,7 +110,7 @@ export default function CustomerSigningForm({ changeOrder, token, consent = null
   const needed = [!!printName.trim(), !!signature, ...(consent ? [consentAccepted] : [])]
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[#f7f6f2] px-3 py-4 text-ink sm:p-4">
+    <div style={customerPageVars(color)} className="flex min-h-screen flex-col items-center justify-center bg-[#f7f6f2] px-3 py-4 text-ink sm:p-4">
       {company ? <div className="mb-4 flex justify-center"><CompanyMark name={company.name} logoHref={company.logoHref} /></div> : null}
       <form onSubmit={handleSubmit} className="max-w-2xl w-full bg-white rounded-2xl border border-surface-line shadow-sm p-4 sm:p-6 space-y-5 max-sm:[&_input:not([type=checkbox]):not([type=radio])]:min-h-[44px] max-sm:[&_input]:text-base max-sm:[&_select]:min-h-[44px] max-sm:[&_select]:text-base max-sm:[&_textarea]:text-base">
         <div>

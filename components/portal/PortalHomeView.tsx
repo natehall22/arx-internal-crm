@@ -47,7 +47,7 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
       <div className="lg:columns-2 lg:gap-4">
 
       {home.jobs.map((j) => (
-        <JobProgressCard key={j.id} job={j} company={company} payOnline={payOnline} payInvoiceId={toPay.find((i) => i.jobId === j.id)?.id ?? null} />
+        <JobProgressCard key={j.id} job={j} company={company} payListed={toPay.some((i) => i.jobId === j.id)} />
       ))}
 
       {toPay.length > 0 ? (
@@ -81,7 +81,7 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
         )}
         {home.visits.recent.length > 0 ? (
           <details className="mt-3">
-            <summary className="min-h-[44px] cursor-pointer py-2 text-base font-semibold text-accent">Recent visits</summary>
+            <summary className="min-h-[44px] cursor-pointer py-2 text-base font-semibold underline underline-offset-4">Recent visits</summary>
             <ul className="divide-y divide-[#e5e3dc]">
               {home.visits.recent.map((v) => (
                 <li key={v.id} className="py-2 text-base">{dayLabel(v.date)} · {v.service} · done</li>
