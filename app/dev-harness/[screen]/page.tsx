@@ -26,6 +26,8 @@ import { clientOrgProfile, resolveOrgProfile } from '@/lib/org-profile'
 import { AREA_MEASURE_DEFAULTS } from '@/lib/area-measure'
 import CompleteJobModal from '@/components/ops/CompleteJobModal'
 import JobMaterialsCard from '@/components/ops/JobMaterialsCard'
+import RecordHeader from '@/components/record/RecordHeader'
+import LeadMore from '@/components/leads/LeadMore'
 import ContactLine from '@/components/customer-file/ContactLine'
 import QuickActionBox from '@/components/customer-file/QuickActionBox'
 import SectionToggle from '@/components/customer-file/SectionToggle'
@@ -1273,6 +1275,18 @@ export default function Harness({ params, searchParams }: { params: { screen: st
           <StatTiles tiles={[{ label: 'Billed this week', value: '$1,234,567.89', href: '/billing', compare: { current: 1234567, previous: 1102000, vs: 'vs last week' } }, { label: 'Unpaid', value: '$98,765.43', tone: 'warn', hint: '12 invoices', compare: { current: 12, previous: 9, vs: 'vs last week', lowerIsBetter: true } }, { label: 'Overdue', value: null }, { label: 'Next visit', value: 'Not scheduled', trend: { dir: 'up', text: '3 this week' } }, { label: 'Quote', value: '3 · 1 accepted, 1 open, 1 declined' }]} />
         </PageShell>
       )
+    case 'lead-header':
+      // The lead page's header actions (app/leads/[id]/LeadView.tsx): More must stay on a phone screen.
+      return (
+        <div className="min-h-screen bg-surface-subtle">
+          <RecordHeader
+            back={{ href: '/leads', label: 'Leads' }}
+            name="Ashley Gaines"
+            address="12 Oak Ridge Rd, Charlotte, NC"
+            actions={<div className="flex flex-wrap items-center gap-2"><ContactActions dealId={null} phone="(704) 555-0100" email="ashley@example.com" surface="sales" showLog={false} /><LeadMore leadId="l1" hasOpportunity={false} canDelete /></div>}
+          />
+        </div>
+      )
     case 'customer-file':
       return (
         <div className="min-h-screen bg-surface-subtle">
@@ -1712,7 +1726,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       // /c/<id>/d/<deal>/overview: the deal header (actions live there) over the same contact card.
       return (
         <div className="min-h-screen bg-surface-subtle">
-          <FileHeader ctx={HARNESS_FILE_CTX as never} canEditCustomer propertyAdd={<div className="flex flex-wrap items-center gap-x-3 gap-y-1"><PropertiesCard customerId="c1" initial={ONE_PROPERTY_C1} ready canEdit accessNotes propertyFields={[]} headerOnly /><CreateAddOnOpportunityButton customerId="c1" customerName="Ashley Gaines" inline /></div>} />
+          <FileHeader phoneAdds={['add-property', 'new-deal']} ctx={HARNESS_FILE_CTX as never} canEditCustomer propertyAdd={<div className="flex flex-wrap items-center gap-x-3 gap-y-1"><PropertiesCard customerId="c1" initial={ONE_PROPERTY_C1} ready canEdit accessNotes propertyFields={[]} headerOnly phoneInMore /><CreateAddOnOpportunityButton customerId="c1" customerName="Ashley Gaines" inline phoneInMore /></div>} />
           <main className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
             <PropertiesCard customerId="c1" initial={ONE_PROPERTY_C1} ready canEdit accessNotes propertyFields={[]} headerAdd />
             <CustomerInfoCard customer={{ id: 'c1', name: 'Ashley Gaines', phone: '7045550102', email: 'ashley@example.com', address_text: '9 Elm St, Concord, NC' }} canEdit={false} />

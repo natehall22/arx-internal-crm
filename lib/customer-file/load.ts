@@ -1,4 +1,5 @@
 import { cache } from 'react'
+import { jobFileNext } from '@/lib/customer-file/job-next'
 import { pickDefaultDealRow } from '@/lib/customer-file/default-deal'
 import { notFound } from 'next/navigation'
 
@@ -58,6 +59,8 @@ export type FileContext = {
   tabLabels: Record<FileTab, string>
   /** The company's word for a proposal (industry profile: Proposal / Quote / Bid). */
   proposalWord: string
+  /** The company's word for the install step (roofing: 'Install'). */
+  installWord?: string
   landing: FileTab
   pinned: ThreadMessage[]
   canViewJobBilling: boolean
@@ -191,10 +194,11 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     stages,
     activePlan,
     hasAppointment: visits.booked,
-    next: nextAction(stages, cancelled, orgProfile.terms),
+    next: job ? await jobFileNext(admin, viewer.orgId, job, nextAction(stages, cancelled, orgProfile.terms)) : nextAction(stages, cancelled, orgProfile.terms),
     tabs: tabsFor(viewer, { hasJob }),
     tabLabels: tabLabelsFor(orgProfile.terms),
     proposalWord: orgProfile.terms.proposal,
+    installWord: orgProfile.terms.install,
     landing: defaultTab(viewer, { hasJob }),
     pinned,
     canViewJobBilling: await callerCanAccessJobBilling(admin, profile),

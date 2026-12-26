@@ -144,7 +144,7 @@ describe('Customer File Sales tab and deal type follow the profile', () => {
     const tab = read('components/customer-file/TabBody.tsx')
     expect(tab).toContain("id !== 'roofing'")
     expect(tab).toContain('<SalesTab')
-    expect(tab).toContain('<OpportunityView params={{ id: dealId }} embedded />')
+    expect(tab).toContain("<OpportunityView params={{ id: dealId }} embedded notesBeside={ctx.tabs.includes('notes')} />")
     const sales = read('components/customer-file/SalesTab.tsx')
     expect(sales).toContain('creditLaneWords(features.canvassing)')
     expect(sales).toContain('markOpportunityLost(')

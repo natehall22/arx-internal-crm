@@ -6,6 +6,7 @@ import ActiveSectionWatcher from '@/components/customer-file/ActiveSectionWatche
 import ScrollToSection from '@/components/customer-file/ScrollToSection'
 import SectionToggle from '@/components/customer-file/SectionToggle'
 import TabBody from '@/components/customer-file/TabBody'
+import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import QuickActionBox from '@/components/customer-file/QuickActionBox'
 import { builderLeads } from '@/lib/customer-file/bar'
 import { loadBuilderState } from '@/lib/customer-file/builder-state'
@@ -26,7 +27,7 @@ function summaryFor(ctx: FileContext, t: SectionTab): string {
     case 'sales':
       return [ctx.proposalCount > 0 ? `${ctx.proposalWord}s ${proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount)}` : `No ${ctx.proposalWord.toLowerCase()}s yet`, ctx.signedContract ? 'Signed' : 'Not signed'].join(' · ')
     case 'job':
-      return ctx.job ? [`Job ${ctx.job.job_number ?? ''}`.trim(), ctx.job.scheduled_date ? `Install ${formatDateShort(ctx.job.scheduled_date)}` : 'Not scheduled'].join(' · ') : ''
+      return ctx.job ? [`Job ${ctx.job.job_number ?? ''}`.trim(), ctx.job.scheduled_date ? `${ctx.installWord ?? 'Install'} ${formatDateShort(ctx.job.scheduled_date)}` : 'Not scheduled'].join(' · ') : ''
     case 'money':
       return ctx.job && ctx.canViewJobBilling && ctx.job.sale_amount != null ? `${formatMoney(ctx.job.sale_amount, { whole: true })} sold` : ''
     case 'files':
@@ -49,14 +50,21 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   // A builder's deal with no pipeline yet: its quote is a one-off job and lives under the header's More, not in the quick actions.
   const leads = builderLeads(ctx, builder)
   const quoteHref = leads ? null : quoteHrefFor(ctx)
-  const allowed = sectionTabs(ctx.tabs)
-  const open = resolveOpen({ allowed, urlOpen: parseOpenParam(openParam), saved: savedSections(ctx.profile.ui_prefs), focus: focus as FileTab | null, current: currentStageSection(ctx.stages, ctx.landing) })
+  // With a job, its own section holds Money and Files (one of each on the page): the old /money and /files addresses open it there.
+  const inJob = ctx.tabs.includes('job')
+  const folded = (t: string) => inJob && (t === 'money' || t === 'files')
+  const allowed = sectionTabs(ctx.tabs).filter((t) => !folded(t))
+  const jobPart = focus && folded(focus) ? focus : jobTab
+  const target = focus && folded(focus) ? 'job' : focus
+  const asked = (v: ReturnType<typeof savedSections>) => v && Array.from(new Set(v.map((t) => (folded(t) ? 'job' : t))))
+  const stageSection = currentStageSection(ctx.stages, ctx.landing)
+  const open = resolveOpen({ allowed, urlOpen: asked(parseOpenParam(openParam)), saved: asked(savedSections(ctx.profile.ui_prefs)), focus: target as FileTab | null, current: folded(stageSection) ? 'job' : stageSection })
   return (
     <>
-      <FileTabs base={base} tabs={ctx.tabs} open={open} labels={ctx.tabLabels} />
+      <FileTabs base={base} tabs={ctx.tabs} open={open} labels={ctx.tabLabels} canBill={ctx.canViewJobBilling} />
       <div className="space-y-4 py-4">
         <ActiveSectionWatcher />
-        {focus ? <ScrollToSection id={`sec-${focus}`} /> : null}
+        {focus ? <ScrollToSection id={folded(focus) ? `job-section-${focus}` : `sec-${focus}`} /> : null}
         <NeedsDoingStrip ctx={ctx} />
         <QuickActionBox remindTarget={ctx.job ? { jobId: ctx.job.id, customerId: ctx.customer.id } : { customerId: ctx.customer.id }} quoteHref={quoteHref} quoteLabel={`Send ${ctx.proposalWord.toLowerCase()}`} canSendForm={canSendForm} canNote={ctx.tabs.includes('notes')} />
         {allowed.map((t) => {
@@ -66,12 +74,18 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
               <SectionToggle base={base} tab={t} title={ctx.tabLabels[t]} summary={summaryFor(ctx, t)} open={isOpen} openSet={open} />
               {isOpen && (
                 <div id={`sec-body-${t}`}>
-                  <TabBody customerId={customerId} dealId={dealId} tab={t} jobTab={t === focus ? jobTab : null} />
+                  <TabBody customerId={customerId} dealId={dealId} tab={t} jobTab={t === target ? jobPart : null} />
                 </div>
               )}
             </section>
           )
         })}
+        {/* Phone: the job's notes sit after everything else (the bottom bar's Notes button opens them as a sheet from anywhere). */}
+        {inJob && ctx.tabs.includes('notes') && open.includes('job') ? (
+          <div className="lg:hidden" data-job-tab="notes">
+            <ThreadPanel customerId={customerId} dealId={dealId} variant="page" surface="job" />
+          </div>
+        ) : null}
       </div>
     </>
   )

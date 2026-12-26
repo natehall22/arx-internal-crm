@@ -1,13 +1,16 @@
 'use client'
 
+import EmptyRow from '@/components/opportunities/EmptyRow'
 import { useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 
 interface ContractUploadProps {
   opportunityId: string
+  /** The Customer File: one row until the person opens it. */
+  compact?: boolean
 }
 
-export default function ContractUpload({ opportunityId }: ContractUploadProps) {
+export default function ContractUpload({ opportunityId, compact = false }: ContractUploadProps) {
   const router = useRouter()
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -66,9 +69,8 @@ export default function ContractUpload({ opportunityId }: ContractUploadProps) {
     }
   }
 
-  return (
-    <div className="bg-white shadow rounded-lg p-6 mb-6">
-      <h2 className="text-xl font-bold text-gray-900 mb-4">Signed Contract</h2>
+  const body = (
+    <>
       <p className="text-sm text-gray-700 mb-4">
         Upload the signed contract to convert this opportunity into a project.
       </p>
@@ -114,6 +116,17 @@ export default function ContractUpload({ opportunityId }: ContractUploadProps) {
           )}
         </button>
       </form>
+    </>
+  )
+  if (compact) return (
+    <EmptyRow title="Signed contract" open="Upload">
+      {body}
+    </EmptyRow>
+  )
+  return (
+    <div className="bg-white shadow rounded-lg p-6 mb-6">
+      <h2 className="text-xl font-bold text-gray-900 mb-4">Signed Contract</h2>
+      {body}
     </div>
   )
 }

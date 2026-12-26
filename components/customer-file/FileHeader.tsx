@@ -26,7 +26,7 @@ import type { FileTab } from '@/lib/customer-file/access'
 
 /** Identity card: who, where, how to reach them, which deal, where the deal stands, what's next, pinned alerts. */
 /** `lastContact`: undefined = don't show the line (roofing); null = show "No contact logged". */
-export default function FileHeader({ ctx, canSendForSignature = false, canEditCustomer = false, lastContact, builder = null, propertyAdd = null }: { ctx: FileContext; /** "+ Add property" (+ "N properties") beside the address: PropertyHeaderAdd, built by the layout (null = not for this viewer / company). */ propertyAdd?: React.ReactNode; canSendForSignature?: boolean; canEditCustomer?: boolean; lastContact?: LastContact | null; /** A builder customer (lib/customer-file/builder-state.ts): lots first. Null = the homeowner header, unchanged. */ builder?: BuilderState | null }) {
+export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, phoneAdds = [], canSendForSignature = false, canEditCustomer = false, lastContact, builder = null, propertyAdd = null }: { ctx: FileContext; /** "+ Add property" (+ "N properties") beside the address: PropertyHeaderAdd, built by the layout (null = not for this viewer / company). */ propertyAdd?: React.ReactNode; /** More-menu links (the lead behind this deal). */ moreLinks?: Array<{ key: string; label: string; href: string }>; /** Delete deal in More (canDeleteDeal). */ deleteDeal?: boolean; /** The add buttons under the address are hidden on a phone and listed in More instead. */ phoneAdds?: Array<'add-property' | 'new-deal'>; canSendForSignature?: boolean; canEditCustomer?: boolean; lastContact?: LastContact | null; /** A builder customer (lib/customer-file/builder-state.ts): lots first. Null = the homeowner header, unchanged. */ builder?: BuilderState | null }) {
   const { customer, deal, deals, job, stages, pinned } = ctx
   const bar = fileBar(ctx, builderBarOpts(ctx, builder))
   // A builder's deal with no pipeline of its own: the lots path replaces the homeowner stepper and next step (its quote is a one-off, under More). A deal that has its own pipeline keeps all of it.
@@ -42,12 +42,13 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
     : [
         fact('sales', `${ctx.proposalWord}s`, ctx.proposalCount > 0 ? proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount) : 'None yet', ctx.proposalCount === 0),
         fact(ctx.tabs.includes('files') ? 'files' : 'sales', 'Agreement', ctx.approvedQuoteOnly ? 'Quote approved' : ctx.signedContract ? 'Signed' : 'Not signed', !ctx.signedContract && !ctx.approvedQuoteOnly),
-        job ? fact('job', 'Install', scheduled ?? 'Not scheduled', !scheduled) : null,
+        job ? fact('job', ctx.installWord ?? 'Install', scheduled ?? 'Not scheduled', !scheduled) : null,
         ctx.canViewJobBilling && job?.sale_amount != null ? fact('money', 'Sold', formatMoney(job.sale_amount, { whole: true })) : null,
       ].filter(Boolean)
   const dealAddressDiffers = !!deal.address_text && !!customer.address_text && squash(deal.address_text) !== squash(customer.address_text)
   return (
     <RecordHeader
+      back={{ href: '/customers', label: 'Customers' }}
       name={customer.name || 'Customer'}
       address={maps}
       dataFix={deal.lead_id ? `lead:${deal.lead_id}` : undefined}
@@ -79,7 +80,9 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
           surface={job ? 'job' : 'overview'}
           canEditCustomer={canEditCustomer}
           canSendForm={canSendForSignature}
-          extraItems={quoteHref ? [{ key: 'start-quote', label: `Start ${ctx.proposalWord.toLowerCase()}`, href: quoteHref }] : []}
+          extraItems={[...(quoteHref ? [{ key: 'start-quote', label: `Start ${ctx.proposalWord.toLowerCase()}`, href: quoteHref }] : []), ...moreLinks]}
+          phoneAdds={phoneAdds}
+          deleteDeal={deleteDeal}
         />
       }
     >

@@ -5,6 +5,7 @@ import { loadHeaderExtras } from '@/lib/customer-file/customer-extras'
 import DesktopOnly from '@/components/customer-file/DesktopOnly'
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import { requireAuth } from '@/lib/auth'
+import { canDeleteDeal } from '@/lib/deal-delete-guard'
 import { loadBuilderState } from '@/lib/customer-file/builder-state'
 import { builderBarOpts, fileBar } from '@/lib/customer-file/bar'
 import { loadFileAbilities, mayStartDeal } from '@/lib/customer-file/abilities'
@@ -19,7 +20,7 @@ export const dynamic = 'force-dynamic'
 export default async function CustomerFileLayout({ children, params }: { children: React.ReactNode; params: { customerId: string; dealId: string } }) {
   const ctx = await loadFile(params.customerId, params.dealId)
   const admin = createServiceClient()
-  const { authUser } = await requireAuth()
+  const { authUser, profile } = await requireAuth()
   const { canSendForm: canSendForSignature, canEditCustomer } = await loadFileAbilities(ctx)
   // Service and builder companies: "Last contact: Nov 12 · call by Jake" under the name (roofing shows nothing new).
   const orgProfile = await loadOrgProfile(admin, ctx.viewer.orgId)
@@ -31,11 +32,12 @@ export default async function CustomerFileLayout({ children, params }: { childre
     loadHeaderExtras(admin, ctx.viewer, params.customerId).catch(() => null),
   ])
   // "+ Add property" and "New deal" beside the address from the first paint (the Properties card sits in the Overview section, which may be closed). No property button for a builder.
-  const headerAdds = extras ? <HeaderAddActions customerId={params.customerId} customerName={ctx.customer.name} extras={extras} property={!builder} newDeal={mayStartDeal(ctx.viewer, canEditCustomer, ctx.profile.role)} propertiesHref={`/c/${params.customerId}/d/${params.dealId}/overview#properties`} /> : null
+  const headerAdds = extras ? <HeaderAddActions phoneInMore customerId={params.customerId} customerName={ctx.customer.name} extras={extras} property={!builder} newDeal={mayStartDeal(ctx.viewer, canEditCustomer, ctx.profile.role)} propertiesHref={`/c/${params.customerId}/d/${params.dealId}/overview#properties`} /> : null
+  const newDeal = !!extras && mayStartDeal(ctx.viewer, canEditCustomer, ctx.profile.role)
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
-      <FileHeader ctx={ctx} canSendForSignature={canSendForSignature} canEditCustomer={canEditCustomer} lastContact={lastContact} builder={builder} propertyAdd={headerAdds} />
+      <FileHeader ctx={ctx} canSendForSignature={canSendForSignature} canEditCustomer={canEditCustomer} lastContact={lastContact} builder={builder} propertyAdd={headerAdds} deleteDeal={canDeleteDeal(profile)} moreLinks={ctx.deal.lead_id ? [{ key: 'open-lead', label: 'Open the lead', href: `/leads/${ctx.deal.lead_id}` }] : []} phoneAdds={[...(extras?.access.edit && extras.propertiesReady && !builder ? ['add-property' as const] : []), ...(newDeal ? ['new-deal' as const] : [])]} />
       <div className={`mx-auto grid max-w-7xl gap-4 px-4 pt-3 sm:pt-4 lg:grid-cols-[minmax(0,1fr)_24rem] ${fileBar(ctx, builderBarOpts(ctx, builder)).show ? 'pb-28 lg:pb-4' : ''}`}>
         <main className="min-w-0">{children}</main>
         <aside className="hidden lg:block">

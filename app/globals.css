@@ -701,3 +701,7 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 /* Measure screens: a map marker is a data-URL image on the satellite photo. The dark theme's white ground for signatures
    and QR codes (lib/theme-tokens.ts) must not paint a box behind it, or over the map's canvas. */
 .map-surface :is(canvas, img[src^="data:image"]) { background-color: transparent !important; }
+
+/* Customer File: the header's next step is the page's ONE filled button. Everything filled inside a section is an outline. */
+.file-quiet :is(a, button, label):is(.bg-brand-700, .bg-green-600, .bg-gray-900, .bg-blue-600, .bg-accent, .bg-brand-600, .bg-amber-600, .bg-green-700, .bg-\[\#B0904E\]) { background: transparent !important; color: inherit !important; box-shadow: inset 0 0 0 1px currentColor; }
+.file-quiet :is(a, button, label):is(.bg-brand-700, .bg-green-600, .bg-gray-900, .bg-blue-600, .bg-accent, .bg-brand-600, .bg-amber-600, .bg-green-700, .bg-\[\#B0904E\]):disabled { opacity: 1; }

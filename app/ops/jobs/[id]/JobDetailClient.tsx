@@ -6,7 +6,7 @@ import { Badge, StatusPill } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { PanelFact } from '@/components/ui/side-panel'
-import { formatDate } from '@/lib/format'
+import { formatDate, formatMoney } from '@/lib/format'
 import { TradeChip } from '@/components/ui/trade-chip'
 import { DEFAULT_ORG_TRADES, tradeLabel } from '@/lib/org-trades'
 import JobHistoryButton from '@/components/ops/JobHistoryButton'
@@ -409,6 +409,8 @@ interface JobDetailClientProps {
   initialTab?: string | null
   /** The Customer File thread, used as the Notes tab on a phone. */
   notesSlot?: React.ReactNode
+  moneySlot?: React.ReactNode
+  filesSlot?: React.ReactNode
   /** The job's "Billing" (as sold / by the hour) card. Passed only to people with billing access; rendered in the Money tab / Financials area. */
   billingSlot?: React.ReactNode
   /** "Where this stands" (lib/job-catch-up.ts). Null/absent = the org has it off: nothing renders. */
@@ -632,6 +634,8 @@ export default function JobDetailClient({
   embedded = false,
   initialTab = null,
   notesSlot,
+  moneySlot,
+  filesSlot,
   billingSlot = null,
   catchUp = null,
   detailsSlot = null,
@@ -1188,6 +1192,7 @@ export default function JobDetailClient({
     if (tab === 'materials') return materialsStep ? materialsState.label : null
     if (tab === 'money') {
       if (unpaidForTabs === null) return null
+      if (embedded && job.sale_amount) return `${formatMoney(job.sale_amount, { whole: true })} sold, ${formatMoney(unpaidForTabs / 100, { whole: true })} owed`
       return unpaidForTabs > 0 ? `$${(unpaidForTabs / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} owed` : paymentSummary?.paid_in_full ? 'Paid in full' : 'Nothing owed right now'
     }
     return null
@@ -1725,8 +1730,10 @@ export default function JobDetailClient({
             <div className="min-w-0 flex-1">
               <div className="mb-2 flex items-start gap-2">
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:gap-x-1.5 max-sm:[&>span:not(:first-child)]:px-2">
+                {embedded ? null : <>
                 <span className="text-ui-sm tabular-nums text-ink">{job.job_number}</span>
                 <StatusPill domain="job" value={job.status} className={job.status === 'materials' ? 'plain-dot' : undefined} />
+                </>}
                 {job.priority !== 'normal' && (
                   <Badge tone={job.priority === 'urgent' ? 'danger' : 'warning'} className="capitalize">{job.priority}</Badge>
                 )}
@@ -1777,9 +1784,10 @@ export default function JobDetailClient({
                 ) : null}
               </div>
               {lotLabel ? <p className="break-words text-ui-base font-semibold text-ink" data-testid="lot-label">{lotLabel}</p> : null}
+              {embedded ? null : <>
               <div className="flex items-center gap-2">
                 <h1 className="look-h1 min-w-0 flex-1 break-words text-ui-title text-ink max-md:truncate">{job.customer?.name || 'Customer'}</h1>
-                {compact && orgFeatures.reminders ? <RemindButton target={taskTarget} /> : null}
+                {compact && !embedded && orgFeatures.reminders ? <RemindButton target={taskTarget} /> : null}
               </div>
               {isPhone && !embedded && job.address_text ? (
                 <p className="truncate text-ui-base leading-6 text-ink">{job.address_text}</p>
@@ -1791,6 +1799,7 @@ export default function JobDetailClient({
               ) : (
                 <p className="text-ui-base text-ink">No address</p>
               )}
+              </>}
             </div>
             {compact ? null : (
               <div className="flex flex-wrap items-center gap-2 max-md:hidden lg:justify-end">
@@ -1811,7 +1820,7 @@ export default function JobDetailClient({
           </div>
 
           <FixSpotlight jobId={job.id} open={openFixSpot} />
-          {rowInMenu ? null : (
+          {rowInMenu || (embedded && job.customer) ? null : (
             <div className={job.customer ? (embedded ? undefined : 'max-md:hidden') : 'max-md:order-2'}>
               <JobCustomerRow jobId={job.id} dealId={job.opportunity_id ?? null} customer={job.customer ?? null} barCallsOnPhone={!embedded} inCustomerFile={embedded} />
             </div>
@@ -1840,7 +1849,7 @@ export default function JobDetailClient({
               status={job.status === 'on_hold' ? resumeStatusForJob(job) : job.status}
               materialsStep={materialsStep}
               stages={lotStages}
-              next={isCancelled ? null : shownNext}
+              next={isCancelled || embedded ? null : shownNext}
               action={
                 <>
                   {leadButton}
@@ -2488,6 +2497,7 @@ export default function JobDetailClient({
             </ClaimFold>
             </div>
             )}
+            {moneySlot && isOpen('money') ? moneySlot : null}
             </JobSection>
             <JobSection tab="files" shown={jobTabs.includes('files')} open={isOpen('files')} summary={sectionSummary('files')} needsAttention={tabAttention.includes('files')} onToggle={toggleJobTab}>
             <div data-job-tab="files" id="job-files-section" className={onTab('files')}>
@@ -2560,6 +2570,7 @@ export default function JobDetailClient({
                 )}
               </div>
             </div>
+            {filesSlot && isOpen('files') ? filesSlot : null}
             </JobSection>
           </div>
           <aside data-job-tab="notes" className={`${notesOpen || embedded ? '' : 'hidden'} min-w-0 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-2 lg:block lg:self-start ${embedded ? 'lg:hidden' : ''}`} data-testid="job-side-panel">

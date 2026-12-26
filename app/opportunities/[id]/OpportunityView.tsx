@@ -36,6 +36,8 @@ import CloseAppointmentStatusSection from '@/components/opportunities/CloseAppoi
 import DeleteRoofMeasurementButton from '@/components/opportunities/DeleteRoofMeasurementButton'
 import DeleteProposalButton from '@/components/opportunities/DeleteProposalButton'
 import DesignPdfUpload from '@/components/opportunities/DesignPdfUpload'
+import EmptyRow from '@/components/opportunities/EmptyRow'
+import MeasureMenu from '@/components/opportunities/MeasureMenu'
 import InspectionResultReadOnlyCard from '@/components/inspection/InspectionResultReadOnlyCard'
 import CopyShareLinkButton from '@/components/inspection-report/CopyShareLinkButton'
 import { resolveCloseOutcomeLabel, type CloseOutcomeConfigRow } from '@/lib/close-outcomes'
@@ -81,11 +83,14 @@ export default async function OpportunityView({
   params,
   searchParams,
   embedded = false,
+  notesBeside = false,
 }: {
   params: { id: string }
   searchParams?: { [key: string]: string | string[] | undefined }
   /** Inside the Customer File (/c/…/sales): no Nav (the file provides it). */
   embedded?: boolean
+  /** The Customer File shows this deal's notes and history in its Notes box: don't repeat them here. */
+  notesBeside?: boolean
 }) {
   const { authUser, profile } = await requireAuth()
   const queueFilters = filtersFromSearchParams(searchParams || {})
@@ -862,6 +867,30 @@ export default async function OpportunityView({
     }
   }
 
+  const contractButton = builtInContracts ? (
+            <CreateContractButton
+              opportunityId={params.id}
+              proposalId={acceptedProposal?.id}
+              customerName={leadRow?.homeowner_name || opportunity.customers?.name || ''}
+              customerEmail={leadRow?.email || opportunity.customers?.email || ''}
+              customerPhone={leadRow?.phone || opportunity.customers?.phone || ''}
+              projectAddress={opportunity.address_text || ''}
+              projectCost={
+                acceptedProposal?.financed_contract_total != null && acceptedProposal.financed_contract_total > 0
+                  ? acceptedProposal.financed_contract_total
+                  : acceptedProposal?.total || 0
+              }
+              defaultFinanceCompany={acceptedProposal?.financing_lender_name}
+              totalSquares={contractTotalSquares}
+              scopeOfWork={acceptedProposal?.scope_of_work || ''}
+              orgFeatures={orgFeatures}
+            />
+            ) : (
+              <Link href={sendFormHref({ customerId: opportunity.customer_id ?? null, opportunityId: params.id, name: leadRow?.homeowner_name || opportunity.customers?.name || null, email: leadRow?.email || opportunity.customers?.email || null })} className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+                Send an agreement
+              </Link>
+            )
+
   return (
     <div className="min-h-screen bg-gray-50">
       {!embedded && <Nav />}
@@ -942,7 +971,7 @@ export default async function OpportunityView({
                   )}
                 </div>
               </div>
-              {canDeleteDeal(profile) && (
+              {canDeleteDeal(profile) && !embedded && (
                 <div className="shrink-0">
                   <DeleteOpportunityButton
                     opportunityId={params.id}
@@ -971,7 +1000,7 @@ export default async function OpportunityView({
                 canEdit={canSetReferredBy(profile.role, await getPartnerAccess(supabase, authUser.id, profile))}
               />
               )}
-              <div>
+              {embedded && opportunity.customer_id ? null : <div>
                 <p className="text-xs font-medium text-gray-600 uppercase tracking-wide">Customer</p>
                 {opportunity.customer_id ? (
                   <>
@@ -996,8 +1025,8 @@ export default async function OpportunityView({
                     </p>
                   </>
                 )}
-              </div>
-              {opportunity.lead_id && (
+              </div>}
+              {opportunity.lead_id && !embedded && (
                 <div>
                   <p className="text-xs font-medium text-gray-600 uppercase tracking-wide">Lead</p>
                   <Link href={`/leads/${opportunity.lead_id}`} className="text-brand-700 hover:text-brand-900 mt-0.5 inline-block">
@@ -1008,8 +1037,14 @@ export default async function OpportunityView({
             </div>
 
             <div className="mt-4 pt-3 border-t flex flex-wrap gap-2">
-              {opportunity.customer_id && <RemindButton target={{ customerId: opportunity.customer_id }} />}
-              {canJobBoard && measureToolEnabled && (
+              {opportunity.customer_id && !embedded && <RemindButton target={{ customerId: opportunity.customer_id }} />}
+              {embedded ? (
+                <MeasureMenu
+                  exteriorHref={canJobBoard && measureToolEnabled ? `/opportunities/${params.id}/measure` : null}
+                  roofHref={measureToolEnabled && !isSalesDocBarredViewer ? `/tools/roof-measure?opportunity_id=${params.id}&address=${encodeURIComponent(opportunity.address_text || '')}` : null}
+                />
+              ) : null}
+              {canJobBoard && measureToolEnabled && !embedded && (
                 <Link
                   href={`/opportunities/${params.id}/measure`}
                   className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800"
@@ -1017,7 +1052,7 @@ export default async function OpportunityView({
                   Measure Exterior
                 </Link>
               )}
-              {measureToolEnabled && !isSalesDocBarredViewer && (
+              {measureToolEnabled && !isSalesDocBarredViewer && !embedded && (
                 <Link
                   href={`/tools/roof-measure?opportunity_id=${params.id}&address=${encodeURIComponent(opportunity.address_text || '')}`}
                   className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50"
@@ -1046,12 +1081,13 @@ export default async function OpportunityView({
         </div>
 
         {/* Next Step Banner */}
+        {/* In the Customer File the header names the next step: this one is a quiet row with the same actions. */}
         {nextStep && (
-          <div className={`rounded-xl border p-4 mb-4 sm:mb-6 flex items-start gap-3 ${nextStep.bg}`}>
-            <span className="text-2xl shrink-0">{nextStep.icon}</span>
+          <div className={`rounded-xl border p-4 mb-4 sm:mb-6 flex items-start gap-3 ${embedded ? 'border-surface-line bg-surface' : nextStep.bg}`}>
+            {embedded ? null : <span className="text-2xl shrink-0">{nextStep.icon}</span>}
             <div className="flex-1 min-w-0">
-              <p className={`font-semibold text-sm sm:text-base ${nextStep.titleColor}`}>{nextStep.title}</p>
-              <p className="text-sm text-gray-600 mt-0.5">{nextStep.body}</p>
+              <p className={`font-semibold text-sm sm:text-base ${embedded ? 'text-ink' : nextStep.titleColor}`}>{nextStep.title}</p>
+              {embedded ? null : <p className="text-sm text-gray-600 mt-0.5">{nextStep.body}</p>}
               {nextStep.actions}
               <div className={`${nextStep.actions ? '' : 'mt-3 '}flex flex-wrap items-center gap-2`}>
                 {nextStep.link && (
@@ -1122,7 +1158,7 @@ export default async function OpportunityView({
           )}
 
         {/* Canvass Notes Section */}
-        {leadRow?.canvass_notes && (
+        {leadRow?.canvass_notes && !(embedded && notesBeside) && (
           <div className="bg-white shadow rounded-lg p-6 mb-6">
             <h2 className="text-xl font-bold text-gray-900 mb-4">{orgFeatures.canvassing ? 'Canvass Notes' : 'Lead notes'}</h2>
             <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg">
@@ -1169,7 +1205,7 @@ export default async function OpportunityView({
               </div>
             )}
 
-            {inspectionUpdates && inspectionUpdates.length > 0 && (
+            {inspectionUpdates && inspectionUpdates.length > (embedded && opportunityForInspectionUi.inspection_outcome ? 1 : 0) && (
               <div className="space-y-3">
                 <h3 className="text-sm font-medium text-gray-700">Feedback History</h3>
                 {inspectionUpdates.map((update: any) => (
@@ -1277,11 +1313,16 @@ export default async function OpportunityView({
         {!isSalesDocBarredViewer && (
         <>
         {showRoofMeasurements ? (
+        embedded && !measurements?.length ? (
+          // The one Measure button above starts it.
+          // roofing-ok: only with roof sections on
+          <EmptyRow title="Roof measurements" />
+        ) : (
         <div className="bg-white shadow rounded-lg p-6 mb-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-bold text-gray-900">Roof Measurements</h2>
             <div className="flex gap-2">
-              {measureToolEnabled && (
+              {measureToolEnabled && !embedded && (
                 <Link
                   href={`/tools/roof-measure?opportunity_id=${params.id}&address=${encodeURIComponent(opportunity.address_text || '')}`}
                   className="px-4 py-2 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800 flex items-center gap-2"
@@ -1379,6 +1420,7 @@ export default async function OpportunityView({
             </div>
           )}
         </div>
+        )
         ) : (
           /* Lawn & landscape: quotes first (Nathan, 2026-11-23), then the property's lawn / bed areas and its plan options
              where the roof measure was. */
@@ -1394,7 +1436,11 @@ export default async function OpportunityView({
           </>
         )}
 
-        {showDesign && (
+        {showDesign && (embedded && !designPdfUrl ? (
+        <EmptyRow title="Design" open="Upload">
+          <DesignPdfUpload opportunityId={params.id} />
+        </EmptyRow>
+        ) : (
         <div className="bg-white shadow rounded-lg p-6 mb-6">
           <h2 className="text-xl font-bold text-gray-900 mb-4">Design</h2>
           {designPdfUrl ? (
@@ -1413,7 +1459,7 @@ export default async function OpportunityView({
           )}
           <DesignPdfUpload opportunityId={params.id} />
         </div>
-        )}
+        ))}
         </>
         )}
 
@@ -1422,32 +1468,13 @@ export default async function OpportunityView({
         {/* Contract Section — hidden for inside-sales viewers */}
         {!isSalesDocBarredViewer && (
         <>
+        {embedded && !orderFormContracts?.length ? (
+          <EmptyRow id="contract-section" title="Contract" action={contractButton} />
+        ) : (
         <div id="contract-section" className="scroll-mt-20 bg-white shadow rounded-lg p-6 mb-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-bold text-gray-900">Contract</h2>
-            {builtInContracts ? (
-            <CreateContractButton
-              opportunityId={params.id}
-              proposalId={acceptedProposal?.id}
-              customerName={leadRow?.homeowner_name || opportunity.customers?.name || ''}
-              customerEmail={leadRow?.email || opportunity.customers?.email || ''}
-              customerPhone={leadRow?.phone || opportunity.customers?.phone || ''}
-              projectAddress={opportunity.address_text || ''}
-              projectCost={
-                acceptedProposal?.financed_contract_total != null && acceptedProposal.financed_contract_total > 0
-                  ? acceptedProposal.financed_contract_total
-                  : acceptedProposal?.total || 0
-              }
-              defaultFinanceCompany={acceptedProposal?.financing_lender_name}
-              totalSquares={contractTotalSquares}
-              scopeOfWork={acceptedProposal?.scope_of_work || ''}
-              orgFeatures={orgFeatures}
-            />
-            ) : (
-              <Link href={sendFormHref({ customerId: opportunity.customer_id ?? null, opportunityId: params.id, name: leadRow?.homeowner_name || opportunity.customers?.name || null, email: leadRow?.email || opportunity.customers?.email || null })} className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
-                Send an agreement
-              </Link>
-            )}
+            {contractButton}
           </div>
 
           {orderFormContracts && orderFormContracts.length > 0 ? (
@@ -1471,10 +1498,11 @@ export default async function OpportunityView({
           )}
 
           </div>
+        )}
 
         {/* Only show manual contract upload if no completed order form contract exists */}
         {!(orderFormContracts && orderFormContracts.some((c: any) => c.status === 'completed')) && (
-          <ContractUpload opportunityId={params.id} />
+          <ContractUpload opportunityId={params.id} compact={embedded} />
         )}
         </>
         )}
@@ -1482,6 +1510,7 @@ export default async function OpportunityView({
         {showCloseStatus && (
         <div id="close-section" className="scroll-mt-20">
           <CloseAppointmentStatusSection
+            compact={embedded}
             opportunityId={params.id}
             scheduledFor={closeScheduledFor}
             outcome={closeOutcome}
@@ -1493,7 +1522,8 @@ export default async function OpportunityView({
         </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className={embedded ? 'space-y-3' : 'grid grid-cols-1 lg:grid-cols-2 gap-6'}>
+          {embedded && notesBeside ? null : (
           <div className="bg-white shadow rounded-lg p-6">
             <h2 className="text-xl font-bold text-gray-900 mb-4">Activities</h2>
             <div className="space-y-4">
@@ -1519,9 +1549,11 @@ export default async function OpportunityView({
               )}
             </div>
           </div>
+          )}
 
+          {embedded && visibleFiles.length === 0 ? null : (
           <div className="bg-white shadow rounded-lg p-6">
-            <h2 className="text-xl font-bold text-gray-900 mb-4">Files</h2>
+            <h2 className="text-xl font-bold text-gray-900 mb-4">{embedded ? 'Deal files' : 'Files'}</h2>
             <div className="space-y-2">
               {visibleFiles.length > 0 ? (
                 visibleFiles.map((file: any) => {
@@ -1568,6 +1600,7 @@ export default async function OpportunityView({
               )}
             </div>
           </div>
+          )}
         </div>
           </div>
         </div>

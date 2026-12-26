@@ -28,6 +28,8 @@ export default async function NeedsDoingStrip({ ctx }: { ctx: FileContext }) {
     { customerId: ctx.customer.id, dealId: ctx.deal.id, jobId: ctx.job?.id ?? null }
   )
   const shown = items.slice(0, SHOWN)
+  // The header already names the one next step: an empty card must not claim "All caught up" under it.
+  if (items.length === 0 && failed.length === 0 && ctx.next) return null
   return (
     <section aria-label="Needs doing" data-testid="needs-doing" className="rounded-card border border-surface-line bg-surface p-4 shadow-card sm:p-5">
       <h2 className="text-ui-lg font-semibold text-ink">Needs doing</h2>

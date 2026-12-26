@@ -5,7 +5,6 @@ import { revalidatePath } from 'next/cache'
 
 import ContractListItem from '@/components/contracts/ContractListItem'
 import { withAgreementNames } from '@/lib/contracts/agreement-names'
-import DeleteOpportunityButton from '@/components/DeleteOpportunityButton'
 import DeleteProposalButton from '@/components/opportunities/DeleteProposalButton'
 import RemindButton from '@/components/reminders/RemindButton'
 import ReferredByPicker from '@/components/referral-partners/ReferredByPicker'
@@ -25,7 +24,6 @@ import { workStepLink } from '@/lib/customer-file/next-step'
 import { loadFile } from '@/lib/customer-file/load'
 import { visitDone } from '@/lib/customer-file/stage'
 import { loadInspectionCompleted } from '@/lib/customer-file/visit'
-import { canDeleteDeal } from '@/lib/deal-delete-guard'
 import { formatDate, formatMoney } from '@/lib/format'
 import { getOrgFeatures } from '@/lib/org-features-server'
 import { loadOrgProfile, outcomeLabel, pageHidden, t } from '@/lib/org-profile'
@@ -144,24 +142,23 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
               <ReferredByPicker opportunityId={dealId} current={referredBy} canEdit={canSetReferredBy(profile.role, await getPartnerAccess(admin, authUser.id, profile))} />
             </div>
           )}
-          {(open || canDeleteDeal(profile)) && (
+          {open && (
             <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-surface-line pt-3">
               {open && (
                 <form action={lostAction}>
                   <button type="submit" className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-4 text-ui-sm font-semibold text-ink hover:bg-surface-sunken">Mark as lost</button>
                 </form>
               )}
-              {canDeleteDeal(profile) && <DeleteOpportunityButton opportunityId={dealId} customerName={ctx.customer.name ?? undefined} />}
             </div>
           )}
         </CardContent>
       </Card>
 
-      {step && (
+      {/* A step that only opens or builds a quote is the header's next step and the card below: no second copy. */}
+      {step && !(!step.actions && step.href?.startsWith('/proposals')) && (
         <Card>
-          <CardHeader><CardTitle>Next step</CardTitle></CardHeader>
+          <CardHeader><CardTitle>{step.title}</CardTitle></CardHeader>
           <CardContent>
-            <p className="font-semibold text-ink">{step.title}</p>
             <p className="mt-1 text-ink-muted">{step.body}</p>
             {step.actions}
             {step.href && <Link href={step.href} className={buttonVariants({ variant: 'secondary', className: 'mt-3' })}>{step.label}</Link>}

@@ -6,6 +6,8 @@ import { CustomerDocuments, CustomerRecords } from '@/components/customer-file/C
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import CustomerCards from '@/components/customer-file/CustomerCards'
 import FilesPanel from '@/components/customer-file/FilesPanel'
+import BatchInvoicesCard from '@/components/billing/BatchInvoicesCard'
+import SendFormButton from '@/components/signing/SendFormButton'
 import MoneyCards from '@/components/customer-file/MoneyCards'
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import ContractListItem from '@/components/contracts/ContractListItem'
@@ -44,17 +46,27 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null }
       // who may see pricing — gets the Overview-style Sales cards; pricing-barred / setter-like viewers keep the page (it
       // already hides sales documents from them).
       if (!ctx.viewer.pricingBarred && !ctx.viewer.setterLike && (await loadOrgProfile(createServiceClient(), ctx.viewer.orgId)).id !== 'roofing') {
-        return <SalesTab customerId={customerId} dealId={dealId} />
+        return <div className="file-quiet"><SalesTab customerId={customerId} dealId={dealId} /></div>
       }
-      return <OpportunityView params={{ id: dealId }} embedded />
+      return (
+        <div className="file-quiet">
+          <OpportunityView params={{ id: dealId }} embedded notesBeside={ctx.tabs.includes('notes')} />
+        </div>
+      )
     case 'job':
       return ctx.job ? (
-        <JobView
+        <div className="file-quiet"><JobView
           params={{ id: ctx.job.id }}
           embedded
           initialTab={jobTab}
-          notesSlot={<ThreadPanel customerId={customerId} dealId={dealId} variant="page" surface="job" />}
-        />
+          moneySlot={
+            <div className="space-y-4 p-4">
+              <p className="text-ui-base text-ink">{ctx.job.payroll_sent_at ? `Sent to payroll ${formatDate(ctx.job.payroll_sent_at)}` : 'Not sent to payroll yet'}</p>
+              {ctx.canViewJobBilling ? <BatchInvoicesCard customerId={customerId} /> : null}
+            </div>
+          }
+          filesSlot={<div className="space-y-4 p-4"><Files customerId={customerId} dealId={dealId} inJob /></div>}
+        /></div>
       ) : notFound()
     case 'money':
       return ctx.job ? (
@@ -161,7 +173,8 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
   )
 }
 
-async function Files({ customerId, dealId }: { customerId: string; dealId: string }) {
+/** `inJob`: inside the job section, which has its own file workspace: only the contracts, the customer's documents and Send a form. */
+async function Files({ customerId, dealId, inJob = false }: { customerId: string; dealId: string; inJob?: boolean }) {
   const ctx = await loadFile(customerId, dealId)
   const admin = createServiceClient()
   // "Send a form": same permission as the header's More menu (layout.tsx).
@@ -185,7 +198,8 @@ async function Files({ customerId, dealId }: { customerId: string; dealId: strin
         </CardContent>
       </Card>
       {extras && <CustomerDocuments customerId={customerId} orgId={ctx.viewer.orgId} extras={extras} />}
-      {ctx.job && (
+      {inJob && canSendForm ? <div className="flex justify-end"><SendFormButton customerId={customerId} opportunityId={dealId} name={ctx.customer.name} email={ctx.customer.email} /></div> : null}
+      {ctx.job && !inJob && (
         <FilesPanel jobId={ctx.job.id} userRole={ctx.profile.role} canSeeFinancials={ctx.viewer.jobFinancials || ctx.viewer.ownerLike} jobStatus={ctx.job.status} customerEmail={ctx.customer.email} claimEvidence={ctx.job.job_source === 'insurance'} sendForm={canSendForm ? { customerId, opportunityId: dealId, name: ctx.customer.name, email: ctx.customer.email } : null} />
       )}
     </div>

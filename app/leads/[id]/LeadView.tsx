@@ -1,10 +1,12 @@
 import { requireAuth } from '@/lib/auth'
+import { DEFAULT_TIMEZONE } from '@/lib/timezone'
+import { leadVisitState } from '@/lib/lead-visit'
 import { AddressAutocompleteInForm } from '@/components/AddressAutocomplete'
 import { visibleActivities } from '@/lib/threads/legacy-feed'
 import { saleCreditLockBlock } from '@/lib/deal-sale-credit'
 import { createServiceClient } from '@/lib/supabase/service'
 import Nav from '@/components/Nav'
-import { ChevronDown, ChevronRight, Pencil, SlidersHorizontal } from 'lucide-react'
+import { ChevronRight, Pencil, SlidersHorizontal } from 'lucide-react'
 import RecordHeader, { RecordFacts } from '@/components/record/RecordHeader'
 import ContactActions from '@/components/customer/ContactActions'
 import EmailLink from '@/components/EmailLink'
@@ -17,8 +19,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import LeadReferralInfo from '@/components/LeadReferralInfo'
-import DeleteLeadButton from '@/components/DeleteLeadButton'
-import CreateOpportunityFromLeadButton from '@/components/leads/CreateOpportunityFromLeadButton'
+import LeadMore from '@/components/leads/LeadMore'
 import LocationMap from '@/components/LocationMap'
 import LeadYardMeasure from '@/components/area-measure/LeadYardMeasure'
 import RecordGutters from '@/components/area-measure/RecordGutters'
@@ -722,38 +723,45 @@ export default async function LeadView({
     : isAdmin || isOwner
 
   const canScheduleInspection = await userHasSchedulingCreate(supabase, profile.id, profile)
-  const hasActiveInspectionSlot = (appointments ?? []).some(
-    (a) =>
-      (a.status === 'scheduled' || a.status === 'confirmed') &&
-      (!a.appointment_type || a.appointment_type === 'inspection')
-  )
-
   const missingInspectionBasics = [
     !String(lead.homeowner_name || '').trim() ? 'name' : null,
     !String(lead.phone || '').trim() ? 'phone' : null,
     !String(lead.address_text || '').trim() ? 'address' : null,
   ].filter((field): field is string => Boolean(field))
 
-  const activeInspectionSlot = (appointments ?? []).find(
-    (a) =>
-      (a.status === 'scheduled' || a.status === 'confirmed') &&
-      (!a.appointment_type || a.appointment_type === 'inspection')
-  )
-
+  const hasUpdates = Boolean(inspectionUpdates && inspectionUpdates.length > 0)
+  const { active: activeInspectionSlot, bookedFor, waitingOnOutcome, logId } = leadVisitState(appointments, lead, hasUpdates)
+  const hasActiveInspectionSlot = Boolean(activeInspectionSlot)
   const stepName = t(orgProfile, 'inspection')
   const stepWord = stepName.toLowerCase()
   const outcome = effectiveInspection?.inspection_outcome ?? null
   const outcomeText = outcome ? effectiveInspectionOutcomeConfig?.label || outcome.replace(/_/g, ' ') : null
-  const bookedFor: string | null = activeInspectionSlot?.scheduled_for ?? lead.inspection_scheduled_for ?? null
   const due = bookedFor ? new Date(bookedFor).getTime() <= Date.now() : false
-  const hasUpdates = Boolean(inspectionUpdates && inspectionUpdates.length > 0)
-  const waitingOnOutcome = !hasUpdates && (lead.status === 'inspection' || Boolean(appointments && appointments.length > 0))
-  const feedbackHref = appointments && appointments.length > 0
-    ? `/appointments/feedback?id=${appointments[0].id}&lead_id=${params.id}`
+  const feedbackHref = logId
+    ? `/appointments/feedback?id=${logId}&lead_id=${params.id}`
     : `/appointments/feedback?lead_id=${params.id}`
   const email = lead.email && !isPlaceholderEmail(lead.email) ? lead.email : null
   const serviceRequested = (lead as { service_requested?: string | null }).service_requested ?? null
   const salesperson = orgProfile.features.canvassing ? 'Closer' : 'Salesperson'
+
+  // "Tue, Dec 29, 2:00 PM"
+  const bookedText = (iso: string) => new Date(iso).toLocaleString('en-US', { timeZone: DEFAULT_TIMEZONE, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  const booking = (secondary: boolean) => (
+    <LeadWorkflowInspectionScheduler
+      secondary={secondary}
+      stepWord={t(orgProfile, 'inspection').toLowerCase()}
+      leadId={params.id}
+      canScheduleInspection={canScheduleInspection}
+      hasActiveInspectionSlot={hasActiveInspectionSlot}
+      missingFields={missingInspectionBasics}
+      activeInspectionLabel={null}
+    />
+  )
+  // The status badge: a booked visit is good news; it only warns once its time has passed with no result.
+  const visitStage = lead.status === 'inspection' || lead.status === 'appointment'
+  const overdue = waitingOnOutcome && due
+  const statusTone = lead.status === 'won' ? 'success' : lead.status === 'lost' ? 'danger' : lead.status === 'new' ? 'info' : visitStage ? (overdue ? 'warning' : 'info') : 'warning'
+  const statusText = visitStage && bookedFor && !due ? `${stepName} booked` : lead.status === 'inspection' ? stepName : lead.status.replace('_', ' ').replace(/^./, (c: string) => c.toUpperCase())
 
   // The ONE next step, from where the lead stands.
   let nextText: string
@@ -764,28 +772,21 @@ export default async function LeadView({
   } else if (lead.status === 'lost') {
     nextText = 'Marked as lost.'
   } else if (waitingOnOutcome) {
-    nextText = bookedFor ? `${stepName} ${due ? 'was' : 'is'} booked for ${formatEasternDateTime(bookedFor)}.` : `Log what you found at the ${stepWord}.`
+    nextText = bookedFor ? `${stepName} ${due ? 'was' : 'is'} booked for ${bookedText(bookedFor)}.` : `Log what you found at the ${stepWord}.`
     next = (
       <Link href={feedbackHref} className={buttonVariants({ variant: due || !bookedFor ? 'primary' : 'secondary', className: 'w-full sm:w-auto' })}>{`Log the ${stepWord}`}</Link>
     )
   } else if (hasActiveInspectionSlot) {
-    nextText = bookedFor ? `${stepName} is booked for ${formatEasternDateTime(bookedFor)}.` : `${stepName} is booked.`
+    nextText = bookedFor ? `${stepName} is booked for ${bookedText(bookedFor)}.` : `${stepName} is booked.`
   } else if (missingInspectionBasics.length > 0 && canScheduleInspection) {
     nextText = `Add the ${missingInspectionBasics.join(' and ')} to book the ${stepWord}.`
     next = <a href="#edit-contact" className={buttonVariants({ className: 'w-full sm:w-auto' })}>{`Add ${missingInspectionBasics.join(' and ')}`}</a>
   } else {
     nextText = hasUpdates ? `${stepName} is logged.` : `No ${stepWord} booked yet.`
-    next = (
-      <LeadWorkflowInspectionScheduler
-        stepWord={t(orgProfile, 'inspection').toLowerCase()}
-        leadId={params.id}
-        canScheduleInspection={canScheduleInspection}
-        hasActiveInspectionSlot={hasActiveInspectionSlot}
-        missingFields={missingInspectionBasics}
-        activeInspectionLabel={null}
-      />
-    )
+    next = booking(false)
   }
+  // Nothing active on the books = a Book button stays on the page (quieter when something else is the next step).
+  const extraBook = !hasActiveInspectionSlot && (Boolean(opportunity) || lead.status === 'lost' || waitingOnOutcome) && canScheduleInspection && missingInspectionBasics.length === 0
 
   const card = 'p-4 sm:p-5'
   const cardTitle = 'text-ui-lg font-semibold text-ink'
@@ -800,9 +801,7 @@ export default async function LeadView({
         address={lead.address_text}
         badges={
           <>
-            <Badge tone={lead.status === 'won' ? 'success' : lead.status === 'lost' ? 'danger' : lead.status === 'new' ? 'info' : 'warning'}>
-              {lead.status === 'inspection' ? stepName : lead.status.replace('_', ' ').replace(/^./, (c: string) => c.toUpperCase())}
-            </Badge>
+            <Badge tone={statusTone}>{statusText}</Badge>
             {serviceRequested ? <span className="text-ui-sm font-semibold text-ink">{serviceRequested}</span> : null}
           </>
         }
@@ -815,27 +814,21 @@ export default async function LeadView({
         actions={
           <div className="flex flex-wrap items-center gap-2 [&>div:empty]:hidden">
             <ContactActions dealId={opportunity?.id ?? null} phone={lead.phone} email={email} surface="sales" showLog={false} />
-            <details className="relative">
-              <summary className={`${buttonVariants({ variant: 'secondary' })} cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden`}>
-                More
-                <ChevronDown aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
-              </summary>
-              <div className="absolute left-0 top-full z-20 mt-1 flex w-72 max-w-[85vw] flex-col gap-3 rounded-box border border-surface-line bg-surface p-3 shadow-lg lg:left-auto lg:right-0">
-                <CreateOpportunityFromLeadButton leadId={params.id} hasOpportunity={Boolean(opportunity)} />
-                {canDelete && <DeleteLeadButton leadId={params.id} />}
-              </div>
-            </details>
+            <LeadMore leadId={params.id} hasOpportunity={Boolean(opportunity)} canDelete={canDelete} />
           </div>
         }
       >
         <div className="flex flex-col gap-2 border-t border-surface-line pt-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-ui-base font-semibold text-ink">{nextText}</p>
-          {next ? <div className="shrink-0">{next}</div> : null}
+          {next || extraBook ? <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">{next}{extraBook ? booking(true) : null}</div> : null}
         </div>
         <RecordFacts>
-          <PanelFact label={stepName} empty={!outcomeText && !bookedFor}>
-            {outcomeText ? <span className="capitalize">{outcomeText}</span> : bookedFor ? formatEasternDateTime(bookedFor) : 'Not booked'}
-          </PanelFact>
+          {/* A booked visit is already in the sentence above: no second copy of its date. */}
+          {outcomeText || !bookedFor ? (
+            <PanelFact label={stepName} empty={!outcomeText}>
+              {outcomeText ? <span className="capitalize">{outcomeText}</span> : 'Not booked'}
+            </PanelFact>
+          ) : null}
           <PanelFact label={salesperson} empty={!closerName}>{closerName || 'Unassigned'}</PanelFact>
           {(orgProfile.features.canvassing || lead.owner_user_id) && <PanelFact label="Setter" empty={!lead.owner_user_id}>{leadOwnerLabel(lead)}</PanelFact>}
           <PanelFact label="Source" empty={!lead.source}>{lead.source ? leadSourceLabel(lead.source) : 'Not set'}</PanelFact>

@@ -14,6 +14,8 @@ type Props = {
   activeInspectionLabel?: string | null
   /** The company's lower-case word for the inspection step (profile term; roofing: 'inspection'). */
   stepWord?: string
+  /** A quieter Book button beside another next step; shows nothing when it can't book. */
+  secondary?: boolean
 }
 
 /** Opens CRM inspection scheduling (team RR + slots). */
@@ -24,6 +26,7 @@ export default function LeadWorkflowInspectionScheduler({
   missingFields,
   activeInspectionLabel,
   stepWord = 'inspection',
+  secondary = false,
 }: Props) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -40,11 +43,11 @@ export default function LeadWorkflowInspectionScheduler({
     <>
       {/* The lead page's one next step: opens the same picker (team round-robin or one person). */}
       {readyToSchedule ? (
-        <Button type="button" className="w-full sm:w-auto" onClick={() => setOpen(true)}>
+        <Button type="button" variant={secondary ? 'secondary' : undefined} className="w-full sm:w-auto" onClick={() => setOpen(true)}>
           <CalendarPlus aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} />
           {`Book ${stepWord}`}
         </Button>
-      ) : disabledReason ? (
+      ) : disabledReason && !secondary ? (
         <p className="text-ui-base text-ink">{disabledReason}</p>
       ) : null}
 

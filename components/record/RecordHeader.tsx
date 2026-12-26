@@ -32,12 +32,12 @@ export default function RecordHeader({
 }) {
   return (
     <div className="mx-auto max-w-7xl px-4 pt-3 sm:pt-4">
-      {back ? <BackLink href={back.href} label={back.label} /> : null}
       <Card className="flex flex-col gap-3 p-4 sm:p-5 lg:gap-2 lg:py-4" data-testid="record-header">
         {/* Phone order: who and where, then Call / Text / Email, then the small lines. From lg the buttons sit top right. */}
         <div className="grid grid-cols-1 gap-x-6 gap-y-2 lg:grid-cols-[minmax(0,1fr)_auto]" data-fix={dataFix}>
           <div className="min-w-0">
-            {badges ? <div className="mb-1 flex flex-wrap items-center gap-2">{badges}</div> : null}
+            {/* Back shares the status row: a row of its own pushed the page's content down. */}
+            {badges || back ? <div className="mb-1 flex flex-wrap items-center gap-2">{back ? <BackLink href={back.href} label={back.label} className="-my-2 mr-2" /> : null}{badges}</div> : null}
             <h1 className="look-h1 break-words text-ui-title text-ink">{name}</h1>
             {address ? (
               <a href={`https://maps.google.com/?q=${encodeURIComponent(address)}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap items-center gap-1.5 break-words text-ui-base text-ink underline underline-offset-2">

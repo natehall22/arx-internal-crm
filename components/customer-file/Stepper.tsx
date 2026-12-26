@@ -14,13 +14,14 @@ export default function Stepper({ ctx, base }: { ctx: FileContext; base: string 
   return (
     <div>
       <div className="sm:hidden" role="group" aria-label="Progress">
-        <p className="text-ui-sm font-semibold text-ink">{n > 0 ? `Step ${n} of ${stages.length}: ${label}` : `${stages.length} steps`}</p>
+        <p className="text-ui-sm font-semibold text-ink">{n > 0 ? idx > 0 ? `Step ${idx} of ${stages.length}: ${stages[idx - 1].label}. Next: ${label}` : `Step ${n} of ${stages.length}: ${label}` : `${stages.length} steps`}</p>
         <div className="mt-1 flex gap-1" aria-hidden="true">
           {stages.map((s) => (
             <span key={s.key} className={`h-2 flex-1 rounded-full ${s.state === 'done' ? 'bg-green-700' : s.state === 'current' ? 'bg-brand-700' : 'bg-surface-line'}`} />
           ))}
         </div>
       </div>
+      {ctx.activePlan && idx < 0 ? <p className="mb-1 hidden text-ui-sm font-semibold text-ink sm:block">Sold · active plan</p> : null}
       <ol aria-label="Progress" className="hidden flex-wrap gap-1 sm:flex">
         {stages.map((s) => {
           const allowed = ctx.tabs.includes(s.tab)
