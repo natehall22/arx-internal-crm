@@ -1,13 +1,20 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadJobCollectionFacts } from '@/lib/insurance-claims/db'
+import { newestContractFile } from '@/lib/contracts/contract-file'
+import { UPLOAD_SPOT } from '@/lib/contracts/contract-file-types'
+import { canRecordMoney } from '@/lib/financials-access'
+import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { jobCatchUpDeps } from '@/lib/job-catch-up-db'
 import { deriveMaterialsState } from '@/lib/job-materials-state'
 import { jobNextStep, type NextStepInput } from '@/lib/job-tabs'
 import { DEFAULT_TIMEZONE, todayYmd } from '@/lib/timezone'
 import type { FileTab } from '@/lib/customer-file/access'
 
-type Next = { label: string; tab: FileTab } | null
+/** `href` = a spot inside the tab (the button goes there). `waiting` = nothing for this viewer to press: the label is shown as words. */
+export type Next = { label: string; tab: FileTab; href?: string; waiting?: boolean } | null
+/** A saved signed contract whose job was not made. `unfinished` = the sale is recorded; else the file still waits for its price or credit. */
+export type Upload = { unfinished: boolean; waitingFile: string | null; mayFinish: boolean }
 type Job = { id: string; status: string; scheduled_date: string | null; materials_status: string | null; materials_step?: boolean; sale_amount?: number | null; allow_close_with_balance?: boolean | null; close_balance_by?: string | null }
 /** What the one paid-in-full rule (lib/job-collection.ts) says about a finished job, or 'hidden' when the viewer has no billing access. */
 export type Collection = { paidInFull: boolean } | null | 'hidden'
@@ -30,6 +37,37 @@ export function pickJobNext(job: Job, stage: Next, input: NextStepInput, collect
   if (n.tab === 'crews' && job.status !== 'in_progress') return { label: n.text.startsWith('A crew') ? 'Update the crew date' : n.text, tab: 'job' }
   if (job.status === 'in_progress' || (!!job.scheduled_date && job.scheduled_date.slice(0, 10) <= input.todayYmd)) return stage
   return null
+}
+
+/**
+ * Who may finish it, as the upload route decides (app/api/opportunities/[id]/contract): nobody barred from sales documents. A file still
+ * waiting for its price also needs the office (money:record) unless a quote the customer was given can supply the price.
+ */
+export async function loadUpload(
+  admin: SupabaseClient,
+  orgId: string,
+  dealId: string,
+  who: { userId: string; profile: Parameters<typeof canRecordMoney>[1] },
+  facts: { unfinished: boolean; signed: boolean; quoteGiven: boolean }
+): Promise<Upload | null> {
+  try {
+    if (!facts.unfinished && facts.signed) return null
+    const waiting = facts.unfinished ? null : await newestContractFile(admin, orgId, dealId)
+    if (!facts.unfinished && !waiting) return null
+    const barred = await resolveSalesDocAccessBarred(admin, who.userId, who.profile as Parameters<typeof resolveSalesDocAccessBarred>[2])
+    const mayFinish = !barred && (facts.unfinished || facts.quoteGiven || (await canRecordMoney(admin, who.profile)))
+    return { unfinished: facts.unfinished, waitingFile: waiting?.name ?? null, mayFinish }
+  } catch (e) {
+    console.error('[customer-file] saved contract check failed', e)
+    return null
+  }
+}
+
+/** The header's next step while a saved contract has no job. */
+export function uploadNext(upload: Upload | null, stage: Next, base: string): Next {
+  if (!upload) return stage
+  if (!upload.mayFinish) return { label: 'Waiting on the office', tab: 'sales', waiting: true }
+  return { label: 'Create the job', tab: 'sales', href: `${base}/sales?fix=spot&at=${UPLOAD_SPOT}&why=${encodeURIComponent('Create the job')}` }
 }
 
 export async function jobFileNext(admin: SupabaseClient, orgId: string, job: Job, stage: Next, canBill: boolean): Promise<Next> {

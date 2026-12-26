@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/field'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
-import { CONTRACT_FILE_ACCEPT, contractFileExtension, MAX_CONTRACT_FILE_BYTES } from '@/lib/contracts/contract-file-types'
+import { CONTRACT_FILE_ACCEPT, contractFileExtension, MAX_CONTRACT_FILE_BYTES, UPLOAD_SPOT } from '@/lib/contracts/contract-file-types'
 import { uploadToSignedUrl } from '@/lib/supabase/client'
 
 type Answer = { ok: boolean; code?: string; error?: string; message?: string; projectId?: string | null; suggestedTax?: number; countsFrom?: string }
@@ -183,7 +183,7 @@ export default function ContractUpload({ opportunityId, defaultPrice = null, unf
     )
   }
   return (
-    <Card className="mb-6" data-testid="contract-upload">
+    <Card className="mb-6 scroll-mt-20" data-testid="contract-upload" data-fix={finishing || waitingFile ? UPLOAD_SPOT : undefined}>
       <CardHeader className="block">
         <CardTitle>Signed contract</CardTitle>
         <CardDescription className="mt-1 break-words text-ink">

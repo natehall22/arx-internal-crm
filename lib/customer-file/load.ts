@@ -1,7 +1,9 @@
 import { cache } from 'react'
-import { jobFileNext } from '@/lib/customer-file/job-next'
+import { jobFileNext, loadUpload, uploadNext, type Next, type Upload } from '@/lib/customer-file/job-next'
 import { pickDefaultDealRow } from '@/lib/customer-file/default-deal'
 import { notFound } from 'next/navigation'
+import { isUnfinishedUpload } from '@/lib/contracts/terms'
+import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 
 import { requireAuth } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -53,7 +55,9 @@ export type FileContext = {
   stages: StageStep[]
   /** The deal has a live inspection appointment (booked or completed): a builder's one-off deal that has started its own pipeline. */
   hasAppointment: boolean
-  next: { label: string; tab: FileTab } | null
+  next: Next
+  /** A saved signed contract whose job was not made (the header asks to finish it). Null = none. */
+  upload: Upload | null
   tabs: FileTab[]
   /** Tab names in the company's words (industry profile). */
   tabLabels: Record<FileTab, string>
@@ -130,7 +134,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
 
   const [proposals, contracts, orgProfile, outcomeRes, visits] = await Promise.all([
     admin.from('proposals').select('id, status').eq('opportunity_id', dealId).eq('org_id', viewer.orgId).limit(500),
-    admin.from('order_form_contracts').select('id, quote_approval_id').eq('opportunity_id', dealId).eq('org_id', viewer.orgId).eq('status', 'completed').limit(200),
+    admin.from('order_form_contracts').select('id, quote_approval_id, status, agreement_type, signing_steps, signing_finalized_at').eq('opportunity_id', dealId).eq('org_id', viewer.orgId).eq('status', 'completed').limit(200),
     loadOrgProfile(admin, viewer.orgId),
     admin.from('opportunities').select('inspection_outcome').eq('id', dealId).eq('org_id', viewer.orgId).maybeSingle(),
     loadInspectionVisits(admin, viewer.orgId, dealId),
@@ -172,6 +176,12 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   }, orgProfile.terms)
 
   const hasJob = !!job
+  // Never on a deal that has a job or was given up.
+  const upload = job || dealRow.status === 'lost' ? null : await loadUpload(admin, viewer.orgId, dealId, { userId: profile.id, profile }, {
+    unfinished: ((contracts.data ?? []) as unknown as Array<Parameters<typeof isUnfinishedUpload>[0]>).some(isUnfinishedUpload),
+    signed: ((contracts.data ?? []) as Array<{ agreement_type?: string }>).some((c) => (SALE_AGREEMENT_TYPES as readonly string[]).includes(c.agreement_type ?? '')),
+    quoteGiven: proposalRows.some((p) => p.status !== 'draft'),
+  })
   const canBill = await callerCanAccessJobBilling(admin, profile)
   const prefs = (profile as { ui_prefs?: Record<string, unknown> | null }).ui_prefs ?? null
   const pinned = await getPinned(admin, viewer, dealRow)
@@ -195,7 +205,8 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     stages,
     activePlan,
     hasAppointment: visits.booked,
-    next: job ? await jobFileNext(admin, viewer.orgId, job, nextAction(stages, cancelled, orgProfile.terms), canBill) : nextAction(stages, cancelled, orgProfile.terms),
+    next: job ? await jobFileNext(admin, viewer.orgId, job, nextAction(stages, cancelled, orgProfile.terms), canBill) : uploadNext(upload, nextAction(stages, cancelled, orgProfile.terms), `/c/${customerId}/d/${dealId}`),
+    upload,
     tabs: tabsFor(viewer, { hasJob }),
     tabLabels: tabLabelsFor(orgProfile.terms),
     proposalWord: orgProfile.terms.proposal,

@@ -16,3 +16,6 @@ export function contractFileExtension(name: unknown): keyof typeof CONTRACT_FILE
   const ext = typeof name === 'string' ? /\.([a-z]+)$/i.exec(name.trim())?.[1]?.toLowerCase() : undefined
   return ext && Object.prototype.hasOwnProperty.call(CONTRACT_FILE_TYPES, ext) ? (ext as keyof typeof CONTRACT_FILE_TYPES) : null
 }
+
+/** The `data-fix` name of the row that finishes a saved signed contract, for the header's button (components/needs-you/FixSpotlight.tsx). */
+export const UPLOAD_SPOT = 'unfinished_upload'
