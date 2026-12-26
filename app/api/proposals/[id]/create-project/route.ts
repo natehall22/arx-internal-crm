@@ -204,7 +204,7 @@ export async function POST(
     const pin = opportunityData ? await soldDealPin(opportunityData, leadData) : null
     const projectPayload: any = {
       org_id: profile.org_id,
-      owner_user_id: proposal.created_by || user.id,
+      owner_user_id: opportunityData?.owner_user_id || proposal.created_by || user.id, // the deal's closer; the writer only when it has none
       status: 'open',
       project_type: opportunityData?.project_type || 'roofing',
       address_text: proposal.customer_address || opportunityData?.address_text,
