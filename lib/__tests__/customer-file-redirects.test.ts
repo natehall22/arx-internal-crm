@@ -42,13 +42,18 @@ describe('redirectLeadToFile', () => {
   })
   it('roofing with the switch on: unchanged (deal Sales tab / Prospect File)', async () => {
     process.env.CUSTOMER_FILE_REDIRECTS = 'all'; mockProfileId.id = 'roofing'; mockDeal = { id: 'D1', customer_id: 'C1' }
-    expect(await run()).toBe('REDIRECT:/c/C1/d/D1/sales')
+    expect(await run()).toBe('REDIRECT:/c/C1/d/D1?open=sales')
     mockDeal = null
     expect(await run()).toBe('REDIRECT:/c/lead/L1')
   })
+  it('a plain open lands at the top with Sales open; an address that names a spot goes to the tab and scrolls', async () => {
+    mockProfileId.id = 'lawn_landscape'; mockDeal = { id: 'D1', customer_id: 'C1' }
+    expect(await run()).toBe('REDIRECT:/c/C1/d/D1?open=sales')
+    await expect(redirectLeadToFile('L1', { fix: 'row', row: 'leads-waiting:L1', at: 'lead:L1' })).rejects.toThrow('REDIRECT:/c/C1/d/D1/sales?fix=row&row=leads-waiting%3AL1&at=lead%3AL1')
+  })
   it('lawn ignores the switch: deal -> Sales tab, no deal -> Prospect File', async () => {
     mockProfileId.id = 'lawn_landscape'; mockDeal = { id: 'D1', customer_id: 'C1' }
-    expect(await run()).toBe('REDIRECT:/c/C1/d/D1/sales')
+    expect(await run()).toBe('REDIRECT:/c/C1/d/D1?open=sales')
     mockDeal = null
     expect(await run()).toBe('REDIRECT:/c/lead/L1')
   })

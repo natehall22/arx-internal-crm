@@ -67,7 +67,8 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
       <FileTabs base={base} tabs={ctx.tabs} open={open} labels={ctx.tabLabels} canBill={ctx.canViewJobBilling} />
       <div className="file-quiet space-y-4 py-4">
         <ActiveSectionWatcher />
-        {focus ? <ScrollToSection id={folded(focus) ? `job-section-${focus}` : `sec-${focus}`} /> : urlPart ? <ScrollToSection id={`job-section-${urlPart}`} /> : null}
+        {/* A tab or part named in the address is scrolled to; otherwise the page stays at the top (only a #hash moves it). */}
+        <ScrollToSection id={focus ? (folded(focus) ? `job-section-${focus}` : `sec-${focus}`) : urlPart ? `job-section-${urlPart}` : undefined} />
         {inJob ? <FoldedHash base={base} /> : null}
         <NeedsDoingStrip ctx={ctx} />
         <QuickActionBox remindTarget={ctx.job ? { jobId: ctx.job.id, customerId: ctx.customer.id } : { customerId: ctx.customer.id }} quoteHref={quoteHref} quoteLabel={`Send ${ctx.proposalWord.toLowerCase()}`} canSendForm={canSendForm} canNote={ctx.tabs.includes('notes')} />

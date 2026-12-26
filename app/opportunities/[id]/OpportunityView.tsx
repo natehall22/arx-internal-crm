@@ -906,9 +906,10 @@ export default async function OpportunityView({
             )
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className={embedded ? '' : 'min-h-screen bg-gray-50'}>
       {!embedded && <Nav />}
-      <div className={`${queueEnabled ? 'max-w-7xl' : 'max-w-5xl'} mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8`}>
+      {/* Inside the Customer File the cards sit on the file's own page: no second ground, width or padding. */}
+      <div className={embedded ? '' : `${queueEnabled ? 'max-w-7xl' : 'max-w-5xl'} mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8`}>
         <div className={queueEnabled ? 'xl:flex xl:items-start xl:gap-6' : ''}>
           {queueEnabled && (
             <OpportunityQueueSidebar
@@ -927,10 +928,10 @@ export default async function OpportunityView({
             </div>}
 
         {/* Header card — customer name as title */}
-        <div className="bg-white shadow rounded-xl overflow-hidden mb-4 sm:mb-6">
+        <div className={embedded ? 'rounded-card border border-surface-line bg-surface mb-3' : 'bg-white shadow rounded-xl overflow-hidden mb-4 sm:mb-6'}>
           {/* Status color band */}
-          <div className={`h-1.5 ${opportunityStatusBand[opportunity.status] || 'bg-gray-300'}`} />
-          <div className="p-5 sm:p-6">
+          {embedded ? null : <div className={`h-1.5 ${opportunityStatusBand[opportunity.status] || 'bg-gray-300'}`} />}
+          <div className={embedded ? 'p-4' : 'p-5 sm:p-6'}>
             <div className="flex items-start justify-between gap-4 mb-4">
               <div className="min-w-0">
                 {embedded ? <h3 className="text-ui-lg font-semibold text-ink">Deal</h3> : <>

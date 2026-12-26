@@ -3,6 +3,7 @@ import { mayQuote } from '@/lib/customer-file/quote-href'
 import { quoteBuilderHref } from '@/lib/quotes/package-quote'
 import { revalidatePath } from 'next/cache'
 
+import ContractUpload from '@/components/ContractUpload'
 import ContractListItem from '@/components/contracts/ContractListItem'
 import { withAgreementNames } from '@/lib/contracts/agreement-names'
 import DeleteProposalButton from '@/components/opportunities/DeleteProposalButton'
@@ -14,7 +15,7 @@ import { requireAuth } from '@/lib/auth'
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
 import { dealInspectionState, missingInspectionBasics } from '@/lib/deal-inspection-schedule'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
-import { formatDateTimeInTimezone, orgTimeZone, timeZoneLabel } from '@/lib/timezone'
+import { formatDateTimeInTimezone, orgTimeZone, timeZoneLabel, ymdInZone } from '@/lib/timezone'
 import { maySendForms } from '@/lib/signing/access'
 import AgreementFormLine from '@/components/signing/AgreementFormLine'
 import { loadAgreementForms } from '@/lib/signing/agreement-form-db'
@@ -155,6 +156,10 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
       </Card>
 
       {/* A step that only opens or builds a quote is the header's next step and the card below: no second copy. */}
+      {/* Saved signed contract, no job: finished here (the header's "Create the job" lands on it). */}
+      {ctx.upload?.mayFinish ? (
+        <ContractUpload opportunityId={dealId} unfinished={ctx.upload.unfinished} waitingFile={ctx.upload.waitingFile} today={ymdInZone(new Date(), zone)} defaultPrice={Number(list.find((p) => p.status === 'accepted')?.total) || null} />
+      ) : null}
       {step && !(!step.actions && step.href?.startsWith('/proposals')) && (
         <Card>
           <CardHeader><CardTitle>{step.title}</CardTitle></CardHeader>

@@ -106,11 +106,18 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
         {bar.show && (
           <BottomBar nav inlineAt="lg" className={`${ON_TAB_BAR} shrink-0 lg:pt-0 ${bar.next || builder?.lots ? '' : 'lg:hidden'}`}>
             {bar.notes && <NotesSheetButton customerId={customer.id} dealId={deal.id} canSeeMoney={ctx.canViewJobBilling} surface={surfaceOfSection(currentStageSection(stages, ctx.landing))} />}
-            {bar.next && (
+            {bar.next?.waiting ? (
+              <p className="flex min-h-tap flex-1 items-center justify-center text-ui-base font-semibold text-ink lg:flex-none">{bar.next.label}</p>
+            ) : bar.next ? (
               <Button asChild className="flex-1 lg:flex-none">
-                <Link href={`${base}/${bar.next.tab}`}>{bar.next.label}<ChevronRight aria-hidden="true" className="ml-1 h-4 w-4" strokeWidth={2} /></Link>
+                {bar.next.href ? (
+                  // A full page load: the highlight (FixSpotlight) reads the address on arrival, also when Sales is already the page.
+                  <a href={bar.next.href}>{bar.next.label}<ChevronRight aria-hidden="true" className="ml-1 h-4 w-4" strokeWidth={2} /></a>
+                ) : (
+                  <Link href={`${base}/${bar.next.tab}`}>{bar.next.label}<ChevronRight aria-hidden="true" className="ml-1 h-4 w-4" strokeWidth={2} /></Link>
+                )}
               </Button>
-            )}
+            ) : null}
             {builder?.lots ? (
               // Beside the deal's own next step it is the second button (secondary). Sending an agreement is per development, on each row of the Developments card.
               <BuilderActions customerId={builder.customerId} lots={builder.lots} secondary={!!bar.next} />

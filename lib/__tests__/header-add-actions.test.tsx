@@ -1,6 +1,6 @@
 import { render } from '@testing-library/react'
 
-import ScrollToSection from '@/components/customer-file/ScrollToSection'
+import ScrollToSection, { HOLD_MS } from '@/components/customer-file/ScrollToSection'
 import { mayStartDeal } from '@/lib/customer-file/abilities'
 
 jest.mock('react', () => ({ ...jest.requireActual('react'), cache: <F,>(f: F) => f }))
@@ -48,5 +48,71 @@ describe('ScrollToSection', () => {
     window.location.hash = '#nope'
     render(<ScrollToSection id="sec-overview" />)
     expect(sec.scrollIntoView).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('ScrollToSection holds its spot while the page above it loads', () => {
+  let top = 100
+  let scroll: jest.Mock
+  const width = window.innerWidth
+  beforeEach(() => {
+    jest.useFakeTimers()
+    top = 100
+    document.body.innerHTML = '<section id="sec-sales"></section>'
+    const sec = document.getElementById('sec-sales')!
+    scroll = jest.fn()
+    sec.scrollIntoView = scroll
+    sec.getBoundingClientRect = () => ({ top }) as DOMRect
+    window.history.replaceState(null, '', '/c/c1/d/d1/sales')
+  })
+  afterEach(() => { jest.useRealTimers(); window.innerWidth = width; window.history.replaceState(null, '', '/') })
+
+  it.each([['phone', 375], ['desktop', 1440]])('%s: content growing above pulls the spot back up, only when it moved', (_, w) => {
+    window.innerWidth = w
+    render(<ScrollToSection id="sec-sales" />)
+    expect(scroll).toHaveBeenCalledTimes(1)
+    jest.advanceTimersByTime(500)
+    expect(scroll).toHaveBeenCalledTimes(1)
+    top = 580
+    jest.advanceTimersByTime(200)
+    expect(scroll).toHaveBeenCalledTimes(2)
+  })
+  it.each(['wheel', 'touchstart', 'pointerdown', 'keydown'])('the person takes over (%s): never pulled back', (type) => {
+    render(<ScrollToSection id="sec-sales" />)
+    window.dispatchEvent(new Event(type))
+    top = 580
+    jest.advanceTimersByTime(HOLD_MS)
+    expect(scroll).toHaveBeenCalledTimes(1)
+  })
+  it('lets go after about three seconds', () => {
+    render(<ScrollToSection id="sec-sales" />)
+    jest.advanceTimersByTime(HOLD_MS)
+    top = 580
+    jest.advanceTimersByTime(1000)
+    expect(scroll).toHaveBeenCalledTimes(1)
+  })
+  it('a plain open (no spot named) never scrolls', () => {
+    window.history.replaceState(null, '', '/c/c1/d/d1?open=sales')
+    render(<ScrollToSection />)
+    jest.advanceTimersByTime(HOLD_MS)
+    expect(scroll).not.toHaveBeenCalled()
+  })
+  it('a #hash that loads late is still found', () => {
+    window.history.replaceState(null, '', '/c/c1/d/d1?open=sales#contract-section')
+    render(<ScrollToSection />)
+    const late = document.createElement('div')
+    late.id = 'contract-section'
+    late.scrollIntoView = jest.fn()
+    jest.advanceTimersByTime(400)
+    document.body.appendChild(late)
+    jest.advanceTimersByTime(200)
+    expect(late.scrollIntoView).toHaveBeenCalledTimes(1)
+  })
+  it('a ?fix= address is the highlight’s to scroll: one scroll, no holding', () => {
+    window.history.replaceState(null, '', '/c/c1/d/d1/sales?fix=spot&at=unfinished_upload')
+    render(<ScrollToSection id="sec-sales" />)
+    top = 580
+    jest.advanceTimersByTime(HOLD_MS)
+    expect(scroll).toHaveBeenCalledTimes(1)
   })
 })
