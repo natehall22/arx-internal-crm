@@ -313,7 +313,7 @@ describe('hand-rolled routes: getUserMfaChecked', () => {
   test('no raw auth.getUser left in server routes (only lib/auth.ts, lib/mfa-server.ts, client pages and the whoami debug route)', () => {
     const { execSync } = jest.requireActual('child_process') as typeof import('child_process')
     const out = execSync("grep -rln 'await [A-Za-z]*\\.auth\\.getUser(' app lib --include=*.ts --include=*.tsx || true", { cwd: process.cwd() }).toString().split('\n').filter(Boolean)
-    const allowed = new Set(['lib/auth.ts', 'lib/mfa-server.ts', 'lib/supabase/active-session.ts', 'app/api/whoami/route.ts', 'app/api/auth/password-changed/route.ts' /* only ends the caller's own AI connections: a reset link's token has no second step */, 'app/admin/campaigns/page.tsx', 'app/commissions/estimator/page.tsx', 'app/(canvass-app)/canvass/stats/page.tsx'])
+    const allowed = new Set(['lib/auth.ts', 'lib/mfa-server.ts', 'lib/supabase/active-session.ts', 'app/api/whoami/route.ts', 'app/api/auth/password-changed/route.ts' /* only ends the caller's own AI connections: a reset link's token has no second step */, 'app/admin/campaigns/page.tsx', 'app/(canvass-app)/canvass/stats/page.tsx'])
     expect(out.filter((f) => !allowed.has(f) && !f.includes('__tests__'))).toEqual([])
   })
 })

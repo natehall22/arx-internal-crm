@@ -236,7 +236,6 @@ On A's address or with A's company code, 44 handlers still answer B with **B's o
 | `/api/coaching/goals` | GET | 200 | 500 | 500 | no |
 | `/api/coaching/goals` | PUT | 404 | 500 | 500 | yes |
 | `/api/coaching/trend` | GET | 200 | 500 | 500 | yes |
-| `/api/commissions/estimator-adders` | GET | 200 | 401 | 401 | no |
 | `/api/commissions/periods` | GET | 200 | 401 | 401 | yes |
 | `/api/commissions/statement` | GET | 404 | 401 | 401 | yes |
 | `/api/commissions/team-members` | GET | 200 | 401 | 401 | yes |

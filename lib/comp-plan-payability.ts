@@ -134,7 +134,7 @@ export function getCompPlanPayabilityWarnings(
       detail:
         tierCount === 0
           ? 'No legacy tiers are configured. Manager pay must use a future-dated Management Overlay plan assignment.'
-          : 'These legacy tiers are not used by payroll, the dashboard, or the estimator. Create a future-dated Management Overlay plan assignment instead.',
+          : 'These legacy tiers are not used by payroll or the pay calculator. Create a future-dated Management Overlay plan assignment instead.',
     })
   }
 

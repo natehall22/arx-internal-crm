@@ -96,6 +96,17 @@ test('a setter gets their rate, never a job price or the closer’s self-generat
   expect(calculator).toMatchObject({ plan: { base_percentage: 5 }, side: 'setter', selfGenRatePercent: 0, recent: { jobs: 4, avgPrice: null } })
 })
 
+test.each([
+  ['setter', null], ['canvasser', null], ['inside_sales', null], ['call_center', null], ['field_tech', null], ['setter_manager', null], ['custom', 'Lead Setter'],
+])('a %s (custom role: %s) never gets a job price or the self-generated rate, even on jobs under their own name', async (role, custom) => {
+  const users = [{ id: REP, org_id: 'o1', role, active: true, custom_role_id: custom ? 'cr' : null }]
+  seed({ users, custom_roles: [{ id: 'cr', org_id: 'o1', name: custom, display_name: custom }], user_comp_plans: [{ id: 'a1', org_id: 'o1', user_id: REP, effective_from: '2026-01-01', effective_to: null, override_percentage: null, comp_plan_id: 'close' }] })
+  const { status, body } = await ask(REP)
+  expect(status).toBe(200)
+  expect(body.calculator).toMatchObject({ plan: { base_percentage: 7 }, side: 'setter', selfGenRatePercent: 0, recent: null })
+  expect(JSON.stringify(body)).not.toMatch(/1[456]000/)
+})
+
 test('another company with no self-generated rate: 0, its own overtime limit, nothing recent', async () => {
   expect((await ask(LAWN)).body.calculator).toMatchObject({ plan: { base_percentage: 8 }, selfGenRatePercent: 0, overtimeAfterHours: 45, recent: null })
 })

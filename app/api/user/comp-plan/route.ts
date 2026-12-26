@@ -136,7 +136,7 @@ export async function GET(request: NextRequest) {
     }
 
     return NextResponse.json({
-      // The caller's own role (the commission estimator picks setter / closer / manager wording and the manager override from it).
+      // The caller's own role.
       role: profile.role ?? null,
       hasCompPlan: true,
       compPlan: {

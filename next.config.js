@@ -76,6 +76,8 @@ const nextConfig = {
       { source: '/ops/jobs/:id/run-sheet', destination: '/ops/jobs/:id/sheets', permanent: false },
       { source: '/admin/canvass-territories', destination: '/canvass?areas=1', permanent: false },
       { source: '/admin/incentives', destination: '/admin/sisu/incentives', permanent: false },
+      // The commission estimator page became the dashboard's "What could I make?" pay calculator (2026-12-26).
+      { source: '/commissions/estimator', destination: '/dashboard', permanent: false },
       { source: '/admin/sisu', destination: '/admin/sisu/incentives', permanent: false },
     ]
   },
