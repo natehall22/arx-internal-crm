@@ -72,6 +72,7 @@ export const ROW_TARGETS: Record<string, RowTarget> = {
   'quickbooks-stuck': one('Retry or skip this', 'qb'),
   'sisu-review': one('Review this', 'sisu'),
   'ai-changes': one('Approve or decline', 'ai', (c) => `/ai-changes/${c.id}`),
+  'contracts-to-finish': one('Finish this sale', 'contract'),
   'unsigned-proposals': one('Waiting for a signature', 'quote'),
   'leads-waiting': one('Log the call', 'lead'),
   'no-outcome': outcome,
