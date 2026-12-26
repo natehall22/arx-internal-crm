@@ -48,7 +48,9 @@ async function canOpen(admin: ReturnType<typeof createServiceClient>, profile: P
 
 function go(route: string, role: string, t: Target): never {
   console.info('[customer-file] redirect', JSON.stringify({ route, role }))
-  redirect(`/c/${t.customerId}/d/${t.dealId}/${t.tab}${t.query ?? ''}`)
+  const base = `/c/${t.customerId}/d/${t.dealId}`
+  // A link that names a spot (?fix=) goes to the tab's own address, which scrolls. A plain open lands at the top with the section open.
+  redirect(t.query ? `${base}/${t.tab}${t.query}` : `${base}?open=${t.tab}`)
 }
 
 /** A company not on the roofing profile has no old page to keep (Nathan, 2026-11-23). Roofing / nothing stored = false. */
@@ -56,7 +58,7 @@ async function isNonRoofing(admin: ReturnType<typeof createServiceClient>, orgId
   return (await loadOrgProfile(admin, orgId)).id !== DEFAULT_INDUSTRY_PROFILE
 }
 
-/** /opportunities/[id] → Sales tab. Roofing: only with the rollout switch, and inside-sales queue mode (?queue=1 / ?view=) keeps the old page (the conveyor lives there). Every other profile: always. */
+/** /opportunities/[id] → Sales section, at the top of the file. Roofing: only with the rollout switch, and inside-sales queue mode (?queue=1 / ?view=) keeps the old page (the conveyor lives there). Every other profile: always. */
 export async function redirectOpportunityToFile(id: string, searchParams?: Record<string, string | string[] | undefined>) {
   const { profile } = await requireAuth()
   const admin = createServiceClient()

@@ -276,7 +276,7 @@ function previewOf(gate: Awaited<ReturnType<typeof quoteGate>>, a: Args): Change
   if (!g.taxSetUp) warnings.push('Sales tax isn\'t set up for this company — add it in the quote builder before sending.')
   if (g.plan.lock.on && !g.plan.lock.free && g.plan.savedLines.some((l) => !l.pricebook_item_id && !isRecurringLine(l as never) && l.auto_kind !== 'small_order')) warnings.push('Typed lines may need an owner\'s price approval before the quote can be sent.')
   if (g.tripItemId && g.tripMinMiles != null && !g.plan.savedLines.some((l) => l.pricebook_item_id === g.tripItemId)) warnings.push(`No travel fee is on this quote. Jobs ${g.tripMinMiles}+ driving miles from the office get one: the builder shows the distance.`)
-  return { title: 'Start a draft quote', lines: out, links: g.dealId && g.customerId ? [{ label: 'Open the deal', path: `/c/${g.customerId}/d/${g.dealId}/sales` }] : g.customerId ? [{ label: 'Open the customer', path: `/c/${g.customerId}` }] : [], recordIds: [g.dealId ?? g.customerId].filter((x): x is string => !!x), warnings }
+  return { title: 'Start a draft quote', lines: out, links: g.dealId && g.customerId ? [{ label: 'Open the deal', path: `/c/${g.customerId}/d/${g.dealId}?open=sales` }] : g.customerId ? [{ label: 'Open the customer', path: `/c/${g.customerId}` }] : [], recordIds: [g.dealId ?? g.customerId].filter((x): x is string => !!x), warnings }
 }
 
 export const draftQuote = writeTool({
