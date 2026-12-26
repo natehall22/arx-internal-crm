@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { inspectionsSetLabel, pageHidden, roofingOr, sitsLabel, type ClientOrgProfile } from '@/lib/org-profile'
 import type { OrgFeatures } from '@/lib/org-features'
+import { cn } from '@/lib/cn'
 import CommissionWidget from '@/components/CommissionWidget'
 import UnpaidReferralsAlert from '@/components/UnpaidReferralsAlert'
 import MyPartnersCard from '@/components/referral-partners/MyPartnersCard'
@@ -499,6 +500,7 @@ export default function DashboardClient({
   embedded = false,
 }: DashboardClientProps) {
   const show = (section: ClassicSection) => sections.includes(section)
+  const payBeside = !embedded && !show('pay') && showsCommissionWidget(profile?.role)
   const wantsTeamStats = sections.includes('team-scoreboard')
   /** Company feature switches (Settings → Features), resolved on the server: hides Start Canvassing / badges when off. */
   const orgFeatures = useOrgFeatures(serverOrgFeatures)
@@ -646,6 +648,9 @@ export default function DashboardClient({
   // The scoreboard's rows slide when the ranks change, from the order this person last saw (per period).
   const boardRef = useRef<HTMLDivElement | null>(null)
   useRankSlide(boardRef, loadingStats ? '' : [...filteredSetterStats, ...filteredCloserStats].map((m) => m.id).join(','), timeFrame === 'custom' ? undefined : `${profile.id}:classic:${timeFrame}:board:order`)
+
+  // With nothing beside it, the main column takes the whole width.
+  const hasSide = !embedded && (Boolean(prompts.reminder) || payBeside)
 
   return (
     <>
@@ -956,9 +961,9 @@ export default function DashboardClient({
           />
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+        <div className={cn('grid grid-cols-1 gap-4 sm:gap-6', hasSide && 'lg:grid-cols-3')}>
           {/* Progress Section */}
-          <div className="lg:col-span-2 space-y-4 sm:space-y-6">
+          <div className={cn('space-y-4 sm:space-y-6', hasSide && 'lg:col-span-2')}>
         {show('progress') && (
           <>
             {/* Weekly Progress */}
@@ -1047,14 +1052,15 @@ export default function DashboardClient({
         )}
           </div>
 
-          {/* Sidebar */}
-          <div className="space-y-4 sm:space-y-6">
-            {/* Pending Status Updates */}
-            {embedded ? null : prompts.reminder}
+          {hasSide ? (
+            <div className="space-y-4 sm:space-y-6">
+              {/* Pending Status Updates */}
+              {prompts.reminder}
 
-            {/* A company that hides the pay section keeps My pay here, for the people who always had it: once per screen. */}
-            {!embedded && !show('pay') && showsCommissionWidget(profile?.role) && <CommissionWidget role={profile.role} />}
-          </div>
+              {/* A company that hides the pay section keeps My pay here, for the people who always had it: once per screen. */}
+              {payBeside && <CommissionWidget role={profile.role} />}
+            </div>
+          ) : null}
         </div>
       </div>
     </>
