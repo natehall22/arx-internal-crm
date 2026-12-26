@@ -1725,7 +1725,7 @@ export default function JobDetailClient({
       {!embedded && <Nav />}
 
       {/* Inside the Customer File the cards sit on the file's own page: no second ground, width or padding. */}
-      <div className={`flex flex-col gap-4 ${embedded ? '' : 'mx-auto max-w-7xl px-3 py-3 sm:px-6 sm:py-6 lg:px-8'}`}>
+      <div className={embedded ? 'flex flex-col gap-4' : 'mx-auto flex max-w-7xl flex-col gap-4 px-3 py-3 sm:px-6 sm:py-6 lg:px-8'}>
         {/* Catch-up on and nobody owns the job: red banner above everything, both bodies (owner picker inside). */}
         {catchUp && <JobOwnerBanner catchUp={catchUp} canSetOwner={canEditJobs} />}
         {!embedded && (
