@@ -169,6 +169,7 @@ describe('what the phone forgets', () => {
     localStorage.setItem('canvass:pin-exclude-filter', '!solar_home')
     localStorage.setItem(DOOR_QUEUE_KEY, JSON.stringify({ state: { pendingLeads: [door('1', { queued_by: ANN })] }, version: 0 }))
     sessionStorage.setItem('cvp_v2:tiles', '["a"]')
+    sessionStorage.setItem('softwash-inperson:tok', '{"email":"private@example.test"}')
     sessionStorage.setItem('softwash-key:l1', '{"answers":"[\\"Private Name\\"]"}')
   })
   const gone = () => {

@@ -124,7 +124,7 @@ export async function GET(request: NextRequest) {
     // Get org settings for dispositions
     const { data: org } = await adminClient
       .from('orgs')
-      .select('settings, timezone')
+      .select('name, settings, timezone')
       .eq('id', profile.org_id)
       .single()
 
@@ -306,7 +306,9 @@ export async function GET(request: NextRequest) {
       currentUserRole: profile.role,
       currentUserId: user.id,
       currentUserName: profile.full_name || user.email,
+      currentUserEmail: user.email ?? null,
       orgId: profile.org_id,
+      orgName: org?.name ?? null,
       orgTimeZone: org?.timezone ?? null,
       orgSettings: settingsForBrowser(org?.settings),
       pinVisibility: visibility,

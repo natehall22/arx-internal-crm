@@ -8,6 +8,7 @@
  * own pin types.
  */
 import type { DoorOwner } from '@/lib/canvass-door-owner'
+import { REP_STEP_PREFIX } from '@/lib/soft-wash-rep-step'
 import { viewerId } from '@/lib/theme-mode'
 
 /** The unsent doors (zustand persist key of canvass/lib/offlineStore.ts). */
@@ -60,7 +61,7 @@ export async function forgetCanvassOnThisPhone(): Promise<void> {
     localStorage.removeItem(OWNER_KEY)
     localStorage.removeItem(PIN_EXCLUDE_FILTER_KEY)
     for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith(VIEWPORT_CACHE_PREFIX) || key.startsWith(SOFT_WASH_KEY_PREFIX)) sessionStorage.removeItem(key)
+      if ([VIEWPORT_CACHE_PREFIX, SOFT_WASH_KEY_PREFIX, REP_STEP_PREFIX].some((p) => key.startsWith(p))) sessionStorage.removeItem(key)
     }
   } catch {
     // storage blocked: nothing was kept
