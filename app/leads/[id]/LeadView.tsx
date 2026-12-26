@@ -29,7 +29,7 @@ import type { CalendarEvent } from '@/lib/calendar/provider'
 import { easternDatetimeLocalToUtcIso } from '@/lib/eastern-datetime'
 import { leadOwnerLabel } from '@/lib/lead-owner-display'
 import { ensureLeadHasMapPinOrThrow } from '@/lib/lead-map-pin'
-import { syncCloserAttributionDownstream } from '@/lib/payroll-attribution-sync'
+import { CREDIT_KEPT_NOTE, creditChange, syncLeadCredit, syncLeadVisits } from '@/lib/lead-credit-sync'
 import { pickValidEmail, sendSetterEmail } from '@/lib/setter-email'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
 import LeadWorkflowInspectionScheduler from '@/components/leads/LeadWorkflowInspectionScheduler'
@@ -300,9 +300,8 @@ export default async function LeadView({
     const baseline = (key: string) => String(formData.get(key) ?? '').trim() || null
 
     // Setter and closer both reassign themselves out from under this form: canvass moves the
-    // setter on a stale-pin re-knock, and scheduling round-robin picks the closer. The closer is
-    // the higher-stakes of the two — it feeds syncCloserAttributionDownstream and every linked
-    // opportunity's owner_user_id, i.e. commission.
+    // setter on a stale-pin re-knock, and scheduling round-robin picks the closer. A real change
+    // reaches every open deal on the lead, i.e. commission.
     const effectiveSetterId = canEditAttribution
       ? reconcileStaleFormField({
           baseline: baseline('owner_user_id_baseline'),
@@ -343,12 +342,8 @@ export default async function LeadView({
       status,
       source: effectiveSource,
       canvass_disposition: canvassDisposition || null,
-      closer_user_id: effectiveCloserId,
       canvass_notes: canvassNotes || null,
       inspection_scheduled_for: scheduledForUtcIso,
-    }
-    if (canEditAttribution) {
-      updates.owner_user_id = effectiveSetterId
     }
 
     if (status === 'inspection' && !freshLead.inspection_scheduled_at) {
@@ -368,11 +363,17 @@ export default async function LeadView({
 
     const prevSetterId = freshLead.owner_user_id ?? null
     const prevCloserId = freshLead.closer_user_id ?? null
+    const change = creditChange({ setter: prevSetterId, closer: prevCloserId }, { setter: effectiveSetterId, closer: effectiveCloserId })
+    const setterAttributionChanged = 'setter' in change
+    const closerAttributionChanged = 'closer' in change
+    // Unchanged people are not written back: a re-knock landing during this save keeps its new setter.
+    if (setterAttributionChanged) updates.owner_user_id = effectiveSetterId ?? null
+    if (closerAttributionChanged) updates.closer_user_id = effectiveCloserId ?? null
 
     // Moving setter/closer on a lead whose deal is signed changes who gets paid: owners only.
     if (
       canEditAttribution &&
-      (prevSetterId !== (effectiveSetterId ?? null) || prevCloserId !== (effectiveCloserId ?? null))
+      (setterAttributionChanged || closerAttributionChanged)
     ) {
       const creditBlock = await saleCreditLockBlock(supabase, {
         orgId: profile.org_id,
@@ -382,67 +383,12 @@ export default async function LeadView({
       if (creditBlock) throw new Error(creditBlock)
     }
 
-    await supabase.from('leads').update(updates).eq('id', params.id)
-
-    const setterAttributionChanged = canEditAttribution && prevSetterId !== (effectiveSetterId ?? null)
-    const closerAttributionChanged = prevCloserId !== (effectiveCloserId ?? null)
-
-    // Keep opportunity payroll attribution aligned with the lead (source of truth).
-    const { data: linkedOpps } = await supabase
-      .from('opportunities')
-      .select('id')
-      .eq('lead_id', params.id)
-      .eq('org_id', profile.org_id)
-      .order('created_at', { ascending: false })
-
-    if ((linkedOpps || []).length > 0) {
-      await supabase
-        .from('opportunities')
-        .update({
-          setter_user_id: effectiveSetterId,
-          owner_user_id: effectiveCloserId,
-        })
-        .eq('lead_id', params.id)
-        .eq('org_id', profile.org_id)
-    }
-
-    if (closerAttributionChanged) {
-      // Scope by lead so every project on this lead gets salesperson_id (not only the first opp).
-      await syncCloserAttributionDownstream(supabase, {
-        orgId: profile.org_id,
-        closerUserId: effectiveCloserId,
-        leadId: params.id,
-      })
-    }
-
-    // Active inspections: keep canvasser (setter) and closer on scheduled_appointments in sync.
-    const { data: activeAppointments } = await supabase
-      .from('scheduled_appointments')
-      .select('id, appointment_type')
-      .eq('lead_id', params.id)
-      .eq('org_id', profile.org_id)
-      .eq('status', 'scheduled')
-
-    for (const appt of activeAppointments || []) {
-      if (appt.appointment_type && appt.appointment_type !== 'inspection') {
-        continue
-      }
-      const apptPatch: Record<string, string | null> = {
-        canvasser_user_id: effectiveSetterId,
-      }
-      if (closerAttributionChanged) {
-        apptPatch.closer_user_id = effectiveCloserId
-      }
-      await supabase.from('scheduled_appointments').update(apptPatch).eq('id', appt.id).eq('org_id', profile.org_id)
-
-      if (closerAttributionChanged && effectiveCloserId) {
-        await supabase
-          .from('pending_status_prompts')
-          .update({ closer_user_id: effectiveCloserId, dismissed: false, snooze_count: 0 })
-          .eq('appointment_id', appt.id)
-          .eq('completed', false)
-      }
-    }
+    // Deals, projects and booked inspections follow only what this save changed, and never a signed deal (lib/lead-credit-sync.ts).
+    // The deals go first: if that fails the lead still holds its old people, so saving again tries the same change again.
+    const { kept: keptDeals } = await syncLeadCredit(supabase, { orgId: profile.org_id, leadId: params.id, change })
+    const { error: leadError } = await supabase.from('leads').update(updates).eq('id', params.id).eq('org_id', profile.org_id)
+    if (leadError) throw new Error('The lead could not be saved. Please try again.')
+    await syncLeadVisits(supabase, { orgId: profile.org_id, leadId: params.id, change, kept: keptDeals })
 
     if (setterAttributionChanged || closerAttributionChanged) {
       const ids = [prevSetterId, prevCloserId, effectiveSetterId, effectiveCloserId].filter(
@@ -467,6 +413,7 @@ export default async function LeadView({
       if (closerAttributionChanged) {
         parts.push(`Closer: ${fmt(prevCloserId)} → ${fmt(effectiveCloserId)}.`)
       }
+      if (keptDeals.length > 0) parts.push(CREDIT_KEPT_NOTE)
       await supabase.from('activities').insert({
         org_id: profile.org_id,
         lead_id: params.id,
@@ -492,14 +439,16 @@ export default async function LeadView({
       // Find existing appointment for this lead
       const { data: existingAppointment } = await supabase
         .from('scheduled_appointments')
-        .select('id, google_event_id, closer_user_id, duration_minutes, scheduled_for')
+        .select('id, google_event_id, closer_user_id, duration_minutes, scheduled_for, opportunity_id')
         .eq('lead_id', params.id)
         .eq('status', 'scheduled')
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle()
       
-      const targetCloserId = effectiveCloserId || prevCloserId
+      // Only a changed closer moves the visit to another rep; a new time alone keeps whoever is running it. A signed deal's visit keeps its people.
+      const visitKept = !!existingAppointment?.opportunity_id && keptDeals.includes(existingAppointment.opportunity_id)
+      const targetCloserId = (closerAttributionChanged && !visitKept ? effectiveCloserId : existingAppointment?.closer_user_id) || effectiveCloserId || prevCloserId
 
       if (targetCloserId) {
         // Closer's connected calendar (Google or Outlook)
@@ -581,7 +530,7 @@ export default async function LeadView({
                   scheduled_for: newScheduledTime || existingAppointment.scheduled_for,
                   google_event_id: createdEvent.id,
                   closer_user_id: targetCloserId,
-                  canvasser_user_id: effectiveSetterId,
+                  ...(setterAttributionChanged && !visitKept ? { canvasser_user_id: effectiveSetterId } : {}),
                 })
                 .eq('id', existingAppointment.id)
             } else {
@@ -699,6 +648,7 @@ export default async function LeadView({
 
     revalidatePath(`/leads/${params.id}`)
     revalidatePath('/dashboard')
+    const { data: linkedOpps } = await supabase.from('opportunities').select('id').eq('lead_id', params.id).eq('org_id', profile.org_id)
     for (const opportunity of linkedOpps || []) {
       revalidatePath(`/opportunities/${opportunity.id}`)
     }

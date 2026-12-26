@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { closerForNewJob } from '@/lib/contracts/job-closer'
 import { resolveCustomerDisplayName, upsertCustomer } from '@/lib/customers'
 import { syncJobSaleAndCommissionBase } from '@/lib/job-commission-base'
 import { depositRequiredFraction } from '@/lib/job-pipeline'
@@ -47,10 +48,11 @@ export async function ensureProductionJobForContract(
     projectId: string
     contract: OrderFormContractRow
     customerId: string | null
+    dealCloserId: string | null
     actorUserId: string
   }
 ): Promise<{ production_job_id: string | null; job_number: string | null }> {
-  const { orgId, projectId, contract, customerId, actorUserId } = params
+  const { orgId, projectId, contract, customerId, dealCloserId, actorUserId } = params
 
   const { data: existingJob } = await supabase
     .from('production_jobs')
@@ -64,7 +66,7 @@ export async function ensureProductionJobForContract(
   }
 
   const jobType = jobTypeFromContract(contract)
-  const salespersonId = contract.created_by || actorUserId
+  const salespersonId = await closerForNewJob(supabase, { orgId, projectId, dealCloserId, projectOwnerId: null, fallback: contract.created_by || actorUserId })
 
   const { data: newJob, error: jobError } = await supabase
     .from('production_jobs')
@@ -113,7 +115,7 @@ export async function insertProjectFromSignedContract(
   supabase: SupabaseClient,
   params: {
     contract: OrderFormContractRow
-    opportunity: { id: string; lead_id: string | null; customer_id: string | null }
+    opportunity: { id: string; lead_id: string | null; customer_id: string | null; owner_user_id: string | null }
     customerId: string | null
     signedAtIso: string
     actorUserId: string
@@ -128,7 +130,7 @@ export async function insertProjectFromSignedContract(
       customer_id: customerId,
       lead_id: opportunity.lead_id,
       opportunity_id: opportunity.id,
-      owner_user_id: contract.created_by || actorUserId,
+      owner_user_id: opportunity.owner_user_id || contract.created_by || actorUserId,
       status: 'open',
       project_type: projectTypeFromContract(contract),
       address_text: contract.project_address,

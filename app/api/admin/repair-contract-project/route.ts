@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
 
     const { data: opportunity, error: oppErr } = await admin
       .from('opportunities')
-      .select('id, org_id, lead_id, customer_id, status')
+      .select('id, org_id, lead_id, customer_id, owner_user_id, status')
       .eq('id', opportunityId)
       .eq('org_id', profile.org_id)
       .maybeSingle()
@@ -103,6 +103,7 @@ export async function POST(request: NextRequest) {
           projectId: byLead.id,
           contract,
           customerId,
+          dealCloserId: opportunity.owner_user_id,
           actorUserId: profile.id,
         })
 
@@ -163,6 +164,7 @@ export async function POST(request: NextRequest) {
       projectId: project_id,
       contract,
       customerId,
+      dealCloserId: opportunity.owner_user_id,
       actorUserId: profile.id,
     })
 

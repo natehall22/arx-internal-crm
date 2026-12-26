@@ -8,10 +8,12 @@ import { syncJobSaleForProjectOrJob } from '@/lib/job-commission-base'
 import { enrichCustomerFromContract, resolveCustomerDisplayName, upsertCustomer } from '@/lib/customers'
 import { resolveProposalSoldRoofSquares } from '@/lib/sold-roof-squares'
 import { createServiceClient } from '@/lib/supabase/service'
+import { closerForNewJob } from '@/lib/contracts/job-closer'
 import { claimLeadProject } from '@/lib/contracts/lead-project'
 import { isUploadedContract, uploadedSaleDay } from '@/lib/contracts/terms'
 import { derivedUuid } from '@/lib/derived-uuid'
 import { reinstateCancelledJob } from '@/lib/job-cancellation'
+import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { applyContractSignedStatuses } from '@/lib/job-status-events'
 import { depositRequiredFraction } from '@/lib/job-pipeline'
 import { ensureContractPdf } from '@/lib/contracts/finalize-pdf'
@@ -44,7 +46,7 @@ function pickEmbeddedLead(leads: unknown): EmbeddedLeadRow | null {
 }
 
 const jobOfProject = (supabase: AdminSupabaseClient, orgId: string, projectId: string) =>
-  supabase.from('production_jobs').select('id, job_number').eq('org_id', orgId).eq('project_id', projectId).maybeSingle()
+  supabase.from('production_jobs').select('id, job_number, status').eq('org_id', orgId).eq('project_id', projectId).maybeSingle()
 
 /** An uploaded contract that a signature or an approval has voided since it was read (never true for a contract signed here). */
 async function uploadLost(supabase: AdminSupabaseClient, contract: Record<string, any>): Promise<boolean> {
@@ -732,6 +734,10 @@ async function finishSignedContract(
             .single()
 
           let { data: existingJob } = await jobOfProject(supabase, contract.org_id, projectId)
+          // This sale makes the job (or brings a cancelled one back): credited to the deal's closer, never to whoever wrote the quote.
+          const salespersonId = !existingJob || existingJob.status === CANCELLED_JOB_STATUS
+            ? await closerForNewJob(supabase, { orgId: contract.org_id, projectId, dealCloserId: oppForProject?.owner_user_id, projectOwnerId: projectData?.owner_user_id, fallback: contract.created_by })
+            : projectData?.owner_user_id || contract.created_by
 
           if (!existingJob) {
             const jobType = contract.scope_roof_replacement || contract.scope_roof_repair ? 'roofing' : 
@@ -748,7 +754,7 @@ async function finishSignedContract(
                 job_type: jobType,
                 address_text: contract.project_address || '',
                 accepted_proposal_id: contract.proposal_id || null,
-                salesperson_id: projectData?.owner_user_id || contract.created_by,
+                salesperson_id: salespersonId,
                 sale_date: uploadedSaleDay(contract) ?? (await orgTodayYmd(supabase, contract.org_id)),
                 sale_amount: contract.project_cost || null,
                 deposit_required_percent: depositRequiredFraction(contract.deposit_amount, contract.project_cost),
@@ -798,7 +804,8 @@ async function finishSignedContract(
               proposalFinancingExisting.dealer_fee_amount != null ||
               contract.proposal_id ||
               projectData?.customer_id ||
-              projectData?.owner_user_id
+              projectData?.owner_user_id ||
+              existingJob.status === CANCELLED_JOB_STATUS
             ) {
               await supabase
                 .from('production_jobs')
@@ -806,7 +813,7 @@ async function finishSignedContract(
                   ...proposalFinancingExisting,
                   accepted_proposal_id: contract.proposal_id || null,
                   customer_id: projectData?.customer_id || null,
-                  salesperson_id: projectData?.owner_user_id || contract.created_by,
+                  salesperson_id: salespersonId,
                 })
                 .eq('id', existingJob.id)
                 .eq('org_id', contract.org_id)
