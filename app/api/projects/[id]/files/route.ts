@@ -1,3 +1,4 @@
+import { projectHiddenFrom } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 import { storageSafeFileName } from '@/lib/files/files-object'
 import { requireAuthApi } from '@/lib/auth'
@@ -17,6 +18,8 @@ export async function POST(
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    if (await projectHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Project not found' }, { status: 404 })
 
     // RLS-bound client: this route's reads/writes rely on the org policies on the
     // tables below, so it must stay the caller's client rather than a service client.

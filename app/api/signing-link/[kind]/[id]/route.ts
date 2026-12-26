@@ -1,3 +1,4 @@
+import { salesDocHiddenFromCloser } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
@@ -31,10 +32,11 @@ export async function GET(_request: NextRequest, { params }: { params: { kind: s
     }
     const { data: doc } = await admin
       .from(SIGNING_TABLES[params.kind])
-      .select('status, signing_token, signing_token_enc')
+      .select(`status, signing_token, signing_token_enc, created_by, ${params.kind === 'contract' ? 'opportunity_id' : 'project_id, job_id'}` as '*')
       .eq('id', params.id)
       .eq('org_id', profile.org_id)
       .maybeSingle()
+    if (doc && (await salesDocHiddenFromCloser(admin, profile, doc))) return NextResponse.json({ error: 'Not found' }, { status: 404, headers: PRIVATE })
     const token = doc?.status === 'pending_customer' ? signingTokenOf(doc) : null
     if (!token) return NextResponse.json({ error: 'Not found' }, { status: 404, headers: PRIVATE })
     const prefix = params.kind === 'contract' ? '/contracts/sign/' : '/change-orders/sign/'

@@ -31,7 +31,7 @@ jest.mock('@/lib/quotes/load', () => ({
   loadQuoteContext: async () => ctx,
 }))
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
-const db = createFakeDb({ proposals: [{ id: 'p1', org_id: 'org-1', status: 'draft' }], order_form_contracts: [], quote_links: [] })
+const db = createFakeDb({ proposals: [{ id: 'p1', org_id: 'org-1', created_by: 'u1', status: 'draft' }], order_form_contracts: [], quote_links: [] })
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => db.client }))
 
 import { POST } from '@/app/api/proposals/[id]/quote-link/route'

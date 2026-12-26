@@ -1,3 +1,4 @@
+import { salesDocHiddenFromCloser } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 
 import { signFilesObject } from '@/lib/files/files-object'
@@ -26,7 +27,7 @@ export async function GET(_request: NextRequest, { params }: { params: { kind: s
   const g = await gate(null, params)
   if (g.error) return g.error
   const row = await loadDocRow(g.admin, g.kind, g.profile.org_id, params.id)
-  if (!row) return NextResponse.json({ error: 'Not found' }, { status: 404, headers: PRIVATE })
+  if (!row || (await salesDocHiddenFromCloser(g.admin, g.profile, row))) return NextResponse.json({ error: 'Not found' }, { status: 404, headers: PRIVATE })
   const env = await peekEnvelope(g.admin, g.kind, row)
   if (env === 'not_ready') return NextResponse.json({ ready: false }, { headers: PRIVATE })
   const status = effectiveStatus(env, row)
@@ -69,7 +70,7 @@ export async function POST(request: NextRequest, { params }: { params: { kind: s
   if (g.error) return g.error
   const body = await request.json().catch(() => ({}))
   const row = await loadDocRow(g.admin, g.kind, g.profile.org_id as string, params.id)
-  if (!row) return NextResponse.json({ error: 'Not found' }, { status: 404, headers: PRIVATE })
+  if (!row || (await salesDocHiddenFromCloser(g.admin, g.profile, row))) return NextResponse.json({ error: 'Not found' }, { status: 404, headers: PRIVATE })
   if (!(await canActOnSigning(g.admin, { id: g.userId, role: g.profile.role, custom_role_id: g.profile.custom_role_id }, row, String(body?.action)))) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: PRIVATE })
   }

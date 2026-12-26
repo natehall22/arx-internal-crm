@@ -16,7 +16,7 @@ import { getCalendarClient } from '@/lib/calendar/connection'
 import { isStaleEventIdError } from '@/lib/calendar/provider'
 import { saleCreditLockBlock } from '@/lib/deal-sale-credit'
 import { createServiceClient } from '@/lib/supabase/service'
-import { isContactScoped, myLeadIds } from '@/lib/contact-scope'
+import { appointmentHiddenFromCloser, isContactScoped, myLeadIds } from '@/lib/contact-scope'
 
 export const dynamic = 'force-dynamic'
 
@@ -79,7 +79,7 @@ export async function GET(
 
     const { data: profile } = await adminClient
       .from('users')
-      .select(`org_id, role, is_super_admin, active, custom_role_id${await limitCol()}` as '*')
+      .select(`id, org_id, role, is_super_admin, active, custom_role_id${await limitCol()}` as '*')
       .eq('id', user.id)
       .maybeSingle()
 
@@ -110,6 +110,7 @@ export async function GET(
       return NextResponse.json({ error: 'Appointment not found' }, { status: 404 })
     }
     if (!(await leadInScope2(adminClient, profile, appointment))) return NextResponse.json({ error: 'Appointment not found' }, { status: 404 })
+    if (await appointmentHiddenFromCloser(adminClient, profile, appointment)) return NextResponse.json({ error: 'Appointment not found' }, { status: 404 })
 
     // Setters / canvassers open only appointments they set, closed or booked, or on a lead of theirs (lib/contact-scope.ts).
     const scopeProfile = { id: user.id, role: String(profile.role), custom_role_id: (profile as { custom_role_id?: string | null }).custom_role_id ?? null, is_super_admin: profile.is_super_admin }
@@ -186,7 +187,7 @@ export async function PATCH(
     // Get user profile
     const { data: profile } = await adminClient
       .from('users')
-      .select(`org_id, role, full_name, custom_role_id, is_super_admin, active${await limitCol()}` as '*')
+      .select(`id, org_id, role, full_name, custom_role_id, is_super_admin, active${await limitCol()}` as '*')
       .eq('id', user.id)
       .single()
 
@@ -211,6 +212,7 @@ export async function PATCH(
       return NextResponse.json({ error: 'Appointment not found' }, { status: 404 })
     }
     if (!(await leadInScope2(adminClient, profile, appointment))) return NextResponse.json({ error: 'Appointment not found' }, { status: 404 })
+    if (await appointmentHiddenFromCloser(adminClient, profile, appointment)) return NextResponse.json({ error: 'Appointment not found' }, { status: 404 })
 
     const isAssignedCloser = appointment.closer_user_id === user.id
     const canEditSchedule = canReassign || isAssignedCloser

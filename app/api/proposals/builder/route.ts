@@ -145,8 +145,9 @@ export async function GET(request: NextRequest) {
 
     const effectiveOpportunityId = opportunityIdParam || proposalOpportunityId
     // Limited to some work categories: a deal (or proposal) outside them is "not found".
-    if (effectiveOpportunityId && (await dealHiddenFrom(adminClient, profile, effectiveOpportunityId))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-    if (!effectiveOpportunityId && proposalIdParam && (await proposalHiddenFrom(adminClient, profile, proposalIdParam))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    if (proposalIdParam && (await proposalHiddenFrom(adminClient, profile, proposalIdParam))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    // A quote opened by its own id was just checked (a closer's own quote may sit on another's deal); any other deal is checked itself.
+    if (opportunityIdParam && opportunityIdParam !== proposalOpportunityId && (await dealHiddenFrom(adminClient, profile, opportunityIdParam))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
     // Which price list: the quote's own, else the deal's lot's development list, else the customer's, else the default
     // (lib/price-list.ts). A company with one list (roofing) is offered every item, exactly as before.
