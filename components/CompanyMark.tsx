@@ -14,5 +14,5 @@ export default function CompanyMark({ name, logoHref, className = '' }: { name: 
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={logoHref} alt={name} onError={() => setFailed(logoHref)} className={`h-12 w-auto max-w-[200px] min-w-0 object-contain sm:h-14 ${className}`.trim()} />
   }
-  return name ? <span className={`truncate text-lg font-bold text-[#2c2c2a] ${className}`.trim()}>{name}</span> : null
+  return name ? <span className={`truncate text-lg font-semibold text-[#2c2c2a] ${className}`.trim()}>{name}</span> : null
 }

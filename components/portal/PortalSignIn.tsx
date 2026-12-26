@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 
+import { CUSTOMER_PRIMARY } from '@/components/customer/ui'
 import PortalShell, { Panel, type PortalCompany } from '@/components/portal/PortalShell'
 
 /** Sign-in: type your email or phone, we email a link. The answer is always the same words. */
@@ -27,13 +28,13 @@ export default function PortalSignIn({ company, problem }: { company: PortalComp
       <Panel>
         {sent ? (
           <div>
-            <h1 className="text-2xl font-bold">Check your email</h1>
+            <h1 className="text-2xl font-semibold">Check your email</h1>
             <p className="mt-2 text-lg">If we have you on file, we just emailed a sign-in link to the address we have for you. It works once and lasts 20 minutes.</p>
             <p className="mt-2 text-base">Nothing came? Check spam, or call us.</p>
           </div>
         ) : (
           <form onSubmit={submit}>
-            <h1 className="text-2xl font-bold">Your account</h1>
+            <h1 className="text-2xl font-semibold">Your account</h1>
             <p className="mt-1 text-lg">See your visits, invoices and papers, pay, and message us.</p>
             {problem === 'link' ? <p role="alert" className="mt-3 rounded-lg bg-[#fef3c7] p-3 text-base font-semibold">This sign-in link has expired or was already used. Get a new one below, or ask {company.name} for one.</p> : null}
             {problem === 'open' ? <p role="alert" className="mt-3 rounded-lg bg-[#fef3c7] p-3 text-base font-semibold">That did not open from here. Open the link from your email in your phone or computer browser, then tap the button. Or get a new link below.</p> : null}
@@ -43,7 +44,7 @@ export default function PortalSignIn({ company, problem }: { company: PortalComp
             </label>
             <input id="portal-id" name="identifier" autoComplete="email" inputMode="email" value={value} onChange={(e) => setValue(e.target.value)} className="mt-1 min-h-[52px] w-full rounded-lg border border-[#a8a69f] px-3 text-base text-[#2c2c2a]" />
             {error ? <p role="alert" className="mt-2 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
-            <button type="submit" disabled={busy} className="mt-4 min-h-[52px] w-full rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">
+            <button type="submit" disabled={busy} className={`${CUSTOMER_PRIMARY} mt-4 w-full`}>
               {busy ? 'Sending…' : 'Email me a link'}
             </button>
           </form>

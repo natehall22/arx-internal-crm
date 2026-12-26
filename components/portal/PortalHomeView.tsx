@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 
+import { CUSTOMER_LINK, CUSTOMER_PRIMARY } from '@/components/customer/ui'
 import { CardControls, MessageBox, PayButton, TextsToggle } from '@/components/portal/PortalActions'
 import { dayLabel, money, monthDay, shortDate } from '@/components/portal/format'
 import JobProgressCard from '@/components/portal/JobProgressCard'
@@ -26,13 +27,12 @@ function OpenQuote({ id }: { id: string }) {
   }
   return (
     <>
-      <button type="button" onClick={() => void open()} disabled={busy} className={`${link} disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed`}>{busy ? 'Opening…' : 'Review and approve'}</button>
+      <button type="button" onClick={() => void open()} disabled={busy} className={`${CUSTOMER_PRIMARY} mt-2`}>{busy ? 'Opening…' : 'Review and approve'}</button>
       {err ? <p role="alert" className="text-base font-semibold text-[#9b1c1c]">{err}</p> : null}
     </>
   )
 }
 
-const link = 'inline-flex min-h-[44px] items-center text-base font-bold text-[#1d4ed8] underline'
 const Empty = ({ children }: { children: React.ReactNode }) => <p className="text-base">{children}</p>
 
 /** The portal home: one scrolling page, each part only when there is something to show. */
@@ -41,8 +41,10 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
   const toPay = home.invoices.filter((i) => i.balanceCents > 0)
 
   return (
-    <PortalShell company={company} wide signOut>
-      <h1 className="mb-3 text-2xl font-bold">{home.customerName ? `Hi, ${home.customerName.split(' ')[0]}` : 'Your account'}</h1>
+    <PortalShell company={company} wide signOut columns>
+      <h1 className="mb-3 text-2xl font-semibold">{home.customerName ? `Hi, ${home.customerName.split(' ')[0]}` : 'Your account'}</h1>
+
+      <div className="lg:columns-2 lg:gap-4">
 
       {home.jobs.map((j) => (
         <JobProgressCard key={j.id} job={j} company={company} payOnline={payOnline} payInvoiceId={toPay.find((i) => i.jobId === j.id)?.id ?? null} />
@@ -54,10 +56,10 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
             {toPay.map((i) => (
               <li key={i.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div>
-                  <p className="text-lg font-bold">{money(i.balanceCents)}</p>
+                  <p className="text-lg font-semibold">{money(i.balanceCents)}</p>
                   <p className="text-base">Invoice {i.number}{i.dueAt ? ` · due ${shortDate(i.dueAt)}` : ''}</p>
                 </div>
-                {payOnline ? <PayButton invoiceId={i.id} label="Pay now" /> : <a className={link} href={`/portal/invoices/${i.id}`}>See invoice</a>}
+                {payOnline ? <PayButton invoiceId={i.id} label="Pay now" /> : <a className={CUSTOMER_LINK} href={`/portal/invoices/${i.id}`}>See invoice</a>}
               </li>
             ))}
           </ul>
@@ -71,7 +73,7 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
           <ul className="divide-y divide-[#e5e3dc]">
             {home.visits.upcoming.map((v) => (
               <li key={v.id} className="py-3">
-                <p className="text-lg font-bold">{v.weekOf ? `Week of ${monthDay(v.weekOf)}` : dayLabel(v.date)}{v.window ? ` · ${v.window}` : ''}</p>
+                <p className="text-lg font-semibold">{v.weekOf ? `Week of ${monthDay(v.weekOf)}` : dayLabel(v.date)}{v.window ? ` · ${v.window}` : ''}</p>
                 <p className="text-base">{v.service}{v.address ? ` · ${v.address}` : ''}</p>
               </li>
             ))}
@@ -79,7 +81,7 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
         )}
         {home.visits.recent.length > 0 ? (
           <details className="mt-3">
-            <summary className="min-h-[44px] cursor-pointer text-base font-bold underline">Recent visits</summary>
+            <summary className="min-h-[44px] cursor-pointer py-2 text-base font-semibold text-accent">Recent visits</summary>
             <ul className="divide-y divide-[#e5e3dc]">
               {home.visits.recent.map((v) => (
                 <li key={v.id} className="py-2 text-base">{dayLabel(v.date)} · {v.service} · done</li>
@@ -94,7 +96,7 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
           <ul className="divide-y divide-[#e5e3dc]">
             {home.quotes.map((q) => (
               <li key={q.id} className="py-3">
-                <p className="text-lg font-bold">{q.title}{q.number ? ` · ${q.number}` : ''}</p>
+                <p className="text-lg font-semibold">{q.title}{q.number ? ` · ${q.number}` : ''}</p>
                 <p className="text-base">{q.address ? `${q.address} · ` : ''}{q.totalCents > 0 ? `${money(q.totalCents)} · ` : ''}Waiting for your approval</p>
                 <OpenQuote id={q.id} />
               </li>
@@ -108,10 +110,10 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
           <ul className="divide-y divide-[#e5e3dc]">
             {home.contracts.map((c) => (
               <li key={c.id} className="py-3">
-                <p className="text-lg font-bold">{c.address}</p>
+                <p className="text-lg font-semibold">{c.address}</p>
                 <p className="text-base">{money(c.totalCents)} · {c.state === 'signed' ? (c.approvedQuote ? 'Approved' : 'Signed') : c.state === 'to_sign' ? 'Waiting for your signature' : 'Signing link expired. Please contact us for a new one.'}</p>
-                {c.signUrl ? <a className={link} href={c.signUrl}>Review and sign</a> : null}
-                {c.downloadUrl ? <a className={link} href={c.downloadUrl}>{c.approvedQuote ? 'Download your approved copy' : 'Download your signed copy'}</a> : null}
+                {c.signUrl ? <a className={`${CUSTOMER_PRIMARY} mt-2 inline-flex items-center`} href={c.signUrl}>Review and sign</a> : null}
+                {c.downloadUrl ? <a className={CUSTOMER_LINK} href={c.downloadUrl}>{c.approvedQuote ? 'Download your approved copy' : 'Download your signed copy'}</a> : null}
               </li>
             ))}
           </ul>
@@ -126,10 +128,10 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
             {home.invoices.map((i) => (
               <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                 <div>
-                  <p className="text-base font-bold">Invoice {i.number} · {money(i.totalCents)}</p>
+                  <p className="text-base font-semibold">Invoice {i.number} · {money(i.totalCents)}</p>
                   <p className="text-base">{i.balanceCents <= 0 ? 'Paid' : `${money(i.balanceCents)} left to pay`}{i.issuedAt ? ` · ${shortDate(i.issuedAt)}` : ''}</p>
                 </div>
-                <a className={link} href={`/portal/invoices/${i.id}`}>View / download</a>
+                <a className={CUSTOMER_LINK} href={`/portal/invoices/${i.id}`}>View / download</a>
               </li>
             ))}
           </ul>
@@ -142,7 +144,7 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
             {home.plans.map((p) => (
               <li key={p.id} className="py-3">
                 {p.imageUrl ? <PhotoBanner src={p.imageUrl} alt={p.name} className="mb-2 rounded-ui" /> : null}
-                <p className="text-lg font-bold">{p.name}{p.status === 'paused' ? ' (paused)' : ''}</p>
+                <p className="text-lg font-semibold">{p.name}{p.status === 'paused' ? ' (paused)' : ''}</p>
                 {p.monthToMonthSince ? <p className="text-base">Membership · month to month since {shortDate(p.monthToMonthSince)}</p> : null}
                 {p.address ? <p className="text-base">{p.address}</p> : null}
                 {p.schedule ? <p className="text-base">{p.schedule}</p> : null}
@@ -159,7 +161,7 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
           <ul className="divide-y divide-[#e5e3dc]">
             {home.checkups.map((c) => (
               <li key={c.id} className="py-3">
-                <p className="text-lg font-bold">{c.title}</p>
+                <p className="text-lg font-semibold">{c.title}</p>
                 <p className="text-base">{c.booked ? `Booked for ${dayLabel(c.when)}` : `Coming up around ${monthDay(c.when)}. We will be in touch to set it up.`}</p>
               </li>
             ))}
@@ -173,13 +175,13 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
             {home.paperwork.map((d) => (
               <li key={`paper-${d.id}`} className="flex items-center justify-between gap-3 py-2">
                 <span className="min-w-0 break-words text-base font-semibold">{d.title}</span>
-                <a className={link} href={d.href} target="_blank" rel="noopener noreferrer">View</a>
+                <a className={CUSTOMER_LINK} href={d.href} target="_blank" rel="noopener noreferrer">View</a>
               </li>
             ))}
             {home.documents.map((d) => (
               <li key={`${d.kind}-${d.id}`} className="flex items-center justify-between gap-3 py-2">
                 <span className="min-w-0 break-words text-base font-semibold">{d.title}</span>
-                <a className={link} href={`/api/portal/files/${d.kind}/${d.id}`} target="_blank" rel="noopener noreferrer">{d.kind === 'photo' ? 'View' : 'Download'}</a>
+                <a className={CUSTOMER_LINK} href={`/api/portal/files/${d.kind}/${d.id}`} target="_blank" rel="noopener noreferrer">{d.kind === 'photo' ? 'View' : 'Download'}</a>
               </li>
             ))}
           </ul>
@@ -211,6 +213,7 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
           <TextsToggle companyName={company.name} />
         </Panel>
       ) : null}
+      </div>
     </PortalShell>
   )
 }

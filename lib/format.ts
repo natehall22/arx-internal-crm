@@ -13,7 +13,7 @@ const NUMBER = new Intl.NumberFormat('en-US')
 const UNIT_PRICE = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 4 })
 
 type Maybe<T> = T | null | undefined
-const EMPTY = '—'
+export const EMPTY = '—'
 
 function num(v: Maybe<number | string>): number | null {
   if (v == null || v === '') return null

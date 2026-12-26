@@ -812,7 +812,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'email-blasts':
       return <EmailBlastsPage />
     case 'contract-signing':
-      return <ContractSigningForm contract={HARNESS_CONTRACT as never} token="tok" brand={DEFAULT_DOCUMENT_BRAND} cancellationNotice={noticeOfCancellation('2026-11-06T15:00:00Z', DEFAULT_DOCUMENT_BRAND, DEFAULT_TIMEZONE)} />
+      return <ContractSigningForm contract={HARNESS_CONTRACT as never} token="tok" brand={{ ...DEFAULT_DOCUMENT_BRAND, name: 'Acme Roofing', legalName: 'Acme Roofing LLC', legalNameUpper: 'ACME ROOFING LLC', addressLine: '12 Main Street, Concord, NC 28025', phone: '704-555-0100', email: 'office@acme.test' }} cancellationNotice={noticeOfCancellation('2026-11-06T15:00:00Z', DEFAULT_DOCUMENT_BRAND, DEFAULT_TIMEZONE)} />
     case 'signer-flow':
       return (
         <SignerFlow

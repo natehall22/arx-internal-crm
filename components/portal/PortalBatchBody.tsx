@@ -8,7 +8,7 @@ export default function PortalBatchBody({ doc }: { doc: BatchDocument }) {
   const showCommunity = !doc.development
   return (
     <Panel>
-      <h1 className="text-2xl font-bold">Invoice {doc.batch.number}</h1>
+      <h1 className="text-2xl font-semibold">Invoice {doc.batch.number}</h1>
       <p className="mt-1 text-base">{doc.billTo.name}{doc.development ? ` · ${doc.development}` : ''}{doc.dueAt ? ` · due ${shortDate(doc.dueAt)}` : ''}</p>
       <ul className="mt-4 divide-y divide-[#e5e3dc]">
         {doc.lines.map((l) => (
@@ -22,9 +22,9 @@ export default function PortalBatchBody({ doc }: { doc: BatchDocument }) {
         ))}
       </ul>
       <dl className="mt-3 space-y-1 border-t border-[#e5e3dc] pt-3 text-base">
-        <div className="flex justify-between text-lg font-bold"><dt>Total</dt><dd className="tabular-nums">{money(doc.totalCents)}</dd></div>
+        <div className="flex justify-between text-lg font-semibold"><dt>Total</dt><dd className="tabular-nums">{money(doc.totalCents)}</dd></div>
         <div className="flex justify-between"><dt>Paid</dt><dd className="tabular-nums">{money(doc.paidCents)}</dd></div>
-        <div className="flex justify-between text-lg font-bold"><dt>{doc.balanceCents <= 0 ? 'Balance' : 'Left to pay'}</dt><dd className="tabular-nums">{money(Math.max(0, doc.balanceCents))}</dd></div>
+        <div className="flex justify-between text-lg font-semibold"><dt>{doc.balanceCents <= 0 ? 'Balance' : 'Left to pay'}</dt><dd className="tabular-nums">{money(Math.max(0, doc.balanceCents))}</dd></div>
       </dl>
       {doc.batch.publicNote ? <p className="mt-3 whitespace-pre-wrap text-base">{doc.batch.publicNote}</p> : null}
       <div className="mt-4 flex flex-wrap gap-2"><PrintButton /></div>

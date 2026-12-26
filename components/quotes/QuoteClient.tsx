@@ -1,6 +1,7 @@
 'use client'
 
 import CompanyMark from '@/components/CompanyMark'
+import { CUSTOMER_LINK, CUSTOMER_PRIMARY, CUSTOMER_SECONDARY, given } from '@/components/customer/ui'
 import { formatDate } from '@/lib/format'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -126,15 +127,15 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
     [view, picked]
   )
   const price = view?.hideLinePrices ? served.price : local ? { totalCents: local.totalCents, discountCents: local.discountCents, taxRows: quoteTaxRows(local, view!.tax), autoLines: local.autoLines } : null
-  if (!view || !price) return <Shell><h1 className="text-xl font-bold text-[#2c2c2a]">This link isn’t active</h1><p className="mt-2 text-base text-[#2c2c2a]">Please contact the company that sent it for a new link.</p></Shell>
+  if (!view || !price) return <Shell><h1 className="text-xl font-semibold text-[#2c2c2a]">This link isn’t active</h1><p className="mt-2 text-base text-[#2c2c2a]">Please contact the company that sent it for a new link.</p></Shell>
 
-  const contact = [view.company.phone, view.company.email].filter(Boolean).join(' · ')
+  const contact = [given(view.company.phone), view.company.email].filter(Boolean).join(' · ')
   const due = quoteDueText({ hasOneTime: view.hasOneTime, totalCents: price.totalCents, deposit: { mode: view.depositMode, percent: view.depositPercent, fixedCents: view.depositFixedCents } })
 
   if (view.state === 'expired' || view.state === 'unavailable') {
     return (
       <Shell company={view.company}>
-        <h1 className="text-xl font-bold text-[#2c2c2a]">{view.state === 'expired' ? 'This quote has expired' : 'This quote is no longer open'}</h1>
+        <h1 className="text-xl font-semibold text-[#2c2c2a]">{view.state === 'expired' ? 'This quote has expired' : 'This quote is no longer open'}</h1>
         <p className="mt-2 text-base text-[#2c2c2a]">Please contact us and we’ll send you an updated one.</p>
         {contact ? <p className="mt-4 text-base text-[#2c2c2a]">{contact}</p> : null}
       </Shell>
@@ -230,31 +231,32 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   const retry = priceFailed ? (
     <div role="alert" data-testid="price-failed" className="flex flex-wrap items-center justify-between gap-x-3 py-1">
       <span className="text-base font-semibold text-[#9b1c1c]">We could not update your total.</span>
-      <button type="button" onClick={() => { setFailedKey(null); setPriceTry((n) => n + 1) }} className="min-h-[44px] px-2 text-base font-bold text-[#1d4ed8] underline">Retry</button>
+      <button type="button" onClick={() => { setFailedKey(null); setPriceTry((n) => n + 1) }} className={`${CUSTOMER_LINK} px-2`}>Retry</button>
     </div>
   ) : null
 
   return (
     <Shell company={view.company} bottomBar={!a}>
-      <p className="text-sm font-semibold uppercase tracking-wide text-[#2c2c2a]">{view.title}{view.number ? ` · ${view.number}` : ''}</p>
-      <h1 className="mt-1 text-2xl font-bold text-[#2c2c2a]">{view.customerName ? `For ${view.customerName}` : 'Your quote'}</h1>
+      <div className="min-w-0">
+      <p className="text-base font-semibold text-[#2c2c2a]">{view.title}{view.number ? ` · ${view.number}` : ''}</p>
+      <h1 className="mt-1 text-2xl font-semibold text-[#2c2c2a]">{view.customerName ? `For ${view.customerName}` : 'Your quote'}</h1>
       {view.address ? <p className="mt-1 text-base text-[#2c2c2a]">{view.address}</p> : null}
       {view.scope ? <p className="mt-3 whitespace-pre-line text-base text-[#2c2c2a]">{view.scope}</p> : null}
-      {changed && !a ? <p role="status" className="mt-4 rounded-ui border-2 border-[#1f2937] bg-[#f1efe8] p-3 text-base font-semibold text-[#2c2c2a]">We changed this quote while you had it open. Please look it over again before you approve.</p> : null}
+      {changed && !a ? <p role="status" className="mt-4 rounded-ui border border-brand-700 bg-[#f1efe8] p-3 text-base font-semibold text-[#2c2c2a]">We changed this quote while you had it open. Please look it over again before you approve.</p> : null}
 
       {a ? (
         <div className="mt-5 rounded-xl border border-[#1f7a3d] bg-[#e8f5ec] p-4">
-          <h2 className="text-xl font-bold text-[#2c2c2a]">Approved — thank you!</h2>
+          <h2 className="text-xl font-semibold text-[#2c2c2a]">Approved — thank you!</h2>
           <p className="mt-1 text-base text-[#2c2c2a]">Approved by {a.typedName} on {formatDate(a.approvedAt)}.</p>
-          {a.copyHref ? <p className="mt-2"><a href={a.copyHref} className="inline-flex min-h-[44px] items-center text-base font-semibold text-[#1f2937] underline">Download your approved copy (PDF)</a></p> : null}
+          {a.copyHref ? <p className="mt-2"><a href={a.copyHref} className="inline-flex min-h-[44px] items-center text-base font-semibold text-accent">Download your approved copy (PDF)</a></p> : null}
           {a.chosenNames.length > 0 ? <p className="mt-2 text-base text-[#2c2c2a]">Included: {a.chosenNames.join(', ')}</p> : null}
-          {view.hasOneTime ? <p className="mt-2 text-lg font-bold text-[#2c2c2a]">Total {money(a.totalCents)}</p> : null}
+          {view.hasOneTime ? <p className="mt-2 text-lg font-semibold text-[#2c2c2a]">Total {money(a.totalCents)}</p> : null}
           {a.depositState === 'paid' ? <p className="mt-1 text-base font-semibold text-[#2c2c2a]">Deposit {money(a.depositCents)} paid. Thank you!</p> : null}
           {a.depositState === 'due' ? (
             <>
               <p className="mt-1 text-base text-[#2c2c2a]">A deposit of {money(a.depositCents)} is due.</p>
               {a.canPayOnline ? (
-                <button type="button" onClick={() => void payDeposit()} disabled={busy !== null} className="mt-3 min-h-[52px] w-full rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">
+                <button type="button" onClick={() => void payDeposit()} disabled={busy !== null} className={`${CUSTOMER_PRIMARY} mt-3 w-full`}>
                   {busy === 'deposit' ? 'Opening…' : `Pay ${money(a.depositCents)} deposit`}
                 </button>
               ) : (
@@ -269,7 +271,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
 
       {view.required.length > 0 ? (
         <section className="mt-6" aria-label="Included">
-          <h2 className="text-lg font-bold text-[#2c2c2a]">Included</h2>
+          <h2 className="text-lg font-semibold text-[#2c2c2a]">Included</h2>
           <ul className="mt-2 divide-y divide-[#e5e3dc] rounded-xl border border-[#d6d3c9]">
             {view.required.map((l) => (
               <li key={l.id} className="flex items-start justify-between gap-3 p-3">
@@ -283,16 +285,16 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
 
       {view.options.length > 0 ? (
         <section className="mt-6" aria-label="Optional extras">
-          <h2 className="text-lg font-bold text-[#2c2c2a]">{a ? 'Optional extras' : 'Optional extras — tick what you want'}</h2>
+          <h2 className="text-lg font-semibold text-[#2c2c2a]">{a ? 'Optional extras' : 'Optional extras — tick what you want'}</h2>
           <ul className="mt-2 space-y-2">
             {view.options.map((o) => {
               const on = a ? a.chosenNames.includes(o.name) : picked.has(o.id)
               return (
                 <li key={o.id}>
-                  <label className={`flex min-h-[56px] items-start gap-3 rounded-xl border p-3 ${on ? 'border-[#1f2937] bg-[#f1efe8]' : 'border-[#d6d3c9]'} ${a ? '' : 'cursor-pointer'}`}>
+                  <label className={`flex min-h-[56px] items-start gap-3 rounded-xl border p-3 ${on ? 'border-brand-700 bg-[#f1efe8]' : 'border-[#d6d3c9]'} ${a ? '' : 'cursor-pointer'}`}>
                     <input
                       type="checkbox"
-                      className="mt-1 h-6 w-6 shrink-0"
+                      className="mt-1 h-6 w-6 shrink-0 accent-brand-700"
                       checked={on}
                       disabled={!!a}
                       onChange={(e) => choose(o.id, e.target.checked)}
@@ -318,8 +320,8 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
           </>
         )}
         <div className="flex items-baseline justify-between pt-1">
-          <span className="text-lg font-bold text-[#2c2c2a]">Total</span>
-          <span data-testid="quote-total" className="text-3xl font-bold tabular-nums text-[#2c2c2a]">{a ? money(a.totalCents) : totalText}</span>
+          <span className="text-lg font-semibold text-[#2c2c2a]">Total</span>
+          <span data-testid="quote-total" className="text-3xl font-semibold tabular-nums text-[#2c2c2a]">{a ? money(a.totalCents) : totalText}</span>
         </div>
         {retry}
         {!a && !updating && due && due.cents > 0 ? <Row label={due.label} value={money(due.cents)} bold /> : null}
@@ -328,20 +330,20 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
 
       {view.recurring.length > 0 ? (
         <section className="mt-6" aria-label="Recurring service">
-          <h2 className="text-lg font-bold text-[#2c2c2a]">{view.drawnSignature ? 'Your service' : 'Recurring service'}</h2>
+          <h2 className="text-lg font-semibold text-[#2c2c2a]">{view.drawnSignature ? 'Your service' : 'Recurring service'}</h2>
           <ul className="mt-2 space-y-2">
             {view.recurring.map((r) => {
               const on = !r.optional || (a ? a.chosenNames.includes(r.name) : picked.has(r.id))
               return (
                 <li key={r.id}>
                   {/* With a photo the banner sits INSIDE the label (tapping it ticks an optional plan) and the label clips it to the same corners. */}
-                  <label className={`${r.imageUrl ? 'block overflow-hidden' : 'flex min-h-[56px] items-start gap-3 p-3'} rounded-xl border ${on ? 'border-[#1f2937] bg-[#f1efe8]' : 'border-[#d6d3c9]'} ${r.optional && !a ? 'cursor-pointer' : ''}`}>
+                  <label className={`${r.imageUrl ? 'block overflow-hidden' : 'flex min-h-[56px] items-start gap-3 p-3'} rounded-xl border ${on ? 'border-brand-700 bg-[#f1efe8]' : 'border-[#d6d3c9]'} ${r.optional && !a ? 'cursor-pointer' : ''}`}>
                     {r.imageUrl ? <PhotoBanner src={r.imageUrl} alt={r.name} /> : null}
                     <span className={r.imageUrl ? 'flex min-h-[56px] items-start gap-3 p-3' : 'contents'}>
                       {r.optional ? (
                         <input
                           type="checkbox"
-                          className="mt-1 h-6 w-6 shrink-0"
+                          className="mt-1 h-6 w-6 shrink-0 accent-brand-700"
                           checked={on}
                           disabled={!!a}
                           onChange={(e) => choose(r.id, e.target.checked)}
@@ -366,7 +368,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
         <>
           {view.terms ? (
             <section className="mt-5">
-              <button type="button" onClick={() => setTermsOpen(!termsOpen)} aria-expanded={termsOpen} className="min-h-[44px] text-base font-semibold text-[#1d4ed8] underline">
+              <button type="button" onClick={() => setTermsOpen(!termsOpen)} aria-expanded={termsOpen} className={CUSTOMER_LINK}>
                 {termsOpen ? 'Hide terms' : 'Read the terms'}
               </button>
               {termsOpen ? <p className="mt-2 whitespace-pre-line rounded-lg border border-[#d6d3c9] p-3 text-sm text-[#2c2c2a]">{view.terms}</p> : null}
@@ -382,29 +384,29 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
                   <textarea value={askText} onChange={(e) => setAskText(e.target.value)} rows={4} maxLength={1500} className="mt-1 w-full rounded-lg border border-[#a8a69f] p-3 text-base text-[#2c2c2a]" />
                 </label>
                 <div className="mt-2 flex gap-3">
-                  <button type="button" onClick={() => void sendChanges()} disabled={askState === 'sending'} className="min-h-[48px] flex-1 rounded-xl border-2 border-[#1f2937] px-4 text-base font-bold text-[#1f2937] disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">{askState === 'sending' ? 'Sending…' : 'Send to us'}</button>
-                  <button type="button" onClick={() => setAskOpen(false)} className="min-h-[48px] px-4 text-base font-semibold text-[#2c2c2a] underline">Cancel</button>
+                  <button type="button" onClick={() => void sendChanges()} disabled={askState === 'sending'} className={`${CUSTOMER_SECONDARY} flex-1`}>{askState === 'sending' ? 'Sending…' : 'Send to us'}</button>
+                  <button type="button" onClick={() => setAskOpen(false)} className="min-h-[48px] px-4 text-base font-semibold text-[#2c2c2a]">Cancel</button>
                 </div>
               </div>
             ) : (
-              <button type="button" onClick={() => setAskOpen(true)} className="min-h-[48px] w-full rounded-xl border-2 border-[#1f2937] px-4 text-base font-bold text-[#1f2937]">Ask for changes</button>
+              <button type="button" onClick={() => setAskOpen(true)} className={`${CUSTOMER_SECONDARY} w-full`}>Ask for changes</button>
             )}
           </section>
           {view.doorNotice ? <DoorNotice n={view.doorNotice} /> : null}
           {view.doorNotice === null ? <p role="alert" className="mt-5 rounded-ui border border-[#9b1c1c] p-3 text-base font-semibold text-[#9b1c1c]">This agreement can’t be signed online yet. Please contact us.</p> : null}
           {view.inPerson ? (
-            <section className="mt-5 rounded-ui border-2 border-[#1f2937] p-4" aria-label="Sign electronically" data-testid="in-person">
-              {here ? <p className="text-sm font-semibold uppercase tracking-wide text-[#2c2c2a]">Signing on our representative’s phone</p> : null}
-              <h2 className="mt-1 text-lg font-bold text-[#2c2c2a]">{view.inPerson!.disclosure.heading}</h2>
+            <section className="mt-5 rounded-ui border border-brand-700 p-4" aria-label="Sign electronically" data-testid="in-person">
+              {here ? <p className="text-base font-semibold text-[#2c2c2a]">Signing on our representative’s phone</p> : null}
+              <h2 className="mt-1 text-lg font-semibold text-[#2c2c2a]">{view.inPerson!.disclosure.heading}</h2>
               {view.inPerson!.disclosure.paragraphs.map((p) => <p key={p} className="mt-2 text-base text-[#2c2c2a]">{p}</p>)}
               <label className="mt-3 flex min-h-[44px] items-start gap-3 text-base text-[#2c2c2a]">
-                <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-6 w-6 shrink-0" />
+                <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-6 w-6 shrink-0 accent-brand-700" />
                 <span>{view.inPerson!.disclosure.checkboxLabel}</span>
               </label>
               {here && view.inPerson!.codeRequired ? (
                 <div className="mt-4">
                   <p className="text-base text-[#2c2c2a]">We’ll email a 6-digit code to <span className="font-semibold">{rep!.sentTo}</span>. Type it here to sign.</p>
-                  <button type="button" onClick={() => void sendCode()} disabled={codeState === 'sending'} className="mt-2 min-h-[48px] w-full rounded-ui border-2 border-[#1f2937] px-4 text-base font-bold text-[#1f2937] disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
+                  <button type="button" onClick={() => void sendCode()} disabled={codeState === 'sending'} className={`${CUSTOMER_SECONDARY} mt-2 w-full`}>
                     {codeState === 'sending' ? 'Sending…' : codeState === 'sent' ? 'Send a new code' : 'Send my code'}
                   </button>
                   {codeNote ? <p role="status" className="mt-2 text-base text-[#2c2c2a]">{codeNote}</p> : null}
@@ -436,7 +438,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
               </div>
             ) : null}
             <label className="mt-3 flex min-h-[44px] items-start gap-3 text-base text-[#2c2c2a]">
-              <input type="checkbox" checked={agree} disabled={updating} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-6 w-6 shrink-0" />
+              <input type="checkbox" checked={agree} disabled={updating} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-6 w-6 shrink-0 accent-brand-700" />
               <span>{updating && view.hasOneTime ? `I approve this quote${view.terms ? ' and agree to the terms' : ''}.` : quoteAgreeLabel({ hasOneTime: view.hasOneTime, drawnSignature: !!view.drawnSignature, hasRecurring: view.recurring.length > 0, hasTerms: !!view.terms, totalCents: price.totalCents })}</span>
             </label>
             {error ? <p role="alert" className="mt-3 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
@@ -446,12 +448,15 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
 
       {contact ? <p className="mt-6 border-t border-[#e5e3dc] pt-4 text-center text-sm text-[#2c2c2a]">Questions? {contact}</p> : null}
 
+      </div>
+
       {!a ? (
-        <div className="fixed inset-x-0 bottom-0 z-10 border-t border-[#d6d3c9] bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        // One element, two places: a bar at the bottom of a phone, a card that stays in view at the right from lg.
+        <div className="fixed inset-x-0 bottom-0 z-10 border-t border-[#d6d3c9] bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:sticky lg:top-6 lg:rounded-2xl lg:border lg:p-5 lg:shadow-sm" data-testid="approve-bar">
           {retry ? <div className="mx-auto max-w-xl">{retry}</div> : null}
-          <div className="mx-auto flex max-w-xl items-center gap-3">
-            <div className="min-w-0 flex-1 text-[#2c2c2a]">{view.hasOneTime ? <><div className="text-sm font-semibold">Total</div><div className="text-xl font-bold tabular-nums">{totalText}</div></> : <div className="text-base font-semibold">{due?.label}</div>}</div>
-            <button type="button" onClick={() => void approve()} disabled={busy !== null || done || updating} className="min-h-[52px] flex-1 rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">
+          <div className="mx-auto flex max-w-xl items-center gap-3 lg:flex-col lg:items-stretch">
+            <div className="min-w-0 flex-1 text-[#2c2c2a]">{view.hasOneTime ? <><div className="text-sm font-semibold">Total</div><div className="text-xl font-semibold tabular-nums lg:text-3xl">{totalText}</div></> : <div className="text-base font-semibold">{due?.label}</div>}</div>
+            <button type="button" onClick={() => void approve()} disabled={busy !== null || done || updating} className={`${CUSTOMER_PRIMARY} flex-1 lg:w-full lg:flex-none`}>
               {busy === 'approve' ? 'Approving…' : 'Approve'}
             </button>
           </div>
@@ -490,20 +495,20 @@ function Row({ label, value, bold }: { label: string; value: string; bold?: bool
   return (
     <div className="flex justify-between py-0.5 text-base text-[#2c2c2a]">
       <span className={bold ? 'font-semibold' : ''}>{label}</span>
-      <span className={`tabular-nums ${bold ? 'font-bold' : ''}`}>{value}</span>
+      <span className={`tabular-nums ${bold ? 'font-semibold' : ''}`}>{value}</span>
     </div>
   )
 }
 
 function Shell({ children, company, bottomBar }: { children: React.ReactNode; company?: QuoteView['company']; bottomBar?: boolean }) {
   return (
-    <main className={`mx-auto min-h-screen max-w-xl bg-white px-4 py-5 text-[#2c2c2a] ${bottomBar ? 'pb-32' : 'pb-10'}`}>
+    <main className={`mx-auto min-h-screen max-w-xl bg-white px-4 py-5 text-[#2c2c2a] ${bottomBar ? 'pb-32 lg:max-w-5xl lg:px-6 lg:pb-10' : 'pb-10'}`}>
       {company ? (
         <header className="mb-4 flex items-center gap-3">
           <CompanyMark name={company.name} logoHref={company.logoHref} />
         </header>
       ) : null}
-      {children}
+      {bottomBar ? <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-8">{children}</div> : children}
     </main>
   )
 }

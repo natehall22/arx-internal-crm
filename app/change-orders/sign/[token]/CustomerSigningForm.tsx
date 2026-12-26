@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import CompanyMark from '@/components/CompanyMark'
+import { CustomerNotice, CUSTOMER_PRIMARY, SignProgress } from '@/components/customer/ui'
 import SignaturePad from '@/components/contracts/SignaturePad'
 import ConsentBlock from '@/components/signing/ConsentBlock'
 import DeclineBox from '@/components/signing/DeclineBox'
@@ -21,9 +23,12 @@ interface CustomerSigningFormProps {
   consent?: ConsentDisclosure | null
   declineEnabled?: boolean
   companyName?: string
+  logoHref?: string | null
 }
 
-export default function CustomerSigningForm({ changeOrder, token, consent = null, declineEnabled = false, companyName = 'the company' }: CustomerSigningFormProps) {
+export default function CustomerSigningForm({ changeOrder, token, consent = null, declineEnabled = false, companyName: givenName, logoHref = null }: CustomerSigningFormProps) {
+  const companyName = givenName || 'the company'
+  const company = givenName ? { name: givenName, logoHref } : undefined
   useSigningBeacon('change-order', token)
   const [consentAccepted, setConsentAccepted] = useState(false)
   const [declined, setDeclined] = useState(false)
@@ -81,53 +86,45 @@ export default function CustomerSigningForm({ changeOrder, token, consent = null
 
   if (declined) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 text-center text-[#2c2c2a]">
-          <h1 className="text-xl font-bold mb-2">Thank you for letting us know</h1>
-          <p className="text-base">We have told {companyName}. Nothing was signed.</p>
-        </div>
-      </div>
+      <CustomerNotice title="Thank you for letting us know" company={company}>
+        <p className="text-base">We have told {companyName}. Nothing was signed.</p>
+      </CustomerNotice>
     )
   }
 
   if (success) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 text-center">
-          <h1 className="text-xl font-bold text-gray-900 mb-2">Change Order Signed</h1>
-          <p className="text-gray-600 mb-5">Thank you. Your signed copy is now available.</p>
-          {pdfUrl && (
-            <a
-              href={pdfUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
-            >
-              Download Signed Change Order
-            </a>
-          )}
-        </div>
-      </div>
+      <CustomerNotice title="Change Order Signed" company={company}>
+        <p className="mb-5 text-base">Thank you. Your signed copy is now available.</p>
+        {pdfUrl && (
+          <a href={pdfUrl} target="_blank" rel="noopener noreferrer" className={`${CUSTOMER_PRIMARY} inline-flex items-center`}>
+            Download Signed Change Order
+          </a>
+        )}
+      </CustomerNotice>
     )
   }
 
+  const needed = [!!printName.trim(), !!signature, ...(consent ? [consentAccepted] : [])]
+
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-      <form onSubmit={handleSubmit} className="max-w-2xl w-full bg-white rounded-xl shadow-lg p-4 sm:p-6 space-y-5 max-sm:[&_input:not([type=checkbox]):not([type=radio])]:min-h-[44px] max-sm:[&_input]:text-base max-sm:[&_select]:min-h-[44px] max-sm:[&_select]:text-base max-sm:[&_textarea]:text-base">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-[#f7f6f2] px-3 py-4 text-ink sm:p-4">
+      {company ? <div className="mb-4 flex justify-center"><CompanyMark name={company.name} logoHref={company.logoHref} /></div> : null}
+      <form onSubmit={handleSubmit} className="max-w-2xl w-full bg-white rounded-2xl border border-surface-line shadow-sm p-4 sm:p-6 space-y-5 max-sm:[&_input:not([type=checkbox]):not([type=radio])]:min-h-[44px] max-sm:[&_input]:text-base max-sm:[&_select]:min-h-[44px] max-sm:[&_select]:text-base max-sm:[&_textarea]:text-base">
         <div>
-          <h1 className="text-xl font-bold text-gray-900">Sign Change Order {changeOrder.co_number}</h1>
-          <p className="text-sm text-gray-600 mt-1">
+          <h1 className="text-2xl font-semibold">Sign Change Order {changeOrder.co_number}</h1>
+          <p className="mt-1 text-base">
             Please review the change summary below and sign electronically.
           </p>
         </div>
 
-        <div className="rounded-lg border border-gray-200 p-4 text-sm text-gray-800 space-y-2">
+        <div className="rounded-lg bg-inset p-4 text-base space-y-2">
           <p><strong>Updated Total:</strong> ${Number(changeOrder.updated_total || 0).toLocaleString()}</p>
           <p><strong>Description:</strong> {changeOrder.description}</p>
         </div>
 
         {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
+          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-base text-red-800">{error}</div>
         )}
 
         <p data-testid="change-order-agreement" className="text-base leading-relaxed text-[#2c2c2a]">
@@ -135,29 +132,28 @@ export default function CustomerSigningForm({ changeOrder, token, consent = null
         </p>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Print Name</label>
+          <label className="block text-base font-medium mb-1">Print Name</label>
           <input
             value={printName}
             onChange={(e) => setPrintName(e.target.value)}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-black bg-white"
+            className="w-full min-h-[48px] px-3 py-2 border border-[#a8a69f] rounded-lg text-base text-black bg-white"
             placeholder="Your full name"
           />
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Signature</label>
+          <label className="block text-base font-medium mb-1">Signature</label>
           <SignaturePad onChange={setSignature} value={signature} width={500} height={150} />
         </div>
 
         {consent && <ConsentBlock disclosure={consent} checked={consentAccepted} onChange={setConsentAccepted} />}
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full min-h-[48px] py-3 bg-indigo-700 text-white font-semibold rounded-lg hover:bg-indigo-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-        >
-          {submitting ? 'Submitting...' : 'Sign Change Order'}
-        </button>
+        <div>
+          <SignProgress done={needed.filter(Boolean).length} total={needed.length} />
+          <button type="submit" disabled={submitting} className={`${CUSTOMER_PRIMARY} w-full`}>
+            {submitting ? 'Submitting...' : 'Sign Change Order'}
+          </button>
+        </div>
         {declineEnabled && <DeclineBox kind="change-order" token={token} companyName={companyName} onDeclined={() => setDeclined(true)} />}
       </form>
     </div>
