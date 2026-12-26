@@ -77,10 +77,10 @@ const TYPES: Array<[string, IndustryProfileId | null]> = [['no type chosen', nul
 describe.each(TYPES)('a new company, %s, on day one', (_name, profile) => {
   it('sends a bid, the customer approves it, and the job exists at that price', async () => {
     const { orgId, client, t } = await newCompany(profile)
-    const res = await quoteLink(
+    const res = (await quoteLink(
       new Request('http://x.test/api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'link', saleCredit: { closerUserId: OWNER } }) }),
       { params: { id: 'bid' } }
-    )
+    ))!
     const sent = await res.json()
     expect({ status: res.status, error: sent.error }).toEqual({ status: 200, error: undefined })
     const link = await resolveQuoteLink(client as never, String(sent.url).split('/q/')[1])
