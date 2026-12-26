@@ -16,7 +16,6 @@ import { resolveProposalSoldRoofSquares } from '@/lib/sold-roof-squares'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { soldDealPin } from '@/lib/deal-own-pin'
-import { mayAccessDealDoc } from '@/lib/deal-scope'
 import { orgLogoHref } from '@/lib/files/files-object'
 
 export const dynamic = 'force-dynamic'
@@ -117,7 +116,7 @@ export async function GET(
     // Get user profile for org_id and role
     const { data: profile } = await adminClient
       .from('users')
-      .select(`org_id, role, custom_role_id, is_super_admin${await limitCol()}` as '*')
+      .select(`id, org_id, role, custom_role_id, is_super_admin${await limitCol()}` as '*')
       .eq('id', user.id)
       .single()
 
@@ -139,11 +138,6 @@ export async function GET(
       .single()
 
     if (proposalError || !proposal) {
-      return NextResponse.json({ error: 'Proposal not found' }, { status: 404 })
-    }
-
-    // Closers open prices only on deals they are on (lib/deal-scope.ts; same rule as the database).
-    if (!(await mayAccessDealDoc(adminClient, { id: user.id, role: profile.role, is_super_admin: profile.is_super_admin }, proposal as { created_by?: string | null; opportunity_id?: string | null }))) {
       return NextResponse.json({ error: 'Proposal not found' }, { status: 404 })
     }
 
@@ -257,7 +251,7 @@ export async function PATCH(
     // Get user profile for org_id
     const { data: profile } = await adminClient
       .from('users')
-      .select(`org_id, role, custom_role_id, is_super_admin${await limitCol()}` as '*')
+      .select(`id, org_id, role, custom_role_id, is_super_admin${await limitCol()}` as '*')
       .eq('id', user.id)
       .single()
 
@@ -517,7 +511,7 @@ export async function DELETE(
     // Get user profile for org_id and role
     const { data: profile } = await adminClient
       .from('users')
-      .select(`org_id, role, custom_role_id, is_super_admin${await limitCol()}` as '*')
+      .select(`id, org_id, role, custom_role_id, is_super_admin${await limitCol()}` as '*')
       .eq('id', user.id)
       .single()
 

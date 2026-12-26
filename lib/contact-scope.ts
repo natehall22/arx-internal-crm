@@ -6,7 +6,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { categoryScopeOf, leadInScope } from '@/lib/category-scope'
+import { categoryScopeOf, leadInScope, salesDocHiddenFromCloser } from '@/lib/category-scope'
 import { closerCustomerIds } from '@/lib/closer-scope'
 import { isCloserScoped } from '@/lib/deal-scope'
 import { isInsideSalesRoleLike } from '@/lib/inside-sales-follow-up'
@@ -50,12 +50,36 @@ export async function myLeadIds(admin: SupabaseClient, userId: string, ids: stri
   return mine
 }
 
+/**
+ * A closer (rep / sales_rep / closer) reaches a lead by id only when it is their own work: owner, closer, knocked, on its appointment or on
+ * its deal (the same SQL rule, arx_private.lead_mine). true = answer "not found". Everyone else: false, no query.
+ */
+export async function leadHiddenFromCloser(admin: SupabaseClient, profile: Pick<ScopeProfile, 'id' | 'role' | 'is_super_admin'>, leadId: string): Promise<boolean> {
+  return isCloserScoped(profile) && !(await myLeadIds(admin, profile.id, [leadId])).has(leadId)
+}
+
+/**
+ * An appointment by id, for a closer: theirs when they run it, set it or booked it, or its lead or deal is theirs. true = answer
+ * "not found". Everyone else (setters booking for a closer, inside sales, managers, office): false, no query.
+ */
+export async function appointmentHiddenFromCloser(
+  admin: SupabaseClient,
+  profile: { id: string; org_id: string; role: string; is_super_admin?: boolean | null },
+  a: { closer_user_id?: string | null; canvasser_user_id?: string | null; inside_sales_booked_by_user_id?: string | null; lead_id?: string | null; opportunity_id?: string | null }
+): Promise<boolean> {
+  if (!isCloserScoped(profile)) return false
+  if ([a.closer_user_id, a.canvasser_user_id, a.inside_sales_booked_by_user_id].includes(profile.id)) return false
+  if (a.lead_id && !(await leadHiddenFromCloser(admin, profile, a.lead_id))) return false
+  return !a.opportunity_id || salesDocHiddenFromCloser(admin, profile, { opportunity_id: a.opportunity_id })
+}
+
 export async function mayReadLead(admin: SupabaseClient, profile: ScopeProfile, leadId: string): Promise<boolean> {
   // A person limited to some work categories (a full user row carries `category_limit`) opens only leads inside them (leads.category).
   if (profile.org_id && profile.category_limit != null) {
     const scope = categoryScopeOf({ role: profile.role, is_super_admin: profile.is_super_admin, category_limit: profile.category_limit })
     if (scope.limited && !(await leadInScope(admin, profile.org_id, scope, leadId))) return false
   }
+  if (await leadHiddenFromCloser(admin, profile, leadId)) return false
   if (!(await isContactScoped(admin, profile))) return true
   return (await myLeadIds(admin, profile.id, [leadId])).has(leadId)
 }

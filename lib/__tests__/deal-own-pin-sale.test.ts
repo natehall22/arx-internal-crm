@@ -7,7 +7,7 @@ const profile = { id: 'u1', org_id: 'o', role: 'admin', is_super_admin: true }
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockDb.current }))
 jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ authUser: { id: 'u1' }, profile }) }))
 jest.mock('@/lib/supabase/active-session', () => ({ getActiveSessionUser: async () => ({ data: { user: { id: 'u1' } }, error: null }) }))
-jest.mock('@/lib/category-scope', () => ({ dealHiddenFrom: async () => false, proposalHiddenFrom: async () => false, customerInScope: async () => true, categoryScopeOf: () => null, limitCol: async () => '' }))
+jest.mock('@/lib/category-scope', () => ({ dealHiddenFrom: async () => false, proposalHiddenFrom: async () => false, customerInScope: async () => true, customerHiddenFrom: async () => false, categoryScopeOf: () => null, limitCol: async () => '' }))
 jest.mock('@/lib/sales-doc-access', () => ({ resolveSalesDocAccessBarred: async () => false }))
 jest.mock('@/lib/effective-permissions', () => ({ resolveEffectivePermissionNames: async () => [] }))
 jest.mock('@/lib/permissions', () => ({ ...jest.requireActual('@/lib/permissions'), canEditCustomerRecordsFromPermissionNames: () => true }))

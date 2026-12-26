@@ -1,3 +1,4 @@
+import { salesDocHiddenFromCloser } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { filesObjectHref } from '@/lib/files/files-object'
@@ -25,7 +26,7 @@ export async function POST(
       .eq('org_id', profile.org_id)
       .single()
 
-    if (error || !co) {
+    if (error || !co || (await salesDocHiddenFromCloser(service, profile, co))) {
       return NextResponse.json({ error: 'Change order not found' }, { status: 404 })
     }
 

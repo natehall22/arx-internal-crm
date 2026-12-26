@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-import { isCloserScoped, mayAccessDealDoc } from '@/lib/deal-scope'
+import { isCloserScoped } from '@/lib/deal-scope'
 import { stripPricebookCosts } from '@/lib/pricebook-costs'
 import { hasFinancials } from '@/lib/financials-access'
 
@@ -13,15 +13,6 @@ describe('closer deal scope', () => {
   it.each(['rep', 'sales_rep', 'closer'])('%s is scoped', (r) => expect(isCloserScoped({ role: r })).toBe(true))
   it.each(['admin', 'owner', 'operations', 'sales_manager', 'regional_manager', 'setter', 'sub'])('%s is not', (r) => expect(isCloserScoped({ role: r })).toBe(false))
   it('a super admin is never scoped', () => expect(isCloserScoped({ role: 'sales_rep', is_super_admin: true })).toBe(false))
-
-  it('own proposal or own deal passes, a stranger deal fails', async () => {
-    const admin = { rpc: async (_n: string, a: { p_ids: string[] }) => ({ data: a.p_ids.filter((i) => i === 'mine') }) } as never
-    const me = { id: 'u1', role: 'sales_rep' }
-    expect(await mayAccessDealDoc(admin, me, { created_by: 'u1', opportunity_id: null })).toBe(true)
-    expect(await mayAccessDealDoc(admin, me, { created_by: 'u2', opportunity_id: 'mine' })).toBe(true)
-    expect(await mayAccessDealDoc(admin, me, { created_by: 'u2', opportunity_id: 'other' })).toBe(false)
-    expect(await mayAccessDealDoc(admin, { id: 'm1', role: 'sales_manager' }, { created_by: 'u2', opportunity_id: 'other' })).toBe(true)
-  })
 
   it('the migration is restrictive select only and avoids inline cross-table sub-selects (policy recursion)', () => {
     for (const m of Array.from(sql80.matchAll(/create policy[^;]*;/gi))) expect(m[0]).toMatch(/restrictive|format\(/i)

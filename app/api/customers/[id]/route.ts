@@ -1,8 +1,8 @@
-import { categoryScopeOf, customerInScope } from '@/lib/category-scope'
+import { customerHiddenFrom } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { canEditCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
+import { canEditCustomerRecordsFromPermissionNames } from '@/lib/permissions'
 import { loadCustomerForCaller } from '@/lib/customer-file/customer-read'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { withoutCustomFields } from '@/lib/custom-fields'
@@ -73,31 +73,10 @@ export async function PATCH(
       return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
     }
     // A person limited to some work categories edits only customers inside them (no limit: no query).
-    if (!(await customerInScope(adminClient, profile.org_id, categoryScopeOf(profile), params.id))) {
+    if (await customerHiddenFrom(adminClient, profile, params.id)) {
       return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
     }
 
-    if (isRepLikeCustomerRecordRole(profile.role)) {
-      const [{ data: ownedProjects }, { data: ownedOpportunities }] = await Promise.all([
-        adminClient
-          .from('projects')
-          .select('id')
-          .eq('org_id', profile.org_id)
-          .eq('customer_id', params.id)
-          .eq('owner_user_id', profile.id)
-          .limit(1),
-        adminClient
-          .from('opportunities')
-          .select('id')
-          .eq('org_id', profile.org_id)
-          .eq('customer_id', params.id)
-          .eq('owner_user_id', profile.id)
-          .limit(1),
-      ])
-      if ((ownedProjects || []).length === 0 && (ownedOpportunities || []).length === 0) {
-        return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-      }
-    }
 
     const body = await request.json()
     const { name, email, phone, address_text } = body

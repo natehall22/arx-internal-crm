@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 
-import { categoryScopeOf, customerInScope } from '@/lib/category-scope'
+import { recordScopeOf, customerInScope } from '@/lib/category-scope'
 import { escapeHtml } from '@/lib/html'
 import { isUsableCustomerEmail } from '@/lib/invoice-document'
 import { getDocumentBrand } from '@/lib/org-brand'
@@ -33,8 +33,8 @@ async function view(admin: Parameters<typeof orgDb>[0], orgId: string, customerI
 }
 
 /** The customer, or null when missing / another company's / outside a limited person's work categories. */
-async function loadScopedCustomer(a: { admin: Parameters<typeof loadCustomer>[0]; profile: Parameters<typeof categoryScopeOf>[0] & { org_id: string } }, id: string) {
-  if (!(await customerInScope(a.admin, a.profile.org_id, categoryScopeOf(a.profile), id))) return null
+async function loadScopedCustomer(a: { admin: Parameters<typeof loadCustomer>[0]; profile: Parameters<typeof recordScopeOf>[0] & { org_id: string } }, id: string) {
+  if (!(await customerInScope(a.admin, a.profile.org_id, recordScopeOf(a.profile), id))) return null
   return loadCustomer(a.admin, a.profile.org_id, id)
 }
 

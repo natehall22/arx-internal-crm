@@ -29,6 +29,9 @@ jest.mock('@/lib/payroll-attribution-sync', () => ({
   syncCloserAttributionDownstream: jest.fn(),
 }))
 
+// The shared by-id gate (closer-own-by-id.test.ts) runs first; this suite is about the route's own deal-scope check behind it.
+jest.mock('@/lib/closer-scope', () => ({ ...jest.requireActual('@/lib/closer-scope'), workHiddenFromOwnScope: async () => false }))
+
 type MockResponse = { data: unknown; error: unknown }
 
 /**

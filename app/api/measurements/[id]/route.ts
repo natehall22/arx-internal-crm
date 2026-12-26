@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { requireAuthApi } from '@/lib/auth'
+import { salesDocHiddenFromCloser } from '@/lib/category-scope'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 
@@ -39,8 +40,8 @@ export async function GET(
       return NextResponse.json({ error: 'Measurement not found' }, { status: 404 })
     }
 
-    if (row.org_id !== authContext.profile.org_id) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    if (row.org_id !== authContext.profile.org_id || (await salesDocHiddenFromCloser(adminClient, authContext.profile, row))) {
+      return NextResponse.json({ error: 'Measurement not found' }, { status: 404 })
     }
 
     return NextResponse.json({ measurement: row })
@@ -78,7 +79,7 @@ export async function DELETE(
 
     const { data: row, error: fetchError } = await adminClient
       .from('roof_measurements')
-      .select('id, org_id')
+      .select('id, org_id, created_by, opportunity_id, project_id')
       .eq('id', id)
       .maybeSingle()
 
@@ -86,8 +87,8 @@ export async function DELETE(
       return NextResponse.json({ error: 'Measurement not found' }, { status: 404 })
     }
 
-    if (row.org_id !== authContext.profile.org_id) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    if (row.org_id !== authContext.profile.org_id || (await salesDocHiddenFromCloser(adminClient, authContext.profile, row))) {
+      return NextResponse.json({ error: 'Measurement not found' }, { status: 404 })
     }
 
     const { error: deleteError } = await adminClient.from('roof_measurements').delete().eq('id', id)

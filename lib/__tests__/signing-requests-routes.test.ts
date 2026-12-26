@@ -12,7 +12,7 @@ let db: ReturnType<typeof createFakeDb>
 let userId = 'u-sender'
 jest.mock('@/lib/signing/staff-gate', () => ({
   PRIVATE: {},
-  staffSigningGate: async () => ({ admin: db.client, profile: { org_id: 'org-a', role: 'closer', custom_role_id: null }, userId }),
+  staffSigningGate: async () => ({ admin: db.client, profile: { id: userId, org_id: 'org-a', role: 'closer', custom_role_id: null }, userId }),
 }))
 const sendMail = jest.fn(async () => ({}))
 jest.mock('nodemailer', () => ({ __esModule: true, default: { createTransport: () => ({ sendMail: (...a: unknown[]) => (sendMail as any)(...a) }) } }))
@@ -181,7 +181,7 @@ describe('the agreement for an approved quote (2026-12-24)', () => {
   beforeEach(() => {
     perms = { fullAccess: false, permissionNames: new Set(['contracts:send']) }
     seed({ customDocuments: true })
-    db.tables.opportunities = [{ id: 'd1', org_id: 'org-a', customer_id: 'c1' }, { id: 'd2', org_id: 'org-a', customer_id: 'c1' }]
+    db.tables.opportunities = [{ id: 'd1', org_id: 'org-a', customer_id: 'c1', owner_user_id: 'u-sender' }, { id: 'd2', org_id: 'org-a', customer_id: 'c1', owner_user_id: 'u-sender' }]
     db.tables.proposals = [{ id: 'p1', org_id: 'org-a', opportunity_id: 'd1' }, { id: 'px', org_id: 'org-b', opportunity_id: 'dx' }]
     db.tables.customers = [{ id: 'c1', org_id: 'org-a' }]
   })

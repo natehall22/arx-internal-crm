@@ -20,7 +20,7 @@ import { matchServiceChoice, readLeadIntakeSettings } from '@/lib/lead-intake'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { canViewInboundList, leadShownInList, parseStage, partitionPipeline } from '@/lib/pipeline-stage'
 import { isInsideSalesScoped, loadViewerStageDeals, stageTabsFor, wonGoesToCustomers } from '@/lib/pipeline-stage-db'
-import { loadInsideSalesLeadIds } from '@/lib/pipeline-scope'
+import { loadInsideSalesLeadIds, OWN_LEADS_ROLES } from '@/lib/pipeline-scope'
 import { pipelineLeadsViewReady, selectPipelineLeads } from '@/lib/pipeline-leads'
 import { chunks as idChunks } from '@/lib/id-chunks'
 import { LEADS_PERMISSIONS } from '@/lib/nav-config'
@@ -262,7 +262,7 @@ export async function GET(request: NextRequest) {
     const tabsOn = stageParam === 'lead' && stageTabsFor({ fullAccess, permissionNames }, profile.role, insideSalesScoped)
 
     // Role-based filtering - setters/canvassers only see their own leads
-    const isRep = ['rep', 'sales_rep', 'canvasser', 'setter'].includes(profile.role)
+    const isRep = OWN_LEADS_ROLES.includes(profile.role)
 
     // Inside-sales workers also see the leads in their queue (lib/pipeline-scope.ts: the ONE copy of this scope, capped at 400 ids because
     // they travel in one or(id.in.(...)) query). A failed read keeps the worker's own leads (as before).

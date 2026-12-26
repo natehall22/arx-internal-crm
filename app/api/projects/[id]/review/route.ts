@@ -1,3 +1,4 @@
+import { projectHiddenFrom } from '@/lib/category-scope'
 import { writeJobNote } from '@/lib/threads/job-notes'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
@@ -8,8 +9,6 @@ import {
   mergeOpsNotesBlock,
   type ProjectReviewAnswers,
 } from '@/lib/project-review'
-
-const REP_ROLES = new Set(['rep', 'sales_rep', 'closer'])
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -62,9 +61,8 @@ export async function POST(
       return NextResponse.json({ error: 'Project not found' }, { status: 404 })
     }
 
-    const role = String(profile.role || '')
-    if (REP_ROLES.has(role) && project.owner_user_id !== profile.id) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    if (await projectHiddenFrom(admin, profile, projectId)) {
+      return NextResponse.json({ error: 'Project not found' }, { status: 404 })
     }
 
     const json = await request.json()
