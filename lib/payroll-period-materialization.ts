@@ -1,11 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CompPlanForCalc } from '@/lib/calculate-commission-from-plan'
 import { buildCommissionPayrollSnapshot } from '@/lib/commission-payroll'
-import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from './job-invoice-tax'
+import { collectionInvoiceFields, loadJobInvoiceFacts } from './job-invoice-tax'
 import { evaluateJobCollection, sumCollectedCents } from '@/lib/job-collection'
 import { formatDate } from '@/lib/format'
 import { roundMoney } from '@/lib/money'
 import { cutoffYmd } from '@/lib/payroll-week-schedule'
+import { mapLimit } from '@/lib/map-limit'
+import { PLAN_READ_CONCURRENCY, planOnDay, type PlanDayCache } from '@/lib/payroll-hours'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { loadJobCostLedger } from '@/lib/job-cost-ledger'
 import {
@@ -18,8 +20,7 @@ import {
   collectParticipants,
   isTestAccountUser,
   computeRawCommissionForParticipant,
-  loadActiveCompPlanForUser,
-  loadAdditiveDealCommissionParticipants,
+  loadAdditiveParticipantsByJob,
   loadProducerCommissionOverrides,
   monthKeyFromSaleDate,
   periodSitsAndCloseRateForParticipant,
@@ -273,6 +274,21 @@ export function waitingReasonText(reason: string, collectedCents: number, saleAm
 }
 
 /**
+ * Reads two weeks planned side by side in ONE request have in common (My pay plans the ended and the running week). Make a fresh one
+ * per request with `newPlanReads()` and never keep it: the next request must see today's data.
+ */
+export type PlanReads = { plans: PlanDayCache; shared: Map<string, Promise<unknown>> }
+export const newPlanReads = (): PlanReads => ({ plans: new Map(), shared: new Map() })
+
+function readOnce<T>(reads: PlanReads, key: string, load: () => Promise<T>): Promise<T> {
+  const hit = reads.shared.get(key) as Promise<T> | undefined
+  if (hit) return hit
+  const read = load()
+  reads.shared.set(key, read)
+  return read
+}
+
+/**
  * THE payroll calculation, with no writes. Everything "what will this period pay" shows (the Pay-this-week preview) and
  * everything Approve writes comes from this one function: `payroll_commit_week` (via lockPayrollPeriod) persists exactly this plan, so a
  * preview cannot drift from what is paid. Eligible jobs → `jobs`; with `includeWaiting`, every other job sold on/before
@@ -290,6 +306,10 @@ export async function planPayrollPeriod(
     /** The company's late-money window for this week (PayWeekPeriod.lateFundingUntil). */
     lateFundingUntil?: string | null
     now?: Date
+    /** The week, when the caller has just read it in this same request (skips reading it again). */
+    period?: PeriodRow
+    /** Shared with another plan of the same request (`newPlanReads`). */
+    reads?: PlanReads
     /**
      * Dry run of a week that does not exist (the side-by-side, lib/payroll-simulate-week.ts): plan against this period instead of
      * reading one, and include jobs settled outside the CRM. Never used by the Pay screen or Approve.
@@ -300,8 +320,11 @@ export async function planPayrollPeriod(
   const { orgId, periodId } = input
   const zone = { timeZone: input.timeZone || DEFAULT_TIMEZONE }
   const now = input.now ?? new Date()
+  const reads = input.reads ?? newPlanReads()
   const { data: periodData, error: periodError } = input.simulate
     ? { data: { ...input.simulate.period, status: 'open' }, error: null }
+    : input.period
+    ? { data: input.period, error: null }
     : await supabase
         .from('payroll_periods')
         .select('id, cutoff_at, scheduled_pay_date, status')
@@ -346,23 +369,18 @@ export async function planPayrollPeriod(
   if (jobError) throw jobError
   const candidateJobs = (jobData || []) as JobRow[]
   const jobIds = candidateJobs.map((j) => j.id)
-  // Invoice sales tax is owed on top of sale_amount (lib/job-invoice-tax.ts); 0 for jobs without it.
-  const invoiceTaxByJob = jobIds.length ? await loadJobInvoiceFacts(supabase, jobIds) : new Map<string, JobInvoiceFacts>()
-  for (const job of candidateJobs) {
-    job.invoice_tax_cents = invoiceTaxByJob.get(job.id)?.taxCents ?? 0
-    job.tm_invoiced_cents = collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsInvoicedCents
-    job.tm_pending = collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsPending
-  }
-
   if (jobIds.length === 0) return emptyPlan()
 
   const [
+    invoiceTaxByJob,
     { data: existingSnapshots, error: existingError },
     { data: stateData, error: stateError },
     { data: paymentData, error: paymentError },
     { data: costData, error: costError },
     { data: periodLineData, error: periodLineError },
   ] = await Promise.all([
+    // Invoice sales tax is owed on top of sale_amount (lib/job-invoice-tax.ts); 0 for jobs without it.
+    loadJobInvoiceFacts(supabase, jobIds),
     supabase.from('payroll_job_snapshots').select('id, job_id, payroll_period_id').in('job_id', jobIds),
     supabase
       .from('job_payroll_state')
@@ -387,6 +405,11 @@ export async function planPayrollPeriod(
   ])
   const loadError = existingError || stateError || paymentError || costError || periodLineError
   if (loadError) throw loadError
+  for (const job of candidateJobs) {
+    job.invoice_tax_cents = invoiceTaxByJob.get(job.id)?.taxCents ?? 0
+    job.tm_invoiced_cents = collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsInvoicedCents
+    job.tm_pending = collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsPending
+  }
 
   // A job counts as paid if it has a snapshot in ANOTHER period, or one in THIS period
   // that has payout lines. A lineless snapshot in this period is debris from a failed
@@ -447,28 +470,49 @@ export async function planPayrollPeriod(
   if (eligible.length === 0 && waitingToPrice.length === 0) return emptyPlan(skippedJobs)
 
   const pricedJobs = [...eligible.map((e) => e.job), ...waitingToPrice.map((w) => w.job)]
-  const projectIds = Array.from(
-    new Set(pricedJobs.map((j) => j.project_id).filter((v): v is string => Boolean(v)))
-  )
-  const { data: projects, error: projectError } = projectIds.length
-    ? await supabase
-        .from('projects')
-        .select('id, opportunity_id')
-        .eq('org_id', orgId)
-        .in('id', projectIds)
-    : { data: [], error: null }
-  if (projectError) throw projectError
-  const opportunityIds = Array.from(
-    new Set((projects || []).map((p) => p.opportunity_id).filter((v): v is string => Boolean(v)))
-  )
-  const { data: opportunities, error: opportunityError } = opportunityIds.length
-    ? await supabase
-        .from('opportunities')
-        .select('id, owner_user_id, setter_user_id')
-        .eq('org_id', orgId)
-        .in('id', opportunityIds)
-    : { data: [], error: null }
-  if (opportunityError) throw opportunityError
+  /** Who sold and set each job, then the derived-line context for those deals. */
+  const loadCredit = async () => {
+    const projectIds = Array.from(
+      new Set(pricedJobs.map((j) => j.project_id).filter((v): v is string => Boolean(v)))
+    )
+    const { data: projects, error: projectError } = projectIds.length
+      ? await supabase
+          .from('projects')
+          .select('id, opportunity_id')
+          .eq('org_id', orgId)
+          .in('id', projectIds)
+      : { data: [], error: null }
+    if (projectError) throw projectError
+    const opportunityIds = Array.from(
+      new Set((projects || []).map((p) => p.opportunity_id).filter((v): v is string => Boolean(v)))
+    )
+    const { data: opportunities, error: opportunityError } = opportunityIds.length
+      ? await supabase
+          .from('opportunities')
+          .select('id, owner_user_id, setter_user_id')
+          .eq('org_id', orgId)
+          .in('id', opportunityIds)
+      : { data: [], error: null }
+    if (opportunityError) throw opportunityError
+    // Everything the derived lines need (inspection, manager override, self-gen),
+    // loaded once for the whole period rather than per job. Each rate defaults to 0 = off,
+    // and a rate of 0 skips its lookup entirely.
+    const derivedContext = await readOnce(reads, `derived:${[...opportunityIds].sort().join()}`, () => loadDerivedCommissionContext(supabase, { orgId, opportunityIds }))
+    return { projects, opportunities, derivedContext }
+  }
+
+  const pricedJobIds = pricedJobs.map((j) => j.id)
+  const bounds = monthBounds(pricedJobs, period.cutoff_at)
+  // None of these needs another's answer, so they are read together. Pricing below stays one job at a time, in order.
+  const [{ projects, opportunities, derivedContext }, producerOverrides, explicitAdditiveByJob, tierMetrics] = await Promise.all([
+    loadCredit(),
+    // Per-job overrides that REPLACE a producer's comp-plan commission (see
+    // loadProducerCommissionOverrides). Batched for the whole period rather than
+    // re-queried per participant.
+    loadProducerCommissionOverrides(supabase, orgId, pricedJobIds),
+    loadAdditiveParticipantsByJob(supabase, orgId, pricedJobIds),
+    readOnce(reads, `tiers:${bounds.from}:${bounds.to}`, () => buildMonthlyTierMetricMaps(supabase, orgId, bounds.from, bounds.to)),
+  ])
   const oppById = new Map((opportunities || []).map((o) => [o.id as string, o]))
   const oppByProjectId = new Map<string, { owner_user_id?: string | null; setter_user_id?: string | null } | null>()
   const oppIdByProjectId = new Map<string, string>()
@@ -481,24 +525,27 @@ export async function planPayrollPeriod(
       oppIdByProjectId.set(project.id as string, project.opportunity_id as string)
     }
   }
-
-  // Everything the derived lines need (inspection, manager override, self-gen),
-  // loaded once for the whole period rather than per job. Each rate defaults to 0 = off,
-  // and a rate of 0 skips its lookup entirely.
-  const derivedContext = await loadDerivedCommissionContext(supabase, { orgId, opportunityIds })
   const selfGenSetterConflictJobIds: string[] = []
 
-  // Per-job overrides that REPLACE a producer's comp-plan commission (see
-  // loadProducerCommissionOverrides). Batched for the whole period rather than
-  // re-queried per participant.
-  const producerOverrides = await loadProducerCommissionOverrides(
-    supabase,
-    orgId,
-    pricedJobs.map((j) => j.id)
-  )
+  const saleDateOf = (job: JobRow) => job.sale_date || cutoffYmd(period.cutoff_at, zone)
+  const opportunityOf = (job: JobRow) => (job.project_id ? oppByProjectId.get(job.project_id) || null : null)
+  const overrideFor = (job: JobRow, participant: PayrollParticipant, compBase: number) =>
+    resolveProducerOverrideAmount(
+      producerOverrides.get(producerOverrideKey(job.id, participant.userId, producerStorageRoleForParticipant(participant.role))),
+      compBase
+    )
 
-  const bounds = monthBounds(pricedJobs, period.cutoff_at)
-  const tierMetrics = await buildMonthlyTierMetricMaps(supabase, orgId, bounds.from, bounds.to)
+  // Every plan the pricing below asks for, read side by side (each person and sale date once).
+  const planAsks = new Map<string, { userId: string; saleDate: string }>()
+  for (const job of pricedJobs) {
+    const snapshot = buildCommissionPayrollSnapshot(job)
+    if (!snapshot.compBase || snapshot.compBase <= 0 || snapshot.poolCap == null) continue
+    for (const participant of collectParticipants(job, opportunityOf(job))) {
+      if (overrideFor(job, participant, snapshot.compBase)) continue
+      planAsks.set(`${participant.userId}|${saleDateOf(job)}`, { userId: participant.userId, saleDate: saleDateOf(job) })
+    }
+  }
+  await mapLimit(Array.from(planAsks.values()), PLAN_READ_CONCURRENCY, (ask) => planOnDay(supabase, ask.userId, orgId, ask.saleDate, reads.plans))
 
   const flatBonusApplied = new Set<string>()
 
@@ -518,7 +565,7 @@ export async function planPayrollPeriod(
     if (!payrollSnapshot.compBase || payrollSnapshot.compBase <= 0 || payrollSnapshot.poolCap == null) {
       return { skip: 'missing_commission_base' }
     }
-    const opportunity = job.project_id ? oppByProjectId.get(job.project_id) || null : null
+    const opportunity = opportunityOf(job)
     const participants = collectParticipants(job, opportunity)
     if (participants.length === 0) return { skip: 'missing_participants' }
 
@@ -527,7 +574,7 @@ export async function planPayrollPeriod(
       string,
       { role: string; plan: CompPlanForCalc; calc: ReturnType<typeof computeRawCommissionForParticipant>; flatBonus: number }
     >()
-    const saleDate = job.sale_date || cutoffYmd(period.cutoff_at, zone)
+    const saleDate = saleDateOf(job)
     const monthKey = monthKeyFromSaleDate(job.sale_date)
 
     // Producers whose pay on THIS job was overridden by an admin. Their comp plan is
@@ -545,14 +592,7 @@ export async function planPayrollPeriod(
     for (const participant of participants) {
       // A test account earns nothing: no plan line, and no per-job override can create one either.
       if (await isTestAccountUser(supabase, participant.userId, orgId)) continue
-      const override = producerOverrides.get(
-        producerOverrideKey(
-          job.id,
-          participant.userId,
-          producerStorageRoleForParticipant(participant.role)
-        )
-      )
-      const overrideResolved = resolveProducerOverrideAmount(override, payrollSnapshot.compBase)
+      const overrideResolved = overrideFor(job, participant, payrollSnapshot.compBase)
       if (overrideResolved) {
         overriddenProducers.push({ participant, resolved: overrideResolved })
         rawByUser.set(poolKey(participant.userId, participant.role), overrideResolved.amount)
@@ -562,7 +602,7 @@ export async function planPayrollPeriod(
         continue
       }
 
-      const assignment = await loadActiveCompPlanForUser(supabase, participant.userId, orgId, saleDate)
+      const assignment = await planOnDay(supabase, participant.userId, orgId, saleDate, reads.plans)
       const plan = assignment?.comp_plans as unknown as CompPlanForCalc | null
       // Credited on the sale but no pay plan on the SALE date: hold the whole job. Paying the others now would snapshot the job
       // and this person's line could never be added later (a snapshotted job is never re-planned).
@@ -613,7 +653,7 @@ export async function planPayrollPeriod(
     // total sales pay would exceed the pool cap, every line — inspection included —
     // scales down together. Keyed by user+role so one person who both closes and
     // inspects a job keeps two independently-scaled lines.
-    const explicitAdditive = await loadAdditiveDealCommissionParticipants(supabase, orgId, job.id)
+    const explicitAdditive = explicitAdditiveByJob.get(job.id) ?? []
     const jobOpportunityId = job.project_id ? oppIdByProjectId.get(job.project_id) ?? null : null
     const derived = buildAdditiveParticipantsForJob({
       explicit: explicitAdditive,

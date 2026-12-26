@@ -228,23 +228,37 @@ export async function fetchEffectiveSitOpportunitiesInPeriod(
     'id, lead_id, setter_user_id, owner_user_id, inspection_outcome, inspection_outcome_at, inspection_notes, updated_at, created_at'
   const STATUS_COLUMNS = 'id, opportunity_id, lead_id, outcome, notes, created_at'
 
-  const updatesInPeriod = await fetchSupabaseAllPages<{
-    opportunity_id: string | null
-    lead_id: string | null
-    outcome: string | null
-    notes: string | null
-    created_at: string
-  }>(async (from, to) =>
-    supabase
-      .from('inspection_status_updates')
-      .select('opportunity_id, lead_id, outcome, notes, created_at')
-      .eq('org_id', orgId)
-      .gte('created_at', startIso)
-      .lt('created_at', endIso)
-      .order('created_at', { ascending: true })
-      .order('id', { ascending: true })
-      .range(from, to)
-  )
+  const [updatesInPeriod, oppsByOutcomeAt] = await Promise.all([
+    fetchSupabaseAllPages<{
+      opportunity_id: string | null
+      lead_id: string | null
+      outcome: string | null
+      notes: string | null
+      created_at: string
+    }>(async (from, to) =>
+      supabase
+        .from('inspection_status_updates')
+        .select('opportunity_id, lead_id, outcome, notes, created_at')
+        .eq('org_id', orgId)
+        .gte('created_at', startIso)
+        .lt('created_at', endIso)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
+    fetchSupabaseAllPages<OpportunityRowForSitMetrics>(async (from, to) =>
+      supabase
+        .from('opportunities')
+        .select(OPP_COLUMNS)
+        .eq('org_id', orgId)
+        .not('inspection_outcome_at', 'is', null)
+        .gte('inspection_outcome_at', startIso)
+        .lt('inspection_outcome_at', endIso)
+        .order('inspection_outcome_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
+  ])
 
   const oppIdSet = new Set<string>()
   const leadIdSet = new Set<string>()
@@ -255,19 +269,6 @@ export async function fetchEffectiveSitOpportunitiesInPeriod(
     if (row.lead_id) leadIdSet.add(String(row.lead_id))
     if (row.opportunity_id && row.lead_id) leadIdsWithSelectedOpportunity.add(String(row.lead_id))
   }
-
-  const oppsByOutcomeAt = await fetchSupabaseAllPages<OpportunityRowForSitMetrics>(async (from, to) =>
-    supabase
-      .from('opportunities')
-      .select(OPP_COLUMNS)
-      .eq('org_id', orgId)
-      .not('inspection_outcome_at', 'is', null)
-      .gte('inspection_outcome_at', startIso)
-      .lt('inspection_outcome_at', endIso)
-      .order('inspection_outcome_at', { ascending: true })
-      .order('id', { ascending: true })
-      .range(from, to)
-  )
 
   for (const row of oppsByOutcomeAt) {
     oppIdSet.add(String(row.id))
@@ -329,34 +330,21 @@ export async function fetchEffectiveSitOpportunitiesInPeriod(
     new Set(oppRows.map((o) => o.lead_id).filter(Boolean) as string[])
   )
 
-  let statusRows: InspectionStatusRowLike[] = []
-
-  if (oppIdSet.size > 0) {
-    statusRows = await fetchSupabaseAllPages<InspectionStatusRowLike & Record<string, unknown>>(
-      async (from, to) =>
-        supabase
-          .from('inspection_status_updates')
-          .select(STATUS_COLUMNS)
-          .eq('org_id', orgId)
-          .in('opportunity_id', Array.from(oppIdSet))
-          .order('id', { ascending: true })
-          .range(from, to)
-    )
-  }
-
-  if (allLeadIds.length > 0) {
-    const byLead = await fetchSupabaseAllPages<InspectionStatusRowLike & Record<string, unknown>>(
-      async (from, to) =>
-        supabase
-          .from('inspection_status_updates')
-          .select(STATUS_COLUMNS)
-          .eq('org_id', orgId)
-          .in('lead_id', allLeadIds)
-          .order('id', { ascending: true })
-          .range(from, to)
-    )
-    statusRows = [...statusRows, ...byLead]
-  }
+  const statusRowsFor = (column: 'opportunity_id' | 'lead_id', ids: string[]) =>
+    ids.length === 0
+      ? Promise.resolve([])
+      : fetchSupabaseAllPages<InspectionStatusRowLike & Record<string, unknown>>(async (from, to) =>
+          supabase
+            .from('inspection_status_updates')
+            .select(STATUS_COLUMNS)
+            .eq('org_id', orgId)
+            .in(column, ids)
+            .order('id', { ascending: true })
+            .range(from, to)
+        )
+  // Read together, kept in this order (the sort below is stable).
+  const [byOpportunity, byLead] = await Promise.all([statusRowsFor('opportunity_id', Array.from(oppIdSet)), statusRowsFor('lead_id', allLeadIds)])
+  const statusRows: InspectionStatusRowLike[] = [...byOpportunity, ...byLead]
   statusRows.sort((a, b) => {
     const bt = new Date(b.created_at).getTime()
     const at = new Date(a.created_at).getTime()

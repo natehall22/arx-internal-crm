@@ -143,37 +143,57 @@ export async function buildPayrollStatement(
   periodId: string,
   userId: string
 ): Promise<PayrollStatementPayload | null> {
-  const { data: period, error: periodErr } = await supabase
-    .from('payroll_periods')
-    .select('id, period_label, cutoff_at, scheduled_pay_date, status, units_frozen_at')
-    .eq('id', periodId)
-    .eq('org_id', orgId)
-    .maybeSingle()
+  // Read in three steps: what the week and the person name, then the jobs on the lines, then those jobs' customers.
+  const adjustmentsRead = loadPeriodAdjustments(supabase, orgId, periodId)
+  const minimumsRead = loadMinimumDecisions(supabase, orgId, periodId)
+  const scheduleRead = loadPayWeekSchedule(supabase, orgId)
+  // Awaited where they are used: a read that fails meanwhile is thrown there, never an unhandled rejection.
+  for (const read of [adjustmentsRead, minimumsRead, scheduleRead]) read.catch(() => undefined)
+  const [{ data: period, error: periodErr }, { data: rep }, { data: payoutLines, error: linesError }, { data: hoursRow, error: hoursError }, { data: bonusRows, error: bonusError }] = await Promise.all([
+    supabase
+      .from('payroll_periods')
+      .select('id, period_label, cutoff_at, scheduled_pay_date, status, units_frozen_at')
+      .eq('id', periodId)
+      .eq('org_id', orgId)
+      .maybeSingle(),
+    supabase
+      .from('users')
+      .select('id, full_name')
+      .eq('id', userId)
+      .eq('org_id', orgId)
+      .maybeSingle(),
+    supabase
+      .from('payroll_payout_lines')
+      .select(
+        'id, job_id, participant_role, gross_amount, net_amount, chargeback_applied_amount, hourly_earnings, total_earnings, payroll_job_snapshot_id'
+      )
+      .eq('payroll_period_id', periodId)
+      .eq('user_id', userId)
+      .eq('org_id', orgId),
+    supabase
+      .from('payroll_rep_hours')
+      .select('regular_hours, overtime_hours, hourly_rate_snapshot, hourly_earnings, notes')
+      .eq('payroll_period_id', periodId)
+      .eq('user_id', userId)
+      .eq('org_id', orgId)
+      .maybeSingle(),
+    supabase
+      .from('payroll_bonus_lines')
+      .select('id, bonus_type, description, amount')
+      .eq('payroll_period_id', periodId)
+      .eq('user_id', userId)
+      .eq('org_id', orgId)
+      .in('status', ['approved', 'paid']),
+  ])
 
   if (periodErr || !period) return null
-
-  const { data: rep } = await supabase
-    .from('users')
-    .select('id, full_name')
-    .eq('id', userId)
-    .eq('org_id', orgId)
-    .maybeSingle()
-
-  const { data: payoutLines, error: linesError } = await supabase
-    .from('payroll_payout_lines')
-    .select(
-      'id, job_id, participant_role, gross_amount, net_amount, chargeback_applied_amount, hourly_earnings, total_earnings, payroll_job_snapshot_id'
-    )
-    .eq('payroll_period_id', periodId)
-    .eq('user_id', userId)
-    .eq('org_id', orgId)
-
   // A money read that fails is an error, never a $0 statement.
-  if (linesError) throw linesError
+  if (linesError || hoursError || bonusError) throw linesError || hoursError || bonusError
 
   const jobIds = Array.from(new Set((payoutLines || []).map((l) => l.job_id as string)))
+  const payoutLineIds = (payoutLines || []).map((l) => l.id as string)
 
-  const [{ data: jobs }, { data: hoursRow, error: hoursError }, { data: roleRows }] = await Promise.all([
+  const [{ data: jobs }, { data: roleRows }, { data: cbApps, error: cbError }] = await Promise.all([
     jobIds.length
       ? supabase
           .from('production_jobs')
@@ -183,13 +203,6 @@ export async function buildPayrollStatement(
           .eq('org_id', orgId)
           .in('id', jobIds)
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
-    supabase
-      .from('payroll_rep_hours')
-      .select('regular_hours, overtime_hours, hourly_rate_snapshot, hourly_earnings, notes')
-      .eq('payroll_period_id', periodId)
-      .eq('user_id', userId)
-      .eq('org_id', orgId)
-      .maybeSingle(),
     jobIds.length
       ? supabase
           .from('deal_commission_roles')
@@ -198,9 +211,15 @@ export async function buildPayrollStatement(
           .eq('user_id', userId)
           .in('job_id', jobIds)
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+    payoutLineIds.length > 0
+      ? supabase
+          .from('payroll_chargeback_applications')
+          .select('applied_amount, payout_line_id, chargeback_id, payroll_chargebacks(reason, job_id)')
+          .eq('payroll_period_id', periodId)
+          .in('payout_line_id', payoutLineIds)
+      : Promise.resolve({ data: [] as Record<string, unknown>[], error: null }),
   ])
-
-  if (hoursError) throw hoursError
+  if (cbError) throw cbError
 
   const customerIds = Array.from(
     new Set((jobs || []).map((j) => j.customer_id as string | null).filter(Boolean))
@@ -226,33 +245,12 @@ export async function buildPayrollStatement(
     rolesByJob.set(jid, list)
   }
 
-  const { data: bonusRows, error: bonusError } = await supabase
-    .from('payroll_bonus_lines')
-    .select('id, bonus_type, description, amount')
-    .eq('payroll_period_id', periodId)
-    .eq('user_id', userId)
-    .eq('org_id', orgId)
-    .in('status', ['approved', 'paid'])
-
-  if (bonusError) throw bonusError
-
   const bonuses: PayrollStatementBonusLine[] = (bonusRows ?? []).map((b) => ({
     id: b.id as string,
     bonusType: b.bonus_type as string,
     description: (b.description as string | null) ?? null,
     amount: Number(b.amount) || 0,
   }))
-
-  const payoutLineIds = (payoutLines || []).map((l) => l.id as string)
-  const { data: cbApps, error: cbError } =
-    payoutLineIds.length > 0
-      ? await supabase
-          .from('payroll_chargeback_applications')
-          .select('applied_amount, payout_line_id, chargeback_id, payroll_chargebacks(reason, job_id)')
-          .eq('payroll_period_id', periodId)
-          .in('payout_line_id', payoutLineIds)
-      : { data: [] as Record<string, unknown>[], error: null }
-  if (cbError) throw cbError
 
   const deals: PayrollStatementDealRow[] = (payoutLines || []).map((line) => {
     const job = jobById.get(line.job_id as string)
@@ -327,7 +325,7 @@ export async function buildPayrollStatement(
   // byte-identical while PAYROLL_PAY_WEEK_ENABLED is off.
   const periodWindow = period.units_frozen_at
     ? await (async () => {
-        const placed = await placePeriod(supabase, orgId, period as never, await loadPayWeekSchedule(supabase, orgId))
+        const placed = await placePeriod(supabase, orgId, period as never, await scheduleRead)
         return { startIso: placed.windowStartIso, endIso: new Date(placed.cutoffAt).toISOString() }
       })()
     : await resolvePayrollPeriodWindow(supabase, orgId, periodId, String(period.cutoff_at))
@@ -357,7 +355,7 @@ export async function buildPayrollStatement(
   const grossCommission = deals.reduce((s, d) => s + d.dealTotal, 0)
   const hourlyEarnings = hourly?.total ?? 0
   const periodUnitEarnings = periodUnits?.total ?? 0
-  const adjustmentRows = (await loadPeriodAdjustments(supabase, orgId, periodId)).filter((a) => a.userId === userId)
+  const adjustmentRows = (await adjustmentsRead).filter((a) => a.userId === userId)
   // A fix tied to a job names that job's customer (company-scoped reads; a failed read just leaves the job number to stand in).
   const fixJobIds = Array.from(new Set([...adjustmentRows.map((a) => a.jobId), ...chargebacks.map((c) => c.jobId)].filter((id): id is string => !!id)))
   const fixJobs = new Map<string, { jobNumber: string | null; customer: string | null; address: string | null }>()
@@ -381,7 +379,7 @@ export async function buildPayrollStatement(
   // A weekly-minimum top-up ("greater of $X or commission") stored when the week was approved shows as its own line with its math,
   // so the emailed statement adds up to the check (lib/payroll-weekly-minimum.ts). Open weeks show it on the Pay screen instead.
   if (period.status !== 'open') {
-    const min = (await loadMinimumDecisions(supabase, orgId, periodId)).get(userId)
+    const min = (await minimumsRead).get(userId)
     if (min && min.amount > 0) {
       adjustments.push({ id: `minimum-${periodId}`, kind: 'weekly_minimum', reason: `Weekly minimum — ${weeklyMinimumMath(min.detail?.minimum ?? min.amount, min.detail?.commission ?? 0, min.amount)}`, amount: roundMoney(min.amount) })
     }

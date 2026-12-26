@@ -1,3 +1,4 @@
+import { mapLimit } from '@/lib/map-limit'
 import { calculateCommissionFromPlanForSale, type CompPlanForCalc } from '@/lib/calculate-commission-from-plan'
 import { closingRatePct } from '@/lib/commission-payroll'
 import {
@@ -57,32 +58,51 @@ export const ADDITIVE_DEAL_COMMISSION_ROLES: readonly DealCommissionRoleParticip
  * they are read separately by loadProducerCommissionOverrides() and REPLACE the
  * comp-plan amount for that job+user, which is a different operation entirely.
  *
+ * Read for all the jobs together (one entry per job that has any).
+ *
  * Throws rather than returning [] on query failure — a read error here is
  * indistinguishable from "this job has no additive participants", and failing open
  * would silently underpay. Payroll fails closed (same rule as loadOrgSitOutcomeIdSet).
  */
-export async function loadAdditiveDealCommissionParticipants(
+export async function loadAdditiveParticipantsByJob(
   supabase: SupabaseClient,
   orgId: string,
-  jobId: string
-): Promise<DealCommissionRoleParticipant[]> {
-  const { data, error } = await supabase
-    .from('deal_commission_roles')
-    .select('user_id, role, override_amount, override_percent, premier_pricing_amount')
-    .eq('org_id', orgId)
-    .eq('job_id', jobId)
-    .in('role', ADDITIVE_DEAL_COMMISSION_ROLES as readonly string[])
+  jobIds: string[]
+): Promise<Map<string, DealCommissionRoleParticipant[]>> {
+  const out = new Map<string, DealCommissionRoleParticipant[]>()
+  // A hundred jobs a read, so a long list can never reach the database's row cap and lose a line.
+  const chunks = Array.from({ length: Math.ceil(jobIds.length / 100) }, (_, i) => jobIds.slice(i * 100, (i + 1) * 100))
+  const reads = await mapLimit(chunks, 4, async (ids) => {
+    const { data, error } = await supabase
+      .from('deal_commission_roles')
+      .select('job_id, user_id, role, override_amount, override_percent, premier_pricing_amount')
+      .eq('org_id', orgId)
+      .in('job_id', ids)
+      .in('role', ADDITIVE_DEAL_COMMISSION_ROLES as readonly string[])
+    if (error) throw error
+    return data || []
+  })
 
-  if (error) throw error
+  for (const row of reads.flat()) {
+    const jobId = row.job_id as string
+    out.set(jobId, [
+      ...(out.get(jobId) ?? []),
+      {
+        userId: row.user_id as string,
+        role: row.role as DealCommissionRoleParticipant['role'],
+        overrideAmount: row.override_amount != null ? Number(row.override_amount) : null,
+        overridePercent: row.override_percent != null ? Number(row.override_percent) : null,
+        premierPricingAmount:
+          row.premier_pricing_amount != null ? Number(row.premier_pricing_amount) : null,
+      },
+    ])
+  }
+  return out
+}
 
-  return (data || []).map((row) => ({
-    userId: row.user_id as string,
-    role: row.role as DealCommissionRoleParticipant['role'],
-    overrideAmount: row.override_amount != null ? Number(row.override_amount) : null,
-    overridePercent: row.override_percent != null ? Number(row.override_percent) : null,
-    premierPricingAmount:
-      row.premier_pricing_amount != null ? Number(row.premier_pricing_amount) : null,
-  }))
+/** The same rows for one job. */
+export async function loadAdditiveDealCommissionParticipants(supabase: SupabaseClient, orgId: string, jobId: string): Promise<DealCommissionRoleParticipant[]> {
+  return (await loadAdditiveParticipantsByJob(supabase, orgId, [jobId])).get(jobId) ?? []
 }
 
 /**
@@ -131,7 +151,7 @@ export function producerOverrideKey(
  * `producerOverrideKey()`.
  *
  * Throws rather than returning an empty map, for the same reason
- * `loadAdditiveDealCommissionParticipants()` does: a read error is
+ * `loadAdditiveParticipantsByJob()` does: a read error is
  * indistinguishable from "no overrides", and failing open would quietly pay the
  * standard comp plan on a deal an admin deliberately re-split.
  */
@@ -526,37 +546,39 @@ export async function buildMonthlyTierMetricMaps(
   const startIso = start.toISOString()
   const endIso = end.toISOString()
 
-  const sitSet = await loadOrgSitOutcomeIdSet(supabase, orgId)
-  if (sitSet.size > 0) {
-    // Resolves each opportunity's FIRST qualifying sit (not whatever the
-    // opportunity's inspection_outcome column currently holds) so a later
-    // re-attempt can't shift which month a sit's bonus tier counts
-    // toward — same resolution the per-unit sit-pay calculation uses.
-    // Let failures propagate: a payroll export computed from an empty sit map
-    // would look valid while silently omitting every tier bonus.
-    const sitOpps = await fetchEffectiveSitOpportunitiesInPeriod(supabase, {
-      orgId,
-      startIso,
-      endIso,
-      sitOutcomeIdSet: sitSet,
-      eligibilityMode: 'first_qualifying',
-      onSkippedForMissingTimestamp: (oppId) => skippedOpportunityIds.push(oppId),
-    })
-    for (const o of sitOpps) {
-      const mk = getEasternMonthKey(o.inspection_outcome_at)
-      if (!mk) continue
-      if (o.setter_user_id) {
-        const key = `${o.setter_user_id}|${mk}`
-        sitsBySetterMonth.set(key, (sitsBySetterMonth.get(key) || 0) + 1)
-      }
-      if (o.owner_user_id) {
-        const key = `${o.owner_user_id}|${mk}`
-        sitsByOwnerMonth.set(key, (sitsByOwnerMonth.get(key) || 0) + 1)
+  const countSits = async () => {
+    const sitSet = await loadOrgSitOutcomeIdSet(supabase, orgId)
+    if (sitSet.size > 0) {
+      // Resolves each opportunity's FIRST qualifying sit (not whatever the
+      // opportunity's inspection_outcome column currently holds) so a later
+      // re-attempt can't shift which month a sit's bonus tier counts
+      // toward — same resolution the per-unit sit-pay calculation uses.
+      // Let failures propagate: a payroll export computed from an empty sit map
+      // would look valid while silently omitting every tier bonus.
+      const sitOpps = await fetchEffectiveSitOpportunitiesInPeriod(supabase, {
+        orgId,
+        startIso,
+        endIso,
+        sitOutcomeIdSet: sitSet,
+        eligibilityMode: 'first_qualifying',
+        onSkippedForMissingTimestamp: (oppId) => skippedOpportunityIds.push(oppId),
+      })
+      for (const o of sitOpps) {
+        const mk = getEasternMonthKey(o.inspection_outcome_at)
+        if (!mk) continue
+        if (o.setter_user_id) {
+          const key = `${o.setter_user_id}|${mk}`
+          sitsBySetterMonth.set(key, (sitsBySetterMonth.get(key) || 0) + 1)
+        }
+        if (o.owner_user_id) {
+          const key = `${o.owner_user_id}|${mk}`
+          sitsByOwnerMonth.set(key, (sitsByOwnerMonth.get(key) || 0) + 1)
+        }
       }
     }
   }
 
-  const contracts = await fetchSupabaseAllPages<{
+  const readContracts = () => fetchSupabaseAllPages<{
     customer_signed_at: string | null
     opportunity_id: string | null
     opportunities: { owner_user_id: string | null } | { owner_user_id: string | null }[] | null
@@ -574,6 +596,8 @@ export async function buildMonthlyTierMetricMaps(
       .order('id', { ascending: true })
       .range(from, to)
   )
+
+  const [contracts] = await Promise.all([readContracts(), countSits()])
 
   const seen = new Set<string>()
   for (const c of contracts) {

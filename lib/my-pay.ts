@@ -12,10 +12,12 @@ import { roundMoney } from '@/lib/money'
 import { lastCutoffAtOrBefore, nextWeekCutoff, WEEKDAY_NAMES, weekdayOfYmd, type PayWeekSchedule } from '@/lib/payroll-week-schedule'
 import { loadPeriodAdjustments } from '@/lib/payroll-adjustments'
 import { loadAdvances } from '@/lib/payroll-advances'
-import { planPayrollPeriod, type PlannedJob } from '@/lib/payroll-period-materialization'
+import { newPlanReads, planPayrollPeriod, type PlannedJob, type PlanReads } from '@/lib/payroll-period-materialization'
 import { COMMISSION_ROLES } from '@/lib/comp-plan-defaults'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { ymdInZone } from '@/lib/timezone'
+import { loadMinimumDecisions } from '@/lib/payroll-weekly-minimum'
+import type { PlanDayCache } from '@/lib/payroll-hours'
 import { sameDisputeLine } from '@/lib/my-pay-dispute-key'
 import { adjustmentPayTypeLabel, adjustmentReasonVisible, jobLineLabel, readPaySheetSettings } from '@/lib/payroll-pay-sheet'
 import { composeWeek, loadJobs, loadWeekMinimums, payWeekAt, placePeriod, planWeekAdvances, loadUnits, UNSAVED_WEEK_ID, payoutRoleWord, type PayWeekLine, type PayWeekPeriod } from '@/lib/payroll-pay-week'
@@ -56,15 +58,25 @@ const line = (l: PayWeekLine, why: string, i: number, showMath: boolean): MyPayJ
   ...(l.kind === 'Adjustment' && (l.jobId || l.adjustmentKind === 'recurring_commission') ? { typeWord: adjustmentPayTypeLabel({ kind: l.adjustmentKind ?? 'fix', jobId: l.jobId, amount: l.amount }, {}) } : {}),
 })
 
-async function myWeekLines(admin: SupabaseClient, orgId: string, userId: string, period: PayWeekPeriod, rows: Parameters<typeof composeWeek>[0]['rows'], name: string, active: boolean) {
-  const draft = period.status === 'open'
-  const jobIds = Array.from(new Set(rows.map((r) => r.job_id)))
-  const [{ data: hoursRow, error: hoursError }, { data: bonusRows, error: bonusError }, stored, advances] = await Promise.all([
+/** Everything of this person's on a week that does not depend on the commission plan, so it is read while the plan is worked out. */
+function readMyWeek(admin: SupabaseClient, orgId: string, userId: string, period: PayWeekPeriod, planCache: PlanDayCache) {
+  const reads = Promise.all([
     admin.from('payroll_rep_hours').select('regular_hours, overtime_hours, hourly_rate_snapshot, hourly_earnings').eq('org_id', orgId).eq('payroll_period_id', period.id).eq('user_id', userId).maybeSingle(),
     admin.from('payroll_bonus_lines').select('id, bonus_type, amount, description, status').eq('org_id', orgId).eq('payroll_period_id', period.id).eq('user_id', userId).in('status', ['approved', 'paid']),
     loadPeriodAdjustments(admin, orgId, period.id),
-    draft ? loadAdvances(admin, orgId, { userIds: [userId] }) : [],
+    period.status === 'open' ? loadAdvances(admin, orgId, { userIds: [userId] }) : [],
+    loadUnits(admin, orgId, period, [userId], planCache),
+    loadMinimumDecisions(admin, orgId, period.id),
   ])
+  // Awaited later: a read that fails meanwhile is thrown there, never an unhandled rejection.
+  reads.catch(() => undefined)
+  return reads
+}
+
+async function myWeekLines(admin: SupabaseClient, orgId: string, userId: string, period: PayWeekPeriod, rows: Parameters<typeof composeWeek>[0]['rows'], name: string, active: boolean, planCache: PlanDayCache = new Map(), started?: ReturnType<typeof readMyWeek>) {
+  const draft = period.status === 'open'
+  const jobIds = Array.from(new Set(rows.map((r) => r.job_id)))
+  const [{ data: hoursRow, error: hoursError }, { data: bonusRows, error: bonusError }, stored, advances, units, decisions] = await (started ?? readMyWeek(admin, orgId, userId, period, planCache))
   // As on the Pay screen: an open week's advance repayment is planned below, never read from a stored pending line.
   const adjustments = stored.filter((a) => a.userId === userId && !(draft && a.kind === 'advance_recovery' && a.periodId === period.id))
   // Money that could not be read is an error, never $0.
@@ -79,16 +91,16 @@ async function myWeekLines(admin: SupabaseClient, orgId: string, userId: string,
     jobs,
     names: new Map([[userId, { name, role: '' }]]),
     hours,
-    units: await loadUnits(admin, orgId, period, [userId]),
+    units,
     bonuses: (bonusRows ?? []).map((b) => ({ id: b.id as string, userId, amount: Number(b.amount) || 0, description: (b.description as string) ?? null, bonusType: b.bonus_type as string })),
     adjustments,
   }
   // The same weekly-minimum rule as the office's screen (basis summed from the same lines; an approved week reads what Approve stored).
   const before = composeWeek(inputs).people.find((p) => p.userId === userId)
-  const { minimums, notMet } = await loadWeekMinimums(admin, orgId, period, [{ id: userId, active }], new Map([[userId, before?.lines ?? []]]))
+  const { minimums, notMet } = await loadWeekMinimums(admin, orgId, period, [{ id: userId, active }], new Map([[userId, before?.lines ?? []]]), undefined, planCache, Promise.resolve(decisions))
   const mine = composeWeek({ ...inputs, minimums }).people.find((p) => p.userId === userId) ?? null
   if (!mine || advances.length === 0) return mine
-  const recovery = await planWeekAdvances(admin, orgId, period, advances, new Map([[userId, mine.raw]]), notMet)
+  const recovery = await planWeekAdvances(admin, orgId, period, advances, new Map([[userId, mine.raw]]), notMet, undefined, planCache)
   if (recovery.adjustments.length === 0) return mine
   return composeWeek({ ...inputs, minimums, adjustments: [...adjustments, ...recovery.adjustments] }).people.find((p) => p.userId === userId) ?? null
 }
@@ -96,12 +108,12 @@ async function myWeekLines(admin: SupabaseClient, orgId: string, userId: string,
 /** The org-wide plan is the expensive part and identical for every rep: share it for a short while. */
 const PLAN_TTL_MS = 30_000
 const planCache = new Map<string, { at: number; plan: Promise<Awaited<ReturnType<typeof planPayrollPeriod>>> }>()
-function cachedPlan(admin: SupabaseClient, orgId: string, period: PayWeekPeriod, now: Date) {
+function cachedPlan(admin: SupabaseClient, orgId: string, period: PayWeekPeriod, now: Date, reads: PlanReads) {
   const key = `${orgId}:${period.id}:${period.cutoffAt}`
   const hit = planCache.get(key)
   if (hit && Date.now() - hit.at < PLAN_TTL_MS) return hit.plan
   // Same inputs as the Pay screen (time zone + late-money window), so a rep's number is the office's number.
-  const plan = planPayrollPeriod(admin, { orgId, periodId: period.id, includeWaiting: true, timeZone: period.clock.timeZone, lateFundingUntil: period.lateFundingUntil, now, ...(period.id === UNSAVED_WEEK_ID ? { simulate: { period: { id: period.id, cutoff_at: period.cutoffAt, scheduled_pay_date: period.payDate }, includeSettledExternally: false } } : {}) })
+  const plan = planPayrollPeriod(admin, { orgId, periodId: period.id, includeWaiting: true, timeZone: period.clock.timeZone, lateFundingUntil: period.lateFundingUntil, now, reads, period: { id: period.id, cutoff_at: period.cutoffAt, scheduled_pay_date: period.payDate, status: period.status } })
   planCache.set(key, { at: Date.now(), plan })
   plan.catch(() => planCache.delete(key))
   return plan
@@ -155,13 +167,23 @@ export async function loadMyWeek(admin: SupabaseClient, orgId: string, userId: s
   const active = me?.active !== false
   const name = (me?.full_name as string) || 'You'
   const showMath = readPaySheetSettings(orgRow?.settings).showMath
-  const ended = await payWeekAt(admin, orgId, lastCutoffAtOrBefore(now, schedule), schedule)
+  const today = ymdInZone(now, schedule.timeZone)
+  // Both weeks are read together. The running one follows the ended one's own stored cutoff (hand-typed on an old week), so it is
+  // read again in the rare case that points at another moment.
+  const endedTarget = lastCutoffAtOrBefore(now, schedule)
+  const guess = nextWeekCutoff(endedTarget, schedule)
+  const [ended, guessed] = await Promise.all([payWeekAt(admin, orgId, endedTarget, schedule), payWeekAt(admin, orgId, guess, schedule)])
   const upcoming = nextWeekCutoff(ended.cutoffAt, schedule)
-  const running = await payWeekAt(admin, orgId, upcoming, schedule)
+  const running = upcoming.getTime() === guess.getTime() ? guessed : await payWeekAt(admin, orgId, upcoming, schedule)
+  // One request's reads, shared by the two weeks' plans and this person's own lines. Never kept.
+  const reads = newPlanReads()
+  const canMoveOn = ended.payDate < today && running.status === 'open'
+  const endedReads = readMyWeek(admin, orgId, userId, ended, reads.plans)
+  const runningReads = canMoveOn ? readMyWeek(admin, orgId, userId, running, reads.plans) : undefined
   // A running week somebody approved early is planned as if it were not stored: what it paid is never planned again.
   const [endedPlan, runningPlan] = await Promise.all([
-    ended.status === 'open' ? cachedPlan(admin, orgId, ended, now) : null,
-    cachedPlan(admin, orgId, running.status === 'open' ? running : { ...running, id: UNSAVED_WEEK_ID, status: 'open' }, now),
+    ended.status === 'open' ? cachedPlan(admin, orgId, ended, now, reads) : null,
+    cachedPlan(admin, orgId, running.status === 'open' ? running : { ...running, id: UNSAVED_WEEK_ID, status: 'open' }, now, reads),
   ])
   const mineIn = (jobs: PlannedJob[]) => jobs.flatMap((j) => j.rows).filter((r) => r.user_id === userId)
   const earnedIn = (jobs: PlannedJob[]): EarnedLine[] => jobs.flatMap((j) => mineIn([j]).map((r) => ({ jobId: j.job.id, at: j.eligibleAt, amount: roundMoney(Number(r.net_amount) || 0) })))
@@ -184,20 +206,24 @@ export async function loadMyWeek(admin: SupabaseClient, orgId: string, userId: s
     if (!any?.length) return { name, period: null, earned }
   }
 
-  const today = ymdInZone(now, schedule.timeZone)
+  // Names for every job that can be shown as still to come, read while the check is added up.
+  const mine = (rows: PlannedJob['rows']) => rows.some((r) => r.user_id === userId)
+  const [endedPerson, info] = await Promise.all([
+    myWeekLines(admin, orgId, userId, ended, rows, name, active, reads.plans, endedReads),
+    loadJobs(admin, orgId, [...afterEnded, ...runningPlan.waiting].filter((j) => mine(j.rows)).map((j) => j.job.id)),
+  ])
   let period = ended
-  let person = await myWeekLines(admin, orgId, userId, period, rows, name, active)
-  const movedOn = !person?.lines.length && ended.payDate < today && running.status === 'open'
+  let person = endedPerson
+  const movedOn = !person?.lines.length && canMoveOn
   if (movedOn) {
     period = running
-    person = await myWeekLines(admin, orgId, userId, running, mineIn(afterEnded), name, active)
+    person = await myWeekLines(admin, orgId, userId, running, mineIn(afterEnded), name, active, reads.plans, runningReads)
   }
 
   const later: Array<{ job: PlannedJob['job']; why: string; rows: PlannedJob['rows'] }> = [
     ...(movedOn ? [] : afterEnded.map((j) => ({ job: j.job, why: `Ready. On the ${payWeekdayWord(running.payDate)} check (${running.payDate}).`, rows: j.rows }))),
     ...runningPlan.waiting.map((w) => ({ job: w.job, why: w.reasonText, rows: w.rows })),
-  ].filter((j) => !onEnded.has(j.job.id) && j.rows.some((r) => r.user_id === userId))
-  const info = await loadJobs(admin, orgId, later.map((j) => j.job.id))
+  ].filter((j) => !onEnded.has(j.job.id) && mine(j.rows))
   const coming = later.flatMap(({ job, why, rows }) =>
     rows.filter((r) => r.user_id === userId).map((r): MyPayJob => {
       const j = info.get(job.id)
