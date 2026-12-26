@@ -3,6 +3,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { firstForeignRef } from '@/lib/supabase/org-db'
 import { isBarredFromProjectsUi, isOrgSuperuserRoleSlug } from '@/lib/permissions'
+import { soldDealIds } from '@/lib/lead-credit-sync'
 import { projectHiddenFrom } from '@/lib/category-scope'
 
 // DELETE - Delete a project
@@ -121,6 +122,16 @@ export async function PATCH(
     })
     if (foreign) {
       return NextResponse.json({ error: `${foreign === 'customer_id' ? 'Customer' : 'Owner'} not found` }, { status: 400 })
+    }
+
+    // The owner of a sold project is who the sale is credited to: changed on the deal (lib/deal-sale-credit.ts), never here.
+    if ('owner_user_id' in updateData) {
+      const { data: current, error: currentError } = await adminClient.from('projects').select('opportunity_id, owner_user_id').eq('id', params.id).eq('org_id', profile.org_id).maybeSingle()
+      if (currentError) return NextResponse.json({ error: 'Could not check this project. Please try again.' }, { status: 503 })
+      const deal = current?.opportunity_id as string | null | undefined
+      if (deal && (current?.owner_user_id ?? null) !== (updateData.owner_user_id ?? null) && (await soldDealIds(adminClient, profile.org_id, [deal])).has(deal)) {
+        return NextResponse.json({ error: 'This project is sold. Change who gets credit on its deal.' }, { status: 409 })
+      }
     }
 
     // Update the project
