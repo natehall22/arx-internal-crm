@@ -326,7 +326,9 @@ function sampleKeys(p: number) {
 export function mountHouseScene(
   host: HTMLElement,
   progress: { current: StoryProgress },
-  onFirstFrame: () => void
+  onFirstFrame: () => void,
+  /** 1 = the lawn as built; lower fades it into the page. */
+  lawnStrength = 1
 ): () => void {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
   if (!renderer.getContext()) throw new Error('no webgl context')
@@ -395,7 +397,7 @@ export function mountHouseScene(
   const grassMap = grassTexture(aniso)
   const lawn = new THREE.Mesh(
     new THREE.CircleGeometry(17, 96),
-    new THREE.MeshStandardMaterial({ map: grassMap, color: 0xaab398, alphaMap: radialAlpha(0.45), transparent: true, roughness: 1, depthWrite: false })
+    new THREE.MeshStandardMaterial({ map: grassMap, color: 0xaab398, alphaMap: radialAlpha(0.45), transparent: true, opacity: lawnStrength, roughness: 1, depthWrite: false })
   )
   // Tile the grass via its own repeat — NOT by scaling the UVs, which the
   // alpha fade shares (scaled UVs clamp it to fully transparent).

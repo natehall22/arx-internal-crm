@@ -9,15 +9,18 @@ import { HEADLINE_LINES, LEDE, REASONS, SETUP, TRADES } from './copy'
 import { serif } from './fonts'
 import HouseHero from './HouseHero'
 import PhoneBar from './PhoneBar'
-import { CustomerFile, RoofMeasure, Schedule, TileWall, TodayScreen } from './Tiles'
+import { CustomerFile, RoofMeasure, Schedule, ThreeViews, TodayScreen } from './Tiles'
 import s from './front.module.css'
 
 function Mark() {
   return (
     <Link href="/" className={s.mark}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/brand/arx-mark-cream.png" alt="" width={32} height={40} />
-      <span>{PRODUCT_NAME}</span>
+      <img src="/brand/arx-mark-cream.png" alt="" width={40} height={50} />
+      <span>
+        <b>{PRODUCT_NAME}</b>
+        <small>CRM for contractors</small>
+      </span>
     </Link>
   )
 }
@@ -27,7 +30,7 @@ const BOOK = <Link href="/trial" className={s.button} data-book>Book a walkthrou
 const SPLITS = [
   {
     title: 'One file for every customer',
-    body: 'Calls, quotes, the signed contract, photos and payments. The next step is at the top, so anyone who picks it up knows what to do.',
+    body: 'Calls, quotes, the signed contract, photos and payments, with the next step at the top. Each person sees only what their role allows.',
     screen: <CustomerFile />,
   },
   {
@@ -37,7 +40,7 @@ const SPLITS = [
   },
   {
     title: 'Measure, then quote',
-    body: 'Trace a roof from the aerial for squares, ridge, hips and waste. Lawn companies can measure yards too.',
+    body: 'Trace a roof from the aerial for squares, ridge and hips. Lawn companies can measure yards too.',
     screen: <RoofMeasure />,
   },
 ]
@@ -64,17 +67,22 @@ export default function FrontPage({ variant }: { variant: 'calm' | 'house' }) {
       <section className={`${s.hero} ${house ? s.heroHouse : ''}`}>
         <div className={s.heroIn}>
           <div className={s.heroText}>
-            <p className={s.for}>CRM for roofers, landscapers, exterior cleaners and home builders</p>
+            <ul className={s.for} aria-label="Built for">
+              {TRADES.map((t) => <li key={t.name}>{t.name}</li>)}
+            </ul>
             <h1>{HEADLINE_LINES.map((line) => <span key={line}>{line} </span>)}</h1>
             <p className={s.lede}>{LEDE}</p>
             {BOOK}
           </div>
           {house ? (
-            <HouseHero />
+            <div className={s.houseCol}>
+              <HouseHero />
+              <p className={s.sample}>Sample data.</p>
+            </div>
           ) : (
             <figure className={s.heroShot}>
               <TodayScreen />
-              <figcaption>The Today screen, with sample data</figcaption>
+              <figcaption>The Today screen. Sample data.</figcaption>
             </figure>
           )}
         </div>
@@ -118,13 +126,9 @@ export default function FrontPage({ variant }: { variant: 'calm' | 'house' }) {
       </section>
 
       <section className={`${s.band} ${s.white}`}>
-        <div className={`${s.in} ${s.wallGrid}`}>
-          <div className={s.statement}>
-            <h2>Office, field and owner see the same job.</h2>
-            <p>Each person sees only what their role allows.</p>
-            <p className={s.sample}>Sample data</p>
-          </div>
-          <TileWall />
+        <div className={s.in}>
+          <h2>One job. Three people see their part.</h2>
+          <ThreeViews />
         </div>
       </section>
 
@@ -156,8 +160,8 @@ export default function FrontPage({ variant }: { variant: 'calm' | 'house' }) {
       <section id="pricing" className={`${s.band} ${s.white}`}>
         <div className={`${s.in} ${s.two}`}>
           <div>
-            <h2>One price. No tiers.</h2>
-            <p className={s.price}><b>$35</b> per person, per month</p>
+            <h2>Pricing</h2>
+            <p className={s.price}><b>$35</b> / seat / month</p>
             <p className={s.startup}><span>One-time startup</span><b>$1,200</b></p>
             {BOOK}
           </div>

@@ -11,9 +11,11 @@ import type { StoryProgress } from './house-scene-three'
 export default function HouseScene({
   progress,
   fallback,
+  lawnStrength,
 }: {
   progress: MutableRefObject<StoryProgress>
   fallback: ReactNode
+  lawnStrength?: number
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
@@ -26,7 +28,7 @@ export default function HouseScene({
         if (disposed || !hostRef.current) return
         unmount = mountHouseScene(hostRef.current, progress, () => {
           if (!disposed) setStatus('ready')
-        })
+        }, lawnStrength)
       })
       .catch((err) => {
         console.warn('[landing] 3D scene unavailable, using CSS fallback', err)
@@ -36,7 +38,7 @@ export default function HouseScene({
       disposed = true
       unmount?.()
     }
-  }, [progress])
+  }, [progress, lawnStrength])
 
   return (
     <>

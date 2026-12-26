@@ -1,172 +1,186 @@
 /**
- * Small pieces of real screens, drawn in HTML/CSS with made-up sample records (never a real customer).
- * Words and statuses follow the product (Today "Needs you", the customer file steps, lib/color-code.ts labels).
+ * The app's own screens, redrawn in HTML/CSS with the app's words and layout (Today: components/today; customer file header:
+ * components/customer-file/FileHeader + Stepper; schedule: /ops/schedule), all showing the one made-up job (copy.ts JOB).
  */
+import { Check, ChevronLeft, ChevronRight, CircleDollarSign, Hammer } from 'lucide-react'
+
+import { JOB } from './copy'
 import s from './front.module.css'
 
-type Dot = 'gold' | 'blue' | 'green' | 'amber' | 'red'
-export function Status({ tone, children }: { tone: Dot; children: React.ReactNode }) {
-  return (
-    <span className={s.status}>
-      <i className={`${s.dot} ${s[tone]}`} aria-hidden="true" />
-      {children}
-    </span>
-  )
-}
+const Pill = ({ tone, children }: { tone: 'blue' | 'gray'; children: React.ReactNode }) => <span className={`${s.pill} ${s[tone]}`}>{children}</span>
 
-function Screen({ title, aside, children, className = '' }: { title: string; aside?: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function TodayScreen() {
   return (
-    <div className={`${s.screen} ${className}`}>
-      <div className={s.screenHead}>
-        <b>{title}</b>
-        {aside ? <span>{aside}</span> : null}
+    <div className={s.app}>
+      <div className={s.appCard}>
+        <b className={s.appTitle}>Good morning, Sam.</b>
+        <span>Thursday, Mar 11</span>
       </div>
-      {children}
+      <div className={s.appCard}>
+        <b className={s.appH}>1 thing needs you</b>
+        <div className={s.need}>
+          <span className={s.icon} aria-hidden="true"><Hammer size={18} strokeWidth={1.75} /></span>
+          <span className={s.grow}>
+            <b>{JOB.name}</b>
+            <span>Crew soon, materials not ordered</span>
+            <span>{JOB.number}</span>
+          </span>
+          <span className={s.gold}>Order</span>
+        </div>
+      </div>
+      <div className={s.appCard}>
+        <div className={s.between}>
+          <b className={s.appH}>Schedule</b>
+          <span className={s.toggle}><span>Today</span><b>Week</b></span>
+        </div>
+        <div className={s.stop}>
+          <b>Tue 16<br />7:00 AM</b>
+          <span className={s.grow}>
+            <b>{JOB.street}</b>
+            <span>Roofing · Crew A</span>
+          </span>
+          <Pill tone="blue">Scheduled</Pill>
+        </div>
+      </div>
     </div>
-  )
-}
-
-export function TodayScreen({ className }: { className?: string }) {
-  const rows: [Dot, string, string, string][] = [
-    ['red', 'Pat Sample: invoice overdue', '$2,400 · 12 days', 'Open invoice'],
-    ['amber', 'Dana Example: needs a date', 'Signed Tuesday', 'Schedule'],
-    ['gold', 'Lee Demo: quote not answered', 'Sent 3 days ago', 'Follow up'],
-  ]
-  return (
-    <Screen className={className} title="Good morning, Alex" aside="Today">
-      <p className={s.kicker}>Needs you</p>
-      <ul className={s.rows}>
-        {rows.map(([tone, what, when, act]) => (
-          <li key={what}>
-            <i className={`${s.dot} ${s[tone]}`} aria-hidden="true" />
-            <span className={s.grow}>
-              <b>{what}</b>
-              <small>{when}</small>
-            </span>
-            <span className={s.act}>{act}</span>
-          </li>
-        ))}
-      </ul>
-      <p className={s.kicker}>Today’s crews</p>
-      <ul className={s.rows}>
-        <li>
-          <b className={s.time}>8:00</b>
-          <span className={s.grow}><b>12 Example Lane</b><small>Crew A</small></span>
-          <Status tone="green">In progress</Status>
-        </li>
-        <li>
-          <b className={s.time}>1:30</b>
-          <span className={s.grow}><b>40 Sample Court</b><small>Crew B</small></span>
-          <Status tone="blue">Scheduled</Status>
-        </li>
-      </ul>
-    </Screen>
   )
 }
 
 export function CustomerFile() {
-  const steps = ['Lead', 'Inspection', 'Proposal', 'Signed', 'Install', 'Paid']
+  const steps = ['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled', 'Installed', 'Paid']
+  const facts = [['Proposals', '1 · accepted'], ['Agreement', 'Signed'], ['Install', JOB.install], ['Sold', JOB.price]]
   return (
-    <Screen title="Dana Example" aside="Customer file">
-      <p className={s.sub}>40 Sample Court · (555) 010-0142</p>
-      <div className={s.tabs} aria-hidden="true">
-        <b>Overview</b><span>Sales</span><span>Job</span><span>Money</span><span>Files</span><span>Notes</span>
+    <div className={s.app}>
+      <div className={s.appCard}>
+        <p className={s.badges}>
+          <span className={s.back}><ChevronLeft size={16} aria-hidden="true" />Customers</span>
+          <Pill tone="blue">Scheduled</Pill>
+          <b>{JOB.number}</b>
+        </p>
+        <b className={s.appTitle}>{JOB.name}</b>
+        <span className={s.link}>{JOB.street}</span>
+        <span>{JOB.phone}</span>
+        <ol className={s.steps} aria-label="Progress">
+          {steps.map((x, i) => (
+            <li key={x} className={i < 5 ? s.stepDone : i === 5 ? s.stepNow : ''}>
+              {i < 5 ? <Check size={14} strokeWidth={2.5} aria-hidden="true" /> : null}
+              {x}
+            </li>
+          ))}
+        </ol>
+        <span className={`${s.gold} ${s.goldWide}`}>Order materials<ChevronRight size={16} aria-hidden="true" /></span>
+        <dl className={s.facts}>
+          {facts.map(([k, v]) => (
+            <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
+          ))}
+        </dl>
       </div>
-      <div className={s.steps} aria-hidden="true">
-        {steps.map((x, i) => <i key={x} className={i < 4 ? s.stepDone : i === 4 ? s.stepNow : ''} />)}
-      </div>
-      <p className={s.stepLine}>Step 4 of 6: Signed. <b>Next: Install</b></p>
-      <div className={s.next}>Schedule the install</div>
-      <ul className={s.facts}>
-        <li><span>Contract</span><b>$14,200</b></li>
-        <li><span>Deposit received</span><b>$4,000</b></li>
-        <li><span>Photos and documents</span><b>18</b></li>
-      </ul>
-    </Screen>
-  )
-}
-
-export function Schedule() {
-  const days = [
-    { d: 'Mon 4', cards: [['Pat Sample', 'Crew A', 'blue']] },
-    { d: 'Tue 5', cards: [['Dana Example', 'Crew A', 'gold'], ['Lee Demo', 'Crew B', 'green']] },
-    { d: 'Wed 6', cards: [['Robin Test', 'Crew B', 'blue']] },
-  ] as const
-  return (
-    <Screen title="Schedule" aside="This week">
-      <div className={s.week}>
-        {days.map((day) => (
-          <div key={day.d}>
-            <p>{day.d}</p>
-            {day.cards.map(([who, crew, tone]) => (
-              <div key={who} className={`${s.block} ${s[`${tone}Edge`]}`}>
-                <b>{who}</b>
-                <small>{crew}</small>
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
-      <div className={s.waiting}>
-        <span><b>2 jobs</b> need a date</span>
-        <Status tone="amber">Needs booking</Status>
-      </div>
-    </Screen>
-  )
-}
-
-export function RoofMeasure() {
-  return (
-    <Screen title="Roof measure" aside="12 Example Lane">
-      <svg className={s.plan} viewBox="0 0 300 150" role="img" aria-label="Roof outline with ridge and hips traced">
-        <rect width="300" height="150" rx="6" fill="#DCE0CF" />
-        <path d="M45 28h210l-47 47H92z" fill="#8A847A" />
-        <path d="M45 122h210l-47-47H92z" fill="#6B665D" />
-        <path d="M45 28 92 75 45 122z" fill="#5A554D" />
-        <path d="M255 28 208 75l47 47z" fill="#787268" />
-        <path d="M58 40h184M70 52h160M82 64h136M82 86h136M70 98h160M58 110h184" stroke="#fff" strokeOpacity=".16" />
-        <path d="M45 28 92 75H208L255 28M45 122 92 75M255 122 208 75M92 75h116" fill="none" stroke="#E2BF73" strokeWidth="3" strokeLinejoin="round" />
-        {[[45, 28], [255, 28], [255, 122], [45, 122], [92, 75], [208, 75]].map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r="4.5" fill="#F6F1E7" stroke="#211F1D" strokeWidth="1.5" />)}
-      </svg>
-      <dl className={s.measures}>
-        <div><dt>Squares</dt><dd>24.6</dd></div>
-        <div><dt>Ridge</dt><dd>38 ft</dd></div>
-        <div><dt>Hips</dt><dd>84 ft</dd></div>
-        <div><dt>Pitch</dt><dd>6/12</dd></div>
-      </dl>
-    </Screen>
-  )
-}
-
-function Tile({ label, big, note, tone, bars }: { label: string; big: string; note?: string; tone?: Dot; bars?: number[] }) {
-  return (
-    <div className={s.tile}>
-      <p>{label}</p>
-      <b>{big}</b>
-      {bars ? (
-        <span className={s.bars} aria-hidden="true">
-          {bars.map((h, i) => <i key={i} style={{ height: `${h}%` }} />)}
-        </span>
-      ) : null}
-      {note ? tone ? <Status tone={tone}>{note}</Status> : <small>{note}</small> : null}
     </div>
   )
 }
 
-export function TileWall() {
+export function Schedule() {
+  const days = [['Mon', '15'], ['Tue', '16'], ['Wed', '17']]
   return (
-    <div className={s.wall}>
-      <Tile label="Dashboard · Sold this month" big="$86,400" bars={[34, 52, 44, 68, 60, 88]} />
-      <Tile label="Jobs" big="Lee Demo" note="Ordering materials" tone="blue" />
-      <Tile label="Quote" big="$9,850" note="Signed" tone="gold" />
-      <Tile label="Billing" big="$2,400" note="Overdue" tone="red" />
-      <Tile label="Lead" big="Robin Test" note="Call back Friday" />
-      <Tile label="Visit" big="Mon 9:00" note="Needs booking" tone="amber" />
-      <Tile label="Crew page" big="4 of 4" note="Photos in" tone="green" />
-      <Tile label="Job cost" big="$6,120" note="Materials, labor, subs" />
-      <Tile label="Commission" big="$710" note="Waiting for approval" />
-      <Tile label="Reminder" big="3:00 pm" note="Call Pat Sample" />
-      <Tile label="Developments" big="Lot 7" note="In progress" tone="green" />
+    <div className={s.app}>
+      <div className={s.appCard}>
+        <b className={s.appTitle}>Schedule</b>
+        <b>Mar 15 – Mar 21, 2027</b>
+        <div className={s.toolbar} aria-hidden="true">
+          <span><ChevronLeft size={16} /></span><span>Today</span><span><ChevronRight size={16} /></span>
+          <span className={s.gold}>+ Schedule work</span>
+        </div>
+        <div className={s.grid}>
+          <b className={s.colHead}>Crew</b>
+          {days.map(([d, n]) => <span key={d} className={s.colHead}>{d} <b>{n}</b></span>)}
+          <b>Crew A</b>
+          <span />
+          <span>
+            <span className={s.event}><b>{JOB.name}</b>7:00 AM</span>
+          </span>
+          <span />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function RoofMeasure() {
+  // The house's roof from above, to scale: 12.9 x 8.9 m eaves, 4 m ridge.
+  const corners = [[47, 14], [253, 14], [253, 156], [47, 156]]
+  const ends = [[118, 85], [182, 85]]
+  return (
+    <div className={s.app}>
+      <div className={s.appCard}>
+        <b className={s.appTitle}>Roof measure</b>
+        <span>{JOB.street}</span>
+        <svg className={s.plan} viewBox="0 0 300 170" role="img" aria-label="Roof outline with ridge and hips traced">
+          <rect width="300" height="170" rx="8" fill="#DCE0CF" />
+          <path d="M47 14h206l-71 71h-64z" fill="#8A847A" />
+          <path d="M47 156h206l-71-71h-64z" fill="#6B665D" />
+          <path d="M47 14l71 71-71 71z" fill="#5A554D" />
+          <path d="M253 14l-71 71 71 71z" fill="#787268" />
+          <path d="M47 14l71 71-71 71M253 14l-71 71 71 71M118 85h64" fill="none" stroke="#E2BF73" strokeWidth="3" strokeLinejoin="round" />
+          {[...corners, ...ends].map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r="4.5" fill="#fff" stroke="#211F1D" strokeWidth="1.5" />)}
+        </svg>
+        <dl className={s.measures}>
+          <div><dt>Squares</dt><dd>{JOB.squares}</dd></div>
+          <div><dt>Ridge</dt><dd>{JOB.ridge}</dd></div>
+          <div><dt>Hips</dt><dd>{JOB.hips}</dd></div>
+          <div><dt>Pitch</dt><dd>{JOB.pitch}</dd></div>
+        </dl>
+      </div>
+    </div>
+  )
+}
+
+/** The same job on the same Thursday, as three people see it. */
+export function ThreeViews() {
+  const Lines = ({ rows }: { rows: string[][] }) => (
+    <dl className={s.lines}>
+      {rows.map(([k, v]) => (
+        <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
+      ))}
+    </dl>
+  )
+  return (
+    <div className={s.views}>
+      <article>
+        <h3>The office</h3>
+        <p>Money in, money owed and what still has to be ordered.</p>
+        <div className={`${s.app} ${s.viewApp}`}>
+          <div className={s.appCard}>
+            <b className={s.appH}><CircleDollarSign size={18} aria-hidden="true" /> Money</b>
+            <Lines rows={[['Sold', JOB.price], ['Deposit, Mar 5', JOB.deposit], ['Balance owed', JOB.balance], ['Materials', 'Not ordered']]} />
+            <span className={`${s.gold} ${s.goldWide}`}>Order materials</span>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h3>The crew</h3>
+        <p>Their day on a phone: where to go and one tap to start. No prices.</p>
+        <div className={`${s.app} ${s.viewApp}`}>
+          <div className={s.appCard}>
+            <b className={s.appH}>{JOB.installDay}</b>
+            <b>{JOB.name}</b>
+            <span className={s.link}>{JOB.street}</span>
+            <span>7:00 AM · Roofing · {JOB.squares} squares</span>
+            <div className={s.pair}><span>Directions</span><span>Call</span></div>
+            <span className={`${s.gold} ${s.goldWide}`}>Start job</span>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h3>The owner</h3>
+        <p>What the job sold for, what it costs and what is left.</p>
+        <div className={`${s.app} ${s.viewApp}`}>
+          <div className={s.appCard}>
+            <b className={s.appH}>Job cost</b>
+            <Lines rows={[['Sold', JOB.price], ['Materials', '$2,350'], ['Labor', '$1,980'], ['Dump and permit', '$420']]} />
+            <p className={s.total}><span>Left before pay and overhead</span><b>$5,100</b></p>
+          </div>
+        </div>
+      </article>
     </div>
   )
 }
