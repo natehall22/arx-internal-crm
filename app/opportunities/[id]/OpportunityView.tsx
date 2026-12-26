@@ -408,7 +408,10 @@ export default async function OpportunityView({
   const unfinishedUpload = !!orderFormContracts?.some((c: any) => isUnfinishedUpload(c))
   const signedSale = orderFormContracts?.find((c: any) => c.status === 'completed' && (SALE_AGREEMENT_TYPES as readonly string[]).includes(c.agreement_type)) as any
   // A signed file on the deal whose price or credit still has to be confirmed.
-  const waitingContract = signedSale || isSalesDocBarredViewer ? null : await newestContractFile(supabase, profile.org_id, params.id)
+  // A job already runs (an old sale with no contract record): a file is only added to it, there is no sale to finish.
+  const { data: liveJobs } = signedSale || isSalesDocBarredViewer ? { data: null } : await supabase.from('production_jobs').select('id, project:projects!inner(opportunity_id)').eq('org_id', profile.org_id).eq('project.opportunity_id', params.id).neq('status', 'cancelled').limit(1)
+  const hasLiveJob = !!liveJobs?.length
+  const waitingContract = signedSale || hasLiveJob || isSalesDocBarredViewer ? null : await newestContractFile(supabase, profile.org_id, params.id)
   const builtInContracts = builtInContractsAvailable(orgProfile, usesOriginalCompanyAssets(orgBrand))
 
   // Fetch the most recent inspection appointment linked to this opportunity
@@ -1478,7 +1481,7 @@ export default async function OpportunityView({
           </div>
 
         {/* Not sold yet, or an upload that still has no job: the sale. Sold by an approved quote or an upload: more pages, corrections. */}
-        {!signedSale || unfinishedUpload ? (
+        {(!signedSale && !hasLiveJob) || unfinishedUpload ? (
           <ContractUpload
             opportunityId={params.id}
             unfinished={unfinishedUpload}
@@ -1486,8 +1489,8 @@ export default async function OpportunityView({
             today={ymdInZone(new Date(), orgTimeZone(orgSettings?.timezone))}
             defaultPrice={acceptedProposal ? Number(acceptedProposal.financed_contract_total) || Number(acceptedProposal.total) || null : null}
           />
-        ) : (signedSale.quote_approval_id || isUploadedContract(signedSale)) ? (
-          <ContractFiles opportunityId={params.id} recordedPrice={Number(signedSale.project_cost) || null} canCorrect={isUploadedContract(signedSale) && canCancelJob} />
+        ) : hasLiveJob || signedSale?.quote_approval_id || isUploadedContract(signedSale) ? (
+          <ContractFiles opportunityId={params.id} recordedPrice={Number(signedSale?.project_cost) || null} canCorrect={isUploadedContract(signedSale) && canCancelJob} />
         ) : null}
         </>
         )}

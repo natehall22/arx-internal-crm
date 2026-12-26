@@ -13,8 +13,6 @@
  * Who may type the price: anyone who may sell when it is the quote's own total; any other price needs a person with money access. Until
  * then the file waits on the deal and nothing is sold.
  */
-import { createHash } from 'node:crypto'
-
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { NextRequest } from 'next/server'
 
@@ -23,13 +21,15 @@ import { confirmSaleCredit } from '@/lib/confirm-sale-credit'
 import { listContractFile, newestContractFile, type ContractFile } from '@/lib/contracts/contract-file'
 import { isUnfinishedUpload, isUploadedContract, uploadedContractTax } from '@/lib/contracts/terms'
 import { soldDealPin, type PinnedPlace } from '@/lib/deal-own-pin'
+import { derivedUuid } from '@/lib/derived-uuid'
 import { canRecordMoney } from '@/lib/financials-access'
 import { recordJobChanges } from '@/lib/job-changes'
 import { DEALER_FEE_COST_LINE_DESCRIPTION } from '@/lib/job-cost-ledger'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
+import { syncJobSaleForProjectOrJob } from '@/lib/job-commission-base'
 import { roundMoney } from '@/lib/money'
 import { periodIsEditable } from '@/lib/payroll-periods'
-import { addDaysYmd, cutoffYmd, isYmd, localInstant } from '@/lib/payroll-week-schedule'
+import { addDaysYmd, isYmd, localInstant, weekDays } from '@/lib/payroll-week-schedule'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { agreementAmountRefusal, quotePriceRefusal } from '@/lib/quotes/agreement-price'
 import { MAX_SALES_TAX_PERCENT, readSalesTaxSettings } from '@/lib/sales-tax'
@@ -42,7 +42,7 @@ import { ymdInZone } from '@/lib/timezone'
 const TOKEN_DAYS = 3650
 const DEAL_COLS =
   'id, customer_id, lead_id, owner_user_id, address_text, project_type, roof_squares, siding_squares, vents_count, layers, total_windows, windows_by_type, lat, lng, job_source, insurance_stage'
-const CONTRACT_COLS = 'id, status, signing_steps, signing_finalized_at, signing_token, signing_token_enc, project_cost, proposal_id, payment_method, pdf_storage_path'
+const CONTRACT_COLS = 'id, status, signing_steps, signing_finalized_at, signing_token, signing_token_enc, project_cost, proposal_id, payment_method, finance_company, pdf_url, pdf_storage_path, signing_finalize_lease_at'
 
 type Deal = PinnedPlace & {
   id: string
@@ -100,6 +100,11 @@ const OFFICE_PRICE = {
   code: 'office_price',
   error: 'The contract is saved on this deal. The price is not the quote’s total, so an admin, owner or office person needs to enter it to finish the sale.',
 } as const
+const OFFICE_TAX = {
+  status: 409,
+  code: 'office_price',
+  error: 'The contract is saved on this deal. Its quotes do not agree on sales tax, so an admin, owner or office person needs to finish the sale.',
+} as const
 const OFFICE_CREDIT = {
   status: 409,
   code: 'office_credit',
@@ -107,6 +112,7 @@ const OFFICE_CREDIT = {
 } as const
 
 const isAccepted = (q: Quote) => q.status === 'accepted' || !!q.accepted_at
+const isDraft = (q: Quote) => q.status === 'draft' && !isAccepted(q)
 const amount = (v: unknown) => roundMoney(Number(v) || 0)
 const same = (a: number, b: unknown) => amount(b) > 0 && Math.abs(a - amount(b)) <= 0.01
 /** What a quote sells for: its financed total when it has one, else its total (what the agreement screen prefills). */
@@ -122,8 +128,7 @@ export function cleanContractPrice(raw: unknown): number | null {
 /** Same upload twice at once = the same id, so the primary key lets only one in. A voided one (cancelled job) frees the next. */
 function contractIdFor(opportunityId: string, taken: ReadonlySet<string>): string {
   for (let n = 0; ; n++) {
-    const h = createHash('sha256').update(`uploaded-contract:${opportunityId}:${n}`).digest('hex')
-    const id = `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
+    const id = derivedUuid(`uploaded-contract:${opportunityId}:${n}`)
     if (!taken.has(id)) return id
   }
 }
@@ -138,7 +143,7 @@ async function dealSaleContracts(admin: SupabaseClient, orgId: string, opportuni
   return (data ?? []) as unknown as ContractRow[]
 }
 
-/** The deal's quotes that can stand behind a contract: the accepted ones newest first, then the rest newest first. */
+/** The deal's live quotes: the accepted ones newest first, then the rest newest first. A draft counts only when no quote was ever sent. */
 async function dealQuotes(admin: SupabaseClient, orgId: string, opportunityId: string): Promise<{ accepted: Quote[]; all: Quote[] }> {
   const { data, error } = await orgDb(admin, orgId)
     .from('proposals')
@@ -146,7 +151,8 @@ async function dealQuotes(admin: SupabaseClient, orgId: string, opportunityId: s
     .eq('opportunity_id', opportunityId)
     .order('created_at', { ascending: false })
   if (error) throw new Error(`deal quotes: ${error.message}`)
-  const quotes = ((data ?? []) as unknown as Quote[]).filter((q) => q.status !== 'declined')
+  const open = ((data ?? []) as unknown as Quote[]).filter((q) => q.status !== 'declined')
+  const quotes = open.some((q) => !isDraft(q)) ? open.filter((q) => !isDraft(q)) : open
   const accepted = quotes.filter(isAccepted).sort((a, b) => String(b.accepted_at ?? '').localeCompare(String(a.accepted_at ?? '')))
   return { accepted, all: [...accepted, ...quotes.filter((q) => !isAccepted(q))] }
 }
@@ -155,8 +161,9 @@ const isQuotePrice = (q: Quote | null | undefined, price: number) => !!q && (sam
 
 /**
  * The quote behind a price and the sales tax inside it (it comes off the commission base). A price that IS a quote's total carries that
- * quote's tax, exactly like an agreement signed here (`tax` null = read from the quote). Any other price: no tax when the deal's quote has
- * none, or there is no quote and the company or customer pays none; otherwise nobody can know, so it is asked.
+ * quote's tax, exactly like an agreement signed here (`tax` null = read from the quote), unless another live quote at the same price says
+ * otherwise and neither was accepted. Any other price: no tax when none of the live quotes has any, or there is no quote and the company or
+ * customer pays none; otherwise nobody can know, so it is asked.
  */
 async function quoteAndTax(
   admin: SupabaseClient,
@@ -166,11 +173,14 @@ async function quoteAndTax(
   accepted: Quote | null,
   price: number,
   answer: unknown
-): Promise<{ ok: true; quote: Quote | null; tax: number | null } | { ok: false; status: number; code: string; error: string; suggestedTax?: number }> {
-  const exact = quotes.find((q) => isQuotePrice(q, price))
-  if (exact) return { ok: true, quote: exact, tax: null }
-  const near = accepted ?? quotes[0] ?? null
-  if (near && amount(near.tax_amount) === 0) return { ok: true, quote: accepted, tax: 0 }
+): Promise<{ ok: true; quote: Quote | null; tax: number | null; asked?: true } | { ok: false; status: number; code: string; error: string; suggestedTax?: number }> {
+  const at = quotes.filter((q) => isQuotePrice(q, price))
+  const settled = at.some(isAccepted) ? at.filter(isAccepted) : at
+  if (settled.length && settled.every((q) => amount(q.tax_amount) === amount(settled[0].tax_amount))) return { ok: true, quote: settled[0], tax: null }
+  const quote = settled[0] ?? accepted
+  const taxed = [accepted, ...settled, ...quotes].find((q) => q && amount(q.tax_amount) > 0)
+  if (quotes.length && !taxed) return { ok: true, quote, tax: 0 }
+  const near = taxed ?? null
   if (!near) {
     const db = orgDb(admin, orgId)
     const [{ data: org, error }, { data: customer, error: customerError }] = await Promise.all([
@@ -188,7 +198,7 @@ async function quoteAndTax(
   if (!Number.isFinite(typed)) return { ok: false, ...TAX_NEEDED, suggestedTax }
   const tax = roundMoney(typed)
   if (tax < 0 || tax > ((price - tax) * MAX_SALES_TAX_PERCENT) / 100) return { ok: false, status: 400, code: 'tax_needed', error: 'That sales tax is too high for this price. Type only the tax in dollars.', suggestedTax }
-  return { ok: true, quote: accepted, tax }
+  return { ok: true, quote, tax, asked: true }
 }
 
 /** Financed only at the quote's own financed total: any other price has no known lender fee (it would become a job cost). */
@@ -198,21 +208,30 @@ const financingOf = (quote: Quote | null, price: number, jobSource: string | nul
 }
 
 /**
- * The day an uploaded sale counts: the day it was signed, never in the future and never inside a pay week that is already approved (that
- * week's pay is frozen), so then the first day after it. `at` is the moment stored as signed: dashboards and per-unit pay read it.
+ * The day an uploaded sale counts: the day it was signed, never in the future. Only when the pay week holding that day is itself approved
+ * (its pay is frozen) does it move, to the first day of the next week that is not. An open week behind approved ones keeps its sales.
+ * `at` is the moment stored as signed: dashboards and per-unit pay read it.
  */
 export async function saleDayFor(admin: SupabaseClient, orgId: string, signedOn: unknown, now: Date = new Date()): Promise<{ ok: true; signedOn: string; day: string; at: Date } | { ok: false; status: number; code: string; error: string }> {
   const schedule = await loadPayWeekSchedule(admin, orgId)
   const today = ymdInZone(now, schedule.timeZone)
   const picked = signedOn === undefined || signedOn === null || signedOn === '' ? today : signedOn
-  if (!isYmd(picked) || addDaysYmd(picked, 0) !== picked) return { ok: false, status: 400, code: 'date_needed', error: 'Pick the date the contract was signed.' }
-  if (picked > today) return { ok: false, status: 400, code: 'date_needed', error: 'The date signed cannot be in the future.' }
+  const no = (error: string) => ({ ok: false, status: 400, code: 'date_needed', error }) as const
+  if (!isYmd(picked) || addDaysYmd(picked, 0) !== picked) return no('Pick the date the contract was signed.')
+  if (picked > today) return no('The date signed cannot be in the future.')
+  if (picked < addDaysYmd(today, -366)) return no('That date is more than a year ago. Check the year the contract was signed.')
   if (picked === today) return { ok: true, signedOn: picked, day: today, at: now }
-  const { data, error } = await orgDb(admin, orgId).from('payroll_periods').select('status, cutoff_at, lock_claimed_at').neq('status', 'cancelled').order('cutoff_at', { ascending: false }).limit(60)
+  const { data, error } = await orgDb(admin, orgId).from('payroll_periods').select('status, cutoff_at, lock_claimed_at').neq('status', 'cancelled').order('cutoff_at', { ascending: true }).gte('cutoff_at', localInstant(addDaysYmd(picked, -14), '00:00', schedule.timeZone).toISOString()).limit(200)
   if (error) throw new Error(`pay weeks: ${error.message}`)
-  const closed = ((data ?? []) as Array<{ status: string; cutoff_at: string; lock_claimed_at: string | null }>).find((p) => !periodIsEditable(p))
+  const rows = (data ?? []) as Array<{ status: string; cutoff_at: string; lock_claimed_at: string | null }>
   const noon = (ymd: string) => localInstant(ymd, '12:00', schedule.timeZone)
-  const day = closed && noon(picked).getTime() <= new Date(closed.cutoff_at).getTime() ? addDaysYmd(cutoffYmd(closed.cutoff_at, schedule), 1) : picked
+  let day = picked
+  rows.forEach((p, i) => {
+    const week = weekDays(p.cutoff_at, schedule, rows[i - 1]?.cutoff_at)
+    // Weeks in order: a day moved out of one approved week is judged again by the next. The cutoff instant decides its own last day.
+    const holds = day >= week.start && noon(day).getTime() <= new Date(p.cutoff_at).getTime()
+    if (holds && !periodIsEditable(p)) day = addDaysYmd(week.end, 1)
+  })
   return day >= today ? { ok: true, signedOn: picked, day: today, at: now } : { ok: true, signedOn: picked, day, at: noon(day) }
 }
 
@@ -246,7 +265,7 @@ async function finish(admin: SupabaseClient, orgId: string, deal: Deal, contract
   if (!res.ok) return NOT_FINISHED
   // Signed here in the same moment: that signature stands and voided this upload.
   const { data: now } = await db.from('order_form_contracts').select('status').eq('id', contract.id).maybeSingle()
-  if ((now as { status?: string } | null)?.status === 'voided') return ALREADY_SIGNED
+  if ((now as { status?: string } | null)?.status === 'voided') return stepAside(admin, orgId, deal.id, contract)
 
   const project = await projectOf()
   if (!project) return NOT_FINISHED
@@ -283,6 +302,19 @@ async function finish(admin: SupabaseClient, orgId: string, deal: Deal, contract
   await db.from('opportunities').update({ status: 'won' }).eq('id', deal.id).neq('status', 'won')
   if (deal.lead_id) await db.from('leads').update({ status: 'won' }).eq('id', deal.lead_id).neq('status', 'won')
   return { ok: true, projectId: project.id, jobId: job.id, jobNumber: job.job_number }
+}
+
+/** This upload lost to a signature or an approval: whatever it had put on the shared job follows the contract that stands. */
+async function stepAside(admin: SupabaseClient, orgId: string, opportunityId: string, mine: ContractRow): Promise<UploadedContractResult> {
+  const db = orgDb(admin, orgId)
+  const winner = (await dealSaleContracts(admin, orgId, opportunityId)).find((c) => c.status === 'completed')
+  const { data: project } = await db.from('projects').select('id').eq('opportunity_id', opportunityId).limit(1).maybeSingle()
+  const projectId = (project as { id: string } | null)?.id
+  if (winner && projectId) {
+    if (mine.proposal_id && mine.proposal_id !== winner.proposal_id) await db.from('production_jobs').update({ accepted_proposal_id: winner.proposal_id }).eq('project_id', projectId).eq('accepted_proposal_id', mine.proposal_id)
+    await syncJobSaleForProjectOrJob(admin, { orgId, projectId })
+  }
+  return ALREADY_SIGNED
 }
 
 /** Every signed contract file on the deal follows the sale once it exists. */
@@ -368,11 +400,14 @@ export async function recordUploadedContract(
   const typed = blank ? null : cleanContractPrice(input.price)
   if (!blank && typed === null) return hold(PRICE_NEEDED)
   const price = typed ?? (accepted[0] ? quotePrice(accepted[0]) || null : null)
-  // Any price but the quote's own total is the office's to enter: a wrong one becomes a sale and commission.
-  if (!(price && isQuotePrice(latest, price)) && !(await canRecordMoney(admin, actor))) return hold(OFFICE_PRICE, true)
+  // Any price but the total of a quote the customer was given is the office's to enter: a wrong one becomes a sale and commission.
+  const office = await canRecordMoney(admin, actor)
+  if (!office && !(price && latest && !isDraft(latest) && isQuotePrice(latest, price))) return hold(OFFICE_PRICE, true)
   if (!price) return hold(PRICE_NEEDED)
 
   const priced = await quoteAndTax(admin, orgId, deal.customer_id, quotes, accepted[0] ?? null, price, input.salesTax)
+  // Who is paid on the sale does not decide how much of it is tax.
+  if (!office && (!priced.ok || priced.asked)) return hold(OFFICE_TAX, true)
   if (!priced.ok) return hold(priced)
   const { quote, tax } = priced
   if (quote) {
@@ -404,7 +439,7 @@ export async function recordUploadedContract(
       token_expires_at: new Date(Date.now() + TOKEN_DAYS * 86_400_000).toISOString(),
       id: contractIdFor(deal.id, new Set(existing.map((c) => c.id))),
       agreement_type: 'installation',
-      status: 'completed',
+      status: 'draft', // not a sale and not signable until it wins, below
       opportunity_id: deal.id,
       proposal_id: quote?.id ?? null,
       customer_name: customer?.name?.trim() || lead?.homeowner_name?.trim() || 'Customer',
@@ -418,7 +453,6 @@ export async function recordUploadedContract(
       scope_other: deal.project_type === 'windows' ? 'Windows' : null,
       ...financingOf(quote, price, deal.job_source),
       deposit_amount: 0,
-      customer_signed_at: when.at.toISOString(),
       pdf_url: path,
       pdf_storage_path: path,
       created_by: actor.id,
@@ -435,13 +469,21 @@ export async function recordUploadedContract(
     console.error('[uploaded-contract] not recorded', deal.id, insertError?.message)
     return { ok: false, status: 500, error: 'The contract could not be saved. Please try again.', kept: true }
   }
-  const contract = made as unknown as ContractRow
-
-  // The customer signed the copy we sent while this one was being saved: theirs stands (the pipeline would void it).
-  if ((await dealSaleContracts(admin, orgId, deal.id)).some((c) => c.id !== contract.id && c.status === 'completed')) {
-    await db.from('order_form_contracts').update({ status: 'voided' }).eq('id', contract.id)
+  // One winner between this file and a customer signing online, decided by the database row by row. First every agreement still waiting
+  // for a signature is closed: the signing route saves a signature only over `pending_customer`, so each is either closed here or already
+  // signed, and then the look below sees it. Last, this one counts only if it is still untouched: a signature voids it first.
+  const draft = made as unknown as ContractRow
+  const lose = async () => {
+    await db.from('order_form_contracts').update({ status: 'voided' }).eq('id', draft.id).eq('status', 'draft')
     return ALREADY_SIGNED
   }
+  const { error: closeError } = await db.from('order_form_contracts').update({ status: 'voided' }).eq('opportunity_id', deal.id).in('agreement_type', [...SALE_AGREEMENT_TYPES]).neq('id', draft.id).in('status', ['draft', 'pending_customer'])
+  if (closeError) throw new Error(`waiting agreements: ${closeError.message}`)
+  if ((await dealSaleContracts(admin, orgId, deal.id)).some((c) => c.status === 'completed')) return lose()
+  const { data: won, error: winError } = await db.from('order_form_contracts').update({ status: 'completed', customer_signed_at: when.at.toISOString() }).eq('id', draft.id).eq('status', 'draft').select(CONTRACT_COLS)
+  if (winError) throw new Error(`uploaded contract: ${winError.message}`)
+  const contract = (won as unknown as ContractRow[])[0]
+  if (!contract) return ALREADY_SIGNED
   const done = await finish(admin, orgId, deal, contract)
   if (done.ok && done.projectId) await tieFilesToSale(admin, orgId, deal.id, done.projectId)
   if (done.ok || done.code === 'not_finished') await note(admin, orgId, deal.id, actor.id, `Signed contract uploaded (signed ${when.signedOn}).${done.ok ? ' Job created.' : ' The job was not created yet.'}`)
@@ -514,7 +556,7 @@ export async function correctUploadedContract(
       const taxWas = uploadedContractTax(contract)
       delete steps.uploaded_tax
       if (priced.tax !== null) steps.uploaded_tax = priced.tax.toFixed(2)
-      Object.assign(patch, { project_cost: typed, proposal_id: priced.quote?.id ?? null, ...financingOf(priced.quote, typed, deal.job_source), signing_steps: steps, signing_finalized_at: null, signing_finalize_lease_at: null })
+      Object.assign(patch, { project_cost: typed, proposal_id: priced.quote?.id ?? null, ...financingOf(priced.quote, typed, deal.job_source), signing_steps: steps, signing_finalized_at: null, signing_finalize_lease_at: new Date().toISOString() }) // leased: nobody else finishes it before the money is checked again
       changes.push({ field: 'sale_amount', label: 'Contract price', old: was, new: typed })
       if (taxWas !== priced.tax) changes.push({ field: 'sale_amount', label: 'Sales tax in the contract price', old: taxWas ?? 'from the quote', new: priced.tax ?? 'from the quote' })
     }
@@ -535,6 +577,18 @@ export async function correctUploadedContract(
   // Only over the row just read: two people correcting at once, or a cancel in between, never mix.
   const { data: saved, error: saveError } = await db.from('order_form_contracts').update(patch).eq('id', contract.id).eq('status', 'completed').eq('project_cost', was).not('signing_finalized_at', 'is', null).select(CONTRACT_COLS)
   const row = (saved as unknown as ContractRow[] | null)?.[0]
+  // Looked at again now that the new price is on the contract and before it reaches the job: money recorded before that write is seen
+  // here and the old price goes back; money recorded after it was recorded on the corrected price.
+  if (row && 'project_cost' in patch) {
+    const moved = await moneyMoved(admin, orgId, job.id).catch(() => 'The payments on this job could not be checked, so nothing was changed. Please try again.')
+    if (moved) {
+      const old = Object.fromEntries(Object.keys(patch).map((k) => [k, (contract as unknown as Record<string, unknown>)[k] ?? null]))
+      const { data: back, error: backError } = await db.from('order_form_contracts').update(old).eq('id', contract.id).eq('status', 'completed').eq('project_cost', typed).select('id')
+      if (backError || !back?.length) console.error('[uploaded-contract] price correction not put back', contract.id, backError?.message)
+      await recordJobChanges(admin, orgId, job.id, actor.id, 'billing', [], 'The contract correction just above did not go through; nothing was changed.')
+      return { ok: false, status: 409, code: 'price_fixed', error: moved }
+    }
+  }
   if (saveError || !row) {
     await recordJobChanges(admin, orgId, job.id, actor.id, 'billing', [], 'The contract correction just above did not go through; nothing was changed.')
     return { ok: false, status: 409, code: 'changed', error: 'This contract changed while you were correcting it. Refresh the page and try again.' }
@@ -548,5 +602,6 @@ export async function correctUploadedContract(
   if (contract.payment_method === 'finance' && patch.payment_method !== 'finance') {
     await db.from('job_cost_lines').update({ deleted_at: new Date().toISOString() }).eq('job_id', job.id).eq('description', DEALER_FEE_COST_LINE_DESCRIPTION).is('deleted_at', null)
   }
+  await db.from('order_form_contracts').update({ signing_finalize_lease_at: null }).eq('id', row.id)
   return finish(admin, orgId, deal, row)
 }

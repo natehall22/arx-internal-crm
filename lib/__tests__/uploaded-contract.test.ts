@@ -24,6 +24,7 @@ jest.mock('@/lib/quote-pricing-db', () => ({ quotePriceBlock: async () => null, 
 
 import { NextRequest } from 'next/server'
 
+import { POST as signRoute } from '@/app/api/contracts/sign/route'
 import { POST as sendToOps } from '@/app/api/ops/jobs/route'
 import { PATCH as correct, POST as upload } from '@/app/api/opportunities/[id]/contract/route'
 import { POST as slot } from '@/app/api/opportunities/[id]/contract/upload/route'
@@ -283,6 +284,46 @@ describe('who, how much and when', () => {
     expect((await send('9000', null, { sales_tax: 9000 })).body.error).toContain('too high')
   })
 
+  it('live quotes that disagree on tax are asked about; an accepted or sent one settles its own price; drafts do not count beside them', async () => {
+    const sent = { ...QUOTE, status: 'sent', accepted_at: null, created_at: '2026-12-01' }
+    const gutters = { ...sent, id: 'g', total: 1200, tax_amount: 0, created_at: '2026-12-20' }
+    const asks = { status: 400, body: { code: 'tax_needed', suggestedTax: 686.92 } }
+    for (const other of [gutters, { ...gutters, status: 'draft' }, { ...gutters, status: 'accepted', accepted_at: '2026-12-21' }]) {
+      seed({ proposals: [sent, other] })
+      expect(await send('10500')).toMatchObject(asks)
+    }
+    // Same price, different tax.
+    const twin = { ...sent, id: 't', tax_amount: 0, created_at: '2026-12-20' }
+    let t = seed({ proposals: [sent, twin] })
+    expect(await send('10700')).toMatchObject({ status: 400, body: { code: 'tax_needed', suggestedTax: 700 } })
+    expect((await send('10700', null, { sales_tax: 700 })).status).toBe(200)
+    expect(t.production_jobs[0].commission_comp_base).toBe(10000)
+    for (const settled of [[sent, { ...twin, status: 'draft' }], [{ ...sent, status: 'accepted', accepted_at: '2026-12-02' }, twin]]) {
+      t = seed({ proposals: settled })
+      expect((await send('10700')).status).toBe(200)
+      expect(t.production_jobs[0].commission_comp_base).toBe(10000)
+    }
+    // A closer does not decide it: the office does.
+    t = seed({ proposals: [sent, twin] })
+    rep('closer')
+    expect(await send('10700', 'a.pdf', { sales_tax: 0 })).toMatchObject({ status: 409, body: { code: 'office_price', kept: true } })
+    expect(t.order_form_contracts).toHaveLength(0)
+  })
+
+  it('a company whose quotes carry no tax (prices include it) is never asked and nothing is taken off', async () => {
+    const plain = { ...QUOTE, tax_amount: 0 }
+    const t = seed({ proposals: [plain, { ...plain, id: 'q2', status: 'sent', accepted_at: null, total: 500 }] })
+    expect((await send('10400')).status).toBe(200)
+    expect(t.production_jobs[0]).toMatchObject({ sale_amount: 10400, commission_comp_base: 10400 })
+  })
+
+  it('a quote the customer never got is no price for a closer', async () => {
+    const t = seed({ proposals: [{ ...QUOTE, status: 'draft', accepted_at: null, total: 50000, tax_amount: 0 }] })
+    rep('closer')
+    expect(await send('50000')).toMatchObject({ status: 409, body: { code: 'office_price' } })
+    expect(t.order_form_contracts).toHaveLength(0)
+  })
+
   it('a closer finishes only at the quote’s own total; any other price waits for the office, file kept', async () => {
     const t = seed({ proposals: [QUOTE] })
     rep('closer')
@@ -342,13 +383,35 @@ describe('the day it counts', () => {
     expect(await day('2026-12-20')).toMatchObject({ ok: true, day: '2026-12-20', at: new Date('2026-12-20T17:00:59.999Z') })
     for (const bad of ['2026-12-27', '2026-02-31', 'x', 5]) expect(await day(bad)).toMatchObject({ ok: false, status: 400 })
   })
-  it('a day in an approved pay week counts from the first day after it; an open or cancelled week changes nothing', async () => {
-    const cutoff = '2026-12-24T04:59:59Z' // Wed Dec 23, 11:59 PM
-    for (const s of ['locked', 'paid']) expect(await day('2026-12-20', [week(cutoff, s)])).toMatchObject({ signedOn: '2026-12-20', day: '2026-12-24' })
-    expect(await day('2026-12-20', [week(cutoff, 'open', new Date().toISOString())])).toMatchObject({ day: '2026-12-24' })
-    for (const s of ['open', 'cancelled']) expect(await day('2026-12-20', [week(cutoff, s)])).toMatchObject({ day: '2026-12-20' })
-    expect(await day('2026-12-24', [week(cutoff, 'paid')])).toMatchObject({ day: '2026-12-24' })
-    expect(await day('2026-12-25', [week('2026-12-27T04:59:59Z', 'locked')])).toMatchObject({ day: '2026-12-26', at: NOW })
+  it('moves only when its own pay week is approved, to the first day of the next open one', async () => {
+    // ARX's own weeks, Monday to Sunday, as stored: open ones sit behind approved ones.
+    const real = (over: Record<string, string> = {}) => ['11-09', '11-16', '11-23', '11-30', '12-07', '12-14', '12-21'].map((d) => week(`2026-${d}T04:59:59.999Z`, over[d] ?? (d === '11-30' || d === '12-14' ? 'locked' : 'open')))
+    expect(await day('2026-11-20', real())).toMatchObject({ signedOn: '2026-11-20', day: '2026-11-20' })
+    expect(await day('2026-11-22', real())).toMatchObject({ day: '2026-11-22' })
+    for (const d of ['2026-11-23', '2026-11-25', '2026-11-29']) expect(await day(d, real())).toMatchObject({ signedOn: d, day: '2026-11-30' })
+    expect(await day('2026-11-30', real())).toMatchObject({ day: '2026-11-30' })
+    expect(await day('2026-12-10', real())).toMatchObject({ day: '2026-12-14' })
+    // Two approved in a row; paid and being-approved count, cancelled does not.
+    expect(await day('2026-11-20', real({ '11-23': 'paid' }))).toMatchObject({ day: '2026-11-30' })
+    expect(await day('2026-11-25', real({ '11-30': 'cancelled' }))).toMatchObject({ day: '2026-11-25' })
+    expect(await day('2026-11-20', [week('2026-11-23T04:59:59.999Z', 'open', new Date().toISOString())])).toMatchObject({ day: '2026-11-23' })
+    // No stored week holds it: nothing is approved. Approved right up to today: today.
+    expect(await day('2026-10-20', real({ '11-09': 'locked' }))).toMatchObject({ day: '2026-10-20' })
+    expect(await day('2026-12-24', [week('2026-12-28T04:59:59.999Z', 'locked')])).toMatchObject({ day: '2026-12-26', at: NOW })
+  })
+  it('weeks that hold a clock change', async () => {
+    const spring = [week('2026-03-09T03:59:59.999Z', 'locked'), week('2026-03-16T03:59:59.999Z', 'open')]
+    expect(await day('2026-03-08', spring)).toMatchObject({ day: '2026-03-09', at: new Date('2026-03-09T16:00:59.999Z') })
+    expect(await day('2026-03-09', spring)).toMatchObject({ day: '2026-03-09' })
+    const autumn = [week('2026-11-02T04:59:59.999Z', 'locked'), week('2026-11-09T04:59:59.999Z', 'open')]
+    expect(await day('2026-11-01', autumn)).toMatchObject({ day: '2026-11-02', at: new Date('2026-11-02T17:00:59.999Z') })
+    expect(await day('2026-10-26', autumn)).toMatchObject({ day: '2026-11-02' })
+    expect(await day('2026-10-25', autumn)).toMatchObject({ day: '2026-10-25' })
+    expect(await day('2026-11-02', autumn)).toMatchObject({ day: '2026-11-02' })
+  })
+  it('more than a year ago is a typing mistake', async () => {
+    for (const d of ['1900-01-01', '2025-12-20']) expect(await day(d)).toMatchObject({ ok: false, error: expect.stringContaining('Check the year') })
+    expect(await day('2026-01-02')).toMatchObject({ ok: true })
   })
   it.each([['2026-03-08', '2026-03-08T16:00:59.999Z'], ['2026-03-07', '2026-03-07T17:00:59.999Z'], ['2026-11-01', '2026-11-01T17:00:59.999Z'], ['2026-10-31', '2026-10-31T16:00:59.999Z']])('noon in the company zone on %s, across both clock changes', async (ymd, at) => {
     expect(await day(ymd)).toMatchObject({ day: ymd, at: new Date(at) })
@@ -357,6 +420,73 @@ describe('the day it counts', () => {
     const t = seed({ payroll_periods: [week('2020-01-01T00:00:00Z', 'paid')] })
     expect((await send('9000', 'a.pdf', { sales_tax: 0, signed_on: '2026-01-15' })).status).toBe(200)
     expect([t.production_jobs[0].sale_date, String(t.order_form_contracts[0].customer_signed_at).slice(0, 10)]).toEqual(['2026-01-15', '2026-01-15'])
+  })
+})
+
+describe('a customer signs or approves online while the paper copy is being uploaded', () => {
+  const TOKEN = '6b0f3a52-1111-4222-8333-444455556666'
+  const agreement = (over = {}) => ({ id: 'esign', org_id: 'o', opportunity_id: 'd', agreement_type: 'installation', status: 'pending_customer', signing_token: TOKEN, token_expires_at: '2099-01-01T00:00:00Z', proposal_id: 'q', project_cost: 10700, customer_name: 'Pat Doe', project_address: '9 Oak St', scope_roof_replacement: true, created_by: 'closer', signing_steps: {}, quote_approval_id: 'approval', ...over })
+  const sign = () => signRoute(new NextRequest('http://x.test/api', { method: 'POST', body: JSON.stringify({ token: TOKEN, printName: 'Pat Doe', signature: 'typed:Pat Doe' }) }))
+  /** Every database call first waits for `turn`, so another request can run in between any two of them. */
+  function between(turn: () => Promise<void>) {
+    const client = mockDb.client as unknown as { from: (t: string) => object }
+    const from = client.from.bind(client)
+    const wrap = (q: object): object => new Proxy(q, {
+      get(t, p) {
+        const v = (t as Record<string | symbol, unknown>)[p]
+        if (typeof v !== 'function') return v
+        if (p === 'then') return (ok: never, no: never) => turn().then(() => new Promise((a, b) => { v.call(t, a, b) })).then(ok, no)
+        if (p === 'single' || p === 'maybeSingle') return async () => { await turn(); return v.call(t) }
+        return (...a: unknown[]) => { const r = v.apply(t, a); return r === t ? wrap(t) : r }
+      },
+    })
+    client.from = (table) => wrap(from(table))
+  }
+  /** One sale: one finished contract, one project, one job, at that contract's price with its own tax off the base. */
+  function oneSale(where: unknown, t: ReturnType<typeof seed>) {
+    const won = t.order_form_contracts.filter((c) => c.status === 'completed')
+    expect([where, won.length, t.projects.length, t.production_jobs.length]).toEqual([where, 1, 1, 1])
+    const paper = !!(won[0].signing_steps as Record<string, unknown>).uploaded
+    expect([where, t.production_jobs[0].sale_amount, t.production_jobs[0].commission_comp_base]).toEqual([where, ...(paper ? [9500, 8900] : [10700, 10000])])
+    return paper ? 'upload' : 'signature'
+  }
+  const start = (fresh: boolean) => seed({ proposals: [{ ...QUOTE, status: 'sent', accepted_at: null }], order_form_contracts: fresh ? [] : [agreement()] })
+  const uploadIt = () => send('9500', 'paper.pdf', { sales_tax: 600 })
+
+  it.each([['an agreement already sent', false], ['a quote approved that moment', true]])('%s: at every point of the upload', async (_n, fresh) => {
+    const winners = new Set<string>()
+    let ran = true
+    for (let k = 1; ran; k++) {
+      const t = start(fresh)
+      let n = 0
+      ran = false
+      between(async () => { if (++n === k) { ran = true; if (fresh) t.order_form_contracts.push(agreement()); await sign() } })
+      await uploadIt()
+      if (ran) winners.add(oneSale(k, t))
+    }
+    expect(winners.has('signature')).toBe(true)
+    if (!fresh) expect(winners.has('upload')).toBe(true)
+  })
+  it('at every point of the signature', async () => {
+    let ran = true
+    for (let k = 1; ran; k++) {
+      const t = start(false)
+      let n = 0
+      ran = false
+      between(async () => { if (++n === k) { ran = true; await uploadIt() } })
+      await sign()
+      if (ran) oneSale(k, t)
+    }
+  })
+  it('both running together, in many different orders', async () => {
+    for (const fresh of [false, true]) for (let s = 1; s <= 150; s++) {
+      const t = start(fresh)
+      let x = s * 7919
+      between(async () => { x = (x * 1103515245 + 12345) % 2147483648; for (let i = x % 9; i > 0; i--) await null })
+      const approve = async () => { if (fresh) { for (let i = 0; i < s * 4; i++) await null; t.order_form_contracts.push(agreement()) } await sign() }
+      await Promise.all([uploadIt(), approve()])
+      oneSale(`${fresh} ${s}`, t)
+    }
   })
 })
 
@@ -384,6 +514,31 @@ describe('after the sale', () => {
     expect(t.files.map((f) => f.file_name)).toEqual(['first.pdf', 'second.pdf'])
     expect(t.production_job_changes).toEqual([expect.objectContaining({ source: 'billing', changed_by: 'rep', note: 'Uploaded contract corrected: typo', changes: expect.arrayContaining([expect.objectContaining({ field: 'sale_amount', old: 107000, new: 10700 }), expect.objectContaining({ field: 'contract_file', old: 'first.pdf', new: 'second.pdf' })]) })])
     expect(ownerNotice).toHaveBeenCalledTimes(1)
+  })
+
+  it('a payment recorded at any point while the price is being corrected: the old price stays, or the payment came after the new one', async () => {
+    const seen = new Set<string>()
+    let ran = true
+    for (let k = 1; ran; k++) {
+      const t = seed()
+      expect((await send('9000')).status).toBe(200)
+      const client = mockDb.client as unknown as { from: (table: string) => unknown }
+      const from = client.from.bind(client)
+      let n = 0
+      let priceThen: unknown
+      ran = false
+      client.from = (table) => {
+        if (++n === k) { ran = true; priceThen = t.order_form_contracts[0].project_cost; t.job_payments.push({ id: 'pay', job_id: t.production_jobs[0].id, org_id: 'o', amount_cents: 1 }) }
+        return from(table)
+      }
+      const r = await fix({ price: '8000' })
+      if (!ran) break
+      const now = [t.order_form_contracts[0].project_cost, t.production_jobs[0].sale_amount, t.production_jobs[0].commission_comp_base]
+      if (priceThen === 9000) expect([k, r.status, now, !!t.order_form_contracts[0].signing_finalized_at]).toEqual([k, 409, [9000, 9000, 9000], true])
+      else expect([k, now[0] === now[1] && now[1] === now[2]]).toEqual([k, true])
+      seen.add(String(r.status))
+    }
+    expect(Array.from(seen).sort()).toEqual(['200', '409'])
   })
 
   it('closers and the office may not correct it; once money or payroll moved nobody may change the price, the file still can be', async () => {

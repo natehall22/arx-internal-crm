@@ -7,7 +7,8 @@
  * cron and the Today count do nothing. Nothing here reads money.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { createHash } from 'crypto'
+
+import { derivedUuid } from '@/lib/derived-uuid'
 
 import {
   canManageStock,
@@ -645,18 +646,12 @@ export async function retireEquipment(admin: SupabaseClient, actor: StockActor, 
 
 /** The Task id for one piece's one due day: the same inputs always give the same id, so a second insert can never make a second Task. */
 export function serviceTaskId(orgId: string, equipmentId: string, dueOn: string): string {
-  return uuidFrom(`equipment-service:${orgId}:${equipmentId}:${dueOn}`)
+  return derivedUuid(`equipment-service:${orgId}:${equipmentId}:${dueOn}`)
 }
 
 /** A stable id for any other fleet row or Task (registration / insurance / meter service / a problem / a daily check). */
 export function fleetTaskId(orgId: string, equipmentId: string, item: string, key: string): string {
-  return uuidFrom(`equipment-${item}:${orgId}:${equipmentId}:${key}`)
-}
-
-function uuidFrom(text: string): string {
-  const h = createHash('sha256').update(text).digest('hex')
-  // Shaped as a v4-style UUID (version and variant bits set) so it is a valid uuid for the column.
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${((parseInt(h.slice(16, 18), 16) & 0x3f) | 0x80).toString(16)}${h.slice(18, 20)}-${h.slice(20, 32)}`
+  return derivedUuid(`equipment-${item}:${orgId}:${equipmentId}:${key}`)
 }
 
 /** Fleet settings (owners, Settings → Jobs & plans → Fleet): who gets fleet Tasks when a piece has no service person. */
