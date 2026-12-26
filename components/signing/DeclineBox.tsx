@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 
+import { CUSTOMER_SECONDARY } from '@/components/customer/ui'
 /** "I can't sign this" — the signer gives a reason; the office is told. Shown only when the company's decline switch is on. */
 export default function DeclineBox({ kind, token, companyName, onDeclined }: { kind: 'contract' | 'change-order' | 'signature-request'; token: string; companyName: string; onDeclined: () => void }) {
   const [open, setOpen] = useState(false)
@@ -39,7 +40,7 @@ export default function DeclineBox({ kind, token, companyName, onDeclined }: { k
               setBusy(false)
             }
           }}
-          className="min-h-[48px] flex-1 rounded-lg bg-gray-800 px-4 text-base font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+          className={`${CUSTOMER_SECONDARY} flex-1`}
         >
           {busy ? 'Sending…' : 'Send'}
         </button>

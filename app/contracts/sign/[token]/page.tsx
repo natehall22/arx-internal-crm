@@ -9,6 +9,8 @@ import { loadOrgTimeZone } from '@/lib/org-time-zone'
 import { esignDisclosure } from '@/lib/signing/consent'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { contractDocumentTitle, ensureEnvelope } from '@/lib/signing/envelope'
+import { CustomerNotice, CUSTOMER_PRIMARY, given } from '@/components/customer/ui'
+import { loadCompanyFace } from '@/lib/portal/brand'
 import CustomerSigningForm from './CustomerSigningForm'
 
 export default async function ContractSigningPage({
@@ -23,43 +25,27 @@ export default async function ContractSigningPage({
   // Company identity from the contract's org (no contract → the default identity).
   const brand = await getDocumentBrand(supabase, contract?.org_id)
 
+  const company = { name: brand.name, ...(contract ? await loadCompanyFace(supabase, contract.org_id) : { logoHref: null, color: '' }) }
+
   if (!contract) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 text-center">
-          <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <svg className="w-8 h-8 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </div>
-          <h1 className="text-xl font-bold text-gray-900 mb-2">Contract Not Found</h1>
-          <p className="text-gray-600">
-            This contract link is invalid or has been removed. Please contact {brand.name} for assistance.
-          </p>
-        </div>
-      </div>
+      <CustomerNotice title="Contract Not Found" company={company}>
+        <p className="text-base">This contract link is invalid or has been removed. Please contact {brand.name} for assistance.</p>
+      </CustomerNotice>
     )
   }
 
   if (new Date(contract.token_expires_at) < new Date()) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 text-center">
-          <div className="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <svg className="w-8 h-8 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-          </div>
-          <h1 className="text-xl font-bold text-gray-900 mb-2">Link Expired</h1>
-          <p className="text-gray-600">
-            This contract signing link has expired. Please contact {brand.name} to request a new link.
+      <CustomerNotice title="Link Expired" company={company}>
+        <p className="text-base">This contract signing link has expired. Please contact {brand.name} to request a new link.</p>
+        {given(brand.phone) || brand.email ? (
+          <p className="mt-4 break-words text-base">
+            {given(brand.phone) ? <span className="block">Phone: {brand.phone}</span> : null}
+            {brand.email ? <span className="block">Email: {brand.email}</span> : null}
           </p>
-          <p className="text-sm text-gray-700 mt-4">
-            Phone: {brand.phone}<br />
-            Email: {brand.email}
-          </p>
-        </div>
-      </div>
+        ) : null}
+      </CustomerNotice>
     )
   }
 
@@ -67,32 +53,19 @@ export default async function ContractSigningPage({
     const agreementLabel = contract.agreement_type === 'contingency' ? 'agreement' : 'contract'
 
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 text-center">
-          <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <svg className="w-8 h-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-            </svg>
-          </div>
-          <h1 className="text-xl font-bold text-gray-900 mb-2">Agreement Already Signed</h1>
-          <p className="text-gray-600">
-            This {agreementLabel} has already been signed. A copy has been sent to your email.
-          </p>
-          {contract.pdf_url && (
-            <a
-              href={customerSignedDocPath('contract', params.token)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 mt-4 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-              Download Signed Agreement
-            </a>
-          )}
-        </div>
-      </div>
+      <CustomerNotice title="Agreement Already Signed" company={company}>
+        <p className="text-base">This {agreementLabel} has already been signed. A copy has been sent to your email.</p>
+        {contract.pdf_url && (
+          <a
+            href={customerSignedDocPath('contract', params.token)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`${CUSTOMER_PRIMARY} mt-4 inline-flex items-center`}
+          >
+            Download Signed Agreement
+          </a>
+        )}
+      </CustomerNotice>
     )
   }
 
@@ -101,28 +74,15 @@ export default async function ContractSigningPage({
     const env = contract.customer_signed_at ? null : await ensureEnvelope(supabase, 'contract', contract).catch(() => 'not_ready' as const)
     if (env && env !== 'not_ready' && env.status === 'declined') {
       return (
-        <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 text-center">
-            <h1 className="text-xl font-bold text-gray-900 mb-2">You declined to sign</h1>
-            <p className="text-gray-600">{brand.name} has been told. Please contact them if you change your mind.</p>
-          </div>
-        </div>
+        <CustomerNotice title="You declined to sign" company={company}>
+          <p className="text-base">{brand.name} has been told. Please contact them if you change your mind.</p>
+        </CustomerNotice>
       )
     }
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 text-center">
-          <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <svg className="w-8 h-8 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
-            </svg>
-          </div>
-          <h1 className="text-xl font-bold text-gray-900 mb-2">Contract Voided</h1>
-          <p className="text-gray-600">
-            This contract has been voided and is no longer valid. Please contact {brand.name} for more information.
-          </p>
-        </div>
-      </div>
+      <CustomerNotice title="Contract Voided" company={company}>
+        <p className="text-base">This contract has been voided and is no longer valid. Please contact {brand.name} for more information.</p>
+      </CustomerNotice>
     )
   }
 
@@ -147,6 +107,8 @@ export default async function ContractSigningPage({
       consent={consent}
       declineEnabled={signing.declineEnabled && !contract.quote_approval_id}
       agreementLabel={agreementLabel}
+      logoHref={company.logoHref}
+      color={company.color}
     />
   )
 }

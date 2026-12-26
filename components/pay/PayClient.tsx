@@ -1,6 +1,8 @@
 'use client'
 
 import CompanyMark from '@/components/CompanyMark'
+import { customerPageVars } from '@/lib/company-look'
+import { CUSTOMER_LINK, CUSTOMER_PRIMARY, given } from '@/components/customer/ui'
 import { useState } from 'react'
 
 import type { PayPageView } from '@/lib/online-payments/public'
@@ -29,7 +31,7 @@ export default function PayClient({ token, view, returned }: { token: string; vi
   if (!view) {
     return (
       <Shell>
-        <h1 className="text-xl font-bold text-[#2c2c2a]">This link isn’t active</h1>
+        <h1 className="text-xl font-semibold text-[#2c2c2a]">This link isn’t active</h1>
         <p className="mt-2 text-base text-[#2c2c2a]">Please contact the company that sent it for a new link.</p>
       </Shell>
     )
@@ -57,10 +59,10 @@ export default function PayClient({ token, view, returned }: { token: string; vi
   }
 
   const { company, invoice } = view
-  const contact = [company.phone, company.email].filter(Boolean).join(' · ')
+  const contact = [given(company.phone), company.email].filter(Boolean).join(' · ')
 
   return (
-    <Shell logo={company.logoHref} name={company.name}>
+    <Shell logo={company.logoHref} name={company.name} color={company.color}>
       {view.kind === 'save_card' ? (
         view.cardOnFile && returned ? (
           <Done title="Card saved" text={`${view.cardOnFile} will be charged automatically when an invoice is sent. Thank you!`} />
@@ -68,12 +70,12 @@ export default function PayClient({ token, view, returned }: { token: string; vi
           <Unavailable contact={contact} />
         ) : (
           <>
-            <h1 className="text-xl font-bold text-[#2c2c2a]">Save a card for automatic payments</h1>
+            <h1 className="text-xl font-semibold text-[#2c2c2a]">Save a card for automatic payments</h1>
             {view.customerName ? <p className="mt-1 text-base text-[#2c2c2a]">{view.customerName}</p> : null}
             {view.cardOnFile ? <p className="mt-3 text-base text-[#2c2c2a]">On file now: {view.cardOnFile}. A new card replaces it.</p> : null}
             <p className="mt-4 rounded-lg bg-[#f1efe8] p-3 text-sm text-[#2c2c2a]">{view.consentText}</p>
             {error ? <p role="alert" className="mt-3 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
-            <button type="button" onClick={() => void go()} disabled={busy} className="mt-5 min-h-[52px] w-full rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">
+            <button type="button" onClick={() => void go()} disabled={busy} className={`${CUSTOMER_PRIMARY} mt-5 w-full`}>
               {busy ? 'Opening…' : 'Agree and add card'}
             </button>
             <p className="mt-3 text-center text-sm text-[#2c2c2a]">Your card is entered on Stripe’s secure page — we never see the number.</p>
@@ -91,8 +93,8 @@ export default function PayClient({ token, view, returned }: { token: string; vi
         <>
           {returned ? <p className="mb-3 rounded-lg bg-[#fef3c7] p-3 text-base text-[#2c2c2a]">The payment wasn’t finished. You can try again below.</p> : null}
           <p className="text-base text-[#2c2c2a]">Invoice {invoice.number}{view.customerName ? ` · ${view.customerName}` : ''}</p>
-          <p className="mt-1 text-sm font-semibold uppercase tracking-wide text-[#2c2c2a]">Amount due</p>
-          <p className="text-4xl font-bold tabular-nums text-[#2c2c2a]">{money(invoice.payableCents)}</p>
+          <p className="mt-1 text-base font-semibold text-[#2c2c2a]">Amount due</p>
+          <p className="text-4xl font-semibold tabular-nums text-[#2c2c2a]">{money(invoice.payableCents)}</p>
           {invoice.processingCents > 0 ? <p className="mt-1 text-sm text-[#2c2c2a]">{money(invoice.processingCents)} is already on its way from your bank.</p> : null}
 
           {view.allowPartial ? (
@@ -108,7 +110,7 @@ export default function PayClient({ token, view, returned }: { token: string; vi
                 />
               </label>
             ) : (
-              <button type="button" onClick={() => setPartOpen(true)} className="mt-3 min-h-[44px] text-base font-semibold text-[#1d4ed8] underline">
+              <button type="button" onClick={() => setPartOpen(true)} className={`${CUSTOMER_LINK} mt-3`}>
                 Pay a different amount
               </button>
             )
@@ -125,7 +127,7 @@ export default function PayClient({ token, view, returned }: { token: string; vi
           ) : null}
 
           {error ? <p role="alert" className="mt-3 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
-          <button type="button" onClick={() => void go()} disabled={busy} className="mt-5 min-h-[52px] w-full rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">
+          <button type="button" onClick={() => void go()} disabled={busy} className={`${CUSTOMER_PRIMARY} mt-5 w-full`}>
             {busy ? 'Opening…' : `Pay ${partOpen && amount ? `$${amount.replace(/^\$/, '')}` : money(invoice.payableCents)}`}
           </button>
           <p className="mt-3 text-center text-sm text-[#2c2c2a]">
@@ -138,9 +140,9 @@ export default function PayClient({ token, view, returned }: { token: string; vi
   )
 }
 
-function Shell({ children, logo, name }: { children: React.ReactNode; logo?: string | null; name?: string }) {
+function Shell({ children, logo, name, color }: { children: React.ReactNode; logo?: string | null; name?: string; color?: string }) {
   return (
-    <main className="min-h-[100dvh] bg-[#f7f6f2] px-4 py-8">
+    <main style={customerPageVars(color)} className="min-h-[100dvh] bg-[#f7f6f2] px-4 py-8">
       <div className="mx-auto max-w-md">
         {logo || name ? (
           <div className="mb-4 flex items-center gap-3"><CompanyMark name={name ?? ''} logoHref={logo} /></div>
@@ -155,7 +157,7 @@ function Done({ title, text }: { title: string; text: string }) {
   return (
     <div className="text-center">
       <div aria-hidden className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-[#dcfce7] text-3xl text-[#166534]">✓</div>
-      <h1 className="text-2xl font-bold text-[#2c2c2a]">{title}</h1>
+      <h1 className="text-2xl font-semibold text-[#2c2c2a]">{title}</h1>
       {text ? <p className="mt-2 text-base text-[#2c2c2a]">{text}</p> : null}
     </div>
   )
@@ -164,7 +166,7 @@ function Done({ title, text }: { title: string; text: string }) {
 function Unavailable({ contact }: { contact: string }) {
   return (
     <>
-      <h1 className="text-xl font-bold text-[#2c2c2a]">Online payment isn’t available right now</h1>
+      <h1 className="text-xl font-semibold text-[#2c2c2a]">Online payment isn’t available right now</h1>
       <p className="mt-2 text-base text-[#2c2c2a]">{contact ? `Please contact us: ${contact}` : 'Please contact the company that sent this link.'}</p>
     </>
   )

@@ -645,6 +645,45 @@ export function toneClass(tone: UiTone, key: keyof typeof LOOK_CLASS, plain: str
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
+// Customer pages (quote, signing, change order, portal, pay): never the staff look. Near-black ink, or the one button color the
+// company picks at orgs.settings.look.customerButton.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** Buttons and accents on customer pages when the company picked nothing: goes with any logo. */
+export const CUSTOMER_INK = '#211f1d'
+export const CUSTOMER_BUTTON_KEY = 'customerButton'
+
+/** The button fill and the words on it: white or ink, whichever reads at 4.5:1. Neither, a bad value or none = ink. */
+export function customerButton(color: unknown): { fill: string; text: string } {
+  if (isHexColor(color)) {
+    const fill = color.toLowerCase()
+    for (const text of [WHITE, CUSTOMER_INK]) if (contrast(text, fill) >= MIN_CHIP_CONTRAST) return { fill, text }
+  }
+  return { fill: CUSTOMER_INK, text: WHITE }
+}
+
+/** The company's stored customer button color, or ''. */
+export function readCustomerButton(settings: unknown): string {
+  const look = (settings as Record<string, unknown> | null | undefined)?.[LOOK_SETTINGS_KEY]
+  const v = (look as Record<string, unknown> | null | undefined)?.[CUSTOMER_BUTTON_KEY]
+  return isHexColor(v) ? v.toLowerCase() : ''
+}
+
+/** The ONE style every customer page puts on its root. */
+export function customerPageVars(color?: string | null): Record<string, string> {
+  const b = customerButton(color)
+  return { '--cust-btn': b.fill, '--cust-btn-text': b.text, '--theme-accent-ink': CUSTOMER_INK }
+}
+
+/** A save from the customer color card: `{ color }` ('' = back to ink) → the key to merge at ['look'], or why not. */
+export function parseCustomerButtonPatch(body: unknown): { set: Record<string, string> } | { error: string } {
+  const color = (body as { color?: unknown } | null)?.color
+  if (color === '') return { set: { [CUSTOMER_BUTTON_KEY]: '' } }
+  if (!isHexColor(color)) return { error: 'The color must be like #1a2b3c' }
+  return { set: { [CUSTOMER_BUTTON_KEY]: color.toLowerCase() } }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
 // Stored setting
 // ---------------------------------------------------------------------------------------------------------------------------------
 

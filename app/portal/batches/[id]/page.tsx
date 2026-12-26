@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 
+import { CUSTOMER_LINK } from '@/components/customer/ui'
 import PortalBatchBody from '@/components/portal/PortalBatchBody'
 import PortalShell from '@/components/portal/PortalShell'
 import { findBatch, loadBatchDocument } from '@/lib/invoice-batch-db'
@@ -26,7 +27,7 @@ export default async function PortalBatchPage({ params }: { params: { id: string
   const company = await loadPortalCompany(admin, session.orgId)
   return (
     <PortalShell company={company} wide signOut>
-      <a href="/portal" className="mb-3 inline-flex min-h-[44px] items-center text-base font-bold underline print:hidden">← Back to my account</a>
+      <a href="/portal" className={`${CUSTOMER_LINK} mb-3 print:hidden`}>← Back to my account</a>
       <PortalBatchBody doc={doc} />
     </PortalShell>
   )

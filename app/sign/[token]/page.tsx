@@ -2,9 +2,11 @@ export const dynamic = 'force-dynamic'
 
 import Link from 'next/link'
 
+import { CustomerNotice, CUSTOMER_PRIMARY, type CustomerFace } from '@/components/customer/ui'
 import { getAuthContext } from '@/lib/auth'
 import SignerFlow, { type SignerField } from '@/components/signing/SignerFlow'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { loadCompanyFace } from '@/lib/portal/brand'
 import { parseAutoValue } from '@/lib/signing/requests/auto-dates'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { esignDisclosure } from '@/lib/signing/consent'
@@ -13,14 +15,11 @@ import { canSignNow, signingWave } from '@/lib/signing/requests/types'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
-function Message({ title, body }: { title: string; body: string }) {
+function Message({ title, body, company }: { title: string; body: string; company?: CustomerFace }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 p-4">
-      <div className="w-full max-w-md rounded-xl bg-white p-8 text-center text-[#2c2c2a] shadow-lg">
-        <h1 className="mb-2 text-xl font-bold">{title}</h1>
-        <p className="text-base">{body}</p>
-      </div>
-    </div>
+    <CustomerNotice title={title} company={company}>
+      <p className="text-base">{body}</p>
+    </CustomerNotice>
   )
 }
 
@@ -31,22 +30,21 @@ export default async function SignPage({ params }: { params: { token: string } }
   if (!found) return <Message title="Link not found" body="This signing link is not valid. Please ask the sender for a new one." />
   const { signer, request, signers, fields } = found
   const brand = await getDocumentBrand(admin, request.org_id)
-  if (request.status === 'voided') return <Message title="No longer open" body={`${brand.name} cancelled this document. Please contact them if you have questions.`} />
-  if (request.status === 'declined') return <Message title="Not signed" body={`This document was declined, so it is closed. Please contact ${brand.name}.`} />
-  if (request.status === 'pending' && signer.status !== 'signed' && requestExpired(request)) return <Message title="This link has expired" body={`Please ask ${brand.name} to send you a new one.`} />
+  const face = await loadCompanyFace(admin, request.org_id)
+  const company = { name: brand.name, ...face }
+  if (request.status === 'voided') return <Message company={company} title="No longer open" body={`${brand.name} cancelled this document. Please contact them if you have questions.`} />
+  if (request.status === 'declined') return <Message company={company} title="Not signed" body={`This document was declined, so it is closed. Please contact ${brand.name}.`} />
+  if (request.status === 'pending' && signer.status !== 'signed' && requestExpired(request)) return <Message company={company} title="This link has expired" body={`Please ask ${brand.name} to send you a new one.`} />
 
   // The company's own countersignature is made signed in, as the named staff user.
   if (signer.is_company && signer.status !== 'signed' && request.status === 'pending') {
     const auth = await getAuthContext().catch(() => null)
     if (!auth || auth.authUser.id !== signer.company_user_id) {
       return (
-        <div className="flex min-h-screen items-center justify-center bg-gray-50 p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-8 text-center text-[#2c2c2a] shadow-lg">
-            <h1 className="mb-2 text-xl font-bold">Sign in to countersign</h1>
-            <p className="mb-4 text-base">This one is signed by {signer.name} with their {brand.name} login.</p>
-            <Link href={`/login?next=${encodeURIComponent(`/sign/${params.token}`)}`} className="inline-flex min-h-[52px] items-center justify-center rounded-lg bg-gray-900 px-6 text-lg font-semibold text-white">Sign in</Link>
-          </div>
-        </div>
+        <CustomerNotice title="Sign in to countersign" company={company}>
+          <p className="mb-4 text-base">This one is signed by {signer.name} with their {brand.name} login.</p>
+          <Link href={`/login?next=${encodeURIComponent(`/sign/${params.token}`)}`} className={`${CUSTOMER_PRIMARY} inline-flex items-center justify-center`}>Sign in</Link>
+        </CustomerNotice>
       )
     }
   }
@@ -60,6 +58,8 @@ export default async function SignPage({ params }: { params: { token: string } }
       token={params.token}
       title={request.title}
       companyName={brand.name}
+      logoHref={face.logoHref}
+      color={face.color}
       signerName={signer.name}
       roleLabel={signer.role_label}
       fields={view}

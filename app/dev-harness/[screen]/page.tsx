@@ -12,6 +12,7 @@ import DispatchDay from '@/components/schedule/DispatchDay'
 import ScheduleMonth from '@/components/schedule/ScheduleMonth'
 import SendSchedule from '@/components/schedule/SendSchedule'
 import { lookStyle } from '@/lib/company-look'
+import CustomerButtonCard from '@/components/admin/CustomerButtonCard'
 import { notFound } from 'next/navigation'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
@@ -374,7 +375,7 @@ const HARNESS_PORTAL_HOME = {
   messages: [{ id: 'm1', fromCustomer: false, body: 'See you Tuesday!', date: '2026-11-09T12:00:00Z' }],
 }
 
-const HARNESS_LOGO = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="96" viewBox="0 0 300 96"><rect width="300" height="96" fill="#ffffff"/><path d="M12 8l32 12v28c0 20-14 34-32 40C-6 82-20 68-20 48V20z" transform="translate(20 0) scale(.8)" fill="#b8892b"/><text x="80" y="42" font-family="Arial" font-weight="700" font-size="28" fill="#2c2c2a">PRECISION</text><text x="80" y="72" font-family="Arial" font-size="18" fill="#2c2c2a">MAINTENANCE</text></svg>')}`
+const HARNESS_LOGO = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="96" viewBox="0 0 300 96"><path d="M12 8l32 12v28c0 20-14 34-32 40C-6 82-20 68-20 48V20z" transform="translate(20 0) scale(.8)" fill="#b8892b"/><text x="80" y="42" font-family="Arial" font-weight="700" font-size="28" fill="#2c2c2a">MAPLE ST.</text><text x="80" y="72" font-family="Arial" font-size="18" fill="#2c2c2a">HOME CO.</text></svg>')}`
 /** A roofing customer: job with progress, two crews (one close, one a week out), a balance, a checkup, a signed change order. */
 type PortalHomeJobs = import('@/lib/portal/job-progress').PortalJob[]
 const HARNESS_PORTAL_ROOFING_HOME = {
@@ -512,10 +513,10 @@ const HARNESS_SOFTWASH_VIEW: QuoteView = {
 }
 
 /** Puts the rep's step in this tab before the quote page mounts (what "Sign here on my phone" does in the real sheet). */
-function SoftWashHere() {
+function SoftWashHere({ look }: { look?: string }) {
   const token = 'harness-quote-token-harness-quote-token-ab'
   if (typeof window !== 'undefined') saveRepStep(token, { email: 'pat@example.test', phone: '7045559999', gps: null, sentTo: 'p•••@example.test' })
-  return <QuoteClient token={token} view={HARNESS_SOFTWASH_VIEW} />
+  return <QuoteClient token={token} view={{ ...HARNESS_SOFTWASH_VIEW, company: harnessFace(HARNESS_SOFTWASH_VIEW.company, look) }} />
 }
 
 
@@ -614,6 +615,10 @@ const HARNESS_GUTTERS = {
     { points: [], typed: true, feet: 24, downspouts: 1, note: 'Back porch' },
   ],
 }
+
+/** The customer screens' made-up company: a logo, and `?look=gold|navy` for its button color (nothing = near-black). */
+const harnessColor = (look: string | undefined) => (look === 'gold' ? '#d4ad6d' : look === 'navy' ? '#1f3a5f' : '')
+const harnessFace = <T extends object>(company: T, look: string | undefined) => ({ ...company, name: 'Maple Street Home', logoHref: HARNESS_LOGO, color: harnessColor(look) })
 
 export default function Harness({ params, searchParams }: { params: { screen: string }; searchParams?: { who?: string; look?: string } & Record<string, string | undefined> }) {
   const [open, setOpen] = useState(true)
@@ -811,12 +816,14 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <SuppliersClient />
     case 'email-blasts':
       return <EmailBlastsPage />
+    case 'customer-button-settings':
+      return <div className="mx-auto max-w-2xl p-4"><CustomerButtonCard initial="" /></div>
     case 'contract-signing':
-      return <ContractSigningForm contract={HARNESS_CONTRACT as never} token="tok" brand={DEFAULT_DOCUMENT_BRAND} cancellationNotice={noticeOfCancellation('2026-11-06T15:00:00Z', DEFAULT_DOCUMENT_BRAND, DEFAULT_TIMEZONE)} />
+      return <ContractSigningForm contract={HARNESS_CONTRACT as never} token="tok" brand={{ ...DEFAULT_DOCUMENT_BRAND, name: 'Maple Street Home', legalName: 'Maple Street Home LLC', legalNameUpper: 'MAPLE STREET HOME LLC', addressLine: '12 Main Street, Concord, NC 28025', phone: '704-555-0100', email: 'office@acme.test' }} logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} cancellationNotice={noticeOfCancellation('2026-11-06T15:00:00Z', DEFAULT_DOCUMENT_BRAND, DEFAULT_TIMEZONE)} />
     case 'signer-flow':
       return (
         <SignerFlow
-          token="tok" title="Lease agreement" companyName="Acme Roofing" signerName="Olive Owner" roleLabel="Owner" waitingFor={null} alreadySigned={false} completed={false} declineEnabled
+          token="tok" title="Lease agreement" companyName="Acme Roofing" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} signerName="Olive Owner" roleLabel="Owner" waitingFor={null} alreadySigned={false} completed={false} declineEnabled
           consent={esignDisclosure({ name: 'Acme Roofing', phone: '555-0100', email: 'office@acme.test' })}
           fields={[
             { id: 'f1', roleKey: 'owner', kind: 'signature', page: 0, x: 0.1, y: 0.3, w: 0.4, h: 0.06, required: true, mine: true, roleLabel: 'Owner' },
@@ -826,9 +833,9 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         />
       )
     case 'change-order-signing':
-      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope. Add 40 LF of drip edge.', customer_print_name: 'Pat Customer', updated_total: 16825 }} token="tok" />
+      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope. Add 40 LF of drip edge.', customer_print_name: 'Pat Customer', updated_total: 16825 }} token="tok" companyName="Acme Roofing" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} />
     case 'change-order-signing-consent':
-      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope.', customer_print_name: 'Pat Customer', updated_total: 16825 }} token="tok" consent={esignDisclosure({ name: 'Acme Roofing', phone: '555-0100', email: 'office@acme.test' })} declineEnabled companyName="Acme Roofing" />
+      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope.', customer_print_name: 'Pat Customer', updated_total: 16825 }} token="tok" companyName="Acme Roofing" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} consent={esignDisclosure({ name: 'Acme Roofing', phone: '555-0100', email: 'office@acme.test' })} declineEnabled />
     case 'signing-status':
       return (
         <div className="p-3">
@@ -1529,7 +1536,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'batch-detail':
       return <BatchDetailDialog batchId="b1" onClose={() => undefined} />
     case 'portal-batch':
-      return <PortalShell company={HARNESS_PORTAL_COMPANY} wide><PortalBatchBody doc={HARNESS_BATCH_DOC as never} /></PortalShell>
+      return <PortalShell company={harnessFace(HARNESS_PORTAL_COMPANY, searchParams?.look)} wide><PortalBatchBody doc={HARNESS_BATCH_DOC as never} /></PortalShell>
     case 'all-invoices': {
       // The whole Money page. ?view=all is the All invoices tab, ?show=overdue the Overdue tile.
       const view = searchParams?.view === 'all' ? 'all' : 'unpaid'
@@ -1540,26 +1547,26 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'customer-invoices':
       return <div className="mx-auto max-w-2xl p-4"><CustomerInvoicesCard customerId="c1" /></div>
     case 'portal-signin':
-      return <PortalSignIn company={HARNESS_PORTAL_COMPANY} />
+      return <PortalSignIn company={harnessFace(HARNESS_PORTAL_COMPANY, searchParams?.look)} />
     case 'portal-link-problem':
-      return <PortalSignIn company={HARNESS_PORTAL_COMPANY} problem="link" />
+      return <PortalSignIn company={harnessFace(HARNESS_PORTAL_COMPANY, searchParams?.look)} problem="link" />
     case 'portal-open-problem':
-      return <PortalSignIn company={HARNESS_PORTAL_COMPANY} problem="open" />
+      return <PortalSignIn company={harnessFace(HARNESS_PORTAL_COMPANY, searchParams?.look)} problem="open" />
     case 'portal-roofing':
-      return <PortalHomeView company={HARNESS_PORTAL_COMPANY} home={HARNESS_PORTAL_ROOFING_HOME} payOnline />
+      return <PortalHomeView company={harnessFace(HARNESS_PORTAL_COMPANY, searchParams?.look)} home={HARNESS_PORTAL_ROOFING_HOME} payOnline />
     case 'portal-logo':
       // Logo-only header (a 1x1 data-URL stand-in is too small to judge: a wide inline SVG wordmark).
-      return <PortalHomeView company={{ ...HARNESS_PORTAL_COMPANY, logoHref: HARNESS_LOGO }} home={HARNESS_PORTAL_ROOFING_HOME} payOnline />
+      return <PortalHomeView company={harnessFace(HARNESS_PORTAL_COMPANY, searchParams?.look)} home={HARNESS_PORTAL_ROOFING_HOME} payOnline />
     case 'portal-upcoming-installs':
-      return <PortalHomeView company={HARNESS_PORTAL_COMPANY} home={HARNESS_PORTAL_INSTALLS_HOME} payOnline />
+      return <PortalHomeView company={harnessFace(HARNESS_PORTAL_COMPANY, searchParams?.look)} home={HARNESS_PORTAL_INSTALLS_HOME} payOnline />
     case 'portal-home':
-      return <PortalHomeView company={HARNESS_PORTAL_COMPANY} home={HARNESS_PORTAL_HOME} payOnline />
+      return <PortalHomeView company={harnessFace(HARNESS_PORTAL_COMPANY, searchParams?.look)} home={HARNESS_PORTAL_HOME} payOnline />
     case 'pay-page':
-      return <PayClient token="harness-pay-token-harness-pay-token-harness" view={HARNESS_PAY_VIEW} returned={false} />
+      return <PayClient token="harness-pay-token-harness-pay-token-harness" view={{ ...HARNESS_PAY_VIEW, company: harnessFace(HARNESS_PAY_VIEW.company, searchParams?.look) }} returned={false} />
     case 'pay-page-paid':
-      return <PayClient token="harness-pay-token-harness-pay-token-harness" view={{ ...HARNESS_PAY_VIEW, state: 'paid' }} returned />
+      return <PayClient token="harness-pay-token-harness-pay-token-harness" view={{ ...HARNESS_PAY_VIEW, company: harnessFace(HARNESS_PAY_VIEW.company, searchParams?.look), state: 'paid' }} returned />
     case 'save-card-page':
-      return <PayClient token="harness-pay-token-harness-pay-token-harness" view={{ ...HARNESS_PAY_VIEW, kind: 'save_card', state: 'save_card', invoice: null, cardOnFile: 'Visa •••• 4242' }} returned={false} />
+      return <PayClient token="harness-pay-token-harness-pay-token-harness" view={{ ...HARNESS_PAY_VIEW, company: harnessFace(HARNESS_PAY_VIEW.company, searchParams?.look), kind: 'save_card', state: 'save_card', invoice: null, cardOnFile: 'Visa •••• 4242' }} returned={false} />
     case 'quickbooks-settings':
       return <div className="mx-auto max-w-2xl p-4"><QuickBooksCard /></div>
     case 'quickbooks-mapping':
@@ -1573,17 +1580,17 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'online-payments-settings':
       return <div className="mx-auto max-w-2xl p-4"><OnlinePaymentsCard /></div>
     case 'quote-page':
-      return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={HARNESS_QUOTE_VIEW} />
+      return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_QUOTE_VIEW, company: harnessFace(HARNESS_QUOTE_VIEW.company, searchParams?.look) }} />
     case 'quote-page-recurring':
-      return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={HARNESS_QUOTE_RECURRING_VIEW} />
+      return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_QUOTE_RECURRING_VIEW, company: harnessFace(HARNESS_QUOTE_RECURRING_VIEW.company, searchParams?.look) }} />
     case 'quote-page-recurring-only':
-      return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_QUOTE_RECURRING_VIEW, required: [], options: [], hasOneTime: false, lines: HARNESS_QUOTE_RECURRING_VIEW.lines.filter((l) => l.service_plan_template_id) }} />
+      return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_QUOTE_RECURRING_VIEW, company: harnessFace(HARNESS_QUOTE_RECURRING_VIEW.company, searchParams?.look), required: [], options: [], hasOneTime: false, lines: HARNESS_QUOTE_RECURRING_VIEW.lines.filter((l) => l.service_plan_template_id) }} />
     case 'quote-page-softwash':
-      return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={HARNESS_SOFTWASH_VIEW} />
+      return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_SOFTWASH_VIEW, company: harnessFace(HARNESS_SOFTWASH_VIEW.company, searchParams?.look) }} />
     case 'quote-page-softwash-here':
-      return <SoftWashHere />
+      return <SoftWashHere look={searchParams?.look} />
     case 'quote-page-approved':
-      return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_QUOTE_VIEW, state: 'approved', approval: { typedName: 'Pat Doe', approvedAt: '2026-11-11T15:00:00.000Z', totalCents: 180000, depositCents: 45000, taxCents: 11800, chosenNames: ['Mulch refresh (6 yards)'], depositState: 'due', canPayOnline: true, copyHref: '/api/files/signed/contract/harness' } }} />
+      return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_QUOTE_VIEW, company: harnessFace(HARNESS_QUOTE_VIEW.company, searchParams?.look), state: 'approved', approval: { typedName: 'Pat Doe', approvedAt: '2026-11-11T15:00:00.000Z', totalCents: 180000, depositCents: 45000, taxCents: 11800, chosenNames: ['Mulch refresh (6 yards)'], depositState: 'due', canPayOnline: true, copyHref: '/api/files/signed/contract/harness' } }} />
     case 'price-approval':
       return <div className="mx-auto max-w-2xl p-4"><PriceApprovalCard proposalId="harness-proposal" /></div>
     case 'price-lock-settings':

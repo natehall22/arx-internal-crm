@@ -2,12 +2,15 @@
 
 import { useMemo, useRef, useState } from 'react'
 
+import CompanyMark from '@/components/CompanyMark'
+import { CUSTOMER_PRIMARY } from '@/components/customer/ui'
 import SignaturePad from '@/components/contracts/SignaturePad'
 import ConsentBlock from '@/components/signing/ConsentBlock'
 import DeclineBox from '@/components/signing/DeclineBox'
 import PdfPages from '@/components/signing/PdfPages'
 import { useSigningBeacon } from '@/components/signing/useSigningBeacon'
 import type { ConsentDisclosure } from '@/lib/signing/consent'
+import { customerPageVars } from '@/lib/company-look'
 import { byReadingOrder, FIELD_LABELS, missingFields, type FieldKind, type FieldValue, type PlacedField } from '@/lib/signing/requests/types'
 import { previewAutoDate } from '@/lib/signing/requests/auto-dates'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
@@ -17,7 +20,7 @@ type Sheet = null | { kind: 'signature' | 'initials' } | { kind: 'text'; id: str
 
 const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).map((p) => p[0]).join('').slice(0, 4).toUpperCase()
 const input = 'w-full min-h-[48px] rounded-lg border-2 border-gray-400 bg-white px-3 text-base text-black'
-const big = 'min-h-[52px] w-full rounded-lg bg-gray-900 px-4 text-lg font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'
+const big = `${CUSTOMER_PRIMARY} w-full`
 const ghost = 'min-h-[48px] rounded-lg border-2 border-gray-500 bg-white px-4 text-base font-semibold text-[#2c2c2a]'
 
 /**
@@ -25,10 +28,12 @@ const ghost = 'min-h-[48px] rounded-lg border-2 border-gray-500 bg-white px-4 te
  * is made ONCE and reused on every field of that kind, then "Finish". No account, no app. Everything is checked again on the server.
  */
 export default function SignerFlow({
-  token, title, companyName, signerName, roleLabel, fields, consent, declineEnabled, alreadySigned, completed, waitingFor, timeZone = DEFAULT_TIMEZONE,
+  token, title, companyName, signerName, roleLabel, fields, consent, declineEnabled, alreadySigned, completed, waitingFor, timeZone = DEFAULT_TIMEZONE, logoHref = null, color,
 }: {
   /** The company's zone: automatic notice dates preview exactly what the server saves. */
   timeZone?: string
+  logoHref?: string | null
+  color?: string
   token: string; title: string; companyName: string; signerName: string; roleLabel: string; fields: SignerField[]
   consent: ConsentDisclosure | null; declineEnabled: boolean; alreadySigned: boolean; completed: boolean; waitingFor: string | null
 }) {
@@ -96,11 +101,11 @@ export default function SignerFlow({
     }
   }
 
-  if (declined) return <Card><h1 className="text-xl font-bold">Thank you for letting us know</h1><p className="mt-2 text-base">We have told {companyName}. Nothing was signed.</p></Card>
+  if (declined) return <Card color={color}><h1 className="text-2xl font-semibold">Thank you for letting us know</h1><p className="mt-2 text-base">We have told {companyName}. Nothing was signed.</p></Card>
   if (done) {
     return (
-      <Card>
-        <h1 className="text-2xl font-bold">{done === 'completed' ? 'All signed. Thank you!' : 'You have signed. Thank you!'}</h1>
+      <Card color={color}>
+        <h1 className="text-2xl font-semibold">{done === 'completed' ? 'All signed. Thank you!' : 'You have signed. Thank you!'}</h1>
         <p className="mt-2 text-base">{done === 'completed' ? `${companyName} has the signed copy. You can keep one too.` : `We will email you the signed copy when everyone has signed.`}</p>
         {done === 'completed' && (
           <div className="mt-4 space-y-2">
@@ -111,14 +116,14 @@ export default function SignerFlow({
       </Card>
     )
   }
-  if (waitingFor) return <Card><h1 className="text-xl font-bold">Not your turn yet</h1><p className="mt-2 text-base">{waitingFor} signs first. You will get an email as soon as it is your turn.</p></Card>
+  if (waitingFor) return <Card color={color}><h1 className="text-2xl font-semibold">Not your turn yet</h1><p className="mt-2 text-base">{waitingFor} signs first. You will get an email as soon as it is your turn.</p></Card>
 
   return (
-    <div className="pb-32 text-[#2c2c2a]">
+    <div style={customerPageVars(color)} className="pb-32 text-[#2c2c2a]">
       <header className="sticky top-0 z-20 border-b border-gray-300 bg-white px-3 py-2">
-        <p className="text-base font-bold">{companyName}</p>
+        <CompanyMark name={companyName} logoHref={logoHref} className="block" />
         <p className="text-base">{title}</p>
-        {started && <div className="mt-1" aria-live="polite"><div className="h-2 w-full rounded bg-gray-200"><div className="h-2 rounded bg-green-700" style={{ width: `${required.length ? (doneCount / required.length) * 100 : 100}%` }} /></div><p className="mt-1 text-base">{doneCount} of {required.length} done</p></div>}
+        {started && <div className="mt-1" aria-live="polite"><div className="h-2 w-full rounded bg-gray-200"><div className="h-2 rounded bg-[var(--cust-btn,#211f1d)]" style={{ width: `${required.length ? (doneCount / required.length) * 100 : 100}%` }} /></div><p className="mt-1 text-base">{doneCount} of {required.length} done</p></div>}
       </header>
 
       <div ref={wrap} className="mx-auto max-w-3xl px-2 pt-3">
@@ -201,8 +206,8 @@ function FieldFace({ f, isMine, signature, initials, value, printName, today, ti
   return <span>{kind === 'signature' ? 'Tap to sign' : kind === 'initials' ? 'Initial' : kind === 'text' ? (f.label || 'Tap to type') : FIELD_LABELS[kind]}</span>
 }
 
-function Card({ children }: { children: React.ReactNode }) {
-  return <div className="flex min-h-screen items-center justify-center bg-gray-50 p-4"><div className="w-full max-w-md rounded-xl bg-white p-6 text-center text-[#2c2c2a] shadow-lg">{children}</div></div>
+function Card({ children, color }: { children: React.ReactNode; color?: string }) {
+  return <div style={customerPageVars(color)} className="flex min-h-screen items-center justify-center bg-gray-50 p-4"><div className="w-full max-w-md rounded-xl bg-white p-6 text-center text-[#2c2c2a] shadow-lg">{children}</div></div>
 }
 
 function BottomSheet({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
@@ -224,7 +229,7 @@ function MarkSheet({ title, typedLabel, defaultText, onCancel, onUse, small }: {
   return (
     <BottomSheet title={title} onClose={onCancel}>
       <div className="mb-3 flex gap-2" role="tablist">
-        {(['type', 'draw'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => setTab(t)} className={`min-h-[48px] flex-1 rounded-lg border-2 text-base font-semibold ${tab === t ? 'border-black bg-gray-900 text-white' : 'border-gray-400 bg-white'}`}>{t === 'type' ? 'Type' : 'Draw'}</button>)}
+        {(['type', 'draw'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => setTab(t)} className={`min-h-[48px] flex-1 rounded-lg border-2 text-base font-semibold ${tab === t ? 'border-ink bg-inset text-ink' : 'border-gray-300 bg-white text-ink'}`}>{t === 'type' ? 'Type' : 'Draw'}</button>)}
       </div>
       {tab === 'type' ? (
         <>

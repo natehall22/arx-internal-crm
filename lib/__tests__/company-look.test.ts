@@ -10,6 +10,10 @@ import {
   PLAIN_VARS,
   contrast,
   lookStyle,
+  customerButton,
+  CUSTOMER_INK,
+  parseCustomerButtonPatch,
+  readCustomerButton,
   parseLookPatch,
   readCompanyLook,
   readableFill,
@@ -223,4 +227,27 @@ describe('accent text reads for any company color (UI kit)', () => {
 it('Pearl & Sage accent text is its own gold, and it reads', () => {
   const v = themeVars({ preset: 'pearl_sage' })!
   for (const s of [v.card, v.page, v.accentSoft]) expect(contrast(v.accentInk, s)).toBeGreaterThanOrEqual(4.5)
+})
+
+describe('customer button color: near-black unless the company picked one that reads', () => {
+  it('nothing, a bad value or a middle tone = ink with white words', () => {
+    for (const v of [undefined, '', 'red', '#12', '#777777']) expect(customerButton(v)).toEqual({ fill: CUSTOMER_INK, text: '#ffffff' })
+  })
+
+  it('picks white or ink words, always 4.5:1 or better', () => {
+    expect(customerButton('#1F3A5F')).toEqual({ fill: '#1f3a5f', text: '#ffffff' })
+    expect(customerButton('#d4ad6d')).toEqual({ fill: '#d4ad6d', text: CUSTOMER_INK })
+    for (let i = 0; i < 4096; i += 7) {
+      const b = customerButton(`#${i.toString(16).padStart(3, '0').replace(/./g, '$&$&')}`)
+      expect(contrast(b.text, b.fill)).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('reads and saves one key under settings.look, beside the staff look', () => {
+    expect(readCustomerButton({ look: { preset: 'navy_gold', customerButton: '#1F3A5F' } })).toBe('#1f3a5f')
+    expect(readCustomerButton({ look: { customerButton: 'navy' } })).toBe('')
+    expect(parseCustomerButtonPatch({ color: '#ABCDEF' })).toEqual({ set: { customerButton: '#abcdef' } })
+    expect(parseCustomerButtonPatch({ color: '' })).toEqual({ set: { customerButton: '' } })
+    expect(parseCustomerButtonPatch({ color: 'blue' })).toHaveProperty('error')
+  })
 })

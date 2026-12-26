@@ -5,6 +5,8 @@ import { getDocumentBrand } from '@/lib/org-brand'
 import { findBySigningTokenOnThisHost } from '@/lib/signing-fence'
 import { esignDisclosure } from '@/lib/signing/consent'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
+import { CustomerNotice } from '@/components/customer/ui'
+import { loadCompanyFace } from '@/lib/portal/brand'
 import CustomerSigningForm from './CustomerSigningForm'
 
 export default async function ChangeOrderSigningPage({
@@ -23,47 +25,37 @@ export default async function ChangeOrderSigningPage({
 
   if (!changeOrder) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 text-center">
-          <h1 className="text-xl font-bold text-gray-900 mb-2">Link Not Found</h1>
-          <p className="text-gray-600">This change order link is invalid.</p>
-        </div>
-      </div>
+      <CustomerNotice title="Link Not Found">
+        <p className="text-base">This change order link is invalid.</p>
+      </CustomerNotice>
     )
   }
 
+  const brand = await getDocumentBrand(supabase, changeOrder.org_id)
+  const face = await loadCompanyFace(supabase, changeOrder.org_id)
+  const company = { name: brand.casualName, ...face }
+
   if (!changeOrder.token_expires_at || new Date(changeOrder.token_expires_at) < new Date()) {
-    const brand = await getDocumentBrand(supabase, changeOrder.org_id)
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 text-center">
-          <h1 className="text-xl font-bold text-gray-900 mb-2">Link Expired</h1>
-          <p className="text-gray-600">This signing link has expired. Please contact {brand.casualName}.</p>
-        </div>
-      </div>
+      <CustomerNotice title="Link Expired" company={company}>
+        <p className="text-base">This signing link has expired. Please contact {brand.casualName}.</p>
+      </CustomerNotice>
     )
   }
 
   if (changeOrder.status === 'completed') {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 text-center">
-          <h1 className="text-xl font-bold text-gray-900 mb-2">Already Signed</h1>
-          <p className="text-gray-600">This change order has already been signed.</p>
-        </div>
-      </div>
+      <CustomerNotice title="Already Signed" company={company}>
+        <p className="text-base">This change order has already been signed.</p>
+      </CustomerNotice>
     )
   }
 
-  const brand = await getDocumentBrand(supabase, changeOrder.org_id)
   if (changeOrder.status !== 'pending_customer') {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 text-center">
-          <h1 className="text-xl font-bold text-gray-900 mb-2">No Longer Open</h1>
-          <p className="text-gray-600">This change order is no longer open for signing. Please contact {brand.casualName}.</p>
-        </div>
-      </div>
+      <CustomerNotice title="No Longer Open" company={company}>
+        <p className="text-base">This change order is no longer open for signing. Please contact {brand.casualName}.</p>
+      </CustomerNotice>
     )
   }
   const signing = await loadSigningSettings(supabase, changeOrder.org_id)
@@ -74,6 +66,8 @@ export default async function ChangeOrderSigningPage({
       consent={signing.consentStep ? esignDisclosure({ name: brand.name, phone: brand.phone, email: brand.email }) : null}
       declineEnabled={signing.declineEnabled}
       companyName={brand.casualName}
+      logoHref={face.logoHref}
+      color={face.color}
     />
   )
 }

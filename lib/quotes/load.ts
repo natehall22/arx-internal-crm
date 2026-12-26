@@ -8,6 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { DoorSaleCancelNotice } from '@/lib/contracts/terms'
 import type { ConsentDisclosure } from '@/lib/signing/consent'
 
+import { readCustomerButton } from '@/lib/company-look'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { orgLogoHref } from '@/lib/files/files-object'
 import { loadCustomerTaxExemption, loadOrgSalesTax } from '@/lib/sales-tax-server'
@@ -317,7 +318,7 @@ export type QuoteViewState = 'open' | 'approved' | 'expired' | 'unavailable'
 
 export type QuoteView = {
   state: QuoteViewState
-  company: { name: string; phone: string; email: string; logoHref: string | null }
+  company: { name: string; phone: string; email: string; logoHref: string | null; color?: string }
   customerName: string
   address: string
   title: string
@@ -471,5 +472,5 @@ export async function companyForQuote(admin: SupabaseClient, orgId: string): Pro
   const brand = await getDocumentBrand(admin, orgId)
   const { data: org } = await admin.from('orgs').select('logo_url, settings').eq('id', orgId).maybeSingle()
   const logoHref = orgLogoHref(orgId, (org ?? {}) as Parameters<typeof orgLogoHref>[1])
-  return { name: brand.casualName || brand.name, phone: brand.phone, email: brand.email, logoHref }
+  return { name: brand.casualName || brand.name, phone: brand.phone, email: brand.email, logoHref, color: readCustomerButton((org as { settings?: unknown } | null)?.settings) }
 }

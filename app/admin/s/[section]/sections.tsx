@@ -21,6 +21,7 @@ import QuotePriceLockCard from '@/components/admin/QuotePriceLockCard'
 import QuoteMarginCard from '@/components/admin/QuoteMarginCard'
 import ColorCodingCard from '@/components/admin/ColorCodingCard'
 import CompanyLookCard from '@/components/admin/CompanyLookCard'
+import CustomerButtonCard from '@/components/admin/CustomerButtonCard'
 import InsuranceClaimsSettingsCard from '@/components/admin/InsuranceClaimsSettingsCard'
 import SalesTaxCard from '@/components/admin/SalesTaxCard'
 import SoftWashSettingsCard from '@/components/admin/SoftWashSettingsCard'
@@ -47,7 +48,7 @@ import { builtInContractsAvailable, type ResolvedOrgProfile } from '@/lib/org-pr
 import { loadOrgSalesTax } from '@/lib/sales-tax-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgTimeZone } from '@/lib/timezone'
-import { readCompanyLook } from '@/lib/company-look'
+import { readCompanyLook, readCustomerButton } from '@/lib/company-look'
 import { readColorOverrides } from '@/lib/color-code'
 import { orderedCategories } from '@/lib/categories'
 import { loadOrgCategories } from '@/lib/categories-db'
@@ -87,6 +88,13 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
         render: async ({ admin, profile }) => {
           const { data } = await admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
           return <CompanyLookCard initial={readCompanyLook((data as { settings?: unknown } | null)?.settings)} />
+        },
+      },
+      {
+        anchor: 'customer-color',
+        render: async ({ admin, profile }) => {
+          const { data } = await admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
+          return <CustomerButtonCard initial={readCustomerButton((data as { settings?: unknown } | null)?.settings)} />
         },
       },
       {

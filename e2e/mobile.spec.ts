@@ -674,6 +674,7 @@ const SCREENS: Screen[] = [
     states: [{ name: 'undo-sheet', run: async (p) => { await p.getByRole('button', { name: 'Undo payment' }).first().click(); await p.waitForSelector('#undo-reason') } }] },
   { name: 'materials-cost-entry', path: '/dev-harness/materials-costs', ready: 'text=Total job costs',
     states: [{ name: 'add-cost-open', run: async (p) => { await p.getByRole('button', { name: /Add a cost/i }).first().click(); await p.waitForTimeout(300) } }] },
+  { name: 'customer-button-settings', path: '/dev-harness/customer-button-settings', ready: 'text=Customer button color' },
   { name: 'contract-signing', path: '/dev-harness/contract-signing', ready: 'text=Pat Customer',
     states: [{ name: 'notice-of-cancellation-open', run: async (p) => {
       await p.getByRole('button', { name: 'Notice of Cancellation' }).click()

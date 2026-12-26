@@ -19,7 +19,7 @@ import { COLOR_SETTINGS_KEY, parseColorPatch } from '@/lib/color-code'
 import { loadOrgEntitlements, ORG_FEATURE_DEFS, ORG_FEATURES_SETTINGS_KEY, parseOrgFeaturesPatch, type OrgFeature } from '@/lib/org-features'
 import { MATERIALS_ORDER_SETTINGS_KEY, parseMaterialsOrderPatch } from '@/lib/materials-coverage-overrides'
 import { saveSalesTaxSettings } from '@/lib/sales-tax-server'
-import { LOOK_SETTINGS_KEY, parseLookPatch } from '@/lib/company-look'
+import { LOOK_SETTINGS_KEY, parseCustomerButtonPatch, parseLookPatch } from '@/lib/company-look'
 import { loadOrgTrades } from '@/lib/org-trades'
 import { loadOrgCategories } from '@/lib/categories-db'
 
@@ -177,6 +177,18 @@ export async function PATCH(request: NextRequest) {
     if (type === 'look') {
       if (!profile?.org_id || !isSuperAdmin(profile)) return NextResponse.json({ error: 'Only an owner can change the look' }, { status: 403 })
       const parsed = parseLookPatch(data)
+      if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
+      const { error } = await mergeOrgSettings(adminClient, profile.org_id, parsed.set, { path: [LOOK_SETTINGS_KEY] })
+      if (error) return NextResponse.json({ error }, { status: 400 })
+      return NextResponse.json({ success: true })
+    }
+
+    // The button color on customer pages (lib/company-look.ts customerButton). Admins and owners.
+    if (type === 'customer_button') {
+      if (!profile?.org_id || profile.active === false || !(isSuperAdmin(profile) || profile.role === 'admin' || profile.role === 'owner')) {
+        return NextResponse.json({ error: 'Only an admin or owner can change the customer color' }, { status: 403 })
+      }
+      const parsed = parseCustomerButtonPatch(data)
       if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
       const { error } = await mergeOrgSettings(adminClient, profile.org_id, parsed.set, { path: [LOOK_SETTINGS_KEY] })
       if (error) return NextResponse.json({ error }, { status: 400 })

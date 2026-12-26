@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 
+import { CUSTOMER_LINK } from '@/components/customer/ui'
 import { PayButton, PrintButton } from '@/components/portal/PortalActions'
 import { money, shortDate } from '@/components/portal/format'
 import PortalShell, { Panel } from '@/components/portal/PortalShell'
@@ -31,9 +32,9 @@ export default async function PortalInvoicePage({ params }: { params: { id: stri
   const inv = doc.invoice
   return (
     <PortalShell company={company} wide signOut>
-      <a href="/portal" className="mb-3 inline-flex min-h-[44px] items-center text-base font-bold underline print:hidden">← Back to my account</a>
+      <a href="/portal" className={`${CUSTOMER_LINK} mb-3 print:hidden`}>← Back to my account</a>
       <Panel>
-        <h1 className="text-2xl font-bold">Invoice {inv.invoice_number}</h1>
+        <h1 className="text-2xl font-semibold">Invoice {inv.invoice_number}</h1>
         <p className="mt-1 text-base">{inv.issued_at ? `Issued ${shortDate(inv.issued_at)}` : ''}{inv.due_at ? ` · due ${shortDate(inv.due_at)}` : ''}</p>
         <p className="mt-1 text-base">{doc.billTo.name}{doc.billTo.address ? ` · ${doc.billTo.address}` : ''}</p>
         {inv.customer_po ? <p className="mt-1 text-base font-semibold">PO # {inv.customer_po}</p> : null}
@@ -49,9 +50,9 @@ export default async function PortalInvoicePage({ params }: { params: { id: stri
           {doc.taxRows.map((t) => (
             <div key={t.label} className="flex justify-between"><dt>{t.label}</dt><dd className="tabular-nums">{money(t.amountCents)}</dd></div>
           ))}
-          <div className="flex justify-between text-lg font-bold"><dt>Total</dt><dd className="tabular-nums">{money(inv.total_cents)}</dd></div>
+          <div className="flex justify-between text-lg font-semibold"><dt>Total</dt><dd className="tabular-nums">{money(inv.total_cents)}</dd></div>
           <div className="flex justify-between"><dt>Paid</dt><dd className="tabular-nums">{money(doc.appliedCents)}</dd></div>
-          <div className="flex justify-between text-lg font-bold"><dt>{doc.isPaid ? 'Balance' : 'Left to pay'}</dt><dd className="tabular-nums">{money(Math.max(0, doc.balanceCents))}</dd></div>
+          <div className="flex justify-between text-lg font-semibold"><dt>{doc.isPaid ? 'Balance' : 'Left to pay'}</dt><dd className="tabular-nums">{money(Math.max(0, doc.balanceCents))}</dd></div>
         </dl>
         {inv.public_note ? <p className="mt-3 whitespace-pre-wrap text-base">{inv.public_note}</p> : null}
         <div className="mt-4 flex flex-wrap gap-2">
