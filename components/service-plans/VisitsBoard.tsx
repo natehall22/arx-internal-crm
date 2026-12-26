@@ -23,6 +23,7 @@ import MoveHistory from '@/components/schedule/MoveHistory'
 import RemindButton from '@/components/reminders/RemindButton'
 import RollButton from '@/components/schedule/RollButton'
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
+import { RangeLabel, ScheduleToolbar } from '@/components/schedule/ScheduleToolbar'
 import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, workStatuses, type ScheduleFilters } from '@/lib/schedule-filters'
 import type { OrgTradeOption } from '@/lib/org-trades'
 import { MoreMenu } from '@/components/ui/more-menu'
@@ -227,8 +228,16 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
     setSheet((s) => (s && s.kind === 'photos' && s.visit.id === v.id ? { ...s, photos: out.photos ?? [] } : s))
   }
 
-  if (failed) return <p className="px-4 py-6 text-ui-base text-ink">{visitsWord} couldn’t load. Refresh to try again.</p>
-  if (!data) return <p className="px-4 py-6 text-ui-base text-ink">Loading {visitsWord.toLowerCase()}…</p>
+  if (failed || !data) {
+    // The toolbar stays put while the week loads (and if it can't): the other views stay one tap away.
+    const step = (n: number) => from && setFrom(addDaysYmd(from, n))
+    return (
+      <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3">
+        <ScheduleToolbar dates={{ unit: 'week', label: from ? <RangeLabel from={from} to={addDaysYmd(from, 6)} /> : '', onPrev: () => step(-7), onNext: () => step(7), onToday: () => setFrom(null) }} />
+        <p className="text-ui-base text-ink">{failed ? `${visitsWord} couldn’t load. Refresh to try again.` : `Loading ${visitsWord.toLowerCase()}…`}</p>
+      </div>
+    )
+  }
   const d = data
   const days = Array.from({ length: 7 }, (_, i) => addDaysYmd(d.from, i))
   // The shared filter bar narrows the visits loaded for this week (crew stays the server-side dropdown: it also drives Print sheet).
@@ -249,35 +258,63 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
   const byDay = new Map(days.map((day) => [day, shownVisits.filter((v) => v.scheduledDate === day)]))
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2" role="group" aria-label="Week">
-          <Button variant="secondary" size="sm" className="min-h-tap" aria-label="Week before" onClick={() => setFrom(addDaysYmd(d.from, -7))}>←</Button>
-          <Button variant="secondary" size="sm" className="min-h-tap" onClick={() => setFrom(null)}>This week</Button>
-          <Button variant="secondary" size="sm" className="min-h-tap" aria-label="Week after" onClick={() => setFrom(addDaysYmd(d.from, 7))}>→</Button>
-          <span className="text-ui-base font-semibold text-ink">{formatDateWeekday(d.from)} – {formatDateWeekday(addDaysYmd(d.from, 6))}</span>
-        </div>
-        {d.canEdit ? (
-          <div className="flex items-center gap-2" role="group" aria-label="Visit actions">
-            <MoreMenu
-              primary
-              label={`+ Add ${visitWord.toLowerCase()}`}
-              items={[
-                { key: 'one-off', label: `One-off ${visitWord.toLowerCase()}`, onSelect: () => startOneOff.current?.() },
-                ...(newCustomerLabel ? [{ key: 'new-customer', label: newCustomerLabel, onSelect: () => startNewCustomer.current?.() }] : []),
-              ]}
-            />
-            <MoreMenu
-              items={[
-                { key: 'rain', label: 'Rain day — move visits', onSelect: () => setSheet({ kind: 'shift', from: addDaysYmd(d.today, 1), to: addDaysYmd(d.today, 1), move: 'next', date: '', crew: crew && crew !== 'mine' ? crew : 'all', preview: null }) },
-                { key: 'links', label: 'Crew phone links', onSelect: () => setSheet({ kind: 'links', made: {} }) },
-              ]}
-            />
-            <OneOffVisit hideTrigger startRef={startOneOff} onCreated={() => void load()} />
-            <NewCustomerPlan hideTrigger startRef={startNewCustomer} onAvailable={setNewCustomerLabel} onCreated={() => void load()} />
-          </div>
-        ) : null}
-      </div>
+    <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3">
+      <ScheduleToolbar
+        dates={{ unit: 'week', label: <RangeLabel from={d.from} to={addDaysYmd(d.from, 6)} />, onPrev: () => setFrom(addDaysYmd(d.from, -7)), onNext: () => setFrom(addDaysYmd(d.from, 7)), onToday: () => setFrom(null), current: days.includes(d.today) }}
+        filters={
+          <ScheduleFilterBar
+            // The crew is read by the server (it also drives Print sheet and the stop order), so it brings its own picker and chip.
+            extra={{
+              field: (
+                <Select aria-label="Crew" className="w-full text-base sm:w-auto" value={crew} onChange={(e) => setCrew(e.target.value)}>
+                  <option value="">All crews</option>
+                  <option value="mine">My {visitsWord.toLowerCase()}</option>
+                  <option value="none">No crew</option>
+                  {d.crews.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </Select>
+              ),
+              chips: crew ? [{ key: 'server-crew', label: crew === 'mine' ? `My ${visitsWord.toLowerCase()}` : crew === 'none' ? 'No crew' : d.crews.find((c) => c.id === crew)?.name ?? 'Crew', remove: () => setCrew('') }] : [],
+            }}
+            value={filters}
+            onChange={setFilters}
+            options={filterOptions(rows)}
+            trades={orgTrades.map((t) => ({ slug: t.slug, label: t.label, color: tradeColor(t.slug, orgTrades), active: t.active }))}
+            total={rows.length}
+            shown={shownVisits.length}
+            show={{ crew: false }}
+            statusChoices={['scheduled', 'rolled', 'done']}
+            viewsKey="sched_visits"
+            ignoreRemembered={initialFocus !== null || initialFrom !== null}
+            searchPlaceholder="Search customer, address, plan, crew"
+          />
+        }
+        actions={
+          d.canEdit ? (
+            <div className="flex items-center gap-2" role="group" aria-label="Visit actions">
+              <MoreMenu
+                primary
+                label={`+ Add ${visitWord.toLowerCase()}`}
+                items={[
+                  { key: 'one-off', label: `One-off ${visitWord.toLowerCase()}`, onSelect: () => startOneOff.current?.() },
+                  ...(newCustomerLabel ? [{ key: 'new-customer', label: newCustomerLabel, onSelect: () => startNewCustomer.current?.() }] : []),
+                ]}
+              />
+              <MoreMenu
+                items={[
+                  { key: 'rain', label: 'Rain day — move visits', onSelect: () => setSheet({ kind: 'shift', from: addDaysYmd(d.today, 1), to: addDaysYmd(d.today, 1), move: 'next', date: '', crew: crew && crew !== 'mine' ? crew : 'all', preview: null }) },
+                  { key: 'links', label: 'Crew phone links', onSelect: () => setSheet({ kind: 'links', made: {} }) },
+                ]}
+              />
+              <OneOffVisit hideTrigger startRef={startOneOff} onCreated={() => void load()} />
+              <NewCustomerPlan hideTrigger startRef={startNewCustomer} onAvailable={setNewCustomerLabel} onCreated={() => void load()} />
+            </div>
+          ) : null
+        }
+      />
+      {/* The list reads as one column; the toolbar above is the same full width as every other view's. */}
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-3">
       <section aria-label="Visits at a glance">
         <StatTiles compact tiles={visitTiles(ticker?.stats ?? null, ticker?.week ?? { weekStart: d.from, today: d.today })} className={tickerDone ? undefined : 'opacity-60'} />
       </section>
@@ -287,30 +324,6 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
           <Button size="sm" variant="secondary" onClick={() => setFocus(null)}>Show all {visitsWord.toLowerCase()}</Button>
         </p>
       ) : null}
-      <ScheduleFilterBar
-        compact
-        inline={
-          <Select aria-label="Crew" className="max-w-[14rem] text-base" value={crew} onChange={(e) => setCrew(e.target.value)}>
-            <option value="">All crews</option>
-            <option value="mine">My {visitsWord.toLowerCase()}</option>
-            <option value="none">No crew</option>
-            {d.crews.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </Select>
-        }
-        value={filters}
-        onChange={setFilters}
-        options={filterOptions(rows)}
-        trades={orgTrades.map((t) => ({ slug: t.slug, label: t.label, color: tradeColor(t.slug, orgTrades), active: t.active }))}
-        total={rows.length}
-        shown={shownVisits.length}
-        show={{ crew: false }}
-        statusChoices={['scheduled', 'rolled', 'done']}
-        viewsKey="sched_visits"
-        ignoreRemembered={initialFocus !== null || initialFrom !== null}
-        searchPlaceholder="Search customer, address, plan, crew"
-      />
 
       {d.total > d.visits.length ? (
         <p className="text-ui-base font-semibold text-ink">
@@ -340,7 +353,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                 {formatDateWeekday(day)}
                 {day === d.today ? ' · Today' : ''} <span className="text-ui-base font-normal">({list.length})</span>
               </span>
-              {/* The same paper a crew prints from its phone link: one crew, one day (pick a crew above first). */}
+              {/* The same paper a crew prints from its phone link: one crew, one day (pick a crew in Filters first). */}
               {crewPicked && list.some((v) => v.status === 'scheduled') ? (
                 <a href={`/api/ops/visits/sheet?crew=${encodeURIComponent(crewPicked)}&day=${day}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap items-center text-ui-base font-semibold text-brand-800 underline">
                   Print sheet
@@ -361,7 +374,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                 </>
               ) : null}
             </h2>
-            {crewsWithStops.length > 0 && d.canEdit && !crewPicked ? <p className="mb-2 text-ui-sm text-ink">Pick a crew above to drag its stops into a different order.</p> : null}
+            {crewsWithStops.length > 0 && d.canEdit && !crewPicked ? <p className="mb-2 text-ui-sm text-ink">Pick a crew in Filters to drag its stops into a different order.</p> : null}
             {Object.entries(routeNote).filter(([k]) => k.startsWith(`${day}|`) && (!crewPicked || k === orderKey)).map(([k, text]) => (
               <p key={k} role="status" className="mb-2 rounded-ui bg-brand-50 px-3 py-1 text-ui-sm text-brand-900">{text}</p>
             ))}
@@ -489,6 +502,8 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
           </section>
         )
       })}
+
+      </div>
 
       {taskFor ? <RemindButton key={taskFor} target={{ customerId: taskFor }} autoOpen onClose={() => setTaskFor(null)} /> : null}
 

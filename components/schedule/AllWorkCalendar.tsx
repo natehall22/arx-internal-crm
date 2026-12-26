@@ -4,6 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
+import { RangeLabel, ScheduleToolbar, useScheduleShell } from '@/components/schedule/ScheduleToolbar'
 import { Button } from '@/components/ui/button'
 import { formatDateWeekday } from '@/lib/format'
 import type { WorkItem } from '@/lib/all-work-db'
@@ -35,6 +36,11 @@ export default function AllWorkCalendar() {
   const [data, setData] = React.useState<Load | null>(null)
   const [failed, setFailed] = React.useState(false)
   const [filters, setFilters] = React.useState<ScheduleFilters>(EMPTY_FILTERS)
+  // Phone and tablet: a month cell only holds counts, so start on the day-by-day list (the week).
+  React.useEffect(() => {
+    if (window.matchMedia?.('(max-width: 1023px)').matches) setMode('week')
+  }, [])
+  const canEdit = useScheduleShell()?.canEdit === true
   const gridKey = anchor ? monthKey(anchor) : ''
   const loadedKey = React.useRef('')
 
@@ -87,15 +93,27 @@ export default function AllWorkCalendar() {
     setMode('day')
   }
   const tab = (m: Mode, label: string) => (
-    <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`look-chip ${mode === m ? 'look-chip-on ' : ''}inline-flex min-h-tap items-center rounded-ui px-4 text-ui-sm font-semibold ${mode === m ? 'bg-brand-700 text-white' : 'border border-surface-line bg-surface text-ink'}`}>
+    <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`look-chip ${mode === m ? 'look-chip-on ' : ''}inline-flex min-h-tap grow items-center justify-center px-3 text-ui-sm font-semibold ${mode === m ? 'bg-brand-700 text-white' : ' text-ink'}`}>
       {label}
     </button>
   )
 
-  if (failed && !data) return <div className="mx-auto max-w-[1800px] px-4 py-6 text-ui-sm text-danger">Couldn’t load the calendar. Reload to try again.</div>
-  if (!data) return <div className="mx-auto max-w-[1800px] px-4 py-6 text-ui-sm text-ink">Loading…</div>
-
-  const title = mode === 'month' ? monthLabel(day) : mode === 'week' ? `Week of ${formatDateWeekday(mondayOf(day))}` : formatDateWeekday(day)
+  const rangeSwitch = (
+    <div role="group" aria-label="Show by" className="look-seg flex overflow-hidden rounded-ui border border-surface-line bg-surface max-sm:w-full">
+      {tab('month', 'Month')}
+      {tab('week', 'Week')}
+      {tab('day', 'Day')}
+    </div>
+  )
+  const title = !day ? '' : mode === 'month' ? monthLabel(day) : mode === 'week' ? <RangeLabel from={mondayOf(day)} to={addDaysYmd(mondayOf(day), 6)} /> : formatDateWeekday(day)
+  const dates = { unit: mode, label: title, onPrev: () => step(-1), onNext: () => step(1), onToday: () => data && setAnchor(data.today), current: day === data?.today }
+  if (!data)
+    return (
+      <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3">
+        <ScheduleToolbar dates={dates} range={rangeSwitch} />
+        {failed ? <p className="text-ui-sm text-danger">Couldn’t load the calendar. Reload to try again.</p> : <p className="text-ui-sm text-ink">Loading…</p>}
+      </div>
+    )
 
   const item = (i: WorkItem) => (
     <Link
@@ -116,43 +134,34 @@ export default function AllWorkCalendar() {
   const start = gridStart(day)
   const week = mondayOf(day)
   return (
-    <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-4">
-      <ScheduleFilterBar
-        value={filters}
-        onChange={setFilters}
-        options={options}
-        trades={trades.map((t) => ({ slug: t.slug, label: t.label, color: color(t.slug), active: t.active }))}
-        total={data.items.length}
-        shown={shown.length}
-        typeChips
-        taskChip={data.tasks === true}
-        statusChoices={data.canBill ? ['scheduled', 'rolled', 'done', 'ready_to_bill'] : ['scheduled', 'rolled', 'done']}
-        assigneePicker
-        viewsKey="sched_all"
-        defaultFilters={data.myCrewIds.length ? { ...EMPTY_FILTERS, crew: data.myCrewIds.join(',') } : undefined}
+    <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3">
+      <ScheduleToolbar
+        dates={dates}
+        range={rangeSwitch}
+        filters={
+          <ScheduleFilterBar
+            value={filters}
+            onChange={setFilters}
+            options={options}
+            trades={trades.map((t) => ({ slug: t.slug, label: t.label, color: color(t.slug), active: t.active }))}
+            total={data.items.length}
+            shown={shown.length}
+            typeChips
+            taskChip={data.tasks === true}
+            statusChoices={data.canBill ? ['scheduled', 'rolled', 'done', 'ready_to_bill'] : ['scheduled', 'rolled', 'done']}
+            assigneePicker
+            viewsKey="sched_all"
+            defaultFilters={data.myCrewIds.length ? { ...EMPTY_FILTERS, crew: data.myCrewIds.join(',') } : undefined}
+          />
+        }
+        // All work only looks; scheduling happens on the Week board.
+        actions={canEdit ? <Button asChild className="px-3"><Link href="/ops/schedule?view=week">+ Schedule work</Link></Button> : null}
       />
       {data.capped && data.capped.length > 0 ? (
         <p role="status" className="rounded-ui border border-surface-line bg-surface-subtle px-3 py-2 text-ui-sm font-semibold text-ink">
           {`Showing first ${data.cap ?? 2000} — narrow the dates or filters`}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" size="icon" aria-label="Previous" onClick={() => step(-1)}>
-          ‹
-        </Button>
-        <h2 className="min-w-[10rem] text-center text-base font-semibold text-ink">{title}</h2>
-        <Button variant="secondary" size="icon" aria-label="Next" onClick={() => step(1)}>
-          ›
-        </Button>
-        <Button variant="secondary" size="sm" onClick={() => setAnchor(data.today)}>
-          Today
-        </Button>
-        <span className="ml-auto flex gap-2">
-          {tab('month', 'Month')}
-          {tab('week', 'Week')}
-          {tab('day', 'Day')}
-        </span>
-      </div>
 
       {mode === 'month' ? (
         <div className="overflow-hidden rounded-ui border border-surface-line bg-surface">
@@ -207,14 +216,19 @@ export default function AllWorkCalendar() {
 
       {mode === 'week' ? (
         <div className="grid gap-2 lg:grid-cols-7">
-          {Array.from({ length: 7 }, (_, n) => addDaysYmd(week, n)).map((d) => (
-            <section key={d} className="flex flex-col gap-1 rounded-ui border border-surface-line bg-surface p-2">
-              <button type="button" onClick={() => openDay(d)} className={`min-h-tap text-left text-ui-sm font-semibold ${d === data.today ? 'text-brand-800' : 'text-ink'}`}>
-                {formatDateWeekday(d)}
-              </button>
-              {onDay(shown, d).length === 0 ? <p className="text-ui-sm text-ink">Nothing</p> : onDay(shown, d).map(item)}
-            </section>
-          ))}
+          {Array.from({ length: 7 }, (_, n) => addDaysYmd(week, n)).map((d) => {
+            const list = onDay(shown, d)
+            return (
+              // Phone: the day-by-day list; an empty day is one line.
+              <section key={d} className={`flex gap-1 rounded-ui border bg-surface px-2 ${d === data.today ? 'border-brand-600' : 'border-surface-line'} ${list.length ? 'flex-col py-2' : 'items-center justify-between lg:flex-col lg:items-stretch lg:justify-start lg:py-2'}`}>
+                <button type="button" onClick={() => openDay(d)} className={`min-h-tap text-left text-ui-sm font-bold ${d === data.today ? 'text-brand-800' : 'text-ink'}`}>
+                  {formatDateWeekday(d)}
+                  {d === data.today ? ' · Today' : ''}
+                </button>
+                {list.length === 0 ? <p className="text-ui-sm text-ink">Nothing</p> : list.map(item)}
+              </section>
+            )
+          })}
         </div>
       ) : null}
 

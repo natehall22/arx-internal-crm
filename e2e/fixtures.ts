@@ -1533,10 +1533,10 @@ export const HARNESS_ALL_WORK = {
   canBill: true,
   trades: [{ slug: 'lawn', label: 'Lawn care', active: true }, { slug: 'grading', label: 'Grading', active: true }, { slug: 'softwash', label: 'Soft wash', active: true }],
   items: [
-    workItem({ key: 'visit:v1', kind: 'visit', type: 'visit', date: '2026-11-10', title: 'Weekly mowing', trade: 'lawn', href: '/ops/schedule' }),
-    workItem({ key: 'visit:v2', kind: 'visit', type: 'visit', date: '2026-11-10', title: 'Biweekly mowing', trade: 'lawn', crewId: 'sub-2', crewName: 'Blue Team', customerName: 'Sam Roe', rolls: 2, statuses: ['scheduled', 'rolled'], href: '/ops/schedule' }),
+    workItem({ key: 'visit:v1', kind: 'visit', type: 'visit', date: '2026-11-10', title: 'Weekly mowing', trade: 'lawn', href: '/ops/schedule?view=visits' }),
+    workItem({ key: 'visit:v2', kind: 'visit', type: 'visit', date: '2026-11-10', title: 'Biweekly mowing', trade: 'lawn', crewId: 'sub-2', crewName: 'Blue Team', customerName: 'Sam Roe', rolls: 2, statuses: ['scheduled', 'rolled'], href: '/ops/schedule?view=visits' }),
     workItem({ key: 'wo:w1', kind: 'install', type: 'job', date: '2026-11-10', endDate: '2026-11-11', title: 'Grading · 26-0201', trade: 'grading', customerName: 'Builder Co', text: 'Grading 26-0201 Builder Co', href: '/ops/jobs/j1#job-trades' }),
-    workItem({ key: 'visit:v3', kind: 'visit', type: 'visit', date: '2026-11-12', title: 'Final grade', trade: 'grading', status: 'completed', statuses: ['done', 'ready_to_bill'], href: '/ops/schedule' }),
+    workItem({ key: 'visit:v3', kind: 'visit', type: 'visit', date: '2026-11-12', title: 'Final grade', trade: 'grading', status: 'completed', statuses: ['done', 'ready_to_bill'], href: '/ops/schedule?view=visits' }),
     workItem({ key: 'appt:a1', kind: 'appointment', type: 'appointment', date: '2026-11-12', time: '10:00', title: 'Inspection', trade: null, crewId: null, crewName: null, techId: 'u9', techName: 'Dana Closer', href: '/appointments?view=calendar' }),
   ],
 }

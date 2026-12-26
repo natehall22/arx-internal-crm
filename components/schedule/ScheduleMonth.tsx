@@ -41,6 +41,7 @@ import {
   type MoveItem,
   type ScheduleData,
 } from '@/components/schedule/schedule-kit'
+import { ScheduleToolbar, ScheduleWorkButton } from '@/components/schedule/ScheduleToolbar'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
@@ -246,15 +247,11 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   const pickedCards = picked ? byDay.get(picked) ?? [] : []
 
   return (
-    <div className="mx-auto flex max-w-[1800px] flex-col gap-4 px-4 py-5 text-ink max-sm:pb-56">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <h2 className="text-ui-xl font-bold text-ink">{ymdFmt(anchor, { month: 'long', year: 'numeric' })}</h2>
-        <div className="flex items-center gap-1">
-          <Button variant="secondary" size="icon" aria-label="Previous month" onClick={() => setAnchor(shiftMonth(anchor, -1))}>‹</Button>
-          <Button variant="secondary" onClick={() => setAnchor(`${today.slice(0, 7)}-01`)}>Today</Button>
-          <Button variant="secondary" size="icon" aria-label="Next month" onClick={() => setAnchor(shiftMonth(anchor, 1))}>›</Button>
-        </div>
-      </header>
+    <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3 text-ink max-sm:pb-56">
+      <ScheduleToolbar
+        dates={{ unit: 'month', label: ymdFmt(anchor, { month: 'long', year: 'numeric' }), onPrev: () => setAnchor(shiftMonth(anchor, -1)), onNext: () => setAnchor(shiftMonth(anchor, 1)), onToday: () => setAnchor(`${today.slice(0, 7)}-01`), current: month === today.slice(0, 7) }}
+        actions={shown ? <ScheduleWorkButton count={tray.length} canEdit={canEdit} onOpen={() => setTrayOpen(true)} /> : null}
+      />
       {error ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-ui border border-surface-line bg-surface p-3 text-ui-sm font-semibold text-danger">
           {error}
@@ -265,10 +262,6 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
       {shown?.moreVisits ? <p role="status" className="text-ui-sm font-semibold text-ink">Not every visit fits the month view. See the Visits tab for the full list.</p> : null}
       {shown ? (
         <>
-          <Button variant="secondary" className="w-full justify-between lg:hidden" onClick={() => setTrayOpen(true)}>
-            <span>Not assigned</span>
-            <span className="sched-num">({tray.length})</span>
-          </Button>
           <div className="flex items-start gap-4">
             <div className="sched-panel min-w-0 flex-1 overflow-hidden border border-surface-line bg-surface">
               <div className="grid grid-cols-7 border-b border-surface-line">

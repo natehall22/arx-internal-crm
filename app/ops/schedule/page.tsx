@@ -1,6 +1,5 @@
 export const dynamic = 'force-dynamic'
 
-import Link from 'next/link'
 import { ymdInZone } from '@/lib/service-plans'
 import { redirect } from 'next/navigation'
 
@@ -11,14 +10,14 @@ import { createServiceClient } from '@/lib/supabase/service'
 import InstallScheduleClient from './InstallScheduleClient'
 import DispatchDay from '@/components/schedule/DispatchDay'
 import ScheduleMonth from '@/components/schedule/ScheduleMonth'
-import SendSchedule from '@/components/schedule/SendSchedule'
+import { ScheduleShell } from '@/components/schedule/ScheduleToolbar'
 import { resolveStockActor } from '@/lib/equipment-db'
 import { dispatchDay } from '@/lib/dispatch'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadCrewDaySettings } from '@/lib/crew-day-db'
 import VisitsBoard from '@/components/service-plans/VisitsBoard'
 import AllWorkCalendar from '@/components/schedule/AllWorkCalendar'
-import { scheduleViewFor } from '@/lib/schedule-view'
+import { scheduleTabs, scheduleViewFor } from '@/lib/schedule-view'
 import { visitFocusFromParam } from '@/lib/visit-tiles'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadOrgProfile, t } from '@/lib/org-profile'
@@ -42,9 +41,9 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
   const visitsOn = await isOrgFeatureOn(profile.org_id, 'servicePlans')
   // The tab's word follows the company profile (lawn: "Service"; everyone else: "Visits").
   const visitsWord = visitsOn ? t(await loadOrgProfile(createServiceClient(), profile.org_id), 'visits') : 'Visits'
-  // A company with service plans lives in its Visits: that is where /ops/schedule opens. The roofing install Board stays one
-  // tap away ("?view=board"), and is still the default for a company without service plans.
-  const view = scheduleViewFor(visitsOn, searchParams?.view)
+  // A company with service plans opens on All work, everyone else on Week. An old Visits link with no view (?from= / ?focus=,
+  // a ticker tile or a bookmark) still lands on Visits.
+  const view = scheduleViewFor(visitsOn, searchParams?.view || (searchParams?.from || searchParams?.focus ? 'visits' : undefined))
   const visits = view === 'visits'
   const calendar = view === 'calendar'
   const all = view === 'all'
@@ -70,37 +69,23 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
     }
   }
 
-  const tab = (active: boolean) => `inline-flex min-h-tap items-center rounded-ui px-4 text-ui-sm font-semibold ${active ? 'bg-brand-700 text-white' : 'border border-surface-line bg-surface text-ink'}`
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
-      <nav aria-label="Schedule views" className="mx-auto flex max-w-[1800px] flex-wrap gap-2 px-4 pt-4">
-        {visitsOn ? (
-          <Link href="/ops/schedule?view=all" className={tab(all)} aria-current={all ? 'page' : undefined}>All work</Link>
+      <h1 className="sr-only">Schedule</h1>
+      <ScheduleShell tabs={scheduleTabs(visitsOn, visitsWord)} current={view} canEdit={access.canEditJobs}>
+        {day && board ? (
+          <DispatchDay initialDay={board.initialDay} today={board.today} visitsOn={visitsOn} canEdit={board.canEdit} canViewCosts={board.canViewCosts} canViewBilling={board.canViewBilling} dayHours={board.dayHours} fleetOn={board.fleetOn} />
+        ) : all ? (
+          <AllWorkCalendar />
+        ) : visits ? (
+          <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={/^\d{4}-\d{2}-\d{2}$/.test(searchParams?.from ?? '') ? (searchParams?.from as string) : null} initialFocus={visitFocusFromParam(searchParams?.focus)} />
+        ) : calendar && board ? (
+          <ScheduleMonth {...board} visitsOn={visitsOn} />
+        ) : board ? (
+          <InstallScheduleClient embedded {...board} visitsOn={visitsOn} weatherTap={searchParams?.fix === 'spot'} />
         ) : null}
-        {visitsOn ? (
-          <Link href="/ops/schedule" className={tab(visits)} aria-current={visits ? 'page' : undefined}>{visitsWord}</Link>
-        ) : null}
-        <Link href="/ops/schedule?view=day" className={tab(day)} aria-current={day ? 'page' : undefined}>Day · crews</Link>
-        <Link href={visitsOn ? '/ops/schedule?view=week' : '/ops/schedule'} className={tab(view === 'board')} aria-current={view === 'board' ? 'page' : undefined}>Week</Link>
-        <Link href="/ops/schedule?view=month" className={tab(calendar)} aria-current={calendar ? 'page' : undefined}>Month</Link>
-      </nav>
-      {board?.canEdit ? (
-        <div className="mx-auto max-w-[1800px] px-4 pt-3">
-          <SendSchedule />
-        </div>
-      ) : null}
-      {day && board ? (
-        <DispatchDay initialDay={board.initialDay} today={board.today} visitsOn={visitsOn} canEdit={board.canEdit} canViewCosts={board.canViewCosts} canViewBilling={board.canViewBilling} dayHours={board.dayHours} fleetOn={board.fleetOn} />
-      ) : all ? (
-        <AllWorkCalendar />
-      ) : visits ? (
-        <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={/^\d{4}-\d{2}-\d{2}$/.test(searchParams?.from ?? '') ? (searchParams?.from as string) : null} initialFocus={visitFocusFromParam(searchParams?.focus)} />
-      ) : calendar && board ? (
-        <ScheduleMonth {...board} visitsOn={visitsOn} />
-      ) : board ? (
-        <InstallScheduleClient embedded {...board} visitsOn={visitsOn} weatherTap={searchParams?.fix === 'spot'} />
-      ) : null}
+      </ScheduleShell>
     </div>
   )
 }

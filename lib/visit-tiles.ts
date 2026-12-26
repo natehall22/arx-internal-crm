@@ -62,7 +62,7 @@ export function computeVisitStats(rows: readonly VisitLite[], w: VisitWeek): Vis
 /** `week` = { weekStart, today } days for the tap-through links. `stats` null = could not load: dashes. */
 export function visitTiles(stats: VisitStats | null, week: VisitWeek, base = '/ops/schedule'): StatTile[] {
   const vs = 'vs last week'
-  const weekHref = (focus: VisitFocus, from: string) => `${base}?from=${from}&focus=${focus}`
+  const weekHref = (focus: VisitFocus, from: string) => `${base}?view=visits&from=${from}&focus=${focus}`
   return [
     { key: 'week', label: 'Visits this week', value: stats ? stats.week : null, compare: { current: stats ? stats.week : null, previous: stats?.weekPrev, vs }, href: weekHref('week', week.weekStart) },
     { key: 'done', label: 'Done so far', value: stats ? stats.done : null, compare: { current: stats ? stats.done : null, previous: stats?.donePrev, vs }, href: weekHref('done', week.weekStart) },

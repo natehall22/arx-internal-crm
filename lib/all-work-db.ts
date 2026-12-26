@@ -172,7 +172,7 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
     items.push({
       key: `visit:${v.id}`, kind: 'visit', type: 'visit', date: v.scheduledDate, endDate: v.scheduledDate, title: what, subtitle: v.address, time: null,
       trade, crewId: v.subId, crewName: v.subName, techId: v.userId, techName: v.userName, customerId: v.customerId, customerName: v.customerName,
-      community: v.propertyId ? (community.get(v.propertyId) ?? null) : null, status: v.status, href: '/ops/schedule', rolls: v.rolls,
+      community: v.propertyId ? (community.get(v.propertyId) ?? null) : null, status: v.status, href: `/ops/schedule?view=visits&from=${v.scheduledDate}`, rolls: v.rolls,
       statuses: workStatuses({ status: v.status, dated: true, rolls: v.rolls, billed: v.status === 'completed' && readyVisits ? !readyVisits.has(v.id) : null }),
       text: [what, v.workOrderNumber, v.customerName, v.address, v.subName, v.userName, v.propertyId ? community.get(v.propertyId) : ''].filter(Boolean).join(' '),
     })

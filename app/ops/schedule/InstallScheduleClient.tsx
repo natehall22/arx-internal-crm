@@ -10,6 +10,7 @@
 import * as React from 'react'
 
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
+import { RangeLabel, ScheduleToolbar, ScheduleWorkButton } from '@/components/schedule/ScheduleToolbar'
 import { DayWeather, WeekWeatherNote } from '@/components/weather/WeatherBits'
 import { useForecast } from '@/components/weather/useForecast'
 import {
@@ -103,8 +104,6 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   const [trayOpen, setTrayOpen] = React.useState(false)
   const [target, setTarget] = React.useState<{ crew: string; day: string; preview: DropPreview } | null>(null)
   const [settled, setSettled] = React.useState<string | null>(null)
-  const [filtersOpen, setFiltersOpen] = React.useState(false)
-  const activeFilters = Object.values(filters).filter((v) => (Array.isArray(v) ? v.length > 0 : Boolean(v))).length
   // "Connect a calendar" can be hidden (remembered on this device); Settings keeps the way to connect.
   const [calNoteHidden, setCalNoteHidden] = React.useState(true)
   React.useEffect(() => {
@@ -272,7 +271,6 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   }, [held, rows]) // eslint-disable-line react-hooks/exhaustive-deps
   const goodPreview = (p: DropPreview) => previewTone(p) === 'ok'
 
-  const rangeText = `${ymdFmt(days[0], { month: 'short', day: 'numeric' })} – ${ymdFmt(days[6], { month: 'short', day: 'numeric', year: 'numeric' })}`
   const workdays = days.filter((d) => !isWeekend(d)).length || 7
 
   const cardFor = (card: DispatchCard, fromDay: string, opts: { clippedStart?: boolean; clippedEnd?: boolean; desktop: boolean }) => {
@@ -344,53 +342,32 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   )
 
   return (
-    <div className="mx-auto flex max-w-[1800px] flex-col gap-4 px-4 py-5 text-ink max-sm:pb-56">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-ui-xl font-bold text-ink">Schedule</h2>
-          <p className="sched-num text-ui-sm font-semibold text-ink">{rangeText}</p>
-          {availability?.source === 'no_token' && !calNoteHidden ? (
-            <p className="flex flex-wrap items-center gap-2 text-ui-sm text-ink">
-              Crew availability isn’t shown: connect a calendar to see who’s already busy.
-              <button type="button" onClick={hideCalNote} className="min-h-tap rounded-ui px-2 text-ui-sm font-semibold text-ink underline">Hide</button>
-            </p>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1">
-            <Button variant="secondary" size="icon" aria-label="Previous week" onClick={() => setStart(addDaysYmd(start, -7))}>‹</Button>
-            <Button variant="secondary" onClick={() => setStart(weekStartOf(today, weekStartDay))} aria-current={days.includes(today) ? 'date' : undefined}>Today</Button>
-            <Button variant="secondary" size="icon" aria-label="Next week" onClick={() => setStart(addDaysYmd(start, 7))}>›</Button>
-          </div>
-          {canEdit ? (
-            <Button onClick={() => (window.matchMedia('(min-width: 1024px)').matches ? document.querySelector<HTMLInputElement>('aside[aria-label="Not assigned"] input[type=search]')?.focus() : setTrayOpen(true))}>+ Schedule work</Button>
-          ) : null}
-        </div>
-      </header>
+    <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3 text-ink max-sm:pb-56">
+      <ScheduleToolbar
+        dates={{ unit: 'week', label: <RangeLabel from={days[0]} to={days[6]} />, onPrev: () => setStart(addDaysYmd(start, -7)), onNext: () => setStart(addDaysYmd(start, 7)), onToday: () => setStart(weekStartOf(today, weekStartDay)), current: days.includes(today) }}
+        filters={
+          <ScheduleFilterBar
+            value={filters}
+            onChange={setFilters}
+            options={{ ...filterOptions(Array.from(allCards.values()).map(filterRow)), crews: (shown?.crews ?? []).map((c) => ({ value: c.id, label: c.name })) }}
+            trades={trades.map((t) => ({ slug: t.slug, label: t.label, color: tradeColor(t.slug, trades), active: t.active !== false }))}
+            show={{ tech: false }}
+            statusChoices={['needs_scheduling', 'scheduled']}
+            viewsKey="sched_board"
+            // A weather tap points at jobs: open unfiltered so none is hidden. The remembered filter is kept for the next visit.
+            ignoreRemembered={weatherTap}
+            total={shown ? new Set([...Array.from(weekKeys), ...queueKeys]).size : undefined}
+            shown={shown ? allCards.size : undefined}
+          />
+        }
+        actions={shown ? <ScheduleWorkButton count={tray.length} canEdit={canEdit} onOpen={() => setTrayOpen(true)} /> : null}
+      />
 
-      {shown ? (
-        <Button variant="secondary" className="w-full justify-between lg:hidden" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
-          <span>Filters</span>
-          <span className="sched-num">({activeFilters})</span>
-        </Button>
-      ) : null}
-      {shown ? (
-        <div className={filtersOpen ? '' : 'hidden lg:block'}>
-        <ScheduleFilterBar
-          value={filters}
-          onChange={setFilters}
-          options={{ ...filterOptions(Array.from(allCards.values()).map(filterRow)), crews: shown.crews.map((c) => ({ value: c.id, label: c.name })) }}
-          trades={trades.map((t) => ({ slug: t.slug, label: t.label, color: tradeColor(t.slug, trades), active: t.active !== false }))}
-          show={{ tech: false }}
-          statusChoices={['needs_scheduling', 'scheduled']}
-          viewsKey="sched_board"
-          // A weather tap points at jobs: open unfiltered so none is hidden. The remembered filter is kept for the next visit.
-          ignoreRemembered={weatherTap}
-          oneRow
-          total={new Set([...Array.from(weekKeys), ...queueKeys]).size}
-          shown={allCards.size}
-        />
-        </div>
+      {availability?.source === 'no_token' && !calNoteHidden ? (
+        <p className="flex flex-wrap items-center gap-x-2 text-ui-sm text-ink">
+          Crew availability isn’t shown: connect a calendar to see who’s already busy.
+          <button type="button" onClick={hideCalNote} className="min-h-tap rounded-ui px-2 text-ui-sm font-semibold text-ink underline">Hide</button>
+        </p>
       ) : null}
 
       {error ? (
@@ -407,12 +384,8 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
 
       {shown ? (
         <>
-          {/* Phone and tablet: Not assigned is a button that opens a sheet; the week is a day-by-day list with "Move…". */}
+          {/* Phone and tablet: the week is a day-by-day list with "Move…"; Not assigned opens as a sheet from the toolbar. */}
           <div className="flex flex-col gap-3 [overflow-wrap:anywhere] lg:hidden">
-            <Button variant="secondary" className="w-full justify-between" onClick={() => setTrayOpen(true)}>
-              <span>Not assigned</span>
-              <span className="sched-num">({tray.length})</span>
-            </Button>
             {days.map((d, di) => {
               const withWork = rows.filter((r) => r.byDay[di].length)
               const open = rows.filter((r) => r.droppable && r.id !== UNASSIGNED && !r.byDay[di].length)

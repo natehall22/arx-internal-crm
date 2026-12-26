@@ -1225,10 +1225,10 @@ const SCREENS: Screen[] = [
   },
     states: [
       { name: 'ticker', run: async (p) => {
-        // Four tiles for the company's week; each opens the board on that week + list (?from=&focus=), 2 across on a phone.
+        // Four tiles for the company's week; each opens the board on that week + list (?view=visits&from=&focus=), 2 across on a phone.
         await p.waitForSelector('text=No crew yet >> visible=true')
         const hrefs = await p.locator('section[aria-label="Visits at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
-        if (hrefs.length !== 4 || !hrefs.every((h) => h && /^\/ops\/schedule\?from=\d{4}-\d{2}-\d{2}&focus=(week|done|skipped|nocrew)$/.test(h))) throw new Error(`visit tiles should open a week and list: ${hrefs.join(' ')}`)
+        if (hrefs.length !== 4 || !hrefs.every((h) => h && /^\/ops\/schedule\?view=visits&from=\d{4}-\d{2}-\d{2}&focus=(week|done|skipped|nocrew)$/.test(h))) throw new Error(`visit tiles should open a week and list: ${hrefs.join(' ')}`)
       } },
       { name: 'skip-sheet', run: async (p) => { await p.getByRole('button', { name: 'Skip' }).first().click(); await p.waitForSelector('[role=dialog] >> text=Why?') } },
       { name: 'roll-chips', run: async (p) => { await p.getByRole('button', { name: 'Not ready — roll' }).first().click(); await p.getByRole('button', { name: 'Site not ready' }).waitFor(); await p.getByRole('button', { name: 'Just roll' }).waitFor() } },

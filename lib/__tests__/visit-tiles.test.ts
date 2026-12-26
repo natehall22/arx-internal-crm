@@ -29,7 +29,7 @@ it('next Sunday: the week turns over and so far = the whole week once it ends', 
 })
 it('tiles open a week and list; dashes when the numbers did not load', () => {
   const t = visitTiles(computeVisitStats(rows, W), W)
-  expect(t.map((x) => x.href)).toEqual(['/ops/schedule?from=2026-03-08&focus=week', '/ops/schedule?from=2026-03-08&focus=done', '/ops/schedule?from=2026-03-08&focus=skipped', '/ops/schedule?from=2026-03-11&focus=nocrew'])
+  expect(t.map((x) => x.href)).toEqual(['/ops/schedule?view=visits&from=2026-03-08&focus=week', '/ops/schedule?view=visits&from=2026-03-08&focus=done', '/ops/schedule?view=visits&from=2026-03-08&focus=skipped', '/ops/schedule?view=visits&from=2026-03-11&focus=nocrew'])
   expect(visitTiles(null, W).every((x) => x.value === null)).toBe(true)
   expect(visitFocusFromParam('done')).toBe('done')
   expect(visitFocusFromParam('x')).toBeNull()

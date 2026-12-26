@@ -38,9 +38,9 @@ import {
   bestForCard,
   isWeekend,
 } from '@/components/schedule/schedule-kit'
+import { ScheduleToolbar, ScheduleWorkButton } from '@/components/schedule/ScheduleToolbar'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { PageHeader } from '@/components/ui/page-header'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { canMoveTo, capacityTone, crewLoad, dispatchCards, dispatchColumns, UNASSIGNED, type DispatchCard } from '@/lib/dispatch'
 import { dayTone, dropPreview, trayCards, type BestFit, previewTone, type DropPreview } from '@/lib/dispatch-week'
@@ -159,7 +159,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   const cardView = (c: DispatchCard) => {
     const movable = canEdit && !c.locked && !moves.saving(c.key)
     const targets = (shown?.crews ?? []).filter((x) => x.id !== c.column)
-    const href = c.jobId ? `/ops/jobs/${c.jobId}` : '/ops/schedule'
+    const href = c.jobId ? `/ops/jobs/${c.jobId}` : '/ops/schedule?view=visits'
     return (
       <LockableArticle
         key={c.key}
@@ -250,25 +250,12 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     ) : null
 
   return (
-    <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-4 text-ink max-sm:pb-56">
-      <PageHeader
-        className="pb-0"
-        title="Schedule"
-        meta={[formatDateWeekday(day), holiday, summary].filter(Boolean).join(' · ')}
-        actions={
-          <>
-            <Button variant="secondary" size="icon" aria-label="Previous day" onClick={() => go(addDaysYmd(day, -1))}>
-              ‹
-            </Button>
-            <Button variant="secondary" onClick={() => go(today)} aria-current={day === today ? 'date' : undefined}>
-              Today
-            </Button>
-            <Button variant="secondary" size="icon" aria-label="Next day" onClick={() => go(addDaysYmd(day, 1))}>
-              ›
-            </Button>
-          </>
-        }
+    <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3 text-ink max-sm:pb-56">
+      <ScheduleToolbar
+        dates={{ unit: 'day', label: formatDateWeekday(day), onPrev: () => go(addDaysYmd(day, -1)), onNext: () => go(addDaysYmd(day, 1)), onToday: () => go(today), current: day === today }}
+        actions={shown ? <ScheduleWorkButton count={tray.length} canEdit={canEdit} onOpen={() => setTrayOpen(true)} /> : null}
       />
+      {summary ? <p className="sched-num text-ui-sm font-semibold text-ink">{[holiday, summary].filter(Boolean).join(' · ')}</p> : null}
       {error ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-ui border border-surface-line bg-surface p-3 text-ui-sm font-semibold text-danger">
           {error}
@@ -284,13 +271,6 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
       ) : null}
       {shown?.moreVisits ? <p role="status" className="text-ui-sm font-semibold text-ink">Not every visit fits here. See the Visits tab for the full day.</p> : null}
       {shown && shown.crews.length === 0 ? <p className="rounded-ui border border-surface-line bg-surface p-3 text-ui-sm text-ink">No crews yet. Add them under Settings, Crews &amp; subcontractors.</p> : null}
-      {/* Phone and tablet: Not assigned is a button that opens a sheet, as on Week and Month. */}
-      {shown ? (
-        <Button variant="secondary" className="w-full justify-between lg:hidden" onClick={() => setTrayOpen(true)}>
-          <span>Not assigned</span>
-          <span className="sched-num">({tray.length})</span>
-        </Button>
-      ) : null}
       {shown ? (
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
           {/* Columns wrap to a new row, so no crew ever sits off screen or under the tray. */}
