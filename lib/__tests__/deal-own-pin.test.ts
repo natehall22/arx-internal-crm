@@ -10,7 +10,7 @@ jest.mock('@/lib/category-scope', () => ({ dealHiddenFrom: async () => false, le
 jest.mock('@/lib/org-features-server', () => ({ orgFeatureOffResponse: async () => null }))
 jest.mock('@/lib/sales-doc-access', () => ({ resolveSalesDocAccessBarred: async () => false }))
 jest.mock('@/lib/deal-scope', () => ({ dealInViewerScope: async () => true }))
-jest.mock('@/lib/contact-scope', () => ({ isContactScoped: async () => false, myLeadIds: async () => new Set() }))
+jest.mock('@/lib/contact-scope', () => ({ isContactScoped: async () => false, leadHiddenFromCloser: async () => false, myLeadIds: async () => new Set() }))
 jest.mock('@/lib/customer-file/ensure-customer', () => ({ customerIdForLead: async () => 'c1' }))
 jest.mock('@/lib/google-server-key', () => ({ googleMapsServerKey: () => 'key' }))
 jest.mock('next/cache', () => ({ revalidatePath: () => undefined }))

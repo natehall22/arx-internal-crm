@@ -41,7 +41,8 @@ export type PipelineScope = {
   dealMode: 'all' | 'self' | 'team'
 }
 
-const REP_ROLES = ['rep', 'sales_rep', 'canvasser', 'setter']
+/** Roles whose Leads list is their own leads only (the list route and the tiles). */
+export const OWN_LEADS_ROLES: readonly string[] = ['rep', 'sales_rep', 'closer', 'canvasser', 'setter']
 
 /**
  * Inside-sales leads the Leads list adds to a worker's own (the same two reads as app/api/leads/route.ts, capped at 400 ids because
@@ -82,7 +83,7 @@ export async function resolvePipelineScope(admin: SupabaseClient, userId: string
   const insideSalesScoped = await isInsideSalesScoped(admin, profile, permissionNames)
   const hasInbound = ['leads:view_inbound', 'leads:manage_inbound', 'leads:claim_inbound'].some((p) => effectiveHasPermission({ fullAccess, permissionNames }, p))
   const scope = await resolveCategoryScope(admin, { ...(profile as never as { id: string; org_id: string }), id: userId })
-  const leadScope = insideSalesScoped ? 'inside' : REP_ROLES.includes(profile.role) ? 'own' : 'all'
+  const leadScope = insideSalesScoped ? 'inside' : OWN_LEADS_ROLES.includes(profile.role) ? 'own' : 'all'
   return {
     orgId,
     userId,

@@ -1,4 +1,4 @@
-import { jobHiddenFrom } from '@/lib/category-scope'
+import { projectHiddenFrom } from '@/lib/category-scope'
 import { requireAuthApi } from '@/lib/auth'
 import { signFilesObject } from '@/lib/files/files-object'
 import { createClient } from '@/lib/supabase/server'
@@ -15,21 +15,17 @@ export async function GET(
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
-  if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
+  // The id here is a PROJECT id (legacy path name).
+  if (await projectHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
   const supabase = createClient()
   const serviceSupabase = createServiceClient()
 
-  let projectQuery = supabase
+  const { data: project } = await supabase
     .from('projects')
     .select('id, contract_pdf_path, owner_user_id')
     .eq('id', params.id)
     .eq('org_id', profile.org_id)
-
-  if (profile.role === 'rep') {
-    projectQuery = projectQuery.eq('owner_user_id', profile.id)
-  }
-
-  const { data: project } = await projectQuery.single()
+    .single()
 
   if (!project?.contract_pdf_path) {
     return NextResponse.json({ error: 'Contract not found' }, { status: 404 })

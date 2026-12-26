@@ -100,7 +100,7 @@ export async function GET(request: NextRequest) {
     // Get user profile for org_id and role
     const { data: profile } = await adminClient
       .from('users')
-      .select(`org_id, role, custom_role_id, is_super_admin${await limitCol()}` as '*')
+      .select(`id, org_id, role, custom_role_id, is_super_admin${await limitCol()}` as '*')
       .eq('id', user.id)
       .single()
 
@@ -386,7 +386,7 @@ export async function POST(request: NextRequest) {
     // Get user profile for org_id
     const { data: profile } = await adminClient
       .from('users')
-      .select(`org_id, role, custom_role_id, is_super_admin${await limitCol()}` as '*')
+      .select(`id, org_id, role, custom_role_id, is_super_admin${await limitCol()}` as '*')
       .eq('id', user.id)
       .single()
 
@@ -434,7 +434,7 @@ export async function PUT(request: NextRequest) {
 
     const { data: profile } = await adminClient
       .from('users')
-      .select(`org_id, role, custom_role_id, is_super_admin${await limitCol()}` as '*')
+      .select(`id, org_id, role, custom_role_id, is_super_admin${await limitCol()}` as '*')
       .eq('id', user.id)
       .single()
 

@@ -459,15 +459,24 @@ export async function filterDealsToScope<T extends { customer_id?: string | null
   return rows.filter((r) => (r.customer_id ? keepC.has(r) : r.lead_id ? keepL.has(r) : categoryAllowed(scope, null)))
 }
 
+/** A closer's own-records answer for one deal / project (lib/closer-scope.ts, loaded only for a closer). Everyone else: false, no query. */
+async function hiddenFromCloser(admin: SupabaseClient, profile: { org_id: string; id?: string } & NonNullable<ScopeProfile>, link: { kind: 'deal' | 'project'; id: string }): Promise<boolean> {
+  if (!isCloserScoped(profile)) return false
+  const { ownScopeOfProfile, workHiddenFromOwnScope } = await import('@/lib/closer-scope')
+  return workHiddenFromOwnScope(admin, ownScopeOfProfile(profile), link)
+}
+
 /**
  * The one-line deal route gate: true = answer "not found". No limit = no query. A limited person's read failing hides the deal
  * (fail closed). A deal that does not exist is hidden too (callers already answer 404 for it).
+ * Also THE door for closers' own-records rule, as `jobHiddenFrom` is for jobs: a closer reaches only their own deals by id.
  */
 export async function dealHiddenFrom(
   admin: SupabaseClient,
   profile: { org_id: string; id?: string } & NonNullable<ScopeProfile>,
   dealId: string
 ): Promise<boolean> {
+  if (await hiddenFromCloser(admin, profile, { kind: 'deal', id: dealId })) return true
   const scope = categoryScopeOf(profile)
   if (!scope.limited) return false
   try {
@@ -674,13 +683,15 @@ export async function customerHiddenFrom(
 
 /**
  * A project follows its production job (override, else customer); a project with no job follows its own customer, else its deal's
- * customer / lead; one with none of those is Not set. Unlimited: false, no query. A read failure hides it.
+ * customer / lead; one with none of those is Not set. Unlimited: false, no query. A read failure hides it. A closer reaches only a
+ * project they own or whose deal is theirs.
  */
 export async function projectHiddenFrom(
   admin: SupabaseClient,
-  profile: { org_id: string } & NonNullable<ScopeProfile>,
+  profile: { org_id: string; id?: string } & NonNullable<ScopeProfile>,
   projectId: string
 ): Promise<boolean> {
+  if (await hiddenFromCloser(admin, profile, { kind: 'project', id: projectId })) return true
   const scope = categoryScopeOf(profile)
   if (!scope.limited) return false
   try {

@@ -50,12 +50,21 @@ export async function myLeadIds(admin: SupabaseClient, userId: string, ids: stri
   return mine
 }
 
+/**
+ * A closer (rep / sales_rep / closer) reaches a lead by id only when it is their own work: owner, closer, knocked, on its appointment or on
+ * its deal (the same SQL rule, arx_private.lead_mine). true = answer "not found". Everyone else: false, no query.
+ */
+export async function leadHiddenFromCloser(admin: SupabaseClient, profile: Pick<ScopeProfile, 'id' | 'role' | 'is_super_admin'>, leadId: string): Promise<boolean> {
+  return isCloserScoped(profile) && !(await myLeadIds(admin, profile.id, [leadId])).has(leadId)
+}
+
 export async function mayReadLead(admin: SupabaseClient, profile: ScopeProfile, leadId: string): Promise<boolean> {
   // A person limited to some work categories (a full user row carries `category_limit`) opens only leads inside them (leads.category).
   if (profile.org_id && profile.category_limit != null) {
     const scope = categoryScopeOf({ role: profile.role, is_super_admin: profile.is_super_admin, category_limit: profile.category_limit })
     if (scope.limited && !(await leadInScope(admin, profile.org_id, scope, leadId))) return false
   }
+  if (await leadHiddenFromCloser(admin, profile, leadId)) return false
   if (!(await isContactScoped(admin, profile))) return true
   return (await myLeadIds(admin, profile.id, [leadId])).has(leadId)
 }

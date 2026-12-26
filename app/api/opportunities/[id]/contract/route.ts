@@ -39,17 +39,12 @@ export async function POST(
     }
 
     // Verify opportunity exists and user has access
-    let opportunityQuery = adminClient
+    const { data: opportunity, error: oppError } = await adminClient
       .from('opportunities')
       .select('*, leads(*)')
       .eq('id', opportunityId)
       .eq('org_id', profile.org_id)
-
-    if (profile.role === 'rep') {
-      opportunityQuery = opportunityQuery.eq('owner_user_id', profile.id)
-    }
-
-    const { data: opportunity, error: oppError } = await opportunityQuery.single()
+      .single()
     
     if (oppError || !opportunity) {
       return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })
