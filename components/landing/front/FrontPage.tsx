@@ -11,19 +11,20 @@ import { balance, money, SETUP, TRADES, type Trade } from './copy'
 import { serif } from './fonts'
 import Motion from './Motion'
 import PhoneBar from './PhoneBar'
-import { CrewPhone, DayColumns, FilePiece, HeroPanel, OfficeScreen, OwnerScreen, Wall } from './pieces'
+import Board, { type BoardColumn } from './Board'
+import HeroPanel from './HeroPanel'
+import { Wall } from './pieces'
+import RowArt from './RowArt'
+import Screens from './Screens'
+import Shield from './Shield'
+import Story from './Story'
 import Showing from './Showing'
 import s from './front.module.css'
 
 function Mark() {
   return (
     <Link href="/" className={s.mark}>
-      <span className={s.shield}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className={s.onDark} src="/brand/arx-mark-cream.png" alt="" width={36} height={45} />
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className={s.onLight} src="/brand/shield-bar.png" alt="" width={105} height={70} />
-      </span>
+      <Shield />
       <span>
         <b>{PRODUCT_NAME}</b>
         <small>CRM for contractors</small>
@@ -51,11 +52,10 @@ const asks = (t: Trade) => [
   { q: `Add a note for ${t.customer}: call first.`, a: 'Ready to add it. It is saved only when you tap Approve.' },
 ]
 
-const VIEWS = [
-  { id: 'office', name: 'Office', title: 'The office', body: 'Who needs what today.', Screen: OfficeScreen },
-  { id: 'crew', name: 'Crew', title: 'The crew', body: 'The day on a phone. No prices.', Screen: CrewPhone },
-  { id: 'owner', name: 'Owner', title: 'The owner', body: 'What each job leaves you.', Screen: OwnerScreen },
-]
+/** The Day view's columns: the sample job is three hours; the rest of the day is theirs. */
+const HOURS = [[3, 2], [2, 3], [3, 2]]
+const boardOf = (t: Trade): BoardColumn[] =>
+  t.board.map(([name, cards], i) => ({ name, cards: cards.map(([time, who, what], j) => ({ time, who, what, hours: HOURS[i][j] })) }))
 
 const Pause = ({ id }: { id: string }) => (
   <label className={s.pause}>
@@ -108,10 +108,6 @@ export default function FrontPage() {
           <div className={s.stack}>
             {TRADES.map((t) => <div key={t.id} data-card={t.id}><HeroPanel t={t} /></div>)}
           </div>
-          <div className={s.sample}>
-            <span>Sample data</span>
-            <Pause id="pause-top" />
-          </div>
         </div>
         <fieldset className={s.switch}>
           <legend className={s.hidden}>Show this page for your kind of business</legend>
@@ -128,28 +124,28 @@ export default function FrontPage() {
         </fieldset>
       </section>
 
-      <section id="product" className={`${s.splits} ${s.white}`}>
+      <section id="product" className={s.product}>
         {/* #platform and #why are the old page's links: they still land. */}
         <span id="platform" className={s.anchor} />
-        <article className={s.split} data-rise="">
-          <div className={s.tell}>
+        <div className={s.wide} data-rise="">
+          <div className={s.head}>
             <h2>Every job, from first call to final invoice.</h2>
             <p>Every call, note, photo, price and payment stays with the customer, with the next step at the top.</p>
           </div>
-          <div className={s.show}><ByTrade>{(t) => <FilePiece t={t} />}</ByTrade></div>
-        </article>
+          <ByTrade>{(t) => <Story t={t} />}</ByTrade>
+        </div>
       </section>
 
-      <section className={`${s.schedule} ${s.white}`}>
+      <section className={s.schedule}>
         <ByTrade>
           {(t) => (
-            <div className={s.wide} data-rise="">
-              <div className={s.schedHead}>
+            <div className={s.wide}>
+              <div className={s.head}>
                 <h2>Give it a {t.worker} and a day.</h2>
                 <p>One column for each {t.worker}. Each {t.worker} gets their day on a phone.</p>
               </div>
               <p className={s.date}>Tuesday, Mar 16</p>
-              <DayColumns t={t} />
+              <Board columns={boardOf(t)} />
             </div>
           )}
         </ByTrade>
@@ -169,39 +165,27 @@ export default function FrontPage() {
         </div>
       </section>
 
-      <section id="features" className={`${s.features} ${s.white}`}>
+      <section id="features" className={s.features}>
         <span id="why" className={s.anchor} />
-        <h2 data-rise="">Three people. Each sees their part.</h2>
-        <fieldset className={s.who}>
-          <legend className={s.hidden}>Who is looking</legend>
-          {VIEWS.map((v, i) => (
-            <label key={v.id}>
-              <input type="radio" name="who" id={`w-${v.id}`} defaultChecked={i === 0} />
-              {v.id === 'crew' ? <span><ByTrade>{(t) => <>{t.worker === 'tech' ? 'Tech' : 'Crew'}</>}</ByTrade></span> : <span>{v.name}</span>}
-            </label>
-          ))}
-        </fieldset>
-        <div className={s.views}>
-          {VIEWS.map(({ id, title, body, Screen }) => (
-            <article key={id} data-who={id} data-rise="">
-              {id === 'crew' ? <ByTrade>{(t) => <h3>The {t.worker}</h3>}</ByTrade> : <h3>{title}</h3>}
-              <p>{body}</p>
-              <ByTrade>{(t) => <Screen t={t} />}</ByTrade>
-            </article>
-          ))}
+        <div className={s.wide}>
+          <h2 data-rise="">Three people. Each sees their part.</h2>
+          <ByTrade>{(t) => <Screens t={t} />}</ByTrade>
+          <ByTrade>
+            {(t) => (
+              <ul className={s.rows}>
+                {t.rows.map((r) => (
+                  <li key={r.name} data-rise="">
+                    <RowArt name={r.name} />
+                    <div>
+                      <h3>{r.name}</h3>
+                      <p>{r.line}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </ByTrade>
         </div>
-        <ByTrade>
-          {(t) => (
-            <ul className={s.rows}>
-              {t.rows.map((r) => (
-                <li key={r.name}>
-                  <h3>{r.name}</h3>
-                  <p>{r.line}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </ByTrade>
       </section>
 
       <section id="pricing" className={s.pricing}>
@@ -227,11 +211,14 @@ export default function FrontPage() {
       </section>
 
       <section className={s.close}>
-        <div data-rise="">
-          <h2>Bring us the job that slipped through.</h2>
-          <p>In a walkthrough we follow it from the first call to the final invoice, and show you how {PRODUCT_NAME} would carry it.</p>
-          <p className={s.built}>Built by contractors.</p>
-          {BOOK}
+        <div className={s.closeIn} data-rise="">
+          <div className={s.closeWords}>
+            <h2>Bring us the job that slipped through.</h2>
+            <p className={s.built}>Built by contractors.</p>
+            <p>In a walkthrough we follow it from the first call to the final invoice, and show you how {PRODUCT_NAME} would carry it.</p>
+            {BOOK}
+          </div>
+          <Shield line className={s.bigShield} />
         </div>
       </section>
 

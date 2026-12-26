@@ -15,7 +15,7 @@ it('has the five trades, and the switch knows each one', () => {
 })
 
 it('names only real days: every weekday matches its date in 2027', () => {
-  const text = ['copy.ts', 'pieces.tsx', 'FrontPage.tsx', 'Drawing.tsx'].map(source).join('\n')
+  const text = ['copy.ts', 'Story.tsx', 'FrontPage.tsx', 'Drawing.tsx'].map(source).join('\n')
   const said = Array.from(text.matchAll(/\b(Sun|Mon|Tue|Wed|Thu|Fri|Sat)(?:sday|day|nesday|rsday|urday)?,? (?:Mar )?(\d{1,2})\b/g))
   expect(said.length).toBeGreaterThan(8)
   for (const [words, day, date] of said) {
@@ -40,8 +40,7 @@ describe.each(TRADES.map((t) => [t.id, t] as const))('%s', (_id, t) => {
     expect(column).toBeTruthy()
     expect(cards[0][1]).toContain(t.customer)
     expect(cards[0][2]).toBe(t.work)
-    expect(t.office[0][0]).toBe(t.customer)
-    expect(t.office[0][2]).toBe('Schedule')
+    expect(t.asked).toBeTruthy()
     expect(t.tiles).toHaveLength(12)
     expect(new Set(t.tiles.map((x) => x.title)).size).toBe(12)
     expect(tileOf(t, t.customer)?.lines).toEqual(

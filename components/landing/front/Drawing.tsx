@@ -3,7 +3,7 @@
  * the Day view's column per tech with Not assigned and the Emergency badge, the Developments lot grid, roof measure.
  * Two layouts of the same facts: a low one for a short phone, and a tall one (320 wide; its height H is 260 on a desktop,
  * 212 on a tall phone, so the words come out about 20px and 16px).
- * s.pop / s.stroke / s.drop play once when the trade is picked; on desktop one s.live* part then repeats every 6 seconds
+ * s.pop / s.stroke / s.drop play once when the trade is picked; then the drawing stays still
  * (front.module.css). All of it is still under reduced motion.
  */
 import type { CSSProperties } from 'react'
@@ -60,8 +60,6 @@ function RouteTall({ H }: { H: number }) {
           </g>
         )
       })}
-      {/* where the crew is now: stop 2, pulsing in place */}
-      <circle className={s.liveRing} cx={50} cy={top + step} r={step * 0.42} fill="none" stroke={GOLD} strokeWidth={3.5} />
     </>
   )
 }
@@ -94,7 +92,6 @@ const MonthsTall: Art = ({ H }) => {
   return (
     <>
       <Months cols={3} w={100} h={h} stepX={108} stepY={H / 4 + 1} />
-      <rect className={s.liveRing} x={217} y={H / 4 + 2} width={100} height={h} rx={7} fill="none" stroke={INK} strokeWidth={4} />
     </>
   )
 }
@@ -148,11 +145,6 @@ function DayTall({ H }: { H: number }) {
       <Block x={0} y={second} w={100} h={h} top="3–5" bottom="Hunt" more="Drain" />
       <Block x={220} y={28} w={100} h={h} top="1–3" bottom="Vega" more="AC repair" />
       <Block x={110} y={28} w={100} h={2 * h + 6} top="Emergency" bottom="10–12 Lopez" more="No heat" red />
-      {/* the tech taps "On my way" */}
-      <g className={s.liveIn}>
-        <rect x={115} y={second + h - 32} width={90} height={24} rx={12} fill="#fff" />
-        <text x={160} y={second + h - 15} textAnchor="middle" fontWeight={700} fill={DARK}>On my way</text>
-      </g>
       <g className={s.pop} style={at(0.3)}>
         <rect x={1} y={free} width={318} height={H - free - 2} rx={9} fill="none" stroke={LINE} strokeDasharray="5 4" />
         <text x={12} y={free + 19} fill="#c9c6c0">Not assigned</text>
@@ -209,15 +201,6 @@ function Lots({ H }: { H?: number }) {
           </g>
         )
       })}
-      {tall ? (
-        // Lot 10 starts
-        <g className={s.liveIn}>
-          <rect x={w + 5} y={h + gap + 1} width={w - 1} height={h} rx={7} fill={WARM} stroke={GOLD} strokeWidth={2} />
-          <text x={w + 5 + w / 2} y={h + gap + 22} textAnchor="middle" fontWeight={700}>Lot 10</text>
-          {house(w + 5 + w / 2 - 20 * scale, h + gap, 'In progress', false)}
-          <text x={w + 5 + w / 2} y={2 * h + gap - 16} textAnchor="middle">In progress</text>
-        </g>
-      ) : null}
     </>
   )
 }
@@ -242,23 +225,22 @@ function RoofLow() {
 function RoofTall({ H }: { H: number }) {
   const bottom = H - 42
   const mid = (10 + bottom) / 2
-  // hips run at 45 degrees in plan, so the ridge starts as far in from the eave as half the depth
-  const a = 10 + (mid - 10)
-  const b = 320 - a
-  const hips = `M10 10L${a} ${mid}L10 ${bottom}M310 10L${b} ${mid}L310 ${bottom}`
+  // The same plan at every height (13 ft of ridge on a 14.9-square roof is under a third of its width): hips at 45 degrees.
+  const width = Math.min(300, Math.round((bottom - 10) * 1.44))
+  const left = (320 - width) / 2
+  const right = left + width
+  const a = left + (mid - 10)
+  const b = right - (mid - 10)
+  const hips = `M${left} 10L${a} ${mid}L${left} ${bottom}M${right} 10L${b} ${mid}L${right} ${bottom}`
   return (
     <>
-      <path className={s.stroke} pathLength={1} d={`M10 10H310V${bottom}H10Z`} fill={PALE} stroke={INK} strokeWidth={2} />
+      <path className={s.stroke} pathLength={1} d={`M${left} 10H${right}V${bottom}H${left}Z`} fill={PALE} stroke={INK} strokeWidth={2} />
       <path className={s.stroke} style={at(0.25)} pathLength={1} d={hips} fill="none" stroke={INK} strokeWidth={2} />
       <path className={s.stroke} style={at(0.5)} pathLength={1} d={`M${a} ${mid}H${b}`} stroke={GOLD} strokeWidth={7} />
-      {/* the measured lines trace */}
-      {[`M10 10L${a} ${mid}H${b}L310 10`, `M10 ${bottom}L${a} ${mid}H${b}L310 ${bottom}`].map((d) => (
-        <path key={d} className={s.liveTrace} pathLength={1} d={d} fill="none" stroke={GOLD} strokeWidth={5} strokeLinecap="round" />
-      ))}
       <g className={s.pop} style={at(0.55)} fontWeight={700}>
         <text x={160} y={mid - 12} textAnchor="middle">Ridge 13 ft</text>
         {/* beside the upper left hip */}
-        <text x={58} y={42}>Hips 91 ft</text>
+        <text x={left + 48} y={42}>Hips 91 ft</text>
         <text x={160} y={bottom - 22} textAnchor="middle">Pitch 8/12</text>
         <text x={160} y={H - 10} textAnchor="middle" fontSize="1.35em">14.9 squares</text>
       </g>

@@ -12,7 +12,7 @@ test('front page: the trade switch', async ({ page }) => {
   await page.getByRole('radio', { name: 'Roofing' }).check()
   await expect(h1).toContainText(HEADLINE.roofing, SHOWN)
   await expect(h1).not.toContainText(HEADLINE.lawn, SHOWN)
-  await expect(page.locator('#product').getByText('Whitfield')).toBeVisible()
+  await expect(page.locator('#product').getByText('Whitfield called.')).toBeVisible()
   // Keyboard: arrows move the choice.
   await page.getByRole('radio', { name: 'Roofing' }).focus()
   await page.keyboard.press('ArrowLeft')

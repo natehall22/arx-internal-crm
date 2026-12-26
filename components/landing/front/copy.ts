@@ -21,6 +21,8 @@ export type Trade = {
   /** The one sentence under it. */
   say: string
   customer: string
+  /** What they said on the first call. */
+  asked: string
   number: string
   price: number
   deposit: number
@@ -39,8 +41,6 @@ export type Trade = {
   work: string
   /** Tuesday's Day view: a column per crew or tech, each card time, who, what. The sample job is the first card. */
   board: [string, [string, string, string][]][]
-  office: [string, string, string][]
-  phone: { who: string; where: string; what: string; when: string; button: string; urgent?: boolean }
   rows: Row[]
   todayAnswer: string
   pastDue: string
@@ -83,6 +83,7 @@ export const TRADES: Trade[] = [
       headline: ['Every property.', 'Every visit.', 'On schedule.'],
       say: 'Measure the yard, send the quote, and keep every mowing visit on the calendar.',
       customer: 'Mercer',
+      asked: 'The front beds need new mulch.',
       number: 'Project 27-0018',
       price: 2480,
       deposit: 800,
@@ -104,8 +105,6 @@ export const TRADES: Trade[] = [
         ['Crew B', [['8:30 AM', 'Gray', 'Fertilizing'], ['11:00 AM', 'Nolan', 'Mowing']]],
         ['Crew C', [['10:00 AM', 'Kim', 'Cleanup'], ['1:00 PM', 'Hunt', 'Aeration']]],
       ],
-      office: [['Mercer', 'Approved, no date yet', 'Schedule'], ['Lopez', 'Quote not opened', 'Follow up'], ['Ortiz', 'Invoice past due', 'Remind']],
-      phone: { who: 'Crew B', where: '9 Fern Street', what: 'Weekly mowing', when: '9:15 AM', button: 'Finish job' },
       rows: [onlineQuotes, clockRow, portalRow],
       todayAnswer: 'Crew A is at Dunn, Crew B is on Fern Street, and Crew C starts at Vega at 1:00.',
       pastDue: 'Ortiz $1,150 and Hale $420',
@@ -131,6 +130,7 @@ export const TRADES: Trade[] = [
       headline: ['Every customer.', 'Every wash.', 'On repeat.'],
       say: 'Quote the wash, book the crew, and let repeat visits schedule themselves.',
       customer: 'Ellis',
+      asked: 'Can you wash the house before April?',
       number: 'Job 27-0042',
       price: 640,
       deposit: 200,
@@ -152,8 +152,6 @@ export const TRADES: Trade[] = [
         ['Crew B', [['8:30 AM', 'Gray', 'Windows'], ['11:00 AM', 'Nolan', 'House wash']]],
         ['Crew C', [['9:00 AM', 'Kim', 'Soft wash'], ['1:00 PM', 'Hunt', 'Gutters']]],
       ],
-      office: [['Ellis', 'Approved, no date yet', 'Schedule'], ['Lopez', 'Quote not opened', 'Follow up'], ['Ortiz', 'Invoice past due', 'Remind']],
-      phone: { who: 'Crew B', where: '15 Orchard Street', what: 'Window cleaning', when: '9:00 AM', button: 'Mark done' },
       rows: [onlineQuotes, { name: 'Door knocking map', line: 'A pin for every door your reps visit.' }],
       todayAnswer: 'Crew A is at Dunn, Crew B is on Orchard Street, and Crew C starts at Vega at 1:00.',
       pastDue: 'Ortiz $385 and Hale $210',
@@ -179,6 +177,7 @@ export const TRADES: Trade[] = [
       headline: ['Every call.', 'Every tech.', 'On time.'],
       say: 'Book the arrival window, send the tech, and flag the emergencies.',
       customer: 'Navarro',
+      asked: 'No hot water this morning.',
       number: 'Job 27-0114',
       price: 1850,
       deposit: 500,
@@ -200,8 +199,6 @@ export const TRADES: Trade[] = [
         ['Tech B', [['10–12', 'Gray', 'Leak repair'], ['3–5 PM', 'Ford', 'Drain']]],
         ['Tech C', [['9–11 AM', 'Kim', 'AC repair'], ['1–3 PM', 'Nolan', 'Tune-up']]],
       ],
-      office: [['Navarro', 'Approved, no date yet', 'Schedule'], ['Walsh', 'Quote not opened', 'Follow up'], ['Ortiz', 'Invoice past due', 'Remind']],
-      phone: { who: 'Tech B', where: '31 Juniper Street', what: 'No heat', when: '10 to 12', button: 'Start job', urgent: true },
       rows: [
         { name: 'Card and bank payments', line: 'Customers pay from a link; it records itself.' },
         clockRow,
@@ -231,6 +228,7 @@ export const TRADES: Trade[] = [
       headline: ['Every lot.', 'Every trade.', 'On track.'],
       say: 'Bids, selections, stages and lot billing in one project.',
       customer: 'Bell',
+      asked: 'We have a lot and want to build.',
       number: 'Project 27-0007',
       price: 412000,
       deposit: 20000,
@@ -252,8 +250,6 @@ export const TRADES: Trade[] = [
         ['Framing partner', [['7:00 AM', 'Lot 12', 'Framing']]],
         ['Finishes partner', [['8:00 AM', 'Lot 9', 'Paint'], ['1:00 PM', 'Lot 11', 'Insulation']]],
       ],
-      office: [['Bell', 'Signed, no start date', 'Schedule'], ['Walsh', 'Bid not opened', 'Follow up'], ['Lot 11', 'Cabinets not chosen', 'Ask']],
-      phone: { who: 'Framing partner', where: 'Lot 12, Orchard Run', what: 'Framing', when: '7:00 AM', button: 'Mark done' },
       rows: [portalRow, { name: 'Stage templates', line: 'Start a new home or remodel from a list of stages.' }],
       todayAnswer: 'Framing is on Lot 12, finishes are on Lot 9, and plumbing starts on Lot 11 at 1:00.',
       pastDue: 'Ortiz $18,400 and Hale $6,200',
@@ -279,6 +275,7 @@ export const TRADES: Trade[] = [
       headline: ['Every inspection.', 'Every claim.', 'On one file.'],
       say: 'Door, inspection, claim, proposal and install on one file.',
       customer: 'Whitfield',
+      asked: 'There are shingles in the yard.',
       number: 'Job 27-0031',
       price: 9850,
       deposit: 3000,
@@ -300,8 +297,6 @@ export const TRADES: Trade[] = [
         ['Crew B', [['8:00 AM', 'Gray', 'Repair'], ['1:00 PM', 'Diaz', 'Repair']]],
         ['Crew C', [['9:00 AM', 'Kim', 'Gutters'], ['1:00 PM', 'Hunt', 'Gutters']]],
       ],
-      office: [['Whitfield', 'Sold, no install date', 'Schedule'], ['Reed', 'Proposal not signed', 'Follow up'], ['Ortiz', 'Invoice past due', 'Remind']],
-      phone: { who: 'Crew A', where: '63 Mill Pond Road', what: 'Roof replacement', when: '7:00 AM', button: 'Mark done' },
       rows: [
         { name: 'Contracts signed online', line: 'The homeowner signs; the PDF stays on the file.' },
         { name: 'Roof age and solar', line: 'Extra layers on the door knocking map.' },
@@ -324,9 +319,9 @@ export const TRADES: Trade[] = [
   ),
 ]
 
-/** What the one-time startup covers, the same three things as today's live page. */
+/** What the one-time startup covers. */
 export const SETUP = [
   { title: 'Custom setup', body: 'Your team, paperwork and handoffs, set up before day one.' },
-  { title: 'Custom development', body: 'A workflow or report you need that doesn’t exist yet gets built.' },
+  { title: 'Custom development', body: 'Need something we don’t have? We price it with you first.' },
   { title: 'Business coaching', body: 'If you want it: costs, sales habits and cleaner operations.' },
 ] as const
