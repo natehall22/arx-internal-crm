@@ -17,15 +17,18 @@ import { DOOR_SALE_CANCEL_STATEMENT } from '@/lib/contracts/terms'
 import { readRepStep, clearRepStep, type RepStep } from '@/lib/soft-wash-rep-step'
 import { shrinkImage } from '@/lib/photo-shrink'
 
-/**
- * The price beside the button when there is no one-time total: read from the line's own wording on this page, never worked
- * out. Anything but one chosen line that states its price plainly shows nothing.
- */
+/** A line's price as its own wording states it ("$45 per visit"), or '' when it does not state one plainly. Never worked out. */
+function eachPrice(detail: string): string {
+  const first = detail.split(' · ')[0]
+  return /^\$[\d,]+(\.\d\d)? per (visit|month|year)( \+ tax)?$/.test(first) ? first : ''
+}
+
+/** The price beside the button for a quote with no one-time total: one chosen line only, else nothing. */
 function statedPrice(chosen: Array<{ detail: string }>, drawn: boolean): { wash?: string; each?: string } {
   if (chosen.length !== 1) return {}
   const parts = chosen[0].detail.split(' · ')
   if (drawn && parts[parts.length - 1] === 'due after the wash' && /^\$[\d,]+(\.\d\d)?$/.test(parts[0])) return { wash: `${parts[0]} · due after the wash` }
-  return /^\$[\d,]+(\.\d\d)? per (visit|month|year)( \+ tax)?$/.test(parts[0]) ? { each: parts[0] } : {}
+  return { each: eachPrice(chosen[0].detail) }
 }
 
 /** "3 hours" / "12 yd" for a line bought in more than one: nothing for a single item. */
@@ -144,7 +147,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   const need = (filled: boolean, key: string, label: string, message: string) => (filled ? [] : [{ key, label, message }])
   const todo = useMissing(
     !view ? [] : [
-      ...need(name.trim().length >= 2, 'name', 'your name', 'Type your full name to approve'),
+      ...need(name.trim().length >= 2, 'name', 'your name', 'Your name is missing.'),
       ...need(!view.drawnSignature || !!signature, 'signature', 'your signature', 'Sign with your finger in the box to approve'),
       ...need(!view.inPerson || consent, 'consent', 'agree to sign electronically', 'Please tick the box to agree to sign electronically'),
       ...need(!(here && view.inPerson?.codeRequired) || code.replace(/\D/g, '').length === 6, 'code', 'the code', 'Type the 6-digit code from your email'),
@@ -246,7 +249,11 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   }
 
   const a = view.approval
-  const barPrice = statedPrice(view.recurring.filter((r) => !r.optional || picked.has(r.id)), !!view.drawnSignature)
+  const chosenRecurring = view.recurring.filter((r) => !r.optional || picked.has(r.id))
+  const barPrice = statedPrice(chosenRecurring, !!view.drawnSignature)
+  // Beside a one-time total: every chosen recurring line's price, so none is approved unseen. One that cannot be read = none shown.
+  const plus = chosenRecurring.map((r) => eachPrice(r.detail))
+  const plusText = plus.length > 0 && plus.every(Boolean) ? plus.map((p) => `+ ${p}`).join(', ') : ''
   const totalText = !updating ? money(price.totalCents) : priceFailed ? 'Not updated' : 'Updating…'
   const retry = priceFailed ? (
     <div role="alert" data-testid="price-failed" className="flex flex-wrap items-center justify-between gap-x-3 py-1">
@@ -487,7 +494,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
           <div className="mx-auto flex max-w-xl flex-col lg:flex-col-reverse">
           {view.doorNotice === null || done ? null : <MissingHint missing={todo.missing} onGo={() => todo.ask()} className="justify-center" />}
           <div className="flex items-center gap-3 lg:flex-col lg:items-stretch">
-            <div className="min-w-0 flex-1 text-[#2c2c2a]">{view.hasOneTime ? <><div className="text-sm font-semibold">Total</div><div className="text-xl font-semibold tabular-nums lg:text-3xl">{totalText}</div></> : barPrice.wash ? <div data-testid="bar-price" className="text-base font-semibold">{barPrice.wash}</div> : <>{barPrice.each ? <div data-testid="bar-price" className="text-lg font-semibold tabular-nums">{barPrice.each}</div> : null}<div className="text-base font-semibold">{due?.label}</div></>}</div>
+            <div className="min-w-0 flex-1 text-[#2c2c2a]">{view.hasOneTime ? <><div className="text-sm font-semibold">Total</div><div className="text-xl font-semibold tabular-nums lg:text-3xl">{totalText}</div>{plusText ? <div data-testid="bar-plus" className="text-base font-semibold tabular-nums">{plusText}</div> : null}</> : barPrice.wash ? <div data-testid="bar-price" className="text-base font-semibold">{barPrice.wash}</div> : <>{barPrice.each ? <div data-testid="bar-price" className="text-lg font-semibold tabular-nums">{barPrice.each}</div> : null}<div className="text-base font-semibold">{due?.label}</div></>}</div>
             <button type="button" onClick={() => void approve()} disabled={busy !== null || done || updating} className={`${CUSTOMER_PRIMARY} flex-1 lg:w-full lg:flex-none`}>
               {busy === 'approve' ? 'Approving…' : 'Approve'}
             </button>

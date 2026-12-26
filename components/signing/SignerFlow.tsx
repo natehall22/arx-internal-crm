@@ -152,7 +152,7 @@ export default function SignerFlow({
             if (!isMine) {
               // Someone else's field: shown, never a tap target.
               return (
-                <div key={f.id} aria-label={`${FIELD_LABELS[f.kind]} for ${f.roleLabel}`} className="absolute flex items-center overflow-hidden rounded-sm border-2 border-dashed border-gray-500 bg-gray-100/70 px-1 text-sm font-semibold leading-none text-black" style={box}>
+                <div key={f.id} aria-label={`${FIELD_LABELS[f.kind]} for ${f.roleLabel}`} className="absolute flex items-center overflow-hidden rounded-sm border-2 border-dashed border-gray-500 bg-gray-100/70 px-1 text-sm font-semibold leading-[1.3] text-black" style={{ ...box, containerType: 'inline-size' }}>
                   <FieldFace f={f} isMine={false} signature={signature} initials={initials} value={values[f.id]} printName={printName} today={today} timeZone={timeZone} />
                 </div>
               )
@@ -165,8 +165,8 @@ export default function SignerFlow({
                 data-field={f.id}
                 aria-label={`${FIELD_LABELS[f.kind]}${ok ? ' (done)' : f.required ? ' (needed)' : ' (optional)'}`}
                 onClick={() => open(f)}
-                className={`absolute flex items-center overflow-hidden rounded-sm border-2 px-1 text-left text-sm font-semibold leading-none text-black ${ok ? 'border-green-700 bg-green-100/60' : 'border-amber-600 bg-amber-100/80'} ${current === f.id ? 'ring-4 ring-black' : ''}`}
-                style={{ ...box, minHeight: 44, minWidth: 44 }}
+                className={`absolute flex items-center overflow-hidden rounded-sm border-2 px-1 text-left text-sm font-semibold leading-[1.3] text-black ${ok ? 'border-green-700 bg-green-100/60' : 'border-amber-600 bg-amber-100/80'} ${current === f.id ? 'ring-4 ring-black' : ''}`}
+                style={{ ...box, minHeight: 44, minWidth: 44, containerType: 'inline-size' }}
               >
                 <FieldFace f={f} isMine={isMine} signature={signature} initials={initials} value={values[f.id]} printName={printName} today={today} timeZone={timeZone} />
               </button>
@@ -210,22 +210,28 @@ export default function SignerFlow({
   )
 }
 
+/** Words that shrink to fit their box on the page (large text, narrow phones) instead of being cut off. */
+function Fit({ text, className = '', style }: { text: string; className?: string; style?: React.CSSProperties }) {
+  // About 0.62em a character; `cqw` is the box's own width. An older phone ignores the size and keeps the box's.
+  return <span className={`block w-full truncate leading-[1.3] ${className}`} style={{ fontSize: `max(8px, min(0.875rem, ${(160 / Math.max(text.length, 1)).toFixed(1)}cqw))`, ...style }}>{text}</span>
+}
+
 function FieldFace({ f, isMine, signature, initials, value, printName, today, timeZone }: { f: SignerField; isMine: boolean; signature: string | null; initials: string | null; value: FieldValue; printName: string; today: string; timeZone: string }) {
   const kind: FieldKind = f.kind
-  if (!isMine) return <span className="truncate">{f.roleLabel}: {FIELD_LABELS[kind].toLowerCase()}</span>
+  if (!isMine) return <Fit text={`${f.roleLabel}: ${FIELD_LABELS[kind].toLowerCase()}`} />
   const mark = kind === 'signature' ? signature : kind === 'initials' ? initials : null
   if (mark) {
-    if (mark.startsWith('typed:')) return <span className="truncate italic" style={{ fontFamily: 'Georgia, "Times New Roman", serif', fontSize: 'clamp(12px, 3.4vw, 22px)' }}>{mark.slice(6)}</span>
+    if (mark.startsWith('typed:')) return <Fit text={mark.slice(6)} className="italic" style={{ fontFamily: 'Georgia, "Times New Roman", serif' }} />
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={mark} alt="" className="h-full w-full object-contain" />
   }
   // An automatic notice date: the value the server saves if they sign now (company zone, the same rule as `submitSignature`).
-  if (kind === 'date' && f.auto) return <span className="truncate font-bold">{previewAutoDate(f.auto, timeZone)}</span>
-  if (kind === 'date') return <span>{today}</span>
-  if (kind === 'name') return <span className="truncate">{printName}</span>
+  if (kind === 'date' && f.auto) return <Fit text={previewAutoDate(f.auto, timeZone)} className="font-bold" />
+  if (kind === 'date') return <Fit text={today} />
+  if (kind === 'name') return <Fit text={printName} />
   if (kind === 'checkbox') return <span aria-hidden className="mx-auto text-lg">{value === true ? '✔' : ''}</span>
-  if (kind === 'text' && String(value ?? '').trim()) return <span className="truncate">{String(value)}</span>
-  return <span>{kind === 'signature' ? 'Tap to sign' : kind === 'initials' ? 'Initial' : kind === 'text' ? (f.label || 'Tap to type') : FIELD_LABELS[kind]}</span>
+  if (kind === 'text' && String(value ?? '').trim()) return <Fit text={String(value)} />
+  return <Fit text={kind === 'signature' ? 'Tap to sign' : kind === 'initials' ? 'Initial' : kind === 'text' ? (f.label || 'Tap to type') : FIELD_LABELS[kind]} />
 }
 
 function Card({ children, color }: { children: React.ReactNode; color?: string }) {
