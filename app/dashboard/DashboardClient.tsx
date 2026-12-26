@@ -6,6 +6,7 @@ import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { inspectionsSetLabel, pageHidden, roofingOr, sitsLabel, type ClientOrgProfile } from '@/lib/org-profile'
 import type { OrgFeatures } from '@/lib/org-features'
 import CommissionWidget from '@/components/CommissionWidget'
+import PayCalculator from '@/components/PayCalculator'
 import UnpaidReferralsAlert from '@/components/UnpaidReferralsAlert'
 import MyPartnersCard from '@/components/referral-partners/MyPartnersCard'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
@@ -17,17 +18,11 @@ import {
 } from '@/lib/time-frames'
 import { isBarredFromProjectsUi } from '@/lib/permissions'
 import { isDashboardPersonalKpiOrgWide } from '@/lib/dashboard-personal-kpi-scope'
-import {
-  applyFirstMatchingVolumeBonus,
-  formatVolumeBonusTierRange,
-  volumeBonusTierInRange,
-} from '@/lib/volume-bonus-display'
+import { formatVolumeBonusTierRange } from '@/lib/volume-bonus-display'
 import {
   formatCompPlanUnitShortLabel,
-  getCompPlanUnitCalculatorLabel,
   getCompPlanUnitHint,
 } from '@/lib/comp-plan-unit-types'
-import { previewNumber } from '@/lib/numeric-input-draft'
 import GoalBar from '@/components/dashboard/GoalBar'
 import { CountTo } from '@/components/ui/count-to'
 import { useRankSlide } from '@/components/ui/use-rank-slide'
@@ -580,35 +575,9 @@ export default function DashboardClient({
   const [hasCompPlan, setHasCompPlan] = useState<boolean | null>(null)
   const [compPlanDetails, setCompPlanDetails] = useState<CompPlanDetails | null>(null)
   const [showCompPlanModal, setShowCompPlanModal] = useState(false)
-  const [showCalculatorModal, setShowCalculatorModal] = useState(false)
+  const [showCalculator, setShowCalculator] = useState(false)
   /** First timeframe-driven fetch: avoid skeleton/spinner when SSR already matched default "week". */
   const initialTimeframeFetchRef = useRef(true)
-  // Calculator inputs - dynamic based on plan type
-  const [calcAvgSalePrice, setCalcAvgSalePrice] = useState('13500')
-  const [calcJobsClosed, setCalcJobsClosed] = useState('4')
-  const [calcHoursWorked, setCalcHoursWorked] = useState('40')
-  const [calcUnits, setCalcUnits] = useState('25')
-  /** Avg dealer fee % of financed total — 0 for cash / no fee; drives net commissionable volume in calculator. */
-
-  const calcAvgSalePriceNum = previewNumber(calcAvgSalePrice)
-  const calcJobsClosedNum = previewNumber(calcJobsClosed)
-  const calcHoursWorkedNum = previewNumber(calcHoursWorked)
-  const calcUnitsNum = previewNumber(calcUnits)
-
-  // Commission is on the full sale amount — the dealer fee is never deducted.
-  const commissionablePerJob = calcAvgSalePriceNum
-  const monthlyCommissionableVolume = commissionablePerJob * calcJobsClosedNum
-
-  const compCalculatorTierValues = useMemo(() => {
-    const cr =
-      personalStats.closeRate != null && String(personalStats.closeRate) !== ''
-        ? Number(personalStats.closeRate)
-        : null
-    return {
-      periodSits: personalStats.sits,
-      periodClosingRatePct: cr,
-    }
-  }, [personalStats.sits, personalStats.closeRate])
 
   useEffect(() => {
     loadWeeklyPay()
@@ -1081,7 +1050,7 @@ export default function DashboardClient({
           <div className="flex gap-2 mt-4 pt-4 border-t border-white/20">
             <button 
               onClick={() => setShowCompPlanModal(true)}
-              className="flex-1 flex items-center justify-center gap-2 py-2 px-3 min-h-[44px] bg-white/20 hover:bg-white/30 rounded-lg transition-colors text-sm font-medium"
+              className="flex-auto flex items-center justify-center gap-1.5 whitespace-nowrap py-2 px-2 sm:gap-2 sm:px-3 min-h-[44px] bg-white/20 hover:bg-white/30 rounded-lg transition-colors text-sm font-medium"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
@@ -1089,17 +1058,15 @@ export default function DashboardClient({
               My Comp Plan
             </button>
             
-            {compPlanDetails && compPlanDetails.plan_type !== 'hybrid' && (
-              <button 
-                onClick={() => setShowCalculatorModal(true)}
-                className="flex-1 flex items-center justify-center gap-2 py-2 px-3 bg-white/20 hover:bg-white/30 rounded-lg transition-colors text-sm font-medium"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                </svg>
-                Comp Calculator
-              </button>
-            )}
+            <button 
+              onClick={() => setShowCalculator(true)}
+              className="flex-auto flex items-center justify-center gap-1.5 whitespace-nowrap py-2 px-2 sm:gap-2 sm:px-3 min-h-[44px] bg-white/20 hover:bg-white/30 rounded-lg transition-colors text-sm font-medium"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+              </svg>
+              What could I make?
+            </button>
           </div>
         </div>
 
@@ -1419,333 +1386,7 @@ export default function DashboardClient({
         </div>
       )}
 
-      {/* Comp Calculator Modal */}
-      {showCalculatorModal && compPlanDetails && (
-        <div 
-          className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-50 sm:p-4"
-          onClick={() => setShowCalculatorModal(false)}
-        >
-          <div 
-            className="bg-white rounded-t-2xl sm:rounded-2xl shadow-xl w-full sm:max-w-lg max-h-[85vh] sm:max-h-[90vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="p-4 sm:p-6 border-b sticky top-0 bg-white rounded-t-2xl z-10">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-lg sm:text-xl font-bold text-gray-900">{compPlanDetails.name} Calculator</h2>
-                  <p className="text-xs text-gray-700 mt-0.5">
-                    {compPlanDetails.plan_type === 'hourly' ? 'Hourly Rate' :
-                     compPlanDetails.plan_type === 'unit_based' ? 'Per Unit' :
-                     compPlanDetails.plan_type === 'flat_rate' ? 'Flat Rate per Job' :
-                     compPlanDetails.plan_type === 'tiered' ? 'Tiered Commission' :
-                     compPlanDetails.plan_type === 'hybrid' ? 'Hybrid' :
-                     'Percentage Commission'}
-                  </p>
-                </div>
-                <button 
-                  type="button"
-                  onClick={() => setShowCalculatorModal(false)}
-                  className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-                >
-                  <svg className="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-            
-            <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
-              {/* Dynamic Calculator Inputs based on plan type */}
-              <div className="space-y-4">
-                {/* Hourly plans - hours input */}
-                {compPlanDetails.plan_type === 'hourly' && (
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Hours Worked per Week</label>
-                    <input
-                      type="number"
-                      value={calcHoursWorked}
-                      onChange={(e) => setCalcHoursWorked(e.target.value)}
-                      className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 text-base"
-                    />
-                    <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-2">
-                      {[20, 30, 40, 50, 60].map(hrs => (
-                        <button
-                          key={hrs}
-                          onClick={() => setCalcHoursWorked(String(hrs))}
-                          className={`px-2.5 sm:px-3 py-1 text-xs rounded-full ${calcHoursWorkedNum === hrs ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
-                        >
-                          {hrs}hrs
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Unit-based plans - units input */}
-                {compPlanDetails.plan_type === 'unit_based' && (
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      {getCompPlanUnitCalculatorLabel(compPlanDetails.unit_type)}
-                    </label>
-                    <input
-                      type="number"
-                      value={calcUnits}
-                      onChange={(e) => setCalcUnits(e.target.value)}
-                      className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 text-base"
-                    />
-                    <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-2">
-                      {[10, 20, 30, 50, 75, 100].map(u => (
-                        <button
-                          key={u}
-                          onClick={() => setCalcUnits(String(u))}
-                          className={`px-2.5 sm:px-3 py-1 text-xs rounded-full ${calcUnitsNum === u ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
-                        >
-                          {u}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Flat rate plans - just jobs */}
-                {compPlanDetails.plan_type === 'flat_rate' && (
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Jobs Closed per Month</label>
-                    <input
-                      type="number"
-                      value={calcJobsClosed}
-                      onChange={(e) => setCalcJobsClosed(e.target.value)}
-                      className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 text-base"
-                    />
-                    <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-2">
-                      {[2, 4, 6, 8, 10, 12, 15, 20].map(jobs => (
-                        <button
-                          key={jobs}
-                          onClick={() => setCalcJobsClosed(String(jobs))}
-                          className={`px-2.5 sm:px-3 py-1 text-xs rounded-full ${calcJobsClosedNum === jobs ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
-                        >
-                          {jobs}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Percentage/tiered plans - sale price + jobs */}
-                {['percentage', 'tiered'].includes(compPlanDetails.plan_type) && (
-                  <>
-                    {/* Personal sales section - show for non-managers OR managers with personal sales enabled */}
-                    {(!compPlanDetails.is_manager_plan || compPlanDetails.personal_sales_enabled) && (
-                      <>
-                        {compPlanDetails.is_manager_plan && (
-                          <h5 className="text-sm font-semibold text-gray-800 border-b pb-1">Your Personal Sales</h5>
-                        )}
-                        <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-2">
-                            Avg financed total per job
-                          </label>
-                          <input
-                            type="number"
-                            value={calcAvgSalePrice}
-                            onChange={(e) => setCalcAvgSalePrice(e.target.value)}
-                            className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 text-base"
-                          />
-                          <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-2">
-                            {[8000, 10000, 13500, 18000, 25000].map(price => (
-                              <button
-                                key={price}
-                                onClick={() => setCalcAvgSalePrice(String(price))}
-                                className={`px-2.5 sm:px-3 py-1 text-xs rounded-full ${calcAvgSalePriceNum === price ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
-                              >
-                                ${(price/1000).toFixed(0)}k
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        
-                        <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-2">Your Sales per Month</label>
-                          <input
-                            type="number"
-                            value={calcJobsClosed}
-                            onChange={(e) => setCalcJobsClosed(e.target.value)}
-                            className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 text-base"
-                          />
-                          <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-2">
-                            {[2, 4, 6, 8, 10, 12, 15, 20].map(jobs => (
-                              <button
-                                key={jobs}
-                                onClick={() => setCalcJobsClosed(String(jobs))}
-                                className={`px-2.5 sm:px-3 py-1 text-xs rounded-full ${calcJobsClosedNum === jobs ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
-                              >
-                                {jobs}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </>
-                    )}
-                    
-                  </>
-                )}
-              </div>
-              
-              {/* Results - dynamic based on plan type */}
-              <div className="bg-gradient-to-br from-green-50 to-emerald-50 rounded-xl p-4 sm:p-6 border border-green-100">
-                <h4 className="font-semibold text-green-900 mb-3 sm:mb-4 text-sm sm:text-base">Estimated Earnings</h4>
-                {compPlanDetails.is_manager_plan && (
-                  <p className="mb-3 text-xs text-green-800">
-                    Primary-plan estimate only. Management overlays are calculated from dated payroll assignments and are not estimated here.
-                  </p>
-                )}
-                
-                {(() => {
-                  let monthlyEarnings = 0
-                  let displayRows: { label: string; value: string }[] = []
-                  
-                  if (compPlanDetails.plan_type === 'hourly') {
-                    const weeklyPay = calcHoursWorkedNum * (compPlanDetails.hourly_rate || 0)
-                    monthlyEarnings = weeklyPay * 4.33 // Average weeks per month
-                    displayRows = [
-                      { label: 'Hours/Week', value: `${calcHoursWorked}` },
-                      { label: 'Hourly Rate', value: `$${compPlanDetails.hourly_rate?.toLocaleString() || 0}/hr` },
-                      { label: 'Weekly Pay', value: `$${weeklyPay.toLocaleString()}` },
-                    ]
-                  } else if (compPlanDetails.plan_type === 'unit_based') {
-                    monthlyEarnings = calcUnitsNum * (compPlanDetails.unit_rate || 0)
-                    displayRows = [
-                      { label: `${formatCompPlanUnitShortLabel(compPlanDetails.unit_type)}/Month`, value: `${calcUnits}` },
-                      { label: 'Rate per Unit', value: `$${compPlanDetails.unit_rate?.toLocaleString() || 0}` },
-                    ]
-                  } else if (compPlanDetails.plan_type === 'flat_rate') {
-                    monthlyEarnings = calcJobsClosedNum * (compPlanDetails.flat_rate || compPlanDetails.flat_amount || 0)
-                    displayRows = [
-                      { label: 'Jobs/Month', value: `${calcJobsClosed}` },
-                      { label: 'Rate per Job', value: `$${(compPlanDetails.flat_rate || compPlanDetails.flat_amount || 0).toLocaleString()}` },
-                    ]
-                  } else {
-                    // Percentage or tiered
-                    let personalEarnings = 0
-                    
-                    // Calculate personal sales earnings (if applicable)
-                    if (!compPlanDetails.is_manager_plan || compPlanDetails.personal_sales_enabled) {
-                      const monthlyVolume = monthlyCommissionableVolume
-                      let baseRate = compPlanDetails.base_percentage || 0
-                      const appliedBonuses: string[] = []
-                      
-                      const { extraRatePct, flatPerSale } = applyFirstMatchingVolumeBonus(
-                        compPlanDetails.volume_bonuses,
-                        compCalculatorTierValues
-                      )
-                      baseRate += extraRatePct
-                      if (extraRatePct > 0) appliedBonuses.push(`+${extraRatePct}%`)
-                      if (flatPerSale > 0) appliedBonuses.push(`+$${flatPerSale}/sale`)
-
-                      personalEarnings =
-                        monthlyVolume * (baseRate / 100) + flatPerSale * calcJobsClosedNum
-                      
-                      if (compPlanDetails.is_manager_plan) {
-                        displayRows.push({ label: '— Your Sales —', value: '' })
-                      }
-                      displayRows.push({ label: 'Your Sales/Month', value: `${calcJobsClosed}` })
-                      displayRows.push({ label: 'Avg financed / job', value: `$${calcAvgSalePriceNum.toLocaleString()}` })
-                      displayRows.push({ label: 'Commissionable volume', value: `$${monthlyVolume.toLocaleString()}` })
-                      displayRows.push({ label: 'Commission Rate', value: `${baseRate}%${appliedBonuses.length > 0 ? ` (${appliedBonuses.join(' ')})` : ''}` })
-                      displayRows.push({ label: 'Personal Earnings', value: `$${Math.round(personalEarnings).toLocaleString()}` })
-                    }
-                    
-                    monthlyEarnings = personalEarnings
-                    
-                    // For non-managers, show simpler display
-                    if (!compPlanDetails.is_manager_plan) {
-                      const monthlyVolume = monthlyCommissionableVolume
-                      const { extraRatePct, flatPerSale } = applyFirstMatchingVolumeBonus(
-                        compPlanDetails.volume_bonuses,
-                        compCalculatorTierValues
-                      )
-                      const baseRate = (compPlanDetails.base_percentage || 0) + extraRatePct
-                      const appliedBonuses: string[] = []
-                      if (extraRatePct > 0) appliedBonuses.push(`+${extraRatePct}%`)
-                      if (flatPerSale > 0) appliedBonuses.push(`+$${flatPerSale}/sale`)
-                      
-                      displayRows = [
-                        { label: 'Sales/Month', value: `${calcJobsClosed}` },
-                        { label: 'Avg financed / job', value: `$${calcAvgSalePriceNum.toLocaleString()}` },
-                        { label: 'Commissionable volume', value: `$${monthlyVolume.toLocaleString()}` },
-                        { label: 'Base Rate', value: `${compPlanDetails.base_percentage || 0}%` },
-                      ]
-                      if (appliedBonuses.length > 0) {
-                        displayRows.push({ label: 'Tier bonus', value: appliedBonuses.join(', ') })
-                      }
-                      displayRows.push({ label: 'Total Rate', value: `${baseRate}%` })
-                    }
-                  }
-                  
-                  return (
-                    <div className="space-y-2 sm:space-y-3">
-                      {displayRows.map((row, idx) => (
-                        <div key={idx} className="flex justify-between items-center">
-                          <span className="text-gray-600 text-sm">{row.label}</span>
-                          <span className="font-semibold text-gray-900 text-sm">{row.value}</span>
-                        </div>
-                      ))}
-                      <div className="border-t pt-2 sm:pt-3">
-                        <div className="flex justify-between items-center">
-                          <span className="text-gray-700 font-medium text-sm">Monthly Earnings</span>
-                          <span className="text-xl sm:text-2xl font-bold text-green-600">${Math.round(monthlyEarnings).toLocaleString()}</span>
-                        </div>
-                        <div className="flex justify-between items-center mt-2">
-                          <span className="text-gray-600 text-sm">Annual (x12)</span>
-                          <span className="font-semibold text-green-700 text-sm">${Math.round(monthlyEarnings * 12).toLocaleString()}</span>
-                        </div>
-                        {compPlanDetails.plan_type !== 'hourly' && calcJobsClosedNum > 0 && (
-                          <div className="flex justify-between items-center mt-1">
-                            <span className="text-gray-600 text-sm">Per Job</span>
-                            <span className="font-semibold text-green-700 text-sm">${Math.round(monthlyEarnings / calcJobsClosedNum).toLocaleString()}</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )
-                })()}
-              </div>
-              
-              {/* Volume Tiers */}
-              {compPlanDetails.volume_bonuses && compPlanDetails.volume_bonuses.length > 0 && (
-                <div className="bg-gray-50 rounded-xl p-3 sm:p-4">
-                  <h4 className="font-semibold text-gray-900 mb-2 sm:mb-3 text-sm sm:text-base">Commission Tiers</h4>
-                  <p className="text-xs text-gray-700 mb-2">
-                    Highlights the tier that matches your current team stats (sits / close rate).
-                  </p>
-                  <div className="space-y-2">
-                    {compPlanDetails.volume_bonuses.map((tier: VolumeTier, idx: number) => {
-                      const nextTier = compPlanDetails.volume_bonuses[idx + 1]
-                      const isActive = volumeBonusTierInRange(
-                        tier,
-                        compCalculatorTierValues,
-                        { nextMinVolume: nextTier?.min_volume ?? null }
-                      )
-                      return (
-                        <div key={idx} className={`flex items-center justify-between p-2 sm:p-3 rounded-lg border ${isActive ? 'bg-green-50 border-green-200' : 'bg-white'}`}>
-                          <span className={`text-sm ${isActive ? 'text-green-800 font-medium' : 'text-gray-700'}`}>
-                            {formatVolumeBonusTierRange(tier, {
-                              nextMinVolume: nextTier?.min_volume ?? null,
-                            })}
-                          </span>
-                          <span className={`text-sm font-semibold ${isActive ? 'text-green-600' : 'text-gray-700'}`}>
-                            {tier.bonus_type === 'percentage' ? `+${tier.bonus_value}%` : `+$${tier.bonus_value}`}
-                            {isActive && ' ✓'}
-                          </span>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <PayCalculator open={showCalculator} onClose={() => setShowCalculator(false)} />
     </>
   )
 }

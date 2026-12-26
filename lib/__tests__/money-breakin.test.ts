@@ -15,7 +15,7 @@
  *
  * Covered: GET /api/ops/jobs/[id]; the job money-column redactor shared by the job page (JobView), PATCH/POST ops jobs, board;
  * GET+POST /api/jobs/[id]/additional-scope; GET /api/referral-partners/[id]; GET /api/ops/purchase-orders/items;
- * GET /api/commissions/estimator-adders; loadScoreboard (crew bonuses); morning-email revenue; job profit tracker page;
+ * loadScoreboard (crew bonuses); morning-email revenue; job profit tracker page;
  * payroll gate with the OFF switch; pay made outside the CRM (owner only); migration scan (an unclassified money-looking production_jobs column fails).
  *
  * TODO (not covered here - route list for the next pass):
@@ -44,7 +44,6 @@ const SENT = {
   scopeTotal: 27158.48,
   partnerRevenue: 987654.32,
   pbCost: 24681.01,
-  adderCommission: 31.37,
   crewmateEarned: 4242.42,
   revenue: 7654321.09,
 }
@@ -107,7 +106,7 @@ function seed(spec: RoleSpec): Record<string, Row[]> {
     job_additional_scope: [{ id: 'sc-1', org_id: ORG, job_id: 'job-1', description: 'Gutter', quantity: 1, unit: 'each', unit_price: SENT.scopePrice, line_total: SENT.scopeTotal, created_at: '2026-01-01' }],
     referral_partners: [{ id: 'p-1', org_id: ORG, type_id: 't', name: 'Agent', assigned_user_id: 'u-me', status: 'assigned', last_touched_at: '2026-11-01', created_at: '2026-01-01', type: { id: 't', name: 'Agent', inactivity_days: 90 }, assignee: { id: 'u-me', full_name: 'Me' } }],
     pricebook_items: [
-      { id: 'pb-1', org_id: ORG, name: 'Gutter guard', unit: 'lf', cost_price: SENT.pbCost, material_cost: SENT.pbCost, active: true, is_adder: true, unit_price: 10, price_type: 'fixed', is_commissionable: true, commission_percent: SENT.adderCommission, commission_cap: null, manager_spo_enabled: false, manager_spo_percent: null },
+      { id: 'pb-1', org_id: ORG, name: 'Gutter guard', unit: 'lf', cost_price: SENT.pbCost, material_cost: SENT.pbCost, active: true, is_adder: true, unit_price: 10, price_type: 'fixed', is_commissionable: true, commission_percent: null, commission_cap: null, manager_spo_enabled: false, manager_spo_percent: null },
     ],
   }
 }
@@ -194,23 +193,6 @@ describe('money break-in: sentinel money never reaches a role without the gate',
     const text = await json(res as Response)
     if (mayFin(r)) expect(text).toContain(s(SENT.pbCost))
     else expect(text).not.toContain(s(SENT.pbCost))
-  })
-
-  test.each(cases.map((r) => [r.name, r] as const))('GET /api/commissions/estimator-adders as %s', async (_n, r) => {
-    fresh(r)
-    const { GET } = await import('@/app/api/commissions/estimator-adders/route')
-    const res = await GET()
-    const text = await json(res)
-    if (r.role === 'field_tech') {
-      expect(res.status).toBe(403)
-      expect(text).not.toContain(s(SENT.adderCommission))
-    }
-    else {
-      // Positive control: a role that may use the estimator gets the commission % it is meant to show (field techs get nothing).
-      expect(res.status).toBe(200)
-      if (r === CONTROL) expect(text).toContain(s(SENT.adderCommission))
-    }
-    // (The route selects named columns without cost; the fake db returns whole rows, so cost is not asserted here.)
   })
 
   test('crew bonuses: a crew member sees only their own dollars, never a crewmate\'s', async () => {

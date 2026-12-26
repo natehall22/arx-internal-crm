@@ -56,16 +56,6 @@ export const COMP_PLAN_UNIT_HINTS: Record<string, string> = {
   sale: 'Closed installation or repair agreements in the pay period',
 }
 
-export const COMP_PLAN_UNIT_CALCULATOR_LABELS: Record<string, string> = {
-  square: 'Squares per Month',
-  kw: 'kW Installed per Month',
-  panel: 'Panels per Month',
-  linear_foot: 'Linear Feet per Month',
-  window: 'Windows per Month',
-  sit: 'Sits per Month',
-  sale: 'Sales per Month',
-}
-
 export function formatCompPlanUnitShortLabel(unitType: string | null | undefined): string {
   if (!unitType) return 'Unit'
   return COMP_PLAN_UNIT_TYPE_LABELS[unitType] || unitType.replace(/_/g, ' ')
@@ -79,9 +69,4 @@ export function formatCompPlanUnitRateLabel(unitType: string | null | undefined)
 export function getCompPlanUnitHint(unitType: string | null | undefined): string | null {
   if (!unitType) return null
   return COMP_PLAN_UNIT_HINTS[unitType] ?? null
-}
-
-export function getCompPlanUnitCalculatorLabel(unitType: string | null | undefined): string {
-  if (!unitType) return 'Units per Month'
-  return COMP_PLAN_UNIT_CALCULATOR_LABELS[unitType] || `${formatCompPlanUnitShortLabel(unitType)} per Month`
 }

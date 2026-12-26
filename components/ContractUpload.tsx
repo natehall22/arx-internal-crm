@@ -166,7 +166,8 @@ export default function ContractUpload({ opportunityId, defaultPrice = null, unf
         </>
       )}
       <Outcome error={error} done={done} />
-      <Button type="submit" size="lg" loading={saving} disabled={!!done} className="w-full sm:w-auto">
+      {/* The unfinished row is the file's one job to do: it keeps the gold fill the file takes off other buttons (globals.css `.file-lead`). */}
+      <Button type="submit" size="lg" loading={saving} disabled={!!done} className={finishing || waitingFile ? 'file-lead w-full sm:w-auto' : 'w-full sm:w-auto'}>
         {saving ? 'Saving…' : finishing || waitingFile ? 'Create the job' : 'Upload and create job'}
       </Button>
     </form>
