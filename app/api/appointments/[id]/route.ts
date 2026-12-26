@@ -6,7 +6,7 @@ import { resolveCanReassignAppointment } from '@/lib/permissions'
 import { formatDateTimeInTimezone } from '@/lib/timezone'
 import { getCrmEmailFrom, getMailTransport } from '@/lib/setter-email'
 import { isUserActiveForTransactionalEmail } from '@/lib/user-email-eligibility'
-import { syncCloserAttributionDownstream } from '@/lib/payroll-attribution-sync'
+import { CREDIT_KEPT_NOTE, syncLeadCredit } from '@/lib/lead-credit-sync'
 import { computeInspectionFeedbackPromptAt } from '@/lib/scheduling-prompt'
 import { mapScheduledAppointmentWriteError } from '@/lib/scheduled-appointment-errors'
 import { NextRequest, NextResponse } from 'next/server'
@@ -581,6 +581,7 @@ export async function PATCH(
       return NextResponse.json({ error: message }, { status })
     }
 
+    const calendarSync: { warnings: string[] } = { warnings: [] }
     // Reassignment: sync lead + opportunity rep fields with calendar assignee (same as canvass scheduling:
     // lead.closer_user_id + opportunities.owner_user_id track the rep; lead.owner_user_id stays the setter).
     // Also point pending feedback prompts at the new closer (DB trigger also updates pending prompts).
@@ -595,25 +596,21 @@ export async function PATCH(
           console.error('Appointment reassignment: failed to sync lead closer_user_id:', leadSyncErr)
         }
       }
-      const oppId = appointment.opportunity_id as string | null
-      if (oppId) {
-        const { error: oppSyncErr } = await adminClient
-          .from('opportunities')
-          .update({ owner_user_id: new_closer_id })
-          .eq('id', oppId)
-          .eq('org_id', profile.org_id)
-        if (oppSyncErr) {
-          console.error('Appointment reassignment: failed to sync opportunity owner_user_id:', oppSyncErr)
-        }
-      } else if (appointment.lead_id) {
-        const { error: oppSyncErr } = await adminClient
-          .from('opportunities')
-          .update({ owner_user_id: new_closer_id })
-          .eq('lead_id', appointment.lead_id)
-          .eq('org_id', profile.org_id)
-        if (oppSyncErr) {
-          console.error('Appointment reassignment: failed to sync opportunity owner_user_id:', oppSyncErr)
-        }
+      // The visit's own deal, else the lead's open deals; a signed deal keeps its credit even when an owner moves the visit.
+      let kept: string[] = []
+      try {
+        ;({ kept } = await syncLeadCredit(adminClient, {
+          orgId: profile.org_id,
+          leadId: (appointment.lead_id as string | null) ?? null,
+          opportunityId: (appointment.opportunity_id as string | null) ?? null,
+          change: { closer: new_closer_id },
+        }))
+      } catch (e) {
+        console.error('Appointment reassignment: deal closer not updated:', e)
+        calendarSync.warnings.push('The visit moved, but its deal still names the previous rep. Change the rep on the deal.')
+      }
+      if (kept.length > 0) {
+        await adminClient.from('activities').insert({ org_id: profile.org_id, lead_id: appointment.lead_id, opportunity_id: appointment.opportunity_id, user_id: user.id, type: 'note', body: CREDIT_KEPT_NOTE })
       }
 
       if (appointment.appointment_type === 'inspection') {
@@ -660,17 +657,9 @@ export async function PATCH(
           }
         }
       }
-
-      await syncCloserAttributionDownstream(adminClient, {
-        orgId: profile.org_id,
-        closerUserId: new_closer_id,
-        opportunityId: (appointment.opportunity_id as string | null) ?? null,
-        leadId: (appointment.lead_id as string | null) ?? null,
-      })
     }
 
     // Best-effort Google Calendar sync — non-fatal, DB update already committed
-    const calendarSync: { warnings: string[] } = { warnings: [] }
     try {
       const existingEventId = appointment.google_event_id as string | null
       const homeownerName = homeownerFromAppointment(appointment)

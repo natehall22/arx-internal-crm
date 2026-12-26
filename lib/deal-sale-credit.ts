@@ -58,6 +58,9 @@ async function loadOpportunity(admin: SupabaseClient, orgId: string, opportunity
   return (data as OpportunityCreditRow | null) ?? null
 }
 
+/** The note {@link saveDealSaleCredit} leaves on a deal (and its wording before Oct 2026): someone set who gets credit on purpose. */
+export const isSaleCreditNote = (body: string | null | undefined): boolean => /^(Sale credit (confirmed|changed)|Payroll attribution updated) /.test(body ?? '')
+
 /** True once the customer has signed a sale agreement (installation or repair) on this deal. */
 export async function isSaleCreditLocked(
   admin: SupabaseClient,
