@@ -64,6 +64,7 @@ async function mockApi(page: Page) {
     if (p === '/api/admin/payroll/pay-week') return route.fulfill(json(PAY_WEEK))
     if (p === '/api/admin/payroll/pay-week/job-split') return route.fulfill(json(JOB_SPLIT))
     if (p === '/api/admin/payroll/pay-week/schedule') return route.fulfill(json(m === 'GET' ? PAY_WEEK_SCHEDULE : PAY_WEEK_SCHEDULE_PREVIEW))
+    if (p === '/api/commissions/weekly') return route.fulfill(json({ pay: MY_PAY_NOW }))
     if (p === '/api/me/pay') return route.fulfill(json(MY_PAY))
     if (p === '/api/sisu/leaderboard') return route.fulfill(json(HARNESS_LEADERBOARD))
     if (p === '/api/ops/install-schedule') return route.fulfill(json(HARNESS_INSTALL_SCHEDULE))
@@ -3824,6 +3825,42 @@ for (const [screen, width] of [['ops-schedule', 1024], ['ops-schedule', 1280], [
       expect(await spills(page, '[role=dialog] [data-card], [role=dialog] aside li')).toEqual([])
     } else expect(await spills(page, 'aside[aria-label="Not assigned"] li')).toEqual([])
   })
+
+// ----- "My pay" on the dashboard (components/CommissionWidget.tsx + the Estimated pay card) -----
+const MY_PAY_NOW = {
+  current: { periodId: 'w2', amount: 3300, state: 'estimate', weekStart: '2026-12-14', weekEnd: '2026-12-20', payDate: '2026-12-25' },
+  coming: { amount: 2310, jobs: 2 },
+  last: { periodId: 'w1', amount: 1155, payDate: '2026-12-18' },
+  week: { start: '2026-12-14', end: '2026-12-20' },
+}
+test('my pay card: one number in both places, estimate and approved read differently, 44px rows', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/dashboard')
+  const card = page.getByTestId('my-pay-card')
+  await expect(card.getByText('$3,300.00')).toBeVisible()
+  await expect(page.getByTestId('my-pay-now')).toHaveCount(2)
+  for (const c of await page.getByTestId('my-pay-now').all()) await expect(c).toContainText('Estimated pay, not approved yet$3,300.00Dec 14 to 20')
+  await expect(card.getByText('about $2,310.00')).toBeVisible()
+  await expect(card.getByRole('link', { name: /Last check/ })).toHaveAttribute('href', '/commissions/statement/w1')
+  for (const el of [...(await card.getByRole('button').all()), ...(await card.getByRole('link').all())]) expect((await el.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+  await expectNoSidewaysScroll(page)
+  await page.route('**/api/commissions/weekly', (route) => route.fulfill(json({ pay: { ...MY_PAY_NOW, current: { ...MY_PAY_NOW.current, state: 'approved' }, coming: null } })))
+  await page.reload()
+  await expect(card.getByText('Approved pay')).toBeVisible()
+  await expect(card.getByText('Still to come')).toHaveCount(0)
+})
+test('my pay card: a failed load says so and offers Try again, never $0', async ({ page }) => {
+  await mockApi(page)
+  let ok = false
+  await page.route('**/api/commissions/weekly', (route) => route.fulfill(ok ? json({ pay: MY_PAY_NOW }) : { status: 500, contentType: 'application/json', body: '{}' }))
+  await page.goto('/dev-harness/dashboard')
+  const card = page.getByTestId('my-pay-card')
+  await expect(card.getByText('Could not load your pay.')).toBeVisible()
+  expect(await card.innerText()).not.toContain('$')
+  ok = true
+  await card.getByRole('button', { name: 'Try again' }).click()
+  await expect(card.getByText('$3,300.00')).toBeVisible()
+})
 
 // ----- "What could I make?" (components/PayCalculator.tsx), opened from the dashboard's Estimated pay card -----
 const PAY_CALC = { plan: { id: 'p', plan_type: 'percentage', base_percentage: 7 }, overridePercentage: null, hourlyRate: null, overtimeAfterHours: 40, selfGenRatePercent: 6, side: 'closer', recent: { jobs: 12, perMonth: 4, avgPrice: 16500 } }

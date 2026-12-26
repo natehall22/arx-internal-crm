@@ -9,7 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { roundMoney } from '@/lib/money'
-import { WEEKDAY_NAMES, weekdayOfYmd } from '@/lib/payroll-week-schedule'
+import { WEEKDAY_NAMES, weekdayOfYmd, type PayWeekSchedule } from '@/lib/payroll-week-schedule'
 import { loadPeriodAdjustments } from '@/lib/payroll-adjustments'
 import { planPayrollPeriod } from '@/lib/payroll-period-materialization'
 import { COMMISSION_ROLES } from '@/lib/comp-plan-defaults'
@@ -56,11 +56,13 @@ const line = (l: PayWeekLine, why: string, i: number, showMath: boolean): MyPayJ
 
 async function myWeekLines(admin: SupabaseClient, orgId: string, userId: string, period: PayWeekPeriod, rows: Parameters<typeof composeWeek>[0]['rows'], name: string, active: boolean) {
   const jobIds = Array.from(new Set(rows.map((r) => r.job_id)))
-  const [{ data: hoursRow }, { data: bonusRows }, adjustments] = await Promise.all([
+  const [{ data: hoursRow, error: hoursError }, { data: bonusRows, error: bonusError }, adjustments] = await Promise.all([
     admin.from('payroll_rep_hours').select('regular_hours, overtime_hours, hourly_rate_snapshot, hourly_earnings').eq('org_id', orgId).eq('payroll_period_id', period.id).eq('user_id', userId).maybeSingle(),
     admin.from('payroll_bonus_lines').select('id, bonus_type, amount, description, status').eq('org_id', orgId).eq('payroll_period_id', period.id).eq('user_id', userId).in('status', ['approved', 'paid']),
     loadPeriodAdjustments(admin, orgId, period.id),
   ])
+  // Money that could not be read is an error, never $0.
+  if (hoursError || bonusError) throw hoursError || bonusError
   // Every job named on a line (commission rows and job-tied fixes), customers loaded in one batch, company-scoped.
   const jobs = await loadJobs(admin, orgId, Array.from(new Set([...jobIds, ...adjustments.filter((a) => a.userId === userId).map((a) => a.jobId).filter((id): id is string => !!id)])))
   const hours = hoursRow
@@ -106,16 +108,28 @@ export async function canSeeMyPay(admin: SupabaseClient, orgId: string, userId: 
   return (plans ?? 0) > 0 || (lines ?? 0) > 0
 }
 
-export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: string, now: Date): Promise<MyPay> {
-  const { data: me } = await admin.from('users').select('full_name, active').eq('id', userId).eq('org_id', orgId).maybeSingle()
+type MyWeek = {
+  name: string
+  active: boolean
+  showMath: boolean
+  schedule: PayWeekSchedule
+  period: PayWeekPeriod
+  draft: boolean
+  /** What is (or will be) on the check: never below $0. */
+  amount: number
+  lines: PayWeekLine[]
+  coming: MyPayJob[]
+}
+
+/** One person's current pay week: the plan while it is open, the stored lines once it is approved. null = no week exists yet. A failed read throws. */
+export async function loadMyWeek(admin: SupabaseClient, orgId: string, userId: string, now: Date): Promise<MyWeek | { name: string; period: null }> {
+  const { data: me, error: meError } = await admin.from('users').select('full_name, active').eq('id', userId).eq('org_id', orgId).maybeSingle()
+  if (meError) throw meError
   const active = me?.active !== false
   const name = (me?.full_name as string) || 'You'
   const schedule = await loadPayWeekSchedule(admin, orgId)
   const period = await findCurrentPayWeekPeriod(admin, orgId, now)
-  if (!period) {
-    // No week exists yet (nobody has opened Payroll): nothing is on a check.
-    return { name, headline: { amount: 0, state: 'draft', payDate: '' }, currentPeriodId: null, thisWeek: [], coming: [], comingTotal: 0, paid: [], disputes: [], nextWeekFixes: [] }
-  }
+  if (!period) return { name, period: null }
   const draft = period.status === 'open'
   const { data: orgRow } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
   const showMath = readPaySheetSettings(orgRow?.settings).showMath
@@ -142,12 +156,22 @@ export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: st
       }
     }
   } else {
-    const { data } = await admin.from('payroll_payout_lines').select('job_id, user_id, participant_role, gross_amount, net_amount, comp_plan_snapshot').eq('org_id', orgId).eq('payroll_period_id', period.id).eq('user_id', userId)
+    const { data, error } = await admin.from('payroll_payout_lines').select('job_id, user_id, participant_role, gross_amount, net_amount, comp_plan_snapshot').eq('org_id', orgId).eq('payroll_period_id', period.id).eq('user_id', userId)
+    if (error) throw error
     rows = (data ?? []) as typeof rows
   }
   const person = await myWeekLines(admin, orgId, userId, period, rows, name, active)
-  const thisWeek = (person?.lines ?? []).map((l, i) => line(l, draft ? `On the ${payWeekdayWord(period.payDate)} check (${period.payDate}).` : `Approved. Paid ${period.payDate}.`, i, showMath))
-  const amount = roundMoney(Math.max(0, person?.raw ?? 0))
+  return { name, active, showMath, schedule, period, draft, amount: roundMoney(Math.max(0, person?.raw ?? 0)), lines: person?.lines ?? [], coming }
+}
+
+export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: string, now: Date): Promise<MyPay> {
+  const week = await loadMyWeek(admin, orgId, userId, now)
+  if (!week.period) {
+    // No week exists yet (nobody has opened Payroll): nothing is on a check.
+    return { name: week.name, headline: { amount: 0, state: 'draft', payDate: '' }, currentPeriodId: null, thisWeek: [], coming: [], comingTotal: 0, paid: [], disputes: [], nextWeekFixes: [] }
+  }
+  const { name, active, showMath, schedule, period, draft, amount, coming } = week
+  const thisWeek = week.lines.map((l, i) => line(l, draft ? `On the ${payWeekdayWord(period.payDate)} check (${period.payDate}).` : `Approved. Paid ${period.payDate}.`, i, showMath))
 
   // Paid history: the last approved weeks (never the open one)
   const { data: past } = await admin.from('payroll_periods').select('id, cutoff_at, scheduled_pay_date, status, period_label, units_frozen_at').eq('org_id', orgId).in('status', ['locked', 'paid']).neq('id', period.id).order('cutoff_at', { ascending: false }).limit(6)
@@ -155,7 +179,7 @@ export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: st
   for (const p of past ?? []) {
     const pp: PayWeekPeriod = await placePeriod(admin, orgId, p as never, schedule)
     const { data } = await admin.from('payroll_payout_lines').select('job_id, user_id, participant_role, gross_amount, net_amount, comp_plan_snapshot').eq('org_id', orgId).eq('payroll_period_id', pp.id).eq('user_id', userId)
-    const pers = await myWeekLines(admin, orgId, userId, pp, (data ?? []) as typeof rows, name, active)
+    const pers = await myWeekLines(admin, orgId, userId, pp, (data ?? []) as Parameters<typeof composeWeek>[0]['rows'], name, active)
     if (!pers || (pers.lines.length === 0 && pers.raw === 0)) continue
     paid.push({ periodId: pp.id, payDate: pp.payDate, total: pers.total, lines: pers.lines.map((l, i) => line(l, `Paid ${pp.payDate}.`, i, showMath)) })
   }

@@ -144,26 +144,6 @@ describe('job page Work orders card (GET /api/ops/jobs/[id]/work-orders)', () =>
   })
 })
 
-describe('dashboard commission card (GET /api/commissions/mine)', () => {
-  test('only the caller\'s own rows in their own company', async () => {
-    seed('closer', {
-      commissions: [
-        { id: 'm1', org_id: ORG, user_id: 'u-me', total_amount: 100, status: 'pending', commission_period: '2026-12-01', created_at: '2026-12-01' },
-        { id: 'm2', org_id: ORG, user_id: 'u-crew', total_amount: 777, status: 'pending', commission_period: '2026-12-01', created_at: '2026-12-01' },
-        { id: 'm3', org_id: OTHER, user_id: 'u-me', total_amount: 999, status: 'pending', commission_period: '2026-12-01', created_at: '2026-12-01' },
-      ],
-    })
-    const { GET } = await import('@/app/api/commissions/mine/route')
-    const res = await GET(req('/api/commissions/mine?since=2026-01-01'))
-    expect(res.status).toBe(200)
-    const body = await res.json()
-    expect((body.recent as Row[]).map((r) => r.id)).toEqual(['m1'])
-    expect(JSON.stringify(body)).not.toMatch(/777|999/)
-    expect(body.role).toBe('closer')
-    expect((await GET(req('/api/commissions/mine?since=x'))).status).toBe(400)
-  })
-})
-
 describe('canvass stats (GET /api/canvass/my-pins)', () => {
   test('own pins only, in own company, recent window only', async () => {
     const now = new Date().toISOString()
