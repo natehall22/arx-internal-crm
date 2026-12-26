@@ -20,7 +20,8 @@ const ORG = 'org-1'
 function seed(flag: boolean | null) {
   db = createFakeDb({
     users: [{ id: 'u-me', org_id: ORG, role: 'closer' }],
-    comp_plans: [{ id: 'p1', org_id: ORG, name: 'Plan', plan_type: 'percentage', base_percentage: 5, is_active: true, is_default: true, personal_sales_enabled: flag }],
+    comp_plans: [{ id: 'p1', org_id: ORG, name: 'Plan', plan_type: 'percentage', base_percentage: 5, is_active: true, personal_sales_enabled: flag }],
+    org_default_comp_plans: [{ org_id: ORG, role: 'closer', comp_plan_id: 'p1', effective_from: '2026-01-01' }],
     user_comp_plans: [],
   })
 }

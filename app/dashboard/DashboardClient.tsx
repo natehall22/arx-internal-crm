@@ -7,6 +7,8 @@ import { inspectionsSetLabel, pageHidden, roofingOr, sitsLabel, type ClientOrgPr
 import type { OrgFeatures } from '@/lib/org-features'
 import CommissionWidget from '@/components/CommissionWidget'
 import PayCalculator from '@/components/PayCalculator'
+import { MyPayNow } from '@/components/payroll/MyPayNow'
+import { useMyPay } from '@/hooks/useMyPay'
 import UnpaidReferralsAlert from '@/components/UnpaidReferralsAlert'
 import MyPartnersCard from '@/components/referral-partners/MyPartnersCard'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
@@ -571,8 +573,8 @@ export default function DashboardClient({
     efficiency: stats.efficiency,
   })
   const [loadingPersonalStats, setLoadingPersonalStats] = useState(false)
-  const [weeklyPay, setWeeklyPay] = useState<number>(0)
   const [hasCompPlan, setHasCompPlan] = useState<boolean | null>(null)
+  const myPay = useMyPay()
   const [compPlanDetails, setCompPlanDetails] = useState<CompPlanDetails | null>(null)
   const [showCompPlanModal, setShowCompPlanModal] = useState(false)
   const [showCalculator, setShowCalculator] = useState(false)
@@ -580,7 +582,6 @@ export default function DashboardClient({
   const initialTimeframeFetchRef = useRef(true)
 
   useEffect(() => {
-    loadWeeklyPay()
     loadCompPlanDetails()
   }, [])
 
@@ -700,44 +701,20 @@ export default function DashboardClient({
   const boardRef = useRef<HTMLDivElement | null>(null)
   useRankSlide(boardRef, loadingStats ? '' : [...filteredSetterStats, ...filteredCloserStats].map((m) => m.id).join(','), timeFrame === 'custom' ? undefined : `${profile.id}:classic:${timeFrame}:board:order`)
 
+  // A failed read leaves `hasCompPlan` null: "could not load" is never shown as "no plan".
+  const [planFailed, setPlanFailed] = useState(false)
   const loadCompPlanDetails = async () => {
-    console.log('loadCompPlanDetails: Starting via API...')
+    setPlanFailed(false)
     try {
       const res = await fetch('/api/user/comp-plan')
-      
-      if (!res.ok) {
-        console.error('Comp plan API error:', res.status)
-        setHasCompPlan(false)
-        return
-      }
-      
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
-      console.log('Comp plan API response:', data)
-      
-      if (data.hasCompPlan && data.compPlan) {
-        setCompPlanDetails(data.compPlan)
-        setHasCompPlan(true)
-        console.log('Comp plan loaded successfully:', data.compPlan.name, 'with readme:', !!data.compPlan.readme)
-      } else {
-        console.log('No comp plan found:', data.reason || 'not assigned')
-        setHasCompPlan(false)
-      }
+      const has = Boolean(data.hasCompPlan && data.compPlan)
+      if (has) setCompPlanDetails(data.compPlan)
+      setHasCompPlan(has)
     } catch (err) {
       console.error('Error loading comp plan:', err)
-      setHasCompPlan(false)
-    }
-  }
-
-  const loadWeeklyPay = async () => {
-    try {
-      const res = await fetch('/api/commissions/weekly')
-      if (res.ok) {
-        const data = await res.json()
-        setWeeklyPay(data.weeklyTotal || 0)
-      }
-    } catch (error) {
-      console.error('Failed to load weekly pay:', error)
-      setWeeklyPay(0)
+      setPlanFailed(true)
     }
   }
 
@@ -1031,13 +1008,8 @@ export default function DashboardClient({
         <div className="bg-brand-700 rounded-xl shadow-lg p-4 sm:p-6 mb-6 sm:mb-8 text-white">
           <div className="flex items-center justify-between">
             <div className="min-w-0 flex-1">
-              <p className="text-brand-100 text-xs sm:text-sm font-medium mb-1">Estimated Pay This Week</p>
-              <p className="text-2xl sm:text-4xl font-bold">${weeklyPay.toLocaleString()}</p>
-              {hasCompPlan === false ? (
-                <p className="text-brand-100 text-xs mt-1 sm:mt-2">Ask a manager to assign your comp plan.</p>
-              ) : (
-                <p className="text-brand-100 text-xs mt-1 sm:mt-2">Based on funded/closed work this week.</p>
-              )}
+              <MyPayNow {...myPay} onDark />
+              {hasCompPlan === false ? <p className="mt-1 text-sm text-white">Ask a manager to assign your comp plan.</p> : null}
             </div>
             <div className="w-12 h-12 sm:w-16 sm:h-16 bg-white/20 rounded-full flex items-center justify-center flex-shrink-0 ml-3">
               <svg className="w-6 h-6 sm:w-8 sm:h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1221,7 +1193,12 @@ export default function DashboardClient({
             </div>
             
             <div className="p-4 sm:p-6">
-              {!hasCompPlan || !compPlanDetails ? (
+              {planFailed ? (
+                <div role="alert" className="py-8 text-center text-gray-900">
+                  <p>Could not load your comp plan.</p>
+                  <button type="button" onClick={() => void loadCompPlanDetails()} className="mt-3 min-h-[44px] rounded-ui border border-gray-300 px-4 text-sm font-medium">Try again</button>
+                </div>
+              ) : !hasCompPlan || !compPlanDetails ? (
                 <div className="text-center py-8">
                   <div className="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-4">
                     <svg className="w-8 h-8 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">

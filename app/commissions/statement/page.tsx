@@ -15,7 +15,9 @@ export default function CommissionStatementIndexPage() {
           return
         }
         const j = res.ok ? await res.json() : { periods: [] }
-        const first = j.periods?.[0]?.id
+        // The latest approved week: an open week has no statement yet (its lines are written at approval).
+        const periods: Array<{ id: string; status?: string }> = j.periods ?? []
+        const first = (periods.find((p) => p.status === 'locked' || p.status === 'paid') ?? periods[0])?.id
         if (first) router.replace(`/commissions/statement/${first}`)
         else router.replace('/dashboard')
       })

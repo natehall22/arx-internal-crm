@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { isManagerSpoEligibleRole } from '@/lib/manager-commission-roles'
+import { loadMyPaySummary } from '@/lib/my-pay-summary'
+import { hasResolvableCompPlanForUserOnDate } from '@/lib/payroll-export'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -18,80 +20,39 @@ function resolveCommissionPerspectiveLane(role: string | null | undefined): Comm
   return 'other'
 }
 
-/** Live week-to-date commission total for the signed-in rep (iOS Sisu estimate card). */
+/**
+ * The signed-in person's own pay for the current pay week (the dashboard's pay cards and the iOS Sisu card). Never anyone else's:
+ * nothing in the request is read. The first seven fields are what installed iOS builds decode, so their names and types stay;
+ * `pay` is the fuller answer (lib/my-pay-summary.ts). A failed read is a 500, never $0.
+ */
 export async function GET() {
+  let profile
   try {
-    let profile
-    try {
-      const ctx = await requireAuthApi()
-      profile = ctx.profile
-    } catch {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    ;({ profile } = await requireAuthApi())
+  } catch {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+  if (!profile.org_id) return NextResponse.json({ error: 'User profile not found' }, { status: 404 })
 
-    if (!profile.org_id) {
-      return NextResponse.json({ error: 'User profile not found' }, { status: 404 })
-    }
-
-    const userId = profile.id
-    const supabase = createServiceClient()
-
-    const now = new Date()
-    const etDateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(now)
-    const [etYear, etMonth, etDay] = etDateStr.split('-').map(Number)
-    const etDow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(
-      new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short' }).format(now)
-    )
-    if (etDow < 0) throw new Error('Unable to compute ET day-of-week')
-    const weekStartStr = new Date(Date.UTC(etYear, etMonth - 1, etDay - etDow)).toISOString().split('T')[0]
-    const weekEndStr = new Date(Date.UTC(etYear, etMonth - 1, etDay - etDow + 6)).toISOString().split('T')[0]
-
-    const { data: userCompPlan } = await supabase
-      .from('user_comp_plans')
-      .select('id, comp_plans(is_active)')
-      .eq('user_id', userId)
-      .eq('org_id', profile.org_id)
-      .lte('effective_from', weekEndStr)
-      .or(`effective_to.is.null,effective_to.gte.${weekStartStr}`)
-      .order('effective_from', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-
-    let hasCompPlan = !!userCompPlan && (userCompPlan.comp_plans as { is_active?: boolean } | null)?.is_active !== false
-    if (!hasCompPlan) {
-      const { data: defaultPlan } = await supabase
-        .from('comp_plans')
-        .select('id')
-        .eq('org_id', profile.org_id)
-        .eq('is_default', true)
-        .eq('is_active', true)
-        .limit(1)
-        .maybeSingle()
-      hasCompPlan = !!defaultPlan
-    }
-
-    const { data: commissions } = await supabase
-      .from('commissions')
-      .select('total_amount')
-      .eq('user_id', userId)
-      .gte('commission_period', weekStartStr)
-      .lte('commission_period', weekEndStr)
-
-    const weeklyTotal = commissions?.reduce((sum, c) => sum + (c.total_amount || 0), 0) || 0
+  try {
+    const admin = createServiceClient()
+    const [pay, hasCompPlan] = await Promise.all([
+      loadMyPaySummary(admin, profile.org_id, profile.id, new Date()),
+      hasResolvableCompPlanForUserOnDate(admin, profile.org_id, profile.id, null),
+    ])
     const role = profile.role ?? ''
-    const perspectiveLane = resolveCommissionPerspectiveLane(role)
-
     return NextResponse.json({
-      weeklyTotal,
+      weeklyTotal: pay.current?.amount ?? 0,
       hasCompPlan,
-      weekStart: weekStartStr,
-      weekEnd: weekEndStr,
+      weekStart: pay.week.start,
+      weekEnd: pay.week.end,
       role,
-      perspectiveLane,
-      isEstimate: true,
+      perspectiveLane: resolveCommissionPerspectiveLane(role),
+      isEstimate: pay.current?.state !== 'approved',
+      pay,
     })
   } catch (error) {
-    console.error('Weekly commissions error:', error)
-    return NextResponse.json({ error: 'Failed to fetch weekly commissions' }, { status: 500 })
+    console.error('GET /api/commissions/weekly', error)
+    return NextResponse.json({ error: 'Could not load your pay' }, { status: 500 })
   }
 }

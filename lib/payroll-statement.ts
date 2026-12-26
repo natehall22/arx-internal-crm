@@ -159,7 +159,7 @@ export async function buildPayrollStatement(
     .eq('org_id', orgId)
     .maybeSingle()
 
-  const { data: payoutLines } = await supabase
+  const { data: payoutLines, error: linesError } = await supabase
     .from('payroll_payout_lines')
     .select(
       'id, job_id, participant_role, gross_amount, net_amount, chargeback_applied_amount, hourly_earnings, total_earnings, payroll_job_snapshot_id'
@@ -168,9 +168,12 @@ export async function buildPayrollStatement(
     .eq('user_id', userId)
     .eq('org_id', orgId)
 
+  // A money read that fails is an error, never a $0 statement.
+  if (linesError) throw linesError
+
   const jobIds = Array.from(new Set((payoutLines || []).map((l) => l.job_id as string)))
 
-  const [{ data: jobs }, { data: hoursRow }, { data: roleRows }] = await Promise.all([
+  const [{ data: jobs }, { data: hoursRow, error: hoursError }, { data: roleRows }] = await Promise.all([
     jobIds.length
       ? supabase
           .from('production_jobs')
@@ -197,6 +200,8 @@ export async function buildPayrollStatement(
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
   ])
 
+  if (hoursError) throw hoursError
+
   const customerIds = Array.from(
     new Set((jobs || []).map((j) => j.customer_id as string | null).filter(Boolean))
   ) as string[]
@@ -221,13 +226,15 @@ export async function buildPayrollStatement(
     rolesByJob.set(jid, list)
   }
 
-  const { data: bonusRows } = await supabase
+  const { data: bonusRows, error: bonusError } = await supabase
     .from('payroll_bonus_lines')
     .select('id, bonus_type, description, amount')
     .eq('payroll_period_id', periodId)
     .eq('user_id', userId)
     .eq('org_id', orgId)
     .in('status', ['approved', 'paid'])
+
+  if (bonusError) throw bonusError
 
   const bonuses: PayrollStatementBonusLine[] = (bonusRows ?? []).map((b) => ({
     id: b.id as string,
@@ -237,14 +244,15 @@ export async function buildPayrollStatement(
   }))
 
   const payoutLineIds = (payoutLines || []).map((l) => l.id as string)
-  const { data: cbApps } =
+  const { data: cbApps, error: cbError } =
     payoutLineIds.length > 0
       ? await supabase
           .from('payroll_chargeback_applications')
           .select('applied_amount, payout_line_id, chargeback_id, payroll_chargebacks(reason, job_id)')
           .eq('payroll_period_id', periodId)
           .in('payout_line_id', payoutLineIds)
-      : { data: [] as Record<string, unknown>[] }
+      : { data: [] as Record<string, unknown>[], error: null }
+  if (cbError) throw cbError
 
   const deals: PayrollStatementDealRow[] = (payoutLines || []).map((line) => {
     const job = jobById.get(line.job_id as string)
