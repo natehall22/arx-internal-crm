@@ -1,0 +1,83 @@
+'use client'
+
+import { cn } from '@/lib/cn'
+import { hueColor, seriesColor } from '@/lib/color-code'
+
+/**
+ * The ONE report bar chart (Reports cards and the open report). One or two series on one scale, every bar labelled with its
+ * number. Values below zero grow left of a zero line in the warning red (and carry their minus sign).
+ */
+export type BarSeries = { label: string }
+export type BarRow = { key: string; label: string; values: number[]; texts: string[]; note?: string }
+
+export const barColor = (i: number) => (i === 0 ? seriesColor(0) : seriesColor(3))
+export const NEGATIVE_COLOR = hueColor('red')
+
+export function ChartLegend({ series }: { series: BarSeries[] }) {
+  if (series.length < 2) return null
+  return (
+    <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-ui-sm text-ink" aria-label="Legend">
+      {series.map((s, i) => (
+        <li key={s.label} className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="h-3 w-3 rounded-[3px]" style={{ background: barColor(i) }} />
+          {s.label}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function ReportBars({ rows, series, onPick, stacked = false, limit, showAll = false }: {
+  rows: BarRow[]
+  series: BarSeries[]
+  onPick?: (key: string) => void
+  /** Label over the bar at every width (narrow cards); else one line per row from 640px. */
+  stacked?: boolean
+  /** Rows past this are left off the screen until `showAll` (they still print). */
+  limit?: number
+  showAll?: boolean
+}) {
+  const all = rows.flatMap((r) => r.values)
+  const max = Math.max(0, ...all)
+  const min = Math.min(0, ...all)
+  const span = max - min || 1
+  const zero = (-min / span) * 100
+  const paired = series.length > 1
+  return (
+    <div className="flex flex-col">
+      {rows.map((r, at) => {
+        const body = (
+          <span className={cn('grid w-full items-center gap-x-3 gap-y-1', stacked ? 'grid-cols-[minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_auto]')}>
+            <span className="min-w-0 break-words text-ui-sm font-medium text-ink">{r.label}</span>
+            <span className={cn('text-right text-ui-sm tabular-nums text-ink', stacked ? '' : 'sm:order-3 sm:min-w-[7rem]')}>
+              {r.texts.map((t, i) => (
+                <span key={i} className={cn('block whitespace-nowrap', i === 0 && 'font-semibold')}>{paired ? <span className="sr-only">{series[i].label} </span> : null}{t}</span>
+              ))}
+            </span>
+            <span aria-hidden="true" className={cn('relative col-span-2 flex flex-col gap-0.5', !stacked && 'sm:order-2 sm:col-span-1')}>
+              {r.values.map((v, i) => (
+                <span key={i} className={cn('relative block', paired ? 'h-2' : 'h-2.5')}>
+                  {v !== 0 ? (
+                    <span
+                      className={cn('absolute inset-y-0 block', v < 0 ? 'rounded-l' : 'rounded-r')}
+                      style={{ left: `${v < 0 ? zero - (-v / span) * 100 : zero}%`, width: `max(3px, ${(Math.abs(v) / span) * 100}%)`, background: v < 0 ? NEGATIVE_COLOR : barColor(i) }}
+                    />
+                  ) : null}
+                </span>
+              ))}
+              <span className="absolute -bottom-0.5 -top-0.5 w-px bg-gray-400" style={{ left: `${zero}%` }} />
+            </span>
+            {r.note ? <span className="col-span-full text-ui-sm text-ink-muted sm:order-4">{r.note}</span> : null}
+          </span>
+        )
+        const hidden = limit !== undefined && !showAll && at >= limit
+        const cls = cn('min-h-[44px] w-full items-center border-0 border-b border-surface-line bg-transparent px-1 py-1.5 text-left last:border-b-0 break-inside-avoid', hidden ? 'hidden print:flex' : 'flex')
+        return onPick ? (
+          <button key={r.key} type="button" onClick={() => onPick(r.key)} className={cn(cls, 'hover:bg-inset focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent')}>{body}</button>
+        ) : (
+          <div key={r.key} className={cls}>{body}</div>
+        )
+      })}
+    </div>
+  )
+}

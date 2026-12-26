@@ -75,7 +75,7 @@ const RAW_TEMPLATES: ReportTemplate[] = [
     spec: base('revenue', { groupBy: 'service', metric: { kind: 'sum', column: 'billed' }, date: { preset: 'ytd' }, filters: [{ column: 'entry', op: 'eq', value: 'Billed' }] }) },
   { key: 'revenue-by-category', title: 'Revenue by category', group: 'Money', blurb: 'What was billed for Residential, Commercial, New build and your other categories (a customer’s category, or the job’s own when it differs). Blank = no category set yet.', chart: 'bar',
     spec: base('revenue', { groupBy: 'category', metric: { kind: 'sum', column: 'billed' }, date: { preset: 'ytd' }, filters: [{ column: 'entry', op: 'eq', value: 'Billed' }] }) },
-  { key: 'ar-aging', title: 'Money owed (aging)', group: 'Money', blurb: 'Unpaid balance on sold jobs by how old the sale is.', chart: 'bar',
+  { key: 'ar-aging', title: 'Balance on sold jobs, by age', group: 'Money', blurb: 'What is still unpaid on sold jobs (billed or not yet), by how long ago the sale was made.', chart: 'bar',
     spec: base('jobs', { groupBy: 'aging_bucket', metric: { kind: 'sum', column: 'balance_due' }, date: { preset: 'all' }, filters: [{ column: 'balance_due', op: 'gt', value: 0 }] }) },
   { key: 'jobs-by-category', title: 'Jobs by category', group: 'Jobs', blurb: 'Sold jobs for each category. Blank = no category set yet.', chart: 'bar',
     spec: base('jobs', { groupBy: 'category', date: { preset: 'all' } }) },

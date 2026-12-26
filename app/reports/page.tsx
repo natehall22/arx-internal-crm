@@ -9,6 +9,8 @@ import Link from 'next/link'
 import { Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ReportsTabs } from '@/components/reports/ReportsTabs'
+import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
+import { groupText, periodText } from '@/components/reports/format'
 import { canSeeCoaching, reportsTabFromParam } from '@/lib/reports-tabs'
 import { forecastRowHref } from '@/lib/forecast-row-keys'
 import type { ReportResult } from '@/lib/reporting/run'
@@ -55,47 +57,32 @@ function Tile({ template, preset, labelled = false }: { template: ReportTemplate
     setResult(undefined)
     void run({ ...template.spec, date: { preset } }).then(setResult)
   }, [template, preset])
-  const rows = (result?.rows ?? []).slice(0, 6)
+  // Six rows fit a card: for months and weeks the latest six, otherwise the first six as the report sorts them.
+  const groupBy = template.spec.groupBy
+  const rows = groupBy?.startsWith('@') ? (result?.rows ?? []).slice(-6) : (result?.rows ?? []).slice(0, 6)
   // Extra totals beside the main one (billed AND collected, jobs / service): the first is a second bar on the same scale,
   // the rest are a line of numbers under it. Captions come from the result's own column labels.
   const extras = (result?.columns ?? []).filter((c) => c.key.startsWith('sum_'))
   const extra = extras[0] ?? null
   const rest = extras.slice(1)
-  const max = Math.max(1, ...rows.flatMap((r) => [Number(r.value) || 0, extra ? Number(r[extra.key]) || 0 : 0]))
   const money = result?.columns[1]?.type === 'money'
+  const main = (v: unknown) => `${money ? usd(v) : Number(v).toLocaleString()}${template.spec.metric.kind === 'rate' ? '%' : ''}`
+  const series = [{ label: plain(result?.columns[1]?.label ?? '') }, ...(extra ? [{ label: plain(extra.label) }] : [])]
+  const bars: BarRow[] = rows.map((r) => ({
+    key: String(r.group),
+    label: groupText(r.group, groupBy),
+    values: [Number(r.value) || 0, ...(extra ? [Number(r[extra.key]) || 0] : [])],
+    texts: [labelled && extra ? `${series[0].label} ${usd(r.value)}` : main(r.value), ...(extra ? [`${labelled ? `${series[1].label} ` : ''}${usd(r[extra.key])}`] : [])],
+    note: rest.length > 0 ? rest.map((c) => `${plain(c.label)} ${usd(r[c.key])}`).join(' · ') : undefined,
+  }))
   return (
     <Link href={`/reports/explore?template=${encodeURIComponent(template.key)}&period=${preset}`} style={{ ...card, display: 'block', textDecoration: 'none' }}>
       <strong>{template.title}</strong>
-      {extra && result && !labelled && <p style={{ margin: '2px 0 0', fontSize: 14 }}>{plain(result.columns[1].label)} (top bar) and {plain(extra.label)} (bottom bar)</p>}
+      {result && rows.length > 0 && <div className="mt-1"><ChartLegend series={series} /></div>}
       {result === undefined && <p>Loading…</p>}
       {result === null && <p>Not available for your role.</p>}
-      {result && rows.length === 0 && <p>No data for this period.</p>}
-      {rows.map((r) => (
-        <div key={String(r.group)} style={{ margin: '8px 0' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: labelled && extra ? '1fr 150px' : '1fr 90px', gap: 8 }}>
-            <div>
-              <div style={{ fontSize: 14 }}>{String(r.group)}</div>
-              <div style={{ background: 'rgb(var(--p-hex-bg-e6e4dc, 230 228 220))', height: 8, borderRadius: 3 }}>
-                <div style={{ background: 'rgb(var(--p-t-ink-muted, 95 94 90))', height: 8, borderRadius: 3, width: `${Math.max(2, ((Number(r.value) || 0) / max) * 100)}%` }} />
-              </div>
-              {extra && !labelled && (
-                <div style={{ background: 'rgb(var(--p-hex-bg-e6e4dc, 230 228 220))', height: 8, borderRadius: 3, marginTop: 3 }}>
-                  <div style={{ background: 'rgb(var(--p-t-brand-900, 43 10 61))', height: 8, borderRadius: 3, width: `${Math.max(2, ((Number(r[extra.key]) || 0) / max) * 100)}%` }} /* contrast-ok: bar fill, no text on it */ />
-                </div>
-              )}
-            </div>
-            <div style={{ textAlign: 'right', fontSize: 14 }}>
-              {labelled && extra ? `${plain(result!.columns[1].label)} ${usd(r.value)}` : <>{money ? usd(r.value) : Number(r.value).toLocaleString()}{template.spec.metric.kind === 'rate' ? '%' : ''}</>}
-              {extra && <div>{labelled ? `${plain(extra.label)} ` : ''}{usd(r[extra.key])}</div>}
-            </div>
-          </div>
-          {rest.length > 0 && (
-            <div style={{ fontSize: 14, marginTop: 2 }}>
-              {rest.map((c) => `${plain(c.label)} ${usd(r[c.key])}`).join(' · ')}
-            </div>
-          )}
-        </div>
-      ))}
+      {result && rows.length === 0 && <p>No {template.title.toLowerCase()} {periodText({ preset }).phrase}.</p>}
+      <ReportBars stacked rows={bars} series={series} />
     </Link>
   )
 }

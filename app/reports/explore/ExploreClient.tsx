@@ -1,47 +1,85 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
+import { ChevronDown, Download, Printer, SlidersHorizontal, X } from 'lucide-react'
 
-import type { DatasetColumn } from '@/lib/reporting/catalog'
+import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
+import { ReportColumns } from '@/components/reports/ReportColumns'
+import { ReportList, type ReportListGroup } from '@/components/reports/ReportList'
+import { PERIODS, compact, dayText, filterText, fmt, groupText, periodText } from '@/components/reports/format'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { MoreMenu, usePhone } from '@/components/ui/more-menu'
+import { PageShell } from '@/components/ui/page-shell'
+import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
+import { cn } from '@/lib/cn'
+import { columnOf, type Dataset, type DatasetColumn } from '@/lib/reporting/catalog'
 import type { ReportResult } from '@/lib/reporting/run'
 import type { DatePreset, ReportSpec } from '@/lib/reporting/report-spec'
 import type { ReportTemplate } from '@/lib/reporting/templates'
 
 const DATE_PRESETS: DatePreset[] = ['7d', '30d', '90d', 'ytd', 'all', 'custom']
+/** A long bar chart shows this many until "Show all": the table under it should not be a screen away. */
+const BAR_LIMIT = 12
+/** More periods than this read better as rows than as columns. */
+const COLUMN_LIMIT = 27
 
 type DatasetInfo = { key: string; label: string; description: string; columns: DatasetColumn[] }
 type Saved = { id: string; name: string; spec: ReportSpec; schedule: string | null; created_by: string }
+/** The report on screen. `id` marks it in the list; `blurb` says what it answers. */
+type Picked = { id: string; title: string; spec: ReportSpec; blurb?: string; chart?: boolean }
 
+/** Printing (any browser) shows the open report and nothing else, with its bars in color and no scrolling boxes. */
+const PRINT_CSS = `@media print {
+  body :not(:has([data-report-print])):not([data-report-print]):not([data-report-print] *) { display: none !important; }
+  body { padding: 0 !important; }
+  body :has([data-report-print]) { display: block !important; margin: 0 !important; padding: 0 !important; max-width: none !important; min-height: 0 !important; background: #fff !important; }
+  [data-report-print], [data-report-print] * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-shadow: none !important; }
+  [data-report-print] [data-scroll] { max-height: none !important; overflow: visible !important; }
+  [data-report-print] th, [data-report-print] td { position: static !important; white-space: normal !important; padding: 4px 6px !important; font-size: 11px !important; }
+}`
 
-function fmt(v: unknown, type: string): string {
-  if (v === null || v === undefined) return ''
-  if (type === 'money') return Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
-  if (type === 'date') return String(v).slice(0, 10)
-  if (type === 'bool') return v ? 'Yes' : 'No'
-  if (type === 'percent') return `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 1 })}%`
-  if (typeof v === 'number') return v.toLocaleString('en-US', { maximumFractionDigits: 2 })
-  return String(v)
+/** Dark-theme readers print on white paper: the page is light-only for as long as the print lasts. */
+function usePrintLight() {
+  useEffect(() => {
+    const on = () => document.body.setAttribute('data-light-only', '')
+    const off = () => document.body.removeAttribute('data-light-only')
+    window.addEventListener('beforeprint', on)
+    window.addEventListener('afterprint', off)
+    return () => { window.removeEventListener('beforeprint', on); window.removeEventListener('afterprint', off); off() }
+  }, [])
+}
+
+/** One compact filter: its name inside the box, the choice beside it. */
+function Choice({ label, value, onChange, children, className }: { label: string; value: string; onChange: (v: string) => void; children: React.ReactNode; className?: string }) {
+  return (
+    <label className={cn('flex min-h-[44px] min-w-0 items-center rounded-ui border border-[var(--ui-line-strong,#cfccc4)] bg-surface pl-3 text-ui-sm text-ink focus-within:ring-2 focus-within:ring-accent', className)}>
+      <span className="shrink-0 text-ink-muted">{label}</span>
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="min-h-[44px] min-w-0 flex-1 truncate rounded-ui border-0 bg-transparent py-0 pl-2 text-base font-semibold text-ink focus:outline-none">
+        {children}
+      </select>
+    </label>
+  )
 }
 
 export default function ExploreClient() {
   const [meta, setMeta] = useState<{ templates: ReportTemplate[]; datasets: DatasetInfo[]; canExport: boolean; finance: boolean } | null>(null)
+  const [picked, setPicked] = useState<Picked | null>(null)
   const [spec, setSpec] = useState<ReportSpec | null>(null)
-  const [title, setTitle] = useState('')
   const [chart, setChart] = useState(true)
+  const [allBars, setAllBars] = useState(false)
   const [result, setResult] = useState<ReportResult | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [saved, setSaved] = useState<Saved[]>([])
   const [drill, setDrill] = useState<string | null>(null)
-  // Template groups collapse on phones once a report is open; on wider screens the picker stays open.
-  const [wide, setWide] = useState(false)
-  useEffect(() => {
-    const mq = window.matchMedia('(min-width: 640px)')
-    const apply = () => setWide(mq.matches)
-    apply()
-    mq.addEventListener('change', apply)
-    return () => mq.removeEventListener('change', apply)
-  }, [])
+  const [listOpen, setListOpen] = useState(false)
+  const [moreFilters, setMoreFilters] = useState(false)
+  const phone = usePhone()
+  const latest = useRef(0)
+  usePrintLight()
 
   useEffect(() => {
     void fetch('/api/reports/run').then(async (r) => {
@@ -53,21 +91,32 @@ export default function ExploreClient() {
   }, [])
 
   const run = useCallback(async (next: ReportSpec) => {
+    const mine = ++latest.current
     setLoading(true)
     setError(null)
     const r = await fetch('/api/reports/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: next }) })
     const j = await r.json().catch(() => ({}))
+    // A slower, older answer must not be drawn under a newer report's name.
+    if (mine !== latest.current) return
     setLoading(false)
-    if (!r.ok) return setError(j.error || 'Could not run the report')
+    if (!r.ok) { setResult(null); return setError(j.error || 'Could not run the report') }
     setResult(j.result)
   }, [])
 
-  const pick = (t: ReportTemplate | { title: string; spec: ReportSpec }) => {
-    setTitle(t.title)
-    setSpec(t.spec)
+  const pick = (p: Picked) => {
+    setPicked(p)
+    setSpec(p.spec)
     setDrill(null)
-    void run(t.spec)
+    setResult(null)
+    setNotice(null)
+    setAllBars(false)
+    setMoreFilters(false)
+    setListOpen(false)
+    setChart(p.chart !== false)
+    void run(p.spec)
+    window.scrollTo(0, 0)
   }
+  const fromTemplate = (t: ReportTemplate, over?: Partial<ReportSpec>): Picked => ({ id: t.key, title: t.title, blurb: t.blurb, chart: t.chart !== 'none', spec: { ...t.spec, ...over } })
 
   // A card on the Reports page links here with ?template=<key>&period=<preset>: open that report once, as the card showed it.
   const [opened, setOpened] = useState(false)
@@ -80,7 +129,7 @@ export default function ExploreClient() {
     if (!t) return
     const period = q.get('period')
     const date = period && DATE_PRESETS.includes(period as DatePreset) && period !== 'custom' ? { preset: period as DatePreset } : t.spec.date
-    pick({ ...t, spec: { ...t.spec, date } })
+    pick(fromTemplate(t, { date }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meta, opened])
 
@@ -89,15 +138,17 @@ export default function ExploreClient() {
     const next = { ...spec, ...patch }
     setSpec(next)
     setDrill(null)
+    setNotice(null)
     void run(next)
   }
 
   const ds = useMemo(() => meta?.datasets.find((d) => d.key === spec?.dataset), [meta, spec])
+  const colOf = (key: string) => (ds ? columnOf(ds as unknown as Dataset, key) : undefined)
+  const isTime = !!spec?.groupBy?.startsWith('@')
 
   const drillInto = (group: string) => {
     if (!spec || !spec.groupBy) return
     setDrill(group)
-    const isTime = spec.groupBy.startsWith('@')
     const filters = isTime
       ? spec.filters
       : [...spec.filters, { column: spec.groupBy, op: 'eq' as const, value: group === '(none)' ? '' : group === 'Yes' ? 'true' : group === 'No' ? 'false' : group }]
@@ -111,14 +162,14 @@ export default function ExploreClient() {
     const url = URL.createObjectURL(await r.blob())
     const a = document.createElement('a')
     a.href = url
-    a.download = `${title || 'report'}.csv`
+    a.download = `${picked?.title || 'report'}.csv`
     a.click()
     URL.revokeObjectURL(url)
   }
 
   const save = async () => {
     if (!spec) return
-    const name = window.prompt('Name this report', title)
+    const name = window.prompt('Name this report', picked?.title ?? '')
     if (!name) return
     const email = window.prompt('Email it every morning to (comma separated, leave empty for no email)', '')
     const recipients = (email || '').split(',').map((e) => e.trim()).filter(Boolean)
@@ -128,166 +179,296 @@ export default function ExploreClient() {
     })
     const j = await r.json().catch(() => ({}))
     if (!r.ok) return setError(j.error || 'Could not save')
+    setNotice(recipients.length ? 'Saved. It will be emailed every morning.' : 'Saved.')
     const l = await fetch('/api/reports/saved')
     if (l.ok) setSaved((await l.json()).reports)
   }
 
-  // A second total beside the main one (billed AND collected): drawn as a second bar, both on one scale.
-  const extra = result?.columns.find((c) => c.key.startsWith('sum_')) ?? null
-  const max = Math.max(1, ...(result?.rows ?? []).flatMap((r) => [Number(r.value) || 0, extra ? Number(r[extra.key]) || 0 : 0]))
-  const isSummary = spec?.mode === 'summary'
-  const groups = Array.from(new Set((meta?.templates ?? []).map((t) => t.group)))
+  const groups: ReportListGroup[] = [
+    ...(saved.length ? [{ name: 'Saved', items: saved.map((s) => ({ id: s.id, title: s.name, emailed: !!s.schedule })) }] : []),
+    ...Array.from(new Set((meta?.templates ?? []).map((t) => t.group))).map((g) => ({
+      name: g as string,
+      items: (meta?.templates ?? []).filter((t) => t.group === g).map((t) => ({ id: t.key, title: t.title, blurb: t.blurb })),
+    })),
+  ]
+  const pickId = (id: string) => {
+    const t = meta?.templates.find((x) => x.key === id)
+    if (t) return pick(fromTemplate(t))
+    const s = saved.find((x) => x.id === id)
+    if (s) pick({ id: s.id, title: s.name, spec: s.spec })
+  }
 
-  // The full table. In chart mode with split totals (billed AND collected, jobs / service) it also sits under the bars, so every number is visible.
-  const resultTable = result ? (
-        <div className="mt-2 max-h-[70vh] overflow-auto rounded border border-[#e6e4dc]">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr>
-                {result.columns.map((c, i) => (
-                  <th key={c.key} className={`sticky top-0 whitespace-nowrap border-b-2 border-[#5f5e5a] bg-white p-2 text-left ${i === 0 ? 'left-0 z-10' : ''}`}>{c.label}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {result.rows.map((r, i) => (
-                <tr key={i} onClick={isSummary && !drill ? () => drillInto(String(r.group)) : undefined} className={isSummary && !drill ? 'cursor-pointer' : ''}>
-                  {result.columns.map((c, ci) => (
-                    <td key={c.key} className={`border-b border-[#e6e4dc] p-2 ${ci === 0 ? 'sticky left-0 bg-white font-medium' : 'whitespace-nowrap'}`}>{fmt(r[c.key], c.type)}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+  if (!meta || !spec || !picked) {
+    return (
+      <PageShell nav={false} width="detail">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="look-h1 m-0 text-ui-title text-ink">Reports</h1>
+          <Link href="/reports" className="inline-flex min-h-[44px] items-center text-ui-sm font-semibold text-ink underline">Overview</Link>
         </div>
-  ) : null
-  const hasSplits = !!extra && (result?.columns.length ?? 0) > 4
+        {error && <p role="alert" className="m-0 text-danger">{error}</p>}
+        {!meta && !error && <p className="m-0 text-ink">Loading…</p>}
+        {meta && <ReportList layout="page" folding={phone} groups={groups} current={null} onPick={pickId} />}
+      </PageShell>
+    )
+  }
 
-  const ctl = 'block w-full min-h-[44px] rounded-lg border border-[#8a877d] bg-white px-3 py-2 text-base text-[#2c2c2a]'
-  const btn = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#5f5e5a] bg-white px-4 py-2 text-sm font-semibold text-[#2c2c2a]'
+  const isSummary = spec.mode === 'summary'
+  const summaryShown = isSummary && !drill
+  const period = periodText(spec.date)
+  const groupName = spec.groupBy === '@month' ? 'month' : spec.groupBy === '@week' ? 'week' : spec.groupBy ? colOf(spec.groupBy)?.label.toLowerCase() : null
+  const ready = result && !loading ? result : null
+  const empty = !!ready && ready.rows.length === 0
+  const valueCol = summaryShown ? ready?.columns.find((c) => c.key === 'value') : undefined
+  // A second total beside the main one (billed AND collected): drawn as a second bar, both on one scale.
+  const extra = summaryShown ? ready?.columns.find((c) => c.key.startsWith('sum_')) ?? null : null
+
+  // Ages read youngest to oldest, not by size.
+  const rows = ready && summaryShown && spec.groupBy === 'aging_bucket'
+    ? [...ready.rows].sort((a, b) => ageRank(a.group) - ageRank(b.group))
+    : ready?.rows ?? []
+  const label = (group: unknown) => groupText(group, spec.groupBy)
+
+  const tiles: StatTile[] = []
+  if (ready && !empty) {
+    if (!summaryShown) tiles.push({ key: 'records', money: true, label: 'Records', value: ready.matched.toLocaleString('en-US') })
+    else if (valueCol) {
+      if (ready.summary) tiles.push({ key: 'total', money: true, label: spec.metric.kind === 'count' ? 'Total count' : ready.summary.label, value: fmt(ready.summary.value, valueCol.type) })
+      // The other totals are the table's own columns added up, only when the table holds every group.
+      if (!ready.truncated && ready.matched === ready.rows.length) {
+        for (const c of ready.columns.filter((x) => x.key.startsWith('sum_')).slice(0, 2)) {
+          tiles.push({ key: c.key, money: true, label: c.label, value: fmt(ready.rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0), c.type) })
+        }
+      }
+      if (spec.groupBy && rows.length > 1) {
+        const by = [...rows].sort((a, b) => Number(b.value) - Number(a.value))
+        const rateType = spec.metric.kind === 'rate' ? 'percent' : valueCol.type
+        tiles.push({ key: 'top', money: true, label: isTime ? `Best ${groupName}` : `Highest ${groupName ?? 'group'}`, value: fmt(by[0].value, rateType), hint: label(by[0].group) })
+        if (!ready.summary) tiles.push({ key: 'low', money: true, label: isTime ? `Lowest ${groupName}` : `Lowest ${groupName ?? 'group'}`, value: fmt(by[by.length - 1].value, rateType), hint: label(by[by.length - 1].group) })
+      }
+    }
+  }
+
+  const barType = spec.metric.kind === 'rate' ? 'percent' : valueCol?.type ?? 'number'
+  const series = [{ label: (valueCol?.label ?? '').replace(/^Total /, '') }, ...(extra ? [{ label: extra.label.replace(/^Total /, '') }] : [])]
+  const bars: BarRow[] = summaryShown
+    ? rows.map((r) => ({
+        key: String(r.group),
+        label: label(r.group),
+        values: [Number(r.value) || 0, ...(extra ? [Number(r[extra.key]) || 0] : [])],
+        texts: [fmt(r.value, barType), ...(extra ? [fmt(r[extra.key], extra.type)] : [])],
+      }))
+    : []
+  const asColumns = isTime && bars.length > 1 && bars.length <= COLUMN_LIMIT
+  const showChart = summaryShown && chart && !!spec.groupBy && !empty && !!ready
+
+  const chips: { key: string; text: string; remove: () => void }[] = [
+    ...spec.filters.map((f, i) => ({ key: `${f.column}-${i}`, text: filterText(f, colOf(f.column)), remove: () => update({ filters: spec.filters.filter((_, j) => j !== i) }) })),
+    ...(drill ? [{ key: 'drill', text: isTime ? `Every record ${period.phrase === 'yet' ? '' : period.phrase}`.trim() : `${colOf(spec.groupBy!)?.label ?? 'Group'}: ${label(drill)}`, remove: () => update({}) }] : []),
+  ]
+  const changed = picked.spec !== spec && JSON.stringify(picked.spec.filters) !== JSON.stringify(spec.filters)
+
+  const show = spec.mode === 'rows' ? 'rows' : spec.metric.kind === 'count' ? 'count' : `${spec.metric.kind}:${'column' in spec.metric ? spec.metric.column : ''}`
+  const showText = spec.mode === 'rows' ? 'Every record' : spec.metric.kind === 'count' ? 'How many' : `${spec.metric.kind === 'sum' ? 'Total' : spec.metric.kind === 'avg' ? 'Average' : '%'} ${colOf(spec.metric.column)?.label.toLowerCase() ?? ''}`
+  const subtitle = [period.label, showText.trim(), groupName ? `by ${groupName}` : null].filter(Boolean).join(' · ')
+
+  const actions = [
+    ...(meta.canExport ? [{ key: 'csv', label: 'Download CSV', onSelect: () => void download() }] : []),
+    { key: 'print', label: 'Print', onSelect: () => window.print() },
+    { key: 'save', label: 'Save / email…', onSelect: () => void save() },
+  ]
+
+  const table = ready && !empty ? (
+    <div data-scroll className="max-h-[70vh] overflow-auto">
+      <table className="w-full border-collapse text-ui-sm text-ink">
+        <thead>
+          <tr>
+            {ready.columns.map((c, i) => (
+              <th key={c.key} className={cn('sticky top-0 whitespace-nowrap border-0 border-b-2 border-solid border-gray-400 bg-surface px-3 py-2 font-semibold', i === 0 ? 'left-0 z-10 text-left' : numeric(c.type) ? 'text-right' : 'text-left')}>{c.label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i} onClick={summaryShown && spec.groupBy ? () => drillInto(String(r.group)) : undefined} className={cn('group', summaryShown && spec.groupBy && 'cursor-pointer')}>
+              {ready.columns.map((c, ci) => (
+                <td key={c.key} className={cn('h-11 border-0 border-b border-solid border-surface-line px-3 py-1.5', ci === 0 ? 'sticky left-0 bg-surface font-medium' : 'whitespace-nowrap', ci > 0 && numeric(c.type) && 'text-right tabular-nums', summaryShown && 'group-hover:bg-inset')}>
+                  {ci === 0 && summaryShown ? label(r[c.key]) : fmt(r[c.key], c.type)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : null
+
+  const panel = 'look-card rounded-card border border-surface-line bg-surface text-ink shadow-card'
 
   return (
-    <main className="mx-auto max-w-[1000px] p-4 pb-28 sm:pb-4 text-[#2c2c2a]">
-      <h1 className="mt-0 text-2xl font-bold">Reports</h1>
-      {error && <p className="text-[#a32d2d]">{error}</p>}
-      {!meta && !error && <p>Loading…</p>}
-      {meta && (
-        <>
-          {saved.length > 0 && (
-            <div className="mb-3 rounded-lg border border-[#d3d1c7] bg-white p-3">
-              <strong className="text-sm">Saved</strong>
-              <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                {saved.map((sv) => (
-                  <button key={sv.id} type="button" className={btn} onClick={() => pick({ title: sv.name, spec: sv.spec })}>
-                    {sv.name}{sv.schedule ? ' ✉' : ''}
-                  </button>
+    <PageShell nav={false} width="detail" className="print:block">
+      <style>{PRINT_CSS}</style>
+      <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-6 print:block">
+        <aside className="sticky top-3 hidden max-h-[calc(100dvh-1.5rem)] overflow-y-auto pb-4 pr-1 lg:block print:hidden">
+          <div className="flex items-center justify-between">
+            <button type="button" onClick={() => { setPicked(null); setSpec(null) }} className="min-h-[44px] border-0 bg-transparent px-0 text-ui-lg font-semibold text-ink">Reports</button>
+            <Link href="/reports" className="inline-flex min-h-[44px] items-center text-ui-sm font-semibold text-ink underline">Overview</Link>
+          </div>
+          <ReportList groups={groups} current={picked.id} onPick={pickId} />
+        </aside>
+
+        <div data-report-print className="flex min-w-0 flex-col gap-3">
+          <div className="flex gap-2 lg:hidden print:hidden">
+            <Button variant="secondary" className="flex-1 justify-between sm:flex-none" onClick={() => setListOpen(true)}>
+              Change report<ChevronDown aria-hidden="true" className="h-4 w-4" />
+            </Button>
+            {phone ? <MoreMenu items={actions} label="Export" phoneIcon={<Download className="h-5 w-5" />} /> : null}
+          </div>
+
+          <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+            <div className="min-w-0 flex-1 basis-[16rem]">
+              <h1 className="look-h1 m-0 text-balance break-words text-ui-title text-ink">{picked.title}</h1>
+              <p className="m-0 text-ui-base font-semibold text-ink">{subtitle}</p>
+              {picked.blurb ? <Blurb key={picked.id} text={picked.blurb} /> : null}
+              {chips.length > 0 ? <p className="m-0 hidden text-ui-sm print:block">Filters: {chips.map((c) => c.text).join('; ')}</p> : null}
+            </div>
+            <div className="hidden gap-2 sm:flex print:hidden">
+              {meta.canExport && <Button variant="secondary" onClick={() => void download()}><Download aria-hidden="true" className="h-4 w-4" />Download CSV</Button>}
+              <Button variant="secondary" onClick={() => window.print()}><Printer aria-hidden="true" className="h-4 w-4" />Print</Button>
+              <Button onClick={() => void save()}>Save / email…</Button>
+            </div>
+          </header>
+
+          <div className="flex flex-col gap-2 print:hidden">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex sm:flex-wrap">
+              <Choice label="Dates" value={spec.date.preset} onChange={(v) => update({ date: { preset: v as DatePreset } })} className="sm:w-52">
+                {PERIODS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                {spec.date.preset === 'custom' && <option value="custom">{period.label}</option>}
+              </Choice>
+              <button type="button" aria-expanded={moreFilters} onClick={() => setMoreFilters((o) => !o)} className="inline-flex min-h-[44px] items-center gap-2 rounded-ui border border-[var(--ui-line-strong,#cfccc4)] bg-surface px-3 text-ui-sm font-semibold text-ink sm:hidden">
+                <SlidersHorizontal aria-hidden="true" className="h-[18px] w-[18px]" />Filters
+              </button>
+              <div className={cn('col-span-2 flex-col gap-2 sm:contents', moreFilters ? 'flex' : 'hidden')}>
+                <Choice label="Group by" value={spec.groupBy ?? ''} onChange={(v) => update({ groupBy: v || null, mode: 'summary' })} className="sm:w-56">
+                  <option value="">Nothing (total)</option>
+                  <option value="@month">Month</option><option value="@week">Week</option>
+                  {ds?.columns.filter((c) => c.type === 'text' || c.type === 'bool').map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                </Choice>
+                <Choice label="Show" value={show} className="sm:w-64" onChange={(v) => {
+                  if (v === 'rows') return update({ mode: 'rows', groupBy: null, alsoSum: undefined })
+                  if (v === 'count') return update({ mode: 'summary', metric: { kind: 'count' }, alsoSum: undefined })
+                  const [kind, column] = v.split(':')
+                  update({ mode: 'summary', metric: { kind: kind as 'sum' | 'avg' | 'rate', column } as ReportSpec['metric'], alsoSum: undefined })
+                }}>
+                  <option value="count">How many</option>
+                  {ds?.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={c.key} value={`sum:${c.key}`}>Total {c.label}</option>)}
+                  {ds?.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={`a${c.key}`} value={`avg:${c.key}`}>Average {c.label}</option>)}
+                  {ds?.columns.filter((c) => c.type === 'bool').map((c) => <option key={`r${c.key}`} value={`rate:${c.key}`}>% {c.label}</option>)}
+                  <option value="rows">The list itself</option>
+                </Choice>
+              </div>
+            </div>
+            {(chips.length > 0 || changed) && (
+              <ul className="m-0 flex list-none flex-wrap items-center gap-2 p-0" aria-label="Active filters">
+                {chips.map((c) => (
+                  <li key={c.key}>
+                    <button type="button" onClick={c.remove} aria-label={`Remove filter ${c.text}`} className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-accent bg-accent-soft py-1 pl-4 pr-3 text-left text-ui-sm font-semibold text-ink">
+                      {c.text}<X aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    </button>
+                  </li>
                 ))}
+                {changed && <li><Button variant="ghost" onClick={() => update({ filters: picked.spec.filters })}>Reset filters</Button></li>}
+              </ul>
+            )}
+          </div>
+
+          {error && <p role="alert" className="m-0 text-ui-base font-semibold text-danger">{error}</p>}
+          {notice && <p role="status" className="m-0 text-ui-base font-semibold text-ink print:hidden">{notice}</p>}
+          {loading && <div className={cn(panel, 'p-4')} role="status"><p className="m-0">Loading…</p><div aria-hidden="true" className="mt-3 h-40 animate-pulse rounded-ui bg-inset motion-reduce:animate-none" /></div>}
+
+          {empty && (
+            <div className={cn(panel, 'p-5')}>
+              <h2 className="m-0 text-ui-lg font-semibold">No {ds?.label.toLowerCase() ?? 'records'} {period.phrase}{chips.length ? ' match these filters' : ''}</h2>
+              <p className="mb-0 mt-1 text-ui-base text-ink-muted">
+                {spec.date.preset === 'all' ? 'Numbers show here as soon as the first one is recorded.' : 'Try a longer period.'}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2 print:hidden">
+                {spec.date.preset !== 'all' && <Button onClick={() => update({ date: { preset: 'all' } })}>Show all time</Button>}
+                {chips.length > 0 && <Button variant="secondary" onClick={() => update({ filters: [] })}>Remove filters</Button>}
               </div>
             </div>
           )}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {groups.map((g) => (
-              <details key={g} className="rounded-lg border border-[#d3d1c7] bg-white p-3" open={wide || !spec}>
-                <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">{g}</summary>
-                <div className="mt-1 flex flex-col gap-2">
-                  {meta.templates.filter((t) => t.group === g).map((t) => (
-                    <button key={t.key} type="button" onClick={() => pick(t)} title={t.blurb}
-                      className={`flex min-h-[44px] w-full items-center rounded-md border border-[#d3d1c7] px-3 py-2 text-left text-sm ${title === t.title ? 'bg-[#e6e4dc] font-semibold' : 'bg-[#f4f3ee]'}`}>
-                      {t.title}
-                    </button>
-                  ))}
-                </div>
-              </details>
-            ))}
-          </div>
 
-          {spec && ds && (
-            <section className="mt-4 rounded-lg border border-[#d3d1c7] bg-white p-3 sm:p-4">
-              <h2 className="mb-3 mt-0 text-lg font-bold">{title}</h2>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="text-sm font-medium">Dates
-                  <select className={ctl} value={spec.date.preset} onChange={(e) => update({ date: { preset: e.target.value as ReportSpec['date']['preset'] } })}>
-                    <option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option>
-                    <option value="ytd">This year</option><option value="all">All time</option>
-                  </select>
-                </label>
-                <label className="text-sm font-medium">Group by
-                  <select className={ctl} value={spec.groupBy ?? ''} onChange={(e) => update({ groupBy: e.target.value || null, mode: 'summary' })}>
-                    <option value="">Nothing (total)</option>
-                    <option value="@month">Month</option><option value="@week">Week</option>
-                    {ds.columns.filter((c) => c.type === 'text' || c.type === 'bool').map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-                  </select>
-                </label>
-                <label className="text-sm font-medium">Show
-                  <select className={ctl} value={spec.mode === 'rows' ? 'rows' : spec.metric.kind === 'count' ? 'count' : `${spec.metric.kind}:${'column' in spec.metric ? spec.metric.column : ''}`}
-                    onChange={(e) => {
-                      const v = e.target.value
-                      if (v === 'rows') return update({ mode: 'rows', groupBy: null, alsoSum: undefined })
-                      if (v === 'count') return update({ mode: 'summary', metric: { kind: 'count' }, alsoSum: undefined })
-                      const [kind, column] = v.split(':')
-                      update({ mode: 'summary', metric: { kind: kind as 'sum' | 'avg' | 'rate', column } as ReportSpec['metric'], alsoSum: undefined })
-                    }}>
-                    <option value="count">How many</option>
-                    {ds.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={c.key} value={`sum:${c.key}`}>Total {c.label}</option>)}
-                    {ds.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={`a${c.key}`} value={`avg:${c.key}`}>Average {c.label}</option>)}
-                    {ds.columns.filter((c) => c.type === 'bool').map((c) => <option key={`r${c.key}`} value={`rate:${c.key}`}>% {c.label}</option>)}
-                    <option value="rows">The list itself</option>
-                  </select>
-                </label>
+          {tiles.length > 0 && <StatTiles compact tiles={tiles} className="print:grid-cols-4" />}
+          {ready?.truncated && <p className="m-0 text-ui-sm font-semibold text-amber-900">Showing the first rows only. Narrow the dates or filters to see everything.</p>}
+
+          {summaryShown && !!spec.groupBy && !empty && ready && (
+            <section className={cn(panel, !chart && 'print:hidden')} aria-label="Chart">
+              <div className={cn('flex flex-wrap items-center justify-between gap-2 px-4 py-2', chart && 'pb-0')}>
+                <div className="flex min-w-0 flex-wrap items-center gap-x-4">
+                  <h2 className="m-0 text-ui-base font-semibold">{valueCol?.label ?? 'Chart'} by {groupName}</h2>
+                  <ChartLegend series={series} />
+                </div>
+                <Button variant="ghost" size="sm" className="print:hidden" onClick={() => setChart(!chart)}>{chart ? 'Hide chart' : 'Show chart'}</Button>
               </div>
-              <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                {isSummary && <button type="button" className={btn} onClick={() => setChart(!chart)}>{chart ? 'Show table' : 'Show chart'}</button>}
-                {meta.canExport && <button type="button" className={btn} onClick={download}>Download CSV</button>}
-              </div>
-              {drill && (
-                <p className="mt-3 text-sm">Showing rows for <strong>{drill}</strong>{' '}
-                  <button type="button" className={btn} onClick={() => update({})}>Back</button>
-                </p>
-              )}
-              {loading && <p>Loading…</p>}
-              {result && !loading && (
-                <>
-                  {result.summary && <p className="mt-3 font-semibold">{result.summary.label}: {fmt(result.summary.value, result.columns[1]?.type ?? 'number')}</p>}
-                  {result.truncated && <p className="text-sm text-[#7a4b00]">Showing the first rows only — narrow the dates or filters to see everything.</p>}
-                  {isSummary && chart && !drill ? (
-                    <div className="mt-2">
-                      {result.rows.map((r) => (
-                        <button key={String(r.group)} type="button" onClick={() => drillInto(String(r.group))}
-                          className="grid min-h-[44px] w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-0 bg-transparent py-1 text-left text-[#2c2c2a]">
-                          <span className="truncate text-sm">{String(r.group)}</span>
-                          <span className="text-sm font-semibold tabular-nums">{fmt(r.value, result.columns[1].type)}</span>
-                          <span className="col-span-2 h-2.5 rounded bg-[#e6e4dc]">
-                            <span className="block h-2.5 rounded bg-[#5f5e5a]" style={{ width: `${Math.max(1, ((Number(r.value) || 0) / max) * 100)}%` }} />
-                          </span>
-                          {extra && (
-                            <>
-                              <span className="text-sm text-[#2c2c2a]">{extra.label}</span>
-                              <span className="text-sm font-semibold tabular-nums">{fmt(r[extra.key], extra.type)}</span>
-                              <span className="col-span-2 h-2.5 rounded bg-[#e6e4dc]">
-                                <span className="block h-2.5 rounded bg-[#2b0a3d]" style={{ width: `${Math.max(1, ((Number(r[extra.key]) || 0) / max) * 100)}%` }} />
-                              </span>
-                            </>
-                          )}
-                        </button>
-                      ))}
-                      {hasSplits && <div className="mt-3">{resultTable}</div>}
-                    </div>
+              {showChart && (
+                <div className="px-3 pb-3 pt-2 sm:px-4">
+                  {bars.every((b) => b.values.every((v) => v === 0)) ? (
+                    <p className="m-0 py-4 text-ui-base">Nothing to draw: every {groupName} adds up to {fmt(0, barType)} {period.phrase === 'yet' ? 'so far' : period.phrase}.</p>
+                  ) : asColumns ? (
+                    <ReportColumns rows={bars} series={series} axis={(n) => (barType === 'percent' ? `${n}%` : compact(n, barType === 'money'))} short={(k) => shortPeriod(k, spec.groupBy)} />
                   ) : (
-                    resultTable
+                    <>
+                      <ReportBars rows={bars} series={series} onPick={drillInto} limit={BAR_LIMIT} showAll={allBars} />
+                      {bars.length > BAR_LIMIT && <Button variant="secondary" className="mt-2 print:hidden" onClick={() => setAllBars((a) => !a)}>{allBars ? `Show first ${BAR_LIMIT}` : `Show all ${bars.length}`}</Button>}
+                    </>
                   )}
-                </>
+                </div>
               )}
             </section>
           )}
-        </>
-      )}
-      {spec && ds && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#d3d1c7] bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:static sm:mt-4 sm:border-0 sm:p-0">
-          <button type="button" onClick={save} className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-[#2b0a3d] px-4 py-2 text-sm font-semibold text-white sm:w-auto">
-            Save / email…
-          </button>
+
+          {table && (
+            <section className={cn(panel, 'overflow-hidden')} aria-label="Table">
+              {table}
+            </section>
+          )}
         </div>
-      )}
-    </main>
+      </div>
+
+      <Dialog open={listOpen} onOpenChange={setListOpen}>
+        <DialogContent title="Change report" showClose>
+          <ReportList folding={phone} groups={groups} current={picked.id} onPick={pickId} />
+        </DialogContent>
+      </Dialog>
+    </PageShell>
+  )
+}
+
+const numeric = (type: string) => type === 'money' || type === 'number' || type === 'percent'
+
+/** "0-30 days" < "31-60 days" < … < "over 90 days" < "no sale date". */
+function ageRank(v: unknown): number {
+  const s = String(v)
+  if (s.startsWith('over')) return 1000
+  const n = parseInt(s, 10)
+  return Number.isNaN(n) ? 2000 : n
+}
+
+/** A column's label under the axis: "Sep", "Jan 26" at a new year; a week as "Sep 21". */
+function shortPeriod(key: string, groupBy: string | null | undefined): string {
+  if (groupBy === '@week') return dayText(key).replace(/, \d{4}$/, '')
+  const month = groupText(key, '@month')
+  return /-01$/.test(key) ? month.replace(/ 20/, ' ’') : month.slice(0, 3)
+}
+
+/** What the report answers, two lines at most until asked for. */
+function Blurb({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const long = text.length > 130
+  return (
+    <div className="max-w-3xl print:hidden">
+      <p className={cn('m-0 text-ui-sm text-ink-muted', !open && long && 'line-clamp-1 sm:line-clamp-2')}>{text}</p>
+      {long && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-[44px] border-0 bg-transparent px-0 text-ui-sm font-semibold text-ink underline">{open ? 'Less' : 'How this is counted'}</button>}
+    </div>
   )
 }
