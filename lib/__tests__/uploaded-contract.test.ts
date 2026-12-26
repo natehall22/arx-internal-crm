@@ -124,10 +124,11 @@ describe('uploading the signed contract', () => {
 
   it('a job that could not be made is finished by the next try, on the same contract', async () => {
     const t = seed()
-    const from = mockDb.client.from.bind(mockDb.client)
+    const client = mockDb.client as unknown as { from: (table: string) => unknown }
+    const from = client.from.bind(client)
     let broken = true
-    ;(mockDb.client as { from: unknown }).from = (table: string) => {
-      const q = from(table) as unknown as Record<string, unknown>
+    client.from = (table: string) => {
+      const q = from(table) as Record<string, unknown>
       if (table === 'production_jobs' && broken) q.insert = () => ({ select: () => ({ single: async () => ({ data: null, error: { message: 'down' } }) }) })
       return q
     }
