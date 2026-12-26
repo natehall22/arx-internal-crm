@@ -105,38 +105,51 @@ async function loadEffectiveCompAssignments(
   })
 }
 
-/**
- * Role defaults stand in for assignments here, so a default-plan rep earns the same derived lines (inspection, self-gen,
- * manager override) as an assigned one; test accounts are dropped entirely. Same eligibility rule as the base-pay
- * resolver (lib/comp-plan-defaults.ts userGetsDefaultPlan). Before the defaults table / test flag exist, adds nothing.
- */
-async function applyDefaultsAndTestAccounts(
-  supabase: SupabaseClient,
-  orgId: string,
-  assignments: EffectiveCompAssignmentRow[],
-  activeHistory: EffectiveUserActiveRow[]
-): Promise<EffectiveCompAssignmentRow[]> {
+type DefaultPlanRow = { role: string; comp_plan_id: string; effective_from: string; comp_plans: { is_manager_plan?: boolean | null } | { is_manager_plan?: boolean | null }[] | null }
+
+/** The company's people and its role default plans. `defaults: null` = the table does not exist yet. */
+async function loadUsersAndDefaultPlans(supabase: SupabaseClient, orgId: string) {
+  const [users, defRes] = await Promise.all([
+    loadUsersForDefaults(supabase, orgId),
+    supabase.from('org_default_comp_plans').select('role, comp_plan_id, effective_from, comp_plans(is_manager_plan)').eq('org_id', orgId),
+  ])
+  if (defRes.error) {
+    if ((defRes.error as { code?: string }).code === '42P01' || /does not exist|schema cache/i.test(String(defRes.error.message))) return { users, defaults: null }
+    throw defRes.error
+  }
+  return { users, defaults: (defRes.data || []) as unknown as DefaultPlanRow[] }
+}
+
+async function loadUsersForDefaults(supabase: SupabaseClient, orgId: string) {
   let usersRes = await supabase.from('users').select('id, role, active, is_test_account').eq('org_id', orgId)
   if (usersRes.error && (usersRes.error as { code?: string }).code === '42703') {
     usersRes = (await supabase.from('users').select('id, role, active').eq('org_id', orgId)) as typeof usersRes
   }
   if (usersRes.error) throw usersRes.error
-  const users = ((usersRes.data || []) as Array<{ id: string; role: string; active: boolean | null; is_test_account?: boolean | null }>).map((u) => ({
+  return ((usersRes.data || []) as Array<{ id: string; role: string; active: boolean | null; is_test_account?: boolean | null }>).map((u) => ({
     id: u.id,
     role: u.role,
     active: u.active,
     isTestAccount: u.is_test_account === true,
   }))
+}
+
+/**
+ * Role defaults stand in for assignments here, so a default-plan rep earns the same derived lines (inspection, self-gen,
+ * manager override) as an assigned one; test accounts are dropped entirely. Same eligibility rule as the base-pay
+ * resolver (lib/comp-plan-defaults.ts userGetsDefaultPlan). Before the defaults table / test flag exist, adds nothing.
+ */
+function applyDefaultsAndTestAccounts(
+  { users, defaults: defaultRows }: Awaited<ReturnType<typeof loadUsersAndDefaultPlans>>,
+  assignments: EffectiveCompAssignmentRow[],
+  activeHistory: EffectiveUserActiveRow[]
+): EffectiveCompAssignmentRow[] {
   const testIds = new Set(users.filter((u) => u.isTestAccount).map((u) => u.id))
   // Test accounts keep no assignment either; ended/pre-assignment logic below uses the UNFILTERED assignment dates.
   const kept = assignments.filter((a) => !testIds.has(a.userId))
 
-  const defRes = await supabase.from('org_default_comp_plans').select('role, comp_plan_id, effective_from, comp_plans(is_manager_plan)').eq('org_id', orgId)
-  if (defRes.error) {
-    if ((defRes.error as { code?: string }).code === '42P01' || /does not exist|schema cache/i.test(String(defRes.error.message))) return kept
-    throw defRes.error
-  }
-  const defaults = ((defRes.data || []) as unknown as Array<{ role: string; comp_plan_id: string; effective_from: string; comp_plans: { is_manager_plan?: boolean | null } | { is_manager_plan?: boolean | null }[] | null }>).map((d) => {
+  if (!defaultRows) return kept
+  const defaults = defaultRows.map((d) => {
     const plan = Array.isArray(d.comp_plans) ? d.comp_plans[0] : d.comp_plans
     return { role: d.role, comp_plan_id: d.comp_plan_id, effective_from: d.effective_from, isManagerPlan: plan?.is_manager_plan === true }
   })
@@ -245,11 +258,10 @@ export async function loadDerivedCommissionContext(
   input: { orgId: string; opportunityIds: string[] }
 ): Promise<DerivedCommissionContext> {
   const { orgId, opportunityIds } = input
-  const rateHistory = await loadDerivedCommissionRateHistory(supabase, orgId)
-  const anyInspection = rateHistory.some((row) => row.inspectionRatePercent > 0)
-  const anySelfGen = rateHistory.some((row) => row.selfGenRatePercent > 0)
+  const rates = loadDerivedCommissionRateHistory(supabase, orgId)
 
   const [
+    rateHistory,
     inspectorByOpportunity,
     managerAssignments,
     userActiveHistory,
@@ -257,21 +269,29 @@ export async function loadDerivedCommissionContext(
     managementOverlayPlanVersions,
     selfGenByOpportunity,
     rawCompAssignments,
+    people,
   ] = await Promise.all([
-    anyInspection
-      ? loadInspectorByOpportunity(supabase, orgId, opportunityIds)
-      : Promise.resolve(new Map<string, string>()),
+    rates,
+    // A rate that is 0 on every date skips its lookup, so these two wait for the rates; the company-wide reads do not.
+    rates.then((history) =>
+      history.some((row) => row.inspectionRatePercent > 0)
+        ? loadInspectorByOpportunity(supabase, orgId, opportunityIds)
+        : new Map<string, string>()
+    ),
     loadOrgManagerAssignments(supabase, orgId),
     loadOrgUserActiveHistory(supabase, orgId),
     loadManagementOverlayAssignments(supabase, orgId),
     loadManagementOverlayPlanVersions(supabase, orgId),
-    anySelfGen
-      ? loadSelfGenByOpportunity(supabase, orgId, opportunityIds)
-      : Promise.resolve(new Map<string, SelfGenOpportunityRow>()),
+    rates.then((history) =>
+      history.some((row) => row.selfGenRatePercent > 0)
+        ? loadSelfGenByOpportunity(supabase, orgId, opportunityIds)
+        : new Map<string, SelfGenOpportunityRow>()
+    ),
     loadEffectiveCompAssignments(supabase, orgId),
+    loadUsersAndDefaultPlans(supabase, orgId),
   ])
 
-  const compAssignments = await applyDefaultsAndTestAccounts(supabase, orgId, rawCompAssignments, userActiveHistory)
+  const compAssignments = applyDefaultsAndTestAccounts(people, rawCompAssignments, userActiveHistory)
 
   return {
     rateHistory,
