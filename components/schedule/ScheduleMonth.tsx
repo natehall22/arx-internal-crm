@@ -24,9 +24,9 @@ import {
   ScheduleVisitPanel,
   CAPACITY_FILL,
   bestForCard,
+  useCrewCalendars,
   colorOf,
   dayLabel,
-  getJson,
   isPhone,
   isWeekend,
   loadSchedule,
@@ -98,18 +98,8 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   const overRef = React.useRef<(item: MoveItem) => number>(() => 0)
   const bestRef = React.useRef<(card: DispatchCard) => BestFit | null>(() => null)
   const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: () => read().catch(() => undefined), onNotice: setNotices, trades: data?.trades, overOf: (item) => overRef.current(item), onChange: (card) => setSheet({ card, fromDay: card.start }), holidays: data?.holidays, bestOf: (card) => bestRef.current(card) })
-  /** Busy days from the crews' shared calendars (best effort): the drop's crew pick skips a busy crew. */
-  const busyRef = React.useRef(new Map<string, Set<string>>())
-  React.useEffect(() => {
-    if (!canEdit) return
-    let alive = true
-    void getJson<{ subs?: Array<{ id: string; busyDates?: string[] }> }>(`/api/ops/install-schedule/availability?start=${start}&end=${end}`)
-      .then((a) => alive && (busyRef.current = new Map((a.subs ?? []).map((s) => [s.id, new Set(s.busyDates ?? [])]))))
-      .catch(() => undefined)
-    return () => {
-      alive = false
-    }
-  }, [start, end, canEdit])
+  /** The crews' shared calendars: the drop's crew pick and the suggestion both skip a busy crew. */
+  const calendars = useCrewCalendars(start, end, data)
 
   const shown = data && data.start === start ? data : null
   const trades = React.useMemo(() => shown?.trades ?? [], [shown])
@@ -156,15 +146,14 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   const itemsFor = (cards: readonly DispatchCard[], day: string, fromDay: string | null): MoveItem[] =>
     monthDrop(cards, day, fromDay, {
       crews: shown?.crews ?? [],
-      matches: (card, c) => {
-        return crewDoesTrade(card, c, trades) && !busyRef.current.get(c.id)?.has(day)
-      },
+      matches: (card, c) => crewDoesTrade(card, c, trades),
+      busy: calendars.busy,
       today,
       dayHours,
       cellCardsOn,
     })
   /** The tray's "Best" for a waiting card (same rule and days as the tray): tagged while it is dragged, and said if dropped elsewhere. */
-  bestRef.current = (card: DispatchCard) => bestForCard(card, { crews: shown?.crews ?? [], trades, days, today, cellCardsOn, dayHours })
+  bestRef.current = (card: DispatchCard) => bestForCard(card, { crews: shown?.crews ?? [], trades, days, today, cellCardsOn, dayHours, holidays: shown?.holidays, busy: calendars.busy })
   const holidays = shown?.holidays ?? {}
   const drop = async (day: string) => {
     const h = heldRef.current
@@ -204,7 +193,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
       const crewless = !card.start && card.kind === 'trade' && p.ok && itemsFor([card], d, null)[0]?.target.crew === null
       const trade = trades.find((t) => t.slug === tradeOfCard(card, trades))
       const reason = crewless
-        ? crewlessReason({ card, crews: shown?.crews ?? [], matches: (c) => crewDoesTrade(card, c, trades), busy: (id) => Boolean(busyRef.current.get(id)?.has(d)), day: d, cellCardsOn, dayHours, tradeName: trade?.label ?? card.what.split(' · ')[0] })
+        ? crewlessReason({ card, crews: shown?.crews ?? [], matches: (c) => crewDoesTrade(card, c, trades), busy: (id) => calendars.busy(id, d), day: d, cellCardsOn, dayHours, tradeName: trade?.label ?? card.what.split(' · ')[0] })
         : null
       const off = holidays[d] || isWeekend(d)
       const tone = p.warn ? 'warn' : !p.ok || p.over > 0 || reason?.toLowerCase().endsWith('crews full') ? 'bad' : off || reason ? 'warn' : 'ok'
@@ -217,6 +206,8 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   const trayEl = (className: string, inSheet = false) => (
     <NotAssignedTray
       inSheet={inSheet}
+      calendars={calendars}
+      holidays={shown?.holidays}
       items={tray}
       today={today}
       trades={trades}
@@ -445,6 +436,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
       </Dialog>
 
       <MoveSheet
+        busy={calendars.busy}
         trades={trades}
         holidays={shown?.holidays ?? {}}
         card={sheet?.card ?? null}

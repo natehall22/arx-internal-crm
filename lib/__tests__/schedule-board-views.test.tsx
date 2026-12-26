@@ -96,7 +96,7 @@ it('Week says how many cards the remembered filter hides, and nothing when it hi
   hidden.unmount()
   global.fetch = serve('roofing')
   render(<InstallScheduleClient today={DAY} weekStartDay={1} canEdit />)
-  await screen.findByRole('button', { name: 'Roofing', pressed: true })
+  await screen.findByRole('button', { name: 'Remove filter Roofing' })
   expect(screen.queryByText(/hidden$/)).toBeNull()
   global.fetch = was
 })

@@ -2,12 +2,14 @@ import { dispatchCards, dispatchDay, UNASSIGNED, type DayVisitRow, type Dispatch
 import {
   barsFor,
   bestFit,
+  suggestFit,
   cardsByDay,
   cellLoad,
   createMoveGate,
   dayTone,
   dropPreview,
   dropRefusal,
+  monthDrop,
   groupTray,
   monthWeeks,
   moveRequests,
@@ -256,5 +258,48 @@ describe('Let the customer know (drafted, never sent)', () => {
     expect(n).toEqual([{ jobId: 'j1', customerName: 'Bill Cox', firstName: 'Bill', trade: 'roofing', day: '2027-03-18', moved: true }])
     expect(customerNoticeText(n[0], 'ARX Capitol Demo')).toBe('Hi Bill, your roofing work moved to Thursday, Mar 18. Reply here with any questions. – ARX Capitol Demo')
     expect(customerNotices([{ card: home, target: { fromDay: '2027-03-15', day: '2027-03-15', crew: 'c2' } }])).toEqual([])
+  })
+})
+
+describe('crew suggestions: Monday to Friday, some Saturdays, never Sunday', () => {
+  const MON = '2027-03-15'
+  const FRI = '2027-03-19'
+  const SAT = '2027-03-20'
+  const SUN = '2027-03-21'
+  const days = [MON, '2027-03-16', '2027-03-17', '2027-03-18', FRI, SAT, SUN]
+  const waiting = trayCards([{ id: 'q', job_id: 'jq', job_number: '9', trade: 'grading', customer_name: 'Pat', address_text: null, job_status: 'sold' }], MON, (s) => s)[0]
+  const crews = [{ id: 'c1', name: 'One' }]
+  /** Each listed day already holds `share` of a crew day. */
+  const booked = (list: string[], share: 0.5 | 1 = 1) => (day: string, crew: string): DispatchCard[] => (list.includes(day) ? [{ ...waiting, key: `b:${day}`, column: crew, start: day, installDays: share }] : [])
+  const ask = (o: Partial<Parameters<typeof suggestFit>[0]> = {}) => suggestFit({ card: waiting, crews, matches: () => true, days, today: MON, cellCardsOn: () => [], dayHours: 8, ...o })
+  const weekdays = days.slice(0, 5)
+
+  it('a weekday wins over an emptier Saturday', () => {
+    expect(ask({ card: { ...waiting, installDays: 0.5 }, cellCardsOn: booked(weekdays, 0.5) })).toMatchObject({ day: MON, free: 4 })
+    expect(ask({ today: FRI })).toEqual({ crew: 'c1', crewName: 'One', day: FRI, free: 8 })
+  })
+  it('Saturday is offered only when the weekdays are full, past or holidays, and says which', () => {
+    expect(ask({ cellCardsOn: booked(weekdays) })).toEqual({ crew: 'c1', crewName: 'One', day: SAT, free: 8, ask: 'full' })
+    expect(ask({ today: SAT })).toMatchObject({ day: SAT, ask: 'none' })
+    expect(ask({ holidays: Object.fromEntries(weekdays.map((d) => [d, 'Break'])) })).toMatchObject({ day: SAT, ask: 'none' })
+    // A holiday is never suggested, weekday or Saturday.
+    expect(ask({ holidays: { [MON]: 'Founders Day' } })?.day).toBe('2027-03-16')
+    expect(ask({ cellCardsOn: booked(weekdays), holidays: { [SAT]: 'Founders Day' } })).toBeNull()
+  })
+  it('one Saturday on screen (Day view): offered only once its weekdays are behind us', () => {
+    expect(ask({ days: [SAT] })).toBeNull()
+    expect(ask({ days: [SAT], today: SAT })).toMatchObject({ day: SAT, ask: 'none' })
+  })
+  it('Sunday is never suggested', () => {
+    expect(ask({ days: [SUN], today: SUN })).toBeNull()
+    expect(ask({ cellCardsOn: booked([...weekdays, SAT]) })).toBeNull()
+  })
+  it('a busy calendar is skipped, Saturday included; a drop on that day by hand still books with no crew', () => {
+    expect(ask({ busy: (_c, d) => d === MON })?.day).toBe('2027-03-16')
+    expect(ask({ cellCardsOn: booked(weekdays), busy: (_c, d) => d === SAT })).toBeNull()
+    // The wrong trade stays out on a Saturday too.
+    expect(ask({ cellCardsOn: booked(weekdays), matches: () => false })).toBeNull()
+    const [drop] = monthDrop([waiting], SUN, null, { crews, matches: () => true, busy: () => true, today: MON, dayHours: 8, cellCardsOn: () => [] })
+    expect(drop.target).toEqual({ fromDay: null, day: SUN, crew: null })
   })
 })

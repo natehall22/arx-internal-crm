@@ -6,6 +6,7 @@ import Link from 'next/link'
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
 import { RangeLabel, ScheduleToolbar, useScheduleShell } from '@/components/schedule/ScheduleToolbar'
 import { Button } from '@/components/ui/button'
+import { Select } from '@/components/ui/field'
 import { formatDateWeekday } from '@/lib/format'
 import type { WorkItem } from '@/lib/all-work-db'
 import { addDaysYmd, weekdayOfYmd } from '@/lib/service-plans'
@@ -92,18 +93,14 @@ export default function AllWorkCalendar() {
     setAnchor(d)
     setMode('day')
   }
-  const tab = (m: Mode, label: string) => (
-    <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`look-chip ${mode === m ? 'look-chip-on ' : ''}inline-flex min-h-tap grow items-center justify-center px-3 text-ui-sm font-semibold ${mode === m ? 'bg-brand-700 text-white' : ' text-ink'}`}>
-      {label}
-    </button>
-  )
 
+  // A picker, not a second set of Week / Month / Day buttons beside the view tabs: those switch boards, this only the range.
   const rangeSwitch = (
-    <div role="group" aria-label="Show by" className="look-seg flex overflow-hidden rounded-ui border border-surface-line bg-surface max-sm:w-full">
-      {tab('month', 'Month')}
-      {tab('week', 'Week')}
-      {tab('day', 'Day')}
-    </div>
+    <Select aria-label="Show by" value={mode} onChange={(e) => setMode(e.target.value as Mode)} className="w-auto max-sm:w-full">
+      <option value="month">By month</option>
+      <option value="week">By week</option>
+      <option value="day">By day</option>
+    </Select>
   )
   const title = !day ? '' : mode === 'month' ? monthLabel(day) : mode === 'week' ? <RangeLabel from={mondayOf(day)} to={addDaysYmd(mondayOf(day), 6)} /> : formatDateWeekday(day)
   const dates = { unit: mode, label: title, onPrev: () => step(-1), onNext: () => step(1), onToday: () => data && setAnchor(data.today), current: day === data?.today }

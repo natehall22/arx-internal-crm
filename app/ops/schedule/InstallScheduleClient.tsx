@@ -39,6 +39,8 @@ import {
   trayItems,
   tradeOfCard,
   bestForCard,
+  spareLabel,
+  useCrewCalendars,
   useHeld,
   useScheduleMoves,
   weekdayShort,
@@ -90,15 +92,12 @@ const browserToday = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-type Avail = { source: string; subs: Map<string, { shareStatus: string; busy: Set<string> }>; rsvp: Record<string, string | null> }
-
 export default function InstallScheduleClient({ today: todayProp, weekStartDay = DEFAULT_SCHEDULE_WEEK_START, dayHours = DEFAULT_CREW_DAY_HOURS, visitsOn = false, canEdit = true, canViewCosts = false, canViewBilling = false, initialDay = null, fleetOn = false, weatherTap = false }: WeekBoardProps = {}) {
   const today = todayProp ?? browserToday()
   const [start, setStart] = React.useState(() => weekStartOf(initialDay ?? today, weekStartDay))
   const days = React.useMemo(() => weekDays(start), [start])
   const [data, setData] = React.useState<ScheduleData | null>(null)
   const [error, setError] = React.useState<string | null>(null)
-  const [availability, setAvailability] = React.useState<Avail | null>(null)
   const [filters, setFilters] = React.useState<ScheduleFilters>(EMPTY_FILTERS)
   const [sheet, setSheet] = React.useState<{ card: DispatchCard; fromDay: string | null; openRecord?: boolean } | null>(null)
   const [trayOpen, setTrayOpen] = React.useState(false)
@@ -129,26 +128,17 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
 
   const read = React.useCallback(async () => {
     const mine = ++reads.current
-    const end = addDaysYmd(start, 6)
-    const d = await loadSchedule(start, end, visitsOn)
+    const d = await loadSchedule(start, addDaysYmd(start, 6), visitsOn)
     if (mine !== reads.current) return
     setData(d)
     setError(null)
-    // Best effort, never blocks the board: busy days from crews' shared calendars and invite replies.
-    fetch(`/api/ops/install-schedule/availability?start=${start}&end=${end}`, { cache: 'no-store', credentials: 'same-origin' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((a: { source?: string; subs?: Array<{ id?: string; shareStatus?: string; busyDates?: unknown }>; rsvp?: Record<string, string | null> } | null) => {
-        if (mine !== reads.current || !a) return
-        const subs = new Map<string, { shareStatus: string; busy: Set<string> }>()
-        for (const s of a.subs ?? []) if (typeof s?.id === 'string') subs.set(s.id, { shareStatus: String(s.shareStatus ?? 'error'), busy: new Set(Array.isArray(s.busyDates) ? s.busyDates.filter((x): x is string => typeof x === 'string') : []) })
-        setAvailability({ source: a.source === 'connected' ? 'connected' : 'no_token', subs, rsvp: a.rsvp && typeof a.rsvp === 'object' ? a.rsvp : {} })
-      })
-      .catch(() => undefined)
   }, [start, visitsOn])
 
   React.useEffect(() => {
     read().catch((e: Error) => setError(e.message))
   }, [read])
+  // Busy days and invite replies, read again with each board read.
+  const calendars = useCrewCalendars(start, addDaysYmd(start, 6), data)
 
   /** After a move: read the truth again and keep the place on screen (sideways scroll and page scroll). */
   const keepScroll = React.useCallback(async () => {
@@ -259,7 +249,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   const forecast = useForecast()
   const weather = React.useMemo(() => weekWeather(forecast.state === 'ready' ? forecast.data : null, shown, days), [forecast, shown, days])
 
-  bestRef.current = (card: DispatchCard) => bestForCard(card, { crews: shown?.crews ?? [], trades, days, today, cellCardsOn, dayHours })
+  bestRef.current = (card: DispatchCard) => bestForCard(card, { crews: shown?.crews ?? [], trades, days, today, cellCardsOn, dayHours, holidays: shown?.holidays, busy: calendars.busy })
   const holidays = shown?.holidays ?? {}
   /** While one card is held: each crew-day's answer (gold good, red full / refused) and the tray's Best crew-day. */
   const hints = React.useMemo(() => {
@@ -275,7 +265,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
 
   const cardFor = (card: DispatchCard, fromDay: string, opts: { clippedStart?: boolean; clippedEnd?: boolean; desktop: boolean }) => {
     const sched = shown?.scheduled.find((s) => s.id === card.id)
-    const rsvp = availability?.rsvp[card.id] ?? null
+    const rsvp = calendars.rsvp?.[card.id] ?? null
     const movable = canEdit && !card.locked && !moves.saving(card.key)
     return (
       <ScheduleCard
@@ -314,6 +304,8 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   const trayEl = (className: string, inSheet = false) => (
     <NotAssignedTray
       inSheet={inSheet}
+      calendars={calendars}
+      holidays={shown?.holidays}
       items={tray}
       today={today}
       trades={trades}
@@ -363,7 +355,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
         actions={shown ? <ScheduleWorkButton count={tray.length} canEdit={canEdit} onOpen={() => setTrayOpen(true)} /> : null}
       />
 
-      {availability?.source === 'no_token' && !calNoteHidden ? (
+      {calendars.source === 'no_token' && !calNoteHidden ? (
         <p className="flex flex-wrap items-center gap-x-2 text-ui-sm text-ink">
           Crew availability isn’t shown: connect a calendar to see who’s already busy.
           <button type="button" onClick={hideCalNote} className="min-h-tap rounded-ui px-2 text-ui-sm font-semibold text-ink underline">Hide</button>
@@ -415,7 +407,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                         <div key={r.id} className="flex flex-col gap-2">
                           <div className="flex items-center justify-between gap-2">
                             <span title={r.name} className={`${CLAMP} text-ui-sm font-bold text-ink`}>{r.name}</span>
-                            {r.id === UNASSIGNED ? null : <span className={`sched-num whitespace-nowrap text-ui-sm font-semibold ${load.over > 0 ? 'text-danger' : 'text-ink'}`}>{load.freeLabel}</span>}
+                            {r.id === UNASSIGNED ? null : <span className={`sched-num whitespace-nowrap text-ui-sm font-semibold ${load.over > 0 ? 'text-danger' : 'text-ink'}`}>{spareLabel(load.freeLabel, calendars.spareWord(r.id))}</span>}
                           </div>
                           {r.byDay[di].map((c) => <div key={c.key} data-fix={`${c.key}@${d}`}>{cardFor(c, d, { desktop: false })}</div>)}
                         </div>
@@ -452,7 +444,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                 </div>
                 {rows.map((row) => {
                   const crew = shown.crews.find((c) => c.id === row.id)
-                  const avail = availability?.subs.get(row.id)
+                  const avail = calendars.subs?.get(row.id)
                   const weekPlanned = days.reduce((a, d, i) => a + cellLoad(row.byDay[i], d, dayHours).planned, 0)
                   const weekCap = workdays * dayHours
                   // Quiet: a short amber label (the full words on hover), never red text in the grid.
@@ -570,6 +562,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
       </Dialog>
 
       <MoveSheet
+        busy={calendars.busy}
         trades={trades}
         holidays={shown?.holidays ?? {}}
         card={sheet?.card ?? null}

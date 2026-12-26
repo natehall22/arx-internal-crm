@@ -716,7 +716,15 @@ const SCREENS: Screen[] = [
       await p.route('**/api/ops/install-schedule/send-schedule', (route) => route.fulfill(json({ crews: [{ subId: 's1', name: 'Bartholomew Featherstonehaugh Exteriors', channel: 'email', to: 'bartholomew.featherstonehaugh@example.test', items: [{ id: 'w1', line: 'Moved: Golden · Lot 18, Tue 11/10 to Thu 11/12' }] }] })))
     },
     states: [
-      { name: 'send-schedule', run: async (p) => { await p.getByRole('button', { name: /^Send schedule/ }).click(); await p.waitForSelector('text=Moved: Golden · Lot 18') } },
+      { name: 'send-schedule', run: async (p) => { await p.getByRole('button', { name: /^Send schedule/ }).click(); await p.waitForSelector('[role=dialog] >> text=Moved: Golden · Lot 18') } },
+      // Filters sit behind one button; a filter that is on shows as a chip that takes it off again.
+      { name: 'filters', run: async (p) => {
+        await p.getByRole('button', { name: 'Filters', exact: true }).click()
+        await p.getByRole('button', { name: 'Status filter: Scheduled' }).click()
+        await p.getByRole('button', { name: 'Filters (1)' }).waitFor()
+        await p.getByRole('button', { name: 'Remove filter Scheduled' }).click()
+        await p.getByRole('button', { name: 'Filters', exact: true }).waitFor()
+      } },
       // Phone: no drag. Not assigned opens as a sheet; "Move…" opens the day + crew sheet with each crew's room that day.
       { name: 'tray-sheet', run: async (p) => { await p.getByRole('button', { name: /^Not assigned/ }).click(); await p.waitForSelector('[role=dialog] >> text=26-0044') } },
       { name: 'move-sheet', run: async (p) => { await p.getByRole('button', { name: /^Move .*…$/ }).first().click(); await p.waitForSelector('[role=dialog] >> text=Crew') } },
@@ -1202,16 +1210,17 @@ const SCREENS: Screen[] = [
       { name: 'move-sheet', run: async (p) => { await p.locator('a[href="/ops/jobs/j-a"]').click(); await p.waitForSelector('role=dialog >> text=Landscape Crew B') } },
       { name: 'job-panel', run: async (p) => { await p.locator('a[href="/ops/jobs/j-a"]').click(); await p.getByRole('button', { name: 'Open job' }).click(); await p.waitForSelector('role=dialog >> text=DR Horton') } },
     ] },
-  { name: 'all-work', path: '/dev-harness/all-work', ready: 'button[aria-label^="Tue, Nov 10: 3 items"]', mock: async (p) => {
+  // A phone opens on the day-by-day week; the month grid is one pick away (Show by).
+  { name: 'all-work', path: '/dev-harness/all-work', ready: 'text=Grading · 26-0201', mock: async (p) => {
     await p.route('**/api/ops/all-work*', (route) => route.fulfill(json(HARNESS_ALL_WORK)))
     await p.route('**/api/table-views*', (route) => route.fulfill(json({ views: [], view: { id: 'v', name: 'x', state: { sorting: [], search: '', filters: {} } } })))
   },
     states: [
-      { name: 'day-list', run: async (p) => { await p.locator('button[aria-label^="Tue, Nov 10: 3 items"]').click(); await p.waitForSelector('text=Green Team >> visible=true'); await p.waitForSelector('text=Rolled 2×') } },
-      { name: 'week', run: async (p) => { await p.getByRole('button', { name: 'Week', exact: true }).click(); await p.waitForSelector('text=Grading · 26-0201') } },
-      { name: 'section-chip', run: async (p) => { await p.getByRole('button', { name: 'Grading' }).click(); await p.waitForSelector('button[aria-label^="Tue, Nov 10: 1 item"]') } },
-      { name: 'status-chip', run: async (p) => { await p.getByRole('button', { name: 'Status filter: Done, ready to bill' }).click(); await p.waitForSelector('button[aria-label^="Thu, Nov 12: 1 item"]') } },
-      { name: 'assignee-picker', run: async (p) => { await p.getByRole('button', { name: 'Assignee', exact: true }).click(); await p.waitForSelector('text=Green Team >> visible=true') } },
+      { name: 'day-list', run: async (p) => { await p.getByRole('button', { name: /^Tue, Nov 10/ }).click(); await p.waitForSelector('text=Green Team >> visible=true'); await p.waitForSelector('text=Rolled 2×') } },
+      { name: 'month', run: async (p) => { await p.getByLabel('Show by').selectOption('month'); await p.locator('button[aria-label^="Tue, Nov 10: 3 items"]').waitFor() } },
+      { name: 'section-chip', run: async (p) => { await p.getByLabel('Show by').selectOption('month'); await p.getByRole('button', { name: 'Filters', exact: true }).click(); await p.getByRole('button', { name: 'Grading', exact: true }).click(); await p.waitForSelector('button[aria-label^="Tue, Nov 10: 1 item"]') } },
+      { name: 'status-chip', run: async (p) => { await p.getByLabel('Show by').selectOption('month'); await p.getByRole('button', { name: 'Filters', exact: true }).click(); await p.getByRole('button', { name: 'Status filter: Done, ready to bill' }).click(); await p.waitForSelector('button[aria-label^="Thu, Nov 12: 1 item"]') } },
+      { name: 'assignee-picker', run: async (p) => { await p.getByRole('button', { name: 'Filters', exact: true }).click(); await p.getByRole('button', { name: 'Assignee', exact: true }).click(); await p.waitForSelector('text=Green Team >> visible=true') } },
     ] },
   { name: 'visits-board', path: '/dev-harness/visits-board', ready: 'text=Gate code 4421. Dog in back yard. >> nth=0', mock: async (p) => {
     await p.route(/\/api\/ops\/visits(\?.*)?$/, (route) => route.fulfill(json(HARNESS_VISITS)))
@@ -1235,7 +1244,7 @@ const SCREENS: Screen[] = [
       { name: 'step-result', run: async (p) => { await p.getByRole('button', { name: 'Done', exact: true }).nth(1).click(); await p.waitForSelector('[role=dialog] >> text=How did it go?') } },
       { name: 'bulk-move', run: async (p) => { await p.getByRole('group', { name: 'Visit actions' }).getByRole('button', { name: 'More', exact: true }).click(); await p.getByRole('button', { name: 'Rain day — move visits' }).click(); await p.waitForSelector('[role=dialog] >> text=Move them to'); await p.getByRole('button', { name: 'Pick a day' }).click(); await p.waitForSelector('[role=dialog] >> text=New day for the first one') } },
       { name: 'bulk-move-preview', run: async (p) => { await p.getByRole('group', { name: 'Visit actions' }).getByRole('button', { name: 'More', exact: true }).click(); await p.getByRole('button', { name: 'Rain day — move visits' }).click(); await p.getByRole('button', { name: 'Preview' }).click(); await p.waitForSelector('[role=dialog] >> text=9 visits will move.'); await p.getByRole('button', { name: 'Move 9 visits' }).waitFor() } },
-      { name: 'crew-note', run: async (p) => { await p.getByLabel('Crew', { exact: true }).selectOption({ label: 'Green Team' }); await p.getByRole('button', { name: /note for the crew/i }).first().click(); await p.waitForSelector('[role=dialog] >> text=Note for the crew (they will see this)') } },
+      { name: 'crew-note', run: async (p) => { await p.getByRole('button', { name: 'Filters', exact: true }).click(); await p.getByLabel('Crew', { exact: true }).selectOption({ label: 'Green Team' }); await p.getByRole('button', { name: /note for the crew/i }).first().click(); await p.waitForSelector('[role=dialog] >> text=Note for the crew (they will see this)') } },
       { name: 'visit-machines', run: async (p) => { await p.locator('li').getByRole('button', { name: 'More', exact: true }).first().click(); await p.getByRole('button', { name: 'Machines', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Different machines for this visit'); await p.getByLabel('Different machines for this visit').check(); await p.waitForSelector('[role=dialog] >> text=Backpack blower') } },
       { name: 'crew-links', run: async (p) => { await p.getByRole('group', { name: 'Visit actions' }).getByRole('button', { name: 'More', exact: true }).click(); await p.getByRole('button', { name: 'Crew phone links' }).click(); await p.getByRole('button', { name: 'Make link' }).first().click(); await p.getByRole('button', { name: 'Copy' }).waitFor() } },
       { name: 'more', run: async (p) => { await p.locator('li').getByRole('button', { name: 'More', exact: true }).first().click(); await p.waitForSelector('text=Add photos (drop or tap)') } },

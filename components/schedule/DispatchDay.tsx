@@ -36,6 +36,8 @@ import {
   type MoveItem,
   type ScheduleData,
   bestForCard,
+  spareLabel,
+  useCrewCalendars,
   isWeekend,
 } from '@/components/schedule/schedule-kit'
 import { ScheduleToolbar, ScheduleWorkButton } from '@/components/schedule/ScheduleToolbar'
@@ -107,6 +109,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   }
 
   const shown = data && data.start === day ? data : null
+  const calendars = useCrewCalendars(day, day, data)
   const label = React.useCallback((slug: string) => shown?.trades.find((t) => t.slug === slug)?.label ?? slug, [shown])
   const cards = React.useMemo(() => {
     if (!shown) return []
@@ -127,7 +130,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     [shown, today, label, moves.pending]
   )
 
-  bestRef.current = (card: DispatchCard) => (shown ? bestForCard(card, { crews: shown.crews, trades: shown.trades, days: [day], today, cellCardsOn, dayHours }) : null)
+  bestRef.current = (card: DispatchCard) => (shown ? bestForCard(card, { crews: shown.crews, trades: shown.trades, days: [day], today, cellCardsOn, dayHours, holidays: shown.holidays, busy: calendars.busy }) : null)
   const holiday = shown?.holidays[day] ?? null
   /** While one card is held: each crew's answer (gold good, red full / refused) and the tray's Best crew for this day. */
   const hints = React.useMemo(() => {
@@ -222,6 +225,8 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     shown ? (
       <NotAssignedTray
         inSheet={inSheet}
+        calendars={calendars}
+        holidays={shown.holidays}
         items={tray}
         today={today}
         trades={shown.trades}
@@ -322,7 +327,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                     <div className={lane ? 'hidden' : ''}>
                       <p className="flex flex-wrap justify-between gap-x-2 text-ui-sm font-semibold">
                         <span className="text-ink">{load.label}</span>
-                        <span className={load.over > 0 ? 'text-danger' : 'text-ink'}>{load.freeLabel}</span>
+                        <span className={load.over > 0 ? 'text-danger' : 'text-ink'}>{spareLabel(load.freeLabel, calendars.spareWord(col.id))}</span>
                       </p>
                       <div aria-hidden="true" className="mt-1 h-2 overflow-hidden rounded-full bg-surface-line">
                         <div className={`h-2 rounded-full ${CAPACITY_FILL[capacityTone(load.planned, dayHours)]}`} style={{ width: `${load.pct}%` }} />
@@ -347,6 +352,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
       </Dialog>
 
       <MoveSheet
+        busy={calendars.busy}
         trades={shown?.trades}
         holidays={shown?.holidays ?? {}}
         card={sheet?.card ?? null}

@@ -24,6 +24,10 @@ import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { assignOutcomeMessage, busyDatesInRange, lockLabel, NEEDS_CREW, needsCrew as isNeedsCrew, UNASSIGNED, capacityTone, type CapacityTone, type DayVisitRow, type DispatchCard, type DispatchTone, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
 import {
   bestFit,
+  suggestFit,
+  type FitCrew,
+  SUGGEST_DAYS,
+  type Suggestion,
   isWeekend,
   crewDoesTrade,
   customerNotices,
@@ -58,6 +62,7 @@ import { tradeColor } from '@/lib/schedule-filters'
 import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
 import { GENERIC_BRAND_NAMES } from '@/lib/org-brand-client'
 import { addDaysYmd, daysBetweenYmd } from '@/lib/service-plans'
+import { weekdayOfYmd } from '@/lib/payroll-week-schedule'
 import type { RollReason } from '@/lib/work-order-rolls'
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -91,12 +96,52 @@ async function post(req: MoveRequest): Promise<PostResult> {
 }
 
 /**
- * The tray's "Best" (`bestFit`, the soonest day with room on a crew listed for the trade) for one waiting card, from what a board
- * has loaded. Every board uses this one: the tray hint, the "Best" tag while a card is dragged, and the toast when it lands elsewhere.
+ * Crews' shared calendars over the days on screen, for every board (best effort, never blocks it). Read again when `after`
+ * changes (a board reload). `busy` is the one calendar test; `spareWord` says "free" only for a calendar that was really read,
+ * else "unbooked" (nothing is booked here, which is all the CRM knows).
  */
-export function bestForCard(card: DispatchCard, o: { crews: readonly ScheduleCrew[]; trades: ReadonlyArray<{ slug: string; label: string }>; days: readonly string[]; today: string; cellCardsOn: (day: string, crew: string) => readonly DispatchCard[]; dayHours: number }): BestFit | null {
+export function useCrewCalendars(start: string, end: string, after: unknown) {
+  type Read = { source: 'connected' | 'no_token'; subs: Map<string, { shareStatus: string; busy: Set<string> }>; rsvp: Record<string, string | null> }
+  const [read, setRead] = React.useState<Read | null>(null)
+  const reads = React.useRef(0)
+  React.useEffect(() => {
+    const mine = ++reads.current
+    getJson<{ source?: string; subs?: Array<{ id?: string; shareStatus?: string; busyDates?: unknown }>; rsvp?: Record<string, string | null> }>(`/api/ops/install-schedule/availability?start=${start}&end=${end}`)
+      .then((a) => {
+        if (mine !== reads.current || !a) return
+        const subs: Read['subs'] = new Map()
+        for (const x of a.subs ?? []) if (typeof x?.id === 'string') subs.set(x.id, { shareStatus: String(x.shareStatus ?? 'error'), busy: new Set(Array.isArray(x.busyDates) ? x.busyDates.filter((d): d is string => typeof d === 'string') : []) })
+        setRead({ source: a.source === 'connected' ? 'connected' : 'no_token', subs, rsvp: a.rsvp && typeof a.rsvp === 'object' ? a.rsvp : {} })
+      })
+      .catch(() => undefined)
+  }, [start, end, after])
+  return React.useMemo(
+    () => ({
+      source: read?.source ?? null,
+      subs: read?.subs ?? null,
+      rsvp: read?.rsvp ?? null,
+      busy: (crewId: string, day: string) => Boolean(read?.subs.get(crewId)?.busy.has(day)),
+      spareWord: (crewId: string): 'free' | 'unbooked' => (read?.source === 'connected' && read.subs.get(crewId)?.shareStatus === 'ok' ? 'free' : 'unbooked'),
+    }),
+    [read]
+  )
+}
+export type CrewCalendars = ReturnType<typeof useCrewCalendars>
+/** "4h free" → "4h unbooked" where the crew's calendar was not read. */
+export const spareLabel = (label: string, word: 'free' | 'unbooked') => label.replace(/free$/, word)
+
+type SuggestFrom = { crews: readonly ScheduleCrew[]; trades: ReadonlyArray<{ slug: string; label: string }>; days: readonly string[]; today: string; cellCardsOn: (day: string, crew: string) => readonly DispatchCard[]; dayHours: number; holidays?: Readonly<Record<string, string>>; busy?: (crewId: string, day: string) => boolean }
+
+/** The tray's suggestion (`suggestFit`: working days, holidays, calendars, the trade, room) for one waiting card. */
+export function suggestForCard(card: DispatchCard, o: SuggestFrom): Suggestion | null {
   if (card.start || card.kind !== 'trade' || card.locked) return null
-  return bestFit({ card, crews: o.crews, matches: (c) => crewDoesTrade(card, c, o.trades), days: o.days.filter((d) => d >= o.today), today: o.today, cellCardsOn: o.cellCardsOn, dayHours: o.dayHours })
+  return suggestFit({ card, crews: o.crews, matches: (c) => crewDoesTrade(card, c, o.trades), days: o.days, today: o.today, cellCardsOn: o.cellCardsOn, dayHours: o.dayHours, holidays: o.holidays, busy: o.busy })
+}
+
+/** The plain "Best" (tag while a card is dragged, the note when it lands elsewhere): never an ask day, that one is a question. */
+export function bestForCard(card: DispatchCard, o: SuggestFrom): BestFit | null {
+  const s = suggestForCard(card, o)
+  return s?.ask ? null : s
 }
 
 /** A card's short name for messages: the homeowner, else the lot / address. */
@@ -732,6 +777,7 @@ export function MoveSheet({
   onClose,
   holidays = {},
   trades = [],
+  busy,
 }: {
   card: DispatchCard | null
   fromDay: string | null
@@ -754,6 +800,8 @@ export function MoveSheet({
   holidays?: Record<string, string>
   /** Which crews do this trade: the preselected "Best" crew is one of them. */
   trades?: ReadonlyArray<{ slug: string; label: string }>
+  /** The crews' calendar test: a busy crew is not preselected. */
+  busy?: (crewId: string, day: string) => boolean
 }) {
   const open = Boolean(card)
   const choices = days.filter((d) => d >= today)
@@ -762,22 +810,23 @@ export function MoveSheet({
   const [rolling, setRolling] = React.useState(false)
   /** The crew the person tapped (a row is a choice; Book commits). UNASSIGNED = "No crew yet"; null = the preselected one. */
   const [tapped, setCrewPick] = React.useState<string | null>(null)
-  /** The tray's "Best" rule over these days: crews listed for the trade with room, never one the booking would put over. */
-  const bestCrew = (c: DispatchCard, on: readonly string[], installDays: InstallDays) => {
+  /** Crews listed for the trade, with room, not busy, never one the booking would put over. */
+  const sheetFit = (c: DispatchCard, on: readonly string[], installDays: InstallDays) => {
     const sized = c.kind === 'trade' ? { ...c, installDays } : c
-    for (const d of on) {
-      const fits = (id: string) => {
-        const p = dropPreview({ ...sized, column: UNASSIGNED }, { fromDay, day: d, crew: id }, cellCardsOn, crews, today, dayHours)
-        return p.ok && p.over === 0
-      }
-      const fit = bestFit({ card: sized, crews, matches: (x) => crewDoesTrade(c, x, trades) && fits(x.id), days: [d], today, cellCardsOn, dayHours })
-      if (fit) return fit
+    const fits = (id: string, d: string) => {
+      const p = dropPreview({ ...sized, column: UNASSIGNED }, { fromDay, day: d, crew: id }, cellCardsOn, crews, today, dayHours)
+      return p.ok && p.over === 0
     }
-    return null
+    return { card: sized, crews, matches: (x: FitCrew) => crewDoesTrade(c, x, trades), days: on, today, cellCardsOn, dayHours, holidays, busy: (id: string, d: string) => Boolean(busy?.(id, d)) || !fits(id, d) }
+  }
+  /** The day the sheet opens on for waiting work: the suggested one (never an ask day), else the first usual working day. */
+  const openingDay = (c: DispatchCard) => {
+    const s = suggestFit(sheetFit(c, choices, installDaysOrDefault(c.installDays)))
+    return s && !s.ask ? s.day : choices.find((d) => SUGGEST_DAYS.usual.includes(weekdayOfYmd(d)) && !holidays[d])
   }
   React.useEffect(() => {
     if (!card) return
-    setDay(initialDay && choices.includes(initialDay) ? initialDay : card.start && card.start >= today && choices.includes(card.start) ? card.start : (!card.start ? bestCrew(card, choices, installDaysOrDefault(card.installDays))?.day : undefined) ?? choices[0] ?? null)
+    setDay(initialDay && choices.includes(initialDay) ? initialDay : card.start && card.start >= today && choices.includes(card.start) ? card.start : (!card.start ? openingDay(card) : undefined) ?? choices[0] ?? null)
     setLength(installDaysOrDefault(card.installDays))
     setRolling(false)
     setCrewPick(null)
@@ -799,7 +848,8 @@ export function MoveSheet({
   }
   // Preselected: the crew it is on, whatever its hours (Book asks when over). Only unassigned work gets the Best crew.
   const current = card.column && card.column !== UNASSIGNED && !card.column.startsWith('person:') ? card.column : null
-  const best = card.column === UNASSIGNED && day && days.includes(day) ? bestCrew(card, [day], length)?.crew ?? null : null
+  // The day is already chosen (any day can be booked by hand): the best crew on it.
+  const best = card.column === UNASSIGNED && day && days.includes(day) ? bestFit(sheetFit(card, [day], length))?.crew ?? null : null
   const crewPick = tapped ?? current ?? best
   const notListed = (id: string | null) => {
     const crew = crews.find((c) => c.id === id)
@@ -955,6 +1005,8 @@ export function NotAssignedTray({
   onPlace,
   pending,
   className = '',
+  calendars,
+  holidays,
 }: {
   items: readonly TrayItem[]
   today: string
@@ -973,6 +1025,9 @@ export function NotAssignedTray({
   pending: Record<string, unknown>
   /** In the phone sheet, whose title already says "Not assigned (n)": no second heading. */
   inSheet?: boolean
+  calendars: CrewCalendars
+  /** Company holidays: never suggested. */
+  holidays?: Readonly<Record<string, string>>
   className?: string
 }) {
   const [q, setQ] = React.useState('')
@@ -1018,10 +1073,7 @@ export function NotAssignedTray({
       // private mode: hidden for this visit only
     }
   }
-  const fitFor = (it: TrayItem): BestFit | null => {
-    if (!canEdit || it.card.locked) return null
-    return bestFit({ card: it.card, crews, matches: (c) => crewDoesTrade(it.card, c, trades), days: fitDays, today, cellCardsOn, dayHours })
-  }
+  const fitFor = (it: TrayItem): Suggestion | null => (canEdit ? suggestForCard(it.card, { crews, trades, days: fitDays, today, cellCardsOn, dayHours, holidays, busy: calendars.busy }) : null)
   const selectButton =
     canEdit && items.length > 1 ? (
       <button
@@ -1133,7 +1185,10 @@ export function NotAssignedTray({
                       {fit ? (
                         <button type="button" onClick={() => onPlace([{ card: it.card, target: { fromDay: null, day: fit.day, crew: fit.crew } }])} className="mt-1 flex min-h-tap w-full items-center gap-1.5 rounded-ui px-2 text-left text-ui-sm font-semibold text-emerald-900 hover:bg-emerald-50">
                           <span aria-hidden="true">→</span>
-                          <span title={fit.crewName} className={CLAMP}>Best: {fit.crewName} · {weekdayShort(fit.day)} ({Math.round(fit.free * 100) / 100}h free)</span>
+                          {/* Saturday is a question, never "Best": it is said in full. */}
+                          <span title={fit.crewName} className={fit.ask ? 'min-w-0 break-words' : CLAMP}>
+                            {fit.ask ? `${fit.ask === 'full' ? 'Weekdays are full' : 'No weekdays left'}. ${weekdayShort(fit.day)}? ${fit.crewName}` : `Best: ${fit.crewName} · ${weekdayShort(fit.day)}`} ({Math.round(fit.free * 100) / 100}h {calendars.spareWord(fit.crew)})
+                          </span>
                         </button>
                       ) : null}
                     </li>

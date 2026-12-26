@@ -102,6 +102,6 @@ it('a failed visits read still shows the job crews, with a notice; free time fol
   show(true, true, 10)
   expect(await screen.findByText(/Visits couldn’t load/)).toBeInTheDocument()
   expect(column('Crew One')).toHaveTextContent('10h planned')
-  expect(column('Crew Two')).toHaveTextContent('10h free')
+  expect(column('Crew Two')).toHaveTextContent('10h unbooked')
   expect(screen.getByText(/10 of 20 crew-hours planned/)).toBeInTheDocument()
 })
