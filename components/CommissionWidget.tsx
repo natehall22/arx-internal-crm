@@ -89,7 +89,7 @@ export default function CommissionWidget({ role, wide = false }: { role?: string
         ) : null}
       </div>
 
-      <div className={cn('divide-y divide-surface-line border-t border-surface-line', wide && 'lg:border-l lg:border-t-0')}>
+      <div className={cn('divide-y divide-surface-line border-t border-surface-line', wide && 'lg:grid lg:auto-rows-fr lg:border-l lg:border-t-0')}>
         {showPlan ? (
           <>
             <button type="button" onClick={() => setShowCalculator(true)} className={ROW}>
