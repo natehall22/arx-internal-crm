@@ -2,6 +2,7 @@
 /** Selling a deal (or adding one) never carries the neighbour's pin: every place that copies a deal's pin. */
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://proj.supabase.co'
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon'
+process.env.SIGNING_TOKEN_SECRET = 'test-signing-secret'
 const mockDb = { current: null as unknown }
 const profile = { id: 'u1', org_id: 'o', role: 'admin', is_super_admin: true }
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockDb.current }))
@@ -24,7 +25,7 @@ import { materializeSaleFromInspectionOutcome } from '@/lib/opportunity-sale-pip
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 const LEAD = { id: 'l1', org_id: 'o', customer_id: null, address_text: '608 Beavers Cove Ln NW, Concord, NC 28027, USA', lat: 35.4, lng: -80.6 }
-const DEAL = { id: 'd1', org_id: 'o', lead_id: 'l1', customer_id: 'c1', status: 'won', address_text: '612 Beavers Cove Ln NW, Concord, NC 28027, USA', lat: 35.4, lng: -80.6 }
+const DEAL = { id: 'd1', org_id: 'o', lead_id: 'l1', customer_id: 'c1', owner_user_id: 'u1', status: 'won', address_text: '612 Beavers Cove Ln NW, Concord, NC 28027, USA', lat: 35.4, lng: -80.6 }
 const OWN = { lat: 35.4012, lng: -80.6009 }
 const NONE = { lat: null, lng: null }
 let geocoded: string[] = []
@@ -57,6 +58,7 @@ const SALES: Array<[string, () => Promise<unknown>]> = [
   ['signed contract uploaded', async () => {
     const form = new FormData()
     form.set('signed_contract', new File(['x'], 'c.pdf', { type: 'application/pdf' }))
+    form.set('contract_price', '9000')
     const request = { formData: async () => form } as unknown as NextRequest
     expect((await upload(request, { params: { id: 'd1' } })).status).toBe(200)
   }],

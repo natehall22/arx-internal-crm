@@ -1,119 +1,94 @@
 'use client'
 
-import { useState, useRef } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/field'
+import { FileDropZone } from '@/components/ui/file-drop-zone'
 
 interface ContractUploadProps {
   opportunityId: string
+  /** The accepted quote's price, when there is one. */
+  defaultPrice?: number | null
+  /** The contract is saved but its job was never made: offer to finish, not to upload again. */
+  unfinished?: boolean
 }
 
-export default function ContractUpload({ opportunityId }: ContractUploadProps) {
+export default function ContractUpload({ opportunityId, defaultPrice = null, unfinished = false }: ContractUploadProps) {
   const router = useRouter()
-  const [uploading, setUploading] = useState(false)
+  const [file, setFile] = useState<File | null>(null)
+  const [price, setPrice] = useState(defaultPrice && defaultPrice > 0 ? String(defaultPrice) : '')
+  const [saving, setSaving] = useState(false)
+  // The contract was saved but the job was not: the next tap finishes it without the file.
+  const [finishing, setFinishing] = useState(unfinished)
   const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [done, setDone] = useState<string | null>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (saving || done) return
     setError(null)
-    setSuccess(false)
-
-    const file = fileInputRef.current?.files?.[0]
-    if (!file) {
-      setError('Please select a file')
-      return
+    if (!finishing) {
+      if (!file) return setError('Choose the signed contract first.')
+      if (!(Number(price) > 0)) return setError('Type the contract price from the signed contract.')
     }
-
-    setUploading(true)
-
+    setSaving(true)
     try {
       const formData = new FormData()
-      formData.append('signed_contract', file)
-
-      const response = await fetch(`/api/opportunities/${opportunityId}/contract`, {
-        method: 'POST',
-        body: formData,
-      })
-
-      const data = await response.json()
-
+      if (!finishing && file) formData.append('signed_contract', file)
+      formData.append('contract_price', price)
+      const response = await fetch(`/api/opportunities/${opportunityId}/contract`, { method: 'POST', body: formData })
+      const data = await response.json().catch(() => ({}))
       if (!response.ok) {
+        if (data.code === 'not_finished') setFinishing(true)
         throw new Error(data.error || 'Failed to upload contract')
       }
-
-      setSuccess(true)
-      
-      // Clear the file input
-      if (fileInputRef.current) {
-        fileInputRef.current.value = ''
-      }
-
-      // Redirect to project if created
-      if (data.projectId) {
-        setTimeout(() => {
-          router.push(`/projects/${data.projectId}`)
-        }, 1500)
-      } else {
-        // Refresh the page to show updated status
-        router.refresh()
-      }
+      setDone(data.message || 'Contract uploaded.')
+      setTimeout(() => router.push(`/projects/${data.projectId}`), 1500)
     } catch (err) {
-      console.error('Upload error:', err)
       setError(err instanceof Error ? err.message : 'Failed to upload contract')
     } finally {
-      setUploading(false)
+      setSaving(false)
     }
   }
 
   return (
-    <div className="bg-white shadow rounded-lg p-6 mb-6">
-      <h2 className="text-xl font-bold text-gray-900 mb-4">Signed Contract</h2>
-      <p className="text-sm text-gray-700 mb-4">
-        Upload the signed contract to convert this opportunity into a project.
-      </p>
-
-      {error && (
-        <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg">
-          <p className="text-sm text-red-700">{error}</p>
-        </div>
-      )}
-
-      {success && (
-        <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg">
-          <p className="text-sm text-green-700">
-            Contract uploaded successfully! Redirecting to project...
-          </p>
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="flex flex-wrap items-center gap-3">
-        <input 
-          type="file" 
-          ref={fileInputRef}
-          accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
-          required 
-          disabled={uploading}
-          className="text-sm text-gray-600 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-gray-100 file:text-gray-700 hover:file:bg-gray-200 disabled:bg-gray-200 disabled:text-ink"
-        />
-        <button
-          type="submit"
-          disabled={uploading}
-          className="rounded-md bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed flex items-center gap-2"
-        >
-          {uploading ? (
+    <Card className="mb-6" data-testid="contract-upload">
+      <CardHeader className="block">
+        <CardTitle>Signed contract</CardTitle>
+        <CardDescription className="mt-1 text-ink">
+          {finishing ? 'The contract is saved, but its job was not created yet.' : 'Signed on paper or somewhere else? Upload it here to win the deal and create the job.'}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          {!finishing && (
             <>
-              <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-              </svg>
-              Uploading...
+              <FileDropZone
+                accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                multiple={false}
+                disabled={saving || !!done}
+                label={file ? `${file.name} (tap to change)` : 'Drop the signed contract here or tap to choose'}
+                hint="PDF, Word or photo"
+                className="[&_button]:break-words [&_span]:max-w-full"
+                onFiles={(files) => setFile(files[0] ?? null)}
+              />
+              <label className="block text-ui-base font-semibold text-ink">
+                Contract price
+                <Input type="number" inputMode="decimal" min="0" step="0.01" placeholder="0.00" value={price} disabled={saving || !!done} onChange={(e) => setPrice(e.target.value)} className="mt-1 font-normal sm:max-w-xs" />
+                <span className="mt-1 block text-ui-sm font-normal text-ink">The full amount on the signed contract, tax included.</span>
+              </label>
             </>
-          ) : (
-            'Upload Signed Contract'
           )}
-        </button>
-      </form>
-    </div>
+          {error && <p role="alert" className="text-ui-base font-semibold text-danger">{error}</p>}
+          {done && <p role="status" className="text-ui-base font-semibold text-ink">{done}</p>}
+          <Button type="submit" size="lg" loading={saving} disabled={!!done} className="w-full sm:w-auto">
+            {saving ? 'Saving…' : finishing ? 'Create the job' : 'Upload and create job'}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
   )
 }

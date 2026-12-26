@@ -30,7 +30,7 @@ import { canDeleteDeal } from '@/lib/deal-delete-guard'
 import LinkCustomerButton from '@/components/customers/LinkCustomerButton'
 import CreateContractButton from '@/components/contracts/CreateContractButton'
 import ContractListItem from '@/components/contracts/ContractListItem'
-import { APPROVED_QUOTE_NAME } from '@/lib/contracts/terms'
+import { APPROVED_QUOTE_NAME, isUnfinishedUpload } from '@/lib/contracts/terms'
 import { withAgreementNames } from '@/lib/contracts/agreement-names'
 import CloseAppointmentStatusSection from '@/components/opportunities/CloseAppointmentStatusSection'
 import DeleteRoofMeasurementButton from '@/components/opportunities/DeleteRoofMeasurementButton'
@@ -369,7 +369,7 @@ export default async function OpportunityView({
     try {
       const { data } = await supabase
         .from('order_form_contracts')
-        .select('id, status, customer_signed_at, pdf_url, created_at, agreement_type')
+        .select('id, status, customer_signed_at, pdf_url, created_at, agreement_type, signing_steps, signing_finalized_at')
         .eq('opportunity_id', params.id)
         .order('created_at', { ascending: false })
       orderFormContracts = await withAgreementNames(supabase, profile.org_id, data)
@@ -403,6 +403,7 @@ export default async function OpportunityView({
   const orgBrand = await getOrgBrand(createServiceClient(), profile.org_id)
   const orgProfile = await loadOrgProfile(createServiceClient(), profile.org_id)
   const orgFeatures = await getOrgFeatures(profile.org_id)
+  const unfinishedUpload = !!orderFormContracts?.some((c: any) => isUnfinishedUpload(c))
   const builtInContracts = builtInContractsAvailable(orgProfile, usesOriginalCompanyAssets(orgBrand))
 
   // Fetch the most recent inspection appointment linked to this opportunity
@@ -1460,7 +1461,9 @@ export default async function OpportunityView({
               </svg>
               <p className="text-gray-700 text-sm mb-2">No contracts created yet</p>
               <p className="text-xs text-gray-600">
-                {acceptedProposal 
+                {!builtInContracts
+                  ? `${orgFeatures.quoteApproval ? `Send a ${propWord.toLowerCase()} for approval, or upload` : 'Upload'} the signed contract below`
+                  : acceptedProposal
                   ? 'Click "Create Contract" to generate an order form for signing'
                   : 'Create and accept a proposal first, then create a contract'}
               </p>
@@ -1469,9 +1472,13 @@ export default async function OpportunityView({
 
           </div>
 
-        {/* Only show manual contract upload if no completed order form contract exists */}
-        {!(orderFormContracts && orderFormContracts.some((c: any) => c.status === 'completed')) && (
-          <ContractUpload opportunityId={params.id} />
+        {/* Only show manual contract upload if no completed order form contract exists, or an uploaded one still has no job */}
+        {(!orderFormContracts?.some((c: any) => c.status === 'completed') || unfinishedUpload) && (
+          <ContractUpload
+            opportunityId={params.id}
+            unfinished={unfinishedUpload}
+            defaultPrice={acceptedProposal ? Number(acceptedProposal.financed_contract_total) || Number(acceptedProposal.total) || null : null}
+          />
         )}
         </>
         )}
