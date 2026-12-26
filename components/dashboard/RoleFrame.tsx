@@ -46,5 +46,5 @@ export function RoleFrameTop({ frame, orgProfile }: { frame: RoleFrameData; orgP
 
 /** The commission widget, for the people who had it on the classic dashboard (drawn under the cards). Never on the ops preset's operations people. */
 export function RoleFrameBottom({ frame }: { frame: RoleFrameData }) {
-  return frame.commission && showsCommissionWidget(frame.role) ? <div className="mt-4" data-frame="commission"><CommissionWidget /></div> : null
+  return frame.commission && showsCommissionWidget(frame.role) ? <div className="mt-4" data-frame="commission"><CommissionWidget role={frame.role} wide /></div> : null
 }

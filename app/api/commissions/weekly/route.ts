@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { isManagerSpoEligibleRole } from '@/lib/manager-commission-roles'
+import { COMMISSION_ROLES } from '@/lib/comp-plan-defaults'
 import { loadMyPaySummary } from '@/lib/my-pay-summary'
 import { hasResolvableCompPlanForUserOnDate } from '@/lib/payroll-export'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -21,9 +22,15 @@ function resolveCommissionPerspectiveLane(role: string | null | undefined): Comm
 }
 
 /**
- * The signed-in person's own pay for the current pay week (the dashboard's pay cards and the iOS Sisu card). Never anyone else's:
- * nothing in the request is read. The first seven fields are what installed iOS builds decode, so their names and types stay;
- * `pay` is the fuller answer (lib/my-pay-summary.ts). A failed read is a 500, never $0.
+ * The signed-in person's own pay. Never anyone else's: nothing in the request is read. A failed read is a 500, never $0.
+ *
+ * `pay` is the answer (lib/my-pay-summary.ts); the web card reads only that. The other seven fields are what installed iPhone apps
+ * decode, so their names and types stay, and they must keep the words fixed inside that app true: "THIS WEEK'S COMMISSION ESTIMATE",
+ * "Estimate of your commission earnings this week (Sun-Sat ET)", "Not a paycheck - estimate from funded commission rows". So:
+ *  - `weeklyTotal` is NOT the next check. It is the commission on jobs that became payable (finished, paid for, costs in) from Sunday
+ *    to Saturday, Eastern: no hours, bonuses, minimums or advances, whether or not that pay week is approved. `weekStart` / `weekEnd` are
+ *    that Sunday and Saturday, and `isEstimate` is always true.
+ *  - `hasCompPlan: false` makes the app say "Ask your manager to assign a comp plan", so it is false only for someone whose role earns.
  */
 export async function GET() {
   let profile
@@ -36,19 +43,19 @@ export async function GET() {
 
   try {
     const admin = createServiceClient()
-    const [pay, hasCompPlan] = await Promise.all([
+    const role = profile.role ?? ''
+    const [{ calendarWeek, ...pay }, planned] = await Promise.all([
       loadMyPaySummary(admin, profile.org_id, profile.id, new Date()),
       hasResolvableCompPlanForUserOnDate(admin, profile.org_id, profile.id, null),
     ])
-    const role = profile.role ?? ''
     return NextResponse.json({
-      weeklyTotal: pay.current?.amount ?? 0,
-      hasCompPlan,
-      weekStart: pay.week.start,
-      weekEnd: pay.week.end,
+      weeklyTotal: calendarWeek.total,
+      hasCompPlan: planned || !COMMISSION_ROLES.has(role),
+      weekStart: calendarWeek.start,
+      weekEnd: calendarWeek.end,
       role,
       perspectiveLane: resolveCommissionPerspectiveLane(role),
-      isEstimate: pay.current?.state !== 'approved',
+      isEstimate: true,
       pay,
     })
   } catch (error) {

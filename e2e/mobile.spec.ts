@@ -3828,29 +3828,64 @@ for (const [screen, width] of [['ops-schedule', 1024], ['ops-schedule', 1280], [
 
 // ----- "My pay" on the dashboard (components/CommissionWidget.tsx + the Estimated pay card) -----
 const MY_PAY_NOW = {
-  current: { periodId: 'w2', amount: 3300, state: 'estimate', weekStart: '2026-12-14', weekEnd: '2026-12-20', payDate: '2026-12-25' },
+  current: { periodId: 'w2', amount: 3300, state: 'estimate', weekStart: '2026-12-14', weekEnd: '2026-12-20', payDate: '2026-12-25', paydayPassed: false },
   coming: { amount: 2310, jobs: 2 },
   last: { periodId: 'w1', amount: 1155, payDate: '2026-12-18' },
-  week: { start: '2026-12-14', end: '2026-12-20' },
 }
-test('my pay card: one number in both places, estimate and approved read differently, 44px rows', async ({ page }) => {
+const MY_COMP_PLAN = { hasCompPlan: true, compPlan: { id: 'p', name: 'Closer', plan_type: 'percentage', base_percentage: 7, volume_bonuses: [] }, assignment: { override_percentage: null } }
+test('my pay card: once per screen; an estimate, approved pay and a passed payday never read alike', async ({ page }) => {
   await mockApi(page)
+  await page.route('**/api/user/comp-plan*', (route) => route.fulfill(json(MY_COMP_PLAN)))
+  const show = (pay: Record<string, unknown>) => page.route('**/api/commissions/weekly', (route) => route.fulfill(json({ pay })))
   await page.goto('/dev-harness/dashboard')
   const card = page.getByTestId('my-pay-card')
-  await expect(card.getByText('$3,300.00')).toBeVisible()
-  await expect(page.getByTestId('my-pay-now')).toHaveCount(2)
-  for (const c of await page.getByTestId('my-pay-now').all()) await expect(c).toContainText('Estimated pay, not approved yet$3,300.00Dec 14 to 20')
-  await expect(card.getByText('about $2,310.00')).toBeVisible()
+  const now = page.getByTestId('my-pay-now')
+  await expect(now).toHaveCount(1)
+  await expect(now).toContainText('About $3,300')
+  await expect(now).toContainText('Not approved yet')
+  await expect(now).toContainText('Expected Fri, Dec 25')
+  await expect(now).toContainText('For work Dec 14 to 20')
+  await expect(card.getByText('about $2,310')).toBeVisible()
   await expect(card.getByRole('link', { name: /Last check/ })).toHaveAttribute('href', '/commissions/statement/w1')
   for (const el of [...(await card.getByRole('button').all()), ...(await card.getByRole('link').all())]) expect((await el.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
   await expectNoSidewaysScroll(page)
-  await page.route('**/api/commissions/weekly', (route) => route.fulfill(json({ pay: { ...MY_PAY_NOW, current: { ...MY_PAY_NOW.current, state: 'approved' }, coming: null } })))
+
+  await show({ ...MY_PAY_NOW, current: { ...MY_PAY_NOW.current, paydayPassed: true } })
   await page.reload()
-  await expect(card.getByText('Approved pay')).toBeVisible()
+  await expect(now).toContainText('Payday was Fri, Dec 25. Waiting for approval.')
+  await show({ ...MY_PAY_NOW, current: { ...MY_PAY_NOW.current, state: 'approved' }, coming: null })
+  await page.reload()
+  await expect(now).toContainText('$3,300.00')
+  await expect(now).toContainText('Approved')
+  await expect(now).toContainText('Payday Fri, Dec 25')
+  await expect(now).not.toContainText('About')
   await expect(card.getByText('Still to come')).toHaveCount(0)
+})
+test('my pay card: My Comp Plan opens with the rate; an admin with no plan is never told to ask for one', async ({ page }) => {
+  await mockApi(page)
+  await page.route('**/api/user/comp-plan*', (route) => route.fulfill(json(MY_COMP_PLAN)))
+  await page.goto('/dev-harness/dashboard')
+  const card = page.getByTestId('my-pay-card')
+  const dialog = page.getByRole('dialog', { name: 'My Comp Plan' })
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await card.getByRole('button', { name: 'My Comp Plan' }).click({ timeout: 2000 })
+    await expect(dialog).toBeVisible({ timeout: 2000 })
+  }).toPass()
+  await expect(dialog.getByText('7%')).toBeVisible()
+  await page.route('**/api/user/comp-plan*', (route) => route.fulfill(json({ hasCompPlan: false, compPlan: null })))
+  await page.reload()
+  await expect(card).toBeVisible() // there is pay to show
+  await expect(card.getByRole('button', { name: 'My Comp Plan' })).toHaveCount(0)
+  await expect(page.getByText(/ask (a|your) manager/i)).toHaveCount(0)
+  // …and with no pay either, no card at all.
+  await page.route('**/api/commissions/weekly', (route) => route.fulfill(json({ pay: { ...MY_PAY_NOW, current: { ...MY_PAY_NOW.current, amount: 0 }, coming: null, last: null } })))
+  await page.reload()
+  await page.waitForLoadState('networkidle')
+  await expect(card).toHaveCount(0)
 })
 test('my pay card: a failed load says so and offers Try again, never $0', async ({ page }) => {
   await mockApi(page)
+  await page.route('**/api/user/comp-plan*', (route) => route.fulfill(json(MY_COMP_PLAN)))
   let ok = false
   await page.route('**/api/commissions/weekly', (route) => route.fulfill(ok ? json({ pay: MY_PAY_NOW }) : { status: 500, contentType: 'application/json', body: '{}' }))
   await page.goto('/dev-harness/dashboard')
@@ -3859,14 +3894,14 @@ test('my pay card: a failed load says so and offers Try again, never $0', async 
   expect(await card.innerText()).not.toContain('$')
   ok = true
   await card.getByRole('button', { name: 'Try again' }).click()
-  await expect(card.getByText('$3,300.00')).toBeVisible()
+  await expect(card.getByText('About $3,300')).toBeVisible()
 })
 
 // ----- "What could I make?" (components/PayCalculator.tsx), opened from the dashboard's Estimated pay card -----
 const PAY_CALC = { plan: { id: 'p', plan_type: 'percentage', base_percentage: 7 }, overridePercentage: null, hourlyRate: null, overtimeAfterHours: 40, selfGenRatePercent: 6, side: 'closer', recent: { jobs: 12, perMonth: 4, avgPrice: 16500 } }
 async function openPayCalculator(page: Page, calculator: Record<string, unknown>) {
   await mockApi(page)
-  await page.route('**/api/user/comp-plan*', (route) => route.fulfill(json(new URL(route.request().url()).searchParams.has('calculator') ? { calculator } : { hasCompPlan: false, compPlan: null })))
+  await page.route('**/api/user/comp-plan*', (route) => route.fulfill(json(new URL(route.request().url()).searchParams.has('calculator') ? { calculator } : MY_COMP_PLAN)))
   await page.goto('/dev-harness/dashboard')
   const dialog = page.getByRole('dialog', { name: 'What could I make?' })
   await expect(async () => {

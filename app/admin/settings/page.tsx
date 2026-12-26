@@ -104,11 +104,6 @@ export default function AdminSettingsPage() {
   // so it never rewrites settings.brand from stale or unloaded values.
   const [loadedBrand, setLoadedBrand] = useState<Record<BrandInputKey, string> | null>(null)
   const [canEditBrand, setCanEditBrand] = useState(false)
-  const [commissionSettings, setCommissionSettings] = useState({
-    commission_period: 'monthly' as 'weekly' | 'bi-weekly' | 'monthly',
-    week_start_day: 0 as number, // 0 = Sunday, 1 = Monday, etc.
-    bi_weekly_start_date: '', // Reference date for bi-weekly periods
-  })
   const [measurementSettings, setMeasurementSettings] = useState({
     preferred_provider: 'in_house', // 'in_house', 'eagleview', 'roofr', 'solo', 'aurora'
     eagleview_enabled: false,
@@ -154,7 +149,6 @@ export default function AdminSettingsPage() {
   const [showAddCloseOutcome, setShowAddCloseOutcome] = useState(false)
   
   // The period only drives the classic dashboard's commission widget, so it is shown only to companies that have that dashboard.
-  const [classicDashboard, setClassicDashboard] = useState(true)
   const [schedulingSettings, setSchedulingSettings] = useState({
     inspection_feedback_buffer_minutes: 0,
     default_scheduling_gap_minutes: 15,
@@ -411,9 +405,7 @@ export default function AdminSettingsPage() {
       const data = await response.json()
       
       try {
-        setClassicDashboard(resolveDashboard(data.settings, resolveOrgProfile(data.settings).dashboard.cards).mode === 'classic')
       } catch {
-        setClassicDashboard(true)
       }
 
       if (data.org) {
@@ -481,14 +473,6 @@ export default function AdminSettingsPage() {
             return { ...integration, ...savedConfig }
           }
           return integration
-        }))
-      }
-      
-      // Load commission settings
-      if (data.settings?.commission) {
-        setCommissionSettings(prev => ({
-          ...prev,
-          ...data.settings.commission
         }))
       }
       
@@ -2580,132 +2564,6 @@ export default function AdminSettingsPage() {
             <div className="max-w-2xl">
               <h1 className="text-2xl font-bold text-gray-900 mb-6">Commission Settings</h1>
               
-              {/* Period Settings */}
-              {classicDashboard && (
-              <div className="bg-white rounded-xl shadow-sm border p-6 mb-6">
-                <h2 className="text-lg font-semibold text-gray-900 mb-4">Commission Period</h2>
-                <p className="text-sm text-gray-700 mb-6">
-                  This only sets the period shown in the commission widget on the dashboard. It does not change payroll, which uses its own pay week.
-                </p>
-                
-                <div className="space-y-6">
-                  {/* Period Type */}
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-3">Calculation Period</label>
-                    <div className="grid grid-cols-3 gap-3">
-                      {[
-                        { value: 'weekly', label: 'Weekly', desc: 'Reset every week' },
-                        { value: 'bi-weekly', label: 'Bi-Weekly', desc: 'Reset every 2 weeks' },
-                        { value: 'monthly', label: 'Monthly', desc: 'Reset every month' },
-                      ].map((option) => (
-                        <button
-                          key={option.value}
-                          onClick={() => setCommissionSettings(prev => ({ ...prev, commission_period: option.value as any }))}
-                          className={`p-4 rounded-xl border-2 text-left transition-all ${
-                            commissionSettings.commission_period === option.value
-                              ? 'border-brand-700 bg-brand-50'
-                              : 'border-gray-200 hover:border-gray-300'
-                          }`}
-                        >
-                          <p className={`font-medium ${commissionSettings.commission_period === option.value ? 'text-brand-800' : 'text-gray-900'}`}>
-                            {option.label}
-                          </p>
-                          <p className="text-xs text-gray-700 mt-1">{option.desc}</p>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Week Start Day */}
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Week Starts On</label>
-                    <select
-                      value={commissionSettings.week_start_day}
-                      onChange={(e) => setCommissionSettings(prev => ({ ...prev, week_start_day: parseInt(e.target.value) }))}
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg bg-white"
-                    >
-                      <option value={0}>Sunday</option>
-                      <option value={1}>Monday</option>
-                      <option value={2}>Tuesday</option>
-                      <option value={3}>Wednesday</option>
-                      <option value={4}>Thursday</option>
-                      <option value={5}>Friday</option>
-                      <option value={6}>Saturday</option>
-                    </select>
-                    <p className="text-xs text-gray-700 mt-1">
-                      This determines when weekly and bi-weekly periods start
-                    </p>
-                  </div>
-
-                  {/* Bi-weekly reference date */}
-                  {commissionSettings.commission_period === 'bi-weekly' && (
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Bi-Weekly Reference Date</label>
-                      <input
-                        type="date"
-                        value={commissionSettings.bi_weekly_start_date}
-                        onChange={(e) => setCommissionSettings(prev => ({ ...prev, bi_weekly_start_date: e.target.value }))}
-                        className="w-full px-4 py-3 border border-gray-300 rounded-lg"
-                      />
-                      <p className="text-xs text-gray-700 mt-1">
-                        Pick a date that marks the start of a bi-weekly period (e.g., your last pay period start date)
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Preview */}
-                <div className="mt-6 p-4 bg-gray-50 rounded-lg">
-                  <h3 className="text-sm font-medium text-gray-700 mb-2">Current Period Preview</h3>
-                  <p className="text-sm text-gray-600">
-                    {commissionSettings.commission_period === 'weekly' && (
-                      <>Commissions will be calculated from {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][commissionSettings.week_start_day]} to {['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'][commissionSettings.week_start_day]}.</>
-                    )}
-                    {commissionSettings.commission_period === 'bi-weekly' && (
-                      <>Commissions will be calculated in 2-week periods starting on {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][commissionSettings.week_start_day]}s.</>
-                    )}
-                    {commissionSettings.commission_period === 'monthly' && (
-                      <>Commissions will be calculated from the 1st to the last day of each month.</>
-                    )}
-                  </p>
-                </div>
-
-                <div className="mt-6 pt-4 border-t">
-                  <button
-                    onClick={async () => {
-                      setSaving(true)
-                      try {
-                        const response = await fetch('/api/admin/settings', {
-                          method: 'PATCH',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({
-                            type: 'commission',
-                            commission: commissionSettings,
-                          }),
-                        })
-                        
-                        if (!response.ok) {
-                          const data = await response.json()
-                          toast.error(data.error || 'Failed to save commission settings')
-                          return
-                        }
-                        
-                        toast.error('Commission settings saved!')
-                      } catch (error) {
-                        console.error('Error saving commission settings:', error)
-                        toast.error('Failed to save commission settings')
-                      } finally {
-                        setSaving(false)
-                      }
-                    }}
-                    disabled={saving}
-                    className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-                  >
-                    {saving ? 'Saving...' : 'Save Commission Settings'}
-                  </button>
-                </div>
-              </div>
-              )}
 
               {/* Link to Comp Plans */}
               <div className="bg-white rounded-xl shadow-sm border p-6">

@@ -119,7 +119,7 @@ const L = ({ loader, measure, ...card }: LoaderCard): DashboardCard => ({ ...car
 export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   // ── Classic field-sales sections: today's dashboard, unchanged ────────────────────────────────────────────────
   classic('quick-stats', 'Quick stats', 'Doors, contacts, inspections, sits, sales, close % and efficiency, plus attached sales.'),
-  classic('pay', 'Estimated pay', 'Estimated pay this week, with My Comp Plan and the calculator.'),
+  classic('pay', 'My pay', 'Your next check, what is still to come, My Comp Plan and the pay calculator.'),
   classic('my-goals', 'My goals', 'Your personal goals.'),
   classic('team-scoreboard', 'Team scoreboard', 'Setter and closer stats for the team.'),
   classic('progress', 'Progress vs goals', 'Doors, contacts, inspections and sales against the weekly goals in settings.'),

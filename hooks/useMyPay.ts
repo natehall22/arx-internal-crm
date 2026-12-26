@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import type { MyPaySummary } from '@/lib/my-pay-summary'
 
-/** Two pay cards can sit on one dashboard: they share one request (the pay plan is a heavy read) and so always show the same number. */
+/** The pay plan is a heavy read: a card that is drawn again within a few seconds reuses the answer. */
 const REUSE_MS = 5000
 let shared: { at: number; promise: Promise<MyPaySummary> } | null = null
 

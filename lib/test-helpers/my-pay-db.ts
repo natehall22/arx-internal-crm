@@ -28,7 +28,11 @@ export function build() {
       ],
     },
     {
-      relations: { user_comp_plans: { comp_plans: { table: 'comp_plans', fk: 'comp_plan_id' } } },
+      relations: {
+        user_comp_plans: { comp_plans: { table: 'comp_plans', fk: 'comp_plan_id' } },
+        payroll_payout_lines: { payroll_job_snapshots: { table: 'payroll_job_snapshots', fk: 'payroll_job_snapshot_id' } },
+        payroll_periods: Object.fromEntries(['payroll_payout_lines', 'payroll_rep_hours', 'payroll_bonus_lines', 'payroll_unit_earnings', 'payroll_week_minimums', 'payroll_adjustments'].map((t) => [t, { table: t, fk: 'payroll_period_id', many: true }])),
+      },
       rpc: fakePayrollRpcs,
     }
   )
