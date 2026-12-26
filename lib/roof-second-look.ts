@@ -64,6 +64,7 @@ export type MeasureNoteLine = { words: string; pairs?: string[] }
 export function measureNoteWords(note: string): string {
   const guessed = note.match(LINES_GUESSED)
   if (guessed) return `${guessed[1][0].toUpperCase()}${guessed[1].slice(1)} lines are a guess on this roof. Draw them in.` // roofing-ok: roof measuring tool only
+  if (/^Manual ridge lines replaced the auto-estimated ridge length/.test(note)) return "We're using the ridge lines you drew. Check the ridge total before you quote." // roofing-ok: roof measuring tool only
   const slope = note.match(/^(\d+) sections? may need manual downslope/)
   if (slope) return `Check the downslope arrow on ${slope[1]} section${slope[1] === '1' ? '' : 's'}. It should point to the gutter edge.` // roofing-ok: roof measuring tool only
   return note

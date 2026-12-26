@@ -102,3 +102,9 @@ it('saves the same bytes as before', async () => {
   if (process.env.WRITE_ROOF_PAYLOAD === '1') fs.writeFileSync(file, posted!)
   expect(posted).toBe(fs.readFileSync(file, 'utf8'))
 }, 30000)
+
+it('says the drawn-ridge note in plain words', () => {
+  expect(measureNoteWords('Manual ridge lines replaced the auto-estimated ridge length — verify total ridge LF before quoting.')).toBe(
+    "We're using the ridge lines you drew. Check the ridge total before you quote."
+  )
+})
