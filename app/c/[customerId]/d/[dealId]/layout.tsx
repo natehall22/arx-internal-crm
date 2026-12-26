@@ -9,6 +9,7 @@ import { canDeleteDeal } from '@/lib/deal-delete-guard'
 import { loadBuilderState } from '@/lib/customer-file/builder-state'
 import { builderBarOpts, fileBar } from '@/lib/customer-file/bar'
 import { loadFileAbilities, mayStartDeal } from '@/lib/customer-file/abilities'
+import { customerFileDefaultFor } from '@/lib/customer-file/redirects'
 import { currentStageSection, surfaceOfSection } from '@/lib/customer-file/sections'
 import { loadFile } from '@/lib/customer-file/load'
 import { loadLastContacts } from '@/lib/customer-last-contact'
@@ -37,7 +38,7 @@ export default async function CustomerFileLayout({ children, params }: { childre
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
-      <FileHeader ctx={ctx} canSendForSignature={canSendForSignature} canEditCustomer={canEditCustomer} lastContact={lastContact} builder={builder} propertyAdd={headerAdds} deleteDeal={canDeleteDeal(profile)} moreLinks={ctx.deal.lead_id ? [{ key: 'open-lead', label: 'Open the lead', href: `/leads/${ctx.deal.lead_id}` }] : []} phoneAdds={[...(extras?.access.edit && extras.propertiesReady && !builder ? ['add-property' as const] : []), ...(newDeal ? ['new-deal' as const] : [])]} />
+      <FileHeader ctx={ctx} canSendForSignature={canSendForSignature} canEditCustomer={canEditCustomer} lastContact={lastContact} builder={builder} propertyAdd={headerAdds} deleteDeal={canDeleteDeal(profile)} moreLinks={ctx.deal.lead_id && !customerFileDefaultFor(profile.role, orgProfile.id) ? [{ key: 'open-lead', label: 'Open the lead', href: `/leads/${ctx.deal.lead_id}` }] : []} phoneAdds={[...(extras?.access.edit && extras.propertiesReady && !builder ? ['add-property' as const] : []), ...(newDeal ? ['new-deal' as const] : [])]} />
       <div className={`mx-auto grid max-w-7xl gap-4 px-4 pt-3 sm:pt-4 lg:grid-cols-[minmax(0,1fr)_24rem] ${fileBar(ctx, builderBarOpts(ctx, builder)).show ? 'pb-28 lg:pb-4' : ''}`}>
         <main className="min-w-0">{children}</main>
         <aside className="hidden lg:block">

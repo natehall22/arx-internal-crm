@@ -134,7 +134,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
             {(lane.showSetter || opp.setter_user_id) && (<><dt className="text-ink-muted">Set by</dt><dd>{nameOf(opp.setter_user_id)}</dd></>)}
             {opp.project_type && opp.project_type !== 'roofing' && opp.project_type !== 'other' && (<><dt className="text-ink-muted">Type</dt><dd className="capitalize">{opp.project_type}</dd></>)}
             <dt className="text-ink-muted">{inspWord}</dt>
-            <dd>{opp.inspection_outcome ? outcomeLabel(orgProfile, opp.inspection_outcome, opp.inspection_outcome.replace(/_/g, ' ')) : visited ? 'Done' : 'Not done yet'}</dd>
+            <dd>{opp.inspection_outcome ? outcomeLabel(orgProfile, opp.inspection_outcome, opp.inspection_outcome.replace(/_/g, ' ').replace(/^./, (c: string) => c.toUpperCase())) : visited ? 'Done' : 'Not done yet'}</dd>
           </dl>
           <div className="mt-3"><RemindButton target={{ customerId }} /></div>
           {showReferredBy && (

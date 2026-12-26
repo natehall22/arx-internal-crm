@@ -1,5 +1,6 @@
 'use client'
 
+import { OPEN_JOB_PART } from '@/components/customer-file/JobPartLinks'
 import { ChevronDown, Ellipsis, Info, ExternalLink, ChevronRight } from 'lucide-react'
 import ContactActions from '@/components/customer/ContactActions'
 import { Badge, StatusPill } from '@/components/ui/badge'
@@ -740,6 +741,8 @@ export default function JobDetailClient({
     setMaterialsState((prev) => (prev.source === 'recorded' ? deriveMaterialsState({ stored: job.materials_status }) : prev))
   }, [job.materials_status])
   /** Open a section (no scrolling): a #link, which scrolls to its own element. Notes: the panel on the right / the phone sheet. */
+  // On the customer file a booked job with materials still to order stands at the Materials step: it is not done yet.
+  const materialsWaiting = embedded && materialsStep && job.status === 'scheduled' && (materialsState.key === 'not_ordered' || materialsState.key === 'partial')
   const openSection = useCallback((tab: JobTab) => {
     tabChosen.current = true
     if (tab === 'notes') setNotesOpen(true)
@@ -750,6 +753,12 @@ export default function JobDetailClient({
     openSection(tab)
     setTimeout(() => (tab === 'notes' ? document.querySelector('[data-testid="job-side-panel"]') : document.getElementById(`job-section-${tab}`))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
   }, [openSection])
+  // The customer file's Money / Files chips (components/customer-file/JobPartLinks.tsx).
+  useEffect(() => {
+    const onPart = (e: Event) => selectJobTab((e as CustomEvent<JobTab>).detail)
+    window.addEventListener(OPEN_JOB_PART, onPart)
+    return () => window.removeEventListener(OPEN_JOB_PART, onPart)
+  }, [selectJobTab])
   // Drawings: "Make a change order?" after a new revision opens the Money section and the existing change-order form.
   const [changeOrderOpenSignal, setChangeOrderOpenSignal] = useState(0)
   const openNewChangeOrder = useCallback(() => {
@@ -1734,7 +1743,8 @@ export default function JobDetailClient({
                 <span className="text-ui-sm tabular-nums text-ink">{job.job_number}</span>
                 <StatusPill domain="job" value={job.status} className={job.status === 'materials' ? 'plain-dot' : undefined} />
                 </>}
-                {job.priority !== 'normal' && (
+                {materialsWaiting && materialsState.key === 'not_ordered' ? <Badge tone="warning">Materials not ordered</Badge> : null}
+                {job.priority && job.priority !== 'normal' && (
                   <Badge tone={job.priority === 'urgent' ? 'danger' : 'warning'} className="capitalize">{job.priority}</Badge>
                 )}
                 {canViewJobBilling && paymentSummary && (() => {
@@ -1846,7 +1856,7 @@ export default function JobDetailClient({
           <div className={`max-md:order-1 ${isCancelled ? 'empty:hidden max-md:hidden lg:hidden' : 'md:border-t md:border-surface-line md:pt-4'}`}>
             <JobProgressNext
               data-fix="crews_done_job_open paid_not_marked_collected"
-              status={job.status === 'on_hold' ? resumeStatusForJob(job) : job.status}
+              status={materialsWaiting ? 'materials' : job.status === 'on_hold' ? resumeStatusForJob(job) : job.status}
               materialsStep={materialsStep}
               stages={lotStages}
               next={isCancelled || embedded ? null : shownNext}

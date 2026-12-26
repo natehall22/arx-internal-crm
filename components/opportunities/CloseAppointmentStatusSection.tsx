@@ -52,7 +52,7 @@ export default function CloseAppointmentStatusSection({
   const isPast = scheduledMs != null && scheduledMs <= now
 
   if (!hasAnyClose) {
-    if (compact) return <EmptyRow title="Close appointment" action={<Link href="/appointments?view=calendar" className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-3 text-ui-sm font-semibold text-ink">Open calendar</Link>} />
+    if (compact) return <EmptyRow title="Close appointment:" note="none yet" action={<Link href="/appointments?view=calendar" className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-3 text-ui-sm font-semibold text-ink">Schedule</Link>} />
     return (
       <div className="bg-gray-50 border border-gray-200 rounded-lg p-6 mb-6">
         <h2 className="text-xl font-bold text-gray-900 mb-2">Close Appointment Status</h2>

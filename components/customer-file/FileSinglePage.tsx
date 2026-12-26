@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation'
 
+import { FoldedHash } from '@/components/customer-file/JobPartLinks'
 import FileTabs from '@/components/customer-file/FileTabs'
 import NeedsDoingStrip from '@/components/customer-file/NeedsDoingStrip'
 import ActiveSectionWatcher from '@/components/customer-file/ActiveSectionWatcher'
@@ -54,7 +55,9 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   const inJob = ctx.tabs.includes('job')
   const folded = (t: string) => inJob && (t === 'money' || t === 'files')
   const allowed = sectionTabs(ctx.tabs).filter((t) => !folded(t))
-  const jobPart = focus && folded(focus) ? focus : jobTab
+  // The part asked for by the address (/money, /files or ?open=money), else the job tab in the path.
+  const urlPart = focus ? null : parseOpenParam(openParam)?.find(folded) ?? null
+  const jobPart = focus && folded(focus) ? focus : urlPart ?? jobTab
   const target = focus && folded(focus) ? 'job' : focus
   const asked = (v: ReturnType<typeof savedSections>) => v && Array.from(new Set(v.map((t) => (folded(t) ? 'job' : t))))
   const stageSection = currentStageSection(ctx.stages, ctx.landing)
@@ -64,7 +67,8 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
       <FileTabs base={base} tabs={ctx.tabs} open={open} labels={ctx.tabLabels} canBill={ctx.canViewJobBilling} />
       <div className="file-quiet space-y-4 py-4">
         <ActiveSectionWatcher />
-        {focus ? <ScrollToSection id={folded(focus) ? `job-section-${focus}` : `sec-${focus}`} /> : null}
+        {focus ? <ScrollToSection id={folded(focus) ? `job-section-${focus}` : `sec-${focus}`} /> : urlPart ? <ScrollToSection id={`job-section-${urlPart}`} /> : null}
+        {inJob ? <FoldedHash base={base} /> : null}
         <NeedsDoingStrip ctx={ctx} />
         <QuickActionBox remindTarget={ctx.job ? { jobId: ctx.job.id, customerId: ctx.customer.id } : { customerId: ctx.customer.id }} quoteHref={quoteHref} quoteLabel={`Send ${ctx.proposalWord.toLowerCase()}`} canSendForm={canSendForm} canNote={ctx.tabs.includes('notes')} />
         {allowed.map((t) => {
@@ -74,7 +78,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
               <SectionToggle base={base} tab={t} title={ctx.tabLabels[t]} summary={summaryFor(ctx, t)} open={isOpen} openSet={open} />
               {isOpen && (
                 <div id={`sec-body-${t}`}>
-                  <TabBody customerId={customerId} dealId={dealId} tab={t} jobTab={t === target ? jobPart : null} />
+                  <TabBody customerId={customerId} dealId={dealId} tab={t} jobTab={t === (target ?? (urlPart ? 'job' : null)) ? jobPart : null} />
                 </div>
               )}
             </section>

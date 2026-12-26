@@ -1,5 +1,7 @@
 import Link from 'next/link'
 
+import { JobPartChip } from '@/components/customer-file/JobPartLinks'
+
 import { TAB_LABELS, type FileTab } from '@/lib/customer-file/access'
 import type { SectionTab } from '@/lib/customer-file/sections'
 
@@ -13,9 +15,17 @@ export default function FileTabs({ base, tabs, open, labels = TAB_LABELS, canBil
     <nav aria-label="File sections" className="sticky top-0 z-10 rounded-card border border-surface-line bg-surface shadow-card">
       <div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-1">
         {tabs.filter((t) => t !== 'notes' && !(inJob && t === 'money' && !canBill)).map((t) => {
-          const href = inJob && (t === 'money' || t === 'files') ? `${base}/job/${t}#job-section-${t}` : `${base}?open=${Array.from(new Set([...open, t])).join(',')}#sec-${t}`
+          const chip = 'inline-flex min-h-tap flex-1 shrink-0 items-center justify-center border-b-2 border-transparent px-2 sm:flex-none sm:px-4 text-ui-sm font-semibold text-ink'
+          if (inJob && (t === 'money' || t === 'files')) {
+            return (
+              <JobPartChip key={t} part={t} href={`${base}/job/${t}#job-section-${t}`} className={chip}>
+                {labels[t]}
+              </JobPartChip>
+            )
+          }
+          const href = `${base}?open=${Array.from(new Set([...open, t])).join(',')}#sec-${t}`
           return (
-            <Link key={t} href={href} className="inline-flex min-h-tap flex-1 shrink-0 items-center justify-center border-b-2 border-transparent px-2 sm:flex-none sm:px-4 text-ui-sm font-semibold text-ink">
+            <Link key={t} href={href} className={chip}>
               {labels[t]}
             </Link>
           )

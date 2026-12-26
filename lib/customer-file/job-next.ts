@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { loadJobCollectionFacts } from '@/lib/insurance-claims/db'
 import { jobCatchUpDeps } from '@/lib/job-catch-up-db'
 import { deriveMaterialsState } from '@/lib/job-materials-state'
 import { jobNextStep, type NextStepInput } from '@/lib/job-tabs'
@@ -7,14 +8,21 @@ import { DEFAULT_TIMEZONE, todayYmd } from '@/lib/timezone'
 import type { FileTab } from '@/lib/customer-file/access'
 
 type Next = { label: string; tab: FileTab } | null
-type Job = { id: string; status: string; scheduled_date: string | null; materials_status: string | null; materials_step?: boolean }
+type Job = { id: string; status: string; scheduled_date: string | null; materials_status: string | null; materials_step?: boolean; sale_amount?: number | null; allow_close_with_balance?: boolean | null; close_balance_by?: string | null }
+/** What the one paid-in-full rule (lib/job-collection.ts) says about a finished job, or 'hidden' when the viewer has no billing access. */
+export type Collection = { paidInFull: boolean } | null | 'hidden'
 
 /**
  * The file header's next step when the deal has a job: the SAME rule the job section uses (lib/job-tabs.ts jobNextStep), so the two
- * can never disagree. `stage` is the stepper's own next: kept for a finished job (collect payment) and for "Mark installed", which
- * only shows from the install day. Null = nothing to do yet. A failed read keeps the stepper's answer.
+ * can never disagree. `stage` is the stepper's own next: kept for a finished job and for "Mark installed", which only shows from the
+ * install day. A finished job never says "Collect payment" once it is paid in full, and says nothing about money to a viewer without
+ * billing access. Null = nothing to do yet. A failed read keeps the stepper's answer.
  */
-export function pickJobNext(job: Job, stage: Next, input: NextStepInput): Next {
+export function pickJobNext(job: Job, stage: Next, input: NextStepInput, collection: Collection = null): Next {
+  if (job.status === 'complete' && stage?.tab === 'money') {
+    if (collection === 'hidden') return null
+    return collection?.paidInFull ? { label: 'Mark collected', tab: 'job' } : stage
+  }
   if (job.status === 'complete' || job.status === 'collected' || job.status === 'cancelled') return stage
   if (job.status === 'on_hold') return { label: 'Resume the job', tab: 'job' }
   const n = jobNextStep(input)
@@ -24,8 +32,12 @@ export function pickJobNext(job: Job, stage: Next, input: NextStepInput): Next {
   return null
 }
 
-export async function jobFileNext(admin: SupabaseClient, orgId: string, job: Job, stage: Next): Promise<Next> {
+export async function jobFileNext(admin: SupabaseClient, orgId: string, job: Job, stage: Next, canBill: boolean): Promise<Next> {
   try {
+    if (job.status === 'complete' && stage?.tab === 'money') {
+      const facts = canBill ? await loadJobCollectionFacts(admin, { id: job.id, sale_amount: job.sale_amount ?? null, allow_close_with_balance: job.allow_close_with_balance ?? null, close_balance_by: job.close_balance_by ?? null }) : null
+      return pickJobNext(job, stage, { jobStatus: job.status, materialsKey: 'received', trades: [], todayYmd: todayYmd(DEFAULT_TIMEZONE), balanceOwedCents: null, materialsStep: true, allowed: [] }, canBill ? facts : 'hidden')
+    }
     const [trades, materials] = await Promise.all([
       admin.from('work_orders').select('status, scheduled_date, install_days').eq('job_id', job.id).eq('org_id', orgId),
       jobCatchUpDeps.materialsState(admin, orgId, job.id, job.materials_status, { roofMaterials: true }).catch(() => deriveMaterialsState({ stored: job.materials_status })),

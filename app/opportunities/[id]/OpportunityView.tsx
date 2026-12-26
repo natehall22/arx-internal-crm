@@ -542,12 +542,16 @@ export default async function OpportunityView({
 
   // Only hide the empty debrief card when the banner links straight to feedback; if we fall back to the
   // in-page anchor (no lead), the card must still show instructions / "link a lead".
+  // In the Customer File these cards look like the rest of its cards.
+  const sentenceCase = (s: string | null) => (embedded && s === 'Moving to Close' ? 'Moving to close' : s)
+  const card = embedded ? 'rounded-card border border-surface-line bg-surface p-4 mb-3' : 'bg-white shadow rounded-lg p-6 mb-6'
+  const cardTitle = embedded ? 'text-ui-lg font-semibold text-ink' : 'text-xl font-bold text-gray-900'
   // Quotes card: roofing keeps it after the roof sections; other companies see it above the yard measure.
   const proposalsSection = isSalesDocBarredViewer ? null : (
 
-        <div id="proposals-section" className="scroll-mt-20 bg-white shadow rounded-lg p-6 mb-6">
+        <div id="proposals-section" className={`scroll-mt-20 ${card}`}>
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-bold text-gray-900">{`${propWord}s`}</h2>
+            <h2 className={cardTitle}>{`${propWord}s`}</h2>
             <Link
               href={proposalBuilderUrl}
               className="px-4 py-2 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800 flex items-center gap-2"
@@ -1082,7 +1086,8 @@ export default async function OpportunityView({
 
         {/* Next Step Banner */}
         {/* In the Customer File the header names the next step: this one is a quiet row with the same actions. */}
-        {nextStep && (
+        {/* In the file, the Close appointment row below already asks for the close: not twice. */}
+        {nextStep && !(embedded && showCloseStatus && !closeScheduledFor && nextStep.link === '#close-section' && !nextStep.actions && !nextStep.secondaryLink && !nextStep.showMarkLost) && (
           <div className={`rounded-xl border p-4 mb-4 sm:mb-6 flex items-start gap-3 ${embedded ? 'border-surface-line bg-surface' : nextStep.bg}`}>
             {embedded ? null : <span className="text-2xl shrink-0">{nextStep.icon}</span>}
             <div className="flex-1 min-w-0">
@@ -1172,8 +1177,8 @@ export default async function OpportunityView({
 
         {/* Inspection Feedback Section */}
         {(opportunityForInspectionUi.inspection_outcome || (inspectionUpdates && inspectionUpdates.length > 0)) && (
-          <div className="bg-white shadow rounded-lg p-6 mb-6">
-            <h2 className="text-xl font-bold text-gray-900 mb-4">{baseInsp ? 'Inspection Feedback' : `${inspWord} Feedback`}</h2>
+          <div className={card}>
+            <h2 className={`${cardTitle} mb-4`}>{baseInsp ? 'Inspection Feedback' : `${inspWord} Feedback`}</h2>
             
             {opportunityForInspectionUi.inspection_outcome && (
               <div className="mb-4 p-4 rounded-lg bg-gray-50 border">
@@ -1191,7 +1196,7 @@ export default async function OpportunityView({
                      opportunityForInspectionUi.inspection_outcome === 'not_home' ? 'Not Home' :
                      opportunityForInspectionUi.inspection_outcome === 'needs_repair' ? outcomeLabel(orgProfile, 'needs_repair', 'Needs Repair') :
                      opportunityForInspectionUi.inspection_outcome === 'rescheduled' ? 'Rescheduled' :
-                     inspectionOutcomeDisplayLabel(inspectionOutcomeSettings, opportunityForInspectionUi.inspection_outcome, outcomeLabel(orgProfile, opportunityForInspectionUi.inspection_outcome, ''))}
+                     sentenceCase(inspectionOutcomeDisplayLabel(inspectionOutcomeSettings, opportunityForInspectionUi.inspection_outcome, outcomeLabel(orgProfile, opportunityForInspectionUi.inspection_outcome, '')))}
                   </span>
                   {opportunityForInspectionUi.inspection_outcome_at && (
                     <span className="text-xs text-gray-700">
@@ -1218,7 +1223,7 @@ export default async function OpportunityView({
                         update.outcome === 'needs_repair' ? 'bg-orange-100 text-orange-700' :
                         'bg-gray-100 text-gray-700'
                       }`}>
-                        {inspectionOutcomeDisplayLabel(inspectionOutcomeSettings, update.outcome, outcomeLabel(orgProfile, update.outcome, ''))}
+                        {sentenceCase(inspectionOutcomeDisplayLabel(inspectionOutcomeSettings, update.outcome, outcomeLabel(orgProfile, update.outcome, '')))}
                       </span>
                       <span className="text-xs text-gray-700">
                         {new Date(update.created_at).toLocaleString()}
@@ -1252,9 +1257,9 @@ export default async function OpportunityView({
 
         {/* Roof Report — customer-facing photo documentation PDF (roofing / insurance only) */}
         {showRoofReport && (
-        <div id="roof-report-section" className="scroll-mt-20 bg-white shadow rounded-lg p-6 mb-6">
+        <div id="roof-report-section" className={`scroll-mt-20 ${card}`}>
           <div className="flex items-center justify-between mb-2">
-            <h2 className="text-xl font-bold text-gray-900">Roof Report</h2>
+            <h2 className={cardTitle}>Roof Report</h2>
             <Link
               href={`/opportunities/${params.id}/report`}
               prefetch={false}
@@ -1302,8 +1307,14 @@ export default async function OpportunityView({
             </div>
           ) : (
             <p className="text-sm text-gray-700">
-              Photo-documented inspection report the customer keeps and can hand to their insurance carrier.
-              Prefilled from this opportunity — the rep just adds photos.
+              {embedded ? (
+                'Photo report for the customer. Just add photos.'
+              ) : (
+                <>
+                  Photo-documented inspection report the customer keeps and can hand to their insurance carrier.
+                  Prefilled from this opportunity — the rep just adds photos.
+                </>
+              )}
             </p>
           )}
         </div>

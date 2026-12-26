@@ -57,7 +57,7 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null }
           initialTab={jobTab}
           moneySlot={
             <div className="space-y-4 p-4">
-              <p className="text-ui-base text-ink">{ctx.job.payroll_sent_at ? `Sent to payroll ${formatDate(ctx.job.payroll_sent_at)}` : 'Not sent to payroll yet'}</p>
+              {ctx.tabs.includes('money') ? <p className="text-ui-base text-ink">{ctx.job.payroll_sent_at ? `Sent to payroll ${formatDate(ctx.job.payroll_sent_at)}` : 'Not sent to payroll yet'}</p> : null}
               {ctx.canViewJobBilling ? <BatchInvoicesCard customerId={customerId} /> : null}
             </div>
           }
@@ -117,6 +117,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
           canViewJobBilling={ctx.canViewJobBilling}
           proposalWord={ctx.proposalWord}
           dealId={dealId}
+          hideContact={builder}
           category={{ value: ctx.category, list: ctx.categories, canEdit: ctx.canEditCategory }}
         />
       )}
