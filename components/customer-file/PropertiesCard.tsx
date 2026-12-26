@@ -93,7 +93,7 @@ export default function PropertiesCard({
   canMeasure = false,
   measured,
   opportunityId = null,
-  headerOnly = false,
+  headerOnly = false, phoneInMore = false,
   headerAdd = false,
   propertiesHref = '#properties',
 }: {
@@ -121,6 +121,8 @@ export default function PropertiesCard({
   headerOnly?: boolean
   /** The page's header carries "+ Add property": this card hides its own add button / "+ Add another property" link (Add lots stays) and refreshes the page after a change so the header's count stays right. */
   headerAdd?: boolean
+  /** The Customer File header lists these adds in its More menu on a phone, so the buttons hide there. */
+  phoneInMore?: boolean
   /** Where the header's "N properties" link goes (the deal file opens its Overview first). */
   propertiesHref?: string
 }) {
@@ -401,7 +403,7 @@ export default function PropertiesCard({
       <>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {canEdit ? (
-            <Button type="button" variant="secondary" onClick={openNew}>
+            <Button type="button" variant="secondary" onClick={openNew} data-phone-more="add-property" className={phoneInMore ? 'max-sm:hidden' : undefined}>
               + Add property
             </Button>
           ) : null}

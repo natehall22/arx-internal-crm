@@ -92,7 +92,7 @@ export async function CustomerDocuments({ customerId, orgId, extras }: { custome
  * display-mode rules; `property` false for a builder, where Add lots leads) and "New deal" = the one deal creator
  * (CreateAddOnOpportunityButton: asks which property first when there are 2+). Wraps on a phone; nothing to show = nothing rendered.
  */
-export function HeaderAddActions({ customerId, customerName, extras, property, newDeal, propertiesHref }: { customerId: string; customerName: string | null; extras: HeaderExtras; property: boolean; newDeal: boolean; propertiesHref?: string }) {
+export function HeaderAddActions({ customerId, customerName, extras, property, newDeal, propertiesHref, phoneInMore = false }: { /** The file header: on a phone these two are in its More menu. */ phoneInMore?: boolean; customerId: string; customerName: string | null; extras: HeaderExtras; property: boolean; newDeal: boolean; propertiesHref?: string }) {
   if (!property && !newDeal) return null
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="header-add-actions">
@@ -106,10 +106,11 @@ export function HeaderAddActions({ customerId, customerName, extras, property, n
           propertyFields={extras.propertyFields}
           lots={extras.lots}
           headerOnly
+          phoneInMore={phoneInMore}
           propertiesHref={propertiesHref}
         />
       ) : null}
-      {newDeal ? <CreateAddOnOpportunityButton customerId={customerId} customerName={customerName} inline /> : null}
+      {newDeal ? <CreateAddOnOpportunityButton customerId={customerId} customerName={customerName} inline phoneInMore={phoneInMore} /> : null}
     </div>
   )
 }

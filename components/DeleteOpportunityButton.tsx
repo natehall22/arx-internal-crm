@@ -1,7 +1,7 @@
 'use client'
 
 import { useRoofingWord } from '@/hooks/useOrgFeatures'
-import { useState } from 'react'
+import { forwardRef, useImperativeHandle, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from '@/components/ui/toast'
 
@@ -10,11 +10,15 @@ interface DeleteOpportunityButtonProps {
   customerName?: string
 }
 
-export default function DeleteOpportunityButton({ opportunityId, customerName }: DeleteOpportunityButtonProps) {
+export type DeleteOpportunityHandle = { open: () => void }
+
+/** `hideTrigger`: no button of its own; the caller's More menu opens the same confirm through the ref. */
+const DeleteOpportunityButton = forwardRef<DeleteOpportunityHandle, DeleteOpportunityButtonProps & { hideTrigger?: boolean }>(function DeleteOpportunityButton({ opportunityId, customerName, hideTrigger = false }, ref) {
   const rw = useRoofingWord()
   const router = useRouter()
   const [deleting, setDeleting] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
+  useImperativeHandle(ref, () => ({ open: () => setShowConfirm(true) }))
 
   const handleDelete = async () => {
     setDeleting(true)
@@ -44,7 +48,7 @@ export default function DeleteOpportunityButton({ opportunityId, customerName }:
 
   return (
     <>
-      <button
+      {hideTrigger ? null : <button
         onClick={() => setShowConfirm(true)}
         className="rounded-md border border-red-600 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 flex items-center gap-2"
       >
@@ -52,7 +56,7 @@ export default function DeleteOpportunityButton({ opportunityId, customerName }:
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
         </svg>
         Delete
-      </button>
+      </button>}
 
       {/* Confirmation Modal */}
       {showConfirm && (
@@ -121,4 +125,6 @@ export default function DeleteOpportunityButton({ opportunityId, customerName }:
       )}
     </>
   )
-}
+})
+
+export default DeleteOpportunityButton

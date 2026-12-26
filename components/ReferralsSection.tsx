@@ -60,6 +60,8 @@ interface ReferralsSectionProps {
   customerName?: string
   orgId: string
   canManage?: boolean
+  /** The Customer File: with nothing to list, the card is one row. */
+  compact?: boolean
 }
 
 export default function ReferralsSection({ 
@@ -67,7 +69,8 @@ export default function ReferralsSection({
   projectId, 
   customerName,
   orgId,
-  canManage = false 
+  canManage = false,
+  compact = false,
 }: ReferralsSectionProps) {
   const [referrals, setReferrals] = useState<Referral[]>([])
   const [loading, setLoading] = useState(true)
@@ -362,14 +365,16 @@ export default function ReferralsSection({
     )
   }
 
+  const oneRow = compact && referrals.length === 0
+
   return (
     <>
-      <div className="bg-white shadow rounded-lg p-6">
-        <div className="flex items-center justify-between mb-4">
+      <div className={`bg-white shadow rounded-lg ${oneRow ? 'px-4 py-2' : 'p-6'}`}>
+        <div className={`flex items-center justify-between ${oneRow ? '' : 'mb-4'}`}>
           <div>
             <h2 className="text-lg font-semibold text-gray-900">Referrals</h2>
             <p className="text-sm text-gray-700">
-              {customerId ? 'Track referrals made by this customer' : 'Referral linked to this project'}
+              {oneRow ? 'None yet' : customerId ? 'Track referrals made by this customer' : 'Referral linked to this project'}
             </p>
           </div>
           {customerId && (
@@ -454,7 +459,7 @@ export default function ReferralsSection({
           </div>
         )}
 
-        {referrals.length === 0 && (
+        {referrals.length === 0 && !oneRow && (
           <div className="text-center py-8 border-2 border-dashed border-gray-200 rounded-lg">
             <svg className="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />

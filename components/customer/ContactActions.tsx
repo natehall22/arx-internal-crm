@@ -123,7 +123,8 @@ const ContactActions = forwardRef<ContactActionsHandle, ContactActionsProps>(fun
 
   useImperativeHandle(ref, () => ({ openLog: () => ask('call', 0) }))
 
-  const tel = phone ? telHref(phone) ?? `tel:${phone}` : null
+  // A number that can't be dialled (too short, a word) gets no Call / Text button: a dead link is worse than saying so.
+  const tel = phone ? telHref(phone) : null
   const sms = tel ? tel.replace(/^tel:/, 'sms:') : null
 
   const ask = (k: ContactKind, delay = ASK_AFTER_MS) => {
@@ -162,6 +163,7 @@ const ContactActions = forwardRef<ContactActionsHandle, ContactActionsProps>(fun
     <>
       {/* 'rest' joins the row it sits in (/ops/checkups' one button row). */}
       <div className={part === 'rest' ? 'contents' : 'flex flex-wrap items-center gap-2'}>
+        {part !== 'rest' && phone && !tel && <span className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink">Can&rsquo;t call or text: check the number</span>}
         {part !== 'rest' && tel && phone && <ActionLink href={tel} label="Call" value={phone} Icon={Phone} iconOnly={iconOnly} iconSize={iconSize} color="call" onTap={() => ask('call')} />}
         {part !== 'call' && sms && phone && inAppText && dealId && (
           <button

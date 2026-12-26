@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useRef, useState } from 'react'
 
+import EmptyRow from '@/components/opportunities/EmptyRow'
 import { SaleCreditFields, saleCreditBody, useSaleCredit } from '@/components/quotes/SaleCreditFields'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -108,9 +109,11 @@ interface ContractUploadProps {
   waitingFile?: string | null
   /** Today on the company's calendar (YYYY-MM-DD). */
   today: string
+  /** The Customer File: with nothing waiting or unfinished, one row until the person opens it. */
+  compact?: boolean
 }
 
-export default function ContractUpload({ opportunityId, defaultPrice = null, unfinished = false, waitingFile = null, today }: ContractUploadProps) {
+export default function ContractUpload({ opportunityId, defaultPrice = null, unfinished = false, waitingFile = null, today, compact = false }: ContractUploadProps) {
   const router = useRouter()
   const send = useContractSend(opportunityId)
   const credit = useSaleCredit(unfinished ? null : opportunityId)
@@ -148,6 +151,37 @@ export default function ContractUpload({ opportunityId, defaultPrice = null, unf
     setTimeout(() => (res.projectId ? router.push(`/projects/${res.projectId}`) : router.refresh()), res.countsFrom ? 5000 : 1500)
   }
 
+  const form = (
+    <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      {!finishing && (
+        <>
+          <Picker file={file} setFile={setFile} disabled={off} label={waitingFile ? 'Use a different file instead' : 'Drop the signed contract here or tap to choose'} />
+          <PriceField price={price} setPrice={(v) => { setPrice(v); setTax(NO_TAX) }} disabled={off} />
+          <TaxQuestion tax={tax} setTax={setTax} disabled={off} />
+          <label className="block text-ui-base font-semibold text-ink">
+            Date signed
+            <Input type="date" value={signedOn} max={today} disabled={off} onChange={(e) => setSignedOn(e.target.value)} className="mt-1 font-normal sm:max-w-xs" />
+          </label>
+          <SaleCreditFields state={credit} disabled={off} />
+        </>
+      )}
+      <Outcome error={error} done={done} />
+      <Button type="submit" size="lg" loading={saving} disabled={!!done} className="w-full sm:w-auto">
+        {saving ? 'Saving…' : finishing || waitingFile ? 'Create the job' : 'Upload and create job'}
+      </Button>
+    </form>
+  )
+  // One row only while there is nothing on the deal yet: a saved file (waiting, or without its job) must never read "None yet".
+  if (compact && !finishing && !waitingFile) {
+    return (
+      <div data-testid="contract-upload">
+        <EmptyRow title="Signed contract" open="Upload">
+          <p className="mb-4 text-ui-base text-ink">Signed on paper or somewhere else? Upload it here to win the deal and create the job.</p>
+          {form}
+        </EmptyRow>
+      </div>
+    )
+  }
   return (
     <Card className="mb-6" data-testid="contract-upload">
       <CardHeader className="block">
@@ -161,24 +195,7 @@ export default function ContractUpload({ opportunityId, defaultPrice = null, unf
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          {!finishing && (
-            <>
-              <Picker file={file} setFile={setFile} disabled={off} label={waitingFile ? 'Use a different file instead' : 'Drop the signed contract here or tap to choose'} />
-              <PriceField price={price} setPrice={(v) => { setPrice(v); setTax(NO_TAX) }} disabled={off} />
-              <TaxQuestion tax={tax} setTax={setTax} disabled={off} />
-              <label className="block text-ui-base font-semibold text-ink">
-                Date signed
-                <Input type="date" value={signedOn} max={today} disabled={off} onChange={(e) => setSignedOn(e.target.value)} className="mt-1 font-normal sm:max-w-xs" />
-              </label>
-              <SaleCreditFields state={credit} disabled={off} />
-            </>
-          )}
-          <Outcome error={error} done={done} />
-          <Button type="submit" size="lg" loading={saving} disabled={!!done} className="w-full sm:w-auto">
-            {saving ? 'Saving…' : finishing || waitingFile ? 'Create the job' : 'Upload and create job'}
-          </Button>
-        </form>
+        {form}
       </CardContent>
     </Card>
   )

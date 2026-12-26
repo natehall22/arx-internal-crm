@@ -14,7 +14,7 @@ import { fireQuickAction } from '@/lib/customer-file/quick-events'
  */
 export default function QuickActionBox({ remindTarget, quoteHref, quoteLabel, canSendForm, canNote }: { remindTarget: { jobId?: string; customerId: string }; quoteHref: string | null; quoteLabel: string; canSendForm: boolean; canNote: boolean }) {
   return (
-    <section aria-label="Quick actions" data-testid="quick-actions" className="rounded-ui border border-surface-line bg-surface p-3">
+    <section aria-label="Quick actions" data-testid="quick-actions" className="rounded-card border border-surface-line bg-surface p-3 shadow-card">
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" onClick={() => fireQuickAction('log_contact')}>Log call</Button>
         {canNote ? <Button variant="secondary" onClick={() => fireQuickAction('open_notes')}>Add note</Button> : null}

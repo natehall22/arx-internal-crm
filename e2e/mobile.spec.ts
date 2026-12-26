@@ -1144,19 +1144,21 @@ const SCREENS: Screen[] = [
       { name: 'header-edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).click(); await p.getByRole('button', { name: 'Edit customer' }).click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } },
       // "+ Add property" sits in the header beside the address on load (the Properties card lives in Overview, which may be closed): 44px, the one add form; the buried "+ Add another property" link is gone.
       { name: 'header-add-property', run: async (p) => {
-        const btn = p.locator('div.border-b', { has: p.getByRole('heading', { level: 1 }) }).getByRole('button', { name: '+ Add property' })
-        await btn.waitFor({ state: 'visible' })
-        const box = await btn.boundingBox()
-        if (!box || box.height < 44) throw new Error(`header + Add property is ${box?.height}px tall`)
+        // Phone: both adds are listed in More (the header stays short). Wider: buttons beside the address.
+        const header = p.getByTestId('record-header')
         if (await p.getByRole('button', { name: '+ Add another property' }).count()) throw new Error('the buried add link still shows beside the header button')
-        // "New deal" (the one deal creator) is in the same header row, 44px, without opening Overview; the two buttons fit side by side or wrap inside the phone width.
-        const deal = p.locator('div.border-b', { has: p.getByRole('heading', { level: 1 }) }).getByRole('button', { name: 'New deal', exact: true })
-        await deal.waitFor({ state: 'visible' })
-        const db = await deal.boundingBox()
-        if (!db || db.height < 44) throw new Error(`header New deal is ${db?.height}px tall`)
-        const vw = p.viewportSize()?.width ?? 0
-        if (db.x + db.width > vw + 1 || box.x + box.width > vw + 1) throw new Error('the header buttons run off the screen')
-        await btn.click()
+        if ((p.viewportSize()?.width ?? 0) < 640) {
+          await header.getByRole('button', { name: 'More', exact: true }).click()
+          const sheet = p.getByRole('dialog', { name: 'More' })
+          await sheet.getByRole('button', { name: 'New deal', exact: true }).waitFor({ state: 'visible' })
+          const add = sheet.getByRole('button', { name: 'Add property', exact: true })
+          const box = await add.boundingBox()
+          if (!box || box.height < 44) throw new Error(`More > Add property is ${box?.height}px tall`)
+          await add.click()
+        } else {
+          await header.getByRole('button', { name: 'New deal', exact: true }).waitFor({ state: 'visible' })
+          await header.getByRole('button', { name: '+ Add property' }).click()
+        }
         await p.waitForSelector('[role=dialog] >> text=Street address *')
       } },
     ] },
@@ -3468,13 +3470,30 @@ test('customer file header / desktop: every action control is 44px tall, More ho
   await page.setViewportSize({ width: 1200, height: 800 })
   await page.goto('/dev-harness/customer-file-lawn')
   await page.waitForSelector('text=Testing Tester')
-  const header = page.locator('h1').locator('xpath=ancestor::div[contains(@class,"border-b")][1]')
+  const header = page.getByTestId('record-header')
   const heights = await header.locator('a[aria-label^="Call"], a[aria-label^="Text"], a[aria-label^="Email"], button:has-text("More")').evaluateAll((els) => els.map((e) => ({ t: (e.textContent || '').trim(), h: Math.round(e.getBoundingClientRect().height) })))
   expect(heights.length).toBeGreaterThanOrEqual(3)
   for (const x of heights) expect(x.h, `${x.t} is ${x.h}px tall`).toBeGreaterThanOrEqual(44)
   await header.getByRole('button', { name: 'More', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Edit customer' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Log contact' })).toHaveCount(0)
+})
+
+// Lead page: More is the shared sheet on a phone (the old hand-made list ran off the screen).
+test('lead header / More stays on the screen', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/lead-header')
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  const vp = page.viewportSize()!
+  for (const name of ['Create opportunity from lead', 'Delete Lead']) {
+    const item = page.getByRole('button', { name })
+    await expect(item).toBeVisible()
+    const b = (await item.boundingBox())!
+    expect(b.x, name).toBeGreaterThanOrEqual(0)
+    expect(b.x + b.width, name).toBeLessThanOrEqual(vp.width + 1)
+    expect(b.height, name).toBeGreaterThanOrEqual(44)
+  }
+  await expectNoSidewaysScroll(page)
 })
 
 // CF-2: ONE next step. On a phone it is pinned to the bottom (44px, full width, clear of the last row); at 1200px it sits inline
@@ -3613,6 +3632,8 @@ test('customer file quick actions / 44px buttons, edit phone in place, Notes she
     await expect(notes).toHaveCount(0)
   }
   // edit phone in place: 16px+ input, Save sends only { phone } to the customer writer
+  // (the pencil is for wider screens; a phone edits through More > Edit customer)
+  if (page.viewportSize()!.width < 640) await page.setViewportSize({ width: 768, height: 900 })
   await page.getByRole('button', { name: 'Edit phone' }).click()
   const input = page.getByLabel('Phone')
   expect(await input.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16)

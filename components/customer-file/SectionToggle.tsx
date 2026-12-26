@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import { ChevronRight } from 'lucide-react'
 
 import { setActiveSection } from '@/lib/customer-file/active-section'
 import { logFileEvent } from '@/lib/customer-file/events'
@@ -56,11 +57,11 @@ export default function SectionToggle({ base, tab, title, summary, open, openSet
         onClick={go}
         aria-expanded={shown}
         aria-controls={`sec-body-${tab}`}
-        className="flex min-h-tap w-full items-center gap-3 rounded-ui border border-surface-line bg-surface px-4 py-2 text-left"
+        className="flex min-h-12 w-full items-center gap-3 rounded-card border border-surface-line bg-surface px-4 py-2 text-left shadow-card"
       >
-        <span className="text-ui-base font-semibold text-ink">{title}</span>
+        <span className="text-ui-lg font-semibold text-ink">{title}</span>
         <span className="min-w-0 flex-1 truncate text-ui-sm text-ink-muted">{shown ? '' : summary}</span>
-        <span aria-hidden="true" className={`text-ink transition-transform ${shown ? 'rotate-90' : ''} ${pending ? 'opacity-50' : ''}`}>▸</span>
+        <ChevronRight aria-hidden="true" className={`h-5 w-5 shrink-0 text-ink transition-transform ${shown ? 'rotate-90' : ''} ${pending ? 'opacity-50' : ''}`} strokeWidth={1.75} />
       </button>
     </h2>
   )

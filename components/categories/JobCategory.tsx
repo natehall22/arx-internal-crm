@@ -25,8 +25,9 @@ export default function JobCategory({ jobId }: { jobId: string }) {
     }
   }, [jobId])
   if (!s || !s.ready) return null
+  // The company's list arrives after this card: no empty box while it does (CategoryField draws nothing without it).
   return (
-    <div className="mb-4 rounded-xl border bg-white p-4 shadow-sm sm:mb-6 sm:px-6" data-testid="job-category">
+    <div className="mb-4 rounded-xl border bg-white p-4 shadow-sm empty:hidden sm:mb-6 sm:px-6" data-testid="job-category">
       <CategoryField url={`/api/ops/jobs/${jobId}/category`} value={s.jobCategory} inheritFrom={s.customerCategory} readOnly={!s.canEdit} label="Category for this job" />
     </div>
   )
