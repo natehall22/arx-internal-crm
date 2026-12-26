@@ -5,6 +5,7 @@ import FileHeader from '@/components/customer-file/FileHeader'
 import { HARNESS_FILE_CTX } from '@/e2e/fixtures'
 import { loadUpload, uploadNext } from '@/lib/customer-file/job-next'
 import { newestContractFile } from '@/lib/contracts/contract-file'
+import { hasGivenQuote } from '@/lib/contracts/live-quotes'
 import { canRecordMoney } from '@/lib/financials-access'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 
@@ -51,6 +52,17 @@ describe('a saved signed contract with no job', () => {
     file.mockClear()
     expect(await next({ unfinished: false, signed: true, quoteGiven: true })).toEqual(stage)
     expect(file).not.toHaveBeenCalled()
+  })
+})
+
+describe('a quote the customer was given (the server’s own rule)', () => {
+  it('a declined quote does not count, so a closer is not offered what the server would refuse', async () => {
+    expect(hasGivenQuote([{ status: 'declined' }])).toBe(false)
+    expect(hasGivenQuote([{ status: 'declined' }, { status: 'draft' }])).toBe(false)
+    expect(hasGivenQuote([{ status: 'declined' }, { status: 'sent' }])).toBe(true)
+    expect(hasGivenQuote([{ status: 'draft', accepted_at: '2026-12-20' }])).toBe(true)
+    file.mockResolvedValue({ path: 'p', name: 'signed.pdf' })
+    expect(await next({ unfinished: false, signed: false, quoteGiven: hasGivenQuote([{ status: 'declined' }]) })).toEqual(waiting)
   })
 })
 

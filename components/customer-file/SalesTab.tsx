@@ -158,7 +158,10 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
       {/* A step that only opens or builds a quote is the header's next step and the card below: no second copy. */}
       {/* Saved signed contract, no job: finished here (the header's "Create the job" lands on it). */}
       {ctx.upload?.mayFinish ? (
-        <ContractUpload opportunityId={dealId} unfinished={ctx.upload.unfinished} waitingFile={ctx.upload.waitingFile} today={ymdInZone(new Date(), zone)} defaultPrice={Number(list.find((p) => p.status === 'accepted')?.total) || null} />
+        // data-fix: the Needs you row "signed contract waiting" lands here, as on the roofing deal page.
+        <div data-fix={`contract:${dealId}`} className="scroll-mt-20">
+          <ContractUpload opportunityId={dealId} unfinished={ctx.upload.unfinished} waitingFile={ctx.upload.waitingFile} today={ymdInZone(new Date(), zone)} defaultPrice={Number(list.find((p) => p.status === 'accepted')?.total) || null} />
+        </div>
       ) : null}
       {step && !(!step.actions && step.href?.startsWith('/proposals')) && (
         <Card>
