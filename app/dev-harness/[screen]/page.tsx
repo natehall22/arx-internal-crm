@@ -429,7 +429,7 @@ const HARNESS_PAY_VIEW: PayPageView = {
   state: 'pay',
   company: { name: 'Precision Maintenance', phone: '555-201-3344', email: 'office@precision.test', logoHref: null },
   customerName: 'Pat Doe',
-  invoice: { number: 'INV-26-00012', totalCents: 9500, balanceCents: 9500, payableCents: 9500, processingCents: 0 },
+  invoice: { what: 'Weekly lawn care', dueAt: '2026-11-24', number: 'INV-26-00012', totalCents: 9500, balanceCents: 9500, payableCents: 9500, processingCents: 0 },
   allowPartial: true,
   minPartialCents: 100,
   bankPayments: true,
@@ -817,13 +817,13 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'email-blasts':
       return <EmailBlastsPage />
     case 'customer-button-settings':
-      return <div className="mx-auto max-w-2xl p-4"><CustomerButtonCard initial="" /></div>
+      return <div className="mx-auto max-w-2xl p-4"><CustomerButtonCard initial={harnessColor(searchParams?.look)} /></div>
     case 'contract-signing':
       return <ContractSigningForm contract={HARNESS_CONTRACT as never} token="tok" brand={{ ...DEFAULT_DOCUMENT_BRAND, name: 'Maple Street Home', legalName: 'Maple Street Home LLC', legalNameUpper: 'MAPLE STREET HOME LLC', addressLine: '12 Main Street, Concord, NC 28025', phone: '704-555-0100', email: 'office@acme.test' }} logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} cancellationNotice={noticeOfCancellation('2026-11-06T15:00:00Z', DEFAULT_DOCUMENT_BRAND, DEFAULT_TIMEZONE)} />
     case 'signer-flow':
       return (
         <SignerFlow
-          token="tok" title="Lease agreement" companyName="Acme Roofing" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} signerName="Olive Owner" roleLabel="Owner" waitingFor={null} alreadySigned={false} completed={false} declineEnabled
+          token="tok" title="Lease agreement" companyName="Acme Roofing" phone="704-555-0100" email="office@acme.test" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} signerName="Olive Owner" roleLabel="Owner" waitingFor={null} alreadySigned={false} completed={false} declineEnabled
           consent={esignDisclosure({ name: 'Acme Roofing', phone: '555-0100', email: 'office@acme.test' })}
           fields={[
             { id: 'f1', roleKey: 'owner', kind: 'signature', page: 0, x: 0.1, y: 0.3, w: 0.4, h: 0.06, required: true, mine: true, roleLabel: 'Owner' },
@@ -833,9 +833,9 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         />
       )
     case 'change-order-signing':
-      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope. Add 40 LF of drip edge.', customer_print_name: 'Pat Customer', updated_total: 16825 }} token="tok" companyName="Acme Roofing" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} />
+      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope. Add 40 LF of drip edge.', customer_print_name: 'Pat Customer', updated_total: 16825, original_amount: 16325, address: '12 Elm Street, Concord NC 28025' }} token="tok" companyName="Acme Roofing" phone="704-555-0100" email="office@acme.test" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} />
     case 'change-order-signing-consent':
-      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope.', customer_print_name: 'Pat Customer', updated_total: 16825 }} token="tok" companyName="Acme Roofing" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} consent={esignDisclosure({ name: 'Acme Roofing', phone: '555-0100', email: 'office@acme.test' })} declineEnabled />
+      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope.', customer_print_name: 'Pat Customer', updated_total: 16825, original_amount: 16325, address: '12 Elm Street, Concord NC 28025' }} token="tok" companyName="Acme Roofing" phone="704-555-0100" email="office@acme.test" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} consent={esignDisclosure({ name: 'Acme Roofing', phone: '555-0100', email: 'office@acme.test' })} declineEnabled />
     case 'signing-status':
       return (
         <div className="p-3">
@@ -1536,7 +1536,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'batch-detail':
       return <BatchDetailDialog batchId="b1" onClose={() => undefined} />
     case 'portal-batch':
-      return <PortalShell company={harnessFace(HARNESS_PORTAL_COMPANY, searchParams?.look)} wide><PortalBatchBody doc={HARNESS_BATCH_DOC as never} /></PortalShell>
+      return <PortalShell company={harnessFace(HARNESS_PORTAL_COMPANY, searchParams?.look)} wide><PortalBatchBody doc={HARNESS_BATCH_DOC as never} payOnline /></PortalShell>
     case 'all-invoices': {
       // The whole Money page. ?view=all is the All invoices tab, ?show=overdue the Overdue tile.
       const view = searchParams?.view === 'all' ? 'all' : 'unpaid'

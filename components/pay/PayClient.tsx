@@ -2,8 +2,10 @@
 
 import CompanyMark from '@/components/CompanyMark'
 import { customerPageVars } from '@/lib/company-look'
-import { CUSTOMER_LINK, CUSTOMER_PRIMARY, given } from '@/components/customer/ui'
+import { CustomerContact, CUSTOMER_LINK, CUSTOMER_PRIMARY, given } from '@/components/customer/ui'
 import { useState } from 'react'
+
+import { shortDate } from '@/components/portal/format'
 
 import type { PayPageView } from '@/lib/online-payments/public'
 
@@ -93,6 +95,7 @@ export default function PayClient({ token, view, returned }: { token: string; vi
         <>
           {returned ? <p className="mb-3 rounded-lg bg-[#fef3c7] p-3 text-base text-[#2c2c2a]">The payment wasn’t finished. You can try again below.</p> : null}
           <p className="text-base text-[#2c2c2a]">Invoice {invoice.number}{view.customerName ? ` · ${view.customerName}` : ''}</p>
+          {invoice.what || invoice.dueAt ? <p data-testid="pay-for" className="mt-1 text-base text-[#2c2c2a]">{[invoice.what, invoice.dueAt ? `due ${shortDate(invoice.dueAt)}` : ''].filter(Boolean).join(' · ')}</p> : null}
           <p className="mt-1 text-base font-semibold text-[#2c2c2a]">Amount due</p>
           <p className="text-4xl font-semibold tabular-nums text-[#2c2c2a]">{money(invoice.payableCents)}</p>
           {invoice.processingCents > 0 ? <p className="mt-1 text-sm text-[#2c2c2a]">{money(invoice.processingCents)} is already on its way from your bank.</p> : null}
@@ -135,7 +138,7 @@ export default function PayClient({ token, view, returned }: { token: string; vi
           </p>
         </>
       )}
-      {contact ? <p className="mt-6 border-t border-[#e5e3dc] pt-4 text-center text-sm text-[#2c2c2a]">Questions? {contact}</p> : null}
+      <CustomerContact phone={company.phone} email={company.email} className="mt-6 border-t border-[#e5e3dc] pt-4" />
     </Shell>
   )
 }

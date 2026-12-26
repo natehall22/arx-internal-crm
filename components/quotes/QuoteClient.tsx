@@ -1,7 +1,8 @@
 'use client'
 
 import CompanyMark from '@/components/CompanyMark'
-import { CUSTOMER_LINK, CUSTOMER_PRIMARY, CUSTOMER_SECONDARY, given } from '@/components/customer/ui'
+import { MissingHint, Need, useMissing } from '@/components/customer/missing'
+import { CustomerContact, CUSTOMER_LINK, CUSTOMER_PRIMARY, CUSTOMER_SECONDARY } from '@/components/customer/ui'
 import { formatDate } from '@/lib/format'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -15,6 +16,17 @@ import type { CustomerPrice, QuoteView } from '@/lib/quotes/load'
 import { DOOR_SALE_CANCEL_STATEMENT } from '@/lib/contracts/terms'
 import { readRepStep, clearRepStep, type RepStep } from '@/lib/soft-wash-rep-step'
 import { shrinkImage } from '@/lib/photo-shrink'
+
+/**
+ * The price beside the button when there is no one-time total: read from the line's own wording on this page, never worked
+ * out. Anything but one chosen line that states its price plainly shows nothing.
+ */
+function statedPrice(chosen: Array<{ detail: string }>, drawn: boolean): { wash?: string; each?: string } {
+  if (chosen.length !== 1) return {}
+  const parts = chosen[0].detail.split(' · ')
+  if (drawn && parts[parts.length - 1] === 'due after the wash' && /^\$[\d,]+(\.\d\d)?$/.test(parts[0])) return { wash: `${parts[0]} · due after the wash` }
+  return /^\$[\d,]+(\.\d\d)? per (visit|month|year)( \+ tax)?$/.test(parts[0]) ? { each: parts[0] } : {}
+}
 
 /** "3 hours" / "12 yd" for a line bought in more than one: nothing for a single item. */
 const qtyLabel = quantityWithUnit
@@ -75,7 +87,6 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
       // No storage: the reloaded page shows the new quote without the note.
     }
   }, [token])
-  const nameRef = useRef<HTMLInputElement>(null)
   const typed = useRef(name)
   typed.current = name
   const reloadChanged = useCallback(() => {
@@ -129,9 +140,19 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
     [view, picked]
   )
   const price = view?.hideLinePrices ? served.price : local ? { totalCents: local.totalCents, discountCents: local.discountCents, taxRows: quoteTaxRows(local, view!.tax), autoLines: local.autoLines } : null
+  // What approving needs, in the order it is checked (the hook runs before the early returns below).
+  const need = (filled: boolean, key: string, label: string, message: string) => (filled ? [] : [{ key, label, message }])
+  const todo = useMissing(
+    !view ? [] : [
+      ...need(name.trim().length >= 2, 'name', 'your name', 'Type your full name to approve'),
+      ...need(!view.drawnSignature || !!signature, 'signature', 'your signature', 'Sign with your finger in the box to approve'),
+      ...need(!view.inPerson || consent, 'consent', 'agree to sign electronically', 'Please tick the box to agree to sign electronically'),
+      ...need(!(here && view.inPerson?.codeRequired) || code.replace(/\D/g, '').length === 6, 'code', 'the code', 'Type the 6-digit code from your email'),
+      ...need(agree, 'agree', 'tick the box', 'Please tick the box to agree'),
+    ]
+  )
   if (!view || !price) return <Shell><h1 className="text-xl font-semibold text-[#2c2c2a]">This link isn’t active</h1><p className="mt-2 text-base text-[#2c2c2a]">Please contact the company that sent it for a new link.</p></Shell>
 
-  const contact = [given(view.company.phone), view.company.email].filter(Boolean).join(' · ')
   const due = quoteDueText({ hasOneTime: view.hasOneTime, totalCents: price.totalCents, deposit: { mode: view.depositMode, percent: view.depositPercent, fixedCents: view.depositFixedCents } })
 
   if (view.state === 'expired' || view.state === 'unavailable') {
@@ -139,7 +160,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
       <Shell company={view.company}>
         <h1 className="text-xl font-semibold text-[#2c2c2a]">{view.state === 'expired' ? 'This quote has expired' : 'This quote is no longer open'}</h1>
         <p className="mt-2 text-base text-[#2c2c2a]">Please contact us and we’ll send you an updated one.</p>
-        {contact ? <p className="mt-4 text-base text-[#2c2c2a]">{contact}</p> : null}
+        <CustomerContact phone={view.company.phone} email={view.company.email} className="mt-4 !justify-start" />
       </Shell>
     )
   }
@@ -148,16 +169,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
     setError(null)
     if (updating) return
     if (view!.doorNotice === null) return setError('This agreement can’t be signed online yet. Please contact us.')
-    // No name yet: take them to the box instead of showing a mistake.
-    if (name.trim().length < 2) {
-      nameRef.current?.scrollIntoView?.({ block: 'center' })
-      nameRef.current?.focus({ preventScroll: true })
-      return
-    }
-    if (view!.drawnSignature && !signature) return setError('Sign with your finger in the box to approve')
-    if (view!.inPerson && !consent) return setError('Please tick the box to agree to sign electronically')
-    if (here && view!.inPerson!.codeRequired && code.replace(/\D/g, '').length !== 6) return setError('Type the 6-digit code from your email')
-    if (!agree) return setError('Please tick the box to agree')
+    if (todo.missing.length > 0) return todo.ask()
     setBusy('approve')
     const common = { typedName: name, selectedIds: Array.from(picked), fingerprint: view!.fingerprint, agreed: true, ...(view!.drawnSignature ? { signature } : {}) }
     const res = await fetch(here ? '/api/canvass/soft-wash/in-person' : `/api/q/${token}/approve`, {
@@ -234,6 +246,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   }
 
   const a = view.approval
+  const barPrice = statedPrice(view.recurring.filter((r) => !r.optional || picked.has(r.id)), !!view.drawnSignature)
   const totalText = !updating ? money(price.totalCents) : priceFailed ? 'Not updated' : 'Updating…'
   const retry = priceFailed ? (
     <div role="alert" data-testid="price-failed" className="flex flex-wrap items-center justify-between gap-x-3 py-1">
@@ -245,9 +258,9 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   return (
     <Shell company={view.company} bottomBar={!a}>
       <div className="min-w-0">
-      <p className="text-base font-semibold text-[#2c2c2a]">{view.title}{view.number ? ` · ${view.number}` : ''}</p>
-      <h1 className="mt-1 text-2xl font-semibold text-[#2c2c2a]">{view.customerName ? `For ${view.customerName}` : 'Your quote'}</h1>
-      {view.address ? <p className="mt-1 text-base text-[#2c2c2a]">{view.address}</p> : null}
+      <h1 className="text-2xl font-semibold text-[#2c2c2a]">Your {(view.company.word || 'quote').toLowerCase()} from {view.company.name}</h1>
+      <p className="mt-1 text-base font-semibold text-[#2c2c2a]">{view.title}{view.number ? ` · ${view.number}` : ''}</p>
+      {view.customerName || view.address ? <p className="mt-1 text-base text-[#2c2c2a]">{[view.customerName ? `For ${view.customerName}` : '', view.address].filter(Boolean).join(' · ')}</p> : null}
       {view.scope ? <p className="mt-3 whitespace-pre-line text-base text-[#2c2c2a]">{view.scope}</p> : null}
       {changed && !a ? <p role="status" className="mt-4 rounded-ui border border-[#211F1D] bg-[#f1efe8] p-3 text-base font-semibold text-[#2c2c2a]">We changed this quote while you had it open. Please look it over again before you approve.</p> : null}
 
@@ -406,10 +419,12 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
               {here ? <p className="text-base font-semibold text-[#2c2c2a]">Signing on our representative’s phone</p> : null}
               <h2 className="mt-1 text-lg font-semibold text-[#2c2c2a]">{view.inPerson!.disclosure.heading}</h2>
               {view.inPerson!.disclosure.paragraphs.map((p) => <p key={p} className="mt-2 text-base text-[#2c2c2a]">{p}</p>)}
+              <Need name="consent" flag={todo.flag('consent')}>
               <label className="mt-3 flex min-h-[44px] items-start gap-3 text-base text-[#2c2c2a]">
                 <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-6 w-6 shrink-0 accent-[var(--cust-btn,#211f1d)]" />
                 <span>{view.inPerson!.disclosure.checkboxLabel}</span>
               </label>
+              </Need>
               {here && view.inPerson!.codeRequired ? (
                 <div className="mt-4">
                   <p className="text-base text-[#2c2c2a]">We’ll email a 6-digit code to <span className="font-semibold">{rep!.sentTo}</span>. Type it here to sign.</p>
@@ -417,10 +432,12 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
                     {codeState === 'sending' ? 'Sending…' : codeState === 'sent' ? 'Send a new code' : 'Send my code'}
                   </button>
                   {codeNote ? <p role="status" className="mt-2 text-base text-[#2c2c2a]">{codeNote}</p> : null}
+                  <Need name="code" flag={todo.flag('code')}>
                   <label className="mt-3 block">
                     <span className="text-base font-semibold text-[#2c2c2a]">Code</span>
                     <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" className="mt-1 min-h-[48px] w-full rounded-ui border border-[#a8a69f] bg-white px-3 text-xl tracking-[0.3em] text-[#2c2c2a]" />
                   </label>
+                  </Need>
                 </div>
               ) : null}
               {here ? <label className="mt-4 block">
@@ -432,28 +449,33 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
           ) : null}
           <section className="mt-5" aria-label="Approve">
             {view.doorNotice ? <p className="mb-3 text-base font-bold text-[#2c2c2a]" data-testid="cancel-statement">{DOOR_SALE_CANCEL_STATEMENT}</p> : null}
+            <Need name="name" flag={todo.flag('name')}>
             <label className="block">
               <span className="text-base font-semibold text-[#2c2c2a]">{view.drawnSignature ? 'Your full name' : 'Type your full name to approve'}</span>
-              <input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" className="mt-1 min-h-[48px] w-full rounded-lg border border-[#a8a69f] bg-white px-3 text-base text-[#2c2c2a]" />
+              <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" className="mt-1 min-h-[48px] w-full rounded-lg border border-[#a8a69f] bg-white px-3 text-base text-[#2c2c2a]" />
             </label>
+            </Need>
             {view.drawnSignature ? (
+              <Need name="signature" flag={todo.flag('signature')}>
               <div className="mt-3" data-testid="quote-signature">
                 <span className="text-base font-semibold text-[#2c2c2a]">Sign with your finger</span>
                 <div className="mt-1">
                   <SignaturePad onChange={setSignature} value={signature} />
                 </div>
               </div>
+              </Need>
             ) : null}
+            <Need name="agree" flag={todo.flag('agree')}>
             <label className="mt-3 flex min-h-[44px] items-start gap-3 text-base text-[#2c2c2a]">
               <input type="checkbox" checked={agree} disabled={updating} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-6 w-6 shrink-0 accent-[var(--cust-btn,#211f1d)]" />
               <span>{updating && view.hasOneTime ? `I approve this quote${view.terms ? ' and agree to the terms' : ''}.` : quoteAgreeLabel({ hasOneTime: view.hasOneTime, drawnSignature: !!view.drawnSignature, hasRecurring: view.recurring.length > 0, hasTerms: !!view.terms, totalCents: price.totalCents })}</span>
             </label>
-            {error ? <p role="alert" className="mt-3 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
+            </Need>
           </section>
         </>
       ) : null}
 
-      {contact ? <p className="mt-6 border-t border-[#e5e3dc] pt-4 text-center text-sm text-[#2c2c2a]">Questions? {contact}</p> : null}
+      <CustomerContact phone={view.company.phone} email={view.company.email} className="mt-6 border-t border-[#e5e3dc] pt-4" />
 
       </div>
 
@@ -461,12 +483,15 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
         // One element, two places: a bar at the bottom of a phone, a card that stays in view at the right from lg.
         <div className="fixed inset-x-0 bottom-0 z-10 border-t border-[#d6d3c9] bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:sticky lg:top-6 lg:rounded-2xl lg:border lg:p-5 lg:shadow-sm" data-testid="approve-bar">
           {retry ? <div className="mx-auto max-w-xl">{retry}</div> : null}
-          <div className="mx-auto flex max-w-xl items-center gap-3 lg:flex-col lg:items-stretch">
-            <div className="min-w-0 flex-1 text-[#2c2c2a]">{view.hasOneTime ? <><div className="text-sm font-semibold">Total</div><div className="text-xl font-semibold tabular-nums lg:text-3xl">{totalText}</div></> : <div className="text-base font-semibold">{due?.label}</div>}</div>
+          {error ? <p role="alert" className="mx-auto mb-2 max-w-xl text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
+          <div className="mx-auto flex max-w-xl flex-col lg:flex-col-reverse">
+          {view.doorNotice === null || done ? null : <MissingHint missing={todo.missing} onGo={() => todo.ask()} className="justify-center" />}
+          <div className="flex items-center gap-3 lg:flex-col lg:items-stretch">
+            <div className="min-w-0 flex-1 text-[#2c2c2a]">{view.hasOneTime ? <><div className="text-sm font-semibold">Total</div><div className="text-xl font-semibold tabular-nums lg:text-3xl">{totalText}</div></> : barPrice.wash ? <div data-testid="bar-price" className="text-base font-semibold">{barPrice.wash}</div> : <>{barPrice.each ? <div data-testid="bar-price" className="text-lg font-semibold tabular-nums">{barPrice.each}</div> : null}<div className="text-base font-semibold">{due?.label}</div></>}</div>
             <button type="button" onClick={() => void approve()} disabled={busy !== null || done || updating} className={`${CUSTOMER_PRIMARY} flex-1 lg:w-full lg:flex-none`}>
               {busy === 'approve' ? 'Approving…' : 'Approve'}
             </button>
-            {name.trim().length < 2 ? <p className="hidden text-center text-base lg:block">Next: type your name</p> : null}
+          </div>
           </div>
         </div>
       ) : null}

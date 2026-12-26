@@ -2,7 +2,8 @@
 
 import { useState } from 'react'
 import CompanyMark from '@/components/CompanyMark'
-import { CustomerNotice, CUSTOMER_LINK, CUSTOMER_PRIMARY, given, SignProgress } from '@/components/customer/ui'
+import { MissingHint, Need, useMissing } from '@/components/customer/missing'
+import { CustomerContact, CustomerNotice, CUSTOMER_LINK, CUSTOMER_PRIMARY, given } from '@/components/customer/ui'
 import SignaturePad from '@/components/contracts/SignaturePad'
 import PhoneLink from '@/components/PhoneLink'
 import ConsentBlock from '@/components/signing/ConsentBlock'
@@ -107,55 +108,34 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
     color: [initialsColor, setInitialsColor],
   }
 
-  // What handleSubmit asks for, counted for the progress line (display only).
-  const needed: boolean[] = [
-    !!printName.trim(),
-    !!signature,
-    ...(isContingency || isRepair ? [] : [!!initialsPropertyCondition, ...(colorToConfirm ? [!!initialsColor] : [])]),
-    ...(isContingency ? [] : [!!initialsChangeOrders]),
-    ...(isContingency || contract.payment_method === 'insurance' ? [!!initialsInsurance] : []),
-    ...(consent ? [consentAccepted] : []),
-  ]
+  // What signing needs, in the order it is checked. Each is shown on its own box.
+  const byInsurance = contract.payment_method === 'insurance'
+  const need = (filled: boolean, key: string, label: string, message: string) => (filled ? [] : [{ key, label, message }])
+  const allInitials = 'Please initial all acknowledgement sections'
+  const fundsInitial = 'Please initial the insurance acknowledgement section'
+  const todo = useMissing([
+    ...need(!!printName.trim(), 'name', 'your name', 'Please enter your printed name'),
+    ...need(!!signature, 'signature', 'your signature', 'Please sign the agreement'),
+    ...(isContingency
+      ? need(!!initialsInsurance, 'insurance', 'initials', 'Please initial the insurance contingency acknowledgement')
+      : isRepair
+        ? [...need(!!initialsChangeOrders, 'changeOrders', 'initials', 'Please add your initials'), ...need(!byInsurance || !!initialsInsurance, 'insurance', 'initials', fundsInitial)]
+        : [
+            ...need(!!initialsChangeOrders, 'changeOrders', 'initials', allInitials),
+            ...need(!!initialsPropertyCondition, 'propertyCondition', 'initials', allInitials),
+            ...need(!colorToConfirm || !!initialsColor, 'color', 'initials', allInitials),
+            ...need(!byInsurance || !!initialsInsurance, 'insurance', 'initials', fundsInitial),
+          ]),
+    ...need(!consent || consentAccepted, 'consent', 'agree to sign electronically', 'Please agree to sign electronically before you sign.'),
+  ])
+  /** The total as the document below states it; a contingency has none. */
+  const barTotal = !isContingency && Number.isFinite(contract.project_cost) ? `$${contract.project_cost.toLocaleString()}` : ''
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
 
-    if (!printName.trim()) {
-      setError('Please enter your printed name')
-      return
-    }
-    if (!signature) {
-      setError('Please sign the agreement')
-      return
-    }
-    if (isContingency) {
-      if (!initialsInsurance) {
-        setError('Please initial the insurance contingency acknowledgement')
-        return
-      }
-    } else if (isRepair) {
-      if (!initialsChangeOrders) {
-        setError('Please add your initials')
-        return
-      }
-      if (contract.payment_method === 'insurance' && !initialsInsurance) {
-        setError('Please initial the insurance acknowledgement section')
-        return
-      }
-    } else if (!initialsChangeOrders || !initialsPropertyCondition || (colorToConfirm && !initialsColor)) {
-      setError('Please initial all acknowledgement sections')
-      return
-    }
-    if (!isContingency && !isRepair && contract.payment_method === 'insurance' && !initialsInsurance) {
-      setError('Please initial the insurance acknowledgement section')
-      return
-    }
-
-    if (consent && !consentAccepted) {
-      setError('Please agree to sign electronically before you sign.')
-      return
-    }
+    if (todo.missing.length > 0) return todo.ask()
 
     setSubmitting(true)
 
@@ -193,7 +173,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
     }
   }
 
-  const company = { name: brand.name, logoHref, color }
+  const company = { name: brand.name, logoHref, color, phone: brand.phone, email: brand.email }
 
   if (declined) {
     return (
@@ -237,13 +217,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-8 max-sm:[&_input:not([type=checkbox]):not([type=radio])]:min-h-[44px] max-sm:[&_input]:text-base max-sm:[&_select]:min-h-[44px] max-sm:[&_select]:text-base max-sm:[&_textarea]:text-base">
-            {error && (
-              <div className="p-4 bg-red-50 border border-red-200 rounded-lg">
-                <p className="text-sm text-red-700">{error}</p>
-              </div>
-            )}
-
+          <form noValidate onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-8 max-sm:[&_input:not([type=checkbox]):not([type=radio])]:min-h-[44px] max-sm:[&_input]:text-base max-sm:[&_select]:min-h-[44px] max-sm:[&_select]:text-base max-sm:[&_textarea]:text-base">
             {/* Customer & Premise */}
             <section>
               <h2 className="text-lg font-semibold text-ink border-b border-surface-line pb-2 mb-4">Customer And Premise</h2>
@@ -468,6 +442,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
               
               <div className="space-y-4">
                 {isRepair && (
+                  <Need name="changeOrders" flag={todo.flag('changeOrders')}>
                   <div className="flex items-start gap-4 p-3 bg-slate-50 rounded-lg border border-slate-200">
                     <input
                       type="text"
@@ -482,6 +457,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                       <strong>Scope:</strong> Only the work listed above—not extra work unless it is written in a change order.
                     </p>
                   </div>
+                  </Need>
                 )}
 
                 {!isContingency && !isRepair && (
@@ -489,7 +465,8 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                 {acknowledgements.map((ack) => {
                   const [value, setValue] = ackInitials[ack.key]
                   return (
-                    <div key={ack.key} className="flex items-start gap-4 p-3 bg-gray-50 rounded-lg">
+                    <Need key={ack.key} name={ack.key} flag={todo.flag(ack.key)}>
+                    <div className="flex items-start gap-4 p-3 bg-gray-50 rounded-lg">
                       <input
                         type="text"
                         placeholder="Initials"
@@ -504,6 +481,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                         <strong>{ack.label}:</strong> {ack.text}
                       </p>
                     </div>
+                    </Need>
                   )
                 })}
 
@@ -511,6 +489,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                 )}
 
                 {(isContingency || contract.payment_method === 'insurance') && (
+                  <Need name="insurance" flag={todo.flag('insurance')}>
                   <div className="flex items-start gap-4 p-3 bg-amber-50 rounded-lg">
                     <input
                       type="text"
@@ -525,6 +504,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                       <strong>{isContingency ? 'Insurance Contingency:' : 'Insurance Funds:'}</strong> I agree to the insurance terms for this agreement.
                     </p>
                   </div>
+                  </Need>
                 )}
               </div>
             </section>
@@ -545,7 +525,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                 <div>
                   <h3 className="font-medium text-black mb-3">Customer</h3>
                   <div className="space-y-3">
-                    <div>
+                    <Need name="name" flag={todo.flag('name')}>
                       <label className="block text-base text-ink mb-1">Print Name *</label>
                       <input
                         type="text"
@@ -555,14 +535,14 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                         style={{ color: '#000000' }}
                         required
                       />
-                    </div>
-                    <div>
+                    </Need>
+                    <Need name="signature" flag={todo.flag('signature')}>
                       <label className="block text-base text-ink mb-1">Signature *</label>
                       <SignaturePad
                         value={signature}
                         onChange={setSignature}
                       />
-                    </div>
+                    </Need>
                     <div>
                       <label className="block text-base text-ink mb-1">Date</label>
                       <input
@@ -608,11 +588,17 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
               </div>
             </section>
 
-            {consent && <ConsentBlock disclosure={consent} checked={consentAccepted} onChange={setConsentAccepted} />}
+            {consent && <Need name="consent" flag={todo.flag('consent')}><ConsentBlock disclosure={consent} checked={consentAccepted} onChange={setConsentAccepted} /></Need>}
 
             {/* Submit Button */}
             <div className="sticky bottom-0 z-10 -mx-4 border-t border-surface-line bg-white px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:px-6">
-              <SignProgress done={needed.filter(Boolean).length} total={needed.length} />
+              {error ? <p role="alert" className="mb-2 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
+              {barTotal || todo.missing.length > 0 ? (
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  {barTotal ? <div data-testid="bar-total" className="shrink-0"><div className="text-sm">Project cost</div><div className="text-xl font-semibold tabular-nums">{barTotal}</div></div> : <span />}
+                  <MissingHint missing={todo.missing} onGo={() => todo.ask()} />
+                </div>
+              ) : null}
               <button
                 type="submit"
                 disabled={submitting}
@@ -641,6 +627,8 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
             </div>
           </form>
         </div>
+
+        <CustomerContact phone={brand.phone} email={brand.email} className="mt-4" />
 
         {declineEnabled && <DeclineBox kind="contract" token={token} companyName={brand.name} onDeclined={() => setDeclined(true)} />}
 

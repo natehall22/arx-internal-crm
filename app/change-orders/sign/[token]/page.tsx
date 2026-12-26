@@ -20,7 +20,7 @@ export default async function ChangeOrderSigningPage({
     supabase,
     'change-order',
     params.token,
-    'id, org_id, co_number, description, customer_print_name, status, token_expires_at, updated_total'
+    'id, org_id, co_number, description, customer_print_name, status, token_expires_at, updated_total, original_amount, project_id'
   )
 
   if (!changeOrder) {
@@ -33,7 +33,7 @@ export default async function ChangeOrderSigningPage({
 
   const brand = await getDocumentBrand(supabase, changeOrder.org_id)
   const face = await loadCompanyFace(supabase, changeOrder.org_id)
-  const company = { name: brand.casualName, ...face }
+  const company = { name: brand.casualName, phone: brand.phone, email: brand.email, ...face }
 
   if (!changeOrder.token_expires_at || new Date(changeOrder.token_expires_at) < new Date()) {
     return (
@@ -58,16 +58,20 @@ export default async function ChangeOrderSigningPage({
       </CustomerNotice>
     )
   }
+  // The job address as the signed document prints it (the project's).
+  const { data: project } = await supabase.from('projects').select('address_text').eq('id', changeOrder.project_id).eq('org_id', changeOrder.org_id).maybeSingle()
   const signing = await loadSigningSettings(supabase, changeOrder.org_id)
   return (
     <CustomerSigningForm
-      changeOrder={changeOrder as never}
+      changeOrder={{ ...changeOrder, address: (project as { address_text?: string | null } | null)?.address_text ?? '' } as never}
       token={params.token}
       consent={signing.consentStep ? esignDisclosure({ name: brand.name, phone: brand.phone, email: brand.email }) : null}
       declineEnabled={signing.declineEnabled}
       companyName={brand.casualName}
       logoHref={face.logoHref}
       color={face.color}
+      phone={brand.phone}
+      email={brand.email}
     />
   )
 }

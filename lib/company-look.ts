@@ -653,11 +653,14 @@ export function toneClass(tone: UiTone, key: keyof typeof LOOK_CLASS, plain: str
 export const CUSTOMER_INK = '#211f1d'
 export const CUSTOMER_BUTTON_KEY = 'customerButton'
 
-/** The button fill and the words on it: white or ink, whichever reads at 4.5:1. Neither, a bad value or none = ink. */
+/** A button paler than this against the white page cannot be seen as a button. Gold passes; white, cream and pale yellow do not. */
+const MIN_BUTTON_ON_PAGE = 1.5
+
+/** The button fill and the words on it: white or ink, whichever reads at 4.5:1. Neither, too pale, a bad value or none = ink. */
 export function customerButton(color: unknown): { fill: string; text: string } {
   if (isHexColor(color)) {
     const fill = color.toLowerCase()
-    for (const text of [WHITE, CUSTOMER_INK]) if (contrast(text, fill) >= MIN_CHIP_CONTRAST) return { fill, text }
+    if (contrast(fill, WHITE) >= MIN_BUTTON_ON_PAGE) for (const text of [WHITE, CUSTOMER_INK]) if (contrast(text, fill) >= MIN_CHIP_CONTRAST) return { fill, text }
   }
   return { fill: CUSTOMER_INK, text: WHITE }
 }

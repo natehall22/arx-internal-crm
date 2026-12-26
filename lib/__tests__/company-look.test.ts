@@ -251,3 +251,8 @@ describe('customer button color: near-black unless the company picked one that r
     expect(parseCustomerButtonPatch({ color: 'blue' })).toHaveProperty('error')
   })
 })
+
+describe('a color too pale to see on a white page', () => {
+  it.each(['#ffffff', '#fefefe', '#fff9d6'])('%s falls back to near-black', (c) => expect(customerButton(c)).toEqual({ fill: CUSTOMER_INK, text: '#ffffff' }))
+  it('gold is still the company color', () => expect(customerButton('#d4ad6d').fill).toBe('#d4ad6d'))
+})

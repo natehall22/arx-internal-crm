@@ -3,7 +3,8 @@
 import { useMemo, useRef, useState } from 'react'
 
 import CompanyMark from '@/components/CompanyMark'
-import { CUSTOMER_PRIMARY } from '@/components/customer/ui'
+import { MissingHint, Need, useMissing } from '@/components/customer/missing'
+import { CustomerContact, CUSTOMER_PRIMARY } from '@/components/customer/ui'
 import SignaturePad from '@/components/contracts/SignaturePad'
 import ConsentBlock from '@/components/signing/ConsentBlock'
 import DeclineBox from '@/components/signing/DeclineBox'
@@ -28,12 +29,14 @@ const ghost = 'min-h-[48px] rounded-lg border-2 border-gray-500 bg-white px-4 te
  * is made ONCE and reused on every field of that kind, then "Finish". No account, no app. Everything is checked again on the server.
  */
 export default function SignerFlow({
-  token, title, companyName, signerName, roleLabel, fields, consent, declineEnabled, alreadySigned, completed, waitingFor, timeZone = DEFAULT_TIMEZONE, logoHref = null, color,
+  token, title, companyName, signerName, roleLabel, fields, consent, declineEnabled, alreadySigned, completed, waitingFor, timeZone = DEFAULT_TIMEZONE, logoHref = null, color, phone, email,
 }: {
   /** The company's zone: automatic notice dates preview exactly what the server saves. */
   timeZone?: string
   logoHref?: string | null
   color?: string
+  phone?: string
+  email?: string
   token: string; title: string; companyName: string; signerName: string; roleLabel: string; fields: SignerField[]
   consent: ConsentDisclosure | null; declineEnabled: boolean; alreadySigned: boolean; completed: boolean; waitingFor: string | null
 }) {
@@ -59,6 +62,18 @@ export default function SignerFlow({
   const required = mine.filter((f) => f.required)
   const doneCount = required.length - todo.length
   const missing = missingFields(mine, mine[0]?.roleKey ?? '', values, { signature: !!signature, initials: !!initials })
+
+  // What "Sign and finish" needs; a tap with something missing goes to it instead of doing nothing.
+  const left = useMissing([
+    ...(missing.length > 0 ? [{ key: 'fields', label: 'a field on the document', message: 'Some required fields are still empty.' }] : []),
+    ...(printName.trim() ? [] : [{ key: 'name', label: 'your name', message: 'Type your full name.' }]),
+    ...(consent && !agreed ? [{ key: 'consent', label: 'agree to sign electronically', message: 'Please tick the box to agree to sign electronically.' }] : []),
+  ])
+  function finishOrShow() {
+    if (left.missing.length === 0) return void finish()
+    left.ask()
+    if (left.missing[0].key === 'fields') { setSheet(null); jump(todo[0] ?? mine[0]) }
+  }
 
   function jump(f: SignerField | undefined) {
     if (!f) return
@@ -158,11 +173,15 @@ export default function SignerFlow({
             )
           })}
         />
+        <CustomerContact phone={phone} email={email} className="mt-4" />
         {declineEnabled && <DeclineBox kind="signature-request" token={token} companyName={companyName} onDeclined={() => setDeclined(true)} />}
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-400 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="mx-auto max-w-3xl">
+          {started && todo.length > 0 ? (
+            <MissingHint missing={todo.map((f) => ({ key: f.id, label: FIELD_LABELS[f.kind].toLowerCase(), message: '' }))} onGo={next} className="mb-1" />
+          ) : null}
           {!started
             ? <button type="button" className={big} onClick={() => { setStarted(true); next() }}>Start</button>
             : todo.length > 0
@@ -176,12 +195,15 @@ export default function SignerFlow({
       {sheet?.kind === 'text' && <TextSheet field={fields.find((f) => f.id === (sheet as { id: string }).id) as SignerField} value={String(values[(sheet as { id: string }).id] ?? '')} onCancel={() => setSheet(null)} onSave={(v) => { setValues((x) => ({ ...x, [(sheet as { id: string }).id]: v })); setSheet(null) }} />}
       {sheet?.kind === 'finish' && (
         <BottomSheet title="Finish signing" onClose={() => setSheet(null)}>
-          <label htmlFor="pn" className="block text-base font-semibold">Your full name</label>
-          <input id="pn" className={input} value={printName} autoComplete="name" maxLength={120} onChange={(e) => setPrintName(e.target.value)} />
-          {consent && <div className="mt-3"><ConsentBlock disclosure={consent} checked={agreed} onChange={setAgreed} /></div>}
-          {missing.length > 0 && <p className="mt-2 text-base text-red-800">Some required fields are still empty.</p>}
+          <Need name="name" flag={left.flag('name')}>
+            <label htmlFor="pn" className="block text-base font-semibold">Your full name</label>
+            <input id="pn" className={input} value={printName} autoComplete="name" maxLength={120} onChange={(e) => setPrintName(e.target.value)} />
+          </Need>
+          {consent && <Need name="consent" flag={left.flag('consent')} className="mt-3"><ConsentBlock disclosure={consent} checked={agreed} onChange={setAgreed} /></Need>}
+          {missing.length > 0 && <Need name="fields" flag={null}><p className="mt-2 text-base text-red-800">Some required fields are still empty.</p></Need>}
           {error && <p role="alert" className="mt-2 text-base font-medium text-red-800">{error}</p>}
-          <button type="button" className={`${big} mt-3`} disabled={busy || missing.length > 0 || !printName.trim() || (!!consent && !agreed)} onClick={finish}>{busy ? 'Saving…' : 'Sign and finish'}</button>
+          <MissingHint missing={left.missing} onGo={finishOrShow} className="mt-2" />
+          <button type="button" className={`${big} mt-3`} disabled={busy} onClick={finishOrShow}>{busy ? 'Saving…' : 'Sign and finish'}</button>
         </BottomSheet>
       )}
     </div>

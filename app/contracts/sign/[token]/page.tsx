@@ -9,7 +9,7 @@ import { loadOrgTimeZone } from '@/lib/org-time-zone'
 import { esignDisclosure } from '@/lib/signing/consent'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { contractDocumentTitle, ensureEnvelope } from '@/lib/signing/envelope'
-import { CustomerNotice, CUSTOMER_PRIMARY, given } from '@/components/customer/ui'
+import { CustomerNotice, CUSTOMER_PRIMARY } from '@/components/customer/ui'
 import { loadCompanyFace } from '@/lib/portal/brand'
 import CustomerSigningForm from './CustomerSigningForm'
 
@@ -25,7 +25,7 @@ export default async function ContractSigningPage({
   // Company identity from the contract's org (no contract → the default identity).
   const brand = await getDocumentBrand(supabase, contract?.org_id)
 
-  const company = { name: brand.name, ...(contract ? await loadCompanyFace(supabase, contract.org_id) : { logoHref: null, color: '' }) }
+  const company = { name: brand.name, phone: brand.phone, email: brand.email, ...(contract ? await loadCompanyFace(supabase, contract.org_id) : { logoHref: null, color: '' }) }
 
   if (!contract) {
     return (
@@ -39,12 +39,6 @@ export default async function ContractSigningPage({
     return (
       <CustomerNotice title="Link Expired" company={company}>
         <p className="text-base">This contract signing link has expired. Please contact {brand.name} to request a new link.</p>
-        {given(brand.phone) || brand.email ? (
-          <p className="mt-4 break-words text-base">
-            {given(brand.phone) ? <span className="block">Phone: {brand.phone}</span> : null}
-            {brand.email ? <span className="block">Email: {brand.email}</span> : null}
-          </p>
-        ) : null}
       </CustomerNotice>
     )
   }

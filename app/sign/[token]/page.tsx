@@ -31,7 +31,7 @@ export default async function SignPage({ params }: { params: { token: string } }
   const { signer, request, signers, fields } = found
   const brand = await getDocumentBrand(admin, request.org_id)
   const face = await loadCompanyFace(admin, request.org_id)
-  const company = { name: brand.name, ...face }
+  const company = { name: brand.name, phone: brand.phone, email: brand.email, ...face }
   if (request.status === 'voided') return <Message company={company} title="No longer open" body={`${brand.name} cancelled this document. Please contact them if you have questions.`} />
   if (request.status === 'declined') return <Message company={company} title="Not signed" body={`This document was declined, so it is closed. Please contact ${brand.name}.`} />
   if (request.status === 'pending' && signer.status !== 'signed' && requestExpired(request)) return <Message company={company} title="This link has expired" body={`Please ask ${brand.name} to send you a new one.`} />
@@ -60,6 +60,8 @@ export default async function SignPage({ params }: { params: { token: string } }
       companyName={brand.name}
       logoHref={face.logoHref}
       color={face.color}
+      phone={brand.phone}
+      email={brand.email}
       signerName={signer.name}
       roleLabel={signer.role_label}
       fields={view}

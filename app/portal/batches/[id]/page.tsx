@@ -5,6 +5,7 @@ import { CUSTOMER_LINK } from '@/components/customer/ui'
 import PortalBatchBody from '@/components/portal/PortalBatchBody'
 import PortalShell from '@/components/portal/PortalShell'
 import { findBatch, loadBatchDocument } from '@/lib/invoice-batch-db'
+import { loadOnlinePayments } from '@/lib/online-payments/accounts'
 import { loadPortalCompany } from '@/lib/portal/brand'
 import { getPortalSession } from '@/lib/portal/server'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -25,10 +26,11 @@ export default async function PortalBatchPage({ params }: { params: { id: string
   const doc = await loadBatchDocument(admin, session.orgId, batch)
   if (!doc) notFound()
   const company = await loadPortalCompany(admin, session.orgId)
+  const op = await loadOnlinePayments(admin, session.orgId)
   return (
     <PortalShell company={company} wide signOut>
       <a href="/portal" className={`${CUSTOMER_LINK} mb-3 print:hidden`}>← Back to my account</a>
-      <PortalBatchBody doc={doc} />
+      <PortalBatchBody doc={doc} payOnline={op.featureOn && op.ready} />
     </PortalShell>
   )
 }
