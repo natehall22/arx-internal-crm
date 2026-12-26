@@ -258,11 +258,6 @@
   "app/c/[customerId]/page.tsx": {
     "h1": 1
   },
-  "app/commissions/estimator/page.tsx": {
-    "card": 4,
-    "h1": 1,
-    "radius": 17
-  },
   "app/commissions/statement/[periodId]/page.tsx": {
     "back": 1,
     "card": 1,
