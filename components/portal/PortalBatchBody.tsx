@@ -1,10 +1,11 @@
+import { CUSTOMER_PRIMARY } from '@/components/customer/ui'
 import { PrintButton } from '@/components/portal/PortalActions'
 import { money, shortDate } from '@/components/portal/format'
 import { Panel } from '@/components/portal/PortalShell'
 import { batchLineWhere, type BatchDocument } from '@/lib/invoice-batch'
 
 /** The master invoice as the customer reads it (portal + the mobile harness): every house, one total. Never notes or costs. */
-export default function PortalBatchBody({ doc }: { doc: BatchDocument }) {
+export default function PortalBatchBody({ doc, payOnline = false }: { doc: BatchDocument; /** Paying one house online works (its own invoice page has the Pay button). */ payOnline?: boolean }) {
   const showCommunity = !doc.development
   return (
     <Panel>
@@ -12,12 +13,17 @@ export default function PortalBatchBody({ doc }: { doc: BatchDocument }) {
       <p className="mt-1 text-base">{doc.billTo.name}{doc.development ? ` · ${doc.development}` : ''}{doc.dueAt ? ` · due ${shortDate(doc.dueAt)}` : ''}</p>
       <ul className="mt-4 divide-y divide-[#e5e3dc]">
         {doc.lines.map((l) => (
-          <li key={l.invoiceId} className="flex justify-between gap-3 py-2 text-base">
+          <li key={l.invoiceId} className="py-2 text-base">
+            <div className="flex justify-between gap-3">
             <span className="min-w-0 break-words">
               <span className="block font-semibold">{batchLineWhere(l, showCommunity) || `Job ${l.jobNumber}`}</span>
               <span className="block">Job {l.jobNumber}{l.customerPo ? ` · PO ${l.customerPo}` : ''}</span>
             </span>
             <span className="font-semibold tabular-nums">{money(l.amountCents)}</span>
+            </div>
+            {payOnline && doc.balanceCents > 0 && l.amountCents > l.paidCents ? (
+              <a href={`/portal/invoices/${l.invoiceId}`} className={`${CUSTOMER_PRIMARY} mt-2 inline-flex items-center`}>Pay this house</a>
+            ) : null}
           </li>
         ))}
       </ul>

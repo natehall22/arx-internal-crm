@@ -25,7 +25,7 @@ export type PayPageView = {
   state: PayPageState
   company: { name: string; phone: string; email: string; logoHref: string | null; color?: string }
   customerName: string
-  invoice: { number: string; totalCents: number; balanceCents: number; payableCents: number; processingCents: number } | null
+  invoice: { number: string; totalCents: number; balanceCents: number; payableCents: number; processingCents: number; /** What the bill is for (its first line) and when it is due. */ what?: string; dueAt?: string | null } | null
   allowPartial: boolean
   minPartialCents: number
   bankPayments: boolean
@@ -77,8 +77,9 @@ export async function loadPayPageView(admin: SupabaseClient, link: PaymentLinkRo
   const invoice = await findOrgInvoice(admin, link.invoice_id, orgId)
   if (!invoice) return null
   // org-scope-ok: invoice found in orgId by findOrgInvoice above
-  const { data: inv } = await admin.from('job_invoices').select('invoice_number, total_cents').eq('id', invoice.id).maybeSingle()
-  const i = (inv ?? {}) as { invoice_number?: string; total_cents?: number }
+  const { data: inv } = await admin.from('job_invoices').select('invoice_number, total_cents, due_at').eq('id', invoice.id).maybeSingle()
+  const i = (inv ?? {}) as { invoice_number?: string; total_cents?: number; due_at?: string | null }
+  const what = await invoiceWhat(admin, invoice.id)
   const pay = await payableCents(admin, orgId, invoice.id)
   const customerId = await invoiceCustomerId(admin, orgId, invoice)
   const { data: c } = customerId ? await orgDb(admin, orgId).from('customers').select('name').eq('id', customerId).maybeSingle() : { data: null }
@@ -97,8 +98,20 @@ export async function loadPayPageView(admin: SupabaseClient, link: PaymentLinkRo
     kind: 'invoice',
     state,
     customerName: (c as { name?: string | null } | null)?.name || '',
-    invoice: { number: i.invoice_number ?? '', totalCents: Number(i.total_cents) || 0, balanceCents: Math.max(0, pay.balanceCents), payableCents: pay.payableCents, processingCents: pay.processingCents },
+    invoice: { number: i.invoice_number ?? '', totalCents: Number(i.total_cents) || 0, balanceCents: Math.max(0, pay.balanceCents), payableCents: pay.payableCents, processingCents: pay.processingCents, what, dueAt: i.due_at ?? null },
     canSaveCard: online.settings.autopay && !invoice.job_id && !!customerId,
     cardOnFile: null,
+  }
+}
+
+/** "Weekly lawn care" or "Weekly lawn care and 2 more": the invoice's own line wording. '' when it cannot be read. */
+async function invoiceWhat(admin: SupabaseClient, invoiceId: string): Promise<string> {
+  try {
+    // org-scope-ok: job_invoice_items has no org_id; the invoice was found in this company by findOrgInvoice above
+    const { data } = await admin.from('job_invoice_items').select('description').eq('invoice_id', invoiceId).order('sort_order', { ascending: true }).limit(50)
+    const lines = ((data ?? []) as Array<{ description?: string | null }>).map((l) => (l.description ?? '').trim()).filter(Boolean)
+    return lines.length > 1 ? `${lines[0]} and ${lines.length - 1} more` : (lines[0] ?? '')
+  } catch {
+    return ''
   }
 }

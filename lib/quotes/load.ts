@@ -9,6 +9,7 @@ import type { DoorSaleCancelNotice } from '@/lib/contracts/terms'
 import type { ConsentDisclosure } from '@/lib/signing/consent'
 
 import { readCustomerButton } from '@/lib/company-look'
+import { loadOrgProfile } from '@/lib/org-profile'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { orgLogoHref } from '@/lib/files/files-object'
 import { loadCustomerTaxExemption, loadOrgSalesTax } from '@/lib/sales-tax-server'
@@ -318,7 +319,7 @@ export type QuoteViewState = 'open' | 'approved' | 'expired' | 'unavailable'
 
 export type QuoteView = {
   state: QuoteViewState
-  company: { name: string; phone: string; email: string; logoHref: string | null; color?: string }
+  company: { name: string; phone: string; email: string; logoHref: string | null; color?: string; /** The company's own word for the document ("Proposal", "Estimate"). */ word?: string }
   customerName: string
   address: string
   title: string
@@ -468,9 +469,18 @@ export async function loadQuotePhotos(admin: SupabaseClient, orgId: string, ctx:
   return out
 }
 
+/** The heading's word only: if it cannot be read the page says "quote", and never fails to open. */
+async function documentWord(admin: Parameters<typeof loadOrgProfile>[0], orgId: string): Promise<string> {
+  try {
+    return (await loadOrgProfile(admin, orgId)).terms.proposal
+  } catch {
+    return ''
+  }
+}
+
 export async function companyForQuote(admin: SupabaseClient, orgId: string): Promise<QuoteView['company']> {
   const brand = await getDocumentBrand(admin, orgId)
   const { data: org } = await admin.from('orgs').select('logo_url, settings').eq('id', orgId).maybeSingle()
   const logoHref = orgLogoHref(orgId, (org ?? {}) as Parameters<typeof orgLogoHref>[1])
-  return { name: brand.casualName || brand.name, phone: brand.phone, email: brand.email, logoHref, color: readCustomerButton((org as { settings?: unknown } | null)?.settings) }
+  return { name: brand.casualName || brand.name, phone: brand.phone, email: brand.email, logoHref, color: readCustomerButton((org as { settings?: unknown } | null)?.settings), word: await documentWord(admin, orgId) }
 }
