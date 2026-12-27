@@ -172,7 +172,7 @@ export default function PayrollPeriodsPage() {
           ← Payroll hub
         </Link>
 
-        <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8 mt-6">
+        <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8 mt-6 max-sm:mt-2 max-sm:flex max-sm:flex-col max-sm:p-3">
           <h1 className="look-h1 text-ui-title text-ink">Pay periods</h1>
           <p className="text-gray-600 mt-2 text-sm max-w-2xl">
             Create weekly or semi-monthly windows, enter hours, lock when ready, then mark paid.
@@ -189,7 +189,7 @@ export default function PayrollPeriodsPage() {
             </p>
           )}
 
-          <form onSubmit={createPeriod} className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3 border rounded-lg p-4 bg-gray-50/50">
+          <form onSubmit={createPeriod} className="mt-6 grid grid-cols-1 gap-4 max-sm:order-last sm:grid-cols-3 border rounded-lg p-4 bg-gray-50/50">
             <label className="text-sm">
               <span className="text-[#2c2c2a]">Label</span>
               <input
@@ -231,7 +231,7 @@ export default function PayrollPeriodsPage() {
             </div>
           </form>
 
-          <ul className="mt-8 space-y-3 sm:hidden">
+          <ul className="mt-8 space-y-3 max-sm:mt-3 sm:hidden">
             {loading ? (
               <li className="text-center text-gray-600 py-6">Loading…</li>
             ) : periods.length === 0 ? (

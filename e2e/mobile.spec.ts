@@ -4302,3 +4302,12 @@ test('phone: Declined or expired leads the forms tiles', async ({ page }) => {
   await page.locator('.look-stat >> visible=true').first().waitFor()
   expect(await firstTile(page)).toBe('Declined or expired')
 })
+
+test('phone: pay periods come before the form that makes a new one', async ({ page }) => {
+  await mockApi(page)
+  await phoneApi(page)
+  await page.goto('/dev-harness/phone-payroll-periods')
+  const period = page.locator('li >> visible=true').filter({ hasText: 'Week of October' }).first()
+  await period.waitFor()
+  expect((await period.boundingBox())!.y).toBeLessThan((await page.getByRole('button', { name: 'Create period' }).boundingBox())!.y)
+})
