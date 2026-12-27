@@ -132,6 +132,26 @@ describe('GET /api/ops/jobs/[id]/history', () => {
   })
 })
 
+describe('old "(empty) → value" lines that never happened', () => {
+  const line = (field: string, old: unknown, to: unknown) => ({ field, label: field, old, new: to })
+  const row = (id: string, at: string, ...changes: unknown[]) => ({ id, org_id: 'org-1', job_id: J1, changed_by: 'u1', changed_at: at, source: 'job_edit', changes, note: null })
+  it('hides them only when it is certain, and keeps what really changed in the same edit', async () => {
+    ops = { canJobBoard: true, canViewJobFinancials: true }
+    reset({ production_job_changes: [
+      row('1', '2026-12-05T10:00:00Z', line('customer_po', null, 'PO-7'), line('claim_number', null, 'C9')), // first time seen: maybe real, kept
+      row('2', '2026-12-06T10:00:00Z', line('status', null, 'Sold')), // a status is never empty
+      row('3', '2026-12-06T10:00:01Z', line('internal_notes', 'a', 'b'), line('customer_po', null, 'PO-7'), line('completed_at', null, '2026-12-01T00:00:00Z')),
+      row('4', '2026-12-07T10:00:00Z', line('customer_po', 'PO-7', null)),
+      row('5', '2026-12-08T10:00:00Z', line('customer_po', null, 'PO-7')), // really set again after it was cleared
+      row('6', '2026-12-09T10:00:00Z', line('customer_po', null, 'PO-8')), // another value: can't be told, kept
+      row('7', '2026-12-10T10:00:00Z', line('completed_at', null, '2026-12-01T00:00:00Z')), // written elsewhere too: kept
+    ] })
+    const { entries } = await (await get(J1)).json()
+    expect(entries.map((e: { id: string; lines: string[] }) => [e.id, e.lines.length])).toEqual([['7', 1], ['6', 1], ['5', 1], ['4', 1], ['3', 2], ['1', 2]])
+    expect(JSON.stringify(entries.find((e: { id: string }) => e.id === '3').lines)).not.toContain('PO-7')
+  })
+})
+
 describe('times in the company zone', () => {
   it('shows an instant as date and time and a trade day as a date, in the given zone', () => {
     // 2026-11-04 23:12 UTC is 5:12 PM in Chicago (CST), still Nov 4; 03:30 UTC Nov 5 is 9:30 PM Nov 4.

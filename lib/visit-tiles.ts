@@ -77,11 +77,13 @@ export function computeVisitStats(rows: readonly VisitLite[], w: VisitWeek): Vis
 /** `week` = { weekStart, today } days for the tap-through links. `stats` null = could not load: dashes. */
 export function visitTiles(stats: VisitStats | null, week: VisitWeek, base = '/ops/schedule'): StatTile[] {
   const vs = 'vs last week'
+  // "So far" numbers are set against the same days of last week, and say so.
+  const sameDays = 'vs same days last week'
   const weekHref = (focus: VisitFocus, from: string) => `${base}?view=visits&from=${from}&focus=${focus}`
   return [
     { key: 'week', label: 'Visits this week', value: stats ? stats.week : null, compare: { current: stats ? stats.week : null, previous: stats?.weekPrev, vs }, href: weekHref('week', week.weekStart) },
-    { key: 'done', label: 'Done so far', value: stats ? stats.done : null, compare: { current: stats ? stats.done : null, previous: stats?.donePrev, vs }, href: weekHref('done', week.weekStart) },
-    { key: 'skipped', label: 'Skipped so far', value: stats ? stats.skipped : null, compare: { current: stats ? stats.skipped : null, previous: stats?.skippedPrev, vs, lowerIsBetter: true }, href: weekHref('skipped', week.weekStart) },
+    { key: 'done', label: 'Done so far', value: stats ? stats.done : null, compare: { current: stats ? stats.done : null, previous: stats?.donePrev, vs: sameDays }, href: weekHref('done', week.weekStart) },
+    { key: 'skipped', label: 'Skipped so far', value: stats ? stats.skipped : null, compare: { current: stats ? stats.skipped : null, previous: stats?.skippedPrev, vs: sameDays, lowerIsBetter: true }, href: weekHref('skipped', week.weekStart) },
     { key: 'nocrew', label: 'No crew yet', value: stats ? stats.noCrew : null, hint: 'next 7 days', tone: stats && stats.noCrew > 0 ? 'warn' : undefined, href: weekHref('nocrew', week.today) },
   ]
 }

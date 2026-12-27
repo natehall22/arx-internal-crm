@@ -153,7 +153,7 @@ describe('signing screen shows exactly the PDF terms', () => {
     const pdf = norm(runs.slice(start, end).join(' '))
     render(
       <ChangeOrderSigningForm
-        changeOrder={{ co_number: 'CO-1', description: 'x', customer_print_name: 'Pat', updated_total: 1 }}
+        changeOrder={{ co_number: 'CO-1', description: 'x', customer_print_name: 'Pat', updated_total: 1, updated_remaining: 0 }}
         token="tok"
       />,
     )

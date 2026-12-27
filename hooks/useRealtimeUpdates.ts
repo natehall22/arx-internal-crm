@@ -97,3 +97,8 @@ export function useInspectionResults() {
   const { inspectionResults, refresh } = useRealtimeUpdates()
   return { results: inspectionResults, refresh }
 }
+
+/** Changes once a minute while the tab is visible (the one shared poll): screens that refresh themselves re-read on it. */
+export function usePollBeat(): number | undefined {
+  return useRealtimeUpdates().polledAt
+}

@@ -125,7 +125,7 @@ export default function ProjectsView({ rows, trades, projectsError, userId, show
     }
   }, [storageKey])
 
-  /** Shows a list without remembering it: a tile, or the place a search found something. */
+  /** Shows a list without remembering it: any tile (Active too), or the place a search found something. */
   function look(next: ProjectView, first: ProjectOrder = 'newest') {
     setView(next)
     setOrder(first)
@@ -175,7 +175,7 @@ export default function ProjectsView({ rows, trades, projectsError, userId, show
     const noCrew = week.filter((r) => !r.next?.crew).length
     const finished = owed.filter((r) => r.bucket === 'done')
     // The list opens on the tile's worst first, whatever column it was sorted by.
-    const tile = (v: ProjectView, first: ProjectOrder) => ({ key: v, selected: view === v, keepHint: true, onClick: () => { api.clearSort(); if (v === 'active') choose('active'); else if (view === v) look('active'); else look(v, first) } })
+    const tile = (v: ProjectView, first: ProjectOrder) => ({ key: v, selected: view === v, keepHint: true, onClick: () => { api.clearSort(); if (view === v) look('active'); else look(v, first) } })
     const owedUnread = rows.some((r) => r.valueCents) && rows.every((r) => r.owedCents == null)
     const onFinished = finished.length === 0 ? undefined : `${showTotals ? wholeDollars(sum(finished, (r) => r.owedCents)) : finished.length} on finished work`
     const hint = (...parts: Array<string | false>) => parts.filter(Boolean).join(', ') || undefined

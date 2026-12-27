@@ -8,6 +8,7 @@ const NEEDS_UPDATE = 'This payment type needs a database update first (migration
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { enqueuePaymentRecorded } from '@/lib/integrations'
+import { collectIfPaid } from '@/lib/job-collect'
 import { followPaidCommissionBase, syncTimeAndMaterialsCommissionBase } from '@/lib/job-commission-base'
 import { notifyAdminOpsOfJobPayment } from '@/lib/job-payment-email'
 import { getJobPaymentSummary } from '@/lib/job-payments'
@@ -110,6 +111,9 @@ export async function recordJobPayment(admin: SupabaseClient, p: RecordJobPaymen
     const { applyJobPaymentToOpenInvoices } = await import('@/lib/invoices')
     await applyJobPaymentToOpenInvoices(admin, p.orgId, p.jobId, payment, p.createdBy)
   }
+  // A finished job this money covers is now Collected (lib/job-collect.ts; after the invoices above, which a time & materials
+  // job's "paid" reads). Runs on a repeat too, so a retry after a crash finishes it. Never throws.
+  if (p.amountCents > 0) await collectIfPaid(admin, p.orgId, p.jobId, p.createdBy)
   if (duplicate) return { ok: true, payment, duplicate: true, commissionFollowsPayments: false }
 
   // Billed by the hour: money in (or back out) moves the paid-for commission base → commission change lines on the next open

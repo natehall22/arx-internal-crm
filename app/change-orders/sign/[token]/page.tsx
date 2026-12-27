@@ -20,7 +20,7 @@ export default async function ChangeOrderSigningPage({
     supabase,
     'change-order',
     params.token,
-    'id, org_id, co_number, description, customer_print_name, status, token_expires_at, updated_total, original_amount, project_id'
+    'id, org_id, co_number, description, customer_print_name, status, token_expires_at, updated_total, updated_remaining, original_amount, project_id'
   )
 
   if (!changeOrder) {

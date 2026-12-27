@@ -11,6 +11,7 @@ import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { resolveOpsAccess, resolveJobMoneyGates, redactProductionJobFinancialSummaryFields } from '@/lib/ops-access'
 import { CANCELLED_JOB_STATUS, projectStatusForJobStatus } from '@/lib/job-status'
 import { normalizeCustomerPo } from '@/lib/invoice-batch'
+import { collectIfPaid } from '@/lib/job-collect'
 import { jobPatchChanges, recordJobChanges, splitStatusChange } from '@/lib/job-changes'
 
 const jobSelectWithPaymentMethod = `
@@ -197,6 +198,11 @@ export async function PATCH(
       if (projectStatusError) {
         console.error('Error syncing project status from job:', projectStatusError)
       }
+    }
+
+    // Just became Complete and already paid: straight on to Collected. Not a job sent back from Collected (that is a person reopening it).
+    if (updateData.status === 'complete' && existingJob.status !== 'complete' && existingJob.status !== 'collected' && updatedJob) {
+      if (await collectIfPaid(adminClient, profile.org_id, params.id, profile.id)) updatedJob.status = 'collected'
     }
 
     return NextResponse.json({

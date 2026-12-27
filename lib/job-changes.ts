@@ -171,11 +171,36 @@ export function jobChangeLine(c: FieldChange, tz: string): string {
 
 type Row = { id: string; source: JobChangeSource; changed_at: string; changed_by: string | null; changes: FieldChange[] | null; note: string | null }
 
+/** Never empty in the database (NOT NULL since the job was made), so "(empty) → value" is always false. */
+const NEVER_EMPTY_FIELDS: ReadonlySet<string> = new Set(['status', 'job_source'])
+/** Changed only by writers that leave a history line, so the last recorded value is what the job held. The rest can't be told for sure. */
+const FULLY_RECORDED_FIELDS: ReadonlySet<string> = new Set(['customer_po', 'internal_notes', 'deposit_required_percent', 'finance_submitted_at', 'acv_amount', 'depreciation_amount', 'supplement_amount', 'claim_number', 'insurance_company'])
+
+const isEmpty = (v: unknown) => v === null || v === undefined || v === ''
+
+/**
+ * Pure: the "(empty) → value" lines that never happened, as `row id|field`. Until 2026-12-27 an ordinary job edit also wrote one for every
+ * other field that had a value. False for sure = the field is never empty, or the history already had it at this very value. Anything else
+ * is left alone. `rows` = the job's whole history, oldest first.
+ */
+export function falseEmptyLines(rows: ReadonlyArray<{ id: string; changes: FieldChange[] | null }>): Set<string> {
+  const out = new Set<string>()
+  const last = new Map<string, unknown>()
+  for (const r of rows) {
+    for (const c of r.changes ?? []) {
+      const already = FULLY_RECORDED_FIELDS.has(c.field) && !isEmpty(last.get(c.field)) && sameValue(last.get(c.field), c.new)
+      if (isEmpty(c.old) && !isEmpty(c.new) && (NEVER_EMPTY_FIELDS.has(c.field) || already)) out.add(`${r.id}|${c.field}`)
+    }
+    for (const c of r.changes ?? []) last.set(c.field, c.new)
+  }
+  return out
+}
+
 /** Pure: rows -> screen entries. Without money access, money fields are dropped and an entry left with nothing is dropped. */
-export function toHistoryEntries(rows: Row[], names: Map<string, string | null>, canSeeMoney: boolean, tz: string): JobHistoryEntry[] {
+export function toHistoryEntries(rows: Row[], names: Map<string, string | null>, canSeeMoney: boolean, tz: string, hidden: ReadonlySet<string> = new Set()): JobHistoryEntry[] {
   const out: JobHistoryEntry[] = []
   for (const r of rows) {
-    const all = r.changes ?? []
+    const all = (r.changes ?? []).filter((c) => !hidden.has(`${r.id}|${c.field}`))
     const shown = canSeeMoney ? all : all.filter((c) => !JOB_MONEY_FIELDS.has(c.field))
     if (!shown.length && !r.note) continue
     out.push({ id: r.id, source: r.source, at: r.changed_at, by: r.changed_by ? (names.get(r.changed_by) ?? 'Someone') : null, lines: shown.map((c) => jobChangeLine(c, tz)), note: r.note })
@@ -197,7 +222,13 @@ export async function loadJobHistory(
   opts: { canSeeMoney: boolean; page?: number }
 ): Promise<{ entries: JobHistoryEntry[]; hasMore: boolean; startsAt: string; page: number }> {
   const start = Math.max(0, Math.floor(opts.page ?? 0))
-  const tz = await loadOrgTimeZone(admin, orgId)
+  const [tz, hidden] = await Promise.all([
+    loadOrgTimeZone(admin, orgId),
+    // A line is judged by what came before it, so the whole history is read; if that fails, nothing is hidden.
+    fetchSupabaseAllPages<{ id: string; changes: FieldChange[] | null }>((from, to) =>
+      orgDb(admin, orgId).from('production_job_changes').select('id, changes').eq('job_id', jobId).order('changed_at').order('id').range(from, to)
+    ).then(falseEmptyLines, () => new Set<string>()),
+  ])
   let page = start
   for (;;) {
     const from = page * JOB_HISTORY_PAGE_SIZE
@@ -213,7 +244,7 @@ export async function loadJobHistory(
     const userIds = Array.from(new Set(pageRows.map((r) => r.changed_by).filter((x): x is string => !!x)))
     const { data: users } = userIds.length ? await orgDb(admin, orgId).from('users').select('id, full_name').in('id', userIds) : { data: [] }
     const names = new Map(((users ?? []) as Array<{ id: string; full_name: string | null }>).map((u) => [u.id, u.full_name]))
-    const entries = toHistoryEntries(pageRows, names, opts.canSeeMoney, tz)
+    const entries = toHistoryEntries(pageRows, names, opts.canSeeMoney, tz, hidden)
     const hasMore = rows.length > JOB_HISTORY_PAGE_SIZE
     if (entries.length || !hasMore || page - start + 1 >= MAX_PAGES_SCANNED) {
       // "History starts <date>": the company's first recorded change (no backfill exists), else now.
