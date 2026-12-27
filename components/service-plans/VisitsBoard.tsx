@@ -299,21 +299,22 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
         }
         actions={
           d.canEdit ? (
-            <div className="flex items-center gap-2" role="group" aria-label="Visit actions">
+            <div className="flex items-center gap-2 max-sm:contents" role="group" aria-label="Visit actions">
               <MoreMenu
                 primary
+                short="+ Add"
                 label={`+ Add ${visitWord.toLowerCase()}`}
                 items={[
                   { key: 'one-off', label: `One-off ${visitWord.toLowerCase()}`, onSelect: () => startOneOff.current?.() },
                   ...(newCustomerLabel ? [{ key: 'new-customer', label: newCustomerLabel, onSelect: () => startNewCustomer.current?.() }] : []),
                 ]}
               />
-              <MoreMenu
+              <div data-secondary><MoreMenu
                 items={[
                   { key: 'rain', label: 'Rain day — move visits', onSelect: () => setSheet({ kind: 'shift', from: addDaysYmd(d.today, 1), to: addDaysYmd(d.today, 1), move: 'next', date: '', crew: crew && crew !== 'mine' ? crew : 'all', preview: null }) },
                   { key: 'links', label: 'Crew phone links', onSelect: () => setSheet({ kind: 'links', made: {} }) },
                 ]}
-              />
+              /></div>
               <OneOffVisit hideTrigger startRef={startOneOff} onCreated={() => void load()} />
               <NewCustomerPlan hideTrigger startRef={startNewCustomer} onAvailable={setNewCustomerLabel} onCreated={() => void load()} />
             </div>

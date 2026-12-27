@@ -14,8 +14,9 @@ const URL = '/api/ops/install-schedule/send-schedule'
  * "Send schedule": the only way a crew without the app is emailed or texted. A toolbar button with its count; it opens who and
  * what first, and sends from there.
  */
-export default function SendSchedule() {
+export default function SendSchedule({ onCount }: { /** How many changes wait to go out (or can't). */ onCount?: (n: number) => void } = {}) {
   const [crews, setCrews] = useState<Crew[]>([])
+  const [loaded, setLoaded] = useState(false)
   const [ready, setReady] = useState(true)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -29,8 +30,12 @@ export default function SendSchedule() {
       setReady(data.ready !== false)
     } catch {
       // Nothing to offer until it loads.
+    } finally {
+      setLoaded(true)
     }
   }, [])
+  const waiting = crews.reduce((a, c) => a + c.items.length, 0)
+  useEffect(() => onCount?.(waiting), [waiting, onCount])
 
   // Moves happen on the board beside this: look again now and then.
   useEffect(() => {
@@ -63,6 +68,8 @@ export default function SendSchedule() {
         Schedule notices need a database update; ask the owner. Until then crews get the calendar invite email for each change.
       </p>
     )
+  // Its place is kept while it loads, so nothing moves when it arrives.
+  if (!loaded) return <span aria-hidden="true" data-secondary className="min-h-tap w-[5.75rem] 2xl:w-40" />
   if (!crews.length) return null
   // Only what will actually send is counted and listed to send; a crew with no way to reach it is shown apart.
   const sendable = crews.filter((c) => c.channel)
@@ -74,7 +81,7 @@ export default function SendSchedule() {
   const spoken = ['Send schedule', sendable.length ? `${changes} to send` : null, stuck.length ? `${stuckChanges} can’t send` : null].filter(Boolean).join(', ')
   return (
     <>
-      <Button variant="secondary" className="px-3" aria-label={spoken} aria-haspopup="dialog" onClick={() => { setOpen(true); void load() }}>
+      <Button variant="secondary" data-secondary className="px-3" aria-label={spoken} aria-haspopup="dialog" onClick={() => { setOpen(true); void load() }}>
         {/* The word "schedule" only where the whole toolbar fits one row with it. */}
         <span>Send<span className="hidden 2xl:inline"> schedule</span></span>
         {sendable.length ? <span /* ui-ok: count badge */ className="sched-num rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">{changes}</span> : null}

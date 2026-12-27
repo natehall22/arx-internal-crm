@@ -43,7 +43,7 @@ import {
   type MoveItem,
   type ScheduleData,
 } from '@/components/schedule/schedule-kit'
-import { ScheduleToolbar, ScheduleWorkButton } from '@/components/schedule/ScheduleToolbar'
+import { MonthLabel, ScheduleToolbar, ScheduleWorkButton } from '@/components/schedule/ScheduleToolbar'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
@@ -256,7 +256,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   return (
     <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3 text-ink max-sm:pb-56">
       <ScheduleToolbar
-        dates={{ unit: 'month', label: ymdFmt(anchor, { month: 'long', year: 'numeric' }), onPrev: () => setAnchor(shiftMonth(anchor, -1)), onNext: () => setAnchor(shiftMonth(anchor, 1)), onToday: () => setAnchor(`${today.slice(0, 7)}-01`), current: month === today.slice(0, 7) }}
+        dates={{ unit: 'month', label: <MonthLabel text={ymdFmt(anchor, { month: 'long', year: 'numeric' })} />, onPrev: () => setAnchor(shiftMonth(anchor, -1)), onNext: () => setAnchor(shiftMonth(anchor, 1)), onToday: () => setAnchor(`${today.slice(0, 7)}-01`), current: month === today.slice(0, 7) }}
         actions={shown ? <ScheduleWorkButton count={tray.length} canEdit={canEdit} onOpen={() => dock.reveal(() => setTrayOpen(true))} /> : null}
       />
       {error ? (

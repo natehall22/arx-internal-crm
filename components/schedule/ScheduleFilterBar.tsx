@@ -1,5 +1,6 @@
 'use client'
 
+import { SlidersHorizontal } from 'lucide-react'
 import { hueColor, statusColor } from '@/lib/color-code'
 import * as React from 'react'
 
@@ -322,8 +323,11 @@ export default function ScheduleFilterBar({
 
   return (
     <div className="contents" data-schedule-filters>
-      <Button variant="secondary" className="px-3" aria-expanded={panel} aria-controls={panelId} onClick={() => setPanel((o) => !o)}>
-        {active.length > 0 ? `Filters (${active.length})` : 'Filters'}
+      <Button variant="secondary" data-secondary className="relative px-3" aria-expanded={panel} aria-controls={panelId} onClick={() => setPanel((o) => !o)}>
+        {/* A computer under 1400px shows the icon (the word stays the button's name), so the toolbar keeps to one row. */}
+        <SlidersHorizontal className="hidden h-5 w-5 sm:max-[1399px]:block" aria-hidden="true" />
+        <span className="sm:max-[1399px]:sr-only">Filters</span>
+        {active.length > 0 ? <span>({active.length})</span> : null}
       </Button>
       {active.length > 0 || isFiltering(value) ? (
         <div className="order-last flex w-full flex-wrap items-center gap-2" data-active-filters>
