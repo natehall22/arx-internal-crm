@@ -715,3 +715,8 @@ html[data-theme="dark"] .sisu-mark-on-light { display: none; }
 html[data-theme="dark"] .sisu-mark-on-dark { display: block; }
 /* Prize store's main buttons in dark: the company's gold, so they stand off the card. */
 :root[data-theme="dark"] .store-primary:not(:disabled) { background-color: var(--theme-accent-fill); background-image: var(--theme-gold-gradient); color: var(--theme-on-accent); }
+/* Contest places 1 to 3. Unlayered, so the dark figure wins over the theme's ink on these light fills. */
+.medal-gold, .medal-silver, .medal-bronze { color: #1f1f1d; }
+.medal-gold { background-color: #f2c94c; }
+.medal-silver { background-color: #cfd4da; }
+.medal-bronze { background-color: #e0a36b; }

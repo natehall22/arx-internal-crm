@@ -18,8 +18,8 @@ import type { ContestBoard } from '@/lib/sisu-contests-db'
 
 const POLL_MS = 30_000
 
-/** Places 1, 2, 3: gold, silver, bronze. Fixed colors with dark figures, readable in light and dark. */
-const MEDALS: Record<number, string> = { 1: '#f2c94c', 2: '#cfd4da', 3: '#e0a36b' }
+/** Places 1, 2, 3: gold, silver, bronze (app/globals.css: fixed fills with dark figures, readable in light and dark). */
+const MEDALS: Record<number, string> = { 1: 'medal-gold', 2: 'medal-silver', 3: 'medal-bronze' }
 
 /** "3 doors behind Bartholomew": the gap to the person just above, in the contest's own count. */
 function gapLine(rows: ContestBoard['rows'], me: ContestBoard['rows'][number], unit: string): string {
@@ -142,10 +142,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
           <ol ref={listRef} className="mt-2 divide-y divide-surface-line">
             {board.rows.map((r) => (
               <li key={r.userId} data-rank-key={r.userId} className={`flex min-h-[56px] items-center gap-3 rounded-ui px-2 py-2 ${r.isMe ? 'bg-brand-50' : ''}`}>
-                <span
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-base font-black text-ink"
-                  style={MEDALS[r.rank] && r.value > 0 ? { backgroundColor: MEDALS[r.rank], color: '#1f1f1d' } : undefined}
-                >
+                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-base font-black text-ink ${r.value > 0 ? MEDALS[r.rank] ?? '' : ''}`}>
                   {r.rank}
                 </span>
                 <span className="min-w-0 flex-1">
