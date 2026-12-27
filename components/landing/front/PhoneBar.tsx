@@ -1,7 +1,7 @@
 'use client'
 
-import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import BookLink from './BookLink'
 import s from './front.module.css'
 
 /** Phone only: the one main button stays in thumb reach once the hero's button has scrolled away, and steps aside for the closing one. */
@@ -26,7 +26,7 @@ export default function PhoneBar() {
   if (!show) return null
   return (
     <div className={s.phoneBar}>
-      <Link href="/trial" className={s.button}>Book a walkthrough</Link>
+      <BookLink className={s.button} mark={false} />
     </div>
   )
 }

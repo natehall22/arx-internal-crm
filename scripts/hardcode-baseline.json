@@ -112,6 +112,9 @@
   "app/ops/jobs/[id]/JobDetailClient.tsx": {
     "timezone": 2
   },
+  "app/page.tsx": {
+    "brand": 10
+  },
   "app/privacy/page.tsx": {
     "brand": 6
   },

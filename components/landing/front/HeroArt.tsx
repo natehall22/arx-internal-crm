@@ -13,6 +13,7 @@ import lawn from '@/public/brand/hero/lawn-positions.json'
 import roofing from '@/public/brand/hero/roofing-positions.json'
 import service from '@/public/brand/hero/service-positions.json'
 import type { Stop, TradeId } from './copy'
+import { useCheckedTrade } from './useCheckedTrade'
 import s from './front.module.css'
 
 const POSITIONS = { lawn, cleaning, service, builder, roofing }
@@ -27,6 +28,19 @@ function Picture({ id, layer, alt, first, className }: { id: TradeId; layer: 'fu
       <img src={file(id, layer, '900x700')} width={900} height={700} alt={alt} loading={first ? 'eager' : 'lazy'} {...(first ? { fetchPriority: 'high' } : {})} />
     </picture>
   )
+}
+
+/** How long after the page starts the line (0.3s wait, 2.4s drawing, eased as in front.module.css) reaches this far along. */
+function reached(progress: number): number {
+  const at = (u: number, a: number, b: number) => 3 * (1 - u) ** 2 * u * a + 3 * (1 - u) * u ** 2 * b + u ** 3
+  let lo = 0
+  let hi = 1
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2
+    if (at(mid, 0, 1) < progress) lo = mid
+    else hi = mid
+  }
+  return 0.3 + 2.4 * at(hi, 0.4, 0.2)
 }
 
 /** The gold line, uncovered along its own path. */
@@ -48,32 +62,36 @@ function Ribbon({ id, wide }: { id: TradeId; wide: boolean }) {
 }
 
 export default function HeroArt({ trades }: { trades: { id: TradeId; picture: string; stops: Stop[] }[] }) {
-  const [shown, setShown] = useState<{ id: string; wide: boolean } | null>(null)
+  const id = useCheckedTrade()
+  const [wide, setWide] = useState<boolean | null>(null)
   useEffect(() => {
     const mq = window.matchMedia(WIDE)
-    const read = () => setShown({ id: document.querySelector<HTMLInputElement>('input[name="trade"]:checked')?.id.slice(2) ?? 'lawn', wide: mq.matches })
+    const read = () => setWide(mq.matches)
     read()
-    document.addEventListener('change', read)
     mq.addEventListener('change', read)
-    return () => {
-      document.removeEventListener('change', read)
-      mq.removeEventListener('change', read)
-    }
+    return () => mq.removeEventListener('change', read)
   }, [])
+  const shown = id && wide !== null ? { id, wide } : null
   return (
     <>
       {trades.map((t, n) => {
         const { desktop, phone } = POSITIONS[t.id]
+        const { stop_progress: progress } = POSITIONS[t.id]
         const at = (i: number) => ({
+          '--d': `${reached(progress[i]).toFixed(2)}s`,
           '--x': `${(desktop.stops[i][0] / desktop.size[0]) * 100}%`, '--y': `${(desktop.stops[i][1] / desktop.size[1]) * 100}%`,
           '--mx': `${(phone.stops[i][0] / phone.size[0]) * 100}%`, '--my': `${(phone.stops[i][1] / phone.size[1]) * 100}%`,
         }) as CSSProperties
         return (
           <div key={t.id} className={s.art3d} data-art={t.id}>
             <Picture id={t.id} layer="no-ribbon" alt={t.picture} first={n === 0} />
-            <noscript><Picture id={t.id} layer="full" alt="" first={false} className={s.finished} /></noscript>
+            <noscript>
+              <Picture id={t.id} layer="full" alt="" first={false} className={s.finished} />
+              <style>{`.${s.stops} i{opacity:1!important}`}</style>
+            </noscript>
             {shown?.id === t.id ? <Ribbon key={t.id} id={t.id} wide={shown.wide} /> : null}
-            <ol className={s.stops}>
+            {/* each number arrives with its coin: the list starts over whenever the line draws again */}
+            <ol key={shown?.id === t.id ? 'drawing' : 'waiting'} className={s.stops} data-draw={shown?.id === t.id ? '' : undefined}>
               {t.stops.map((stop, i) => (
                 <li key={stop.label} style={at(i)} data-up={stop.up ? '' : undefined} data-phone={stop.phone ? '' : undefined}>
                   {/* the service picture's first stop is sculpted as an exclamation mark */}

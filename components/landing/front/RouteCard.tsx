@@ -38,7 +38,7 @@ export default function RouteCard({ t }: { t: Trade }) {
           ))}
         </dl>
       ) : null}
-      {c.rows.length ? <CrewRows rows={c.rows.map(([time, where, work, crew, pill], i) => ({ id: String(i), time, where, crew, trade: work, pill, href: null }))} total={c.total ?? c.rows.length} empty="" /> : null}
+      {c.rows.length ? <CrewRows rows={c.rows.map(([time, where, work, crew, pill], i) => ({ id: String(i), time, where, crew: crew || work, trade: crew ? work : '', pill, href: null }))} total={c.total ?? c.rows.length} empty="" /> : null}
     </div>
   )
 }

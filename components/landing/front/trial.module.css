@@ -1,0 +1,28 @@
+.page { min-height: 100vh; min-height: 100dvh; background: #0a0a0a; color: #fff; font-family: var(--font-inter), system-ui, sans-serif; font-size: 17px; line-height: 1.55; }
+.page h1, .page p { margin: 0; }
+.page h1 { font-family: var(--front-serif), Georgia, serif; font-weight: 400; font-size: clamp(36px, 8vw, 60px); line-height: 1.08; letter-spacing: -0.018em; }
+.page a { color: inherit; }
+.page a:focus-visible, .page input:focus-visible, .page select:focus-visible, .page button:focus-visible { outline: 3px solid #e2bf73; outline-offset: 2px; }
+.header { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 1176px; margin: 0 auto; padding: 16px 20px; }
+.header a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+.logo img { width: 176px; height: auto; }
+.body { display: grid; gap: 28px; max-width: 1176px; margin: 0 auto; padding: 24px 20px 64px; }
+.page .lead { margin-top: 14px; max-width: 26em; color: #d6d3cd; font-size: 19px; }
+.form { display: grid; gap: 16px; padding: 22px 18px; border-radius: 16px; background: #f9fbfa; color: #141414; }
+.two { display: grid; gap: 16px; }
+.field { display: grid; gap: 6px; font-weight: 600; }
+.field input, .field select { width: 100%; min-height: 50px; padding: 0 14px; border: 1px solid #6f6d68; border-radius: 10px; background: #fff; color: #141414; font: inherit; font-weight: 400; }
+.field input::placeholder { color: #59635e; }
+.form button { min-height: 54px; border: 0; border-radius: 999px; background: #e2bf73; color: #0a0a0a; font: inherit; font-weight: 600; cursor: pointer; }
+.form button:disabled { background: #ece2c8; cursor: default; }
+.page .alert { padding: 12px 14px; border: 2px solid #9a403c; border-radius: 10px; background: #fdf6f5; color: #7a2522; font-weight: 600; }
+.page .fine { font-size: 15px; color: #3d3d3d; text-align: center; }
+.trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.back { display: inline-flex; align-items: center; min-height: 44px; margin-top: 20px; }
+@media (min-width: 640px) {
+  .form { padding: 32px; }
+  .two { grid-template-columns: 1fr 1fr; }
+}
+@media (min-width: 960px) {
+  .body { grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); gap: 72px; padding-top: 56px; align-items: start; }
+}

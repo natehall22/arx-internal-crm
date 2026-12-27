@@ -7,11 +7,12 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { PRODUCT_NAME } from '@/lib/product'
 import AskBox from './AskBox'
-import { balance, money, pastDue, SETUP, TRADES, type Line, type Trade } from './copy'
+import { balance, CUSTOM_WORK, money, paidToDate, pastDue, SETUP, TRADES, type Line, type Trade } from './copy'
 import { serif } from './fonts'
 import Motion from './Motion'
 import PhoneBar from './PhoneBar'
 import Board, { type BoardColumn } from './Board'
+import BookLink from './BookLink'
 import HeroArt from './HeroArt'
 import Record from './Record'
 import RouteCard from './RouteCard'
@@ -42,7 +43,7 @@ function Curve() {
   )
 }
 
-const BOOK = <Link href="/trial" className={s.button} data-book>Book a walkthrough</Link>
+const BOOK = <BookLink className={s.button} />
 
 /** All five trades are on the page; the switch decides which one shows. */
 const ByTrade = ({ children }: { children: (t: Trade) => ReactNode }) => (
@@ -59,8 +60,15 @@ const asks = (t: Trade) => [
   { q: 'Who is past due?', a: `${pastDue(t)}.`, record: { title: 'Money past due', lines: t.due as Line[] } },
   {
     q: `What has ${t.customer} paid?`,
-    a: `${money(t.deposit)} of ${money(t.price)}. The other ${money(balance(t))} is not due yet.`,
-    record: { title: `${t.customer} · ${t.number}`, lines: [['Total', money(t.price)], ['Deposit paid Mar 8', money(t.deposit), 'good'], ['Balance, not due yet', money(balance(t))]] as Line[] },
+    a: `${money(paidToDate(t))} of ${money(t.price)}. The other ${money(balance(t))} is not due yet.`,
+    record: {
+      title: `${t.customer} · ${t.number}`,
+      lines: [
+        ['Total', money(t.price)],
+        ...(t.paid ?? [['Deposit', t.agreed, t.deposit] as const]).map(([what, date, amount]): Line => [`${what} paid ${date}`, money(amount), 'good']),
+        ['Balance, not due yet', money(balance(t))],
+      ] as Line[],
+    },
   },
   {
     q: `Add a note for ${t.customer}: call first.`,
@@ -69,10 +77,8 @@ const asks = (t: Trade) => [
   },
 ]
 
-/** The Day view's columns: the sample job is three hours; the rest of the day is theirs. */
-const HOURS = [[3, 2], [2, 3], [3, 2]]
-const boardOf = (t: Trade): BoardColumn[] =>
-  t.board.map(([name, cards], i) => ({ name, cards: cards.map(([time, who, what], j) => ({ time, who, what, hours: HOURS[i][j] })) }))
+/** The Day view's columns. */
+const boardOf = (t: Trade): BoardColumn[] => t.board.map(([name, cards]) => ({ name, cards: cards.map(([time, who, what, hours]) => ({ time, who, what, hours })) }))
 
 export default function FrontPage() {
   return (
@@ -90,7 +96,7 @@ export default function FrontPage() {
           </nav>
           <div className={s.headerEnd}>
             <Link href="/login">Sign in</Link>
-            <Link href="/trial" className={`${s.button} ${s.headerBook}`}>Book a walkthrough</Link>
+            <BookLink className={`${s.button} ${s.headerBook}`} mark={false} />
           </div>
         </div>
         <Showing />
@@ -130,7 +136,7 @@ export default function FrontPage() {
               <input type="radio" name="trade" id={`t-${t.id}`} defaultChecked={i === 0} />
               <span>
                 <b>{t.label}</b>
-                {t.id === 'service' ? <small>Plumbing, HVAC, electrical, drain</small> : null}
+                {t.id === 'service' ? <small>Plumbing, HVAC, electric</small> : null}
               </span>
             </label>
           ))}
@@ -143,7 +149,7 @@ export default function FrontPage() {
         <div className={s.wide} data-rise="">
           <div className={s.head}>
             <h2>Every job, from first call to final invoice.</h2>
-            <p>Every call, note, photo, price and payment stays with the customer, with the next step at the top.</p>
+            <p>Every call, note, photo, price and payment stays with the customer.</p>
           </div>
           <ByTrade>{(t) => <Record t={t} />}</ByTrade>
         </div>
@@ -159,7 +165,7 @@ export default function FrontPage() {
                 {/* NOTE: this picture draws today's Day view (components/schedule/DispatchDay); redraw it when the new Schedule ships. */}
               </div>
               <p className={s.date}>Tuesday, Mar 16</p>
-              <Board columns={boardOf(t)} />
+              <Board columns={boardOf(t)} unassigned={{ who: t.waiting[0], what: t.waiting[1], hours: t.waiting[2] }} />
             </div>
           )}
         </ByTrade>
@@ -169,7 +175,7 @@ export default function FrontPage() {
         <div className={s.wide} data-rise="">
           <div className={s.askWords}>
             <h2>Ask your business in plain words.</h2>
-            <p>Connect your own AI app, such as Claude or ChatGPT. It sees only what you are allowed to see, and nothing changes until you approve it.</p>
+            <p>Connect your own AI app, such as Claude or ChatGPT, once your company switches it on. It sees only what you are allowed to see, and nothing changes until you approve it.</p>
           </div>
           <ByTrade>{(t) => <AskBox asks={asks(t)} />}</ByTrade>
         </div>
@@ -185,7 +191,7 @@ export default function FrontPage() {
               <ul className={s.rows}>
                 {t.rows.map((r) => (
                   <li key={r.name} data-rise="">
-                    <RowArt name={r.name} />
+                    <RowArt name={r.name} price={money(t.price)} />
                     <div>
                       <h3>{r.name}</h3>
                       <p>{r.line}</p>
@@ -216,6 +222,7 @@ export default function FrontPage() {
               </ul>
             </div>
           </div>
+          <p className={s.customWork}>{CUSTOM_WORK}</p>
           <div className={s.priceBook}>{BOOK}</div>
         </div>
       </section>
@@ -223,8 +230,8 @@ export default function FrontPage() {
       <section className={s.close}>
         <div className={s.closeIn} data-rise="">
           <div className={s.closeWords}>
-            <h2>Bring us the job that slipped through.</h2>
             <p className={s.built}>Built by contractors.</p>
+            <h2>Bring us the job that slipped through.</h2>
             <p>In a walkthrough we follow it from the first call to the final invoice, and show you how {PRODUCT_NAME} would carry it.</p>
             {BOOK}
           </div>

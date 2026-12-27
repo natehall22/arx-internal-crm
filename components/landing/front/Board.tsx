@@ -19,7 +19,7 @@ const Card = ({ time, who, what, hours }: BoardColumn['cards'][number]) => (
   </>
 )
 
-export default function Board({ columns }: { columns: BoardColumn[] }) {
+export default function Board({ columns, unassigned }: { columns: BoardColumn[]; unassigned: { who: string; what: string; hours: number } }) {
   const job = useRef<HTMLLIElement>(null)
   const tray = useRef<HTMLDivElement>(null)
   const [waiting, setWaiting] = useState(false)
@@ -27,7 +27,8 @@ export default function Board({ columns }: { columns: BoardColumn[] }) {
   useEffect(() => {
     const el = job.current
     const from = tray.current
-    if (!el || !from || !('IntersectionObserver' in window) || !el.animate) return
+    // a phone has no Not assigned box to come from
+    if (!el || !from || !window.matchMedia('(min-width: 960px)').matches || !('IntersectionObserver' in window) || !el.animate) return
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     let move: Animation | undefined
     let start: Keyframe
@@ -82,8 +83,13 @@ export default function Board({ columns }: { columns: BoardColumn[] }) {
         })}
       </div>
       <aside className={s.tray} aria-label="Not assigned">
-        <h3>Not assigned <span>({waiting ? 1 : 0})</span></h3>
+        <h3>Not assigned <span>({waiting ? 2 : 1})</span></h3>
         <div ref={tray} className={s.traySlot} />
+        <div className={s.sched}>
+          <p className={s.cardTime}><b>No day yet</b><span>{unassigned.hours}h</span></p>
+          <p><b>{unassigned.who}</b></p>
+          <p>{unassigned.what}</p>
+        </div>
       </aside>
     </div>
   )

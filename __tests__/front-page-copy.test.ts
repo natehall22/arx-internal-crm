@@ -1,7 +1,7 @@
 /** The sales page's sample data (components/landing/front): the sums add up, the dates are real, and each trade tells one story. */
 import fs from 'fs'
 import path from 'path'
-import { balance, costLines, money, pastDue, TRADES } from '@/components/landing/front/copy'
+import { balance, costLines, money, paidToDate, pastDue, TRADES } from '@/components/landing/front/copy'
 
 const dir = path.join(process.cwd(), 'components/landing/front')
 const source = (file: string) => fs.readFileSync(path.join(dir, file), 'utf8')
@@ -13,10 +13,10 @@ it('has the five trades, and the switch knows each one', () => {
 
 it('names only real days: every weekday matches its date in 2027', () => {
   const text = ['copy.ts', 'Record.tsx', 'FrontPage.tsx'].map(source).join('\n')
-  const said = Array.from(text.matchAll(/\b(Sun|Mon|Tue|Wed|Thu|Fri|Sat)(?:sday|day|nesday|rsday|urday)?,? (?:Mar )?(\d{1,2})\b/g))
+  const said = Array.from(text.matchAll(/\b(Sun|Mon|Tue|Wed|Thu|Fri|Sat)(?:sday|day|nesday|rsday|urday)?,? (?:(Jan|Feb|Mar) )?(\d{1,2})\b/g))
   expect(said.length).toBeGreaterThan(8)
-  for (const [words, day, date] of said) {
-    const real = new Date(Date.UTC(2027, 2, Number(date))).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })
+  for (const [words, day, month, date] of said) {
+    const real = new Date(Date.UTC(2027, ['Jan', 'Feb', 'Mar'].indexOf(month ?? 'Mar'), Number(date))).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })
     expect(`${words}: ${day}`).toBe(`${words}: ${real}`)
   }
 })
@@ -24,7 +24,9 @@ it('names only real days: every weekday matches its date in 2027', () => {
 describe.each(TRADES.map((t) => [t.id, t] as const))('%s', (_id, t) => {
   it('adds up', () => {
     expect(t.deposit).toBeGreaterThan(0)
-    expect(balance(t)).toBe(t.price - t.deposit)
+    expect(paidToDate(t)).toBeGreaterThanOrEqual(t.deposit)
+    expect(balance(t)).toBe(t.price - paidToDate(t))
+    expect(balance(t)).toBeGreaterThan(0)
     const lines = costLines(t)
     const left = t.price - t.costs.reduce((n, [, c]) => n + c, 0)
     expect(left).toBeGreaterThan(0)
@@ -36,9 +38,24 @@ describe.each(TRADES.map((t) => [t.id, t] as const))('%s', (_id, t) => {
     const [column, cards] = t.board[0]
     expect(column).toBeTruthy()
     expect(cards[0][1]).toContain(t.customer)
-    expect(cards[0][2]).toBe(t.work)
+    expect(cards[0][2]).toBe(t.booking ?? t.work)
     expect(t.asked).toBeTruthy()
     expect(t.stops).toHaveLength(4)
+  })
+
+  it('books each column without overlaps, and a new roof takes the day', () => {
+    const start = (time: string) => {
+      const [, h, m, half] = /^(\d+)(?::(\d+))?(?:–\d+)?(?: (AM|PM))?/.exec(time)!
+      return (Number(h) % 12) + Number(m ?? 0) / 60 + (half === 'PM' ? 12 : 0)
+    }
+    for (const [, cards] of t.board) {
+      for (const [time, , what, hours] of cards) {
+        const window = /^(\d+)–(\d+)/.exec(time)
+        if (window) expect(hours).toBe((Number(window[2]) - Number(window[1]) + 12) % 12)
+        if (what === 'New roof') expect(hours).toBe(8)
+      }
+      cards.slice(1).forEach(([time], i) => expect(start(time)).toBeGreaterThanOrEqual(start(cards[i][0]) + cards[i][3]))
+    }
   })
 
   it('says the same past-due amounts in the answer and in the record', () => {

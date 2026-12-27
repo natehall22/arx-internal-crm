@@ -1,18 +1,6 @@
-/** One customer's record, the whole job on it: five stages joined by one gold line. Same sample job as the rest of the page. */
-import type { ReactNode } from 'react'
-import { balance, money, type Trade } from './copy'
-import Scene from './Scene'
+/** One customer's record, the whole job on it: its steps joined by one gold line. Same sample job as the rest of the page. */
+import { balance, money, paidToDate, type Step, type Trade } from './copy'
 import s from './front.module.css'
-
-const Stage = ({ when, title, children }: { when: string; title: string; children: ReactNode }) => (
-  <li>
-    <p className={s.when}>{when}</p>
-    <div>
-      <h4>{title}</h4>
-      {children}
-    </div>
-  </li>
-)
 
 /** A signature, drawn: the sample customer's, not anyone's. */
 const Signature = () => (
@@ -21,9 +9,22 @@ const Signature = () => (
   </svg>
 )
 
-export default function Record({ t }: { t: Trade }) {
+/** The usual record: call, quote, yes, work day, paid. */
+function usual(t: Trade): Step[] {
   const [column, cards] = t.board[0]
-  const [time] = cards[0]
+  return [
+    { when: 'Mon, Mar 1', title: 'Phone call', said: t.asked, text: `${t.visit} set for Wed, Mar 3` },
+    { when: 'Thu, Mar 4', title: `${t.quote} sent`, text: `${t.work}, ${money(t.price)}, with a ${money(t.deposit)} deposit` },
+    { when: 'Mon, Mar 8', title: `${t.quote} ${t.signed.toLowerCase()}`, text: `Approved online by ${t.customer}, Mar 8` },
+    { when: 'Tue, Mar 16', title: 'Work day', text: `${column}, ${cards[0][0]}` },
+    { when: 'Wed, Mar 17', title: 'Final invoice paid', text: `${money(balance(t))} balance received` },
+  ]
+}
+
+export default function Record({ t }: { t: Trade }) {
+  // a builder's home takes months and is still going up; the other jobs are shown as they end
+  const open = !!t.paid
+  const steps = t.history ?? usual(t)
   return (
     <article className={s.record} aria-label={`The ${t.customer} job, start to finish`}>
       <header className={s.recordTop}>
@@ -31,35 +32,45 @@ export default function Record({ t }: { t: Trade }) {
           <h3>{t.customer}</h3>
           <p>{t.work} · {t.number}</p>
         </div>
-        <p className={s.status}>Paid in full</p>
+        <div className={s.standing}>
+          <p className={s.status}>{open ? 'In progress' : 'Paid in full'}</p>
+          <p>{open ? 'As of Thursday, Mar 11' : 'Shown finished, Mar 17'}</p>
+        </div>
       </header>
       <div className={s.recordBody}>
         <aside className={s.recordSide}>
-          <div className={s.photo}><Scene id={t.id} /></div>
+          <div className={s.photo}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`/brand/hero/${t.id}-full-900x700.webp`} width={900} height={700} loading="lazy" alt="" />
+          </div>
           <dl>
             <div><dt>Total</dt><dd>{money(t.price)}</dd></div>
-            <div><dt>Deposit paid Mar 8</dt><dd>{money(t.deposit)}</dd></div>
-            <div><dt>Balance paid Mar 17</dt><dd>{money(balance(t))}</dd></div>
-            <div><dt>Owed</dt><dd>$0</dd></div>
+            {open ? (
+              <>
+                <div><dt>Paid to date</dt><dd>{money(paidToDate(t))}</dd></div>
+                <div><dt>Balance</dt><dd>{money(balance(t))}</dd></div>
+              </>
+            ) : (
+              <>
+                <div><dt>Deposit paid Mar 8</dt><dd>{money(t.deposit)}</dd></div>
+                <div><dt>Balance paid Mar 17</dt><dd>{money(balance(t))}</dd></div>
+                <div><dt>Owed</dt><dd>$0</dd></div>
+              </>
+            )}
           </dl>
         </aside>
         <ol className={s.stages}>
-          <Stage when="Mon, Mar 1" title="Phone call">
-            <p className={s.note}>“{t.asked}”</p>
-            <p>{t.visit} set for Wed, Mar 3</p>
-          </Stage>
-          <Stage when="Thu, Mar 4" title={`${t.quote} sent`}>
-            <p>{t.work}, {money(t.price)}, with a {money(t.deposit)} deposit</p>
-          </Stage>
-          <Stage when="Mon, Mar 8" title={`${t.quote} ${t.signed.toLowerCase()}`}>
-            <div className={s.signed}><Signature /><p>{t.customer}</p></div>
-          </Stage>
-          <Stage when="Tue, Mar 16" title="Work day">
-            <p>{column}, {time}</p>
-          </Stage>
-          <Stage when="Wed, Mar 17" title="Final invoice paid">
-            <p>{money(balance(t))} balance received</p>
-          </Stage>
+          {steps.map((step) => (
+            <li key={step.title} data-planned={step.planned ? '' : undefined}>
+              <p className={s.when}>{step.when}</p>
+              <div>
+                <h4>{step.title}</h4>
+                {step.said ? <p className={s.note}>“{step.said}”</p> : null}
+                {step.signed ? <div className={s.signed}><Signature /><p>{t.customer}</p></div> : null}
+                {step.text ? <p>{step.text}</p> : null}
+              </div>
+            </li>
+          ))}
         </ol>
       </div>
     </article>
