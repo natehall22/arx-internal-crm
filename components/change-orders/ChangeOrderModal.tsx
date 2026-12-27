@@ -391,7 +391,7 @@ export default function ChangeOrderModal({
                       />
                     </div>
                   ) : amountCollected === null ? (
-                    <p className="rounded-lg bg-gray-100 px-3 py-3 text-base text-gray-900">Worked out from the payments when you send it</p>
+                    <p className="rounded-ui bg-inset px-3 py-3 text-base text-ink">Worked out from the payments when you send it</p>
                   ) : (
                     <div className="px-3 py-3 bg-gray-100 rounded-lg">
                       <span className="text-base font-medium text-gray-900">

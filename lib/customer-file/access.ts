@@ -43,6 +43,11 @@ export function tabsFor(v: ThreadViewer, input: FileAccessInput): FileTab[] {
   return tabs
 }
 
+/** The Sales section holds this viewer's agreements (resend, void, certificate); without it they are under Files. */
+export function contractsLiveInSales(ctx: { tabs: readonly string[]; viewer: ThreadViewer }): boolean {
+  return ctx.tabs.includes('sales') && !ctx.viewer.pricingBarred && !ctx.viewer.setterLike
+}
+
 /** Role default (customer-file spec §3.3); a remembered last tab wins when still allowed. */
 export function defaultTab(v: ThreadViewer, input: FileAccessInput, remembered?: string | null): FileTab {
   const allowed = tabsFor(v, input)

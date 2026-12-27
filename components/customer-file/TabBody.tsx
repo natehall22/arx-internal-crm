@@ -1,5 +1,4 @@
 import Link from 'next/link'
-import { ChevronRight } from 'lucide-react'
 import { notFound } from 'next/navigation'
 
 import { CustomerDocuments, CustomerRecords } from '@/components/customer-file/CustomerRecords'
@@ -21,13 +20,14 @@ import CheckupBooking from '@/components/checkups/CheckupBooking'
 import { loadCheckupBookingContext, loadCheckups } from '@/lib/checkups'
 import { windowLabel } from '@/lib/checkup-booking'
 import { formatDate } from '@/lib/format'
-import { isFileTab, type FileTab } from '@/lib/customer-file/access'
+import { contractsLiveInSales, isFileTab, type FileTab } from '@/lib/customer-file/access'
 import { loadFile } from '@/lib/customer-file/load'
 import { loadBuilderState } from '@/lib/customer-file/builder-state'
 import { loadCustomerExtrasOnce } from '@/lib/customer-file/customer-extras'
 import { requireAuth } from '@/lib/auth'
 import { maySendForms } from '@/lib/signing/access'
 import { createServiceClient } from '@/lib/supabase/service'
+import { mayQuote } from '@/lib/customer-file/quote-href'
 import { HEALTH_RESULT_STYLE } from '@/lib/health-result'
 import { seesCompanyJobBoard } from '@/lib/threads/visibility'
 
@@ -48,7 +48,8 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null }
       if (!ctx.viewer.pricingBarred && !ctx.viewer.setterLike && (await loadOrgProfile(createServiceClient(), ctx.viewer.orgId)).id !== 'roofing') {
         return <SalesTab customerId={customerId} dealId={dealId} />
       }
-      return <OpportunityView params={{ id: dealId }} embedded notesBeside={ctx.tabs.includes('notes')} />
+      // The file's Records list already has this deal's quotes (for whoever may quote) and agreements (whoever has Files).
+      return <OpportunityView params={{ id: dealId }} embedded notesBeside={ctx.tabs.includes('notes')} listed={{ quotes: mayQuote(ctx.tabs, ctx.viewer), agreements: ctx.tabs.includes('files') }} />
     case 'job':
       return ctx.job ? (
         <JobView
@@ -77,8 +78,7 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null }
 
 async function Overview({ customerId, dealId }: { customerId: string; dealId: string }) {
   const ctx = await loadFile(customerId, dealId)
-  const base = `/c/${customerId}/d/${dealId}`
-  const { job, customer } = ctx
+  const { customer } = ctx
   // Checkups are job-side: only people with the job board see them (field roles never do).
   const admin = createServiceClient()
   const [checkups, extras] = await Promise.all([
@@ -94,20 +94,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
   const builder = !!(await loadBuilderState(ctx.viewer, customer.id, ctx.category).catch(() => null))
   return (
     <div className="space-y-4">
-      {builder && extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} builder hideAddLots />}
-      {job && (
-        <Card>
-          <CardHeader><CardTitle>Job {job.job_number}</CardTitle><StatusPill domain="job" value={job.status} /></CardHeader>
-          <CardContent>
-            <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-ui-base text-ink">
-              <dt className="text-ink-muted">Install date</dt><dd>{job.scheduled_date ? new Date(`${job.scheduled_date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : 'Not scheduled'}</dd>
-              {job.materials_step !== false && (<><dt className="text-ink-muted">Materials</dt><dd>{job.materials_status || '—'}{job.materials_eta ? ` · ETA ${job.materials_eta}` : ''}</dd></>)}
-            </dl>
-            {ctx.tabs.includes('job') && <Link href={`${base}/job`} className="mt-3 inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline">Open the job<ChevronRight aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} /></Link>}
-          </CardContent>
-        </Card>
-      )}
-
+      {builder && extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} builder hideAddLots hideInvoices />}
       {/* The customer's own cards — the same ones the no-deal customer page shows (components/customer-file/CustomerCards.tsx). */}
       {access && (
         <CustomerCards
@@ -122,7 +109,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
         />
       )}
 
-      {extras && !builder && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} headerAdd />}
+      {extras && !builder && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} headerAdd hideInvoices />}
 
       {checkups && checkups.length > 0 && (
         <Card>
@@ -154,18 +141,6 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
         </Card>
       )}
 
-      {ctx.deals.length > 1 && (
-        <Card>
-          <CardHeader><CardTitle>All deals</CardTitle></CardHeader>
-          <CardContent>
-            <ul className="space-y-1">
-              {ctx.deals.map((d) => (
-                <li key={d.id}><Link href={`/c/${customerId}/d/${d.id}`} className="inline-flex min-h-tap items-center text-ui-base text-brand-800 underline">{d.address_text || 'Deal'} · {new Date(d.created_at).getFullYear()}</Link></li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      )}
     </div>
   )
 }
@@ -177,7 +152,9 @@ async function Files({ customerId, dealId, inJob = false }: { customerId: string
   // "Send a form": same permission as the header's More menu (layout.tsx).
   const { authUser, profile } = await requireAuth()
   const canSendForm = await maySendForms(admin, profile.org_id, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id })
-  const { data: contracts } = await admin
+  // Agreements are worked on in the Sales section; only a viewer without one has them here.
+  const here = !contractsLiveInSales(ctx)
+  const { data: contracts } = !here ? { data: [] } : await admin
     .from('order_form_contracts')
     .select('id, status, customer_signed_at, pdf_url, created_at, agreement_type')
     .eq('opportunity_id', dealId)
@@ -186,14 +163,16 @@ async function Files({ customerId, dealId, inJob = false }: { customerId: string
   const extras = await loadCustomerExtrasOnce(admin, ctx.viewer, customerId).catch(() => null)
   return (
     <div className="space-y-4">
-      <Card>
-        <CardHeader><CardTitle>Contracts</CardTitle></CardHeader>
-        <CardContent>
-          {(contracts ?? []).length === 0 ? <p className="text-ui-base text-ink-muted">No contracts yet.</p> : (
-            <div className="space-y-3">{(await withAgreementNames(admin, ctx.viewer.orgId, contracts)).map((c) => <ContractListItem key={c.id} contract={c as never} />)}</div>
-          )}
-        </CardContent>
-      </Card>
+      {here ? (
+        <Card>
+          <CardHeader><CardTitle>Contracts</CardTitle></CardHeader>
+          <CardContent>
+            {(contracts ?? []).length === 0 ? <p className="text-ui-base text-ink-muted">No contracts yet.</p> : (
+              <div className="space-y-3">{(await withAgreementNames(admin, ctx.viewer.orgId, contracts)).map((c) => <ContractListItem key={c.id} contract={c as never} />)}</div>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
       {extras && <CustomerDocuments customerId={customerId} orgId={ctx.viewer.orgId} extras={extras} />}
       {inJob && canSendForm ? <div className="flex justify-end"><SendFormButton customerId={customerId} opportunityId={dealId} name={ctx.customer.name} email={ctx.customer.email} /></div> : null}
       {ctx.job && !inJob && (

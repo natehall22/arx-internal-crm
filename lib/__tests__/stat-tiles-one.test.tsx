@@ -34,11 +34,14 @@ describe('StatTiles', () => {
   })
 })
 
-test('a row has one number size: a long amount stays on one line and its neighbour steps down with it', () => {
-  const sizes = (html: string) => Array.from(html.matchAll(/class="(home-value[^"]*)">\$/g), (m) => m[1])
-  const html = render(<StatTiles tiles={[{ label: 'Billed this month', value: '$45,645', icon: 'dollar' }, { label: 'Quotes out', value: '$1,230,684', icon: 'file' }] as never} />).container.innerHTML
-  expect(html).toMatch(/class="[^"]*whitespace-nowrap[^"]*">\$1,230,684</)
-  expect(sizes(html)).toHaveLength(2)
-  expect(new Set(sizes(html)).size).toBe(1)
-  expect(html).toContain('lg:grid-cols-2')
+test('a row of amounts is sized to its longest one, the same for every tile (.tile-fit, globals.css)', () => {
+  const box = render(<StatTiles tiles={[{ label: 'Billed this month', value: '$45,645', icon: 'dollar' }, { label: 'Quotes out', value: '$1,230,684', icon: 'file' }] as never} />).container
+  const fits = Array.from(box.querySelectorAll<HTMLElement>('.tile-fit'))
+  expect(fits.map((f) => f.style.getPropertyValue('--fit-chars'))).toEqual(['10', '10'])
+  expect(fits.map((f) => f.textContent)).toEqual(['$45,645', '$1,230,684'])
+  expect(box.innerHTML).toContain('lg:grid-cols-2')
+})
+
+test('counts alone are not resized', () => {
+  expect(render(<StatTiles tiles={[{ label: 'Sits', value: 4 }, { label: 'Next visit', value: 'Not scheduled' }]} />).container.querySelector('.tile-fit')).toBeNull()
 })

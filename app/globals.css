@@ -529,6 +529,10 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 .home-value.text-amber-900 { color: rgb(var(--p-t-amber-900, 120 53 15)); }
 .home-value.text-red-800 { color: rgb(var(--p-t-red-800, 153 27 27)); }
 .home-value.text-green-800 { color: rgb(var(--p-t-green-800, 22 101 52)); }
+/* A row of amounts (stat-tiles.tsx): the look's number size, or the size at which the row's longest amount fits its tile. A digit is
+   about 0.62 of the font size wide. */
+.tile-fit { container-type: inline-size; }
+.tile-fit > p { font-size: clamp(0.875rem, calc(100cqi / (var(--fit-chars) * 0.62)), var(--ui-value-size, 1.75rem)); }
 .home-chip { border-radius: 14px; }
 /* One quiet accent for every icon: two colors meant nothing to anyone (UI spec 7). */
 .home-chip-gold, .home-chip-sage { background: var(--theme-accent-soft, #eae9df); color: var(--theme-accent-ink, #6a6119); }

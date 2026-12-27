@@ -102,7 +102,10 @@ function TileChange({ tile: t }: { tile: StatTile }) {
  * A row has ONE number size. If any amount in it is as long as "$1,230,684", the whole row steps down together where tiles are
  * narrow, so no amount breaks across two lines and no tile reads bigger than its neighbour.
  */
-const hasLongValue = (tiles: StatTile[]) => tiles.some((t) => typeof t.value === 'string' && t.value.length > 8 && /^[-$\d,.]+$/.test(t.value))
+const isAmount = (v: StatTile['value']) => typeof v === 'string' && /^[-$\d,.]+$/.test(v)
+/** The longest amount in the row, in characters; 0 = no amounts. `.tile-fit` (globals.css) sizes the whole row to it. */
+const amountChars = (tiles: StatTile[]) => Math.max(0, ...tiles.map((t) => (isAmount(t.value) ? String(t.value).length : 0)))
+const hasLongValue = (tiles: StatTile[]) => tiles.some((t) => isAmount(t.value) && String(t.value).length > 8)
 
 /**
  * The filter form of the row (Jobs): the home card look, one row across on a computer with a hint and icon; on a phone one row of
@@ -144,14 +147,16 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
   const trio = home && tiles.length === 3
   const tight = trio && tiles.every((t) => !!t.empty)
   const long = hasLongValue(tiles)
-  const homeSize = long && 'whitespace-nowrap max-sm:!text-[1.25rem] lg:max-2xl:!text-[1.5rem]'
+  const chars = compact ? 0 : amountChars(tiles)
+  /** One number line. With amounts in the row it takes the size at which the longest one fits its tile, at every width. */
+  const fitted = (line: React.ReactNode) => (chars ? <div className="tile-fit" style={{ '--fit-chars': chars } as React.CSSProperties}>{line}</div> : line)
   const grid = tight
     ? 'grid grid-cols-3 gap-2 sm:gap-3'
     : home
     ? `grid grid-cols-2 gap-3 ${trio ? 'lg:grid-cols-3' : tiles.length === 2 ? 'lg:grid-cols-2' : 'lg:grid-cols-4'} max-lg:[&>*:last-child:nth-child(odd)]:col-span-2`
     : compact ? 'grid grid-cols-2 gap-2 sm:grid-cols-4'
     // Five are one row only where the longest amount fits in each, three and two below that: never four and a lone one.
-    : cn('grid grid-cols-2 gap-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 sm:gap-4', tiles.length === 5 ? 'sm:grid-cols-3 min-[1400px]:grid-cols-5' : 'sm:grid-cols-4')
+    : cn('grid grid-cols-2 gap-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 sm:gap-4', tiles.length === 5 ? 'sm:grid-cols-3 min-[1400px]:grid-cols-5' : long ? 'lg:grid-cols-4' : 'sm:grid-cols-4')
   return (
     <div className={cn(grid, className)}>
       {tiles.map((t, i) => {
@@ -179,13 +184,13 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
             </div>
             {t.empty ? (
               <>
-                <p className={cn('home-value mt-1', homeSize)}>—</p>
+                {fitted(<p className="home-value mt-1">—</p>)}
                 <div aria-hidden="true" className="mt-1 border-t-2 border-dashed border-surface-line" />
                 {t.empty.cta ? <p className="mt-2 text-ui-sm font-bold text-brand-800 underline">{t.empty.cta}</p> : <p className="mt-2 text-ui-sm font-semibold text-ink">{t.empty.text}</p>}
               </>
             ) : (
               <>
-                <p className={cn('home-value mt-1 break-words', homeSize, (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>
+                {fitted(<p className={cn('home-value mt-1', isAmount(t.value) ? 'whitespace-nowrap' : 'break-words', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>)}
                 {changeLine}
                 {extras}
                 <div className="mt-auto">
@@ -198,7 +203,7 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
         ) : (
           <div className={cn('look-stat', compact ? 'h-full rounded-card border border-surface-line bg-surface px-3 py-2' : 'h-full rounded-card border border-surface-line bg-surface p-4 shadow-card', t.href && 'hover:bg-inset')} title={t.value === null ? 'Couldn’t load' : undefined}>
             <p className="look-stat-label text-ui-sm font-medium text-ink">{t.label}</p>
-            {t.empty ? <p className="mt-1 text-pretty text-ui-base font-medium text-ink">{t.empty.text}</p> : <p className={cn(compact ? 'break-words text-ui-lg font-semibold tabular-nums' : 'mt-1 whitespace-nowrap text-ui-value tabular-nums', long && 'max-sm:text-ui-lg', long && tiles.length === 5 && 'sm:max-lg:text-ui-lg', VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>}
+            {t.empty ? <p className="mt-1 text-pretty text-ui-base font-medium text-ink">{t.empty.text}</p> : fitted(<p className={cn(compact ? 'break-words text-ui-lg font-semibold tabular-nums' : cn('mt-1 text-ui-value tabular-nums', isAmount(t.value) ? 'whitespace-nowrap' : 'break-words'), VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>)}
             {changeLine}
             {extras}
           </div>

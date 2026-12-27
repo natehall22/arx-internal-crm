@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
     // fails refuses, because the number goes on the customer's document.
     let updatedRemaining = sentRemaining
     if (sentRemaining == null) {
-      if (paymentMethod === 'insurance') return NextResponse.json({ error: 'Updated remaining balance is required for insurance jobs' }, { status: 400 })
+      if (paymentMethod === 'insurance') return NextResponse.json({ error: 'Updated remaining balance is required for insurance jobs' }, { status: 400 }) // roofing-ok: only for a job whose stored payment method is insurance (the form's own words)
       const total = Number(updatedTotal)
       if (!Number.isFinite(total)) return NextResponse.json({ error: 'Updated total project cost is required' }, { status: 400 })
       const collectedCents = await collectedOnProject(createServiceClient(), profile.org_id, projectId, jobId || null)

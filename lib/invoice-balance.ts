@@ -17,16 +17,14 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { invoicePaidCents } from '@/lib/invoice-lines'
+import { invoicePaidCents, isOpenInvoiceStatus, oldestDueFirst } from '@/lib/invoice-lines'
 import type { JobCollection } from '@/lib/job-collection'
 import { jobCollections } from '@/lib/job-collection-db'
 import { orgDb } from '@/lib/supabase/org-db'
 
-export const OPEN_INVOICE_STATUSES = ['sent', 'partially_paid'] as const
+export { isOpenInvoiceStatus, oldestDueFirst }
 
-export function isOpenInvoiceStatus(status: string | null | undefined): boolean {
-  return status === 'sent' || status === 'partially_paid'
-}
+export const OPEN_INVOICE_STATUSES = ['sent', 'partially_paid'] as const
 
 /** The fields the rule needs from a job_invoices row. */
 export type OwedInvoiceRow = {
@@ -40,11 +38,6 @@ export type OwedInvoiceRow = {
 }
 
 export type InvoiceOwed = { paidCents: number; balanceCents: number }
-
-/** Oldest due first, no due day last, then oldest made (sorted here so it never depends on the database's null order). */
-export function oldestDueFirst<T extends { due_at?: string | null; created_at: string; id?: string }>(a: T, b: T): number {
-  return (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999') || a.created_at.localeCompare(b.created_at) || String(a.id ?? '').localeCompare(String(b.id ?? ''))
-}
 
 /**
  * Pure: what each invoice owes. `rows` must hold EVERY open invoice of each job involved (a job's share is split across

@@ -8,6 +8,7 @@ import { useParams } from 'next/navigation'
 import { TextBlockedNotice, useTextStatus } from '@/components/customer/TextCustomer'
 import RemindButton, { type NoteSource, type TaskPrefill } from '@/components/reminders/RemindButton'
 import { Badge } from '@/components/ui'
+import { Segmented } from '@/components/ui/segmented'
 import { MoreMenu } from '@/components/ui/more-menu'
 import { useSidePanelDirty } from '@/components/ui/side-panel'
 import { STAFF_TEXT_MAX } from '@/lib/sms/compliance'
@@ -98,7 +99,7 @@ function renderBody(text: string) {
   while ((m = re.exec(text))) {
     const start = m.index + m[1].length
     out.push(text.slice(last, start))
-    out.push(<strong key={i++} className="font-semibold text-brand-800">@{m[2]}</strong>)
+    out.push(<strong key={i++} className="font-semibold text-ink">@{m[2]}</strong>)
     last = start + 1 + m[2].length
   }
   out.push(text.slice(last))
@@ -110,8 +111,8 @@ export function startAudienceFor(data: Pick<Payload, 'defaultAudience' | 'defaul
   return data.defaultAudiences?.[surface] ?? data.defaultAudience
 }
 
-/** The deal's conversation: one thread, audiences enforced on the server. `variant="page"` is the mobile Notes tab. */
-export default function ThreadPanel({ customerId, dealId, variant = 'rail', canSeeMoney = false, surface: stageSurface = 'other', prefill }: { customerId: string; dealId: string; variant?: 'rail' | 'page' | 'sheet'; canSeeMoney?: boolean; /** The section the person is working in (the one that owns the deal's current step), from the server: not the URL. */ surface?: ThreadSurface; /** A drafted "To customer" message the person reviews and sends themselves (the Schedule's "Let Bill know?"). Never sent for them. */ prefill?: { customerBody: string } }) {
+/** The deal's conversation: one thread, audiences enforced on the server. `inline` is the fixed-height box beside the file, `latest` the phone file's newest two ("Earlier notes" opens the rest), `sheet` the bottom sheet, `page` a full block. */
+export default function ThreadPanel({ customerId, dealId, variant = 'inline', canSeeMoney = false, surface: stageSurface = 'other', prefill, pinnedAbove = false }: { customerId: string; dealId: string; variant?: 'inline' | 'page' | 'sheet' | 'latest'; canSeeMoney?: boolean; /** The section the person is working in (the one that owns the deal's current step), from the server: not the URL. */ surface?: ThreadSurface; /** The page's header already shows the pinned alerts. */ pinnedAbove?: boolean; /** A drafted "To customer" message the person reviews and sends themselves (the Schedule's "Let Bill know?"). Never sent for them. */ prefill?: { customerBody: string } }) {
   const params = useParams() as { messageId?: string }
   const highlightId = params?.messageId ?? null
   // The section the person is in only picks the STARTING audience of an untouched composer (client side, from defaults the read
@@ -128,6 +129,9 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
   const [chip, setChip] = useState<TimelineChip>('all')
   const [loadingMore, setLoadingMore] = useState(false)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  // `latest`: only the newest two until asked for the rest. A link to one message opens them all.
+  const [opened, setOpened] = useState(false)
+  const brief = variant === 'latest' && !opened && !highlightId
   const scrolled = useRef<string | null>(null)
   const jumped = useRef(false)
   const extraPages = useRef(0)
@@ -155,13 +159,17 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
     }
   }, [dealId, qs])
 
+  // Two notes glanced at on the way down the page are not "read": that waits until the rest is opened.
+  useEffect(() => {
+    if (!brief) void fetch(`/api/threads/${dealId}/read`, { method: 'POST' })
+  }, [brief, dealId, qs])
+
   useEffect(() => {
     extraPages.current = 0
     load()
-    void fetch(`/api/threads/${dealId}/read`, { method: 'POST' })
     const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 20000)
     return () => clearInterval(t)
-  }, [load, dealId])
+  }, [load])
 
   // Jump to the message a deep link / search result points at, and flash it.
   useEffect(() => {
@@ -218,10 +226,11 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
       }
     : null
   return (
-    <section aria-label="Notes" className={variant === 'rail' ? 'flex h-[calc(100dvh-5rem)] flex-col rounded-ui border border-surface-line bg-surface' : variant === 'sheet' ? 'flex min-h-0 flex-1 flex-col bg-surface' : 'rounded-ui border border-surface-line bg-surface'}>
+    <section aria-label="Notes" className={variant === 'inline' ? 'look-card flex h-[44rem] flex-col rounded-card border border-surface-line bg-surface shadow-card' : variant === 'sheet' ? 'flex min-h-0 flex-1 flex-col bg-surface' : 'look-card rounded-card border border-surface-line bg-surface shadow-card'}>
       <header className="shrink-0 border-b border-surface-line p-3">
         <div className="flex items-center gap-2">
-          <h2 className="mr-auto text-ui-base font-semibold text-ink">Notes</h2>
+          {/* The sheet already has its "Notes" title. */}
+          <h2 className={variant === 'sheet' ? 'sr-only' : 'look-card-title mr-auto text-ui-section font-semibold text-ink'}>Notes</h2>
           <MoreMenu
             label="View"
             items={[
@@ -231,28 +240,29 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
             ]}
           />
         </div>
-        <div role="group" aria-label="Filter the timeline" className="mt-2 flex flex-wrap gap-1">
-          {(['all', 'notes', 'calls', ...(canSeeMoney ? (['money'] as const) : []), 'job'] as TimelineChip[]).map((c) => (
-            <button key={c} type="button" onClick={() => setChip(c)} aria-pressed={chip === c} className={`min-h-tap rounded-full border px-3 text-ui-sm ${chip === c ? 'border-ink bg-ink font-semibold text-white' : 'border-surface-line text-ink'}`}>
-              {c === 'all' ? 'All' : c === 'notes' ? 'Notes' : c === 'calls' ? 'Calls' : c === 'money' ? 'Money' : 'Job'}
-            </button>
-          ))}
-        </div>
+        {brief ? null : <Segmented
+          label="Filter the timeline"
+          className="mt-2 flex"
+          value={chip}
+          onChange={setChip}
+          items={(['all', 'notes', 'calls', ...(canSeeMoney ? (['money'] as const) : []), 'job'] as TimelineChip[]).map((c) => ({ value: c, label: c === 'all' ? 'All' : c === 'notes' ? 'Notes' : c === 'calls' ? 'Calls' : c === 'money' ? 'Money' : 'Job' }))}
+        />}
       </header>
 
       {error && <p role="alert" className="m-3 rounded-ui bg-red-50 p-3 text-ui-sm text-danger">{error}</p>}
 
-      <div className={variant === 'page' ? 'p-3' : 'min-h-0 flex-1 overflow-y-auto p-3'}>
+      <div className={variant === 'page' || variant === 'latest' ? 'p-3' : 'min-h-0 flex-1 overflow-y-auto p-3'}>
         {!data && !error && <p className="text-ui-sm text-ink-muted">Loading…</p>}
-        {data?.pinned.map((p) => (
+        {/* The file's header already shows (and unpins) the first three pins, so nothing is said twice. */}
+        {(pinnedAbove ? data?.pinned.slice(3) : data?.pinned)?.map((p) => (
           <div key={`pin-${p.id}`} className="mb-2 rounded-ui border-l-4 border-amber-600 bg-amber-50 p-3 text-ui-sm text-ink">
             <span className="font-semibold">Pinned · </span>{renderBody(p.body)}
-            {data.canPin && <button type="button" onClick={() => act(p.id, { action: 'unpin' })} className="ml-2 min-h-tap text-ui-sm font-semibold text-brand-800 underline">Unpin</button>}
+            {data?.canPin && <button type="button" onClick={() => act(p.id, { action: 'unpin' })} className="ml-2 min-h-tap text-ui-sm font-semibold text-ink underline">Unpin</button>}
           </div>
         ))}
         {data && rows.length === 0 && <p className="text-ui-sm text-ink-muted">No notes yet. Be the first.</p>}
         <ul className="space-y-3">
-          {rows.map((r) =>
+          {(brief ? rows.filter((r) => r.kind === 'msg').slice(0, 2) : rows).map((r) =>
             r.kind === 'sys' ? (
               <li key={r.id} className="text-center">
                 <button type="button" onClick={() => setExpanded({ ...expanded, [r.id]: !expanded[r.id] })} className="min-h-tap rounded-full bg-surface-subtle px-3 text-ui-sm text-ink-muted">
@@ -269,14 +279,17 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
             )
           )}
         </ul>
-        {data?.nextBefore && (
+        {brief && data && (rows.filter((r) => r.kind === 'msg').length > 2 || data.nextBefore) ? (
+          <button type="button" onClick={() => setOpened(true)} className="mt-3 min-h-tap w-full rounded-ui border border-surface-line text-ui-sm font-semibold text-ink">Earlier notes</button>
+        ) : null}
+        {!brief && data?.nextBefore && (
           <button type="button" onClick={loadMore} disabled={loadingMore} className="mt-3 min-h-tap w-full rounded-ui border border-surface-line text-ui-sm text-ink">
             {loadingMore ? 'Loading…' : 'Earlier notes'}
           </button>
         )}
       </div>
 
-      {data && data.writable.length > 0 && (
+      {data && data.writable.length > 0 && (!brief || replyTo) && (
         <Composer dealId={dealId} data={data} startSurface={startSurface} replyTo={replyTo} onClearReply={() => setReplyTo(null)} onSent={load} prefill={prefill} onTask={makeTask} />
       )}
       <RemindButton
@@ -335,7 +348,7 @@ function MessageBubble({ m, data, highlighted, onAct, onReply, onTask, parent }:
       {editing ? (
         <div className="mt-2">
           <textarea value={text} onChange={(e) => setText(e.target.value)} className="w-full rounded-ui border border-surface-line p-2 text-ui-base text-ink" rows={3} />
-          <button type="button" className="min-h-tap px-3 text-ui-sm font-semibold text-brand-800" onClick={() => { onAct(m.id, { action: 'edit', body: text }); setEditing(false) }}>Save</button>
+          <button type="button" className="min-h-tap px-3 text-ui-sm font-semibold text-ink" onClick={() => { onAct(m.id, { action: 'edit', body: text }); setEditing(false) }}>Save</button>
           <button type="button" className="min-h-tap px-3 text-ui-sm text-ink" onClick={() => setEditing(false)}>Cancel</button>
         </div>
       ) : (
@@ -343,7 +356,7 @@ function MessageBubble({ m, data, highlighted, onAct, onReply, onTask, parent }:
       )}
       {!m.synthetic && (<>
       <div className="mt-1 flex flex-wrap gap-1 text-ui-sm">
-        {!(m.audience === 'private' && !data.writable.includes('private')) && <button type="button" onClick={onReply} className="min-h-tap px-2 font-semibold text-brand-800">{isCustomerThreadMessage(m) && data.writable.includes('customer') ? 'Reply to customer' : 'Reply'}</button>}
+        {!(m.audience === 'private' && !data.writable.includes('private')) && <button type="button" onClick={onReply} className="min-h-tap px-2 font-semibold text-ink">{isCustomerThreadMessage(m) && data.writable.includes('customer') ? 'Reply to customer' : 'Reply'}</button>}
         <button type="button" onClick={() => setMenu(!menu)} aria-expanded={menu} className="min-h-tap px-2 text-ink-muted">More</button>
       </div>
       {menu && (
@@ -539,7 +552,7 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent, p
       {!toCustomer && customerWrote && effective !== 'private' && (
         <p className="mb-2 rounded-ui border border-surface-line bg-surface p-2 text-ui-sm font-semibold text-ink" data-testid="audience-notice">
           {INTERNAL_NOTICE}{' '}
-          {canToCustomer && <button type="button" className="min-h-tap px-2 font-semibold text-brand-800 underline" onClick={() => { touched.current = true; setAudience('customer') }}>Send to the customer instead</button>}
+          {canToCustomer && <button type="button" className="min-h-tap px-2 font-semibold text-ink underline" onClick={() => { touched.current = true; setAudience('customer') }}>Send to the customer instead</button>}
         </p>
       )}
       {sentNote && <p role="status" className="mb-2 rounded-ui bg-amber-50 p-2 text-ui-sm font-semibold text-ink">{sentNote}</p>}
@@ -593,7 +606,7 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent, p
       <div className="mt-2 flex gap-2">
         {/* Internal notes only: a message to the customer is sent on purpose, with Send. */}
         {onTask && !toCustomer && (
-          <button type="button" onClick={startTask} disabled={busy || !body.trim()} className="min-h-tap shrink-0 rounded-ui border border-brand-700 bg-surface px-4 text-ui-sm font-semibold text-brand-800 disabled:border-gray-400 disabled:bg-gray-200 disabled:text-ink">
+          <button type="button" onClick={startTask} disabled={busy || !body.trim()} className="min-h-tap shrink-0 rounded-ui border border-ink bg-surface px-4 text-ui-sm font-semibold text-ink disabled:border-gray-400 disabled:bg-gray-200 disabled:text-ink">
             + Task
           </button>
         )}

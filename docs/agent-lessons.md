@@ -23,6 +23,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - Kill every dev server / playwright web server you started (leftovers starve the build of memory).
 
 ## Lessons
+
+- 2026-12-27 · A screen harness that leaves out the app menu measures every width 240px too wide (the Customer File pictures passed while Records broke to one letter per line at 1024). Render the real `<Nav />` in harness screens and check 1024, 1200, 1280, 1440, 390 and 320; switch layouts on the card's width, not the window's.
 - 2026-11-23 · Leftover playwright dev server (port 3111) held ~2 GB and OOM-killed `next build` in gates. Kill it after phone tests.
 - 2026-11-23 · Phone tables: a wide table inside a flex/grid child pushes the whole page sideways and floats the fixed bottom nav. Phones get stacked cards (`sm:hidden`), table `hidden sm:block`.
 - 2026-11-23 · Change logs printed raw ISO timestamps (UTC → wrong day in the evening). Format in the company zone at read time.
@@ -413,3 +415,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-26: "check, then act" let two sales finish at once and make two jobs. Check: in a test, run the other request between every two database calls of this one, and expect one job; make the database refuse the second (conditional update, derived id), not the order of the code.
 - 2026-12-26: signing looked for "the lead's project" and found another deal's, so a second sale on the lead made no job. Check: test every per-deal step with two deals on one lead and one customer, and match on the deal, never on what the deals share.
 - 2026-12-26: a form save copied the lead's people onto every deal, changed or not, and the lock only ran when they had changed. Check: save a form with nothing changed and expect zero writes elsewhere; a lock must sit at the write, not at the reason for it.
+- 2026-12-27: the header linked to a section tab the viewer (or a deal with no job) does not have, so the tap said "not found". Check: every link to a tab is gated on `ctx.tabs`, and is tested for a viewer without it.

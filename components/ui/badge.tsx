@@ -13,7 +13,7 @@ export function Badge({ tone = 'neutral', className, ...props }: React.HTMLAttri
 }
 
 /** The status pill: label and color come from lib/status.ts only. */
-export function StatusPill({ domain, value, className }: { domain: StatusDomain; value: string | null | undefined; className?: string }) {
+export function StatusPill({ domain, value, className, label: word }: { domain: StatusDomain; value: string | null | undefined; className?: string; /** A record whose stored status reads under another word (an online approval is "Approved", not "Signed"). */ label?: string }) {
   const { label, tone } = statusMeta(domain, value)
-  return <Badge tone={tone} className={cn(statusPillClass(domain, value), className)}>{label}</Badge>
+  return <Badge tone={tone} className={cn(statusPillClass(domain, value), className)}>{word ?? label}</Badge>
 }
