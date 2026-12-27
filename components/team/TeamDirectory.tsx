@@ -128,7 +128,7 @@ const BUCKETS: ReadonlyArray<{ label: string; dot: string; has: (s: TeamStatus) 
 function Counts({ people }: { people: TeamStatus[] }) {
   return (
     <Card>
-      <dl aria-label="Right now" className="grid grid-cols-3 divide-x divide-surface-line">
+      <dl aria-label="Right now" className="grid grid-cols-[auto_minmax(0,1fr)_auto] divide-x divide-surface-line sm:grid-cols-3">
         {BUCKETS.map((b) => (
           <div key={b.label} className="flex min-w-0 flex-col-reverse justify-end px-3 py-2 sm:px-5 sm:py-3">
             <dt className="flex items-start gap-1.5 text-ui-sm text-ink">
