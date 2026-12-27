@@ -30,7 +30,7 @@ export function ScheduleShell({ children, ...shell }: Shell & { children: React.
  */
 export function ScheduleWorkButton({ count, canEdit, onOpen }: { count: number; canEdit: boolean; onOpen: () => void }) {
   return (
-    <Button className={`relative px-3 max-sm:w-20 max-sm:whitespace-normal max-sm:px-0 max-sm:py-1 max-sm:leading-4 ${canEdit ? '' : 'lg:hidden'}`} variant={canEdit ? 'primary' : 'secondary'} onClick={onOpen}>
+    <Button className={`relative px-3 max-sm:w-24 max-sm:whitespace-normal max-sm:px-0 max-sm:py-1 max-sm:leading-4 ${canEdit ? '' : 'lg:hidden'}`} variant={canEdit ? 'primary' : 'secondary'} onClick={onOpen}>
       <span className="sched-num lg:hidden">Not assigned ({count})</span>
       {canEdit ? <span className="hidden lg:inline">+ Schedule<span className="max-[1399px]:sr-only"> work</span></span> : null}
     </Button>

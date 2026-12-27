@@ -164,9 +164,15 @@ export default function AllWorkCalendar() {
           canEdit ? (
             <Button asChild className="relative px-3" data-secondary>
               <Link href="/ops/schedule?view=week">
-                <span aria-hidden="true" className={`sm:block max-sm:hidden ${mode === 'week' ? '' : 'min-[1400px]:hidden'}`}>+</span>
-                {/* By week the Show by picker is wider on the row: the plus alone at every computer width keeps one row. */}
-                <span className={mode === 'week' ? 'sm:sr-only' : 'sm:max-[1399px]:sr-only'}>+ Schedule work</span>
+                {/* By week the Show by picker is wider on the row, so a computer gets shorter words to keep one row. */}
+                {mode === 'week' ? (
+                  <span>+<span className="sm:max-[1399px]:sr-only"> Schedule</span><span className="sm:sr-only"> work</span></span>
+                ) : (
+                  <>
+                    <span aria-hidden="true" className="min-[1400px]:hidden sm:block max-sm:hidden">+</span>
+                    <span className="sm:max-[1399px]:sr-only">+ Schedule work</span>
+                  </>
+                )}
               </Link>
             </Button>
           ) : null

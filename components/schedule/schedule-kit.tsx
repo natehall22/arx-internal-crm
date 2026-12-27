@@ -154,7 +154,7 @@ export function bestForCard(card: DispatchCard, o: SuggestFrom): BestFit | null 
 
 /** Why a waiting job has no "Best", in a few words. */
 export function noBestWords(card: DispatchCard, crews: readonly ScheduleCrew[], trades: ReadonlyArray<{ slug: string; label: string }>): string {
-  return crews.some((c) => crewDoesTrade(card, c, trades)) ? 'No Best: no crew has an open day shown' : `No Best: no crew is listed for ${card.what.split(' · ')[0]}`
+  return crews.some((c) => crewDoesTrade(card, c, trades)) ? 'No Best: no crew has room on a day shown' : `No Best: no crew is listed for ${card.what.split(' · ')[0]}`
 }
 
 /** A card's short name for messages: the homeowner, else the lot / address. */

@@ -362,7 +362,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
               })}
             </div>
           </div>
-          {dock.open ? trayEl('sticky top-4 hidden max-h-[calc(100vh-2rem)] w-80 shrink-0 lg:flex') : <TrayTab count={tray.length} onOpen={() => dock.set(true)} />}
+          {dock.open ? trayEl('sticky top-4 hidden max-h-[calc(100vh-2rem)] w-64 shrink-0 lg:flex 2xl:w-80') : <TrayTab count={tray.length} onOpen={() => dock.set(true)} />}
         </div>
       ) : null}
 
