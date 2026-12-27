@@ -35,6 +35,8 @@ import {
   type SmallOrderRules,
   defaultSelectedIds,
   nothingToCharge,
+  hasUntickedPricedOption,
+  TICK_AN_OPTION,
 } from '@/lib/quotes/pricing'
 import { readFrozenSmallOrderRules } from '@/lib/price-list'
 import { depositCents, effectiveDeposit, readQuoteApprovalSettings, type QuoteApprovalSettings } from '@/lib/quotes/settings'
@@ -288,9 +290,8 @@ export function zeroQuoteProblem(ctx: QuoteContext): string | null {
   const ids = defaultSelectedIds(ctx.lines)
   const { chosen } = recurringForSelection(ctx, ids)
   if (!nothingToCharge(priceForSelection(ctx, ids).totalCents, chosen.reduce((n, c) => n + c.info.facts.firstSeasonCents, 0))) return null
-  return chosen.length === 0
-    ? 'Add at least one item with a price.'
-    : 'The recurring service on this quote has nothing to bill from its start date (no visits or months). Check its price and start date.'
+  if (chosen.length === 0) return hasUntickedPricedOption(ctx.lines.filter((l) => !isRecurringLine(l) || recurringLineSellable(ctx, l))) ? TICK_AN_OPTION : 'Add at least one item with a price.'
+  return 'The recurring service on this quote has nothing to bill from its start date (no visits or months). Check its price and start date.'
 }
 
 /** The server's own key (never sent anywhere). Without one, a random key per process: links ask for another look, nothing leaks. */

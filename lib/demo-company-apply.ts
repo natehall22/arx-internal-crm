@@ -18,6 +18,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { assertDemoOrg } from '@/lib/demo-org'
 import { buildDemoDataset, type DemoQuote, DEMO_CREWS, DEMO_CUSTOM_FIELDS, DEMO_DEFAULTS, DEMO_FEATURES, DEMO_PEOPLE, DEMO_MAIL_DOMAIN, type DemoDataset } from '@/lib/demo-company-data'
+import { quoteColor, settingsOfRow } from '@/lib/company-look'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { orgDb } from '@/lib/supabase/org-db'
 import { parseAppUrl } from '@/lib/app-url'
@@ -458,6 +459,8 @@ async function quotesStep(ctx: Ctx) {
       optional_default_on: l.defaultOn === true,
       taxable: false,
     }))
+  const { data: org } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+  const accentColor = quoteColor(settingsOfRow(org))
   let n = 0
   for (const q of ctx.data.quotes) {
     const cust = ctx.customers.get(q.customerKey)!
@@ -480,6 +483,7 @@ async function quotesStep(ctx: Ctx) {
           customer_address: `${p.address_line1}, ${p.city}, ${p.state} ${p.zip}`,
           proposal_number: `Q-${String(n).padStart(4, '0')}`,
           title: q.title,
+          accent_color: accentColor,
           status: q.status,
           subtotal: total,
           total,

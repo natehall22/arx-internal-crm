@@ -3124,6 +3124,51 @@ test('simple quote / roofing keeps its six steps and required email', async ({ p
   await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled() // email still required
 })
 
+// The last step's bar: the running total beside Back and Save, down to a 320px phone and with a six-figure total.
+for (const [company, price] of [['lawn', 120], ['roofing', 11000]] as const) {
+  test(`quote builder last step (${company}) / total and buttons never overlap or cut`, async ({ page }) => {
+    await mockApi(page)
+    if (company === 'lawn') await asLawnCompany(page)
+    await page.route('**/api/proposals/builder**', (route) => route.fulfill(json({
+      role: 'admin', roofingTypes: company === 'lawn' ? [] : [{ id: 'rt1', name: 'Asphalt Shingles', price_per_square: price, is_default: true }],
+      pricebookItems: [], adders: [], priceLists: [], templates: [], financingPrograms: [],
+      ...(company === 'lawn' ? {} : { measurement: { id: 'm1', status: 'completed', total_squares: 11.75, suggested_waste_percent: 12 } }),
+      opportunity: { id: 'opp-1', contact_name: 'Pat Lee', contact_email: 'pat@example.com', contact_phone: '7045550101', address_text: '12 Oak Ln, Concord NC' },
+    })))
+    await page.goto('/dev-harness/proposal-builder?opportunity_id=opp-1')
+    await expect(page.getByPlaceholder('John Smith')).toHaveValue('Pat Lee')
+    if (company === 'lawn') {
+      await page.getByRole('button', { name: 'Continue', exact: true }).click()
+      await page.getByLabel('Line name').fill('Clean-up')
+      await page.getByLabel('Line price').fill(String(price))
+      await page.getByRole('button', { name: 'Add line' }).click()
+    } else {
+      for (let i = 0; i < 3; i++) await page.getByRole('button', { name: /^Continue/ }).click()
+      await page.getByRole('button', { name: /^Continue/ }).click()
+    }
+    await page.getByRole('button', { name: /^Review / }).click()
+    await page.getByRole('button', { name: /^Save / }).waitFor()
+    const { width, height } = page.viewportSize()!
+    for (const w of [width, 320]) {
+      await page.setViewportSize({ width: w, height })
+      const bar = page.getByTestId('builder-bar')
+      const total = (await bar.getByTestId('builder-total').boundingBox())!
+      const boxes = await Promise.all((await bar.getByRole('button').all()).map(async (b) => (await b.boundingBox())!))
+      expect(boxes.length, `${w}px`).toBe(2)
+      expect(total.x, `${w}px left edge`).toBeGreaterThanOrEqual(15.5)
+      let right = total.x + total.width
+      for (const b of boxes) {
+        expect(b.x, `${w}px overlap`).toBeGreaterThanOrEqual(right)
+        expect(Math.min(b.width, b.height), `${w}px tap size`).toBeGreaterThanOrEqual(43.5)
+        right = b.x + b.width
+      }
+      expect(right, `${w}px right edge`).toBeLessThanOrEqual(w)
+      expect(await bar.evaluate((el) => Array.from(el.querySelectorAll<HTMLElement>('p, button')).filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent)), `${w}px cut text`).toEqual([])
+      await expectNoSidewaysScroll(page)
+    }
+  })
+}
+
 // One "+ New customer" start (lawn): one sheet, three ways to finish, all tappable on a phone.
 test('new customer (lawn) / one sheet, three end buttons', async ({ page }) => {
   await mockApi(page)

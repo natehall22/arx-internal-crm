@@ -33,7 +33,7 @@ import type { BuilderQuoteExtras, BuilderQuoteMargin } from '@/lib/quote-margin-
 import { formatPhone } from '@/lib/format'
 import { computeProposalTotals, isPercentageLineItem, shouldShowOnlyTotalInvestment } from '@/lib/proposal-pricing-visibility'
 import { hasRealPrice, hasValidItems, stepState } from '@/lib/proposals/builder-total'
-import { nothingToCharge } from '@/lib/quotes/pricing'
+import { hasUntickedPricedOption, isCountedLine, nothingToCharge, TICK_AN_OPTION } from '@/lib/quotes/pricing'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { quoteCustomerFromOpportunity } from '@/lib/proposals/customer-from-opportunity'
 import { DEFAULT_NEW_QUOTE_WASTE_PERCENT, bannerSquaresDisplay, builderBaseSquares, savedProposalWaste, toHalfPercent, capLineDescription, rebaseCapLines } from '@/lib/proposals/builder-squares'
@@ -1226,10 +1226,10 @@ function ProposalBuilder() {
 
   /** A $0 quote is asked about once: a yes holds until the quote has a price again (a failed save or the scratch pad's sheet never asks twice). */
   const zeroQuoteOk = useRef(false)
-  const isZeroQuote = () => nothingToCharge(toCents(calculateTotals().total), recurringLines.reduce((n, l) => n + toCents(l.unit_price), 0))
+  const isZeroQuote = () => nothingToCharge(toCents(calculateTotals().total), recurringLines.filter(isCountedLine).reduce((n, l) => n + toCents(l.unit_price), 0))
   const saysZeroIsFine = async () => {
     if (!isZeroQuote()) { zeroQuoteOk.current = false; return true }
-    if (!zeroQuoteOk.current) zeroQuoteOk.current = await confirmDialog({ title: `This ${pwLower} is $0. Save it anyway?`, confirmLabel: `Save ${pwLower}` })
+    if (!zeroQuoteOk.current) zeroQuoteOk.current = await confirmDialog({ title: `This ${pwLower} is $0. Save it anyway?`, ...(hasUntickedPricedOption([...lineItems, ...recurringLines]) ? { description: TICK_AN_OPTION } : {}), confirmLabel: `Save ${pwLower}` })
     return zeroQuoteOk.current
   }
 
@@ -1605,7 +1605,7 @@ function ProposalBuilder() {
   const recurringText = recurringLines.map(recurringPrice).join(' + ')
   const recurringNeedsPrice = recurringLines.some((l) => !(Number(l.unit_price) > 0))
   const marginBarOn = !!quoteMargin && step !== 6
-  const goldBtn = 'min-h-[48px] rounded-ui bg-brand-700 px-5 py-2 text-base font-semibold leading-tight text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed'
+  const goldBtn = 'min-h-[48px] rounded-ui bg-brand-700 px-5 max-[359px]:px-3 py-2 text-base font-semibold leading-tight text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed'
   const quietBtn = 'min-h-[48px] rounded-ui border border-gray-300 bg-white px-4 text-base font-medium text-ink hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-200'
   const backTo = (to: number) => (
     <button type="button" onClick={() => setStep(to)} className={`${quietBtn} shrink-0 max-sm:min-w-[48px] max-sm:px-0`}>

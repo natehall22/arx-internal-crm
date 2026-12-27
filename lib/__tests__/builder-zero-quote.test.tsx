@@ -88,6 +88,30 @@ it('recurring only ($0 one-time) saves with no question, shows its price on the 
   expect(screen.queryByRole('alertdialog')).toBeNull()
 })
 
+it.each(['recurring', 'one-time'])('only an unticked %s option: asks, and says to tick one; ticked, it never asks', async (kind) => {
+  await open()
+  tap('Continue')
+  if (kind === 'recurring') fireEvent.change(screen.getByLabelText('Plan template'), { target: { value: 't1' } })
+  else {
+    fireEvent.change(screen.getByLabelText('Line name'), { target: { value: 'Mulch' } })
+    fireEvent.change(screen.getByLabelText('Line price'), { target: { value: '120' } })
+    tap('Add line')
+  }
+  fireEvent.click(screen.getByLabelText('Customer can choose'))
+  tap('Review Quote'); tap('Save quote')
+  const d = await dialog()
+  expect(d.getByText('This quote is $0. Save it anyway?')).toBeTruthy()
+  expect(d.getByText('Tick at least one option to start with.')).toBeTruthy()
+  fireEvent.click(d.getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  expect(saves).toHaveLength(0)
+  tap(/^Step 2, Items/)
+  fireEvent.click(screen.getByLabelText('Included unless they remove it'))
+  tap('Review Quote'); tap('Save quote')
+  await waitFor(() => expect(saves).toHaveLength(1))
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+})
+
 it('a priced quote never asks', async () => {
   await open()
   tap('Continue')
