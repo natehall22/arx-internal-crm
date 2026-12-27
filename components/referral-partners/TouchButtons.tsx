@@ -56,8 +56,9 @@ export default function TouchButtons({
           </button>
         ))}
       </div>
-      {done && !error && <p className="mt-1 text-xs font-medium text-green-800">Logged: {done}</p>}
-      {error && <p className="mt-1 text-xs font-medium text-red-800">{error}</p>}
+      {/* The line's height is held, so nothing jumps when it appears (the small dashboard card stays tight). */}
+      {!error && (done || !compact) ? <p className="mt-1 min-h-5 text-sm font-medium text-green-800" aria-live="polite">{done ? `Logged: ${done}` : ''}</p> : null}
+      {error && <p className="mt-1 text-sm font-medium text-red-800">{error}</p>}
     </div>
   )
 }

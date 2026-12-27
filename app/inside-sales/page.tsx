@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useState, useTransition } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
+import { toast } from '@/components/ui/toast'
 import { Chip } from '@/components/ui/filter-bar'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
@@ -343,6 +346,7 @@ export default function InsideSalesPage() {
 
   function pickCallResult(result: string) {
     setCallResult(result)
+    setActionError(null)
     if (!nextFollowUpTouched) {
       const days = suggestedNextAttemptDays(result)
       setNextFollowUp(days !== null ? addDaysEtDatetimeLocal(days) : '')
@@ -372,6 +376,7 @@ export default function InsideSalesPage() {
           next_follow_up_timezone: EASTERN_TZ,
         })
         if (modalMode === 'log') setSessionLogged((n) => n + 1)
+        toast.success(modalMode === 'log' ? 'Call logged' : 'Follow-up saved')
         closeModal()
         await loadQueue()
       } catch (err) {
@@ -389,6 +394,12 @@ export default function InsideSalesPage() {
         setActionError(err instanceof Error ? err.message : 'Action failed')
       }
     })
+  }
+
+  /** Lost leaves the call queue, so one tap never does it. */
+  async function markLost(item: QueueItem) {
+    if (!(await confirmDialog({ title: `Mark ${item.customerName} as lost?`, description: 'They leave the call list.', confirmLabel: 'Mark lost', destructive: true }))) return
+    handleQuickAction(item, 'mark_lost')
   }
 
   async function loadSchedulingData() {
@@ -502,9 +513,14 @@ export default function InsideSalesPage() {
         </div>
         <div className={`mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 ${large ? 'mt-4' : ''}`}>
           <h3 className={`font-bold text-gray-900 ${large ? 'text-2xl' : 'text-base'}`}>{item.customerName}</h3>
-          {renderPhone(item.customerPhone, large)}
+          {item.customerPhone ? renderPhone(item.customerPhone, large) : (
+            <Link href={`/opportunities/${item.id}`} className="inline-flex min-h-tap items-center text-sm font-semibold text-ink underline">No phone: open the record</Link>
+          )}
+          {!large && item.customerPhone ? (
+            <Link href={`/opportunities/${item.id}`} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline">Full record</Link>
+          ) : null}
         </div>
-        {!large && <p className="mt-0.5 text-sm text-gray-600">{item.address_text || 'No address'}</p>}
+        {!large && <p className="mt-0.5 text-sm text-ink">{item.address_text || 'No address'}</p>}
         <p className={`mt-2 text-gray-800 ${large ? 'text-base' : 'text-sm'}`}>
           {item.story}{' '}
           <span className="font-semibold text-gray-900">→ {item.objective}</span>
@@ -559,9 +575,9 @@ export default function InsideSalesPage() {
             Rep said: {item.handoffContext.context_line}
           </p>
         )}
-        {large && <p className="mt-2 text-sm text-gray-600">{item.address_text || 'No address'}</p>}
+        {large && <p className="mt-2 text-sm text-ink">{item.address_text || 'No address'}</p>}
         {item.inspection_notes && (
-          <p className={`mt-2 text-sm text-gray-600 ${large ? '' : 'line-clamp-2'}`}>
+          <p className={`mt-2 text-sm text-ink ${large ? '' : 'line-clamp-2'}`}>
             Closer notes: {item.inspection_notes}
           </p>
         )}
@@ -577,10 +593,14 @@ export default function InsideSalesPage() {
     const href = telHref(item.customerPhone)
     return (
       <>
-        {href && (
+        {href ? (
           <a href={href} draggable={false} className={cn(buttonVariants({ variant: 'secondary', size: 'lg' }), 'flex-1')}>
             Call
           </a>
+        ) : (
+          <Link href={`/opportunities/${item.id}`} className={cn(buttonVariants({ variant: 'secondary', size: 'lg' }), 'flex-1 whitespace-normal text-center !text-ui-sm')}>
+            No phone: open the record
+          </Link>
         )}
         <Button type="button" size="lg" className="flex-[2]" onClick={() => openLogModal(item)}>
           Log call
@@ -590,13 +610,14 @@ export default function InsideSalesPage() {
   }
 
   /** `pinned`: the phone already has Log call in the bar at the bottom, so the card's own shows from tablet up. */
+  /** `pinned` also means the one-lead view, which ends its row with Skip. */
   function renderActions(item: QueueItem, pinned = false) {
     return (
       <div>
         <Button type="button" size="lg" className={cn('w-full', pinned && 'hidden sm:inline-flex')} onClick={() => openLogModal(item)}>
           Log call
         </Button>
-        <p className={cn('mb-1 text-ui-sm font-medium text-ink', pinned ? 'sm:mt-3' : 'mt-3')}>What happened?</p>
+        <p className={cn('mb-1 text-ui-sm font-medium text-ink', pinned ? 'sm:mt-3' : 'mt-3')}>Or move this lead</p>
         <div className="flex flex-wrap gap-2">
           {item.followUpKind !== 'knockback' && (
             <Button type="button" variant="secondary" onClick={() => openScheduleBack(item)}>
@@ -609,12 +630,19 @@ export default function InsideSalesPage() {
           <Button type="button" variant="secondary" disabled={isPending} onClick={() => handleQuickAction(item, 'mark_unresponsive')}>
             Unresponsive
           </Button>
-          <Button type="button" variant="secondary" disabled={isPending} onClick={() => handleQuickAction(item, 'mark_lost')}>
+          <Button type="button" variant="secondary" disabled={isPending} onClick={() => void markLost(item)}>
             Lost
           </Button>
-          <Link href={`/opportunities/${item.id}`} className="inline-flex min-h-tap items-center px-2 text-ui-sm font-semibold text-ink underline">
-            Full record
-          </Link>
+          {pinned && (
+            <>
+              <Link href={`/opportunities/${item.id}`} className="inline-flex min-h-tap items-center px-2 text-ui-sm font-semibold text-ink underline">
+                Full record
+              </Link>
+              <Button type="button" variant="ghost" className="ml-auto" onClick={() => setWorkIndex((i) => Math.min(i + 1, Math.max(workQueue.length - 1, 0)))}>
+                Skip
+              </Button>
+            </>
+          )}
         </div>
       </div>
     )
@@ -666,11 +694,6 @@ export default function InsideSalesPage() {
             <Card className="p-4 sm:p-6">
               {renderCardBody(workItem, true)}
               <div className="mt-5 border-t border-surface-line pt-4">{renderActions(workItem, true)}</div>
-              <div className="mt-3 flex justify-end">
-                <Button type="button" variant="secondary" onClick={() => setWorkIndex((i) => Math.min(i + 1, Math.max(workQueue.length - 1, 0)))}>
-                  Skip
-                </Button>
-              </div>
             </Card>
             {workQueue.length > 1 ? (
               <Card className="hidden p-2 lg:block">
@@ -746,7 +769,7 @@ export default function InsideSalesPage() {
 
         <div className="flex flex-wrap gap-2">
           {tabDefs.map((tab) => (
-            <Chip key={tab.id} on={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}>
+            <Chip key={tab.id} on={activeTab === tab.id} className={activeTab === tab.id ? 'text-ink' : undefined} onClick={() => setActiveTab(tab.id)}>
               {tab.label} ({tab.count}){tab.alert && tab.alert > 0 ? ` · ${tab.alert} due` : ''}
             </Chip>
           ))}
@@ -763,7 +786,7 @@ export default function InsideSalesPage() {
 
       {/* Work mode: one lead at a time, ordered by the engine */}
       {workMode && (
-        <div className="fixed inset-0 z-40 bg-gray-900/95 overflow-y-auto">
+        <div className="fixed inset-0 z-40 overflow-y-auto bg-black/90">
           <div className="mx-auto max-w-2xl px-4 py-8 max-sm:pb-28">
             <div className="mb-4 flex items-center justify-between text-white">
               <p className="text-sm font-semibold">
@@ -772,7 +795,7 @@ export default function InsideSalesPage() {
               <button
                 type="button"
                 onClick={() => setWorkMode(false)}
-                className="rounded-lg border border-white/30 px-3 py-1.5 text-sm font-medium hover:bg-white/10"
+                className="min-h-tap min-w-tap rounded-lg border border-white/30 px-4 py-1.5 text-sm font-medium hover:bg-white/10"
               >
                 Exit
               </button>
@@ -782,15 +805,6 @@ export default function InsideSalesPage() {
                 {renderCardBody(workItem, true)}
                 <div className="mt-5 border-t pt-4">{renderActions(workItem, true)}</div>
                 <BottomBar className="sm:hidden">{renderCallBar(workItem)}</BottomBar>
-                <div className="mt-3 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setWorkIndex((i) => Math.min(i + 1, Math.max(workQueue.length - 1, 0)))}
-                    className="inline-flex min-h-tap items-center rounded-lg px-3 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                  >
-                    Skip
-                  </button>
-                </div>
               </div>
             ) : (
               <div className="rounded-2xl bg-white p-8 text-center text-gray-700">
@@ -817,13 +831,8 @@ export default function InsideSalesPage() {
   function renderLogModal() {
     if (!modalItem) return null
     return (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/30" onClick={closeModal} />
-          <div className="relative w-full max-w-md rounded-xl bg-white shadow-xl p-5 max-h-[90vh] overflow-y-auto">
-            <h2 className="text-lg font-bold text-gray-900">
-              {modalMode === 'reschedule' ? 'Reschedule follow-up' : 'Log call'} — {modalItem.customerName}
-            </h2>
-
+      <Dialog open onOpenChange={(open) => { if (!open) closeModal() }}>
+        <DialogContent title={`${modalMode === 'reschedule' ? 'Reschedule follow-up' : 'Log call'} — ${modalItem.customerName}`} className="gap-0 sm:max-w-md">
             {modalMode === 'log' && (
               <div className="mt-4">
                 <label className="block text-sm font-medium text-gray-700 mb-2">Outcome</label>
@@ -833,7 +842,7 @@ export default function InsideSalesPage() {
                       key={r}
                       type="button"
                       onClick={() => pickCallResult(r)}
-                      className={`rounded-lg border px-3 py-2.5 text-sm font-medium ${
+                      className={`min-h-tap rounded-lg border px-3 py-2.5 text-sm font-medium ${
                         callResult === r
                           ? 'border-brand-600 bg-brand-50 text-brand-900'
                           : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400'
@@ -853,7 +862,7 @@ export default function InsideSalesPage() {
                   type="text"
                   value={spokeWith}
                   onChange={(e) => setSpokeWith(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                  className="min-h-tap w-full rounded-lg border border-gray-300 px-3 py-2 text-base"
                   placeholder="Name of person spoken to"
                 />
               </div>
@@ -865,13 +874,13 @@ export default function InsideSalesPage() {
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 rows={3}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm resize-none"
+                className="w-full resize-none rounded-lg border border-gray-300 px-3 py-2 text-base"
               />
             </div>
 
             <div className="mt-3">
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                Next follow-up <span className="text-gray-600 font-normal">(ET{modalMode === 'log' ? ', auto-suggested' : ''})</span>
+                Next follow-up <span className="text-gray-600 font-normal">(ET{modalMode === 'log' && nextFollowUp && !nextFollowUpTouched ? ', auto-suggested' : ''})</span>
               </label>
               {modalItem.followUpKind === 'knockback' && (
                 <div className="mb-2 flex flex-wrap gap-2">
@@ -883,7 +892,7 @@ export default function InsideSalesPage() {
                         setNextFollowUp(isoToEtDatetimeLocalInput(addCalendarMonthsIso(mo)))
                         setNextFollowUpTouched(true)
                       }}
-                      className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:border-amber-400"
+                      className="min-h-tap rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:border-amber-400"
                     >
                       +{mo} months
                     </button>
@@ -897,31 +906,22 @@ export default function InsideSalesPage() {
                   setNextFollowUp(e.target.value)
                   setNextFollowUpTouched(true)
                 }}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                className="min-h-tap w-full rounded-lg border border-gray-300 px-3 py-2 text-base"
               />
             </div>
 
-            {actionError && <p className="mt-3 text-sm text-red-600">{actionError}</p>}
+            {actionError && <p role="alert" className="mt-3 text-sm font-medium text-red-700">{actionError}</p>}
 
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={closeModal}
-                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700"
-              >
+            <DialogFooter className="mt-5">
+              <Button type="button" variant="secondary" onClick={closeModal}>
                 Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleModalSubmit}
-                disabled={isPending}
-                className="look-btn-primary min-h-tap rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-              >
+              </Button>
+              <Button type="button" onClick={handleModalSubmit} disabled={isPending}>
                 {isPending ? 'Saving…' : 'Save'}
-              </button>
-            </div>
-          </div>
-        </div>
+              </Button>
+            </DialogFooter>
+        </DialogContent>
+      </Dialog>
     )
   }
 }

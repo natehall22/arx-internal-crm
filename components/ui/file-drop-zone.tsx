@@ -4,6 +4,17 @@ import * as React from 'react'
 
 import { cn } from '@/lib/cn'
 
+/** Does a file fit an `accept` list (".csv,text/csv,image/*")? No list = anything. */
+export function accepts(accept: string | undefined, file: { name: string; type: string }): boolean {
+  const rules = (accept ?? '').split(',').map((r) => r.trim().toLowerCase()).filter(Boolean)
+  if (rules.length === 0) return true
+  const name = file.name.toLowerCase()
+  const type = (file.type || '').toLowerCase()
+  // Some desktops give an iPhone photo no type at all; it is still a picture.
+  const known = type || (/\.(heic|heif)$/.test(name) ? 'image/heic' : '')
+  return rules.some((r) => (r.startsWith('.') ? name.endsWith(r) : r.endsWith('/*') ? known.startsWith(r.slice(0, -1)) : known === r))
+}
+
 /**
  * Drag-and-drop area that is also a normal file picker (tap / click / Enter / Space opens the picker), for every
  * "add files" control (Nathan: any upload supports drag and drop alongside the picker). Phone-first: the whole area is
@@ -32,9 +43,13 @@ export function FileDropZone({
   const inputRef = React.useRef<HTMLInputElement>(null)
   const [over, setOver] = React.useState(false)
   const hintId = React.useId()
+  const [refused, setRefused] = React.useState<string | null>(null)
 
   const take = (list: FileList | null | undefined) => {
-    const files = list ? Array.from(list).filter((f) => f.size > 0) : []
+    const dropped = list ? Array.from(list).filter((f) => f.size > 0) : []
+    // The picker already limits by `accept`; a drop does not, so the same rule is applied here.
+    const files = dropped.filter((f) => accepts(accept, f))
+    setRefused(files.length < dropped.length ? `Can’t use ${dropped.find((f) => !accepts(accept, f))!.name}. Pick a different kind of file.` : null)
     if (files.length === 0) return
     onFiles(multiple ? files : files.slice(0, 1))
   }
@@ -74,6 +89,11 @@ export function FileDropZone({
           </span>
         ) : null}
       </button>
+      {refused ? (
+        <p role="alert" className="mt-1 break-words text-ui-sm font-semibold text-red-800">
+          {refused}
+        </p>
+      ) : null}
       <input
         ref={inputRef}
         type="file"

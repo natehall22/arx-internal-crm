@@ -19,6 +19,7 @@ import {
   type ReferralPartnerStatus,
 } from '@/lib/referral-partners'
 import { formatPhone } from '@/lib/format'
+import { CallButton } from '@/components/PhoneLink'
 
 type Scope = PartnerScope
 
@@ -29,7 +30,7 @@ export function OwnerBadge({ partner }: { partner: Pick<PartnerListItem, 'status
     company_relationship: 'bg-blue-100 text-blue-900',
   }
   return (
-    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${tone[partner.status]}`}>
+    <span className={`inline-block rounded-full px-2 py-0.5 text-sm font-semibold ${tone[partner.status]}`}>
       {partner.is_mine ? 'Yours' : `Assigned To: ${assignedToLabel(partner)}`.replace('Assigned To: Open', 'Open')}
     </span>
   )
@@ -77,11 +78,17 @@ export default function ReferralPartnersClient({
       <PageHeader
         title="Referral Partners"
         className="pb-0"
-        actions={canManage ? <Link href="/referral-partners/manage" className={buttonVariants({ variant: 'secondary' })}>Manage</Link> : undefined}
-        primary={<Button type="button" onClick={() => setAdding((v) => !v)}>{adding ? 'Close' : 'Add partner'}</Button>}
+        actions={
+          <>
+            {canManage ? <Link href="/referral-partners/manage" className={buttonVariants({ variant: 'secondary' })}>Manage</Link> : null}
+            {/* Closing is quiet, so Save in the form stays the main button. */}
+            {adding ? <Button type="button" variant="secondary" onClick={() => setAdding(false)}>Close</Button> : null}
+          </>
+        }
+        primary={adding ? undefined : <Button type="button" onClick={() => setAdding(true)}>Add partner</Button>}
       />
 
-      <section aria-label="Referral partners at a glance"><StatTiles tiles={filterTiles} /></section>
+      <section aria-label="Referral partners at a glance"><StatTiles tiles={filterTiles} className="max-sm:mx-0 max-sm:grid max-sm:grid-cols-2 max-sm:overflow-visible max-sm:px-0" /></section>
 
       <div className="flex flex-wrap items-center gap-2">
         <input
@@ -136,18 +143,23 @@ export default function ReferralPartnersClient({
 
 function PartnerRow({ partner }: { partner: PartnerListItem }) {
   const opens = formatOpensIn(partner.days_until_open)
+  // The whole card opens the partner; the call button sits beside the link, never inside it.
   return (
-    <Link href={`/referral-partners/${partner.id}`} className="look-card block h-full rounded-card border border-surface-line bg-surface p-3 shadow-card hover:border-accent">
-      <p className="break-words text-ui-base font-semibold text-ink">{partner.name}</p>
-      <p className="break-words text-ui-sm text-ink">
-        {[partner.company, partnerTypeLabel(partner), partner.phone ? formatPhone(partner.phone) : null].filter(Boolean).join(' · ')}
-      </p>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <OwnerBadge partner={partner} />
-        {partner.similar ? <span className="text-ui-sm font-medium">Similar spelling</span> : null}
-        {partner.is_mine && opens ? <span className="text-ui-sm font-medium">{opens}</span> : null}
-      </div>
-    </Link>
+    <div className="look-card flex h-full items-center gap-2 rounded-card border border-surface-line bg-surface pr-3 shadow-card hover:border-accent">
+      <Link href={`/referral-partners/${partner.id}`} className="block min-w-0 flex-1 self-stretch rounded-card p-3">
+        <p className="break-words text-ui-base font-semibold text-ink">{partner.name}</p>
+        <p className="break-words text-ui-sm text-ink">
+          {[partner.company, partnerTypeLabel(partner)].filter(Boolean).join(' · ')}
+          {partner.phone ? <> · <span className="whitespace-nowrap">{formatPhone(partner.phone)}</span></> : null}
+        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <OwnerBadge partner={partner} />
+          {partner.similar ? <span className="text-ui-sm font-medium">Similar spelling</span> : null}
+          {partner.is_mine && opens ? <span className="text-ui-sm font-medium">{opens}</span> : null}
+        </div>
+      </Link>
+      <CallButton value={partner.phone} name={partner.name} />
+    </div>
   )
 }
 
@@ -208,39 +220,52 @@ function AddPartnerForm({
     }
   }
 
-  const input = 'w-full rounded-lg border border-gray-300 px-3 py-3 text-base text-[#2c2c2a]'
+  const input = 'mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 text-base text-[#2c2c2a]'
 
   return (
     <form onSubmit={submit} className="mt-3 space-y-3 rounded-lg border border-gray-200 bg-white p-3">
-      <select value={typeId} onChange={(e) => setTypeId(e.target.value)} required className={input}>
-        <option value="">Type…</option>
+      <label className="block text-ui-sm font-semibold text-ink">Type
+<select value={typeId} onChange={(e) => setTypeId(e.target.value)} required className={input}>
+        <option value="">Pick one…</option>
         {types.map((t) => (
           <option key={t.id} value={t.id}>
             {t.name}
           </option>
         ))}
       </select>
+</label>
       {isOther && (
-        <input value={otherText} onChange={(e) => setOtherText(e.target.value)} placeholder="What kind?" className={input} />
+        <label className="block text-ui-sm font-semibold text-ink">What kind?
+<input value={otherText} onChange={(e) => setOtherText(e.target.value)} className={input} />
+</label>
       )}
-      <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Name" className={input} />
-      <input
+      <label className="block text-ui-sm font-semibold text-ink">Name
+<input value={name} onChange={(e) => setName(e.target.value)} required className={input} />
+</label>
+      <label className="block text-ui-sm font-semibold text-ink">Phone
+<input
         value={phone}
         onChange={(e) => setPhone(e.target.value)}
         required
         type="tel"
         inputMode="tel"
-        placeholder="Phone"
         className={input}
       />
-      <input value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Company (optional)" className={input} />
+</label>
+      <label className="block text-ui-sm font-semibold text-ink">Company (optional)
+<input value={company} onChange={(e) => setCompany(e.target.value)} className={input} />
+</label>
       {more ? (
         <>
-          <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="Email (optional)" className={input} />
-          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes (optional)" rows={2} className={input} />
+          <label className="block text-ui-sm font-semibold text-ink">Email (optional)
+<input value={email} onChange={(e) => setEmail(e.target.value)} type="email" className={input} />
+</label>
+          <label className="block text-ui-sm font-semibold text-ink">Notes (optional)
+<textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className={input} />
+</label>
         </>
       ) : (
-        <button type="button" onClick={() => setMore(true)} className="text-sm font-semibold text-brand-800">
+        <button type="button" onClick={() => setMore(true)} className="inline-flex min-h-tap items-center text-sm font-semibold text-brand-800">
           + Email, notes
         </button>
       )}

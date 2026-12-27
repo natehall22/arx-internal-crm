@@ -98,6 +98,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
           {phase === 'live' && <Badge tone="success">Live</Badge>}
           {contestWhen(board.startsAt, board.endsAt, board.timeZone)}
         </p>
+        {phase === 'ended' && <p className="mt-1 text-base font-semibold text-ink">Results soon.</p>}
         {board.parent && (
           <p className="mt-2 text-sm text-ink">
             Part of <Link className="font-semibold text-brand-700 underline" href={`/sisu/contests/${board.parent.id}`}>{board.parent.name}</Link>
@@ -107,7 +108,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
         {board.rewards.length > 0 && (
           <ul className="mt-3 flex flex-wrap gap-2" aria-label="Rewards">
             {board.rewards.map((r) => (
-              <li key={r.place} className="rounded-full border border-surface-line bg-surface-subtle px-3 py-1 text-sm text-ink">
+              <li key={r.place} className={`rounded-full border border-surface-line px-3 py-1 text-sm ${MEDALS[r.place] ?? 'bg-surface-subtle text-ink'}`}>
                 <span className="font-bold">#{r.place}</span> {r.label}
               </li>
             ))}
@@ -117,7 +118,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
       <div className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
 
       {board.teams && (
-        <section className="look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Teams">
+        <section className="look-card rounded-card border border-surface-line bg-surface p-4 shadow-card" aria-label="Teams">
           <h2 className="text-lg font-bold text-ink">Teams</h2>
           <ol className="mt-2 divide-y divide-surface-line">
             {board.teams.map((t) => (
@@ -131,7 +132,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
         </section>
       )}
 
-      <section className="look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Standings">
+      <section className="look-card rounded-card border border-surface-line bg-surface p-4 shadow-card" aria-label="Standings">
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="text-lg font-bold text-ink">Standings</h2>
           <span className="text-sm text-ink-muted">{board.valueLabel}</span>
@@ -141,14 +142,14 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
         ) : (
           <ol ref={listRef} className="mt-2 divide-y divide-surface-line">
             {board.rows.map((r) => (
-              <li key={r.userId} data-rank-key={r.userId} className={`flex min-h-[56px] items-center gap-3 rounded-ui px-2 py-2 ${r.isMe ? 'bg-brand-50' : ''}`}>
+              <li key={r.userId} data-rank-key={r.userId} className={`flex min-h-[56px] items-center gap-3 px-2 py-2 ${r.isMe ? 'bg-brand-50' : ''}`}>
                 <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-base font-black text-ink ${r.value > 0 ? MEDALS[r.rank] ?? '' : ''}`}>
                   {r.rank}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block break-words text-base font-semibold text-ink">{r.name}{r.isMe ? ' (you)' : ''}</span>
                   {r.team && <span className="block text-sm text-ink-muted">{r.team}</span>}
-                  <FillBar share={r.value / top} className="mt-1 h-2 w-full" barClassName="bg-accent" />
+                  <FillBar share={r.value / top} className="mt-1 h-2 w-full" barClassName="bg-theme-accent-fill" />
                   {r.isMe && board.phase !== 'settled' && gapLine(board.rows, r, board.valueLabel) ? <span className="mt-1 block text-sm font-medium text-ink">{gapLine(board.rows, r, board.valueLabel)}</span> : null}
                 </span>
                 {r.place && <Badge tone="warning">#{r.place}</Badge>}
@@ -160,7 +161,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
       </section>
 
       {board.weeks.length > 0 && (
-        <section className="look-card rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Weekly heats">
+        <section className="look-card rounded-card border border-surface-line bg-surface p-4 shadow-card" aria-label="Weekly heats">
           <h2 className="text-lg font-bold text-ink">Weekly heats</h2>
           <p className="text-sm text-ink-muted">1st = 3 season points, 2nd = 2, 3rd = 1.</p>
           <ul className="mt-2 divide-y divide-surface-line">

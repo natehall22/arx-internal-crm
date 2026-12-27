@@ -4,6 +4,7 @@ import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 
 /** Bits shared by the rep store (StoreClient) and Manage store (StoreManageClient). Display only: no points math here. */
 
+import { buttonVariants } from '@/components/ui/button'
 import { statusPillClass } from '@/lib/status'
 
 export const STATUS_WORDS: Record<string, string> = { requested: 'Waiting', approved: 'Approved', handed_out: 'Delivered', declined: 'Declined', cancelled: 'Cancelled' }
@@ -11,16 +12,15 @@ export const STATUS_WORDS: Record<string, string> = { requested: 'Waiting', appr
 /** Store cards stay plain white (a product grid), whatever the company's look; the look's colors come in through the tokens. */
 export const card = 'look-card look-plain rounded-ui border border-surface-line bg-white p-4 shadow-sm'
 export const input = 'mt-1 block min-h-[44px] w-full rounded-ui border border-surface-line bg-white px-3 text-base text-ink'
-/** The company's main color (a theme token, never one company's hex), so every company sees its own look. */
-export const primaryFill = 'bg-theme-primary text-theme-on-primary hover:bg-theme-primary hover:brightness-95'
-export const primaryBtn = `store-primary min-h-[44px] rounded-ui px-4 text-base font-semibold ${primaryFill} disabled:bg-gray-200 disabled:text-ink disabled:hover:brightness-100`
+/** The same main button as every other screen (the company's accent in light and dark). */
+export const primaryBtn = buttonVariants({ variant: 'primary', className: 'min-h-[44px] text-base' })
 export const secondaryBtn = 'min-h-[44px] rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink hover:bg-surface-subtle disabled:bg-gray-200 disabled:text-ink'
 /** The one accent (progress, "You can get this"): the company's accent token. */
 export const accentFill = 'bg-theme-accent-fill text-theme-on-accent'
 /** The page title row: plain (no banner), actions on the same line at every width. Pass to PageHeader's className. */
 export const plainHeader = 'look-header-plain !flex-row items-center justify-between gap-2 pb-0'
 /** A state in the action slot (Out of stock, Requested): flat tint, no border, left-aligned, button height so cards line up; never looks tappable. */
-export const slotChip = 'flex min-h-[44px] w-full items-center rounded-ui bg-surface-subtle px-3 text-base font-semibold text-ink'
+export const slotChip = 'flex min-h-[44px] w-full items-center justify-center rounded-ui bg-surface-subtle px-3 text-base font-semibold text-ink'
 /** A text button (low-risk secondary steps: Decline, Cancel). */
 export const linkBtn = 'min-h-[44px] px-1 text-base font-semibold text-ink underline underline-offset-4'
 

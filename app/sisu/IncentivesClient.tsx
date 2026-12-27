@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ChevronRight, SlidersHorizontal } from 'lucide-react'
+import { ChevronRight, Flame, Medal, SlidersHorizontal, Trophy } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { GoalRing } from '@/components/ui/goal-ring'
 import { Button } from '@/components/ui/button'
@@ -21,7 +21,6 @@ import {
   heatMetricLabel,
   formatReward,
   timeRemainingLabel,
-  progressBarColor,
   clamp100,
   formatDataRecency,
   computeOnPaceStatus,
@@ -118,17 +117,10 @@ type ProfileBadge = {
   }
 }
 
-function initialsFromName(fullName: string) {
-  const parts = fullName.trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return '?'
-  if (parts.length === 1) return parts[0].charAt(0).toUpperCase()
-  return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase()
-}
-
 function rankBubbleClass(entry: LeaderboardEntry, isCurrentUser: boolean) {
-  if (entry.rank === 1) return 'bg-amber-500 text-ink'
-  if (entry.rank === 2) return 'bg-gray-300 text-gray-900'
-  if (entry.rank === 3) return 'bg-amber-700 text-white'
+  if (entry.rank === 1) return 'medal-gold'
+  if (entry.rank === 2) return 'medal-silver'
+  if (entry.rank === 3) return 'medal-bronze'
   if (isCurrentUser) return 'bg-brand-700 text-white'
   return 'bg-gray-200 text-gray-700'
 }
@@ -273,14 +265,9 @@ export function RepProfileModal({
           >
             #{entry.rank}
           </div>
-          <div
-            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-black ${bubbleClass}`}
-          >
-            {initialsFromName(entry.full_name)}
-          </div>
           <div className="min-w-0 flex-1">
-            <p className="text-lg font-black text-ink truncate">{entry.full_name}</p>
-            <span className="inline-flex mt-1 rounded-full border border-gray-300 bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-gray-700">
+            <p className="break-words text-lg font-black text-ink">{entry.full_name}</p>
+            <span className="inline-flex mt-1 rounded-full border border-gray-300 bg-white px-2.5 py-0.5 text-sm font-semibold capitalize text-ink">
               {formatRoleLabel(entry.role)}
             </span>
           </div>
@@ -292,7 +279,7 @@ export function RepProfileModal({
           <StatChip label="Badges" value={badgeCount} />
         </div>
 
-        <h3 className="text-sm font-black text-amber-700 mb-3">🏆 Trophy Case</h3>
+        <h3 className="mb-3 flex items-center gap-2 text-sm font-black text-ink"><Trophy aria-hidden className="h-4 w-4" />Trophy Case</h3>
 
         {loading ? (
           <div className="grid grid-cols-3 gap-3">
@@ -458,10 +445,6 @@ function ThisWeekHero({
         )}
       </div>
 
-      {/* A target only (this page has no sold-revenue figure), so it reads as a sentence, never as a number earned. */}
-      {!isSetterLike && goal?.weekly_revenue_target != null ? (
-        <p className="mt-3 text-ui-base">Revenue goal this week: <span className="font-semibold tabular-nums">${goal.weekly_revenue_target.toLocaleString()}</span></p>
-      ) : null}
       {earnedFromHeats > 0 ? (
         <p className="mt-3 text-ui-base">
           <span className="font-semibold tabular-nums"><CountTo value={earnedFromHeats} format="money" /></span> won in heats · pays after approval
@@ -707,7 +690,6 @@ function SpiffCard({
 }) {
   const pct =
     spiff.threshold > 0 ? (spiff.currentValue / Number(spiff.threshold)) * 100 : 0
-  const barColor = progressBarColor(pct)
   const reward = formatReward(spiff)
 
   const [countdownLabel, setCountdownLabel] = useState(() => timeRemainingLabel(spiff.ends_at))
@@ -763,32 +745,32 @@ function SpiffCard({
       {/* Header */}
       <div className={`flex items-start justify-between gap-2 pr-0 ${isUrgent ? 'pt-5' : ''}`}>
         <h3 className="font-bold text-ink text-base leading-tight">{spiff.name}</h3>
-        <span className="text-xl font-black text-amber-700 shrink-0">{reward}</span>
+        <span className="shrink-0 text-xl font-black text-ink">{reward}</span>
       </div>
       <div>
         {spiff.description && (
-          <p className="text-xs text-gray-600 mt-1 line-clamp-2">{spiff.description}</p>
+          <p className="mt-1 line-clamp-2 text-sm text-ink">{spiff.description}</p>
         )}
       </div>
 
       {/* Metric + threshold */}
-      <div className="text-sm text-gray-700">
+      <div className="text-sm text-ink">
         <span className="font-medium text-ink">{heatMetricLabel(spiff.trigger_metric)}</span>
         {': '}
-        <span className="text-brand-700 font-bold">{spiff.threshold.toLocaleString()}</span>
+        <span className="font-bold text-ink">{spiff.threshold.toLocaleString()}</span>
         {' target'}
       </div>
 
       {/* Progress */}
       <div>
-        <div className="flex justify-between items-baseline mb-1.5 text-xs text-gray-600 tabular-nums">
+        <div className="mb-1.5 flex items-baseline justify-between text-sm tabular-nums text-ink">
           <span>
             <CountTo value={spiff.currentValue} /> / {Number(spiff.threshold).toLocaleString()}
           </span>
           <span className={pct >= 100 ? 'text-emerald-700 font-semibold' : ''}><CountTo value={Math.round(pct)} format="percent" /></span>
         </div>
         <div className="relative">
-          <ProgressBar pct={pct} colorClass={barColor} />
+          <ProgressBar pct={pct} colorClass={pct >= 100 ? 'bg-emerald-500' : 'bg-theme-accent-fill'} />
           {isSyncing && (
             <span className="absolute right-1 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-emerald-600 animate-pulse shadow-[0_0_8px_rgba(110,231,183,0.9)]" />
           )}
@@ -798,12 +780,12 @@ function SpiffCard({
       {/* Footer row */}
       <div className="flex flex-col items-end gap-1 mt-auto pt-1">
         {spiff.qualified && spiff.payout_amount != null && spiff.payout_amount > 0 && (
-          <p className="text-xs font-semibold text-emerald-800 text-right">
+          <p className="text-right text-sm font-semibold text-emerald-800">
             {formatPayoutOnPayroll(spiff.payout_amount, spiff.payroll_pay_date ?? null)}
           </p>
         )}
-        <span className={`text-xs font-medium flex items-center gap-1 ${
-          isUrgent ? 'text-red-700' : countdownLabel === 'Ended' ? 'text-gray-600' : 'text-amber-700'
+        <span className={`flex items-center gap-1 text-sm font-medium ${
+          isUrgent ? 'text-red-700' : 'text-ink'
         }`}>
           {isUrgent && <span className="w-1.5 h-1.5 rounded-full bg-red-600 animate-pulse inline-block" />}
           {countdownLabel === 'Ended' ? 'Ended, counting' : countdownLabel}
@@ -1016,36 +998,36 @@ function LeaderboardRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1 min-w-0">
-              <p className="truncate text-sm font-bold text-ink">
+              <p className="truncate text-base font-bold text-ink">
                 {privateDisplayName(entry.full_name)}
               </p>
               {isHustleAward && (
-                <span className="ml-2 text-[10px] rounded-full bg-orange-100 text-orange-800 px-2 py-0.5 font-medium shrink-0">
-                  🔥 Hustle
+                <span className="ml-2 inline-flex shrink-0 items-center gap-1 rounded-full bg-orange-100 px-2 py-0.5 text-sm font-medium text-orange-800">
+                  <Flame aria-hidden className="h-3.5 w-3.5" />Hustle
                 </span>
               )}
             </div>
             <div className="shrink-0 text-right">
               <p className="text-base font-black text-ink tabular-nums"><CountTo value={entry.primary_metric} /></p>
-              <p className="text-[10px] uppercase tracking-wide text-gray-600">{primaryLabel}</p>
+              <p className="text-sm capitalize text-ink">{primaryLabel}</p>
               {entry.rank > 1 && gapToNext > 0 && (
-                <p className="text-[10px] text-gray-600 mt-0.5 tabular-nums">
+                <p className="mt-0.5 text-sm tabular-nums text-ink">
                   <CountTo value={gapToNext} instant /> behind #{entry.rank - 1}
                 </p>
               )}
             </div>
           </div>
-          <FillBar share={clamp100(barPct) / 100} className="mt-2 h-1.5" barClassName="bg-brand-500" />
-          <p className="mt-1.5 text-xs text-gray-600 tabular-nums">
+          <FillBar share={clamp100(barPct) / 100} className="mt-2 h-1.5" barClassName="bg-theme-accent-fill" />
+          <p className="mt-1.5 text-sm tabular-nums text-ink">
             <CountTo value={entry.doors_knocked} /> doors knocked
           </p>
           {badgeCount > 0 && (
-            <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700 mt-0.5">
-              🏅 {badgeCount} {badgeCount === 1 ? 'badge' : 'badges'}
+            <span className="mt-0.5 inline-flex items-center gap-1 text-sm font-semibold text-ink">
+              <Medal aria-hidden className="h-4 w-4" />{badgeCount} {badgeCount === 1 ? 'badge' : 'badges'}
             </span>
           )}
         </div>
-        <span className="shrink-0 text-sm text-gray-600 max-sm:opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+        <span className="shrink-0 text-sm text-ink max-sm:opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
           →
         </span>
       </div>
@@ -1076,7 +1058,7 @@ function LeaderboardMoverRow({
       ? 'text-emerald-700'
       : delta < 0
       ? 'text-red-700'
-      : 'text-gray-600'
+      : 'text-ink'
 
   return (
     <div
@@ -1091,13 +1073,13 @@ function LeaderboardMoverRow({
           <p className="truncate text-sm font-bold text-ink">
             {privateDisplayName(entry.full_name)}
           </p>
-          <p className="text-xs text-gray-600 mt-0.5 tabular-nums">
+          <p className="mt-0.5 text-sm tabular-nums text-ink">
             <CountTo value={entry.primary_metric} /> {primaryLabel}
           </p>
         </div>
         <div className="shrink-0 text-right">
           <p className={`text-lg font-black ${deltaClass}`}>{deltaLabel}</p>
-          <p className="text-[10px] uppercase tracking-wide text-gray-600 mt-0.5">
+          <p className="mt-0.5 text-sm text-ink">
             now #{entry.rank}
           </p>
         </div>
@@ -1115,7 +1097,7 @@ function LeaderboardFilterControls({
 }) {
   // Mirrors the dashboard's picker (select + two date inputs) in the light theme (dark text on white; a global `select` rule forces dark text, so a dark fill made the box look empty).
   const controlClass =
-    'min-h-tap rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-base font-semibold text-ink sm:text-xs focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500'
+    'min-h-tap rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-base font-semibold text-ink sm:text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500'
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -1133,23 +1115,23 @@ function LeaderboardFilterControls({
       </select>
 
       {filter.timeFrame === 'custom' && (
-        <div className="flex items-center gap-1.5">
+        <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
           <input
             type="date"
             value={filter.customStartDate}
             max={filter.customEndDate || undefined}
             onChange={(e) => onChange({ ...filter, customStartDate: e.target.value })}
             aria-label="Custom range start date"
-            className={controlClass}
+            className={`${controlClass} w-full min-w-0 sm:w-auto`}
           />
-          <span className="text-xs font-semibold text-gray-700">to</span>
+          <span className="text-ui-sm font-semibold text-ink">to</span>
           <input
             type="date"
             value={filter.customEndDate}
             min={filter.customStartDate || undefined}
             onChange={(e) => onChange({ ...filter, customEndDate: e.target.value })}
             aria-label="Custom range end date"
-            className={controlClass}
+            className={`${controlClass} w-full min-w-0 sm:w-auto`}
           />
         </div>
       )}
@@ -1193,6 +1175,8 @@ export function LeaderboardSection({
     filter.timeFrame === DEFAULT_LEADERBOARD_FILTER.timeFrame && filter.scope === DEFAULT_LEADERBOARD_FILTER.scope
   const filterKey = leaderboardFilterKey(filter)
   const periodLabel = leaderboardPeriodLabel(filter)
+  // How many choices differ from the first look, so a closed Filter button says it is on.
+  const changed = (filter.timeFrame !== 'week' ? 1 : 0) + (filter.scope ? 1 : 0) + (viewTab !== 'rankings' ? 1 : 0)
 
   useEffect(() => {
     // The default filter reuses the page's already-loaded "this week" data.
@@ -1297,12 +1281,12 @@ export function LeaderboardSection({
   const periodEnded = activeData?.endDate ? Date.parse(activeData.endDate) <= Date.now() : false
 
   return (
-    <section ref={listRef} className="space-y-4">
+    <section ref={listRef} className="max-w-[56rem] space-y-4">
       <h2 className="sr-only">Rankings</h2>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segmented label="Leaderboard group" value={activeRoleTab} items={(['setters', 'closers'] as const).map((tab) => ({ value: tab, label: words.lane(tab) }))} onChange={setActiveRoleTab} />
         <Button type="button" variant="secondary" aria-expanded={filtersOpen} aria-controls="sisu-board-filters" onClick={() => setFiltersOpen((v) => !v)}>
-          <SlidersHorizontal aria-hidden className="mr-2 h-4 w-4" />Filter
+          <SlidersHorizontal aria-hidden className="h-4 w-4" />{changed > 0 ? `Filter (${changed})` : 'Filter'}
         </Button>
       </div>
       {/* What is showing, so a closed Filter never hides why the list looks the way it does. */}
@@ -1313,7 +1297,7 @@ export function LeaderboardSection({
         {activeAsOf != null && !activeLoading ? ` · Updated ${formatDataRecency(activeAsOf)}` : ''}
       </p>
       {filtersOpen && (
-        <Card id="sisu-board-filters" className="flex flex-col items-start gap-3 p-3">
+        <Card id="sisu-board-filters" className="flex flex-col items-start gap-3 p-3 sm:flex-row sm:flex-wrap sm:items-center">
           <Segmented label="Leaderboard scope" value={(activeScope ?? '') as LeaderboardScope} items={LEADERBOARD_SCOPES.map((scope) => ({ value: scope, label: SCOPE_LABELS[scope] }))} onChange={(scope) => setFilter({ ...filter, scope })} />
           <LeaderboardFilterControls filter={filter} onChange={setFilter} />
           <Segmented label="Show" value={viewTab} items={[{ value: 'rankings', label: 'Rankings' }, { value: 'movers', label: 'Top Movers' }]} onChange={setViewTab} />
@@ -1337,7 +1321,7 @@ export function LeaderboardSection({
       ) : viewTab === 'movers' ? (
         <div className="space-y-2">
           {!hasMoverData && (
-            <p className="text-xs text-gray-600 text-center pb-1">
+            <p className="pb-1 text-center text-sm text-ink">
               {movementWindow === null ? 'Movement shows on periods longer than a day.' : `No rank changes ${moverWindowLabel} yet.`}
             </p>
           )}

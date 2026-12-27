@@ -35,6 +35,8 @@ export default function ManageClient({ reps }: { reps: Rep[] }) {
   )
 }
 
+const NUMBERS = new Set(['Referred', 'Jobs sold', 'Revenue', 'Days until it opens'])
+
 function Reports() {
   const [kind, setKind] = useState<Report>('partner')
   const [rows, setRows] = useState<ReportRow[] | null>(null)
@@ -90,7 +92,7 @@ function Reports() {
                   ? `Opens in ${row.days_until_open ?? '—'} day${Number(row.days_until_open) === 1 ? '' : 's'}`
                   : [kind === 'partner' ? `${row.referred ?? 0} referred` : null, `${row.jobs_sold ?? 0} sold`, money.format(Number(row.revenue ?? 0))].filter(Boolean).join(' · ')}
               </p>
-              {kind !== 'rep' && <p className="text-ui-sm">Assigned To {row.assigned_to ?? '—'}</p>}
+              {kind !== 'rep' && <p className="text-ui-sm">Assigned to {row.assigned_to ?? '—'}</p>}
             </li>
           ))}
         </ul>
@@ -99,15 +101,15 @@ function Reports() {
             <thead>
               <tr className="border-b border-gray-200">
                 {columns[kind].map(([, label]) => (
-                  <th key={label} className="py-2 pr-3 font-semibold">{label}</th>
+                  <th key={label} className={`py-2 pr-3 font-semibold ${NUMBERS.has(label) ? 'text-right' : ''}`}>{label}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {rows.map((row, i) => (
                 <tr key={i} className="border-b border-gray-100">
-                  {columns[kind].map(([key]) => (
-                    <td key={key} className="py-2 pr-3">
+                  {columns[kind].map(([key, label]) => (
+                    <td key={key} className={`py-2 pr-3 ${NUMBERS.has(label) ? 'text-right tabular-nums' : ''}`}>
                       {key === 'revenue' ? money.format(Number(row[key] ?? 0)) : (row[key] ?? '—')}
                     </td>
                   ))}
@@ -126,6 +128,7 @@ function ImportCsv({ reps }: { reps: Rep[] }) {
   const [userId, setUserId] = useState('')
   const [text, setText] = useState('')
   const [fileName, setFileName] = useState('')
+  const [pasting, setPasting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ created: number; skipped: Array<{ row: number; name: string; reason: string }> } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -135,7 +138,7 @@ function ImportCsv({ reps }: { reps: Rep[] }) {
     <section className="look-card rounded-card border border-surface-line bg-surface p-4 shadow-card">
       <h2 className="text-ui-lg font-semibold">Import contacts</h2>
       <p className="mb-2 text-sm text-gray-700">
-        CSV with columns name, phone, company, email, type, notes. Every row is Assigned To the rep you pick.
+        CSV with columns name, phone, company, email, type, notes. Every row is assigned to the rep you pick.
       </p>
       <select value={userId} onChange={(e) => setUserId(e.target.value)} className="mb-2 min-h-tap w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]">
         <option value="">Assigned To…</option>
@@ -146,6 +149,7 @@ function ImportCsv({ reps }: { reps: Rep[] }) {
       <FileDropZone
         accept=".csv,text/csv"
         multiple={false}
+        disabled={busy}
         label="Drop a CSV file here or tap to choose"
         hint={fileName ? `Read ${fileName}` : undefined}
         className="mb-2"
@@ -154,7 +158,11 @@ function ImportCsv({ reps }: { reps: Rep[] }) {
           setFileName(file.name)
         }}
       />
-      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder="…or paste CSV here" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]" />
+      {pasting || text ? (
+        <textarea value={text} disabled={busy} onChange={(e) => setText(e.target.value)} rows={4} aria-label="CSV text" placeholder="Paste CSV here" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]" />
+      ) : (
+        <button type="button" onClick={() => setPasting(true)} className="block min-h-tap text-ui-base font-semibold text-ink underline underline-offset-4">Paste instead</button>
+      )}
       <Button
         type="button"
         disabled={busy || !userId || rows.length === 0}
@@ -231,10 +239,10 @@ function Types() {
       <h2 className="mb-2 text-ui-lg font-semibold">Partner types</h2>
       <ul className="divide-y divide-gray-100">
         {types.map((t) => (
-          <li key={t.id} className="flex items-center justify-between gap-2 py-2 text-sm text-[#2c2c2a]">
+          <li key={t.id} className="flex flex-col gap-1 py-2 text-sm text-[#2c2c2a] sm:flex-row sm:items-center sm:justify-between sm:gap-2">
             <span className={t.is_active ? 'font-medium' : 'text-gray-700 line-through'}>{t.name}</span>
             <span className="flex items-center gap-2">
-              <label className="text-ui-sm">Opens after</label>
+              <label className="whitespace-nowrap text-ui-sm">Opens after</label>
               <input
                 defaultValue={t.inactivity_days}
                 type="number"
@@ -259,7 +267,8 @@ function Types() {
       </ul>
       <div className="mt-3 flex gap-2">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New type" className="min-h-tap min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]" />
-        <input value={days} onChange={(e) => setDays(e.target.value)} type="number" min={8} className="min-h-tap w-20 rounded-lg border border-gray-300 px-2 py-2 text-base text-[#2c2c2a]" />
+        <input value={days} onChange={(e) => setDays(e.target.value)} type="number" min={8} aria-label="Days before a new type opens up" className="min-h-tap w-20 rounded-lg border border-gray-300 px-2 py-2 text-base text-[#2c2c2a]" />
+        <span className="self-center text-ui-sm">days</span>
         <Button
           type="button"
           disabled={!name.trim()}

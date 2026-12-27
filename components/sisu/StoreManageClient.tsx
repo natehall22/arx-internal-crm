@@ -135,9 +135,9 @@ function Requests({ data, send }: { data: Ready; send: Send }) {
                   </div>
                 </div>
                 {data.canRunStore && declining !== r.id && (
-                  <div className="space-y-1">
-                    {r.status === 'requested' && <button type="button" onClick={() => send({ action: 'approve', id: r.id }, 'Approved')} className={`${primaryBtn} w-full`}>Approve</button>}
-                    {r.status === 'approved' && <button type="button" onClick={() => send({ action: 'hand_out', id: r.id }, r.points > 0 ? 'Delivered · points taken off' : 'Delivered')} className={`${primaryBtn} w-full`}>Mark delivered</button>}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    {r.status === 'requested' && <button type="button" onClick={() => send({ action: 'approve', id: r.id }, 'Approved')} className={`${primaryBtn} w-full sm:w-auto sm:min-w-[12rem]`}>Approve</button>}
+                    {r.status === 'approved' && <button type="button" onClick={() => send({ action: 'hand_out', id: r.id }, r.points > 0 ? 'Delivered · points taken off' : 'Delivered')} className={`${primaryBtn} w-full sm:w-auto sm:min-w-[12rem]`}>Mark delivered</button>}
                     <button type="button" onClick={() => { setDeclining(r.id); setReason('') }} className={linkBtn}>Decline</button>
                   </div>
                 )}

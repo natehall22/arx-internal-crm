@@ -19,7 +19,7 @@ export type ContestsPayload = { available: boolean; message?: string; contests: 
 const FORMATS = [
   { id: 'blitz', label: 'Blitz', hint: 'A short window, e.g. 4–7pm today' },
   { id: 'h2h', label: 'Rep vs rep', hint: 'Two people, a day or a week' },
-  { id: 'team', label: 'Team vs team', hint: 'Manager teams (admins)' },
+  { id: 'team', label: 'Team vs team', hint: 'Whole teams compete' },
   { id: 'season', label: 'Season', hint: 'Weekly heats feed a champion' },
 ] as const
 const METRICS = [
@@ -33,6 +33,10 @@ const METRICS = [
 const input = 'mt-1 block min-h-[44px] w-full rounded-ui border border-surface-line bg-white px-3 text-base text-ink'
 
 type Tier = { place: number; cash: string; points: string; prize: string }
+
+const PHASE_ORDER: Record<ContestListItem['phase'], number> = { live: 0, upcoming: 1, ended: 2, settled: 3, cancelled: 4 }
+/** Running contests on top; within a group the server's order (soonest end first). */
+const liveFirst = (list: ContestListItem[]) => list.map((c) => ({ c, phase: phaseNow(c.phase, c.startsAt, c.endsAt) })).sort((a, b) => PHASE_ORDER[a.phase] - PHASE_ORDER[b.phase])
 
 export default function ContestsClient({ initial }: { initial?: ContestsPayload }) {
   const [data, setData] = useState<ContestsPayload | null>(initial ?? null)
@@ -57,16 +61,21 @@ export default function ContestsClient({ initial }: { initial?: ContestsPayload 
         className="pb-0"
         title="Contests"
         subtitle="Blitzes, rep vs rep, team vs team and seasons"
-        actions={<Link href="/sisu/store" className={buttonVariants({ variant: 'secondary' })}>Prize store</Link>}
-        primary={data.form?.canCreate ? <Button onClick={() => setOpen((v) => !v)}>{open ? 'Close' : 'New contest'}</Button> : undefined}
+        actions={
+          <>
+            <Link href="/sisu/store" className={buttonVariants({ variant: 'secondary' })}>Prize store</Link>
+            {/* Closing is the quiet button, so "Create contest" in the form stays the main one. */}
+            {data.form?.canCreate && open ? <Button variant="secondary" onClick={() => setOpen(false)}>Close</Button> : null}
+          </>
+        }
+        primary={data.form?.canCreate && !open ? <Button onClick={() => setOpen(true)}>New contest</Button> : undefined}
       />
       {open && data.form && <div className="max-w-2xl"><CreateForm form={data.form} onDone={() => { setOpen(false); void load() }} /></div>}
       {data.contests.length === 0 ? (
         <p className="rounded-ui border border-surface-line bg-white p-4 text-base text-ink-muted">No contests right now.</p>
       ) : (
-        <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" aria-label="Contests">
-          {data.contests.map((c) => {
-            const phase = phaseNow(c.phase, c.startsAt, c.endsAt)
+        <ul className={`grid gap-3 md:grid-cols-2 ${data.contests.length > 2 ? 'xl:grid-cols-3' : ''}`} aria-label="Contests">
+          {liveFirst(data.contests).map(({ c, phase }) => {
             return (
             <li key={c.id}>
               <Link href={`/sisu/contests/${c.id}`} className="look-card block h-full rounded-card border border-surface-line bg-surface p-4 shadow-card hover:border-accent">
@@ -77,7 +86,12 @@ export default function ContestsClient({ initial }: { initial?: ContestsPayload 
                 <span className="mt-1 block text-sm text-ink">
                   {c.formatLabel} · {c.metricLabel} · {c.entrants} in{c.entered ? ' · you’re in' : ''}
                 </span>
-                <span className="mt-1 block text-sm text-ink-muted">{contestWhen(c.startsAt, c.endsAt, tz)}</span>
+                <span className="mt-1 block text-sm text-ink">{contestWhen(c.startsAt, c.endsAt, tz)}</span>
+                {c.leader || c.prize ? (
+                  <span className="mt-2 block break-words text-base font-semibold text-ink">
+                    {[c.leader ? `${phase === 'settled' ? 'Winner' : 'Leader'}: ${c.leader.name}, ${c.leader.value.toLocaleString('en-US')}` : null, c.prize ? `Prize: ${c.prize}` : null].filter(Boolean).join(' · ')}
+                  </span>
+                ) : null}
               </Link>
             </li>
             )
