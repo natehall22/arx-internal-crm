@@ -575,7 +575,7 @@ export default function ExploreClient() {
             </div>
           )}
 
-          {tiles.length > 0 && <StatTiles compact tiles={tiles} className={cn('max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', TILE_COLS[tiles.length] ?? 'print:grid-cols-4')} />}
+          {tiles.length > 0 && <StatTiles compact tiles={tiles} className={cn(tiles[0].compare && tiles.length % 2 === 1 ? 'max-sm:[&>*:first-child]:col-span-2' : 'max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', TILE_COLS[tiles.length] ?? 'print:grid-cols-4')} />}
           {!empty && ready && lostText ? <p className="m-0 text-ui-sm font-semibold text-ink">{lostText}</p> : null}
           {ready?.truncated && <p className="m-0 text-ui-sm font-semibold text-amber-900">Showing the first rows only. Narrow the dates or filters to see everything.</p>}
 

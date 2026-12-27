@@ -64,7 +64,7 @@ export function ReportColumns({ rows, series, axis, short, onPick, whole = false
                   // A finger has no hover: the first tap reads the column out, the second (or "See records") opens it.
                   onPointerEnter={(e) => { if (e.pointerType === 'mouse') setAt(r.key) }} onKeyUp={() => setAt(r.key)}
                   onClick={() => (at === r.key && onPick ? onPick(r.key) : setAt(r.key))}
-                  className={cn('flex h-full min-w-0 flex-1 items-stretch justify-center gap-0.5 rounded border-0 px-px py-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', at === r.key ? 'bg-inset' : 'bg-transparent')}
+                  className={cn('flex h-full min-w-0 flex-1 items-stretch justify-center gap-0.5 rounded border-0 px-px py-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', at === r.key ? 'bg-accent-soft' : 'bg-transparent')}
                 >
                   {r.values.map((v, i) => (
                     <span key={i} className="relative block h-full w-full max-w-[24px]">
