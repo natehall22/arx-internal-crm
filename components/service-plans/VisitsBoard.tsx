@@ -110,6 +110,8 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
   const [arranged, setArranged] = React.useState<Record<string, string[]>>({})
   const [routeNote, setRouteNote] = React.useState<Record<string, string>>({})
   const dragId = React.useRef<string | null>(null)
+  // "Reorder · <crew>" tapped on a day: once that crew's list is in, bring the day to the top so the first arrows are on screen.
+  const reorderDay = React.useRef<string | null>(null)
   // The two sheets behind "+ Add visit": their own buttons are hidden, the menu opens them.
   const startOneOff = React.useRef<(() => void) | null>(null)
   const startNewCustomer = React.useRef<(() => void) | null>(null)
@@ -140,6 +142,11 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
   React.useEffect(() => {
     void load()
   }, [load])
+  React.useEffect(() => {
+    if (!reorderDay.current) return
+    document.querySelector(`[data-day="${reorderDay.current}"]`)?.scrollIntoView({ block: 'start' })
+    reorderDay.current = null
+  }, [data])
 
   async function post(url: string, body: unknown, done: string): Promise<boolean> {
     setBusy(true)
@@ -343,12 +350,14 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
         const todoOrdered = mine ? [...todo].sort((a, b) => mine.indexOf(a.id) - mine.indexOf(b.id)) : todo
         let nextTodo = 0
         const shown = orderKey ? list.map((v) => (v.status === 'scheduled' ? todoOrdered[nextTodo++] : v)) : list
+        // While arranging, the numbers are the ones Save will write: finished stops first, then this order.
+        const unsavedNumber = (v: VisitView) => (mine && v.status === 'scheduled' ? list.length - todo.length + todoOrdered.findIndex((t) => t.id === v.id) + 1 : null)
         const canArrange = d.canEdit && !!orderKey && todo.length >= 2
         const crewsWithStops = crewPicked
           ? todo.length >= 2 ? [crewPicked] : []
           : Array.from(new Set(todo.map((v) => v.subId).filter((x): x is string => !!x))).filter((id) => todo.filter((v) => v.subId === id).length >= 2)
         return (
-          <section key={day} aria-label={formatDateWeekday(day)}>
+          <section key={day} aria-label={formatDateWeekday(day)} data-day={day} className="scroll-mt-16">
             <h2 className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ui-lg font-semibold text-ink">
               <span>
                 {formatDateWeekday(day)}
@@ -368,18 +377,12 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                     </Button>
                   ))
                 : null}
-              {orderKey && mine ? (
-                <>
-                  <Button size="sm" disabled={busy} onClick={() => void runRoute(day, crewPicked as string, 'set', todoOrdered.map((v) => v.id))}>Save order</Button>
-                  <Button size="sm" variant="secondary" disabled={busy} onClick={() => setArranged(({ [orderKey]: _gone, ...rest }) => rest)}>Cancel</Button>
-                </>
-              ) : null}
             </h2>
             {/* Arranging is one crew's day: one tap picks that crew (the same filter as in Filters; its chip takes it off). */}
             {crewsWithStops.length > 0 && d.canEdit && !crewPicked ? (
               <div className="mb-2 flex flex-wrap gap-2">
                 {crewsWithStops.map((id) => (
-                  <Button key={id} size="sm" variant="secondary" onClick={() => setCrew(id)}>
+                  <Button key={id} size="sm" variant="secondary" onClick={() => { reorderDay.current = day; setCrew(id) }}>
                     Reorder · {d.crews.find((c) => c.id === id)?.name ?? 'Crew'}
                   </Button>
                 ))}
@@ -411,7 +414,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                       <CardContent className="flex flex-col gap-1 p-3">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <p className="text-ui-base font-semibold text-ink">
-                            {v.routePosition ? `${v.routePosition}. ` : ''}
+                            {unsavedNumber(v) !== null ? <span className="sched-num rounded-ui bg-amber-100 px-1 text-amber-900">{unsavedNumber(v)}.</span> : v.routePosition ? `${v.routePosition}.` : ''}{' '}
                             {v.customerId ? (
                               <Link href={`/c/${v.customerId}`} className="underline">{v.customerName ?? 'Customer'}</Link>
                             ) : (
@@ -509,6 +512,14 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                 ))}
               </ul>
             )}
+            {/* Stays in reach above the phone's bottom bar while the day is being arranged. */}
+            {orderKey && mine ? (
+              <div className="sticky bottom-[calc(57px+env(safe-area-inset-bottom))] z-20 mt-2 flex flex-wrap items-center gap-2 rounded-ui border border-amber-500 bg-amber-50 p-2 shadow-card md:bottom-2">
+                <p role="status" className="min-w-0 flex-1 text-ui-sm font-semibold text-amber-900">Order not saved</p>
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => setArranged(({ [orderKey]: _gone, ...rest }) => rest)}>Cancel</Button>
+                <Button size="sm" disabled={busy} onClick={() => void runRoute(day, crewPicked as string, 'set', todoOrdered.map((v) => v.id))}>Save order</Button>
+              </div>
+            ) : null}
           </section>
         )
       })}

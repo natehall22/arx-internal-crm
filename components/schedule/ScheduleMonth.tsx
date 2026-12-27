@@ -79,7 +79,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   const [error, setError] = React.useState<string | null>(null)
   const [sheet, setSheet] = React.useState<{ card: DispatchCard; fromDay: string | null; openRecord?: boolean } | null>(null)
   const [trayOpen, setTrayOpen] = React.useState(false)
-  const [picked, setPicked] = React.useState<string | null>(null)
+  const [tapped, setTapped] = React.useState<string | null>(null)
   const [target, setTarget] = React.useState<{ day: string; preview: DropPreview } | null>(null)
   const reads = React.useRef(0)
   const panel = useSidePanelUrl()
@@ -131,6 +131,18 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   const panelCard = panel.id ? allCards.get(panel.id) ?? Array.from(allCards.values()).find((c) => c.jobId === panel.id) : undefined
   const jobId = panel.id && !panel.id.startsWith('visit:') ? panel.id : null
   const month = anchor.slice(0, 7)
+  // A phone reads the month as a strip with one day's list under it, so a day is always picked there (today, else the 1st).
+  const picked = tapped && days.includes(tapped) ? tapped : shown && isPhone() ? (today.startsWith(month) ? today : anchor) : null
+  const agendaRef = React.useRef<HTMLElement>(null)
+  const pickDay = (d: string) => {
+    if (!isPhone()) return setTapped(picked === d ? null : d)
+    setTapped(d)
+    // The list is under the strip: bring it up when the strip pushes it off the screen.
+    requestAnimationFrame(() => {
+      const el = agendaRef.current
+      if (el && el.getBoundingClientRect().top > window.innerHeight - 200) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+  }
 
   overRef.current = ({ card, target: t, lengthDays }: MoveItem) => {
     if (!days.includes(t.day)) return 0
@@ -270,8 +282,8 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                 return (
                   <div
                     key={week[0]}
-                    className="relative grid grid-cols-7 border-b border-surface-line last:border-b-0"
-                    style={{ gridTemplateRows: `auto repeat(${Math.min(lanes, SHOWN_LANES)}, auto) auto 1fr`, minHeight: 120 }}
+                    className="relative grid grid-cols-7 border-b border-surface-line last:border-b-0 lg:min-h-[120px]"
+                    style={{ gridTemplateRows: `auto repeat(${Math.min(lanes, SHOWN_LANES)}, auto) auto 1fr` }}
                     onDragOver={(e) => {
                       if (!heldRef.current || !canEdit) return
                       const rect = e.currentTarget.getBoundingClientRect()
@@ -307,22 +319,21 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                       const dim = d.slice(0, 7) !== month || d < today
                       return (
                         <React.Fragment key={d}>
-                          <div aria-hidden="true" className={`${i ? 'border-l' : ''} border-surface-line ${off ? 'sched-cell-off' : ''} ${glow}`} style={{ gridColumn: i + 1, gridRow: `1 / -1` }} />
+                          <div aria-hidden="true" className={`${i ? 'border-l' : ''} border-surface-line ${off ? 'sched-cell-off' : ''} ${glow} ${picked === d ? 'ring-2 ring-inset ring-brand-600' : ''}`} style={{ gridColumn: i + 1, gridRow: `1 / -1` }} />
                           <button
                             type="button"
-                            onClick={() => setPicked(picked === d ? null : d)}
+                            onClick={() => pickDay(d)}
                             aria-label={`${dayLabel(d)}: ${cards.length} item${cards.length === 1 ? '' : 's'}, ${DOT_WORD[tone.tone]}${holiday ? `, ${holiday}` : ''}`}
                             aria-pressed={picked === d}
                             data-day={d}
-                            className="relative z-10 flex min-h-tap scroll-mt-20 flex-col items-stretch px-2 pt-1 text-left"
+                            className="relative z-10 flex min-h-tap scroll-mt-20 flex-col items-stretch px-1 pt-1 text-left max-lg:min-h-[3.5rem] max-lg:items-center lg:px-2"
                             style={{ gridColumn: i + 1, gridRow: 1 }}
                           >
                             <span className="flex items-center justify-between gap-1">
-                              {/* The one today marker: the gold circle. */}
+                              {/* The one today marker: the gold circle. A phone's holiday is a small amber mark; the list names it. */}
                               <span className={`sched-num inline-flex h-7 min-w-7 items-center justify-center px-1.5 text-ui-sm font-bold ${d === today ? 'rounded-full bg-brand-200 text-brand-900' : dim ? 'text-ink-muted' : 'text-ink'}`}>{ymdFmt(d, { day: 'numeric' })}</span>
+                              {holiday ? <span aria-hidden="true" title={holiday} data-testid="holiday-mark" className="h-2 w-2 shrink-0 rounded-full bg-amber-600 lg:hidden" /> : null}
                             </span>
-                            {/* Phone: a holiday is not just another weekend. */}
-                            {holiday ? <span className="text-ui-sm font-bold text-amber-900 lg:hidden">Hol</span> : null}
                             {/* One slot of a fixed height under the date (never on a card): the holiday's name, or while a card
                                 is held the hint / Best tag laid over it. Picking a card up moves nothing. */}
                             <span className="relative hidden h-14 lg:block xl:h-10">
@@ -343,13 +354,13 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                           </button>
                           {cards.length ? (
                             // Phone: how many jobs, as a filled badge at the foot of the cell (never read as part of the date).
-                            <span aria-hidden="true" /* ui-ok: phone job-count badge */ className="sched-num relative z-10 mb-3 mr-1 inline-flex h-5 min-w-5 items-center justify-center self-end justify-self-end rounded-full bg-brand-700 px-1 text-ui-sm font-bold text-white lg:hidden" style={{ gridColumn: i + 1, gridRow: '-2 / -1' }}>
+                            <span aria-hidden="true" /* ui-ok: phone job-count badge */ className="sched-num pointer-events-none relative z-10 mb-2 inline-flex h-5 min-w-5 items-center justify-center self-end justify-self-center rounded-full bg-brand-700 px-1 text-ui-sm font-bold text-white lg:hidden" style={{ gridColumn: i + 1, gridRow: 1 }}>
                               {cards.length}
                             </span>
                           ) : null}
                           {tone.tone !== 'empty' ? (
                             // Phone: the same bar, thin, under the count.
-                            <span aria-hidden="true" data-testid="phone-load" className="relative z-10 mx-1 mb-1 block h-1 self-end overflow-hidden rounded-full bg-surface-line lg:hidden" style={{ gridColumn: i + 1, gridRow: '-2 / -1' }}>
+                            <span aria-hidden="true" data-testid="phone-load" className="pointer-events-none relative z-10 mx-1 mb-0.5 block h-1 self-end overflow-hidden rounded-full bg-surface-line lg:hidden" style={{ gridColumn: i + 1, gridRow: 1 }}>
                               <span className={`block h-1 rounded-full ${CAPACITY_FILL[tone.tone]}`} style={{ width: `${tone.capacity ? Math.min(100, Math.round((tone.planned / tone.capacity) * 100)) : 100}%` }} />
                             </span>
                           ) : null}
@@ -363,7 +374,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                             </span>
                           ) : null}
                           {hidden > 0 ? (
-                            <Link href={`/ops/schedule?view=day&day=${d}`} className="relative z-10 mx-1 mb-1 inline-flex min-h-[28px] items-center rounded-ui px-1.5 text-ui-sm font-semibold text-ink hover:bg-surface-subtle" style={{ gridColumn: i + 1, gridRow: Math.min(lanes, SHOWN_LANES) + 2 }}>
+                            <Link href={`/ops/schedule?view=day&day=${d}`} className="relative z-10 mx-1 mb-1 hidden min-h-[28px] items-center rounded-ui px-1.5 text-ui-sm font-semibold text-ink hover:bg-surface-subtle lg:inline-flex" style={{ gridColumn: i + 1, gridRow: Math.min(lanes, SHOWN_LANES) + 2 }}>
                               +{hidden} more
                             </Link>
                           ) : null}
@@ -418,9 +429,9 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
             {dock.open ? trayEl('sticky top-4 hidden max-h-[calc(100vh-2rem)] w-72 shrink-0 lg:flex 2xl:w-80') : <TrayTab count={tray.length} onOpen={() => dock.set(true)} />}
           </div>
           {picked ? (
-            <section aria-label={dayLabel(picked)} className="sched-panel flex flex-col gap-2 border border-surface-line bg-surface p-3">
+            <section ref={agendaRef} aria-label={dayLabel(picked)} className="sched-panel flex flex-col gap-2 border border-surface-line bg-surface p-3">
               <h3 className="flex items-center justify-between text-ui-base font-bold text-ink">
-                {dayLabel(picked)}
+                <span>{dayLabel(picked)}{holidays[picked] ? <span className="text-ui-sm font-semibold"> · {holidays[picked]}</span> : null}</span>
                 <Link href={`/ops/schedule?view=day&day=${picked}`} className="inline-flex min-h-tap items-center rounded-ui px-2 text-ui-sm font-semibold text-ink hover:bg-surface-subtle">Open the day</Link>
               </h3>
               {pickedCards.length === 0 ? <p className="text-ui-sm text-ink">Nothing on this day.</p> : null}
