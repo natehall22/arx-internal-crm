@@ -202,12 +202,13 @@ export default function Nav() {
         <Link href={homeHref} className="look-nav-brand flex min-h-[64px] items-center gap-2 px-4 text-lg font-bold">
           {logo}
         </Link>
-        <nav className="flex flex-1 flex-col gap-0.5 px-2 pb-4">
+        {/* Pages inside a group sit indented under its heading, so a heading never reads as a page. */}
+        <nav className="flex flex-1 flex-col gap-0.5 px-2 pb-4 [&_[role=group]>div_a]:pl-6">
           <NavGroups
             groups={groups}
             currentHref={activeHref}
             menu={menu}
-            classes={{ group: 'flex flex-col gap-0.5', header: 'look-nav-label rounded-md px-3 text-sm font-bold text-gray-300' }}
+            classes={{ group: 'flex flex-col gap-0.5', header: 'look-nav-label mt-2 border-t border-gray-700 px-3 pt-1 text-sm font-bold text-gray-300' }}
             renderItem={(i) => {
               const Icon = icons[i.key] ?? LayoutGrid
               const active = i.href === activeHref
@@ -303,7 +304,7 @@ export default function Nav() {
               menu={menu}
               classes={{ group: 'flex flex-col', header: 'border-surface-line text-sm font-bold text-ink [&:is(button)]:border-b' }}
               renderItem={(l) => (
-                <Link key={l.href} href={l.href} onClick={() => setMoreOpen(false)} aria-current={l.href === activeHref ? 'page' : undefined} className="flex min-h-[48px] shrink-0 items-center border-b border-surface-line text-ui-base font-medium text-ink">
+                <Link key={l.href} href={l.href} onClick={() => setMoreOpen(false)} aria-current={l.href === activeHref ? 'page' : undefined} className={`flex min-h-[48px] shrink-0 items-center border-b border-surface-line pl-4 text-ui-base text-ink ${l.href === activeHref ? 'bg-accent-soft font-bold' : 'font-medium'}`}>
                   {l.label}
                 </Link>
               )}
