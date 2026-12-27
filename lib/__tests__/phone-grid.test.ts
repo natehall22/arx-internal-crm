@@ -15,7 +15,7 @@ it('every grid names its phone columns', () => {
   const bad: string[] = []
   for (const file of files) {
     readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
-      for (const [, , text] of line.matchAll(/(["'`])([^"'`]*\bgrid\b[^"'`]*)\1/g)) {
+      for (const [, , text] of Array.from(line.matchAll(/(["'`])([^"'`]*\bgrid\b[^"'`]*)\1/g))) {
         const words = text.split(/\s+/)
         if (words.includes('grid') && words.some((w) => WIDE.test(w)) && !words.some((w) => NAMED.some((n) => w.startsWith(n)))) bad.push(`${file}:${i + 1}`)
       }

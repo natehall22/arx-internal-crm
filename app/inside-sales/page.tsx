@@ -634,7 +634,7 @@ export default function InsideSalesPage() {
         )}
         {large && <p className="mt-2 text-sm text-ink">{item.address_text || 'No address'}</p>}
         {item.inspection_notes && (
-          <p className={`mt-2 text-sm text-ink ${large ? '' : 'line-clamp-1 sm:line-clamp-2'}`}>
+          <p className={`mt-2 text-sm text-ink ${large ? '' : 'line-clamp-2'}`}>
             Closer notes: {item.inspection_notes}
           </p>
         )}
