@@ -149,9 +149,9 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
     !view ? [] : [
       ...need(name.trim().length >= 2, 'name', 'your name', 'Your name is missing.'),
       ...need(!view.drawnSignature || !!signature, 'signature', 'your signature', 'Sign with your finger in the box to approve'),
-      ...need(!view.inPerson || consent, 'consent', 'agree to sign electronically', 'Please tick the box to agree to sign electronically'),
+      ...need(!view.inPerson || consent, 'consent', 'agree to sign electronically', 'Please check the box to agree to sign electronically'),
       ...need(!(here && view.inPerson?.codeRequired) || code.replace(/\D/g, '').length === 6, 'code', 'the code', 'Type the 6-digit code from your email'),
-      ...need(agree, 'agree', 'tick the box', 'Please tick the box to agree'),
+      ...need(agree, 'agree', 'check the box', 'Please check the box to agree'),
     ]
   )
   if (!view || !price) return <Shell><h1 className="text-xl font-semibold text-[#2c2c2a]">This link isn’t active</h1><p className="mt-2 text-base text-[#2c2c2a]">Please contact the company that sent it for a new link.</p></Shell>
@@ -312,7 +312,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
 
       {view.options.length > 0 ? (
         <section className="mt-6" aria-label="Optional extras">
-          <h2 className="text-lg font-semibold text-[#2c2c2a]">{a ? 'Optional extras' : 'Optional extras — tick what you want'}</h2>
+          <h2 className="text-lg font-semibold text-[#2c2c2a]">{a ? 'Optional extras' : 'Optional extras — check what you want'}</h2>
           <ul className="mt-2 space-y-2">
             {view.options.map((o) => {
               const on = a ? a.chosenNames.includes(o.name) : picked.has(o.id)

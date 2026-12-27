@@ -1,6 +1,6 @@
 /**
  * Job checklists (lib/job-checklist.ts): a job starts from its trades' templates, ticks carry who / when, a photo item needs its photo,
- * a sign-off item is ticked only by the signature, "Mark done" is locked until every item is ticked, and the phone's waiting taps show.
+ * a sign-off item is ticked only by the signature, "Mark done" is locked until every item is checked off, and the phone's waiting taps show.
  */
 import {
   addJobChecklistItem,
@@ -80,7 +80,7 @@ describe('ticks, photos, sign-off and the lock', () => {
   it('an item not on the list is refused (a tampered request)', () => {
     expect(tapJobChecklist(start(), 'Paint the house', true, crew).ok).toBe(false)
   })
-  it('"Mark done" is locked until every item is ticked; no checklist = no lock', () => {
+  it('"Mark done" is locked until every item is checked off; no checklist = no lock', () => {
     let items = start()
     expect(checklistBlocker(items)).toBe('Finish the checklist first: Before photos, Confirm elevations, Final grade done, Super sign-off')
     for (const l of ['Confirm elevations', 'Final grade done']) {

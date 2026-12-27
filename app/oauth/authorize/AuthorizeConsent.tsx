@@ -74,7 +74,7 @@ export default function AuthorizeConsent({ ticket, companyName, appLabel, claime
                     <span key={t} className="block">• {CHAT_APPROVE_WORDS[t]}</span>
                   ))}
                 </span>
-                <span className="mt-1 block">The app should ask you each time, but {companyName} cannot check that it did. Tick this only if you trust the app. Everything else still waits for you in the CRM.</span>
+                <span className="mt-1 block">The app should ask you each time, but {companyName} cannot check that it did. Check this only if you trust the app. Everything else still waits for you in the CRM.</span>
               </span>
             </label>
           ) : null}
@@ -87,7 +87,7 @@ export default function AuthorizeConsent({ ticket, companyName, appLabel, claime
         <ul className="mt-2 list-disc space-y-1 pl-5 text-base">
           <li>Delete anything, or send an email, text, invoice or order</li>
           <li>Take a payment, approve payroll, or change anyone&apos;s access or settings</li>
-          <li>{allowChat ? 'Save anything except the three changes ticked above, unless you approve it yourself in the CRM' : allowWrites ? 'Save a change unless you approve it yourself in the CRM' : 'Change anything'}</li>
+          <li>{allowChat ? 'Save anything except the three changes checked above, unless you approve it yourself in the CRM' : allowWrites ? 'Save a change unless you approve it yourself in the CRM' : 'Change anything'}</li>
           <li>See anything you cannot see yourself</li>
         </ul>
       </section>

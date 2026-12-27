@@ -6,7 +6,7 @@ import { useClock, usePresence } from './useClock'
 
 /**
  * Job page "Time clock" card (company switch on): the signed-in person clocks themselves in on this job; a crew lead
- * clocks in their crew (everyone ticked; untick whoever is absent). Same taps, queue and rules as the crew phone link.
+ * clocks in their crew (everyone ticked; uncheck whoever is absent). Same taps, queue and rules as the crew phone link.
  */
 export default function JobClockCard({ jobId, jobLabel }: { jobId: string; jobLabel: string }) {
   const clock = useClock('/api/time/clock')

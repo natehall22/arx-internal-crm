@@ -456,7 +456,7 @@ export default function CrewDayList({
   /** One tap on a service: shows at once (from the outbox), saves when there is signal; a refusal drops it and the banner says so. */
   function toggleLine(v: CrewDayVisit, label: string, done: boolean) {
     setError(null)
-    enqueue(`${base(v.id)}/checklist`, { label, done, at: new Date().toISOString() }, undefined, { label: `${label} ${done ? 'ticked' : 'unticked'}` })
+    enqueue(`${base(v.id)}/checklist`, { label, done, at: new Date().toISOString() }, undefined, { label: `${label} ${done ? 'checked' : 'unchecked'}` })
   }
 
   async function payLink(v: CrewDayVisit, mode: 'text' | 'qr') {
@@ -566,7 +566,7 @@ export default function CrewDayList({
     await flushSkip()
     if (!clockOn) return
     const pick = present.length ? present : people.map((p) => p.userId)
-    if (pick.length === 0) return setError('Tick who is working first (Crew · Change at the top).')
+    if (pick.length === 0) return setError('Check who is working first (Crew · Change at the top).')
     // Day first does this on the server with the same tap; otherwise the day is started here, in order, before the job.
     if (!clock.state?.dayFirst) {
       const idle = pick.filter((id) => !people.find((p) => p.userId === id)?.shift)
@@ -689,7 +689,7 @@ export default function CrewDayList({
         photoBase={photoBase}
         onTick={(label, done) => {
           setError(null)
-          enqueue(url, { action: 'tick', label, done, at: new Date().toISOString() }, undefined, { label: `${label} ${done ? 'ticked' : 'unticked'}` })
+          enqueue(url, { action: 'tick', label, done, at: new Date().toISOString() }, undefined, { label: `${label} ${done ? 'checked' : 'unchecked'}` })
         }}
         onPhoto={(label, file) => {
           if (photoBase) void queueCrewPhotos(p.id, photoBase, [file], checklistPhotoTag(label)).catch(() => setError('Couldn’t save the photo on this phone. Try again.'))

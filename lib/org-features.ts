@@ -183,7 +183,7 @@ export const ORG_FEATURE_DEFS = {
   },
   quoteApproval: {
     label: 'Online quote approval',
-    description: 'Send customers a quote link: they tick the optional items, watch the total and tax update, approve with their name, and pay a deposit by card. An approved quote becomes the signed sale.',
+    description: 'Send customers a quote link: they check the optional items, watch the total and tax update, approve with their name, and pay a deposit by card. An approved quote becomes the signed sale.',
     defaultOn: false,
   },
 } as const satisfies Record<string, { label: string; description: string; defaultOn?: boolean; requires?: string; platformOnly?: boolean }>

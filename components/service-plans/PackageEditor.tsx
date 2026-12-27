@@ -318,7 +318,7 @@ function ServiceDialog({ initial, items, taken, onCancel, onSave }: { initial: I
       : !Number.isInteger(n) || n < 1 || n > MAX_PER_YEAR
         ? `How many a year is 1 to ${MAX_PER_YEAR}`
         : s.months.length === 0
-          ? 'Tick at least one month'
+          ? 'Check at least one month'
           : n > maxFit
             ? `${n} a year does not fit in ${s.months.length} month${s.months.length === 1 ? '' : 's'} (one visit a week at most)`
             : null

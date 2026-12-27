@@ -54,7 +54,7 @@ export default function JobChecklistTab({ jobId }: { jobId: string }) {
   return (
     <div className="flex flex-col gap-3 text-ink" data-testid="job-checklist-tab">
       <p className="font-semibold">{total === 0 ? 'No checklist for this job yet.' : `${done} of ${total} done`}</p>
-      {total > 0 && done < total ? <p>The crew can’t mark this job done until every item is ticked.</p> : null}
+      {total > 0 && done < total ? <p>The crew can’t mark this job done until every item is checked off.</p> : null}
       <ul className="divide-y divide-surface-line">
         {data.items.map((c) => {
           const k = c.kind ?? 'tick'

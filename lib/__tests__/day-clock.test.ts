@@ -236,7 +236,7 @@ describe('start / end the day', () => {
     expect(db.tables.time_entries.every((e) => e.ended_at === T('16:00').toISOString() && e.end_source === 'lead_tap')).toBe(true)
   })
 
-  it('untick who is not working; end day for one person leaves the rest on the clock', async () => {
+  it('uncheck who is not working; end day for one person leaves the rest on the clock', async () => {
     const db = seed()
     await applyClockTap(db.client, crew, tap('day_start', T('06:00'), { userIds: [U1] }), T('06:00'))
     expect(open(db, 'shift').map((e) => e.user_id)).toEqual([U1])

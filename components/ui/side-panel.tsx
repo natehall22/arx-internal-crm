@@ -7,10 +7,10 @@
 import * as React from 'react'
 import Link from 'next/link'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { ChevronRight, X } from 'lucide-react'
+import { ChevronRight, Maximize2, X } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { createPanelGuard, panelUrl, parsePanelState, type PanelGuard, type PanelState } from '@/lib/side-panel'
@@ -217,28 +217,30 @@ export function SidePanel({ open, onClose, title, breadcrumb, status, fullPageHr
     </div>
   ) : (
     <div className="shrink-0 px-4 pt-3 sm:px-6 sm:pt-5">
-      {breadcrumb ? <div className="text-ui-sm text-ink-muted">{breadcrumb}</div> : null}
+      {breadcrumb ? <div className="text-ui-sm text-ink">{breadcrumb}</div> : null}
       <div className="flex items-start gap-2">
-        <div className="flex min-h-tap min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-          <DialogPrimitive.Title className="min-w-0 text-balance break-words text-2xl font-semibold tracking-tight text-theme-heading">{title}</DialogPrimitive.Title>
-          {status}
-        </div>
+        <DialogPrimitive.Title className="min-w-0 flex-1 text-balance break-words py-1 text-xl font-semibold tracking-tight text-theme-heading sm:text-2xl">{title}</DialogPrimitive.Title>
         {closeButton}
       </div>
       <DialogPrimitive.Description className="sr-only">Details</DialogPrimitive.Description>
-      {fullPageHref ? (
-        <Link
-          href={fullPageHref}
-          onClick={(e) => {
-            if (!guard.isDirty()) return
-            e.preventDefault()
-            void guard.confirmLeave(askDiscard).then((ok) => { if (ok) window.location.assign(fullPageHref) })
-          }}
-          className="inline-flex min-h-tap items-center gap-1 text-ui-sm font-semibold text-ink underline-offset-4 hover:underline"
-        >
-          Open full page
-          <ChevronRight aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
-        </Link>
+      {status || fullPageHref ? (
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          {status}
+          {fullPageHref ? (
+            <Link
+              href={fullPageHref}
+              onClick={(e) => {
+                if (!guard.isDirty()) return
+                e.preventDefault()
+                void guard.confirmLeave(askDiscard).then((ok) => { if (ok) window.location.assign(fullPageHref) })
+              }}
+              className={buttonVariants({ variant: 'secondary', className: 'gap-2' })}
+            >
+              <Maximize2 aria-hidden="true" className="h-4 w-4" strokeWidth={2} />
+              Open full page
+            </Link>
+          ) : null}
+        </div>
       ) : null}
     </div>
   )

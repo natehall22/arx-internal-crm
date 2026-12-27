@@ -4,7 +4,7 @@
  *     the office in the job panel's Checklist tab. Ticks carry who and when, and every change is a job History line.
  *   - Templates per type of work (a trade: `orgs.settings.jobChecklists[<trade slug>]`), set by the office in Settings. A job starts
  *     from the templates of its trades (until the first change it simply shows them); items can be added per job.
- *   - "Mark done" is locked until every item is ticked. A photo item needs its photo before it ticks. A sign-off item is ticked only by
+ *   - "Mark done" is locked until every item is checked off. A photo item needs its photo before it ticks. A sign-off item is ticked only by
  *     the builder's super signing on the crew's phone (name + finger signature).
  * The item model is the visit checklist's (lib/visit-checklist.ts `ChecklistItem`, `tapChecklist`): no second checklist shape.
  * Server side: lib/job-checklist-db.ts.
@@ -21,7 +21,7 @@ export const MAX_TEMPLATE_ITEMS = 30
 
 export type TemplateItem = { label: string; kind: ChecklistKind }
 
-export const CHECKLIST_KIND_LABELS: Record<ChecklistKind, string> = { tick: 'Tick', photo: 'Photo', signoff: 'Super sign-off' }
+export const CHECKLIST_KIND_LABELS: Record<ChecklistKind, string> = { tick: 'Checkmark', photo: 'Photo', signoff: 'Super sign-off' }
 
 const kindOf = (v: unknown): ChecklistKind => ((CHECKLIST_KINDS as readonly unknown[]).includes(v) ? (v as ChecklistKind) : 'tick')
 
@@ -37,7 +37,7 @@ export function cleanTemplateItems(input: unknown): { ok: true; value: TemplateI
     const label = o.label.replace(/\s+/g, ' ').trim()
     if (!label) continue
     if (label.length > MAX_LINE_LENGTH) return { ok: false, error: `Keep each item under ${MAX_LINE_LENGTH} letters` }
-    if (o.kind !== undefined && !(CHECKLIST_KINDS as readonly unknown[]).includes(o.kind)) return { ok: false, error: 'Pick tick, photo or super sign-off' }
+    if (o.kind !== undefined && !(CHECKLIST_KINDS as readonly unknown[]).includes(o.kind)) return { ok: false, error: 'Pick checkmark, photo or super sign-off' }
     if (seen.has(checklistKey(label))) continue
     seen.add(checklistKey(label))
     out.push({ label, kind: kindOf(o.kind) })
@@ -79,7 +79,7 @@ export function jobChecklistOf(stored: unknown, start: ChecklistItem[]): { items
 
 export const itemKind = (c: ChecklistItem): ChecklistKind => c.kind ?? 'tick'
 
-/** "Mark done" stays locked while this says something (null = every item is ticked, or there is no checklist). */
+/** "Mark done" stays locked while this says something (null = every item is checked off, or there is no checklist). */
 export function checklistBlocker(items: readonly ChecklistItem[]): string | null {
   const open = items.filter((c) => !c.done)
   if (open.length === 0) return null
@@ -107,7 +107,7 @@ export function tapJobChecklist(
 ): ChecklistChange | ChecklistRefusal {
   const item = findItem(items, label)
   if (!item) return { ok: false, status: 400, error: 'That item isn’t on this job’s checklist' }
-  if (typeof done !== 'boolean') return { ok: false, status: 400, error: 'Tap an item to tick it' }
+  if (typeof done !== 'boolean') return { ok: false, status: 400, error: 'Tap an item to check it off' }
   if (item.done === done) return { ok: true, value: items, changed: false, item }
   const kind = itemKind(item)
   if (kind === 'signoff' && done) return { ok: false, status: 409, error: 'The super signs for this one' }

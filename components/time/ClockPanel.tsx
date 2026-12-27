@@ -349,7 +349,7 @@ export function ClockHereButton({ clock, where, selected, selfOnly = false }: { 
   const ids = crewWord ? selected.filter((id) => state.people.some((p) => p.userId === id)) : state.people.map((p) => p.userId)
   return (
     <button type="button" className={`${btn} col-span-2 bg-green-800 text-white`} disabled={ids.length === 0} onClick={() => void tap('clock_in', { ...where, userIds: ids })}>
-      {crewWord ? (ids.length ? `Clock in crew here (${ids.length})` : 'Tick who’s here first') : 'Clock in'}
+      {crewWord ? (ids.length ? `Clock in crew here (${ids.length})` : 'Check who’s here first') : 'Clock in'}
     </button>
   )
 }

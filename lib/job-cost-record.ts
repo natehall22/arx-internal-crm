@@ -39,6 +39,6 @@ export function parseCostInput(body: { description?: unknown; amount?: unknown; 
   const parsed = typeof raw === 'number' && !Number.isNaN(raw) ? raw : parseFloat(String(raw ?? '0'))
   const amount = Number.isFinite(parsed) ? parsed : 0
   if (!description) return { ok: false, error: 'Description is required' }
-  if (amount < 0) return { ok: false, error: 'Amount cannot be negative. For a return or refund, tick "Return / credit".' }
+  if (amount < 0) return { ok: false, error: 'Amount cannot be negative. For a return or refund, check "Return / credit".' }
   return { ok: true, value: { description, costType, amount, credit: body.credit === true } }
 }

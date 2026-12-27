@@ -409,7 +409,7 @@ function HowToExport() {
       <summary className="min-h-tap cursor-pointer font-semibold">How to get these files out of Jobber</summary>
       <ul className="mt-2 list-disc space-y-2 pl-5">
         <li>
-          <b>Clients:</b> Clients → More Actions → Export Clients. Set the filter to all clients (tick archived ones too if you want them), then export as CSV.
+          <b>Clients:</b> Clients → More Actions → Export Clients. Set the filter to all clients (check archived ones too if you want them), then export as CSV.
           Jobber emails it, 1,500 clients per file — add every file.
         </li>
         <li>

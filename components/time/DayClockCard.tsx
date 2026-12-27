@@ -82,7 +82,7 @@ function hoursLabel(hours: number): string {
 /**
  * The day clock: ONE huge round button — green “Start day”, then red “End day” with the running time — and a smaller
  * Break toggle. Pay is the whole day (driving, loading, fuel, dump runs), so no stop has to be tapped. A crew lead starts
- * the day for the crew (everyone ticked; untick whoever isn’t working) and ends it for all or one person; a signed-in
+ * the day for the crew (everyone ticked; uncheck whoever isn’t working) and ends it for all or one person; a signed-in
  * crew member starts and ends their own. Same taps, offline queue and rules as the stop clock (one clock system).
  * ONE home for the day clock: the crew phone page and Today / My day both render this. `viewerUserId` narrows the card to
  * that one person (an embedded "My day"); `onPaidHours` reports their paid hours today (union of day, stops and travel,
@@ -195,7 +195,7 @@ export function DayClockCard({
               <>
                 {picker(idle)}
                 <button type="button" className={primary} disabled={startIds.length === 0} onClick={() => void tap('day_start', { userIds: startIds })}>
-                  {startIds.length ? `Start day for ${startIds.length} more` : 'Tick who’s starting'}
+                  {startIds.length ? `Start day for ${startIds.length} more` : 'Check who’s starting'}
                 </button>
               </>
             ) : null}
@@ -213,7 +213,7 @@ export function DayClockCard({
             {multi ? (
               <p className="text-base">
                 <span className="block font-semibold">Who’s working today?</span>
-                {crewNames.length ? crewNames.join(', ') : 'nobody ticked'}
+                {crewNames.length ? crewNames.join(', ') : 'nobody checked'}
                 <button type="button" className="mx-auto block min-h-[52px] px-4 font-bold underline" aria-expanded={changing} onClick={() => setChanging(!changing)}>
                   {changing ? 'Done' : 'Change'}
                 </button>
@@ -254,13 +254,13 @@ export function DayClockCard({
         ) : (
           <button
             type="button"
-            aria-label={startIds.length ? `Start day${multi ? ` (${startIds.length})` : ''}` : 'Start day — tick who is working first'}
+            aria-label={startIds.length ? `Start day${multi ? ` (${startIds.length})` : ''}` : 'Start day — check who is working first'}
             className="flex h-44 w-44 flex-col items-center justify-center gap-1 rounded-full bg-green-800 text-white shadow-lg active:bg-green-900 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
             disabled={startIds.length === 0}
             onClick={() => void tap('day_start', { userIds: startIds })}
           >
             <span className="text-2xl font-extrabold">Start day</span>
-            {multi ? <span className="text-base font-semibold">{startIds.length ? `${startIds.length} on the crew` : 'Tick who’s working'}</span> : null}
+            {multi ? <span className="text-base font-semibold">{startIds.length ? `${startIds.length} on the crew` : 'Check who’s working'}</span> : null}
           </button>
         )}
       </div>
@@ -296,11 +296,11 @@ export function DayClockCard({
 
       {multi && !namesUnderStart && (started || idle.length > 0) ? (
         <div className="flex flex-col gap-2">
-          <p className="text-base font-semibold">{!started ? 'Who’s working today?' : idle.length > 0 ? 'Tick who’s at the next stop · tick the rest to start their day' : 'Tick who’s at the next stop'}</p>
+          <p className="text-base font-semibold">{!started ? 'Who’s working today?' : idle.length > 0 ? 'Check who’s at the next stop · check the rest to start their day' : 'Check who’s at the next stop'}</p>
           {picker(started ? people : idle)}
           {started && idle.length > 0 ? (
             <button type="button" className={primary} disabled={startIds.length === 0} onClick={() => void tap('day_start', { userIds: startIds })}>
-              {startIds.length ? `Start day for ${startIds.length} more` : 'Tick who’s starting'}
+              {startIds.length ? `Start day for ${startIds.length} more` : 'Check who’s starting'}
             </button>
           ) : null}
         </div>

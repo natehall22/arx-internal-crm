@@ -2376,7 +2376,7 @@ const SCREENS: Screen[] = [
       ],
     })))
   } },
-  { name: 'quote-page', path: '/dev-harness/quote-page', ready: 'text=Optional extras — tick what you want',
+  { name: 'quote-page', path: '/dev-harness/quote-page', ready: 'text=Optional extras — check what you want',
     mock: async (p) => { await p.route('**/api/q/*/price', (route) => route.fulfill(json({ fingerprint: 'harness0', price: { totalCents: 203300, discountCents: 0, taxRows: [{ label: 'Tax (7%)', cents: 13300 }], autoLines: [] } }))) },
     states: [{ name: 'option-ticked', run: async (p) => { await p.getByText('Driveway pressure wash').click(); await p.waitForTimeout(200) } }] },
   { name: 'quote-page-recurring', path: '/dev-harness/quote-page-recurring', ready: 'text=Recurring service' },
