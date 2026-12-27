@@ -11,7 +11,7 @@ type CountOpts = { /** The element that holds the number: if it is ALREADY visib
  * The ONE counter (lib/count-motion.ts rules). Returns the number to draw now and whether the page is ready for the motion.
  *
  *   - Server HTML and the first browser render draw the REAL value (so scripts off, screen readers and the server's markup are never a false 0).
- *   - On mount, a number (dollars too) counts from 0 to its value; a number that arrives after the page (a fetch: a dash until then) counts the same way.
+ *   - On mount, a number counts from 0 to its value (CountTo never does this for money); a number that arrives after the page (a fetch: a dash until then) counts the same way.
  *   - `instant`, reduced motion and "no animation frames" draw the real value at once.
  *   - A later change counts from what is on screen to the new value.
  */
@@ -100,7 +100,9 @@ function widthCh(text: string): number {
  * animation, should hydration never run) it shows the real value. While counting, the moving text is hidden from screen readers
  * and the real value is read instead. `instant` numbers are plain text: never held, never counted on open.
  */
-export function CountTo({ value, format = 'count', duration, instant }: { value: number | null; format?: CountFormat; duration?: number; instant?: boolean }) {
+export function CountTo({ value, format = 'count', duration, instant: asked }: { value: number | null; format?: CountFormat; duration?: number; instant?: boolean }) {
+  // Money never counts up: a dollar figure on screen is always the real one.
+  const instant = asked || format === 'money'
   const elRef = useRef<HTMLSpanElement>(null)
   const { shown, ready } = useCountMotion(value, { duration, instant, elRef })
   const final = value === null ? '' : formatCount(format, value)

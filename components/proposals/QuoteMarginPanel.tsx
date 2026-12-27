@@ -33,8 +33,7 @@ import { LOOK_CLASS, type UiTone } from '@/lib/company-look'
 const BAR_PADDING_PX = 24
 
 function Money({ cents, testId }: { cents: number; testId: string }) {
-  const shown = useCountTo(cents)
-  return <span className="whitespace-nowrap text-sm font-bold tabular-nums sm:text-base" data-testid={testId}>{formatCents(shown === null ? cents : Math.round(shown))}</span>
+  return <span className="whitespace-nowrap text-sm font-bold tabular-nums sm:text-base" data-testid={testId}>{formatCents(cents)}</span>
 }
 
 /** "Near the goal" = at least this share of it (amber); further below is red. */
