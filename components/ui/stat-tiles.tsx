@@ -106,7 +106,7 @@ const isAmount = (v: StatTile['value']) => typeof v === 'string' && /^[-$\d,.]+\
 /** The longest amount in the row, in characters; 0 = no amounts. `.tile-fit` (globals.css) sizes the whole row to it. */
 const amountChars = (tiles: StatTile[]) => Math.max(0, ...tiles.map((t) => (isAmount(t.value) ? String(t.value).length : 0)))
 /** The one row size for amounts where tiles are narrow: a tile can be about 106px for its number. Used by the small laptop row and by phones. */
-const rowSizeVar = (chars: number) => (chars ? { '--row-size': `${Math.min(28, Math.floor(106 / (chars * 0.62)))}px` } : {})
+const rowSizeVar = (chars: number): Record<string, string> => (chars ? { '--row-size': `${Math.min(28, Math.floor(106 / (chars * 0.62)))}px` } : {})
 const hasLongValue = (tiles: StatTile[]) => tiles.some((t) => isAmount(t.value) && String(t.value).length > 8)
 
 /**
