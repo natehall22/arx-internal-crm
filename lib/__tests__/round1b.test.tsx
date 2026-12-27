@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 
 import { TileNumber } from '@/components/dashboard/CardGrid'
 import FinishSetupCard from '@/components/today/FinishSetupCard'
-import { agreementState, sentQuoteLine, type StageStep } from '@/lib/customer-file/stage'
+import { agreementState, buildStages, quoteSent, sentQuoteLine, type StageStep } from '@/lib/customer-file/stage'
 import { splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
 import { buildFinishSetupItems, setupUnderWay } from '@/lib/finish-setup'
 
@@ -18,7 +18,7 @@ it('the header and the Sales summary say what the stepper says', () => {
   // ARX signs: its steps are never by approval.
   expect(agreementState(step('Signed', false), base)).toBe('Not signed')
   expect(agreementState(step('Signed', false), { ...base, signed: true })).toBe('Signed')
-  expect(sentQuoteLine(null, false)).toBe('Sent, waiting for a signature')
+  expect(sentQuoteLine({ day: null, resent: false }, false)).toBe('Sent, waiting for a signature')
 })
 
 const facts = { hasLogo: true, pricebookItems: 1, crews: 1, planTemplates: 1, hasPhone: true, hasEmail: true, servicePlansOn: false, customers: 3, goals: 0, users: 4, quotes: 2 }
@@ -47,7 +47,25 @@ it('"Done, not billed yet" sits beside "Unpaid and overdue" on the top row', () 
   expect(top(['a', 'b', 'unpaid-overdue', 'c', 'd', 'unbilled-visits'])).toEqual(['a', 'b', 'unpaid-overdue', 'unbilled-visits'])
   expect(top(['a', 'b', 'c', 'unpaid-overdue', 'unbilled-visits'])).toEqual(['a', 'b', 'unpaid-overdue', 'unbilled-visits'])
   expect(top(['unpaid-overdue', 'a', 'b', 'c', 'unbilled-visits'])).toEqual(['unpaid-overdue', 'unbilled-visits', 'a', 'b'])
+  // Either one on the top row brings the other up to it.
+  expect(top(['unbilled-visits', 'a', 'b', 'c', 'unpaid-overdue'])).toEqual(['unpaid-overdue', 'unbilled-visits', 'a', 'b'])
+  expect(top(['a', 'b', 'c', 'unbilled-visits', 'unpaid-overdue'])).toEqual(['a', 'b', 'unpaid-overdue', 'unbilled-visits'])
+  expect(top(['a', 'b', 'c', 'd', 'unbilled-visits', 'unpaid-overdue'])).toEqual(['a', 'b', 'c', 'd'])
   // Only one of the two (no money access, no service plans): the owner's order is left alone.
   expect(top(['a', 'b', 'c', 'unpaid-overdue', 'd'])).toEqual(['a', 'b', 'c', 'unpaid-overdue'])
   expect(top(['unbilled-visits', 'a', 'b', 'c', 'd'])).toEqual(['unbilled-visits', 'a', 'b', 'c'])
+})
+
+it('a quote sent again says when it first went, on the company calendar', () => {
+  const zone = 'America/New_York'
+  expect(quoteSent('2026-12-21T02:00:00Z', null, zone)).toEqual({ day: '2026-12-20', resent: false })
+  expect(quoteSent('2026-12-21T02:00:00Z', '2026-12-21T03:00:00Z', zone).resent).toBe(false)
+  expect(sentQuoteLine(quoteSent('2026-12-20T15:00:00Z', '2026-12-23T15:00:00Z', zone), true)).toBe('First sent Dec 20, waiting for approval')
+  expect(quoteSent(null, null, zone)).toEqual({ day: null, resent: false })
+})
+
+it('a plan sold on the spot is "Plan active", never "Quote approved"', () => {
+  const steps = buildStages({ inspectionSet: false, hasProposal: false, signed: false, byApproval: true, quote: null, recurring: true, job: null })
+  expect(steps.find((s) => s.key === 'signed')!.label).toBe('Plan active')
+  expect(agreementState(steps, { signed: false, approvedQuoteOnly: false, proposalWord: 'Quote' })).toBe('Plan active')
 })

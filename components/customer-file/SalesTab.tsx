@@ -23,7 +23,8 @@ import { loadHasSaleFlow } from '@/lib/signing/sale-flow'
 import { sendFormHref } from '@/lib/signing/send-form-href'
 import { workStepLink } from '@/lib/customer-file/next-step'
 import { loadFile } from '@/lib/customer-file/load'
-import { approvedNoJobStep, quoteWaits, saleIsByApproval, sentQuoteLine, visitDone } from '@/lib/customer-file/stage'
+import { approvedNoJobStep, quoteSent, quoteWaits, saleIsByApproval, sentQuoteLine, visitDone } from '@/lib/customer-file/stage'
+import { lastLinkSends } from '@/lib/quotes/last-sent'
 import { loadInspectionCompleted } from '@/lib/customer-file/visit'
 import { formatDate, formatMoney } from '@/lib/format'
 import { getOrgFeatures } from '@/lib/org-features-server'
@@ -79,6 +80,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
 
   const open = opp.status !== 'lost' && opp.status !== 'won'
   const list = proposals ?? []
+  const lastSends = await lastLinkSends(admin, orgId, list.filter((p) => quoteWaits(p, opp.status)).map((p) => p.id))
   const base = `/c/${customerId}/d/${dealId}`
   // The quote builder link only for people who may quote (`mayQuote`: field roles refused first), through the one URL helper.
   const builderUrl = mayQuote(ctx.tabs, ctx.viewer) ? quoteBuilderHref({ opportunityId: dealId, customerName: ctx.customer.name, customerAddress: opp.address_text }) : null
@@ -191,13 +193,15 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
                   <Link href={`/proposals/${p.id}`} className="flex min-h-tap min-w-0 flex-1 flex-col justify-center text-ink">
                     <span className="font-medium">{p.proposal_number} · {p.title || `Untitled ${lower(propWord)}`}</span>
                     <span className="text-ui-sm text-ink-muted">
-                      {quoteWaits(p, opp.status) ? sentQuoteLine(p.sent_at, saleIsByApproval(orgProfile)) : (
+                      {quoteWaits(p, opp.status) ? sentQuoteLine(quoteSent(p.sent_at, lastSends.get(p.id), zone), saleIsByApproval(orgProfile)) : (
                         <>
-                          <span className="capitalize">{p.status}</span> · {formatDate(p.created_at)}
+                          <span className="capitalize">{p.status}</span> · {formatDate(p.created_at ? ymdInZone(new Date(p.created_at), zone) : null)}
                           {features.quoteApproval && open && p.status === 'draft' ? ' · open to send for approval' : ''}
                         </>
                       )}
                     </span>
+                    {/* A sent quote is opened here; sending it again is on the quote's own page. */}
+                    {quoteWaits(p, opp.status) ? <span className={buttonVariants({ variant: 'secondary', className: 'mt-1 self-start' })}>Open</span> : null}
                   </Link>
                   <span className="shrink-0 font-semibold text-ink">{formatMoney(p.total || 0)}</span>
                   <DeleteProposalButton proposalId={p.id} proposalNumber={p.proposal_number} status={p.status} createdBy={p.created_by} currentUserId={profile.id} userRole={profile.role} />

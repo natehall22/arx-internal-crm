@@ -96,6 +96,7 @@ describe('a quote says the same thing as the stepper', () => {
   it.each(['sent', 'viewed'])('%s: waiting for approval with the day it went, never "send"', async (status) => {
     const c = await text(quote(status, { sent_at: '2026-12-20T15:00:00Z' }))
     expect(c).toContain('Sent Dec 20, waiting for approval')
+    expect(screen.getByRole('link', { name: /P-1/ }).textContent).toMatch(/Open$/)
     expect(c).not.toMatch(/send (it|for approval|the)/i)
   })
   it('a draft is still to be sent', async () => {

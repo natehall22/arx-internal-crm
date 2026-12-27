@@ -521,22 +521,22 @@ export function formatCardValue(display: TileData['display'], value: number | nu
 }
 
 /**
- * "Done, not billed yet" sits right after "Unpaid and overdue" (money owed and money not yet asked for read together). Only when
- * both cards are already there, so money access is decided where it always was. Owed last on the top row moves up one so both fit. Pure.
+ * "Unpaid and overdue" and "Done, not billed yet" read together (money owed, money not yet asked for): when either would be on the
+ * top row, both are. Only when both cards are already there, so money access is decided where it always was. Pure.
  */
 function owedBesideUnbilled(cards: readonly CardData[]): readonly CardData[] {
-  const unbilled = cards.find((c) => c.key === 'unbilled-visits')
-  if (!unbilled || !cards.some((c) => c.key === 'unpaid-overdue')) return cards
-  const out = cards.filter((c) => c !== unbilled)
-  let at = out.findIndex((c) => c.key === 'unpaid-overdue')
-  const before = out.slice(0, at).filter((c) => c.kind === 'tile' && !c.parts)
-  if (before.length === TICKER_MAX - 1) {
-    const owed = out.splice(at, 1)[0]
-    at = out.indexOf(before[before.length - 1])
-    out.splice(at, 0, owed)
-  }
-  out.splice(at + 1, 0, unbilled)
-  return out
+  const numbers = cards.filter((c) => c.kind === 'tile' && !c.parts)
+  const owed = numbers.findIndex((c) => c.key === 'unpaid-overdue')
+  const unbilled = numbers.findIndex((c) => c.key === 'unbilled-visits')
+  if (owed < 0 || unbilled < 0) return cards
+  const pair = [numbers[owed], numbers[unbilled]]
+  const rest = cards.filter((c) => !pair.includes(c))
+  const first = Math.min(owed, unbilled)
+  // On the top row: from the earlier one's place, never so late that one falls off. Else: unbilled right after owed.
+  const at = first < TICKER_MAX ? Math.min(first, TICKER_MAX - 2) : owed - (unbilled < owed ? 1 : 0)
+  const before = rest.filter((c) => c.kind === 'tile' && !c.parts)[at]
+  rest.splice(before ? rest.indexOf(before) : rest.length, 0, ...pair)
+  return rest
 }
 
 /** The number row on top of the dashboard: the first four number cards in the owner's order. Each is shown ONCE (as a ticker, not again in the grid). */

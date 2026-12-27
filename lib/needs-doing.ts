@@ -16,7 +16,10 @@ import { loadPaymentReversalsQueue } from '@/lib/online-payments/summary'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { categoryScopeOf, recordScopeOf } from '@/lib/category-scope'
 import { formatCents, formatDateShort, formatDateWeekday } from '@/lib/format'
-import { orgTodayYmd } from '@/lib/project-tools/org-today'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { quoteSent } from '@/lib/customer-file/stage'
+import { lastLinkSends } from '@/lib/quotes/last-sent'
+import { ymdInZone } from '@/lib/timezone'
 import { listReminders } from '@/lib/reminders'
 import { taskTimeLabel } from '@/lib/reminder-time'
 import { invoiceDaysOverdue } from '@/lib/payment-terms'
@@ -207,20 +210,25 @@ export async function loadRecordNeeds(
 ): Promise<{ items: NeedsItem[]; failed: string[] }> {
   const items: NeedsItem[] = []
   const failed: string[] = []
-  const today = await orgTodayYmd(admin, orgId, now)
+  const zone = await loadOrgTimeZone(admin, orgId)
+  const today = ymdInZone(now, zone)
 
   if (!viewer.fieldRole && scope.dealId) {
     // The company's own word for it ("Bid"), and what the customer has to do (sign it, or approve it online).
     const word = viewer.quote?.word ?? 'Quote'
     try {
       const open = await listUnsignedProposals(admin, orgId, { opportunityId: scope.dealId })
+      const lastSends = await lastLinkSends(admin, orgId, open.map((p) => p.id))
       for (const p of open) {
-        const days = Math.max(0, daysBetweenYmd(p.sent_at.slice(0, 10), today))
+        const sent = quoteSent(p.recorded_sent_at, lastSends.get(p.id), zone)
+        // Days on the company's calendar; with no recorded send it is only how long the quote has waited.
+        const days = Math.max(0, daysBetweenYmd(sent.day ?? ymdInZone(new Date(p.sent_at), zone), today))
+        const ago = `${days} day${days === 1 ? '' : 's'}`
         items.push({
           key: `proposal:${p.id}`,
           kind: 'proposal',
           title: `${word} ${p.proposal_number ?? ''} waiting for ${viewer.quote?.byApproval ? 'approval' : 'a signature'}`.replace('  ', ' '),
-          detail: days === 0 ? 'Sent today' : `Sent ${formatDateShort(p.sent_at)}, ${days} day${days === 1 ? '' : 's'} ago`,
+          detail: !sent.day ? (days === 0 ? 'Waiting since today' : `Waiting ${ago}`) : days === 0 && !sent.resent ? 'Sent today' : `${sent.resent ? 'First sent' : 'Sent'} ${formatDateShort(sent.day)}, ${ago} ago`,
           ref: p.proposal_number ? `${word} ${p.proposal_number}` : word,
           severity: days >= 3 ? 'late' : 'soon',
           action: { label: `Open ${word.toLowerCase()}`, href: `/proposals/${p.id}` },
