@@ -1,4 +1,5 @@
-import { isPercentageLineItem } from '@/lib/proposal-pricing-visibility'
+import { isPercentageLineItem, proposalLineCents, type ProposalTaxLineItem } from '@/lib/proposal-pricing-visibility'
+import { isCountedLine } from '@/lib/quotes/pricing'
 
 /**
  * Is there a real price to show on the builder's bar yet? A roofing quote pre-fills lines from the roof measurement before anyone
@@ -22,4 +23,10 @@ export function stepState(num: number, q: { step: number; reached: number; custo
   if (num > q.reached || num === 6) return 'not done'
   const holds = num === 1 ? q.customer : num === 3 ? q.type : num >= 4 ? q.items : true
   return holds ? 'done' : 'not done'
+}
+
+/** What a line shows as its amount, by the total's own rule: a percent line is a share of the lines the total counts (an unticked option is not one). */
+export function shownLineCents<T extends ProposalTaxLineItem & { is_optional?: boolean | null; optional_default_on?: boolean | null }>(line: T, lines: readonly T[]): number {
+  const base = lines.filter((l) => l === line || isCountedLine(l))
+  return proposalLineCents(base)[base.indexOf(line)] ?? 0
 }

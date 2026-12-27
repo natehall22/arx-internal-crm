@@ -2,7 +2,8 @@ import * as React from 'react'
 
 import { cn } from '@/lib/cn'
 
-const control =
+/** The one box style. For a control that draws its own input (the address box). */
+export const inputClass =
   'min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300 aria-[invalid=true]:border-danger'
 
 type InputProps = React.InputHTMLAttributes<HTMLInputElement> & {
@@ -13,10 +14,10 @@ type InputProps = React.InputHTMLAttributes<HTMLInputElement> & {
 }
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ className, onClear, icon, ...p }, ref) => {
-  if (!onClear && !icon) return <input ref={ref} className={cn(control, className)} {...p} />
+  if (!onClear && !icon) return <input ref={ref} className={cn(inputClass, className)} {...p} />
   return (
     <div className="relative w-full">
-      <input ref={ref} className={cn(control, icon && 'pl-10', onClear && '[&::-webkit-search-cancel-button]:hidden', onClear && p.value && 'pr-11', className)}
+      <input ref={ref} className={cn(inputClass, icon && 'pl-10', onClear && '[&::-webkit-search-cancel-button]:hidden', onClear && p.value && 'pr-11', className)}
         {...p}
         onKeyDown={(e) => {
           p.onKeyDown?.(e)
@@ -49,12 +50,12 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({ className
 Input.displayName = 'Input'
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(({ className, ...p }, ref) => (
-  <textarea ref={ref} className={cn(control, 'min-h-[6rem]', className)} {...p} />
+  <textarea ref={ref} className={cn(inputClass, 'min-h-[6rem]', className)} {...p} />
 ))
 Textarea.displayName = 'Textarea'
 
 export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(({ className, ...p }, ref) => (
-  <select ref={ref} className={cn(control, className)} {...p} />
+  <select ref={ref} className={cn(inputClass, className)} {...p} />
 ))
 Select.displayName = 'Select'
 
