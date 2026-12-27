@@ -90,6 +90,8 @@ export type DispatchCard = {
   /** The row's own status as read (what an Undo puts back). */
   rawStatus?: string
   routePosition?: number
+  /** A visit's trade slug (its crew must do it, as for a job). */
+  trade?: string
 }
 
 export type ScheduledTradeRow = {
@@ -215,7 +217,7 @@ export function dispatchCards(input: {
     const tone: DispatchTone = v.status === 'completed' ? 'done' : v.status === 'skipped' ? 'skipped' : v.subId || v.userId ? 'scheduled' : 'waiting'
     const person = !v.subId && v.userId ? v.userId : null
     out.push({
-      key: `visit:${v.id}`, id: v.id, kind: 'visit', column: v.subId ?? (person ? `person:${person}` : UNASSIGNED), columnName: v.subId ? v.subName : person ? (v.userName ?? 'Staff') : null,
+      trade: v.trade, key: `visit:${v.id}`, id: v.id, kind: 'visit', column: v.subId ?? (person ? `person:${person}` : UNASSIGNED), columnName: v.subId ? v.subName : person ? (v.userName ?? 'Staff') : null,
       jobId: null, hours: tone === 'skipped' ? 0 : (v.estimatedHours ?? null), time: v.arriveStart && v.arriveEnd ? v.arriveStart : null,
       ...(v.arriveStart && v.arriveEnd ? { timeEnd: v.arriveEnd } : {}), ...(v.emergency ? { emergency: true } : {}),
       // "Set a time": a still-to-do visit with no window that was moved or rolled (a day change clears it), or an Emergency (a one-off's

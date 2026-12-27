@@ -4004,3 +4004,30 @@ test('pay calculator: only what the plan uses, and no number without a plan', as
   await expect(dialog.getByText('You don’t have a pay plan yet')).toBeVisible()
   expect(await dialog.innerText()).not.toMatch(/\$|\d/)
 })
+
+// A pop-up's scroll lock sets the body's left padding to 0 (and a right margin for the scrollbar it hides). The sidebar's room must win
+// on a computer, stay away without the menu and on a phone, and the side panel's own room is untouched.
+test('app shell / pop-up: the page does not slide under the sidebar while a pop-up is open', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/ops-schedule')
+  const padding = (shell: boolean, panel = false) =>
+    page.evaluate(([shell, panel]) => {
+      document.body.classList.toggle('has-app-shell', shell)
+      document.documentElement.toggleAttribute('data-side-panel', panel)
+      // What react-remove-scroll adds, after our styles, where the scrollbar has a width of 15px.
+      document.body.setAttribute('data-scroll-locked', '1')
+      const lock = document.createElement('style')
+      lock.textContent = 'body[data-scroll-locked] { overflow: hidden !important; padding-left: 0px; padding-top: 0px; padding-right: 0px; margin-right: 15px !important; }'
+      document.body.appendChild(lock)
+      const s = getComputedStyle(document.body)
+      const out = [s.paddingLeft, s.paddingRight]
+      lock.remove()
+      return out
+    }, [shell, panel] as const)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  expect(await padding(true)).toEqual(['240px', '0px'])
+  expect(await padding(false)).toEqual(['0px', '0px'])
+  expect(await padding(true, true)).toEqual(['240px', '520px'])
+  await page.setViewportSize({ width: 375, height: 667 })
+  expect((await padding(true))[0]).toBe('0px')
+})

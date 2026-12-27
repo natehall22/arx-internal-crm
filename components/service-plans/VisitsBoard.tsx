@@ -22,9 +22,12 @@ import { checklistSummary } from '@/lib/visit-checklist'
 import MoveHistory from '@/components/schedule/MoveHistory'
 import RemindButton from '@/components/reminders/RemindButton'
 import RollButton from '@/components/schedule/RollButton'
+import { MoveSheet, loadSchedule, useScheduleMoves, type ScheduleData } from '@/components/schedule/schedule-kit'
+import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
+import { cardsByDay, weekStartOf } from '@/lib/dispatch-week'
+import type { DispatchCard } from '@/lib/dispatch'
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
-import { weekStartOf } from '@/lib/dispatch-week'
-import { RangeLabel, ScheduleToolbar } from '@/components/schedule/ScheduleToolbar'
+import { RangeLabel, ScheduleToolbar, usePhoneDay } from '@/components/schedule/ScheduleToolbar'
 import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, workStatuses, type ScheduleFilters } from '@/lib/schedule-filters'
 import type { OrgTradeOption } from '@/lib/org-trades'
 import { useLeaveWarning } from '@/hooks/useLeaveWarning'
@@ -76,7 +79,7 @@ const focusLabels = (visits: string): Record<VisitFocus, string> => ({ week: `${
  * `initialFrom`: the first day of the week to open (the page gives the company's week start, as Week uses). `initialFocus`: a
  * ticker tile's list (?focus=). `linked`: a link named the week or the list, so remembered filters are not applied over it.
  */
-export default function VisitsBoard({ initialFrom = null, initialFocus = null, linked = false, weekStartDay }: { initialFrom?: string | null; initialFocus?: VisitFocus | null; linked?: boolean; /** The company's week start: "Today" returns to that week. */ weekStartDay?: number } = {}) {
+export default function VisitsBoard({ initialFrom = null, initialFocus = null, linked = false, weekStartDay, dayHours = DEFAULT_CREW_DAY_HOURS }: { initialFrom?: string | null; initialFocus?: VisitFocus | null; linked?: boolean; /** The company's week start: "Today" returns to that week. */ weekStartDay?: number; /** The company's crew day, for the Move sheet's room. */ dayHours?: number } = {}) {
   // Company words (lawn: "Service visit" / "Service"; everyone else: "Visit" / "Visits").
   const { visit: visitWord, visits: visitsWord } = useOrgProfile().terms
   const FOCUS_LABEL = focusLabels(visitsWord)
@@ -115,6 +118,8 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
   const [arranged, setArranged] = React.useState<Record<string, string[]>>({})
   const [routeNote, setRouteNote] = React.useState<Record<string, string>>({})
   const dragId = React.useRef<string | null>(null)
+  // A phone opens the week on today (a tile's link shows its own list from the top).
+  const showDay = usePhoneDay(data ? data.today : null, linked)
   useLeaveWarning(Object.keys(arranged).length > 0)
   // "Reorder · <crew>" tapped on a day: once that crew's list is in, bring the day to the top so the first arrows are on screen.
   const reorderDay = React.useRef<string | null>(null)
@@ -148,6 +153,27 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
   React.useEffect(() => {
     void load()
   }, [load])
+  // "Move": Week's day and crew sheet, with two weeks of jobs and visits read so each crew's room is true. A visit the sheet
+  // cannot take (a person's own, one far off, or a failed read) gets the plain date box, as before.
+  const [mover, setMover] = React.useState<{ key: string | null; data: ScheduleData; days: string[]; cards: Map<string, DispatchCard[]> } | null>(null)
+  const moves = useScheduleMoves({ crews: mover?.data.crews ?? [], canEdit: data?.canEdit === true, onChanged: () => load(), trades: mover?.data.trades, holidays: mover?.data.holidays })
+  const moverCard = mover?.key ? Array.from(mover.cards.values()).flat().find((c) => c.key === mover.key) ?? null : null
+  async function startMove(v: VisitView) {
+    const today = dataRef.current?.today ?? v.scheduledDate
+    const start = v.scheduledDate < today ? v.scheduledDate : today
+    const twoWeeks = addDaysYmd(today, 13)
+    const end = v.scheduledDate > twoWeeks ? v.scheduledDate : twoWeeks
+    setBusy(true)
+    const read = end <= addDaysYmd(start, 41) && !(v.userId && !v.subId) ? await loadSchedule(start, end, true, { readOnly: true }).catch(() => null) : null
+    setBusy(false)
+    const days: string[] = []
+    for (let day = start; day <= end; day = addDaysYmd(day, 1)) days.push(day)
+    const label = (slug: string) => read?.trades.find((t) => t.slug === slug)?.label ?? slug
+    const cards = read ? cardsByDay({ days, today, scheduled: read.scheduled, visits: read.visits, tradeLabel: label, dayHours }) : null
+    const card = cards?.get(v.scheduledDate)?.find((c) => c.key === `visit:${v.id}`)
+    if (!read || !cards || !card || card.locked) return setSheet({ kind: 'move', visit: v, date: v.scheduledDate })
+    setMover({ key: card.key, data: read, days, cards })
+  }
   React.useEffect(() => {
     if (!reorderDay.current) return
     document.querySelector(`[data-day="${reorderDay.current}"]`)?.scrollIntoView?.({ block: 'start' })
@@ -275,7 +301,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
   return (
     <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3">
       <ScheduleToolbar
-        dates={{ unit: 'week', label: <RangeLabel from={d.from} to={addDaysYmd(d.from, 6)} />, onPrev: () => setFrom(addDaysYmd(d.from, -7)), onNext: () => setFrom(addDaysYmd(d.from, 7)), onToday: () => setFrom(weekStartDay === undefined ? null : weekStartOf(d.today, weekStartDay)), current: days.includes(d.today) }}
+        dates={{ unit: 'week', label: <RangeLabel from={d.from} to={addDaysYmd(d.from, 6)} />, onPrev: () => setFrom(addDaysYmd(d.from, -7)), onNext: () => setFrom(addDaysYmd(d.from, 7)), onToday: () => { setFrom(weekStartDay === undefined ? null : weekStartOf(d.today, weekStartDay)); showDay(d.today) }, current: days.includes(d.today) }}
         filters={
           <ScheduleFilterBar
             // The crew is read by the server (it also drives Print sheet and the stop order), so it brings its own picker and chip.
@@ -379,7 +405,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
         // With all crews on screen, a day gone by has no route left to drive, so no shortcut is offered on it.
         const stopCrews = d.canEdit && (crewPicked || day >= d.today) ? crewsWithStops : []
         return (
-          <section key={day} aria-label={formatDateWeekday(day)} data-day={day} className="scroll-mt-16">
+          <section key={day} aria-label={formatDateWeekday(day)} data-day={day} data-phone-day={day} className="scroll-mt-16">
             <h2 className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ui-lg font-semibold text-ink">
               <span>
                 {formatDateWeekday(day)}
@@ -497,7 +523,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                               <>
                                 <Button size="sm" variant={v.id === nextId ? 'primary' : 'secondary'} onClick={() => setSheet({ kind: 'done', visit: v, result: null, notes: '' })}>Done</Button>
                                 <Button size="sm" variant="secondary" onClick={() => setSheet({ kind: 'skip', visit: v, reason: '', notes: '' })}>Skip</Button>
-                                <Button size="sm" variant="secondary" onClick={() => setSheet({ kind: 'move', visit: v, date: v.scheduledDate })}>Move</Button>
+                                <Button size="sm" variant="secondary" disabled={busy} onClick={() => void startMove(v)}>Move</Button>
                                 <RollButton
                                   compact
                                   quiet={v.scheduledDate >= d.today}
@@ -563,6 +589,26 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
       })}
 
       </div>
+
+      {mover ? (
+        <MoveSheet
+          anyDay
+          card={moverCard}
+          fromDay={moverCard?.start ?? null}
+          crews={mover.data.crews}
+          days={mover.days}
+          today={d.today}
+          dayHours={dayHours}
+          cellCardsOn={(day, crewId) => (mover.cards.get(day) ?? []).filter((c) => c.column === crewId)}
+          holidays={mover.data.holidays}
+          trades={mover.data.trades}
+          onMove={(item) => {
+            setMover({ ...mover, key: null })
+            void moves.move([item])
+          }}
+          onClose={() => setMover({ ...mover, key: null })}
+        />
+      ) : null}
 
       {taskFor ? <RemindButton key={taskFor} target={{ customerId: taskFor }} autoOpen onClose={() => setTaskFor(null)} /> : null}
 

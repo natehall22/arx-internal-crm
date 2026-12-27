@@ -1,5 +1,5 @@
 /**
- * Which /ops/schedule view opens when none is asked for: All work for a company with service plans, else Week.
+ * Which /ops/schedule view opens when none is asked for: All work for a company that has visits (`openingView`), else Week.
  * `day` = Dispatch (by crew); `board` = Week (crews × days; `?view=week` too); `calendar` = Month (`?view=month` too).
  * A link that means Visits says `?view=visits` (the page also reads an older `?from=` / `?focus=` link as Visits).
  */
@@ -12,6 +12,15 @@ export function scheduleViewFor(visitsOn: boolean, requested: string | undefined
   // Visits and All work exist only for a company with service plans (others keep Week / Month / Day).
   if (!visitsOn || requested === 'board') return 'board'
   return !requested || requested === 'all' ? 'all' : 'visits'
+}
+
+/**
+ * The view to open. With no view asked for, service plans alone are not enough for All work: a company that switched them on
+ * and has no visits opens on Week. `hasVisits` is read only then; if it fails, Week.
+ */
+export async function openingView(visitsOn: boolean, requested: string | undefined | null, hasVisits: () => Promise<boolean>): Promise<ScheduleView> {
+  if (visitsOn && !requested && !(await hasVisits().catch(() => false))) return 'board'
+  return scheduleViewFor(visitsOn, requested)
 }
 
 /** `more` = the rest of a label, left off a phone ("Day · crews"). */

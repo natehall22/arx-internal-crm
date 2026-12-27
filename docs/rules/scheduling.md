@@ -187,7 +187,7 @@ Tabs: All work · Visits · Day · crews · **Week** (was "Board", `?view=week|b
 
 ## Default view and crew suggestions (2026-12-26, Nathan)
 
-- **`/ops/schedule` with no view** opens **All work** for a company with service plans, else **Week** (`scheduleViewFor`, `lib/schedule-view.ts`). A link meant for Visits says `?view=visits`; old bookmarks carrying `from` or `focus` still open Visits.
+- **`/ops/schedule` with no view** opens **All work** for a company with service plans AND at least one non-cancelled visit dated from 30 days ago onward, else **Week** (`openingView`, `lib/schedule-view.ts`; one limit-1 read, `companyHasVisits`, only when plans are on and no view is named; a failed read = Week). ARX has service plans on and no visits, so it opens on Week. A link meant for Visits says `?view=visits`; old bookmarks carrying `from` or `focus` still open Visits.
 - **Suggested crew and day ("Best"):** Monday to Friday. A Saturday is offered only when no weekday-only start fits, worded as a question ("Weekdays are full. Sat? …"). Sunday is never suggested, nor a company holiday. Every date the job works (1½ and 2 days take the next one) passes the day, holiday, busy-calendar, trade and room tests. Nothing fits = no suggestion. Booking any day by hand stays allowed (warn, never block). The working days are one constant, `SUGGEST_DAYS` (`lib/dispatch-week.ts`), so a company setting can replace it.
 - **"Free" is said only for a calendar that was read** for the days on screen (`useCrewCalendars`); loading, failed or not connected says "unbooked".
 

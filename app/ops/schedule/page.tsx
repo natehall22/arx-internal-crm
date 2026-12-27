@@ -17,7 +17,8 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadCrewDaySettings } from '@/lib/crew-day-db'
 import VisitsBoard from '@/components/service-plans/VisitsBoard'
 import AllWorkCalendar from '@/components/schedule/AllWorkCalendar'
-import { scheduleTabs, scheduleViewFor } from '@/lib/schedule-view'
+import { companyHasVisits } from '@/lib/all-work-db'
+import { scheduleTabs, openingView } from '@/lib/schedule-view'
 import { visitFocusFromParam, visitsOpenFrom } from '@/lib/visit-tiles'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadOrgProfile, t } from '@/lib/org-profile'
@@ -41,9 +42,9 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
   const visitsOn = await isOrgFeatureOn(profile.org_id, 'servicePlans')
   // The tab's word follows the company profile (lawn: "Service"; everyone else: "Visits").
   const visitsWord = visitsOn ? t(await loadOrgProfile(createServiceClient(), profile.org_id), 'visits') : 'Visits'
-  // A company with service plans opens on All work, everyone else on Week. An old Visits link with no view (?from= / ?focus=,
+  // A company with visits opens on All work, everyone else (service plans on or off) on Week. An old Visits link with no view (?from= / ?focus=,
   // a ticker tile or a bookmark) still lands on Visits.
-  const view = scheduleViewFor(visitsOn, searchParams?.view || (searchParams?.from || searchParams?.focus ? 'visits' : undefined))
+  const view = await openingView(visitsOn, searchParams?.view || (searchParams?.from || searchParams?.focus ? 'visits' : undefined), () => companyHasVisits(admin, profile.org_id))
   const visits = view === 'visits'
   const calendar = view === 'calendar'
   const all = view === 'all'
@@ -51,9 +52,11 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
   // Visits opens on the company's week, like Week: the week holding today, or the day a link names.
   let visitsFrom: string | null = null
   let visitsWeekStart: number | undefined
+  let visitsDayHours: number | undefined
   if (visits) {
     const [zone, crewDay] = await Promise.all([loadOrgTimeZone(admin, profile.org_id), loadCrewDaySettings(admin, profile.org_id)])
     visitsWeekStart = crewDay.weekStartDay
+    visitsDayHours = crewDay.hours
     visitsFrom = visitsOpenFrom(searchParams?.from, visitFocusFromParam(searchParams?.focus), ymdInZone(new Date(), zone), crewDay.weekStartDay)
   }
   // Day, Week and Month read the same company facts: today in the company's zone, its crew day and week start, money gates.
@@ -87,7 +90,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
         ) : all ? (
           <AllWorkCalendar />
         ) : visits ? (
-          <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={visitsFrom} weekStartDay={visitsWeekStart} linked={Boolean(searchParams?.from || searchParams?.focus)} initialFocus={visitFocusFromParam(searchParams?.focus)} />
+          <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={visitsFrom} weekStartDay={visitsWeekStart} dayHours={visitsDayHours} linked={Boolean(searchParams?.from || searchParams?.focus)} initialFocus={visitFocusFromParam(searchParams?.focus)} />
         ) : calendar && board ? (
           <ScheduleMonth {...board} visitsOn={visitsOn} />
         ) : board ? (

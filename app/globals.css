@@ -303,9 +303,10 @@ select.bg-slate-950:-webkit-autofill {
 }
 
 /* App shell (components/Nav.tsx): fixed sidebar on desktop, fixed bottom bar on phones. Pages render <Nav /> themselves,
-   so the room for it is made here. */
+   so the room for it is made here. `html body…` on purpose: a pop-up's scroll lock puts `body[data-scroll-locked] { padding-left: 0 }`
+   on the page, which would otherwise win and slide every page under the sidebar while the pop-up is open. */
 @media (min-width: 768px) {
-  body.has-app-shell { padding-left: 15rem; }
+  html body.has-app-shell { padding-left: 15rem; }
 }
 @media (max-width: 767px) {
   body.has-app-shell { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
@@ -313,7 +314,7 @@ select.bg-slate-950:-webkit-autofill {
 
 /* Printing a page that renders <Nav />: no sidebar, no room reserved for it. */
 @media print {
-  body.has-app-shell { padding: 0; }
+  html body.has-app-shell { padding: 0; }
 }
 
 /* Counting numbers (components/ui/count-to.tsx): held at opacity 0 (layout kept) from the server HTML until the number has mounted, so

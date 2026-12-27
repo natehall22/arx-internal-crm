@@ -10,7 +10,7 @@
 import * as React from 'react'
 
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
-import { RangeLabel, ScheduleToolbar, ScheduleWorkButton } from '@/components/schedule/ScheduleToolbar'
+import { RangeLabel, ScheduleToolbar, usePhoneDay, ScheduleWorkButton } from '@/components/schedule/ScheduleToolbar'
 import { DayWeather, WeekWeatherNote } from '@/components/weather/WeatherBits'
 import { useForecast } from '@/components/weather/useForecast'
 import {
@@ -33,7 +33,6 @@ import {
   colorOf,
   dayLabel,
   heldPreview,
-  initials,
   isWeekend,
   loadSchedule,
   trayItems,
@@ -246,15 +245,8 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     watch.observe(el)
     return () => watch.disconnect()
   })
-  // A phone's week is a list: it opens on today (or the day a link names), once. A link pointing at one card keeps its own place.
-  const openedOnDay = React.useRef(false)
-  React.useEffect(() => {
-    if (openedOnDay.current || !shown) return
-    openedOnDay.current = true
-    const at = initialDay ?? today
-    if (weatherTap || window.innerWidth >= 1024 || at === days[0] || /[?&](fix|at)=/.test(window.location.search)) return
-    document.querySelector(`[data-phone-day="${at}"]`)?.scrollIntoView?.({ block: 'start' })
-  }, [shown]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A phone's week is a list: it opens on today (or the day a link names). A weather tap points at its own jobs.
+  const showDay = usePhoneDay(shown ? initialDay ?? today : null, weatherTap)
   overRef.current = ({ card, target: t, lengthDays }: MoveItem) => (days.includes(t.day) ? dropPreview(lengthDays ? { ...card, installDays: lengthDays } : card, t, cellCardsOn, shown?.crews ?? [], today, dayHours).over : 0)
   const openRecord = (card: DispatchCard) => panel.open(card.jobId ?? card.key)
   const openCard = (card: DispatchCard) =>
@@ -385,7 +377,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   return (
     <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3 text-ink max-sm:pb-56">
       <ScheduleToolbar
-        dates={{ unit: 'week', label: <RangeLabel from={days[0]} to={days[6]} />, onPrev: () => setStart(addDaysYmd(start, -7)), onNext: () => setStart(addDaysYmd(start, 7)), onToday: () => setStart(weekStartOf(today, weekStartDay)), current: days.includes(today) }}
+        dates={{ unit: 'week', label: <RangeLabel from={days[0]} to={days[6]} />, onPrev: () => setStart(addDaysYmd(start, -7)), onNext: () => setStart(addDaysYmd(start, 7)), onToday: () => { setStart(weekStartOf(today, weekStartDay)); showDay(today) }, current: days.includes(today) }}
         filters={
           <ScheduleFilterBar
             value={filters}
@@ -535,12 +527,9 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                     >
                       <div data-crew-label className="flex min-w-0 flex-col gap-1.5 px-3 py-3 [overflow-wrap:anywhere]" style={{ gridColumn: 1, gridRow: `1 / span ${row.lanes + 2}` }}>
                         <div className="flex items-start gap-2">
-                          {row.id === UNASSIGNED ? (
-                            <NoCrewIcon />
-                          ) : (
-                            <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-ui-sm font-bold text-ink">{initials(row.name)}</span>
-                          )}
-                          <span className={`${CLAMP} flex-1 text-ui-sm font-bold leading-5 text-ink`} title={[row.name, crew?.phone ? formatPhone(crew.phone) : null].filter(Boolean).join(' · ')}>{row.name}</span>
+                          {/* No initials circle: the name gets the whole column, so it breaks between words only. */}
+                          {row.id === UNASSIGNED ? <NoCrewIcon /> : null}
+                          <span className={`line-clamp-2 min-w-0 flex-1 [overflow-wrap:break-word] text-ui-sm font-bold leading-5 text-ink`} title={[row.name, crew?.phone ? formatPhone(crew.phone) : null].filter(Boolean).join(' · ')}>{row.name}</span>
                         </div>
                         {crew?.services.length ? <span className="w-fit max-w-full break-words rounded-ui bg-surface-subtle px-1.5 text-ui-sm text-ink">{crew.services[0]}</span> : null}
                         {/* Said in words on the row, never a bare "!". */}

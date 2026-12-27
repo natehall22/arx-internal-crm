@@ -30,7 +30,7 @@ export function ScheduleShell({ children, ...shell }: Shell & { children: React.
  */
 export function ScheduleWorkButton({ count, canEdit, onOpen }: { count: number; canEdit: boolean; onOpen: () => void }) {
   return (
-    <Button className={`relative px-3 max-sm:w-24 max-sm:whitespace-normal max-sm:px-0 max-sm:py-1 max-sm:leading-4 ${canEdit ? '' : 'lg:hidden'}`} variant={canEdit ? 'primary' : 'secondary'} onClick={onOpen}>
+    <Button className={`relative px-3 max-sm:w-20 max-sm:whitespace-normal max-sm:px-0 max-sm:py-1 max-sm:leading-4 ${canEdit ? '' : 'lg:hidden'}`} variant={canEdit ? 'primary' : 'secondary'} onClick={onOpen}>
       <span className="sched-num lg:hidden">Not assigned ({count})</span>
       {canEdit ? <span className="hidden lg:inline">+ Schedule<span className="max-[1399px]:sr-only"> work</span></span> : null}
     </Button>
@@ -65,6 +65,33 @@ export function MonthLabel({ text }: { text: string }) {
       {month.length > 3 ? <span className="max-sm:hidden">{month.slice(3)}</span> : null} {year}
     </>
   )
+}
+
+/**
+ * A phone's week is a long list of days (`data-phone-day`): it opens on `openOn` (today), once, and the function it returns
+ * brings a day back up (the Today button). A wider screen shows the week at once. Opening leaves a link to one card
+ * (`?fix=` / `?at=`) where it lands, and the first day where it is.
+ */
+export function usePhoneDay(openOn: string | null | undefined, skipOpen = false): (day: string) => void {
+  const opened = React.useRef(false)
+  const asked = React.useRef<string | null>(null)
+  const [, redraw] = React.useState(0)
+  React.useEffect(() => {
+    const day = asked.current ?? (opened.current ? null : openOn)
+    if (!day) return
+    const el = document.querySelector<HTMLElement>(`[data-phone-day="${day}"]`)
+    if (!el) return
+    const opening = !asked.current
+    opened.current = true
+    asked.current = null
+    if (window.innerWidth >= 1024) return
+    if (opening && (skipOpen || el === document.querySelector('[data-phone-day]') || /[?&](fix|at)=/.test(window.location.search))) return
+    el.scrollIntoView?.({ block: 'start' })
+  })
+  return React.useCallback((day: string) => {
+    asked.current = day
+    redraw((n) => n + 1)
+  }, [])
 }
 
 export type ScheduleDates = {
@@ -110,7 +137,7 @@ export function ScheduleToolbar({ dates, range, filters, actions }: { dates: Sch
         <Button variant="secondary" size="icon" className="max-sm:order-[-2]" aria-label={`Previous ${dates.unit}`} onClick={dates.onPrev}>‹</Button>
         <Button variant="secondary" data-secondary className="px-3" onClick={dates.onToday} aria-current={dates.current ? 'date' : undefined}>Today</Button>
         <Button variant="secondary" size="icon" aria-label={`Next ${dates.unit}`} onClick={dates.onNext}>›</Button>
-        <h2 className="sched-num min-w-0 text-ui-base font-bold text-ink max-sm:order-[-1] sm:whitespace-nowrap sm:pl-1.5 min-[1400px]:text-ui-lg">{dates.label}</h2>
+        <h2 className="sched-num min-w-0 text-ui-base font-bold text-ink max-sm:order-[-1] max-sm:basis-0 max-sm:grow max-sm:text-center max-sm:leading-tight sm:whitespace-nowrap sm:pl-1.5 min-[1400px]:text-ui-lg">{dates.label}</h2>
       </div>
       {range}
       {/* Pushes what follows to the right edge; on a phone, ends the second row before the ⋯ row. */}

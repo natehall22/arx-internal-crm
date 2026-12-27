@@ -594,8 +594,9 @@ export const crewDoesTrade = (card: DispatchCard, crew: FitCrew, trades: Readonl
 
 /** The crew is not listed for this trade (its Services): the words to warn with, else null. Never blocks. */
 export function wrongTradeNote(card: DispatchCard, crew: FitCrew | undefined, trades: ReadonlyArray<{ slug: string; label: string }>): string | null {
-  if (card.kind !== 'trade' || !crew?.services?.length) return null
-  const trade = trades.find((t) => t.label === card.what.split(' · ')[0])
+  if (!crew?.services?.length) return null
+  // A job names its trade first in `what`; a visit carries the slug.
+  const trade = trades.find((t) => (card.kind === 'trade' ? t.label === card.what.split(' · ')[0] : t.slug === card.trade))
   return trade && !subServicesMatchTrade(crew.services as string[], trade) ? `${crew.name} isn’t listed for ${trade.label}` : null
 }
 

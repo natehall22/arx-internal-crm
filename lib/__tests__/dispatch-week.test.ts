@@ -27,6 +27,7 @@ import {
   weekStartOf,
   type MoveRequest,
   type PostResult,
+  wrongTradeNote,
 } from '@/lib/dispatch-week'
 import { scheduleViewFor } from '@/lib/schedule-view'
 
@@ -328,4 +329,12 @@ describe('crew suggestions: Monday to Friday, some Saturdays, never Sunday', () 
       expect(drop.target).toEqual({ fromDay: null, day: MON, crew: null })
     })
   })
+})
+
+it('a visit warns about a crew that does not do its trade, as a job does', () => {
+  const card = byDayOf([], [visit({ trade: 'lawn' })]).get('2027-03-15')![0]
+  const trades = [{ slug: 'lawn', label: 'Lawn care' }, { slug: 'landscaping', label: 'Landscaping' }]
+  expect(wrongTradeNote(card, { id: 'c2', name: 'Land Crew', services: ['landscaping'] }, trades)).toBe('Land Crew isn’t listed for Lawn care')
+  expect(wrongTradeNote(card, { id: 'c1', name: 'Green', services: ['lawn'] }, trades)).toBeNull()
+  expect(wrongTradeNote(card, { id: 'c3', name: 'Any', services: [] }, trades)).toBeNull()
 })

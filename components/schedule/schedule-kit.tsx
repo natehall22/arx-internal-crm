@@ -152,6 +152,11 @@ export function bestForCard(card: DispatchCard, o: SuggestFrom): BestFit | null 
   return s?.ask ? null : s
 }
 
+/** Why a waiting job has no "Best", in a few words. */
+export function noBestWords(card: DispatchCard, crews: readonly ScheduleCrew[], trades: ReadonlyArray<{ slug: string; label: string }>): string {
+  return crews.some((c) => crewDoesTrade(card, c, trades)) ? 'No Best: no crew has an open day shown' : `No Best: no crew is listed for ${card.what.split(' · ')[0]}`
+}
+
 /** A card's short name for messages: the homeowner, else the lot / address. */
 const cardName = (card: DispatchCard) => (card.where === card.address && card.customerName ? card.customerName : card.where)
 
@@ -798,7 +803,9 @@ export function MoveSheet({
   holidays = {},
   trades = [],
   busy,
+  anyDay = false,
 }: {
+  anyDay?: boolean
   card: DispatchCard | null
   fromDay: string | null
   crews: readonly ScheduleCrew[]
@@ -899,7 +906,7 @@ export function MoveSheet({
             </div>
             <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 flex w-12 items-center justify-end bg-gradient-to-l from-white via-white/80 to-transparent pb-1 text-2xl font-bold text-ink">›</span>
           </div>
-          {days.length === 1 ? (
+          {days.length === 1 || anyDay ? (
             <label className="mt-1 flex items-center gap-2 text-ui-sm font-semibold text-ink">
               Another day
               <input type="date" min={today} value={day ?? ''} onChange={(e) => setDay(e.target.value >= today ? e.target.value : null)} className="min-h-tap min-w-0 flex-1 rounded-ui border border-surface-line bg-white px-3 text-ui-base text-ink" />
@@ -1210,6 +1217,7 @@ export function NotAssignedTray({
                           </>
                         }
                       />
+                      {!fit && canEdit && it.card.kind === 'trade' && !it.card.start && !it.card.locked ? <p className="mt-1 px-2 text-ui-sm text-ink">{noBestWords(it.card, crews, trades)}</p> : null}
                       {fit ? (
                         <button type="button" onClick={() => onPlace([{ card: it.card, target: { fromDay: null, day: fit.day, crew: fit.crew } }])} className="mt-1 flex min-h-tap w-full items-center gap-1.5 rounded-ui px-2 text-left text-ui-sm font-semibold text-emerald-900 hover:bg-emerald-50">
                           <span aria-hidden="true">→</span>

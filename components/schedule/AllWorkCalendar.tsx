@@ -4,7 +4,8 @@ import * as React from 'react'
 import Link from 'next/link'
 
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
-import { MonthLabel, RangeLabel, ScheduleToolbar, useScheduleShell } from '@/components/schedule/ScheduleToolbar'
+import { MonthLabel, RangeLabel, ScheduleToolbar, usePhoneDay, useScheduleShell } from '@/components/schedule/ScheduleToolbar'
+import { cardTimeText } from '@/components/schedule/schedule-kit'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/field'
 import { formatDateWeekday } from '@/lib/format'
@@ -83,6 +84,7 @@ export default function AllWorkCalendar() {
   const shown = React.useMemo(() => filterWork(data?.items ?? [], filters), [data, filters])
   const options = React.useMemo(() => filterOptions(data?.items ?? []), [data])
   const day = anchor ?? data?.today ?? ''
+  const showDay = usePhoneDay(mode === 'week' ? data?.today : null)
 
   const step = (dir: 1 | -1) => {
     if (!anchor) return
@@ -106,7 +108,7 @@ export default function AllWorkCalendar() {
     </Select>
   )
   const title = !day ? '' : mode === 'month' ? <MonthLabel text={monthLabel(day)} /> : mode === 'week' ? <RangeLabel from={mondayOf(day)} to={addDaysYmd(mondayOf(day), 6)} /> : formatDateWeekday(day)
-  const dates = { unit: mode, label: title, onPrev: () => step(-1), onNext: () => step(1), onToday: () => data && setAnchor(data.today), current: day === data?.today }
+  const dates = { unit: mode, label: title, onPrev: () => step(-1), onNext: () => step(1), onToday: () => { if (!data) return; setAnchor(data.today); showDay(data.today) }, current: day === data?.today }
   if (!data)
     return (
       <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3">
@@ -124,7 +126,7 @@ export default function AllWorkCalendar() {
       style={{ borderLeft: `6px solid ${color(i.trade)}` }}
     >
       <span className="font-semibold">
-        {i.time ? `${i.time} · ` : ''}
+        {i.time ? `${cardTimeText({ time: i.time })} · ` : ''}
         {i.title}
       </span>
       <span className="text-ink">{[i.customerName, i.subtitle].filter(Boolean).join(' · ')}</span>
@@ -162,8 +164,9 @@ export default function AllWorkCalendar() {
           canEdit ? (
             <Button asChild className="relative px-3" data-secondary>
               <Link href="/ops/schedule?view=week">
-                <span aria-hidden="true" className="min-[1400px]:hidden sm:block max-sm:hidden">+</span>
-                <span className="sm:max-[1399px]:sr-only">+ Schedule work</span>
+                <span aria-hidden="true" className={`sm:block max-sm:hidden ${mode === 'week' ? '' : 'min-[1400px]:hidden'}`}>+</span>
+                {/* By week the Show by picker is wider on the row: the plus alone at every computer width keeps one row. */}
+                <span className={mode === 'week' ? 'sm:sr-only' : 'sm:max-[1399px]:sr-only'}>+ Schedule work</span>
               </Link>
             </Button>
           ) : null
@@ -230,7 +233,7 @@ export default function AllWorkCalendar() {
             const list = onDay(shown, d)
             return (
               // Phone: the day-by-day list; an empty day is one line.
-              <section key={d} className={`flex min-w-0 gap-1 rounded-ui border bg-surface px-2 ${d === data.today ? 'border-2 border-brand-600' : 'border-surface-line'} ${list.length ? 'flex-col py-2' : 'items-center justify-between lg:flex-col lg:items-stretch lg:justify-start lg:py-2'}`}>
+              <section key={d} data-phone-day={d} className={`scroll-mt-20 flex min-w-0 gap-1 rounded-ui border bg-surface px-2 ${d === data.today ? 'border-2 border-brand-600' : 'border-surface-line'} ${list.length ? 'flex-col py-2' : 'items-center justify-between lg:flex-col lg:items-stretch lg:justify-start lg:py-2'}`}>
                 <button type="button" onClick={() => openDay(d)} className="flex min-h-tap flex-wrap items-center gap-x-2 text-left text-ui-sm font-bold text-ink">
                   {formatDateWeekday(d)}
                   {d === data.today ? <span className={TODAY_MARK}>Today</span> : null}

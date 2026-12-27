@@ -300,8 +300,9 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
           {/* Columns wrap to a new row, so no crew ever sits off screen or under the tray. */}
           <div className="min-w-0 flex-1 pb-2">
-            <div className="grid items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(200px,1fr))]">
-              {columns.map((col) => {
+            <div className="grid items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(160px,1fr))]">
+              {/* An empty "No crew yet" takes no room; while a card is held it joins at the END, so nothing under the pointer moves. */}
+              {[...columns.filter((c) => c.id !== UNASSIGNED || c.cards.length > 0), ...(held ? columns.filter((c) => c.id === UNASSIGNED && c.cards.length === 0) : [])].map((col) => {
                 const lane = col.id === UNASSIGNED
                 const droppable = lane || shown.crews.some((x) => x.id === col.id)
                 const load = crewLoad(col.cards.map((c) => c.hours), dayHours)
