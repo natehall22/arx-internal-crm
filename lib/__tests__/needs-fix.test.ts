@@ -150,5 +150,7 @@ describe('urgent things mixed', () => {
     const rows = [r('money', 0, 'a'), r('money', 0, 'b'), r('money', 0, 'c'), r('money', 0, 'd'), r('jobs', 1, 'j'), r('jobs', 4, 'later')]
     expect(mixKinds(rows).map((x) => x.id)).toEqual(['a', 'b', 'j', 'c', 'd', 'later'])
     expect(mixKinds(rows.slice(0, 4)).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd'])
+    // A form not signed, low stock or a margin note (rank 3) never goes above overdue money.
+    expect(mixKinds([...rows.slice(0, 4), r('jobs', 3, 'form')]).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd', 'form'])
   })
 })

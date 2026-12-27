@@ -23,7 +23,7 @@ export function tickerTile(t: TileData): StatTile {
   return {
     key: t.key,
     label: t.label,
-    ...(TODAY_CARD_HREF[t.key] ? { href: TODAY_CARD_HREF[t.key] } : {}),
+    ...(TODAY_CARD_HREF[t.key] && !t.noLink ? { href: TODAY_CARD_HREF[t.key] } : {}),
     value: t.value === null ? null : formatCardValue(t.display, t.value),
     // The number counts up from 0 on every open (the text above is what it ends on).
     ...(t.value !== null ? { valueNode: <TileNumber t={t} /> } : {}),

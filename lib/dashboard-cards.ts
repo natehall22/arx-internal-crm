@@ -336,6 +336,8 @@ export type DashboardViewer = {
   financials: boolean
   /** money:record (the job's books). Not company financials: profit, cost and pay stay behind `financials`. */
   books?: boolean
+  /** May open Billing (the page's own gate). false = no tile links there. */
+  opensBilling?: boolean
   /** The company's weekly work is quiet (lib/dashboard-cards-server.ts `detectOffSeason`). */
   offSeason?: boolean
 }
@@ -385,6 +387,8 @@ export type TileData = {
   filterNote?: string
   /** The page filters changed this number: a 0 is drawn as 0, never as "nothing yet". */
   filtered?: boolean
+  /** The list behind this number is one this person may not open: a plain tile, no link. */
+  noLink?: boolean
   /** Numbers behind the main one, drawn as bars (Profit and margin: price vs job costs). Same display rules as `value`. */
   parts?: Array<{ key: string; label: string; value: number | null; display: 'money' | 'count' | 'percent' }>
   /**

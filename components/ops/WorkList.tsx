@@ -93,8 +93,8 @@ const stageLabel = (g: WorkGroup<OpsBoardJob>) => (g.key === 'to_schedule' ? 'To
 /** What an empty column says when the board has room to show it. */
 const EMPTY_LINE: Record<WorkGroupKey, string> = { to_schedule: 'Nothing to schedule', scheduled: 'Nothing scheduled', in_progress: 'Nothing in progress', to_collect: 'Nothing to collect', done: 'Nothing done yet' }
 
-/** Said under a stage whose name could be read two ways: the board's Scheduled holds any open job with a date, whatever its own status says. */
-const STAGE_NOTE: Partial<Record<WorkGroupKey, string>> = { scheduled: 'Has a date, not started' }
+/** Said under a stage whose name could be read two ways: Scheduled holds open jobs that have a date or are marked scheduled. */
+const STAGE_NOTE: Partial<Record<WorkGroupKey, string>> = { scheduled: 'Booked, not started' }
 
 /** The one thing to do with a job from the list. */
 function needsSchedule(job: OpsBoardJob, group: WorkGroupKey): boolean {
@@ -281,13 +281,14 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
     </Link>
   )
   const owner = group === 'done' ? null : <OwnerChip job={job} owners={ctx.owners} inTable={layout === 'row'} />
-  const actions = action || certificateLink ? <>{action}{certificateLink}</> : null
   const schedule = group !== 'done' && job.scheduled_date ? (ctx.scheduleHref ?? '/ops/schedule') : null
   const callHref = group === 'done' ? null : telHref(job.customer?.phone)
   const mapHref = group !== 'done' && job.address_text ? propertyMapHref({ lat: null, lng: null, address_text: job.address_text }) : null
   // Call and Map are always on the card, in their own room beside the next step: never behind a hover or a menu.
-  const contact = callHref || mapHref ? (
+  // The certificate rides with them, so "Collect payment" keeps a row of its own in a narrow column.
+  const contact = certificateLink || callHref || mapHref ? (
     <span className="ml-auto flex shrink-0 gap-2">
+      {certificateLink}
       {callHref ? <a href={callHref} aria-label={`Call ${job.customer!.name}`} title={`Call ${job.customer!.phone}`} className={ICON_BUTTON}><Phone aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></a> : null}
       {mapHref ? <a href={mapHref} target="_blank" rel="noopener noreferrer" aria-label={`Map of ${job.address_text}`} title="Open map" className={ICON_BUTTON}><MapPin aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></a> : null}
     </span>
@@ -328,9 +329,9 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
               <span className="ml-auto flex items-center">{owner}</span>
             </div>
           ) : null}
-          {actions || contact ? (
+          {action || contact ? (
             <div className="flex flex-wrap gap-2">
-              {actions ? <div className="flex min-w-0 grow gap-2 [&>*:first-child]:grow [&>button]:px-2">{actions}</div> : null}
+              {action ? <div className="flex min-w-0 grow [&>*]:grow [&>*]:!px-2">{action}</div> : null}
               {contact}
             </div>
           ) : null}

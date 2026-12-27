@@ -164,7 +164,7 @@ const SAME_KIND_RUN = 2
 
 /**
  * Urgent first, but not one kind all the way down (five invoices in a row): after two alike, the next urgent row of another kind
- * comes up. "Soon" rows (rank 4) never jump ahead. Pure; keeps the order within each kind.
+ * comes up. Only money, customer, pay-holding rows (rank 0 to 2) jump ahead: never a "today" note or "soon" (3, 4). Pure; keeps the order within each kind.
  */
 export function mixKinds<T extends { kind?: NeedsYouKind; rank: NeedsYouRank }>(sorted: readonly T[]): T[] {
   const left = [...sorted]
@@ -172,7 +172,7 @@ export function mixKinds<T extends { kind?: NeedsYouKind; rank: NeedsYouRank }>(
   while (left.length > 0) {
     const run = out.slice(-SAME_KIND_RUN)
     const kind = run.length === SAME_KIND_RUN && run.every((r) => r.kind === run[0].kind) ? run[0].kind : null
-    const other = kind ? left.findIndex((r) => r.kind !== kind && r.rank < 4) : -1
+    const other = kind ? left.findIndex((r) => r.kind !== kind && r.rank < 3) : -1
     out.push(...left.splice(other > 0 && left[0].kind === kind ? other : 0, 1))
   }
   return out

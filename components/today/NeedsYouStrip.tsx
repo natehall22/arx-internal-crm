@@ -131,7 +131,7 @@ function Row({ row, primary }: { row: NeedsYouRow; primary?: boolean }) {
 function Quiet({ title, body, upcoming, footer }: { title?: string; body?: string; upcoming: NeedsYouRow[]; footer?: React.ReactNode }) {
   return (
     <section aria-label="Needs you">
-      <Card className="p-4 sm:p-5 [&:not(:has(a,h2,summary))]:hidden">
+      <Card className="p-4 sm:p-5 [&:not(:has(a:not([data-print-tasks]),h2,summary))]:hidden">
         {title ? <h2 className="text-ui-lg font-semibold text-ink">{title}</h2> : null}
         {body ? <p className="text-ui-base text-ink">{body}</p> : null}
         {upcoming.length ? <Upcoming rows={upcoming} /> : null}

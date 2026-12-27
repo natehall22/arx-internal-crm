@@ -317,6 +317,6 @@ describe('the preview follows the company’s own rules', () => {
     expect(side().getByText(/They see one total/)).toBeInTheDocument()
     const card = screen.getByTestId('quote-preview').textContent!
     expect(card).not.toMatch(/Shingles|Subtotal|will only see/)
-    expect(card).toContain('Total Investment')
+    expect(card).toContain('Total')
   })
 })

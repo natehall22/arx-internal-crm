@@ -598,7 +598,7 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
         setup={opts.empty ? <FinishSetupCard items={buildFinishSetupItems({ hasLogo: false, pricebookItems: 0, crews: 0, planTemplates: 0, hasPhone: false, hasEmail: false, servicePlansOn: true, customers: 0, goals: 0, users: 1, quotes: 0 })} /> : null}
         clock={role === 'crew' ? <MyDayClock /> : null} needs={needs}
         quiet={opts.empty ? null : { done: opts.clear ? counts.done : 0, next: lead || role === 'office' ? { label: 'Plan the schedule', href: '/ops/schedule' } : null }}
-        needsFooter={<Link href="/reminders/print" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">Print tasks</Link>}
+        needsFooter={<Link href="/reminders/print" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4" data-print-tasks>Print tasks</Link>}
         schedule={schedule} team={team ? <TeamList people={team} limit={6} everyoneHref="/team" /> : null}
         teamBeside={todayTeamBeside({ rows: needs.rows.length, upcoming: needs.upcoming.length, scheduleRows, ranges: lead })} />
     </PageShell>

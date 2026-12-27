@@ -128,7 +128,7 @@ export default function QuotePreview({ form, company, companyColor, totals, tota
             ))}
             </>)}
             <div className="flex flex-wrap justify-between gap-x-3 border-t pt-2 text-ui-lg font-bold text-ink">
-              <span>Total Investment</span>
+              <span>Total</span>
               <span className="ml-auto whitespace-nowrap tabular-nums">
                 {priced ? formatMoney(total || 0) : 'No price yet'}
               </span>

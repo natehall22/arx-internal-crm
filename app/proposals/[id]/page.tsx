@@ -878,7 +878,7 @@ export default function ProposalDetailPage() {
                 ))}
                 </>)}
                 <div className="flex justify-between text-xl font-bold text-gray-900 pt-2 border-t">
-                  <span>Total Investment</span>
+                  <span>Total</span>
                   <span>{formatMoney(quotedTotal)}</span>
                 </div>
               </div>
