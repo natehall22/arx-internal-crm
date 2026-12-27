@@ -110,7 +110,7 @@ const REGISTRY: Record<Exclude<StatusDomain, 'job'>, Record<string, Entry>> = {
   },
   // How a job is paid. Ops reads it at a glance: insurance stays red and cash green.
   payment: {
-    insurance: { label: 'Insurance', tone: 'danger' },
+    insurance: { label: 'Insurance', tone: 'danger' }, // roofing-ok: the job's own stored payment method, shown only when it is set
     cash: { label: 'Cash', tone: 'success' },
     finance: { label: 'Financed', tone: 'info' },
     unknown: { label: 'Payment method not set', tone: 'neutral' },
