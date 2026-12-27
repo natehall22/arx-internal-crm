@@ -121,6 +121,8 @@ export function ScheduleToolbar({ dates, range, filters, actions }: { dates: Sch
 
   return (
     <div data-schedule-toolbar className={`flex flex-wrap items-center gap-2 text-ink max-[1399px]:gap-1.5 max-sm:gap-x-1 max-sm:[&_[data-secondary]]:order-2 ${more ? '' : 'max-sm:[&_[data-secondary]]:!hidden'}`}>
+      {/* The page's title, on the controls' own row; a phone has no row to spare, and its tab bar already says Schedule. */}
+      {shell ? <h1 className="look-h1 text-ui-title text-ink max-sm:sr-only sm:mr-1">Schedule</h1> : null}
       {shell ? (
         <nav ref={tabs} aria-label="Schedule views" className="relative flex max-w-full overflow-x-auto [scrollbar-width:none] max-sm:order-[-3] max-sm:w-full">
           <Segmented<string>

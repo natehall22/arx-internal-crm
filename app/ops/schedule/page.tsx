@@ -3,7 +3,7 @@ export const dynamic = 'force-dynamic'
 import { ymdInZone } from '@/lib/service-plans'
 import { redirect } from 'next/navigation'
 
-import Nav from '@/components/Nav'
+import { PageShell } from '@/components/ui/page-shell'
 import { requireAuth } from '@/lib/auth'
 import { resolveJobMoneyGates, resolveOpsAccess } from '@/lib/ops-access'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -80,10 +80,9 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
     }
   }
 
+  // The shared page frame; each view keeps its own wider padding, so the board has every pixel.
   return (
-    <div className="min-h-screen bg-surface-subtle">
-      <Nav />
-      <h1 className="sr-only">Schedule</h1>
+    <PageShell width="list" className="block max-w-none px-0 pt-0 pb-0 sm:px-0 sm:pt-0 sm:pb-0 lg:px-0">
       <ScheduleShell tabs={scheduleTabs(visitsOn, visitsWord)} current={view} canEdit={access.canEditJobs}>
         {day && board ? (
           <DispatchDay initialDay={board.initialDay} today={board.today} visitsOn={visitsOn} canEdit={board.canEdit} canViewCosts={board.canViewCosts} canViewBilling={board.canViewBilling} dayHours={board.dayHours} fleetOn={board.fleetOn} />
@@ -97,6 +96,6 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
           <InstallScheduleClient embedded {...board} visitsOn={visitsOn} weatherTap={searchParams?.fix === 'spot'} />
         ) : null}
       </ScheduleShell>
-    </div>
+    </PageShell>
   )
 }
