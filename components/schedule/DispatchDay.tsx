@@ -47,7 +47,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { canMoveTo, capacityTone, crewLoad, dispatchCards, dispatchColumns, UNASSIGNED, type DispatchCard } from '@/lib/dispatch'
-import { dayTone, dropPreview, trayCards, type BestFit, previewTone, type DropPreview } from '@/lib/dispatch-week'
+import { dayTone, dropPreview, wrongTradeNote, trayCards, type BestFit, previewTone, type DropPreview } from '@/lib/dispatch-week'
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { formatDateWeekday } from '@/lib/format'
@@ -165,6 +165,9 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   const cardView = (c: DispatchCard) => {
     const movable = canEdit && !c.locked && !moves.saving(c.key)
     const targets = (shown?.crews ?? []).filter((x) => x.id !== c.column)
+    const time = cardTimeText(c) ?? (c.needsTime ? 'Set a time' : c.start ? null : 'Not scheduled')
+    const hours = c.hours === null ? (c.start ? 'No hours' : null) : `${c.hours}h`
+    const usual = c.status === 'Scheduled' && !moves.saving(c.key)
     const href = c.jobId ? `/ops/jobs/${c.jobId}` : '/ops/schedule?view=visits'
     return (
       <LockableArticle
@@ -190,18 +193,20 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
       >
         <Link href={href} draggable={false} onClick={openOrMove(c)} className="block min-h-tap">
           <span className="flex justify-between gap-2 text-ui-sm">
-            <span className="font-semibold">{(c.timeEnd ? cardTimeText(c) : c.time) ?? (c.start ? 'No time' : 'Not scheduled')}</span>
-            <span>{c.hours === null ? (c.start ? 'No hours' : '') : `${c.hours}h`}</span>
+            <span className="font-semibold">{[c.routePosition ? `Stop ${c.routePosition}` : null, time].filter(Boolean).join(' · ')}</span>
+            <span>{hours}</span>
           </span>
           {c.emergency ? <EmergencyBadge className="mt-1" /> : null}
           <span className={`${CLAMP} mt-1 text-ui-base font-bold`}>{c.where}</span>
           {c.what.split(' · ').map((part, i) => <span key={i} className={`${CLAMP} text-ui-sm`}>{part}</span>)}
           {c.customerName && c.customerName !== c.where ? <span className={`${CLAMP} text-ui-sm`}>{c.customerName}</span> : null}
         </Link>
-        {/* The same status look as Week / Month. */}
-        <span className="mt-2 flex flex-wrap items-center gap-1.5 text-ui-sm font-semibold">
-          <StatusMark card={c} saving={moves.saving(c.key)} />
-        </span>
+        {/* The same status look as Week / Month, and like them only when it says something. */}
+        {usual ? null : (
+          <span className="mt-2 flex flex-wrap items-center gap-1.5 text-ui-sm font-semibold">
+            <StatusMark card={c} saving={moves.saving(c.key)} />
+          </span>
+        )}
         {c.note ? <p title={c.note} className={`${CLAMP} mt-1 text-ui-sm`}>{c.note}</p> : null}
         {canEdit && c.locked ? <p className="mt-1"><LockMark reason={c.locked} withText /></p> : null}
         {movable && targets.length ? (
@@ -211,11 +216,19 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
             </Button>
             {picking === c.key ? (
               <div role="group" aria-label={`Move ${c.where} to`} className="mt-1 flex flex-col gap-1">
-                {targets.map((t) => (
-                  <button key={t.id} type="button" onClick={() => move(c, t.id)} className="min-h-tap rounded-ui bg-surface-subtle px-3 text-ui-sm font-semibold text-ink hover:bg-surface-line">
-                    {t.name}
-                  </button>
-                ))}
+                {/* Who has room, as the Move sheet says it. It still moves (conflicts warn, never block). */}
+                {targets.map((t) => {
+                  const room = dropPreview({ ...c, column: UNASSIGNED }, { fromDay: null, day, crew: t.id }, cellCardsOn, shown?.crews ?? [], day, dayHours)
+                  const wrong = wrongTradeNote(c, t, shown?.trades ?? [])
+                  const busy = calendars.busy(t.id, day)
+                  const note = [room.over > 0 ? room.text : null, wrong ? 'Not this trade' : null, busy ? 'Calendar busy' : null].filter(Boolean).join(' · ')
+                  return (
+                    <button key={t.id} type="button" onClick={() => move(c, t.id)} className="flex min-h-tap flex-wrap items-center justify-between gap-x-2 rounded-ui bg-surface-subtle px-3 py-1 text-left text-ui-sm font-semibold text-ink hover:bg-surface-line">
+                      <span className="min-w-0 break-words">{t.name}</span>
+                      <span className={room.over > 0 ? 'text-danger' : note ? 'text-amber-900' : ''}>{note || room.text}</span>
+                    </button>
+                  )
+                })}
               </div>
             ) : null}
           </>

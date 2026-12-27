@@ -89,6 +89,7 @@ export type DispatchCard = {
   workOrderNumber: string | null
   /** The row's own status as read (what an Undo puts back). */
   rawStatus?: string
+  routePosition?: number
 }
 
 export type ScheduledTradeRow = {
@@ -137,6 +138,8 @@ export type DayVisitRow = {
   userId: string | null
   userName: string | null
   estimatedHours?: number | null
+  /** The saved stop number on its crew's day (what the crew page and the printed sheet sort by). */
+  routePosition?: number | null
   /** Arrival window ('HH:MM', company zone) and Emergency; absent before migration 202612220210 = any time, not an emergency. */
   arriveStart?: string | null
   arriveEnd?: string | null
@@ -223,9 +226,11 @@ export function dispatchCards(input: {
       status: tone === 'done' ? 'Done' : tone === 'skipped' ? 'Skipped' : tone === 'waiting' ? 'Needs a crew' : 'Scheduled', tone,
       locked: tone === 'done' ? DONE : tone === 'skipped' ? SKIPPED : person ? PERSONS_VISIT : null,
       note: null, start: v.scheduledDate, installDays: 1, customerName: v.customerName, address: v.address, workOrderNumber: v.workOrderNumber,
+      ...(v.routePosition ? { routePosition: v.routePosition } : {}),
     })
   }
-  return out.sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99') || a.where.localeCompare(b.where, undefined, { numeric: true }) || a.key.localeCompare(b.key))
+  // The saved stop order first, as the crew's page and sheet number it; what has no number (job trades) follows, by time.
+  return out.sort((a, b) => (a.routePosition ?? 10_000) - (b.routePosition ?? 10_000) || (a.time ?? '99').localeCompare(b.time ?? '99') || a.where.localeCompare(b.where, undefined, { numeric: true }) || a.key.localeCompare(b.key))
 }
 
 export type DispatchColumn = { id: string; name: string; droppable: boolean; cards: DispatchCard[] }
