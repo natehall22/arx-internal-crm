@@ -96,9 +96,9 @@ describe('a quote says the same thing as the stepper', () => {
   const quote = (status: string, over: object = {}) => ({ id: 'p1', proposal_number: 'P-1', title: 'Mowing', status, total: 100, created_at: '2026-12-18T15:00:00Z', sent_at: null, accepted_at: null, ...over })
   const text = async (row: unknown, deal = 'open') => { mockStatus = deal; mockProposals = [row]; return (await draw(null)).container.textContent! }
 
-  it.each(['sent', 'viewed'])('%s: waiting for approval with the day it went, never "send"', async (status) => {
+  it.each(['sent', 'viewed'])('%s: awaiting approval with the day it went, never "send"', async (status) => {
     const c = await text(quote(status, { sent_at: '2026-12-20T15:00:00Z' }))
-    expect(c).toContain('Sent Dec 20, waiting for approval')
+    expect(c).toContain('Awaiting approval · Sent Dec 20')
     expect(screen.getByRole('link', { name: /P-1/ }).textContent).toMatch(/Open$/)
     expect(c).not.toMatch(/send (it|for approval|the)/i)
   })
@@ -112,7 +112,7 @@ describe('a quote says the same thing as the stepper', () => {
     expect(await text(quote('draft'))).toContain('open to send for approval')
   })
   it('on a won deal nothing waits', async () => {
-    expect(await text(quote('sent', { sent_at: '2026-12-20T15:00:00Z' }), 'won')).not.toContain('waiting for approval')
+    expect(await text(quote('sent', { sent_at: '2026-12-20T15:00:00Z' }), 'won')).not.toContain('Awaiting approval')
   })
 })
 

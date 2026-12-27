@@ -201,7 +201,7 @@ export default function ChartCard({ chart }: { chart: ChartData }) {
       ) : chart.total === 0 ? (
         <p className="rounded-ui bg-inset px-3 py-4 text-ui-base text-ink" data-chart-empty>{chart.empty}</p>
       ) : chart.chart === 'progress' ? (
-        <div className="grid items-center gap-4 min-[420px]:grid-cols-[minmax(120px,0.75fr)_minmax(0,1fr)] sm:gap-5">
+        <div className="grid grid-cols-1 items-center gap-4 min-[420px]:grid-cols-[minmax(120px,0.75fr)_minmax(0,1fr)] sm:gap-5">
           <div>
             <Ring share={chart.center.share ?? null} value={chart.center.value} text={chart.center.text} />
             {/* What the percent is a share of: the line under the title says which jobs those are. */}
@@ -210,7 +210,7 @@ export default function ChartCard({ chart }: { chart: ChartData }) {
           <StageBars chart={chart} onPick={setOpen} />
         </div>
       ) : (
-        <div className="grid items-center gap-4 min-[420px]:grid-cols-[minmax(125px,0.8fr)_minmax(0,1fr)] sm:gap-5">
+        <div className="grid grid-cols-1 items-center gap-4 min-[420px]:grid-cols-[minmax(125px,0.8fr)_minmax(0,1fr)] sm:gap-5">
           <Donut segments={chart.segments} total={chart.total} text={chart.center.text} selected={chart.selected} onPick={(id) => { const s = chart.segments.find((x) => x.id === id); if (s && s.count > 0) setOpen(id) }} />
           <Legend chart={chart} onPick={setOpen} />
         </div>

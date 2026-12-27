@@ -52,11 +52,14 @@ export async function loadFileMoney(admin: SupabaseClient, ctx: Pick<FileContext
     type Row = InvoiceRow & { paid_outside_cents?: number | null; due_at?: string | null; created_at: string; total_cents: number; status: string }
     const rows = invs.flatMap((r) => (r.data ?? []) as Row[])
     if (invs.length > 1) rows.sort((a, b) => b.created_at.localeCompare(a.created_at))
-    // A full page may not be all of them: the facts then read their own.
-    const facts = await loadJobInvoiceFacts(admin, ids, invs.every((r) => (r.data?.length ?? 0) < INVOICE_ROWS) ? { invoices: rows, jobs } : undefined)
-    const money = moneyOf(jobs, pays.flatMap((r) => (r.data ?? []) as PaymentRow[]), facts)
     const service = rows.filter((r) => !r.job_id && r.status !== 'draft' && r.status !== 'void')
-    const owed = computeInvoiceOwed(service, await loadAppliedCents(admin, service.map((r) => r.id)), new Map())
+    const [facts, applied] = await Promise.all([
+      // A full page may not be all of them: the facts then read their own.
+      loadJobInvoiceFacts(admin, ids, invs.every((r) => (r.data?.length ?? 0) < INVOICE_ROWS) ? { invoices: rows, jobs } : undefined),
+      loadAppliedCents(admin, service.map((r) => r.id)),
+    ])
+    const money = moneyOf(jobs, pays.flatMap((r) => (r.data ?? []) as PaymentRow[]), facts)
+    const owed = computeInvoiceOwed(service, applied, new Map())
     for (const r of service) {
       const balance = isOpenInvoiceStatus(r.status) ? owed.get(r.id)?.balanceCents ?? 0 : 0
       money.invoices += 1

@@ -110,7 +110,7 @@ export default function PartnerDetailClient({
       )}
 
       {/* What the person came to do: reach them, then say that they did. Their details sit beside it. */}
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-4">
           {detail.can_work && partner.status === 'assigned' ? (
             <Card className="p-4">
@@ -143,7 +143,7 @@ export default function PartnerDetailClient({
         <Fact label="Referred in total" value={String(detail.referred_count)} />
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         {/* Second on a wide screen, so history fills the left side; first on a phone, as before. */}
         <div className="flex min-w-0 flex-col gap-4 lg:order-2">
           {detail.can_manage && <ManageSection detail={detail} reps={reps} onDone={() => void load()} />}

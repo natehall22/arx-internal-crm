@@ -170,7 +170,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
         <span aria-hidden="true" className="text-2xl">›</span>
       </Link>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <section aria-label="Prizes">
         <h2 className="text-lg font-bold text-ink">Prizes</h2>
         {prizes.length === 0 ? (

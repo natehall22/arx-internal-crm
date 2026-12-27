@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/field'
 import { cn } from '@/lib/cn'
 import { matchMenuPages, type MenuItem } from '@/lib/nav-config'
 
-type Hit = { kind: 'customer' | 'job' | 'proposal' | 'opportunity' | 'message'; id: string; title: string; subtitle: string; href: string; matched?: string }
+type Hit = { kind: 'customer' | 'job' | 'proposal' | 'opportunity' | 'message'; id: string; title: string; subtitle: string; href: string; matched?: string; kindLabel?: string }
 const KIND_LABEL: Record<Hit['kind'], string> = { customer: 'Customer', job: 'Job', proposal: 'Proposal', opportunity: 'Opportunity', message: 'Note' }
 
 type Row = { key: string; title: string; kind: string; href: string; subtitle?: string; matched?: string }
@@ -70,7 +70,7 @@ export default function GlobalSearch({ pages = [] }: { pages?: readonly MenuItem
 
   const rows: Row[] = [
     ...matchMenuPages(pages, q).map((i) => ({ key: `page:${i.href}`, title: `Go to ${i.label}`, kind: 'Page', href: i.href })),
-    ...hits.map((h) => ({ ...h, key: `${h.kind}:${h.id}`, kind: KIND_LABEL[h.kind] })),
+    ...hits.map((h) => ({ ...h, key: `${h.kind}:${h.id}`, kind: h.kindLabel ?? KIND_LABEL[h.kind] })),
   ]
 
   const go = (h: Row | undefined) => {

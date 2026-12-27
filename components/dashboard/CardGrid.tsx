@@ -56,7 +56,7 @@ export function MoreNumbers({ numbers, empty }: { numbers: TileData[]; empty: Ar
   return (
     <Card role="region" className="mb-4 p-4 sm:mb-6 sm:p-5" aria-label="More numbers" data-more-numbers>
       <h2 className="text-ui-lg font-semibold text-ink">More numbers</h2>
-      <ul className="mt-1 grid sm:grid-cols-2 sm:gap-x-8">
+      <ul className="mt-1 grid grid-cols-1 sm:grid-cols-2 sm:gap-x-8">
         {numbers.map((t) => {
           const note = [t.filterNote, t.value === null && t.unavailable ? t.unavailable : t.sub].filter(Boolean).join(' · ')
           const href = TODAY_CARD_HREF[t.key]

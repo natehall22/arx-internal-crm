@@ -727,7 +727,7 @@ const insideItem = (id: string, name: string, phone: string | null, kind: 'didnt
   inspection_notes: 'Customer wants gutters quoted too.', follow_up_at: iso(-5), created_at: iso(-72), followUpKind: kind, followUpOutcomeLabel: 'Did not sit',
   knockback_reason: null, closerName: 'Sam Closer', assignedToName: null, callableNow: true, eligibleAtIso: null,
   story: 'Inspection was set for Tuesday but the homeowner was not home when the closer arrived.', objective: 'Get them rebooked',
-  handoffContext: null, attemptCount: 2, lastAttemptAt: iso(-30), lastAttemptSummary: 'Left voicemail', daysInQueue: 3, overdueDays: 1, priorityTier: 1,
+  handoffContext: null, attemptCount: 2, lastAttemptAt: iso(-30), lastAttemptSummary: 'Left voicemail and sent a text about the insurance paperwork, will try again after the adjuster has been out on Friday', daysInQueue: 3, overdueDays: 1, priorityTier: 1,
   activities: [], adjusterMeetingSync: null,
 })
 export const HARNESS_INSIDE_SALES = {

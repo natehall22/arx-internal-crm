@@ -17,15 +17,15 @@ describe('sections', () => {
     expect(savedSections({ fileSections: 'job' })).toBeNull()
     expect(savedSections(null)).toBeNull()
   })
-  it('default = only the current stage section', () => expect(resolveOpen({ allowed: A, urlOpen: null, saved: null, focus: null, current: 'job' })).toEqual(['job']))
+  it('nothing remembered = every section folded, so none reads anything', () => expect(resolveOpen({ allowed: A, urlOpen: null, saved: null, focus: null })).toEqual([]))
   it('saved beats the default, the URL beats saved', () => {
-    expect(resolveOpen({ allowed: A, urlOpen: null, saved: ['sales', 'files'], focus: null, current: 'job' })).toEqual(['sales', 'files'])
-    expect(resolveOpen({ allowed: A, urlOpen: ['money'], saved: ['sales'], focus: null, current: 'job' })).toEqual(['money'])
-    expect(resolveOpen({ allowed: A, urlOpen: [], saved: ['sales'], focus: null, current: 'job' })).toEqual([])
+    expect(resolveOpen({ allowed: A, urlOpen: null, saved: ['sales', 'files'], focus: null })).toEqual(['sales', 'files'])
+    expect(resolveOpen({ allowed: A, urlOpen: ['money'], saved: ['sales'], focus: null })).toEqual(['money'])
+    expect(resolveOpen({ allowed: A, urlOpen: [], saved: ['sales'], focus: null })).toEqual([])
   })
   it('an old tab URL opens its own section; a section the viewer may not open never opens', () => {
-    expect(resolveOpen({ allowed: A, urlOpen: null, saved: ['sales'], focus: 'job', current: 'sales' })).toEqual(['sales', 'job'])
-    expect(resolveOpen({ allowed: ['overview', 'sales'], urlOpen: ['money', 'sales'], saved: null, focus: 'money', current: 'sales' })).toEqual(['sales'])
+    expect(resolveOpen({ allowed: A, urlOpen: null, saved: ['sales'], focus: 'job' })).toEqual(['sales', 'job'])
+    expect(resolveOpen({ allowed: ['overview', 'sales'], urlOpen: ['money', 'sales'], saved: null, focus: 'money' })).toEqual(['sales'])
   })
   it('toggle', () => {
     expect(toggleSection(['job'], 'money')).toEqual(['job', 'money'])

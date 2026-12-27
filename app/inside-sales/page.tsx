@@ -10,7 +10,9 @@ import { toast } from '@/components/ui/toast'
 import { Chip } from '@/components/ui/filter-bar'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
+import { MoreMenu } from '@/components/ui/more-menu'
 import { StatTiles } from '@/components/ui/stat-tiles'
+import { ACTION_COLORS } from '@/lib/action-colors'
 import Link from 'next/link'
 import CloseScheduleModal, { type CloseScheduleConfirm } from '@/components/appointments/CloseScheduleModal'
 import { FEEDBACK_PROMPT_DISPLAY_TIMEZONE } from '@/lib/scheduling-prompt'
@@ -157,12 +159,16 @@ function handoffChips(ctx: HandoffContext | null): string[] {
   return chips
 }
 
+/** Leads drawn at first and with each "Show more": the first calls matter, a few hundred cards only slow the page. */
+const LIST_STEP = 25
+
 export default function InsideSalesPage() {
   const [items, setItems] = useState<QueueItem[]>([])
   const [counts, setCounts] = useState<QueueCounts | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<TabId>('up_next')
+  const [shown, setShown] = useState(LIST_STEP)
   /**
    * Company feature switches (Settings → Features). The "Insurance" tab is really every inspection-outcome handoff
    * (followUpKind 'handoff'), so with Insurance off it stays, renamed "Follow-ups"; the Storm tab hides with Storm alerts.
@@ -563,12 +569,12 @@ export default function InsideSalesPage() {
           {urgencyBadge(item)}
         </div>
         <div className={`mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 ${large ? 'mt-4' : ''}`}>
-          <h3 className={`font-bold text-gray-900 ${large ? 'text-2xl' : 'text-base'}`}>{item.customerName}</h3>
+          <h3 className={`font-bold text-gray-900 ${large ? 'text-2xl' : 'text-ui-lg sm:text-base'}`}>{item.customerName}</h3>
           {item.customerPhone ? renderPhone(item.customerPhone, large) : (
             <Link href={`/opportunities/${item.id}`} className="inline-flex min-h-tap items-center text-sm font-semibold text-ink underline">No phone: open the record</Link>
           )}
           {!large && item.customerPhone ? (
-            <Link href={`/opportunities/${item.id}`} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline">Full record</Link>
+            <Link href={`/opportunities/${item.id}`} className="hidden min-h-tap items-center text-ui-sm font-semibold text-ink underline sm:inline-flex">Full record</Link>
           ) : null}
         </div>
         {!large && <p className="mt-0.5 text-sm text-ink">{item.address_text || 'No address'}</p>}
@@ -633,7 +639,7 @@ export default function InsideSalesPage() {
           </p>
         )}
         {item.lastAttemptSummary && (
-          <p className="mt-1 truncate text-sm text-gray-700">Last: {item.lastAttemptSummary}</p>
+          <p className={`mt-1 break-words text-sm text-gray-700 ${large ? 'line-clamp-2' : 'line-clamp-1'}`}>Last: {item.lastAttemptSummary}</p>
         )}
       </>
     )
@@ -677,7 +683,7 @@ export default function InsideSalesPage() {
             </Button>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 [&>button]:px-3">
           {item.followUpKind !== 'knockback' && (
             <Button type="button" variant="secondary" onClick={() => openScheduleBack(item)}>
               Schedule back
@@ -702,12 +708,39 @@ export default function InsideSalesPage() {
     )
   }
 
+  /** A lead in the list, on a phone: Call, Log call and More on one line, so the next lead is in sight. */
+  function renderPhoneActions(item: QueueItem) {
+    const href = telHref(item.customerPhone)
+    return (
+      <div className="flex items-center gap-2 sm:hidden">
+        {href ? (
+          <a href={href} draggable={false} className={cn(buttonVariants({ variant: 'secondary' }), ACTION_COLORS.call, 'flex-1')}>
+            Call
+          </a>
+        ) : null}
+        <Button type="button" className="flex-1" onClick={() => openLogModal(item)}>
+          Log call
+        </Button>
+        <MoreMenu
+          items={[
+            ...(item.followUpKind !== 'knockback' ? [{ key: 'back', label: 'Schedule back', onSelect: () => openScheduleBack(item) }] : []),
+            { key: 'reschedule', label: 'Reschedule', onSelect: () => openLogModal(item, 'reschedule') },
+            { key: 'unresponsive', label: 'Unresponsive', disabled: moving, onSelect: () => void markUnresponsive(item) },
+            { key: 'lost', label: 'Lost', disabled: moving, onSelect: () => void markLost(item) },
+            { key: 'record', label: 'Full record', href: `/opportunities/${item.id}` },
+          ]}
+        />
+      </div>
+    )
+  }
+
   function renderRow(item: QueueItem) {
     return (
-      <div key={item.id} className="look-card rounded-card border border-surface-line bg-surface p-4 shadow-card">
+      <div key={item.id} className="look-card min-w-0 rounded-card border border-surface-line bg-surface p-4 shadow-card">
         <div className="flex h-full flex-col justify-between gap-3">
-          <div>{renderCardBody(item)}</div>
-          {renderActions(item)}
+          <div className="min-w-0">{renderCardBody(item)}</div>
+          {renderPhoneActions(item)}
+          <div className="hidden sm:block">{renderActions(item)}</div>
         </div>
       </div>
     )
@@ -745,7 +778,7 @@ export default function InsideSalesPage() {
         {loading ? (
           <Card className="p-8 text-center">Loading…</Card>
         ) : workItem ? (
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
             <Card className="p-4 sm:p-6">
               {renderCardBody(workItem, true)}
               <div className="mt-5 border-t border-surface-line pt-4">{renderActions(workItem, true)}</div>
@@ -802,7 +835,17 @@ export default function InsideSalesPage() {
       <PageShell width="list">
         <PageHeader
           title="Inside Sales"
-          subtitle="Calls are ordered for you — start at the top."
+          meta={
+            <>
+              <span className="hidden sm:inline">Calls are in order. Start at the top.</span>
+              {/* Phone: the tiles' numbers in one line, so the first call is on screen. */}
+              {counts ? (
+                <span className="text-ink sm:hidden">
+                  <strong className={counts.dueNow > 0 ? 'text-red-800' : undefined}>{counts.dueNow} due</strong> · {counts.neverAttempted} never called · {loggedToday} logged today
+                </span>
+              ) : null}
+            </>
+          }
           className="pb-0"
           primary={upNextItems.length > 0 ? (
             <Button type="button" onClick={() => { setWorkIndex(0); setSessionLogged(0); setWorkMode(true) }}>
@@ -811,21 +854,23 @@ export default function InsideSalesPage() {
           ) : undefined}
         />
 
-        <StatTiles
-          tiles={[
-            { label: 'Due / overdue', value: counts ? counts.dueNow : null, tone: counts && counts.dueNow > 0 ? 'bad' : undefined },
-            { label: 'Never called', value: counts ? counts.neverAttempted : null },
-            { label: 'Ready now', value: counts ? counts.readyToCall : null },
-            { label: 'Logged today', value: counts ? loggedToday : null },
-          ]}
-        />
+        <div className="hidden sm:block">
+          <StatTiles
+            tiles={[
+              { label: 'Due / overdue', value: counts ? counts.dueNow : null, tone: counts && counts.dueNow > 0 ? 'bad' : undefined },
+              { label: 'Never called', value: counts ? counts.neverAttempted : null },
+              { label: 'Ready now', value: counts ? counts.readyToCall : null },
+              { label: 'Logged today', value: counts ? loggedToday : null },
+            ]}
+          />
+        </div>
 
         {error && <div className="rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex gap-2 sm:flex-wrap max-sm:-mx-4 max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[&>*]:shrink-0">
           {tabDefs.map((tab) => (
-            <Chip key={tab.id} on={activeTab === tab.id} className={activeTab === tab.id ? 'text-ink' : undefined} onClick={() => setActiveTab(tab.id)}>
-              {tab.label} ({tab.count}){tab.alert && tab.alert > 0 ? ` · ${tab.alert} due` : ''}
+            <Chip key={tab.id} on={activeTab === tab.id} className={activeTab === tab.id ? 'text-ink' : undefined} onClick={() => { setActiveTab(tab.id); setShown(LIST_STEP) }}>
+              {tab.label} ({tab.count}){tab.alert && tab.alert > 0 ? <span className="max-sm:hidden">&nbsp;· {tab.alert} due</span> : null}
             </Chip>
           ))}
         </div>
@@ -833,7 +878,14 @@ export default function InsideSalesPage() {
         {loading ? (
           <Card className="p-8 text-center">Loading queue…</Card>
         ) : tabItems[activeTab].length > 0 ? (
-          <div className="grid gap-4 lg:grid-cols-2">{tabItems[activeTab].map(renderRow)}</div>
+          <>
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{tabItems[activeTab].slice(0, shown).map(renderRow)}</div>
+            {tabItems[activeTab].length > shown ? (
+              <Button type="button" variant="secondary" className="mx-auto" onClick={() => setShown((n) => n + LIST_STEP)}>
+                Show more ({tabItems[activeTab].length - shown} left)
+              </Button>
+            ) : null}
+          </>
         ) : (
           <Card className="p-8 text-center">{activeTab === 'up_next' ? 'Nothing to call right now.' : 'No leads in this queue.'}</Card>
         )}

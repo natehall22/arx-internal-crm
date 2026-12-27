@@ -185,7 +185,7 @@ export default function InsuranceClaimCard({ jobId, stage, canEdit, onNextStep }
             })}
           </ul>
           {canEdit ? (
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <label className="flex flex-col gap-1 text-sm text-gray-900">Deductible ($)
                 <input inputMode="decimal" className={field} value={ded} onChange={(e) => setDed(e.target.value)} onBlur={() => { const c = ded.trim() === '' ? null : toCents(ded); if (c !== (money.deductibleCents ?? null)) void patch('ded', { deductibleCents: c }) }} />
               </label>

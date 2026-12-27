@@ -205,7 +205,7 @@ function ReportsPageInner() {
             ) : null}
             <KpiTiles defs={shownKpis} preset={preset} reports={new Set(meta.templates.map((t) => t.key))} />
             {/* The last card of an uneven row takes the whole row: none is left on its own. */}
-            <div className="grid gap-3 md:grid-cols-2 [&>*]:min-w-0 md:max-xl:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-3 xl:[&>*:last-child:nth-child(3n+1)]:col-span-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 [&>*]:min-w-0 md:max-xl:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-3 xl:[&>*:last-child:nth-child(3n+1)]:col-span-3">
               {tiles.map((t) => <Tile key={t.key} template={t} preset={preset} labelled={!!meta.overview} />)}
             </div>
           </>
