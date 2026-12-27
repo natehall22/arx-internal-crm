@@ -2,6 +2,7 @@ import Link from 'next/link'
 
 import { ReminderDoneButton } from '@/components/reminders/ReminderDoneButton'
 import { Button } from '@/components/ui/button'
+import { Card, CardTitle } from '@/components/ui/card'
 import { requireAuth } from '@/lib/auth'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canSeeInvoiceMoney, loadRecordNeeds } from '@/lib/needs-doing'
@@ -32,8 +33,8 @@ export default async function NeedsDoingStrip({ ctx }: { ctx: FileContext }) {
   // The header already names the one next step: an empty card must not claim "All caught up" under it.
   if (items.length === 0 && failed.length === 0 && ctx.next) return null
   return (
-    <section aria-label="Needs doing" data-testid="needs-doing" className="rounded-card border border-surface-line bg-surface p-4 shadow-card sm:p-5">
-      <h2 className="text-ui-lg font-semibold text-ink">Needs doing</h2>
+    <Card role="region" aria-label="Needs doing" data-testid="needs-doing" className="p-4 sm:p-5">
+      <CardTitle>Needs doing</CardTitle>
       {failed.length > 0 && <p role="alert" className="mt-1 text-ui-sm font-semibold text-ink">Couldn’t load: {failed.join(', ')}.</p>}
       {items.length === 0 && failed.length === 0 && <p className="mt-1 text-ui-base text-ink">All caught up.</p>}
       {shown.length > 0 && (
@@ -54,6 +55,6 @@ export default async function NeedsDoingStrip({ ctx }: { ctx: FileContext }) {
         </ul>
       )}
       {items.length > SHOWN && <p className="mt-1 text-ui-sm text-ink">{items.length - SHOWN} more</p>}
-    </section>
+    </Card>
   )
 }

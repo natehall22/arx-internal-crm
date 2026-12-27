@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { StatusPill } from '@/components/ui'
+import { Card, CardTitle } from '@/components/ui/card'
 import type { FileRecord } from '@/lib/customer-file/records'
 import { formatDate, formatMoney } from '@/lib/format'
 import { ymdInZone } from '@/lib/timezone'
@@ -31,9 +32,9 @@ export default function RecordsCard({ rows, zone, add, empty }: { rows: FileReco
     </li>
   )
   return (
-    <section aria-label="Records" data-testid="file-records" className="overflow-hidden rounded-card border border-surface-line bg-surface shadow-card">
+    <Card role="region" aria-label="Records" data-testid="file-records" className="overflow-hidden">
       <div className="flex min-h-tap items-center justify-between gap-3 px-4 py-2">
-        <h2 className="text-ui-lg font-semibold text-ink">Records{rows.length ? ` (${rows.length})` : ''}</h2>
+        <CardTitle>Records{rows.length ? ` (${rows.length})` : ''}</CardTitle>
         {add ? <Button asChild variant="secondary" size="sm"><Link href={add.href}>{add.label}</Link></Button> : null}
       </div>
       {rows.length === 0 ? (
@@ -49,6 +50,6 @@ export default function RecordsCard({ rows, zone, add, empty }: { rows: FileReco
           ) : null}
         </>
       )}
-    </section>
+    </Card>
   )
 }

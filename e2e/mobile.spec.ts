@@ -1173,7 +1173,7 @@ const SCREENS: Screen[] = [
   { name: 'customer-account', path: '/dev-harness/customer-account', ready: 'text=Account',
     mock: async (p) => { await p.route('**/api/referrals/from-customer**', (route) => route.fulfill(json({ referrals: [], default_bonus: 250 }))) },
     states: [{ name: 'activity-open', run: async (p) => { await p.getByText('Account activity (1)').click(); await p.waitForSelector('text=Left a voicemail') } }] },
-  { name: 'customer-page-with-deal', path: '/dev-harness/customer-page-with-deal', ready: 'text=ashley@example.com',
+  { name: 'customer-page-with-deal', path: '/dev-harness/customer-page-with-deal', ready: 'h1:has-text("Ashley Gaines")',
     states: [
       { name: 'header-edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).click(); await p.getByRole('button', { name: 'Edit customer' }).click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } },
       // "+ Add property" sits in the header beside the address on load (the Properties card lives in Overview, which may be closed): 44px, the one add form; the buried "+ Add another property" link is gone.
@@ -1190,8 +1190,9 @@ const SCREENS: Screen[] = [
           if (!box || box.height < 44) throw new Error(`More > Add property is ${box?.height}px tall`)
           await add.click()
         } else {
-          await header.getByRole('button', { name: 'New deal', exact: true }).waitFor({ state: 'visible' })
-          await header.getByRole('button', { name: '+ Add property' }).click()
+          const card = p.getByTestId('property-card')
+          await card.getByRole('button', { name: 'New deal', exact: true }).waitFor({ state: 'visible' })
+          await card.getByRole('button', { name: '+ Add property' }).click()
         }
         await p.waitForSelector('[role=dialog] >> text=Street address *')
       } },
@@ -3593,16 +3594,16 @@ test('visits board / reorder controls: tap-sized, move a stop, save sends the ne
   await expectNoSidewaysScroll(page)
 })
 
-// Customer File header at DESKTOP width: Call / Text / Email / More are 44px tall at 1200px too, one corner radius, and More now holds
-// only Edit customer (Log call / Add note / Create quote / Remind / Send a form moved to the one quick-action box).
+// DESKTOP width: Call / Text / Email (the Contact card) and More (the header) are 44px tall at 1200px too, and More holds only Edit
+// customer (Log call / Add note / Remind / Send a form are in the one quick-action box; a quote is the next step or the list's button).
 test('customer file header / desktop: every action control is 44px tall, More holds Edit customer', async ({ page }) => {
   await mockApi(page)
   await page.route('**/api/signing/templates', (route) => route.fulfill(json({ templates: [], saleFlow: true })))
   await page.setViewportSize({ width: 1200, height: 800 })
-  await page.goto('/dev-harness/customer-file-lawn')
+  await page.goto('/dev-harness/customer-file-lawn-job')
   await page.waitForSelector('text=Testing Tester')
   const header = page.getByTestId('record-header')
-  const heights = await header.locator('a[aria-label^="Call"], a[aria-label^="Text"], a[aria-label^="Email"], button:has-text("More")').evaluateAll((els) => els.map((e) => ({ t: (e.textContent || '').trim(), h: Math.round(e.getBoundingClientRect().height) })))
+  const heights = await page.locator('[data-testid=contact-card] a[aria-label^="Call"], [data-testid=contact-card] a[aria-label^="Text"], [data-testid=contact-card] a[aria-label^="Email"], [data-testid=record-header] button:has-text("More")').evaluateAll((els) => els.map((e) => ({ t: (e.textContent || '').trim(), h: Math.round(e.getBoundingClientRect().height) })))
   expect(heights.length).toBeGreaterThanOrEqual(3)
   for (const x of heights) expect(x.h, `${x.t} is ${x.h}px tall`).toBeGreaterThanOrEqual(44)
   await header.getByRole('button', { name: 'More', exact: true }).click()
@@ -3664,31 +3665,22 @@ test('customer file sections / header opens a section and saves the choice', asy
   await expectNoSidewaysScroll(page)
 })
 
-// CF-6: the notes rail is pinned by CSS: the composer (Send) stays on screen at 800 and 600 tall, before and after scrolling the page.
-for (const height of [800, 600]) {
-  test(`customer file notes rail / composer stays on screen at 1200x${height}`, async ({ page }) => {
-    await mockApi(page)
-    await page.setViewportSize({ width: 1200, height })
-    await page.goto('/dev-harness/customer-file-rail')
-    await page.waitForSelector('text=Materials ordered', { state: 'attached' })
-    const send = page.getByRole('button', { name: 'Send', exact: true })
-    // Pinned by CSS once the page scrolls under the header (at scroll 0 the rail starts below the header, so its composer is below the fold by design).
-    for (const y of [400, 1200]) {
-      await page.evaluate((top) => window.scrollTo(0, top), y)
-      const b = await send.boundingBox()
-      expect(b!.y + b!.height, `Send bottom at scroll ${y}`).toBeLessThanOrEqual(height)
-      expect(b!.y).toBeGreaterThanOrEqual(0)
-    }
-    await page.getByRole('button', { name: 'View', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Show updates' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Money', exact: true })).toBeVisible()
-  })
-}
+// The notes box under the list is a fixed height with its own scroll: Send stays inside it.
+test('customer file notes box / composer stays inside the box at 1200x800', async ({ page }) => {
+  await mockApi(page)
+  await page.setViewportSize({ width: 1200, height: 800 })
+  await page.goto('/dev-harness/customer-file')
+  await page.waitForSelector('text=Materials ordered', { state: 'attached' })
+  const box = (await page.getByRole('region', { name: 'Notes' }).boundingBox())!
+  const send = (await page.getByRole('button', { name: 'Send', exact: true }).boundingBox())!
+  expect(box.height).toBeLessThanOrEqual(560)
+  expect(send.y + send.height).toBeLessThanOrEqual(box.y + box.height)
+  await expectNoSidewaysScroll(page)
+})
 
-// CF-3: the stepper has 7 steps (no Payroll). Phone = one "Step n of 7" line, no sideways scroll; sm+ = chips with one aria-current step.
 test('customer file stepper / 7 steps, phone line, no Payroll chip', async ({ page }) => {
   await mockApi(page)
-  await page.goto('/dev-harness/customer-file-rail')
+  await page.goto('/dev-harness/customer-file')
   await page.waitForSelector('text=Materials ordered', { state: 'attached' })
   const phone = page.viewportSize()!.width < 640
   if (phone) await expect(page.getByText(/^Step \d of 7: /)).toBeVisible()
@@ -3701,10 +3693,10 @@ test('customer file stepper / 7 steps, phone line, no Payroll chip', async ({ pa
 })
 
 // Deep link to a message on a phone: the thread lives only in the Notes sheet, so the sheet opens on arrival and the message is
-// the highlighted one. (Desktop shows the rail instead: no sheet.)
+// the highlighted one. (Desktop shows the notes under the list instead: no sheet.)
 test('customer file message link / phone opens the Notes sheet on the message', async ({ page }) => {
   await mockApi(page)
-  await page.goto('/dev-harness/customer-file-rail/m1')
+  await page.goto('/dev-harness/customer-file/m1')
   const phone = page.viewportSize()!.width < 1024
   if (phone) {
     await expect(page.getByRole('dialog', { name: 'Notes' })).toBeVisible()
@@ -3745,8 +3737,8 @@ test('customer file quick actions / 44px buttons, edit phone in place, Notes she
   await page.goto('/dev-harness/customer-file')
   const box = page.getByTestId('quick-actions')
   await box.waitFor()
-  for (const name of ['Log call', 'Add note', 'Create quote', 'Send a form']) {
-    const el = box.getByRole(name === 'Create quote' ? 'link' : 'button', { name })
+  for (const name of ['Log call', 'Add note', 'Send a form']) {
+    const el = box.getByRole('button', { name })
     const b = await el.boundingBox()
     expect(b!.height, `${name} height`).toBeGreaterThanOrEqual(44)
   }
@@ -3763,8 +3755,8 @@ test('customer file quick actions / 44px buttons, edit phone in place, Notes she
     await expect(notes).toHaveCount(0)
   }
   // edit phone in place: 16px+ input, Save sends only { phone } to the customer writer
-  // (the pencil is for wider screens; a phone edits through More > Edit customer)
-  if (page.viewportSize()!.width < 640) await page.setViewportSize({ width: 768, height: 900 })
+  // (the number and its pencil sit on the header's address row on a computer; a phone edits through More > Edit customer)
+  if (page.viewportSize()!.width < 1024) await page.setViewportSize({ width: 1200, height: 900 })
   await page.getByRole('button', { name: 'Edit phone' }).click()
   const input = page.getByLabel('Phone')
   expect(await input.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16)

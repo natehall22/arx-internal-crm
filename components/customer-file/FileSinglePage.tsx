@@ -116,7 +116,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   const open = resolveOpen({ allowed, urlOpen: asked(parseOpenParam(openParam)), saved: asked(savedSections(ctx.profile.ui_prefs)), focus: target as FileTab | null, current: folded(stageSection) ? 'job' : stageSection })
   return (
     <FileGrid
-      contact={<ContactCard customer={ctx.customer} dealId={dealId} surface={ctx.job ? 'job' : 'overview'} mapsAddress={ctx.deal.address_text || ctx.customer.address_text} canEdit={canEditCustomer} lastContact={lastContact} />}
+      contact={<ContactCard customer={ctx.customer} dealId={dealId} surface={ctx.job ? 'job' : 'overview'} mapsAddress={ctx.deal.address_text || ctx.customer.address_text} lastContact={lastContact} />}
       money={<MoneyCard money={moneyRead.money} failed={moneyRead.failed} />}
       side={
         <>
@@ -137,7 +137,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
         {ctx.tabs.includes('notes') ? (
           <div className="hidden lg:block">
             <DesktopOnly>
-              <ThreadPanel customerId={customerId} dealId={dealId} variant="inline" canSeeMoney={ctx.canViewJobBilling} surface={surfaceOfSection(stageSection)} />
+              <ThreadPanel customerId={customerId} dealId={dealId} variant="inline" pinnedAbove canSeeMoney={ctx.canViewJobBilling} surface={surfaceOfSection(stageSection)} />
             </DesktopOnly>
           </div>
         ) : null}
@@ -157,7 +157,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
         {/* Phone: the job's notes sit after everything else (the bottom bar's Notes button opens them as a sheet from anywhere). */}
         {inJob && ctx.tabs.includes('notes') && open.includes('job') ? (
           <div className="lg:hidden" data-job-tab="notes">
-            <ThreadPanel customerId={customerId} dealId={dealId} variant="page" surface="job" />
+            <ThreadPanel customerId={customerId} dealId={dealId} variant="page" pinnedAbove surface="job" />
           </div>
         ) : null}
     </FileGrid>

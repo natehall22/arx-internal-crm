@@ -8,6 +8,7 @@ import { useParams } from 'next/navigation'
 import { TextBlockedNotice, useTextStatus } from '@/components/customer/TextCustomer'
 import RemindButton, { type NoteSource, type TaskPrefill } from '@/components/reminders/RemindButton'
 import { Badge } from '@/components/ui'
+import { Segmented } from '@/components/ui/segmented'
 import { MoreMenu } from '@/components/ui/more-menu'
 import { useSidePanelDirty } from '@/components/ui/side-panel'
 import { STAFF_TEXT_MAX } from '@/lib/sms/compliance'
@@ -110,8 +111,8 @@ export function startAudienceFor(data: Pick<Payload, 'defaultAudience' | 'defaul
   return data.defaultAudiences?.[surface] ?? data.defaultAudience
 }
 
-/** The deal's conversation: one thread, audiences enforced on the server. `variant="page"` is the mobile Notes tab. */
-export default function ThreadPanel({ customerId, dealId, variant = 'rail', canSeeMoney = false, surface: stageSurface = 'other', prefill }: { customerId: string; dealId: string; variant?: 'rail' | 'inline' | 'page' | 'sheet'; canSeeMoney?: boolean; /** The section the person is working in (the one that owns the deal's current step), from the server: not the URL. */ surface?: ThreadSurface; /** A drafted "To customer" message the person reviews and sends themselves (the Schedule's "Let Bill know?"). Never sent for them. */ prefill?: { customerBody: string } }) {
+/** The deal's conversation: one thread, audiences enforced on the server. `inline` is the fixed-height box under the file's list, `page` the phone block, `sheet` the bottom sheet. */
+export default function ThreadPanel({ customerId, dealId, variant = 'inline', canSeeMoney = false, surface: stageSurface = 'other', prefill, pinnedAbove = false }: { customerId: string; dealId: string; variant?: 'inline' | 'page' | 'sheet'; canSeeMoney?: boolean; /** The section the person is working in (the one that owns the deal's current step), from the server: not the URL. */ surface?: ThreadSurface; /** The page's header already shows the pinned alerts. */ pinnedAbove?: boolean; /** A drafted "To customer" message the person reviews and sends themselves (the Schedule's "Let Bill know?"). Never sent for them. */ prefill?: { customerBody: string } }) {
   const params = useParams() as { messageId?: string }
   const highlightId = params?.messageId ?? null
   // The section the person is in only picks the STARTING audience of an untouched composer (client side, from defaults the read
@@ -218,10 +219,10 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
       }
     : null
   return (
-    <section aria-label="Notes" className={variant === 'rail' ? 'flex h-[calc(100dvh-5rem)] flex-col rounded-ui border border-surface-line bg-surface' : variant === 'inline' ? 'flex h-[34rem] flex-col rounded-card border border-surface-line bg-surface shadow-card' : variant === 'sheet' ? 'flex min-h-0 flex-1 flex-col bg-surface' : 'rounded-ui border border-surface-line bg-surface'}>
+    <section aria-label="Notes" className={variant === 'inline' ? 'look-card flex h-[34rem] flex-col rounded-card border border-surface-line bg-surface shadow-card' : variant === 'sheet' ? 'flex min-h-0 flex-1 flex-col bg-surface' : 'look-card rounded-card border border-surface-line bg-surface shadow-card'}>
       <header className="shrink-0 border-b border-surface-line p-3">
         <div className="flex items-center gap-2">
-          <h2 className="mr-auto text-ui-base font-semibold text-ink">Notes</h2>
+          <h2 className="look-card-title mr-auto text-ui-section font-semibold text-ink">Notes</h2>
           <MoreMenu
             label="View"
             items={[
@@ -231,23 +232,27 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
             ]}
           />
         </div>
-        <div role="group" aria-label="Filter the timeline" className="mt-2 flex flex-wrap gap-1">
-          {(['all', 'notes', 'calls', ...(canSeeMoney ? (['money'] as const) : []), 'job'] as TimelineChip[]).map((c) => (
-            <button key={c} type="button" onClick={() => setChip(c)} aria-pressed={chip === c} className={`min-h-tap rounded-full border px-3 text-ui-sm ${chip === c ? 'border-ink bg-ink font-semibold text-white' : 'border-surface-line text-ink'}`}>
-              {c === 'all' ? 'All' : c === 'notes' ? 'Notes' : c === 'calls' ? 'Calls' : c === 'money' ? 'Money' : 'Job'}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Filter the timeline"
+          className="mt-2 flex"
+          value={chip}
+          onChange={setChip}
+          items={(['all', 'notes', 'calls', ...(canSeeMoney ? (['money'] as const) : []), 'job'] as TimelineChip[]).map((c) => ({ value: c, label: c === 'all' ? 'All' : c === 'notes' ? 'Notes' : c === 'calls' ? 'Calls' : c === 'money' ? 'Money' : 'Job' }))}
+        />
       </header>
 
       {error && <p role="alert" className="m-3 rounded-ui bg-red-50 p-3 text-ui-sm text-danger">{error}</p>}
 
       <div className={variant === 'page' ? 'p-3' : 'min-h-0 flex-1 overflow-y-auto p-3'}>
         {!data && !error && <p className="text-ui-sm text-ink-muted">Loading…</p>}
-        {data?.pinned.map((p) => (
+        {/* The file's header already shows the first three pins: here they keep only their Unpin, so nothing is said twice. */}
+        {pinnedAbove && data?.canPin ? data?.pinned.slice(0, 3).map((p) => (
+          <button key={`unpin-${p.id}`} type="button" onClick={() => act(p.id, { action: 'unpin' })} className="mb-2 block min-h-tap text-left text-ui-sm font-semibold text-ink underline">Unpin “{p.body.slice(0, 24)}{p.body.length > 24 ? '…' : ''}”</button>
+        )) : null}
+        {(pinnedAbove ? data?.pinned.slice(3) : data?.pinned)?.map((p) => (
           <div key={`pin-${p.id}`} className="mb-2 rounded-ui border-l-4 border-amber-600 bg-amber-50 p-3 text-ui-sm text-ink">
             <span className="font-semibold">Pinned · </span>{renderBody(p.body)}
-            {data.canPin && <button type="button" onClick={() => act(p.id, { action: 'unpin' })} className="ml-2 min-h-tap text-ui-sm font-semibold text-brand-800 underline">Unpin</button>}
+            {data?.canPin && <button type="button" onClick={() => act(p.id, { action: 'unpin' })} className="ml-2 min-h-tap text-ui-sm font-semibold text-ink underline">Unpin</button>}
           </div>
         ))}
         {data && rows.length === 0 && <p className="text-ui-sm text-ink-muted">No notes yet. Be the first.</p>}

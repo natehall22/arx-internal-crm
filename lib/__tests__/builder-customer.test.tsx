@@ -138,7 +138,7 @@ describe('Customer File header', () => {
     const ctx = { ...base, category: 'new_build', signedContract: true, proposalCount: 1, next: { label: 'Schedule it', tab: 'job' } }
     const { container, getByTestId } = await draw(ctx, state({ lotCount: 3 }))
     expect(container.textContent).toContain('Schedule it')
-    expect(stepsOf(container)).toEqual(['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled', 'Now: Installed', 'Paid'])
+    expect(stepsOf(container)).toEqual(['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled Oct 29', 'Now: Installed', 'Paid'])
     expect(getByTestId('builder-add-lots')).toBeTruthy()
     expect(container.querySelector('[data-testid=builder-progress]')).toBeNull()
     expect(getByTestId('category-chip')).toBeTruthy()
@@ -163,7 +163,7 @@ describe('Customer File header', () => {
   })
   it('a homeowner keeps the stepper and the next step, with no Add lots', async () => {
     const { container } = await draw({ ...base, category: null }, null)
-    expect(stepsOf(container)).toEqual(['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled', 'Now: Installed', 'Paid'])
+    expect(stepsOf(container)).toEqual(['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled Oct 29', 'Now: Installed', 'Paid'])
     expect(container.textContent).toContain('Mark installed')
     expect(container.querySelector('[data-testid=builder-add-lots]')).toBeNull()
     expect(container.querySelector('[data-testid=category-chip]')).toBeNull()

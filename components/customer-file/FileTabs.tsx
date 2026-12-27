@@ -12,10 +12,10 @@ import type { SectionTab } from '@/lib/customer-file/sections'
 export default function FileTabs({ base, tabs, open, labels = TAB_LABELS, canBill = true }: { base: string; tabs: FileTab[]; open: SectionTab[]; labels?: Record<FileTab, string>; /** With a job, Money is a part of the job section: listed only for someone who has that part. */ canBill?: boolean }) {
   const inJob = tabs.includes('job')
   return (
-    <nav aria-label="File sections" className="sticky top-0 z-10 rounded-card border border-surface-line bg-surface shadow-card">
+    <nav aria-label="File sections" className="look-card sticky top-0 z-10 rounded-card border border-surface-line bg-surface shadow-card">
       <div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-1">
         {tabs.filter((t) => t !== 'notes' && !(inJob && t === 'money' && !canBill)).map((t) => {
-          const chip = 'inline-flex min-h-tap flex-1 shrink-0 items-center justify-center border-b-4 border-transparent px-2 sm:flex-none sm:px-4 text-ui-sm font-semibold text-ink aria-[current=true]:border-accent aria-[current=true]:bg-accent-soft'
+          const chip = 'inline-flex min-h-tap flex-1 shrink-0 items-center justify-center border-b-4 border-transparent px-2 sm:flex-none sm:px-4 text-ui-sm font-semibold text-ink aria-[current=true]:border-ink'
           if (inJob && (t === 'money' || t === 'files')) {
             return (
               <JobPartChip key={t} part={t} href={`${base}/job/${t}#job-section-${t}`} className={chip}>

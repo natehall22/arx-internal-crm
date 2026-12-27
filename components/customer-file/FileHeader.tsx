@@ -1,8 +1,9 @@
 import Link from 'next/link'
-import { ChevronRight, TriangleAlert } from 'lucide-react'
+import { ChevronRight, ExternalLink, TriangleAlert } from 'lucide-react'
 
 import { TradeChip as TradeDotChip } from '@/components/ui/trade-chip'
 import FileActions from '@/components/customer-file/FileActions'
+import ContactLine from '@/components/customer-file/ContactLine'
 import OtherWorkList from '@/components/customer-file/OtherWorkList'
 import { StatusPill } from '@/components/ui'
 import RecordHeader from '@/components/record/RecordHeader'
@@ -32,7 +33,6 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
     <RecordHeader
       back={{ href: '/customers', label: 'Customers' }}
       name={customer.name || 'Customer'}
-      address={maps}
       dataFix={deal.lead_id ? `lead:${deal.lead_id}` : undefined}
       badges={
         <>
@@ -47,7 +47,29 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
           {builder ? <TradeDotChip kind="category" slug={ctx.category} list={ctx.categories} data-testid="category-chip">{categoryLabel(ctx.category, ctx.categories)}</TradeDotChip> : null}
         </>
       }
-      meta={dealAddressDiffers ? <p className="text-ui-sm text-ink">Customer address: {customer.address_text}</p> : null}
+      // One row: where (opens the map), then on a computer the number and email themselves (a phone has the buttons below).
+      meta={
+        <>
+          {maps ? (
+            <a href={`https://maps.google.com/?q=${encodeURIComponent(maps)}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap items-center gap-1.5 break-words text-ui-base text-ink underline underline-offset-2">
+              <span className="min-w-0 break-words">{maps}</span>
+              <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+            </a>
+          ) : null}
+          <div className="hidden lg:block"><ContactLine customerId={customer.id} phone={customer.phone} email={customer.email} canEdit={canEditCustomer} /></div>
+          {dealAddressDiffers ? <p className="text-ui-sm text-ink">Customer address: {customer.address_text}</p> : null}
+          {deals.length > 1 && (
+            <nav aria-label="Deals" className="flex max-w-full gap-2 overflow-x-auto">
+              {deals.map((d) => (
+                <Link key={d.id} href={`/c/${customer.id}/d/${d.id}`} aria-current={d.id === deal.id ? 'page' : undefined} className={`inline-flex min-h-tap shrink-0 items-center rounded-ui border px-3 text-ui-sm ${d.id === deal.id ? 'border-accent bg-accent-soft font-semibold text-ink' : 'border-surface-line text-ink'}`}>
+                  {(d.address_text || 'Deal').slice(0, 28)} · {new Date(d.created_at).getFullYear()}
+                </Link>
+              ))}
+            </nav>
+          )}
+        </>
+      }
+      smallActions
       actions={
         <FileActions
           customer={customer}
@@ -60,15 +82,6 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
         />
       }
     >
-      {deals.length > 1 && (
-        <nav aria-label="Deals" className="flex gap-2 overflow-x-auto">
-          {deals.map((d) => (
-            <Link key={d.id} href={`/c/${customer.id}/d/${d.id}`} aria-current={d.id === deal.id ? 'page' : undefined} className={`inline-flex min-h-tap shrink-0 items-center rounded-ui border px-3 text-ui-sm ${d.id === deal.id ? 'border-accent bg-accent-soft font-semibold text-ink' : 'border-surface-line text-ink'}`}>
-              {(d.address_text || 'Deal').slice(0, 28)} · {new Date(d.created_at).getFullYear()}
-            </Link>
-          ))}
-        </nav>
-      )}
       <OtherWorkList lines={ctx.otherWork} />
 
       {/* Where it stands, then the ONE next step. Phone: the bottom bar holds Notes (full-height sheet) and the next step; from

@@ -1,5 +1,6 @@
 'use client'
 
+import DesktopOnly from '@/components/customer-file/DesktopOnly'
 import FileHeader from '@/components/customer-file/FileHeader'
 import FileGrid from '@/components/customer-file/FileGrid'
 import FileTabs from '@/components/customer-file/FileTabs'
@@ -26,7 +27,7 @@ export default function FileSample({ kind }: { kind: FileSampleKind }) {
       <div className="mx-auto max-w-7xl px-4 pb-28 pt-3 sm:pt-4 lg:pb-4">
         <main className="min-w-0">
           <FileGrid
-            contact={<ContactCard customer={ctx.customer} dealId={ctx.deal.id} surface="overview" mapsAddress={ctx.deal.address_text} canEdit lastContact={s.lastContact} />}
+            contact={<ContactCard customer={ctx.customer} dealId={ctx.deal.id} surface="overview" mapsAddress={ctx.deal.address_text} lastContact={s.lastContact} />}
             money={<MoneyCard money={money} failed={false} />}
             side={
               <>
@@ -44,11 +45,11 @@ export default function FileSample({ kind }: { kind: FileSampleKind }) {
             ) : null}
             <RecordsCard rows={rows} zone="America/New_York" add={s.newQuote ? { href: '/proposals/builder?opportunity_id=d2', label: `New ${s.words.quote.toLowerCase()}` } : null} empty="Nothing on file yet." />
             <QuickActionBox remindTarget={{ customerId: ctx.customer.id }} canSendForm canNote />
-            <div className="hidden lg:block"><ThreadPanel customerId="c1" dealId="d2" variant="inline" canSeeMoney={s.see.money} /></div>
+            <DesktopOnly><ThreadPanel customerId="c1" dealId="d2" variant="inline" pinnedAbove canSeeMoney={s.see.money} /></DesktopOnly>
             <FileTabs base={base} tabs={ctx.tabs as never} open={[...open]} />
             <SectionToggle base={base} tab="sales" title="Sales" summary={`${s.words.quote}s and agreements`} open={false} openSet={[]} />
             {s.see.jobs && s.jobs.length ? <SectionToggle base={base} tab="job" title={s.words.job} summary={`${s.words.job} ${s.jobs[0].job_number}`} open openSet={['job']} /> : null}
-            <div className="lg:hidden"><ThreadPanel customerId="c1" dealId="d2" variant="page" /></div>
+            <DesktopOnly below><ThreadPanel customerId="c1" dealId="d2" variant="page" pinnedAbove /></DesktopOnly>
           </FileGrid>
         </main>
       </div>

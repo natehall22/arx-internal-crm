@@ -185,6 +185,9 @@ import ContactActions from '@/components/customer/ContactActions'
 import AccountCard from '@/components/customer-file/AccountCard'
 import ReferralsSection from '@/components/ReferralsSection'
 import FileHeader from '@/components/customer-file/FileHeader'
+import FileTabs from '@/components/customer-file/FileTabs'
+import QuickActionBox from '@/components/customer-file/QuickActionBox'
+import { PropertyCard } from '@/components/customer-file/SideCards'
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import FileSample from './FileSample'
 import { HARNESS_FILE_CTX, HARNESS_FILE_CTX_LAWN } from '@/e2e/fixtures'
@@ -1725,14 +1728,15 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         <div className="min-h-screen bg-surface-subtle">
           <FileHeader ctx={HARNESS_FILE_CTX as never} canSendForSignature />
           {/* The real file leaves room under its fixed action bar (app/c/.../layout.tsx). */}
-          <div className="mx-auto max-w-3xl p-4 pb-28 lg:pb-4"><QuickActionBox remindTarget={{ customerId: 'c1' }} quoteHref="/proposals/builder?opportunity_id=d2" quoteLabel="Create quote" canSendForm canNote /></div>
+          <div className="mx-auto max-w-3xl p-4 pb-28 lg:pb-4"><QuickActionBox remindTarget={{ customerId: 'c1' }} canSendForm canNote /></div>
         </div>
       )
     case 'customer-page-with-deal':
       // /c/<id>/d/<deal>/overview: the deal header (actions live there) over the same contact card.
       return (
         <div className="min-h-screen bg-surface-subtle">
-          <FileHeader phoneAdds={['add-property', 'new-deal']} ctx={HARNESS_FILE_CTX as never} canEditCustomer propertyAdd={<div className="flex flex-wrap items-center gap-x-3 gap-y-1"><PropertiesCard customerId="c1" initial={ONE_PROPERTY_C1} ready canEdit accessNotes propertyFields={[]} headerOnly phoneInMore /><CreateAddOnOpportunityButton customerId="c1" customerName="Ashley Gaines" inline phoneInMore /></div>} />
+          <FileHeader phoneAdds={['add-property', 'new-deal']} ctx={HARNESS_FILE_CTX as never} canEditCustomer />
+          <div className="mx-auto max-w-3xl px-4 pt-3"><PropertyCard properties={[]} add={<div className="flex flex-wrap items-center gap-x-3 gap-y-1"><PropertiesCard customerId="c1" initial={ONE_PROPERTY_C1} ready canEdit accessNotes propertyFields={[]} headerOnly phoneInMore /><CreateAddOnOpportunityButton customerId="c1" customerName="Ashley Gaines" inline phoneInMore /></div>} /></div>
           <main className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
             <PropertiesCard customerId="c1" initial={ONE_PROPERTY_C1} ready canEdit accessNotes propertyFields={[]} headerAdd />
             <CustomerInfoCard customer={{ id: 'c1', name: 'Ashley Gaines', phone: '7045550102', email: 'ashley@example.com', address_text: '9 Elm St, Concord, NC' }} canEdit={false} />

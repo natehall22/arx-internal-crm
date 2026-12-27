@@ -3,6 +3,7 @@ import { Check, Clock } from 'lucide-react'
 
 import { TAB_LABELS } from '@/lib/customer-file/access'
 import type { FileContext } from '@/lib/customer-file/load'
+import { formatDateShort } from '@/lib/format'
 
 /** The deal's progress. Phone: one line "Step n of N: <label>" plus decorative dots (no sideways scroll). sm+: the chips, each a link to its section. */
 export default function Stepper({ ctx, base }: { ctx: FileContext; base: string }) {
@@ -27,11 +28,13 @@ export default function Stepper({ ctx, base }: { ctx: FileContext; base: string 
           const allowed = ctx.tabs.includes(s.tab)
           // Done, now, waiting on someone, not yet: a mark and a shape each, never color alone.
           const waiting = s.label === 'Awaiting approval'
-          const cls = `inline-flex min-h-tap items-center gap-1 whitespace-nowrap rounded-full px-2 text-ui-sm ${waiting ? 'border-2 border-dashed border-amber-700 bg-amber-50 font-semibold text-ink' : s.state === 'done' ? 'font-medium text-ink' : s.state === 'current' ? 'border border-accent bg-accent-soft px-3 font-bold text-ink ring-1 ring-accent' : 'text-ink-muted'}`
+          const cls = `inline-flex min-h-tap items-center gap-1 whitespace-nowrap rounded-full px-2 text-ui-sm ${waiting ? 'border-2 border-dashed border-amber-700 bg-amber-50 font-semibold text-ink' : s.state === 'done' ? 'font-medium text-ink' : s.state === 'current' ? 'border-2 border-ink bg-surface px-3 font-bold text-ink' : 'text-ink-muted'}`
           const mark = waiting ? <Clock aria-hidden="true" className="h-4 w-4 text-amber-800" strokeWidth={2} />
-            : s.state === 'done' ? <span aria-hidden="true" className="flex h-5 w-5 items-center justify-center rounded-full bg-green-700"><Check className="h-3.5 w-3.5 text-white" strokeWidth={3} /></span>
+            : s.state === 'done' ? <span aria-hidden="true" className="flex h-5 w-5 items-center justify-center rounded-full bg-green-700"><Check className="h-3.5 w-3.5 text-white" strokeWidth={3} /></span> // ui-ok: a 20px done mark on the stage line, not a button
             : s.state === 'todo' ? <span aria-hidden="true" className="h-3 w-3 rounded-full border border-gray-500" /> : null
-          const text = <>{mark}{s.state === 'current' && !waiting ? `Now: ${s.label}` : s.label}</>
+          // The install date rides on its own step (it was a box of its own).
+          const day = s.key === 'scheduled' && s.state === 'done' && ctx.job?.scheduled_date ? ` ${formatDateShort(ctx.job.scheduled_date)}` : ''
+          const text = <>{mark}{s.state === 'current' && !waiting ? `Now: ${s.label}` : `${s.label}${day}`}</>
           return (
             <li key={s.key} aria-current={s.state === 'current' ? 'step' : undefined} className="flex items-center gap-1">
               {i > 0 ? <span aria-hidden="true" className={`h-0.5 w-2 ${s.state === 'todo' ? 'bg-surface-line' : 'bg-green-700'}`} /> : null}
