@@ -299,7 +299,7 @@ function PrizeForm({ item, extras, money, send, reload, onDone }: { item?: Store
         ) : (
           <div className="space-y-2">
             {preview && <img src={preview} alt="" className="h-32 w-32 rounded-ui object-cover" />}
-            <FileDropZone multiple={false} accept="image/jpeg,image/png,image/webp,image/gif" compact={!!photo} label={photo ? 'Change photo' : 'Drop a photo here or tap to choose'} onFiles={pick} />
+            <FileDropZone multiple={false} converts accept="image/jpeg,image/png,image/webp,image/gif" compact={!!photo} label={photo ? 'Change photo' : 'Drop a photo here or tap to choose'} onFiles={pick} />
           </div>
         ))}
       <label className="block text-sm font-semibold text-ink">

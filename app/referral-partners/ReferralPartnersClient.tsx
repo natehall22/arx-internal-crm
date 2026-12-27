@@ -31,7 +31,7 @@ export function OwnerBadge({ partner }: { partner: Pick<PartnerListItem, 'status
   }
   return (
     <span className={`inline-block rounded-full px-2 py-0.5 text-sm font-semibold ${tone[partner.status]}`}>
-      {partner.is_mine ? 'Yours' : `Assigned To: ${assignedToLabel(partner)}`.replace('Assigned To: Open', 'Open')}
+      {partner.is_mine ? 'Yours' : `Assigned to: ${assignedToLabel(partner)}`.replace('Assigned to: Open', 'Open')}
     </span>
   )
 }
@@ -88,7 +88,7 @@ export default function ReferralPartnersClient({
         primary={adding ? undefined : <Button type="button" onClick={() => setAdding(true)}>Add partner</Button>}
       />
 
-      <section aria-label="Referral partners at a glance"><StatTiles tiles={filterTiles} className="max-sm:mx-0 max-sm:grid max-sm:grid-cols-2 max-sm:overflow-visible max-sm:px-0" /></section>
+      <section aria-label="Referral partners at a glance"><StatTiles tiles={filterTiles} className="max-sm:mx-0 max-sm:grid max-sm:grid-cols-2 max-sm:overflow-visible max-sm:px-0 max-sm:[&_[data-testid=ticker-change]]:whitespace-normal" /></section>
 
       <div className="flex flex-wrap items-center gap-2">
         <input
@@ -276,13 +276,13 @@ function AddPartnerForm({
           <Link href={`/referral-partners/${existing.id}`} className="font-semibold text-brand-800 underline">
             {existing.name}
           </Link>{' '}
-          — {existing.status === 'assigned' ? `Assigned To ${assignedToLabel(existing)}` : assignedToLabel(existing)}.
+          — {existing.status === 'assigned' ? `Assigned to ${assignedToLabel(existing)}` : assignedToLabel(existing)}.
         </div>
       )}
       {error && <p className="text-sm font-medium text-red-800">{error}</p>}
 
       <Button type="submit" size="lg" disabled={saving} className="w-full">
-        {saving ? 'Saving…' : 'Save — Assigned To me'}
+        {saving ? 'Saving…' : 'Save — Assigned to me'}
       </Button>
     </form>
   )

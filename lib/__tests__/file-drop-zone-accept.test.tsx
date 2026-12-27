@@ -23,3 +23,19 @@ it('hands over only what is allowed and names what was refused', () => {
   expect(onFiles).toHaveBeenCalledTimes(1)
   expect(screen.queryByRole('alert')).toBeNull()
 })
+
+it('matches like the picker when the type is blank or odd', () => {
+  expect(accepts('image/jpeg,image/png', file('a.JPG', ''))).toBe(true)
+  expect(accepts('image/*', file('a.heic', 'application/octet-stream'))).toBe(true)
+  expect(accepts('.csv,text/csv', file('a.csv', 'application/vnd.ms-excel'))).toBe(true)
+  expect(accepts('image/*', file('a.pdf', ''))).toBe(false)
+})
+
+it('a caller that converts pictures is handed an iPhone photo, typed or not, but still no PDF', () => {
+  const onFiles = jest.fn()
+  render(<FileDropZone converts accept="image/jpeg,image/png" onFiles={onFiles} label="Drop" />)
+  for (const type of ['image/heic', '']) fireEvent.drop(screen.getByRole('button', { name: 'Drop' }), { dataTransfer: { files: [file('p.heic', type)] } })
+  expect(onFiles).toHaveBeenCalledTimes(2)
+  fireEvent.drop(screen.getByRole('button', { name: 'Drop' }), { dataTransfer: { files: [file('a.pdf', 'application/pdf')] } })
+  expect(onFiles).toHaveBeenCalledTimes(2)
+})

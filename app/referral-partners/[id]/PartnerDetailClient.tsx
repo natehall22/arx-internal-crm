@@ -175,7 +175,7 @@ export default function PartnerDetailClient({
                   <li key={l.id} className="py-2 text-ui-base">
                     <span className="font-semibold">
                       {l.to_status === 'assigned'
-                        ? `Assigned To ${l.to_user?.full_name ?? 'unknown'}`
+                        ? `Assigned to ${l.to_user?.full_name ?? 'unknown'}`
                         : l.to_status === 'open'
                           ? 'Opened up'
                           : 'Company Relationship'}
@@ -373,7 +373,7 @@ function ManageSection({
       <h2 className="text-ui-lg font-semibold">Reassign or open up</h2>
       <p className="text-ui-base">Pick a person and give a reason. Opening up or making it a Company Relationship needs only the reason.</p>
       <select value={userId} onChange={(e) => setUserId(e.target.value)} className={input}>
-        <option value="">Assigned To…</option>
+        <option value="">Assigned to…</option>
         {reps.map((r) => (
           <option key={r.id} value={r.id}>
             {r.full_name ?? r.id}

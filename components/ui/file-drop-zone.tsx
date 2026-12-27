@@ -4,15 +4,23 @@ import * as React from 'react'
 
 import { cn } from '@/lib/cn'
 
-/** Does a file fit an `accept` list (".csv,text/csv,image/*")? No list = anything. */
+// What the system's own picker reads from a file name when the file arrives with no type, or an odd one.
+const TYPE_BY_EXTENSION: Record<string, string> = {
+  heic: 'image/heic', heif: 'image/heif', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
+  webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', svg: 'image/svg+xml',
+  pdf: 'application/pdf', csv: 'text/csv', txt: 'text/plain', zip: 'application/zip',
+}
+
+/** Does a file fit an `accept` list (".csv,text/csv,image/*")? Matched the way the browser's picker does it: by extension,
+ *  by the file's type, or by the type its extension stands for. No list = anything. */
 export function accepts(accept: string | undefined, file: { name: string; type: string }): boolean {
   const rules = (accept ?? '').split(',').map((r) => r.trim().toLowerCase()).filter(Boolean)
   if (rules.length === 0) return true
   const name = file.name.toLowerCase()
-  const type = (file.type || '').toLowerCase()
-  // Some desktops give an iPhone photo no type at all; it is still a picture.
-  const known = type || (/\.(heic|heif)$/.test(name) ? 'image/heic' : '')
-  return rules.some((r) => (r.startsWith('.') ? name.endsWith(r) : r.endsWith('/*') ? known.startsWith(r.slice(0, -1)) : known === r))
+  const types = [(file.type || '').toLowerCase(), TYPE_BY_EXTENSION[name.slice(name.lastIndexOf('.') + 1)] ?? '']
+  return rules.some((r) =>
+    r.startsWith('.') ? name.endsWith(r) : types.some((t) => (r.endsWith('/*') ? t.startsWith(r.slice(0, -1)) : t === r))
+  )
 }
 
 /**
@@ -28,6 +36,7 @@ export function FileDropZone({
   label = 'Drop files here or tap to choose',
   hint,
   compact = false,
+  converts = false,
   className,
 }: {
   onFiles: (files: File[]) => void
@@ -38,6 +47,9 @@ export function FileDropZone({
   hint?: string
   /** One-line, 44px-tall zone for a control that sits in a row of buttons (one per list item). */
   compact?: boolean
+  /** The caller turns other pictures (an iPhone HEIC) into an accepted type before sending, and checks the result itself:
+   *  any picture is handed over. */
+  converts?: boolean
   className?: string
 }) {
   const inputRef = React.useRef<HTMLInputElement>(null)
@@ -48,8 +60,9 @@ export function FileDropZone({
   const take = (list: FileList | null | undefined) => {
     const dropped = list ? Array.from(list).filter((f) => f.size > 0) : []
     // The picker already limits by `accept`; a drop does not, so the same rule is applied here.
-    const files = dropped.filter((f) => accepts(accept, f))
-    setRefused(files.length < dropped.length ? `Can’t use ${dropped.find((f) => !accepts(accept, f))!.name}. Pick a different kind of file.` : null)
+    const fits = (f: File) => accepts(accept, f) || (converts && accepts('image/*', f))
+    const files = dropped.filter(fits)
+    setRefused(files.length < dropped.length ? `Can’t use ${dropped.find((f) => !fits(f))!.name}. Pick a different kind of file.` : null)
     if (files.length === 0) return
     onFiles(multiple ? files : files.slice(0, 1))
   }

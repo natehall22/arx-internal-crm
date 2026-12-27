@@ -58,9 +58,9 @@ function Reports() {
   }, [kind])
 
   const columns: Record<Report, Array<[string, string]>> = {
-    partner: [['name', 'Partner'], ['assigned_to', 'Assigned To'], ['referred', 'Referred'], ['jobs_sold', 'Jobs sold'], ['revenue', 'Revenue']],
+    partner: [['name', 'Partner'], ['assigned_to', 'Assigned to'], ['referred', 'Referred'], ['jobs_sold', 'Jobs sold'], ['revenue', 'Revenue']],
     rep: [['rep', 'Rep'], ['jobs_sold', 'Jobs sold'], ['revenue', 'Revenue']],
-    cooling: [['name', 'Partner'], ['assigned_to', 'Assigned To'], ['days_until_open', 'Days until it opens']],
+    cooling: [['name', 'Partner'], ['assigned_to', 'Assigned to'], ['days_until_open', 'Days until it opens']],
   }
 
   return (
@@ -141,7 +141,7 @@ function ImportCsv({ reps }: { reps: Rep[] }) {
         CSV with columns name, phone, company, email, type, notes. Every row is assigned to the rep you pick.
       </p>
       <select value={userId} onChange={(e) => setUserId(e.target.value)} className="mb-2 min-h-tap w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]">
-        <option value="">Assigned To…</option>
+        <option value="">Assigned to…</option>
         {reps.map((r) => (
           <option key={r.id} value={r.id}>{r.full_name ?? r.id}</option>
         ))}

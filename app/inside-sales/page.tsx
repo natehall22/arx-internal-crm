@@ -610,14 +610,22 @@ export default function InsideSalesPage() {
   }
 
   /** `pinned`: the phone already has Log call in the bar at the bottom, so the card's own shows from tablet up. */
-  /** `pinned` also means the one-lead view, which ends its row with Skip. */
+  /** `pinned` also means the one-lead view, which offers Skip and Full record. */
   function renderActions(item: QueueItem, pinned = false) {
     return (
       <div>
         <Button type="button" size="lg" className={cn('w-full', pinned && 'hidden sm:inline-flex')} onClick={() => openLogModal(item)}>
           Log call
         </Button>
-        <p className={cn('mb-1 text-ui-sm font-medium text-ink', pinned ? 'sm:mt-3' : 'mt-3')}>Or move this lead</p>
+        {/* Skip shares this line: under the answers it had a row to itself on a phone. */}
+        <div className={cn('mb-1 flex items-center justify-between gap-2', pinned ? 'sm:mt-3' : 'mt-3')}>
+          <p className="text-ui-sm font-medium text-ink">Or move this lead</p>
+          {pinned && (
+            <Button type="button" variant="ghost" onClick={() => setWorkIndex((i) => Math.min(i + 1, Math.max(workQueue.length - 1, 0)))}>
+              Skip
+            </Button>
+          )}
+        </div>
         <div className="flex flex-wrap gap-2">
           {item.followUpKind !== 'knockback' && (
             <Button type="button" variant="secondary" onClick={() => openScheduleBack(item)}>
@@ -634,14 +642,9 @@ export default function InsideSalesPage() {
             Lost
           </Button>
           {pinned && (
-            <>
-              <Link href={`/opportunities/${item.id}`} className="inline-flex min-h-tap items-center px-2 text-ui-sm font-semibold text-ink underline">
-                Full record
-              </Link>
-              <Button type="button" variant="ghost" className="ml-auto" onClick={() => setWorkIndex((i) => Math.min(i + 1, Math.max(workQueue.length - 1, 0)))}>
-                Skip
-              </Button>
-            </>
+            <Link href={`/opportunities/${item.id}`} className="inline-flex min-h-tap items-center px-2 text-ui-sm font-semibold text-ink underline">
+              Full record
+            </Link>
           )}
         </div>
       </div>
