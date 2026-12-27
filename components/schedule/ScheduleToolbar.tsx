@@ -14,6 +14,7 @@ import { MoreHorizontal } from 'lucide-react'
 
 import SendSchedule from '@/components/schedule/SendSchedule'
 import { Button } from '@/components/ui/button'
+import { Segmented } from '@/components/ui/segmented'
 import type { ScheduleTab } from '@/lib/schedule-view'
 
 type Shell = { tabs: ScheduleTab[]; current: string; canEdit: boolean }
@@ -121,16 +122,14 @@ export function ScheduleToolbar({ dates, range, filters, actions }: { dates: Sch
   return (
     <div data-schedule-toolbar className={`flex flex-wrap items-center gap-2 text-ink max-[1399px]:gap-1.5 max-sm:gap-x-1 max-sm:[&_[data-secondary]]:order-2 ${more ? '' : 'max-sm:[&_[data-secondary]]:!hidden'}`}>
       {shell ? (
-        <nav ref={tabs} aria-label="Schedule views" className="look-seg relative flex max-w-full overflow-x-auto rounded-ui border border-surface-line bg-surface [scrollbar-width:none] max-sm:order-[-3] max-sm:w-full">
-          {shell.tabs.map((v) => {
-            const on = v.key === shell.current
-            return (
-              <Link key={v.key} href={v.href} aria-current={on ? 'page' : undefined} className={`look-chip ${on ? 'look-chip-on bg-brand-700 text-white' : 'text-ink hover:bg-surface-subtle'} relative inline-flex min-h-tap shrink-0 grow items-center justify-center whitespace-nowrap px-2.5 text-ui-sm font-semibold sm:max-[1399px]:px-2 2xl:px-3`}>
-                {v.label}
-                {v.more ? <span className="whitespace-pre max-[1399px]:sr-only">{v.more}</span> : null}
-              </Link>
-            )
-          })}
+        <nav ref={tabs} aria-label="Schedule views" className="relative flex max-w-full overflow-x-auto [scrollbar-width:none] max-sm:order-[-3] max-sm:w-full">
+          <Segmented<string>
+            label="View"
+            className="w-max min-w-full max-w-none gap-0 p-0 [&>*]:shrink-0 [&>*]:grow [&>*]:basis-auto [&>*]:px-2.5 sm:max-[1399px]:[&>*]:px-2 2xl:[&>*]:px-3"
+            value={shell.current}
+            onChange={() => {}}
+            items={shell.tabs.map((v) => ({ value: v.key, href: v.href, label: v.more ? <>{v.label}<span className="whitespace-pre max-[1399px]:sr-only">{v.more}</span></> : v.label }))}
+          />
         </nav>
       ) : null}
       <div className="flex items-center gap-1 max-sm:contents">
