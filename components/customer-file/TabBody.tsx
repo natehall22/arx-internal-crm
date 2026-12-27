@@ -1,5 +1,4 @@
 import Link from 'next/link'
-import { ChevronRight } from 'lucide-react'
 import { notFound } from 'next/navigation'
 
 import { CustomerDocuments, CustomerRecords } from '@/components/customer-file/CustomerRecords'
@@ -77,8 +76,7 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null }
 
 async function Overview({ customerId, dealId }: { customerId: string; dealId: string }) {
   const ctx = await loadFile(customerId, dealId)
-  const base = `/c/${customerId}/d/${dealId}`
-  const { job, customer } = ctx
+  const { customer } = ctx
   // Checkups are job-side: only people with the job board see them (field roles never do).
   const admin = createServiceClient()
   const [checkups, extras] = await Promise.all([
@@ -95,19 +93,6 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
   return (
     <div className="space-y-4">
       {builder && extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} builder hideAddLots />}
-      {job && (
-        <Card>
-          <CardHeader><CardTitle>Job {job.job_number}</CardTitle><StatusPill domain="job" value={job.status} /></CardHeader>
-          <CardContent>
-            <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-ui-base text-ink">
-              <dt className="text-ink-muted">Install date</dt><dd>{job.scheduled_date ? new Date(`${job.scheduled_date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : 'Not scheduled'}</dd>
-              {job.materials_step !== false && (<><dt className="text-ink-muted">Materials</dt><dd>{job.materials_status || '—'}{job.materials_eta ? ` · ETA ${job.materials_eta}` : ''}</dd></>)}
-            </dl>
-            {ctx.tabs.includes('job') && <Link href={`${base}/job`} className="mt-3 inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline">Open the job<ChevronRight aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} /></Link>}
-          </CardContent>
-        </Card>
-      )}
-
       {/* The customer's own cards — the same ones the no-deal customer page shows (components/customer-file/CustomerCards.tsx). */}
       {access && (
         <CustomerCards
@@ -154,18 +139,6 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
         </Card>
       )}
 
-      {ctx.deals.length > 1 && (
-        <Card>
-          <CardHeader><CardTitle>All deals</CardTitle></CardHeader>
-          <CardContent>
-            <ul className="space-y-1">
-              {ctx.deals.map((d) => (
-                <li key={d.id}><Link href={`/c/${customerId}/d/${d.id}`} className="inline-flex min-h-tap items-center text-ui-base text-brand-800 underline">{d.address_text || 'Deal'} · {new Date(d.created_at).getFullYear()}</Link></li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      )}
     </div>
   )
 }

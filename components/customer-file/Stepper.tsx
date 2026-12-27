@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { Check } from 'lucide-react'
+import { Check, Clock } from 'lucide-react'
 
 import { TAB_LABELS } from '@/lib/customer-file/access'
 import type { FileContext } from '@/lib/customer-file/load'
@@ -23,12 +23,18 @@ export default function Stepper({ ctx, base }: { ctx: FileContext; base: string 
       </div>
       {ctx.activePlan && idx < 0 ? <p className="mb-1 hidden text-ui-sm font-semibold text-ink sm:block">Sold · active plan</p> : null}
       <ol aria-label="Progress" className="hidden flex-wrap gap-1 sm:flex">
-        {stages.map((s) => {
+        {stages.map((s, i) => {
           const allowed = ctx.tabs.includes(s.tab)
-          const cls = `inline-flex min-h-tap items-center whitespace-nowrap rounded-full border px-3 text-ui-sm ${s.state === 'done' ? 'border-green-700 bg-green-50 text-ink' : s.state === 'current' ? 'border-accent bg-accent-soft font-semibold text-ink ring-1 ring-accent' : 'border-surface-line text-ink-muted'}`
-          const text = <>{s.state === 'done' ? <Check aria-hidden="true" className="mr-1 h-4 w-4 text-green-800" strokeWidth={2.5} /> : null}{s.label}</>
+          // Done, now, waiting on someone, not yet: a mark and a shape each, never color alone.
+          const waiting = s.label === 'Awaiting approval'
+          const cls = `inline-flex min-h-tap items-center gap-1 whitespace-nowrap rounded-full px-2 text-ui-sm ${waiting ? 'border-2 border-dashed border-amber-700 bg-amber-50 font-semibold text-ink' : s.state === 'done' ? 'font-medium text-ink' : s.state === 'current' ? 'border border-accent bg-accent-soft px-3 font-bold text-ink ring-1 ring-accent' : 'text-ink-muted'}`
+          const mark = waiting ? <Clock aria-hidden="true" className="h-4 w-4 text-amber-800" strokeWidth={2} />
+            : s.state === 'done' ? <span aria-hidden="true" className="flex h-5 w-5 items-center justify-center rounded-full bg-green-700"><Check className="h-3.5 w-3.5 text-white" strokeWidth={3} /></span>
+            : s.state === 'todo' ? <span aria-hidden="true" className="h-3 w-3 rounded-full border border-gray-500" /> : null
+          const text = <>{mark}{s.state === 'current' && !waiting ? `Now: ${s.label}` : s.label}</>
           return (
-            <li key={s.key} aria-current={s.state === 'current' ? 'step' : undefined}>
+            <li key={s.key} aria-current={s.state === 'current' ? 'step' : undefined} className="flex items-center gap-1">
+              {i > 0 ? <span aria-hidden="true" className={`h-0.5 w-2 ${s.state === 'todo' ? 'bg-surface-line' : 'bg-green-700'}`} /> : null}
               {allowed ? <Link href={`${base}/${s.tab}`} className={cls} title={`Open ${(ctx.tabLabels ?? TAB_LABELS)[s.tab]}`}>{text}</Link> : <span className={cls}>{text}</span>}
             </li>
           )

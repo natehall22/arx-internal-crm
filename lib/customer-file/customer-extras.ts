@@ -152,6 +152,20 @@ export async function loadHeaderExtras(admin: SupabaseClient, viewer: ThreadView
   }
 }
 
+const headerCache = perRequest(() => new Map<string, Promise<HeaderExtras | null>>())
+
+/** {@link loadHeaderExtras} once per server render: the file's Property card and Files card share one read. */
+export function loadHeaderExtrasOnce(admin: SupabaseClient, viewer: ThreadViewer, customerId: string): Promise<HeaderExtras | null> {
+  const cache = headerCache()
+  const key = `${viewer.orgId}|${viewer.userId}|${customerId}`
+  const hit = cache.get(key)
+  if (hit) return hit
+  const read = loadHeaderExtras(admin, viewer, customerId)
+  cache.set(key, read)
+  read.catch(() => cache.delete(key))
+  return read
+}
+
 const renderCache = perRequest(() => new Map<string, Promise<CustomerExtras | null>>())
 
 /**

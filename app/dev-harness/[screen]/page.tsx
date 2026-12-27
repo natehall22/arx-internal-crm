@@ -31,8 +31,6 @@ import JobMaterialsCard from '@/components/ops/JobMaterialsCard'
 import RecordHeader from '@/components/record/RecordHeader'
 import LeadMore from '@/components/leads/LeadMore'
 import ContactLine from '@/components/customer-file/ContactLine'
-import QuickActionBox from '@/components/customer-file/QuickActionBox'
-import SectionToggle from '@/components/customer-file/SectionToggle'
 import { ReminderDoneButton } from '@/components/reminders/ReminderDoneButton'
 import NeedsYouList from '@/components/ops/NeedsYouList'
 import FinishSetupCard from '@/components/today/FinishSetupCard'
@@ -187,8 +185,8 @@ import ContactActions from '@/components/customer/ContactActions'
 import AccountCard from '@/components/customer-file/AccountCard'
 import ReferralsSection from '@/components/ReferralsSection'
 import FileHeader from '@/components/customer-file/FileHeader'
-import FileTabs from '@/components/customer-file/FileTabs'
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
+import FileSample from './FileSample'
 import { HARNESS_FILE_CTX, HARNESS_FILE_CTX_LAWN } from '@/e2e/fixtures'
 import { HARNESS_QUEUES } from '@/e2e/fixtures'
 import EmailBlastsPage from '@/app/admin/email-blasts/page'
@@ -1302,24 +1300,17 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         </div>
       )
     case 'customer-file':
-      return (
-        <div className="min-h-screen bg-surface-subtle">
-          <FileHeader ctx={HARNESS_FILE_CTX as never} canSendForSignature canEditCustomer />
-          <FileTabs base="/c/c1/d/d2" tabs={HARNESS_FILE_CTX.tabs as never} open={['sales']} />
-          <FileSectionsSample />
-          <main className="mx-auto max-w-7xl p-4"><ThreadPanel customerId="c1" dealId="d2" variant="page" /></main>
-        </div>
-      )
-    case 'customer-file-rail':
-      return (
-        <div className="min-h-screen bg-surface-subtle">
-          <FileHeader ctx={HARNESS_FILE_CTX as never} />
-          <div className="mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
-            <main className="h-[2400px] min-w-0"><FileSectionsSample /></main>
-            <aside className="hidden lg:block"><div className="sticky top-16"><ThreadPanel customerId="c1" dealId="d2" canSeeMoney /></div></aside>
-          </div>
-        </div>
-      )
+      return <FileSample kind="job" />
+    case 'customer-file-new':
+      return <FileSample kind="new" />
+    case 'customer-file-many':
+      return <FileSample kind="many" />
+    case 'customer-file-cancelled':
+      return <FileSample kind="cancelled" />
+    case 'customer-file-nomoney':
+      return <FileSample kind="nomoney" />
+    case 'customer-file-lawn-job':
+      return <FileSample kind="lawn" />
     case 'customer-file-builder-measure': {
       // A builder with 13 lots on the no-deal page (no file header): one Add lots in the card header, one Measure per lot, no list of 13 yard links.
       const lotsTools = { developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: true, canOpenBoard: true }
@@ -1923,21 +1914,6 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     default:
       notFound()
   }
-}
-
-/** CF single page: the Needs doing row's buttons and the section headers (one open, one closed) at phone and desktop width. */
-function FileSectionsSample() {
-  return (
-    <div className="mx-auto max-w-7xl space-y-3 p-4">
-      <QuickActionBox remindTarget={{ customerId: 'c1' }} quoteHref="/proposals/builder?opportunity_id=d2" quoteLabel="Create quote" canSendForm canNote />
-      <section aria-label="Needs doing" className="rounded-ui border border-surface-line bg-surface p-4">
-        <h2 className="text-ui-lg font-semibold text-ink">Needs doing</h2>
-        <ul><li className="flex flex-wrap items-center justify-between gap-2 py-2"><div><p className="text-ui-base font-semibold text-ink">Call about the gutter quote</p><p className="text-ui-sm text-ink">Overdue · Mon, Nov 30</p></div><ReminderDoneButton id="r1" /></li></ul>
-      </section>
-      <SectionToggle base="/c/c1/d/d2" tab="sales" title="Sales" summary="Proposals 1 · accepted · Signed" open={false} openSet={[]} />
-      <SectionToggle base="/c/c1/d/d2" tab="job" title="Job" summary="Job 26-0026 · Install Dec 3" open openSet={['job']} />
-    </div>
-  )
 }
 
 function BoardDemo() {

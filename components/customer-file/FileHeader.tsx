@@ -5,11 +5,7 @@ import { TradeChip as TradeDotChip } from '@/components/ui/trade-chip'
 import FileActions from '@/components/customer-file/FileActions'
 import OtherWorkList from '@/components/customer-file/OtherWorkList'
 import { StatusPill } from '@/components/ui'
-import ContactLine from '@/components/customer-file/ContactLine'
-import RecordHeader, { RecordFacts } from '@/components/record/RecordHeader'
-import { PanelFact } from '@/components/ui/side-panel'
-import { agreementState, proposalCountLabel } from '@/lib/customer-file/stage'
-import { formatDateShort, formatMoney } from '@/lib/format'
+import RecordHeader from '@/components/record/RecordHeader'
 import Stepper from '@/components/customer-file/Stepper'
 import BuilderActions from '@/components/customer-file/BuilderActions'
 import { categoryLabel } from '@/lib/categories'
@@ -18,15 +14,12 @@ import { quoteHrefFor } from '@/lib/customer-file/quote-href'
 import NotesSheetButton from '@/components/customer-file/NotesSheetButton'
 import { BottomBar, ON_TAB_BAR } from '@/components/ui/bottom-bar'
 import { Button } from '@/components/ui/button'
-import { describeLastContact, type LastContact } from '@/lib/customer-last-contact'
 import type { FileContext } from '@/lib/customer-file/load'
 import { currentStageSection, surfaceOfSection } from '@/lib/customer-file/sections'
 import { builderBarOpts, builderLeads, fileBar } from '@/lib/customer-file/bar'
-import type { FileTab } from '@/lib/customer-file/access'
 
-/** Identity card: who, where, how to reach them, which deal, where the deal stands, what's next, pinned alerts. */
-/** `lastContact`: undefined = don't show the line (roofing); null = show "No contact logged". */
-export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, phoneAdds = [], canSendForSignature = false, canEditCustomer = false, lastContact, builder = null, propertyAdd = null }: { ctx: FileContext; /** "+ Add property" (+ "N properties") beside the address: PropertyHeaderAdd, built by the layout (null = not for this viewer / company). */ propertyAdd?: React.ReactNode; /** More-menu links (the lead behind this deal). */ moreLinks?: Array<{ key: string; label: string; href: string }>; /** Delete deal in More (canDeleteDeal). */ deleteDeal?: boolean; /** The add buttons under the address are hidden on a phone and listed in More instead. */ phoneAdds?: Array<'add-property' | 'new-deal'>; canSendForSignature?: boolean; canEditCustomer?: boolean; lastContact?: LastContact | null; /** A builder customer (lib/customer-file/builder-state.ts): lots first. Null = the homeowner header, unchanged. */ builder?: BuilderState | null }) {
+/** Identity card: who, where, which deal, where it stands, the one next step, pinned alerts. Contact, money and the records are on the page below. */
+export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, phoneAdds = [], canSendForSignature = false, canEditCustomer = false, builder = null }: { ctx: FileContext; /** More-menu links (the lead behind this deal). */ moreLinks?: Array<{ key: string; label: string; href: string }>; /** Delete deal in More (canDeleteDeal). */ deleteDeal?: boolean; /** The add buttons on the Property card are hidden on a phone and listed in More instead. */ phoneAdds?: Array<'add-property' | 'new-deal'>; canSendForSignature?: boolean; canEditCustomer?: boolean; /** A builder customer (lib/customer-file/builder-state.ts): lots first. Null = the homeowner header, unchanged. */ builder?: BuilderState | null }) {
   const { customer, deal, deals, job, stages, pinned } = ctx
   const bar = fileBar(ctx, builderBarOpts(ctx, builder))
   // A builder's deal with no pipeline of its own: the lots path replaces the homeowner stepper and next step (its quote is a one-off, under More). A deal that has its own pipeline keeps all of it.
@@ -34,18 +27,6 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
   const quoteHref = leads ? quoteHrefFor(ctx) : null
   const base = `/c/${customer.id}/d/${deal.id}`
   const maps = deal.address_text || customer.address_text
-  const scheduled = job?.scheduled_date ? `${formatDateShort(job.scheduled_date)}` : null
-  const agreement = agreementState(stages, { signed: ctx.signedContract, approvedQuoteOnly: ctx.approvedQuoteOnly, proposalWord: ctx.proposalWord })
-  const fact = (tab: FileTab, label: string, value: string, empty = false) =>
-    ctx.tabs.includes(tab) ? <PanelFact key={label} label={label} href={`${base}/${tab}`} empty={empty}>{value}</PanelFact> : null
-  const facts = leads
-    ? []
-    : [
-        fact('sales', `${ctx.proposalWord}s`, ctx.proposalCount > 0 ? proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount) : 'None yet', ctx.proposalCount === 0),
-        fact(ctx.tabs.includes('files') ? 'files' : 'sales', 'Agreement', agreement, agreement === 'Not signed'),
-        job ? fact('job', ctx.installWord ?? 'Install', scheduled ?? 'Not scheduled', !scheduled) : null,
-        ctx.canViewJobBilling && job?.sale_amount != null ? fact('money', 'Sold', formatMoney(job.sale_amount, { whole: true })) : null,
-      ].filter(Boolean)
   const dealAddressDiffers = !!deal.address_text && !!customer.address_text && squash(deal.address_text) !== squash(customer.address_text)
   return (
     <RecordHeader
@@ -66,19 +47,11 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
           {builder ? <TradeDotChip kind="category" slug={ctx.category} list={ctx.categories} data-testid="category-chip">{categoryLabel(ctx.category, ctx.categories)}</TradeDotChip> : null}
         </>
       }
-      meta={
-        <>
-          {dealAddressDiffers ? <p className="text-ui-sm text-ink-muted">Customer address: {customer.address_text}</p> : null}
-          <ContactLine customerId={customer.id} phone={customer.phone} email={customer.email} canEdit={canEditCustomer} />
-          {lastContact !== undefined && <p className="text-ui-sm font-semibold text-ink">Last contact: {describeLastContact(lastContact)}</p>}
-          {propertyAdd}
-        </>
-      }
+      meta={dealAddressDiffers ? <p className="text-ui-sm text-ink">Customer address: {customer.address_text}</p> : null}
       actions={
         <FileActions
           customer={customer}
           deal={{ id: deal.id, address_text: deal.address_text, lead_id: deal.lead_id }}
-          surface={job ? 'job' : 'overview'}
           canEditCustomer={canEditCustomer}
           canSendForm={canSendForSignature}
           extraItems={[...(quoteHref ? [{ key: 'start-quote', label: `Start ${ctx.proposalWord.toLowerCase()}`, href: quoteHref }] : []), ...moreLinks]}
@@ -88,9 +61,9 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
       }
     >
       {deals.length > 1 && (
-        <nav aria-label="Deals" className="flex flex-wrap gap-2">
+        <nav aria-label="Deals" className="flex gap-2 overflow-x-auto">
           {deals.map((d) => (
-            <Link key={d.id} href={`/c/${customer.id}/d/${d.id}`} aria-current={d.id === deal.id ? 'page' : undefined} className={`inline-flex min-h-tap items-center rounded-ui border px-3 text-ui-sm ${d.id === deal.id ? 'border-accent bg-accent-soft font-semibold text-ink' : 'border-surface-line text-ink'}`}>
+            <Link key={d.id} href={`/c/${customer.id}/d/${d.id}`} aria-current={d.id === deal.id ? 'page' : undefined} className={`inline-flex min-h-tap shrink-0 items-center rounded-ui border px-3 text-ui-sm ${d.id === deal.id ? 'border-accent bg-accent-soft font-semibold text-ink' : 'border-surface-line text-ink'}`}>
               {(d.address_text || 'Deal').slice(0, 28)} · {new Date(d.created_at).getFullYear()}
             </Link>
           ))}
@@ -126,8 +99,6 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
           </BottomBar>
         )}
       </div>
-
-      {facts.length > 0 ? <RecordFacts>{facts}</RecordFacts> : null}
 
       {pinned.length > 0 && (
         <ul aria-label="Pinned alerts" className="space-y-2">

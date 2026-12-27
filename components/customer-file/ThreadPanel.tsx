@@ -111,7 +111,7 @@ export function startAudienceFor(data: Pick<Payload, 'defaultAudience' | 'defaul
 }
 
 /** The deal's conversation: one thread, audiences enforced on the server. `variant="page"` is the mobile Notes tab. */
-export default function ThreadPanel({ customerId, dealId, variant = 'rail', canSeeMoney = false, surface: stageSurface = 'other', prefill }: { customerId: string; dealId: string; variant?: 'rail' | 'page' | 'sheet'; canSeeMoney?: boolean; /** The section the person is working in (the one that owns the deal's current step), from the server: not the URL. */ surface?: ThreadSurface; /** A drafted "To customer" message the person reviews and sends themselves (the Schedule's "Let Bill know?"). Never sent for them. */ prefill?: { customerBody: string } }) {
+export default function ThreadPanel({ customerId, dealId, variant = 'rail', canSeeMoney = false, surface: stageSurface = 'other', prefill }: { customerId: string; dealId: string; variant?: 'rail' | 'inline' | 'page' | 'sheet'; canSeeMoney?: boolean; /** The section the person is working in (the one that owns the deal's current step), from the server: not the URL. */ surface?: ThreadSurface; /** A drafted "To customer" message the person reviews and sends themselves (the Schedule's "Let Bill know?"). Never sent for them. */ prefill?: { customerBody: string } }) {
   const params = useParams() as { messageId?: string }
   const highlightId = params?.messageId ?? null
   // The section the person is in only picks the STARTING audience of an untouched composer (client side, from defaults the read
@@ -218,7 +218,7 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
       }
     : null
   return (
-    <section aria-label="Notes" className={variant === 'rail' ? 'flex h-[calc(100dvh-5rem)] flex-col rounded-ui border border-surface-line bg-surface' : variant === 'sheet' ? 'flex min-h-0 flex-1 flex-col bg-surface' : 'rounded-ui border border-surface-line bg-surface'}>
+    <section aria-label="Notes" className={variant === 'rail' ? 'flex h-[calc(100dvh-5rem)] flex-col rounded-ui border border-surface-line bg-surface' : variant === 'inline' ? 'flex h-[34rem] flex-col rounded-card border border-surface-line bg-surface shadow-card' : variant === 'sheet' ? 'flex min-h-0 flex-1 flex-col bg-surface' : 'rounded-ui border border-surface-line bg-surface'}>
       <header className="shrink-0 border-b border-surface-line p-3">
         <div className="flex items-center gap-2">
           <h2 className="mr-auto text-ui-base font-semibold text-ink">Notes</h2>

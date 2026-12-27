@@ -14,6 +14,7 @@ import { loadOrgProfile } from '@/lib/org-profile'
 import { loadCustomerCategories, loadOrgCategories } from '@/lib/categories-db'
 import type { Category } from '@/lib/categories'
 import { jobInScope } from '@/lib/category-scope'
+import type { AgreementRow, JobRow, QuoteRow } from '@/lib/customer-file/records'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canEditCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { loadInspectionVisits } from '@/lib/customer-file/visit'
@@ -25,7 +26,7 @@ import { loadMaterialsNeed } from '@/lib/job-materials-need'
 import { jobHasMaterialsStep } from '@/lib/job-materials-state'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import type { ThreadViewer } from '@/lib/threads/visibility'
-import { otherWorkLinesOn, ownScopeOfViewer } from '@/lib/closer-scope'
+import { filterJobsToOwn, otherWorkLinesOn, ownScopeOfViewer } from '@/lib/closer-scope'
 
 export type FileCustomer = { id: string; name: string | null; phone: string | null; email: string | null; address_text: string | null }
 export type FileDealSummary = { id: string; address_text: string | null; status: string | null; created_at: string }
@@ -90,6 +91,11 @@ export type FileContext = {
    * ("Gutters"), nothing else — no id, amount, status, date or file. Empty for everyone else.
    */
   otherWork: string[]
+  /**
+   * The customer's quotes, agreements and jobs across the deals this viewer may open (a category-limited viewer: this deal
+   * only), for the one list on the file. Raw rows: lib/customer-file/records.ts decides what is listed.
+   */
+  records?: { quotes: QuoteRow[]; agreements: AgreementRow[]; jobs: JobRow[] }
 }
 
 /**
@@ -104,10 +110,9 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   const dealRow = await loadDeal(admin, viewer.orgId, dealId, viewer.categoryScope)
   if (!dealRow || dealRow.customer_id !== customerId || !canOpenDeal(viewer, dealRow)) notFound()
 
-  const [customerRes, dealsRes, projectRes] = await Promise.all([
+  const [customerRes, dealsRes] = await Promise.all([
     admin.from('customers').select('id, name, phone, email, address_text').eq('id', customerId).eq('org_id', viewer.orgId).maybeSingle(),
     admin.from('opportunities').select('id, address_text, status, created_at, owner_user_id, setter_user_id').eq('customer_id', customerId).eq('org_id', viewer.orgId).order('created_at', { ascending: false }),
-    admin.from('projects').select('id').eq('opportunity_id', dealId).eq('org_id', viewer.orgId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
   ])
   if (!customerRes.data) notFound()
 
@@ -116,20 +121,25 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     .filter((d) => canOpenDeal(viewer, dealRefs.get(d.id) ?? d))
     .map(({ id, address_text, status, created_at }) => ({ id, address_text, status, created_at }))
 
-  const projectId = (projectRes.data as { id: string } | null)?.id ?? null
+  // The list's deals: every deal of this customer the viewer may open. Category limits are per job and customer, so a limited
+  // viewer's list stays on this deal (whose job is checked below).
+  const listDealIds = viewer.categoryScope?.limited ? [dealId] : Array.from(new Set([dealId, ...deals.map((d) => d.id)]))
+  const { data: projectData } = await admin.from('projects').select('id, opportunity_id').in('opportunity_id', listDealIds).eq('org_id', viewer.orgId).order('created_at', { ascending: false })
+  const projects = (projectData ?? []) as Array<{ id: string; opportunity_id: string }>
+  const projectId = projects.find((p) => p.opportunity_id === dealId)?.id ?? null
   let job: FileJob | null = null
   // A job outside the person's categories is hidden below, but it exists.
   let jobMade = false
-  if (projectId) {
+  let listJobs: JobRow[] = []
+  if (projects.length) {
     const { data } = await admin
       .from('production_jobs')
-      .select('id, job_number, status, project_id, linked_proposal_id, accepted_proposal_id, sale_amount, scheduled_date, completed_at, payroll_sent_at, allow_close_with_balance, close_balance_by, materials_status, materials_eta, job_source')
-      .eq('project_id', projectId)
+      .select('id, job_number, status, project_id, linked_proposal_id, accepted_proposal_id, sale_amount, scheduled_date, completed_at, payroll_sent_at, allow_close_with_balance, close_balance_by, materials_status, materials_eta, job_source, created_at')
+      .in('project_id', projects.map((p) => p.id))
       .eq('org_id', viewer.orgId)
       .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-    job = (data as FileJob | null) ?? null
+    const rows = (data ?? []) as Array<FileJob & { allow_close_with_balance?: boolean | null; close_balance_by?: string | null; created_at?: string | null }>
+    job = rows.find((r) => r.project_id === projectId) ?? null
     jobMade = !!job
     if (job) {
       const need = await loadMaterialsNeed(admin, viewer.orgId, [{ ...job, id: job.id } as unknown as { id: string } & Record<string, unknown>])
@@ -137,22 +147,30 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     }
     // The job may carry its own category (override); outside the person's categories it is not shown on the file.
     if (job && viewer.categoryScope?.limited && !(await jobInScope(admin, viewer.orgId, viewer.categoryScope, job.id))) job = null
+    const oppOf = new Map(projects.map((p) => [p.id, p.opportunity_id]))
+    const listed = viewer.categoryScope?.limited ? rows.filter((r) => r.id === job?.id) : rows
+    // Closers: only the jobs they sold (no read for anyone else).
+    listJobs = (await filterJobsToOwn(admin, ownScopeOfViewer(viewer), listed)).map((r) => ({ id: r.id, opportunity_id: oppOf.get(r.project_id ?? '') ?? dealId, job_number: r.job_number, status: r.status, sale_amount: r.sale_amount, scheduled_date: r.scheduled_date, created_at: r.created_at, allow_close_with_balance: r.allow_close_with_balance, close_balance_by: r.close_balance_by }))
   }
 
   const [proposals, contracts, orgProfile, outcomeRes, visits] = await Promise.all([
-    admin.from('proposals').select('id, status, accepted_at, total').eq('opportunity_id', dealId).eq('org_id', viewer.orgId).limit(500),
-    admin.from('order_form_contracts').select('id, quote_approval_id, status, agreement_type, signing_steps, signing_finalized_at').eq('opportunity_id', dealId).eq('org_id', viewer.orgId).eq('status', 'completed').limit(200),
+    admin.from('proposals').select('id, status, accepted_at, total, opportunity_id, proposal_number, title, created_at, sent_at').in('opportunity_id', listDealIds).eq('org_id', viewer.orgId).limit(500),
+    admin.from('order_form_contracts').select('id, quote_approval_id, status, agreement_type, signing_steps, signing_finalized_at, opportunity_id, created_at, customer_signed_at, pdf_url').in('opportunity_id', listDealIds).eq('org_id', viewer.orgId).limit(500),
     loadOrgProfile(admin, viewer.orgId),
     admin.from('opportunities').select('inspection_outcome').eq('id', dealId).eq('org_id', viewer.orgId).maybeSingle(),
     loadInspectionVisits(admin, viewer.orgId, dealId),
   ])
   // Closers: other reps' work on this customer, exists only (no query for anyone else).
   const otherWork = await otherWorkLinesOn(admin, ownScopeOfViewer(viewer), customerId, orgProfile.terms.job)
-  const proposalRows = (proposals.data ?? []) as Array<{ id: string; status: string | null; accepted_at?: string | null; total?: number | null }>
+  const listQuotes = (proposals.data ?? []) as QuoteRow[]
+  const listAgreements = (contracts.data ?? []) as AgreementRow[]
+  // Everything below is about THIS deal.
+  const proposalRows = listQuotes.filter((p) => !p.opportunity_id || p.opportunity_id === dealId) as Array<{ id: string; status: string | null; accepted_at?: string | null; total?: number | null }>
+  const dealContracts = listAgreements.filter((c) => (!c.opportunity_id || c.opportunity_id === dealId) && c.status === 'completed')
   const proposalCount = proposalRows.length
   const acceptedProposalCount = proposalRows.filter((p) => p.status === 'accepted').length
   const declinedProposalCount = proposalRows.filter((p) => p.status === 'declined').length
-  const contractRows = (contracts.data ?? []) as Array<{ quote_approval_id?: string | null }>
+  const contractRows = dealContracts as Array<{ quote_approval_id?: string | null }>
   const signedContract = contractRows.length > 0
   const approvedQuoteOnly = signedContract && contractRows.every((c) => !!c.quote_approval_id)
 
@@ -201,8 +219,8 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   const stageNext = unbooked ? approvedNoJobNext(unbooked, orgProfile.terms) : nextAction(stages, cancelled, orgProfile.terms)
   // Never on a deal that has a job or was given up.
   const upload = job || dealRow.status === 'lost' ? null : await loadUpload(admin, viewer.orgId, dealId, { userId: profile.id, profile }, {
-    unfinished: ((contracts.data ?? []) as unknown as Array<Parameters<typeof isUnfinishedUpload>[0]>).some(isUnfinishedUpload),
-    signed: ((contracts.data ?? []) as Array<{ agreement_type?: string }>).some((c) => (SALE_AGREEMENT_TYPES as readonly string[]).includes(c.agreement_type ?? '')),
+    unfinished: (dealContracts as unknown as Array<Parameters<typeof isUnfinishedUpload>[0]>).some(isUnfinishedUpload),
+    signed: (dealContracts as Array<{ agreement_type?: string | null }>).some((c) => (SALE_AGREEMENT_TYPES as readonly string[]).includes(c.agreement_type ?? '')),
     quoteGiven: hasGivenQuote(proposalRows),
   })
   const canBill = await callerCanAccessJobBilling(admin, profile)
@@ -247,6 +265,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     categories,
     canEditCategory,
     otherWork,
+    records: { quotes: listQuotes, agreements: listAgreements, jobs: listJobs },
   }
 })
 

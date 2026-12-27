@@ -1977,6 +1977,12 @@ const SCREENS: Screen[] = [
       { name: 'pricing-guard', run: async (p) => { await p.getByLabel('Message').fill('Signed at $18,400 today'); await p.waitForSelector("text=Looks like pricing") } },
       { name: 'mention-picker', run: async (p) => { await p.getByLabel('Message').fill('@Ril'); await p.waitForSelector('text=Riley Ops') } },
     ] },
+  // The one list, the money card and the side at phone width, for each kind of file.
+  { name: 'customer-file-new', path: '/dev-harness/customer-file-new', ready: 'text=Nothing on file yet.', states: [] },
+  { name: 'customer-file-many', path: '/dev-harness/customer-file-many', ready: 'text=Christopher and Alexandra', states: [{ name: 'all-records', run: async (p) => { await p.getByText(/^Show \d+ more$/).click(); await p.getByTestId('record-row').last().scrollIntoViewIfNeeded() } }] },
+  { name: 'customer-file-cancelled', path: '/dev-harness/customer-file-cancelled', ready: 'text=Ashley Gaines', states: [] },
+  { name: 'customer-file-nomoney', path: '/dev-harness/customer-file-nomoney', ready: 'text=Ashley Gaines', states: [{ name: 'no-money', run: async (p) => { if ((await p.getByTestId('money-card').count()) !== 0) throw new Error('no money card without money access') } }] },
+  { name: 'customer-file-lawn-job', path: '/dev-harness/customer-file-lawn-job', ready: 'text=Testing Tester', states: [] },
   { name: 'customer-file-lawn', path: '/dev-harness/customer-file-lawn', ready: 'text=Testing Tester',
     mock: async (p) => { await p.route('**/api/signing/templates', (route) => route.fulfill(json({ templates: [], saleFlow: true }))) },
     // Phone: More opens the bottom sheet, and Edit customer (a dialog the menu opens) still opens after the sheet closes.
