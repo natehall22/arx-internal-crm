@@ -7,7 +7,7 @@ import { ChevronDown, Download, MoreHorizontal, Printer, SlidersHorizontal, X } 
 import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
 import { ReportColumns } from '@/components/reports/ReportColumns'
 import { ReportList, type ReportListGroup } from '@/components/reports/ReportList'
-import { PERIODS, compact, dayText, filterText, fmt, groupText, periodText, sentence } from '@/components/reports/format'
+import { PERIODS, compact, dayText, filterText, fmt, groupText, periodText, sentence, timeKeys } from '@/components/reports/format'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { MoreMenu, usePhone } from '@/components/ui/more-menu'
@@ -87,7 +87,7 @@ export default function ExploreClient() {
       if (!r.ok) return setError(j.error || 'Could not load reports')
       setMeta(j)
     })
-    void fetch('/api/reports/saved').then(async (r) => r.ok && setSaved((await r.json()).reports))
+    void fetch('/api/reports/saved').then(async (r) => r.ok && setSaved((await r.json()).reports ?? []))
   }, [])
 
   const run = useCallback(async (next: ReportSpec) => {
@@ -181,7 +181,7 @@ export default function ExploreClient() {
     if (!r.ok) return setError(j.error || 'Could not save')
     setNotice(recipients.length ? 'Saved. It will be emailed every morning.' : 'Saved.')
     const l = await fetch('/api/reports/saved')
-    if (l.ok) setSaved((await l.json()).reports)
+    if (l.ok) setSaved((await l.json()).reports ?? [])
   }
 
   const groups: ReportListGroup[] = [
@@ -261,7 +261,11 @@ export default function ExploreClient() {
         texts: [fmt(r.value, barType), ...(extra ? [fmt(r[extra.key], extra.type)] : [])],
       }))
     : []
-  const asColumns = isTime && bars.length > 1 && bars.length <= COLUMN_LIMIT
+  // A month or week with nothing in it is a zero on the chart, not a gap closed up (totals and counts only; an average of nothing is not 0).
+  const overTime = isTime && (spec.metric.kind === 'sum' || spec.metric.kind === 'count')
+    ? timeKeys(bars.map((b) => b.key), spec.groupBy as '@month' | '@week').map((k) => bars.find((b) => b.key === k) ?? { key: k, label: label(k), values: series.map(() => 0), texts: series.map((_, i) => fmt(0, i === 0 ? barType : extra?.type ?? barType)) })
+    : bars
+  const asColumns = isTime && overTime.length > 1 && overTime.length <= COLUMN_LIMIT
   const showChart = summaryShown && chart && !!spec.groupBy && !empty && !!ready
 
   const chips: { key: string; text: string; remove: () => void }[] = [
@@ -418,7 +422,7 @@ export default function ExploreClient() {
                   {bars.every((b) => b.values.every((v) => v === 0)) ? (
                     <p className="m-0 py-4 text-ui-base">Nothing to draw: every {groupName} adds up to {fmt(0, barType)} {period.phrase === 'yet' ? 'so far' : period.phrase}.</p>
                   ) : asColumns ? (
-                    <ReportColumns rows={bars} series={series} axis={(n) => (barType === 'percent' ? `${n}%` : compact(n, barType === 'money'))} short={(k) => shortPeriod(k, spec.groupBy)} />
+                    <ReportColumns rows={overTime} series={series} axis={(n) => (barType === 'percent' ? `${n}%` : compact(n, barType === 'money'))} short={(k) => shortPeriod(k, spec.groupBy)} />
                   ) : (
                     <>
                       <ReportBars rows={bars} series={series} onPick={drillInto} limit={BAR_LIMIT} showAll={allBars} />

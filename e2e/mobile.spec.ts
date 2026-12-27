@@ -921,7 +921,7 @@ const SCREENS: Screen[] = [
     states: [
       { name: 'chart', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.waitForSelector('text=Nathan Hall') } },
       { name: 'table', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.getByRole('button', { name: 'Hide chart' }).click(); await p.waitForSelector('table') } },
-      { name: 'drill', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.getByText('Nathan Hall').first().click(); await p.getByRole('button', { name: /^Remove filter/ }).waitFor() } },
+      { name: 'drill', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.getByRole('button', { name: /^Nathan Hall/ }).click(); await p.getByRole('button', { name: /^Remove filter/ }).waitFor() } },
       { name: 'change-report', run: async (p) => {
         await p.getByRole('button', { name: 'Sales by closer' }).click()
         await p.getByRole('button', { name: 'Change report' }).click()

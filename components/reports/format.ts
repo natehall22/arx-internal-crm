@@ -72,3 +72,17 @@ export function filterText(f: ReportFilter, col: DatasetColumn | undefined): str
   const value = col?.type === 'money' || col?.type === 'date' ? fmt(f.value, col.type) : String(f.value)
   return `${label} ${WORDS[f.op]} ${value}`
 }
+
+/** Every month or week key from the first to the last, so a chart over time has no silently missing period. */
+export function timeKeys(keys: string[], groupBy: '@month' | '@week'): string[] {
+  const dated = keys.filter((k) => /^\d{4}-\d{2}/.test(k)).sort()
+  if (dated.length < 2) return keys
+  const out: string[] = []
+  const d = new Date(`${dated[0]}${groupBy === '@month' ? '-01' : ''}T00:00:00Z`)
+  for (let k = dated[0]; k <= dated[dated.length - 1] && out.length < 1000; k = d.toISOString().slice(0, groupBy === '@month' ? 7 : 10)) {
+    out.push(k)
+    if (groupBy === '@month') d.setUTCMonth(d.getUTCMonth() + 1)
+    else d.setUTCDate(d.getUTCDate() + 7)
+  }
+  return [...out, ...keys.filter((k) => !dated.includes(k))]
+}
