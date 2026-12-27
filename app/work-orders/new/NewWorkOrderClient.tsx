@@ -236,7 +236,7 @@ export default function NewWorkOrderClient({
 
         <div className="bg-white rounded-xl shadow-sm border">
           <div className="p-6 border-b">
-            <h1 className="text-2xl font-bold text-gray-900">New Work Order</h1>
+            <h1 className="look-h1 text-ui-title text-ink">New Work Order</h1>
             <p className="text-gray-700 mt-1">Create a go-back, repair, or service work order</p>
           </div>
 

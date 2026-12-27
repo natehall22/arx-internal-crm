@@ -283,7 +283,7 @@ function ForecastTab({ currentUser }: { currentUser: any }) {
               </select>
             </div>
             {data?.avgDealBasis && (
-              <p className="text-xs text-gray-600">
+              <p className="text-sm text-gray-600">
                 Avg deal: ${data.avgDealValue.toLocaleString()} · {data.avgDealBasis}
               </p>
             )}
@@ -315,7 +315,7 @@ function ForecastTab({ currentUser }: { currentUser: any }) {
                 {isAdmin && (
                   <button
                     onClick={() => { setGoalInput(goal ? String(goal) : ''); setEditingGoal(true) }}
-                    className="text-xs text-brand-700 hover:text-brand-900"
+                    className="text-sm text-brand-700 hover:text-brand-900"
                   >
                     {goal ? 'Edit' : '+ Set goal'}
                   </button>
@@ -334,16 +334,16 @@ function ForecastTab({ currentUser }: { currentUser: any }) {
           <>
             <div className="flex flex-wrap items-end gap-6 mb-4">
               <div>
-                <p className="text-xs text-gray-600 mb-0.5">Total forecast</p>
+                <p className="text-sm text-gray-600 mb-0.5">Total forecast</p>
                 <p className="text-3xl font-bold text-gray-900">${forecast.toLocaleString()}</p>
               </div>
               <div>
-                <p className="text-xs text-gray-600 mb-0.5">Locked (confirmed)</p>
+                <p className="text-sm text-gray-600 mb-0.5">Locked (confirmed)</p>
                 <p className="text-xl font-semibold text-green-600">${(data?.totalLocked || 0).toLocaleString()}</p>
               </div>
               {gap !== null && gap > 0 && (
                 <div>
-                  <p className="text-xs text-gray-600 mb-0.5">Gap to goal</p>
+                  <p className="text-sm text-gray-600 mb-0.5">Gap to goal</p>
                   <p className="text-xl font-semibold text-red-500">${gap.toLocaleString()}</p>
                 </div>
               )}
@@ -351,7 +351,7 @@ function ForecastTab({ currentUser }: { currentUser: any }) {
 
             {pct !== null && (
               <div>
-                <div className="flex justify-between text-xs text-gray-700 mb-1">
+                <div className="flex justify-between text-sm text-gray-700 mb-1">
                   <span>{pct}% of goal</span>
                   <span>${forecast.toLocaleString()} of ${goal!.toLocaleString()}</span>
                 </div>
@@ -432,13 +432,13 @@ function RowLink({ href, label, count, locked, amount, probability }: { href: st
   return (
     <Link href={href} className="flex min-h-[44px] items-center justify-between border-b border-gray-100 py-1.5 last:border-0">
       <div className="flex items-center gap-2 min-w-0">
-        {locked && <span className="text-green-700 text-xs font-bold">✓</span>}
+        {locked && <span className="text-green-700 text-sm font-bold">✓</span>}
         <span className="text-sm text-gray-900 truncate">{label}</span>
-        <span className="text-xs text-gray-700 shrink-0">({count})</span>
+        <span className="text-sm text-gray-700 shrink-0">({count})</span>
       </div>
       <div className="text-right shrink-0 ml-3">
         <p className="text-sm font-semibold text-gray-900">${Math.round(amount).toLocaleString()}</p>
-        <p className="text-xs text-gray-700">{probability}%</p>
+        <p className="text-sm text-gray-700">{probability}%</p>
       </div>
     </Link>
   )

@@ -84,7 +84,7 @@ export default function WeeklyPayrollWorksheetPage() {
         </div>
 
         <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8">
-          <h1 className="text-2xl font-semibold text-gray-900">Weekly sales payroll</h1>
+          <h1 className="look-h1 text-ui-title text-ink">Weekly sales payroll</h1>
           <p className="text-gray-600 mt-2 max-w-3xl text-sm">
             Exception-queue preview: jobs are bucketed using install / cleared funding / approved costs, sales rep + comp
             plan assignment, and Wednesday 11:59:59 PM Eastern cutoff rules. Subcontractor pay stays in job costs, not

@@ -173,7 +173,7 @@ export default function PayrollPeriodsPage() {
         </Link>
 
         <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8 mt-6">
-          <h1 className="text-2xl font-semibold text-gray-900">Pay periods</h1>
+          <h1 className="look-h1 text-ui-title text-ink">Pay periods</h1>
           <p className="text-gray-600 mt-2 text-sm max-w-2xl">
             Create weekly or semi-monthly windows, enter hours, lock when ready, then mark paid.
           </p>

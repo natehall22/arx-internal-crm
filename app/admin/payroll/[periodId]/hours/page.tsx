@@ -121,7 +121,7 @@ export default function PayrollPeriodHoursPage() {
         <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8 mt-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-semibold text-gray-900">Hourly entry</h1>
+              <h1 className="look-h1 text-ui-title text-ink">Hourly entry</h1>
               <p className="text-gray-600 mt-1 text-sm">
                 {period?.period_label || periodId}
                 {period?.scheduled_pay_date && ` · Pay ${period.scheduled_pay_date}`}

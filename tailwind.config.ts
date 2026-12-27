@@ -50,9 +50,11 @@ const config: Config = {
         'ui-base': ['1rem', { lineHeight: '1.5rem' }],
         'ui-lg': ['1.125rem', { lineHeight: '1.75rem' }],
         'ui-xl': ['1.5rem', { lineHeight: '2rem' }],
-        /** The one page title and a number tile's value: 26px on a phone, 30px from 640px (app/globals.css). */
+        /** A section's heading inside a page: one size. */
+        'ui-section': ['1.125rem', { lineHeight: '1.75rem' }],
+        /** The page title (24px on a phone, 30px from 640px) and a number tile's value (30px, app/globals.css). */
         'ui-title': ['var(--ui-title-size, 1.625rem)', { lineHeight: 'var(--ui-title-line, 2rem)', letterSpacing: '-0.02em', fontWeight: '650' }],
-        'ui-value': ['var(--ui-title-size, 1.625rem)', { lineHeight: 'var(--ui-title-line, 2rem)', letterSpacing: '-0.02em', fontWeight: '600' }],
+        'ui-value': ['var(--ui-value-size, 1.625rem)', { lineHeight: 'var(--ui-title-line, 2rem)', letterSpacing: '-0.02em', fontWeight: '600' }],
       },
       // Staff screens set --ui-r-* (app/globals.css), so hand-written corners fall into two sizes: controls and cards. Customer,
       // signing, canvass and print pages set nothing and keep the fallbacks (today's sizes).

@@ -681,7 +681,7 @@ export default function AdminSettingsPage() {
           {/* General Settings */}
           {activeSection === 'general' && (
             <div className="max-w-2xl">
-              <h1 className="text-2xl font-bold text-gray-900 mb-6">General Settings</h1>
+              <h1 className="look-h1 text-ui-title mb-6 text-ink">General Settings</h1>
               
               {/* Company Logo Section - Admin Only */}
               {userRole === 'admin' && (
@@ -706,7 +706,7 @@ export default function AdminSettingsPage() {
           {/* Report Settings */}
           {activeSection === 'reports' && (
             <div className="max-w-2xl">
-              <h1 className="text-2xl font-bold text-gray-900 mb-2">Report Settings</h1>
+              <h1 className="look-h1 text-ui-title mb-2 text-ink">Report Settings</h1>
               <p className="text-gray-700 mb-6">Configure how reports display team member data.</p>
               
               <div className="bg-white rounded-xl shadow-sm border p-6 space-y-6">
@@ -837,7 +837,7 @@ export default function AdminSettingsPage() {
           {/* Measurement Tools */}
           {activeSection === 'measurement-tools' && (
             <div className="max-w-2xl">
-              <h1 className="text-2xl font-bold text-gray-900 mb-2">Measurement Tools</h1>
+              <h1 className="look-h1 text-ui-title mb-2 text-ink">Measurement Tools</h1>
               <p className="text-gray-700 mb-6">Configure roof measurement tools and integrations for your team.</p>
               
               {/* In-House Tool */}
@@ -1085,7 +1085,7 @@ export default function AdminSettingsPage() {
             <div className="max-w-3xl">
               <div className="flex items-center justify-between mb-6">
                 <div>
-                  <h1 className="text-2xl font-bold text-gray-900">Canvass Dispositions</h1>
+                  <h1 className="look-h1 text-ui-title text-ink">Canvass Dispositions</h1>
                   <p className="text-gray-700 mt-1">Customize the disposition types your canvassers can use when knocking doors.</p>
                 </div>
                 <button
@@ -1355,7 +1355,7 @@ export default function AdminSettingsPage() {
             <div className="max-w-3xl">
               <div className="flex items-center justify-between mb-6">
                 <div>
-                  <h1 className="text-2xl font-bold text-gray-900">{visitWord} outcomes</h1>
+                  <h1 className="look-h1 text-ui-title text-ink">{visitWord} outcomes</h1>
                   <p className="text-gray-700 mt-1">
                     {`Configure the outcomes ${rw('closers', 'salespeople')} can select after ${rw('an inspection', `a ${visitWord.toLowerCase()}`)}. Control which outcomes create opportunities`}
                     {canvassingOn ? ' and which count as a "Sit" on the dashboard Team Stats leaderboard.' : '.'}
@@ -1778,7 +1778,7 @@ export default function AdminSettingsPage() {
             <div className="max-w-3xl">
               <div className="flex items-center justify-between mb-6">
                 <div>
-                  <h1 className="text-2xl font-bold text-gray-900">Close outcomes</h1>
+                  <h1 className="look-h1 text-ui-title text-ink">Close outcomes</h1>
                   <p className="text-gray-700 mt-1">
                     Configure outcomes after a close visit. These power the close feedback form and opportunity labels.
                     The &quot;Creates opportunity&quot; toggle is for consistency with inspection outcomes; it is not used
@@ -2172,7 +2172,7 @@ export default function AdminSettingsPage() {
           {activeSection === 'integrations' && (
             <div className="max-w-4xl">
               <div className="mb-8">
-                <h1 className="text-2xl font-bold text-gray-900">Integrations</h1>
+                <h1 className="look-h1 text-ui-title text-ink">Integrations</h1>
                 <p className="text-gray-600 mt-1">Connect your tools to streamline your workflow. Each integration shows exactly where it will be used.</p>
                 <p className="text-gray-700 mt-2 text-sm">
                   To send new leads in from Zapier, your website or another app, use the lead webhook and website form on each lead source:{' '}
@@ -2562,7 +2562,7 @@ export default function AdminSettingsPage() {
           {/* Commissions */}
           {activeSection === 'commissions' && (
             <div className="max-w-2xl">
-              <h1 className="text-2xl font-bold text-gray-900 mb-6">Commission Settings</h1>
+              <h1 className="look-h1 text-ui-title mb-6 text-ink">Commission Settings</h1>
               
 
               {/* Link to Comp Plans */}
@@ -2587,7 +2587,7 @@ export default function AdminSettingsPage() {
           {/* Notifications */}
           {activeSection === 'notifications' && (
             <div className="max-w-3xl">
-              <h1 className="text-2xl font-bold text-gray-900 mb-6">Notification Templates</h1>
+              <h1 className="look-h1 text-ui-title mb-6 text-ink">Notification Templates</h1>
               
               <div className="bg-white rounded-xl shadow-sm border p-6 space-y-4">
                 <p className="text-gray-700">Configure email and SMS notification templates.</p>

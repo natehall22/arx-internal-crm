@@ -202,7 +202,7 @@ export default function TeamsPage() {
         <div className="flex items-center justify-between mb-8">
           <div>
             <SettingsBackLink />
-            <h1 className="text-3xl font-bold text-gray-900">Teams</h1>
+            <h1 className="look-h1 text-ui-title text-ink">Teams</h1>
             <p className="mt-1 text-gray-600">
               {selectedRegion 
                 ? `Teams in ${selectedRegion.name}` 

@@ -1,9 +1,10 @@
 'use client'
 
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
+import { clearNavAnswer, savedNavAnswer, saveNavAnswer } from '@/lib/nav-cache'
 import { navContextFor } from '@/lib/nav-context'
 import { activeMenuHref, activeSectionId, menuGroups, phoneBar, sectionHasSubNav, visibleNav } from '@/lib/nav-config'
 import type { OrgFeatures } from '@/lib/org-features'
@@ -20,6 +21,8 @@ import FeedbackButton from './FeedbackButton'
 import AnnouncementBanner from './AnnouncementBanner'
 import { BackHome } from './BackLink'
 import Heartbeat from './Heartbeat'
+
+const useBeforePaint = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 export default function Nav() {
   const pathname = usePathname()
@@ -59,6 +62,47 @@ export default function Nav() {
     return normalized || null
   }
 
+  const applyAnswer = (data: object) => {
+    const serverRole = normalizeRole((data as { role?: unknown }).role)
+    setUserRole(serverRole)
+    const apiFullAccess =
+      Boolean((data as { fullAccess?: unknown }).fullAccess) ||
+      isOrgSuperuserRoleSlug(serverRole)
+    const serverPerms = Array.isArray((data as { permissions?: unknown }).permissions)
+      ? ((data as { permissions: unknown[] }).permissions.filter((x) => typeof x === 'string') as string[])
+      : []
+    setEffectiveFullAccess(apiFullAccess)
+    setSuperAdmin((data as { superAdmin?: unknown }).superAdmin === true)
+    setPayWeekEnabled((data as { flags?: { payWeek?: unknown } }).flags?.payWeek === true)
+    setRoleDashboard((data as { flags?: { roleDashboard?: unknown } }).flags?.roleDashboard === true)
+    const cr = (data as { customRole?: { name?: unknown; display_name?: unknown } | null }).customRole
+    setCustomRoleName(typeof cr?.name === 'string' && cr.name ? cr.name : null)
+    setCustomRoleDisplayName(typeof cr?.display_name === 'string' && cr.display_name ? cr.display_name : null)
+    setOrgFeatures(featuresFromEffectivePermissions(data))
+    setOrgProfile(profileFromEffectivePermissions(data))
+    setBranding(navBrandingFromEffectivePermissions(data))
+    setLogoFailed(false)
+    setEffectivePermissionNames(new Set(apiFullAccess ? [] : serverPerms))
+  }
+
+  /** The answer was not OK: nothing kept from an earlier one stays saved or on screen. */
+  const dropAnswer = () => {
+    clearNavAnswer()
+    applyAnswer({})
+    setOrgFeatures(firstOrgFeatures(orgBoot))
+    setOrgProfile(firstOrgProfile(orgBoot))
+    setBranding(null)
+  }
+
+  useBeforePaint(() => {
+    const data = savedNavAnswer()
+    if (!data) return
+    applyAnswer(data)
+    setEffectivePermsReady(true)
+    // Once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   useEffect(() => {
     const loadUserRoleAndPermissions = async () => {
       // Fetch effective permissions first — unconditionally. The Supabase browser
@@ -74,35 +118,15 @@ export default function Nav() {
           typeof data === 'object' &&
           !('error' in data && (data as { error?: unknown }).error)
         ) {
-          const serverRole = normalizeRole((data as { role?: unknown }).role)
-          if (serverRole) {
-            setUserRole(serverRole)
-          }
-          const apiFullAccess =
-            Boolean((data as { fullAccess?: unknown }).fullAccess) ||
-            isOrgSuperuserRoleSlug(serverRole)
-          const serverPerms = Array.isArray((data as { permissions?: unknown }).permissions)
-            ? ((data as { permissions: unknown[] }).permissions.filter((x) => typeof x === 'string') as string[])
-            : []
-          setEffectiveFullAccess(apiFullAccess)
-          setSuperAdmin((data as { superAdmin?: unknown }).superAdmin === true)
-          setPayWeekEnabled((data as { flags?: { payWeek?: unknown } }).flags?.payWeek === true)
-          setRoleDashboard((data as { flags?: { roleDashboard?: unknown } }).flags?.roleDashboard === true)
-          const cr = (data as { customRole?: { name?: unknown; display_name?: unknown } | null }).customRole
-          setCustomRoleName(typeof cr?.name === 'string' && cr.name ? cr.name : null)
-          setCustomRoleDisplayName(typeof cr?.display_name === 'string' && cr.display_name ? cr.display_name : null)
-          setOrgFeatures(featuresFromEffectivePermissions(data))
-          setOrgProfile(profileFromEffectivePermissions(data))
-          setBranding(navBrandingFromEffectivePermissions(data))
-          setLogoFailed(false)
-          if (!apiFullAccess) {
-            setEffectivePermissionNames(new Set(serverPerms))
-          }
+          saveNavAnswer(data)
+          applyAnswer(data)
         } else {
+          dropAnswer()
           console.warn('Nav: /api/me/effective-permissions unavailable', res.status)
         }
       } catch {
         // Fail closed — items with requiresAnyPermission stay hidden
+        dropAnswer()
       } finally {
         setEffectivePermsReady(true)
       }
@@ -202,12 +226,13 @@ export default function Nav() {
         <Link href={homeHref} className="look-nav-brand flex min-h-[64px] items-center gap-2 px-4 text-lg font-bold">
           {logo}
         </Link>
-        <nav className="flex flex-1 flex-col gap-0.5 px-2 pb-4">
+        {/* Pages inside a group sit indented under its heading, so a heading never reads as a page. */}
+        <nav className="flex flex-1 flex-col gap-0.5 px-2 pb-4 [&_[role=group]>div_a]:pl-6">
           <NavGroups
             groups={groups}
             currentHref={activeHref}
             menu={menu}
-            classes={{ group: 'flex flex-col gap-0.5', header: 'look-nav-label rounded-md px-3 text-sm font-bold text-gray-300' }}
+            classes={{ group: 'flex flex-col gap-0.5', header: 'look-nav-label mt-2 border-t border-gray-700 px-3 pt-1 text-sm font-bold text-gray-300' }}
             renderItem={(i) => {
               const Icon = icons[i.key] ?? LayoutGrid
               const active = i.href === activeHref
@@ -281,7 +306,7 @@ export default function Nav() {
           const Icon = icons[t.key] ?? LayoutGrid
           const active = t === activeTab
           return (
-            <Link key={t.key} href={t.href} prefetch={t.href === '/dashboard' ? false : undefined} aria-current={active ? 'page' : undefined} className={`flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-sm font-medium ${active ? 'text-amber-300' : 'text-gray-200'}`}>
+            <Link key={t.key} href={t.href} prefetch={t.href === '/dashboard' ? false : undefined} aria-current={active ? 'page' : undefined} className={`my-1 mx-0.5 flex min-h-[52px] min-w-0 flex-1 flex-col rounded-ui items-center justify-center gap-0.5 text-sm font-medium ${active ? 'text-amber-300' : 'text-gray-200'}`}>
               <Icon className="h-5 w-5" aria-hidden />
               <span className="max-w-full truncate">{t.label}</span>
             </Link>
@@ -295,7 +320,7 @@ export default function Nav() {
 
       <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
         <DialogContent title="More">
-          <div className="flex flex-col pb-[env(safe-area-inset-bottom)]">
+          <div className="flex flex-col pb-[env(safe-area-inset-bottom)] [&_[role=group]>div_a]:pl-4">
             <NavGroups
               groups={moreGroups}
               defaultOpen
@@ -303,7 +328,7 @@ export default function Nav() {
               menu={menu}
               classes={{ group: 'flex flex-col', header: 'border-surface-line text-sm font-bold text-ink [&:is(button)]:border-b' }}
               renderItem={(l) => (
-                <Link key={l.href} href={l.href} onClick={() => setMoreOpen(false)} aria-current={l.href === activeHref ? 'page' : undefined} className="flex min-h-[48px] shrink-0 items-center border-b border-surface-line text-ui-base font-medium text-ink">
+                <Link key={l.href} href={l.href} onClick={() => setMoreOpen(false)} aria-current={l.href === activeHref ? 'page' : undefined} className={`flex min-h-[48px] shrink-0 items-center border-b border-surface-line text-ui-base text-ink ${l.href === activeHref ? 'bg-accent-soft font-bold' : 'font-medium'}`}>
                   {l.label}
                 </Link>
               )}

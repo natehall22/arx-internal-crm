@@ -229,7 +229,7 @@ export default function SettingsPage() {
             </svg>
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
+            <h1 className="look-h1 text-ui-title text-ink">Settings</h1>
             <p className="text-gray-700">Manage your preferences and integrations</p>
           </div>
         </div>
@@ -312,7 +312,7 @@ export default function SettingsPage() {
                           <label key={type.key} className="flex items-center justify-between p-3 border rounded-lg">
                             <div>
                               <p className="font-medium text-gray-900 text-sm">{type.label}</p>
-                              <p className="text-xs text-gray-700">{type.desc}</p>
+                              <p className="text-sm text-gray-700">{type.desc}</p>
                             </div>
                             <input
                               type="checkbox"

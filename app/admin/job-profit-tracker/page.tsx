@@ -263,7 +263,7 @@ export default async function AdminJobProfitTrackerPage({
         </div>
 
         <div className="mb-6">
-          <h1 className="text-2xl font-semibold text-gray-900">Job Profit Tracker</h1>
+          <h1 className="look-h1 text-ui-title text-ink">Job Profit Tracker</h1>
           <p className="mt-2 max-w-3xl text-sm text-gray-600">
             Read-only. Commission is what payroll paid, or will pay, on each job; costs come from the job cost list.
           </p>

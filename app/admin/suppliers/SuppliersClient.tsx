@@ -107,7 +107,7 @@ export default function SuppliersClient() {
   return (
     <main className="mx-auto max-w-3xl p-4 pb-24 text-[#2c2c2a]">
       <SettingsBackLink />
-      <h1 className="mb-1 mt-0 text-2xl font-bold">Vendors</h1>
+      <h1 className="look-h1 text-ui-title mb-1 mt-0 text-ink">Vendors</h1>
       <p className="mb-4 text-sm">Everyone you buy from or hire: suppliers and subcontractors. Purchase orders are emailed to them. Only owners can change this; every change is logged.</p>
       <div className="mb-3 flex gap-2" role="tablist" aria-label="Show">
         {(["all", "supplier", "sub"] as const).map((f) => (

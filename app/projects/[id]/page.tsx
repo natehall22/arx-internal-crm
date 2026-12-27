@@ -340,7 +340,7 @@ export default async function ProjectDetailPage({
 
         <div className="bg-white shadow rounded-lg p-6 mb-6">
           <div className="flex justify-between items-start mb-4">
-            <h1 className="text-2xl font-bold text-gray-900">Project Details</h1>
+            <h1 className="look-h1 text-ui-title text-ink">Project Details</h1>
             <div className="flex items-center gap-3 flex-wrap justify-end">
               {(project.customer_id || (showOpsJobLinks && productionJob?.id)) && (
                 <RemindButton target={{ ...(project.customer_id ? { customerId: project.customer_id } : {}), ...(showOpsJobLinks && productionJob?.id ? { jobId: productionJob.id } : {}) }} />

@@ -229,7 +229,7 @@ export default function DashboardSettingsPage() {
         <div className="flex items-center justify-between mb-8">
           <div>
             <SettingsBackLink />
-            <h1 className="text-2xl font-bold text-gray-900">Dashboard Settings</h1>
+            <h1 className="look-h1 text-ui-title text-ink">Dashboard Settings</h1>
             <p className="text-gray-700 mt-1">
               Customize dashboard for your organization, regions, or teams
             </p>

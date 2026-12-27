@@ -170,7 +170,7 @@ export default function WorkOrderDetailClient({
                       {priority.label} Priority
                     </span>
                   </div>
-                  <h1 className="text-2xl font-bold text-gray-900">{workOrder.title}</h1>
+                  <h1 className="look-h1 text-ui-title text-ink">{workOrder.title}</h1>
                   <p className="text-gray-700 mt-1">
                     {typeLabels[workOrder.work_order_type] || workOrder.work_order_type}
                   </p>

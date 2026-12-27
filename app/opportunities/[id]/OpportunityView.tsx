@@ -958,7 +958,7 @@ export default async function OpportunityView({
             <div className="flex items-start justify-between gap-4 mb-4">
               <div className="min-w-0">
                 {embedded ? <h3 className="text-ui-lg font-semibold text-ink">Deal</h3> : <>
-                <h1 className="text-xl sm:text-2xl font-bold text-gray-900 break-words">{customerName}</h1>
+                <h1 className="look-h1 text-ui-title break-words text-ink">{customerName}</h1>
                 <p className="text-gray-700 mt-0.5 text-sm sm:text-base break-words">{opportunity.address_text || 'No address'}</p>
                 </>}
                 <div className="flex flex-wrap items-center gap-2 mt-2">

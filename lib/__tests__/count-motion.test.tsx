@@ -89,29 +89,14 @@ describe('<CountTo>', () => {
     step(1000)
     expect(container.textContent).toBe('42%3.5 h')
   })
-  it('money counts up from $0 on open like any number, in whole dollars, and ends on the real value', () => {
-    const { container } = render(<CountTo value={5000.4} format="money" />)
-    expect(container.querySelector('[aria-hidden="true"]')?.textContent).toBe('$0')
-    step(300)
-    const mid = Number((container.querySelector('[aria-hidden="true"]')?.textContent ?? '').replace(/[$,]/g, ''))
-    expect(mid).toBeGreaterThan(0)
-    expect(mid).toBeLessThan(5000)
-    step(1000)
+  it('money never counts: the real figure on open and on a live change', () => {
+    const { container, rerender } = render(<CountTo value={5000.4} format="money" />)
     expect(container.textContent).toBe('$5,000')
     expect(container.querySelector('[aria-hidden="true"]')).toBeNull()
-  })
-  it('a live change counts from the old value to the new one (money too)', () => {
-    const { container, rerender } = render(<CountTo value={5000} format="money" />)
-    step(1000)
     rerender(<CountTo value={6000} format="money" />)
-    const moving = () => container.querySelector('[aria-hidden="true"]')?.textContent ?? ''
-    expect(moving()).toBe('$5,000')
-    step(300)
-    const mid = Number(moving().replace(/[$,]/g, ''))
-    expect(mid).toBeGreaterThan(5000)
-    expect(mid).toBeLessThan(6000)
-    step(1000)
     expect(container.textContent).toBe('$6,000')
+  })
+  it('a live change counts from the old value to the new one', () => {
     const n = render(<CountTo value={10} />)
     step(1000)
     n.rerender(<CountTo value={4} />)

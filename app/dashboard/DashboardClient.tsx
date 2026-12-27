@@ -132,23 +132,23 @@ function AttachedSalesTracker({ timeFrame }: { timeFrame: TimeFrame }) {
       <div className="p-3 sm:p-4 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 className="text-base sm:text-lg font-semibold text-gray-900">Attached sales pipeline</h2>
-          <p className="text-xs sm:text-sm text-gray-700 mt-0.5">
+          <p className="text-sm text-gray-700 mt-0.5">
             {fieldView ? 'Signed installation sales tied to you.' : 'Signed installation sales tied to you or your team as they move through production.'}
           </p>
         </div>
         <div className={`grid ${fieldView ? 'grid-cols-1' : 'grid-cols-3'} gap-2 sm:flex sm:items-center sm:gap-3`}>
           <div className="rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">
-            <p className="text-[11px] uppercase tracking-wide text-gray-700">Sales</p>
+            <p className="text-sm uppercase tracking-wide text-gray-700">Sales</p>
             <p className="text-sm font-semibold text-gray-900">{summary?.count ?? 0}</p>
           </div>
           {fieldView ? null : (
             <>
               <div className="rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">
-                <p className="text-[11px] uppercase tracking-wide text-gray-700">Volume</p>
+                <p className="text-sm uppercase tracking-wide text-gray-700">Volume</p>
                 <p className="text-sm font-semibold text-gray-900">{formatAttachedSalesMoney(summary?.totalVolume ?? 0)}</p>
               </div>
               <div className="rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">
-                <p className="text-[11px] uppercase tracking-wide text-gray-700">Progress</p>
+                <p className="text-sm uppercase tracking-wide text-gray-700">Progress</p>
                 <p className="text-sm font-semibold text-gray-900">{summary?.averageProgress ?? 0}%</p>
               </div>
             </>
@@ -188,26 +188,26 @@ function AttachedSalesTracker({ timeFrame }: { timeFrame: TimeFrame }) {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="font-semibold text-gray-900 truncate">{sale.customerName}</p>
-                      <span className="text-xs font-medium text-gray-700">{sale.attachment}</span>
+                      <span className="text-sm font-medium text-gray-700">{sale.attachment}</span>
                       {sale.jobNumber && (
-                        <span className="text-xs text-gray-600">{sale.jobNumber}</span>
+                        <span className="text-sm text-gray-600">{sale.jobNumber}</span>
                       )}
                     </div>
-                    <p className="text-xs sm:text-sm text-gray-600 truncate mt-0.5">
+                    <p className="text-sm text-gray-600 truncate mt-0.5">
                       <span className="font-medium text-gray-700">Address:</span>{' '}
                       {sale.projectAddress || 'No address on contract'}
                     </p>
-                    {people && <p className="text-xs text-gray-600 mt-1 truncate">{people}</p>}
+                    {people && <p className="text-sm text-gray-600 mt-1 truncate">{people}</p>}
                   </div>
                   <div className="flex items-center justify-between lg:justify-end gap-3 flex-shrink-0">
                     <div className="text-right">
                       {sale.saleAmount != null ? (
                         <p className="text-sm font-semibold text-gray-900">{formatAttachedSalesMoney(sale.saleAmount)}</p>
                       ) : null}
-                      <p className="text-xs text-gray-600">Signed {formatAttachedSalesDate(sale.signedAt)}</p>
+                      <p className="text-sm text-gray-600">Signed {formatAttachedSalesDate(sale.signedAt)}</p>
                     </div>
                     {sale.statusLabel ? (
-                      <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${tone.chip}`}>
+                      <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-sm font-medium ${tone.chip}`}>
                         <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
                         {sale.statusLabel}
                       </span>
@@ -223,7 +223,7 @@ function AttachedSalesTracker({ timeFrame }: { timeFrame: TimeFrame }) {
                       style={{ width: `${Math.max(8, Math.min(sale.progressPercent ?? 0, 100))}%` }}
                     />
                   </div>
-                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-gray-600">
+                  <div className="mt-1.5 flex items-center justify-between text-sm text-gray-600">
                     <span>Signed</span>
                     <span>Materials</span>
                     <span>Scheduled</span>
@@ -417,14 +417,14 @@ function MyGoalsWidget({ currentUserId }: { currentUserId?: string }) {
         <div className="flex items-center gap-2">
           <span className="text-sm font-semibold text-gray-900">My Goals</span>
           {annualGoal && (
-            <span className="text-xs text-gray-700">
+            <span className="text-sm text-gray-700">
               ${Number(annualGoal).toLocaleString()}/yr
             </span>
           )}
         </div>
         <div className="flex items-center gap-3">
           {targets && (
-            <span className="text-xs text-gray-700 hidden sm:block">
+            <span className="text-sm text-gray-700 hidden sm:block">
               {targets.setsPerDay} sets/day · {targets.sitsPerWeek} sits/wk · {targets.salesPerMonth} sales/mo
             </span>
           )}
@@ -440,7 +440,7 @@ function MyGoalsWidget({ currentUserId }: { currentUserId?: string }) {
               <p className="text-sm text-gray-700">No goals set yet.</p>
               <Link
                 href="/reports/coaching"
-                className="text-xs text-brand-700 hover:text-brand-900 font-medium"
+                className="text-sm text-brand-700 hover:text-brand-900 font-medium"
               >
                 Set goals →
               </Link>
@@ -451,15 +451,15 @@ function MyGoalsWidget({ currentUserId }: { currentUserId?: string }) {
                 {targets ? (
                   <>
                     <div>
-                      <p className="text-xs text-gray-600">Sets/day needed</p>
+                      <p className="text-sm text-gray-600">Sets/day needed</p>
                       <p className="text-xl font-bold text-orange-500">{targets.setsPerDay}</p>
                     </div>
                     <div>
-                      <p className="text-xs text-gray-600">Sits/week needed</p>
+                      <p className="text-sm text-gray-600">Sits/week needed</p>
                       <p className="text-xl font-bold text-cyan-600">{targets.sitsPerWeek}</p>
                     </div>
                     <div>
-                      <p className="text-xs text-gray-600">Sales/month needed</p>
+                      <p className="text-sm text-gray-600">Sales/month needed</p>
                       <p className="text-xl font-bold text-green-600">{targets.salesPerMonth}</p>
                     </div>
                   </>
@@ -469,7 +469,7 @@ function MyGoalsWidget({ currentUserId }: { currentUserId?: string }) {
               </div>
               <Link
                 href="/reports/coaching"
-                className="text-xs text-brand-700 hover:text-brand-900 font-medium shrink-0"
+                className="text-sm text-brand-700 hover:text-brand-900 font-medium shrink-0"
               >
                 Edit goals →
               </Link>
@@ -671,7 +671,7 @@ export default function DashboardClient({
             {embedded ? (
               <h2 className="text-lg sm:text-xl font-bold text-gray-900">Your field numbers</h2>
             ) : (
-            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">
+            <h1 className="look-h1 text-ui-title text-ink">
               Welcome back, {profile.full_name?.split(' ')[0] || 'there'}!
             </h1>
             )}
@@ -683,7 +683,7 @@ export default function DashboardClient({
             {!embedded && orgFeatures.incentives && badgeCount > 0 && !isDashboardPersonalKpiOrgWide(profile.role) && (
               <a
                 href="/sisu"
-                className="inline-flex items-center gap-1.5 mt-2 text-xs font-medium text-brand-700 hover:text-brand-900 transition-colors"
+                className="inline-flex items-center gap-1.5 mt-2 text-sm font-medium text-brand-700 hover:text-brand-900 transition-colors"
               >
                 <span>🏅</span>
                 <span>{badgeCount} {badgeCount === 1 ? 'badge' : 'badges'} earned</span>
@@ -761,7 +761,7 @@ export default function DashboardClient({
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs sm:text-sm text-gray-700 truncate">{rw('Doors Knocked', 'Properties Visited')}</p>
+                  <p className="text-sm leading-tight text-gray-700">{rw('Doors Knocked', 'Properties Visited')}</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.doorsKnocked} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-blue-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -770,13 +770,13 @@ export default function DashboardClient({
                   </svg>
                 </div>
               </div>
-              <p className="text-xs text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
+              <p className="text-sm text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
             </div>
             )}
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs sm:text-sm text-gray-700 truncate">Contacts</p>
+                  <p className="text-sm leading-tight text-gray-700">Contacts</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.contacts} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-purple-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -785,12 +785,12 @@ export default function DashboardClient({
                   </svg>
                 </div>
               </div>
-              <p className="text-xs text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
+              <p className="text-sm text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
             </div>
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs sm:text-sm text-gray-700 truncate">{inspectionsSetLabel(orgProfile)}</p>
+                  <p className="text-sm leading-tight text-gray-700">{inspectionsSetLabel(orgProfile)}</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.inspectionsSet} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-amber-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -799,12 +799,12 @@ export default function DashboardClient({
                   </svg>
                 </div>
               </div>
-              <p className="text-xs text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
+              <p className="text-sm text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
             </div>
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs sm:text-sm text-gray-700 truncate">{sitsLabel(orgProfile)}</p>
+                  <p className="text-sm leading-tight text-gray-700">{sitsLabel(orgProfile)}</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-cyan-600"><CountTo value={personalStats.sits} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-cyan-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -813,12 +813,12 @@ export default function DashboardClient({
                   </svg>
                 </div>
               </div>
-              <p className="text-xs text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
+              <p className="text-sm text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
             </div>
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs sm:text-sm text-gray-700 truncate">Sales</p>
+                  <p className="text-sm leading-tight text-gray-700">Sales</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-green-600"><CountTo value={personalStats.sales} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -827,7 +827,7 @@ export default function DashboardClient({
                   </svg>
                 </div>
               </div>
-              <p className="text-xs text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
+              <p className="text-sm text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
             </div>
           </div>
         ) : (
@@ -836,7 +836,7 @@ export default function DashboardClient({
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs sm:text-sm text-gray-700 truncate">{rw('Doors Knocked', 'Properties Visited')}</p>
+                  <p className="text-sm leading-tight text-gray-700">{rw('Doors Knocked', 'Properties Visited')}</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.doorsKnocked} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-blue-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -845,13 +845,13 @@ export default function DashboardClient({
                   </svg>
                 </div>
               </div>
-              <p className="text-xs text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
+              <p className="text-sm text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
             </div>
             )}
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs sm:text-sm text-gray-700 truncate">{inspectionsSetLabel(orgProfile)}</p>
+                  <p className="text-sm leading-tight text-gray-700">{inspectionsSetLabel(orgProfile)}</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.inspectionsSet} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-amber-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -860,12 +860,12 @@ export default function DashboardClient({
                   </svg>
                 </div>
               </div>
-              <p className="text-xs text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
+              <p className="text-sm text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
             </div>
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs sm:text-sm text-gray-700 truncate">{sitsLabel(orgProfile)}</p>
+                  <p className="text-sm leading-tight text-gray-700">{sitsLabel(orgProfile)}</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-cyan-600"><CountTo value={personalStats.sits} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-cyan-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -874,12 +874,12 @@ export default function DashboardClient({
                   </svg>
                 </div>
               </div>
-              <p className="text-xs text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
+              <p className="text-sm text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
             </div>
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs sm:text-sm text-gray-700 truncate">Sales</p>
+                  <p className="text-sm leading-tight text-gray-700">Sales</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-green-600"><CountTo value={personalStats.sales} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -888,7 +888,7 @@ export default function DashboardClient({
                   </svg>
                 </div>
               </div>
-              <p className="text-xs text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
+              <p className="text-sm text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
             </div>
             <div
               className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100"
@@ -896,7 +896,7 @@ export default function DashboardClient({
             >
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs sm:text-sm text-gray-700 truncate">Close Rate</p>
+                  <p className="text-sm leading-tight text-gray-700">Close Rate</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-brand-700">
                   {personalStats.closeRate != null && Number.isFinite(Number(personalStats.closeRate)) ? <CountTo value={Number(personalStats.closeRate)} format="percent" /> : personalStats.closeRate != null ? `${personalStats.closeRate}%` : '—'}
                 </p>
@@ -907,7 +907,7 @@ export default function DashboardClient({
                   </svg>
                 </div>
               </div>
-              <p className="text-xs text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
+              <p className="text-sm text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
             </div>
             <div
               className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100"
@@ -915,7 +915,7 @@ export default function DashboardClient({
             >
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs sm:text-sm text-gray-700 truncate">Efficiency</p>
+                  <p className="text-sm leading-tight text-gray-700">Efficiency</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-purple-600">
                   {personalStats.efficiency != null && Number.isFinite(Number(personalStats.efficiency)) ? <CountTo value={Number(personalStats.efficiency)} format="percent" /> : personalStats.efficiency != null ? `${personalStats.efficiency}%` : '—'}
                 </p>
@@ -926,7 +926,7 @@ export default function DashboardClient({
                   </svg>
                 </div>
               </div>
-              <p className="text-xs text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
+              <p className="text-sm text-gray-600 mt-1 sm:mt-2 capitalize">{timeFrameLabel[timeFrame]}</p>
             </div>
           </div>
         )}
@@ -969,7 +969,7 @@ export default function DashboardClient({
             {/* Weekly Progress */}
             <div className="bg-white rounded-xl shadow-sm p-4 sm:p-6 border border-gray-100">
               <h2 className="text-base sm:text-lg font-semibold text-gray-900 mb-1">Progress vs goals</h2>
-              <p className="text-xs text-gray-700 mb-3 sm:mb-4 capitalize">
+              <p className="text-sm text-gray-700 mb-3 sm:mb-4 capitalize">
                 Your pace for {timeFrameLabel[timeFrame]} against the goals in settings.
               </p>
               {orgFeatures.canvassing && (
@@ -1026,21 +1026,21 @@ export default function DashboardClient({
               >
                 <Link href="/leads" className="p-2 sm:p-4 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors text-center sm:text-left">
                   <p className="text-xl sm:text-3xl font-bold tabular-nums text-blue-600"><CountTo value={stats.totalLeads} /></p>
-                  <p className="text-xs sm:text-sm text-gray-600">Total Leads</p>
-                  <p className="text-xs text-blue-600 mt-1 hidden sm:block"><CountTo value={stats.newLeads} /> new</p>
+                  <p className="text-sm text-gray-600">Total Leads</p>
+                  <p className="text-sm text-blue-600 mt-1 hidden sm:block"><CountTo value={stats.newLeads} /> new</p>
                 </Link>
                 {profile.role !== 'canvasser' && (
                   <>
                     <Link href="/opportunities" className="p-2 sm:p-4 bg-amber-50 rounded-lg hover:bg-amber-100 transition-colors text-center sm:text-left">
                       <p className="text-xl sm:text-3xl font-bold tabular-nums text-amber-600"><CountTo value={stats.totalOpportunities} /></p>
-                      <p className="text-xs sm:text-sm text-gray-600">Opps</p>
-                      <p className="text-xs text-amber-600 mt-1 hidden sm:block"><CountTo value={stats.openOpportunities} /> open</p>
+                      <p className="text-sm text-gray-600">Opps</p>
+                      <p className="text-sm text-amber-600 mt-1 hidden sm:block"><CountTo value={stats.openOpportunities} /> open</p>
                     </Link>
                     {!isBarredFromProjectsUi(profile.role) && (
                       <Link href="/projects" className="p-2 sm:p-4 bg-green-50 rounded-lg hover:bg-green-100 transition-colors text-center sm:text-left">
                         <p className="text-xl sm:text-3xl font-bold tabular-nums text-green-600"><CountTo value={stats.totalProjects} /></p>
-                        <p className="text-xs sm:text-sm text-gray-600">Projects</p>
-                        <p className="text-xs text-green-600 mt-1 hidden sm:block"><CountTo value={stats.activeProjects} /> active</p>
+                        <p className="text-sm text-gray-600">Projects</p>
+                        <p className="text-sm text-green-600 mt-1 hidden sm:block"><CountTo value={stats.activeProjects} /> active</p>
                       </Link>
                     )}
                   </>

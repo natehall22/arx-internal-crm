@@ -32,7 +32,7 @@ export default async function SisuAdminLayout({ children }: { children: ReactNod
         <SettingsBackLink className="mb-3" />
 
         <div className="mb-6">
-          <h1 className="text-3xl font-black tracking-tight text-ink">Sisu program</h1>
+          <h1 className="look-h1 text-ui-title text-ink">Sisu program</h1>
           <p className="mt-2 max-w-2xl text-sm text-ink-muted">
             Heats, contests, badges, setter ramp, and field marketer accountability.
           </p>

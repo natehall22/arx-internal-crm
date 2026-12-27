@@ -142,7 +142,7 @@ export default function AdminFinancingProgramsPage() {
         <div className="flex items-center justify-between mb-8">
           <div>
             <SettingsBackLink />
-            <h1 className="text-2xl font-bold text-gray-900">Financing programs</h1>
+            <h1 className="look-h1 text-ui-title text-ink">Financing programs</h1>
             <p className="text-gray-600 mt-1">
               Lender name, APR, term, and dealer fee (% of financed contract total). Dealer fee is internal — not shown to
               customers or reps in proposal UIs.

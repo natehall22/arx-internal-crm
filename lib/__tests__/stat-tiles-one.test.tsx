@@ -34,9 +34,11 @@ describe('StatTiles', () => {
   })
 })
 
-test('a long amount stays on one line, and two home tiles share the row', () => {
+test('a row has one number size: a long amount stays on one line and its neighbour steps down with it', () => {
+  const sizes = (html: string) => Array.from(html.matchAll(/class="(home-value[^"]*)">\$/g), (m) => m[1])
   const html = render(<StatTiles tiles={[{ label: 'Billed this month', value: '$45,645', icon: 'dollar' }, { label: 'Quotes out', value: '$1,230,684', icon: 'file' }] as never} />).container.innerHTML
   expect(html).toMatch(/class="[^"]*whitespace-nowrap[^"]*">\$1,230,684</)
-  expect(html).not.toMatch(/class="home-value[^"]*whitespace-nowrap[^"]*">\$45,645</)
+  expect(sizes(html)).toHaveLength(2)
+  expect(new Set(sizes(html)).size).toBe(1)
   expect(html).toContain('lg:grid-cols-2')
 })

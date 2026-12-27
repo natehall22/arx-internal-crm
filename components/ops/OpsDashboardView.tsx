@@ -47,7 +47,7 @@ export default function OpsDashboardView({
         {/* Header */}
         <div className="flex flex-col gap-3 mb-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold text-gray-900">Operations Dashboard</h1>
+            <h1 className="look-h1 text-ui-title text-ink">Operations Dashboard</h1>
             <p className="text-gray-700 text-sm sm:text-base">
               Today&apos;s installs, materials, crews, and job movement ·{' '}
               {today.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}

@@ -11,6 +11,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { clearMotionMemory } from '@/lib/count-motion'
 import { forgetCrewDataOnSignOut } from '@/lib/crew-sign-out'
 import { withTimeout } from '@/lib/host-handoff'
+import { markSessionChanged } from '@/lib/nav-cache'
 import { listAllPendingPhotos } from '@/lib/inspection-report/pending-store'
 import { indexedDbPhotoStore } from '@/lib/job-photo-queue'
 
@@ -56,6 +57,7 @@ export async function signOutOfThisPhone(): Promise<boolean> {
   if (warning && !(await confirmDialog({ ...warning, confirmLabel: 'Sign out anyway', cancelLabel: 'Stay signed in' }))) return false
   // Remembered screen numbers, crew day pages and canvass leftovers belong to the person leaving (a shared phone).
   clearMotionMemory()
+  markSessionChanged()
   await forgetCrewDataOnSignOut().catch(() => undefined)
   await forgetCanvassOnThisPhone()
   try {

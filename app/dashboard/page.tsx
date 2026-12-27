@@ -121,7 +121,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
         <Nav />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
           <div className="mb-6">
-            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Operations Dashboard</h1>
+            <h1 className="look-h1 text-ui-title text-ink">Operations Dashboard</h1>
             <p className="text-gray-600 mt-1">Overview of jobs, materials, and work orders</p>
           </div>
             <OpsDashboard profile={profile} canJobBoard={canJobBoard} />

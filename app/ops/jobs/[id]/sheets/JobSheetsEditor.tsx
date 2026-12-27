@@ -153,7 +153,7 @@ export default function JobSheetsEditor({ initialSheet, canEdit, scope, coverage
           </Link>
           <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-bold">Job sheets</h1>
+              <h1 className="text-ui-title text-white">Job sheets</h1>
               <p className="text-sm text-white/90">{sheet.address}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">

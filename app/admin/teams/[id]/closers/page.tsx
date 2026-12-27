@@ -309,7 +309,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
           <div>
             <BackLink href="/admin/teams" label="Teams" />
             <p className="text-sm text-gray-700">{team.name}</p>
-            <h1 className="text-3xl font-bold text-gray-900">Closer Queue</h1>
+            <h1 className="look-h1 text-ui-title text-ink">Closer Queue</h1>
             <p className="mt-1 text-gray-600">
               Drag to reorder priority. Higher position = assigned first.
             </p>

@@ -14,10 +14,8 @@ describe('server HTML: the real value is always in the page (never a false 0)', 
   it('a percent keeps its real text', () => {
     expect(renderToStaticMarkup(<CountTo value={12} format="percent" />)).toContain('>12%<')
   })
-  it('money carries its real text in the HTML and is held until mounted, like any count', () => {
-    const html = renderToStaticMarkup(<CountTo value={5000} format="money" />)
-    expect(html).toContain('>$5,000<')
-    expect(html).toContain('count-pre')
+  it('money is its real text, never held or counted', () => {
+    expect(renderToStaticMarkup(<CountTo value={5000} format="money" />)).toBe('$5,000')
   })
   it('a number that could not load is a dash', () => {
     expect(renderToStaticMarkup(<CountTo value={null} />)).toBe('—')

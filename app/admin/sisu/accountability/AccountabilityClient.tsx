@@ -524,7 +524,7 @@ export default function AccountabilityClient() {
     <div className="space-y-6 text-slate-100">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-3xl font-black tracking-tight text-white">Manager Accountability</h1>
+          <h1 className="text-ui-title text-white">Manager Accountability</h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-400">
             Current-week setter activity, door gates, and inspection gates.
           </p>

@@ -82,7 +82,7 @@ export default async function OpsReviewsPage() {
       <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Review requests</h1>
+            <h1 className="look-h1 text-ui-title text-ink">Review requests</h1>
             <p className="mt-1 text-sm text-gray-600">
               Backstop for completed jobs a closer hasn&apos;t sent a Google review request for yet.
             </p>

@@ -202,7 +202,7 @@ export default async function CustomerDetailPage({
         <div className="bg-white shadow rounded-lg p-6 mb-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-bold text-gray-900">Customer File</h1>
+              <h1 className="look-h1 text-ui-title text-ink">Customer File</h1>
               <p className="text-sm text-gray-700">Use the tabs to review this account.</p>
             </div>
             <RemindButton target={{ customerId: params.id }} />
