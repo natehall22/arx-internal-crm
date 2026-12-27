@@ -1618,7 +1618,7 @@ export const HARNESS_SISU_CONTEST = {
 export const HARNESS_SISU_CONTESTS = {
   available: true,
   contests: [
-    { id: 'c1', name: 'Friday door blitz — Featherstonehaugh district', formatLabel: 'Blitz', metricLabel: 'Doors', startsAt: '2026-12-18T21:00:00.000Z', endsAt: '2026-12-19T00:00:00.000Z', phase: 'live', entered: true, entrants: 12 },
+    { id: 'c1', name: 'Friday door blitz — Featherstonehaugh district', formatLabel: 'Blitz', metricLabel: 'Doors', startsAt: '2026-12-18T21:00:00.000Z', endsAt: '2026-12-19T00:00:00.000Z', phase: 'live', entered: true, entrants: 12, leader: { name: 'Bartholomew', value: 41 }, prize: '300 points · Yeti cup' },
     { id: 'c2', name: 'December season', formatLabel: 'Season', metricLabel: 'Sales', startsAt: '2026-12-07T05:00:00.000Z', endsAt: '2027-01-04T05:00:00.000Z', phase: 'live', entered: false, entrants: 8 },
   ],
   form: { canCreate: true, canSetCash: true, reps: [{ id: 'u1', name: 'Riley Setter' }, { id: 'u2', name: 'Bartholomew Featherstonehaugh-Smythe' }, { id: 'u3', name: 'Jordan Canvasser' }], teams: [{ id: 'm1', name: 'Steve’s team' }, { id: 'm2', name: 'Andrew’s team' }], timeZone: 'America/New_York' },

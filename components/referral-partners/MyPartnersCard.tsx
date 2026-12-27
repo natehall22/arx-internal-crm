@@ -57,7 +57,7 @@ export default function MyPartnersCard() {
       ) : (
         <>
           <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-            <Stat value={summary.assigned_count} label="Assigned To me" />
+            <Stat value={summary.assigned_count} label="Assigned to me" />
             <Stat value={summary.opening_soon_count} label="Opening soon" warn={summary.opening_soon_count > 0} />
             <Stat value={summary.jobs_this_month} label="Jobs this month" />
           </div>

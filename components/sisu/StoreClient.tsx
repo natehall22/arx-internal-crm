@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { accentFill, card, linkBtn, newRequestKey, plainHeader, postStore, primaryBtn, primaryFill, PrizeImage, pts, redemptionCostLabel, shortDate, slotChip, StatusChip } from '@/components/sisu/store-shared'
+import { accentFill, card, linkBtn, newRequestKey, plainHeader, postStore, primaryBtn, PrizeImage, pts, redemptionCostLabel, shortDate, slotChip, StatusChip } from '@/components/sisu/store-shared'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { CountTo } from '@/components/ui/count-to'
 import { FillBar } from '@/components/ui/fill-bar'
@@ -69,7 +69,6 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
         description: 'The points are held until it is delivered, and come back if it is declined.',
         confirmLabel: `Request for ${pts(item.points)} pts`,
         stacked: true,
-        confirmClassName: primaryFill,
         media: item.image_url ? <PrizeImage url={item.image_url} name={item.name} className="mx-auto aspect-video w-full rounded-ui" /> : undefined,
       })
       if (!ok) return
@@ -171,6 +170,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
         <span aria-hidden="true" className="text-2xl">›</span>
       </Link>
 
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <section aria-label="Prizes">
         <h2 className="text-lg font-bold text-ink">Prizes</h2>
         {prizes.length === 0 ? (
@@ -223,6 +223,7 @@ export default function StoreClient({ initial }: { initial?: StorePayload }) {
           <button type="button" onClick={() => setAllActivity(!allActivity)} className={`${linkBtn} mt-1`}>{allActivity ? 'Show less' : `See all (${activity.length})`}</button>
         )}
       </section>
+      </div>
     </div>
   )
 }
