@@ -872,15 +872,15 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return (
         <>
           <div className="px-4 pt-3"><SendSchedule /></div>
-          <InstallScheduleClient />
+          <InstallScheduleClient today={searchParams?.today} />
         </>
       )
     case 'ops-schedule-readonly':
-      return <InstallScheduleClient canEdit={false} />
+      return <InstallScheduleClient today={searchParams?.today} canEdit={false} />
     case 'schedule-month': {
-      // The harness's own "today" (the fixtures are dated relative to it); real pages get the company's day from the server.
+      // The harness's own "today" (`?today=` pins it for the phone tests); real pages get the company's day from the server.
       const d = new Date()
-      const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      const today = searchParams?.today ?? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
       return (
         <>
           <div className="px-4 pt-3"><SendSchedule /></div>
