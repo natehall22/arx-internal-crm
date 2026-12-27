@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { Suspense } from 'react'
 import { ChevronRight, ExternalLink, MapPin, TriangleAlert } from 'lucide-react'
 
 import { TradeChip as TradeDotChip } from '@/components/ui/trade-chip'
@@ -53,9 +54,10 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
       {dealName(d)}
     </Link>
   )
-  // Owed with no unpaid invoice: this deal's Money section when the viewer has one, else the job that owes, else no link.
-  const owing = seesJobs ? ctx.records?.jobs.find((j) => j.id === money?.owingJobId) : undefined
-  const owedHref = ctx.tabs.includes('money') ? `${base}/money` : owing ? fileJobHref(customer.id, owing) : null
+  // Owed with no unpaid invoice: this deal's Money section when the viewer has one and the job that owes is this deal's, else
+  // that job (for someone who is shown jobs), else no link.
+  const owing = ctx.records?.jobs.find((j) => j.id === money?.owingJobId)
+  const owedHref = ctx.tabs.includes('money') && (!owing || owing.opportunity_id === deal.id) ? `${base}/money` : owing && seesJobs ? fileJobHref(customer.id, owing) : null
   const dealAddressDiffers = !!deal.address_text && !!customer.address_text && squash(deal.address_text) !== squash(customer.address_text)
   return (
     <RecordHeader
@@ -134,24 +136,19 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
         <div className="contents lg:flex lg:shrink-0 lg:items-center lg:gap-3">
           {money ? <OwedButton money={money} href={owedHref} /> : null}
           {bar.show && (
-            <BottomBar nav inlineAt="lg" className={`${ON_TAB_BAR} shrink-0 lg:pt-0 ${bar.next || builder?.lots ? '' : 'lg:hidden'}`}>
+            <BottomBar nav inlineAt="lg" className={`${ON_TAB_BAR} shrink-0 lg:pt-0 ${bar.next || (ctx.nextLater && !leads) || builder?.lots ? '' : 'lg:hidden'}`}>
               {bar.notes && <NotesSheetButton customerId={customer.id} dealId={deal.id} canSeeMoney={ctx.canViewJobBilling} surface={surfaceOfSection(currentStageSection(stages, ctx.landing))} />}
-              {bar.next?.waiting ? (
-                <p className="flex min-h-tap flex-1 items-center justify-center text-ui-base font-semibold text-ink lg:flex-none">{bar.next.label}</p>
-              ) : bar.next ? (
-                <Button asChild className={bar.next.href ? 'file-bar-quiet flex-1 lg:flex-none' : 'flex-1 lg:flex-none'}>
-                  {bar.next.href ? (
-                    // A full page load: the highlight (FixSpotlight) reads the address on arrival, also when Sales is already the page.
-                    <a href={bar.next.href}>{bar.next.label}<ChevronRight aria-hidden="true" className="ml-1 h-4 w-4" strokeWidth={2} /></a>
-                  ) : (
-                    <Link href={`${base}/${bar.next.tab}`}>{bar.next.label}<ChevronRight aria-hidden="true" className="ml-1 h-4 w-4" strokeWidth={2} /></Link>
-                  )}
-                </Button>
-              ) : null}
-              {!bar.next && !builder?.lots && bar.notes ? <LogCallButton /> : null}
+              {ctx.nextLater && !leads ? (
+                // Still being worked out (materials, trades or payments): the rest of the header does not wait for it.
+                <Suspense fallback={<span aria-hidden="true" className="min-h-tap flex-1 lg:w-40 lg:flex-none" />}>
+                  <LaterStep later={ctx.nextLater} tabs={ctx.tabs} base={base} logCall={!builder?.lots && bar.notes} />
+                </Suspense>
+              ) : (
+                <NextStep next={bar.next} base={base} logCall={!builder?.lots && bar.notes} />
+              )}
               {builder?.lots ? (
                 // Beside the deal's own next step it is the second button (secondary). Sending an agreement is per development, on each row of the Developments card.
-                <BuilderActions customerId={builder.customerId} lots={builder.lots} secondary={!!bar.next} />
+                <BuilderActions customerId={builder.customerId} lots={builder.lots} secondary={!!bar.next || (!!ctx.nextLater && !leads)} />
               ) : null}
             </BottomBar>
           )}
@@ -171,6 +168,28 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
       )}
     </RecordHeader>
   )
+}
+
+/** The header's one next step; with none, Log call takes its place. */
+function NextStep({ next, base, logCall }: { next: FileContext['next']; base: string; logCall: boolean }) {
+  if (!next) return logCall ? <LogCallButton /> : null
+  if (next.waiting) return <p className="flex min-h-tap flex-1 items-center justify-center text-ui-base font-semibold text-ink lg:flex-none">{next.label}</p>
+  const arrow = <ChevronRight aria-hidden="true" className="ml-1 h-4 w-4" strokeWidth={2} />
+  return (
+    <Button asChild className={next.href ? 'file-bar-quiet flex-1 lg:flex-none' : 'flex-1 lg:flex-none'}>
+      {next.href ? (
+        // A full page load: the highlight (FixSpotlight) reads the address on arrival, also when Sales is already the page.
+        <a href={next.href}>{next.label}{arrow}</a>
+      ) : (
+        <Link href={`${base}/${next.tab}`}>{next.label}{arrow}</Link>
+      )}
+    </Button>
+  )
+}
+
+async function LaterStep({ later, tabs, base, logCall }: { later: Promise<FileContext['next']>; tabs: FileContext['tabs']; base: string; logCall: boolean }) {
+  const next = await later
+  return <NextStep next={next && tabs.includes(next.tab) ? next : null} base={base} logCall={logCall} />
 }
 
 const squash = (v: string) => v.trim().replace(/\s+/g, ' ').toLowerCase()

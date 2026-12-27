@@ -1,4 +1,4 @@
-import { DAILY_QUOTES, isBibleQuote, QUOTE_STRIDE, quoteForDay } from '@/lib/daily-quotes'
+import { DAILY_QUOTES, isBibleQuote, QUOTE_STRIDE, quoteForDay, VERSE_PLACES } from '@/lib/daily-quotes'
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
@@ -19,16 +19,23 @@ describe('daily quotes list (owner accuracy rules, 2026-12-18)', () => {
     expect(dupes).toEqual([])
   })
 
-  it('gives every entry text and an attribution, at most 30 words', () => {
+  it('gives every entry text, and an author unless it is a verse, at most 30 words', () => {
     for (const q of DAILY_QUOTES) {
       expect(q.text.trim()).not.toBe('')
-      expect(q.author.trim()).not.toBe('')
+      if (!isBibleQuote(q)) expect(q.author!.trim()).not.toBe('')
       expect(q.text.trim().split(/\s+/).length).toBeLessThanOrEqual(30)
     }
   })
 
-  it('cites every Bible verse by book chapter:verse', () => {
-    for (const q of DAILY_QUOTES.filter(isBibleQuote)) expect(q.author).toMatch(/^(\d )?[A-Z][a-z]+( of [A-Z][a-z]+)? \d+:\d+(–\d+)?$/)
+  it('verses are modern English and carry no reference (Nathan, 2026-12-27)', () => {
+    const verses = DAILY_QUOTES.filter(isBibleQuote)
+    expect(verses).toHaveLength(VERSE_PLACES.length)
+    for (const place of VERSE_PLACES) expect(place).toMatch(/^(\d )?[A-Z][a-z]+ \d+:\d+(–\d+)?$/)
+    for (const v of verses) {
+      expect(Object.keys(v)).toEqual(['text'])
+      expect(v.text).not.toMatch(/\b(thee|thou|thy|thine|ye|unto|hath|doth|shalt|wilt|saith|\w{3,}eth)\b/i)
+      expect(v.text).not.toMatch(/\d/)
+    }
   })
 
   it('keeps Bible verses a balanced share (25–35%)', () => {

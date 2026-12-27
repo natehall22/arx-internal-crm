@@ -64,14 +64,20 @@ it('two jobs on one deal: the deal button names the job the badge names', () => 
 describe('Owed with no unpaid invoice to open', () => {
   const money = { label: 'Owed', owedCents: 51800, paidCents: 0, totalCents: 51800, closedShortCents: 0, due: '', invoiceId: null, owingJobId: 'j9' }
   const jobs = [{ id: 'j9', opportunity_id: null, job_number: '26-0041', status: 'scheduled', sale_amount: 518, scheduled_date: null }]
-  const link = (o: { tabs: string[]; jobBoard: boolean }) => {
-    const ctx = { ...HARNESS_FILE_CTX, tabs: o.tabs, viewer: { ...HARNESS_FILE_CTX.viewer, ownerLike: false, jobBoard: o.jobBoard }, records: { quotes: [], agreements: [], jobs } }
+  const link = (o: { tabs: string[]; jobBoard: boolean; dealOfJob?: string }) => {
+    const ctx = { ...HARNESS_FILE_CTX, tabs: o.tabs, viewer: { ...HARNESS_FILE_CTX.viewer, ownerLike: false, jobBoard: o.jobBoard }, records: { quotes: [], agreements: [], jobs: jobs.map((j) => ({ ...j, opportunity_id: o.dealOfJob ?? null })) } }
     const owed = render(<FileHeader ctx={ctx as never} money={money} />).getByTestId('header-owed')
     expect(owed.textContent).toContain('Owed $518.00')
     return owed.querySelector('a')?.getAttribute('href') ?? null
   }
-  it('this deal’s Money section when the viewer has that tab', () => {
-    expect(link({ tabs: ['overview', 'money'], jobBoard: true })).toBe('/c/c1/d/d2/money')
+  it('this deal’s Money section when the owing job is this deal’s', () => {
+    expect(link({ tabs: ['overview', 'money'], jobBoard: true, dealOfJob: 'd2' })).toBe('/c/c1/d/d2/money')
+  })
+  it('the owing job when it is another deal’s: that job, on its own deal', () => {
+    expect(link({ tabs: ['overview', 'money'], jobBoard: true, dealOfJob: 'd1' })).toBe('/c/c1/d/d1/job')
+  })
+  it('the owing job when it has no deal', () => {
+    expect(link({ tabs: ['overview', 'money'], jobBoard: true })).toBe('/ops/jobs/j9')
   })
   it('else the job that owes', () => {
     expect(link({ tabs: ['overview', 'sales'], jobBoard: true })).toBe('/ops/jobs/j9')

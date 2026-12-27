@@ -943,7 +943,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
           open
           onOpenChange={() => undefined}
           company={{ name: 'Example Exteriors Co', logoHref: null }}
-          welcome={{ today: '2026-12-18', greeting: 'Good morning', firstName: 'Nathan', dateLabel: 'Friday, December 18, 2026', quote: { text: 'Whatsoever thy hand findeth to do, do it with thy might.', author: 'Ecclesiastes 9:10', reference: 'KJV' } }}
+          welcome={{ today: '2026-12-18', greeting: 'Good morning', firstName: 'Nathan', dateLabel: 'Friday, December 18, 2026', quote: { text: 'Whatever you find to do with your hands, do it with all your might.' } }}
         />
       )
     case 'daily-welcome-settings':

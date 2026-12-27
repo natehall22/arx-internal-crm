@@ -41,10 +41,10 @@ export function quoteSent(sentAt: string | null | undefined, lastLinkAt: string 
   return { day, resent: !!day && !!last && last > day }
 }
 
-/** The one line for a waiting quote: "Sent Dec 20, waiting for approval". */
+/** The one line for a waiting quote: "Awaiting approval · Sent Dec 20" (the file's one wording), or "Sent Dec 20, waiting for a signature". */
 export function sentQuoteLine(sent: { day: string | null; resent: boolean }, byApproval: boolean): string {
   const when = sent.day ? `${sent.resent ? 'First sent' : 'Sent'} ${formatDateShort(sent.day)}` : 'Sent'
-  return `${when}, waiting for ${byApproval ? 'approval' : 'a signature'}`
+  return byApproval ? `Awaiting approval · ${when}` : `${when}, waiting for a signature`
 }
 
 /** What the header and the Sales summary say about the sale: an approval company's says where the approval step stands. */

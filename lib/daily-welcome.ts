@@ -10,6 +10,7 @@
  *   (existing column, written by the one per-key writer lib/user-prefs.ts; no migration).
  * - The day, the greeting and the date line are worked out in the company time zone (lib/timezone.ts), never the phone clock.
  */
+import type { DailyQuote } from '@/lib/daily-quotes'
 import { isPublicPath } from '@/lib/public-paths'
 
 export const DAILY_WELCOME_ENABLED_KEY = 'daily_welcome_enabled'
@@ -21,7 +22,7 @@ export type WelcomePayload = {
   greeting: string
   firstName: string
   dateLabel: string
-  quote: { text: string; author: string; reference?: string }
+  quote: DailyQuote
 }
 
 function asObject(v: unknown): Record<string, unknown> {

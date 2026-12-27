@@ -28,7 +28,7 @@ export async function loadDailyWelcome(admin: SupabaseClient, who: Who, opts: { 
     greeting: greetingForHour(hourInZone(now, org.timeZone)),
     firstName: firstNameOf(who.full_name),
     dateLabel: welcomeDateLabel(today),
-    quote: q.reference ? { text: q.text, author: q.author, reference: q.reference } : { text: q.text, author: q.author },
+    quote: q,
   }
 }
 
