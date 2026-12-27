@@ -60,7 +60,7 @@ it('a quote sent again says when it first went, on the company calendar', () => 
   const zone = 'America/New_York'
   expect(quoteSent('2026-12-21T02:00:00Z', null, zone)).toEqual({ day: '2026-12-20', resent: false })
   expect(quoteSent('2026-12-21T02:00:00Z', '2026-12-21T03:00:00Z', zone).resent).toBe(false)
-  expect(sentQuoteLine(quoteSent('2026-12-20T15:00:00Z', '2026-12-23T15:00:00Z', zone), true)).toBe('First sent Dec 20, waiting for approval')
+  expect(sentQuoteLine(quoteSent('2026-12-20T15:00:00Z', '2026-12-23T15:00:00Z', zone), true)).toBe('Awaiting approval · First sent Dec 20')
   expect(quoteSent(null, null, zone)).toEqual({ day: null, resent: false })
 })
 

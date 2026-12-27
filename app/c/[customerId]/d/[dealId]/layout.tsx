@@ -10,19 +10,19 @@ import { customerFileDefaultFor } from '@/lib/customer-file/redirects'
 import { loadFile } from '@/lib/customer-file/load'
 import { loadFileMoneyOnce, loadLastContactOnce } from '@/lib/customer-file/header-money'
 import { loadOrgProfile } from '@/lib/org-profile'
-import { createServiceClient } from '@/lib/supabase/service'
+import { fileDb } from '@/lib/customer-file/db'
 
 export const dynamic = 'force-dynamic'
 
 export default async function CustomerFileLayout({ children, params }: { children: React.ReactNode; params: { customerId: string; dealId: string } }) {
   const ctx = await loadFile(params.customerId, params.dealId)
-  const admin = createServiceClient()
+  const admin = fileDb()
   const { profile } = await requireAuth()
-  const { canSendForm: canSendForSignature, canEditCustomer } = await loadFileAbilities(ctx)
-  const orgProfile = await loadOrgProfile(admin, ctx.viewer.orgId)
   // A builder (new-build category, property tools on) gets the lots path up front. Anyone else: null, with no extra read.
-  // Both reads are independent: run them together. The slim header read (shared with the page's Property card), not the Overview's full one.
-  const [builder, extras, moneyRead, lastContact] = await Promise.all([
+  // All independent: run them together. The slim header read (shared with the page's Property card), not the Overview's full one.
+  const [{ canSendForm: canSendForSignature, canEditCustomer }, orgProfile, builder, extras, moneyRead, lastContact] = await Promise.all([
+    loadFileAbilities(ctx),
+    loadOrgProfile(admin, ctx.viewer.orgId),
     loadBuilderState(ctx.viewer, params.customerId, ctx.category).catch(() => null),
     loadHeaderExtrasOnce(admin, ctx.viewer, params.customerId).catch(() => null),
     loadFileMoneyOnce(params.customerId, params.dealId).catch(() => null),

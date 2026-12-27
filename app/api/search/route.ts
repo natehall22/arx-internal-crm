@@ -9,6 +9,7 @@ import { searchMessages } from '@/lib/threads/search'
 import { createServiceClient } from '@/lib/supabase/service'
 import { customerFileDefaultFor } from '@/lib/customer-file/redirects'
 import { loadOrgProfile } from '@/lib/org-profile'
+import { saleIsByApproval } from '@/lib/customer-file/stage'
 import { orgHasActiveCustomFields } from '@/lib/global-search-details'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { ownScopeOfProfile } from '@/lib/closer-scope'
@@ -19,6 +20,12 @@ async function keepMessagesInScope(admin: ReturnType<typeof createServiceClient>
   const out: typeof rows = []
   for (const r of rows) if (await dealInScope(admin, orgId, scope, { customer_id: r.customer_id, lead_id: r.lead_id })) out.push(r)
   return out
+}
+
+/** A company that says "Quote" reads that here too; one whose quotes are approved online reads the file's "awaiting approval". */
+function quoteWords(h: { kind: string; subtitle: string }, profile: Awaited<ReturnType<typeof loadOrgProfile>>) {
+  if (h.kind !== 'proposal') return {}
+  return { kindLabel: profile.terms?.proposal, ...(saleIsByApproval(profile) ? { subtitle: h.subtitle.replace(/(^|· )(sent|viewed)$/, '$1awaiting approval') } : {}) }
 }
 
 export async function GET(request: NextRequest) {
@@ -70,7 +77,7 @@ export async function GET(request: NextRequest) {
     const detailsViewer = detailsOn ? viewer : undefined
     const hits = await runSearch(admin, profile.org_id, q, groups, 20, keywordSearch ? authUser.id : undefined, categoryScopeOf(profile), detailsViewer, ownScopeOfProfile(profile))
     const fileDefault = customerFileDefaultFor(profile.role, orgProfile.id)
-    return NextResponse.json({ results: [...hits.map((h) => ({ ...h, href: hrefForHit(h, fileDefault) })), ...msgs] })
+    return NextResponse.json({ results: [...hits.map((h) => ({ ...h, ...quoteWords(h, orgProfile), href: hrefForHit(h, fileDefault) })), ...msgs] })
   } catch (e) {
     console.error('global search failed', e)
     return NextResponse.json({ error: 'Search failed' }, { status: 500 })
