@@ -109,7 +109,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   }
 
   const shown = data && data.start === day ? data : null
-  const calendars = useCrewCalendars(day, day, data)
+  const calendars = useCrewCalendars(day, day, data?.start === day ? data : null)
   const label = React.useCallback((slug: string) => shown?.trades.find((t) => t.slug === slug)?.label ?? slug, [shown])
   const cards = React.useMemo(() => {
     if (!shown) return []

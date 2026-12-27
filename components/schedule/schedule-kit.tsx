@@ -24,6 +24,7 @@ import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { assignOutcomeMessage, busyDatesInRange, lockLabel, NEEDS_CREW, needsCrew as isNeedsCrew, UNASSIGNED, capacityTone, type CapacityTone, type DayVisitRow, type DispatchCard, type DispatchTone, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
 import {
   bestFit,
+  jobDates,
   suggestFit,
   type FitCrew,
   SUGGEST_DAYS,
@@ -96,25 +97,31 @@ async function post(req: MoveRequest): Promise<PostResult> {
 }
 
 /**
- * Crews' shared calendars over the days on screen, for every board (best effort, never blocks it). Read again when `after`
- * changes (a board reload). `busy` is the one calendar test; `spareWord` says "free" only for a calendar that was really read,
+ * Crews' shared calendars over the days on screen, for every board (best effort, never blocks it). One read per board read:
+ * `board` is the loaded board of THIS range (null while it loads). An answer counts only for the range it was read for, and a
+ * failed read drops it. `busy` is the one calendar test; `spareWord` says "free" only for a calendar that was really read,
  * else "unbooked" (nothing is booked here, which is all the CRM knows).
  */
-export function useCrewCalendars(start: string, end: string, after: unknown) {
-  type Read = { source: 'connected' | 'no_token'; subs: Map<string, { shareStatus: string; busy: Set<string> }>; rsvp: Record<string, string | null> }
-  const [read, setRead] = React.useState<Read | null>(null)
+export function useCrewCalendars(start: string, end: string, board: unknown) {
+  type Read = { range: string; source: 'connected' | 'no_token'; subs: Map<string, { shareStatus: string; busy: Set<string> }>; rsvp: Record<string, string | null> }
+  const range = `${start}|${end}`
+  const [answer, setAnswer] = React.useState<Read | null>(null)
   const reads = React.useRef(0)
   React.useEffect(() => {
+    if (!board) return
     const mine = ++reads.current
     getJson<{ source?: string; subs?: Array<{ id?: string; shareStatus?: string; busyDates?: unknown }>; rsvp?: Record<string, string | null> }>(`/api/ops/install-schedule/availability?start=${start}&end=${end}`)
       .then((a) => {
         if (mine !== reads.current || !a) return
         const subs: Read['subs'] = new Map()
         for (const x of a.subs ?? []) if (typeof x?.id === 'string') subs.set(x.id, { shareStatus: String(x.shareStatus ?? 'error'), busy: new Set(Array.isArray(x.busyDates) ? x.busyDates.filter((d): d is string => typeof d === 'string') : []) })
-        setRead({ source: a.source === 'connected' ? 'connected' : 'no_token', subs, rsvp: a.rsvp && typeof a.rsvp === 'object' ? a.rsvp : {} })
+        setAnswer({ range: `${start}|${end}`, source: a.source === 'connected' ? 'connected' : 'no_token', subs, rsvp: a.rsvp && typeof a.rsvp === 'object' ? a.rsvp : {} })
       })
-      .catch(() => undefined)
-  }, [start, end, after])
+      .catch(() => {
+        if (mine === reads.current) setAnswer(null)
+      })
+  }, [start, end, board])
+  const read = answer?.range === range ? answer : null
   return React.useMemo(
     () => ({
       source: read?.source ?? null,
@@ -1187,7 +1194,7 @@ export function NotAssignedTray({
                           <span aria-hidden="true">→</span>
                           {/* Saturday is a question, never "Best": it is said in full. */}
                           <span title={fit.crewName} className={fit.ask ? 'min-w-0 break-words' : CLAMP}>
-                            {fit.ask ? `${fit.ask === 'full' ? 'Weekdays are full' : 'No weekdays left'}. ${weekdayShort(fit.day)}? ${fit.crewName}` : `Best: ${fit.crewName} · ${weekdayShort(fit.day)}`} ({Math.round(fit.free * 100) / 100}h {calendars.spareWord(fit.crew)})
+                            {fit.ask ? `${fit.ask === 'full' ? 'Weekdays are full' : 'No weekdays left'}. ${jobDates(it.card, fit.day).map(weekdayShort).join(' + ')}? ${fit.crewName}` : `Best: ${fit.crewName} · ${weekdayShort(fit.day)}`} ({Math.round(fit.free * 100) / 100}h {calendars.spareWord(fit.crew)})
                           </span>
                         </button>
                       ) : null}

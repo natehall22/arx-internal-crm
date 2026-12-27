@@ -302,4 +302,30 @@ describe('crew suggestions: Monday to Friday, some Saturdays, never Sunday', () 
     const [drop] = monthDrop([waiting], SUN, null, { crews, matches: () => true, busy: () => true, today: MON, dayHours: 8, cellCardsOn: () => [] })
     expect(drop.target).toEqual({ fromDay: null, day: SUN, crew: null })
   })
+
+  describe('a two-day job: every date it works is tested', () => {
+    const two = { ...waiting, installDays: 2 as const }
+    const long = (o: Partial<Parameters<typeof suggestFit>[0]> = {}) => ask({ card: two, ...o })
+    it('starting Friday it works Saturday: a question, only when no weekday-only start fits', () => {
+      expect(long()).toEqual({ crew: 'c1', crewName: 'One', day: MON, free: 8 })
+      expect(long({ today: FRI })).toMatchObject({ day: FRI, ask: 'none' })
+      expect(long({ cellCardsOn: booked(weekdays.slice(0, 4)) })).toMatchObject({ day: FRI, ask: 'full' })
+    })
+    it('starting Saturday it would work Sunday: never', () => {
+      expect(long({ today: SAT })).toBeNull()
+      expect(long({ days: [SAT, SUN], today: SAT })).toBeNull()
+    })
+    it('Monday with Tuesday busy, full or a holiday is not suggested', () => {
+      expect(long({ busy: (_c, d) => d === '2027-03-16' })?.day).toBe('2027-03-17')
+      expect(long({ cellCardsOn: booked(['2027-03-16']) })?.day).toBe('2027-03-17')
+      expect(long({ holidays: { '2027-03-16': 'Break' } })?.day).toBe('2027-03-17')
+    })
+    it('a second date that is not on screen was never read, so no suggestion', () => {
+      expect(long({ days: [MON] })).toBeNull()
+    })
+    it('a Month drop by hand still books, and picks no crew that is busy on the second day', () => {
+      const [drop] = monthDrop([two], MON, null, { crews, matches: () => true, busy: (_c, d) => d === '2027-03-16', today: MON, dayHours: 8, cellCardsOn: () => [] })
+      expect(drop.target).toEqual({ fromDay: null, day: MON, crew: null })
+    })
+  })
 })

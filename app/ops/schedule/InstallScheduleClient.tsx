@@ -138,7 +138,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     read().catch((e: Error) => setError(e.message))
   }, [read])
   // Busy days and invite replies, read again with each board read.
-  const calendars = useCrewCalendars(start, addDaysYmd(start, 6), data)
+  const calendars = useCrewCalendars(start, addDaysYmd(start, 6), data?.start === start ? data : null)
 
   /** After a move: read the truth again and keep the place on screen (sideways scroll and page scroll). */
   const keepScroll = React.useCallback(async () => {

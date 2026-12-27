@@ -185,6 +185,12 @@ Tabs: All work · Visits · Day · crews · **Week** (was "Board", `?view=week|b
 - **Crew links close when the work is done (2026-12-22, Nathan).** A finished or cancelled trade, visit or job closes its no-login links and the sub portal (company grace, default 2 hours): full rule and door list in `access-and-permissions.md` → "Crew and sub links close when the work is done".
 - **No booking onto a past day (2026-12-23):** the staff door (`assignInstallTradeAsStaff`: assign route and AI `schedule_job_crew`) and unassign with `keepDate` + a new day (both `pastDayRefused`) refuse with "That day has passed" on the company's day (`orgTodayYmd`). Still allowed: a trade already on a past day (the job page corrects records) and an Undo of a move made in the last 15 minutes (`justMoved`). The single-visit `move` action has no server rule because the Visits board's Move sheet offers any date.
 
+## Default view and crew suggestions (2026-12-26, Nathan)
+
+- **`/ops/schedule` with no view** opens **All work** for a company with service plans, else **Week** (`scheduleViewFor`, `lib/schedule-view.ts`). A link meant for Visits says `?view=visits`; old bookmarks carrying `from` or `focus` still open Visits.
+- **Suggested crew and day ("Best"):** Monday to Friday. A Saturday is offered only when no weekday-only start fits, worded as a question ("Weekdays are full. Sat? …"). Sunday is never suggested, nor a company holiday. Every date the job works (1½ and 2 days take the next one) passes the day, holiday, busy-calendar, trade and room tests. Nothing fits = no suggestion. Booking any day by hand stays allowed (warn, never block). The working days are one constant, `SUGGEST_DAYS` (`lib/dispatch-week.ts`), so a company setting can replace it.
+- **"Free" is said only for a calendar that was read** for the days on screen (`useCrewCalendars`); loading, failed or not connected says "unbooked".
+
 ## Weather and work (2026-12-24, Nathan)
 
 Seven days of forecast with the booked work: a short strip on Today (owners and office with the job board) and on the Dashboard (`weather-work`, off until added), and in the Week board's day headers. It never moves a job and never messages anyone. No migration.

@@ -196,7 +196,7 @@ export async function notifyOfficeCrewProblem(admin: SupabaseClient, crew: Crew 
     const to = ((people ?? []) as Array<{ id: string; role: string | null; is_super_admin: boolean | null; active: boolean | null }>).filter((u) => canSeeAllReminders(u)).map((u) => u.id)
     if (to.length === 0) return
     const { title, body } = problemBell(o.problem, { crewName: crew.crewName, stopLabel: o.stopLabel, toDayLabel: formatDateWeekday(o.toDay) })
-    const link = o.jobId ? `/ops/jobs/${o.jobId}` : '/ops/schedule'
+    const link = o.jobId ? `/ops/jobs/${o.jobId}` : '/ops/schedule?view=visits'
     const { error } = await db.from('notifications').insert(to.map((id) => ({ recipient_user_id: id, actor_user_id: null, type: 'crew_problem', title, body, link_url: link, data: { sub_id: crew.subId, job_id: o.jobId } })))
     if (error) return console.error('[crew-flow] office bell failed', error.message)
     const { sendPushToUserBackground } = await import('@/lib/push-apns')
