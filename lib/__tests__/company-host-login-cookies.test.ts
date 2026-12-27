@@ -182,6 +182,10 @@ describe('middleware company gate', () => {
     delete process.env.DEPLOYMENT_ORG_ID
     expect((await middleware(pageReq('old-app.vercel.app', '/trial'))).status).toBe(200)
     expect((await middleware(pageReq('crm-product.test', '/trial'))).status).toBe(200)
+    // the sales page at `/`: a company's own address goes to the CRM; the product's addresses serve it
+    const companyRoot = await middleware(pageReq('acme.crm-product.test', '/'))
+    expect(new URL(companyRoot.headers.get('location')!).pathname).toBe('/today')
+    for (const host of ['crm-product.test', 'old-app.vercel.app']) expect((await middleware(pageReq(host, '/'))).status).toBe(200)
   })
 
   test('legacy address and routing-off make no lookup and behave as before', async () => {

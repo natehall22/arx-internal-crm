@@ -1,12 +1,54 @@
-import type { Metadata } from 'next'
+/**
+ * The public page at `/`. Today's page is below, unchanged; the new sales page (components/landing/front) shows only when
+ * lib/front-page.ts says so (a server setting that is off by default, on the product's own address). Company addresses
+ * never get here: middleware sends their `/` to /today.
+ */
+import type { Metadata, Viewport } from 'next'
+import { headers } from 'next/headers'
 import Link from 'next/link'
 import Reveal from '@/components/landing/Reveal'
 import RoofStory from '@/components/landing/RoofStory'
+import FrontPage from '@/components/landing/front/FrontPage'
+import { frontPageSearch, showsNewFrontPage } from '@/lib/front-page'
+import { PRODUCT_NAME } from '@/lib/product'
 
-export const metadata: Metadata = {
+const OLD_METADATA: Metadata = {
   title: 'ARX — CRM for roofing & trade shops',
   description:
     'One file from the first knock to the final invoice: canvassing app, roof measurement, proposals, crews, job costing, and commissions.',
+}
+
+const title = `${PRODUCT_NAME}: CRM for contractors`
+const description =
+  'CRM for lawn and landscape, exterior cleaning, service trades, home building and roofing companies. Every job, from first call to final invoice.'
+const ICON = '/brand/capitol/arx-capitol-favicon'
+const SHARE_CARD = '/brand/share-card.png'
+
+export function generateMetadata(): Metadata {
+  const request = headers()
+  if (!showsNewFrontPage(request)) return { ...OLD_METADATA, ...frontPageSearch(request, '/') }
+  const search = frontPageSearch(request, '/')
+  // Written out in full: whoever draws a preview of a shared link needs the whole address, on the product's own domain.
+  const image = { url: new URL(SHARE_CARD, search.metadataBase).href, width: 1200, height: 630, alt: title }
+  return {
+    title,
+    description,
+    ...search,
+    // The product's own tab icon on this page (the app's icons in public/ are a company's, and stay as they are).
+    icons: {
+      icon: [
+        { url: `${ICON}.svg`, type: 'image/svg+xml' },
+        ...[16, 32, 48].map((n) => ({ url: `${ICON}-${n}.png`, sizes: `${n}x${n}`, type: 'image/png' })),
+      ],
+      apple: [{ url: `${ICON}-180.png`, sizes: '180x180', type: 'image/png' }],
+    },
+    openGraph: { type: 'website', siteName: PRODUCT_NAME, title, description, images: [image] },
+    twitter: { card: 'summary_large_image', title, description, images: [image.url] },
+  }
+}
+
+export function generateViewport(): Viewport {
+  return showsNewFrontPage(headers()) ? { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#0a0a0a' } : {}
 }
 
 /* ARX brand palette
@@ -85,7 +127,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
   )
 }
 
-export default function Home() {
+function TodaysPage() {
   return (
     <main className="min-h-screen bg-[#F6F1E7] text-[#211F1D] antialiased">
       <header className="fixed inset-x-0 top-0 z-50 border-b border-white/[0.07] bg-[#1A1917]/75 backdrop-blur-md">
@@ -269,4 +311,8 @@ export default function Home() {
       </footer>
     </main>
   )
+}
+
+export default function Home() {
+  return showsNewFrontPage(headers()) ? <FrontPage /> : <TodaysPage />
 }

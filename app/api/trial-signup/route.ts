@@ -6,6 +6,7 @@ import { createHash } from 'crypto'
 import { takeSharedAttempt } from '@/lib/db-rate-limit'
 import { clientIpFromRequest } from '@/lib/public-estimate-rate-limit'
 import { createServiceClient } from '@/lib/supabase/service'
+import { TRADE_CHOICES } from '@/components/landing/front/trade-choices'
 
 /** The hidden field on /trial that people never see or fill; a bot that fills every field fills it (security audit L5). */
 // A name no browser or password manager autofills (never 'website', 'url', 'company'…), so a real visitor never fills it.
@@ -33,6 +34,7 @@ export async function POST(request: NextRequest) {
       teamSize,
       currentCrm,
       howDidYouHear,
+      trade,
     } = body
 
     if (![firstName, lastName, email, phone, companyName].every((v) => typeof v === 'string')) {
@@ -101,6 +103,12 @@ export async function POST(request: NextRequest) {
               <td style="padding: 12px 0; border-bottom: 1px solid #e5e7eb; font-weight: 600; color: #6b7280;">Team Size:</td>
               <td style="padding: 12px 0; border-bottom: 1px solid #e5e7eb; color: #1f2937;">${esc(teamSize)}</td>
             </tr>
+            ${TRADE_CHOICES.includes(trade) ? `
+            <tr>
+              <td style="padding: 12px 0; border-bottom: 1px solid #e5e7eb; font-weight: 600; color: #6b7280;">What they do:</td>
+              <td style="padding: 12px 0; border-bottom: 1px solid #e5e7eb; color: #1f2937;">${esc(trade)}</td>
+            </tr>
+            ` : ''}
             ${currentCrm ? `
             <tr>
               <td style="padding: 12px 0; border-bottom: 1px solid #e5e7eb; font-weight: 600; color: #6b7280;">Current CRM:</td>
