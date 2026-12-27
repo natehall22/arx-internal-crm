@@ -26,9 +26,9 @@ export default async function SettingsPage() {
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
-      <main className="mx-auto max-w-6xl px-4 py-4 sm:px-6">
+      <main className="mx-auto max-w-7xl px-4 py-4 sm:px-6">
         <LegacyAnchorRedirect />
-        <PageHeader title="Settings" subtitle="Everything you can set up, in one place." />
+        <PageHeader title="Settings" />
         <SettingsHub groups={groups} />
       </main>
     </div>

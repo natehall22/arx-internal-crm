@@ -984,7 +984,7 @@ const SCREENS: Screen[] = [
         if (await p.getByRole('dialog').count()) throw new Error('a dialog opened after switching the supplier')
       } },
     ] },
-  { name: 'reports-home', path: '/dev-harness/reports-home', ready: 'text=Performance at a glance' },
+  { name: 'reports-home', path: '/dev-harness/reports-home', ready: 'text=Inspections set' },
   { name: 'reports-explore', path: '/dev-harness/reports-explore', ready: 'text=Sales by closer',
     states: [
       { name: 'chart', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.waitForSelector('text=Nathan Hall') } },
@@ -3431,8 +3431,8 @@ test('reports home (lawn) / billed and collected, no roofing numbers', async ({ 
     return route.fulfill(json({ ...meta, datasets: [], overview: { kpis: ['billed', 'collected', 'new-leads'], tiles: ['revenue-by-month', 'ar-aging'] } }))
   })
   await page.goto('/dev-harness/reports-home')
-  await page.waitForSelector('text=Billed ($)')
-  await expect(page.getByText('Collected ($)')).toBeVisible()
+  await page.waitForSelector('text="Billed"')
+  await expect(page.getByText('Collected', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('Doors knocked')).toHaveCount(0)
   await expect(page.getByText('Inspections set')).toHaveCount(0)
   await expect(page.getByText('(top bar)')).toHaveCount(0)

@@ -1,5 +1,6 @@
 'use client'
 
+import { sitRate } from '@/lib/coaching-trend'
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import Link from 'next/link'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
@@ -351,10 +352,10 @@ function MyGoalsWidget({ currentUserId }: { currentUserId?: string }) {
       if (tr.ok) {
         const td = await tr.json()
         const m = td.members?.[0]
-        const ts = m?.totals?.sets ?? 0
+        const ts = m?.totals?.booked ?? 0
         const ti = m?.totals?.sits ?? 0
         const tsa = m?.totals?.sales ?? 0
-        const stick = ts > 0 ? Math.round((ti / ts) * 100) : 0
+        const stick = sitRate(ti, ts) ?? 0
         const close = ti > 0 ? Math.round((tsa / ti) * 100) : 0
         setLiveCloseStick({ close, stick })
       } else {

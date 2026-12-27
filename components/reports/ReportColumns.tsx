@@ -3,6 +3,7 @@
 import { useState } from 'react'
 
 import { cn } from '@/lib/cn'
+import { compact } from '@/components/reports/format'
 import { NEGATIVE_COLOR, barColor, type BarRow, type BarSeries } from '@/components/reports/ReportBars'
 
 /** A clean step for about four gridlines: 1, 2, 2.5 or 5 times a power of ten. */
@@ -89,5 +90,36 @@ export function ReportColumns({ rows, series, axis, short, onPick, whole = false
         </div>
       </div>
     </div>
+  )
+}
+
+/**
+ * The small form for a Reports card: upright columns in time order, each with its amount over it. No buttons (the whole card
+ * is the link). Below the zero line grows the warning red.
+ */
+export function CardColumns({ rows, series, short, money }: { rows: BarRow[]; series: BarSeries[]; short: (key: string) => string; money: boolean }) {
+  const all = rows.flatMap((r) => r.values)
+  const top = Math.max(0, ...all)
+  const bottom = Math.min(0, ...all)
+  const span = top - bottom || 1
+  return (
+    <ul className="m-0 mt-2 flex list-none gap-1 p-0">
+      {rows.map((r) => (
+        <li key={r.key} className="flex min-w-0 flex-1 flex-col items-center text-center">
+          <span className="sr-only">{r.label}: {r.texts.map((t, i) => (series.length > 1 ? `${series[i].label} ${t}` : t)).join(', ')}</span>
+          <span aria-hidden="true" className="flex w-full flex-col text-xs tabular-nums leading-tight text-ink sm:text-ui-sm">
+            {r.values.map((v, i) => <span key={i} className={cn('whitespace-nowrap', i === 0 ? 'font-semibold' : '')}>{compact(v, money)}</span>)}
+          </span>
+          <span aria-hidden="true" className="relative mt-1 flex h-24 w-full items-stretch justify-center gap-0.5 border-b border-surface-line">
+            {r.values.map((v, i) => (
+              <span key={i} className="relative block h-full w-full max-w-[24px]">
+                {v !== 0 ? <span className={cn('absolute inset-x-0 block', v < 0 ? 'rounded-b' : 'rounded-t')} style={{ bottom: `${((Math.min(0, v) - bottom) / span) * 100}%`, height: `max(3px, ${(Math.abs(v) / span) * 100}%)`, background: v < 0 ? NEGATIVE_COLOR : barColor(i) }} /> : null}
+              </span>
+            ))}
+          </span>
+          <span aria-hidden="true" className="mt-1 whitespace-pre text-xs text-ink-muted">{short(r.key)}</span>
+        </li>
+      ))}
+    </ul>
   )
 }

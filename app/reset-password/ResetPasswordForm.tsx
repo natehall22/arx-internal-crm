@@ -104,7 +104,7 @@ export default function ResetPasswordForm({ company }: { company: AuthShellCompa
         </div>
       ) : done ? (
         <div className={authNoticeClass.success}>
-          {accessLeft ? 'Password updated. We could not confirm that your other devices and AI apps were signed out. Sign in and check Settings, Connect your AI.' : 'Password updated! You are signed out on your other devices. One moment…'}
+          {accessLeft ? 'Password updated. We could not confirm that your other devices and AI apps were signed out. Sign in and check Settings, AI apps.' : 'Password updated! You are signed out on your other devices. One moment…'}
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-5">

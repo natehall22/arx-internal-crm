@@ -102,7 +102,7 @@ function TileChange({ tile: t }: { tile: StatTile }) {
  * A row has ONE number size. If any amount in it is as long as "$1,230,684", the whole row steps down together where tiles are
  * narrow, so no amount breaks across two lines and no tile reads bigger than its neighbour.
  */
-const isAmount = (v: StatTile['value']) => typeof v === 'string' && /^[-$\d,.]+$/.test(v)
+const isAmount = (v: StatTile['value']) => typeof v === 'string' && /^[-$\d,.]+\+?$/.test(v)
 /** The longest amount in the row, in characters; 0 = no amounts. `.tile-fit` (globals.css) sizes the whole row to it. */
 const amountChars = (tiles: StatTile[]) => Math.max(0, ...tiles.map((t) => (isAmount(t.value) ? String(t.value).length : 0)))
 const hasLongValue = (tiles: StatTile[]) => tiles.some((t) => isAmount(t.value) && String(t.value).length > 8)
