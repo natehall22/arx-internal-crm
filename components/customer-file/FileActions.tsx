@@ -10,13 +10,13 @@ import { useQuickAction } from '@/lib/customer-file/quick-events'
 import { MoreMenu, type MoreMenuItem } from '@/components/ui/more-menu'
 
 /**
- * Call / Text / Email (each its own color, all 44px), on the file's Contact card. The log-contact sheet lives here (the quick-action
+ * Call / Text / Email (each its own color, all 44px), in the file header. The log-contact sheet lives here (the quick-action
  * box starts it, see lib/customer-file/quick-events.ts).
  */
 export function FileContactButtons({ customer, dealId, surface }: { customer: { phone: string | null; email: string | null }; dealId: string; surface: 'job' | 'overview' }) {
   const contact = useRef<ContactActionsHandle>(null)
   useQuickAction('log_contact', useCallback(() => contact.current?.openLog(), []))
-  return <ContactActions ref={contact} dealId={dealId} phone={customer.phone} email={customer.email} surface={surface} showLog={false} />
+  return <ContactActions ref={contact} dealId={dealId} phone={customer.phone} email={customer.email} surface={surface} showLog={false} numberOnCall />
 }
 
 /**

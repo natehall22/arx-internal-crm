@@ -1311,6 +1311,10 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <FileSample kind="cancelled" />
     case 'customer-file-nomoney':
       return <FileSample kind="nomoney" />
+    case 'customer-file-service':
+      return <FileSample kind="service" />
+    case 'customer-file-with-lots':
+      return <FileSample kind="builder" />
     case 'customer-file-lawn-job':
       return <FileSample kind="lawn" />
     case 'customer-file-builder-measure': {

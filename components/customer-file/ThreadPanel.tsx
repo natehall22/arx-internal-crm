@@ -229,7 +229,8 @@ export default function ThreadPanel({ customerId, dealId, variant = 'inline', ca
     <section aria-label="Notes" className={variant === 'inline' ? 'look-card flex h-[44rem] flex-col rounded-card border border-surface-line bg-surface shadow-card' : variant === 'sheet' ? 'flex min-h-0 flex-1 flex-col bg-surface' : 'look-card rounded-card border border-surface-line bg-surface shadow-card'}>
       <header className="shrink-0 border-b border-surface-line p-3">
         <div className="flex items-center gap-2">
-          <h2 className="look-card-title mr-auto text-ui-section font-semibold text-ink">Notes</h2>
+          {/* The sheet already has its "Notes" title. */}
+          <h2 className={variant === 'sheet' ? 'sr-only' : 'look-card-title mr-auto text-ui-section font-semibold text-ink'}>Notes</h2>
           <MoreMenu
             label="View"
             items={[

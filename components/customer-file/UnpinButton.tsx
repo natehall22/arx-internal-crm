@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { X } from 'lucide-react'
 
 import { toast } from '@/components/ui/toast'
 
@@ -17,6 +18,6 @@ export default function UnpinButton({ messageId }: { messageId: string }) {
     router.refresh()
   }
   return (
-    <button type="button" onClick={() => void unpin()} disabled={busy} className="-my-2 ml-auto min-h-tap shrink-0 px-2 text-ui-sm font-semibold text-ink underline">Unpin</button>
+    <button type="button" onClick={() => void unpin()} disabled={busy} aria-label="Unpin" title="Unpin" className="-my-2 -mr-3 ml-auto flex min-h-tap min-w-tap shrink-0 items-center justify-center text-ink"><X aria-hidden="true" className="h-4 w-4" strokeWidth={2} /></button>
   )
 }

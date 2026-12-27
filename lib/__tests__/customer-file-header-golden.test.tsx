@@ -28,7 +28,7 @@ describe('Customer File header (roofing)', () => {
     const text = container.textContent ?? ''
     for (const w of ['Ashley Gaines', '1423 Maple Ridge Dr, Concord NC', 'Job 26-0026']) expect(text).toContain(w)
     const steps = Array.from(container.querySelectorAll('ol[aria-label="Progress"] li')).map((li) => li.textContent?.replace('✓ ', ''))
-    expect(steps).toEqual(['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled Oct 29', 'Now: Installed', 'Paid'])
+    expect(steps).toEqual(['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled Oct 29', 'Next: Installed', 'Paid'])
     expect(text).toContain('Mark installed')
     expect(text).toContain('Dog in back yard. Gate code 4471. Call before arrival.')
   })
@@ -36,5 +36,16 @@ describe('Customer File header (roofing)', () => {
   it('markup snapshot', async () => {
     const { container } = await draw()
     expect(container.innerHTML).toMatchSnapshot()
+  })
+})
+
+describe('deal buttons', () => {
+  it('name the job only to someone with the Job section; past three they fold into a picker', () => {
+    const jobs = [{ id: 'j1', opportunity_id: 'd2', job_number: '26-0026', status: 'in_progress', sale_amount: 1, scheduled_date: null }]
+    const base = { ...HARNESS_FILE_CTX, records: { quotes: [], agreements: [], jobs } }
+    const nav = (c: object) => render(<FileHeader ctx={c as never} />).container.querySelector('nav[aria-label="Deals"]')!.textContent
+    expect(nav(base)).toContain('Job 26-0026 · In Progress')
+    expect(nav({ ...base, viewer: { ...base.viewer, ownerLike: false, jobBoard: true, setterLike: true } })).not.toContain('26-0026')
+    expect(nav({ ...base, deals: Array.from({ length: 10 }, (_, i) => ({ ...base.deals[0], id: i ? `x${i}` : 'd2' })) })).toContain('10 deals')
   })
 })

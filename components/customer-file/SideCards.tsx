@@ -1,37 +1,18 @@
-import { FileText, MapPin } from 'lucide-react'
+import { FileText } from 'lucide-react'
 
-import { FileContactButtons } from '@/components/customer-file/FileActions'
-import { Button } from '@/components/ui/button'
 import { Card, CardTitle } from '@/components/ui/card'
 import type { CustomerDocument } from '@/lib/customer-documents'
-import { describeLastContact, type LastContact } from '@/lib/customer-last-contact'
 import type { FileMoney } from '@/lib/customer-file/records'
-import { formatMoney } from '@/lib/format'
+import { formatCents, formatMoney } from '@/lib/format'
 import { propertyDisplayName, type Property } from '@/lib/properties'
 
 const CARD = 'p-4 sm:p-5'
-
-/** How to reach them. The number and email themselves sit on the header's address row (computer only). */
-export function ContactCard({ customer, dealId, surface, mapsAddress, lastContact }: { customer: { id: string; name: string | null; phone: string | null; email: string | null; address_text: string | null }; dealId: string; surface: 'job' | 'overview'; mapsAddress: string | null; lastContact?: LastContact | null }) {
-  return (
-    <Card role="region" aria-label="Contact" data-testid="contact-card" className={CARD}>
-      <CardTitle className="sr-only lg:not-sr-only">Contact</CardTitle>
-      <div className="flex flex-wrap items-center gap-2 lg:mt-2">
-        <FileContactButtons customer={customer} dealId={dealId} surface={surface} />
-        {mapsAddress ? (
-          <Button asChild variant="secondary" size="sm">
-            <a href={`https://maps.google.com/?q=${encodeURIComponent(mapsAddress)}`} target="_blank" rel="noopener noreferrer"><MapPin aria-hidden="true" className="mr-1 h-4 w-4" strokeWidth={1.75} />Directions</a>
-          </Button>
-        ) : null}
-      </div>
-      {lastContact !== undefined ? <p className="mt-2 text-ui-sm font-semibold text-ink">Last contact: {describeLastContact(lastContact)}</p> : null}
-    </Card>
-  )
-}
+/** The money card is its own cell of the file's grid: first on a phone when it shows there at all. */
+const MONEY = `${CARD} min-w-0 max-lg:order-first`
 
 /** Total, paid, owed. Rendered only for someone who may see job billing: nobody else gets a card at all. */
 export function MoneyCard({ money, failed, title = 'Money' }: { title?: string; money: FileMoney | null; failed: boolean }) {
-  if (!money) return failed ? <Card role="region" aria-label="Money" className={CARD}><CardTitle>Money</CardTitle><p role="alert" className="mt-1 text-ui-base text-ink">Couldn’t load the money. Refresh to try again.</p></Card> : null
+  if (!money) return failed ? <Card role="region" aria-label="Money" className={MONEY}><CardTitle>Money</CardTitle><p role="alert" className="mt-1 text-ui-base text-ink">Couldn’t load the money. Refresh to try again.</p></Card> : null
   if (money.jobs === 0 && money.unpriced === 0 && money.invoices === 0) return null
   const cell = (label: string, cents: number, strong = false) => (
     <div className={strong ? 'col-span-2' : ''}>
@@ -40,7 +21,8 @@ export function MoneyCard({ money, failed, title = 'Money' }: { title?: string; 
     </div>
   )
   return (
-    <Card role="region" aria-label="Money" data-testid="money-card" className={CARD}>
+    // On a phone the header's line says it (OwedButton), so the tall card is not repeated.
+    <Card role="region" aria-label="Money" data-testid="money-card" className={`${MONEY} ${money.jobs > 0 || money.invoices > 0 ? 'max-lg:hidden' : ''}`}>
       <CardTitle>{title}</CardTitle>
       {money.jobs > 0 || money.invoices > 0 ? (
         <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-2">
@@ -51,6 +33,7 @@ export function MoneyCard({ money, failed, title = 'Money' }: { title?: string; 
       ) : (
         <p className="mt-1 text-ui-base text-ink">{money.paidCents > 0 ? `${formatMoney(money.paidCents / 100)} paid. ` : ''}No sale amount yet.</p>
       )}
+      {money.closedShortCents > 0 ? <p className="mt-1 text-ui-sm text-ink">Closed with {formatCents(money.closedShortCents)} not collected</p> : null}
       {money.jobs > 0 && money.unpriced > 0 ? <p className="mt-1 text-ui-sm text-ink">{money.unpriced} {money.unpriced === 1 ? 'job has' : 'jobs have'} no sale amount yet.</p> : null}
     </Card>
   )

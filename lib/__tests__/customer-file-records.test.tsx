@@ -3,7 +3,8 @@ import { render } from '@testing-library/react'
 import RecordsCard from '@/components/customer-file/RecordsCard'
 import { MoneyCard, PeopleCard, PropertyCard, FilesCard } from '@/components/customer-file/SideCards'
 import { loadFileMoney, seesFileJobs, seesFileMoney } from '@/lib/customer-file/overview'
-import { buildRecords, moneyOf, type FileRecordsInput, type JobRow } from '@/lib/customer-file/records'
+import { buildRecords, dueWords, headerMoney, moneyOf, type FileRecordsInput, type JobRow } from '@/lib/customer-file/records'
+import { dealCreditIds } from '@/lib/sale-credit-words'
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn(), push: jest.fn() }) }))
 jest.mock('@/lib/supabase/client', () => ({ createClientBrowser: () => ({}) }))
@@ -43,10 +44,10 @@ describe('one list of records', () => {
     expect(buildRecords({ ...input, paidJobs: paid, invoices: [{ ...input.invoices[0], status: 'draft' }] }).find((r) => r.type === 'Invoice')?.status.value).toBe('draft')
   })
 
-  it('with several deals, marks this deal’s rows (a job invoice follows its job)', () => {
+  it('with several deals, marks only the OTHER deals’ rows (a job invoice follows its job)', () => {
     const rows = buildRecords({ ...input, markDeal: 'd1', jobs: [job('j1'), job('j2', { opportunity_id: 'd2' })] })
-    expect(rows.filter((r) => r.thisDeal).map((r) => r.key).sort()).toEqual(['a:a1', 'i:i1', 'j:j1', 'q:q1'])
-    expect(buildRecords(input).some((r) => r.thisDeal)).toBe(false)
+    expect(rows.filter((r) => r.otherDeal).map((r) => r.key)).toEqual(['j:j2'])
+    expect(buildRecords(input).some((r) => r.otherDeal)).toBe(false)
   })
 
   it('a brand new file says so, with no table', () => {
@@ -134,7 +135,8 @@ describe('money summary', () => {
     const r = await loadFileMoney(client, ctx([job('a')]), { service: true })
     // job a: 1000 total, 400 paid. s1: 100, 10 paid. s2: 100, 25 paid. s3: 50 paid.
     expect(r.money).toMatchObject({ totalCents: 100000 + 25000, paidCents: 40000 + 1000 + 2500 + 5000, owedCents: 60000 + 9000 + 7500, jobs: 1, invoices: 3 })
-    expect(r.invoices.map((i) => i.id)).toEqual(['s1', 's2', 's3', 's4', 'j'])
+    // The void one stays listed (reachable from Records); it counts nothing.
+    expect(r.invoices.map((i) => i.id)).toEqual(['s1', 's2', 's3', 's4', 's5', 'j'])
     expect(reads.filter((t) => t === 'job_invoices')).toHaveLength(1)
   })
 
@@ -155,5 +157,51 @@ describe('money summary', () => {
   it('no access = no card, not an empty box; nothing to show = no side cards', () => {
     const { container } = render(<><MoneyCard money={null} failed={false} /><PeopleCard closerWord="Closer" closer={null} setter={null} /><PropertyCard properties={[]} add={null} /><FilesCard customerId="c1" docs={[]} allHref="/x" /></>)
     expect(container.innerHTML).toBe('')
+  })
+})
+
+describe('one deal job and one lot job', () => {
+  const jobs = [job('j1'), job('j9', { opportunity_id: null, sale_amount: 9800 })]
+
+  it('lists both; the lot job opens the job page and is never marked as another deal', () => {
+    const rows = buildRecords({ ...input, markDeal: 'd1', jobs })
+    expect(rows.filter((r) => r.type === 'Job').map((r) => r.href).sort()).toEqual(['/c/c1/d/d1/job', '/ops/jobs/j9'])
+    expect(rows.some((r) => r.otherDeal)).toBe(false)
+  })
+
+  it('counts both in what is owed, and the header opens the oldest unpaid invoice', () => {
+    const money = moneyOf(jobs, [{ job_id: 'j1', amount_cents: 40000, funding_status: null }], new Map())
+    expect(money).toMatchObject({ totalCents: 1080000, owedCents: 1040000, jobs: 2 })
+    const invoices = [
+      { id: 'late', job_id: 'j9', invoice_number: 'B', status: 'sent', total_cents: 1, created_at: '2026-10-02T00:00:00Z', due_at: '2026-10-09' },
+      { id: 'later', job_id: 'j1', invoice_number: 'A', status: 'sent', total_cents: 1, created_at: '2026-10-01T00:00:00Z', due_at: '2026-11-08' },
+      { id: 'draft', job_id: 'j1', invoice_number: 'C', status: 'draft', total_cents: 1, created_at: '2026-10-01T00:00:00Z', due_at: '2026-01-01' },
+    ]
+    expect(headerMoney(money, invoices, '2026-11-27')).toMatchObject({ owedCents: 1040000, invoiceId: 'late', due: '49 days late' })
+    expect(headerMoney(null, invoices, '2026-11-27')).toBeNull()
+  })
+
+  it('says Due or days late on an unpaid invoice only', () => {
+    expect(dueWords('2026-11-08', '2026-11-01')).toBe('Due Nov 8')
+    expect(dueWords('2026-11-08', '2026-11-09')).toBe('1 day late')
+    const rows = buildRecords({ ...input, today: '2026-11-09', invoices: [{ ...input.invoices[0], due_at: '2026-11-08' }, { ...input.invoices[0], id: 'p', status: 'paid', due_at: '2026-11-08' }] })
+    expect(rows.filter((r) => r.type === 'Invoice').map((r) => r.due)).toEqual(['1 day late', undefined])
+  })
+
+  it('a job a super admin closed short says what was not collected', () => {
+    const money = moneyOf([job('a', { allow_close_with_balance: true, close_balance_by: 'u1' })], [{ job_id: 'a', amount_cents: 48200, funding_status: null }], new Map())
+    expect(money).toMatchObject({ totalCents: 100000, paidCents: 48200, owedCents: 0, closedShortCents: 51800 })
+    const { container } = render(<MoneyCard money={money} failed={false} />)
+    expect(container.textContent).toContain('Closed with $518.00 not collected')
+  })
+
+  it('a resent quote says its latest send', () => {
+    const rows = buildRecords({ ...input, zone: 'America/New_York', lastSends: new Map([['q1', '2026-10-20T12:00:00Z']]) })
+    expect(rows.find((r) => r.type === 'Quote')).toMatchObject({ dateWord: 'Resent', date: '2026-10-20T12:00:00Z' })
+  })
+
+  it('closer is the lead’s; setter falls back to the lead’s owner (the Sales tab’s rule)', () => {
+    expect(dealCreditIds({ setter_user_id: null }, { closer_user_id: 'c', owner_user_id: 'o' })).toEqual({ closerId: 'c', setterId: 'o' })
+    expect(dealCreditIds({ setter_user_id: 's' }, null)).toEqual({ closerId: null, setterId: 's' })
   })
 })

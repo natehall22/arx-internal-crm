@@ -1,5 +1,9 @@
 import { collectionInvoiceFields, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { evaluateJobCollection } from '@/lib/job-collection'
+import { formatDateShort } from '@/lib/format'
+import { isOpenInvoiceStatus, oldestDueFirst } from '@/lib/invoice-lines'
+import { invoiceDaysOverdue } from '@/lib/payment-terms'
+import { quoteSent } from '@/lib/customer-file/stage'
 
 /**
  * The Customer File's one list (quotes, agreements, jobs, invoices) and its money summary. Pure: the rows come from reads the
@@ -7,8 +11,8 @@ import { evaluateJobCollection } from '@/lib/job-collection'
  */
 export type QuoteRow = { id: string; opportunity_id: string | null; proposal_number?: string | null; title?: string | null; status: string | null; total?: number | string | null; created_at?: string | null; sent_at?: string | null }
 export type AgreementRow = { id: string; opportunity_id: string | null; status: string | null; quote_approval_id?: string | null; agreement_type?: string | null; created_at?: string | null; customer_signed_at?: string | null; pdf_url?: string | null }
-export type JobRow = { id: string; opportunity_id: string; job_number: string | null; status: string; sale_amount: number | null; scheduled_date: string | null; created_at?: string | null; allow_close_with_balance?: boolean | null; close_balance_by?: string | null; billing_mode?: string | null; property_id?: string | null }
-export type InvoiceRow = { id: string; job_id: string | null; invoice_number: string | null; status: string | null; total_cents: number | null; created_at: string | null }
+export type JobRow = { id: string; /** Null = no deal (a lot or builder job). */ opportunity_id: string | null; job_number: string | null; status: string; sale_amount: number | null; scheduled_date: string | null; created_at?: string | null; allow_close_with_balance?: boolean | null; close_balance_by?: string | null; billing_mode?: string | null; property_id?: string | null }
+export type InvoiceRow = { id: string; job_id: string | null; invoice_number: string | null; status: string | null; total_cents: number | null; created_at: string | null; due_at?: string | null }
 export type PaymentRow = { job_id: string; amount_cents: number | null; funding_status: string | null }
 
 export type FileRecord = {
@@ -24,8 +28,12 @@ export type FileRecord = {
   href: string
   action: string
   newTab?: boolean
-  /** Set only when the customer has more than one deal: this row belongs to the deal the page is on. */
-  thisDeal?: boolean
+  /** Set only when the customer has more than one deal: this row belongs to a deal OTHER than the one the page is on. */
+  otherDeal?: boolean
+  /** An unpaid invoice: "Due Nov 8" or "49 days late", said instead of the date. */
+  due?: string
+  /** An invoice row opens in the invoice window. */
+  invoiceId?: string
 }
 
 export type FileRecordsInput = {
@@ -36,21 +44,40 @@ export type FileRecordsInput = {
   invoices: InvoiceRow[]
   /** Jobs whose money is all in (lib/job-collection.ts): an issued invoice of one reads Paid. */
   paidJobs?: ReadonlySet<string>
-  /** Given when the customer has several deals: its rows are marked. */
+  /** Given when the customer has several deals: the OTHER deals' rows are marked. */
   markDeal?: string | null
   words: { quote: string; job: string }
+  /** Today and the company's zone: unpaid invoices say when they are due, and a resent quote its latest send. */
+  today?: string
+  zone?: string
+  /** quote id → its latest recorded send (lib/quotes/last-sent.ts). */
+  lastSends?: ReadonlyMap<string, string>
   see: { quotes: boolean; quoteAmounts: boolean; agreements: boolean; jobs: boolean; money: boolean }
   agreementHref: (a: AgreementRow) => { href: string; action: string; newTab?: boolean }
+}
+
+/** "Due Nov 8" or "49 days late" for money still owed; '' when no due day is on file. */
+export function dueWords(dueAt: string | null | undefined, today: string): string {
+  if (!dueAt) return ''
+  const late = invoiceDaysOverdue(dueAt, today, 1)
+  return late > 0 ? `${late} day${late === 1 ? '' : 's'} late` : `Due ${formatDateShort(dueAt.slice(0, 10))}`
+}
+
+/** Is money still to come on this invoice (the invoice's status, and a job that is not already paid in full)? */
+export function invoiceUnpaid(v: InvoiceRow, paidJobs?: ReadonlySet<string>): boolean {
+  return isOpenInvoiceStatus(v.status) && !(v.job_id && paidJobs?.has(v.job_id))
 }
 
 export function buildRecords(i: FileRecordsInput): FileRecord[] {
   const deal = (opp: string | null) => `/c/${i.customerId}/d/${opp}`
   const out: FileRecord[] = []
-  const mine = (opp: string | null | undefined) => (i.markDeal && opp === i.markDeal ? { thisDeal: true } : {})
+  const mine = (opp: string | null | undefined) => (i.markDeal && opp && opp !== i.markDeal ? { otherDeal: true } : {})
   const jobDeal = new Map(i.jobs.map((j) => [j.id, j.opportunity_id]))
   if (i.see.quotes) {
     for (const q of i.quotes) {
-      out.push({ ...mine(q.opportunity_id), key: `q:${q.id}`, type: i.words.quote, number: q.proposal_number || q.title || '', date: q.sent_at || q.created_at || null, dateWord: q.sent_at ? 'Sent' : 'Made', status: { domain: 'proposal', value: q.status || 'draft' }, amount: i.see.quoteAmounts && q.total != null ? Number(q.total) : null, href: `/proposals/${q.id}`, action: 'Open' })
+      const sent = i.zone ? quoteSent(q.sent_at, i.lastSends?.get(q.id), i.zone) : null
+      const when = sent?.day ? { date: sent.resent ? i.lastSends!.get(q.id)! : q.sent_at || i.lastSends!.get(q.id)!, dateWord: sent.resent ? 'Resent' : 'Sent' } : { date: q.sent_at || q.created_at || null, dateWord: q.sent_at ? 'Sent' : 'Made' }
+      out.push({ ...mine(q.opportunity_id), key: `q:${q.id}`, type: i.words.quote, number: q.proposal_number || q.title || '', ...when, status: { domain: 'proposal', value: q.status || 'draft' }, amount: i.see.quoteAmounts && q.total != null ? Number(q.total) : null, href: `/proposals/${q.id}`, action: 'Open' })
     }
   }
   if (i.see.agreements) {
@@ -61,24 +88,25 @@ export function buildRecords(i: FileRecordsInput): FileRecord[] {
   }
   if (i.see.jobs) {
     for (const j of i.jobs) {
-      out.push({ ...mine(j.opportunity_id), key: `j:${j.id}`, type: i.words.job, number: j.job_number || '', date: j.scheduled_date || j.created_at || null, dateWord: j.scheduled_date ? 'Scheduled' : 'Made', status: { domain: 'job', value: j.status }, amount: i.see.money && j.sale_amount != null ? Number(j.sale_amount) : null, href: `${deal(j.opportunity_id)}/job`, action: 'Open' })
+      out.push({ ...mine(j.opportunity_id), key: `j:${j.id}`, type: i.words.job, number: j.job_number || '', date: j.scheduled_date || j.created_at || null, dateWord: j.scheduled_date ? 'Scheduled' : 'Made', status: { domain: 'job', value: j.status }, amount: i.see.money && j.sale_amount != null ? Number(j.sale_amount) : null, href: j.opportunity_id ? `${deal(j.opportunity_id)}/job` : `/ops/jobs/${j.id}`, action: 'Open' })
     }
   }
   if (i.see.money) {
     for (const v of i.invoices) {
       const issued = v.status !== 'draft' && v.status !== 'void'
-      out.push({ ...mine(v.job_id ? jobDeal.get(v.job_id) : null), key: `i:${v.id}`, type: 'Invoice', number: v.invoice_number || '', date: v.created_at, dateWord: 'Made', status: { domain: 'invoice', value: issued && v.job_id && i.paidJobs?.has(v.job_id) ? 'paid' : v.status || 'draft' }, amount: v.total_cents == null ? null : v.total_cents / 100, href: `/invoices/${v.id}/print`, action: 'View', newTab: true })
+      const due = i.today && invoiceUnpaid(v, i.paidJobs) ? dueWords(v.due_at, i.today) : ''
+      out.push({ ...mine(v.job_id ? jobDeal.get(v.job_id) : null), key: `i:${v.id}`, invoiceId: v.id, ...(due ? { due } : {}), type: 'Invoice', number: v.invoice_number || '', date: v.created_at, dateWord: 'Made', status: { domain: 'invoice', value: issued && v.job_id && i.paidJobs?.has(v.job_id) ? 'paid' : v.status || 'draft' }, amount: v.total_cents == null ? null : v.total_cents / 100, href: `/invoices/${v.id}/print`, action: 'View', newTab: true })
     }
   }
   // Newest first; a row with no date goes last.
   return out.sort((a, b) => Date.parse(b.date ?? '1970-01-01') - Date.parse(a.date ?? '1970-01-01'))
 }
 
-export type FileMoney = { totalCents: number; paidCents: number; owedCents: number; jobs: number; unpriced: number; paidJobs: Set<string>; /** Issued invoices with no job counted into the totals. */ invoices: number }
+export type FileMoney = { totalCents: number; paidCents: number; owedCents: number; jobs: number; unpriced: number; paidJobs: Set<string>; /** Issued invoices with no job counted into the totals. */ invoices: number; /** What a super admin closed jobs short of: neither paid nor owed. */ closedShortCents: number }
 
 /** Total / paid / owed across these jobs by THE paid-in-full rule. Cancelled jobs owe nothing and are left out. */
 export function moneyOf(jobs: JobRow[], payments: PaymentRow[], facts: ReadonlyMap<string, JobInvoiceFacts>): FileMoney {
-  const out: FileMoney = { totalCents: 0, paidCents: 0, owedCents: 0, jobs: 0, unpriced: 0, paidJobs: new Set(), invoices: 0 }
+  const out: FileMoney = { totalCents: 0, paidCents: 0, owedCents: 0, jobs: 0, unpriced: 0, paidJobs: new Set(), invoices: 0, closedShortCents: 0 }
   for (const j of jobs) {
     if (j.status === 'cancelled') continue
     const c = evaluateJobCollection({
@@ -95,8 +123,19 @@ export function moneyOf(jobs: JobRow[], payments: PaymentRow[], facts: ReadonlyM
     }
     out.jobs += 1
     out.totalCents += c.requiredCents
+    if (c.forcedPaidInFull && !c.paidByPayments) out.closedShortCents += Math.max(0, c.remainingCents)
     if (c.paidInFull) out.paidJobs.add(j.id)
     else out.owedCents += Math.max(0, c.remainingCents)
   }
   return out
+}
+
+/** What the header says about money: the same totals as the money card, and the unpaid invoice to open. */
+export type HeaderMoney = { label: string; owedCents: number; paidCents: number; totalCents: number; closedShortCents: number; due: string; invoiceId: string | null }
+
+/** Null when there is nothing to total (the viewer may not see money, or no priced work and no invoice). */
+export function headerMoney(money: FileMoney | null, invoices: InvoiceRow[], today: string, label = 'Owed'): HeaderMoney | null {
+  if (!money || (money.jobs === 0 && money.invoices === 0)) return null
+  const next = money.owedCents > 0 ? invoices.filter((v) => invoiceUnpaid(v, money.paidJobs)).sort((a, b) => oldestDueFirst({ ...a, created_at: a.created_at ?? '' }, { ...b, created_at: b.created_at ?? '' }))[0] : undefined
+  return { label, owedCents: money.owedCents, paidCents: money.paidCents, totalCents: money.totalCents, closedShortCents: money.closedShortCents, due: dueWords(next?.due_at, today), invoiceId: next?.id ?? null }
 }

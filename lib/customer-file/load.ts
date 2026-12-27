@@ -13,7 +13,7 @@ import { defaultTab, tabLabelsFor, tabsFor, type FileTab } from '@/lib/customer-
 import { loadOrgProfile } from '@/lib/org-profile'
 import { loadCustomerCategories, loadOrgCategories } from '@/lib/categories-db'
 import type { Category } from '@/lib/categories'
-import { jobInScope } from '@/lib/category-scope'
+import { filterJobsToScope, jobInScope } from '@/lib/category-scope'
 import type { AgreementRow, JobRow, QuoteRow } from '@/lib/customer-file/records'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canEditCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
@@ -133,14 +133,21 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   let listJobs: JobRow[] = []
   // Every job of THIS deal (getPinned reads job notes by them: already read here).
   let dealJobIds: string[] = []
-  if (projects.length) {
+  // ONE read: the jobs of these deals, and this customer's jobs with no deal at all (a builder's lot jobs hang on a bare project).
+  const inProjects = projects.length ? `project_id.in.(${projects.map((p) => p.id).join(',')}),` : ''
+  {
     const { data } = await admin
       .from('production_jobs')
-      .select('id, job_number, status, project_id, linked_proposal_id, accepted_proposal_id, sale_amount, scheduled_date, completed_at, payroll_sent_at, allow_close_with_balance, close_balance_by, materials_status, materials_eta, job_source, created_at, billing_mode, property_id')
-      .in('project_id', projects.map((p) => p.id))
+      .select('id, job_number, status, project_id, customer_id, linked_proposal_id, accepted_proposal_id, sale_amount, scheduled_date, completed_at, payroll_sent_at, allow_close_with_balance, close_balance_by, materials_status, materials_eta, job_source, created_at, billing_mode, property_id, wrapper:projects(opportunity_id)')
+      .or(`${inProjects}customer_id.eq.${customerId}`)
       .eq('org_id', viewer.orgId)
       .order('created_at', { ascending: false })
-    const rows = (data ?? []) as Array<FileJob & { allow_close_with_balance?: boolean | null; close_balance_by?: string | null; created_at?: string | null }>
+    type Read = FileJob & { allow_close_with_balance?: boolean | null; close_balance_by?: string | null; created_at?: string | null; customer_id?: string | null; wrapper?: { opportunity_id: string | null } | null }
+    const all = (data ?? []) as unknown as Read[]
+    const oppOf = new Map(projects.map((p) => [p.id, p.opportunity_id]))
+    const rows = all.filter((r) => oppOf.has(r.project_id ?? ''))
+    // A job on a deal this viewer may not open is not "no deal": only a job whose project names no deal at all.
+    const dealless = all.filter((r) => !oppOf.has(r.project_id ?? '') && !r.wrapper?.opportunity_id)
     const dealProjects = new Set(projects.filter((p) => p.opportunity_id === dealId).map((p) => p.id))
     dealJobIds = rows.filter((r) => dealProjects.has(r.project_id ?? '')).map((r) => r.id)
     job = rows.find((r) => r.project_id === projectId) ?? null
@@ -151,10 +158,10 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     }
     // The job may carry its own category (override); outside the person's categories it is not shown on the file.
     if (job && viewer.categoryScope?.limited && !(await jobInScope(admin, viewer.orgId, viewer.categoryScope, job.id))) job = null
-    const oppOf = new Map(projects.map((p) => [p.id, p.opportunity_id]))
     const listed = viewer.categoryScope?.limited ? rows.filter((r) => r.id === job?.id) : rows
+    const loose = viewer.categoryScope?.limited ? await filterJobsToScope(admin, viewer.orgId, viewer.categoryScope, dealless) : dealless
     // Closers: only the jobs they sold (no read for anyone else).
-    listJobs = (await filterJobsToOwn(admin, ownScopeOfViewer(viewer), listed)).map((r) => ({ id: r.id, opportunity_id: oppOf.get(r.project_id ?? '') ?? dealId, job_number: r.job_number, status: r.status, sale_amount: r.sale_amount, scheduled_date: r.scheduled_date, created_at: r.created_at, allow_close_with_balance: r.allow_close_with_balance, close_balance_by: r.close_balance_by, billing_mode: (r as { billing_mode?: string | null }).billing_mode ?? null, property_id: (r as { property_id?: string | null }).property_id ?? null }))
+    listJobs = (await filterJobsToOwn(admin, ownScopeOfViewer(viewer), [...listed, ...loose])).map((r) => ({ id: r.id, opportunity_id: oppOf.get(r.project_id ?? '') ?? null, job_number: r.job_number, status: r.status, sale_amount: r.sale_amount, scheduled_date: r.scheduled_date, created_at: r.created_at, allow_close_with_balance: r.allow_close_with_balance, close_balance_by: r.close_balance_by, billing_mode: (r as { billing_mode?: string | null }).billing_mode ?? null, property_id: (r as { property_id?: string | null }).property_id ?? null }))
   }
 
   const [proposals, contracts, orgProfile, visits] = await Promise.all([

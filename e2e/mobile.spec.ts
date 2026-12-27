@@ -1987,11 +1987,13 @@ const SCREENS: Screen[] = [
       { name: 'pricing-guard', run: async (p) => { await openPhoneNotes(p); await p.getByLabel('Message').fill('Signed at $18,400 today'); await p.waitForSelector("text=Looks like pricing") } },
       { name: 'mention-picker', run: async (p) => { await openPhoneNotes(p); await p.getByLabel('Message').fill('@Ril'); await p.waitForSelector('text=Riley Ops') } },
     ] },
-  // The one list, the money card and the side at phone width, for each kind of file.
+  // The one list, the header's money line and the side at phone width, for each kind of file.
   { name: 'customer-file-new', path: '/dev-harness/customer-file-new', ready: 'text=Nothing on file yet.', states: [] },
   { name: 'customer-file-many', path: '/dev-harness/customer-file-many', ready: 'text=Christopher and Alexandra', states: [{ name: 'all-records', run: async (p) => { await p.getByText(/^Show \d+ more$/).click(); await p.getByTestId('record-row').last().scrollIntoViewIfNeeded() } }] },
   { name: 'customer-file-cancelled', path: '/dev-harness/customer-file-cancelled', ready: 'text=Ashley Gaines', states: [] },
   { name: 'customer-file-nomoney', path: '/dev-harness/customer-file-nomoney', ready: 'text=Ashley Gaines', states: [{ name: 'no-money', run: async (p) => { if ((await p.getByTestId('money-card').count()) !== 0) throw new Error('no money card without money access') } }] },
+  { name: 'customer-file-service', path: '/dev-harness/customer-file-service', ready: 'text=Testing Tester', states: [] },
+  { name: 'customer-file-with-lots', path: '/dev-harness/customer-file-with-lots', ready: 'text=Oak Ridge Homes', states: [] },
   { name: 'customer-file-lawn-job', path: '/dev-harness/customer-file-lawn-job', ready: 'text=Testing Tester', states: [] },
   { name: 'customer-file-lawn', path: '/dev-harness/customer-file-lawn', ready: 'text=Testing Tester',
     mock: async (p) => { await p.route('**/api/signing/templates', (route) => route.fulfill(json({ templates: [], saleFlow: true }))) },
@@ -3603,7 +3605,7 @@ test('visits board / reorder controls: tap-sized, move a stop, save sends the ne
   await expectNoSidewaysScroll(page)
 })
 
-// DESKTOP width: Call / Text / Email (the Contact card) and More (the header) are 44px tall at 1200px too, and More holds only Edit
+// DESKTOP width: Call / Text / Email and More (both in the header) are 44px tall at 1200px too, and More holds only Edit
 // customer (Log call / Add note / Remind / Send a form are in the one quick-action box; a quote is the next step or the list's button).
 test('customer file header / desktop: every action control is 44px tall, More holds Edit customer', async ({ page }) => {
   await mockApi(page)
@@ -3612,7 +3614,7 @@ test('customer file header / desktop: every action control is 44px tall, More ho
   await page.goto('/dev-harness/customer-file-lawn-job')
   await page.waitForSelector('text=Testing Tester')
   const header = page.getByTestId('record-header')
-  const heights = await page.locator('[data-testid=contact-card] a[aria-label^="Call"], [data-testid=contact-card] a[aria-label^="Text"], [data-testid=contact-card] a[aria-label^="Email"], [data-testid=record-header] button:has-text("More")').evaluateAll((els) => els.map((e) => ({ t: (e.textContent || '').trim(), h: Math.round(e.getBoundingClientRect().height) })))
+  const heights = await page.locator('[data-testid=contact-actions] a[aria-label^="Call"], [data-testid=contact-actions] a[aria-label^="Text"], [data-testid=contact-actions] a[aria-label^="Email"], [data-testid=record-header] button:has-text("More")').evaluateAll((els) => els.map((e) => ({ t: (e.textContent || '').trim(), h: Math.round(e.getBoundingClientRect().height) })))
   expect(heights.length).toBeGreaterThanOrEqual(3)
   for (const x of heights) expect(x.h, `${x.t} is ${x.h}px tall`).toBeGreaterThanOrEqual(44)
   await header.getByRole('button', { name: 'More', exact: true }).click()

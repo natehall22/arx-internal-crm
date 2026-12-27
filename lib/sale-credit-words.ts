@@ -10,3 +10,11 @@ export function creditLaneWords(canvassing: boolean): CreditLaneWords {
     ? { showSetter: true, closer: 'Closer', pickCloser: 'Pick the closer', pickCloserShort: 'Pick who closed this sale.' }
     : { showSetter: false, closer: 'Salesperson', pickCloser: 'Pick the salesperson', pickCloserShort: 'Pick who sold this.' }
 }
+
+/**
+ * Who a deal shows as closer and setter: the closer is the linked lead's; the setter is the deal's own, else (older records)
+ * the lead's owner. One lookup for the Sales tab and the Customer File.
+ */
+export function dealCreditIds(deal: { setter_user_id?: string | null }, lead: { closer_user_id?: string | null; owner_user_id?: string | null } | null | undefined): { closerId: string | null; setterId: string | null } {
+  return { closerId: lead?.closer_user_id ?? null, setterId: deal.setter_user_id ?? lead?.owner_user_id ?? null }
+}

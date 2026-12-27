@@ -21,24 +21,21 @@ import { agreementState, proposalCountLabel } from '@/lib/customer-file/stage'
 import { formatDateShort, formatMoney } from '@/lib/format'
 import { HeaderAddActions } from '@/components/customer-file/CustomerRecords'
 import DesktopOnly from '@/components/customer-file/DesktopOnly'
-import FileBilling from '@/components/customer-file/FileBilling'
 import PhoneFold from '@/components/customer-file/PhoneFold'
 import FileGrid from '@/components/customer-file/FileGrid'
-import RecordsCard from '@/components/customer-file/RecordsCard'
-import { ContactCard, FilesCard, MoneyCard, PeopleCard, PropertyCard } from '@/components/customer-file/SideCards'
+import FileRecords from '@/components/customer-file/FileRecords'
+import { loadFileMoneyOnce } from '@/lib/customer-file/header-money'
+import { lastLinkSends } from '@/lib/quotes/last-sent'
+import { FilesCard, MoneyCard, PeopleCard, PropertyCard } from '@/components/customer-file/SideCards'
 import { requireAuth } from '@/lib/auth'
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
-import { loadHeaderExtrasOnce, seesServicePlanCards } from '@/lib/customer-file/customer-extras'
-import { loadDealPeople, loadFileMoney, seesFileJobs, seesFileMoney } from '@/lib/customer-file/overview'
+import { loadDealPeople, seesFileJobs, seesFileMoney } from '@/lib/customer-file/overview'
 import { buildRecords } from '@/lib/customer-file/records'
 import { mayStartDeal } from '@/lib/customer-file/abilities'
 import { mayQuote } from '@/lib/customer-file/quote-href'
 import { loadCustomerDocuments } from '@/lib/customer-documents'
-import { loadLastContacts } from '@/lib/customer-last-contact'
 import { filesDocHref } from '@/lib/files/files-object'
-import { isOwnRecordsOnly } from '@/lib/threads/visibility'
 import { loadOrgProfile } from '@/lib/org-profile'
-import { loadOrgTimeZone } from '@/lib/org-time-zone'
 import { creditLaneWords } from '@/lib/sale-credit-words'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -73,17 +70,11 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   const orgId = ctx.viewer.orgId
   const { authUser } = await requireAuth()
   const orgProfile = await loadOrgProfile(admin, orgId)
-  // Service and builder companies show "Last contact" (roofing shows nothing new).
-  const lastContact = orgProfile.features.servicePlans || orgProfile.features.projectTools ? ((await loadLastContacts(admin, orgId, authUser.id, [customerId])).get(customerId) ?? null) : undefined
-  const extrasRead = loadHeaderExtrasOnce(admin, ctx.viewer, customerId).catch(() => null)
-  // Invoices with no job (recurring / one-off service): for the same people the invoice card was shown to; its API still says who bills.
-  const serviceOn = !!orgProfile.features.servicePlans && seesServicePlanCards(ctx.viewer)
-  const [extras, moneyRead, people, zone] = await Promise.all([
-    extrasRead,
-    extrasRead.then((e) => loadFileMoney(admin, ctx, { service: serviceOn && !!e?.access.read })),
-    loadDealPeople(admin, orgId, ctx.deal).catch(() => ({ closer: null, setter: null })),
-    loadOrgTimeZone(admin, orgId),
+  const [moneyRead, people] = await Promise.all([
+    loadFileMoneyOnce(customerId, dealId),
+    loadDealPeople(admin, ctx.viewer, ctx.deal).catch(() => ({ closer: null, setter: null })),
   ])
+  const { extras, zone, today } = moneyRead
   // Documents: the same access answer as the Files section (never for pricing-barred roles).
   const access = ctx.tabs.includes('files') ? extras?.access ?? (await resolveCustomerAccess(admin, ctx.viewer, customerId).catch(() => null)) : null
   const docs = access?.documents ? await loadCustomerDocuments(admin, orgId, customerId, access.own).catch(() => []) : []
@@ -95,19 +86,22 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   const quoteHref = leads || (ctx.next && (nextKey === 'proposal' || ctx.stages.some((s) => s.declined))) ? null : quoteHrefFor(ctx)
   const records = ctx.records ?? { quotes: [], agreements: [], jobs: [] }
   const contractsInSales = contractsLiveInSales(ctx)
-  // Several deals or properties: say which rows are this deal's and that the money is for all of them.
   const manyDeals = ctx.deals.length > 1
-  const many = manyDeals || (extras?.properties.filter((p) => p.active).length ?? 0) > 1
-  const first = (ctx.customer.name || '').trim().split(/\s+/)[0] || 'this customer'
-  const moneyTitle = !many ? 'Money' : isOwnRecordsOnly(ctx.viewer) ? `Your work for ${first}` : ctx.viewer.categoryScope?.limited ? 'Money you can see' : `All work for ${first}`
+  // A resent quote says its latest send, to people who see quotes (one read, none without a quote that went out).
+  const seesQuotes = mayQuote(ctx.tabs, ctx.viewer)
+  const sentIds = seesQuotes ? records.quotes.filter((q) => q.sent_at || (q.status && q.status !== 'draft')).map((q) => q.id) : []
+  const lastSends = await lastLinkSends(admin, orgId, sentIds)
   const rows = buildRecords({
     customerId,
     markDeal: manyDeals ? dealId : null,
     ...records,
     invoices: moneyRead.invoices,
     paidJobs: moneyRead.money?.paidJobs,
+    today,
+    zone,
+    lastSends,
     words: { quote: ctx.proposalWord, job: orgProfile.terms.job },
-    see: { quotes: mayQuote(ctx.tabs, ctx.viewer), quoteAmounts: !ctx.viewer.pricingBarred, agreements: ctx.tabs.includes('files'), jobs: seesFileJobs(ctx.viewer), money: seesFileMoney(ctx) },
+    see: { quotes: seesQuotes, quoteAmounts: !ctx.viewer.pricingBarred, agreements: ctx.tabs.includes('files'), jobs: seesFileJobs(ctx.viewer), money: seesFileMoney(ctx) },
     agreementHref: (a) => {
       const pdf = filesDocHref(null, a.pdf_url)
       // Not signed yet: opened where it can be resent or voided.
@@ -136,24 +130,21 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   const surface = surfaceOfSection(stageSection)
   return (
     <FileGrid
-      contact={<ContactCard customer={ctx.customer} dealId={dealId} surface={ctx.job ? 'job' : 'overview'} mapsAddress={ctx.deal.address_text || ctx.customer.address_text} lastContact={lastContact} />}
-      money={<MoneyCard money={moneyRead.money} failed={moneyRead.failed} title={moneyTitle} />}
-      side={
-        <>
-          {/* Computer: the notes beside the list, a note away without scrolling. */}
-          {notes ? (
-            <div className="hidden lg:block">
-              <DesktopOnly>
-                <ThreadPanel customerId={customerId} dealId={dealId} variant="inline" pinnedAbove canSeeMoney={ctx.canViewJobBilling} surface={surface} />
-              </DesktopOnly>
-            </div>
-          ) : null}
-          <PhoneFold label="Property, people and files">
-            <PropertyCard properties={extras?.properties ?? []} add={headerAdds} />
-            <PeopleCard closerWord={creditLaneWords(orgProfile.features.canvassing ?? false).closer} closer={people.closer} setter={people.setter} />
-            <FilesCard customerId={customerId} docs={docs} allHref={`${base}?open=${Array.from(new Set([...open, inJob ? 'job' : 'files'])).join(',')}#sec-${inJob ? 'job' : 'files'}`} />
-          </PhoneFold>
-        </>
+      money={<MoneyCard money={moneyRead.money} failed={moneyRead.failed} title={moneyRead.title} />}
+      notes={
+        // Computer: the notes beside the list, a note away without scrolling.
+        notes ? (
+          <DesktopOnly>
+            <ThreadPanel customerId={customerId} dealId={dealId} variant="inline" pinnedAbove canSeeMoney={ctx.canViewJobBilling} surface={surface} />
+          </DesktopOnly>
+        ) : null
+      }
+      more={
+        <PhoneFold label="Property, people and files">
+          <PropertyCard properties={extras?.properties ?? []} add={headerAdds} />
+          <PeopleCard closerWord={creditLaneWords(orgProfile.features.canvassing ?? false).closer} closer={people.closer} setter={people.setter} />
+          <FilesCard customerId={customerId} docs={docs} allHref={`${base}?open=${Array.from(new Set([...open, inJob ? 'job' : 'files'])).join(',')}#sec-${inJob ? 'job' : 'files'}`} />
+        </PhoneFold>
       }
     >
         <ActiveSectionWatcher />
@@ -161,17 +152,17 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
         <ScrollToSection id={focus ? (folded(focus) ? `job-section-${focus}` : `sec-${focus}`) : urlPart ? `job-section-${urlPart}` : undefined} />
         {inJob ? <FoldedHash base={base} /> : null}
         <NeedsDoingStrip ctx={ctx} />
-        <RecordsCard rows={rows} zone={zone} add={quoteHref ? { href: quoteHref, label: `New ${ctx.proposalWord.toLowerCase()}` } : null} empty="Nothing on file yet." />
-        {/* Phone: the newest notes right under the list (the bottom bar's Notes button writes one from anywhere). */}
-        {notes ? (
-          <div className="lg:hidden" data-job-tab="notes">
-            <DesktopOnly below>
-              <ThreadPanel customerId={customerId} dealId={dealId} variant="latest" pinnedAbove canSeeMoney={ctx.canViewJobBilling} surface={surface} />
-            </DesktopOnly>
-          </div>
-        ) : null}
         <QuickActionBox remindTarget={ctx.job ? { jobId: ctx.job.id, customerId: ctx.customer.id } : { customerId: ctx.customer.id }} canSendForm={canSendForm} canNote={notes} />
-        {serviceOn && seesFileMoney(ctx) && extras?.access.read ? <FileBilling customerId={customerId} /> : null}
+        <FileRecords customerId={customerId} billing={moneyRead.billing && seesFileMoney(ctx)} rows={rows} zone={zone} add={quoteHref ? { href: quoteHref, label: `New ${ctx.proposalWord.toLowerCase()}` } : null} empty="Nothing on file yet.">
+          {/* Phone: the newest notes right under the list (the bottom bar's Notes button writes one from anywhere). */}
+          {notes ? (
+            <div className="lg:hidden" data-job-tab="notes">
+              <DesktopOnly below>
+                <ThreadPanel customerId={customerId} dealId={dealId} variant="latest" pinnedAbove canSeeMoney={ctx.canViewJobBilling} surface={surface} />
+              </DesktopOnly>
+            </div>
+          ) : null}
+        </FileRecords>
         {allowed.map((t) => {
           const isOpen = open.includes(t)
           return (

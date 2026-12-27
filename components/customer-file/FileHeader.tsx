@@ -1,9 +1,11 @@
 import Link from 'next/link'
-import { ChevronRight, ExternalLink, TriangleAlert } from 'lucide-react'
+import { ChevronRight, ExternalLink, MapPin, TriangleAlert } from 'lucide-react'
 
 import { TradeChip as TradeDotChip } from '@/components/ui/trade-chip'
-import FileActions from '@/components/customer-file/FileActions'
+import FileActions, { FileContactButtons } from '@/components/customer-file/FileActions'
 import ContactLine from '@/components/customer-file/ContactLine'
+import LogCallButton from '@/components/customer-file/LogCallButton'
+import OwedButton from '@/components/customer-file/OwedButton'
 import OtherWorkList from '@/components/customer-file/OtherWorkList'
 import { StatusPill } from '@/components/ui'
 import RecordHeader from '@/components/record/RecordHeader'
@@ -16,12 +18,17 @@ import { quoteHrefFor } from '@/lib/customer-file/quote-href'
 import NotesSheetButton from '@/components/customer-file/NotesSheetButton'
 import { BottomBar, ON_TAB_BAR } from '@/components/ui/bottom-bar'
 import { Button } from '@/components/ui/button'
+import { tabsFor } from '@/lib/customer-file/access'
 import type { FileContext } from '@/lib/customer-file/load'
 import { currentStageSection, surfaceOfSection } from '@/lib/customer-file/sections'
+import { describeLastContact, type LastContact } from '@/lib/customer-last-contact'
+import type { HeaderMoney } from '@/lib/customer-file/records'
+import { MoreMenu } from '@/components/ui/more-menu'
+import { statusMeta } from '@/lib/status'
 import { builderBarOpts, builderLeads, fileBar } from '@/lib/customer-file/bar'
 
 /** Identity card: who, where, which deal, where it stands, the one next step, pinned alerts. Contact, money and the records are on the page below. */
-export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, phoneAdds = [], canSendForSignature = false, canEditCustomer = false, builder = null }: { ctx: FileContext; /** More-menu links (the lead behind this deal). */ moreLinks?: Array<{ key: string; label: string; href: string }>; /** Delete deal in More (canDeleteDeal). */ deleteDeal?: boolean; /** The add buttons on the Property card are hidden on a phone and listed in More instead. */ phoneAdds?: Array<'add-property' | 'new-deal'>; canSendForSignature?: boolean; canEditCustomer?: boolean; /** A builder customer (lib/customer-file/builder-state.ts): lots first. Null = the homeowner header, unchanged. */ builder?: BuilderState | null }) {
+export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, phoneAdds = [], canSendForSignature = false, canEditCustomer = false, builder = null, money = null, lastContact }: { ctx: FileContext; /** More-menu links (the lead behind this deal). */ moreLinks?: Array<{ key: string; label: string; href: string }>; /** Delete deal in More (canDeleteDeal). */ deleteDeal?: boolean; /** The add buttons on the Property card are hidden on a phone and listed in More instead. */ phoneAdds?: Array<'add-property' | 'new-deal'>; canSendForSignature?: boolean; canEditCustomer?: boolean; /** A builder customer (lib/customer-file/builder-state.ts): lots first. Null = the homeowner header, unchanged. */ builder?: BuilderState | null; /** What is owed (null = not for this viewer). */ money?: HeaderMoney | null; /** Undefined = not shown for this company. */ lastContact?: LastContact | null }) {
   const { customer, deal, deals, job, stages, pinned } = ctx
   const bar = fileBar(ctx, builderBarOpts(ctx, builder))
   // The same people the notes route offers pinning to.
@@ -31,6 +38,20 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
   const quoteHref = leads ? quoteHrefFor(ctx) : null
   const base = `/c/${customer.id}/d/${deal.id}`
   const maps = deal.address_text || customer.address_text
+  // A button per deal reads by its job; past three they fold into one picker.
+  // Production is never named to someone without the Job section (field roles): their buttons keep the address.
+  const seesJobs = tabsFor(ctx.viewer, { hasJob: true }).includes('job')
+  const jobOf = new Map(((seesJobs && ctx.records?.jobs) || []).flatMap((j) => (j.opportunity_id ? [[j.opportunity_id, j] as const] : [])))
+  const dealName = (d: FileContext['deals'][number]) => {
+    const j = jobOf.get(d.id)
+    return j?.job_number ? `Job ${j.job_number} · ${statusMeta('job', j.status).label}` : `${(d.address_text || 'Deal').slice(0, 28)} · ${new Date(d.created_at).getFullYear()}`
+  }
+  const dealHref = (id: string) => `/c/${customer.id}/d/${id}`
+  const dealLink = (d: FileContext['deals'][number]) => (
+    <Link key={d.id} href={dealHref(d.id)} aria-current={d.id === deal.id ? 'page' : undefined} className={`inline-flex min-h-tap shrink-0 items-center rounded-ui border px-3 text-ui-sm ${d.id === deal.id ? 'border-accent bg-accent-soft font-semibold text-ink' : 'border-surface-line text-ink'}`}>
+      {dealName(d)}
+    </Link>
+  )
   const dealAddressDiffers = !!deal.address_text && !!customer.address_text && squash(deal.address_text) !== squash(customer.address_text)
   return (
     <RecordHeader
@@ -40,10 +61,11 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
       badges={
         <>
           {job ? (
-            <>
+            // One piece, so the number stays beside the status when a phone's top line wraps.
+            <span className="inline-flex items-center gap-2 whitespace-nowrap">
               <StatusPill domain="job" value={job.status} />
               <span className="text-ui-sm font-semibold tabular-nums text-ink">Job {job.job_number}</span>
-            </>
+            </span>
           ) : deal.status ? (
             <StatusPill domain="opportunity" value={deal.status} />
           ) : null}
@@ -61,13 +83,24 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
           ) : null}
           <div className="hidden lg:block"><ContactLine customerId={customer.id} phone={customer.phone} email={customer.email} canEdit={canEditCustomer} /></div>
           {dealAddressDiffers ? <p className="text-ui-sm text-ink">Customer address: {customer.address_text}</p> : null}
+          {/* Reach them: Call (a phone shows the number), Text, Email, Directions, and when anyone last did. */}
+          <div className="flex flex-wrap items-center gap-2 [&>div:first-child]:contents" data-testid="contact-actions">
+            <FileContactButtons customer={customer} dealId={deal.id} surface={job ? 'job' : 'overview'} />
+            {maps ? (
+              <Button asChild variant="secondary" size="sm">
+                <a href={`https://maps.google.com/?q=${encodeURIComponent(maps)}`} target="_blank" rel="noopener noreferrer" aria-label="Directions"><MapPin aria-hidden="true" className="h-4 w-4 sm:mr-1" strokeWidth={1.75} /><span className="sr-only sm:not-sr-only">Directions</span></a>
+              </Button>
+            ) : null}
+          </div>
+          {lastContact !== undefined ? <p className="text-ui-sm font-semibold text-ink">Last contact: {describeLastContact(lastContact)}</p> : null}
           {deals.length > 1 && (
-            <nav aria-label="Deals" className="flex max-w-full gap-2 overflow-x-auto">
-              {deals.map((d) => (
-                <Link key={d.id} href={`/c/${customer.id}/d/${d.id}`} aria-current={d.id === deal.id ? 'page' : undefined} className={`inline-flex min-h-tap shrink-0 items-center rounded-ui border px-3 text-ui-sm ${d.id === deal.id ? 'border-accent bg-accent-soft font-semibold text-ink' : 'border-surface-line text-ink'}`}>
-                  {(d.address_text || 'Deal').slice(0, 28)} · {new Date(d.created_at).getFullYear()}
-                </Link>
-              ))}
+            <nav aria-label="Deals" className="flex max-w-full flex-wrap gap-2">
+              {deals.length > 3 ? (
+                <>
+                  {deals.filter((d) => d.id === deal.id).map(dealLink)}
+                  <MoreMenu label={`${deals.length} deals`} items={deals.map((d) => ({ key: d.id, label: dealName(d), href: dealHref(d.id) }))} />
+                </>
+              ) : deals.map(dealLink)}
             </nav>
           )}
         </>
@@ -89,10 +122,11 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
 
       {/* Where it stands, then the ONE next step. Phone: the bottom bar holds Notes (full-height sheet) and the next step; from
           lg up Notes is the side rail and the next step sits beside the steps. */}
-      <div className="flex flex-col gap-3 border-t border-surface-line pt-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="min-w-0">
+      <div className="flex flex-col gap-3 border-t border-surface-line pt-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-end">
+        <div className="min-w-0 lg:flex-1 lg:basis-[39rem]">
           {builder && leads ? <p className="text-ui-sm font-semibold text-ink" data-testid="builder-progress">{builder.progressLine}</p> : <Stepper ctx={ctx} base={base} />}
         </div>
+        {money ? <OwedButton money={money} base={base} /> : null}
         {bar.show && (
           <BottomBar nav inlineAt="lg" className={`${ON_TAB_BAR} shrink-0 lg:pt-0 ${bar.next || builder?.lots ? '' : 'lg:hidden'}`}>
             {bar.notes && <NotesSheetButton customerId={customer.id} dealId={deal.id} canSeeMoney={ctx.canViewJobBilling} surface={surfaceOfSection(currentStageSection(stages, ctx.landing))} />}
@@ -108,6 +142,7 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
                 )}
               </Button>
             ) : null}
+            {!bar.next && !builder?.lots && bar.notes ? <LogCallButton /> : null}
             {builder?.lots ? (
               // Beside the deal's own next step it is the second button (secondary). Sending an agreement is per development, on each row of the Developments card.
               <BuilderActions customerId={builder.customerId} lots={builder.lots} secondary={!!bar.next} />

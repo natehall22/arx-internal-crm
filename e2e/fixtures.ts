@@ -518,7 +518,7 @@ export const HARNESS_THREAD = {
 
 export const HARNESS_FILE_CTX = {
   // An office owner: may pin and unpin.
-  viewer: { ownerLike: true, jobEdit: true, managerLike: false, setterLike: false, pricingBarred: false },
+  viewer: { ownerLike: true, jobBoard: true, jobEdit: true, managerLike: false, setterLike: false, pricingBarred: false },
   customer: { id: 'c1', name: 'Ashley Gaines', phone: '(704) 555-0142', email: 'ashley@example.com', address_text: '1423 Maple Ridge Dr, Concord NC' },
   deal: { id: 'd2', owner_user_id: 'u2', setter_user_id: 'u1', customer_id: 'c1', lead_id: null, address_text: '1423 Maple Ridge Dr, Concord NC', status: 'won' },
   deals: [

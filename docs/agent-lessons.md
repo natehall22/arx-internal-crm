@@ -23,6 +23,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - Kill every dev server / playwright web server you started (leftovers starve the build of memory).
 
 ## Lessons
+
+- 2026-12-27 · A screen harness that leaves out the app menu measures every width 240px too wide (the Customer File pictures passed while Records broke to one letter per line at 1024). Render the real `<Nav />` in harness screens and check 1024, 1200, 1280, 1440, 390 and 320; switch layouts on the card's width, not the window's.
 - 2026-11-23 · Leftover playwright dev server (port 3111) held ~2 GB and OOM-killed `next build` in gates. Kill it after phone tests.
 - 2026-11-23 · Phone tables: a wide table inside a flex/grid child pushes the whole page sideways and floats the fixed bottom nav. Phones get stacked cards (`sm:hidden`), table `hidden sm:block`.
 - 2026-11-23 · Change logs printed raw ISO timestamps (UTC → wrong day in the evening). Format in the company zone at read time.

@@ -21,7 +21,7 @@ import { hasGivenQuote, liveQuotes } from '@/lib/contracts/live-quotes'
 import { builtInContractsAvailable, loadOrgProfile, outcomeLabel, pageHidden, roofSectionsAvailable, t } from '@/lib/org-profile'
 import { BASE_TERMS } from '@/lib/industry-profiles'
 import { markOpportunityLost } from '@/lib/opportunity-lost'
-import { creditLaneWords } from '@/lib/sale-credit-words'
+import { creditLaneWords, dealCreditIds } from '@/lib/sale-credit-words'
 import RecordGutters from '@/components/area-measure/RecordGutters'
 import OpportunityYardAndPlans from '@/components/opportunities/OpportunityYardAndPlans'
 import Link from 'next/link'
@@ -171,17 +171,12 @@ export default async function OpportunityView({
     permissionNames: viewerPermissionNames,
   }
 
-  // Closer on opportunities: display from linked lead (source of truth for assigned rep)
   const leadRow = opportunity.leads
     ? Array.isArray(opportunity.leads)
       ? opportunity.leads[0]
       : opportunity.leads
     : null
-  const closerUserIdFromLead = leadRow?.closer_user_id ?? null
-
-  // Setter: opportunity.setter_user_id is source of truth.
-  // Fall back to lead.owner_user_id for older records where setter_user_id was not populated.
-  const setterUserId = opportunity.setter_user_id ?? leadRow?.owner_user_id ?? null
+  const { closerId: closerUserIdFromLead, setterId: setterUserId } = dealCreditIds(opportunity, leadRow)
 
   const setterLikeRoles = ['setter', 'canvasser'] as const
   const isSetterLikeViewer = setterLikeRoles.includes(
@@ -206,6 +201,7 @@ export default async function OpportunityView({
   // Fetch setter info
   let setter = null
   if (setterUserId) {
+    // org-scope-ok: the id comes from this company's own deal / lead (dealCreditIds)
     const { data: setterData } = await supabase
       .from('users')
       .select('id, full_name, email')
@@ -216,6 +212,7 @@ export default async function OpportunityView({
 
   let closer = null
   if (closerUserIdFromLead) {
+    // org-scope-ok: the id comes from this company's own deal / lead (dealCreditIds)
     const { data: closerData } = await supabase
       .from('users')
       .select('id, full_name, email')

@@ -10,6 +10,7 @@ import { tabsFor } from '@/lib/customer-file/access'
 import type { FileContext } from '@/lib/customer-file/load'
 import { moneyOf, type FileMoney, type InvoiceRow, type PaymentRow } from '@/lib/customer-file/records'
 import { orgDb } from '@/lib/supabase/org-db'
+import { dealCreditIds } from '@/lib/sale-credit-words'
 import { isFieldRole } from '@/lib/threads/visibility'
 
 export function seesFileMoney(ctx: Pick<FileContext, 'canViewJobBilling' | 'viewer'>): boolean {
@@ -57,8 +58,7 @@ export async function loadFileMoney(admin: SupabaseClient, ctx: Pick<FileContext
       money.owedCents += balance
       money.paidCents += Math.max(0, r.total_cents - balance)
     }
-    const listed = rows.filter((r) => r.status !== 'void')
-    return { money: jobs.length === 0 && money.invoices === 0 ? null : money, invoices: listed, failed: false }
+    return { money: jobs.length === 0 && money.invoices === 0 ? null : money, invoices: rows, failed: false }
   } catch (e) {
     console.error('[customer-file] money read failed', e)
     return { money: null, invoices: [], failed: true }
@@ -67,11 +67,19 @@ export async function loadFileMoney(admin: SupabaseClient, ctx: Pick<FileContext
 
 const INVOICE_ROWS = 1000
 
-/** Names for the deal's closer and setter (none set = no read). */
-export async function loadDealPeople(admin: SupabaseClient, orgId: string, deal: { owner_user_id: string | null; setter_user_id: string | null }): Promise<{ closer: string | null; setter: string | null }> {
-  const ids = [deal.owner_user_id, deal.setter_user_id].filter((x): x is string => !!x)
-  if (!ids.length) return { closer: null, setter: null }
-  const { data } = await orgDb(admin, orgId).from('users').select('id, full_name').in('id', ids)
+/**
+ * Names for the deal's closer and setter, by the Sales tab's rule (lib/sale-credit-words.ts `dealCreditIds`). Field roles are
+ * not told who is on a deal: no read.
+ */
+export async function loadDealPeople(admin: SupabaseClient, viewer: FileContext['viewer'], deal: { lead_id: string | null; setter_user_id: string | null }): Promise<{ closer: string | null; setter: string | null }> {
+  const none = { closer: null, setter: null }
+  if (isFieldRole(viewer)) return none
+  const db = orgDb(admin, viewer.orgId)
+  const lead = deal.lead_id ? ((await db.from('leads').select('closer_user_id, owner_user_id').eq('id', deal.lead_id).maybeSingle()).data as { closer_user_id: string | null; owner_user_id: string | null } | null) : null
+  const { closerId, setterId } = dealCreditIds(deal, lead)
+  const ids = [closerId, setterId].filter((x): x is string => !!x)
+  if (!ids.length) return none
+  const { data } = await db.from('users').select('id, full_name').in('id', ids)
   const name = (id: string | null) => ((data ?? []) as Array<{ id: string; full_name: string | null }>).find((u) => u.id === id)?.full_name ?? null
-  return { closer: name(deal.owner_user_id), setter: name(deal.setter_user_id) }
+  return { closer: name(closerId), setter: name(setterId) }
 }
