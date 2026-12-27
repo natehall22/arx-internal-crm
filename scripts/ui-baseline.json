@@ -428,10 +428,7 @@
     "radius": 4
   },
   "app/settings/page.tsx": {
-    "card": 6,
-    "h1": 1,
-    "pill": 3,
-    "radius": 23
+    "radius": 7
   },
   "app/sisu/loading.tsx": {
     "radius": 15

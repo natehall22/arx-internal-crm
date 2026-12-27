@@ -1,13 +1,20 @@
 'use client'
 
-import BackLink from '@/components/BackLink'
 import { settingsTabHasSave } from '@/lib/settings-tabs'
 import CalendarConnectCard from '@/components/CalendarConnectCard'
 import { useState, useEffect } from 'react'
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { t as profileWord } from '@/lib/org-profile'
 import { useRouter, useSearchParams } from 'next/navigation'
-import Nav from '@/components/Nav'
+import { Monitor, Moon, Sun } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input, Select } from '@/components/ui/field'
+import { PageHeader } from '@/components/ui/page-header'
+import PageLoading from '@/components/ui/page-loading'
+import { PageShell } from '@/components/ui/page-shell'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import ConnectAiCard from '@/components/ai-connector/ConnectAiCard'
 import ConnectedAiApps from '@/components/ai-connector/ConnectedAiApps'
 import TwoStepPanel from '@/components/two-step/TwoStepPanel'
@@ -195,66 +202,30 @@ export default function SettingsPage() {
     }))
   }
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-50">
-        <Nav />
-        <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
-        </div>
-      </div>
-    )
-  }
+  if (loading) return <PageLoading />
 
   const settingsTabs = [
-    { id: 'notifications', label: 'Notifications', icon: '🔔' },
-    { id: 'calendar', label: 'Calendar', icon: '📅' },
-    ...(aiConnector ? [{ id: 'connect', label: 'Connect your AI', icon: '🔌' }] : []),
-    { id: 'reports', label: 'My Reports', icon: '📊' },
-    ...(userProfile?.isOwner ? [{ id: 'announcements', label: 'Announcements', icon: '📣' }] : []),
-    { id: 'display', label: 'Display', icon: '🎨' },
-    { id: 'signin', label: 'Two-step sign-in', icon: '🔐' },
+    { id: 'notifications', label: 'Notifications' },
+    { id: 'calendar', label: 'Calendar' },
+    ...(aiConnector ? [{ id: 'connect', label: 'Connect your AI' }] : []),
+    { id: 'reports', label: 'My Reports' },
+    ...(userProfile?.isOwner ? [{ id: 'announcements', label: 'Announcements' }] : []),
+    { id: 'display', label: 'Display' },
+    { id: 'signin', label: 'Two-step sign-in' },
   ] as const
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      <div className="max-w-4xl mx-auto px-4 py-8">
-        <BackLink href="/today" label="Today" />
-        <div className="flex items-center gap-3 mb-8">
-          <div className="w-12 h-12 bg-gray-200 rounded-full flex items-center justify-center">
-            <svg className="w-6 h-6 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-          </div>
-          <div>
-            <h1 className="look-h1 text-ui-title text-ink">Settings</h1>
-            <p className="text-gray-700">Manage your preferences and integrations</p>
-          </div>
-        </div>
-
-        {/* Tabs */}
-        <div className="flex gap-1 mb-6 border-b overflow-x-auto">
-          {settingsTabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`min-h-[44px] px-4 py-3 font-medium text-sm border-b-2 -mb-px whitespace-nowrap flex items-center gap-2 ${
-                activeTab === tab.id
-                  ? 'border-brand-700 text-brand-700'
-                  : 'border-transparent text-gray-700 hover:text-gray-900'
-              }`}
-            >
-              <span>{tab.icon}</span>
-              {tab.label}
-            </button>
-          ))}
-        </div>
+    <PageShell width="form">
+      <PageHeader title="Settings" subtitle="Your preferences and connections" back={{ href: '/today', label: 'Today' }} className="pb-0" />
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)}>
+        <TabsList className="mb-4">
+          {settingsTabs.map((tab) => <TabsTrigger key={tab.id} value={tab.id}>{tab.label}</TabsTrigger>)}
+        </TabsList>
+        <TabsContent value={activeTab}>
 
         {/* Notifications Tab */}
         {activeTab === 'notifications' && (
-          <div className="bg-white rounded-xl shadow-sm border p-6 space-y-6">
+          <Card className="space-y-6 p-4 sm:p-6">
             <div>
               <h2 className="text-lg font-semibold text-gray-900 mb-4">Notification Preferences</h2>
               
@@ -264,11 +235,9 @@ export default function SettingsPage() {
                     <p className="font-medium text-gray-900">Enable Notifications</p>
                     <p className="text-sm text-gray-700">Receive notifications about your activities</p>
                   </div>
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={settings.notifications_enabled}
                     onChange={(e) => setSettings(prev => ({ ...prev, notifications_enabled: e.target.checked }))}
-                    className="w-5 h-5 rounded border-gray-300 text-brand-700"
                   />
                 </label>
 
@@ -279,11 +248,9 @@ export default function SettingsPage() {
                         <p className="font-medium text-gray-900">Email Notifications</p>
                         <p className="text-sm text-gray-700">Receive notifications via email</p>
                       </div>
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={settings.email_notifications}
                         onChange={(e) => setSettings(prev => ({ ...prev, email_notifications: e.target.checked }))}
-                        className="w-5 h-5 rounded border-gray-300 text-brand-700"
                       />
                     </label>
 
@@ -292,11 +259,9 @@ export default function SettingsPage() {
                         <p className="font-medium text-gray-900">Push Notifications</p>
                         <p className="text-sm text-gray-700">Receive push notifications in browser/app</p>
                       </div>
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={settings.push_notifications}
                         onChange={(e) => setSettings(prev => ({ ...prev, push_notifications: e.target.checked }))}
-                        className="w-5 h-5 rounded border-gray-300 text-brand-700"
                       />
                     </label>
 
@@ -314,8 +279,7 @@ export default function SettingsPage() {
                               <p className="font-medium text-gray-900 text-sm">{type.label}</p>
                               <p className="text-sm text-gray-700">{type.desc}</p>
                             </div>
-                            <input
-                              type="checkbox"
+                            <Checkbox
                               checked={settings.notification_types[type.key as keyof typeof settings.notification_types]}
                               onChange={(e) => setSettings(prev => ({
                                 ...prev,
@@ -324,7 +288,6 @@ export default function SettingsPage() {
                                   [type.key]: e.target.checked
                                 }
                               }))}
-                              className="w-4 h-4 rounded border-gray-300 text-brand-700"
                             />
                           </label>
                         ))}
@@ -334,12 +297,12 @@ export default function SettingsPage() {
                 )}
               </div>
             </div>
-          </div>
+          </Card>
         )}
 
         {/* Calendar Tab */}
         {activeTab === 'calendar' && (
-          <div className="bg-white rounded-xl shadow-sm border p-6 space-y-6">
+          <Card className="space-y-6 p-4 sm:p-6">
             <div>
               <h2 className="text-lg font-semibold text-gray-900 mb-4">Calendar</h2>
               
@@ -384,45 +347,42 @@ export default function SettingsPage() {
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Default Appointment Duration
                   </label>
-                  <select
+                  <Select
                     value={settings.default_appointment_duration}
                     onChange={(e) => setSettings(prev => ({ ...prev, default_appointment_duration: parseInt(e.target.value) }))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
                   >
                     <option value={30}>30 minutes</option>
                     <option value={45}>45 minutes</option>
                     <option value={60}>1 hour</option>
                     <option value={90}>1.5 hours</option>
                     <option value={120}>2 hours</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Buffer Between Appointments
                   </label>
-                  <select
+                  <Select
                     value={settings.appointment_buffer_minutes}
                     onChange={(e) => setSettings(prev => ({ ...prev, appointment_buffer_minutes: parseInt(e.target.value) }))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
                   >
                     <option value={0}>No buffer</option>
                     <option value={15}>15 minutes</option>
                     <option value={30}>30 minutes</option>
                     <option value={45}>45 minutes</option>
                     <option value={60}>1 hour</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Working Hours Start
                   </label>
-                  <input
+                  <Input
                     type="time"
                     value={settings.working_hours_start}
                     onChange={(e) => setSettings(prev => ({ ...prev, working_hours_start: e.target.value }))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
                   />
                 </div>
 
@@ -430,11 +390,10 @@ export default function SettingsPage() {
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Working Hours End
                   </label>
-                  <input
+                  <Input
                     type="time"
                     value={settings.working_hours_end}
                     onChange={(e) => setSettings(prev => ({ ...prev, working_hours_end: e.target.value }))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
                   />
                 </div>
               </div>
@@ -460,7 +419,7 @@ export default function SettingsPage() {
                 </div>
               </div>
             </div>
-          </div>
+          </Card>
         )}
 
         {/* Connect your AI Tab (also reached by ?tab=connect and /settings/ai-apps; blank-page guard when the company has it off) */}
@@ -470,9 +429,9 @@ export default function SettingsPage() {
             <ConnectedAiApps />
           </div>
         ) : (
-          <div className="bg-white rounded-xl shadow-sm border p-6">
+          <Card className="p-4 sm:p-6">
             <p className="text-base text-ink">Your company has not turned on AI apps. Ask an owner to turn on the AI connector in Settings.</p>
-          </div>
+          </Card>
         ))}
 
         {/* Two-step sign-in Tab (lib/mfa.ts; saves itself through /api/auth/mfa) */}
@@ -480,7 +439,7 @@ export default function SettingsPage() {
 
         {/* Reports Tab */}
         {activeTab === 'reports' && (
-          <div className="bg-white rounded-xl shadow-sm border p-6 space-y-6">
+          <Card className="space-y-6 p-4 sm:p-6">
             <div>
               <h2 className="text-lg font-semibold text-gray-900 mb-2">My Reports</h2>
               <p className="text-gray-700 text-sm mb-4">
@@ -493,9 +452,6 @@ export default function SettingsPage() {
                   className="flex items-center justify-between p-4 bg-brand-50 rounded-lg hover:bg-brand-100 transition-colors border border-brand-100"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-brand-100 rounded-full flex items-center justify-center">
-                      <span className="text-xl">📊</span>
-                    </div>
                     <div>
                       <p className="font-medium text-brand-900">Open Reports</p>
                       <p className="text-sm text-brand-700">Ready-made reports, charts, CSV and email</p>
@@ -511,9 +467,6 @@ export default function SettingsPage() {
                   className="flex items-center justify-between p-4 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors border border-gray-200"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center">
-                      <span className="text-xl">📈</span>
-                    </div>
                     <div>
                       <p className="font-medium text-gray-900">View All Reports</p>
                       <p className="text-sm text-gray-700">Access your reports and team dashboards</p>
@@ -537,23 +490,21 @@ export default function SettingsPage() {
                 </div>
               </div>
             </div>
-          </div>
+          </Card>
         )}
 
         {activeTab === 'announcements' && userProfile?.isOwner && (
-          <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-6">
+          <Card className="p-4 sm:p-6">
             <h2 className="text-lg font-semibold text-[#2c2c2a] mb-2">Announcements</h2>
             <p className="text-sm text-[#2c2c2a] mb-4">
               The &quot;What&apos;s new&quot; banner: write short copy for each role, set the dates, and see who has closed it.
             </p>
-            <a href="/admin/announcements" className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white hover:bg-brand-900">
-              Open Announcements
-            </a>
-          </div>
+            <Button asChild className="w-full sm:w-auto"><a href="/admin/announcements">Open Announcements</a></Button>
+          </Card>
         )}
 
         {activeTab === 'display' && (
-          <div className="bg-white rounded-xl shadow-sm border p-6 space-y-6">
+          <Card className="space-y-6 p-4 sm:p-6">
             <div>
               <h2 className="text-lg font-semibold text-gray-900 mb-4">Display Preferences</h2>
               
@@ -563,9 +514,9 @@ export default function SettingsPage() {
                 </label>
                 <div className="flex gap-3">
                   {[
-                    { id: 'light', label: 'Light', icon: '☀️' },
-                    { id: 'dark', label: 'Dark', icon: '🌙' },
-                    { id: 'system', label: 'System', icon: '💻' },
+                    { id: 'light', label: 'Light', icon: Sun },
+                    { id: 'dark', label: 'Dark', icon: Moon },
+                    { id: 'system', label: 'System', icon: Monitor },
                   ].map((theme) => (
                     <button
                       key={theme.id}
@@ -576,27 +527,22 @@ export default function SettingsPage() {
                           : 'border-gray-200 hover:border-gray-300'
                       }`}
                     >
-                      <span className="text-2xl">{theme.icon}</span>
+                      <theme.icon aria-hidden="true" className="mx-auto h-6 w-6 text-ink" />
                       <p className="font-medium text-gray-900 mt-2">{theme.label}</p>
                     </button>
                   ))}
                 </div>
               </div>
             </div>
-          </div>
+          </Card>
         )}
 
         {/* Save Button: only on tabs that have fields this button saves */}
-        {settingsTabHasSave(activeTab) && <div className="mt-6 flex justify-end">
-          <button
-            onClick={saveSettings}
-            disabled={saving}
-            className="px-6 py-3 bg-brand-700 text-white font-medium rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-          >
-            {saving ? 'Saving...' : 'Save Settings'}
-          </button>
+        {settingsTabHasSave(activeTab) && <div className="mt-4 flex justify-end">
+          <Button size="lg" onClick={saveSettings} disabled={saving}>{saving ? 'Saving...' : 'Save Settings'}</Button>
         </div>}
-      </div>
-    </div>
+        </TabsContent>
+      </Tabs>
+    </PageShell>
   )
 }

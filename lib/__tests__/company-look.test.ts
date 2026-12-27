@@ -6,6 +6,7 @@ import {
   INK,
   MIN_CHIP_CONTRAST,
   MIN_TEXT_CONTRAST,
+  mix,
   LOOK_PRESETS,
   PLAIN_VARS,
   contrast,
@@ -288,5 +289,20 @@ describe('the color a quote starts in', () => {
     }
     expect(quoteHeaderStyle(null, '#0b5d3b').backgroundColor).toBe('#0b5d3b')
     expect(quoteHeaderStyle('red', null).backgroundColor).toBe('#211f1d')
+  })
+})
+
+describe('the open phone tab stays readable', () => {
+  it('washes with less accent (or none) wherever the menu words would drop under 4.5:1', () => {
+    const looks = ['#ff8f00', '#ffffff', '#ffe08a', '#333333', '#c4a35a', '#00e5ff'].flatMap((accent) =>
+      ['#004d40', '#112233', '#8a8a40', '#f5d76e'].map((primary) => ({ preset: 'custom' as const, primary, accent, card: '#ffffff' })))
+    for (const look of looks) {
+      const v = themeVars(look)!
+      const share = parseInt(v.navTabTint, 10) / 100
+      for (const stop of v.sideGradient.match(/#[0-9a-f]{6}/g)!) {
+        // With no wash at all the words sit on the menu itself, which its own rule already checks.
+        if (share) expect([look, contrast(v.navText, mix(stop, v.accent, share)) >= MIN_CHIP_CONTRAST]).toEqual([look, true])
+      }
+    }
   })
 })
