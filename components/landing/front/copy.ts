@@ -23,6 +23,8 @@ export type Route = {
   rows: DayRow[]
   /** How many are on the schedule in all (more than listed = "N more on the schedule"). */
   total?: number
+  /** A line under the urgent call: the rest of the day, with arrival windows. */
+  later?: string
 }
 /** A numbered stop on the opening picture; `phone` = its label also shows on a phone, where there is room for two. */
 export type Stop = { label: string; up?: boolean; phone?: boolean }
@@ -102,7 +104,7 @@ export const TRADES: Trade[] = [
     route: {
       title: 'Today’s route',
       sub: 'Crew B · Thursday, Mar 11',
-      rows: [['9:15 AM', '9 Fern Street', 'Weekly mowing', 'Crew B', 'on_site'], ['10:30 AM', '22 Cole Avenue', 'Bed cleanup', 'Crew B', 'scheduled']],
+      rows: [['9:15 AM', '9 Fern Street', 'Weekly mowing', 'Crew B', 'on_site']],
       total: 4,
     },
     stops: [{ label: 'Larkspur 8:00', phone: true }, { label: 'Fern 9:15', phone: true }, { label: 'Cole 10:30' }, { label: 'Birch 1:00', up: true }],
@@ -139,7 +141,7 @@ export const TRADES: Trade[] = [
     route: {
       title: 'Today’s washes',
       sub: 'Thursday, Mar 11 · Ellis repeats every 3 months',
-      rows: [['9:00 AM', '15 Orchard Street', 'Windows', 'Crew B', 'on_site'], ['11:00 AM', 'Ellis · Harbor Court', '$180 a visit', 'Crew B', 'scheduled']],
+      rows: [['11:00 AM', 'Ellis · Harbor Court', '$180 a visit', 'Crew B', 'scheduled']],
       total: 3,
     },
     stops: [{ label: 'March', phone: true }, { label: 'June' }, { label: 'September', up: true, phone: true }, { label: 'December' }],
@@ -177,10 +179,10 @@ export const TRADES: Trade[] = [
       title: 'Today’s calls',
       sub: 'Thursday, Mar 11 · arrival windows',
       urgent: { who: 'Lopez · no heat', address: '31 Juniper Street', arrive: '10:00 AM – 12:00 PM', tech: 'Tech B' },
-      rows: [['8–10 AM', 'Dunn', 'Tune-up', 'Tech A', 'on_site'], ['1–3 PM', 'Vega', 'AC repair', 'Tech C', 'scheduled']],
-      total: 3,
+      rows: [],
+      later: 'Also: Dunn 8–10 · Vega 1–3 · Hunt 3–5',
     },
-    stops: [{ label: 'Lopez, urgent', phone: true }, { label: 'Dunn 8–10', up: true, phone: true }, { label: 'Vega 1–3' }, { label: 'Hunt 3–5', up: true }],
+    stops: [{ label: 'Lopez, urgent', phone: true }, { label: 'Dunn 8–10', up: true, phone: true }, { label: 'Vega 1–3', up: true }, { label: 'Hunt 3–5', up: true }],
     picture: 'Four different places around town joined by a gold line, the first one an urgent call',
     board: [
       ['Tech A', [['8–10 AM', 'Navarro', 'Water heater'], ['1–3 PM', 'Diaz', 'Panel check']]],
@@ -218,10 +220,10 @@ export const TRADES: Trade[] = [
     route: {
       title: 'On site today',
       sub: 'Orchard Run · Thursday, Mar 11',
-      rows: [['7:00 AM', 'Lot 12', 'Framing', 'Framing partner', 'on_site'], ['8:00 AM', 'Lot 9', 'Paint', 'Finishes partner', 'on_site']],
+      rows: [['7:00 AM', 'Lot 12', 'Framing', 'Framing partner', 'on_site']],
       total: 3,
     },
-    stops: [{ label: 'Slab · Lot 14', up: true, phone: true }, { label: 'Framing · Lot 12' }, { label: 'Dried in · Lot 11', up: true }, { label: 'Finished · Lot 9', phone: true }],
+    stops: [{ label: 'Slab · Lot 14', up: true }, { label: 'Framing · Lot 12', up: true, phone: true }, { label: 'Dried in · Lot 11', up: true }, { label: 'Finished · Lot 9', phone: true }],
     picture: 'Four lots at four stages, from slab to finished house, joined by a gold line',
     board: [
       ['Site work partner', [['7:00 AM', 'Bell · Lot 14', 'New home'], ['2:00 PM', 'Lot 10', 'Staking']]],

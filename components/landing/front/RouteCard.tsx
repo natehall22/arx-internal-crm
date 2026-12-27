@@ -27,6 +27,7 @@ export default function RouteCard({ t }: { t: Trade }) {
           <p><b>Arrive {c.urgent.arrive}</b></p>
         </div>
       ) : null}
+      {c.later ? <p className={s.later}>{c.later}</p> : null}
       {c.file ? (
         <dl className={s.file}>
           {c.file.map(([k, v, signal]) => (

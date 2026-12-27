@@ -26,22 +26,16 @@
 .header nav { display: none; gap: 40px; }
 .headerEnd { display: flex; align-items: center; gap: 24px; }
 .header a.headerBook { display: none; min-height: 44px; padding: 0 20px; color: #0a0a0a; text-decoration: none; }
-.header a.mark, .footer a.mark { gap: 10px; white-space: nowrap; }
 .header a.mark:hover, .footer a.mark:hover { text-decoration: none; }
-.mark > span:last-child { display: flex; flex-direction: column; line-height: 1.2; }
-.mark b { font-size: 19px; }
-.mark small { font-size: 13px; }
-.shieldSolid { width: 36px; height: 46px; flex: none; }
-.shieldSolid .shBody { fill: #f4ecdb; }
-.shieldSolid .shLetters { fill: #0a0a0a; }
-.shieldSolid .shWedge { fill: #bcb48a; }
-.header[data-solid] .shieldSolid .shBody { fill: #383838; }
-.header[data-solid] .shieldSolid .shLetters { fill: #fbf9ee; }
+/* the logo keeps clear space of at least its "A" on every side, and is never under 120px wide */
+.mark img { width: 176px; height: auto; flex: none; }
+.mark .onLight, .header[data-solid] .mark .onDark { display: none; }
+.header[data-solid] .mark .onLight { display: block; }
 
 /* Opening. A phone reads words, button, trades, picture; a computer sets the picture beside the words with the trades below. */
 .open { position: relative; display: flex; flex-direction: column; padding-top: 72px; background: #0a0a0a; color: #fff; overflow: hidden; }
 .words { display: contents; }
-.page .words .eyebrow { display: none; }
+.page .words .eyebrow { margin-bottom: 8px; font-size: 16px; color: #d6d3cd; line-height: 1.4; }
 .words h1 span { display: block; }
 .page .words h1 .stack { display: grid; margin: 0; }
 .page .words h1 { font-size: clamp(32px, 9.6vw, 48px); }
@@ -88,9 +82,10 @@
 /* one line per stop: the pill stays at the right at every width the card has */
 .route li > div { grid-template-columns: 4.6rem minmax(0, 1fr) auto; column-gap: 8px; min-height: 50px; padding: 5px 0; }
 .route li > div > span:last-child { grid-column: 3; }
-.urgentCall { margin-bottom: 8px; padding: 10px 12px; border-radius: 10px; border: 2px solid #9a403c; background: #fdf6f5; }
+.urgentCall { margin-bottom: 8px; padding: 7px 10px; border-radius: 10px; border: 2px solid #9a403c; background: #fdf6f5; }
 .urgentCall p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.page .file div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid #e1e7e4; }
+.page .later { padding: 2px 0 6px; font-size: 14px; color: #59635e; }
+.page .file div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid #e1e7e4; }
 .file dt i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 9px; }
 .file dd { font-weight: 600; text-align: right; }
 
@@ -242,20 +237,18 @@
 .setup li { padding: 6px 0; color: #c9c6c0; }
 .setup b { color: #fff; }
 .priceBook { border-top: 1px solid #3a3a36; padding-top: 28px; }
-/* The close: words on the left, the shield large and cropped off the right edge. */
+/* The close: words on the left, the brand's curve on the right as one thin line. */
 .close { position: relative; background: #0a0a0a; color: #fff; padding: 56px 0; overflow: hidden; border-top: 1px solid #2b2b2b; }
 .closeIn { max-width: 1240px; margin: 0 auto; padding: 0 20px; }
 .closeWords { position: relative; z-index: 2; max-width: 34em; }
 .page .closeWords h2 { max-width: 11em; }
 .page .built { margin-top: 16px; font-family: var(--front-serif), Georgia, serif; font-size: 28px; color: #e2bf73; }
 .page .closeWords > p:not(.built) { margin: 12px 0 28px; max-width: 30em; color: #d6d3cd; }
-.bigShield { display: block; width: 270px; height: auto; margin: 36px -40px -72px auto; }
-.shieldLine path { fill: none; stroke: #d9cfb4; stroke-width: 1.4px; vector-effect: non-scaling-stroke; }
-.shieldLine .shLight { stroke: #e2bf73; stroke-width: 3px; stroke-dasharray: .14 2; stroke-dashoffset: .14; }
-.page [data-rise='in'] .shieldLine .shLight { animation: pass 1.2s ease-in-out .3s both; }
-@keyframes pass { from { stroke-dashoffset: .14; } to { stroke-dashoffset: -1; } }
+.curve { display: block; width: 100%; max-width: 420px; height: auto; margin: 56px auto 0; fill: none; stroke: #e2bf73; stroke-width: .6; stroke-linejoin: round; }
+.page [data-rise='in'] .curve path { animation: echo 1.6s ease-in-out .3s both; }
+@keyframes echo { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
 
-.footer { display: flex; flex-direction: column; gap: 12px; background: #0a0a0a; color: #fff; border-top: 1px solid #2b2b2b; padding: 28px 20px 36px; }
+.footer { display: flex; flex-direction: column; gap: 24px; background: #0a0a0a; color: #fff; border-top: 1px solid #2b2b2b; padding: 28px 20px 36px; }
 .footer > div { display: flex; flex-wrap: wrap; column-gap: 16px; }
 .footer p { font-size: 14px; color: #c9c6c0; }
 
@@ -281,6 +274,7 @@
 @media (min-width: 960px) {
   .page { font-size: 18px; }
   .headerIn { padding: 0 32px; }
+  .header .mark img { width: 208px; }
   .header nav { display: flex; }
   /* words on the left, the picture on the right, the CRM card over its lower corner, the trades across the bottom */
   .open { display: grid; grid-template-columns: minmax(0, 43fr) minmax(0, 57fr); grid-template-rows: minmax(0, 1fr) auto; height: 100svh; min-height: 760px; padding-top: 68px; }
@@ -298,7 +292,7 @@
   .picture { position: absolute; margin: 0; max-width: none; aspect-ratio: 32 / 25; width: min(100% + 24px, (100svh - 180px) * 1.28); right: max(-24px, calc((100% - (100svh - 180px) * 1.28) / 2)); top: 0; }
   .stops li { left: var(--x); top: var(--y); }
   .stops span { display: block; font-size: 15px; }
-  .stage > .stack { position: absolute; right: 16px; bottom: 16px; width: 360px; z-index: 3; }
+  .stage > .stack { position: absolute; right: 16px; bottom: 16px; width: 320px; z-index: 3; }
   .stage > .stack > [data-card] { align-self: end; }
   .route { width: auto; margin: 0; }
   .wide, .closeIn { padding: 0 32px; }
@@ -341,7 +335,7 @@
 }
 @media (min-width: 960px) {
   .close { padding: 140px 32px; }
-  .bigShield { position: absolute; top: 50%; right: -36px; width: 410px; margin: -266px 0 0; }
+  .curve { position: absolute; top: 50%; right: max(32px, calc((100% - 1176px) / 2)); width: min(40vw, 520px); max-width: none; margin: 0; transform: translateY(-50%); stroke-width: .45; }
   .close { padding: 150px 0; }
   .footer { flex-direction: row; align-items: center; justify-content: space-between; padding: 36px max(32px, calc((100% - 1176px) / 2)); }
 }
@@ -353,6 +347,6 @@
   .draw { animation: none; stroke-dashoffset: 0; }
   .drawn { animation: none; opacity: 1; }
   .focal { animation: none; }
-  .page [data-rise='in'] .shieldLine .shLight { animation: none; }
+  .page [data-rise='in'] .curve path { animation: none; }
   .button, .header, .page [data-rise], .stack > [data-card] { transition: none !important; }
 }

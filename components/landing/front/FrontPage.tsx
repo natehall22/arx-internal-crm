@@ -17,19 +17,28 @@ import Record from './Record'
 import RouteCard from './RouteCard'
 import RowArt from './RowArt'
 import Screens from './Screens'
-import Shield from './Shield'
 import Showing from './Showing'
 import s from './front.module.css'
 
-function Mark() {
+/** The logo as drawn (public/brand/capitol), white on the dark bar and black once the bar turns white. Never retyped. */
+function Logo() {
   return (
     <Link href="/" className={s.mark}>
-      <Shield />
-      <span>
-        <b>{PRODUCT_NAME}</b>
-        <small>CRM for contractors</small>
-      </span>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className={s.onDark} src="/brand/capitol/arx-capitol-logo-white.svg" width={680} height={101} alt={PRODUCT_NAME} />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className={s.onLight} src="/brand/capitol/arx-capitol-logo-black.svg" width={680} height={101} alt={PRODUCT_NAME} />
     </Link>
+  )
+}
+
+/** The mark alone, as one thin gold line that draws once: the brand's curve answering the gold route in the trade pictures. */
+function Curve() {
+  return (
+    <svg className={s.curve} viewBox="0 0 154.66 79.07" aria-hidden="true" focusable="false">
+      <path pathLength={1} d="M2 77.07C100.98 75.03 97.32 5.83 152.66 2C53.68 4.04 57.33 73.24 2 77.07Z" />
+      <path pathLength={1} d="M46.03 65.69C79.44 56.61 90.28 22.17 108.62 13.37C75.22 22.46 64.38 56.9 46.03 65.69Z" />
+    </svg>
   )
 }
 
@@ -73,7 +82,7 @@ export default function FrontPage() {
       <noscript><style>{'[data-needs-js]{display:none!important}'}</style></noscript>
       <header className={s.header} data-bar>
         <div className={s.headerIn}>
-          <Mark />
+          <Logo />
           <nav aria-label="Main navigation">
             <a href="#product">Product</a>
             <a href="#features">What it does</a>
@@ -219,12 +228,12 @@ export default function FrontPage() {
             <p>In a walkthrough we follow it from the first call to the final invoice, and show you how {PRODUCT_NAME} would carry it.</p>
             {BOOK}
           </div>
-          <Shield line className={s.bigShield} />
+          <Curve />
         </div>
       </section>
 
       <footer className={s.footer}>
-        <Mark />
+        <Logo />
         <div>
           <a href="#product">Product</a>
           <a href="#pricing">Pricing</a>
@@ -232,7 +241,7 @@ export default function FrontPage() {
           <Link href="/terms">Terms</Link>
           <Link href="/privacy">Privacy</Link>
         </div>
-        <p>© {new Date().getFullYear()} {PRODUCT_NAME}</p>
+        <p>CRM for contractors · © {new Date().getFullYear()} {PRODUCT_NAME}</p>
       </footer>
       <PhoneBar />
     </main>
