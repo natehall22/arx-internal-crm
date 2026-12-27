@@ -1,10 +1,15 @@
+import { type Metadata } from 'next'
 import { notFound } from 'next/navigation'
 
-import { authShellCompanyFor, loadLoginCompany } from '@/lib/company-login'
+import { authShellCompanyFor, loadLoginCompany, productPageIcons } from '@/lib/company-login'
 
 import ResetPasswordForm from './ResetPasswordForm'
 
 export const dynamic = 'force-dynamic'
+
+export async function generateMetadata(): Promise<Metadata> {
+  return productPageIcons()
+}
 
 /** Server shell: whose page this is comes from the web address (lib/company-login.ts), like /login. */
 export default async function ResetPasswordPage() {
