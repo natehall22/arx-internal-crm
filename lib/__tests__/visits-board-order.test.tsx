@@ -9,7 +9,10 @@ jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgFeatures: () => ({ reminders:
 jest.mock('@/components/service-plans/NewCustomerPlan', () => () => null)
 jest.mock('@/components/service-plans/OneOffVisit', () => () => null)
 // The filter bar stands in as one button that searches for "a".
-jest.mock('@/components/schedule/ScheduleFilterBar', () => ({ value, onChange }: { value: object; onChange: (v: object) => void }) => <button onClick={() => onChange({ ...value, q: 'Cedar' })}>search</button>)
+jest.mock('@/components/schedule/ScheduleFilterBar', () =>
+  function SearchStandIn({ value, onChange }: { value: object; onChange: (v: object) => void }) {
+    return <button onClick={() => onChange({ ...value, q: 'Cedar' })}>search</button>
+  })
 
 const visit = (id: string, over: Record<string, unknown> = {}) => ({ id, planName: 'Mowing', step: 'service', status: 'scheduled', scheduledDate: '2027-03-10', plannedDate: '2027-03-10', customerName: id, customerId: null, address: '1 Elm', subId: 'c1', subName: 'Green', userId: null, userName: null, lat: null, lng: null, routePosition: null, resultOptions: [], checklist: [], rolls: 0, ...over })
 const load = (visits: unknown[]) => ({ today: '2027-03-10', from: '2027-03-08', to: '2027-03-14', visits, total: visits.length, hasMore: false, canEdit: true, crews: [{ id: 'c1', name: 'Green', hasPhoneLink: false, phone: null }] })
