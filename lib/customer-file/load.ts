@@ -17,8 +17,8 @@ import { jobInScope } from '@/lib/category-scope'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canEditCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { loadInspectionVisits } from '@/lib/customer-file/visit'
-import { isAccepted } from '@/lib/contracts/live-quotes'
-import { approvedNoJob, approvedNoJobNext, buildStages, nextAction, quoteStanding, saleIsByApproval, visitDone, type ApprovedNoJob, type StageStep } from '@/lib/customer-file/stage'
+import { readApprovedNoJob } from '@/lib/customer-file/approved-no-job'
+import { approvedNoJobNext, buildStages, nextAction, quoteStanding, saleIsByApproval, visitDone, type ApprovedNoJob, type StageStep } from '@/lib/customer-file/stage'
 import { dealRefsFor, getPinned, loadDeal, type ThreadMessage } from '@/lib/threads/get-thread'
 import { canOpenDeal } from '@/lib/threads/api'
 import { loadMaterialsNeed } from '@/lib/job-materials-need'
@@ -195,12 +195,8 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   // Display only: this creates no job and writes nothing.
   let unbooked: ApprovedNoJob | null = null
   if (saleIsByApproval(orgProfile) && !jobMade && dealRow.status !== 'lost' && (approvedQuoteOnly || (!signedContract && quote === 'accepted'))) {
-    const accepted = proposalRows.filter((p) => p.status !== 'declined' && isAccepted(p))
-    if (accepted.length > 0) {
-      const { data, error } = await admin.from('quote_approvals').select('proposal_id, total_cents, snapshot').eq('org_id', viewer.orgId).in('proposal_id', accepted.map((p) => p.id))
-      if (error) console.error('[customer-file] approvals read failed', error)
-      unbooked = approvedNoJob(accepted, (data ?? []) as Parameters<typeof approvedNoJob>[1])
-    }
+    const found = await readApprovedNoJob(admin, viewer.orgId, proposalRows, contractRows.flatMap((c) => (c.quote_approval_id ? [c.quote_approval_id] : [])))
+    unbooked = found && { ...found, barred: viewer.pricingBarred }
   }
   const stageNext = unbooked ? approvedNoJobNext(unbooked, orgProfile.terms) : nextAction(stages, cancelled, orgProfile.terms)
   // Never on a deal that has a job or was given up.

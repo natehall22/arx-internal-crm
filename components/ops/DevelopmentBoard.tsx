@@ -487,7 +487,7 @@ function Detail({ board, group: g, show }: { board: BoardData; group: GroupSumma
       {board.budget?.canEdit ? <BudgetDialog open={budgetOpen} onOpenChange={setBudgetOpen} development={g.development} lots={g.lots} onDone={() => router.refresh()} /> : null}
       <PoDialog open={poOpen} onOpenChange={setPoOpen} group={g} onDone={() => router.refresh()} />
       {board.canMakeJobs ? <MakeLotJobsSheet open={makeOpen} onOpenChange={setMakeOpen} customerId={g.customerId} development={g.development} lots={g.lots} trades={board.trades} onDone={() => router.refresh()} /> : null}
-      {scheduling ? <LotScheduleLauncher target={scheduling} onClose={() => setScheduling(null)} onSaved={() => { setScheduling(null); router.refresh() }} /> : null}
+      {scheduling ? <LotScheduleLauncher target={scheduling} from="development_board" onClose={() => setScheduling(null)} onSaved={() => { setScheduling(null); router.refresh() }} /> : null}
     </div>
   )
 }
