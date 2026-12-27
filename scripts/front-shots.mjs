@@ -9,7 +9,7 @@ const BASE = process.env.FRONT_BASE ?? 'http://localhost:3111'
 const OUT = 'public/brand/screens'
 // sold, materials, labor: the same sample job as components/landing/front/copy.ts
 const COMPANY = { lawn: 'Sample Lawn', cleaning: 'Sample Wash', service: 'Sample Air', builder: 'Sample Homes', roofing: 'Sample Roof' }
-const JOBS = { lawn: [2480, 610, 720], cleaning: [640, 45, 180], service: [1850, 780, 300], builder: [412000, 148000, 200000], roofing: [9850, 2350, 1980, 420] }
+const JOBS = { lawn: [2480, 610, 720], cleaning: [640, 45, 180], service: [1850, 780, 300], builder: [412000, 148000, 200000], roofing: [9850, 3100, 2390, 420] }
 const SHOTS = [
   { name: 'office', screen: 'office', width: 920, height: 820 },
   { name: 'office-phone', screen: 'office', width: 360, height: 700 },
@@ -33,6 +33,8 @@ for (const [trade, [, materials, labor, other = 0]] of Object.entries(JOBS)) {
     await page.route('**/api/me/effective-permissions', json({ role: 'owner', fullAccess: true, permissions: [], org: { name: COMPANY[trade] } }))
     await page.route('**/cost-lines', json({ costLines: [], summary: { materials, labor, other, total: materials + labor + other, dealerFeeLine: 0, lineCount: 3, hasMaterials: true, hasLabor: true, hasUnreviewed: false } }))
     await page.route('**/commission', json({ commission: { cents: 0, source: 'estimate' } }))
+    // the sample morning: Thursday, Mar 11, 9:45 in the company's time zone, so the crew's job clock reads true
+    await page.clock.setFixedTime(new Date('2027-03-11T14:45:00Z'))
     await page.goto(`${BASE}/dev-harness/front-shots?s=${shot.screen}&t=${trade}`, { waitUntil: 'networkidle', timeout: 240_000 })
     await page.waitForTimeout(1200)
     await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' })

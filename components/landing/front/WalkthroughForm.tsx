@@ -17,7 +17,7 @@ type Fields = typeof EMPTY
 
 export default function WalkthroughForm() {
   const [form, setForm] = useState<Fields>(EMPTY)
-  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed' | 'busy'>('idle')
+  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed' | 'unsure' | 'busy'>('idle')
 
   // The trade picked on the front page arrives as ?trade=<id>.
   useEffect(() => {
@@ -33,9 +33,11 @@ export default function WalkthroughForm() {
     setState('sending')
     try {
       const res = await fetch('/api/trial-signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) })
-      setState(res.ok ? 'sent' : res.status === 429 ? 'busy' : 'failed')
+      // a gateway giving up may come after the email went: only the route's own refusal says nothing reached us
+      setState(res.ok ? 'sent' : res.status === 429 ? 'busy' : res.status === 502 || res.status === 504 ? 'unsure' : 'failed')
     } catch {
-      setState('failed')
+      // the connection dropped: it may or may not have arrived
+      setState('unsure')
     }
   }
 
@@ -96,6 +98,7 @@ export default function WalkthroughForm() {
               )}
               {field('What you use now (optional)', <input {...bind('currentCrm')} />)}
               {state === 'failed' ? <p role="alert" className={s.alert}>Your request did not send. Nothing reached us. Please try again.</p> : null}
+              {state === 'unsure' ? <p role="alert" className={s.alert}>We couldn’t confirm your request went through. Please try again.</p> : null}
               {state === 'busy' ? <p role="alert" className={s.alert}>Too many requests from here just now. Nothing was sent. Please try again later.</p> : null}
               <button type="submit" disabled={state === 'sending'}>{state === 'sending' ? 'Sending…' : 'Request my walkthrough'}</button>
               <p className={s.fine}>

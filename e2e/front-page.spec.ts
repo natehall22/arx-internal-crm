@@ -71,5 +71,10 @@ test('the walkthrough form: the trade comes along, and a failed send says so', a
   }
   await page.getByRole('button', { name: 'Request my walkthrough' }).click()
   await expect(page.getByRole('alert').filter({ hasText: 'did not send' })).toBeVisible()
+  // a dropped connection is not called a failure: it may have arrived
+  await page.unroute('**/api/trial-signup')
+  await page.route('**/api/trial-signup', (route) => route.abort('connectionreset'))
+  await page.getByRole('button', { name: 'Request my walkthrough' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'couldn’t confirm' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
 })

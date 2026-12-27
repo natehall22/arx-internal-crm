@@ -84,6 +84,7 @@
 /* one line per stop: the pill stays at the right at every width the card has */
 .route li > div { grid-template-columns: 4.6rem minmax(0, 1fr) auto; column-gap: 8px; min-height: 50px; padding: 5px 0; }
 .route li > div > span:last-child { grid-column: 3; }
+.route li span, .route ul + p, .urgentCall span { font-size: 15px; }
 .urgentCall { margin-bottom: 8px; padding: 7px 10px; border-radius: 10px; border: 2px solid #9a403c; background: #fdf6f5; }
 .urgentCall p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .page .later { padding: 2px 0 6px; font-size: 15px; color: #59635e; }
@@ -151,9 +152,9 @@
 .product { padding: 48px 0 56px; scroll-margin-top: 112px; background: #fff; }
 .record { margin-top: 28px; border: 1px solid #e1e7e4; border-radius: 16px; overflow: hidden; background: #f9fbfa; color: #242c27; box-shadow: 0 24px 60px rgba(20, 30, 24, .13); }
 .recordTop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 18px; background: linear-gradient(105deg, #e5ece4, #f5f3ed); border-bottom: 1px solid #e1e7e4; }
-.page .standing > p:last-child { margin-top: 4px; font-size: 15px; color: #59635e; text-align: right; }
+.page .standing > p:last-child { margin-top: 4px; font-size: 15px; color: #59635e; }
 .page .recordTop h3 { font-family: inherit; font-size: 28px; font-weight: 700; letter-spacing: -0.01em; }
-.page .status { padding: 4px 14px; border-radius: 99px; background: #ecf5f0; border: 1px solid #246d4c; color: #1c573c; font-weight: 700; font-size: 16px; }
+.page .status { width: fit-content; padding: 4px 14px; border-radius: 99px; background: #ecf5f0; border: 1px solid #246d4c; color: #1c573c; font-weight: 700; font-size: 16px; }
 .recordBody { display: flex; flex-direction: column; }
 .recordSide { padding: 18px; border-bottom: 1px solid #e1e7e4; }
 .photo { border-radius: 10px; overflow: hidden; }
@@ -274,6 +275,16 @@
   .switch label > span { min-height: 48px; padding: 4px 8px; border: 1px solid #55534f; border-radius: 12px; }
   .switch input:checked ~ span { border-color: #e2bf73; }
   .tray { display: none; }
+  /* the trades' cards share one place: only the one showing takes height, so no black gap is left under a short one */
+  .stage .stack > [data-card] { max-height: 0; overflow: hidden; }
+  .stage .stack > [data-card='lawn'] { max-height: none; }
+  .page:has(:global(#t-cleaning):checked) .stage .stack > [data-card='lawn'], .page:has(:global(#t-service):checked) .stage .stack > [data-card='lawn'], .page:has(:global(#t-builder):checked) .stage .stack > [data-card='lawn'], .page:has(:global(#t-roofing):checked) .stage .stack > [data-card='lawn'] { max-height: 0; }
+  .page:has(:global(#t-cleaning):checked) .stage .stack > [data-card='cleaning'], .page:has(:global(#t-service):checked) .stage .stack > [data-card='service'], .page:has(:global(#t-builder):checked) .stage .stack > [data-card='builder'], .page:has(:global(#t-roofing):checked) .stage .stack > [data-card='roofing'] { max-height: none; }
+}
+/* the narrowest phones: the pill goes under the stop, so its words are not squeezed into three lines */
+@media (max-width: 379px) {
+  .route li > div { grid-template-columns: 4.6rem minmax(0, 1fr); }
+  .route li > div > span:last-child { grid-column: 2; }
 }
 @media (max-width: 639px) {
   /* the pricing button and the closing one are a screen apart on a phone: one is enough */
@@ -281,6 +292,8 @@
   .page .customWork { padding-bottom: 0; }
   /* room for the bar with the button, so it never covers the last line */
   .footer { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
+  /* one crew's day is enough on a phone */
+  .lanes .lane:nth-child(n+2) { display: none; }
 }
 @media (min-width: 640px) {
   .header a.headerBook { display: inline-flex; }
@@ -288,6 +301,8 @@
   .words .button { width: auto; }
   .route { width: 420px; margin: 0 auto 24px; }
   .browser > div { max-width: 820px; }
+  .page .status { margin-left: auto; }
+  .page .standing > p:last-child { text-align: right; }
 }
 @media (min-width: 960px) {
   .page { font-size: 18px; }
@@ -295,7 +310,8 @@
   .header .mark img { width: 208px; }
   .header nav { display: flex; }
   /* words on the left, the picture on the right, the CRM card over its lower corner, the trades across the bottom */
-  .open { display: grid; grid-template-columns: minmax(0, 43fr) minmax(0, 57fr); grid-template-rows: minmax(0, 1fr) auto; height: 100svh; min-height: 760px; padding-top: 68px; }
+  /* the words' column is never narrower than the longest headline line: on a wide screen the 1176 grid's margin eats into it */
+  .open { display: grid; grid-template-columns: minmax(0, max(43vw, calc(max(32px, (100vw - 1176px) / 2) + 7.2 * clamp(46px, 4.7vw, 76px) + 8px))) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: 100svh; min-height: 760px; padding-top: 68px; }
   .words { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 0 0 0 max(32px, calc((100vw - 1176px) / 2)); }
   .words h1, .page .words h1, .words .stack, .page .words .stack, .words .eyebrow { margin-left: 0; margin-right: 0; }
   .page .words h1 { font-size: clamp(46px, 4.7vw, 76px); }
@@ -359,9 +375,22 @@
   .close { padding: 150px 0; }
   .footer { flex-direction: row; align-items: center; justify-content: space-between; padding: 36px max(32px, calc((100% - 1176px) / 2)); }
 }
+/* the card joins the 1176 grid where the stops stay clear of it: a tall enough window; a wide, short one keeps it at the edge */
+@media (min-width: 960px) and (max-aspect-ratio: 161/100), (min-width: 960px) and (min-height: 1040px) and (max-aspect-ratio: 179/100) {
+  .stage > .stack { right: max(16px, calc((100vw - 1176px) / 2)); }
+}
 /* a short desktop screen: the card sits lower, clear of the stop numbers */
 @media (min-width: 960px) and (max-height: 820px) {
   .stage > .stack { bottom: 4px; }
+  .stage .later { display: none; }
+}
+/* a very short one: the trade switch stays on the first screen */
+@media (min-width: 960px) and (max-height: 760px) {
+  .open { min-height: 640px; }
+}
+/* and where there is no room for the card without covering the picture, the picture wins */
+@media (min-width: 960px) and (max-height: 744px) {
+  .stage > .stack { display: none; }
 }
 @media (min-width: 1200px) {
   .switch { grid-template-columns: 1.1fr repeat(5, minmax(0, 1fr)); }

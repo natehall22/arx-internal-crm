@@ -1,5 +1,5 @@
 /** One customer's record, the whole job on it: its steps joined by one gold line. Same sample job as the rest of the page. */
-import { balance, money, paidToDate, type Step, type Trade } from './copy'
+import { balance, money, paidToDate, type Step, type Trade, type TradeId } from './copy'
 import s from './front.module.css'
 
 /** A signature, drawn: the sample customer's, not anyone's. */
@@ -9,13 +9,24 @@ const Signature = () => (
   </svg>
 )
 
+/**
+ * The picture beside the record is that customer's own job: one property, one house. None for the service trades: the only
+ * water heater drawn is another customer's leak.
+ */
+const PHOTO: Partial<Record<TradeId, string>> = {
+  lawn: '/brand/record/lawn.webp',
+  cleaning: '/brand/hero/cleaning-full-900x700.webp',
+  builder: '/brand/record/builder.webp',
+  roofing: '/brand/hero/roofing-full-900x700.webp',
+}
+
 /** The usual record: call, quote, yes, work day, paid. */
 function usual(t: Trade): Step[] {
   const [column, cards] = t.board[0]
   return [
     { when: 'Mon, Mar 1', title: 'Phone call', said: t.asked, text: `${t.visit} set for Wed, Mar 3` },
     { when: 'Thu, Mar 4', title: `${t.quote} sent`, text: `${t.work}, ${money(t.price)}, with a ${money(t.deposit)} deposit` },
-    { when: 'Mon, Mar 8', title: `${t.quote} ${t.signed.toLowerCase()}`, text: `Approved online by ${t.customer}, Mar 8` },
+    { when: 'Mon, Mar 8', title: `${t.quote} ${t.signed.toLowerCase()}`, text: `Approved online. ${money(t.deposit)} deposit paid.` },
     { when: 'Tue, Mar 16', title: 'Work day', text: `${column}, ${cards[0][0]}` },
     { when: 'Wed, Mar 17', title: 'Final invoice paid', text: `${money(balance(t))} balance received` },
   ]
@@ -39,10 +50,12 @@ export default function Record({ t }: { t: Trade }) {
       </header>
       <div className={s.recordBody}>
         <aside className={s.recordSide}>
-          <div className={s.photo}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={`/brand/hero/${t.id}-full-900x700.webp`} width={900} height={700} loading="lazy" alt="" />
-          </div>
+          {PHOTO[t.id] ? (
+            <div className={s.photo}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={PHOTO[t.id]} width={900} height={700} loading="lazy" alt="" />
+            </div>
+          ) : null}
           <dl>
             <div><dt>Total</dt><dd>{money(t.price)}</dd></div>
             {open ? (

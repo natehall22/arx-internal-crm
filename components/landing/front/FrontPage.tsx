@@ -62,7 +62,7 @@ const asks = (t: Trade) => [
     q: `What has ${t.customer} paid?`,
     a: `${money(paidToDate(t))} of ${money(t.price)}. The other ${money(balance(t))} is not due yet.`,
     record: {
-      title: `${t.customer} · ${t.number}`,
+      title: `${t.customer} · ${t.number} · as of Mar 11`,
       lines: [
         ['Total', money(t.price)],
         ...(t.paid ?? [['Deposit', t.agreed, t.deposit] as const]).map(([what, date, amount]): Line => [`${what} paid ${date}`, money(amount), 'good']),
@@ -160,8 +160,8 @@ export default function FrontPage() {
           {(t) => (
             <div className={s.wide}>
               <div className={s.head}>
-                <h2>Give it a {t.worker} and a day.</h2>
-                <p>One column for each {t.worker}. Each {t.worker} gets their day on a phone.</p>
+                <h2>Give it a {t.column ?? t.worker} and a day.</h2>
+                <p>One column for each {t.column ?? t.worker}. Each {t.column ?? t.worker} gets their day on a phone.</p>
                 {/* NOTE: this picture draws today's Day view (components/schedule/DispatchDay); redraw it when the new Schedule ships. */}
               </div>
               <p className={s.date}>Tuesday, Mar 16</p>

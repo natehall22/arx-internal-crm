@@ -55,6 +55,16 @@ it('names the product address as the real one, and keeps every other address out
   expect(frontPageSearch(h({ host: 'old-app.vercel.app' }), '/')).toEqual({ robots: { index: false, follow: false } })
 })
 
+it('gives the share picture as a whole address on the product domain', async () => {
+  jest.doMock('next/headers', () => ({ headers: () => h({ host: `www.${BASE}` }) }))
+  for (const part of ['@/components/landing/front/FrontPage', '@/components/landing/RoofStory', '@/components/landing/Reveal']) jest.doMock(part, () => () => null)
+  const { generateMetadata } = await import('@/app/page')
+  const meta = generateMetadata()
+  const card = `https://${BASE}/brand/share-card.png`
+  expect(meta.openGraph?.images).toEqual([expect.objectContaining({ url: card })])
+  expect(meta.twitter?.images).toEqual([card])
+})
+
 describe('the walkthrough email', () => {
   const sent: { html: string }[] = []
   beforeAll(() => {

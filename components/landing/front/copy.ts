@@ -56,6 +56,8 @@ export type Trade = {
   nextStep: string
   /** What this company calls the people it sends out. */
   worker: 'crew' | 'tech'
+  /** What a column of the schedule is, when it is not the worker (a builder schedules trades). */
+  column?: string
   route: Route
   /** The four stops on the opening picture, in order. */
   stops: [Stop, Stop, Stop, Stop]
@@ -157,10 +159,10 @@ export const TRADES: Trade[] = [
     agreed: 'Mar 8',
     waiting: ['Park', 'Driveway', 2],
     route: {
-      title: 'Today’s washes',
-      sub: 'Thursday, Mar 11 · Porter repeats every 3 months',
-      rows: [['11:00 AM', 'Porter · Harbor Court', 'House wash', 'Crew B', 'scheduled']],
-      total: 3,
+      title: 'Today’s jobs',
+      sub: 'Thursday, Mar 11 · 92 Harbor Court, every 3 months',
+      rows: [['11:00 AM', 'Porter', 'House wash', 'Crew B', 'scheduled']],
+      total: 4,
     },
     stops: [{ label: 'March', phone: true }, { label: 'June' }, { label: 'September', up: true, phone: true }, { label: 'December' }],
     picture: 'A house and driveway half washed, inside a gold loop with four visits a year',
@@ -181,7 +183,7 @@ export const TRADES: Trade[] = [
     headline: ['Every call.', 'Every tech.', 'On time.'],
     say: 'Book the arrival window, send the tech, and flag the emergencies.',
     customer: 'Navarro',
-    asked: 'No hot water this morning.',
+    asked: 'Our water heater is 14 years old. We want to replace it.',
     number: 'Job 27-0114',
     price: 1850,
     deposit: 500,
@@ -214,8 +216,8 @@ export const TRADES: Trade[] = [
       clockRow,
       portalRow,
     ],
-    todayAnswer: 'Tech B is at the Lopez emergency from 8 to 10, Tech A is due at Dunn from 10, and Tech C is at Vega from 1.',
-    today: [['Tech B · Lopez', 'On site', 'urgent'], ['Tech A · Dunn', '10 to 12'], ['Tech C · Vega', '1 to 3 PM']],
+    todayAnswer: 'Tech B is at the Lopez emergency from 8 to 10 and has Hunt 3–5, Tech A is due at Dunn from 10, and Tech C is at\u00a0Vega\u00a01\u2060–\u20603.',
+    today: [['Tech B · Lopez', 'On site', 'urgent'], ['Tech A · Dunn', '10 to 12'], ['Tech C · Vega', '1 to 3 PM'], ['Tech B · Hunt', '3 to 5 PM']],
     due: [['Ortiz', '$890', 'wait'], ['Hale', '$240', 'wait']],
   },
   {
@@ -236,11 +238,13 @@ export const TRADES: Trade[] = [
     done: 'Built',
     nextStep: 'Schedule the build',
     worker: 'crew',
+    column: 'trade',
     work: 'New home',
     booking: 'Drywall',
     agreed: 'Sep 14',
     paid: [['Deposit', 'Sep 14', 20000], ['Slab', 'Nov 20', 61800], ['Framing', 'Jan 29', 103000], ['Dried in', 'Feb 26', 82400]],
     history: [
+      { when: 'Aug 2026', title: 'Phone call', said: 'We have a lot and want to build.', text: 'Site visit set' },
       { when: 'Sep 2026', title: 'Contract signed', text: 'Lot 15, Orchard Run. $20,000 deposit paid', signed: true },
       { when: 'Nov 2026', title: 'Slab', text: 'Stage payment of $61,800 paid' },
       { when: 'Jan 2027', title: 'Framing', text: 'Stage payment of $103,000 paid' },
@@ -257,13 +261,13 @@ export const TRADES: Trade[] = [
     stops: [{ label: 'Slab · Lot 14', up: true }, { label: 'Framing · Lot 12', up: true, phone: true }, { label: 'Dried in · Lot 11', up: true }, { label: 'Finished · Lot 9', phone: true }],
     picture: 'Four lots at four stages, from slab to finished house, joined by a gold line',
     board: [
-      ['Finishes partner', [['7:00 AM', 'Bell · Lot 15', 'Drywall', 6], ['1:00 PM', 'Lot 9', 'Paint', 2]]],
+      ['Finishes partner', [['7:00 AM', 'Bell · Lot 15', 'Drywall', 6], ['1:00 PM', 'Lot 8', 'Paint', 2]]],
       ['Framing partner', [['7:00 AM', 'Lot 12', 'Framing', 8]]],
-      ['Site work partner', [['7:00 AM', 'Lot 14', 'Slab', 6], ['2:00 PM', 'Lot 10', 'Staking', 2]]],
+      ['Site work partner', [['7:00 AM', 'Lot 10', 'Footings', 6], ['2:00 PM', 'Lot 17', 'Staking', 2]]],
     ],
     rows: [portalRow, { name: 'Stage templates', line: 'Start a new home or remodel from a list of stages.' }],
-    todayAnswer: 'Framing is on Lot 12, finishes are on Lot 9, and they start on Lot 11 at 1:00.',
-    today: [['Framing · Lot 12', 'On site', 'good'], ['Finishes · Lot 9', 'On site', 'good'], ['Finishes · Lot 11', '1:00 PM']],
+    todayAnswer: 'Framing is on Lot 12, finishes are on Lot 8, and they start on Lot 11 at 1:00.',
+    today: [['Framing · Lot 12', 'On site', 'good'], ['Finishes · Lot 8', 'On site', 'good'], ['Finishes · Lot 11', '1:00 PM']],
     due: [['Ortiz', '$18,400', 'wait'], ['Hale', '$6,200', 'wait']],
   },
   {
@@ -273,11 +277,11 @@ export const TRADES: Trade[] = [
     headline: ['Every inspection.', 'Every claim.', 'On one file.'],
     say: 'Door, inspection, claim, proposal and install, start to finish.',
     customer: 'Whitfield',
-    asked: 'There are shingles in the yard.',
+    asked: 'Can you check our roof for hail?',
     number: 'Job 27-0031',
     price: 9850,
     deposit: 3000,
-    costs: [['Materials', 2350], ['Labor', 1980], ['Dump and permit', 420]],
+    costs: [['Materials', 3100], ['Labor', 2390], ['Dump and permit', 420]],
     visit: 'Inspection',
     quote: 'Proposal',
     signed: 'Signed',
@@ -287,7 +291,7 @@ export const TRADES: Trade[] = [
     work: 'New roof',
     agreed: 'Mar 8',
     history: [
-      { when: 'Mon, Jan 25', title: 'Phone call', said: 'There are shingles in the yard.', text: 'Inspection set for Wed, Jan 27' },
+      { when: 'Mon, Jan 25', title: 'Phone call', said: 'Can you check our roof for hail?', text: 'Inspection set for Wed, Jan 27' },
       { when: 'Thu, Feb 18', title: 'Claim approved', text: 'Inspected Jan 27, adjuster on site Feb 10' },
       { when: 'Thu, Mar 4', title: 'Proposal sent', text: 'New roof, $9,850, with a $3,000 deposit' },
       { when: 'Mon, Mar 8', title: 'Proposal signed', signed: true },
