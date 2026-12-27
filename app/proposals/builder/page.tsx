@@ -32,7 +32,9 @@ import { tripChargeDue } from '@/lib/quote-margin'
 import type { BuilderQuoteExtras, BuilderQuoteMargin } from '@/lib/quote-margin-server'
 import { formatPhone } from '@/lib/format'
 import { computeProposalTotals, isPercentageLineItem, shouldShowOnlyTotalInvestment } from '@/lib/proposal-pricing-visibility'
-import { hasRealPrice } from '@/lib/proposals/builder-total'
+import { hasRealPrice, hasValidItems, stepState } from '@/lib/proposals/builder-total'
+import { nothingToCharge } from '@/lib/quotes/pricing'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { quoteCustomerFromOpportunity } from '@/lib/proposals/customer-from-opportunity'
 import { DEFAULT_NEW_QUOTE_WASTE_PERCENT, bannerSquaresDisplay, builderBaseSquares, savedProposalWaste, toHalfPercent, capLineDescription, rebaseCapLines } from '@/lib/proposals/builder-squares'
 import {
@@ -48,7 +50,7 @@ import {
   taxRatesByIds,
   type SalesTaxSettings,
 } from '@/lib/sales-tax'
-import { LOOK_CLASS, toneClass, type UiTone } from '@/lib/company-look'
+import { LOOK_CLASS, quoteHeaderStyle, toneClass, type UiTone } from '@/lib/company-look'
 import { describeQuantityBreaks, lineNameWithOption, moveLinesToList, perUnitPhrase, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, stepDown, typedQuantity, unitLabel as getUnitLabel, unitNeedsQuantity, unitStep, unitsForArea, type PriceOption } from '@/lib/price-list'
 
 interface PricebookItem {
@@ -219,7 +221,7 @@ const defaultForm: ProposalForm = {
   financing_program_id: null,
   financing_term_months: 60,
   financing_rate: 9.99,
-  accent_color: '#4f46e5',
+  accent_color: '',
   roofing_type_id: null,
 }
 
@@ -280,8 +282,11 @@ function ProposalBuilder() {
   const pw = t(orgProfile, 'proposal')
   const pwLower = pw.toLowerCase()
   const rw = <T extends string>(roofing: T, other: T): T => roofingOr(orgProfile, roofing, other)
+  /** The furthest step opened: a step ahead of it is never shown as done, and going back never un-does one. */
+  const [reached, setReached] = useState(1)
   useEffect(() => {
     if (step >= 2) setWasteStepSeen(true)
+    setReached((r) => Math.max(r, step))
   }, [step])
   useEffect(() => {
     if (!squaresOn && step === 2) setStep(3)
@@ -301,6 +306,8 @@ function ProposalBuilder() {
   const [quoteExtras, setQuoteExtras] = useState<BuilderQuoteExtras | null>(null)
   /** The company's look (lib/company-look.ts; the builder route sends it). Plain until loaded and when off. */
   const [uiTone, setUiTone] = useState<UiTone>('plain')
+  /** The colors offered first: the company's own (lib/company-look.ts quoteColor), then the one this quote was saved with. */
+  const [quoteColors, setQuoteColors] = useState<string[]>([])
   const [quantityModalWasteRaw, setQuantityModalWasteRaw] = useState('')
   /** Scratch pad: Save as quote opens Fast start, then saves these lines onto the deal it made (one save, guarded by savingRef). */
   const [scratchSheetOpen, setScratchSheetOpen] = useState(false)
@@ -484,6 +491,9 @@ function ProposalBuilder() {
       setQuoteMargin(data.quoteMargin ?? null)
       setQuoteExtras(data.quoteExtras ?? null)
       setUiTone(data.uiTone === 'themed' ? 'themed' : 'plain')
+      // A new quote starts in the company's color; an existing one keeps the color it was saved with (set below with its other fields).
+      setQuoteColors([data.quoteColor, data.existingProposal?.proposal?.accent_color].filter(Boolean).map((c: string) => c.toLowerCase()))
+      setForm((prev) => ({ ...prev, accent_color: data.quoteColor || '' }))
       
       // Set default roofing type (but don't auto-populate line items - user should select in step 3)
       if (data.roofingTypes?.length && !gutterOnly) {
@@ -572,7 +582,7 @@ function ProposalBuilder() {
           financing_program_id: p.financing_program_id ? String(p.financing_program_id) : null,
           financing_term_months: Number(p.financing_term_months) || 60,
           financing_rate: Number(p.financing_rate) || 9.99,
-          accent_color: String(p.accent_color || '#4f46e5'),
+          accent_color: String(p.accent_color || data.quoteColor || ''),
           roofing_type_id: null,
         })
         setSavedProposalSquares(p.measured_squares == null ? null : Number(p.measured_squares))
@@ -619,6 +629,7 @@ function ProposalBuilder() {
         setLineItems(mapped.filter((li) => !li.service_plan_template_id))
         setRecurringLines(mapped.filter((li) => li.service_plan_template_id))
         setStep(4)
+        setReached(6)
       } else {
         setEditingProposalId(null)
         setResolvedOpportunityId(null)
@@ -1213,9 +1224,21 @@ function ProposalBuilder() {
     }
   }
 
+  /** A $0 quote is asked about once: a yes holds until the quote has a price again (a failed save or the scratch pad's sheet never asks twice). */
+  const zeroQuoteOk = useRef(false)
+  const isZeroQuote = () => nothingToCharge(toCents(calculateTotals().total), recurringLines.reduce((n, l) => n + toCents(l.unit_price), 0))
+  const saysZeroIsFine = async () => {
+    if (!isZeroQuote()) { zeroQuoteOk.current = false; return true }
+    if (!zeroQuoteOk.current) zeroQuoteOk.current = await confirmDialog({ title: `This ${pwLower} is $0. Save it anyway?`, confirmLabel: `Save ${pwLower}` })
+    return zeroQuoteOk.current
+  }
+
   const saveProposal = async (attach?: FastStartDone) => {
     // Scratch pad: nothing is written until the customer is set through Fast start; its sheet calls back here with the deal.
-    if (scratch && !attach && !resolvedOpportunityId) { setScratchSheetOpen(true); return }
+    if (scratch && !attach && !resolvedOpportunityId) {
+      if (await saysZeroIsFine()) setScratchSheetOpen(true)
+      return
+    }
     // Line prices follow the item row's list: a customer priced from another list (a builder) never gets the scratch list's prices.
     // Move the lines to their list by item name and stop, so the person checks before saving.
     if (attach && scratch && (attach.priceListId === undefined || (attach.priceListId ?? null) !== (priceListId ?? null))) {
@@ -1253,6 +1276,10 @@ function ProposalBuilder() {
     }
 
     savingRef.current = true
+    if (!(await saysZeroIsFine())) {
+      savingRef.current = false
+      return
+    }
     setSaving(true)
 
     try {
@@ -1570,6 +1597,12 @@ function ProposalBuilder() {
     !form.customer_phone?.trim() && 'phone',
     !form.customer_address?.trim() && 'address',
   ].filter(Boolean) as string[]
+  /** "$55/mo + tax", "$45 per visit": what one recurring line costs, and all of them together. */
+  const recurringPrice = (l: LineItem) => {
+    const tpl = planTemplates.find((t) => t.id === l.service_plan_template_id)
+    return `${packageMoney(Number(l.unit_price) || 0)}${tpl?.package ? '/mo' : tpl ? ` ${tpl.basisLabel}` : ''}${tpl?.package?.taxable ? ' + tax' : ''}`
+  }
+  const recurringText = recurringLines.map(recurringPrice).join(' + ')
   const recurringNeedsPrice = recurringLines.some((l) => !(Number(l.unit_price) > 0))
   const marginBarOn = !!quoteMargin && step !== 6
   const goldBtn = 'min-h-[48px] rounded-ui bg-brand-700 px-5 py-2 text-base font-semibold leading-tight text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed'
@@ -1622,14 +1655,21 @@ function ProposalBuilder() {
       {stepButtons.hint ? (
         <p className={`text-right text-sm font-medium ${stepButtons.bad ? 'text-red-700' : 'text-ink'}`} data-testid={stepButtons.bad ? 'recurring-price-block' : undefined} role={saving ? 'status' : undefined}>{stepButtons.hint}</p>
       ) : null}
-      {/* The review step has three buttons: on a phone the total takes its own row. */}
-      <div className={`flex items-center justify-end gap-2 ${step === 6 ? 'max-sm:flex-wrap' : ''}`}>
-        {priced || priceReady ? (
-          <div className={`mr-auto min-w-0 ${step === 6 ? 'max-sm:flex max-sm:basis-full max-sm:items-baseline max-sm:justify-between' : ''}`} data-testid="builder-total">
-            <p className="text-sm text-ink">Total</p>
-            <p className="whitespace-nowrap text-lg font-bold tabular-nums text-ink sm:text-xl">{formatMoney(primaryDisplayTotal || 0)}</p>
-          </div>
-        ) : null}
+      <div className="flex items-center justify-end gap-2 sm:gap-3">
+        {/* The running total is on the bar at every step. Before there is a real price it says so, never $0. */}
+        <div className={`mr-auto ${lineItems.length === 0 && recurringText ? 'min-w-0' : 'shrink-0'}`} data-testid="builder-total">
+          {lineItems.length === 0 && recurringText ? (
+            <>
+              <p className="text-sm font-medium text-ink">Recurring</p>
+              <p className="truncate text-base font-bold tabular-nums text-ink sm:text-2xl" title={recurringText}>{recurringText}</p>
+            </>
+          ) : (
+            <>
+              <p className="truncate text-sm font-medium text-ink">Total{recurringText ? <span className="max-sm:hidden"> + {recurringText}</span> : null}</p>
+              {priced || priceReady ? <p className="whitespace-nowrap text-xl font-bold tabular-nums text-ink sm:text-3xl">{formatMoney(primaryDisplayTotal || 0)}</p> : <p className="text-base font-bold text-ink sm:text-xl">No price yet</p>}
+            </>
+          )}
+        </div>
         {stepButtons.buttons}
       </div>
     </div>
@@ -1661,21 +1701,27 @@ function ProposalBuilder() {
                 const at = steps.findIndex((s) => s.num === step)
                 return (
                   <>
-              {steps.map((s, idx) => (
+              {steps.map((s, idx) => {
+                const state = stepState(s.num, { step, reached, customer: missingCustomer.length === 0, type: roofingTypes.length === 0 || !!selectedRoofingType || noRoof, items: hasValidItems(lineItems, recurringLines) })
+                const themed = uiTone === 'themed'
+                return (
                 <button
                   key={s.num}
+                  type="button"
                   onClick={() => goToStep(s.num)}
-                  aria-current={step === s.num ? 'step' : undefined}
-                  className={`flex min-h-[44px] min-w-[32px] items-center justify-center gap-2 flex-shrink-0 ${uiTone === 'themed' ? `${LOOK_CLASS.onBar}${step === s.num ? ' underline underline-offset-4' : ''}` : step === s.num ? 'text-brand-700' : 'text-ink'}`}
+                  aria-current={state === 'current' ? 'step' : undefined}
+                  aria-label={`Step ${idx + 1}, ${s.label}, ${state}`}
+                  className={`flex min-h-[44px] min-w-[32px] items-center justify-center gap-2 flex-shrink-0 ${themed ? LOOK_CLASS.onBar : 'text-ink'}`}
                 >
-                  <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0 ${
-                    step === s.num ? (uiTone === 'themed' ? LOOK_CLASS.activeStep : 'bg-brand-700 text-white') : step > s.num ? 'bg-green-500 text-white' : uiTone === 'themed' ? 'bg-gray-200 text-ink' : 'bg-gray-200'
+                  <span className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 flex items-center justify-center text-sm font-bold flex-shrink-0 ${
+                    state === 'current' ? (themed ? `border-transparent ${LOOK_CLASS.activeStep}` : 'border-transparent bg-brand-700 text-white') : state === 'done' ? 'border-transparent bg-green-700 text-white' : 'border-gray-500 bg-white text-ink'
                   }`}>
-                    {step > s.num ? '✓' : idx + 1}
-                  </div>
-                  <span className="hidden sm:block font-medium">{s.label}</span>
+                    {state === 'done' ? <Check aria-hidden="true" className="h-4 w-4" strokeWidth={3} /> : idx + 1}
+                  </span>
+                  <span className={`hidden sm:block ${state === 'current' ? 'font-bold underline underline-offset-4' : 'font-medium'}`}>{s.label}</span>
                 </button>
-              ))}
+                )
+              })}
               {at >= 0 ? <p className={`ml-auto shrink-0 text-sm font-semibold sm:hidden ${uiTone === 'themed' ? LOOK_CLASS.onBar : 'text-ink'}`}>{steps[at].label}</p> : null}
                   </>
                 )
@@ -2299,7 +2345,8 @@ function ProposalBuilder() {
                             </div>
                             <p className="shrink-0 font-bold tabular-nums text-ink">{formatMoney(item.line_total || 0)}</p>
                           </div>
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex flex-wrap items-end gap-2">
+                            <label className="flex flex-col gap-1 text-sm text-ink">Quantity
                             <input
                               type="number"
                               value={quantityDrafts[item.id] ?? formatQty(item.quantity)}
@@ -2312,11 +2359,12 @@ function ProposalBuilder() {
                                 }
                               }}
                               onBlur={() => commitQuantityDraft(item, 0)}
-                              className="min-h-[44px] w-24 px-2 py-2 border border-gray-300 rounded-lg text-center text-base"
+                              className="min-h-[48px] w-24 px-2 py-2 border border-gray-300 rounded-lg text-right text-base tabular-nums"
                               min="0"
                               step="0.1"
                             />
-                            <span className="min-w-0 text-sm text-gray-700">{item.unit === 'percent' ? `${formatItemPrice(item.unit_price, item.unit)} of total` : `${getUnitLabel(item.unit)} × ${formatUnitPrice(item.unit_price)}`}</span>
+                            </label>
+                            <span className="flex min-h-[48px] min-w-0 items-center text-sm text-gray-700">{item.unit === 'percent' ? `${formatItemPrice(item.unit_price, item.unit)} of total` : `${getUnitLabel(item.unit)} × ${formatUnitPrice(item.unit_price)}`}</span>
                             {/* Phones: a line of its own under the quantity; from 640px on the quantity row. */}
                             {lineSwitches(item, 'max-sm:order-last max-sm:basis-full sm:ml-3')}
                             <span className="ml-auto">
@@ -2447,12 +2495,12 @@ function ProposalBuilder() {
                                   <div className="mt-1 flex flex-col gap-2 rounded-ui border border-gray-300 bg-gray-50 p-2">
                                     <label className="text-sm text-gray-800">
                                       Charge for this quote (price book {formatMoney(so.price)})
-                                      <input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.unit_price} onChange={(e) => setChargeEdits((prev) => ({ ...prev, [itemId]: { price: Math.max(0, Number(e.target.value) || 0), reason: prev[itemId]?.reason ?? '' } }))} />
+                                      <input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[48px] w-full rounded-ui border border-gray-300 px-3 text-right text-base tabular-nums" value={item.unit_price} onChange={(e) => setChargeEdits((prev) => ({ ...prev, [itemId]: { price: Math.max(0, Number(e.target.value) || 0), reason: prev[itemId]?.reason ?? '' } }))} />
                                     </label>
                                     {priceLock?.on && differs && (
                                       <label className="text-sm text-gray-800">
                                         Why is it different?
-                                        <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => setChargeEdits((prev) => ({ ...prev, [itemId]: { price: prev[itemId]?.price ?? so.price, reason: e.target.value } }))} />
+                                        <input type="text" maxLength={300} className="mt-1 min-h-[48px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => setChargeEdits((prev) => ({ ...prev, [itemId]: { price: prev[itemId]?.price ?? so.price, reason: e.target.value } }))} />
                                       </label>
                                     )}
                                     {differs && <button type="button" className="min-h-[44px] text-sm font-medium text-gray-800 underline" onClick={() => { setChargeEdits((prev) => ({ ...prev, [itemId]: null })); setEditingPriceId(null) }}>Use the price book amount</button>}
@@ -2476,12 +2524,12 @@ function ProposalBuilder() {
                                   <div className="mt-1 flex flex-col gap-2 rounded-ui border border-gray-300 bg-gray-50 p-2">
                                     <label className="text-sm text-gray-800">
                                       Price {perUnitPhrase(item.unit)} (price book {formatMoney(list)})
-                                      <input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.unit_price || ''} onChange={(e) => updateLineItem(item.id, 'unit_price', Number(e.target.value) || 0)} />
+                                      <input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[48px] w-full rounded-ui border border-gray-300 px-3 text-right text-base tabular-nums" value={item.unit_price || ''} onChange={(e) => updateLineItem(item.id, 'unit_price', Number(e.target.value) || 0)} />
                                     </label>
                                     {differs && (
                                       <label className="text-sm text-gray-800">
                                         Why is it different?
-                                        <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => updateLineItem(item.id, 'price_reason', e.target.value)} />
+                                        <input type="text" maxLength={300} className="mt-1 min-h-[48px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => updateLineItem(item.id, 'price_reason', e.target.value)} />
                                       </label>
                                     )}
                                     {differs && <button type="button" className="min-h-[44px] text-sm font-medium text-gray-800 underline" onClick={() => { updateLineItem(item.id, 'unit_price', list); updateLineItem(item.id, 'price_reason', ''); setEditingPriceId(null) }}>Back to price book price</button>}
@@ -2508,7 +2556,7 @@ function ProposalBuilder() {
                                       : stepDown(item.unit, item.quantity)
                                   )
                                 }
-                                className="w-11 h-11 flex items-center justify-center border border-gray-300 rounded-lg hover:bg-gray-50 text-lg text-ink"
+                                className="w-11 h-12 flex items-center justify-center border border-gray-300 rounded-lg hover:bg-gray-50 text-lg text-ink"
                               >
                                 −
                               </button>
@@ -2516,6 +2564,7 @@ function ProposalBuilder() {
                                 type="number"
                                 min={0.01}
                                 step="any"
+                                aria-label={`Quantity of ${item.name}`}
                                 value={quantityDrafts[item.id] ?? formatQty(item.quantity)}
                                 onChange={(e) => {
                                   const raw = e.target.value
@@ -2527,7 +2576,7 @@ function ProposalBuilder() {
                                 }}
                                 onBlur={() => commitQuantityDraft(item, 0.01)}
                                 className={`border border-gray-300 rounded-lg text-center font-medium ${
-                                  isPerSqftUnit(item.unit) ? 'h-11 w-20 sm:w-24 px-2 text-base' : 'h-11 w-12 sm:w-16 px-1 sm:px-2 text-base'
+                                  isPerSqftUnit(item.unit) ? 'h-12 w-20 sm:w-24 px-2 text-base' : 'h-12 w-12 sm:w-16 px-1 sm:px-2 text-base'
                                 }`}
                               />
                               <button
@@ -2539,7 +2588,7 @@ function ProposalBuilder() {
                                     item.quantity + (isPerSqftUnit(item.unit) ? 10 : unitStep(item.unit))
                                   )
                                 }
-                                className="w-11 h-11 flex items-center justify-center border border-gray-300 rounded-lg hover:bg-gray-50 text-lg text-ink"
+                                className="w-11 h-12 flex items-center justify-center border border-gray-300 rounded-lg hover:bg-gray-50 text-lg text-ink"
                               >
                                 +
                               </button>
@@ -2549,7 +2598,7 @@ function ProposalBuilder() {
                           ) : !isPercent ? (
                             <span className="text-sm text-gray-700">{formatQty(item.quantity)} {getUnitLabel(item.unit)}</span>
                           ) : null}
-                          <span className="font-bold text-ink sm:w-24 text-right">
+                          <span className="font-bold tabular-nums text-ink sm:w-24 text-right">
                             {formatMoney(calculatedTotal)}
                           </span>
                           {!isAuto && (
@@ -2589,14 +2638,14 @@ function ProposalBuilder() {
                   </div>
                   <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
                     <label className="block text-sm">Price {tpl ? tpl.basisLabel : ''}
-                      <input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.unit_price || ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, unit_price: Number(e.target.value) || 0 } : li)))} />
+                      <input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[48px] w-full rounded-lg border border-gray-300 px-3 text-right text-base tabular-nums" value={item.unit_price || ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, unit_price: Number(e.target.value) || 0 } : li)))} />
                       {!(item.unit_price > 0) ? <span className="mt-1 block text-sm font-semibold text-red-700" data-testid="recurring-price-missing">Enter a price</span> : null}
                     </label>
                     <label className="block text-sm">Starts
-                      <input type="date" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.plan_start_date ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, plan_start_date: e.target.value || null } : li)))} />
+                      <input type="date" className="mt-1 min-h-[48px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.plan_start_date ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, plan_start_date: e.target.value || null } : li)))} />
                     </label>
                     <label className="block text-sm">Visit day (optional)
-                      <select className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.plan_weekday ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, plan_weekday: e.target.value === '' ? null : Number(e.target.value) } : li)))}>
+                      <select className="mt-1 min-h-[48px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.plan_weekday ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, plan_weekday: e.target.value === '' ? null : Number(e.target.value) } : li)))}>
                         <option value="">Same as start date</option>
                         {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => <option key={d} value={i}>{d}</option>)}
                       </select>
@@ -2604,7 +2653,7 @@ function ProposalBuilder() {
                   </div>
                   {priceLock?.on && tpl && tpl.defaultPrice != null && Math.round(item.unit_price * 100) !== Math.round(tpl.defaultPrice * 100) ? (
                     <label className="mt-2 block text-sm">Plan price is {formatMoney(tpl.defaultPrice)}. Why is it different?
-                      <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, price_reason: e.target.value } : li)))} />
+                      <input type="text" maxLength={300} className="mt-1 min-h-[48px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, price_reason: e.target.value } : li)))} />
                     </label>
                   ) : null}
                   <div className="mt-1 flex flex-wrap items-center gap-x-4">
@@ -2650,7 +2699,7 @@ function ProposalBuilder() {
               <label className="block text-sm" data-testid="add-recurring">Add a recurring service
                 <select
                   aria-label="Plan template"
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base text-[#2c2c2a]"
+                  className="mt-1 min-h-[48px] w-full rounded-lg border border-gray-300 px-3 text-base text-[#2c2c2a]"
                   value=""
                   onChange={(e) => {
                     const t = planTemplates.find((x) => x.id === e.target.value)
@@ -2796,16 +2845,16 @@ function ProposalBuilder() {
                 <h3 className="mb-3 text-lg font-semibold text-[#2c2c2a]">Type a line</h3>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                   <label className="col-span-2 block text-sm text-[#2c2c2a]">Name
-                    <input aria-label="Line name" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={typedLine.name} onChange={(e) => setTypedLine((t) => ({ ...t, name: e.target.value }))} />
+                    <input aria-label="Line name" className="mt-1 min-h-[48px] w-full rounded-lg border border-gray-300 px-3 text-base" value={typedLine.name} onChange={(e) => setTypedLine((t) => ({ ...t, name: e.target.value }))} />
                   </label>
                   <label className="block text-sm text-[#2c2c2a]">Qty
-                    <input aria-label="Line quantity" type="number" inputMode="decimal" min="0" step="any" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={typedLine.qty} onChange={(e) => setTypedLine((t) => ({ ...t, qty: e.target.value }))} />
+                    <input aria-label="Line quantity" type="number" inputMode="decimal" min="0" step="any" className="mt-1 min-h-[48px] w-full rounded-lg border border-gray-300 px-3 text-right text-base tabular-nums" value={typedLine.qty} onChange={(e) => setTypedLine((t) => ({ ...t, qty: e.target.value }))} />
                   </label>
                   <label className="block text-sm text-[#2c2c2a]">Unit
-                    <input aria-label="Line unit" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={typedLine.unit} onChange={(e) => setTypedLine((t) => ({ ...t, unit: e.target.value }))} />
+                    <input aria-label="Line unit" className="mt-1 min-h-[48px] w-full rounded-lg border border-gray-300 px-3 text-base" value={typedLine.unit} onChange={(e) => setTypedLine((t) => ({ ...t, unit: e.target.value }))} />
                   </label>
                   <label className="block text-sm text-[#2c2c2a]">Price each
-                    <input aria-label="Line price" type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={typedLine.price} onChange={(e) => setTypedLine((t) => ({ ...t, price: e.target.value }))} />
+                    <input aria-label="Line price" type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[48px] w-full rounded-lg border border-gray-300 px-3 text-right text-base tabular-nums" value={typedLine.price} onChange={(e) => setTypedLine((t) => ({ ...t, price: e.target.value }))} />
                   </label>
                 </div>
                 {chargesTax && <label className="mt-2 flex min-h-[44px] items-center gap-3 text-base text-[#2c2c2a]">
@@ -2865,11 +2914,12 @@ function ProposalBuilder() {
             <div className="bg-white rounded-2xl shadow-lg overflow-hidden min-w-0 lg:col-span-3 lg:row-span-2">
               {/* Header */}
               <div 
-                className="p-5 sm:p-8 text-white"
-                style={{ backgroundColor: form.accent_color }}
+                className="p-5 sm:p-8"
+                style={quoteHeaderStyle(form.accent_color, quoteColors[0])}
+                data-testid="quote-header"
               >
                 <h1 className="text-2xl sm:text-3xl font-bold mb-2">{form.title}</h1>
-                <p className="text-white/80">Prepared for {form.customer_name}</p>
+                <p>Prepared for {form.customer_name}</p>
               </div>
 
               {/* Content */}
@@ -2887,11 +2937,7 @@ function ProposalBuilder() {
                     {/* A plan / package-only quote has no one-time total: show what the customer pays a month (or visit / year) instead of $0. */}
                     {lineItems.length === 0 && recurringLines.length > 0 ? (
                       <p data-testid="preview-recurring-total" className="text-4xl font-bold text-ink">
-                        {recurringLines.map((l) => {
-                          const tpl = planTemplates.find((t) => t.id === l.service_plan_template_id)
-                          const unit = tpl?.package ? '/mo' : tpl ? ` ${tpl.basisLabel}` : ''
-                          return `${packageMoney(Number(l.unit_price) || 0)}${unit}${tpl?.package?.taxable ? ' + tax' : ''}`
-                        }).join(' + ')}
+                        {recurringText}
                       </p>
                     ) : (
                     <p className="text-4xl font-bold text-ink">
@@ -2924,11 +2970,10 @@ function ProposalBuilder() {
                     <div className="space-y-2" data-testid="summary-recurring-only">
                       {recurringLines.map((l) => {
                         const tpl = planTemplates.find((t) => t.id === l.service_plan_template_id)
-                        const unit = tpl?.package ? '/mo' : tpl ? ` ${tpl.basisLabel}` : ''
                         return (
                           <div key={l.id} className="flex justify-between gap-3 text-ink">
                             <span>{l.name}{tpl?.package ? ` · ${tpl.package.termMonths}-month term` : ''}</span>
-                            <span className="text-right font-semibold">{packageMoney(Number(l.unit_price) || 0)}{unit}{tpl?.package?.taxable ? ' + tax' : ''}</span>
+                            <span className="text-right font-semibold">{recurringPrice(l)}</span>
                           </div>
                         )
                       })}
@@ -2966,11 +3011,10 @@ function ProposalBuilder() {
                       <h4 className="font-semibold text-gray-900">Recurring service (billed separately)</h4>
                       {recurringLines.map((l) => {
                         const tpl = planTemplates.find((t) => t.id === l.service_plan_template_id)
-                        const unit = tpl?.package ? '/mo' : tpl ? ` ${tpl.basisLabel}` : ''
                         return (
                           <div key={l.id} className="flex justify-between gap-3 text-ink">
                             <span>{l.name}{tpl?.package ? ` · ${tpl.package.termMonths}-month term` : ''}</span>
-                            <span className="text-right font-semibold">{packageMoney(Number(l.unit_price) || 0)}{unit}{tpl?.package?.taxable ? ' + tax' : ''}</span>
+                            <span className="text-right font-semibold">{recurringPrice(l)}</span>
                           </div>
                         )
                       })}
@@ -3011,7 +3055,7 @@ function ProposalBuilder() {
                         value={form.discount_amount}
                         onChange={(e) => setForm(prev => ({ ...prev, discount_amount: parseFloat(e.target.value) || 0, discount_percent: 0 }))}
                         aria-label="Discount in dollars"
-                        className="min-h-[44px] min-w-0 flex-1 px-4 border border-gray-300 rounded-lg text-base"
+                        className="min-h-[48px] min-w-0 flex-1 px-4 border border-gray-300 rounded-lg text-right text-base tabular-nums"
                         placeholder="$ Amount"
                       />
                     </label>
@@ -3022,7 +3066,7 @@ function ProposalBuilder() {
                         value={form.discount_percent}
                         onChange={(e) => setForm(prev => ({ ...prev, discount_percent: parseFloat(e.target.value) || 0, discount_amount: 0 }))}
                         aria-label="Discount percent"
-                        className="min-h-[44px] w-24 px-4 border border-gray-300 rounded-lg text-base"
+                        className="min-h-[48px] w-24 px-4 border border-gray-300 rounded-lg text-right text-base tabular-nums"
                         placeholder="%"
                       />
                       <span aria-hidden="true">%</span>
@@ -3039,7 +3083,7 @@ function ProposalBuilder() {
                       step="0.01"
                       value={form.tax_rate}
                       onChange={(e) => setForm(prev => ({ ...prev, tax_rate: parseFloat(e.target.value) || 0 }))}
-                      className="w-full min-h-[44px] px-4 border border-gray-300 rounded-lg text-base"
+                      className="w-full min-h-[48px] px-4 border border-gray-300 rounded-lg text-right text-base tabular-nums"
                     />
                   </div>
                 ) : (
@@ -3091,7 +3135,7 @@ function ProposalBuilder() {
                               financing_term_months: prog.term_months,
                             }))
                           }}
-                          className="w-full min-h-[44px] px-4 border border-gray-300 rounded-lg text-base"
+                          className="w-full min-h-[48px] px-4 border border-gray-300 rounded-lg text-base"
                         >
                           <option value="">Custom (manual APR & term)</option>
                           {financingProgramsList.map((prog) => (
@@ -3107,7 +3151,7 @@ function ProposalBuilder() {
                       <select
                         value={form.financing_term_months}
                         onChange={(e) => setForm(prev => ({ ...prev, financing_term_months: parseInt(e.target.value) }))}
-                        className="w-full min-h-[44px] px-4 border border-gray-300 rounded-lg text-base"
+                        className="w-full min-h-[48px] px-4 border border-gray-300 rounded-lg text-base"
                       >
                         <option value={12}>12 months (1 year)</option>
                         <option value={24}>24 months (2 years)</option>
@@ -3130,7 +3174,7 @@ function ProposalBuilder() {
                         step="0.01"
                         value={form.financing_rate}
                         onChange={(e) => setForm(prev => ({ ...prev, financing_rate: parseFloat(e.target.value) || 0 }))}
-                        className="w-full min-h-[44px] px-4 border border-gray-300 rounded-lg text-base"
+                        className="w-full min-h-[48px] px-4 border border-gray-300 rounded-lg text-right text-base tabular-nums"
                       />
                     </div>
                   </>
@@ -3150,15 +3194,16 @@ function ProposalBuilder() {
                 <div className="sm:col-span-2 lg:col-span-1">
                   <label className="block text-sm font-medium text-ink mb-2">Accent Color</label>
                   <div className="flex flex-wrap gap-2">
-                    {['#4f46e5', '#059669', '#dc2626', '#7c3aed', '#0891b2', '#ea580c'].map((color) => (
+                    {Array.from(new Set([...quoteColors, '#059669', '#dc2626', '#7c3aed', '#0891b2', '#ea580c'])).map((color) => (
                       <button
                         key={color}
                         onClick={() => setForm(prev => ({ ...prev, accent_color: color }))}
-                        aria-label={`Accent color ${color}`}
-                        aria-pressed={form.accent_color === color}
-                        className={`w-11 h-11 rounded-full border-2 ${form.accent_color === color ? 'border-gray-900 scale-110' : 'border-transparent'}`}
-                        style={{ backgroundColor: color }}
-                      />
+                        type="button"
+                        aria-label={color === quoteColors[0] ? 'Company color' : `Accent color ${color}`}
+                        aria-pressed={form.accent_color.toLowerCase() === color}
+                        className="flex h-11 w-11 items-center justify-center rounded-full border border-gray-400"
+                        style={quoteHeaderStyle(color)}
+                      >{form.accent_color.toLowerCase() === color ? <Check aria-hidden="true" className="h-5 w-5" /> : null}</button>
                     ))}
                   </div>
                 </div>
@@ -3469,7 +3514,7 @@ function ProposalBuilder() {
                             if (n !== null && n > 0) applySqftToQuantity(n)
                             else setQuantityModalSqft(null)
                           }}
-                          className="mt-1 w-full min-h-[44px] px-3 border border-gray-300 rounded-ui text-base"
+                          className="mt-1 w-full min-h-[48px] px-3 border border-gray-300 rounded-ui text-right text-base tabular-nums"
                         />
                       </label>
                     )}
@@ -3489,7 +3534,7 @@ function ProposalBuilder() {
                             const units = quantityModalSqft && quantityModalSqft > 0 ? unitsForArea(quantityModalSqft, modalCoverage, waste) : null
                             if (units !== null) setQuantityModalNumber(units)
                           }}
-                          className="mt-1 w-full min-h-[44px] px-3 border border-gray-300 rounded-ui text-base"
+                          className="mt-1 w-full min-h-[48px] px-3 border border-gray-300 rounded-ui text-right text-base tabular-nums"
                         />
                       </label>
                     )}

@@ -58,6 +58,14 @@ export function includedLines<T extends QuoteLine>(lines: readonly T[], selected
   return lines.filter((l) => !l.service_plan_template_id && (!isOptionalLine(l) || picked.has(l.id)))
 }
 
+/**
+ * THE $0 rule: no one-time total and nothing recurring to bill. The builder's save question, the send gate, "Mark as presented or sent"
+ * and the customer's approval all ask this. A recurring-only quote (one-time total rightly $0) is never a $0 quote.
+ */
+export function nothingToCharge(oneTimeCents: number, recurringCents: number): boolean {
+  return !(oneTimeCents > 0) && !(recurringCents > 0)
+}
+
 export type QuotePrice = {
   subtotalCents: number
   discountCents: number

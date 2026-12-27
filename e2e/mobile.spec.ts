@@ -2951,7 +2951,7 @@ test('proposal-builder / step 3 tear-off buttons fit the phone', async ({ page }
     measurement: { id: 'm1', total_squares: 11.75, suggested_waste_percent: 12 },
   })))
   await page.goto('/dev-harness/proposal-builder?opportunity_id=opp-1&measurement_id=m1')
-  await page.getByRole('button', { name: '3', exact: true }).click()
+  await page.getByRole('button', { name: /^Step 3,/ }).click()
   await page.waitForSelector('text=Is this a tear-off job?')
   const yes = page.getByRole('button', { name: /Yes, Tear-off Required/ })
   const no = page.getByRole('button', { name: /No, Overlay\/New/ })
@@ -3020,7 +3020,7 @@ test('nothing floating covers the buttons on the proposal builder', async ({ pag
     measurement: { id: 'm1', total_squares: 11.75, suggested_waste_percent: 12 },
   })))
   await page.goto('/dev-harness/proposal-builder?opportunity_id=opp-1&measurement_id=m1')
-  await page.getByRole('button', { name: '3', exact: true }).click()
+  await page.getByRole('button', { name: /^Step 3,/ }).click()
   await page.waitForSelector('text=Is this a tear-off job?')
   await page.waitForTimeout(800)
   const cont = page.getByRole('button', { name: /Continue to Pricing/ })
@@ -3082,8 +3082,8 @@ test('simple quote (lawn) / three steps, email optional, price list first', asyn
   await page.goto('/dev-harness/proposal-builder?opportunity_id=opp-1')
   await page.waitForSelector('text=Customer Information')
   // The step bar shows only the steps that appear: 1, 2, 3 (no fourth, fifth or sixth).
-  await expect(page.getByRole('button', { name: '3', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: '4', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Step 3,/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Step 4,/ })).toHaveCount(0)
   await expect(page.getByText('Quote Title')).toBeVisible()
   await expect(page.getByText('(optional — needed only to email the quote)')).toBeVisible()
   await page.getByPlaceholder('John Smith').fill('Pat Lee')
@@ -3116,7 +3116,7 @@ test('simple quote / roofing keeps its six steps and required email', async ({ p
   })))
   await page.goto('/dev-harness/proposal-builder?opportunity_id=opp-1&measurement_id=m1')
   await page.waitForSelector('text=Customer Information')
-  await expect(page.getByRole('button', { name: '6', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Step 6,/ })).toBeVisible()
   await expect(page.getByText('Proposal Title')).toBeVisible()
   await page.getByPlaceholder('John Smith').fill('Pat Lee')
   await page.getByPlaceholder('(555) 123-4567').fill('7045550101')

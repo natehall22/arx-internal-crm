@@ -33,6 +33,8 @@ import {
   type QuotePrice,
   type QuoteTaxMode,
   type SmallOrderRules,
+  defaultSelectedIds,
+  nothingToCharge,
 } from '@/lib/quotes/pricing'
 import { readFrozenSmallOrderRules } from '@/lib/price-list'
 import { depositCents, effectiveDeposit, readQuoteApprovalSettings, type QuoteApprovalSettings } from '@/lib/quotes/settings'
@@ -279,6 +281,16 @@ export function recurringForSelection(ctx: QuoteContext, selected: Iterable<stri
     chosen.push({ line: l, info: ctx.recurring[l.id] })
   }
   return { chosen, unsupported }
+}
+
+/** Why this quote, with its starting choices, has nothing to charge (null = it has). The send gate and "Mark as presented or sent" say the same words. */
+export function zeroQuoteProblem(ctx: QuoteContext): string | null {
+  const ids = defaultSelectedIds(ctx.lines)
+  const { chosen } = recurringForSelection(ctx, ids)
+  if (!nothingToCharge(priceForSelection(ctx, ids).totalCents, chosen.reduce((n, c) => n + c.info.facts.firstSeasonCents, 0))) return null
+  return chosen.length === 0
+    ? 'Add at least one item with a price.'
+    : 'The recurring service on this quote has nothing to bill from its start date (no visits or months). Check its price and start date.'
 }
 
 /** The server's own key (never sent anywhere). Without one, a random key per process: links ask for another look, nothing leaks. */

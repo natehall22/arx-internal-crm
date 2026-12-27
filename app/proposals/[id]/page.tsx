@@ -35,6 +35,8 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import PhoneLink from '@/components/PhoneLink'
 import EmailLink from '@/components/EmailLink'
 import { filesObjectHref, filesObjectHrefOrExternal, filesDocHref } from '@/lib/files/files-object'
+import { quoteHeaderStyle } from '@/lib/company-look'
+import { quoteWasSent } from '@/lib/sales-tax'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
 
 interface Proposal {
@@ -140,6 +142,7 @@ export default function ProposalDetailPage() {
   const [historyKey, setHistoryKey] = useState(0)
   const [measurement, setMeasurement] = useState<any>(null)
   const [company, setCompany] = useState<any>(null)
+  const [companyColor, setCompanyColor] = useState<string | null>(null)
   const [content, setContent] = useState<ProposalPdfContent | null>(null)
   const [rep, setRep] = useState<any>(null)
   const [savingVisibility, setSavingVisibility] = useState<string | null>(null)
@@ -194,6 +197,7 @@ export default function ProposalDetailPage() {
       setProposal(data.proposal)
       setLineItems(data.lineItems || [])
       setCompany(data.company)
+      setCompanyColor(data.quoteColor ?? null)
       setRep(data.rep)
       setMeasurement(data.measurement)
       setContent(data.content ?? null)
@@ -239,7 +243,7 @@ export default function ProposalDetailPage() {
 
       if (!response.ok) {
         const data = await response.json()
-        toast.error(`Failed to send proposal: ${data.error}`)
+        toast.error(`Not marked as sent. ${data.error}`)
         setSending(false)
         return
       }
@@ -732,7 +736,7 @@ export default function ProposalDetailPage() {
         {/* A phone shows the quote first, so its send buttons sit on top. Wider screens have the Next step card beside the quote. */}
         {(linkCard && !accepted && !declined) || markSent ? (
           <div className="mb-4 flex flex-col gap-2 sm:flex-row lg:hidden" data-testid="quote-send-row">
-            {linkCard && !accepted && !declined ? <a href="#next-step" className={buttonVariants({ className: 'min-h-[48px] w-full sm:flex-1' })}>Send {word.toLowerCase()}</a> : null}
+            {linkCard && !accepted && !declined ? <a href="#next-step" className={buttonVariants({ className: 'min-h-[48px] w-full sm:flex-1' })}>{quoteWasSent(proposal) ? 'Send again' : `Send ${word.toLowerCase()}`}</a> : null}
             {markSent ? markSentButton('sm:flex-1') : null}
           </div>
         ) : null}
@@ -761,9 +765,9 @@ export default function ProposalDetailPage() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:items-start lg:gap-6">
           {/* What the customer is shown */}
           <div className={`min-w-0 overflow-hidden rounded-2xl bg-white shadow-sm ${mainSpan} lg:col-start-1 lg:row-start-1`} data-testid="quote-preview">
-            <div className="p-4 text-white sm:p-6" style={{ backgroundColor: proposal.accent_color || '#4f46e5' }}>
+            <div className="p-4 sm:p-6" style={quoteHeaderStyle(proposal.accent_color, companyColor)} data-testid="quote-header">
               <h2 className="text-xl font-bold sm:text-2xl">{proposal.title}</h2>
-              <p className="text-white/80">Prepared for {proposal.customer_name}</p>
+              <p>Prepared for {proposal.customer_name}</p>
             </div>
             <div className="p-4 sm:p-6">
               <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
