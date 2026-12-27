@@ -53,7 +53,11 @@ export async function POST(request: NextRequest) {
     const earlier = body?.compare === true ? earlierPeriod(parsed.spec) : null
     const previous = earlier
       ? await runReport(admin, ctx, parsed.spec, { bounds: earlier.bounds }).then(
-          (p) => ({ value: p.summary?.value ?? null, records: p.scanned, truncated: p.truncated, from: earlier.from, to: earlier.to }),
+          (p) => ({
+            value: p.summary?.value ?? null, records: p.scanned, truncated: p.truncated, from: earlier.from, to: earlier.to, name: earlier.name,
+            // Each name's own figure, for up or down beside it in a ranking.
+            ...(parsed.spec.groupBy && !parsed.spec.groupBy.startsWith('@') ? { groups: Object.fromEntries(p.rows.map((r) => [String(r.group), Number(r.value) || 0])) } : {}),
+          }),
           (e) => { console.error('[reports/run] earlier period failed', e); return null },
         )
       : null

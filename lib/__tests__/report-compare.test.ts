@@ -12,18 +12,42 @@ it('a running month compares with the same days of the month before', () => {
   expect(days(dec, '2026-12-26T12:00:00Z')).toEqual(['2026-11-01', '2026-11-26'])
 })
 
-it('month ends: a whole month takes the same days before it, never past a shorter month', () => {
-  expect(days({ preset: 'custom', start: '2026-09-01', end: '2026-09-30' }, '2026-12-26T12:00:00Z')).toEqual(['2026-08-01', '2026-08-30'])
-  expect(days({ preset: 'custom', start: '2026-03-01', end: '2026-03-31' }, '2026-12-26T12:00:00Z')).toEqual(['2026-02-01', '2026-02-28'])
-  expect(days({ preset: 'custom', start: '2026-03-01', end: '2026-03-31' }, '2026-03-30T12:00:00Z')).toEqual(['2026-02-01', '2026-02-28'])
-  expect(days({ preset: 'custom', start: '2027-01-01', end: '2027-01-31' }, '2027-01-31T12:00:00Z')).toEqual(['2026-12-01', '2026-12-31'])
+const month = (start: string, end: string, now = '2027-06-15T12:00:00Z') => {
+  const p = earlierPeriod(spec({ date: { preset: 'custom', start, end } }), new Date(now))!
+  return [p.from, p.to, p.name]
+}
+
+it('a whole month compares with the whole month before, at 28, 29, 30 and 31 days', () => {
+  expect(month('2026-09-01', '2026-09-30', '2026-12-26T12:00:00Z')).toEqual(['2026-08-01', '2026-08-31', 'Aug'])
+  expect(month('2026-10-01', '2026-10-31', '2026-12-26T12:00:00Z')).toEqual(['2026-09-01', '2026-09-30', 'Sep'])
+  expect(month('2027-02-01', '2027-02-28')).toEqual(['2027-01-01', '2027-01-31', 'Jan'])
+  expect(month('2027-03-01', '2027-03-31')).toEqual(['2027-02-01', '2027-02-28', 'Feb'])
+  expect(month('2028-02-01', '2028-02-29', '2028-06-15T12:00:00Z')).toEqual(['2028-01-01', '2028-01-31', 'Jan'])
+  expect(month('2028-03-01', '2028-03-31', '2028-06-15T12:00:00Z')).toEqual(['2028-02-01', '2028-02-29', 'Feb'])
+  expect(month('2027-01-01', '2027-01-31')).toEqual(['2026-12-01', '2026-12-31', 'Dec 2026'])
 })
 
-it('quarter ends: 90 days take the 90 days before, a quarter takes as many days as it has', () => {
+it('a running month stops at the end of a shorter month before it', () => {
+  expect(month('2027-03-01', '2027-03-31', '2027-03-30T12:00:00Z')).toEqual(['2027-02-01', '2027-02-28', 'Feb 1 to 28'])
+  expect(month('2028-03-01', '2028-03-31', '2028-03-30T12:00:00Z')).toEqual(['2028-02-01', '2028-02-29', 'Feb 1 to 29'])
+  expect(month('2027-04-01', '2027-04-30', '2027-04-29T12:00:00Z')).toEqual(['2027-03-01', '2027-03-29', 'Mar 1 to 29'])
+  // Its last day is the whole month.
+  expect(month('2027-04-01', '2027-04-30', '2027-04-30T12:00:00Z')).toEqual(['2027-03-01', '2027-03-31', 'Mar'])
+})
+
+it('quarters and years: whole against whole, running against the same days', () => {
+  expect(month('2026-07-01', '2026-09-30', '2026-12-26T12:00:00Z')).toEqual(['2026-04-01', '2026-06-30', 'Q2'])
+  expect(month('2027-01-01', '2027-03-31')).toEqual(['2026-10-01', '2026-12-31', 'Q4 2026'])
+  expect(month('2026-10-01', '2026-12-31', '2026-11-30T12:00:00Z')).toEqual(['2026-07-01', '2026-08-30', 'Jul 1 to Aug 30'])
+  expect(month('2026-01-01', '2026-12-31')).toEqual(['2025-01-01', '2025-12-31', '2025'])
+  expect(month('2028-01-01', '2028-12-31', '2028-02-29T12:00:00Z')).toEqual(['2027-01-01', '2027-02-28', 'Jan 1 to Feb 28, 2027'])
+})
+
+it('rolling days take the same number of days before', () => {
   expect(days({ preset: '90d' }, '2026-12-31T23:00:00Z', { dataset: 'revenue', metric: { kind: 'sum', column: 'billed' } })).toEqual(['2026-07-03', '2026-10-01'])
   const p = earlierPeriod(spec({ date: { preset: '90d' } }), new Date('2026-09-30T12:00:00Z'))!
   expect(p.bounds).toEqual({ start: '2026-04-03T12:00:00.000Z', end: '2026-07-02T11:59:59.999Z' })
-  expect(days({ preset: 'custom', start: '2026-10-01', end: '2026-12-31' }, '2027-01-05T12:00:00Z')).toEqual(['2026-07-01', '2026-09-30'])
+  expect(earlierPeriod(spec({ date: { preset: '90d' } }), new Date('2026-12-31T12:00:00Z'))!.name).toBe('prior 90 days')
 })
 
 it('year ends: this year so far against the same days of last year, leap day included', () => {

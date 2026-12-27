@@ -16,18 +16,21 @@ const people = [{ group: '(none)', value: 900, rows: 1 }, { group: 'Ann', value:
 
 let posted: { spec: Record<string, any>; format?: string; compare?: boolean }[] = []
 let previous: Record<string, unknown> | null = null
+let saves: Record<string, any>[] = []
 beforeEach(() => {
   posted = []
   previous = null
+  saves = []
   window.history.replaceState(null, '')
   window.scrollTo = jest.fn()
   window.matchMedia = jest.fn(() => ({ matches: false, addEventListener: jest.fn(), removeEventListener: jest.fn() })) as never
   global.fetch = jest.fn(async (url: string, init?: { method?: string; body?: string }) => {
     if (init?.method === 'POST') {
       const body = JSON.parse(init.body!)
+      if (String(url).includes('/saved')) { saves.push(body); return { ok: true, json: async () => ({ id: 's9' }) } }
       posted.push(body)
       if (body.format === 'csv') return { ok: true, blob: async () => new Blob(['a']) }
-      const rows = body.spec.mode === 'rows' ? [{ group: 'x', value: 1 }] : body.spec.groupBy === '@month' ? months : people
+      const rows = body.spec.mode === 'rows' ? [{ group: 'x', value: 1 }] : body.spec.groupBy === '@month' ? months : body.spec.groupBy ? people : [{ group: 'Total', value: 200, rows: 2 }]
       return { ok: true, json: async () => ({ previous, result: { columns, rows, matched: rows.length, scanned: 99, truncated: false, summary: { label: 'Total Amount', value: 323746.4 } } }) }
     }
     if (String(url).includes('/saved')) return { ok: true, json: async () => ({ reports: [] }) }
@@ -54,8 +57,8 @@ it('"No date" is in the table and the total, but is no month: not charted, not "
 it('a month row is a button that lists just that month', async () => {
   await openReport('Sales by month')
   fireEvent.click(screen.getByRole('button', { name: 'Oct 2026' }))
-  await waitFor(() => expect(posted[posted.length - 1].spec.mode).toBe('rows'))
-  expect(posted[posted.length - 1].spec.date).toEqual({ preset: 'custom', start: '2026-10-01', end: '2026-10-31' })
+  await waitFor(() => expect(posted.find((p) => p.spec.mode === 'rows')).toBeTruthy())
+  expect(posted.find((p) => p.spec.mode === 'rows')!.spec.date).toEqual({ preset: 'custom', start: '2026-10-01', end: '2026-10-31' })
   expect(await screen.findByRole('button', { name: 'Remove filter Oct 2026' })).toBeTruthy()
 })
 
@@ -85,6 +88,7 @@ it('an opened row sends the opened records to CSV, shows its totals, and Back cl
   await screen.findByRole('region', { name: 'Table' })
   expect(screen.getByText('Records').previousSibling).toBeNull()
   expect(screen.getByText('$200')).toBeTruthy()
+  expect(posted.find((p) => p.spec.mode === 'summary' && p.spec.groupBy === null)!.spec.date).toMatchObject({ start: '2026-10-01', end: '2026-10-31' })
   fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }))
   await waitFor(() => expect(posted[posted.length - 1].format).toBe('csv'))
   expect(posted[posted.length - 1].spec).toMatchObject({ mode: 'rows', date: { preset: 'custom', start: '2026-10-01', end: '2026-10-31' } })
@@ -99,22 +103,39 @@ it('an opened row sends the opened records to CSV, shows its totals, and Back cl
 it('grouping the report another way says Edited, and Reset report puts it back', async () => {
   await openReport('Sales by closer')
   fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'job_source' } })
-  expect(await screen.findByText('Edited')).toBeTruthy()
+  expect(await screen.findByText('Edited from Sales by closer')).toBeTruthy()
+  expect(screen.getByRole('heading', { level: 1, name: 'Sales by lead source' })).toBeTruthy()
   expect(screen.queryByText('Signed sales per closer.')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Reset report' }))
-  await waitFor(() => expect(screen.queryByText('Edited')).toBeNull())
+  await waitFor(() => expect(screen.queryByText(/^Edited from/)).toBeNull())
 })
 
 it('the total says up or down against the earlier period, and never invents one', async () => {
-  previous = { value: 161873.2, records: 4, truncated: false, from: '2026-07-01', to: '2026-09-30' }
+  previous = { value: 161873.2, records: 4, truncated: false, name: 'Q3', groups: { Ann: 200 } }
   await openReport('Sales by closer')
   expect(posted[0].compare).toBe(true)
-  expect(screen.getByTestId('ticker-change').textContent).toContain('100% vs $161,873, Jul 1 to Sep 30')
+  expect(screen.getByTestId('ticker-change').textContent).toContain('Up 100% vs Q3 ($161,873)')
+  // Each name from the same earlier read: up or down, or new.
+  expect(screen.getByText('Up 50%')).toBeTruthy()
+  expect(screen.getAllByText('New').length).toBeGreaterThan(0)
 })
 
 it('with nothing in the earlier period it says so', async () => {
-  previous = { value: 0, records: 0, truncated: false, from: '2025-01-01', to: '2025-12-26' }
+  previous = { value: 0, records: 0, truncated: false, name: '2025' }
   await openReport('Sales by month')
   expect(screen.getByText('No earlier data to compare')).toBeTruthy()
   expect(screen.queryByTestId('ticker-change')).toBeNull()
+})
+
+it('saving uses one window, and warns that an opened month keeps its dates when it is emailed', async () => {
+  await openReport('Sales by month')
+  fireEvent.click(screen.getByRole('button', { name: 'Oct 2026' }))
+  await screen.findByText('Oct 2026 records')
+  fireEvent.click(screen.getByRole('button', { name: 'Save / email…' }))
+  expect(screen.queryByText(/dates are fixed/)).toBeNull()
+  fireEvent.change(screen.getByLabelText(/Email it every morning to/), { target: { value: 'a@b.co' } })
+  expect(screen.getByText('Its dates are fixed: every email will show Oct 1, 2026 to Oct 31, 2026.')).toBeTruthy()
+  expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Sales by month: Oct 2026')
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(saves[0]).toMatchObject({ name: 'Sales by month: Oct 2026', schedule: 'daily', spec: { mode: 'rows', metric: { kind: 'sum', column: 'amount' }, date: { start: '2026-10-01', end: '2026-10-31' } } }))
 })

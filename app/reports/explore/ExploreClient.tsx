@@ -1,15 +1,16 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ChevronDown, Download, MoreHorizontal, Printer, SlidersHorizontal, X } from 'lucide-react'
 
 import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
 import { ReportColumns } from '@/components/reports/ReportColumns'
 import { ReportList, type ReportListGroup } from '@/components/reports/ReportList'
-import { PERIODS, codeText, compact, currentPeriodKey, dayText, filterText, fmt, fmtShort, groupText, periodDays, periodText, rangeText, sentence, timeKeys } from '@/components/reports/format'
+import { PERIODS, codeText, compact, currentPeriodKey, dayText, filterText, fmt, fmtShort, groupText, periodDays, periodText, sentence, timeKeys } from '@/components/reports/format'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/field'
 import { MoreMenu, usePhone } from '@/components/ui/more-menu'
 import { PageShell } from '@/components/ui/page-shell'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
@@ -18,6 +19,7 @@ import { columnOf, type Dataset, type DatasetColumn } from '@/lib/reporting/cata
 import type { ReportResult } from '@/lib/reporting/run'
 import { dateBounds, type DatePreset, type ReportSpec } from '@/lib/reporting/report-spec'
 import type { ReportTemplate } from '@/lib/reporting/templates'
+import { computeStatChange } from '@/lib/stat-change'
 import { ymdInZone } from '@/lib/timezone'
 
 const DATE_PRESETS: DatePreset[] = ['7d', '30d', '90d', 'ytd', 'all', 'custom']
@@ -31,11 +33,13 @@ type Saved = { id: string; name: string; spec: ReportSpec; schedule: string | nu
 /** The report on screen. `id` marks it in the list; `blurb` says what it answers. */
 type Picked = { id: string; title: string; spec: ReportSpec; blurb?: string; chart?: boolean }
 type Row = ReportResult['rows'][number]
-/** One opened row: the list it runs, and the summary row that was tapped (its totals head the list). */
-type Drill = { group: string; spec: ReportSpec; row: Row; columns: ReportResult['columns'] }
+type Col = ReportResult['columns'][number]
+/** One opened row and the list it runs. */
+type Drill = { group: string; spec: ReportSpec }
 /** What is on screen, kept in the browser's history so Back closes the opened row, then the report. */
 type View = { picked: Picked; spec: ReportSpec; drill: Drill | null }
-type Previous = { value: number | null; records: number; truncated: boolean; from: string; to: string }
+type Previous = { value: number | null; records: number; truncated: boolean; name: string; groups?: Record<string, number> }
+type Answer = { result: ReportResult; previous: Previous | null }
 
 /** Everyday words for reports whose names do not use them. */
 const SEARCH_WORDS: Record<string, string> = {
@@ -45,11 +49,17 @@ const SEARCH_WORDS: Record<string, string> = {
 }
 /** Money out: a rise is not good news. */
 const COST_COLUMNS = new Set(['cost_total', 'cost', 'dealer_fee', 'uncosted_hours'])
-/** On a long list these follow the sorted column, so money is in sight without scrolling. */
-const LEAD_COLUMNS = ['sale_amount', 'profit_before_commission', 'address']
+/** A list of records shows these, in this order, after its sorted column; the rest is one tap away (and always in CSV and print). */
+const KEY_COLUMNS: Partial<Record<ReportSpec['dataset'], string[]>> = {
+  jobs: ['job_number', 'sale_amount', 'profit_before_commission', 'address', 'status', 'salesperson', 'sale_date'],
+  sales: ['signed_at', 'amount', 'address', 'closer', 'setter', 'agreement_type', 'job_source'],
+  revenue: ['event_date', 'billed', 'collected', 'customer', 'reference', 'service', 'work_type'],
+}
+/** As many as fit across a computer screen without scrolling sideways. */
+const KEY_COUNT = 7
 /** A group that is only the absence of one: never the "top" or "highest". */
 const NOBODY = /^(\(none\)|no (date|division|stage)|not set)$/i
-/** Lists wider than this print as several tables, each repeating the first column, so no column runs off the paper. */
+/** A printed list is split into tables of at most this many columns (first column repeated), so none runs off the paper. */
 const PRINT_COLUMNS = 8
 
 const remember = (how: 'pushState' | 'replaceState', view: View | null) => window.history[how]({ arxReport: view }, '')
@@ -98,6 +108,10 @@ export default function ExploreClient() {
   const [allBars, setAllBars] = useState(false)
   const [result, setResult] = useState<ReportResult | null>(null)
   const [previous, setPrevious] = useState<Previous | null>(null)
+  /** The totals over an opened list, from the same runner: the summary of exactly what the list holds. */
+  const [totals, setTotals] = useState<Answer | null>(null)
+  const [allColumns, setAllColumns] = useState(false)
+  const [saving, setSaving] = useState<{ name: string; email: string; problem?: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -123,14 +137,21 @@ export default function ExploreClient() {
     const mine = ++latest.current
     setLoading(true)
     setError(null)
-    const r = await fetch('/api/reports/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: next, compare: next.mode === 'summary' }) })
-    const j = await r.json().catch(() => ({}))
+    const ask = async (s: ReportSpec) => {
+      const r = await fetch('/api/reports/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: s, compare: s.mode === 'summary' }) })
+      return { ok: r.ok, j: await r.json().catch(() => ({})) }
+    }
+    const [main, sum] = await Promise.all([
+      ask(next),
+      next.mode === 'rows' && next.metric.kind !== 'count' ? ask({ ...next, mode: 'summary', groupBy: null, sortBy: null }) : null,
+    ])
     // A slower, older answer must not be drawn under a newer report's name.
     if (mine !== latest.current) return
     setLoading(false)
-    if (!r.ok) { setResult(null); return setError(j.error || 'Could not run the report') }
-    setResult(j.result)
-    setPrevious(j.previous ?? null)
+    if (!main.ok) { setResult(null); return setError(main.j.error || 'Could not run the report') }
+    setResult(main.j.result)
+    setPrevious(main.j.previous ?? null)
+    setTotals(sum?.ok ? { result: sum.j.result, previous: sum.j.previous ?? null } : null)
   }, [])
 
   const show = useCallback((view: View | null) => {
@@ -139,6 +160,9 @@ export default function ExploreClient() {
     setDrill(view?.drill ?? null)
     setResult(null)
     setPrevious(null)
+    setTotals(null)
+    setAllColumns(false)
+    setSaving(null)
     setError(null)
     setNotice(null)
     setAllBars(false)
@@ -196,6 +220,19 @@ export default function ExploreClient() {
   const colOf = (key: string) => (ds ? columnOf(ds as unknown as Dataset, key) : undefined)
   const isTime = !!spec?.groupBy?.startsWith('@')
 
+  // What the report now shows, once it is regrouped or counts something else.
+  const screenTitle = (): string => {
+    if (!picked || !spec) return ''
+    const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+    if (spec.mode === picked.spec.mode && same(spec.groupBy, picked.spec.groupBy) && same(spec.metric, picked.spec.metric)) return picked.title
+    if (spec.mode === 'rows') return `${ds?.label ?? 'Record'} list`
+    const what = picked.blurb && same(spec.metric, picked.spec.metric) ? picked.title.split(/,? by /)[0]
+      : spec.metric.kind === 'count' ? ds?.label ?? 'Records'
+      : sentence(`${spec.metric.kind === 'sum' ? 'Total' : spec.metric.kind === 'avg' ? 'Average' : '%'} ${colOf(spec.metric.column)?.label ?? ''}`)
+    const by = spec.groupBy === '@month' ? 'month' : spec.groupBy === '@week' ? 'week' : spec.groupBy ? colOf(spec.groupBy)?.label.toLowerCase() : null
+    return by ? `${what} by ${by}` : what
+  }
+
   const drillName = () => {
     if (!drilled) return ''
     const by = spec?.groupBy
@@ -211,13 +248,7 @@ export default function ExploreClient() {
       ? spec.filters
       : [...spec.filters, { column: spec.groupBy, op: 'eq' as const, value: group === '(none)' ? '' : bool ? String(group === 'Yes') : group }]
     const date = isTime ? { preset: 'custom' as const, ...periodDays(group, spec.groupBy as '@month' | '@week', dateBounds(spec.date)) } : spec.date
-    const opened: Drill = {
-      group,
-      spec: { ...spec, mode: 'rows', date, filters, groupBy: null, sortBy: null, alsoSum: undefined, alsoRatio: undefined, limit: 200 },
-      // An empty month filled in on the chart has no row: its totals are zero.
-      row: result?.rows.find((r) => String(r.group) === group) ?? { group, value: 0 },
-      columns: result?.columns ?? [],
-    }
+    const opened: Drill = { group, spec: { ...spec, mode: 'rows', date, filters, groupBy: null, sortBy: null, limit: 200 } }
     const view = { picked, spec, drill: opened }
     remember('pushState', view)
     show(view)
@@ -225,7 +256,7 @@ export default function ExploreClient() {
 
   // What is on screen: the opened list when a row is open. CSV and Save send this.
   const onScreen = drilled?.spec ?? spec
-  const onScreenName = () => (drilled ? `${picked?.title}: ${drillName()}` : picked?.title ?? '')
+  const onScreenName = () => (drilled ? `${screenTitle()}: ${drillName()}` : screenTitle())
 
   const download = async () => {
     if (!onScreen) return
@@ -240,17 +271,17 @@ export default function ExploreClient() {
   }
 
   const save = async () => {
-    if (!onScreen) return
-    const name = window.prompt('Name this report', onScreenName())
-    if (!name) return
-    const email = window.prompt('Email it every morning to (comma separated, leave empty for no email)', '')
-    const recipients = (email || '').split(',').map((e) => e.trim()).filter(Boolean)
+    if (!onScreen || !saving) return
+    const name = saving.name.trim()
+    if (!name) return setSaving({ ...saving, problem: 'Give the report a name' })
+    const recipients = saving.email.split(',').map((e) => e.trim()).filter(Boolean)
     const r = await fetch('/api/reports/saved', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, spec: onScreen, schedule: recipients.length ? 'daily' : null, schedule_recipients: recipients }),
     })
     const j = await r.json().catch(() => ({}))
-    if (!r.ok) return setError(j.error || 'Could not save')
+    if (!r.ok) return setSaving({ ...saving, problem: j.error || 'Could not save' })
+    setSaving(null)
     setNotice(recipients.length ? 'Saved. It will be emailed every morning.' : 'Saved.')
     const l = await fetch('/api/reports/saved')
     if (l.ok) setSaved((await l.json()).reports ?? [])
@@ -291,8 +322,8 @@ export default function ExploreClient() {
   const ready = result && !loading ? result : null
   const empty = !!ready && ready.rows.length === 0
   const valueCol = summaryShown ? ready?.columns.find((c) => c.key === 'value') : undefined
-  // A second total beside the main one (billed AND collected): drawn as a second bar, both on one scale.
-  const extra = summaryShown ? ready?.columns.find((c) => c.key.startsWith('sum_')) ?? null : null
+  // A second total beside the main one (billed AND collected): drawn as a second bar, both on one scale. Profit, when there is one.
+  const extra = summaryShown ? ready?.columns.find((c) => c.key.startsWith('sum_profit')) ?? ready?.columns.find((c) => c.key.startsWith('sum_')) ?? null : null
 
   // Ages read youngest to oldest, not by size.
   const rows = ready && summaryShown && spec.groupBy === 'aging_bucket'
@@ -311,27 +342,28 @@ export default function ExploreClient() {
   const dated = isTime ? rows.filter((r) => r.group !== 'No date') : rows
   const undated = isTime ? rows.find((r) => r.group === 'No date') : undefined
 
+  const metricColumn = 'column' in spec.metric ? spec.metric.column : ''
+  const lowerIsBetter = COST_COLUMNS.has(metricColumn) || spec.dataset === 'job_costs' || spec.dataset === 'payroll_lines'
+  // Up or down against the earlier period; nothing is claimed when either read was cut short.
+  const against = (now: number, then: Previous | null, type: string, cut: boolean): Partial<StatTile> => {
+    if (!then || then.truncated || cut) return {}
+    if (then.records === 0 || then.value === null) return { hint: 'No earlier data to compare' }
+    return { compare: { current: now, previous: then.value, vs: `vs ${then.name} (${fmtShort(then.value, type)})`, lowerIsBetter, words: true } }
+  }
+
   const tiles: StatTile[] = []
   if (ready && !empty) {
     if (!summaryShown) {
-      // An opened row keeps the totals of the row that was tapped.
-      for (const c of drilled?.columns.filter((x) => x.key === 'value' || (x.key.startsWith('sum_') && !x.label.includes(':'))).slice(0, 3) ?? []) {
-        const type = drilled!.spec && spec.metric.kind === 'rate' && c.key === 'value' ? 'percent' : c.type
-        if (!(spec.metric.kind === 'count' && c.key === 'value')) tiles.push({ key: c.key, money: true, label: sentence(c.label), value: fmtShort(drilled!.row[c.key] ?? 0, type) })
+      for (const c of totals?.result.columns.filter((x) => x.key === 'value' || (x.key.startsWith('sum_') && !x.label.includes(':'))).slice(0, 3) ?? []) {
+        const type = spec.metric.kind === 'rate' && c.key === 'value' ? 'percent' : c.type
+        const total = Number(totals!.result.rows[0]?.[c.key] ?? 0)
+        tiles.push({ key: c.key, label: sentence(c.label), ...(c.key === 'value' && totals!.result.summary ? against(total, totals!.previous, type, totals!.result.truncated) : {}), money: true, value: fmtShort(total, type) } as StatTile)
       }
       tiles.push({ key: 'records', money: true, label: 'Records', value: ready.matched.toLocaleString('en-US') })
     }
     else if (valueCol) {
       if (ready.summary) {
-        // Up or down, against the earlier period; nothing is claimed when either read was cut short.
-        const then = previous && !previous.truncated && !ready.truncated ? previous : null
-        const known = !!then && then.records > 0 && then.value !== null
-        const metricColumn = 'column' in spec.metric ? spec.metric.column : ''
-        tiles.push({
-          key: 'total', money: true, label: spec.metric.kind === 'count' ? 'Total count' : sentence(ready.summary.label), value: fmtShort(ready.summary.value, valueCol.type),
-          ...(then && !known ? { hint: 'No earlier data to compare' } : {}),
-          ...(known ? { compare: { current: ready.summary.value, previous: then.value, vs: `vs ${fmtShort(then.value, valueCol.type)}, ${rangeText(then.from, then.to)}`, lowerIsBetter: COST_COLUMNS.has(metricColumn) || spec.dataset === 'job_costs' || spec.dataset === 'payroll_lines' } } : {}),
-        })
+        tiles.push({ key: 'total', label: spec.metric.kind === 'count' ? 'Total count' : sentence(ready.summary.label), ...against(ready.summary.value, previous, valueCol.type, ready.truncated), money: true, value: fmtShort(ready.summary.value, valueCol.type) } as StatTile)
       }
       // The other totals are the table's own columns added up, only when the table holds every group.
       if (!ready.truncated && ready.matched === ready.rows.length) {
@@ -354,6 +386,16 @@ export default function ExploreClient() {
     }
   }
 
+  const overdue = (group: unknown) => spec.groupBy === 'aging_bucket' && String(group).startsWith('over')
+  // Each name in a ranking: up or down from the same earlier read, "New" for a name it did not have.
+  const changeFor = (r: Row): BarRow['change'] => {
+    const then = previous && !previous.truncated && previous.records > 0 && ready && !ready.truncated ? previous.groups : undefined
+    if (!then) return undefined
+    const before = then[String(r.group)]
+    if (before === undefined) return { text: 'New', good: null }
+    const change = computeStatChange(Number(r.value) || 0, before, { words: true, lowerIsBetter })
+    return change ? { text: change.text, good: change.good } : undefined
+  }
   const barType = spec.metric.kind === 'rate' ? 'percent' : valueCol?.type ?? 'number'
   const seriesName = (l: string) => sentence(l.replace(/^Total /, ''))
   const series = [{ label: seriesName(valueCol?.label ?? '') }, ...(extra ? [{ label: seriesName(extra.label) }] : [])]
@@ -361,6 +403,8 @@ export default function ExploreClient() {
     ? dated.map((r) => ({
         key: String(r.group),
         label: label(r.group),
+        alert: overdue(r.group),
+        change: changeFor(r),
         values: [Number(r.value) || 0, ...(extra ? [Number(r[extra.key]) || 0] : [])],
         texts: [fmtShort(r.value, barType), ...(extra ? [fmtShort(r[extra.key], extra.type)] : [])],
       }))
@@ -399,32 +443,55 @@ export default function ExploreClient() {
   const actions = [
     ...(meta.canExport ? [{ key: 'csv', label: 'Download CSV', onSelect: () => void download() }] : []),
     { key: 'print', label: 'Print', onSelect: () => window.print() },
-    { key: 'save', label: 'Save / email…', onSelect: () => void save() },
+    { key: 'save', label: 'Save / email…', onSelect: () => setSaving({ name: onScreenName(), email: '' }) },
   ]
 
   const opens = (group: unknown) => summaryShown && !!spec.groupBy && group !== 'No date'
 
-  // A long list leads with what it is sorted by; a count's "Rows" column would repeat the count.
-  const lead = summaryShown || !ready ? [] : [drilled ? ('column' in spec.metric ? spec.metric.column : '') : spec.sortBy ?? '', ...LEAD_COLUMNS]
+  // A list of records leads with what matters: its first column, the figure it is about, then the dataset's key columns.
+  // A count's "Rows" column would repeat the count.
   const listed = ready?.columns.filter((c) => !(summaryShown && spec.metric.kind === 'count' && c.key === 'rows')) ?? []
-  const columnsShown = lead.length && listed.length > 1
-    ? [listed[0], ...lead.map((k) => listed.slice(1).find((c) => c.key === k)).filter((c): c is ReportResult['columns'][number] => !!c), ...listed.slice(1).filter((c) => !lead.includes(c.key))]
-    : listed
-  const heading = (c: ReportResult['columns'][number]) => (summaryShown && c.key === 'rows' ? (ds && /s$/.test(ds.label) ? ds.label : 'Records') : sentence(c.label))
-  const cell = (r: Row, c: ReportResult['columns'][number]) => {
+  const keys = KEY_COLUMNS[spec.dataset] ?? listed.map((c) => c.key)
+  const ordered = summaryShown ? listed : [keys[0], (drilled ? metricColumn : spec.sortBy) || keys[1], ...keys.slice(1), ...listed.map((c) => c.key)]
+    .filter((k, i, all) => all.indexOf(k) === i)
+    .map((k) => listed.find((c) => c.key === k))
+    .filter((c): c is Col => !!c)
+  const columnsShown = summaryShown || allColumns ? ordered : ordered.slice(0, KEY_COUNT)
+  const heading = (c: Col) => (summaryShown && c.key === 'rows' ? (ds && /s$/.test(ds.label) ? ds.label : 'Records') : sentence(c.label))
+  const cell = (r: Row, c: Col) => {
     if (summaryShown && c.key === 'group') return label(r.group)
     const type = summaryShown && spec.metric.kind === 'rate' && c.key === 'value' ? 'percent' : c.type
     return type === 'text' && r[c.key] !== null && r[c.key] !== undefined ? codeText(spec.dataset, c.key, r[c.key]) : fmt(r[c.key], type)
   }
-  // Paper does not scroll: a wide list prints as parts. Columns blank on every row are named instead of printed.
-  const wide = columnsShown.length > PRINT_COLUMNS
-  const blank = wide ? columnsShown.filter((c, i) => i > 0 && rows.every((r) => r[c.key] === null || r[c.key] === '')) : []
-  const printed = columnsShown.filter((c, i) => i > 0 && !blank.includes(c))
-  const parts = wide ? Array.from({ length: Math.ceil(printed.length / PRINT_COLUMNS) }, (_, p) => [columnsShown[0], ...printed.slice(p * PRINT_COLUMNS, (p + 1) * PRINT_COLUMNS)]) : []
+  // Paper does not scroll: a list prints every column, in as many even tables as that takes, each with its totals. Columns
+  // blank on every row are named instead of printed.
+  const blank = summaryShown ? [] : ordered.filter((c, i) => i > 0 && rows.every((r) => r[c.key] === null || r[c.key] === ''))
+  const printed = summaryShown ? [] : ordered.filter((c, i) => i > 0 && !blank.includes(c))
+  const each = Math.max(1, Math.ceil(printed.length / Math.max(1, Math.ceil(printed.length / PRINT_COLUMNS))))
+  const parts = printed.length ? Array.from({ length: Math.ceil(printed.length / each) }, (_, p) => [ordered[0], ...printed.slice(p * each, (p + 1) * each)]) : []
+  const totalOf = (c: Col) => rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0)
 
+  // The table's card is one flat fill (no look-card gradient), so the pinned first column shows no seam against it.
   const table = ready && !empty ? (
     <>
-    <div data-scroll className={cn('max-h-[70vh] overflow-auto', wide && 'print:hidden')}>
+    {phone && !summaryShown ? (
+      <ul className="m-0 flex list-none flex-col p-0 print:hidden">
+        {rows.map((r, i) => (
+          <li key={i} className="border-0 border-b border-solid border-surface-line px-4 py-3 last:border-b-0">
+            <div className="flex items-baseline justify-between gap-3 text-ui-base font-semibold">
+              <span className="min-w-0 break-words">{cell(r, columnsShown[0])}</span>
+              {columnsShown[1] ? <span className="shrink-0 tabular-nums">{cell(r, columnsShown[1])}</span> : null}
+            </div>
+            <dl className="m-0 mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-ui-sm">
+              {columnsShown.slice(2).filter((c) => r[c.key] !== null && r[c.key] !== '').map((c) => (
+                <Fragment key={c.key}><dt className="text-ink-muted">{heading(c)}</dt><dd className="m-0 break-words text-right">{cell(r, c)}</dd></Fragment>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ul>
+    ) : (
+    <div data-scroll className={cn('max-h-[70vh] overflow-auto', !summaryShown && 'print:hidden')}>
       <table className="w-full border-collapse text-ui-sm text-ink">
         <thead>
           <tr>
@@ -439,10 +506,12 @@ export default function ExploreClient() {
             <tr key={i} onClick={opens(r.group) ? () => drillInto(String(r.group)) : undefined} className={cn('group', opens(r.group) && 'cursor-pointer')}>
               {columnsShown.map((c, ci) => {
                 const button = ci === 0 && opens(r.group)
+                // In a record list, words wrap so the columns fit; figures and dates never break.
+                const wraps = !summaryShown && c.type === 'text' && ci > 0
                 return (
-                  <td key={c.key} className={cn('h-11 border-0 border-b border-solid border-surface-line px-2.5', button ? 'py-0' : 'py-1.5', ci === 0 ? cn('sticky left-0 bg-surface font-medium', (isTime || c.type === 'date' || String(r[c.key] ?? '').length <= 16) && 'whitespace-nowrap') : 'whitespace-nowrap', ci > 0 && numeric(c.type) && 'text-right tabular-nums', opens(r.group) && 'group-hover:bg-inset')}>
+                  <td key={c.key} className={cn('h-11 border-0 border-b border-solid border-surface-line px-2.5', button ? 'py-0' : 'py-1.5', ci === 0 ? cn('sticky left-0 bg-surface font-medium', (isTime || c.type === 'date' || String(r[c.key] ?? '').length <= 16) && 'whitespace-nowrap') : wraps ? 'min-w-[6rem]' : 'whitespace-nowrap', ci > 0 && numeric(c.type) && 'text-right tabular-nums', ci === 0 && overdue(r.group) && 'font-bold text-red-800', opens(r.group) && 'group-hover:bg-inset')}>
                     {button ? (
-                      <button type="button" className="min-h-[44px] w-full border-0 bg-transparent p-0 text-left font-medium text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">{cell(r, c)}</button>
+                      <button type="button" className={cn('min-h-[44px] w-full border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', overdue(r.group) ? 'font-bold text-red-800' : 'font-medium text-ink')}>{cell(r, c)}</button>
                     ) : cell(r, c)}
                   </td>
                 )
@@ -452,23 +521,40 @@ export default function ExploreClient() {
         </tbody>
       </table>
     </div>
-    {wide ? (
+    )}
+    {!summaryShown && ordered.length > KEY_COUNT && (
+      <div className="px-4 py-2 print:hidden">
+        <Button variant="secondary" onClick={() => setAllColumns((a) => !a)}>{allColumns ? 'Show key columns' : `Show all ${ordered.length} columns`}</Button>
+      </div>
+    )}
+    {parts.length ? (
       <div className="hidden print:block" data-print-parts>
         <style>{'@media print { @page { size: landscape; margin: 10mm; } }'}</style>
-        {parts.map((part, p) => (
-          <table key={p} className="mb-4 w-full border-collapse text-ink">
-            <thead>
-              <tr>{part.map((c) => <th key={c.key} className={cn('border-0 border-b-2 border-solid border-gray-400 align-bottom font-semibold', numeric(c.type) ? 'text-right' : 'text-left')}>{heading(c)}</th>)}</tr>
-            </thead>
-            <tbody>
-              {rows.map((r, i) => (
-                <tr key={i} className="break-inside-avoid">
-                  {part.map((c) => <td key={c.key} data-nowrap={c.type === 'date' || c.type === 'money' ? '' : undefined} className={cn('border-0 border-b border-solid border-surface-line align-top', numeric(c.type) && 'text-right tabular-nums')}>{cell(r, c)}</td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ))}
+        {parts.map((part, p) => {
+          const widths = part.map((c) => PRINT_WIDTH[c.key] ?? PRINT_WIDTH[c.type] ?? 1.4)
+          const whole = widths.reduce((s, w) => s + w, 0)
+          return (
+            <table key={p} className="mb-5 w-full table-fixed border-collapse text-ink">
+              <colgroup>{widths.map((w, i) => <col key={i} style={{ width: `${(w / whole) * 100}%` }} />)}</colgroup>
+              <thead>
+                {parts.length > 1 ? <tr><th colSpan={part.length} className="border-0 text-left font-semibold">{screenTitle()}: columns {p + 1} of {parts.length}</th></tr> : null}
+                <tr>{part.map((c) => <th key={c.key} className={cn('border-0 border-b-2 border-solid border-gray-400 align-bottom font-semibold', numeric(c.type) ? 'text-right' : 'text-left')}>{heading(c)}</th>)}</tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={i} className="break-inside-avoid">
+                    {part.map((c) => <td key={c.key} data-nowrap={c.type === 'date' || c.type === 'money' ? '' : undefined} className={cn('break-words border-0 border-b border-solid border-surface-line align-top', numeric(c.type) && 'text-right tabular-nums')}>{cell(r, c)}</td>)}
+                  </tr>
+                ))}
+                {part.some((c) => c.type === 'money') ? (
+                  <tr data-print-total className="break-inside-avoid font-bold">
+                    {part.map((c, i) => <td key={c.key} data-nowrap="" className={cn('border-0 border-t-2 border-solid border-gray-500', numeric(c.type) && 'text-right tabular-nums')}>{i === 0 ? (ready.truncated ? `Total of ${rows.length} shown` : 'Total') : c.type === 'money' ? fmt(totalOf(c), 'money') : ''}</td>)}
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          )
+        })}
         {blank.length ? <p className="m-0 text-ui-sm">Blank on every line, so not printed: {blank.map(heading).join(', ')}.</p> : null}
       </div>
     ) : null}
@@ -500,9 +586,10 @@ export default function ExploreClient() {
           <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
             <div className="min-w-0 flex-1 basis-[16rem]">
               <h1 className="look-h1 m-0 text-balance break-words text-ui-title text-ink">
-                {picked.title}
-                {edited ? <span className="ml-2 inline-block rounded-full border border-accent bg-accent-soft px-2.5 py-0.5 align-middle text-ui-sm font-semibold">Edited</span> : null}
+                {screenTitle()}
+                {edited && !reshaped ? <span className="ml-2 inline-block rounded-full border border-accent bg-accent-soft px-2.5 py-0.5 align-middle text-ui-sm font-semibold">Edited</span> : null}
               </h1>
+              {reshaped ? <p className="m-0 text-ui-sm font-semibold text-ink-muted">Edited from {picked.title}</p> : null}
               <p className="m-0 text-ui-base font-semibold text-ink">{subtitle}</p>
               {picked.blurb && !edited ? <Blurb key={picked.id} text={picked.blurb} /> : null}
               {chips.length > 0 ? <p className="m-0 hidden text-ui-sm print:block">Filters: {chips.map((c) => c.text).join('; ')}</p> : null}
@@ -510,7 +597,7 @@ export default function ExploreClient() {
             <div className="hidden gap-2 sm:flex print:hidden">
               {meta.canExport && <Button variant="secondary" onClick={() => void download()}><Download aria-hidden="true" className="h-4 w-4" />Download CSV</Button>}
               <Button variant="secondary" onClick={() => window.print()}><Printer aria-hidden="true" className="h-4 w-4" />Print</Button>
-              <Button onClick={() => void save()}>Save / email…</Button>
+              <Button onClick={() => setSaving({ name: onScreenName(), email: '' })}>Save / email…</Button>
             </div>
           </header>
 
@@ -610,12 +697,36 @@ export default function ExploreClient() {
           )}
 
           {table && (
-            <section className={cn(panel, 'overflow-hidden')} aria-label="Table">
+            <section className="overflow-hidden rounded-card border border-surface-line bg-surface text-ink shadow-card" aria-label="Table">
               {table}
             </section>
           )}
         </div>
       </div>
+
+      <Dialog open={!!saving} onOpenChange={(open) => { if (!open) setSaving(null) }}>
+        <DialogContent title="Save report">
+          {saving && (
+            <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void save() }}>
+              <label className="flex flex-col gap-1 text-ui-sm font-semibold">Name
+                <Input value={saving.name} onChange={(e) => setSaving({ ...saving, name: e.target.value, problem: undefined })} />
+              </label>
+              <label className="flex flex-col gap-1 text-ui-sm font-semibold">Email it every morning to
+                <Input inputMode="email" autoCapitalize="none" placeholder="Leave empty for no email" value={saving.email} onChange={(e) => setSaving({ ...saving, email: e.target.value, problem: undefined })} />
+                <span className="font-normal">Separate several addresses with commas.</span>
+              </label>
+              {saving.email.trim() && onScreen?.date.preset === 'custom' ? (
+                <p role="status" className="m-0 rounded-ui border border-accent bg-accent-soft px-3 py-2 text-ui-sm font-semibold">Its dates are fixed: every email will show {periodText(onScreen.date).label}.</p>
+              ) : null}
+              {saving.problem ? <p role="alert" className="m-0 text-ui-sm font-semibold text-danger">{saving.problem}</p> : null}
+              <DialogFooter>
+                <Button type="button" variant="secondary" onClick={() => setSaving(null)}>Cancel</Button>
+                <Button type="submit">Save</Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={listOpen} onOpenChange={setListOpen}>
         <DialogContent title="Change report" showClose>
@@ -628,6 +739,9 @@ export default function ExploreClient() {
 
 /** The tiles fill their row, however many there are. */
 const TILE_COLS: Record<number, string> = { 1: 'sm:!grid-cols-1 print:!grid-cols-1', 2: 'sm:!grid-cols-2 print:!grid-cols-2', 3: 'sm:!grid-cols-3 print:!grid-cols-3' }
+
+/** How wide a printed column is beside the others, by column or else by type (default 1.4). */
+const PRINT_WIDTH: Record<string, number> = { address: 2.4, customer: 2, job_number: 0.9, money: 1.3, date: 1.2, number: 0.8, bool: 0.8 }
 
 const numeric = (type: string) => type === 'money' || type === 'number' || type === 'percent'
 

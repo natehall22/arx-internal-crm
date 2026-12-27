@@ -8,7 +8,13 @@ import { hueColor, seriesColor } from '@/lib/color-code'
  * number. Values below zero grow left of a zero line in the warning red (and carry their minus sign).
  */
 export type BarSeries = { label: string }
-export type BarRow = { key: string; label: string; values: number[]; texts: string[]; note?: string }
+export type BarRow = {
+  key: string; label: string; values: number[]; texts: string[]; note?: string
+  /** Up or down against the earlier period, under the amount. */
+  change?: { text: string; good: boolean | null }
+  /** Stands out as a problem (money more than 90 days old). */
+  alert?: boolean
+}
 
 export const barColor = (i: number) => (i === 0 ? seriesColor(0) : seriesColor(3))
 export const NEGATIVE_COLOR = hueColor('red')
@@ -48,11 +54,12 @@ export function ReportBars({ rows, series, onPick, stacked = false, limit, showA
       {rows.map((r, at) => {
         const body = (
           <span className={cn('grid w-full items-center gap-x-3 gap-y-1', stacked ? 'grid-cols-[minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_auto]')}>
-            <span className="min-w-0 break-words text-ui-sm font-medium text-ink">{r.label}</span>
-            <span className={cn('text-right text-ui-sm tabular-nums text-ink', stacked ? '' : 'sm:order-3 sm:min-w-[7rem]')}>
+            <span className={cn('min-w-0 break-words text-ui-sm', r.alert ? 'font-bold text-red-800' : 'font-medium text-ink')}>{r.label}</span>
+            <span className={cn('text-right text-ui-sm tabular-nums', r.alert ? 'font-bold text-red-800' : 'text-ink', stacked ? '' : 'sm:order-3 sm:min-w-[7rem]')}>
               {r.texts.map((t, i) => (
                 <span key={i} className={cn('block whitespace-nowrap', i === 0 && 'font-semibold')}>{paired ? <span className="sr-only">{series[i].label} </span> : null}{t}</span>
               ))}
+              {r.change ? <span className={cn('block whitespace-nowrap font-semibold', r.change.good === null ? 'text-ink' : r.change.good ? 'text-green-800' : 'text-red-800')}>{r.change.text}</span> : null}
             </span>
             <span aria-hidden="true" className={cn('relative col-span-2 flex flex-col gap-0.5', !stacked && 'sm:order-2 sm:col-span-1')}>
               {r.values.map((v, i) => (
@@ -60,7 +67,7 @@ export function ReportBars({ rows, series, onPick, stacked = false, limit, showA
                   {v !== 0 ? (
                     <span
                       className={cn('absolute inset-y-0 block', v < 0 ? 'rounded-l' : 'rounded-r')}
-                      style={{ left: `${v < 0 ? zero - (-v / span) * 100 : zero}%`, width: `max(3px, ${(Math.abs(v) / span) * 100}%)`, background: v < 0 ? NEGATIVE_COLOR : barColor(i) }}
+                      style={{ left: `${v < 0 ? zero - (-v / span) * 100 : zero}%`, width: `max(3px, ${(Math.abs(v) / span) * 100}%)`, background: v < 0 || r.alert ? NEGATIVE_COLOR : barColor(i) }}
                     />
                   ) : null}
                 </span>

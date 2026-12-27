@@ -43,7 +43,7 @@ type StatTileBase = {
   empty?: { text: string; cta?: string; start?: 'lead' | 'quote' | 'visit' }
   trend?: { dir: 'up' | 'down'; text: string }
   /** The ticker: this period's number against the previous equal period (same loader, earlier window). Needs a numeric `current`. previous null/undefined = no arrow. */
-  compare?: { current: number | null; previous: number | null | undefined; vs: string; lowerIsBetter?: boolean }
+  compare?: { current: number | null; previous: number | null | undefined; vs: string; lowerIsBetter?: boolean; /** "Up 12% vs …" in words, no arrow. */ words?: boolean }
 }
 /**
  * `money: true` = dollars: `value` MUST be the formatted text (a raw number is a type error), and the tile is never counted or
@@ -145,11 +145,11 @@ export function StatTiles({ tiles, className, compact = false, fill = false }: {
       {tiles.map((t, i) => {
         const key = t.key ?? `${i}-${t.label}`
         // A number that could not load shows no change line either (an arrow beside "—" would be a made-up claim).
-        const change = t.compare && t.value !== null ? computeStatChange(t.compare.current, t.compare.previous, { vs: home ? shortVs(t.compare.vs) : t.compare.vs, lowerIsBetter: t.compare.lowerIsBetter }) : null
+        const change = t.compare && t.value !== null ? computeStatChange(t.compare.current, t.compare.previous, { vs: home ? shortVs(t.compare.vs) : t.compare.vs, lowerIsBetter: t.compare.lowerIsBetter, words: t.compare.words }) : null
         const label = t.shortLabel ? <><span className="sm:hidden">{t.shortLabel}</span><span className="hidden sm:inline">{t.label}</span></> : t.label
         const changeLine = change ? (
           <p data-testid="ticker-change" className={cn('font-semibold', home ? 'whitespace-nowrap text-[13px]' : 'text-ui-sm', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
-            {ARROW[change.dir]}{change.dir === 'flat' ? '' : ' '}{change.text}
+            {t.compare?.words ? '' : ARROW[change.dir]}{change.dir === 'flat' || t.compare?.words ? '' : ' '}{change.text}
             {change.dir !== 'flat' ? <span className="sr-only">{change.good ? ' (better)' : ' (worse)'}</span> : null}
           </p>
         ) : null
