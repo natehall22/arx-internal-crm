@@ -354,7 +354,9 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   const total = spec.metric.kind === 'count' ? Array.from(groups.values()).reduce((s, g) => s + g.n, 0)
     : spec.metric.kind === 'sum' ? rows.reduce((s, r) => s + Number(r.value), 0)
     : null
-  rows = rows.slice(0, limit)
+  // Over time the newest periods are the ones to keep; either way a shortened list says so.
+  const cut = rows.length > limit
+  rows = isTime ? rows.slice(-limit) : rows.slice(0, limit)
   return {
     columns: [
       { key: 'group', label: groupCol, type: 'text' },
@@ -363,7 +365,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
       ...ratios.map((rt) => ({ key: `ratio_${rt.key}`, label: rt.label, type: 'percent' as const })),
       { key: 'rows', label: 'Rows', type: 'number' as const },
     ],
-    rows, matched: groups.size, scanned: all.length, truncated,
+    rows, matched: groups.size, scanned: all.length, truncated: truncated || cut,
     summary: total === null ? null : { label: metricLabel, value: round(total) },
   }
 }

@@ -160,6 +160,25 @@ describe('the "Not set" filter (eq with nothing)', () => {
   })
 })
 
+describe('a capped report over time', () => {
+  const rows = ['2026-10-05', '2026-11-05', '2026-12-05'].map((d, i) => ({ contract_id: String(i), signed_at: d, amount: 10 * (i + 1), closer_user_id: 'u1' }))
+  const run = async (limit: number) => {
+    const parsed = parseSpec({ dataset: 'sales', groupBy: '@month', metric: { kind: 'sum', column: 'amount' }, date: { preset: 'all' }, limit })
+    if (!parsed.ok) throw new Error(parsed.error)
+    return runReport(fakeAdmin(rows).admin, ctx({ finance: true }), parsed.spec)
+  }
+
+  it('keeps the newest periods, keeps the whole total, and says it was cut', async () => {
+    const r = await run(2)
+    expect(r.rows.map((x) => x.group)).toEqual(['2026-11', '2026-12'])
+    expect(r).toMatchObject({ truncated: true, matched: 3, summary: { value: 60 } })
+  })
+
+  it('says nothing when everything fits', async () => {
+    expect((await run(3)).truncated).toBe(false)
+  })
+})
+
 describe('csv', () => {
   it('neutralises spreadsheet formulas and quotes commas', () => {
     const csv = resultToCsv({
