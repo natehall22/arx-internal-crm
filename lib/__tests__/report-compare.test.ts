@@ -89,7 +89,7 @@ it('no day is in both periods, for any view and any period', () => {
 })
 
 it('money still coming in or being costed on jobs is not compared', () => {
-  for (const column of ['collected', 'profit_before_commission']) {
+  for (const column of ['collected', 'profit_before_commission', 'cost_total']) {
     expect(days({ preset: '30d' }, '2026-12-26T12:00:00Z', { dataset: 'jobs', metric: { kind: 'sum', column } })).toBeNull()
   }
   expect(days({ preset: '30d' }, '2026-12-26T12:00:00Z', { dataset: 'jobs', metric: { kind: 'sum', column: 'sale_amount' } })).not.toBeNull()
