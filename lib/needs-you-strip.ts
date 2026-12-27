@@ -159,6 +159,25 @@ function waitingFor(since: string | undefined, now = new Date()): string | null 
   return days >= 1 ? `Waiting ${days} ${days === 1 ? 'day' : 'days'}` : `Waiting ${hours} ${hours === 1 ? 'hour' : 'hours'}`
 }
 
+/** Most of one kind in a row while something else that cannot wait is further down. */
+const SAME_KIND_RUN = 2
+
+/**
+ * Urgent first, but not one kind all the way down (five invoices in a row): after two alike, the next urgent row of another kind
+ * comes up. Only money, customer, pay-holding rows (rank 0 to 2) jump ahead: never a "today" note or "soon" (3, 4). Pure; keeps the order within each kind.
+ */
+export function mixKinds<T extends { kind?: NeedsYouKind; rank: NeedsYouRank }>(sorted: readonly T[]): T[] {
+  const left = [...sorted]
+  const out: T[] = []
+  while (left.length > 0) {
+    const run = out.slice(-SAME_KIND_RUN)
+    const kind = run.length === SAME_KIND_RUN && run.every((r) => r.kind === run[0].kind) ? run[0].kind : null
+    const other = kind ? left.findIndex((r) => r.kind !== kind && r.rank < 3) : -1
+    out.push(...left.splice(other > 0 && left[0].kind === kind ? other : 0, 1))
+  }
+  return out
+}
+
 export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
   const { caps, names } = input
   const jobs = new Map<string, { number: string | null; issues: Array<{ key: FixKey; rank: NeedsYouRank; at: number; /** The amount or date the source already worded. */ note?: string }> }>()
@@ -230,7 +249,7 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     rows.push({
       key: `job:${jobId}`,
       sentence: `${who}: ${FIX_ISSUES[first.key].problem}`,
-      detail: [first.note && shortMoneyLine(first.note), names?.get(jobId) && job.number ? `Job ${job.number}` : null, issues.length > 1 ? `+${issues.length - 1} more` : null].filter(Boolean).join(' · ') || undefined,
+      detail: [first.note && shortMoneyLine(first.note), names?.get(jobId) && job.number ? `Job ${job.number}` : null, issues.length > 1 ? `and ${issues.length - 1} other ${plural(issues.length - 1, 'problem', 'problems')}` : null].filter(Boolean).join(' · ') || undefined,
       rank: first.rank,
       kind: needsYouKind(first.key),
       // No tag that only repeats what the line already says.
@@ -291,12 +310,13 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
   const more = moreForms > 0 ? [...needs.more, { group: 'Forms', count: moreForms }] : needs.more
 
   rows.sort((a, b) => a.rank - b.rank || a.at - b.at)
+  const mixed = mixKinds(rows)
   // The headline counts the rows "See all" opens; "+ N more" lines say what lies beyond them.
   const total = rows.length
   const aimed = ({ at: _at, ...r }: NeedsYouRow & { at?: number }): NeedsYouRow =>
     // A waiting message with no message of its own (a crew problem, a bell) has nothing to ring.
     !r.action || (r.key.startsWith('waiting:') && !aims.has(r.key)) ? r : { ...r, action: { ...r.action, href: aimRow(r.key, r.action.href, aims.get(r.key)) } }
-  return { rows: rows.map(aimed), upcoming: upcoming.map(aimed), more, total, partial: needs.items.some((i) => i.kind === 'failed'), hiddenOldAppointments: input.health?.hiddenOldAppointments ?? 0 }
+  return { rows: mixed.map(aimed), upcoming: upcoming.map(aimed), more, total, partial: needs.items.some((i) => i.kind === 'failed'), hiddenOldAppointments: input.health?.hiddenOldAppointments ?? 0 }
 }
 
 /**

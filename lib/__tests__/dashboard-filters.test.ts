@@ -2,8 +2,7 @@
 // The dashboard's page filters (lib/dashboard-filters.ts): the URL round-trip, the company days each date range covers, and which
 // card honors which filter (and says so when it cannot).
 import { DASHBOARD_CARDS, dashboardCardByKey } from '@/lib/dashboard-cards'
-import {
-  DATE_RANGES,
+import { DATE_RANGES,
   NO_FILTERS,
   anyCardTakesFilters,
   cardFilterSupport,
@@ -13,8 +12,7 @@ import {
   parseDashboardFilters,
   periodFreeLabel,
   spanLabel,
-  type DashboardFilters,
-} from '@/lib/dashboard-filters'
+  type DashboardFilters, sayDates } from '@/lib/dashboard-filters'
 import { filteredCard } from '@/lib/dashboard-cards-server'
 
 const DIVS = ['roofing', 'gutters', 'lawn_care']
@@ -88,7 +86,7 @@ describe('which card honors which filter', () => {
     const active = { division: true, dates: true }
     expect(filterNoteFor(card('collected-month'), active)).toBe('All divisions')
     expect(filterNoteFor(card('win-rate'), active)).toBe('All divisions · This month')
-    expect(filterNoteFor(card('jobs-by-stage'), active)).toBe('Open now')
+    expect(filterNoteFor(card('jobs-by-stage'), active)).toBe('Right now')
     expect(filterNoteFor(card('billed-week'), active)).toBeNull()
     // Work distribution IS the split by division: no "All divisions" line.
     expect(filterNoteFor(card('work-distribution'), active)).toBeNull()
@@ -126,5 +124,15 @@ describe('filteredCard (what the loader runs)', () => {
   it('no filters = the card exactly as it was', () => {
     const c = card('billed-week')
     expect(filteredCard(c, 10, null)).toEqual({ card: c, goal: 10, datesFiltered: false, note: null })
+  })
+})
+
+describe('every number says its dates', () => {
+  const tile = (key: string, label: string, sub?: string, extra: object = {}) => ({ kind: 'tile' as const, key, label, display: 'count' as const, value: 3, goal: null, ...(sub ? { sub } : {}), ...extra })
+  it('adds its own dates only where the name and note name no period', () => {
+    expect(sayDates(tile('projects-active', 'Jobs in progress'))).toMatchObject({ filterNote: 'Right now' })
+    expect(sayDates(tile('appointments-week', 'Appointments'))).toMatchObject({ filterNote: 'This week' })
+    expect(sayDates(tile('unbilled-visits', 'Done, not billed yet', '2 to bill'))).toMatchObject({ filterNote: 'Last 120 days' })
+    for (const t of [tile('sits-week', 'Sits this week'), tile('win-rate', 'Win rate', '3 of 8 closed this month'), tile('projects-active', 'Jobs in progress', undefined, { filtered: true })]) expect(sayDates(t)).toBe(t)
   })
 })

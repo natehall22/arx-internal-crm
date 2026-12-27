@@ -106,6 +106,8 @@ export function OperationsPulse({ data }: { data: PulseData }) {
   const counts = range === 'today' ? data.counts : view?.counts ?? null
   const total = counts ? PULSE_ORDER.reduce((t, p) => t + counts[p], 0) : null
   const arcs = counts ? pulseArcs(counts) : []
+  // Nothing on it: one line. No empty ring, legend of zeros or crew headings.
+  const bare = total === 0
 
   return (
     <section aria-label={data.label}>
@@ -121,7 +123,8 @@ export function OperationsPulse({ data }: { data: PulseData }) {
       {view?.truncated ? <p className="pt-1 text-ui-sm font-semibold text-amber-800">Totals may be incomplete (too many records to add up here).</p> : null}
       {state === 'failed' && range !== 'today' ? <p className="py-3 text-ui-sm font-semibold text-danger">Couldn’t load this range. Try again.</p> : null}
       {state === 'loading' && !view ? <p className="py-3 text-ui-sm text-ink" aria-live="polite">Loading…</p> : null}
-      {counts && total !== null ? (
+      {bare ? <p className="py-2 text-ui-sm text-ink">{range === 'today' ? 'Nothing on the schedule today.' : 'Nothing on the schedule in this range.'}</p> : null}
+      {counts && total !== null && !bare ? (
         <div className="flex items-center gap-4 py-2">
           <div className="relative h-28 w-28 shrink-0">
             <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" role="img" aria-label={`${total} ${range === 'today' ? 'on today' : 'in this range'}: ${PULSE_ORDER.map((p) => `${counts[p]} ${PULSE_LABEL[p].toLowerCase()}`).join(', ')}`}>
@@ -146,7 +149,7 @@ export function OperationsPulse({ data }: { data: PulseData }) {
           </ul>
         </div>
       ) : null}
-      {range === 'today' ? (
+      {bare ? null : range === 'today' ? (
         <>
           <h3 className="pt-1 text-ui-sm font-bold text-ink">Who is where</h3>
           <CrewRows rows={data.rows} total={data.total} empty="Nothing on the schedule today." />

@@ -251,7 +251,7 @@ export function todayTile(card: CardData, opts: { marginTarget: number | null; h
 }
 
 function plainTile(card: CardData, opts: { marginTarget: number | null; href?: string }): StatTile | null {
-  const href = opts.href
+  const href = card.kind === 'tile' && card.noLink ? undefined : opts.href
   if (card.kind === 'tile') {
     // Profit and margin: Today shows the margin itself (the card's dial, the report's ratio) against the owner's target.
     if (card.dialShare !== undefined) {
@@ -306,6 +306,7 @@ export const TODAY_CARD_HREF: Readonly<Record<string, string>> = {
   'jobs-today': '/ops/schedule',
   'office-not-assigned': '/ops/schedule?view=visits',
   'unpaid-overdue': '/billing',
+  'unbilled-visits': '/billing?view=ready',
   'deals-by-stage': '/opportunities',
   'my-quotes-out': '/proposals',
 }

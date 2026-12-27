@@ -576,7 +576,7 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
     { userId: '2', name: 'Taylor Reed', role: 'Field Tech', status: teamStatusFor({ clock: { startedAt: '2026-12-21T13:00:00Z', where: 'Pafford Lot 12' } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '41h' },
     { userId: '4', name: 'Amelia Duren', role: 'Sales Rep', status: teamStatusFor({ appointment: { startsAt: '2026-12-21T18:30:00Z', label: null } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '' },
   ]) : null
-  const counts = opts.clear ? { on_site: 1, scheduled: 0, needs_crew: 0, done: 3 } : { on_site: 2, scheduled: 1, needs_crew: 1, done: 0 }
+  const counts = opts.empty ? { on_site: 0, scheduled: 0, needs_crew: 0, done: 0 } : opts.clear ? { on_site: 1, scheduled: 0, needs_crew: 0, done: 3 } : { on_site: 2, scheduled: 1, needs_crew: 1, done: 0 }
   const schedule = role === 'crew' ? null : lead ? <OperationsPulse data={{ kind: 'pulse', key: 'operations-pulse', label: 'Schedule', rows: crews, total: crews.length, counts }} />
     : role === 'field'
     ? <TodaysCrews rows={[]} total={0} empty="Your stops are on the map." link={{ label: 'Open Canvass', href: '/canvass' }} />
@@ -598,7 +598,7 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
         setup={opts.empty ? <FinishSetupCard items={buildFinishSetupItems({ hasLogo: false, pricebookItems: 0, crews: 0, planTemplates: 0, hasPhone: false, hasEmail: false, servicePlansOn: true, customers: 0, goals: 0, users: 1, quotes: 0 })} /> : null}
         clock={role === 'crew' ? <MyDayClock /> : null} needs={needs}
         quiet={opts.empty ? null : { done: opts.clear ? counts.done : 0, next: lead || role === 'office' ? { label: 'Plan the schedule', href: '/ops/schedule' } : null }}
-        needsFooter={<Link href="/reminders/print" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">Print tasks</Link>}
+        needsFooter={<Link href="/reminders/print" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4" data-print-tasks>Print tasks</Link>}
         schedule={schedule} team={team ? <TeamList people={team} limit={6} everyoneHref="/team" /> : null}
         teamBeside={todayTeamBeside({ rows: needs.rows.length, upcoming: needs.upcoming.length, scheduleRows, ranges: lead })} />
     </PageShell>

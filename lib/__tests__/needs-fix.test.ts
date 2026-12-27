@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 
 import { FIX_ISSUES, canFix, fixOutcome, jobFixHref, type FixKey } from '@/lib/needs-fix'
-import { buildNeedsYouList } from '@/lib/needs-you-strip'
+import { buildNeedsYouList, mixKinds } from '@/lib/needs-you-strip'
 import { isInstallPastDue, isJobAwaitingMaterials } from '@/lib/job-queue-rules'
 import { loadJobFixState } from '@/lib/needs-fix-server'
 import type { DataHealthReport, HealthProblemCode } from '@/lib/data-health'
@@ -75,7 +75,7 @@ describe('links', () => {
   it('one row per job, overdue money first; nothing the person may not fix', () => {
     const r = list([q('jobs-to-schedule', 'j1'), q('unpaid-invoices', 'i2', { jobId: 'j2', overdue: true }), q('orders-to-send', 'j1')])
     expect(r.rows.map((x) => x.key)).toEqual(['job:j2', 'job:j1'])
-    expect(r.rows[1]).toMatchObject({ sentence: 'Melony: needs a date', detail: 'Job 1 · +1 more' })
+    expect(r.rows[1]).toMatchObject({ sentence: 'Melony: needs a date', detail: 'Job 1 · and 1 other problem' })
     // Nothing to fix for them; the job waiting on payment stays a plain row that opens the job, as it did before.
     expect(list([q('jobs-to-schedule', 'j1'), q('awaiting-payment', 'j1')], null, { edit: false, billing: false }).rows.map((x) => [x.key, x.action?.href])).toEqual([['awaiting-payment:j1', '/ops/jobs/j1']])
     expect(canFix('awaiting_payment', { edit: true, billing: false })).toBe(false)
@@ -141,5 +141,16 @@ describe('Today’s schedule and the list never say the same thing twice', () =>
     expect(l.rows.map((r) => [r.sentence, r.action?.label, r.waitingId])).toEqual([['Dana: Call me', 'Reply', 'n1'], ['Pat Lee: Photo release not signed', 'Open', undefined]])
     expect(l.more).toEqual([{ group: 'Forms', count: 2 }])
     expect(l.total).toBe(2) // the headline counts rows; "+ 2 more in Forms" says what lies beyond them
+  })
+})
+
+describe('urgent things mixed', () => {
+  const r = (kind: 'money' | 'jobs', rank: 0 | 1 | 2 | 3 | 4, id: string) => ({ kind, rank, id })
+  it('no third invoice in a row while another urgent kind waits; "soon" never jumps ahead', () => {
+    const rows = [r('money', 0, 'a'), r('money', 0, 'b'), r('money', 0, 'c'), r('money', 0, 'd'), r('jobs', 1, 'j'), r('jobs', 4, 'later')]
+    expect(mixKinds(rows).map((x) => x.id)).toEqual(['a', 'b', 'j', 'c', 'd', 'later'])
+    expect(mixKinds(rows.slice(0, 4)).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd'])
+    // A form not signed, low stock or a margin note (rank 3) never goes above overdue money.
+    expect(mixKinds([...rows.slice(0, 4), r('jobs', 3, 'form')]).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd', 'form'])
   })
 })

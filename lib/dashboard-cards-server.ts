@@ -37,6 +37,7 @@ import { SPARK_WEEKS, weeklySeries } from '@/lib/home-actions'
 import { cardFilterSupport, filterNoteFor, filterSpan, parseDashboardFilters, periodFreeLabel, type DashboardFilters, type FilterSpan } from '@/lib/dashboard-filters'
 import { activeTrades, loadOrgTrades, orderedTrades } from '@/lib/org-trades'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { TODAY_CARD_HREF } from '@/lib/today-cards'
 import { resolveEffectivePermissionNames, resolveIsFieldRole } from '@/lib/effective-permissions'
 import { isCrewFieldRole } from '@/lib/permissions'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
@@ -110,7 +111,7 @@ export async function resolveDashboardViewer(admin: SupabaseClient, profile: Pro
   }
   const perms = opts.perms ?? (await resolveEffectivePermissionNames(admin, profile.id, profile))
   const financials = hasFinancials(perms)
-  if (isOrgSuperuserRoleSlug(profile.role) || isSuperAdmin(profile)) return { userId: profile.id, audiences: new Set<DashboardAudience>(['owner']), financials, books: financials || hasMoneyRecord(perms), ledSubIds: null }
+  if (isOrgSuperuserRoleSlug(profile.role) || isSuperAdmin(profile)) return { userId: profile.id, audiences: new Set<DashboardAudience>(['owner']), financials, books: financials || hasMoneyRecord(perms), opensBilling: !perms.denied?.has('money:record') && hasMoneyRecord(perms), ledSubIds: null }
   // The resolver reads are independent: run them together.
   const [ops, crews, billing] = await Promise.all([
     resolveOpsAccess(admin, profile.id, profile),
@@ -131,7 +132,7 @@ export async function resolveDashboardViewer(admin: SupabaseClient, profile: Pro
   if (billing) audiences.add('billing')
   const ledSubIds = crews !== null && audiences.has('crew') && crews.all.length > 0 ? crews.all : null
   // A lookup that failed leaves a crew-only viewer with ledSubIds null AND no 'crew' audience: no crew card, no crew data.
-  return { userId: profile.id, audiences, financials, books: billing, ledSubIds }
+  return { userId: profile.id, audiences, financials, books: billing, opensBilling: billing, ledSubIds }
 }
 
 /**
@@ -473,7 +474,8 @@ export async function loadDashboardCardData(
     // A number the page filters changed: a 0 is the answer ("$0"), not "nothing yet".
     const support = cardFilterSupport(item.card)
     const filtered = r.kind === 'tile' && (datesFiltered.has(item.card.key) || (!!filters?.division && !!support.division))
-    return { ...r, group: item.card.group, ...(note ? { filterNote: note } : {}), ...(filtered ? { filtered: true } : {}) } as CardData
+    const noLink = r.kind === 'tile' && viewer.opensBilling === false && TODAY_CARD_HREF[item.card.key]?.startsWith('/billing')
+    return { ...r, group: item.card.group, ...(noLink ? { noLink: true } : {}), ...(note ? { filterNote: note } : {}), ...(filtered ? { filtered: true } : {}) } as CardData
   }
   async function oneInner({ card, goal }: { card: DashboardCard; goal: number | null }): Promise<CardData | null> {
     const src = card.source

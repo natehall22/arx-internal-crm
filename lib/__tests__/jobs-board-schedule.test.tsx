@@ -68,12 +68,14 @@ describe('Schedule on a job card', () => {
   })
 })
 
-it('the card menu has Call and Map', () => {
+it('Call and Map are on the card itself, no menu or hover', () => {
   const { container } = board()
-  fireEvent.click(Array.from(container.querySelectorAll('[data-job-id="j1"] button')).find((b) => b.textContent === 'More for 26-1')!)
-  const links = Array.from(container.querySelectorAll('[data-job-id="j1"] a')).map((a) => [a.textContent, a.getAttribute('href')])
-  expect(links).toEqual(expect.arrayContaining([['Call', 'tel:+17045550100'], ['Map', expect.stringContaining('http')]]))
-  expect(Array.from(container.querySelectorAll('[data-job-id="j1"] a')).find((a) => a.textContent === 'Map')!.getAttribute('target')).toBe('_blank')
+  const card = container.querySelector('[data-job-id="j1"]')!
+  expect(card.querySelector('a[aria-label^="Call "]')?.getAttribute('href')).toBe('tel:+17045550100')
+  const map = card.querySelector('a[aria-label^="Map of "]')!
+  expect(map.getAttribute('href')).toContain('http')
+  expect(map.getAttribute('target')).toBe('_blank')
+  expect(card.querySelector('a[aria-label^="Call "]')!.closest('.opacity-0')).toBeNull()
 })
 
 it('To collect says it is the balance on finished jobs', () => {

@@ -130,3 +130,9 @@ describe('phone wording', () => {
     expect(card('1 quote out, not signed')).toMatchObject({ shortHint: '1 not signed' })
   })
 })
+
+it('a tile for a list this person may not open is plain', () => {
+  const tile = { kind: 'tile' as const, key: 'unbilled-visits', label: 'Done, not billed yet', display: 'money' as const, value: 10, goal: null }
+  expect(todayTile(tile, { marginTarget: null, href: '/billing?view=ready' })!.href).toBe('/billing?view=ready')
+  expect(todayTile({ ...tile, noLink: true }, { marginTarget: null, href: '/billing?view=ready' })!.href).toBeUndefined()
+})

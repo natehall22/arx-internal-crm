@@ -12,7 +12,8 @@
  * URL: `?division=<trade slug>&dates=week|month|30d|quarter|custom&from=YYYY-MM-DD&to=YYYY-MM-DD&focus=1`.
  * Nothing set = every card on its own dates, every division (the dashboard exactly as before).
  */
-import type { DashboardCard } from '@/lib/dashboard-cards'
+import type { CardData, DashboardCard } from '@/lib/dashboard-cards'
+import { BILLING_LOOKBACK_DAYS } from '@/lib/service-billing'
 import { addDaysYmd, daysBetweenYmd } from '@/lib/service-plans'
 
 export const DATE_RANGES = ['week', 'month', '30d', 'quarter', 'custom'] as const
@@ -170,11 +171,12 @@ export function cardFilterSupport(card: Pick<DashboardCard, 'source'>): FilterSu
 
 /** The dates a card keeps when it cannot take the filter's dates, said in two or three words. */
 const OWN_DATES: Record<string, string> = {
-  'jobs-today': 'Today', 'jobs-by-stage': 'Open now', 'projects-active': 'Open now', 'projects-backlog': 'Open now', 'open-pipeline': 'Open now',
-  'my-quotes-out': 'Open now', 'ar-aging': 'Open now', 'unpaid-overdue': 'Open now', 'unpaid-count': 'Open now', 'deals-by-stage': 'Open now',
-  'needs-you': 'Today', 'my-appointments-today': 'Today', 'office-crews-today': 'Today', 'visits-left-today': 'Today', 'office-not-assigned': 'Open now',
+  'jobs-today': 'Today', 'jobs-by-stage': 'Right now', 'projects-active': 'Right now', 'projects-backlog': 'Right now', 'open-pipeline': 'Right now',
+  'my-quotes-out': 'Right now', 'ar-aging': 'Right now', 'unpaid-overdue': 'Right now', 'unpaid-count': 'Right now', 'deals-by-stage': 'Right now',
+  'needs-you': 'Today', 'my-appointments-today': 'Today', 'office-crews-today': 'Today', 'visits-left-today': 'Today', 'office-not-assigned': 'Right now',
   'billed-7d': 'Last 7 days', 'won-vs-lost': 'Last 30 days', 'win-rate': 'This month', 'monthly-goal': 'This month', 'profit-month': 'This month',
-  'active-plans': 'Open now', 'financial-performance': 'Its own periods', mrr: 'Next 12 months', 'job-hours': 'Open jobs', 'classic-team-scoreboard': 'This week', 'ops-overview': 'Its own dates',
+  'unbilled-visits': `Last ${BILLING_LOOKBACK_DAYS} days`, 'appointments-week': 'This week', 'inspections-set-week': 'This week',
+  'active-plans': 'Right now', 'financial-performance': 'Its own periods', mrr: 'Next 12 months', 'job-hours': 'Open jobs', 'classic-team-scoreboard': 'This week', 'ops-overview': 'Its own dates',
 }
 export function ownDatesNote(card: Pick<DashboardCard, 'key' | 'label'>): string {
   if (OWN_DATES[card.key]) return OWN_DATES[card.key]
@@ -182,6 +184,18 @@ export function ownDatesNote(card: Pick<DashboardCard, 'key' | 'label'>): string
   if (/\bthis month\b/i.test(card.label)) return 'This month'
   if (/\btoday\b/i.test(card.label)) return 'Today'
   return 'Its own dates'
+}
+
+/**
+ * Every number says its dates. A tile or ageing bar whose name and note name no period gets its own dates as its small line
+ * ("Right now"). A card a page filter narrowed, or that already carries a note, is left alone: the bar or the note says it.
+ */
+export function sayDates(card: CardData): CardData {
+  if ((card.kind !== 'tile' && card.kind !== 'leaderboard') || card.filterNote || (card.kind === 'tile' && card.filtered)) return card
+  const said = `${card.label} ${card.kind === 'tile' ? card.sub ?? '' : ''}`
+  if (/\b(this (week|month)|today|now|(last|next) \d+ (days|months))\b/i.test(said)) return card
+  const note = OWN_DATES[card.key]
+  return note ? { ...card, filterNote: note } : card
 }
 
 /** A card's name once the filter sets its dates: the period words go ("Sold this month" → "Sold"); the bar above says the dates. */

@@ -70,7 +70,7 @@ export default function DevelopmentGroupCard({
         className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 text-left"
       >
         <span className="min-w-0 flex-1 basis-32">
-          <span className="block truncate text-ui-base font-semibold text-ink">{name}</span>
+          <span className="block break-words text-ui-base font-semibold text-ink">{name}</span>
           {builder && <span className="block truncate text-ui-sm text-ink-muted">{builder}</span>}
         </span>
         <span className="flex shrink-0 items-center gap-2">
