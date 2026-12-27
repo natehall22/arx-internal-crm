@@ -329,7 +329,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
       onClick={() => setNotesOpen(true)}
       aria-haspopup="dialog"
       data-notices
-      className={`inline-flex min-h-tap max-w-full items-center rounded-full border px-2 text-left text-ui-sm font-semibold normal-case leading-tight tracking-normal ${shown?.visitsFailed ? 'border-amber-500 bg-amber-50 text-amber-900' : 'border-surface-line bg-surface text-ink'}`}
+      className={`inline-flex min-h-tap max-w-full items-center rounded-ui border px-2 text-left text-ui-sm font-semibold normal-case leading-tight tracking-normal ${shown?.visitsFailed ? 'border-amber-500 bg-amber-50 text-amber-900' : 'border-surface-line bg-surface text-ink'}`}
     >
       {notices_.length === 1 ? notices_[0].short : shown?.visitsFailed ? `Visits missing +${notices_.length - 1}` : `${notices_.length} notices`}
     </button>
