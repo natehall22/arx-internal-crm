@@ -41,3 +41,18 @@ export function useLotsChanged(handler: () => void): void {
     return () => window.removeEventListener(LOTS_EVENT, on)
   }, [])
 }
+
+/** An invoice was opened from the header (and may have been paid there): the Records rows' buttons reload. Not counted. */
+const INVOICES_EVENT = 'file:invoices-changed'
+export function fireInvoicesChanged(): void {
+  window.dispatchEvent(new Event(INVOICES_EVENT))
+}
+export function useInvoicesChanged(handler: () => void): void {
+  const ref = useRef(handler)
+  ref.current = handler
+  useEffect(() => {
+    const on = () => ref.current()
+    window.addEventListener(INVOICES_EVENT, on)
+    return () => window.removeEventListener(INVOICES_EVENT, on)
+  }, [])
+}

@@ -68,6 +68,9 @@ const defaultSettings: UserSettings = {
   theme: 'light',
 }
 
+/** What Save writes, to tell whether anything changed (the calendar link saves itself). */
+const saved = ({ google_calendar_connected: _linked, ...rest }: UserSettings) => JSON.stringify(rest)
+
 const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 export default function SettingsPage() {
@@ -77,6 +80,7 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [settings, setSettings] = useState<UserSettings>(defaultSettings)
+  const [onFile, setOnFile] = useState(() => saved(defaultSettings))
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null)
   const [aiConnector, setAiConnector] = useState<AiConnectorInfo>(null)
   const [activeTab, setActiveTab] = useState<'notifications' | 'calendar' | 'connect' | 'announcements' | 'display' | 'signin'>('notifications')
@@ -146,7 +150,7 @@ export default function SettingsPage() {
       setAiConnector(data.aiConnector ?? null)
 
       if (data.userSettings) {
-        setSettings({
+        const next: UserSettings = {
           notifications_enabled: data.userSettings.notifications_enabled,
           email_notifications: data.userSettings.email_notifications,
           push_notifications: data.userSettings.push_notifications,
@@ -158,7 +162,9 @@ export default function SettingsPage() {
           working_hours_end: data.userSettings.working_hours_end || '20:00',
           working_days: data.userSettings.working_days || [1, 2, 3, 4, 5],
           theme: data.userSettings.theme || 'light',
-        })
+        }
+        setSettings(next)
+        setOnFile(saved(next))
       }
 
       if (data.googleToken) {
@@ -173,7 +179,10 @@ export default function SettingsPage() {
   }
 
   useEffect(() => {
-    if (activeTab === 'announcements' && userProfile?.isOwner && canOpenSettingsHub(userProfile.role)) router.replace('/admin/announcements')
+    if (activeTab !== 'announcements' || !userProfile) return
+    // An owner goes to the Announcements screen (or keeps the tab here); anyone else gets Notifications, never an empty page.
+    if (!userProfile.isOwner) setActiveTab('notifications')
+    else if (canOpenSettingsHub(userProfile.role)) router.replace('/admin/announcements')
   }, [activeTab, userProfile, router])
 
   const saveSettings = async () => {
@@ -191,6 +200,7 @@ export default function SettingsPage() {
         toast.error(data.error || 'Failed to save settings')
       } else {
         toast.success('Settings saved!')
+        setOnFile(saved(settings))
       }
     } catch (error) {
       console.error('Failed to save settings:', error)
@@ -228,7 +238,7 @@ export default function SettingsPage() {
       width="form"
       className="max-w-4xl"
       // Save stays at the bottom of a phone; only on tabs with fields this button saves.
-      bottomBar={settingsTabHasSave(activeTab) ? <Button size="lg" className="w-full sm:ml-auto sm:w-auto" onClick={saveSettings} disabled={saving}>{saving ? 'Saving...' : 'Save'}</Button> : undefined}
+      bottomBar={settingsTabHasSave(activeTab) && (saving || saved(settings) !== onFile) ? <Button size="lg" className="w-full sm:ml-auto sm:w-auto" onClick={saveSettings} disabled={saving}>{saving ? 'Saving...' : 'Save'}</Button> : undefined}
     >
       <PageHeader title="My settings" back={{ href: '/today', label: 'Today' }} className="pb-0" />
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)}>
@@ -377,15 +387,16 @@ export default function SettingsPage() {
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Working Days
                 </label>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   {dayNames.map((day, index) => (
                     <button
                       key={day}
                       onClick={() => toggleWorkingDay(index)}
+                      aria-pressed={settings.working_days.includes(index)}
                       className={`w-12 h-12 rounded-lg font-medium text-sm ${
                         settings.working_days.includes(index)
-                          ? 'bg-brand-700 text-white'
-                          : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                          ? 'border-l-4 border-accent bg-accent-soft text-ink font-bold'
+                          : 'bg-inset text-ink hover:bg-surface-line'
                       }`}
                     >
                       {day}
@@ -397,7 +408,7 @@ export default function SettingsPage() {
           </Card>
         )}
 
-        {/* Connect your AI Tab (also reached by ?tab=connect and /settings/ai-apps; blank-page guard when the company has it off) */}
+        {/* AI apps Tab (also reached by ?tab=connect and /settings/ai-apps; blank-page guard when the company has it off) */}
         {activeTab === 'connect' && (aiConnector ? (
           <div className="space-y-4">
             <ConnectAiCard {...aiConnector} />
@@ -442,8 +453,8 @@ export default function SettingsPage() {
                       onClick={() => setSettings(prev => ({ ...prev, theme: theme.id }))}
                       className={`flex-1 p-4 rounded-lg border-2 text-center ${
                         settings.theme === theme.id
-                          ? 'border-brand-600 bg-brand-50'
-                          : 'border-gray-200 hover:border-gray-300'
+                          ? 'border-accent bg-accent-soft'
+                          : 'border-surface-line hover:border-accent'
                       }`}
                     >
                       <theme.icon aria-hidden="true" className="mx-auto h-6 w-6 text-ink" />

@@ -14,7 +14,7 @@ import { useSearchParams } from 'next/navigation'
 import { ReportsTabs } from '@/components/reports/ReportsTabs'
 import { AllReportsButton } from '@/components/reports/AllReportsButton'
 import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
-import { againstEarlier, codeText, currentPeriodKey, groupText, periodText, shortPeriod, type Previous } from '@/components/reports/format'
+import { againstEarlier, codeText, currentPeriodKey, groupText, periodText, shortPeriod, timeKeys, type Previous } from '@/components/reports/format'
 import { CardColumns } from '@/components/reports/ReportColumns'
 import { canSeeCoaching, reportsTabFromParam } from '@/lib/reports-tabs'
 import { forecastRowHref } from '@/lib/forecast-row-keys'
@@ -68,12 +68,18 @@ function Tile({ template, preset, labelled = false }: { template: ReportTemplate
   // "No date" is not a month: it never stands in as the latest one.
   const running = groupBy?.startsWith('@') ? currentPeriodKey(groupBy as '@month' | '@week') : null
   const overTime = !!groupBy?.startsWith('@')
-  const rows = overTime ? (result?.rows ?? []).filter((r) => r.group !== 'No date').slice(-6) : (result?.rows ?? []).slice(0, 6)
   // Extra totals beside the main one (billed AND collected, jobs / service): the first is a second bar on the same scale,
   // the rest are a line of numbers under it. Captions come from the result's own column labels.
   const extras = (result?.columns ?? []).filter((c) => c.key.startsWith('sum_'))
   const extra = extras[0] ?? null
   const rest = extras.slice(1)
+  // A month or week with nothing in it is a zero column, never a missing one (up to the one still running).
+  const dated = overTime ? (result?.rows ?? []).filter((r) => r.group !== 'No date') : []
+  const byKey = new Map(dated.map((r) => [String(r.group), r]))
+  const rows = overTime
+    ? (dated.length ? timeKeys([...Array.from(byKey.keys()), running as string].filter((k, i, a) => a.indexOf(k) === i), groupBy as '@month' | '@week') : [])
+        .slice(-6).map((k): ReportResult['rows'][number] => byKey.get(k) ?? { group: k, value: 0, ...Object.fromEntries(extras.map((c) => [c.key, 0])) })
+    : (result?.rows ?? []).slice(0, 6)
   const money = result?.columns[1]?.type === 'money'
   const main = (v: unknown) => `${money ? usd(v) : Number(v).toLocaleString()}${template.spec.metric.kind === 'rate' ? '%' : ''}`
   const series = [{ label: plain(result?.columns[1]?.label ?? '') }, ...(extra ? [{ label: plain(extra.label) }] : [])]

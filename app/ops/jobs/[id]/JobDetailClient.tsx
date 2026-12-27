@@ -1899,7 +1899,7 @@ export default function JobDetailClient({
                   ? `${doneTrades}/${liveTrades.length} done`
                   : `${liveTrades.filter((t) => t.scheduled_date).length}/${liveTrades.length} scheduled`}
             </PanelFact>}
-            {isCancelled ? null : <PanelFact label="Scheduled" onSelect={goToCrews}>{job.scheduled_date ? formatDate(job.scheduled_date) : 'Not scheduled'}</PanelFact>}
+            {isCancelled || embedded ? null : <PanelFact label="Scheduled" onSelect={goToCrews}>{job.scheduled_date ? formatDate(job.scheduled_date) : 'Not scheduled'}</PanelFact>}
             {materialsStep && !isCancelled ? (
               <PanelFact label="Materials" onSelect={goToMaterials}>
                 {materialsState.label}

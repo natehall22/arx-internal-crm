@@ -122,6 +122,18 @@ export default function ExploreClient() {
   const drill = drilled?.group ?? null
   const [listOpen, setListOpen] = useState(false)
   const [moreFilters, setMoreFilters] = useState(false)
+  // The report list beside the app menu: folded below 1536px until asked for, then as this person last left it.
+  const [list, setList] = useState<'open' | 'folded' | null>(null)
+  useEffect(() => {
+    try {
+      const kept = window.localStorage.getItem('reports-list')
+      if (kept === 'open' || kept === 'folded') setList(kept)
+    } catch { /* no storage: the width decides */ }
+  }, [])
+  const keepList = (next: 'open' | 'folded') => {
+    setList(next)
+    try { window.localStorage.setItem('reports-list', next) } catch { /* this visit only */ }
+  }
   const phone = usePhone()
   const latest = useRef(0)
   usePrintLight()
@@ -602,20 +614,23 @@ export default function ExploreClient() {
   return (
     <PageShell nav={false} width="detail" className="print:block">
       <style>{PRINT_CSS}</style>
-      <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-6 print:block">
-        <aside className="sticky top-3 hidden max-h-[calc(100dvh-1.5rem)] overflow-y-auto pb-4 pr-1 lg:block print:hidden">
+      <div className={cn('lg:grid lg:grid-cols-[minmax(0,1fr)] lg:items-start lg:gap-6 print:block', list === 'open' ? 'lg:grid-cols-[15rem_minmax(0,1fr)]' : list === null && '2xl:grid-cols-[15rem_minmax(0,1fr)]')}>
+        <aside className={cn('sticky top-3 hidden max-h-[calc(100dvh-1.5rem)] overflow-y-auto pb-4 pr-1 print:hidden', list === 'open' ? 'lg:block' : list === null && '2xl:block')}>
           <div className="flex items-center justify-between">
             <button type="button" onClick={() => { remember('pushState', null); show(null) }} className="min-h-[44px] border-0 bg-transparent px-0 text-ui-lg font-semibold text-ink">Reports</button>
             <Link href="/reports" className="inline-flex min-h-[44px] items-center text-ui-sm font-semibold text-ink underline">Overview</Link>
           </div>
+          <button type="button" onClick={() => keepList('folded')} className="mb-2 min-h-[44px] border-0 bg-transparent px-0 text-ui-sm font-semibold text-ink underline">Hide list</button>
           <ReportList groups={groups} current={picked.id} onPick={pickId} />
         </aside>
 
         <div data-report-print className="flex min-w-0 flex-col gap-3">
-          <div className="flex gap-2 lg:hidden print:hidden">
+          <div className={cn('flex flex-wrap items-center gap-2 print:hidden', list === 'open' ? 'lg:hidden' : list === null && '2xl:hidden')}>
             <Button variant="secondary" className="flex-1 justify-between sm:flex-none" onClick={() => setListOpen(true)}>
               Change report<ChevronDown aria-hidden="true" className="h-4 w-4" />
             </Button>
+            <Button variant="ghost" className="hidden underline lg:inline-flex" onClick={() => keepList('open')}>Keep list open</Button>
+            <Link href="/reports" className="hidden min-h-[44px] items-center px-2 text-ui-sm font-semibold text-ink underline lg:inline-flex">Overview</Link>
             {phone ? <MoreMenu items={actions} label="More" phoneIcon={<MoreHorizontal className="h-5 w-5" />} /> : null}
           </div>
 

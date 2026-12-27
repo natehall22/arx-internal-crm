@@ -1,6 +1,7 @@
 'use client'
 
 import { seriesColor } from '@/lib/color-code'
+import { sitRate, type CoachingSeries } from '@/lib/coaching-trend'
 import { AllReportsButton } from '@/components/reports/AllReportsButton'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
@@ -22,15 +23,10 @@ import {
 
 type Lookback = '4w' | '2mo' | '3mo' | '6mo' | '12mo' | 'ytd' | 'prev_quarter'
 
-type BucketData = { label: string; sets: number; sits: number; sales: number }
-
-type MemberTrend = {
+type MemberTrend = CoachingSeries & {
   id: string
   name: string
   role: string
-  trend: 'up' | 'down' | 'flat'
-  buckets: BucketData[]
-  totals: { sets: number; sits: number; sales: number }
   team_id?: string | null
   region_id?: string | null
   region_name?: string | null
@@ -69,6 +65,7 @@ function Dot({ of }: { of: keyof typeof MEASURE }) {
 }
 
 const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : '—')
+const sitPct = (t: CoachingSeries['totals']) => { const r = sitRate(t.sits, t.booked); return r === null ? '—' : `${r}%` }
 /** Most sales first; a tie goes to the better close rate, then the name. */
 const byRank = (a: MemberTrend, b: MemberTrend) =>
   b.totals.sales - a.totals.sales || b.totals.sales / (b.totals.sits || 1) - a.totals.sales / (a.totals.sits || 1) || a.name.localeCompare(b.name)
@@ -93,7 +90,7 @@ function RankTable({ label, first, rows, under, onOpen }: {
         <span>{first}</span>
         {(['Sets', 'Sits', 'Sales'] as const).map((of) => <span key={of} className="whitespace-nowrap text-right"><Dot of={of} />{of}</span>)}
         <span className="text-right">Sit rate</span>
-        <span className="text-right">Close rate</span>
+        <span className="text-right">Close rate<span className="block font-normal">of sits</span></span>
         <span className="text-right">Trend</span>
       </div>
       <ol aria-label={label} className="m-0 list-none p-0">
@@ -113,7 +110,7 @@ function RankTable({ label, first, rows, under, onOpen }: {
               <span className="hidden text-right tabular-nums sm:block"><span className="sr-only">Sets </span>{m.totals.sets}</span>
               <span className="hidden text-right tabular-nums sm:block"><span className="sr-only">Sits </span>{m.totals.sits}</span>
               <span className="hidden text-right font-bold tabular-nums sm:block"><span className="sr-only">Sales </span>{m.totals.sales}</span>
-              <span className="hidden text-right tabular-nums sm:block"><span className="sr-only">Sit rate </span>{pct(m.totals.sits, m.totals.sets)}</span>
+              <span className="hidden text-right tabular-nums sm:block"><span className="sr-only">Sit rate </span>{sitPct(m.totals)}</span>
               <span className="text-right tabular-nums">
                 <span className="block whitespace-nowrap font-semibold">{pct(m.totals.sales, m.totals.sits)}<span className="font-normal sm:sr-only"> close</span></span>
                 <span className="block text-ui-sm sm:hidden">{TREND_WORD[m.trend]}</span>
@@ -136,7 +133,7 @@ function TeamTiles({ total, open, onOpen }: { total: MemberTrend; open: string; 
         { key: 'sets', label: 'Sets', value: sets },
         { key: 'sits', label: 'Sits', value: sits },
         { key: 'sales', label: 'Sales', value: sales },
-        { key: 'close', label: 'Close rate', value: pct(sales, sits), hint: `Trend: ${TREND_WORD[total.trend]}` },
+        { key: 'close', label: 'Close rate', value: pct(sales, sits), hint: `Sales of sits · ${TREND_WORD[total.trend]}` },
       ]} />
       <Button variant="secondary" className="mt-2" onClick={onOpen}>{open}</Button>
     </div>
@@ -223,52 +220,8 @@ function regionGroupKey(m: MemberTrend) {
   return m.region_id ?? UNASSIGNED_REGION_KEY
 }
 
-function buildTeamCombinedMember(
-  members: MemberTrend[],
-  opts?: { id?: string; name?: string; role?: string }
-): MemberTrend | null {
-  if (members.length === 0) return null
-  const bucketLen = members[0].buckets.length
-  const buckets: BucketData[] = []
-  for (let i = 0; i < bucketLen; i++) {
-    let sets = 0
-    let sits = 0
-    let sales = 0
-    let label = ''
-    for (const m of members) {
-      const b = m.buckets[i]
-      if (b) {
-        sets += b.sets
-        sits += b.sits
-        sales += b.sales
-        label = b.label
-      }
-    }
-    buckets.push({ label, sets, sits, sales })
-  }
-  const totals = members.reduce(
-    (acc, m) => ({
-      sets: acc.sets + m.totals.sets,
-      sits: acc.sits + m.totals.sits,
-      sales: acc.sales + m.totals.sales,
-    }),
-    { sets: 0, sits: 0, sales: 0 }
-  )
-  const last = buckets[buckets.length - 1]
-  const prior = buckets.slice(0, -1)
-  const priorAvg = prior.length > 0 ? prior.reduce((s, b) => s + b.sits, 0) / prior.length : null
-  const trend: 'up' | 'down' | 'flat' =
-    priorAvg === null ? 'flat' : last.sits > priorAvg ? 'up' : last.sits < priorAvg ? 'down' : 'flat'
-
-  return {
-    id: opts?.id ?? TEAM_COMBINED_ID,
-    name: opts?.name ?? 'Team (combined)',
-    role: opts?.role ?? 'team_total',
-    trend,
-    buckets,
-    totals,
-  }
-}
+/** A group's row from the route's own totals (each inspection, sit and sale once): never the rep rows added up. */
+const groupRow = (series: CoachingSeries, id: string, name: string, role: string): MemberTrend => ({ ...series, id, name, role })
 
 export default function CoachingClient({
   currentUserId,
@@ -290,6 +243,8 @@ export default function CoachingClient({
   const [lookback, setLookback] = useState<Lookback>('3mo')
   const [members, setMembers] = useState<MemberTrend[]>([])
   const [viewerRegion, setViewerRegion] = useState<{ id: string; name: string } | null>(null)
+  const [team, setTeam] = useState<CoachingSeries | null>(null)
+  const [regions, setRegions] = useState<Record<string, CoachingSeries>>({})
   const [loading, setLoading] = useState(true)
   const [selectedMember, setSelectedMember] = useState<MemberTrend | null>(null)
   /** Admin: filtered view for one region’s reps */
@@ -320,6 +275,8 @@ export default function CoachingClient({
       const data = await res.json()
       setMembers(data.members || [])
       setViewerRegion(data.viewerRegion ?? null)
+      setTeam(data.team ?? null)
+      setRegions(data.regions ?? {})
     } catch (e) {
       console.error('[coaching trend]', e)
     } finally {
@@ -370,7 +327,7 @@ export default function CoachingClient({
   const isAdmin = currentUserRole === 'admin'
   const isRegionalManager = currentUserRole === 'regional_manager'
 
-  const teamCombined = useMemo(() => (isManager ? buildTeamCombinedMember(members) : null), [isManager, members])
+  const teamCombined = useMemo(() => (isManager && team && members.length ? groupRow(team, TEAM_COMBINED_ID, 'Team (combined)', 'team_total') : null), [isManager, team, members])
 
   const adminRegionSections = useMemo(() => {
     if (!isAdmin || members.length === 0) return []
@@ -388,15 +345,12 @@ export default function CoachingClient({
             : ms[0]?.region_name || 'Region'
         const combinedShort =
           key === UNASSIGNED_REGION_KEY ? 'Unassigned' : ms[0]?.region_name || 'Region'
-        const combined = buildTeamCombinedMember(ms, {
-          id: regionCombinedId(key),
-          name: `${combinedShort} (combined)`,
-          role: 'region_total',
-        })
+        const series = regions[key === UNASSIGNED_REGION_KEY ? '' : key]
+        const combined = series ? groupRow(series, regionCombinedId(key), `${combinedShort} (combined)`, 'region_total') : null
         return { key, displayName, members: ms, combined }
       })
       .sort((a, b) => a.displayName.localeCompare(b.displayName))
-  }, [isAdmin, members])
+  }, [isAdmin, members, regions])
 
   const showAdminRegionCards = isAdmin && adminRegionSections.length > 1
 
@@ -407,12 +361,7 @@ export default function CoachingClient({
 
   const regionDrillCombined = useMemo(() => {
     if (!selectedRegionId || membersInRegionView.length === 0) return null
-    const sec = adminRegionSections.find(s => s.key === selectedRegionId)
-    return sec?.combined ?? buildTeamCombinedMember(membersInRegionView, {
-      id: regionCombinedId(selectedRegionId),
-      name: 'Region (combined)',
-      role: 'region_total',
-    })
+    return adminRegionSections.find(s => s.key === selectedRegionId)?.combined ?? null
   }, [selectedRegionId, membersInRegionView, adminRegionSections])
 
   async function saveGoals() {
@@ -434,19 +383,21 @@ export default function CoachingClient({
 
   // Derive live rates from trend data for the selected member
   const memberForCalc = selectedMember || (members.find(m => m.id === currentUserId) ?? members[0])
-  const totalSets = memberForCalc?.totals.sets ?? 0
+  const totalBooked = memberForCalc?.totals.booked ?? 0
   const totalSits = memberForCalc?.totals.sits ?? 0
   const totalSales = memberForCalc?.totals.sales ?? 0
-  const liveStick = totalSets > 0 ? Math.round((totalSits / totalSets) * 100) : 0
+  const liveStick = sitRate(totalSits, totalBooked) ?? 0
   const liveClose = totalSits > 0 ? Math.round((totalSales / totalSits) * 100) : 0
 
   const targets = calcTargets(goals, commissionRate, liveClose, liveStick)
 
-  // Trailing monthly averages for "current pace" comparison
+  // Trailing averages, as a month (4 weeks and 2 months are bucketed by week, the target beside them is monthly)
   const recentBuckets = memberForCalc?.buckets.slice(-3) ?? []
-  const avgSets = recentBuckets.length ? recentBuckets.reduce((s, b) => s + b.sets, 0) / recentBuckets.length : 0
-  const avgSits = recentBuckets.length ? recentBuckets.reduce((s, b) => s + b.sits, 0) / recentBuckets.length : 0
-  const avgSales = recentBuckets.length ? recentBuckets.reduce((s, b) => s + b.sales, 0) / recentBuckets.length : 0
+  const perMonth = lookback === '4w' || lookback === '2mo' ? 4.33 : 1
+  const monthly = (of: 'sets' | 'sits' | 'sales') => (recentBuckets.length ? (recentBuckets.reduce((s, b) => s + b[of], 0) / recentBuckets.length) * perMonth : 0)
+  const avgSets = monthly('sets')
+  const avgSits = monthly('sits')
+  const avgSales = monthly('sales')
 
   const displayName = selectedMember
     ? selectedMember.id === TEAM_COMBINED_ID

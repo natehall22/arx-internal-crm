@@ -29,7 +29,7 @@ export async function sendAiAppConnectedEmail(admin: SupabaseClient, a: { orgId:
       html: `
         <p>${escapeHtml(app)} was just connected to your CRM account. ${can}</p>
         <p>If this was you, there is nothing to do.</p>
-        <p>If it was not you, disconnect it now${base ? ` in <a href="${base}/settings?tab=connect">Settings, Connect your AI</a>` : ' under Settings, Connect your AI'}, then change your password with “Forgot password” on the sign-in page.</p>
+        <p>If it was not you, disconnect it now${base ? ` in <a href="${base}/settings?tab=connect">Settings, AI apps</a>` : ' under Settings, AI apps'}, then change your password with “Forgot password” on the sign-in page.</p>
       `,
     })
     return true

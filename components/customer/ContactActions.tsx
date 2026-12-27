@@ -14,7 +14,7 @@ import {
   type ContactKind,
   type ContactOutcome,
 } from '@/lib/customer-contact'
-import { telHref } from '@/lib/format'
+import { formatPhone, telHref } from '@/lib/format'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { ACTION_COLORS, type ActionColor } from '@/lib/action-colors'
 
@@ -31,7 +31,7 @@ export type LoggedContact = { kind: ContactKind; outcome: ContactOutcome; activi
 const DIALOG_BLOCKS = new Set(['no_consent', 'opted_out', 'customer_off', 'bad_number'])
 
 /** A 44px button: tap runs the action, press-and-hold copies the value. */
-function ActionLink({ href, label, value, Icon, iconOnly, iconSize = 'h-4 w-4', color, onTap }: { href: string; label: string; value: string; Icon: LucideIcon; iconOnly: boolean; iconSize?: string; color: ActionColor; onTap: () => void }) {
+function ActionLink({ href, label, value, shown, Icon, iconOnly, iconSize = 'h-4 w-4', color, onTap }: { href: string; label: string; value: string; /** Printed on the button on a phone or tablet. */ shown?: string; Icon: LucideIcon; iconOnly: boolean; iconSize?: string; color: ActionColor; onTap: () => void }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const held = useRef(false)
   const [copied, setCopied] = useState(false)
@@ -68,7 +68,8 @@ function ActionLink({ href, label, value, Icon, iconOnly, iconSize = 'h-4 w-4', 
       className={`${BTN} select-none ${ACTION_COLORS[color]}`}
     >
       <Icon aria-hidden="true" className={iconSize} strokeWidth={1.75} />
-      <span className={iconOnly ? 'sr-only' : 'sr-only sm:not-sr-only'}>{copied ? 'Copied' : label}</span>
+      {shown && !copied ? <span aria-hidden="true" className="tabular-nums lg:hidden">{shown}</span> : null}
+      <span className={iconOnly ? 'sr-only' : shown && !copied ? 'sr-only lg:not-sr-only' : 'sr-only sm:not-sr-only'}>{copied ? 'Copied' : label}</span>
     </a>
   )
 }
@@ -84,6 +85,8 @@ type ContactActionsProps = {
   iconOnly?: boolean
   /** Split the set across a row: 'call' = the Call button alone, 'rest' = everything but Call. Both log the same way. */
   part?: 'call' | 'rest'
+  /** The Call button says the number below lg (the file header). */
+  numberOnCall?: boolean
 }
 
 /**
@@ -103,6 +106,7 @@ const ContactActions = forwardRef<ContactActionsHandle, ContactActionsProps>(fun
   showLog = true,
   iconOnly = false,
   part,
+  numberOnCall = false,
 }, ref) {
   const router = useRouter()
   // Texting (switch `texting`): "Text" opens the in-app box that sends from the company number and logs itself. Off, or the
@@ -164,7 +168,7 @@ const ContactActions = forwardRef<ContactActionsHandle, ContactActionsProps>(fun
       {/* 'rest' joins the row it sits in (/ops/checkups' one button row). */}
       <div className={part === 'rest' ? 'contents' : 'flex flex-wrap items-center gap-2'}>
         {part !== 'rest' && phone && !tel && <span className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink">Can&rsquo;t call or text: check the number</span>}
-        {part !== 'rest' && tel && phone && <ActionLink href={tel} label="Call" value={phone} Icon={Phone} iconOnly={iconOnly} iconSize={iconSize} color="call" onTap={() => ask('call')} />}
+        {part !== 'rest' && tel && phone && <ActionLink href={tel} label="Call" value={phone} shown={numberOnCall ? formatPhone(phone) : undefined} Icon={Phone} iconOnly={iconOnly} iconSize={iconSize} color="call" onTap={() => ask('call')} />}
         {part !== 'call' && sms && phone && inAppText && dealId && (
           <button
             type="button"
