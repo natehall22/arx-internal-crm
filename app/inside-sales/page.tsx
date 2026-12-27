@@ -167,7 +167,8 @@ export default function InsideSalesPage() {
    * Company feature switches (Settings → Features). The "Insurance" tab is really every inspection-outcome handoff
    * (followUpKind 'handoff'), so with Insurance off it stays, renamed "Follow-ups"; the Storm tab hides with Storm alerts.
    */
-  const featureTabs = insideSalesFeatureTabs(useOrgFeatures())
+  const features = useOrgFeatures()
+  const featureTabs = insideSalesFeatureTabs(features)
   // Inside-sales reps get the one-lead conveyor as the whole page; managers get the list.
   const [viewerIsRep, setViewerIsRep] = useState(false)
   const [workMode, setWorkMode] = useState(false)
@@ -191,7 +192,7 @@ export default function InsideSalesPage() {
   const [syncNotice, setSyncNotice] = useState<{ kind: 'ok' | 'fail'; message: string } | null>(null)
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
-  /** A Lost / Unresponsive being saved (the transition above does not stay pending across the request). */
+  /** A call, booking or move being saved (the transition above does not stay pending across the request). */
   const [moving, setMoving] = useState(false)
   const movingRef = useRef(false)
   /** Just after a lead leaves: a quick second tap must not land on the next customer. */
@@ -377,6 +378,19 @@ export default function InsideSalesPage() {
     }
   }
 
+  /** One tap, one save: a second tap while the first is on its way does nothing. */
+  async function saveOnce(save: () => Promise<void>) {
+    if (movingRef.current) return
+    movingRef.current = true
+    setMoving(true)
+    try {
+      await save()
+    } finally {
+      movingRef.current = false
+      setMoving(false)
+    }
+  }
+
   function handleModalSubmit() {
     if (!modalItem) return
     if (modalMode === 'log' && !callResult) {
@@ -388,7 +402,7 @@ export default function InsideSalesPage() {
       return
     }
 
-    startTransition(async () => {
+    void saveOnce(async () => {
       try {
         const followUpIso = nextFollowUp ? easternDatetimeLocalToUtcIso(nextFollowUp) : null
         await postAction(modalItem.id, {
@@ -409,24 +423,28 @@ export default function InsideSalesPage() {
     })
   }
 
-  /** No Undo: the server clears the outcome and notes and cancels booked calls, and has no way to put them back. */
+  /**
+   * No Undo: the outcome and closer notes mostly survive in inspection_status_updates, but the follow-up date is kept
+   * nowhere, and nothing here puts any of it (or the cancelled insurance calls) back.
+   */
   async function handleQuickAction(item: QueueItem, action: 'mark_unresponsive' | 'mark_lost') {
-    if (movingRef.current) return
-    movingRef.current = true
-    setMoving(true)
-    if (failureToast.current !== null) toast.dismiss(failureToast.current)
-    try {
-      await postAction(item.id, { action })
-      setTapGuard(true)
-      await loadQueue()
-      toast.success(`${item.customerName} marked ${action === 'mark_lost' ? 'lost' : 'unresponsive'}`)
-      setTimeout(() => setTapGuard(false), 800)
-    } catch (err) {
-      showFailure(item, err, 'Action failed')
-    } finally {
-      movingRef.current = false
-      setMoving(false)
-    }
+    await saveOnce(async () => {
+      if (failureToast.current !== null) toast.dismiss(failureToast.current)
+      try {
+        await postAction(item.id, { action })
+        setTapGuard(true)
+        await loadQueue()
+        toast.success(`${item.customerName} marked ${action === 'mark_lost' ? 'lost' : 'unresponsive'}`)
+        setTimeout(() => setTapGuard(false), 800)
+      } catch (err) {
+        showFailure(item, err, 'Action failed')
+      }
+    })
+  }
+
+  async function markUnresponsive(item: QueueItem) {
+    if (!(await confirmDialog({ title: `Mark ${item.customerName} unresponsive?`, description: `This clears the follow-up date and cancels booked ${features.insurance ? 'insurance' : 'follow-up'} calls.` /* roofing-ok: the insurance switch picks the word */, confirmLabel: 'Mark unresponsive', cancelLabel: 'Keep', destructive: true }))) return
+    await handleQuickAction(item, 'mark_unresponsive')
   }
 
   /** Lost leaves the call queue, so one tap never does it. */
@@ -463,7 +481,7 @@ export default function InsideSalesPage() {
 
   function handleScheduleConfirm(confirm: CloseScheduleConfirm) {
     if (!scheduleItem) return
-    startTransition(async () => {
+    void saveOnce(async () => {
       try {
         await postAction(scheduleItem.id, {
           action: 'schedule_back_to_closer',
@@ -668,7 +686,7 @@ export default function InsideSalesPage() {
           <Button type="button" variant="secondary" onClick={() => openLogModal(item, 'reschedule')}>
             Reschedule
           </Button>
-          <Button type="button" variant="secondary" disabled={moving} onClick={() => void handleQuickAction(item, 'mark_unresponsive')}>
+          <Button type="button" variant="secondary" disabled={moving} onClick={() => void markUnresponsive(item)}>
             Unresponsive
           </Button>
           <Button type="button" variant="secondary" disabled={moving} onClick={() => void markLost(item)}>
@@ -954,8 +972,8 @@ export default function InsideSalesPage() {
               <Button type="button" variant="secondary" onClick={closeModal}>
                 Cancel
               </Button>
-              <Button type="button" onClick={handleModalSubmit} disabled={isPending}>
-                {isPending ? 'Saving…' : 'Save'}
+              <Button type="button" onClick={handleModalSubmit} disabled={moving}>
+                {moving ? 'Saving…' : 'Save'}
               </Button>
             </DialogFooter>
         </DialogContent>
