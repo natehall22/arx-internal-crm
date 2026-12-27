@@ -5,11 +5,12 @@ import { requireAuthApi } from '@/lib/auth'
 import { categoryScopeOf, dealInScope } from '@/lib/category-scope'
 import { cleanQuery, hrefForHit, runSearch } from '@/lib/global-search'
 import { searchGroupsForCaller } from '@/lib/global-search-server'
+import { orgDb } from '@/lib/supabase/org-db'
 import { searchMessages } from '@/lib/threads/search'
 import { createServiceClient } from '@/lib/supabase/service'
 import { customerFileDefaultFor } from '@/lib/customer-file/redirects'
 import { loadOrgProfile } from '@/lib/org-profile'
-import { saleIsByApproval } from '@/lib/customer-file/stage'
+import { quoteWaits, saleIsByApproval } from '@/lib/customer-file/stage'
 import { orgHasActiveCustomFields } from '@/lib/global-search-details'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { ownScopeOfProfile } from '@/lib/closer-scope'
@@ -22,10 +23,29 @@ async function keepMessagesInScope(admin: ReturnType<typeof createServiceClient>
   return out
 }
 
+const SENT_TAIL = /(^|· )(sent|viewed)$/
+
+/**
+ * Which of these quote hits still wait on the customer: the file's own rule (`quoteWaits`), so a won or lost deal's quote
+ * never reads "awaiting approval". A failed read = none of them (the plain status stays).
+ */
+async function waitingQuotes(admin: ReturnType<typeof createServiceClient>, orgId: string, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set()
+  const db = orgDb(admin, orgId)
+  const { data: quotes, error } = await db.from('proposals').select('id, status, accepted_at, opportunity_id').in('id', ids)
+  if (error) return new Set()
+  const rows = (quotes ?? []) as Array<{ id: string; status: string | null; accepted_at: string | null; opportunity_id: string | null }>
+  const dealIds = rows.flatMap((q) => (q.opportunity_id ? [q.opportunity_id] : []))
+  const { data: deals, error: dealError } = dealIds.length ? await db.from('opportunities').select('id, status').in('id', dealIds) : { data: [], error: null }
+  if (dealError) return new Set()
+  const status = new Map(((deals ?? []) as Array<{ id: string; status: string | null }>).map((d) => [d.id, d.status]))
+  return new Set(rows.filter((q) => quoteWaits(q, status.get(q.opportunity_id ?? '') ?? null)).map((q) => q.id))
+}
+
 /** A company that says "Quote" reads that here too; one whose quotes are approved online reads the file's "awaiting approval". */
-function quoteWords(h: { kind: string; subtitle: string }, profile: Awaited<ReturnType<typeof loadOrgProfile>>) {
+function quoteWords(h: { kind: string; id: string; subtitle: string }, profile: Awaited<ReturnType<typeof loadOrgProfile>>, waiting: Set<string>) {
   if (h.kind !== 'proposal') return {}
-  return { kindLabel: profile.terms?.proposal, ...(saleIsByApproval(profile) ? { subtitle: h.subtitle.replace(/(^|· )(sent|viewed)$/, '$1awaiting approval') } : {}) }
+  return { kindLabel: profile.terms?.proposal, ...(waiting.has(h.id) ? { subtitle: h.subtitle.replace(SENT_TAIL, '$1awaiting approval') } : {}) }
 }
 
 export async function GET(request: NextRequest) {
@@ -77,7 +97,9 @@ export async function GET(request: NextRequest) {
     const detailsViewer = detailsOn ? viewer : undefined
     const hits = await runSearch(admin, profile.org_id, q, groups, 20, keywordSearch ? authUser.id : undefined, categoryScopeOf(profile), detailsViewer, ownScopeOfProfile(profile))
     const fileDefault = customerFileDefaultFor(profile.role, orgProfile.id)
-    return NextResponse.json({ results: [...hits.map((h) => ({ ...h, ...quoteWords(h, orgProfile), href: hrefForHit(h, fileDefault) })), ...msgs] })
+    const sentQuotes = saleIsByApproval(orgProfile) ? hits.filter((h) => h.kind === 'proposal' && SENT_TAIL.test(h.subtitle)).map((h) => h.id) : []
+    const waiting = await waitingQuotes(admin, profile.org_id, sentQuotes)
+    return NextResponse.json({ results: [...hits.map((h) => ({ ...h, ...quoteWords(h, orgProfile, waiting), href: hrefForHit(h, fileDefault) })), ...msgs] })
   } catch (e) {
     console.error('global search failed', e)
     return NextResponse.json({ error: 'Search failed' }, { status: 500 })
