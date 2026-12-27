@@ -5,6 +5,8 @@ import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { proposalHiddenFrom, limitCol } from '@/lib/category-scope'
 import { quotePriceBlock } from '@/lib/quote-pricing-db'
+import { loadQuoteContext, zeroQuoteProblem } from '@/lib/quotes/load'
+import { quoteColor, settingsOfRow } from '@/lib/company-look'
 import { ORG_BRAND_COLUMNS, resolveOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import { readOrgFeatureSettings, resolveOrgFeatures } from '@/lib/org-features'
 import { approvalAuthorizesWork, resolveOrgProfile } from '@/lib/org-profile'
@@ -214,6 +216,7 @@ export async function GET(
       measurement,
       // The words on the PDF's cover / process / why-us pages, resolved once here (lib/proposal-content.ts) so the snapshot holds what was shown.
       content: resolveProposalContent(company, orgProfile, { approvalAuthorizes }),
+      quoteColor: quoteColor(settingsOfRow(company)),
       has_completed_installation_contract: Boolean(signedSaleAgreement),
       agreement: signedSaleAgreement ? { state: 'signed', pdfUrl: signedSaleAgreement.pdf_url } : waitingAgreement ? { state: 'waiting', pdfUrl: null } : null,
       role: profile.role,
@@ -331,6 +334,13 @@ export async function PATCH(
     if (markingSent) {
       const priceHold = await quotePriceBlock(adminClient, profile.org_id, params.id)
       if (priceHold) return NextResponse.json({ error: priceHold.error, code: priceHold.status === 503 ? 'price_check_unknown' : 'price_approval_needed' }, { status: priceHold.status })
+      // A $0 quote is not marked sent, by the send gate's own check. Only a stored total of $0 asks: a recurring-only quote passes it.
+      if (!(Number(currentProposal.total) > 0)) {
+        const ctx = await loadQuoteContext(adminClient, profile.org_id, params.id)
+        if (!ctx) return NextResponse.json({ error: 'Could not check the total just now. Try again.' }, { status: 503 })
+        const zero = zeroQuoteProblem(ctx)
+        if (zero) return NextResponse.json({ error: zero, code: 'zero_quote' }, { status: 409 })
+      }
       // The server's own stamp, once: a quote that was ever sent keeps its first date.
       if (!currentProposal.sent_at) body.sent_at = new Date().toISOString()
     }

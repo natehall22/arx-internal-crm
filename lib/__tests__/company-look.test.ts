@@ -25,6 +25,8 @@ import {
   MOBILE_LOOK_KEYS,
   toneClass,
   uiToneOf,
+  quoteColor,
+  quoteHeaderStyle,
 } from '@/lib/company-look'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
@@ -267,4 +269,24 @@ describe('customer button color: near-black unless the company picked one that r
 describe('a color too pale to see on a white page', () => {
   it.each(['#ffffff', '#fefefe', '#fff9d6'])('%s falls back to near-black', (c) => expect(customerButton(c)).toEqual({ fill: CUSTOMER_INK, text: '#ffffff' }))
   it('gold is still the company color', () => expect(customerButton('#d4ad6d').fill).toBe('#d4ad6d'))
+})
+
+describe('the color a quote starts in', () => {
+  it('customer button color, else the look, else ink', () => {
+    expect(quoteColor({ look: { preset: 'precision', customerButton: '#0b5d3b' } })).toBe('#0b5d3b')
+    expect(quoteColor({ look: { preset: 'precision' } })).toBe('#203954')
+    expect(quoteColor({})).toBe('#d4ad6d') // Pearl & Sage: its main color is near white, so its gold
+    expect(quoteColor({ look: { preset: 'plain' } })).toBe('#211f1d')
+    expect(quoteColor(null)).toBe('#211f1d')
+    expect(quoteColor({ look: { customerButton: '#ffffff' } })).toBe('#211f1d') // unreadable: what its customer pages show
+  })
+  it('a stored color is drawn as it is, with words that read on it', () => {
+    for (const c of ['#4f46e5', '#059669', '#dc2626', '#7c3aed', '#0891b2', '#ea580c', '#777777', '#D4AD6D', '#ffffff', '#000000']) {
+      const s = quoteHeaderStyle(c, '#0b5d3b')
+      expect(s.backgroundColor).toBe(c)
+      expect(contrast(s.color, c)).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(quoteHeaderStyle(null, '#0b5d3b').backgroundColor).toBe('#0b5d3b')
+    expect(quoteHeaderStyle('red', null).backgroundColor).toBe('#211f1d')
+  })
 })

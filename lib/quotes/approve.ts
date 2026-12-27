@@ -42,7 +42,7 @@ import { quotePriceBlock } from '@/lib/quote-pricing-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { postMessage } from '@/lib/threads/post-message'
 import { flagApprovalBlocked, NEEDS_DETAIL_MESSAGE } from '@/lib/quotes/blocked'
-import { isOptionalLine } from '@/lib/quotes/pricing'
+import { isOptionalLine, nothingToCharge } from '@/lib/quotes/pricing'
 import { fingerprintOf, loadQuoteContext, priceForSelection, quoteDeposit, quoteTerms, recurringForSelection, type QuoteContext } from '@/lib/quotes/load'
 import { approvalOneTimeCents, approvalRecurringEstimateCents, isRecurringLine } from '@/lib/quotes/recurring'
 import type { QuoteLinkRow } from '@/lib/quotes/links'
@@ -274,7 +274,7 @@ export async function approveQuote(
   }
   const estimateCents = rec.chosen.reduce((n, c) => n + c.info.facts.firstSeasonCents, 0)
   const planOnly = price.totalCents <= 0 && rec.chosen.length > 0
-  if (price.totalCents <= 0 && estimateCents <= 0) return { ok: false, status: 400, error: 'The total must be more than $0' }
+  if (nothingToCharge(price.totalCents, estimateCents)) return { ok: false, status: 400, error: 'The total must be more than $0' }
   // No one-time work = no deposit (the deposit is a share of the one-time total only).
   const dep = quoteDeposit(ctx, price.totalCents)
   const picked = new Set(sel.ids)

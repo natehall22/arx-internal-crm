@@ -14,7 +14,7 @@ import { itemsForList, readFrozenSmallOrderRules } from '@/lib/price-list'
 import { ownListIdOrNull, PRICE_BOOK_READ_MESSAGE, PriceBookReadError, priceQuoteLines, resolveQuotePriceList } from '@/lib/price-list-server'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { loadBuilderQuoteMargin } from '@/lib/quote-margin-server'
-import { settingsOfRow, uiToneOf } from '@/lib/company-look'
+import { quoteColor, settingsOfRow, uiToneOf } from '@/lib/company-look'
 import { roundMoney } from '@/lib/money'
 import { builderPlanTemplates, cleanRecurringLines, planStartDefaults } from '@/lib/quotes/recurring-lines'
 import { isRecurringLine } from '@/lib/quotes/recurring'
@@ -352,6 +352,7 @@ export async function GET(request: NextRequest) {
       quoteExtras: margin.quoteExtras,
       // The company's look (owner setting, lib/company-look.ts): 'themed' unless it chose Plain or the read failed. Colors only, no data.
       uiTone: uiToneOf(settingsOfRow(org)),
+      quoteColor: quoteColor(settingsOfRow(org)),
     })
   } catch (error) {
     console.error('Proposal builder data API error:', error)
@@ -553,7 +554,8 @@ export async function PUT(request: NextRequest) {
       sold_squares: proposal.sold_squares != null ? Number(proposal.sold_squares) : null,
       recommended_order_squares:
         proposal.recommended_order_squares != null ? Number(proposal.recommended_order_squares) : null,
-      accent_color: proposal.accent_color ? String(proposal.accent_color) : '#4f46e5',
+      // None sent = the stored color stays.
+      ...(proposal.accent_color ? { accent_color: String(proposal.accent_color) } : {}),
       updated_at: new Date().toISOString(),
     }
 

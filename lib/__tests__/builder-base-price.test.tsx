@@ -1,5 +1,5 @@
 /** The quote builder's base price and typed quantities, run on the real screen: what each kind of company ends up saving. */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 let search = ''
 let features: Record<string, unknown> = {}
@@ -21,6 +21,7 @@ jest.mock('@/hooks/useOrgFeatures', () => {
 jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }))
 
 import Builder from '@/app/proposals/builder/page'
+import { ConfirmHost } from '@/components/ui/confirm-dialog'
 import { resolveContractTotalSquares } from '@/lib/sold-roof-squares'
 
 type Line = { name: string; quantity: number; unit: string; unit_price: number; line_total: number }
@@ -219,7 +220,10 @@ describe('"No roof on this quote" is remembered', () => {
     tap(/^No roof on this quote/)
     go(); go()
     tap(/^Review /)
-    await saveDraft()
+    render(<ConfirmHost />)
+    void saveDraft().catch(() => undefined)
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Save proposal' })) // nothing on it yet: $0 asks
+    await waitFor(() => expect(saves).toHaveLength(1))
     expect(saves[0].proposal).toMatchObject({ ...noSquares, title: 'Proposal' })
     expect(resolveContractTotalSquares(saves[0].proposal, saves[0].lineItems)).toBeNull()
   })
