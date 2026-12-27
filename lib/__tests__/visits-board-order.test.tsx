@@ -55,3 +55,16 @@ it('several crews share one Stop order button', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Stop order' }))
   expect(screen.queryByRole('button', { name: 'Reorder · Green' })).not.toBeNull()
 })
+
+it('an order whose day can no longer be arranged is dropped: nothing asks, and it does not come back', async () => {
+  serve([visit('a', { address: '9 Cedar' }), visit('b', { address: '8 Cedar' }), visit('c')])
+  const ask = jest.spyOn(window, 'confirm').mockReturnValue(false)
+  render(<><a href="/elsewhere">away</a><VisitsBoard /></>)
+  await pickCrew()
+  fireEvent.click(await screen.findByRole('button', { name: 'Move a down' }))
+  fireEvent.click(screen.getByRole('button', { name: 'search' }))
+  expect(screen.queryByText('Order not saved')).toBeNull()
+  fireEvent.click(screen.getByText('away'))
+  expect(ask).not.toHaveBeenCalled()
+  ask.mockRestore()
+})
