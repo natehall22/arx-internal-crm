@@ -426,7 +426,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                 )
               })}
             </div>
-            {dock.open ? trayEl('sticky top-4 hidden max-h-[calc(100vh-2rem)] w-72 shrink-0 lg:flex 2xl:w-80') : <TrayTab count={tray.length} onOpen={() => dock.set(true)} />}
+            {dock.open ? trayEl('sticky top-4 hidden max-h-[calc(100vh-2rem)] w-64 shrink-0 lg:flex 2xl:w-80') : <TrayTab count={tray.length} onOpen={() => dock.set(true)} />}
           </div>
           {picked ? (
             <section ref={agendaRef} aria-label={dayLabel(picked)} className="sched-panel flex flex-col gap-2 border border-surface-line bg-surface p-3">

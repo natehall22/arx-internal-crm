@@ -85,7 +85,7 @@ export type WeekBoardProps = {
   weatherTap?: boolean
 }
 
-const LABEL_W = 152
+const LABEL_W = 128
 /** A weekend day with nothing on it: narrow, so the whole week fits. */
 const NARROW_W = 64
 const DAY_W = 104
@@ -596,7 +596,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
               </div>
             </div>
             </div>
-            {dock.open ? trayEl('sticky top-4 max-h-[calc(100vh-2rem)] w-72 shrink-0 2xl:w-80') : <TrayTab count={tray.length} onOpen={() => dock.set(true)} />}
+            {dock.open ? trayEl('sticky top-4 max-h-[calc(100vh-2rem)] w-64 shrink-0 2xl:w-80') : <TrayTab count={tray.length} onOpen={() => dock.set(true)} />}
           </div>
         </>
       ) : null}

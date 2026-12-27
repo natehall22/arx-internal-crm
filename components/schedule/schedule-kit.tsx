@@ -563,6 +563,8 @@ export const CLAMP = 'line-clamp-2 min-w-0 [overflow-wrap:anywhere]'
 
 /** One fact, one line: cut with an ellipsis, never split in the middle of a word. */
 const ONE_LINE = 'block min-w-0 truncate'
+/** A name or a service: up to two lines, broken between words (inside one only when it is longer than the line). */
+const TWO_LINES = 'line-clamp-2 min-w-0 [overflow-wrap:break-word]'
 
 /**
  * A card's status, the same on every view: Saving… (spinner), the amber "Needs crew" chip, a check for Scheduled, else a dot and
@@ -578,7 +580,7 @@ export function StatusMark({ card, saving = false }: { card: DispatchCard; savin
     )
   if (isNeedsCrew(card)) return <Badge data-status-word tone="warning" className="min-w-0 max-w-full px-1.5 py-0 font-semibold [overflow-wrap:normal]">Needs crew</Badge>
   return (
-    <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1 text-ink">
+    <span className="inline-flex min-w-0 max-w-full items-center gap-x-1 text-ink">
       {card.status === 'Scheduled' ? (
         <span aria-hidden="true" data-mark="scheduled" className={`shrink-0 font-bold ${statusClass('scheduled').ink}`}>✓</span>
       ) : (
@@ -658,7 +660,6 @@ export function ScheduleCard({
   // needs a look. "All day", "Any time" and "Scheduled" are the defaults, so a card does not print them.
   const when = time ?? (card.needsTime ? 'Set a time' : card.start ? null : 'Needs a day')
   const length = dur && !(card.kind === 'trade' && card.installDays === 1) ? dur : null
-  const meta = [when, length].filter(Boolean).join(' · ')
   const usual = !saving && !isNeedsCrew(card) && card.status === 'Scheduled'
   const lock = canEdit ? card.locked : null
   return (
@@ -706,21 +707,24 @@ export function ScheduleCard({
             </>
           ) : (
             <>
-              {meta || lock || clippedStart || clippedEnd ? (
-                <span className={`sched-num flex min-w-0 items-center gap-1.5 text-ui-sm font-semibold text-ink ${onMove ? 'pr-7' : ''}`}>
-                  <span className={ONE_LINE}>
-                    {clippedStart ? <span aria-label="Started earlier">‹ </span> : null}
-                    {meta}
-                    {clippedEnd ? <span aria-label="Runs past this week"> ›</span> : null}
+              {when || length || lock || clippedStart || clippedEnd ? (
+                <span className={`sched-num flex min-w-0 items-center gap-1.5 text-ui-sm font-semibold text-ink ${onMove ? '[@media(hover:none)]:pr-7' : ''}`}>
+                  {/* A time is never cut off: the two parts wrap between each other, not inside. */}
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-1">
+                    {clippedStart ? <span aria-label="Started earlier">‹</span> : null}
+                    {when ? <span className="whitespace-nowrap">{when}</span> : null}
+                    {when && length ? <span aria-hidden="true">·</span> : null}
+                    {length ? <span className="whitespace-nowrap">{length}</span> : null}
+                    {clippedEnd ? <span aria-label="Runs past this week">›</span> : null}
                   </span>
                   {lock ? <LockMark reason={lock} /> : null}
                 </span>
               ) : null}
-              {card.emergency ? <EmergencyBadge className="mt-1 self-start whitespace-nowrap" /> : null}
+              {card.emergency ? <EmergencyBadge className="mt-1 self-start whitespace-nowrap px-1.5 before:hidden" /> : null}
               {/* A name may take two lines, broken between words; every other fact keeps to one. */}
-              <span className={`line-clamp-2 min-w-0 text-ui-sm font-semibold leading-5 text-ink [overflow-wrap:break-word] ${!meta && !lock && onMove ? 'pr-7' : ''}`}>{title}</span>
+              <span className={`${TWO_LINES} text-ui-sm font-semibold leading-5 text-ink ${!when && !length && !lock && onMove ? '[@media(hover:none)]:pr-7' : ''}`}>{title}</span>
               {card.what.split(' · ').map((part, i) => (
-                <span key={i} className={`${ONE_LINE} text-ui-sm leading-5 text-ink`}>{part}</span>
+                <span key={i} className={`${TWO_LINES} text-ui-sm leading-5 text-ink`}>{part}</span>
               ))}
               {!usual || icons ? (
                 <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-ui-sm leading-5 text-ink">
@@ -738,7 +742,7 @@ export function ScheduleCard({
             onClick={onMove}
             aria-label={`Move ${card.where}…`}
             title="Move…"
-            className="absolute right-1 top-1 inline-flex h-8 w-8 items-center justify-center rounded-ui text-ui-lg font-bold leading-none text-gray-800 hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 [@media(hover:none)]:min-h-tap [@media(hover:none)]:min-w-tap"
+            className="absolute right-0.5 top-0.5 inline-flex h-8 w-8 items-center justify-center rounded-ui bg-surface [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:focus-visible:opacity-100 [@media(hover:hover)]:group-hover:opacity-100 text-ui-lg font-bold leading-none text-gray-800 hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 [@media(hover:none)]:min-h-tap [@media(hover:none)]:min-w-tap"
           >
             ⋯
           </button>
