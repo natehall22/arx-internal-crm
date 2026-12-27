@@ -61,7 +61,7 @@ export default function AuthorizeConsent({ ticket, companyName, appLabel, claime
           <label className="flex min-h-[44px] items-start gap-3 text-base">
             <input type="checkbox" className="mt-1 h-6 w-6 shrink-0" checked={allowWrites} onChange={(e) => setAllowWrites(e.target.checked)} />
             <span>
-              <strong>Also let it propose changes.</strong> It can add a note, log a call, add a lead or customer, move a service visit, add a job cost, or start a draft invoice or purchase order. Nothing is saved by the AI: each change waits in the CRM, and only you can approve it there after seeing exactly what will change. Leave this unticked to let it look things up only.
+              <strong>Also let it propose changes.</strong> It can add a note, log a call, add a lead or customer, move a service visit, add a job cost, or start a draft invoice or purchase order. Nothing is saved by the AI: each change waits in the CRM, and only you can approve it there after seeing exactly what will change. Leave this unchecked to let it look things up only.
             </span>
           </label>
           {chatAvailable && allowWrites ? (
