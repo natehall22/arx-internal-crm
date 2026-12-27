@@ -56,21 +56,21 @@ export default function ProjectFinancialSnapshot({
     : 0
 
   return (
-    <div className="bg-white shadow rounded-lg p-6 mb-6">
-      <div className="flex items-center justify-between mb-4">
+    <div className="bg-white shadow rounded-lg p-6 mb-6 max-sm:p-4 max-sm:mb-3">
+      <div className="flex items-center justify-between mb-4 max-sm:mb-1 max-sm:flex-wrap max-sm:gap-x-3">
         <h2 className="text-lg font-semibold text-gray-900">Financial Snapshot</h2>
         {jobId && jobNumber && showJobDetailLink && (
           <Link 
             href={`/ops/jobs/${jobId}`}
-            className="text-xs text-brand-700 hover:text-brand-900"
+            className="text-xs text-brand-700 hover:text-brand-900 max-sm:inline-flex max-sm:min-h-tap max-sm:items-center"
           >
             View Job {jobNumber} →
           </Link>
         )}
       </div>
 
-      <div className="grid grid-cols-3 gap-4">
-        <div>
+      <div className="grid grid-cols-3 gap-4 max-sm:grid-cols-1 max-sm:gap-1">
+        <div className="max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:gap-3">
           <div className="text-xs text-gray-700 mb-1">Contract Total</div>
           <div className="text-xl font-semibold text-gray-900">
             {contractCents > 0 ? formatCurrency(contractCents) : '-'}
@@ -79,7 +79,7 @@ export default function ProjectFinancialSnapshot({
 
         {jobId && !canViewPayments ? null : jobId ? (
           <>
-            <div>
+            <div className="max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:gap-3">
               <div className="text-xs text-gray-700 mb-1">Collected</div>
               <div className="text-xl font-semibold text-green-600">
                 {loading ? (
@@ -89,7 +89,7 @@ export default function ProjectFinancialSnapshot({
                 )}
               </div>
             </div>
-            <div>
+            <div className="max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:gap-3">
               <div className="text-xs text-gray-700 mb-1">Remaining</div>
               <div className={`text-xl font-semibold ${remainingCents > 0 ? 'text-amber-600' : 'text-green-600'}`}>
                 {loading ? (
@@ -101,7 +101,7 @@ export default function ProjectFinancialSnapshot({
             </div>
           </>
         ) : (
-          <div className="col-span-2 flex items-center">
+          <div className="col-span-2 flex items-center max-sm:col-span-1">
             <span className="text-sm text-gray-600">
               Send to Ops to track payments
             </span>

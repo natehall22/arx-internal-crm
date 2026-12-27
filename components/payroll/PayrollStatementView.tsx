@@ -1,5 +1,6 @@
 'use client'
 
+import { PHONE_CARDS } from '@/components/ui/phone-cards'
 import type { PayrollStatementPayload } from '@/lib/payroll-statement'
 import {
   adjustmentsLabel,
@@ -94,7 +95,7 @@ export default function PayrollStatementView({
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 max-sm:gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
         <SummaryCard
           label="Period"
           value={formatPeriodDateRange(period.startAt, period.endAt)}
@@ -142,7 +143,7 @@ export default function PayrollStatementView({
       {periodUnits && periodUnits.total > 0 && (
         <section>
           <h2 className="text-lg font-semibold text-gray-900 mb-3">Sit &amp; sale pay</h2>
-          <div className="rounded-lg border bg-gray-50/50 p-4 text-sm space-y-4">
+          <div className="rounded-lg border bg-gray-50/50 p-4 max-sm:p-3 text-sm space-y-4">
             {periodUnits.components.map((row) => (
               <Row
                 key={row.unitType}
@@ -154,7 +155,7 @@ export default function PayrollStatementView({
 
             {periodUnits.lines.length > 0 && (
               <div className="overflow-x-auto border rounded-lg bg-white">
-                <table className="min-w-full text-sm">
+                <table className={`min-w-full text-sm ${PHONE_CARDS}`}>
                   <thead className="bg-gray-50 text-left text-gray-600">
                     <tr>
                       <th className="px-3 py-2 font-medium">Customer</th>
@@ -167,9 +168,9 @@ export default function PayrollStatementView({
                     {periodUnits.lines.map((line) => (
                       <tr key={`${line.unitType}-${line.opportunityId}-${line.contractId ?? 'sit'}`}>
                         <td className="px-3 py-2 font-medium text-gray-900">{line.customerName}</td>
-                        <td className="px-3 py-2 text-gray-600">{line.payTypeLabel}</td>
-                        <td className="px-3 py-2 tabular-nums text-gray-600">{line.eventDate || '—'}</td>
-                        <td className="px-3 py-2 text-right tabular-nums font-medium">
+                        <td data-label="Pay type" className="px-3 py-2 text-gray-600">{line.payTypeLabel}</td>
+                        <td data-label="Date" className="px-3 py-2 tabular-nums text-gray-600">{line.eventDate || '—'}</td>
+                        <td data-label="Amount" className="px-3 py-2 text-right tabular-nums font-medium">
                           {formatPayrollMoney(line.amount)}
                         </td>
                       </tr>
@@ -212,7 +213,7 @@ export default function PayrollStatementView({
           </p>
         ) : (
           <div className="overflow-x-auto border rounded-lg">
-            <table className="min-w-full text-sm">
+            <table className={`min-w-full text-sm ${PHONE_CARDS}`}>
               <thead className="bg-gray-50 text-left text-gray-600">
                 <tr>
                   <th className="px-3 py-2 font-medium">Customer</th>
@@ -236,34 +237,34 @@ export default function PayrollStatementView({
                         <div className="break-words font-medium">{d.customerName || '—'}</div>
                         <div className="break-words text-xs text-gray-700">{[d.jobNumber, d.address].filter(Boolean).join(' · ')}</div>
                       </td>
-                      <td className="px-3 py-2">
+                      <td data-label="Status" className="px-3 py-2">
                         <span
                           className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${holdStatusClass(d.holdStatus)}`}
                         >
                           {holdStatusLabel(d.holdStatus)}
                         </span>
                       </td>
-                      <td className="px-3 py-2 tabular-nums">{d.ntpDate || '—'}</td>
-                      <td className="px-3 py-2 tabular-nums">{d.installDate || '—'}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">
+                      <td data-label="NTP" className="px-3 py-2 tabular-nums">{d.ntpDate || '—'}</td>
+                      <td data-label="Install" className="px-3 py-2 tabular-nums">{d.installDate || '—'}</td>
+                      <td data-label="Commissionable" className="px-3 py-2 text-right tabular-nums">
                         {d.commissionableAmount != null
                           ? formatPayrollMoney(d.commissionableAmount)
                           : '—'}
                       </td>
-                      <td className="px-3 py-2">{formatParticipantRoleLabel(d.role)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">
+                      <td data-label="Role" className="px-3 py-2">{formatParticipantRoleLabel(d.role)}</td>
+                      <td data-label="Revenue" className="px-3 py-2 text-right tabular-nums">
                         {formatPayrollMoney(d.revenueCommission)}
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
+                      <td data-label="Premier" className="px-3 py-2 text-right tabular-nums">
                         {formatPayrollMoney(d.premierPricingCommission)}
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums">
+                      <td data-label="Override" className="px-3 py-2 text-right tabular-nums">
                         {adminMode && onOverrideDraftChange && onSaveOverride ? (
                           <div className="flex items-center justify-end gap-1">
                             <input
                               type="number"
                               step="0.01"
-                              className="w-24 rounded border px-2 py-1 text-right text-sm"
+                              className="w-24 rounded border px-2 py-1 text-right text-sm max-sm:min-h-tap max-sm:w-32 max-sm:text-base"
                               value={
                                 overrideDrafts[key] ??
                                 (d.overrideAmount != null ? String(d.overrideAmount) : '')
@@ -276,7 +277,7 @@ export default function PayrollStatementView({
                               type="button"
                               disabled={savingOverrideKey === key}
                               onClick={() => onSaveOverride(d.jobId, d.role)}
-                              className="text-xs text-brand-700 hover:text-brand-900 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
+                              className="text-xs text-brand-700 hover:text-brand-900 max-sm:min-h-tap max-sm:min-w-tap max-sm:text-sm disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
                             >
                               Save
                             </button>
@@ -285,7 +286,7 @@ export default function PayrollStatementView({
                           d.overrideAmount != null ? formatPayrollMoney(d.overrideAmount) : '—'
                         )}
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums font-medium">
+                      <td data-label="Deal total" className="px-3 py-2 text-right tabular-nums font-medium">
                         {formatPayrollMoney(d.dealTotal)}
                       </td>
                     </tr>
@@ -332,7 +333,7 @@ export default function PayrollStatementView({
         </section>
       )}
 
-      <footer className="border-t pt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <footer className="border-t pt-4 grid grid-cols-1 gap-4 max-sm:gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
         <SummaryCard label={COMMISSION_WORD} value={formatPayrollMoney(totals.grossCommission)} />
         <SummaryCard label="Hourly" value={formatPayrollMoney(totals.hourlyEarnings)} />
         {totals.periodUnitEarnings > 0 && (
@@ -361,10 +362,10 @@ function SummaryCard({
   highlight?: boolean
 }) {
   return (
-    <div className="rounded-lg border bg-white px-4 py-3">
+    <div className="rounded-lg border bg-white px-4 py-3 max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:gap-3 max-sm:px-3 max-sm:py-2">
       <p className="text-xs font-medium text-gray-700 uppercase tracking-wide">{label}</p>
       <p
-        className={`mt-1 text-lg font-semibold tabular-nums ${highlight ? 'text-brand-800' : 'text-gray-900'}`}
+        className={`mt-1 text-lg font-semibold tabular-nums max-sm:mt-0 max-sm:text-right max-sm:text-base ${highlight ? 'text-brand-800' : 'text-gray-900'}`}
       >
         {value}
       </p>
@@ -391,7 +392,7 @@ function Row({
   bold?: boolean
 }) {
   return (
-    <div className={`flex justify-between gap-4 ${bold ? 'font-semibold text-gray-900' : ''}`}>
+    <div className={`flex justify-between gap-4 max-sm:flex-wrap max-sm:gap-x-3 max-sm:[&>span:last-child]:ml-auto ${bold ? 'font-semibold text-gray-900' : ''}`}>
       <span className="text-gray-600">{label}</span>
       <span className="tabular-nums">{value}</span>
     </div>

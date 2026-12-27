@@ -72,9 +72,9 @@ export default function AnnouncementBanner() {
   return (
     <div role="region" aria-label="What's new" className="border-b border-amber-300 bg-amber-50 text-[#2c2c2a] print:hidden">
       <div className="mx-auto flex max-w-7xl items-start gap-2 px-4 sm:px-6 lg:px-8">
-        {/* One line at every width: the news is cut with an ellipsis, "See what's new" always shows. */}
+        {/* The news is cut with an ellipsis (two lines on a phone, one from sm up); "See what's new" always shows. */}
         <Link href={banner.link} onClick={() => save(banner.id)} className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 text-sm">
-          <span className="min-w-0 truncate">
+          <span className="min-w-0 max-sm:line-clamp-2 sm:truncate">
             <strong className="font-semibold">{banner.title}: </strong>
             {banner.lines.join(' · ')}
           </span>

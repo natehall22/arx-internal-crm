@@ -38,6 +38,9 @@ export default function PayrollPeriodsPage() {
   const [cutoffAt, setCutoffAt] = useState('')
   const [payDate, setPayDate] = useState('')
   const [creating, setCreating] = useState(false)
+  // Phone only: the form is behind a "New period" button at the top; a computer always shows it.
+  const [formOpen, setFormOpen] = useState(false)
+  const [created, setCreated] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -69,6 +72,7 @@ export default function PayrollPeriodsPage() {
     e.preventDefault()
     setCreating(true)
     setError('')
+    setCreated(false)
     try {
       const res = await fetch('/api/admin/payroll/periods', {
         method: 'POST',
@@ -88,6 +92,8 @@ export default function PayrollPeriodsPage() {
       setLabel('')
       setCutoffAt('')
       setPayDate('')
+      setFormOpen(false)
+      setCreated(true)
       await load()
     } finally {
       setCreating(false)
@@ -172,14 +178,14 @@ export default function PayrollPeriodsPage() {
           ← Payroll hub
         </Link>
 
-        <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8 mt-6">
+        <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8 mt-6 max-sm:mt-2 max-sm:p-3">
           <h1 className="look-h1 text-ui-title text-ink">Pay periods</h1>
           <p className="text-gray-600 mt-2 text-sm max-w-2xl">
             Create weekly or semi-monthly windows, enter hours, lock when ready, then mark paid.
           </p>
 
           {error && (
-            <p className="mt-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+            <p role="alert" className={`mt-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2${formOpen ? ' max-sm:hidden' : ''}`}>
               {error}
             </p>
           )}
@@ -189,7 +195,21 @@ export default function PayrollPeriodsPage() {
             </p>
           )}
 
-          <form onSubmit={createPeriod} className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3 border rounded-lg p-4 bg-gray-50/50">
+          <button
+            type="button"
+            aria-expanded={formOpen}
+            onClick={() => { setFormOpen((open) => !open); setCreated(false) }}
+            className="mt-3 min-h-[44px] w-full rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white sm:hidden"
+          >
+            {formOpen ? 'Close' : 'New period'}
+          </button>
+          {created && (
+            <p role="status" className="mt-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-[#2c2c2a] sm:hidden">
+              Pay period created.
+            </p>
+          )}
+
+          <form onSubmit={createPeriod} className={`mt-6 grid grid-cols-1 gap-4 max-sm:mt-3 sm:grid-cols-3 border rounded-lg p-4 bg-gray-50/50${formOpen ? '' : ' max-sm:hidden'}`}>
             <label className="text-sm">
               <span className="text-[#2c2c2a]">Label</span>
               <input
@@ -221,6 +241,11 @@ export default function PayrollPeriodsPage() {
               />
             </label>
             <div className="sm:col-span-3">
+              {error && (
+                <p role="alert" className="mb-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 sm:hidden">
+                  {error}
+                </p>
+              )}
               <button
                 type="submit"
                 disabled={creating}
@@ -231,7 +256,7 @@ export default function PayrollPeriodsPage() {
             </div>
           </form>
 
-          <ul className="mt-8 space-y-3 sm:hidden">
+          <ul className="mt-8 space-y-3 max-sm:mt-3 sm:hidden">
             {loading ? (
               <li className="text-center text-gray-600 py-6">Loading…</li>
             ) : periods.length === 0 ? (

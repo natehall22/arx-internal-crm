@@ -1,14 +1,22 @@
 'use client'
 
 /** Staff screens that had no phone check, with long data (e2e/phone-fixtures.ts). The harness page's default case draws these. */
-import type { ComponentProps, ReactNode } from 'react'
+import { Suspense, type ComponentProps, type ReactNode } from 'react'
 
+import GoalsClient from '@/app/admin/goals/GoalsClient'
+import CampaignsPage from '@/app/admin/campaigns/page'
+import PresetsPage from '@/app/admin/presets/page'
+import PricingPage from '@/app/admin/pricing/page'
+import SchedulingPage from '@/app/admin/scheduling/page'
 import CrewsPage from '@/app/admin/crews/page'
 import FinancingProgramsPage from '@/app/admin/financing-programs/page'
 import MoneyAccessClient from '@/app/admin/money-access/MoneyAccessClient'
+import PayrollHoursPage from '@/app/admin/payroll/[periodId]/hours/page'
 import PayrollPeriodsPage from '@/app/admin/payroll/periods/page'
+import PayrollStatementsPage from '@/app/admin/payroll/statements/page'
 import RegionsPage from '@/app/admin/regions/page'
 import RolesPage from '@/app/admin/roles/page'
+import SisuHubNav from '@/app/admin/sisu/SisuHubNav'
 import AccountabilityClient from '@/app/admin/sisu/accountability/AccountabilityClient'
 import SubContractorsPage from '@/app/admin/subs/page'
 import TeamsPage from '@/app/admin/teams/page'
@@ -24,10 +32,11 @@ import BuildersView from '@/components/builders/BuildersView'
 import { EquipmentScreen, type EquipmentData } from '@/components/equipment/EquipmentScreen'
 import { InventoryScreen } from '@/components/equipment/InventoryScreen'
 import Nav from '@/components/Nav'
+import ProjectDetailView from '@/components/projects/ProjectDetailView'
 import PricebookView from '@/components/pricebook/PricebookView'
 import { PageShell } from '@/components/ui/page-shell'
 import { SubPortalLanguageProvider } from '@/lib/i18n/SubPortalLanguageContext'
-import { PHONE_BUILDERS, PHONE_FLEET, PHONE_INVENTORY, PHONE_NEW_WORK_ORDER, PHONE_PRICEBOOK, PHONE_SUB_COMPANY, PHONE_SUB_JOB, PHONE_SUB_JOBS, PHONE_SUB_WORK_ORDERS, PHONE_WORK_ORDER } from '@/e2e/phone-fixtures'
+import { PHONE_BUILDERS, PHONE_FLEET, PHONE_INVENTORY, PHONE_NEW_WORK_ORDER, PHONE_PRICEBOOK, PHONE_PROJECT, PHONE_SUB_COMPANY, PHONE_SUB_JOB, PHONE_SUB_JOBS, PHONE_SUB_WORK_ORDERS, PHONE_WORK_ORDER } from '@/e2e/phone-fixtures'
 
 const sub = (node: ReactNode) => <SubPortalLanguageProvider>{node}</SubPortalLanguageProvider>
 const pricebook = (canAdd: boolean) => (
@@ -49,6 +58,27 @@ export function phoneScreen(screen: string): ReactNode {
       return pricebook(true)
     case 'phone-pricebook-rep':
       return pricebook(false)
+    case 'phone-project':
+      return <ProjectDetailView {...PHONE_PROJECT} updateAddress={async () => {}} />
+    case 'phone-goals':
+      return (
+        <div className="min-h-screen bg-gray-50">
+          <Nav />
+          <div className="mx-auto max-w-7xl px-4 py-8 max-sm:py-3 sm:px-6 lg:px-8"><h1 className="look-h1 mb-3 text-ui-title text-ink">Goals &amp; Forecast</h1><GoalsClient /></div>
+        </div>
+      )
+    case 'phone-payroll-statements':
+      return <PayrollStatementsPage />
+    case 'phone-payroll-hours':
+      return <PayrollHoursPage />
+    case 'phone-campaigns':
+      return <CampaignsPage />
+    case 'phone-presets':
+      return <PresetsPage />
+    case 'phone-pricing':
+      return <PricingPage />
+    case 'phone-scheduling':
+      return <Suspense><SchedulingPage /></Suspense>
     case 'phone-notifications':
       return <NotificationsPage />
     case 'phone-sub-jobs':
@@ -82,7 +112,12 @@ export function phoneScreen(screen: string): ReactNode {
     case 'phone-money-access':
       return <div className="mx-auto max-w-3xl p-4"><MoneyAccessClient /></div>
     case 'phone-accountability':
-      return <div className="mx-auto max-w-6xl p-4"><AccountabilityClient /></div>
+      return (
+        <div className="min-h-screen bg-surface-subtle text-ink">
+          <Nav />
+          <div className="mx-auto max-w-7xl px-4 py-3"><Suspense><SisuHubNav /></Suspense><div className="mt-3"><AccountabilityClient /></div></div>
+        </div>
+      )
     default:
       return null
   }

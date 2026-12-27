@@ -179,12 +179,12 @@ export default function AdminPayrollStatementsPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        <Link href="/admin/payroll/periods" className="text-brand-700 hover:text-brand-900 text-sm font-medium">
+      <div className="max-w-7xl mx-auto px-4 py-8 max-sm:py-2">
+        <Link href="/admin/payroll/periods" className="text-brand-700 hover:text-brand-900 text-sm font-medium max-sm:inline-flex max-sm:min-h-tap max-sm:items-center">
           ← Pay periods
         </Link>
 
-        <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8 mt-6">
+        <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8 mt-6 max-sm:mt-2 max-sm:p-3">
           <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
             <div>
               <h1 className="text-2xl font-semibold text-gray-900">Consultant statements</h1>
@@ -198,7 +198,7 @@ export default function AdminPayrollStatementsPage() {
                   type="button"
                   disabled={lockLoading}
                   onClick={lockPeriod}
-                  className="px-4 py-2 bg-amber-600 text-white rounded-lg text-sm font-medium hover:bg-amber-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                  className="px-4 py-2 max-sm:min-h-tap bg-amber-600 text-white rounded-lg text-sm font-medium hover:bg-amber-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   {lockLoading ? 'Locking…' : 'Lock period'}
                 </button>
@@ -218,7 +218,7 @@ export default function AdminPayrollStatementsPage() {
                   type="button"
                   disabled={emailLoading || loading || lockLoading || !statement || !periodId || !userId}
                   onClick={emailStatement}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg text-sm font-medium hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                  className="px-4 py-2 max-sm:min-h-tap bg-brand-700 text-white rounded-lg text-sm font-medium hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   {emailLoading ? 'Sending…' : 'Email statement'}
                 </button>
@@ -226,11 +226,11 @@ export default function AdminPayrollStatementsPage() {
             </div>
           </div>
 
-          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="mt-6 grid grid-cols-1 gap-4 max-sm:mt-3 max-sm:gap-2 sm:grid-cols-2">
             <label className="text-sm">
               <span className="text-gray-600">Consultant</span>
               <select
-                className="mt-1 w-full rounded-lg border px-3 py-2"
+                className="mt-1 w-full rounded-lg border px-3 py-2 max-sm:min-h-tap max-sm:text-base"
                 value={userId}
                 onChange={(e) => setUserId(e.target.value)}
               >
@@ -244,7 +244,7 @@ export default function AdminPayrollStatementsPage() {
             <label className="text-sm">
               <span className="text-gray-600">Pay period</span>
               <select
-                className="mt-1 w-full rounded-lg border px-3 py-2"
+                className="mt-1 w-full rounded-lg border px-3 py-2 max-sm:min-h-tap max-sm:text-base"
                 value={periodId}
                 onChange={(e) => setPeriodId(e.target.value)}
               >
@@ -269,7 +269,7 @@ export default function AdminPayrollStatementsPage() {
             </p>
           )}
 
-          <div className="mt-8">
+          <div className="mt-8 max-sm:mt-4">
             <PayrollStatementView
               statement={statement}
               loading={loading}

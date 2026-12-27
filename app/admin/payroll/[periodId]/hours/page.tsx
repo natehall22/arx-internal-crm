@@ -113,12 +113,12 @@ export default function PayrollPeriodHoursPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        <Link href="/admin/payroll/periods" className="text-brand-700 hover:text-brand-900 text-sm font-medium">
+      <div className="max-w-7xl mx-auto px-4 py-8 max-sm:py-2">
+        <Link href="/admin/payroll/periods" className="text-brand-700 hover:text-brand-900 text-sm font-medium max-sm:inline-flex max-sm:min-h-tap max-sm:items-center">
           ← Pay periods
         </Link>
 
-        <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8 mt-6">
+        <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8 mt-6 max-sm:mt-2 max-sm:p-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="look-h1 text-ui-title text-ink">Hourly entry</h1>
@@ -136,7 +136,7 @@ export default function PayrollPeriodHoursPage() {
                 type="button"
                 disabled={saving || loading}
                 onClick={saveAll}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg text-sm font-medium hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                className="px-4 py-2 max-sm:min-h-tap max-sm:w-full bg-brand-700 text-white rounded-lg text-sm font-medium hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
               >
                 {saving ? 'Saving…' : 'Save All'}
               </button>
@@ -147,7 +147,7 @@ export default function PayrollPeriodHoursPage() {
             <label className="block mt-4 text-sm max-w-md">
               <span className="text-gray-600">Audit reason (optional)</span>
               <input
-                className="mt-1 w-full rounded border px-3 py-2"
+                className="mt-1 w-full rounded border px-3 py-2 max-sm:min-h-tap max-sm:text-base"
                 value={saveReason}
                 onChange={(e) => setSaveReason(e.target.value)}
               />

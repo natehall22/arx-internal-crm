@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
 import { offeredPresets } from '@/lib/role-presets'
 import Nav from '@/components/Nav'
+import { PHONE_FIELDS } from '@/components/ui/phone-cards'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import {
   hasInsideSalesQueuePermissionGrant,
@@ -281,16 +282,16 @@ export default function PresetsPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex items-center justify-between mb-8">
+      <div className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 max-sm:py-3 ${PHONE_FIELDS}`}>
+        <div className="flex items-center justify-between mb-8 max-sm:mb-3 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
           <div>
             <SettingsBackLink />
             <h1 className="look-h1 text-ui-title text-ink">Permission Presets</h1>
-            <p className="mt-1 text-gray-600">Create reusable permission templates for quick user setup</p>
+            <p className="mt-1 text-gray-600 max-sm:hidden">Create reusable permission templates for quick user setup</p>
           </div>
           <button
             onClick={openCreateModal}
-            className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center gap-2"
+            className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center gap-2 max-sm:justify-center"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
@@ -300,7 +301,7 @@ export default function PresetsPage() {
         </div>
 
         {/* Info Banner */}
-        <div className="mb-6 p-4 bg-blue-50 rounded-lg border border-blue-200">
+        <div className="mb-6 p-4 max-sm:mb-3 max-sm:p-3 bg-blue-50 rounded-lg border border-blue-200">
           <p className="text-sm text-blue-800">
             <strong>Permission Presets</strong> are templates that bundle a base role with specific permissions. 
             When creating a new user, select a preset to quickly configure their access level, then customize as needed.
@@ -330,7 +331,7 @@ export default function PresetsPage() {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 max-sm:gap-3 max-sm:[&>*]:min-w-0 max-sm:break-words">
             {presets.map((preset) => {
               const colorClasses = getColorClasses(preset.color)
               const { rows: displayPermissions, isInsideSalesPreset } = sortPresetPermissionsForDisplay(preset)
@@ -437,7 +438,7 @@ export default function PresetsPage() {
         {showModal && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
             <div className="bg-white rounded-xl shadow-xl max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col">
-              <div className="px-6 py-4 border-b flex items-center justify-between">
+              <div className="px-6 py-4 max-sm:px-4 max-sm:py-2 border-b flex items-center justify-between">
                 <h2 className="text-xl font-semibold text-gray-900">
                   {editingPreset ? 'Edit Preset' : 'Create New Preset'}
                 </h2>
@@ -451,7 +452,7 @@ export default function PresetsPage() {
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-6">
+              <div className="flex-1 overflow-y-auto p-6 max-sm:p-4">
                 {error && (
                   <div className="mb-4 p-3 bg-red-50 text-red-700 rounded-lg text-sm">
                     {error}
@@ -596,7 +597,7 @@ export default function PresetsPage() {
                               {perms.map((perm) => (
                                 <label
                                   key={perm.id}
-                                  className="flex items-start gap-3 p-2 rounded hover:bg-gray-50 cursor-pointer"
+                                  className="flex items-start gap-3 p-2 rounded hover:bg-gray-50 cursor-pointer max-sm:min-h-tap"
                                 >
                                   <input
                                     type="checkbox"

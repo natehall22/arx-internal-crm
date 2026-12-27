@@ -120,13 +120,13 @@ export default function ChangeOrdersSection({
   const surfaceClass =
     variant === 'ops'
       ? 'bg-white rounded-xl shadow-sm border p-4 sm:p-6'
-      : 'bg-white shadow rounded-lg p-6 mb-6'
+      : 'bg-white shadow rounded-lg p-6 mb-6 max-sm:p-4 max-sm:mb-3'
   const titleClass =
     variant === 'ops' ? 'text-base sm:text-lg font-semibold text-gray-900' : 'text-xl font-bold text-gray-900'
 
   return (
     <div className={surfaceClass}>
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center justify-between mb-4 max-sm:flex-wrap max-sm:gap-2">
         <h2 className={titleClass}>Change Orders</h2>
         <button
           onClick={() => setIsModalOpen(true)}
@@ -145,9 +145,9 @@ export default function ChangeOrdersSection({
         <div className="space-y-3">
           {changeOrders.map((co) => (
             <div key={co.id} className="border border-gray-200 rounded-lg">
-            <div className="flex items-center justify-between p-4 hover:bg-gray-50">
+            <div className="flex items-center justify-between p-4 hover:bg-gray-50 max-sm:flex-col max-sm:items-stretch max-sm:gap-2 max-sm:p-3 max-sm:[&>a]:justify-center max-sm:[&>button]:justify-center">
               <div className="flex items-center gap-4">
-                <div className="w-10 h-10 bg-brand-100 rounded-lg flex items-center justify-center">
+                <div className="max-sm:hidden w-10 h-10 bg-brand-100 rounded-lg flex items-center justify-center">
                   <svg className="w-5 h-5 text-brand-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                   </svg>
@@ -199,7 +199,7 @@ export default function ChangeOrdersSection({
                   View PDF
                 </a>
               ) : co.status === 'completed' ? (
-                <div className="flex flex-col items-end gap-1 max-w-[220px]">
+                <div className="flex flex-col items-end gap-1 max-w-[220px] max-sm:max-w-none max-sm:items-stretch max-sm:[&>button]:justify-center">
                   <button
                     type="button"
                     onClick={() => regeneratePdf(co.id)}
@@ -217,12 +217,12 @@ export default function ChangeOrdersSection({
                       'Generate PDF'
                     )}
                   </button>
-                  <p className="text-xs text-gray-700 text-right">
+                  <p className="text-xs text-gray-700 text-right max-sm:text-left">
                     No PDF was stored when this was signed. Generate it now, or ask an admin if this persists.
                   </p>
                 </div>
               ) : (
-                <span className="text-sm text-amber-800 text-right max-w-[200px]">
+                <span className="text-sm text-amber-800 text-right max-w-[200px] max-sm:max-w-none max-sm:text-left">
                   Awaiting customer signature — the PDF will be available after signing.
                 </span>
               )}
