@@ -745,7 +745,7 @@ export function ScheduleCard({
           ) : (
             <>
               {when || length || lock || clippedStart || clippedEnd ? (
-                <span className={`sched-num flex min-w-0 items-center gap-1.5 text-ui-sm font-semibold text-ink ${onMove ? '[@media(hover:none)]:pr-7' : ''}`}>
+                <span className={`sched-num flex min-w-0 items-center gap-1.5 text-ui-sm font-semibold text-ink ${onMove ? '[@media(hover:none)]:pr-11' : ''}`}>
                   {/* A time is never cut off: the two parts wrap between each other, not inside. */}
                   <span className="flex min-w-0 flex-wrap items-center gap-x-1">
                     {clippedStart ? <span aria-label="Started earlier">‹</span> : null}
@@ -759,7 +759,7 @@ export function ScheduleCard({
               ) : null}
               {card.emergency ? <EmergencyBadge className="mt-1 self-start whitespace-nowrap px-1.5 before:hidden" /> : null}
               {/* A name may take two lines, broken between words; every other fact keeps to one. */}
-              <span className={`${TWO_LINES} text-ui-sm font-semibold leading-5 text-ink ${!when && !length && !lock && onMove ? '[@media(hover:none)]:pr-7' : ''}`}>{title}</span>
+              <span className={`${TWO_LINES} text-ui-sm font-semibold leading-5 text-ink ${onMove ? '[@media(hover:none)]:pr-11' : ''}`}>{title}</span>
               {card.what.split(' · ').map((part, i) => (
                 <span key={i} className={`${TWO_LINES} text-ui-sm leading-5 text-ink`}>{part}</span>
               ))}

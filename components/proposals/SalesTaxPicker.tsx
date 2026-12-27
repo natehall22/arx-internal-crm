@@ -28,7 +28,7 @@ export default function SalesTaxPicker({
   const applied = taxRatesByIds(settings, selected)
   return (
     <fieldset>
-      <legend className="block text-sm font-medium text-gray-700 mb-2">Sales tax</legend>
+      <legend className="mb-1 block text-ui-sm font-semibold text-ink">Sales tax</legend>
       {choices.length === 0 ? (
         <p className="text-sm text-[#2c2c2a]">No tax rates set up yet — an owner adds them in Settings → Sales tax.</p>
       ) : (

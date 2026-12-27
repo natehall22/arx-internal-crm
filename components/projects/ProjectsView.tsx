@@ -63,6 +63,16 @@ function NextCell({ row }: { row: ProjectListRow }) {
   )
 }
 
+/** The status and how long it has been that. Seven days or more with nothing booked reads heavier. */
+function StatusCell({ row, className }: { row: ProjectListRow; className: string }) {
+  return (
+    <span className={`inline-flex ${className}`}>
+      <StatusPill domain="job" value={statusValue(row)} className="whitespace-nowrap" />
+      {row.days !== null ? <span className={`whitespace-nowrap text-ui-sm ${isStuckProject(row) ? 'font-semibold' : 'font-normal'}`}>{daysWords(row.days)}</span> : null}
+    </span>
+  )
+}
+
 const owedWords = (r: ProjectListRow) => (r.owedCents == null ? null : r.owedCents === 0 ? 'Paid' : wholeDollars(r.owedCents))
 
 export type ProjectsViewProps = {
@@ -146,26 +156,21 @@ export default function ProjectsView({ rows, trades, projectsError, userId, show
       cell: ({ row }) => <span className="block"><span className="block leading-snug">{row.original.customer}</span>{row.original.address ? <ShortAddress address={row.original.address} /> : null}</span>,
       meta: { mobile: 'title', mobileCell: (r: ProjectListRow) => r.customer },
     },
-    { id: 'address', header: 'Address', accessorFn: (r) => r.address ?? '', meta: { desktop: 'hidden', mobile: 'line', mobileCell: (r: ProjectListRow) => r.address } },
+    { id: 'address', header: 'Address', accessorFn: (r) => r.address ?? '', meta: { desktop: 'hidden', mobile: 'line', mobileCell: (r: ProjectListRow) => (r.address ? <span className="block whitespace-normal break-words">{r.address}</span> : null) } },
     { id: 'type', header: 'Trade', accessorFn: (r) => r.trades.map((t) => t.label).join(', ') || undefined, ...blankLast, cell: ({ row }) => (row.original.trades.length ? <TradeChips trades={row.original.trades} all={trades} /> : null), meta: { mobile: 'pill' } },
     {
       id: 'status', header: 'Status', accessorFn: (r) => statusMeta('job', statusValue(r)).label,
       // In the order a job moves; in one status, the one that has sat longest first.
       sortingFn: (a, b) => statusOrder(a.original) - statusOrder(b.original) || (b.original.days ?? -1) - (a.original.days ?? -1),
-      cell: ({ row }) => (
-        <span className="inline-flex flex-wrap items-center gap-x-2 min-[1400px]:flex-nowrap">
-          <StatusPill domain="job" value={statusValue(row.original)} className="whitespace-nowrap" />
-          {row.original.days !== null ? <span className={isStuckProject(row.original) ? 'whitespace-nowrap text-ui-sm font-semibold' : 'whitespace-nowrap text-ui-sm'}>{daysWords(row.original.days)}</span> : null}
-        </span>
-      ),
-      meta: { mobile: 'pill' },
+      cell: ({ row }) => <StatusCell row={row.original} className="flex-wrap items-center gap-x-2 min-[1400px]:flex-nowrap" />,
+      meta: { mobile: 'end', mobileCell: (r: ProjectListRow) => <StatusCell row={r} className="flex-col items-end gap-0.5" /> },
     },
     ...(showWork
       ? ([
           { id: 'next', header: 'Next date', accessorFn: (r) => r.next?.date, ...blankLast, cell: ({ row }) => <NextCell row={row.original} />, meta: { mobile: 'line', mobileCell: (r: ProjectListRow) => (r.next ? [r.next.passed ? `${formatDateWeekday(r.next.date)}, date passed` : formatDateWeekday(r.next.date), r.next.crew ?? 'No crew yet'].join(' · ') : null) } },
           {
             id: 'value', header: 'Value', accessorFn: (r) => (r.valueCents ? r.valueCents / 100 : undefined), ...blankLast, sortDescFirst: true, cell: ({ row }) => (row.original.valueCents ? wholeDollars(row.original.valueCents) : null),
-            meta: { align: 'right', mobile: 'end', mobileCell: (r: ProjectListRow) => (r.valueCents ? <span className="flex flex-col">{wholeDollars(r.valueCents)}{owedWords(r) ? <span className="text-ui-sm font-normal">{r.owedCents ? `${wholeDollars(r.owedCents)} owed` : 'Paid'}</span> : null}</span> : null) },
+            meta: { align: 'right', mobile: 'line', mobileCell: (r: ProjectListRow) => (r.valueCents ? <span className="font-semibold tabular-nums">{wholeDollars(r.valueCents)}{owedWords(r) ? <span className="font-normal"> · {r.owedCents ? `${wholeDollars(r.owedCents)} owed` : 'Paid'}</span> : null}</span> : null) },
           },
         ] satisfies ColumnDef<ProjectListRow, any>[])
       : []),

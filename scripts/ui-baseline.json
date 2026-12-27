@@ -394,11 +394,10 @@
     "solid": 2
   },
   "app/proposals/builder/page.tsx": {
-    "card": 2,
-    "h1": 1,
+    "card": 1,
     "pill": 4,
-    "radius": 77,
-    "shadow": 2,
+    "radius": 4,
+    "shadow": 1,
     "solid": 1
   },
   "app/referral-partners/ReferralPartnersClient.tsx": {
@@ -415,10 +414,9 @@
     "radius": 2
   },
   "app/reports/coaching/CoachingClient.tsx": {
-    "back": 1,
     "h1": 1,
     "pill": 2,
-    "radius": 13
+    "radius": 4
   },
   "app/reports/explore/ExploreClient.tsx": {
     "h1": 2
@@ -1040,6 +1038,9 @@
   },
   "components/projects/ProjectReviewButton.tsx": {
     "radius": 7,
+    "shadow": 1
+  },
+  "components/proposals/AddLineRow.tsx": {
     "shadow": 1
   },
   "components/proposals/ProposalSnapshotHistory.tsx": {

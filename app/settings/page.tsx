@@ -207,19 +207,19 @@ export default function SettingsPage() {
   const settingsTabs = [
     { id: 'notifications', label: 'Notifications' },
     { id: 'calendar', label: 'Calendar' },
-    ...(aiConnector ? [{ id: 'connect', label: 'Connect your AI' }] : []),
+    ...(aiConnector ? [{ id: 'connect', label: 'AI apps' }] : []),
     { id: 'reports', label: 'My Reports' },
     ...(userProfile?.isOwner ? [{ id: 'announcements', label: 'Announcements' }] : []),
     { id: 'display', label: 'Display' },
-    { id: 'signin', label: 'Two-step sign-in' },
+    { id: 'signin', label: 'Sign-in' },
   ] as const
 
   return (
     <PageShell width="form" className="max-w-4xl">
       <PageHeader title="Settings" subtitle="Your preferences and connections" back={{ href: '/today', label: 'Today' }} className="pb-0" />
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)}>
-        <TabsList className="mb-4">
-          {settingsTabs.map((tab) => <TabsTrigger key={tab.id} value={tab.id}>{tab.label}</TabsTrigger>)}
+        <TabsList className="mb-4 sm:flex-wrap">
+          {settingsTabs.map((tab) => <TabsTrigger key={tab.id} value={tab.id} className="sm:px-3">{tab.label}</TabsTrigger>)}
         </TabsList>
         <TabsContent value={activeTab}>
 
