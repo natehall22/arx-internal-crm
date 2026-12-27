@@ -4317,7 +4317,7 @@ test('phone: a seven-figure price does not push the pricing page sideways at 320
   await phoneApi(page)
   await page.setViewportSize({ width: 320, height: 640 })
   await page.goto('/dev-harness/phone-pricing')
-  await page.getByText('Service Types & Prices').waitFor()
+  await page.getByRole('heading', { name: 'Service Types & Prices' }).waitFor()
   await page.getByRole('button', { name: 'Set Default' }).first().waitFor()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
 })
