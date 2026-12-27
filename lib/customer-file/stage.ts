@@ -1,16 +1,59 @@
+import { isAccepted, isDraft, liveQuotes } from '@/lib/contracts/live-quotes'
 import type { FileTab } from '@/lib/customer-file/access'
+import { approvalOneTimeCents } from '@/lib/quotes/recurring'
 import { BASE_TERMS, type Terms } from '@/lib/industry-profiles'
 
 /** The company's words for the steps (lib/org-profile.ts terms; default = today's words). */
 export type StageTerms = Pick<Terms, 'inspection' | 'proposal' | 'install' | 'installed'>
+
+/** The ONE answer to "is this company's sale an online quote approval?", for the stepper and Needs doing alike. */
+export function saleIsByApproval(profile: { id: string; features: { quoteApproval?: boolean } }): boolean {
+  return !!profile.features.quoteApproval && profile.id !== 'roofing'
+}
+
+/** Where a deal's quotes stand, for the approval step's words. Display only: nothing is sold, billed or counted from this. */
+export type QuoteStanding = 'accepted' | 'waiting' | 'declined' | null
+
+export function quoteStanding(rows: Array<{ status: string | null; accepted_at?: string | null }>, o: { cancelled: boolean; voidedApproval: boolean }): QuoteStanding {
+  const live = liveQuotes(rows)
+  if (rows.length > 0 && live.length === 0) return 'declined'
+  if (o.cancelled) return null
+  if (!o.voidedApproval && live.some(isAccepted)) return 'accepted'
+  return live.some((q) => !isDraft(q) && !isAccepted(q)) ? 'waiting' : null
+}
+
+/** An approved quote with no job. `oneTime` false = recurring service only, which never makes a job. */
+export type ApprovedNoJob = { quoteId: string; oneTime: boolean }
+
+/**
+ * The accepted quote to open: the first with one-time money, else the first. The approval record says what was one-time (a
+ * plan-only approval keeps an estimate in `total_cents`); a quote accepted without one goes by its own total.
+ */
+export function approvedNoJob(
+  accepted: Array<{ id: string; total?: number | string | null }>,
+  approvals: Array<{ proposal_id: string; total_cents: number; snapshot: { planOnly?: boolean } | null }>
+): ApprovedNoJob | null {
+  const all = accepted.map((q) => {
+    const a = approvals.find((x) => x.proposal_id === q.id)
+    return { quoteId: q.id, oneTime: a ? approvalOneTimeCents({ total_cents: a.total_cents, snapshot: a.snapshot ?? {} }) > 0 : Number(q.total) > 0 }
+  })
+  return all.find((q) => q.oneTime) ?? all[0] ?? null
+}
+
+/** The header's next step for it: look at the approved quote. Nothing to do for recurring service only. */
+export function approvedNoJobNext(a: ApprovedNoJob, terms: StageTerms = BASE_TERMS): { label: string; tab: FileTab; href: string } | null {
+  return a.oneTime ? { label: `Open the approved ${terms.proposal.toLowerCase()}`, tab: 'sales', href: `/proposals/${a.quoteId}` } : null
+}
 
 /** The progress stepper in the file header (7 steps: payroll is not a step anyone works; "sent to payroll" shows in the Money section). Clicking a step jumps to the tab that owns it. */
 export type StageInput = {
   inspectionSet: boolean
   hasProposal: boolean
   signed: boolean
-  /** The sale step is an online quote approval, not a signature: the step reads "Approved". Absent = "Signed", as always. */
+  /** The sale step is an online quote approval, not a signature: the step reads "Approval", "Awaiting approval" or "Approved". Absent = "Signed", as always. */
   byApproval?: boolean
+  /** `quoteStanding` of the deal's quotes; read only when the sale is by approval. */
+  quote?: QuoteStanding
   /** Won, no job, and the customer has an active recurring service plan (a plan sold on the spot has no quote or contract): past every pre-sale step, the plan's visits are the schedule, so nothing is left to "do". Absent = false; every other deal is unchanged. */
   recurring?: boolean
   job: null | {
@@ -22,7 +65,16 @@ export type StageInput = {
   }
 }
 
-export type StageStep = { key: string; label: string; tab: FileTab; state: 'done' | 'current' | 'todo' }
+export type StageStep = {
+  key: string
+  label: string
+  tab: FileTab
+  state: 'done' | 'current' | 'todo'
+  /** Set on the sale step when the sale is a quote approval (the label changes with where it stands). */
+  byApproval?: boolean
+  /** Every quote was declined: the thing to do is a new one, not an approval. */
+  declined?: boolean
+}
 
 export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): StageStep[] {
   const j = i.job
@@ -31,7 +83,7 @@ export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): Stag
     true,
     i.inspectionSet || sold,
     i.hasProposal || sold,
-    i.signed || sold,
+    i.signed || sold || (!!i.byApproval && i.quote === 'accepted'),
     (!!j && j.scheduled && !j.cancelled) || sold,
     !!j && j.completed,
     !!j && j.paid,
@@ -40,7 +92,7 @@ export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): Stag
     ['lead', 'Lead', 'sales'],
     ['inspection', terms.inspection, 'sales'],
     ['proposal', terms.proposal, 'sales'],
-    ['signed', i.byApproval ? 'Approved' : 'Signed', 'sales'],
+    ['signed', 'Signed', 'sales'],
     ['scheduled', 'Scheduled', 'job'],
     ['installed', terms.installed, 'job'],
     ['paid', 'Paid', 'money'],
@@ -48,12 +100,13 @@ export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): Stag
   // The current step is the first one not done.
   // A recurring plan has no install to finish or collect on this deal: no step is "current".
   const firstOpen = sold ? -1 : done.findIndex((d) => !d)
-  return defs.map(([key, label, tab], idx) => ({
-    key,
-    label,
-    tab,
-    state: done[idx] ? 'done' : idx === firstOpen ? 'current' : 'todo',
-  }))
+  return defs.map(([key, label, tab], idx) => {
+    const state: StageStep['state'] = done[idx] ? 'done' : idx === firstOpen ? 'current' : 'todo'
+    // Never "Approved" before it is: a quote-approval company's sale step is named by where it stands.
+    if (key !== 'signed' || !i.byApproval) return { key, label, tab, state }
+    const approval = state === 'done' ? 'Approved' : state === 'current' && i.quote === 'waiting' ? 'Awaiting approval' : 'Approval'
+    return { key, label: approval, tab, state, byApproval: true, ...(state !== 'done' && i.quote === 'declined' ? { declined: true } : {}) }
+  })
 }
 
 /** "Schedule ▸"-style next action for the header, by what's open. */
@@ -65,7 +118,7 @@ export function nextAction(steps: StageStep[], cancelled: boolean, terms: StageT
     lead: `Set the ${terms.inspection.toLowerCase()}`,
     inspection: `Do the ${terms.inspection.toLowerCase()}`,
     proposal: `Build the ${terms.proposal.toLowerCase()}`,
-    signed: cur.label === 'Approved' ? 'Get it approved' : 'Get it signed',
+    signed: cur.declined ? `Build a new ${terms.proposal.toLowerCase()}` : cur.byApproval ? 'Get it approved' : 'Get it signed',
     scheduled: `Schedule the ${terms.install.toLowerCase()}`,
     installed: `Mark ${terms.installed.toLowerCase()}`,
     paid: 'Collect payment',

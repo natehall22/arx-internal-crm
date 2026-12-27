@@ -6,7 +6,7 @@ import { hasInsideSalesQueuePermissionGrant } from '@/lib/inside-sales-follow-up
 import { canSetReferredBy, getPartnerAccess } from '@/lib/referral-partners'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadOrgFeatures } from '@/lib/org-features'
-import { mobileLook, type MobileLook } from '@/lib/company-look'
+import { mobileLook, settingsOfRow, type MobileLook } from '@/lib/company-look'
 
 export const dynamic = 'force-dynamic'
 
@@ -47,7 +47,7 @@ export async function GET() {
     let look: MobileLook = { preset: 'plain', colors: null }
     try {
       const { data: orgRow } = await admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
-      look = mobileLook((orgRow as { settings?: unknown } | null)?.settings)
+      look = mobileLook(settingsOfRow(orgRow))
     } catch {
       look = { preset: 'plain', colors: null }
     }
