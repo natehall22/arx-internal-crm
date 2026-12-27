@@ -53,7 +53,7 @@ export default function GoalBar({
           style={{ width: `${shownPercentage}%` }}
         />
       </div>
-      <p className="text-xs text-gray-700 mt-1 tabular-nums">
+      <p className="text-sm text-gray-700 mt-1 tabular-nums">
         {shownPercentage.toFixed(0)}% of weekly goal
       </p>
     </div>

@@ -151,7 +151,7 @@ export function StatTiles({ tiles, className, compact = false, fill = false }: {
         const change = t.compare && t.value !== null ? computeStatChange(t.compare.current, t.compare.previous, { vs: home ? shortVs(t.compare.vs) : t.compare.vs, lowerIsBetter: t.compare.lowerIsBetter, words: t.compare.words, neutral: t.compare.neutral }) : null
         const label = t.shortLabel ? <><span className="sm:hidden">{t.shortLabel}</span><span className="hidden sm:inline">{t.label}</span></> : t.label
         const changeLine = change ? (
-          <p data-testid="ticker-change" className={cn('font-semibold', home ? 'whitespace-nowrap text-[13px]' : 'text-ui-sm', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
+          <p data-testid="ticker-change" className={cn('font-semibold', home && 'whitespace-nowrap', 'text-ui-sm', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
             {t.compare?.words ? '' : ARROW[change.dir]}{change.dir === 'flat' || t.compare?.words ? '' : ' '}{change.text}
             {change.good !== null ? <span className="sr-only">{change.good ? ' (better)' : ' (worse)'}</span> : null}
           </p>

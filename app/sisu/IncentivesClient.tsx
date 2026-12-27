@@ -64,7 +64,7 @@ function useSisuWords(): SisuWords {
 function DataRecencyLabel({ asOf }: { asOf: Date | string | null | undefined }) {
   if (!asOf) return null
   return (
-    <p className="text-[10px] font-medium uppercase tracking-wide text-gray-600">
+    <p className="text-sm font-medium uppercase tracking-wide text-gray-600">
       Updated {formatDataRecency(asOf)}
     </p>
   )
@@ -74,7 +74,7 @@ function OnPaceChip({ onPace, label }: { onPace: boolean | null; label: string }
   if (onPace === null) return null
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${
+      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-sm font-semibold ${
         onPace
           ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
           : 'border-red-600 bg-red-50 text-red-700'
@@ -201,8 +201,8 @@ function EarnedTrophyBadge({
       >
         <BadgeIcon badge={badgeStub} size="lg" />
       </div>
-      <p className="w-full text-xs sm:text-sm font-bold text-ink leading-tight break-words hyphens-auto line-clamp-3">{name}</p>
-      {earnedDate && <p className="text-xs text-amber-800">Earned {earnedDate}</p>}
+      <p className="w-full text-sm font-bold text-ink leading-tight break-words hyphens-auto line-clamp-3">{name}</p>
+      {earnedDate && <p className="text-sm text-amber-800">Earned {earnedDate}</p>}
       <span className="text-[9px] font-black uppercase tracking-widest text-emerald-700 bg-emerald-50 border border-emerald-600 rounded-full px-2 py-0.5">
         EARNED
       </span>
@@ -876,11 +876,11 @@ function BadgeItem({ badge }: { badge: BadgeWithEarned }) {
     <div className="rounded-2xl border border-dashed border-gray-400 bg-white p-3 flex flex-col items-center gap-2 text-center">
       <div className="relative">
         <BadgeIcon badge={badge} size="sm" dimmed />
-        <span className="absolute inset-0 flex items-center justify-center text-[10px]">🔒</span>
+        <span className="absolute inset-0 flex items-center justify-center text-sm">🔒</span>
       </div>
-      <p className="w-full text-xs font-medium text-gray-700 leading-tight break-words hyphens-auto line-clamp-3">{badge.name}</p>
+      <p className="w-full text-sm font-medium text-gray-700 leading-tight break-words hyphens-auto line-clamp-3">{badge.name}</p>
       {criteriaHint && (
-        <p className="text-[10px] text-gray-600 leading-tight">{criteriaHint}</p>
+        <p className="text-sm text-gray-600 leading-tight">{criteriaHint}</p>
       )}
     </div>
   )

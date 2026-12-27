@@ -110,10 +110,10 @@ function fmt(n: number | null | undefined, decimals = 0) {
 }
 
 function GapBadge({ target, actual }: { target: number | null; actual: number }) {
-  if (target === null) return <span className="text-gray-600 text-xs">—</span>
+  if (target === null) return <span className="text-gray-600 text-sm">—</span>
   const pct = target > 0 ? Math.round((actual / target) * 100) : 0
   const color = pct >= 90 ? 'text-green-600' : pct >= 60 ? 'text-yellow-600' : 'text-red-600'
-  return <span className={`text-xs font-semibold ${color}`}>{pct}%</span>
+  return <span className={`text-sm font-semibold ${color}`}>{pct}%</span>
 }
 
 /** Synthetic id for manager org-wide drill-down (not a real user) */
@@ -444,7 +444,7 @@ export default function CoachingClient({
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-brand-700 mb-1">
+                      <p className="text-sm font-semibold uppercase tracking-wide text-brand-700 mb-1">
                         {isRegionalManager ? 'Region total' : 'Team total'}
                       </p>
                       <p className="text-lg font-bold text-gray-900">
@@ -452,7 +452,7 @@ export default function CoachingClient({
                           ? `${viewerRegion.name} — combined`
                           : 'Everyone in scope — combined'}
                       </p>
-                      <p className="text-xs text-gray-700 mt-1">
+                      <p className="text-sm text-gray-700 mt-1">
                         Sets, sits, and sales summed across all reps below. Click for trend chart.
                       </p>
                     </div>
@@ -468,7 +468,7 @@ export default function CoachingClient({
 
               {showAdminRegionCards && (
                 <div className="mb-4">
-                  <p className="text-xs font-semibold text-gray-700 uppercase tracking-wide mb-2">By region</p>
+                  <p className="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-2">By region</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {adminRegionSections.map(sec => (
                       <button
@@ -482,13 +482,13 @@ export default function CoachingClient({
                           {sec.combined && <TrendArrow trend={sec.combined.trend} />}
                         </div>
                         {sec.combined && (
-                          <div className="flex gap-4 text-xs mb-2">
+                          <div className="flex gap-4 text-sm mb-2">
                             <span><span className="text-gray-600">Sets </span><span className="font-semibold text-orange-500">{sec.combined.totals.sets}</span></span>
                             <span><span className="text-gray-600">Sits </span><span className="font-semibold text-cyan-600">{sec.combined.totals.sits}</span></span>
                             <span><span className="text-gray-600">Sales </span><span className="font-semibold text-green-600">{sec.combined.totals.sales}</span></span>
                           </div>
                         )}
-                        <p className="text-xs text-amber-700 font-medium">View region →</p>
+                        <p className="text-sm text-amber-700 font-medium">View region →</p>
                       </button>
                     ))}
                   </div>
@@ -512,11 +512,11 @@ export default function CoachingClient({
                     <TrendArrow trend={member.trend} />
                   </div>
                   <p className="font-semibold text-gray-900 text-sm leading-tight">{member.name}</p>
-                  <p className="text-xs text-gray-600 capitalize mb-2">{member.role.replace(/_/g, ' ')}</p>
+                  <p className="text-sm text-gray-600 capitalize mb-2">{member.role.replace(/_/g, ' ')}</p>
                   {isAdmin && member.region_name && (
-                    <p className="text-[10px] text-gray-600 mb-1 truncate" title={member.region_name}>{member.region_name}</p>
+                    <p className="text-sm text-gray-600 mb-1 truncate" title={member.region_name}>{member.region_name}</p>
                   )}
-                  <div className="flex gap-3 text-xs">
+                  <div className="flex gap-3 text-sm">
                     <span><span className="text-gray-600">Sets </span><span className="font-semibold text-orange-500">{member.totals.sets}</span></span>
                     <span><span className="text-gray-600">Sits </span><span className="font-semibold text-cyan-600">{member.totals.sits}</span></span>
                     <span><span className="text-gray-600">Sales </span><span className="font-semibold text-green-600">{member.totals.sales}</span></span>
@@ -546,9 +546,9 @@ export default function CoachingClient({
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-amber-700 mb-1">Region total</p>
+                      <p className="text-sm font-semibold uppercase tracking-wide text-amber-700 mb-1">Region total</p>
                       <p className="text-lg font-bold text-gray-900">{regionDrillCombined.name}</p>
-                      <p className="text-xs text-gray-700 mt-1">Summed across reps in this region. Click for trend chart.</p>
+                      <p className="text-sm text-gray-700 mt-1">Summed across reps in this region. Click for trend chart.</p>
                     </div>
                     <TrendArrow trend={regionDrillCombined.trend} />
                   </div>
@@ -576,8 +576,8 @@ export default function CoachingClient({
                       <TrendArrow trend={member.trend} />
                     </div>
                     <p className="font-semibold text-gray-900 text-sm leading-tight">{member.name}</p>
-                    <p className="text-xs text-gray-600 capitalize mb-2">{member.role.replace(/_/g, ' ')}</p>
-                    <div className="flex gap-3 text-xs">
+                    <p className="text-sm text-gray-600 capitalize mb-2">{member.role.replace(/_/g, ' ')}</p>
+                    <div className="flex gap-3 text-sm">
                       <span><span className="text-gray-600">Sets </span><span className="font-semibold text-orange-500">{member.totals.sets}</span></span>
                       <span><span className="text-gray-600">Sits </span><span className="font-semibold text-cyan-600">{member.totals.sits}</span></span>
                       <span><span className="text-gray-600">Sales </span><span className="font-semibold text-green-600">{member.totals.sales}</span></span>
@@ -632,10 +632,10 @@ export default function CoachingClient({
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* Inputs */}
                 <div>
-                  <p className="text-xs font-medium text-gray-700 uppercase tracking-wide mb-3">Inputs</p>
+                  <p className="text-sm font-medium text-gray-700 uppercase tracking-wide mb-3">Inputs</p>
                   <div className="space-y-3">
                     <div>
-                      <label className="block text-xs text-gray-600 mb-1">Annual income goal ($)</label>
+                      <label className="block text-sm text-gray-600 mb-1">Annual income goal ($)</label>
                       <input
                         type="number"
                         value={goals.annual_income_goal ?? ''}
@@ -645,7 +645,7 @@ export default function CoachingClient({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-gray-600 mb-1">
+                      <label className="block text-sm text-gray-600 mb-1">
                         Avg deal / contract value ($)
                       </label>
                       <input
@@ -658,7 +658,7 @@ export default function CoachingClient({
                     </div>
 
                     <div>
-                      <label className="block text-xs text-gray-600 mb-1">
+                      <label className="block text-sm text-gray-600 mb-1">
                         Commission rate %
                         {commissionRate && (
                           <span className="text-brand-700 ml-1">(comp plan: {commissionRate}%)</span>
@@ -674,7 +674,7 @@ export default function CoachingClient({
                         className={`w-full px-3 py-2 border border-gray-300 rounded-lg text-sm ${commissionRate ? 'bg-gray-50 text-gray-700 cursor-not-allowed' : ''}`}
                       />
                       {(commissionRate || goals.commission_rate_override) && goals.avg_deal_value && (
-                        <p className="text-xs text-gray-600 mt-1">
+                        <p className="text-sm text-gray-600 mt-1">
                           ~${Math.round(goals.avg_deal_value * (commissionRate ?? goals.commission_rate_override ?? 0) / 100).toLocaleString()}/sale
                         </p>
                       )}
@@ -682,7 +682,7 @@ export default function CoachingClient({
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-xs text-gray-600 mb-1">Days worked/week</label>
+                        <label className="block text-sm text-gray-600 mb-1">Days worked/week</label>
                         <input
                           type="number"
                           min={1} max={7}
@@ -692,7 +692,7 @@ export default function CoachingClient({
                         />
                       </div>
                       <div>
-                        <label className="block text-xs text-gray-600 mb-1">Weeks worked/year</label>
+                        <label className="block text-sm text-gray-600 mb-1">Weeks worked/year</label>
                         <input
                           type="number"
                           min={1} max={52}
@@ -705,7 +705,7 @@ export default function CoachingClient({
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-xs text-gray-600 mb-1">
+                        <label className="block text-sm text-gray-600 mb-1">
                           Close rate % <span className="text-gray-600">(live: {liveClose}%)</span>
                         </label>
                         <input
@@ -717,7 +717,7 @@ export default function CoachingClient({
                         />
                       </div>
                       <div>
-                        <label className="block text-xs text-gray-600 mb-1">
+                        <label className="block text-sm text-gray-600 mb-1">
                           Stick rate % <span className="text-gray-600">(live: {liveStick}%)</span>
                         </label>
                         <input
@@ -742,7 +742,7 @@ export default function CoachingClient({
 
                 {/* Backworked targets vs current pace */}
                 <div>
-                  <p className="text-xs font-medium text-gray-700 uppercase tracking-wide mb-3">Backworked Targets</p>
+                  <p className="text-sm font-medium text-gray-700 uppercase tracking-wide mb-3">Backworked Targets</p>
                   {!targets ? (
                     <div className="flex items-center justify-center h-40 text-sm text-gray-600 text-center">
                       Enter an annual goal, avg deal value,<br />and commission rate to see targets.
@@ -750,7 +750,7 @@ export default function CoachingClient({
                   ) : (
                     <div className="space-y-1">
                       {/* Header row */}
-                      <div className="grid grid-cols-4 gap-2 text-xs font-medium text-gray-600 pb-1 border-b border-gray-100">
+                      <div className="grid grid-cols-4 gap-2 text-sm font-medium text-gray-600 pb-1 border-b border-gray-100">
                         <span>Metric</span>
                         <span className="text-center">/ Month</span>
                         <span className="text-center">/ Week</span>
@@ -798,7 +798,7 @@ export default function CoachingClient({
                       )}
 
                       {/* Commission per sale callout */}
-                      <div className="mt-3 p-3 bg-brand-50 rounded-lg text-xs text-brand-800">
+                      <div className="mt-3 p-3 bg-brand-50 rounded-lg text-sm text-brand-800">
                         <span className="font-semibold">${targets.commissionPerSale.toLocaleString()}/sale</span> estimated commission
                         · <span className="font-semibold">{targets.salesPerYear}</span> sales needed/year
                       </div>

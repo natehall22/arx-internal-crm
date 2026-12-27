@@ -47,9 +47,7 @@ const BUTTON = buttonVariants({ variant: 'secondary' })
 /** Collecting money is the one gold button: solid on the job that needs it most, a quiet outline (gold on hover) on the rest. */
 const MONEY_BUTTON = buttonVariants()
 const MONEY_QUIET = cn(BUTTON, 'hover:!border-accent hover:!bg-accent-soft')
-/** Buttons on a computer card or row are a little shorter than a phone's. */
 /** 36px with a mouse; 44px wherever the pointer is a finger (phones and tablets). */
-const COMPACT = '[@media(pointer:fine)]:min-h-9 [@media(pointer:fine)]:py-1'
 const ICON_BUTTON = cn(buttonVariants({ variant: 'secondary', size: 'icon' }), 'shrink-0 px-0 [@media(pointer:fine)]:min-h-9 [@media(pointer:fine)]:min-w-9 [@media(pointer:fine)]:py-0')
 
 export type WorkOwners = {
@@ -218,14 +216,14 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
     else router.push(`/ops/jobs/${job.id}`)
   }
   const inPanel = ctx.onOpen ? openInPanel(() => ctx.onOpen!(job.id)) : undefined
-  const button = cn(BUTTON, COMPACT, layout === 'row' && 'w-28 px-2')
+  const button = cn(BUTTON, layout === 'row' && 'w-28 px-2')
   const action =
     job.status === 'on_hold' ? (
       <button type="button" onClick={() => ctx.onResume(job)} title={`Resume to ${JOB_STATUS_CONFIG[resumeStatusForJob(job)].label}`} className={button}>Resume{layout === 'card' ? <ArrowRight aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /> : null}{layout === 'card' ? JOB_STATUS_CONFIG[resumeStatusForJob(job)].label : null}</button>
     ) : needsSchedule(job, group) ? (
       <button type="button" onClick={() => ctx.onSchedule(job)} className={button}>Schedule</button>
     ) : group === 'to_collect' && !paid && !ctx.paymentsFailed ? (
-      <Link href={`/ops/jobs/${job.id}#payments-section`} className={cn(lead ? MONEY_BUTTON : MONEY_QUIET, COMPACT, layout === 'row' && 'w-full px-1')}>Collect payment</Link>
+      <Link href={`/ops/jobs/${job.id}#payments-section`} className={cn(lead ? MONEY_BUTTON : MONEY_QUIET, layout === 'row' && 'w-full px-1')}>Collect payment</Link>
     ) : paid ? (
       <Link href={`/ops/jobs/${job.id}`} className={button}>Close out</Link>
     ) : null
