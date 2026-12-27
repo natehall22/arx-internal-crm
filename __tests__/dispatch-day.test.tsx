@@ -27,14 +27,14 @@ it('without jobs:edit there is nothing to move with', async () => {
   serve(true)
   show(false)
   await screen.findByText('1 Elm')
-  expect(screen.queryByRole('button', { name: 'Move to crew…' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /^Move .+ to another crew$/ })).toBeNull()
   expect(document.querySelector('[data-card="wo:t1"]')).toHaveAttribute('draggable', 'false')
 })
 
 it('Move to crew posts once to the assign route', async () => {
   serve(true)
   show(true)
-  fireEvent.click(await screen.findByRole('button', { name: 'Move to crew…' }))
+  fireEvent.click(await screen.findByRole('button', { name: /^Move .+ to another crew$/ }))
   const target = screen.getByRole('button', { name: /^Crew Two/ })
   fireEvent.click(target)
   fireEvent.click(target)
@@ -45,7 +45,7 @@ it('Move to crew posts once to the assign route', async () => {
 it('a refused move puts the card back', async () => {
   serve(false)
   show(true)
-  fireEvent.click(await screen.findByRole('button', { name: 'Move to crew…' }))
+  fireEvent.click(await screen.findByRole('button', { name: /^Move .+ to another crew$/ }))
   fireEvent.click(screen.getByRole('button', { name: /^Crew Two/ }))
   await waitFor(() => expect(calls.some((c) => c.url.endsWith('/assign'))).toBe(true))
   await waitFor(() => expect(column('Crew One')).toHaveTextContent('1 Elm'))
@@ -113,7 +113,7 @@ it.each([1.5, 2])('a %s-day job never says Fits: the next day is not loaded here
     url.includes('/assign') || url.includes('/availability') ? served(url) : answer({ ...board, scheduled: [{ ...board.scheduled[0], install_days: installDays }] })
   ) as never
   show(true)
-  fireEvent.click(await screen.findByRole('button', { name: 'Move to crew…' }))
+  fireEvent.click(await screen.findByRole('button', { name: /^Move .+ to another crew$/ }))
   const target = screen.getByRole('button', { name: /^Crew Two/ })
   expect(target).toHaveTextContent('Next day not checked')
   expect(target).not.toHaveTextContent('Fits')

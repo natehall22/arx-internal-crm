@@ -279,12 +279,16 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
               </div>
               {weeks.map((week) => {
                 const { bars, lanes } = barsFor(week, week.map((d) => byDay.get(d) ?? []))
-                const visible = bars.filter((b) => b.lane < SHOWN_LANES)
+                // One over shows rather than a "+1 more" that takes the same room.
+                const shownLanes = lanes === SHOWN_LANES + 1 ? lanes : Math.min(lanes, SHOWN_LANES)
+                const visible = bars.filter((b) => b.lane < shownLanes)
+                // A week gone by with nothing on it stays short.
+                const quiet = week.every((d) => d < today && !byDay.get(d)?.length)
                 return (
                   <div
                     key={week[0]}
-                    className="relative grid grid-cols-7 border-b border-surface-line last:border-b-0 lg:min-h-[120px]"
-                    style={{ gridTemplateRows: `auto repeat(${Math.min(lanes, SHOWN_LANES)}, auto) auto 1fr` }}
+                    className={`relative grid grid-cols-7 border-b border-surface-line last:border-b-0 ${quiet ? '' : 'lg:min-h-[120px]'}`}
+                    style={{ gridTemplateRows: `auto repeat(${shownLanes}, auto) auto 1fr` }}
                     onDragOver={(e) => {
                       if (!heldRef.current || !canEdit) return
                       const rect = e.currentTarget.getBoundingClientRect()
@@ -324,33 +328,29 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                           <button
                             type="button"
                             onClick={() => pickDay(d)}
-                            aria-label={`${dayLabel(d)}: ${cards.length} item${cards.length === 1 ? '' : 's'}, ${DOT_WORD[tone.tone]}${holiday ? `, ${holiday}` : ''}`}
+                            aria-label={`${dayLabel(d)}: ${cards.length} item${cards.length === 1 ? '' : 's'}, ${DOT_WORD[tone.tone]}${holiday ? `, ${holiday}` : ''}${tone.crewsOver ? `, ${tone.crewsOver} ${tone.crewsOver === 1 ? 'crew' : 'crews'} over` : ''}`}
                             aria-pressed={picked === d}
                             data-day={d}
-                            className="relative z-10 flex min-h-tap scroll-mt-20 flex-col items-stretch px-1 pt-1 text-left max-lg:min-h-[3.5rem] max-lg:items-center lg:px-2"
+                            className={`relative flex min-h-tap scroll-mt-20 flex-col items-stretch px-1 pt-1 text-left max-lg:items-center lg:px-2 ${quiet ? '' : 'max-lg:min-h-[4.25rem]'} ${isTarget || hint ? 'z-30' : 'z-10'}`}
                             style={{ gridColumn: i + 1, gridRow: 1 }}
                           >
                             <span className="flex items-center justify-between gap-1">
                               {/* The one today marker: the gold circle. A phone's holiday is a small amber mark; the list names it. */}
                               <span className={`sched-num inline-flex h-7 min-w-7 items-center justify-center px-1.5 text-ui-sm font-bold ${d === today ? 'rounded-full bg-brand-200 text-brand-900' : dim ? 'text-ink-muted' : 'text-ink'}`}>{ymdFmt(d, { day: 'numeric' })}</span>
                               {holiday ? <span aria-hidden="true" title={holiday} data-testid="holiday-mark" className="h-2 w-2 shrink-0 rounded-full bg-amber-600 lg:hidden" /> : null}
+                              {holiday ? <span title={holiday} className={`${CLAMP} flex-1 text-ui-sm font-semibold leading-tight text-ink max-lg:hidden`}>{holiday}</span> : null}
                             </span>
-                            {/* One slot of a fixed height under the date (never on a card): the holiday's name, or while a card
-                                is held the hint / Best tag laid over it. Picking a card up moves nothing. */}
-                            <span className="relative hidden h-14 lg:block xl:h-10">
-                              <span className="absolute inset-x-0 top-0 block text-ui-sm font-semibold leading-tight">
-                                {isTarget && target.preview.text ? (
-                                  <span role="status" className={`sched-num block break-words rounded-ui px-1 font-bold ${PREVIEW_CHIP[heldTone(target.preview, hint?.tone)]}`}>
-                                    {hint && hint.tone !== 'ok' && hint.text ? hint.text : target.preview.text}
-                                  </span>
-                                ) : hints?.best === d ? (
-                                  <span /* ui-ok: best-day tag while dragging */ className={`${CLAMP} rounded-ui bg-brand-700 px-1.5 font-bold text-white`}>Best · {hints.bestCrew}</span>
-                                ) : hint && hint.tone !== 'ok' && hint.text ? (
-                                  <span className={`block break-words ${hint.tone === 'bad' ? 'text-danger' : 'text-amber-900'}`}>{hint.text}</span>
-                                ) : holiday ? (
-                                  <span title={holiday} className={`${CLAMP} text-ink`}>{holiday}</span>
-                                ) : null}
-                              </span>
+                            {/* While a card is held, each day's answer lies over the cell: picking a card up moves nothing. */}
+                            <span className="pointer-events-none absolute inset-x-0.5 top-9 hidden text-ui-sm font-semibold leading-tight lg:block">
+                              {isTarget && target.preview.text ? (
+                                <span role="status" className={`sched-num block break-words rounded-ui px-1 font-bold ${PREVIEW_CHIP[heldTone(target.preview, hint?.tone)]}`}>
+                                  {hint && hint.tone !== 'ok' && hint.text ? hint.text : target.preview.text}
+                                </span>
+                              ) : hints?.best === d ? (
+                                <span /* ui-ok: best-day tag while dragging */ className={`${CLAMP} rounded-ui bg-brand-700 px-1.5 font-bold text-white`}>Best · {hints.bestCrew}</span>
+                              ) : hint && hint.tone !== 'ok' && hint.text ? (
+                                <span className={`block break-words rounded-ui bg-surface px-1 ${hint.tone === 'bad' ? 'text-danger' : 'text-amber-900'}`}>{hint.text}</span>
+                              ) : null}
                             </span>
                           </button>
                           {cards.length ? (
@@ -376,7 +376,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                             </span>
                           ) : null}
                           {hidden > 0 ? (
-                            <Link href={`/ops/schedule?view=day&day=${d}`} className="relative z-10 mx-1 mb-1 hidden min-h-[28px] items-center rounded-ui px-1.5 text-ui-sm font-semibold text-ink hover:bg-surface-subtle lg:inline-flex" style={{ gridColumn: i + 1, gridRow: Math.min(lanes, SHOWN_LANES) + 2 }}>
+                            <Link href={`/ops/schedule?view=day&day=${d}`} className="relative z-10 mx-1 mb-1 hidden min-h-[28px] items-center rounded-ui px-1.5 text-ui-sm font-semibold text-ink hover:bg-surface-subtle lg:inline-flex" style={{ gridColumn: i + 1, gridRow: shownLanes + 2 }}>
                               +{hidden} more
                             </Link>
                           ) : null}

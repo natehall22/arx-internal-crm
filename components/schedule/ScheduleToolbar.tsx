@@ -107,7 +107,7 @@ export type ScheduleDates = {
   current?: boolean
 }
 
-export function ScheduleToolbar({ dates, range, filters, actions }: { dates: ScheduleDates; /** A second switch beside the dates (All work: Month / Week / Day). */ range?: React.ReactNode; filters?: React.ReactNode; actions?: React.ReactNode }) {
+export function ScheduleToolbar({ dates, range, filters, actions }: { dates: ScheduleDates; /** A second switch beside the view tabs (All work: Month / Week / Day). */ range?: React.ReactNode; filters?: React.ReactNode; actions?: React.ReactNode }) {
   const shell = useScheduleShell()
   const tabs = React.useRef<HTMLElement>(null)
   const [more, setMore] = React.useState(false)
@@ -155,13 +155,13 @@ export function ScheduleToolbar({ dates, range, filters, actions }: { dates: Sch
           />
         </nav>
       ) : null}
+      {range}
       <div className="flex items-center gap-1 max-sm:contents">
         <Button variant="secondary" size="icon" className="max-sm:order-[-2]" aria-label={`Previous ${dates.unit}`} onClick={dates.onPrev}>‹</Button>
         <Button variant="secondary" data-secondary className="px-3" onClick={dates.onToday} aria-current={dates.current ? 'date' : undefined}>Today</Button>
         <Button variant="secondary" size="icon" aria-label={`Next ${dates.unit}`} onClick={dates.onNext}>›</Button>
         <h2 className="sched-num min-w-0 text-ui-base font-bold text-ink max-sm:order-[-1] max-sm:basis-0 max-sm:grow max-sm:text-center max-sm:leading-tight sm:whitespace-nowrap sm:pl-1.5 min-[1400px]:text-ui-lg">{dates.label}</h2>
       </div>
-      {range}
       {/* Pushes what follows to the right edge; on a phone, ends the second row before the ⋯ row. */}
       <span aria-hidden="true" className="grow max-sm:hidden" />
       {filters}

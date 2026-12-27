@@ -7,17 +7,16 @@ import {
   normalizeInspectionOutcomeId,
   type InspectionOutcomeConfigRow,
 } from '@/lib/inspection-outcomes'
+import { coachingPeople, isCoachingManager, mayCoach } from '@/lib/coaching-access'
+import { chunks } from '@/lib/id-chunks'
+import { orgDb } from '@/lib/supabase/org-db'
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { saleKeyOf } from '@/lib/reporting/period-metrics'
-import { coachingSeries, type CoachingData } from '@/lib/coaching-trend'
+import { coachingSeries, type CoachingAppt, type CoachingData } from '@/lib/coaching-trend'
 
 export const dynamic = 'force-dynamic'
 
 const TIMEZONE = 'America/New_York'
-const MANAGER_ROLES = ['admin', 'sales_manager', 'setter_manager', 'regional_manager']
-
-function isManager(role: string) {
-  return MANAGER_ROLES.includes(role)
-}
 
 type Lookback = '4w' | '2mo' | '3mo' | '6mo' | '12mo' | 'ytd' | 'prev_quarter'
 
@@ -104,89 +103,49 @@ export async function GET(request: NextRequest) {
     const lookback = (params.get('lookback') || '3mo') as Lookback
     const userId = params.get('userId') || null
 
-    // Access control
-    if (userId && userId !== profile.id && !isManager(profile.role)) {
+    // Their own numbers, or someone they manage.
+    if (userId && !(await mayCoach(supabase, profile, userId))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
-    // Determine which members to return
-    let memberIds: string[] = []
-    if (userId) {
-      memberIds = [userId]
-    } else if (isManager(profile.role)) {
-      // Get scoped team members
-      let membersQuery = supabase
-        .from('users')
-        .select('id, full_name, role')
-        .eq('org_id', profile.org_id)
-        .eq('active', true)
-        .neq('show_in_reports', false)
+    // Whose rows: the one asked for, else everyone this person coaches who is active and shown in reports. (team_id -> region for the admin drill-down)
+    type Member = { id: string; full_name: string | null; role: string; team_id: string | null }
+    const db = orgDb(supabase, profile.org_id)
+    const people = userId ? [userId] : await coachingPeople(supabase, profile)
+    const manages = !userId && isCoachingManager(profile.role) && !(people?.length === 1 && people[0] === profile.id)
+    const read = (idsIn: string[] | null) =>
+      fetchSupabaseAllPages<Member>((from, to) => {
+        let q = db.from('users').select('id, full_name, role, team_id')
+        if (idsIn) q = q.in('id', idsIn)
+        if (manages) q = q.eq('active', true).neq('show_in_reports', false)
+        return q.order('id').range(from, to)
+      })
+    let memberDetails = people ? (await Promise.all(chunks(people).map(read))).flat() : await read(null)
 
-      if (profile.role === 'sales_manager' && profile.team_id) {
-        membersQuery = membersQuery.eq('team_id', profile.team_id)
-      } else if (profile.role === 'setter_manager' && profile.team_id) {
-        membersQuery = membersQuery.eq('team_id', profile.team_id)
-      } else if (profile.role === 'regional_manager' && profile.region_id) {
-        const { data: teams } = await supabase
-          .from('teams')
-          .select('id')
-          .eq('region_id', profile.region_id)
-        const teamIds = teams?.map(t => t.id) || []
-        if (teamIds.length === 0) {
-          return NextResponse.json({
-            members: [],
-            lookback,
-            bucketCount: getBuckets(lookback).length,
-          })
-        }
-        membersQuery = membersQuery.in('team_id', teamIds)
-      }
-
-      const { data: members } = await membersQuery
-      memberIds = members?.map(m => m.id) || []
-    } else {
-      memberIds = [profile.id]
+    if (memberDetails.length === 0) {
+      return NextResponse.json({ members: [], lookback, bucketCount: getBuckets(lookback).length })
     }
 
-    if (memberIds.length === 0) {
-      return NextResponse.json({ members: [] })
-    }
-
-    // Fetch member details (team_id → region for admin drill-down)
-    const { data: memberDetails } = await supabase
-      .from('users')
-      .select('id, full_name, role, team_id')
-      .in('id', memberIds)
-      .eq('org_id', profile.org_id)
-
-    const teamIds = Array.from(
-      new Set((memberDetails || []).map(m => m.team_id).filter(Boolean) as string[])
-    )
+    const teamIds = Array.from(new Set(memberDetails.map(m => m.team_id).filter(Boolean) as string[]))
     const teamToRegion: Record<string, string | null> = {}
     const regionNames: Record<string, string> = {}
     if (teamIds.length > 0) {
-      const { data: teamRows } = await supabase
-        .from('teams')
-        .select('id, region_id')
-        .in('id', teamIds)
-        .eq('org_id', profile.org_id)
+      const teamRows = await fetchSupabaseAllPages<{ id: string; region_id: string | null }>((from, to) => db.from('teams').select('id, region_id').in('id', teamIds).order('id').range(from, to))
       const regionIds = Array.from(
-        new Set((teamRows || []).map(t => t.region_id).filter(Boolean) as string[])
+        new Set(teamRows.map(t => t.region_id).filter(Boolean) as string[])
       )
-      for (const t of teamRows || []) {
+      for (const t of teamRows) {
         teamToRegion[t.id] = t.region_id
       }
       if (regionIds.length > 0) {
-        const { data: regionRows } = await supabase
-          .from('regions')
-          .select('id, name')
-          .in('id', regionIds)
-          .eq('org_id', profile.org_id)
-        for (const r of regionRows || []) {
+        for (const r of await fetchSupabaseAllPages<{ id: string; name: string }>((from, to) => db.from('regions').select('id, name').in('id', regionIds).order('id').range(from, to))) {
           regionNames[r.id] = r.name
         }
       }
     }
+
+    // A regional manager is listed only when they are on one of the region's teams, as before.
+    if (manages && profile.role === 'regional_manager') memberDetails = memberDetails.filter(m => m.id !== profile.id || (!!m.team_id && teamToRegion[m.team_id] === profile.region_id))
 
     let viewerRegion: { id: string; name: string } | null = null
     if (profile.role === 'regional_manager' && profile.region_id) {
@@ -200,11 +159,14 @@ export async function GET(request: NextRequest) {
     }
 
     // Get sit outcome config
-    const { data: orgData } = await supabase
+    const { data: orgData, error: orgError } = await supabase
       .from('orgs')
       .select('settings')
       .eq('id', profile.org_id)
       .single()
+
+    // Without the company's outcome list every sit would count as nothing.
+    if (orgError) throw new Error(orgError.message)
 
     const sitOutcomeIdSet = getSitOutcomeNormalizedIdSet(
       orgData?.settings?.inspection_outcomes as InspectionOutcomeConfigRow[] | undefined
@@ -214,44 +176,58 @@ export async function GET(request: NextRequest) {
     const overallStart = buckets[0].start
     const overallEnd = buckets[buckets.length - 1].end
 
-    // Fetch all data in the full range — single queries, bucket in memory. Ids for the `or` filter come from the
-    // company's own user rows, never straight from the request.
-    const ids = (memberDetails || []).map(m => m.id).join(',')
-    if (!ids) return NextResponse.json({ members: [] })
-    const [apptRes, sitRes, saleRes] = await Promise.all([
-      supabase
-        .from('scheduled_appointments')
-        .select('id, canvasser_user_id, closer_user_id, created_at, appointment_type, status')
-        .eq('org_id', profile.org_id)
-        .or(`canvasser_user_id.in.(${ids}),closer_user_id.in.(${ids})`)
-        .gte('created_at', overallStart.toISOString())
-        .lt('created_at', overallEnd.toISOString()),
-      supabase
-        .from('opportunities')
-        .select('id, owner_user_id, setter_user_id, inspection_outcome, inspection_outcome_at')
-        .eq('org_id', profile.org_id)
-        .not('inspection_outcome', 'is', null)
-        .not('inspection_outcome_at', 'is', null)
-        .gte('inspection_outcome_at', overallStart.toISOString())
-        .lt('inspection_outcome_at', overallEnd.toISOString()),
-      supabase
-        // `rpt_sales`, the ONE definition of a sale (signed agreements + door soft wash sales), credited as the boards credit it.
-        .from('rpt_sales')
-        .select('contract_id, opportunity_id, agreement_type, signed_at, closer_user_id, setter_user_id')
-        .eq('org_id', profile.org_id)
-        .gte('signed_at', overallStart.toISOString())
-        .lt('signed_at', overallEnd.toISOString())
-        .order('signed_at', { ascending: false }),
+    // Everything in the full range, past the database's 1,000-row stop, in a fixed order; bucketed in memory. A read that fails is an error
+    // (below), never a 0. The people's ids come from the company's own user rows, never straight from the request.
+    const from0 = overallStart.toISOString()
+    const to0 = overallEnd.toISOString()
+    type SitRow = { id: string; owner_user_id: string | null; setter_user_id: string | null; inspection_outcome: string | null; inspection_outcome_at: string | null }
+    const [apptParts, sitRows, saleRows] = await Promise.all([
+      Promise.all(chunks(memberDetails.map(m => m.id)).map(part => {
+        const ids = part.join(',')
+        return fetchSupabaseAllPages<CoachingAppt>((from, to) =>
+          db
+            .from('scheduled_appointments')
+            .select('id, canvasser_user_id, closer_user_id, created_at, appointment_type, status')
+            .or(`canvasser_user_id.in.(${ids}),closer_user_id.in.(${ids})`)
+            .gte('created_at', from0)
+            .lt('created_at', to0)
+            .order('created_at')
+            .order('id')
+            .range(from, to)
+        )
+      })),
+      fetchSupabaseAllPages<SitRow>((from, to) =>
+        db
+          .from('opportunities')
+          .select('id, owner_user_id, setter_user_id, inspection_outcome, inspection_outcome_at')
+          .not('inspection_outcome', 'is', null)
+          .not('inspection_outcome_at', 'is', null)
+          .gte('inspection_outcome_at', from0)
+          .lt('inspection_outcome_at', to0)
+          .order('inspection_outcome_at')
+          .order('id')
+          .range(from, to)
+      ),
+      fetchSupabaseAllPages<Record<string, unknown>>((from, to) =>
+        db
+          // `rpt_sales`, the ONE definition of a sale (signed agreements + door soft wash sales), credited as the boards credit it.
+          .from('rpt_sales')
+          .select('contract_id, opportunity_id, agreement_type, signed_at, closer_user_id, setter_user_id')
+          .gte('signed_at', from0)
+          .lt('signed_at', to0)
+          .order('signed_at', { ascending: false })
+          .order('contract_id')
+          .range(from, to)
+      ),
     ])
 
-    const allAppts = apptRes.data || []
-    const allSitRows = (sitRes.data || []).filter(o =>
-      sitOutcomeIdSet.has(normalizeInspectionOutcomeId(o.inspection_outcome))
-    )
+    // An inspection set by one person for another can come back in two parts: once each.
+    const allAppts = Array.from(new Map(apptParts.flat().map(a => [a.id, a])).values())
+    const allSitRows = sitRows.filter(o => sitOutcomeIdSet.has(normalizeInspectionOutcomeId(o.inspection_outcome)))
     // Each sale once (a split deal's two agreements = one sale; a door soft wash = its own sale).
     const saleSeen = new Set<string>()
     const allSales: Array<{ owner_user_id: string | null; setter_user_id: string | null; signed_at: string | null }> = []
-    for (const r of (saleRes.data || []) as Array<Record<string, unknown>>) {
+    for (const r of saleRows) {
       const key = saleKeyOf(r)
       if (!key || saleSeen.has(key)) continue
       saleSeen.add(key)
@@ -268,7 +244,7 @@ export async function GET(request: NextRequest) {
       sales: allSales.map(o => ({ setter_user_id: o.setter_user_id, owner_user_id: o.owner_user_id, at: o.signed_at })),
     }
 
-    const result = (memberDetails || []).map(member => {
+    const result = memberDetails.map(member => {
       const tid = member.team_id
       const rid = tid ? teamToRegion[tid] ?? null : null
       return {
@@ -283,8 +259,8 @@ export async function GET(request: NextRequest) {
     })
 
     // Totals count each inspection, sit and sale once. Only a manager gets a team, only an admin gets regions.
-    const viewingAll = !userId && isManager(profile.role)
-    const team = viewingAll ? coachingSeries(memberDetails || [], data, buckets) : null
+    const viewingAll = !userId && isCoachingManager(profile.role)
+    const team = viewingAll ? coachingSeries(memberDetails, data, buckets) : null
     const regions = viewingAll && profile.role === 'admin'
       ? Object.fromEntries(
           Array.from(new Set(result.map(m => m.region_id ?? ''))).map(key => [
@@ -304,6 +280,6 @@ export async function GET(request: NextRequest) {
     })
   } catch (error) {
     console.error('[coaching/trend]', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'The numbers could not be loaded. Try again.' }, { status: 500 })
   }
 }

@@ -8,6 +8,7 @@ import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canAccessReportsFromPermissionNames } from '@/lib/permissions'
 import { hasFinancials } from '@/lib/financials-access'
 import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
+import { isCoachingManager } from '@/lib/coaching-access'
 import { COACHING_ROLES } from '@/lib/reports-tabs'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -20,7 +21,7 @@ export default async function CoachingPage() {
     redirect('/dashboard')
   }
 
-  const isManager = ['admin', 'sales_manager', 'setter_manager', 'regional_manager'].includes(profile.role)
+  const isManager = isCoachingManager(profile.role)
 
   // The other tabs follow the Reports page's own gates (403 without a reports view permission; Forecast needs financials and
   // answers 404 to a closer or a category-limited person). A failed permission read leaves only the coaching tab (no strip).

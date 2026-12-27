@@ -6,6 +6,7 @@
  *     grouping, sorting and exports
  * Metrics themselves are defined once in the SQL views; this file only filters, groups and totals.
  */
+import { peopleInScope } from '@/lib/people-scope'
 import { NO_CATEGORY, categoryAllowed, recordScopeOf, resolveCategoryScope, type CategoryScope } from '@/lib/category-scope'
 import { categoryLabel } from '@/lib/categories'
 import { loadOrgCategories } from '@/lib/categories-db'
@@ -54,24 +55,11 @@ export async function buildReportContext(admin: SupabaseClient, profile: Viewer,
   const perms = knownPerms ?? (await resolveEffectivePermissionNames(admin, profile.id, profile))
   const ownRecordsOnly = !!recordScopeOf(profile).own
   const scope = ownRecordsOnly ? 'own' : getReportScopeFromPermissionNames(perms)
-  let scopedUserIds: string[] | null = null
-  if (scope === 'own') scopedUserIds = [profile.id]
-  else if (scope === 'team') {
-    const { data } = profile.team_id
-      ? await admin.from('users').select('id').eq('org_id', profile.org_id).eq('team_id', profile.team_id)
-      : { data: [{ id: profile.id }] }
-    scopedUserIds = (data ?? []).map((u: { id: string }) => u.id)
-  } else if (scope === 'region') {
-    if (profile.region_id) {
-      const { data: teams } = await admin.from('teams').select('id').eq('org_id', profile.org_id).eq('region_id', profile.region_id)
-      const teamIds = (teams ?? []).map((t: { id: string }) => t.id)
-      const { data: users } = teamIds.length
-        ? await admin.from('users').select('id').eq('org_id', profile.org_id).in('team_id', teamIds)
-        : { data: [] as { id: string }[] }
-      scopedUserIds = (users ?? []).map((u) => u.id)
-    } else scopedUserIds = [profile.id]
-  }
-  if (scopedUserIds && !scopedUserIds.includes(profile.id)) scopedUserIds.push(profile.id)
+  // A failed read leaves the person their own rows only (fails closed).
+  const scopedUserIds: string[] | null = scope === 'all' ? null : await peopleInScope(admin, profile, scope).catch((e) => {
+    console.error('[reports] whose rows', e)
+    return [profile.id]
+  })
   const orgProfile = await loadOrgProfile(admin, profile.org_id)
   const categoryScope = await resolveCategoryScope(admin, profile)
   let categoryLabels: Set<string> | undefined

@@ -314,6 +314,20 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
   const live = new Set(days.map(arranging).filter((a) => a.canArrange).map((a) => a.orderKey as string))
   if (Object.keys(arranged).some((k) => !live.has(k))) setArranged((a) => Object.fromEntries(Object.entries(a).filter(([k]) => live.has(k))))
 
+  const rollFor = (v: VisitView) => (
+    <RollButton
+      compact
+      quiet={v.scheduledDate >= d.today}
+      onRoll={async (reason) => {
+        const res = await fetch(`/api/ops/work-orders/${v.id}/roll`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason, from: v.scheduledDate }) }).catch(() => null)
+        const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; to?: string }
+        if (!res || !res.ok || !out.to) return { ok: false, error: out.error || 'Could not roll' }
+        await load()
+        return { ok: true, to: out.to }
+      }}
+    />
+  )
+
   return (
     <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3">
       <ScheduleToolbar
@@ -371,10 +385,10 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
           ) : null
         }
       />
-      {/* The list reads as one column; the toolbar above is the same full width as every other view's. */}
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-3">
+      {/* The list lines up with the toolbar, edge to edge like every other view. */}
+      <div className="flex w-full flex-col gap-3">
       <section aria-label="Visits at a glance">
-        {/* Phone: one row that swipes, so the list starts high up. */}
+        {/* Phone: one row that swipes, so the first visit starts near the top. */}
         <StatTiles compact tiles={visitTiles(ticker?.stats ?? null, ticker?.week ?? { weekStart: d.from, today: d.today })} className={`max-sm:relative max-sm:-mx-4 max-sm:flex max-sm:overflow-x-auto max-sm:px-4 max-sm:[&>*]:w-40 max-sm:[&>*]:shrink-0 ${tickerDone ? '' : 'opacity-60'}`} />
       </section>
       {focus ? (
@@ -413,6 +427,16 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
         const reorderFor = (id: string) => { reorderDay.current = day; setCrew(id) }
         // With all crews on screen, a day gone by has no route left to drive, so no shortcut is offered on it.
         const stopCrews = d.canEdit && (crewPicked || day >= d.today) ? crewsWithStops : []
+        // An empty day is one line (a picked crew keeps its note for the day).
+        if (!list.length && !(crewPicked && d.canEdit))
+          return (
+            <section key={day} aria-label={formatDateWeekday(day)} data-day={day} data-phone-day={day} className="scroll-mt-16">
+              <h2 className="text-ui-base font-semibold text-ink">
+                {formatDateWeekday(day)}
+                {day === d.today ? ' · Today' : ''} <span className="font-normal">· No {visitsWord.toLowerCase()}</span>
+              </h2>
+            </section>
+          )
         return (
           <section key={day} aria-label={formatDateWeekday(day)} data-day={day} data-phone-day={day} className="scroll-mt-16">
             <h2 className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ui-lg font-semibold text-ink">
@@ -529,21 +553,12 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                         {d.canEdit ? (
                           <div className="flex flex-wrap gap-2 lg:shrink-0 lg:justify-end">
                             {v.status === 'scheduled' ? (
+                              // Due today (or overdue): one Done. Everything else is under More; overdue keeps its roll in sight.
                               <>
-                                <Button size="sm" variant={v.id === nextId ? 'primary' : 'secondary'} onClick={() => setSheet({ kind: 'done', visit: v, result: null, notes: '' })}>Done</Button>
-                                <Button size="sm" variant="secondary" onClick={() => setSheet({ kind: 'skip', visit: v, reason: '', notes: '' })}>Skip</Button>
-                                <Button size="sm" variant="secondary" disabled={busy} onClick={() => void startMove(v)}>Move</Button>
-                                <RollButton
-                                  compact
-                                  quiet={v.scheduledDate >= d.today}
-                                  onRoll={async (reason) => {
-                                    const res = await fetch(`/api/ops/work-orders/${v.id}/roll`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason, from: v.scheduledDate }) }).catch(() => null)
-                                    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; to?: string }
-                                    if (!res || !res.ok || !out.to) return { ok: false, error: out.error || 'Could not roll' }
-                                    await load()
-                                    return { ok: true, to: out.to }
-                                  }}
-                                />
+                                {v.scheduledDate <= d.today ? <Button size="sm" variant={v.id === nextId ? 'primary' : 'secondary'} onClick={() => setSheet({ kind: 'done', visit: v, result: null, notes: '' })}>Done</Button> : null}
+                                {v.scheduledDate < d.today ? rollFor(v) : null}
+                                {/* Rain days are moved from a phone: a visit still to come keeps Move in sight there. */}
+                                {v.scheduledDate > d.today ? <Button size="sm" variant="secondary" className="sm:hidden" disabled={busy} onClick={() => void startMove(v)}>Move</Button> : null}
                               </>
                             ) : v.status !== 'cancelled' ? (
                               <Button size="sm" variant="secondary" disabled={busy} onClick={() => void post(`/api/ops/visits/${v.id}`, { action: 'reopen' }, 'Visit reopened')}>Reopen</Button>
@@ -555,6 +570,14 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                         ) : null}
                         {d.canEdit && open.has(v.id) ? (
                           <div className="flex flex-col gap-2 border-t border-surface-line pt-2 lg:basis-full">
+                            {v.status === 'scheduled' ? (
+                              <div className="flex flex-wrap gap-2">
+                                {v.scheduledDate > d.today ? <Button size="sm" variant="secondary" onClick={() => setSheet({ kind: 'done', visit: v, result: null, notes: '' })}>Done</Button> : null}
+                                <Button size="sm" variant="secondary" onClick={() => setSheet({ kind: 'skip', visit: v, reason: '', notes: '' })}>Skip</Button>
+                                <Button size="sm" variant="secondary" className={v.scheduledDate > d.today ? 'max-sm:hidden' : undefined} disabled={busy} onClick={() => void startMove(v)}>Move</Button>
+                                {v.scheduledDate >= d.today ? rollFor(v) : null}
+                              </div>
+                            ) : null}
                             {v.status === 'scheduled' && v.step === SERVICE_STEP ? (
                               <Select aria-label="Crew for this visit" className="min-h-tap text-base" value={v.subId ?? ''} disabled={busy} onChange={(e) => void post(`/api/ops/visits/${v.id}`, { action: 'assign', subId: e.target.value || null }, 'Crew changed')}>
                                 <option value="">No crew</option>

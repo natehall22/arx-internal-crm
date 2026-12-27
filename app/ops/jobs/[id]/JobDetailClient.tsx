@@ -712,7 +712,6 @@ export default function JobDetailClient({
   const [showCollectModal, setShowCollectModal] = useState(false)
   const [paymentSummary, setPaymentSummary] = useState<JobPaymentSummary | null>(null)
   const [paymentsRefreshKey, setPaymentsRefreshKey] = useState(0)
-  const [autoCollecting, setAutoCollecting] = useState(false)
   const initialFinancialSourceProposalId = initialJob.linked_proposal_id || initialJob.accepted_proposal_id || ''
   const initialFinancialSourcePaymentMethod =
     initialJob.project?.payment_method || (initialJob.financing_program_id ? 'finance' : 'cash')
@@ -864,39 +863,6 @@ export default function JobDetailClient({
     requestAnimationFrame(scrollToCert)
     setTimeout(scrollToCert, 220)
   }, [])
-
-  // If a completed job is fully paid, auto-transition to "collected"
-  // so status and banner stay aligned with payment state.
-  useEffect(() => {
-    if (!paymentSummary) return
-    if (job.status !== 'complete') return
-    if (autoCollecting) return
-
-    // Only auto-collect when payments cover the sale amount (lib/job-collection.ts, $0.05 tolerance).
-    // A forced close is a deliberate owner action and goes through /force-paid, not here.
-    if (!paymentSummary.paid_by_payments) return
-
-    const markCollected = async () => {
-      setAutoCollecting(true)
-      try {
-        const response = await fetch(`/api/ops/jobs/${job.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: 'collected' }),
-        })
-
-        if (response.ok) {
-          await reloadJob()
-        }
-      } catch (error) {
-        console.error('Error auto-marking collected:', error)
-      } finally {
-        setAutoCollecting(false)
-      }
-    }
-
-    markCollected()
-  }, [job.id, job.status, job.sale_amount, paymentSummary, autoCollecting])
 
   // Load job notes
   useEffect(() => {
@@ -2212,7 +2178,7 @@ export default function JobDetailClient({
                 <JobPaymentsCard
                   jobId={job.id}
                   saleAmount={job.sale_amount}
-                  onPaymentChange={() => setPaymentsRefreshKey(k => k + 1)}
+                  onPaymentChange={() => { setPaymentsRefreshKey(k => k + 1); void reloadJob() }}
                 />
               ) : (
                 <div className="bg-white rounded-xl shadow-sm border border-amber-200 p-4 sm:p-6">
@@ -2232,7 +2198,7 @@ export default function JobDetailClient({
                   saleAmount={job.sale_amount}
                   jobSource={job.job_source ?? null}
                   customerEmail={job.customer?.email}
-                  onInvoiceChange={() => setPaymentsRefreshKey(k => k + 1)}
+                  onInvoiceChange={() => { setPaymentsRefreshKey(k => k + 1); void reloadJob() }}
                 />
               </div>
             )}
