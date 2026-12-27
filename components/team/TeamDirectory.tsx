@@ -150,10 +150,14 @@ function ContactRow({ entry, active, onOpen, onAsk }: { entry: DirectoryEntry; a
       aria-current={active ? 'true' : undefined}
       className={cn('relative !items-center', active && 'bg-accent-soft')}
       leading={<EntryAvatar entry={entry} online={false} size="md" />}
+      // Everything sits in the title column: the call button is taller than a name, so anything under the name's own row would hang below a gap.
       title={
-        <button type="button" onClick={onOpen} data-card={entry.id} aria-haspopup="dialog" className="flex min-h-11 items-center text-left after:absolute after:inset-0">
-          {entry.name}
-        </button>
+        <>
+          <button type="button" onClick={onOpen} data-card={entry.id} aria-haspopup="dialog" className="-my-2.5 flex min-h-11 items-center text-left after:absolute after:inset-0">
+            {entry.name}
+          </button>
+          {[entry.detail, entry.note].map((line) => (line ? <span key={line} className="block text-ui-sm font-normal text-ink-muted">{line}</span> : null))}
+        </>
       }
       value={
         <span className="flex items-center gap-3">
@@ -161,10 +165,7 @@ function ContactRow({ entry, active, onOpen, onAsk }: { entry: DirectoryEntry; a
           <Reach entry={entry} onAsk={onAsk} />
         </span>
       }
-    >
-      <span className="text-ink-muted">{entry.detail}</span>
-      {entry.note ? <span className="text-ink-muted">{entry.note}</span> : null}
-    </ListRow>
+    />
   )
 }
 
