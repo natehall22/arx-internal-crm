@@ -80,7 +80,24 @@ export const PHONE_PROJECT = {
   files: many(62, (i) => ({ id: `fl${i}`, storage_path: 'files/a.jpg', mime_type: i % 3 ? 'image/jpeg' : 'application/pdf', tag: 'before', file_name: i % 2 ? 'IMG_20261019_rear_slope_damaged_ridge_cap_and_pipe_boot_closeup_0001234.jpeg' : `photo-${i}.jpg` })),
 }
 
+const metric = (actual: number, projectedTotal: number, goal: number) => ({ actual, projectedTotal, goal, gapToGoal: projectedTotal - goal })
+const range = (start: string, end: string) => ({
+  rangeStart: start, rangeEnd: end, goalCoverage: { months: ['2026-10'], monthsMissingGoal: [], partialMonths: [] },
+  weeklyTrend: many(8, (i) => ({ weekStart: `2026-10-${String(i + 1).padStart(2, '0')}`, sets: 40 + i, sits: 30 + i, sales: 12 + i })),
+  metrics: { doors: metric(12480, 18400, 20000), sets: metric(420, 610, 650), sits: metric(300, 440, 500), sales: metric(96, 141, 160), revenue: metric(1230684, 1894220, 2100000) },
+  assumptions: [{ key: 'setToSit', label: 'Set to sit', value: 0.71, sampleSize: 1240, window: 'last 90 days', kind: 'rate', note: LONG_NOTE }],
+})
+const GOAL = { doors_target: 20000, sets_target: 650, sits_target: 500, sales_target: 160, revenue_target: 2100000, notes: LONG_NOTE, updated_at: '2026-10-19T12:00:00Z', updater: { full_name: LONG_NAMES[0] } }
+
 export const PHONE_API: Record<string, unknown> = {
+  '/api/admin/goals/scorecard': {
+    kpis: ['Doors knocked', 'Inspections set', 'Inspections sat', 'Sales', 'Revenue sold', 'Cash collected', 'Gross profit', 'Net profit after commissions'].map((label, i) => ({ key: `k${i}`, label, value: i > 3 ? 1230684 : 12480, goal: i > 3 ? 2100000 : 20000, attainmentPct: [104, 82, 41, null][i % 4], format: i > 3 ? 'currency' : 'integer' })),
+    funnel: ['Doors', 'Sets', 'Sits', 'Sales'].map((label, i) => ({ key: `f${i}`, label, value: 12480 >> (i * 2), conversionFromPrevious: i ? 0.25 : null, trailing90Conversion: i ? 0.31 : null })),
+    channels: ['Door to door canvassing', 'Referral partners and past customers', 'Google Local Services Ads', 'Website'].map((label, i) => ({ channel: `c${i}`, label, sets: 420, sales: 96, revenue: 1230684 })),
+    channelFootnote: 'Channel comes from the lead source on each opportunity.', dataQuality: { jobsMissingCostData: 14, jobsInMonth: 62, commissionError: false, jobsNotPriced: 3 },
+  },
+  '/api/admin/goals': { goal: GOAL },
+  '/api/admin/goals/forecast': { forecast: range('2026-10-01', '2026-10-31'), compare: range('2026-07-01', '2026-09-30'), deltas: { doors: 1200, sets: -40, sits: 12, sales: 9, revenue: 184220 } },
   '/api/ops/jobs/j1/payments': { payments: [], collected_cents: 61534200, collected_dollars: 615342, sale_amount_cents: 123068400, sale_amount_dollars: 1230684, remaining_cents: 61534200, remaining_dollars: 615342, payment_count: 3, paid_in_full: false, paid_by_payments: false },
   '/api/ops/jobs/j1/notes': { notes: many(10, (i) => ({ id: `jn${i}`, note: LONG_NOTE, created_at: '2026-10-19T12:00:00Z', is_internal: i % 2 === 0, users: { full_name: name(i) }, author_name: name(i) })) },
   '/api/notifications': { notifications: PHONE_NOTIFICATIONS },

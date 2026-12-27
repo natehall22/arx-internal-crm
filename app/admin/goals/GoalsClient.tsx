@@ -53,9 +53,9 @@ function KpiTile({
 }) {
   const display = format === 'currency' ? formatCurrency(value) : formatInteger(value)
   return (
-    <div className={`rounded-xl p-4 ${attainmentTint(attainmentPct)}`}>
+    <div className={`rounded-xl p-4 max-sm:w-40 max-sm:shrink-0 max-sm:px-3 max-sm:py-2 ${attainmentTint(attainmentPct)}`}>
       <p className="text-xs font-semibold uppercase tracking-wide text-gray-600">{label}</p>
-      <p className="mt-1 text-2xl font-bold" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
+      <p className="mt-1 text-2xl font-bold max-sm:mt-0 max-sm:text-lg" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
         {display}
       </p>
       {goal != null ? (
@@ -172,7 +172,7 @@ function ScorecardTab({
             type="month"
             value={month}
             onChange={(e) => onMonthChange(e.target.value)}
-            className="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-sm"
+            className="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-sm max-sm:min-h-tap max-sm:text-base"
             style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}
           />
         </label>
@@ -183,7 +183,7 @@ function ScorecardTab({
 
       {data ? (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 max-sm:-mx-4 max-sm:flex max-sm:gap-2 max-sm:overflow-x-auto max-sm:px-4 max-sm:pb-1 lg:grid-cols-4">
             {data.kpis.map((kpi) => (
               <KpiTile key={kpi.key} label={kpi.label} value={kpi.value} goal={kpi.goal} attainmentPct={kpi.attainmentPct} format={kpi.format} />
             ))}
@@ -191,7 +191,7 @@ function ScorecardTab({
 
           <div className="rounded-xl border border-gray-200 bg-white p-4">
             <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-600">Funnel</h3>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 max-sm:grid-cols-2 max-sm:gap-2 sm:grid-cols-4">
               {data.funnel.map((stage, index) => (
                 <div key={stage.key} className="rounded-lg bg-gray-50 p-3">
                   <p className="text-xs font-medium text-gray-600">{stage.label}</p>
@@ -219,18 +219,18 @@ function ScorecardTab({
               <table className="min-w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-200 text-left text-gray-600">
-                    <th className="py-2 pr-4">Channel</th>
-                    <th className="py-2 pr-4">Sets</th>
-                    <th className="py-2 pr-4">Sales</th>
+                    <th className="py-2 pr-4 max-sm:pr-2">Channel</th>
+                    <th className="py-2 pr-4 max-sm:pr-2">Sets</th>
+                    <th className="py-2 pr-4 max-sm:pr-2">Sales</th>
                     <th className="py-2">Revenue</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.channels.map((row) => (
                     <tr key={row.channel} className="border-b border-gray-100">
-                      <td className="py-2 pr-4 font-medium" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{row.label}</td>
-                      <td className="py-2 pr-4" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{row.sets}</td>
-                      <td className="py-2 pr-4" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{row.sales}</td>
+                      <td className="py-2 pr-4 max-sm:pr-2 font-medium" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{row.label}</td>
+                      <td className="py-2 pr-4 max-sm:pr-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{row.sets}</td>
+                      <td className="py-2 pr-4 max-sm:pr-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{row.sales}</td>
                       <td className="py-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{formatCurrency(row.revenue)}</td>
                     </tr>
                   ))}
@@ -419,7 +419,7 @@ function GoalsTab({
             value={month}
             onChange={(e) => onMonthChange(e.target.value)}
             disabled={copying || saving}
-            className="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:bg-gray-200"
+            className="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-sm max-sm:min-h-tap max-sm:text-base disabled:bg-gray-200"
             style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}
           />
         </label>
@@ -428,7 +428,7 @@ function GoalsTab({
             type="button"
             onClick={() => void copyPrevious()}
             disabled={actionsDisabled}
-            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
+            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium max-sm:min-h-tap text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
           >
             {copying ? 'Copying…' : 'Copy from previous month'}
           </button>
@@ -459,7 +459,7 @@ function GoalsTab({
               value={form[key]}
               disabled={readOnly || loading}
               onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
-              className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:bg-gray-200"
+              className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm max-sm:min-h-tap max-sm:text-base disabled:bg-gray-200"
               style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}
             />
           </label>
@@ -473,7 +473,7 @@ function GoalsTab({
           value={form.notes}
           disabled={readOnly || loading}
           onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-          className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:bg-gray-200"
+          className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm max-sm:min-h-tap max-sm:text-base disabled:bg-gray-200"
           style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}
         />
       </label>
@@ -483,7 +483,7 @@ function GoalsTab({
           type="button"
           onClick={() => void save()}
           disabled={actionsDisabled}
-          className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+          className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold max-sm:min-h-tap max-sm:w-full text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
         >
           {saving ? 'Saving…' : 'Save goals'}
         </button>
@@ -557,7 +557,7 @@ function ForecastTab() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 max-sm:-mx-4 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4">
         {([
           ['mtd', 'This month (MTD → EOM)'],
           ['this_quarter', 'This quarter'],
@@ -568,7 +568,7 @@ function ForecastTab() {
             key={id}
             type="button"
             onClick={() => setPreset(id)}
-            className={`rounded-full px-3 py-1.5 text-sm font-medium ${
+            className={`rounded-full px-3 py-1.5 text-sm font-medium max-sm:min-h-tap max-sm:shrink-0 ${
               preset === id ? 'bg-gray-900 text-white' : 'bg-white text-gray-800 ring-1 ring-gray-300'
             }`}
           >
@@ -581,11 +581,11 @@ function ForecastTab() {
         <div className="flex flex-wrap gap-4">
           <label className="block">
             <span className="text-sm font-medium text-gray-700">Start</span>
-            <input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-sm max-sm:min-h-tap max-sm:text-base" />
           </label>
           <label className="block">
             <span className="text-sm font-medium text-gray-700">End</span>
-            <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} className="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} className="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-sm max-sm:min-h-tap max-sm:text-base" />
           </label>
         </div>
       ) : null}
@@ -610,11 +610,11 @@ function ForecastTab() {
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-600">
-                  <th className="px-4 py-2">Metric</th>
-                  <th className="px-4 py-2">Actual so far</th>
-                  <th className="px-4 py-2">Projected (end of range)</th>
-                  <th className="px-4 py-2">Goal</th>
-                  <th className="px-4 py-2">Gap</th>
+                  <th className="px-4 py-2 max-sm:px-2">Metric</th>
+                  <th className="px-4 py-2 max-sm:px-2">Actual so far</th>
+                  <th className="px-4 py-2 max-sm:px-2">Projected (end of range)</th>
+                  <th className="px-4 py-2 max-sm:px-2">Goal</th>
+                  <th className="px-4 py-2 max-sm:px-2">Gap</th>
                 </tr>
               </thead>
               <tbody>
@@ -622,11 +622,11 @@ function ForecastTab() {
                   const metric = forecast.metrics[key]
                   return (
                     <tr key={key} className="border-b border-gray-100">
-                      <td className="px-4 py-2 font-medium" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{FORECAST_METRIC_LABELS[key]}</td>
-                      <td className="px-4 py-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{formatMetricValue(key, metric.actual)}</td>
-                      <td className="px-4 py-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{formatMetricValue(key, metric.projectedTotal)}</td>
-                      <td className="px-4 py-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{metric.goal != null ? formatMetricValue(key, metric.goal) : '—'}</td>
-                      <td className="px-4 py-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{formatGapToGoal(key, metric.gapToGoal)}</td>
+                      <td className="px-4 py-2 max-sm:px-2 font-medium max-sm:sticky max-sm:left-0 max-sm:bg-white" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{FORECAST_METRIC_LABELS[key]}</td>
+                      <td className="px-4 py-2 max-sm:px-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{formatMetricValue(key, metric.actual)}</td>
+                      <td className="px-4 py-2 max-sm:px-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{formatMetricValue(key, metric.projectedTotal)}</td>
+                      <td className="px-4 py-2 max-sm:px-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{metric.goal != null ? formatMetricValue(key, metric.goal) : '—'}</td>
+                      <td className="px-4 py-2 max-sm:px-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{formatGapToGoal(key, metric.gapToGoal)}</td>
                     </tr>
                   )
                 })}
@@ -645,11 +645,11 @@ function ForecastTab() {
               <table className="min-w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-600">
-                    <th className="px-4 py-2">Metric</th>
-                    <th className="px-4 py-2">This range</th>
-                    <th className="px-4 py-2">Compare range</th>
-                    <th className="px-4 py-2">Delta</th>
-                    <th className="px-4 py-2">Delta %</th>
+                    <th className="px-4 py-2 max-sm:px-2">Metric</th>
+                    <th className="px-4 py-2 max-sm:px-2">This range</th>
+                    <th className="px-4 py-2 max-sm:px-2">Compare range</th>
+                    <th className="px-4 py-2 max-sm:px-2">Delta</th>
+                    <th className="px-4 py-2 max-sm:px-2">Delta %</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -658,13 +658,13 @@ function ForecastTab() {
                     const delta = deltas[key]
                     return (
                       <tr key={key} className="border-b border-gray-100">
-                        <td className="px-4 py-2 font-medium" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{FORECAST_METRIC_LABELS[key]}</td>
-                        <td className="px-4 py-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{formatMetricValue(key, forecast.metrics[key].projectedTotal)}</td>
-                        <td className="px-4 py-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{formatMetricValue(key, compareTotal)}</td>
-                        <td className={`px-4 py-2 font-medium ${deltaTextClass(delta)}`}>
+                        <td className="px-4 py-2 max-sm:px-2 font-medium max-sm:sticky max-sm:left-0 max-sm:bg-white" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{FORECAST_METRIC_LABELS[key]}</td>
+                        <td className="px-4 py-2 max-sm:px-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{formatMetricValue(key, forecast.metrics[key].projectedTotal)}</td>
+                        <td className="px-4 py-2 max-sm:px-2" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>{formatMetricValue(key, compareTotal)}</td>
+                        <td className={`px-4 py-2 max-sm:px-2 font-medium ${deltaTextClass(delta)}`}>
                           {formatSignedDelta(key, delta)}
                         </td>
-                        <td className={`px-4 py-2 ${deltaTextClass(delta)}`}>
+                        <td className={`px-4 py-2 max-sm:px-2 ${deltaTextClass(delta)}`}>
                           {formatDeltaPct(delta, compareTotal)}
                         </td>
                       </tr>
@@ -707,7 +707,7 @@ export default function GoalsClient() {
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap gap-2 border-b border-gray-200 pb-4">
+      <div className="mb-6 flex flex-wrap gap-2 border-b border-gray-200 pb-4 max-sm:mb-3 max-sm:pb-2">
         {([
           ['scorecard', 'Scorecard'],
           ['goals', 'Goals'],
@@ -717,7 +717,7 @@ export default function GoalsClient() {
             key={id}
             type="button"
             onClick={() => setTab(id)}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold ${
+            className={`rounded-lg px-4 py-2 text-sm font-semibold max-sm:min-h-tap ${
               tab === id ? 'bg-gray-900 text-white' : 'bg-white text-gray-800 ring-1 ring-gray-300'
             }`}
           >

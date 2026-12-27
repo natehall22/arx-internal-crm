@@ -3,6 +3,7 @@
 /** Staff screens that had no phone check, with long data (e2e/phone-fixtures.ts). The harness page's default case draws these. */
 import type { ComponentProps, ReactNode } from 'react'
 
+import GoalsClient from '@/app/admin/goals/GoalsClient'
 import CrewsPage from '@/app/admin/crews/page'
 import FinancingProgramsPage from '@/app/admin/financing-programs/page'
 import MoneyAccessClient from '@/app/admin/money-access/MoneyAccessClient'
@@ -52,6 +53,13 @@ export function phoneScreen(screen: string): ReactNode {
       return pricebook(false)
     case 'phone-project':
       return <ProjectDetailView {...PHONE_PROJECT} updateAddress={async () => {}} />
+    case 'phone-goals':
+      return (
+        <div className="min-h-screen bg-gray-50">
+          <Nav />
+          <div className="mx-auto max-w-7xl px-4 py-8 max-sm:py-3 sm:px-6 lg:px-8"><h1 className="look-h1 mb-3 text-ui-title text-ink">Goals &amp; Forecast</h1><GoalsClient /></div>
+        </div>
+      )
     case 'phone-notifications':
       return <NotificationsPage />
     case 'phone-sub-jobs':
