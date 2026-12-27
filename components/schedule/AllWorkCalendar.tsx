@@ -4,14 +4,14 @@ import * as React from 'react'
 import Link from 'next/link'
 
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
-import { RangeLabel, ScheduleToolbar, useScheduleShell } from '@/components/schedule/ScheduleToolbar'
+import { MonthLabel, RangeLabel, ScheduleToolbar, useScheduleShell } from '@/components/schedule/ScheduleToolbar'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/field'
 import { formatDateWeekday } from '@/lib/format'
 import type { WorkItem } from '@/lib/all-work-db'
 import { addDaysYmd, weekdayOfYmd } from '@/lib/service-plans'
 import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, type ScheduleFilters } from '@/lib/schedule-filters'
-import { chipTitle, chipsForDay, typeBadge } from '@/lib/schedule-chips'
+import { chipTitle, chipsForDay } from '@/lib/schedule-chips'
 import { rolledLabel } from '@/lib/work-order-rolls'
 
 type Load = { capped?: string[]; cap?: number; items: WorkItem[]; trades: Array<{ slug: string; label: string; active: boolean }>; today: string; myCrewIds: string[]; appointments: boolean; canBill?: boolean; tasks?: boolean; from: string; to: string }
@@ -24,10 +24,14 @@ const mondayOf = (ymd: string) => addDaysYmd(ymd, -((weekdayOfYmd(ymd) + 6) % 7)
 const gridStart = (ymd: string) => mondayOf(`${monthKey(ymd)}-01`)
 const monthLabel = (ymd: string) => new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${monthKey(ymd)}-15T12:00:00Z`))
 
+const STATE_WORDS: Record<string, string> = { completed: '✓ Done', skipped: 'Skipped', in_progress: 'On site' }
+/** THE today mark, the same gold as Week and Month (light and dark). */
+const TODAY_MARK = 'sched-num inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900'
+
 export const onDay = (items: readonly WorkItem[], day: string) => items.filter((i) => i.date <= day && i.endDate >= day)
 
 /**
- * Jobs → Schedule → All work: the owner's big picture. Month = item chips per day (colored type badge + title, 4 then "+N more"; a count per section below the large breakpoint); tap a
+ * Jobs → Schedule → All work: the owner's big picture. Month = item chips per day (colored trade edge + words, 4 then "+N more"; a count per section below the large breakpoint); tap a
  * day for that day's list grouped by crew; Week shows every item. Tap an item to open its job / visit / appointment. Read-only.
  * Data: /api/ops/all-work. Filters: the shared ScheduleFilterBar (remembered per person; saved views in table_views).
  */
@@ -74,11 +78,10 @@ export default function AllWorkCalendar() {
 
   const trades = React.useMemo(() => (data?.trades ?? []).filter((t) => t.active), [data])
   const color = React.useCallback((slug: string | null) => tradeColor(slug, data?.trades ?? []), [data])
-  /** A lettered trade badge: neutral with the trade's colored edge (filled tints mean a status). */
+  /** A phone's count per section: neutral with the trade's colored edge (filled tints mean a status). */
   const badge = (slug: string | null): React.CSSProperties => ({ borderColor: color(slug) })
   const shown = React.useMemo(() => filterWork(data?.items ?? [], filters), [data, filters])
   const options = React.useMemo(() => filterOptions(data?.items ?? []), [data])
-  const tradeLabelOf = (slug: string) => data?.trades.find((t) => t.slug === slug)?.label ?? slug
   const day = anchor ?? data?.today ?? ''
 
   const step = (dir: 1 | -1) => {
@@ -94,15 +97,15 @@ export default function AllWorkCalendar() {
     setMode('day')
   }
 
-  // A picker, not a second set of Week / Month / Day buttons beside the view tabs: those switch boards, this only the range.
+  // A quiet picker beside the dates (no box, no second set of Week / Month / Day buttons): the tabs switch boards, this only the range.
   const rangeSwitch = (
-    <Select aria-label="Show by" value={mode} onChange={(e) => setMode(e.target.value as Mode)} className="w-auto max-sm:w-full">
+    <Select data-secondary aria-label="Show by" value={mode} onChange={(e) => setMode(e.target.value as Mode)} className="w-auto border-transparent bg-transparent px-1 text-ui-sm font-semibold underline-offset-4 shadow-none hover:underline">
       <option value="month">By month</option>
       <option value="week">By week</option>
       <option value="day">By day</option>
     </Select>
   )
-  const title = !day ? '' : mode === 'month' ? monthLabel(day) : mode === 'week' ? <RangeLabel from={mondayOf(day)} to={addDaysYmd(mondayOf(day), 6)} /> : formatDateWeekday(day)
+  const title = !day ? '' : mode === 'month' ? <MonthLabel text={monthLabel(day)} /> : mode === 'week' ? <RangeLabel from={mondayOf(day)} to={addDaysYmd(mondayOf(day), 6)} /> : formatDateWeekday(day)
   const dates = { unit: mode, label: title, onPrev: () => step(-1), onNext: () => step(1), onToday: () => data && setAnchor(data.today), current: day === data?.today }
   if (!data)
     return (
@@ -112,7 +115,8 @@ export default function AllWorkCalendar() {
       </div>
     )
 
-  const item = (i: WorkItem) => (
+  /** `who`: name the crew on the card (the week; a day's list is already grouped by crew). */
+  const item = (i: WorkItem, who = false) => (
     <Link
       key={i.key}
       href={i.href}
@@ -124,6 +128,8 @@ export default function AllWorkCalendar() {
         {i.title}
       </span>
       <span className="text-ink">{[i.customerName, i.subtitle].filter(Boolean).join(' · ')}</span>
+      {who && i.kind !== 'task' && i.kind !== 'appointment' ? <span className="text-ink">{i.crewName ?? i.techName ?? 'No crew'}</span> : null}
+      {STATE_WORDS[i.status] ? <span className="font-semibold text-ink">{STATE_WORDS[i.status]}</span> : null}
       {i.rolls > 0 ? <span className="font-semibold text-[#7c2d12]">{rolledLabel(i.rolls)}</span> : null}
     </Link>
   )
@@ -152,7 +158,16 @@ export default function AllWorkCalendar() {
           />
         }
         // All work only looks; scheduling happens on the Week board.
-        actions={canEdit ? <Button asChild className="px-3"><Link href="/ops/schedule?view=week">+ Schedule work</Link></Button> : null}
+        actions={
+          canEdit ? (
+            <Button asChild className="relative px-3" data-secondary>
+              <Link href="/ops/schedule?view=week">
+                <span aria-hidden="true" className="min-[1400px]:hidden sm:block max-sm:hidden">+</span>
+                <span className="sm:max-[1399px]:sr-only">+ Schedule work</span>
+              </Link>
+            </Button>
+          ) : null
+        }
       />
       {data.capped && data.capped.length > 0 ? (
         <p role="status" className="rounded-ui border border-surface-line bg-surface-subtle px-3 py-2 text-ui-sm font-semibold text-ink">
@@ -179,7 +194,7 @@ export default function AllWorkCalendar() {
               return (
                 <div key={d} className={`flex min-h-[64px] flex-col items-stretch gap-1 border-b border-r border-surface-line p-1 lg:min-h-[132px] ${inMonth ? 'bg-surface' : 'bg-surface-subtle'} ${d === data.today ? 'ring-2 ring-inset ring-brand-600' : ''}`}>
                   <button type="button" onClick={() => openDay(d)} aria-label={`${formatDateWeekday(d)}: ${here.length} item${here.length === 1 ? '' : 's'}`} className="flex min-h-[44px] flex-col items-start gap-1 text-left lg:min-h-0">
-                    <span className="text-ui-sm font-semibold text-ink">{Number(d.slice(8))}</span>
+                    <span className={d === data.today ? TODAY_MARK : 'text-ui-sm font-semibold text-ink'}>{Number(d.slice(8))}</span>
                     {/* Phone: a count per section (tap the day for the list). */}
                     <span className="flex flex-wrap gap-1 lg:hidden">
                       {Array.from(bySection, ([slug, n]) => (
@@ -191,11 +206,9 @@ export default function AllWorkCalendar() {
                   </button>
                   <div className="hidden flex-col gap-0.5 lg:flex" data-month-chips>
                     {chips.map((i) => (
-                      <Link key={i.key} href={i.href} title={`${chipTitle(i)}${i.rolls > 0 ? ` (${rolledLabel(i.rolls)})` : ''}`} className="flex items-center gap-1 rounded-ui bg-surface-subtle px-0.5 text-ui-sm leading-5 text-ink hover:bg-surface-line">
-                        <span aria-hidden="true" className="inline-flex h-5 min-w-[1.75rem] shrink-0 items-center justify-center rounded-ui border-2 bg-white px-0.5 text-ui-sm font-bold text-ink" style={badge(i.trade)}>
-                          {typeBadge(i.trade ? tradeLabelOf(i.trade) : i.kind === 'appointment' ? 'Appointment' : i.kind === 'task' ? 'Task' : i.title)}
-                        </span>
-                        <span className="truncate">{chipTitle(i)}</span>
+                      <Link key={i.key} href={i.href} title={`${chipTitle(i)}${i.rolls > 0 ? ` (${rolledLabel(i.rolls)})` : ''}`} className="min-w-0 rounded-ui bg-surface-subtle px-1 text-ui-sm leading-5 text-ink hover:bg-surface-line" style={{ borderLeft: `4px solid ${color(i.trade)}` }}>
+                        {/* Words, never a two-letter code: who and what, on up to two lines. */}
+                        <span className="line-clamp-2 [overflow-wrap:break-word]">{chipTitle(i)}</span>
                       </Link>
                     ))}
                     {more > 0 ? (
@@ -217,19 +230,20 @@ export default function AllWorkCalendar() {
             const list = onDay(shown, d)
             return (
               // Phone: the day-by-day list; an empty day is one line.
-              <section key={d} className={`flex gap-1 rounded-ui border bg-surface px-2 ${d === data.today ? 'border-brand-600' : 'border-surface-line'} ${list.length ? 'flex-col py-2' : 'items-center justify-between lg:flex-col lg:items-stretch lg:justify-start lg:py-2'}`}>
-                <button type="button" onClick={() => openDay(d)} className={`min-h-tap text-left text-ui-sm font-bold ${d === data.today ? 'text-brand-800' : 'text-ink'}`}>
+              <section key={d} className={`flex min-w-0 gap-1 rounded-ui border bg-surface px-2 ${d === data.today ? 'border-2 border-brand-600' : 'border-surface-line'} ${list.length ? 'flex-col py-2' : 'items-center justify-between lg:flex-col lg:items-stretch lg:justify-start lg:py-2'}`}>
+                <button type="button" onClick={() => openDay(d)} className="flex min-h-tap flex-wrap items-center gap-x-2 text-left text-ui-sm font-bold text-ink">
                   {formatDateWeekday(d)}
-                  {d === data.today ? ' · Today' : ''}
+                  {d === data.today ? <span className={TODAY_MARK}>Today</span> : null}
                 </button>
-                {list.length === 0 ? <p className="text-ui-sm text-ink">Nothing</p> : list.map(item)}
+                {list.length === 0 ? <p className="text-ui-sm text-ink">Nothing</p> : list.map((i) => item(i, true))}
               </section>
             )
           })}
         </div>
       ) : null}
 
-      {mode === 'day' ? <DayList items={onDay(shown, day)} render={item} /> : null}
+      {mode === 'day' && day === data.today ? <p><span className={TODAY_MARK}>Today</span></p> : null}
+      {mode === 'day' ? <DayList items={onDay(shown, day)} render={(i) => item(i)} /> : null}
     </div>
   )
 }

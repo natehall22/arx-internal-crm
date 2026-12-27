@@ -53,13 +53,13 @@ describe('All work calendar', () => {
 })
 
 describe('All work month chips', () => {
-  it('lists chips with a type badge, narrows live with the search box, and filters by status', async () => {
+  it('lists chips in words (no two-letter codes), narrows live with the search box, and filters by status', async () => {
     render(<AllWorkCalendar />)
     await screen.findByLabelText('Tue, Nov 10: 3 items')
     const chips = Array.from(document.querySelectorAll('[data-month-chips] a')).map((a) => a.getAttribute('title'))
     expect(chips).toContain('Pat Lee · Weekly mowing')
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
-    expect(screen.getAllByText('LC').length).toBeGreaterThan(0) // Lawn care badge (two words → initials)
+    expect(screen.queryByText('LC')).toBeNull() // no "Lawn care" code
     fireEvent.change(screen.getByPlaceholderText(/Search customer/), { target: { value: 'builder' } })
     await waitFor(() => expect(document.querySelectorAll('[data-month-chips] a')).toHaveLength(2)) // the 2-day grading job sits on Nov 10 and 11
     fireEvent.change(screen.getByPlaceholderText(/Search customer/), { target: { value: '' } })
