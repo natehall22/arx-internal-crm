@@ -393,7 +393,7 @@ async function reapplyPayments(ctx: HandlerCtx, inv: CrmInvoice, voidedQbId: str
     if (!done && !problems.some((x) => x.includes(link.qb_id))) problems.push(`payment ${link.qb_id}`)
   }
   if (problems.length === 0) return null
-  return { code: 'payments_not_reapplied', message: `Invoice ${inv.docNumber} was sent again as ${String(fresh.DocNumber ?? '')} after the sale was restored, but the customer's earlier ${problems.join(', ')} could not be moved onto it automatically (QuickBooks left it as a credit on the customer). In QuickBooks open the customer, choose Receive payment, tick ${String(fresh.DocNumber ?? 'the new invoice')} and apply the credit, then press Skip here.` }
+  return { code: 'payments_not_reapplied', message: `Invoice ${inv.docNumber} was sent again as ${String(fresh.DocNumber ?? '')} after the sale was restored, but the customer's earlier ${problems.join(', ')} could not be moved onto it automatically (QuickBooks left it as a credit on the customer). In QuickBooks open the customer, choose Receive payment, check ${String(fresh.DocNumber ?? 'the new invoice')} and apply the credit, then press Skip here.` }
 }
 
 function extraTaxWarning(inv: CrmInvoice): { code: string; message: string } | null {

@@ -214,7 +214,7 @@ export async function approveQuote(
   if (priceHold) return priceHold.status === 503 ? { ok: false, status: 503, error: 'We could not finish that just now. Please try again in a moment.' } : { ok: false, status: 409, error: 'This quote can no longer be approved online. Please contact us.' }
   // The record freezes the company's settings (terms, price display) for good: settings that could not be read are never guessed.
   if (ctx.settingsUnread) return { ok: false, status: 503, error: 'We could not finish that just now. Please try again in a moment.' }
-  if (input.agreed !== true) return { ok: false, status: 400, error: 'Please tick the box to agree' }
+  if (input.agreed !== true) return { ok: false, status: 400, error: 'Please check the box to agree' }
   const name = cleanTypedName(input.typedName)
   if (!name) return { ok: false, status: 400, error: 'Type your full name to approve' }
   // A door soft wash is signed by drawing with a finger (owner decision 2026-12-19); every other quote keeps the typed name only.

@@ -548,7 +548,7 @@ function PoDialog({ open, onOpenChange, group, onDone }: { open: boolean; onOpen
   }
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent title="Builder PO #" description={saved ? undefined : `Tick the lots this PO covers in ${group.development}. Lots that already have a PO are not changed.`}>
+      <DialogContent title="Builder PO #" description={saved ? undefined : `Check the lots this PO covers in ${group.development}. Lots that already have a PO are not changed.`}>
         {saved ? (
           <>
             <p className="text-ui-base font-semibold text-ink" role="status" data-testid="po-saved">{saved}</p>
@@ -563,9 +563,9 @@ function PoDialog({ open, onOpenChange, group, onDone }: { open: boolean; onOpen
               <input value={po} onChange={(e) => setPo(e.target.value)} maxLength={60} inputMode="text" autoFocus className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink" data-testid="po-input" />
             </label>
             <div className="flex items-center justify-between gap-2 text-ui-sm font-semibold text-ink">
-              <span>{picked.length} of {missing.length} lots ticked</span>
+              <span>{picked.length} of {missing.length} lots checked</span>
               {missing.length > 0 ? <button type="button" className="min-h-tap px-2 underline" data-testid="po-toggle-all" onClick={() => setUnticked(picked.length === missing.length ? new Set(missing.map((l) => l.jobId as string)) : new Set())}>
-                {picked.length === missing.length ? 'Untick all' : 'Tick all'}
+                {picked.length === missing.length ? 'Uncheck all' : 'Check all'}
               </button> : null}
             </div>
             <ul className="max-h-64 overflow-y-auto rounded-ui border border-surface-line" data-testid="po-lots">

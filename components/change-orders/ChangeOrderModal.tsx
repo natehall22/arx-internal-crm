@@ -20,7 +20,8 @@ interface ChangeOrderModalProps {
   originalContractDate: string | null
   originalContractId: string | null
   paymentMethod: string | null
-  amountCollected: number
+  /** null = this person may not see what was paid; the server works out the remaining balance. */
+  amountCollected: number | null
   jobId: string | null
   repName: string
   nextCoNumber: string
@@ -86,7 +87,7 @@ export default function ChangeOrderModal({
   const isInsurance = paymentMethod === 'insurance'
 
   useEffect(() => {
-    if (!isInsurance) {
+    if (!isInsurance && amountCollected !== null) {
       setUpdatedRemaining(String(Math.max(0, updatedTotalNum - amountCollected)))
     }
   }, [updatedTotalNum, amountCollected, isInsurance])
@@ -95,7 +96,7 @@ export default function ChangeOrderModal({
     if (isOpen) {
       setDescription('')
       setUpdatedTotal(String(originalContractAmount))
-      setUpdatedRemaining(isInsurance ? '0' : String(Math.max(0, originalContractAmount - amountCollected)))
+      setUpdatedRemaining(isInsurance ? '0' : String(Math.max(0, originalContractAmount - (amountCollected ?? 0))))
       setSigningMode('send_to_customer')
       setCustomerPrintName('')
       setCustomerSignature(null)
@@ -122,7 +123,7 @@ export default function ChangeOrderModal({
       setError('Updated total project cost is required')
       return
     }
-    const updatedRemainingValue = isInsurance ? parseDraftFloat(updatedRemaining) : updatedTotalValue - amountCollected
+    const updatedRemainingValue = isInsurance ? parseDraftFloat(updatedRemaining) : amountCollected === null ? null : updatedTotalValue - amountCollected
     if (isInsurance && updatedRemainingValue === null) {
       setError('Updated remaining balance is required for insurance jobs')
       return
@@ -389,6 +390,8 @@ export default function ChangeOrderModal({
                         min="0"
                       />
                     </div>
+                  ) : amountCollected === null ? (
+                    <p className="rounded-ui bg-inset px-3 py-3 text-base text-ink">Worked out from the payments when you send it</p>
                   ) : (
                     <div className="px-3 py-3 bg-gray-100 rounded-lg">
                       <span className="text-base font-medium text-gray-900">

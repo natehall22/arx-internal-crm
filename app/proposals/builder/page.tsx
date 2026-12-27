@@ -1150,7 +1150,7 @@ function ProposalBuilder() {
             {item.is_optional ? (
               <label className="flex min-h-tap items-center gap-2 sm:min-h-6" title="Included unless the customer removes it.">
                 <input type="checkbox" className="h-5 w-5 sm:h-4 sm:w-4" checked={item.optional_default_on === true} onChange={(e) => setLineItems(prev => prev.map(li => (li.id === item.id ? { ...li, optional_default_on: e.target.checked } : li)))} />
-                <span>Starts ticked</span>
+                <span>Starts checked</span>
               </label>
             ) : null}
             {item.is_optional ? <p className="basis-full pb-1 sm:hidden">The customer sees a checkbox for this on their quote.</p> : null}
@@ -2560,7 +2560,7 @@ function ProposalBuilder() {
           <div className="flex flex-col gap-3">
             <Card className="p-4 sm:p-5">
               <h2 className={cn('mb-2 text-ui-section font-semibold text-ink', simple && 'max-sm:sr-only')}>{simple ? 'Items' : rw('Add-Ons & Upgrades', `${t(orgProfile, 'addOns')} & Upgrades`)}</h2>
-              {!simple && <p className="mb-2 text-ui-sm text-ink">{orgFeatures.quoteApproval ? `The customer’s online ${pwLower} names each of these, and they can tick the optional ones.` : `${rw('Add-ons', t(orgProfile, 'addOns'))} will not be itemized for the customer: they see one total.`}</p>}
+              {!simple && <p className="mb-2 text-ui-sm text-ink">{orgFeatures.quoteApproval ? `The customer’s online ${pwLower} names each of these, and they can check the optional ones.` : `${rw('Add-ons', t(orgProfile, 'addOns'))} will not be itemized for the customer: they see one total.`}</p>}
 
               {listMoved && (
                 <div className="mb-4 rounded-ui border border-amber-300 bg-amber-50 p-3 text-base text-[#2c2c2a]" data-testid="list-moved" role="status">
@@ -2752,7 +2752,7 @@ function ProposalBuilder() {
                     {item.is_optional ? (
                       <label className="flex min-h-[44px] items-center gap-2 text-sm">
                         <input type="checkbox" className="h-5 w-5" checked={item.optional_default_on === true} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, optional_default_on: e.target.checked } : li)))} />
-                        <span>Starts ticked</span>
+                        <span>Starts checked</span>
                       </label>
                     ) : null}
                     {item.is_optional ? <p className="basis-full text-sm text-[#2c2c2a]">The customer sees a checkbox for this on their quote.</p> : null}

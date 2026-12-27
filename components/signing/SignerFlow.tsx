@@ -67,7 +67,7 @@ export default function SignerFlow({
   const left = useMissing([
     ...(missing.length > 0 ? [{ key: 'fields', label: 'a field on the document', message: 'Some required fields are still empty.' }] : []),
     ...(printName.trim() ? [] : [{ key: 'name', label: 'your name', message: 'Type your full name.' }]),
-    ...(consent && !agreed ? [{ key: 'consent', label: 'agree to sign electronically', message: 'Please tick the box to agree to sign electronically.' }] : []),
+    ...(consent && !agreed ? [{ key: 'consent', label: 'agree to sign electronically', message: 'Please check the box to agree to sign electronically.' }] : []),
   ])
   function finishOrShow() {
     if (left.missing.length === 0) return void finish()

@@ -65,7 +65,7 @@ export function SaleCreditFields({ state, disabled = false }: { state: ReturnTyp
             <input type="checkbox" className="h-5 w-5" checked={credit.isSelfGenerated} disabled={off} onChange={(e) => setCredit(setSelfGenerated(credit, e.target.checked, loadedSetter))} />
             <span>{rw('The closer found this customer themselves', 'The salesperson found this customer themselves')}</span>
           </label>
-          {state.unanswered && !credit.isSelfGenerated && <p className="text-ui-sm text-ink">Not answered yet. Leaving it unticked means no.</p>}
+          {state.unanswered && !credit.isSelfGenerated && <p className="text-ui-sm text-ink">Not answered yet. Leaving it unchecked means no.</p>}
         </>
       )}
     </fieldset>

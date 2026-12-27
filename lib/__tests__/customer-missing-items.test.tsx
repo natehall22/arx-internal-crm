@@ -148,7 +148,7 @@ describe('signer flow', () => {
     tap('Start') // nothing to fill: straight to the finish sheet
     tap('Sign and finish'); at('name', 'Type your full name.'); type(box('name'), 'Pat Lee')
     expect(hint()).toBe('Last step: agree to sign electronically')
-    tap('Sign and finish'); at('consent', 'Please tick the box to agree to sign electronically.'); fireEvent.click(box('consent'))
+    tap('Sign and finish'); at('consent', 'Please check the box to agree to sign electronically.'); fireEvent.click(box('consent'))
     await act(async () => { tap('Sign and finish') })
     expect(sent.map((s) => s.url)).toEqual(['/api/signing/requests/sign'])
   })
@@ -169,8 +169,8 @@ describe('quote', () => {
     showQuote()
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Your estimate from Acme Roofing')
     tap('Approve'); at('name', 'Your name is missing.'); type(box('name'), 'Pat Doe')
-    expect(hint()).toBe('Last step: tick the box')
-    tap('Approve'); at('agree', 'Please tick the box to agree'); fireEvent.click(box('agree'))
+    expect(hint()).toBe('Last step: check the box')
+    tap('Approve'); at('agree', 'Please check the box to agree'); fireEvent.click(box('agree'))
     await act(async () => { tap('Approve') })
     expect(sent.map((s) => s.url)).toEqual(['/api/q/tok/approve'])
     expect(screen.getByRole('alert').textContent).toBe('Server said no')
@@ -183,8 +183,8 @@ describe('quote', () => {
     type(box('name'), '')
     tap('Approve'); at('name', 'Your name is missing.'); type(box('name'), 'Pat Doe')
     tap('Approve'); at('signature', 'Sign with your finger in the box to approve'); tap('draw')
-    tap('Approve'); at('consent', 'Please tick the box to agree to sign electronically'); fireEvent.click(box('consent'))
-    tap('Approve'); at('agree', 'Please tick the box to agree')
+    tap('Approve'); at('consent', 'Please check the box to agree to sign electronically'); fireEvent.click(box('consent'))
+    tap('Approve'); at('agree', 'Please check the box to agree')
   })
 
   it('one recurring line: its own stated price; anything unclear shows none', () => {

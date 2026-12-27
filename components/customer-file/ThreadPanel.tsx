@@ -560,7 +560,7 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent, p
       {choosingReaders && (
         <fieldset className="mb-2 rounded-ui border border-surface-line p-2">
           <legend className="px-1 text-ui-sm font-semibold text-ink">Who else can read it</legend>
-          <p className="mb-1 text-ui-sm text-ink">Only you, owners and the people you tick. Not the customer, not the crew.</p>
+          <p className="mb-1 text-ui-sm text-ink">Only you, owners and the people you check. Not the customer, not the crew.</p>
           {everyone.length === 0 ? <p className="text-ui-sm text-ink">Loading people…</p> : (
             <ul className="max-h-40 overflow-y-auto">
               {everyone.map((p) => (

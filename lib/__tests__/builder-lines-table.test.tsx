@@ -99,7 +99,7 @@ it('an option says whether it is in the total', async () => {
   type('Line name', 'Lighting'); type('Line price', '500'); enter()
   fireEvent.click(screen.getByLabelText('Optional'))
   expect(names()[0]).toBe('LightingOption · not in total')
-  fireEvent.click(screen.getByLabelText('Starts ticked'))
+  fireEvent.click(screen.getByLabelText('Starts checked'))
   expect(names()[0]).toBe('LightingOption · in total')
 })
 

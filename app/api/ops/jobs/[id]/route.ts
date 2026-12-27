@@ -151,10 +151,10 @@ export async function PATCH(
       }
     }
 
-    // What the patched columns say now, for the job's history (a failed read just means no history line).
+    // What the patched columns and the status say now, for the job's history (a failed read just means no history line).
     const { data: beforeRow } = await adminClient
       .from('production_jobs')
-      .select(Object.keys(updateData).join(','))
+      .select(Array.from(new Set([...Object.keys(updateData), 'status'])).join(','))
       .eq('id', params.id)
       .eq('org_id', profile.org_id)
       .maybeSingle()

@@ -93,7 +93,7 @@ export default function BatchClient({ items, writesOn }: { items: BatchItem[]; w
 
   return (
     <div className="flex flex-col gap-4 pb-40 text-ink sm:gap-6">
-      <PageHeader title="Changes to approve" subtitle="Check the list, tick what is right, then approve." className="pb-0" />
+      <PageHeader title="Changes to approve" subtitle="Look over the list, check what is right, then approve." className="pb-0" />
 
       {all.length > 0 ? (
         <Card role="status" className="p-4 sm:p-5">

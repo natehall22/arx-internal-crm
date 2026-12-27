@@ -849,26 +849,52 @@ const SCREENS: Screen[] = [
     ] },
   { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh >> visible=true',
     states: [
-      // Opens on All; a multi-trade job shows each trade; the trade and status filters narrow, and the status choice is remembered.
-      { name: 'trades-and-status', run: async (p) => {
+      // Opens on Active, 20 at a time; each trade shows; the tiles, trade and status narrow; only the status choice is remembered.
+      { name: 'tiles-trades-and-status', run: async (p) => {
         const cards = p.locator('a[data-row-link]:visible')
-        if ((await cards.count()) !== 4) throw new Error(`default is All: ${await cards.count()} cards`)
+        const tile = (name: string) => p.getByTestId('filter-tiles').getByRole('button', { name: new RegExp(`^${name}`) })
+        const must = async (n: number, what: string) => { await expect(cards, what).toHaveCount(n) }
+        await must(20, 'the first 20 of 35 active')
+        await p.getByRole('button', { name: 'Show 15 more of 35' }).click()
+        await must(35, 'show more')
         const first = await cards.first().innerText()
         if (!first.includes('Roofing') || !first.includes('Gutters')) throw new Error(`both trades: ${first}`)
-        // The search knows the pill's own words, says when nothing matches, and "Show all projects" empties it.
-        const box = p.getByRole('searchbox', { name: 'Search projects' })
+        // Two by two, every tile whole on the screen.
+        const boxes = await Promise.all(['Active', 'Left to collect', 'On hold or stuck', 'Starting this week'].map(async (n) => (await tile(n).boundingBox())!))
+        if (boxes[0].y !== boxes[1].y || boxes[2].y !== boxes[3].y || boxes[2].y <= boxes[0].y) throw new Error('tiles two by two')
+        await tile('On hold or stuck').click()
+        await must(4, 'on hold or stuck')
+        await expect(cards.first(), 'longest first').toContainText('Lot Fourteen Homes')
+        await tile('On hold or stuck').click()
+        await tile('Starting this week').click()
+        await must(1, 'this week')
+        await p.getByLabel('Sort').selectOption('name')
+        await tile('Active').click()
+        // A search that only finds finished work says where; the words stay when it is shown.
+        const box = p.getByRole('searchbox', { name: 'Name, address or crew' })
+        await box.fill('grace concord')
+        await p.getByText('1 match in Done').waitFor()
+        await p.getByRole('button', { name: 'Show it' }).click()
+        await must(1, 'the one in Done')
         await box.fill('no such customer')
         await p.getByText('No projects match').waitFor()
-        await p.getByRole('button', { name: 'Show all projects' }).click()
-        if ((await box.inputValue()) !== '' || (await cards.count()) !== 4) throw new Error('Show all projects should clear the search')
+        await p.getByRole('button', { name: 'Show active projects' }).click()
+        if ((await box.inputValue()) !== '') throw new Error('Show active projects should empty the box')
+        await must(20, 'back to Active')
         await p.getByLabel('Trade').selectOption('gutters')
-        if ((await cards.count()) !== 2) throw new Error(`gutters filter: ${await cards.count()}`)
-        await p.getByRole('button', { name: /^Done/ }).click()
+        await must(1, 'gutters')
+        await p.getByRole('group', { name: 'Status' }).getByRole('button', { name: /^Done/ }).click()
         await p.reload()
-        // The saved choice is applied after hydration, over the All default.
+        // The saved choice is applied after hydration, over the Active default.
         await p.locator('button[aria-pressed=true]', { hasText: 'Done' }).waitFor()
       } },
     ] },
+  { name: 'projects-closer', path: '/dev-harness/projects?who=closer', ready: 'text=Dana Whitfield >> visible=true',
+    states: [{ name: 'no-owed', run: async (p) => {
+      if (/owed/i.test(await p.locator('main').innerText()) || (await p.getByTestId('filter-tiles').innerText()).includes('$')) throw new Error('a closer gets no Owed tile, no owed on a card and no dollar totals')
+    } }] },
+  { name: 'projects-empty', path: '/dev-harness/projects?who=empty', ready: 'text=No projects yet' },
+  { name: 'projects-owed-failed', path: '/dev-harness/projects?who=failed', ready: 'text=What is owed could not be loaded' },
   { name: 'ops-board', path: '/dev-harness/ops-board', ready: 'text=26-0041',
     states: [
       // The tiles filter the board; List and Board are one switch; Calendar is a link to the existing month view.
@@ -2376,7 +2402,7 @@ const SCREENS: Screen[] = [
       ],
     })))
   } },
-  { name: 'quote-page', path: '/dev-harness/quote-page', ready: 'text=Optional extras — tick what you want',
+  { name: 'quote-page', path: '/dev-harness/quote-page', ready: 'text=Optional extras — check what you want',
     mock: async (p) => { await p.route('**/api/q/*/price', (route) => route.fulfill(json({ fingerprint: 'harness0', price: { totalCents: 203300, discountCents: 0, taxRows: [{ label: 'Tax (7%)', cents: 13300 }], autoLines: [] } }))) },
     states: [{ name: 'option-ticked', run: async (p) => { await p.getByText('Driveway pressure wash').click(); await p.waitForTimeout(200) } }] },
   { name: 'quote-page-recurring', path: '/dev-harness/quote-page-recurring', ready: 'text=Recurring service' },
