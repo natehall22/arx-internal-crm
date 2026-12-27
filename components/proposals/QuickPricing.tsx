@@ -191,7 +191,7 @@ export default function QuickPricing({
                                 min="0"
                                 step="any"
                                 aria-label={`${i.name} quantity`}
-                                className="min-h-[48px] w-full rounded-ui border border-gray-300 bg-white px-3 text-right text-base tabular-nums text-[#2c2c2a]"
+                                className="min-h-tap w-full rounded-ui border border-gray-300 bg-white px-3 text-right text-base tabular-nums text-[#2c2c2a]"
                                 value={raw}
                                 placeholder="0"
                                 onChange={(e) => {

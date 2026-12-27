@@ -140,9 +140,9 @@ describe('a base price deleted by hand', () => {
     await open({ roofingTypes: [ARCH, METAL], pricebookItems: [item('c1', 'Custom roof', 'General', 'package', 12000)], measurement: MEASURED })
     go(); go(); go()
     tap('Remove Architectural Installation')
-    tap('Add First Item')
+    tap('+ Add Item')
     fireEvent.click(screen.getByText('Custom roof'))
-    fireEvent.change(screen.getByDisplayValue('1'), { target: { value: '1' } })
+    fireEvent.change(within(screen.getByRole('dialog', { name: 'Quantity' })).getByDisplayValue('1'), { target: { value: '1' } })
     fireEvent.click(screen.getAllByRole('button', { name: /^Add / }).pop()!)
     back(); go(); back()
     chipNamed('Customer Info')
@@ -165,9 +165,9 @@ describe('a base price deleted by hand', () => {
 describe('gutter-only and no-squares quotes', () => {
   const addGutters = (qty: string) => {
     fireEvent.click(screen.getByText('Seamless Gutters'))
-    fireEvent.change(screen.getByDisplayValue('1'), { target: { value: qty } })
+    fireEvent.change(within(screen.getByRole('dialog', { name: 'Quantity' })).getByDisplayValue('1'), { target: { value: qty } })
     fireEvent.blur(screen.getByDisplayValue(qty))
-    tap(/^Add /)
+    tap(/^Add to/)
   }
   it('no squares: only the gutter line, 12.4 lf kept', async () => {
     await open({ roofingTypes: [ARCH], adders: [GUTTER] })
@@ -348,10 +348,10 @@ describe('typed quantities: adding and editing agree', () => {
     go(); go(); go(); go()
     for (const [name, typed] of [['Seamless Gutters', '12.4'], ['Box Vent', '2.6']]) {
       fireEvent.click(screen.getByText(name))
-      const box = screen.getByDisplayValue('1')
+      const box = within(screen.getByRole('dialog', { name: 'Quantity' })).getByDisplayValue('1')
       fireEvent.change(box, { target: { value: typed } })
       fireEvent.blur(box)
-      tap(/^Add /)
+      tap(/^Add to/)
     }
     expect(screen.getByDisplayValue('12.4')).toBeInTheDocument()
     const each = screen.getByDisplayValue('2.6')
