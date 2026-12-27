@@ -836,9 +836,9 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         />
       )
     case 'change-order-signing':
-      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope. Add 40 LF of drip edge.', customer_print_name: 'Pat Customer', updated_total: 16825, original_amount: 16325, address: '12 Elm Street, Concord NC 28025' }} token="tok" companyName="Acme Roofing" phone="704-555-0100" email="office@acme.test" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} />
+      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope. Add 40 LF of drip edge.', customer_print_name: 'Pat Customer', updated_total: 16825, updated_remaining: 8662.5, original_amount: 16325, address: '12 Elm Street, Concord NC 28025' }} token="tok" companyName="Acme Roofing" phone="704-555-0100" email="office@acme.test" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} />
     case 'change-order-signing-consent':
-      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope.', customer_print_name: 'Pat Customer', updated_total: 16825, original_amount: 16325, address: '12 Elm Street, Concord NC 28025' }} token="tok" companyName="Acme Roofing" phone="704-555-0100" email="office@acme.test" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} consent={esignDisclosure({ name: 'Acme Roofing', phone: '555-0100', email: 'office@acme.test' })} declineEnabled />
+      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope.', customer_print_name: 'Pat Customer', updated_total: 16825, updated_remaining: 8662.5, original_amount: 16325, address: '12 Elm Street, Concord NC 28025' }} token="tok" companyName="Acme Roofing" phone="704-555-0100" email="office@acme.test" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} consent={esignDisclosure({ name: 'Acme Roofing', phone: '555-0100', email: 'office@acme.test' })} declineEnabled />
     case 'signing-status':
       return (
         <div className="p-3">

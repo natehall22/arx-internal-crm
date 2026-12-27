@@ -14,13 +14,15 @@ jest.mock('@/lib/sales-doc-access', () => ({ resolveSalesDocAccessBarred: jest.f
 const createRemoteChangeOrder = jest.fn()
 jest.mock('@/lib/change-orders-remote', () => ({ createRemoteChangeOrder: (...a: unknown[]) => createRemoteChangeOrder(...a) }))
 jest.mock('@/lib/supabase/server', () => ({ createClient: () => ({ from: () => ({ insert: jest.fn() }) }) }))
-jest.mock('@/lib/contracts/generateChangeOrderPdf', () => ({ generateChangeOrderPdf: jest.fn() }))
+const generateChangeOrderPdf = jest.fn()
+jest.mock('@/lib/contracts/generateChangeOrderPdf', () => ({ generateChangeOrderPdf: (...a: unknown[]) => generateChangeOrderPdf(...a) }))
 jest.mock('@/lib/job-commission-base', () => ({ syncJobSaleForProjectOrJob: jest.fn() }))
 jest.mock('@/lib/org-brand', () => ({ getDocumentBrand: async () => ({}) }))
 let db: ReturnType<typeof createFakeDb>
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => db.client }))
 
 import { POST } from '@/app/api/change-orders/create/route'
+import { POST as askRemaining } from '@/app/api/change-orders/remaining/route'
 
 const body = {
   projectId: 'p1', jobId: 'j1', coNumber: 'CO-001', description: 'Extra', originalAmount: 1000, updatedTotal: 1100, updatedRemaining: 1100,
@@ -61,6 +63,28 @@ describe('a form that may not see what was paid', () => {
     const res = await send({ jobId })
     expect(createRemoteChangeOrder.mock.calls[0][1]).toMatchObject({ updatedTotal: 1100, updatedRemaining: 799.5 })
     expect(JSON.stringify(await res.json())).not.toMatch(/300\.5|799\.5/)
+  })
+  it('signed in person: only under the very figure that was on the screen; another one refuses and gives the new figure', async () => {
+    seed()
+    const sign = { signingMode: 'in_person', customerSignature: 'data:image/png;base64,xx' }
+    for (const shownRemaining of [undefined, null, 1100]) {
+      const res = await send({ ...sign, shownRemaining })
+      expect([res.status, await res.json()]).toEqual([409, expect.objectContaining({ code: 'balance_changed', updatedRemaining: 799.5 })])
+    }
+    expect(db.writes).toEqual([])
+    expect((await send({ ...sign, shownRemaining: 799.5 })).status).toBe(200)
+    expect(db.writes.find((w) => w.table === 'job_change_orders')?.rows[0]).toMatchObject({ updated_remaining: 799.5 })
+    expect(generateChangeOrderPdf.mock.calls.at(-1)?.[0]).toMatchObject({ updatedRemaining: 799.5 })
+  })
+  it('the figure to show comes from the same sum, to the same people, with no payment in the answer', async () => {
+    seed()
+    const ask = (b: unknown) => askRemaining(new Request('https://crm.example/api/change-orders/remaining', { method: 'POST', body: JSON.stringify(b) }))
+    const res = await ask({ projectId: 'p1', jobId: 'j1', updatedTotal: 1100 })
+    expect(await res.json()).toEqual({ updatedRemaining: 799.5 })
+    expect((await ask({ projectId: 'p1', jobId: 'jx', updatedTotal: 1100 })).status).toBe(404)
+    expect((await ask({ projectId: 'p1', updatedTotal: 0 })).status).toBe(400)
+    barred = true
+    expect((await ask({ projectId: 'p1', jobId: 'j1', updatedTotal: 1100 })).status).toBe(403)
   })
   it('a balance the form did send is kept; an insurance one must be typed; an unreadable one refuses', async () => {
     seed()

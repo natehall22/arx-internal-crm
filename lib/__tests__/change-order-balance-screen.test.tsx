@@ -1,0 +1,63 @@
+/** The balance the change order prints is on the screen where the customer signs: on the rep's device and on the emailed page. */
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+
+jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgBrandNames: () => ({ shortName: 'Acme' }) }))
+jest.mock('@/components/contracts/SignaturePad', () => function Pad({ onChange, value }: { onChange: (v: string | null) => void; value: string | null }) { return <button type="button" onClick={() => onChange('data:image/png;base64,xx')}>{value ? 'signed' : 'sign'}</button> })
+jest.mock('@/components/signing/useSigningBeacon', () => ({ useSigningBeacon: () => undefined }))
+import CustomerSigningForm from '@/app/change-orders/sign/[token]/CustomerSigningForm'
+import ChangeOrderModal from '@/components/change-orders/ChangeOrderModal'
+
+let answers: Array<{ ok: boolean; body: Record<string, unknown> }> = []
+let calls: Array<{ url: string; body: Record<string, unknown> }> = []
+beforeEach(() => {
+  jest.useFakeTimers(); calls = []; answers = []
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    calls.push({ url, body: JSON.parse(String(init?.body ?? '{}')) })
+    if (url.includes('/remaining')) return { ok: true, json: async () => ({ updatedRemaining: calls.at(-1)!.body.updatedTotal as number - 300.5 }) }
+    const a = answers.shift() ?? { ok: true, body: { success: true } }
+    return { ok: a.ok, json: async () => a.body }
+  }) as never
+})
+afterEach(() => jest.useRealTimers())
+const settle = () => act(async () => { await jest.advanceTimersByTimeAsync(600) })
+const open = (amountCollected: number | null) => render(<ChangeOrderModal isOpen onClose={() => undefined} projectId="p1" projectAddress="1 Main" customerName="Pat" customerEmail={null} originalContractAmount={1000} originalContractDate={null} originalContractId={null} paymentMethod="cash" amountCollected={amountCollected} jobId="j1" repName="Rep" nextCoNumber="CO-1" onSuccess={() => undefined} />)
+const figures = () => screen.getByTestId('signing-figures').textContent
+
+it('someone who may not see payments: nothing until the customer signs here, then the server’s figure, following the total', async () => {
+  const { container } = open(null)
+  await settle()
+  expect(calls.filter((c) => c.url.includes('/remaining'))).toEqual([])
+  fireEvent.click(screen.getByText('Sign in person now'))
+  expect(figures()).toContain('loading')
+  await settle()
+  expect(figures()).toBe('New total $1,000.00Remaining balance $699.50')
+  fireEvent.change(screen.getByDisplayValue('1000'), { target: { value: '1100' } })
+  expect(figures()).not.toContain('$699.50')
+  await settle()
+  expect(figures()).toBe('New total $1,100.00Remaining balance $799.50')
+  expect(container.textContent).not.toMatch(/300\.5|collected/)
+})
+it('the figure shown goes with the signature; if it changed, the new one is shown and the signature is asked for again', async () => {
+  open(null)
+  fireEvent.click(screen.getByText('Sign in person now'))
+  await settle()
+  fireEvent.change(screen.getByPlaceholderText(/Describe the changes/), { target: { value: 'Extra' } })
+  fireEvent.change(screen.getByPlaceholderText("Customer's full name"), { target: { value: 'Pat' } })
+  for (const b of screen.getAllByText('sign')) fireEvent.click(b)
+  answers = [{ ok: false, body: { error: 'The remaining balance has changed.', code: 'balance_changed', updatedRemaining: 500 } }]
+  fireEvent.click(screen.getByText('Generate & Save Change Order'))
+  await waitFor(() => expect(figures()).toContain('Remaining balance $500.00'))
+  expect(calls.at(-1)!.body).toMatchObject({ updatedRemaining: null, shownRemaining: 699.5 })
+  expect([screen.getAllByText('sign'), screen.getAllByText('signed')].map((x) => x.length)).toEqual([1, 1]) // the customer's is cleared, the rep's stays
+})
+it('someone who may see payments: the same figure beside the signature, nothing asked of the server', async () => {
+  open(300)
+  fireEvent.click(screen.getByText('Sign in person now'))
+  await settle()
+  expect(figures()).toContain('Remaining balance $700.00')
+  expect(calls.filter((c) => c.url.includes('/remaining'))).toEqual([])
+})
+it('the emailed page shows the stored balance the document prints', () => {
+  render(<CustomerSigningForm token="t" changeOrder={{ co_number: 'CO-1', description: 'x', customer_print_name: 'Pat', updated_total: 1100, updated_remaining: '799.5', original_amount: 1000 }} />)
+  expect(within(screen.getByTestId('remaining-balance')).getByText('Remaining balance $799.50')).toBeInTheDocument()
+})
