@@ -180,16 +180,16 @@ export default function ProjectsView({ rows, trades, projectsError, userId, show
     const onFinished = finished.length === 0 ? undefined : `${showTotals ? wholeDollars(sum(finished, (r) => r.owedCents)) : finished.length} on finished work`
     const hint = (...parts: Array<string | false>) => parts.filter(Boolean).join(', ') || undefined
     return [
-      { ...tile('active', 'newest'), label: 'Active', value: active.length, hint: showTotals && active.length > 0 ? `${wholeDollars(sum(active, (r) => r.valueCents))} sold` : undefined },
+      { ...tile('active', 'newest'), label: 'Active', icon: 'jobs', value: active.length, hint: showTotals && active.length > 0 ? `${wholeDollars(sum(active, (r) => r.valueCents))} sold` : undefined },
       ...(showOwed
         ? [showTotals
-            ? { ...tile('owed', 'owed'), label: 'Left to collect', money: true as const, value: owedUnread ? null : wholeDollars(sum(owed, (r) => r.owedCents)), hint: onFinished }
-            : { ...tile('owed', 'owed'), label: 'Left to collect', value: owedUnread ? null : owed.length, hint: onFinished }]
+            ? { ...tile('owed', 'owed'), label: 'Left to collect', icon: 'money', money: true as const, value: owedUnread ? null : wholeDollars(sum(owed, (r) => r.owedCents)), hint: onFinished }
+            : { ...tile('owed', 'owed'), label: 'Left to collect', icon: 'money', value: owedUnread ? null : owed.length, hint: onFinished }]
         : []),
       ...(showWork
         ? [
-            { ...tile('stuck', 'stuck'), label: 'On hold or stuck', value: stuck.length, hint: hint(held > 0 && `${held} on hold`, stuck.length > held && `${stuck.length - held} stuck`) },
-            { ...tile('week', 'week'), label: 'Starting this week', value: week.length, hint: hint(noCrew > 0 && `${noCrew} with no crew yet`) },
+            { ...tile('stuck', 'stuck'), label: 'On hold or stuck', icon: 'stuck', value: stuck.length, hint: hint(held > 0 && `${held} on hold`, stuck.length > held && `${stuck.length - held} stuck`) },
+            { ...tile('week', 'week'), label: 'Starting this week', icon: 'schedule', value: week.length, hint: hint(noCrew > 0 && `${noCrew} with no crew yet`) },
           ]
         : []),
     ]
