@@ -3,7 +3,7 @@
  * legacy value renders as itself in neutral (never mislabelled). Job statuses delegate to lib/job-status.ts so
  * that module stays the single owner of the job lifecycle.
  */
-import { alertClass, HUE_CLASS, statusClass, type StatusKey } from '@/lib/color-code'
+import { alertClass, HUE_CLASS, statusClass, type Hue, type StatusKey } from '@/lib/color-code'
 import { JOB_STATUS_CONFIG, JOB_STATUS_KEY, jobStatusConfig, type JobStatus } from '@/lib/job-status'
 
 export type StatusTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'accent'
@@ -26,7 +26,7 @@ export type StatusDomain =
   | 'payment'
 
 /** `status` = a lifecycle color (lib/color-code.ts STATUSES); without it the pill wears its alert `tone`. */
-type Entry = { label: string; tone: StatusTone; status?: StatusKey }
+type Entry = { label: string; tone: StatusTone; status?: StatusKey; /** A palette color of its own, when neither a lifecycle nor an alert level says it. */ hue?: Hue }
 
 const REGISTRY: Record<Exclude<StatusDomain, 'job'>, Record<string, Entry>> = {
   lead: {
@@ -112,7 +112,7 @@ const REGISTRY: Record<Exclude<StatusDomain, 'job'>, Record<string, Entry>> = {
   payment: {
     insurance: { label: 'Insurance', tone: 'danger' }, // roofing-ok: the job's own stored payment method, shown only when it is set
     cash: { label: 'Cash', tone: 'success' },
-    finance: { label: 'Financed', tone: 'info' },
+    finance: { label: 'Financed', tone: 'warning', hue: 'clay' }, // the orange ops chose
     unknown: { label: 'Payment method not set', tone: 'neutral' },
   },
   permit: {
@@ -164,6 +164,7 @@ export const TONE_CLASS: Record<StatusTone, string> = {
 
 /** The pill classes for any stored status value: its lifecycle color, else its alert level. */
 export function statusPillClass(domain: StatusDomain, value: string | null | undefined): string {
-  const { status, tone } = statusMeta(domain, value)
+  const { status, tone, hue } = statusMeta(domain, value)
+  if (hue) return HUE_CLASS[hue].pill
   return status ? statusClass(status).pill : TONE_CLASS[tone]
 }

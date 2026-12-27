@@ -846,6 +846,12 @@ const SCREENS: Screen[] = [
         if ((await cards.count()) !== 4) throw new Error(`default is All: ${await cards.count()} cards`)
         const first = await cards.first().innerText()
         if (!first.includes('Roofing') || !first.includes('Gutters')) throw new Error(`both trades: ${first}`)
+        // The search knows the pill's own words, says when nothing matches, and "Show all projects" empties it.
+        const box = p.getByRole('searchbox', { name: 'Search projects' })
+        await box.fill('no such customer')
+        await p.getByText('No projects match').waitFor()
+        await p.getByRole('button', { name: 'Show all projects' }).click()
+        if ((await box.inputValue()) !== '' || (await cards.count()) !== 4) throw new Error('Show all projects should clear the search')
         await p.getByLabel('Trade').selectOption('gutters')
         if ((await cards.count()) !== 2) throw new Error(`gutters filter: ${await cards.count()}`)
         await p.getByRole('button', { name: /^Done/ }).click()

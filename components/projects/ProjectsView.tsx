@@ -11,6 +11,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
 import { Segmented } from '@/components/ui/segmented'
 import { TradeChip as TradeDotChip } from '@/components/ui/trade-chip'
+import { statusMeta } from '@/lib/status'
 import { PROJECT_FILTERS, isProjectFilter, type ProjectFilter, type ProjectListRow, type TradeChip } from '@/lib/projects-list'
 
 const FILTER_LABELS: Record<ProjectFilter, string> = { all: 'All', active: 'Active', done: 'Done', cancelled: 'Cancelled' }
@@ -40,6 +41,9 @@ export type ProjectsViewProps = {
 export default function ProjectsView({ rows, trades, projectsError, userId }: ProjectsViewProps) {
   const [filter, setFilter] = useState<ProjectFilter>('all')
   const [trade, setTrade] = useState('')
+  // The list owns the search box; `cleared` remounts it, which is how "Show all projects" empties the box too.
+  const [search, setSearch] = useState('')
+  const [cleared, setCleared] = useState(0)
   const storageKey = `capitol-projects-status:${userId}`
 
   useEffect(() => {
@@ -62,14 +66,14 @@ export default function ProjectsView({ rows, trades, projectsError, userId }: Pr
 
   const ofTrade = trade ? rows.filter((r) => r.trades.some((t) => t.slug === trade)) : rows
   const shown = filter === 'all' ? ofTrade : ofTrade.filter((r) => r.bucket === filter)
-  const empty = rows.length === 0 ? 'No projects yet' : `No ${filter === 'all' ? '' : `${FILTER_LABELS[filter].toLowerCase()} `}projects${trade ? ' for this trade' : ''}`
+  const empty = rows.length === 0 ? 'No projects yet' : search ? 'No projects match' : `No ${filter === 'all' ? '' : `${FILTER_LABELS[filter].toLowerCase()} `}projects${trade ? ' for this trade' : ''}`
 
   const columns: ColumnDef<ProjectListRow, any>[] = [
     { id: 'customer', header: 'Customer', accessorFn: (r) => r.customer, meta: { mobile: 'title' } },
     { id: 'address', header: 'Address', accessorFn: (r) => r.address ?? '', cell: ({ row }) => row.original.address || '—', meta: { mobile: 'line', mobileCell: (r: ProjectListRow) => r.address } },
     { id: 'closer', header: 'Closer', accessorFn: (r) => r.closer, meta: { mobile: 'line', mobileCell: (r: ProjectListRow) => `Closer: ${r.closer}` } },
     { id: 'type', header: 'Type', accessorFn: (r) => r.trades.map((t) => t.label).join(', '), cell: ({ row }) => (row.original.trades.length ? <TradeChips trades={row.original.trades} all={trades} /> : '—'), meta: { mobile: 'pill', mobileCell: (r: ProjectListRow) => (r.trades.length ? <TradeChips trades={r.trades} all={trades} /> : null) } },
-    { id: 'status', header: 'Status', accessorFn: (r) => r.status, cell: ({ row }) => <StatusPill domain="job" value={row.original.status.replace(/ /g, '_')} />, meta: { mobile: 'pill' } },
+    { id: 'status', header: 'Status', accessorFn: (r) => statusMeta('job', r.status.replace(/ /g, '_')).label, cell: ({ row }) => <StatusPill domain="job" value={row.original.status.replace(/ /g, '_')} className="whitespace-nowrap" />, meta: { mobile: 'pill' } },
   ]
 
   return (
@@ -91,6 +95,8 @@ export default function ProjectsView({ rows, trades, projectsError, userId }: Pr
         }))}
       />
       <DataTable
+        key={cleared}
+        onStateChange={(s) => setSearch(s.search)}
         columns={columns}
         data={shown}
         universe={rows}
@@ -108,7 +114,7 @@ export default function ProjectsView({ rows, trades, projectsError, userId }: Pr
         ) : null}
         empty={{
           title: empty,
-          action: rows.length > 0 && (filter !== 'all' || trade !== '') ? <Button variant="secondary" onClick={() => { choose('all'); setTrade('') }}>Show all projects</Button> : undefined,
+          action: rows.length > 0 && (filter !== 'all' || trade !== '' || search !== '') ? <Button variant="secondary" onClick={() => { choose('all'); setTrade(''); setSearch(''); setCleared((n) => n + 1) }}>Show all projects</Button> : undefined,
         }}
       />
     </PageShell>

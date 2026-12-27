@@ -112,6 +112,27 @@ export function ScheduleToolbar({ dates, range, filters, actions }: { dates: Sch
   const tabs = React.useRef<HTMLElement>(null)
   const [more, setMore] = React.useState(false)
   const [toSend, setToSend] = React.useState(0)
+  const bar = React.useRef<HTMLDivElement>(null)
+  const title = React.useRef<HTMLHeadingElement>(null)
+  // The title shows only where it costs no extra row (tabs, filters and the menu's width differ by company and screen).
+  const fitTitle = React.useCallback(() => {
+    const box = bar.current
+    const h = title.current
+    if (!box || !h) return
+    h.classList.add('sr-only')
+    const without = box.offsetHeight
+    h.classList.remove('sr-only')
+    if (box.offsetHeight > without) h.classList.add('sr-only')
+  }, [])
+  React.useLayoutEffect(fitTitle)
+  React.useEffect(() => {
+    if (!bar.current || typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(fitTitle)
+    watch.observe(bar.current)
+    // A web font arriving changes every width without changing the bar's.
+    document.fonts?.ready.then(fitTitle)
+    return () => watch.disconnect()
+  }, [fitTitle])
   // Phone: the tab strip scrolls sideways; the open view is always in sight.
   React.useEffect(() => {
     const strip = tabs.current
@@ -120,9 +141,9 @@ export function ScheduleToolbar({ dates, range, filters, actions }: { dates: Sch
   }, [shell?.current])
 
   return (
-    <div data-schedule-toolbar className={`flex flex-wrap items-center gap-2 text-ink max-[1399px]:gap-1.5 max-sm:gap-x-1 max-sm:[&_[data-secondary]]:order-2 ${more ? '' : 'max-sm:[&_[data-secondary]]:!hidden'}`}>
-      {/* The page's title, on the controls' own row; a phone has no row to spare, and its tab bar already says Schedule. */}
-      {shell ? <h1 className="look-h1 text-ui-title text-ink max-sm:sr-only sm:mr-1">Schedule</h1> : null}
+    <div ref={bar} data-schedule-toolbar className={`flex flex-wrap items-center gap-2 text-ink max-[1399px]:gap-1.5 max-sm:gap-x-1 max-sm:[&_[data-secondary]]:order-2 ${more ? '' : 'max-sm:[&_[data-secondary]]:!hidden'}`}>
+      {/* The page's title, on the controls' own row where it fits (fitTitle); a phone never has room, and its tab bar says Schedule. */}
+      {shell ? <h1 ref={title} className="look-h1 text-ui-title text-ink max-sm:sr-only sm:mr-1">Schedule</h1> : null}
       {shell ? (
         <nav ref={tabs} aria-label="Schedule views" className="relative flex max-w-full overflow-x-auto [scrollbar-width:none] max-sm:order-[-3] max-sm:w-full">
           <Segmented<string>
