@@ -5,6 +5,9 @@ import { Suspense, type ComponentProps, type ReactNode } from 'react'
 
 import GoalsClient from '@/app/admin/goals/GoalsClient'
 import CampaignsPage from '@/app/admin/campaigns/page'
+import PresetsPage from '@/app/admin/presets/page'
+import PricingPage from '@/app/admin/pricing/page'
+import SchedulingPage from '@/app/admin/scheduling/page'
 import CrewsPage from '@/app/admin/crews/page'
 import FinancingProgramsPage from '@/app/admin/financing-programs/page'
 import MoneyAccessClient from '@/app/admin/money-access/MoneyAccessClient'
@@ -70,6 +73,12 @@ export function phoneScreen(screen: string): ReactNode {
       return <PayrollHoursPage />
     case 'phone-campaigns':
       return <CampaignsPage />
+    case 'phone-presets':
+      return <PresetsPage />
+    case 'phone-pricing':
+      return <PricingPage />
+    case 'phone-scheduling':
+      return <Suspense><SchedulingPage /></Suspense>
     case 'phone-notifications':
       return <NotificationsPage />
     case 'phone-sub-jobs':

@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
+import { PHONE_FIELDS } from '@/components/ui/phone-cards'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import PriceBookTabs from '@/components/admin/PriceBookTabs'
 import Link from 'next/link'
@@ -234,21 +235,21 @@ export default function AdminPricingPage() {
     <div className="min-h-screen bg-gray-50">
       <Nav />
       
-      <div className="max-w-5xl mx-auto px-4 py-8">
-        <div className="mb-6">
+      <div className={`max-w-5xl mx-auto px-4 py-8 max-sm:py-3 ${PHONE_FIELDS}`}>
+        <div className="mb-6 max-sm:mb-2">
           <SettingsBackLink />
         </div>
         {/* This page only opens for admin / operations (its API says so), the same people who see the tab. */}
         <PriceBookTabs active="prices" showServicePrices />
 
-        <div className="mb-8">
+        <div className="mb-8 max-sm:mb-3">
           <h1 className="look-h1 text-ui-title text-ink">Pricing Setup</h1>
-          <p className="text-gray-700 mt-1">Set your prices for different job types. Reps will select from these when building proposals.</p>
+          <p className="text-gray-700 mt-1 max-sm:hidden">Set your prices for different job types. Reps will select from these when building proposals.</p>
         </div>
 
         {/* Quick Start Guide - only show if no roofing types */}
         {roofingTypes.length === 0 && (
-          <div className="bg-brand-700 rounded-2xl p-8 text-white mb-8">
+          <div className="bg-brand-700 rounded-2xl p-8 text-white mb-8 max-sm:p-4 max-sm:mb-3">
             <h2 className="text-2xl font-bold mb-2">Welcome! Let's set up your pricing.</h2>
             <p className="text-brand-100 mb-6">
               {squaresOn
@@ -265,8 +266,8 @@ export default function AdminPricingPage() {
         )}
 
         {/* Service Types Section */}
-        <div className="bg-white rounded-2xl shadow-sm border p-6 mb-8">
-          <div className="flex items-center justify-between mb-6">
+        <div className="bg-white rounded-2xl shadow-sm border p-6 mb-8 max-sm:p-3 max-sm:mb-3">
+          <div className="flex items-center justify-between mb-6 max-sm:mb-3 max-sm:gap-2">
             <div>
               <h2 className="text-xl font-bold text-gray-900">Service Types & Prices</h2>
               <p className="text-sm text-gray-700">What you charge customers for each type of work</p>
@@ -274,7 +275,7 @@ export default function AdminPricingPage() {
             {roofingTypes.length > 0 && (
               <button
                 onClick={openAddModal}
-                className="px-4 py-2 bg-brand-700 text-white font-medium rounded-lg hover:bg-brand-800"
+                className="px-4 py-2 bg-brand-700 text-white font-medium rounded-lg hover:bg-brand-800 max-sm:shrink-0"
               >
                 + Add Type
               </button>
@@ -292,13 +293,13 @@ export default function AdminPricingPage() {
                 return (
                   <div
                     key={type.id}
-                    className={`flex items-center justify-between p-4 rounded-xl border-2 ${
+                    className={`flex items-center justify-between p-4 rounded-xl border-2 max-sm:flex-col max-sm:items-stretch max-sm:gap-1 max-sm:p-3 max-sm:break-words ${
                       type.is_default ? 'border-brand-200 bg-brand-50' : 'border-gray-100 hover:border-gray-200'
                     }`}
                   >
-                    <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-4 max-sm:min-w-0">
                       <div 
-                        className="w-12 h-12 rounded-xl flex items-center justify-center"
+                        className="max-sm:hidden w-12 h-12 rounded-xl flex items-center justify-center"
                         style={{ backgroundColor: type.color + '20' }}
                       >
                         <svg className="w-6 h-6" fill="none" stroke={type.color} viewBox="0 0 24 24">
@@ -328,9 +329,9 @@ export default function AdminPricingPage() {
                       </div>
                     </div>
                     
-                    <div className="flex items-center gap-6">
-                      <div className="text-right">
-                        <p className="text-2xl font-bold" style={{ color: type.color }}>
+                    <div className="flex items-center gap-6 max-sm:justify-between max-sm:gap-2">
+                      <div className="text-right max-sm:flex max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-1 max-sm:text-left">
+                        <p className="text-2xl font-bold max-sm:text-lg" style={{ color: type.color }}>
                           ${(type.unit_price || 0).toLocaleString(undefined, { minimumFractionDigits: type.pricing_unit === 'square' ? 0 : 2 })}
                         </p>
                         <p className="text-xs text-gray-600">{UNIT_LABELS[type.pricing_unit] || 'per square'}</p>
@@ -377,7 +378,7 @@ export default function AdminPricingPage() {
           <div className="flex flex-wrap gap-3">
             <Link
               href="/proposals/builder"
-              className="px-4 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:border-brand-200 hover:text-brand-700"
+              className="px-4 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:border-brand-200 hover:text-brand-700 max-sm:inline-flex max-sm:min-h-tap max-sm:items-center"
             >
               Preview Proposal Builder →
             </Link>
@@ -387,7 +388,7 @@ export default function AdminPricingPage() {
 
       {/* Add/Edit Service Type Modal */}
       {showAddType && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div className={`fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 ${PHONE_FIELDS}`}>
           <div className="bg-white rounded-2xl shadow-xl max-w-md w-full max-h-[90vh] overflow-y-auto">
             <div className="p-6 border-b">
               <h2 className="text-xl font-bold text-gray-900">
@@ -423,7 +424,7 @@ export default function AdminPricingPage() {
                     Service types are priced from a property measurement. Price your services (per visit, per month, per hour…) as items under Settings → Pricing &amp; price book.
                   </p>
                 )}
-                <div className={`grid gap-2 ${squaresOn || typeForm.pricing_unit === 'square' ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                <div className={`grid gap-2 max-sm:grid-cols-1 ${squaresOn || typeForm.pricing_unit === 'square' ? 'grid-cols-3' : 'grid-cols-2'}`}>
                   {(typeUnits.some((u) => u.value === typeForm.pricing_unit) || !editingType
                     ? typeUnits
                     : // an existing type keeps showing its own unit even if the profile doesn't offer it
@@ -454,7 +455,7 @@ export default function AdminPricingPage() {
               {/* Cost inputs */}
               <div className="p-4 bg-gray-50 rounded-lg">
                 <p className="text-sm font-medium text-gray-700 mb-3">Your Costs</p>
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1 max-sm:gap-2">
                   <div>
                     <label className="block text-xs font-medium text-[#2c2c2a]/80 mb-1">Material Cost {UNIT_SHORT[typeForm.pricing_unit]}</label>
                     <div className="relative">
@@ -571,7 +572,7 @@ export default function AdminPricingPage() {
                 </p>
               </div>
 
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between max-sm:flex-col max-sm:items-start max-sm:gap-3">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Warranty</label>
                   <div className="flex items-center gap-2">
@@ -587,7 +588,7 @@ export default function AdminPricingPage() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Color</label>
-                  <div className="flex gap-1">
+                  <div className="flex gap-1 max-sm:flex-wrap">
                     {['#4f46e5', '#64748b', '#dc2626', '#059669', '#0891b2', '#a16207'].map((color) => (
                       <button
                         key={color}

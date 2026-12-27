@@ -318,6 +318,9 @@ const PHONE_STATES: Record<string, Screen['states']> = {
     { name: 'new-campaign', run: async (p) => { await p.getByRole('button', { name: 'New Campaign' }).click(); await p.waitForSelector('text=UTM Parameters') } },
     { name: 'sources', run: async (p) => { await p.getByRole('button', { name: /^Lead Sources/ }).click(); await p.waitForSelector('text=Webhook URL >> visible=true') } },
   ],
+  presets: [{ name: 'new-preset', run: async (p) => { await p.getByRole('button', { name: 'New Preset' }).click(); await p.getByText('Leads', { exact: true }).click(); await p.waitForSelector('text=Permission 0 >> visible=true') } }],
+  pricing: [{ name: 'add-type', run: async (p) => { await p.getByRole('button', { name: '+ Add Type' }).click(); await p.waitForSelector('text=or set price directly') } }],
+  scheduling: [{ name: 'add-type', run: async (p) => { await p.getByRole('button', { name: 'Add Type' }).click(); await p.waitForSelector('text=Buffer after slot') } }],
   goals: [tab('goals-tab', 'Goals', 'text=Revenue target'), tab('forecast', 'Forecast', 'text=Conversion rates')],
 }
 const PHONE_SCREENS: Screen[] = ([
@@ -325,7 +328,7 @@ const PHONE_SCREENS: Screen[] = ([
   ['notifications', 'text=New inspection outcome'], ['settings', 'text=Team updates'], ['sub-jobs', 'text=26-0140'], ['sub-job', 'text=Special Instructions'], ['sub-work-orders', 'text=WO-26-1000'],
   ['work-order', 'text=Put On Hold'], ['work-order-new', 'text=Create Work Order'], ['project', 'text=Collection Progress'], ['payroll-periods', 'text=Week of October'], ['commissions-team', 'text=Bartholomew'], ['financing', 'text=Dealer fee %'],
   ['admin-subs', 'text=20 total'], ['admin-crews', 'text=10 crews'], ['admin-teams', 'text=Team 0'], ['admin-regions', 'text=Region 0'], ['admin-roles', 'text=Role 0'], ['money-access', 'text=Company financials'],
-  ['goals', 'text=By channel'], ['payroll-statements', 'text=Projected breakdown'], ['payroll-hours', 'text=Save All'], ['accountability', 'text=Behind pace mid-week'], ['campaigns', 'text=Spring roof replacement'],
+  ['goals', 'text=By channel'], ['payroll-statements', 'text=Projected breakdown'], ['payroll-hours', 'text=Save All'], ['accountability', 'text=Behind pace mid-week'], ['campaigns', 'text=Spring roof replacement'], ['presets', 'text=Preset 0'], ['pricing', 'text=Service Types & Prices'], ['scheduling', 'text=Round-Robin Queues'],
 ] as const).map(([name, ready]) => ({ name: `phone-${name}`, path: `/dev-harness/phone-${name}`, ready: `${ready} >> visible=true`, mock: phoneApi, states: PHONE_STATES[name] }))
 
 const SCREENS: Screen[] = [

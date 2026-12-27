@@ -108,7 +108,16 @@ const PHONE_REPS = many(62, (i) => ({ user_id: `u${i}`, full_name: name(i), role
 const PHONE_CAMPAIGNS = many(60, (i) => ({ id: `cm${i}`, name: i % 2 ? 'Spring roof replacement search campaign for Cabarrus and Rowan counties' : `Campaign ${i}`, description: i % 3 ? LONG_NOTE : null, source_type: 'google_ads', channel: 'inbound', budget: 1230684, spent: 615342, utm_source: null, utm_medium: null, utm_campaign: null, google_campaign_id: null, facebook_campaign_id: null, is_active: i % 4 !== 0, start_date: null, end_date: null, total_leads: 1240, total_appointments: 0, total_sales: 0, total_revenue: 0, cost_per_lead: 496.2, created_at: '2026-10-19T12:00:00Z' }))
 const PHONE_SOURCES = many(12, (i) => ({ id: `src${i}`, name: i % 2 ? 'Website contact form on the storm damage landing page' : `Source ${i}`, source_type: 'google_ads', webhook_token: 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0', webhook_enabled: true, default_campaign_id: null, auto_assign_user_id: null, service_options: [], public_form: false, form_daily_cap: null, is_active: true, total_leads_received: 1240, last_lead_at: '2026-10-19T12:00:00Z', campaigns: { id: 'cm1', name: PHONE_CAMPAIGNS[1].name }, auto_assign_user: { id: 'u0', full_name: LONG_NAMES[0], email: 'a@example.test' } }))
 
+const PHONE_PERMS = many(30, (i) => ({ id: `pm${i}`, name: `perm_${i}`, display_name: i % 2 ? 'See every customer, job and money total in the company' : `Permission ${i}`, description: i % 3 ? LONG_NOTE : undefined, category: ['Leads', 'Opportunities', 'Scheduling'][i % 3] }))
+const PHONE_PRESETS = many(12, (i) => ({ id: `ps${i}`, name: i % 2 ? 'Regional production and warranty coordinator' : `Preset ${i}`, description: LONG_NOTE, base_role: 'regional_manager', color: 'blue', is_system: i % 3 === 0, sort_order: i, preset_permissions: PHONE_PERMS.slice(0, 14).map((p) => ({ permission_id: p.id, permissions: p })) }))
+const PHONE_TYPES = many(60, (i) => ({ id: `rt${i}`, name: i % 2 ? 'Architectural shingle replacement with synthetic underlayment' : `Service ${i}`, pricing_unit: ['square', 'sqft', 'lf'][i % 3], unit_price: 1230684, material_cost: 615342, labor_cost: 207000, profit_margin_percent: 35, default_warranty_years: 25, color: '#2563eb', is_default: i === 0 }))
+const PHONE_APPTS = many(12, (i) => ({ id: `at${i}`, name: i % 2 ? 'Full exterior inspection with drone photos and attic check' : `Type ${i}`, duration_minutes: 90, buffer_after_minutes: 30, color: '#3b82f6', description: i % 3 ? LONG_NOTE : null, category: ['inspection', 'close', 'other'][i % 3], active: i % 4 !== 0, sort_order: i }))
+
 export const PHONE_API: Record<string, unknown> = {
+  '/api/admin/presets': { permissions: PHONE_PERMS, presets: PHONE_PRESETS },
+  '/api/admin/roofing-types': { roofingTypes: PHONE_TYPES },
+  '/api/admin/scheduling': { teams: many(5, (i) => ({ id: `t${i}`, name: i % 2 ? 'Greater Charlotte and the Upstate closers' : `Team ${i}` })) },
+  '/api/admin/appointment-types': { appointmentTypes: PHONE_APPTS },
   '/api/campaigns': { campaigns: PHONE_CAMPAIGNS },
   '/api/lead-sources': { leadSources: PHONE_SOURCES },
   '/api/admin/sisu/accountability': { accountability: PHONE_REPS, summary: { total_reps: 62, on_pace_doors: 16, on_pace_inspections: 16, reps_with_door_goal: 47, reps_with_insp_goal: 47, needs_attention: 31, close_to_goal: 16 } },

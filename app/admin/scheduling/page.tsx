@@ -3,6 +3,7 @@
 import CalendarConnectCard from '@/components/CalendarConnectCard'
 import { useEffect, useState } from 'react'
 import Nav from '@/components/Nav'
+import { PHONE_FIELDS } from '@/components/ui/phone-cards'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
@@ -179,11 +180,11 @@ export default function SchedulingPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="mb-8">
+      <div className={`max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 max-sm:py-3 ${PHONE_FIELDS}`}>
+        <div className="mb-8 max-sm:mb-3">
           <SettingsBackLink />
           <h1 className="look-h1 text-ui-title text-ink">Scheduling Settings</h1>
-          <p className="mt-1 text-gray-600">
+          <p className="mt-1 text-gray-600 max-sm:hidden">
             Connect your Google Calendar for automatic appointment scheduling
           </p>
         </div>
@@ -203,15 +204,15 @@ export default function SchedulingPage() {
         ) : (
           <div className="space-y-6">
             {/* Calendar Connection: the one shared card (same as Settings → Calendar) */}
-            <div className="bg-white rounded-xl shadow-sm border p-6">
+            <div className="bg-white rounded-xl shadow-sm border p-6 max-sm:p-4">
               <h2 className="text-lg font-semibold text-gray-900 mb-4">Calendar</h2>
               <p className="text-sm text-gray-700 mb-4">Connected calendars check your availability, create events for appointments and respect buffer times.</p>
               <CalendarConnectCard />
             </div>
 
             {/* Appointment Types */}
-            <div className="bg-white rounded-xl shadow-sm border p-6">
-              <div className="flex items-center justify-between mb-4">
+            <div className="bg-white rounded-xl shadow-sm border p-6 max-sm:p-4">
+              <div className="flex items-center justify-between mb-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
                 <div>
                   <h2 className="text-lg font-semibold text-gray-900">Appointment Types</h2>
                   <p className="text-sm text-gray-700">
@@ -241,11 +242,11 @@ export default function SchedulingPage() {
                     appointmentTypes.filter(t => t.category === 'inspection').map((type) => (
                       <div
                         key={type.id}
-                        className="flex items-center justify-between p-3 rounded-lg border border-gray-200 hover:border-gray-300"
+                        className="flex items-center justify-between p-3 rounded-lg border border-gray-200 hover:border-gray-300 max-sm:gap-2 max-sm:break-words"
                       >
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3 max-sm:min-w-0 max-sm:flex-wrap max-sm:gap-y-1 max-sm:[&>div:nth-child(2)]:min-w-0 max-sm:[&>div:nth-child(2)]:flex-1">
                           <div 
-                            className="w-4 h-4 rounded-full" 
+                            className="w-4 h-4 rounded-full max-sm:shrink-0" 
                             style={{ backgroundColor: type.color }}
                           />
                           <div>
@@ -299,11 +300,11 @@ export default function SchedulingPage() {
                     appointmentTypes.filter(t => t.category === 'close').map((type) => (
                       <div
                         key={type.id}
-                        className="flex items-center justify-between p-3 rounded-lg border border-gray-200 hover:border-gray-300"
+                        className="flex items-center justify-between p-3 rounded-lg border border-gray-200 hover:border-gray-300 max-sm:gap-2 max-sm:break-words"
                       >
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3 max-sm:min-w-0 max-sm:flex-wrap max-sm:gap-y-1 max-sm:[&>div:nth-child(2)]:min-w-0 max-sm:[&>div:nth-child(2)]:flex-1">
                           <div 
-                            className="w-4 h-4 rounded-full" 
+                            className="w-4 h-4 rounded-full max-sm:shrink-0" 
                             style={{ backgroundColor: type.color }}
                           />
                           <div>
@@ -355,11 +356,11 @@ export default function SchedulingPage() {
                     {appointmentTypes.filter(t => t.category === 'other').map((type) => (
                       <div
                         key={type.id}
-                        className="flex items-center justify-between p-3 rounded-lg border border-gray-200 hover:border-gray-300"
+                        className="flex items-center justify-between p-3 rounded-lg border border-gray-200 hover:border-gray-300 max-sm:gap-2 max-sm:break-words"
                       >
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3 max-sm:min-w-0 max-sm:flex-wrap max-sm:gap-y-1 max-sm:[&>div:nth-child(2)]:min-w-0 max-sm:[&>div:nth-child(2)]:flex-1">
                           <div 
-                            className="w-4 h-4 rounded-full" 
+                            className="w-4 h-4 rounded-full max-sm:shrink-0" 
                             style={{ backgroundColor: type.color }}
                           />
                           <div>
@@ -402,7 +403,7 @@ export default function SchedulingPage() {
             </div>
 
             {/* Team Closer Queues */}
-            <div className="bg-white rounded-xl shadow-sm border p-6">
+            <div className="bg-white rounded-xl shadow-sm border p-6 max-sm:p-4">
               <h2 className="text-lg font-semibold text-gray-900 mb-4">Round-Robin Queues</h2>
               <p className="text-gray-600 mb-4">
                 Manage closer queues for each team. When {roofingOr(orgProfile, 'a canvasser schedules an inspection', `someone books a ${visitLc}`)}, 
@@ -534,9 +535,9 @@ export default function SchedulingPage() {
                       type="color"
                       value={typeForm.color}
                       onChange={(e) => setTypeForm({ ...typeForm, color: e.target.value })}
-                      className="w-10 h-10 rounded border border-gray-300 cursor-pointer"
+                      className="w-10 h-10 rounded border border-gray-300 cursor-pointer max-sm:h-11 max-sm:w-11 max-sm:shrink-0"
                     />
-                    <div className="flex gap-2">
+                    <div className="flex gap-2 max-sm:flex-wrap">
                       {['#3b82f6', '#22c55e', '#ef4444', '#f59e0b', '#8b5cf6', '#ec4899'].map((color) => (
                         <button
                           key={color}
