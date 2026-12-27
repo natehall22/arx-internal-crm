@@ -7,6 +7,7 @@ import ConsentBlock from '@/components/signing/ConsentBlock'
 import type { ConsentDisclosure } from '@/lib/signing/consent'
 import { ESIGN_CONSENT_VERSION } from '@/lib/signing/consent'
 import { filesObjectHref } from '@/lib/files/files-object'
+import { formatMoney } from '@/lib/format'
 import { parseDraftFloat, previewNumber } from '@/lib/numeric-input-draft'
 
 interface ChangeOrderModalProps {
@@ -54,7 +55,11 @@ export default function ChangeOrderModal({
 
   const [signingMode, setSigningMode] = useState<'in_person' | 'send_to_customer'>('send_to_customer')
   const [customerPrintName, setCustomerPrintName] = useState('')
-  const [customerSignature, setCustomerSignature] = useState<string | null>(null)
+  /** The drawing, and what was on the screen when it was made: it counts only while that still stands. */
+  const [signedAs, setSignedAs] = useState<{ image: string; under: string } | null>(null)
+  const [signatureCleared, setSignatureCleared] = useState(false)
+  /** What was paid, for someone who may see it; the server's newer figure replaces the page's when a payment came in meanwhile. */
+  const [collected, setCollected] = useState(amountCollected)
   const [customerEmailInput, setCustomerEmailInput] = useState(customerEmail || '')
   const [repPrintName, setRepPrintName] = useState(repName)
   const [repSignature, setRepSignature] = useState<string | null>(null)
@@ -87,10 +92,10 @@ export default function ChangeOrderModal({
   const isInsurance = paymentMethod === 'insurance'
 
   useEffect(() => {
-    if (!isInsurance && amountCollected !== null) {
-      setUpdatedRemaining(String(Math.max(0, updatedTotalNum - amountCollected)))
+    if (!isInsurance && collected !== null) {
+      setUpdatedRemaining(String(Math.max(0, updatedTotalNum - collected)))
     }
-  }, [updatedTotalNum, amountCollected, isInsurance])
+  }, [updatedTotalNum, collected, isInsurance])
 
   useEffect(() => {
     if (isOpen) {
@@ -99,7 +104,9 @@ export default function ChangeOrderModal({
       setUpdatedRemaining(isInsurance ? '0' : String(Math.max(0, originalContractAmount - (amountCollected ?? 0))))
       setSigningMode('send_to_customer')
       setCustomerPrintName('')
-      setCustomerSignature(null)
+      setSignedAs(null)
+      setSignatureCleared(false)
+      setCollected(amountCollected)
       setCustomerEmailInput(customerEmail || '')
       setRepPrintName(repName)
       setRepSignature(null)
@@ -110,6 +117,35 @@ export default function ChangeOrderModal({
       setLinkCopied(false)
     }
   }, [isOpen, originalContractAmount, amountCollected, repName, isInsurance, customerEmail])
+
+  // Signing here: the balance the document will print, from the server when this person may not see what was paid.
+  const [remaining, setRemaining] = useState<{ forTotal: number; amount: number | null } | null>(null)
+  const [remainingTry, setRemainingTry] = useState(0)
+  const askServer = isOpen && !success && signingMode === 'in_person' && !isInsurance && collected === null && updatedTotalNum > 0
+  useEffect(() => {
+    if (!askServer) return
+    let live = true
+    setRemaining(null)
+    // A moment after the last key, so typing a total asks once.
+    const timer = setTimeout(async () => {
+      const res = await fetch('/api/change-orders/remaining', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId, jobId, updatedTotal: updatedTotalNum }) }).catch(() => null)
+      const data = res?.ok ? await res.json().catch(() => null) : null
+      if (live) setRemaining({ forTotal: updatedTotalNum, amount: typeof data?.updatedRemaining === 'number' ? data.updatedRemaining : null })
+    }, 400)
+    return () => { live = false; clearTimeout(timer) }
+  }, [askServer, projectId, jobId, updatedTotalNum, remainingTry])
+  /** null = not known (yet): the customer can't sign under a missing figure. */
+  const printedRemaining = isInsurance ? parseDraftFloat(updatedRemaining) : collected !== null ? updatedTotalNum - collected : remaining?.forTotal === updatedTotalNum ? remaining.amount : null
+  const remainingFailed = askServer && remaining?.forTotal === updatedTotalNum && remaining.amount === null
+
+  // Everything the customer reads before signing. If any of it changes, the signature was given for something else.
+  const terms = JSON.stringify([nextCoNumber, originalContractAmount, updatedTotalNum, printedRemaining, description])
+  const customerSignature = signedAs?.under === terms ? signedAs.image : null
+  useEffect(() => {
+    if (!signedAs || signedAs.under === terms) return
+    setSignedAs(null)
+    setSignatureCleared(true)
+  }, [signedAs, terms])
 
   const handleSubmit = async (mode: 'in_person' | 'send_to_customer') => {
     setError(null)
@@ -123,9 +159,13 @@ export default function ChangeOrderModal({
       setError('Updated total project cost is required')
       return
     }
-    const updatedRemainingValue = isInsurance ? parseDraftFloat(updatedRemaining) : amountCollected === null ? null : updatedTotalValue - amountCollected
+    const updatedRemainingValue = isInsurance ? parseDraftFloat(updatedRemaining) : collected === null ? null : updatedTotalValue - collected
     if (isInsurance && updatedRemainingValue === null) {
       setError('Updated remaining balance is required for insurance jobs')
+      return
+    }
+    if (mode === 'in_person' && printedRemaining === null) {
+      setError('The remaining balance has not loaded yet. The customer needs to see it before signing.')
       return
     }
     if (mode === 'in_person' && !customerPrintName.trim()) {
@@ -168,6 +208,7 @@ export default function ChangeOrderModal({
           originalAmount: originalContractAmount,
           updatedTotal: updatedTotalValue,
           updatedRemaining: updatedRemainingValue,
+          ...(mode === 'in_person' ? { shownRemaining: printedRemaining } : {}),
           customerPrintName: finalCustomerPrintName,
           customerSignature: finalCustomerSignature,
           repName: repPrintName.trim(),
@@ -186,6 +227,11 @@ export default function ChangeOrderModal({
       const data = await response.json()
 
       if (!response.ok) {
+        if (data.code === 'balance_changed') {
+          // A payment came in while the form was open: the new figure is shown, which clears the signature given under the old one.
+          if (collected === null) setRemaining({ forTotal: updatedTotalNum, amount: data.updatedRemaining })
+          else setCollected(Math.round((updatedTotalNum - data.updatedRemaining) * 100) / 100)
+        }
         throw new Error(data.error || 'Failed to create change order')
       }
 
@@ -390,15 +436,15 @@ export default function ChangeOrderModal({
                         min="0"
                       />
                     </div>
-                  ) : amountCollected === null ? (
-                    <p className="rounded-ui bg-inset px-3 py-3 text-base text-ink">Worked out from the payments when you send it</p>
+                  ) : collected === null ? (
+                    <p className="rounded-ui bg-inset px-3 py-3 text-base text-ink">{signingMode === 'in_person' ? 'Shown below, where the customer signs' : 'Worked out from the payments when you send it'}</p>
                   ) : (
                     <div className="px-3 py-3 bg-gray-100 rounded-lg">
                       <span className="text-base font-medium text-gray-900">
-                        ${(updatedTotalNum - amountCollected).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                        ${(updatedTotalNum - collected).toLocaleString('en-US', { minimumFractionDigits: 2 })}
                       </span>
                       <span className="text-sm text-gray-600 ml-2">
-                        (${updatedTotalNum.toLocaleString()} - ${amountCollected.toLocaleString()} collected)
+                        (${updatedTotalNum.toLocaleString()} - ${collected.toLocaleString()} collected)
                       </span>
                     </div>
                   )}
@@ -465,6 +511,12 @@ export default function ChangeOrderModal({
                   <div className="bg-gray-50 rounded-lg p-4">
                     <h4 className="text-sm font-semibold text-gray-700 mb-3">Customer</h4>
                     <div className="space-y-3">
+                      <div data-testid="signing-figures" className="text-base text-ink">
+                        <p className="font-semibold tabular-nums">New total {formatMoney(updatedTotalNum)}</p>
+                        {printedRemaining !== null ? <p className="font-semibold tabular-nums">Remaining balance {formatMoney(printedRemaining)}</p>
+                          : remainingFailed ? <p role="alert">The remaining balance could not be loaded. <button type="button" onClick={() => setRemainingTry((n) => n + 1)} className="min-h-tap font-semibold underline">Try again</button></p>
+                          : <p>Remaining balance: {updatedTotalNum > 0 ? 'loading…' : 'enter the new total first'}</p>}
+                      </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">
                           Print Name <span className="text-red-500">*</span>
@@ -482,12 +534,15 @@ export default function ChangeOrderModal({
                         <label className="block text-sm font-medium text-gray-700 mb-1">
                           Signature <span className="text-red-500">*</span>
                         </label>
-                        <SignaturePad
-                          onChange={setCustomerSignature}
-                          value={customerSignature}
-                          width={350}
-                          height={120}
-                        />
+                        {signatureCleared && !customerSignature ? <p role="status" data-testid="signature-cleared" className="mb-2 text-base font-semibold text-ink">The change order was edited after the customer signed, so their signature was cleared. Have them read it again and sign.</p> : null}
+                        {printedRemaining === null || updatedTotalNum <= 0 ? <p className="text-base text-ink">The customer can sign once the remaining balance is showing above.</p> : (
+                          <SignaturePad
+                            onChange={(image) => { setSignedAs(image ? { image, under: terms } : null); if (image) setSignatureCleared(false) }}
+                            value={customerSignature}
+                            width={350}
+                            height={120}
+                          />
+                        )}
                       </div>
                       {consent && <ConsentBlock disclosure={consent} checked={consentAccepted} onChange={setConsentAccepted} />}
                     </div>

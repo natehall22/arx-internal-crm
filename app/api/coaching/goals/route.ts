@@ -3,14 +3,9 @@ import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgDb } from '@/lib/supabase/org-db'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
+import { mayCoach } from '@/lib/coaching-access'
 
 export const dynamic = 'force-dynamic'
-
-const MANAGER_ROLES = ['admin', 'sales_manager', 'setter_manager', 'regional_manager']
-
-function isManager(role: string) {
-  return MANAGER_ROLES.includes(role)
-}
 
 export async function GET(request: NextRequest) {
   try {
@@ -19,17 +14,23 @@ export async function GET(request: NextRequest) {
 
     const userId = request.nextUrl.searchParams.get('userId') || profile.id
 
-    // Non-managers can only read their own goals
-    if (userId !== profile.id && !isManager(profile.role)) {
+    // Their own, or someone they manage: the answer holds that person's income goal and commission rate.
+    if (!(await mayCoach(supabase, profile, userId))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
-    const { data: goals } = await supabase
+    const { data: goals, error: goalsError } = await supabase
       .from('coaching_goals')
       .select('*')
       .eq('user_id', userId)
       .eq('org_id', profile.org_id)
       .maybeSingle()
+
+    // Never "no goals yet" for a read that failed: saving over that would wipe them.
+    if (goalsError) {
+      console.error('[coaching/goals GET]', goalsError)
+      return NextResponse.json({ error: 'The goals could not be loaded. Try again.' }, { status: 500 })
+    }
 
     // Also fetch the user's comp plan for commission rate pre-fill
     const todayStr = await orgTodayYmd(supabase, profile.org_id)
@@ -71,11 +72,11 @@ export async function PUT(request: NextRequest) {
 
     const targetUserId = userId || profile.id
 
-    // Non-managers can only edit their own goals
-    if (targetUserId !== profile.id && !isManager(profile.role)) {
+    // Their own, or someone they manage.
+    if (!(await mayCoach(supabase, profile, targetUserId))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
-    // A manager may set goals only for someone in their own company. The upsert below is keyed on user_id alone, so a
+    // An admin may set goals only for someone in their own company. The upsert below is keyed on user_id alone, so a
     // foreign user id used to overwrite that person's goals in their company and re-home the row into this one.
     if (targetUserId !== profile.id) {
       const { data: target } = await orgDb(supabase, profile.org_id).from('users').select('id').eq('id', targetUserId).maybeSingle()

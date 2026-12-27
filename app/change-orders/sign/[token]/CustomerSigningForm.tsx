@@ -18,6 +18,8 @@ interface ChangeOrder {
   description: string
   customer_print_name: string
   updated_total: number
+  /** What is left to pay after this change, as the signed document prints it. */
+  updated_remaining: number | string | null
   /** The total before this change, as stored on the change order. */
   original_amount?: number | string | null
   address?: string | null
@@ -128,6 +130,7 @@ export default function CustomerSigningForm({ changeOrder, token, consent = null
         <div className="space-y-2 rounded-lg bg-inset p-4 text-base">
           {change === null ? null : <p data-testid="change-amount" className="text-xl font-semibold tabular-nums">This change {change >= 0 ? '+' : ''}{formatMoney(change)}</p>}
           <p className="text-2xl font-semibold tabular-nums">New total {formatMoney(total)}</p>
+          <p data-testid="remaining-balance" className="text-xl font-semibold tabular-nums">Remaining balance {formatMoney(Number(changeOrder.updated_remaining || 0))}</p>
           {changeOrder.customer_print_name ? <p><strong>Customer:</strong> {changeOrder.customer_print_name}</p> : null}
           {changeOrder.address ? <p><strong>Job address:</strong> {changeOrder.address}</p> : null}
           <p><strong>Description:</strong> {changeOrder.description}</p>

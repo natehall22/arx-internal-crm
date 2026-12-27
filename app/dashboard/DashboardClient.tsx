@@ -338,10 +338,16 @@ function MyGoalsWidget({ currentUserId }: { currentUserId?: string }) {
   const [commissionRate, setCommissionRate] = useState<number | null>(null)
   const [liveCloseStick, setLiveCloseStick] = useState<{ close: number; stick: number } | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
 
   const load = useCallback(async () => {
     if (!currentUserId) return
-    const res = await fetch(`/api/coaching/goals?userId=${currentUserId}`)
+    setFailed(false)
+    const res = await fetch(`/api/coaching/goals?userId=${currentUserId}`).catch(() => null)
+    if (!res?.ok) {
+      setFailed(true)
+      return
+    }
     const data = await res.json()
     const g = data.goals || null
     setGoals(g)
@@ -434,7 +440,12 @@ function MyGoalsWidget({ currentUserId }: { currentUserId?: string }) {
       </button>
       {open && (
         <div className="border-t border-gray-100 px-4 py-4">
-          {!loaded ? (
+          {failed ? (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-ink">
+              Your goals could not be loaded.
+              <button type="button" onClick={() => void load()} className="min-h-tap font-semibold underline">Try again</button>
+            </div>
+          ) : !loaded ? (
             <div className="h-12 animate-pulse bg-gray-100 rounded" />
           ) : !goals ? (
             <div className="flex items-center justify-between">

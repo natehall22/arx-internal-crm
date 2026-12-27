@@ -37,6 +37,9 @@ it('opens on Active; each tile lists its worst first and tapping it again goes b
   expect(window.localStorage.getItem(KEY)).toBeNull()
   fireEvent.click(tab(/^Done/))
   expect(window.localStorage.getItem(KEY)).toBe('done')
+  fireEvent.click(tile(/^Active/)) // a tile is a look, Active too: Done stays the opening view
+  expect(names()).toHaveLength(3)
+  expect(window.localStorage.getItem(KEY)).toBe('done')
 })
 
 it('a search that only finds finished work says where, shows it on a tap with the words kept, and remembers nothing', () => {

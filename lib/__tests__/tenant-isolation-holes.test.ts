@@ -100,13 +100,17 @@ describe('coaching/goals PUT', () => {
   test("a manager cannot overwrite (and re-home) another company's user's goals", async () => {
     authResult = as('sales_manager')
     const res = await putCoachingGoals(json('https://crm.example/api/coaching/goals', { userId: 'u-b', annual_income_goal: 1 }, 'PUT'))
-    expect(res.status).toBe(404)
+    expect(res.status).toBe(403)
+    authResult = as('admin')
+    expect((await putCoachingGoals(json('https://crm.example/api/coaching/goals', { userId: 'u-b', annual_income_goal: 1 }, 'PUT'))).status).toBe(404)
     expect(db.writes).toEqual([])
     expect(db.tables.coaching_goals).toEqual([expect.objectContaining({ id: 'g-b', org_id: 'org-b', annual_income_goal: 100000 })])
   })
 
   test("a manager still sets a teammate's goals", async () => {
     authResult = as('sales_manager')
+    ;(authResult as unknown as { profile: Record<string, unknown> }).profile.team_id = 't-a'
+    for (const u of db.tables.users) if (u.org_id === 'org-a') u.team_id = 't-a'
     const res = await putCoachingGoals(json('https://crm.example/api/coaching/goals', { userId: 'u-a2', annual_income_goal: 5 }, 'PUT'))
     expect(res.status).toBe(200)
     expect(db.writes.find((w) => w.table === 'coaching_goals')?.rows[0]).toMatchObject({ org_id: 'org-a', user_id: 'u-a2' })

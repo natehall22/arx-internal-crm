@@ -703,7 +703,7 @@ const SCREENS: Screen[] = [
       await p.getByRole('button', { name: 'Notice of Cancellation' }).click()
       await p.waitForSelector('text=I HEREBY CANCEL THIS TRANSACTION.')
     } }] },
-  { name: 'change-order-signing', path: '/dev-harness/change-order-signing', ready: 'text=CO-1' },
+  { name: 'change-order-signing', path: '/dev-harness/change-order-signing', ready: 'text=Remaining balance $8,662.50' },
   { name: 'change-order-signing-consent', path: '/dev-harness/change-order-signing-consent', ready: 'text=CO-1',
     states: [{ name: 'decline-open', run: async (p) => {
       await p.getByRole('button', { name: /can.t sign this/i }).click()
