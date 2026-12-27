@@ -39,6 +39,11 @@ export function buildFinishSetupItems(facts: {
   return items
 }
 
+/** A company with a customer and a quote is past day one: the card folds to one line under the day's work. */
+export function setupUnderWay(items: FinishSetupItem[]): boolean {
+  return ['customer', 'quote'].every((id) => items.some((i) => i.id === id && i.done))
+}
+
 /**
  * The "Finish setup" checklist for Today, for the owner of a company that is NOT the original one (`orgs.original_brand`).
  * Cheap by design: one org row read, and a few head counts only until completion is remembered. Returns null (card hidden) for the original company, when every step is done, or when the company row can't be read

@@ -592,6 +592,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
 
       {mover ? (
         <MoveSheet
+          visitsOn
           anyDay
           card={moverCard}
           fromDay={moverCard?.start ?? null}

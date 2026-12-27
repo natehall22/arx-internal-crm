@@ -665,8 +665,7 @@ export const HARNESS_OPS_DASHBOARD = {
 }
 
 
-// Ops → Schedule (InstallScheduleClient): long names on purpose. Dates are relative to today so the week window always has jobs.
-const weekDayISO = (dow: number) => { const d = new Date(); d.setDate(d.getDate() - d.getDay() + dow); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+// Ops → Schedule (InstallScheduleClient): long names on purpose. Dated around SCHEDULE_TEST_DAY below.
 const dayISO = (offset: number) => { const d = new Date(); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 /** The standard trades list as the server sends it (lib/org-trades.ts tradeOptions). */
 export const HARNESS_ORG_TRADES = [
@@ -690,6 +689,11 @@ export const JOB_SETUP_TRADES = {
   ],
 }
 
+/**
+ * The day the Schedule screens' phone tests run on, a Tuesday (the harness takes it as `?today=`). With the real day the cards
+ * landed outside the shown week on a Sunday, and on the day a test books on some other days.
+ */
+export const SCHEDULE_TEST_DAY = '2026-11-10'
 export const HARNESS_INSTALL_SCHEDULE = {
   orgTrades: HARNESS_ORG_TRADES,
   subs: [
@@ -697,11 +701,11 @@ export const HARNESS_INSTALL_SCHEDULE = {
     { id: 's2', company_name: 'Sparky Gutters', services: ['gutters'], scheduling_email: null, phone: null },
   ],
   scheduled: [
-    { id: 'w1', job_id: 'j1', job_number: '26-0042', trade: 'roofing', customer_name: 'Bartholomew Featherstonehaugh-Smythe', address_text: '4400 Very Long Boulevard Name Suite 200, Mooresville NC 28117', scheduled_date: weekDayISO(2), scheduled_time_start: null, install_days: 1, assigned_sub_id: 's1', status: 'scheduled', job_status: 'scheduled', total_squares: 28.5 },
-    { id: 'w2', job_id: 'j2', job_number: '26-0043', trade: 'gutters', customer_name: 'Ashley Gaines', address_text: '12 Elm Street, Concord NC 28025', scheduled_date: weekDayISO(3), scheduled_time_start: '07:30', install_days: 2, assigned_sub_id: 's2', status: 'scheduled', job_status: 'scheduled', total_squares: null },
+    { id: 'w1', job_id: 'j1', job_number: '26-0042', trade: 'roofing', customer_name: 'Bartholomew Featherstonehaugh-Smythe', address_text: '4400 Very Long Boulevard Name Suite 200, Mooresville NC 28117', scheduled_date: SCHEDULE_TEST_DAY, scheduled_time_start: null, install_days: 1, assigned_sub_id: 's1', status: 'scheduled', job_status: 'scheduled', total_squares: 28.5 },
+    { id: 'w2', job_id: 'j2', job_number: '26-0043', trade: 'gutters', customer_name: 'Ashley Gaines', address_text: '12 Elm Street, Concord NC 28025', scheduled_date: '2026-11-11', scheduled_time_start: '07:30', install_days: 2, assigned_sub_id: 's2', status: 'scheduled', job_status: 'scheduled', total_squares: null },
   ],
   unscheduled: [
-    { id: 'w3', job_id: 'j3', job_number: '26-0044', trade: 'roofing', customer_name: 'Bill Cox', address_text: '88 Oak Lane Extension Road, Kannapolis NC 28081', job_status: 'sold', total_squares: 31, sold_at: dayISO(-3) },
+    { id: 'w3', job_id: 'j3', job_number: '26-0044', trade: 'roofing', customer_name: 'Bill Cox', address_text: '88 Oak Lane Extension Road, Kannapolis NC 28081', job_status: 'sold', total_squares: 31, sold_at: '2026-11-07' },
   ],
 }
 
@@ -1614,7 +1618,7 @@ export const HARNESS_SISU_CONTEST = {
 export const HARNESS_SISU_CONTESTS = {
   available: true,
   contests: [
-    { id: 'c1', name: 'Friday door blitz — Featherstonehaugh district', formatLabel: 'Blitz', metricLabel: 'Doors', startsAt: '2026-12-18T21:00:00.000Z', endsAt: '2026-12-19T00:00:00.000Z', phase: 'live', entered: true, entrants: 12 },
+    { id: 'c1', name: 'Friday door blitz — Featherstonehaugh district', formatLabel: 'Blitz', metricLabel: 'Doors', startsAt: '2026-12-18T21:00:00.000Z', endsAt: '2026-12-19T00:00:00.000Z', phase: 'live', entered: true, entrants: 12, leader: { name: 'Bartholomew', value: 41 }, prize: '300 points · Yeti cup' },
     { id: 'c2', name: 'December season', formatLabel: 'Season', metricLabel: 'Sales', startsAt: '2026-12-07T05:00:00.000Z', endsAt: '2027-01-04T05:00:00.000Z', phase: 'live', entered: false, entrants: 8 },
   ],
   form: { canCreate: true, canSetCash: true, reps: [{ id: 'u1', name: 'Riley Setter' }, { id: 'u2', name: 'Bartholomew Featherstonehaugh-Smythe' }, { id: 'u3', name: 'Jordan Canvasser' }], teams: [{ id: 'm1', name: 'Steve’s team' }, { id: 'm2', name: 'Andrew’s team' }], timeZone: 'America/New_York' },

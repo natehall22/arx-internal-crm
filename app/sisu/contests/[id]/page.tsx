@@ -20,7 +20,7 @@ export default async function ContestPage({ params }: { params: { id: string } }
   return (
     <div className="min-h-screen bg-surface-subtle text-ink">
       <Nav />
-      <main className="mx-auto max-w-2xl px-4 py-4">
+      <main className="mx-auto max-w-5xl px-4 py-4 sm:px-6 lg:px-8">
         <BackLink href="/sisu/contests" label="Contests" className="mb-3" />
           <ContestBoardClient contestId={params.id} />
       </main>

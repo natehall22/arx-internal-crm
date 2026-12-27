@@ -451,6 +451,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
       </Dialog>
 
       <MoveSheet
+        visitsOn={visitsOn}
         busy={calendars.busy}
         trades={trades}
         holidays={shown?.holidays ?? {}}

@@ -5,10 +5,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { formatInTimeZone } from 'date-fns-tz'
 
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { toast } from '@/components/ui/toast'
 import type { ContestListItem } from '@/lib/sisu-contests-db'
+import { timeRemainingLabel } from '@/lib/incentive-metrics'
+import { CONTEST_PHASE_WORDS, contestWhen, phaseNow } from '@/lib/sisu-contest-display'
 import { teamCashCeiling } from '@/lib/sisu-cash'
 
 type FormOptions = { canCreate: boolean; canSetCash: boolean; reps: Array<{ id: string; name: string }>; teams: Array<{ id: string; name: string; members?: number }>; timeZone: string }
@@ -17,7 +19,7 @@ export type ContestsPayload = { available: boolean; message?: string; contests: 
 const FORMATS = [
   { id: 'blitz', label: 'Blitz', hint: 'A short window, e.g. 4–7pm today' },
   { id: 'h2h', label: 'Rep vs rep', hint: 'Two people, a day or a week' },
-  { id: 'team', label: 'Team vs team', hint: 'Manager teams (admins)' },
+  { id: 'team', label: 'Team vs team', hint: 'Whole teams compete' },
   { id: 'season', label: 'Season', hint: 'Weekly heats feed a champion' },
 ] as const
 const METRICS = [
@@ -28,10 +30,13 @@ const METRICS = [
   { id: 'sales', label: 'Sales' },
 ] as const
 
-const PHASE: Record<ContestListItem['phase'], string> = { upcoming: 'Coming up', live: 'Live', ended: 'Results coming', settled: 'Final', cancelled: 'Cancelled' }
 const input = 'mt-1 block min-h-[44px] w-full rounded-ui border border-surface-line bg-white px-3 text-base text-ink'
 
 type Tier = { place: number; cash: string; points: string; prize: string }
+
+const PHASE_ORDER: Record<ContestListItem['phase'], number> = { live: 0, upcoming: 1, ended: 2, settled: 3, cancelled: 4 }
+/** Running contests on top; within a group the server's order (soonest end first), except settled ones: newest first. */
+const liveFirst = (list: ContestListItem[]) => list.map((c) => ({ c, phase: phaseNow(c.phase, c.startsAt, c.endsAt) })).sort((a, b) => PHASE_ORDER[a.phase] - PHASE_ORDER[b.phase] || (a.phase === 'settled' ? Date.parse(b.c.endsAt) - Date.parse(a.c.endsAt) : 0))
 
 export default function ContestsClient({ initial }: { initial?: ContestsPayload }) {
   const [data, setData] = useState<ContestsPayload | null>(initial ?? null)
@@ -56,30 +61,41 @@ export default function ContestsClient({ initial }: { initial?: ContestsPayload 
         className="pb-0"
         title="Contests"
         subtitle="Blitzes, rep vs rep, team vs team and seasons"
-        actions={<Link href="/sisu/store" className="look-btn-secondary inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Prize store</Link>}
-        primary={data.form?.canCreate ? <Button onClick={() => setOpen((v) => !v)}>{open ? 'Close' : 'New contest'}</Button> : undefined}
+        actions={
+          <>
+            <Link href="/sisu/store" className={buttonVariants({ variant: 'secondary' })}>Prize store</Link>
+            {/* Closing is the quiet button, so "Create contest" in the form stays the main one. */}
+            {data.form?.canCreate && open ? <Button variant="secondary" onClick={() => setOpen(false)}>Close</Button> : null}
+          </>
+        }
+        primary={data.form?.canCreate && !open ? <Button onClick={() => setOpen(true)}>New contest</Button> : undefined}
       />
-      {open && data.form && <CreateForm form={data.form} onDone={() => { setOpen(false); void load() }} />}
+      {open && data.form && <div className="max-w-2xl"><CreateForm form={data.form} onDone={() => { setOpen(false); void load() }} /></div>}
       {data.contests.length === 0 ? (
         <p className="rounded-ui border border-surface-line bg-white p-4 text-base text-ink-muted">No contests right now.</p>
       ) : (
-        <ul className="space-y-2" aria-label="Contests">
-          {data.contests.map((c) => (
+        <ul className={`grid gap-3 md:grid-cols-2 ${data.contests.length > 2 ? 'xl:grid-cols-3' : ''}`} aria-label="Contests">
+          {liveFirst(data.contests).map(({ c, phase }) => {
+            return (
             <li key={c.id}>
-              <Link href={`/sisu/contests/${c.id}`} className="look-card block rounded-ui border border-surface-line bg-white p-4 shadow-sm">
-                <span className="flex items-start justify-between gap-2">
-                  <span className="min-w-0 break-words text-lg font-bold text-ink">{c.name}</span>
-                  <Badge tone={c.phase === 'live' ? 'success' : 'neutral'} className="shrink-0">{PHASE[c.phase]}</Badge>
+              <Link href={`/sisu/contests/${c.id}`} className="look-card block h-full rounded-card border border-surface-line bg-surface p-4 shadow-card hover:border-accent">
+                <span className="flex flex-wrap items-start justify-between gap-2">
+                  <span className="min-w-[13rem] flex-1 break-words text-lg font-bold text-ink">{c.name}</span>
+                  <Badge tone={phase === 'live' ? 'success' : 'neutral'} className="shrink-0">{phase === 'live' ? `Live · ${timeRemainingLabel(c.endsAt)}` : CONTEST_PHASE_WORDS[phase]}</Badge>
                 </span>
                 <span className="mt-1 block text-sm text-ink">
                   {c.formatLabel} · {c.metricLabel} · {c.entrants} in{c.entered ? ' · you’re in' : ''}
                 </span>
-                <span className="mt-1 block text-sm text-ink-muted">
-                  {formatInTimeZone(new Date(c.startsAt), tz, 'EEE MMM d, h:mm a')} → {formatInTimeZone(new Date(c.endsAt), tz, 'EEE MMM d, h:mm a')}
-                </span>
+                <span className="mt-1 block text-sm text-ink">{contestWhen(c.startsAt, c.endsAt, tz)}</span>
+                {c.leader || c.prize ? (
+                  <span className="mt-2 block break-words text-base font-semibold text-ink">
+                    {[c.leader ? `${phase === 'settled' ? 'Winner' : 'Leader'}: ${c.leader.name}, ${c.leader.value.toLocaleString('en-US')}` : null, c.prize ? `Prize: ${c.prize}` : null].filter(Boolean).join(' · ')}
+                  </span>
+                ) : null}
               </Link>
             </li>
-          ))}
+            )
+          })}
         </ul>
       )}
     </div>

@@ -714,3 +714,13 @@ html[data-theme="dark"] .sched-panel { box-shadow: inset 0 1px 0 rgba(255, 255, 
 /* Customer File: the header's next step is the page's ONE filled button. Everything filled inside a section is an outline. */
 .file-quiet :is(a, button, label):is(.bg-brand-700, .bg-green-600, .bg-gray-900, .bg-blue-600, .bg-accent, .bg-brand-600, .bg-amber-600, .bg-green-700, .bg-\[\#B0904E\], .look-btn-primary):not([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], [aria-current], .file-lead) { background: transparent !important; background-image: none !important; color: inherit !important; border: 1px solid color-mix(in srgb, currentColor 40%, transparent) !important; box-shadow: none !important; }
 .file-quiet :is(a, button, label):is(.bg-brand-700, .bg-green-600, .bg-gray-900, .bg-blue-600, .bg-accent, .bg-brand-600, .bg-amber-600, .bg-green-700, .bg-\[\#B0904E\], .look-btn-primary):not([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], [aria-current], .file-lead):disabled { opacity: 1; }
+
+/* Sisu wordmark: dark ink on light, white on dark. */
+.sisu-mark-on-dark { display: none; }
+html[data-theme="dark"] .sisu-mark-on-light { display: none; }
+html[data-theme="dark"] .sisu-mark-on-dark { display: block; }
+/* Contest places 1 to 3. Unlayered, so the dark figure wins over the theme's ink on these light fills. */
+.medal-gold, .medal-silver, .medal-bronze { color: #1f1f1d; }
+.medal-gold { background-color: #f2c94c; }
+.medal-silver { background-color: #cfd4da; }
+.medal-bronze { background-color: #e0a36b; }

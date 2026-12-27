@@ -120,6 +120,8 @@ import StoreClient from '@/components/sisu/StoreClient'
 import StoreManageClient from '@/components/sisu/StoreManageClient'
 import InsideSalesPage from '@/app/inside-sales/page'
 import InstallScheduleClient from '@/app/ops/schedule/InstallScheduleClient'
+import PartnerDetailClient from '@/app/referral-partners/[id]/PartnerDetailClient'
+import ManageClient from '@/app/referral-partners/manage/ManageClient'
 import ReferralPartnersClient from '@/app/referral-partners/ReferralPartnersClient'
 import { HARNESS_OPS_DASHBOARD } from '@/e2e/fixtures'
 import AppointmentsPage from '@/app/appointments/page'
@@ -856,30 +858,34 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'projects':
       return <ProjectsView {...(HARNESS_PROJECTS as unknown as React.ComponentProps<typeof ProjectsView>)} />
     case 'sisu-contest':
-      return <div className="mx-auto max-w-2xl p-4"><ContestBoardClient contestId="c1" initial={HARNESS_SISU_CONTEST as unknown as React.ComponentProps<typeof ContestBoardClient>['initial']} /></div>
+      return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-5xl p-4"><ContestBoardClient contestId="c1" initial={HARNESS_SISU_CONTEST as unknown as React.ComponentProps<typeof ContestBoardClient>['initial']} /></div></div>
     case 'sisu-contests':
-      return <div className="mx-auto max-w-2xl p-4"><ContestsClient initial={HARNESS_SISU_CONTESTS as unknown as React.ComponentProps<typeof ContestsClient>['initial']} /></div>
+      return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-7xl p-4"><ContestsClient initial={HARNESS_SISU_CONTESTS as unknown as React.ComponentProps<typeof ContestsClient>['initial']} /></div></div>
     case 'sisu-store':
-      return <div className="mx-auto max-w-3xl p-4"><HarnessLook /><StoreClient initial={HARNESS_SISU_STORE as unknown as React.ComponentProps<typeof StoreClient>['initial']} /></div>
+      return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-5xl p-4"><HarnessLook /><StoreClient initial={HARNESS_SISU_STORE as unknown as React.ComponentProps<typeof StoreClient>['initial']} /></div></div>
     case 'sisu-store-empty':
-      return <div className="mx-auto max-w-3xl p-4"><HarnessLook /><StoreClient initial={{ ...(HARNESS_SISU_STORE as unknown as Extract<React.ComponentProps<typeof StoreClient>['initial'], { available: true }>), items: [], mine: [], activity: [], canGet: null, earn: [], next: null, points: { balance: 0, held: 0, available: 0, history: [] }, canEditItems: false }} /></div>
+      return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-5xl p-4"><HarnessLook /><StoreClient initial={{ ...(HARNESS_SISU_STORE as unknown as Extract<React.ComponentProps<typeof StoreClient>['initial'], { available: true }>), items: [], mine: [], activity: [], canGet: null, earn: [], next: null, points: { balance: 0, held: 0, available: 0, history: [] }, canEditItems: false }} /></div></div>
     case 'sisu-store-manage':
-      return <div className="mx-auto max-w-3xl p-4"><HarnessLook /><StoreManageClient initial={HARNESS_SISU_STORE_MANAGE as unknown as React.ComponentProps<typeof StoreManageClient>['initial']} /></div>
+      return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-3xl p-4"><HarnessLook /><StoreManageClient initial={HARNESS_SISU_STORE_MANAGE as unknown as React.ComponentProps<typeof StoreManageClient>['initial']} /></div></div>
     case 'incentives':
       return <IncentivesClient {...(HARNESS_INCENTIVES as unknown as React.ComponentProps<typeof IncentivesClient>)} />
     case 'inside-sales':
       return <InsideSalesPage />
     case 'ops-schedule':
       // A company without service plans (no Visits / All work tabs).
-      return <HarnessSchedule current="board" q={searchParams}><InstallScheduleClient /></HarnessSchedule>
+      return <HarnessSchedule current="board" q={searchParams}><InstallScheduleClient today={searchParams?.today} /></HarnessSchedule>
     case 'ops-schedule-readonly':
-      return <HarnessSchedule current="board" canEdit={false} q={searchParams}><InstallScheduleClient canEdit={false} /></HarnessSchedule>
+      return <HarnessSchedule current="board" canEdit={false} q={searchParams}><InstallScheduleClient today={searchParams?.today} canEdit={false} /></HarnessSchedule>
     case 'schedule-month': {
-      // The harness's own "today" (the fixtures are dated relative to it); real pages get the company's day from the server.
+      // The harness's own "today" (`?today=` pins it for the phone tests); real pages get the company's day from the server.
       const d = new Date()
-      const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      const today = searchParams?.today ?? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
       return <HarnessSchedule current="calendar" q={searchParams}><ScheduleMonth today={today} visitsOn={false} canEdit canViewCosts={false} canViewBilling={false} /></HarnessSchedule>
     }
+    case 'referral-partner':
+      return <PartnerDetailClient partnerId="rp1" types={[{ id: 't1', name: 'Realtor' }, { id: 't2', name: 'Adjuster' }]} reps={[{ id: 'u1', full_name: 'Sam Closer' }]} />
+    case 'referral-partners-manage':
+      return <ManageClient reps={[{ id: 'u1', full_name: 'Sam Closer' }]} />
     case 'referral-partners':
       return <ReferralPartnersClient types={[{ id: 't1', name: 'Realtor' }, { id: 't2', name: 'Adjuster' }]} canManage />
     case 'ops-dashboard':

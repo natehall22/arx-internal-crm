@@ -1,5 +1,6 @@
 /**
- * POST { template?: string, spec?: ReportSpec-ish, format?: 'json' | 'csv' }
+ * POST { template?: string, spec?: ReportSpec-ish, format?: 'json' | 'csv', compare?: true }
+ * `compare` adds `previous`: the same report for the earlier period (lib/reporting/compare.ts), for "up or down".
  * Runs a report through lib/reporting/run.ts (org fence + role scope + finance-only fields).
  * CSV needs the reports:export permission.
  */
@@ -8,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canAccessJobBoardFromPermissionNames, canAccessReportsFromPermissionNames } from '@/lib/permissions'
+import { earlierPeriod } from '@/lib/reporting/compare'
 import { offeredDatasets, offeredTemplates } from '@/lib/reporting/offered'
 import { ReportAccessError, buildReportContext, resultToCsv, runReport, visibleColumns } from '@/lib/reporting/run'
 import { parseSpec } from '@/lib/reporting/report-spec'
@@ -37,6 +39,8 @@ export async function POST(request: NextRequest) {
   if (body?.format === 'csv' && !ctx.canExport) return NextResponse.json({ error: 'Not authorized to export reports' }, { status: 403 })
 
   try {
+    // Taken before the run, so a rolling earlier period can never reach into the days the report itself read.
+    const asOf = new Date()
     const result = await runReport(admin, ctx, parsed.spec)
     if (body?.format === 'csv') {
       return new NextResponse(resultToCsv(result), {
@@ -47,7 +51,19 @@ export async function POST(request: NextRequest) {
         },
       })
     }
-    return NextResponse.json({ spec: parsed.spec, result, canExport: ctx.canExport, finance: ctx.finance })
+    // The comparison is extra: if it cannot be read, the report still answers, with no up-or-down line.
+    const earlier = body?.compare === true && !result.future ? earlierPeriod(parsed.spec, asOf) : null
+    const previous = earlier
+      ? await runReport(admin, ctx, parsed.spec, { bounds: earlier.bounds }).then(
+          (p) => ({
+            value: p.summary?.value ?? null, records: p.scanned, truncated: p.truncated, from: earlier.from, to: earlier.to, name: earlier.name,
+            // Each name's own figure, for up or down beside it in a ranking.
+            ...(parsed.spec.groupBy && !parsed.spec.groupBy.startsWith('@') ? { groups: Object.fromEntries(p.rows.map((r) => [String(r.group), Number(r.value) || 0])) } : {}),
+          }),
+          (e) => { console.error('[reports/run] earlier period failed', e); return null },
+        )
+      : null
+    return NextResponse.json({ spec: parsed.spec, result, previous, canExport: ctx.canExport, finance: ctx.finance })
   } catch (error) {
     if (error instanceof ReportAccessError) return NextResponse.json({ error: error.message }, { status: error.status })
     console.error('[reports/run] failed', error)

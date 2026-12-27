@@ -64,6 +64,9 @@ const LOOK: Record<MaterialsStateKey, { label: string; color: string; mirror: Ma
   received: { label: 'Received', color: 'text-green-600', mirror: 'received' },
 }
 
+/** The words for a stored `materials_status` (reports). */
+export const materialsStatusLabel = (stored: string): string | null => (Object.prototype.hasOwnProperty.call(LOOK, stored) ? LOOK[stored as MaterialsStateKey].label : null)
+
 function build(key: MaterialsStateKey, source: MaterialsState['source'], detail = ''): MaterialsState {
   return { key, source, detail, ...LOOK[key] }
 }

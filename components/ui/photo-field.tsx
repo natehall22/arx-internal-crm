@@ -119,6 +119,7 @@ export function PhotoField({
           <div className="relative">
             <FileDropZone
               multiple={false}
+              converts
               accept={ACCEPT}
               compact={!!url}
               disabled={busy}

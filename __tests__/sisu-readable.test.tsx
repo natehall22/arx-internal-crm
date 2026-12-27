@@ -39,7 +39,9 @@ describe('/sisu readability', () => {
     expect(read('app/sisu/page.tsx')).toContain('bg-surface-subtle')
     const client = read('app/sisu/IncentivesClient.tsx')
     expect(client).toContain('/brand/sisu-logo-dark.svg')
-    expect(client).not.toContain('/brand/sisu-logo.svg')
+    // Dark mode shows the white mark; globals.css picks one of the two, so light never shows white on white.
+    expect(client).toContain('sisu-logo.svg" alt="Sisu" width={116} height={60} className="sisu-mark-on-dark')
+    expect(read('app/globals.css')).toContain('.sisu-mark-on-dark { display: none; }')
     expect(read('public/brand/sisu-logo-dark.svg')).not.toMatch(/#fff/i)
   })
 

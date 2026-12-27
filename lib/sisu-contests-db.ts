@@ -472,7 +472,7 @@ async function refreshRanks(admin: SupabaseClient, contest: ContestRow, entrants
 // List
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type ContestListItem = { id: string; name: string; formatLabel: string; metricLabel: string; startsAt: string; endsAt: string; phase: ContestBoard['phase']; entered: boolean; entrants: number }
+export type ContestListItem = { id: string; name: string; formatLabel: string; metricLabel: string; startsAt: string; endsAt: string; phase: ContestBoard['phase']; entered: boolean; entrants: number; leader?: { name: string; value: number } | null; prize?: string | null }
 
 /** Contests running, coming up, or settled in the last 14 days (weeks of a season are shown on the season's page). */
 export async function listContests(admin: SupabaseClient, orgId: string, viewerId: string, now = new Date()): Promise<ContestListItem[]> {
@@ -482,7 +482,11 @@ export async function listContests(admin: SupabaseClient, orgId: string, viewerI
   if (error) throw new Error(error.message)
   const contests = (data ?? []) as ContestRow[]
   const entrants = await loadEntrants(admin, orgId, contests.map((c) => c.id))
+  const leaders = await leadersOf(admin, orgId, contests, entrants, now)
   return contests.map((c) => ({
+    leader: leaders.get(c.id) ?? null,
+    // First place in the board's own words; no dollar amounts on a list everyone sees.
+    prize: rewardLabels(readRewards(c.rewards), false).find((r) => r.place === 1)?.label ?? null,
     id: c.id,
     name: c.name,
     formatLabel: CONTEST_FORMAT_LABELS[c.format],
@@ -493,6 +497,29 @@ export async function listContests(admin: SupabaseClient, orgId: string, viewerI
     entered: entrants.some((e) => e.contest_id === c.id && e.user_id === viewerId),
     entrants: entrants.filter((e) => e.contest_id === c.id).length,
   }))
+}
+
+/** Who is in front on each started contest: the stored result once placed, else the board's own count. Nobody at 0 leads. */
+async function leadersOf(admin: SupabaseClient, orgId: string, contests: ContestRow[], entrants: EntrantRow[], now: Date): Promise<Map<string, { name: string; value: number }>> {
+  const started = contests.filter((c) => c.format !== 'team' && phaseOf(c, now) !== 'upcoming')
+  const out = new Map<string, { name: string; value: number }>()
+  if (!started.length) return out
+  const { names } = await loadCompetitors(admin, orgId)
+  await Promise.all(
+    started.map(async (c) => {
+      const mine = entrants.filter((e) => e.contest_id === c.id)
+      try {
+        const top = c.placed_at
+          ? mine.map((e) => ({ userId: e.user_id, rank: e.rank ?? mine.length, value: Number(e.value ?? 0) })).sort((a, b) => a.rank - b.rank)[0]
+          : (await awardsFor(admin, c, mine, names, now)).sort((a, b) => a.rank - b.rank)[0]
+        const name = top ? names.get(top.userId) : null
+        if (top && name && top.value > 0) out.set(c.id, { name: name.split(' ')[0], value: top.value })
+      } catch (e) {
+        console.error('[sisu] list leader failed:', e)
+      }
+    })
+  )
+  return out
 }
 
 /** What the create form may offer this person: the people they may pick and the teams (admins only). */

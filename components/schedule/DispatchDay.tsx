@@ -373,6 +373,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
       </Dialog>
 
       <MoveSheet
+        visitsOn={visitsOn}
         busy={calendars.busy}
         trades={shown?.trades}
         holidays={shown?.holidays ?? {}}

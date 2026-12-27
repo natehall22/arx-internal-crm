@@ -6,6 +6,7 @@ import { loadFile } from '@/lib/customer-file/load'
 import { fixSpot, ROW_TARGETS } from '@/lib/needs-target'
 
 let mockStatus = 'open'
+let mockProposals: unknown[] = []
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }) }))
 jest.mock('@/lib/customer-file/load', () => ({ loadFile: jest.fn() }))
@@ -13,15 +14,15 @@ jest.mock('@/lib/auth', () => ({ requireAuth: async () => ({ profile: { id: 'u',
 jest.mock('@/lib/supabase/service', () => {
   const chain = (table: string): unknown => new Proxy({}, {
     get: (_, key) => {
-      if (key === 'then') return (done: (v: unknown) => void) => done({ data: [], error: null, count: 0 })
+      if (key === 'then') return (done: (v: unknown) => void) => done({ data: table === 'proposals' ? mockProposals : [], error: null, count: 0 })
       if (key === 'maybeSingle' || key === 'single') return async () => ({ data: table === 'opportunities' ? { id: 'd1', status: mockStatus } : null, error: null })
       return () => chain(table)
     },
   })
   return { createServiceClient: () => ({ from: chain }) }
 })
-jest.mock('@/lib/org-features-server', () => ({ getOrgFeatures: async () => ({}) }))
-jest.mock('@/lib/org-profile', () => ({ loadOrgProfile: async () => ({}), pageHidden: () => true, t: (_: unknown, w: string) => w, outcomeLabel: () => '' }))
+jest.mock('@/lib/org-features-server', () => ({ getOrgFeatures: async () => ({ quoteApproval: true }) }))
+jest.mock('@/lib/org-profile', () => ({ loadOrgProfile: async () => ({ id: 'lawn_landscape', features: { quoteApproval: true } }), pageHidden: () => true, t: (_: unknown, w: string) => w, outcomeLabel: () => '' }))
 jest.mock('@/lib/signing/access', () => ({ maySendForms: async () => false }))
 jest.mock('@/lib/signing/sale-flow', () => ({ loadHasSaleFlow: async () => false }))
 jest.mock('@/lib/signing/agreement-form-db', () => ({ loadAgreementForms: async () => [] }))
@@ -29,6 +30,7 @@ jest.mock('@/lib/contracts/agreement-names', () => ({ withAgreementNames: async 
 jest.mock('@/lib/customer-file/visit', () => ({ loadInspectionCompleted: async () => false }))
 jest.mock('@/lib/scheduling-create-permission', () => ({ userHasSchedulingCreate: async () => false }))
 jest.mock('@/lib/referral-partners', () => ({ assignedToLabel: () => '', canSetReferredBy: () => false, getPartnerAccess: async () => null }))
+jest.mock('@/components/opportunities/DeleteProposalButton', () => ({ __esModule: true, default: () => null }))
 jest.mock('@/components/ContractUpload', () => ({ __esModule: true, default: () => <p>finish row</p> }))
 jest.mock('@/components/reminders/RemindButton', () => ({ __esModule: true, default: () => null }))
 jest.mock('@/components/contracts/ContractListItem', () => ({ __esModule: true, default: () => null }))
@@ -83,5 +85,24 @@ describe('approved with no job: the Sales card never sends anyone to the board',
     expect(won.textContent).toContain('Schedule the work on the job.')
     expect(won.querySelector('a[href="/c/c1/d/d1/job"]')).not.toBeNull()
     expect(board(await card('won', {}))).not.toBeNull()
+  })
+})
+
+describe('a quote says the same thing as the stepper', () => {
+  afterEach(() => { mockStatus = 'open'; mockProposals = [] })
+  const quote = (status: string, over: object = {}) => ({ id: 'p1', proposal_number: 'P-1', title: 'Mowing', status, total: 100, created_at: '2026-12-18T15:00:00Z', sent_at: null, accepted_at: null, ...over })
+  const text = async (row: unknown, deal = 'open') => { mockStatus = deal; mockProposals = [row]; return (await draw(null)).container.textContent! }
+
+  it.each(['sent', 'viewed'])('%s: waiting for approval with the day it went, never "send"', async (status) => {
+    const c = await text(quote(status, { sent_at: '2026-12-20T15:00:00Z' }))
+    expect(c).toContain('Sent Dec 20, waiting for approval')
+    expect(screen.getByRole('link', { name: /P-1/ }).textContent).toMatch(/Open$/)
+    expect(c).not.toMatch(/send (it|for approval|the)/i)
+  })
+  it('a draft is still to be sent', async () => {
+    expect(await text(quote('draft'))).toContain('open to send for approval')
+  })
+  it('on a won deal nothing waits', async () => {
+    expect(await text(quote('sent', { sent_at: '2026-12-20T15:00:00Z' }), 'won')).not.toContain('waiting for approval')
   })
 })

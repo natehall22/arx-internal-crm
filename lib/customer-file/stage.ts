@@ -1,5 +1,8 @@
 import { isAccepted, isDraft, liveQuotes } from '@/lib/contracts/live-quotes'
 import type { FileTab } from '@/lib/customer-file/access'
+import { formatDateShort } from '@/lib/format'
+import { WAITING_QUOTE_STATUSES } from '@/lib/proposal-tiles'
+import { ymdInZone } from '@/lib/timezone'
 import { approvalOneTimeCents } from '@/lib/quotes/recurring'
 import { BASE_TERMS, type Terms } from '@/lib/industry-profiles'
 
@@ -20,6 +23,36 @@ export function quoteStanding(rows: Array<{ status: string | null; accepted_at?:
   if (o.cancelled) return null
   if (!o.voidedApproval && live.some(isAccepted)) return 'accepted'
   return live.some((q) => !isDraft(q) && !isAccepted(q)) ? 'waiting' : null
+}
+
+/** Is the customer holding this quote with no answer yet? Sent or viewed (the Dashboard's rule), and not accepted. A won or lost deal's quotes wait on nobody. */
+export function quoteWaits(q: { status: string | null; accepted_at?: string | null }, dealStatus: string | null): boolean {
+  return dealStatus !== 'won' && dealStatus !== 'lost' && !isAccepted(q) && (WAITING_QUOTE_STATUSES as readonly string[]).includes(q.status ?? '')
+}
+
+/**
+ * When a quote went out, on the company's calendar: the first send (`sent_at`, else a link's send), and whether a link went
+ * again on a later day. Null day = nobody recorded a send, so no date is said.
+ */
+export function quoteSent(sentAt: string | null | undefined, lastLinkAt: string | null | undefined, zone: string): { day: string | null; resent: boolean } {
+  const dayOf = (v: string | null | undefined) => (v ? ymdInZone(new Date(v), zone) : null)
+  const day = dayOf(sentAt || lastLinkAt)
+  const last = dayOf(lastLinkAt)
+  return { day, resent: !!day && !!last && last > day }
+}
+
+/** The one line for a waiting quote: "Sent Dec 20, waiting for approval". */
+export function sentQuoteLine(sent: { day: string | null; resent: boolean }, byApproval: boolean): string {
+  const when = sent.day ? `${sent.resent ? 'First sent' : 'Sent'} ${formatDateShort(sent.day)}` : 'Sent'
+  return `${when}, waiting for ${byApproval ? 'approval' : 'a signature'}`
+}
+
+/** What the header and the Sales summary say about the sale: an approval company's says where the approval step stands. */
+export function agreementState(steps: StageStep[], o: { signed: boolean; approvedQuoteOnly: boolean; proposalWord: string }): string {
+  if (o.approvedQuoteOnly) return `${o.proposalWord} approved`
+  if (o.signed) return 'Signed'
+  const sale = steps.find((s) => s.key === 'signed' && s.byApproval)
+  return sale?.label === 'Awaiting approval' || sale?.label === 'Plan active' ? sale.label : sale?.label === 'Approved' ? `${o.proposalWord} approved` : 'Not signed'
 }
 
 /** An approved quote with no job. `oneTime` false = recurring service only, which never makes a job. `barred` = the viewer may not open quotes. */
@@ -122,7 +155,8 @@ export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): Stag
     const state: StageStep['state'] = done[idx] ? 'done' : idx === firstOpen ? 'current' : 'todo'
     // Never "Approved" before it is: a quote-approval company's sale step is named by where it stands.
     if (key !== 'signed' || !i.byApproval) return { key, label, tab, state }
-    const approval = state === 'done' ? 'Approved' : state === 'current' && i.quote === 'waiting' ? 'Awaiting approval' : 'Approval'
+    // A plan sold on the spot has no quote to approve.
+    const approval = sold && i.quote !== 'accepted' ? 'Plan active' : state === 'done' ? 'Approved' : state === 'current' && i.quote === 'waiting' ? 'Awaiting approval' : 'Approval'
     return { key, label: approval, tab, state, byApproval: true, ...(state !== 'done' && i.quote === 'declined' ? { declined: true } : {}) }
   })
 }

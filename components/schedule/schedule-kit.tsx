@@ -47,6 +47,7 @@ import {
   undoRequests,
   waitingTag,
   wrongTradeNote,
+  cardsByDay,
   type BestFit,
   type CustomerNotice,
   type DropPreview,
@@ -89,7 +90,7 @@ export { isWeekend }
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** `auto` = the board picked the crew (a Month drop): the toast offers "Change". */
-export type MoveItem = { card: DispatchCard; target: DropTarget; lengthDays?: number; auto?: boolean }
+export type MoveItem = { card: DispatchCard; target: DropTarget; lengthDays?: number; auto?: boolean; /** Holidays of days the board has not read (the Move sheet's next week): they ask too. */ holidays?: Record<string, string> }
 
 async function post(req: MoveRequest): Promise<PostResult> {
   const res = await fetch(req.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(req.body) })
@@ -155,6 +156,32 @@ export function bestForCard(card: DispatchCard, o: SuggestFrom): BestFit | null 
 /** Why a waiting job has no "Best", in a few words. */
 export function noBestWords(card: DispatchCard, crews: readonly ScheduleCrew[], trades: ReadonlyArray<{ slug: string; label: string }>): string {
   return crews.some((c) => crewDoesTrade(card, c, trades)) ? 'No Best: no crew has room on a day shown' : `No Best: no crew is listed for ${card.what.split(' · ')[0]}`
+}
+
+/** A working day the sheet may open on: a usual weekday that is not a company holiday. */
+const workingDay = (d: string, holidays: Readonly<Record<string, string>>) => SUGGEST_DAYS.usual.includes(weekdayOfYmd(d)) && !holidays[d]
+
+/**
+ * The week after the days on screen, read (look only) when those hold no working day, e.g. a board opened on a Sunday. `from`
+ * null = not needed. 'failed' = it could not be read: the sheet then offers the shown days and its date box.
+ */
+function useNextWeek(from: string | null, today: string, visitsOn: boolean, dayHours: number) {
+  const [read, setRead] = React.useState<{ from: string; week: { data: ScheduleData; days: string[]; cards: Map<string, DispatchCard[]> } | 'failed' } | null>(null)
+  React.useEffect(() => {
+    if (!from) return
+    let live = true
+    const days = Array.from({ length: 7 }, (_, i) => addDaysYmd(from, i))
+    loadSchedule(from, days[6], visitsOn, { readOnly: true })
+      .then((data) => {
+        const label = (slug: string) => data.trades.find((t) => t.slug === slug)?.label ?? slug
+        if (live) setRead({ from, week: { data, days, cards: cardsByDay({ days, today, scheduled: data.scheduled, visits: data.visits, tradeLabel: label, dayHours }) } })
+      })
+      .catch(() => live && setRead({ from, week: 'failed' }))
+    return () => {
+      live = false
+    }
+  }, [from, today, visitsOn, dayHours])
+  return from && read?.from === from ? read.week : null
 }
 
 /** A card's short name for messages: the homeowner, else the lot / address. */
@@ -236,7 +263,7 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
       const lengthOf = (w: (typeof work)[number]) => w.lengthDays ?? w.card.installDays
       const daysOf = (w: (typeof work)[number]) => Array.from({ length: w.card.kind === 'trade' ? calendarDaySpan(lengthOf(w)) : 1 }, (_, i) => addDaysYmd(startOf(w), i))
       // A company holiday asks first (the only drop that does).
-      const holidays = latest.current.holidays ?? {}
+      const holidays: Record<string, string> = Object.assign({}, latest.current.holidays, ...work.map((w) => w.holidays))
       const onHoliday = Array.from(new Set(work.flatMap(daysOf))).filter((d) => holidays[d]).sort()
       if (onHoliday.length) {
         const first = onHoliday[0]
@@ -789,10 +816,11 @@ export function MoveSheet({
   card,
   fromDay,
   crews,
-  days,
+  days: shownDays,
   today,
   dayHours,
-  cellCardsOn,
+  cellCardsOn: shownCards,
+  visitsOn = false,
   initialDay = null,
   rollEnabled = false,
   onMove,
@@ -800,12 +828,14 @@ export function MoveSheet({
   onRoll,
   onOpenRecord,
   onClose,
-  holidays = {},
+  holidays: shownHolidays = {},
   trades = [],
-  busy,
+  busy: shownBusy,
   anyDay = false,
 }: {
   anyDay?: boolean
+  /** The company has service plans: the next week's read includes visits. */
+  visitsOn?: boolean
   card: DispatchCard | null
   fromDay: string | null
   crews: readonly ScheduleCrew[]
@@ -831,6 +861,18 @@ export function MoveSheet({
   busy?: (crewId: string, day: string) => boolean
 }) {
   const open = Boolean(card)
+  // No working day left on screen (a Sunday, a Saturday, a month that ends on one): the sheet reads on into the next week.
+  const short = open && !shownDays.some((d) => d >= today && workingDay(d, shownHolidays))
+  const lastShown = shownDays[shownDays.length - 1]
+  const nextFrom = short ? (lastShown && lastShown >= today ? addDaysYmd(lastShown, 1) : today) : null
+  const next = useNextWeek(nextFrom, today, visitsOn, dayHours)
+  const more = next && next !== 'failed' ? next : null
+  const moreCalendars = useCrewCalendars(nextFrom ?? today, nextFrom ? addDaysYmd(nextFrom, 6) : today, more?.data ?? null)
+  const days = more ? [...shownDays, ...more.days] : shownDays
+  const holidays = more ? { ...shownHolidays, ...more.data.holidays } : shownHolidays
+  const cellCardsOn = (d: string, crew: string) => (more?.days.includes(d) ? (more.cards.get(d) ?? []).filter((c) => c.column === crew) : shownCards(d, crew))
+  const busy = (id: string, d: string) => (more?.days.includes(d) ? moreCalendars.busy(id, d) : Boolean(shownBusy?.(id, d)))
+  const reading = short && !next
   const choices = days.filter((d) => d >= today)
   const [day, setDay] = React.useState<string | null>(null)
   const [length, setLength] = React.useState<InstallDays>(1)
@@ -844,20 +886,26 @@ export function MoveSheet({
       const p = dropPreview({ ...sized, column: UNASSIGNED }, { fromDay, day: d, crew: id }, cellCardsOn, crews, today, dayHours)
       return p.ok && p.over === 0
     }
-    return { card: sized, crews, matches: (x: FitCrew) => crewDoesTrade(c, x, trades), days: on, today, cellCardsOn, dayHours, holidays, busy: (id: string, d: string) => Boolean(busy?.(id, d)) || !fits(id, d) }
+    return { card: sized, crews, matches: (x: FitCrew) => crewDoesTrade(c, x, trades), days: on, today, cellCardsOn, dayHours, holidays, busy: (id: string, d: string) => busy(id, d) || !fits(id, d) }
   }
-  /** The day the sheet opens on for waiting work: the suggested one (never an ask day), else the first usual working day. */
+  /** The day the sheet opens on for waiting work: the suggested one (never an ask day), else the first working day. Never a weekend. */
   const openingDay = (c: DispatchCard) => {
     const s = suggestFit(sheetFit(c, choices, installDaysOrDefault(c.installDays)))
-    return s && !s.ask ? s.day : choices.find((d) => SUGGEST_DAYS.usual.includes(weekdayOfYmd(d)) && !holidays[d])
+    return s && !s.ask ? s.day : choices.find((d) => workingDay(d, holidays))
   }
   React.useEffect(() => {
     if (!card) return
-    setDay(initialDay && choices.includes(initialDay) ? initialDay : card.start && card.start >= today && choices.includes(card.start) ? card.start : (!card.start ? openingDay(card) : undefined) ?? choices[0] ?? null)
+    setDay(null)
     setLength(installDaysOrDefault(card.installDays))
     setRolling(false)
     setCrewPick(null)
   }, [card?.key]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Preselect once the days are all in (a tap made meanwhile stays): the day it is on, else a working day, else none.
+  React.useEffect(() => {
+    if (!card || reading) return
+    const own = initialDay && choices.includes(initialDay) ? initialDay : card.start && choices.includes(card.start) ? card.start : null
+    setDay((picked) => picked ?? own ?? (!card.start ? openingDay(card) : choices.find((d) => workingDay(d, holidays))) ?? null)
+  }, [card?.key, reading]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!card) return null
   const trade = card.kind === 'trade'
   const resized = trade && Boolean(card.start) && length !== installDaysOrDefault(card.installDays)
@@ -885,7 +933,7 @@ export function MoveSheet({
     return crew ? wrongTradeNote(card, crew, trades) : null
   }
   const pickedName = crewPick === UNASSIGNED ? 'No crew yet' : crews.find((c) => c.id === crewPick)?.name ?? null
-  const item = (crew: string | null): MoveItem => ({ card, target: { fromDay, day: day as string, crew }, lengthDays: trade ? length : undefined })
+  const item = (crew: string | null): MoveItem => ({ card, target: { fromDay, day: day as string, crew }, lengthDays: trade ? length : undefined, ...(more ? { holidays: more.data.holidays } : {}) })
   const noCrew = card.column === UNASSIGNED ? preview(null) : null
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -906,7 +954,8 @@ export function MoveSheet({
             </div>
             <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 flex w-12 items-center justify-end bg-gradient-to-l from-white via-white/80 to-transparent pb-1 text-2xl font-bold text-ink">›</span>
           </div>
-          {days.length === 1 || anyDay ? (
+          {reading ? <p role="status" className="mt-1 text-ui-sm font-semibold text-ink">Loading next week…</p> : null}
+          {shownDays.length === 1 || anyDay || short ? (
             <label className="mt-1 flex items-center gap-2 text-ui-sm font-semibold text-ink">
               Another day
               <input type="date" min={today} value={day ?? ''} onChange={(e) => setDay(e.target.value >= today ? e.target.value : null)} className="min-h-tap min-w-0 flex-1 rounded-ui border border-surface-line bg-white px-3 text-ui-base text-ink" />

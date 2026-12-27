@@ -43,7 +43,7 @@ type StatTileBase = {
   empty?: { text: string; cta?: string; start?: 'lead' | 'quote' | 'visit' }
   trend?: { dir: 'up' | 'down'; text: string }
   /** The ticker: this period's number against the previous equal period (same loader, earlier window). Needs a numeric `current`. previous null/undefined = no arrow. */
-  compare?: { current: number | null; previous: number | null | undefined; vs: string; lowerIsBetter?: boolean }
+  compare?: { current: number | null; previous: number | null | undefined; vs: string; lowerIsBetter?: boolean; /** "Up 12% vs …" in words, no arrow. */ words?: boolean; /** Neither good nor bad: plain ink. */ neutral?: boolean }
 }
 /**
  * `money: true` = dollars: `value` MUST be the formatted text (a raw number is a type error), and the tile is never counted or
@@ -112,7 +112,7 @@ function FilterTiles({ tiles, className, fill }: { tiles: StatTile[]; className?
             <span className={cn('home-label min-w-0 line-clamp-2 lg:max-[1399px]:tracking-tight', t.icon && !t.extra && 'min-[1400px]:pr-7')}>{t.shortLabel ? <><span className="lg:hidden">{t.shortLabel}</span><span className="max-lg:hidden">{t.label}</span></> : t.label}</span>
             <span className={cn('home-value whitespace-nowrap', 'max-lg:!text-[1.25rem] max-lg:!leading-7', String(t.value).length > 6 && 'lg:max-2xl:!text-[1.375rem]', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])} style={t.tone === 'warn' ? { color: hueColor('amber') } : undefined}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</span>
             <TileChange tile={t} />
-            {t.hint || t.selected ? <span className={cn('w-full truncate text-ui-sm lg:block', t.keepHint && !t.selected ? 'block' : 'hidden', t.selected ? 'font-semibold text-ink' : 'text-ink-muted')}>{t.selected && !t.keepHint ? 'Showing these' : t.hint}</span> : null}
+            {t.hint || t.selected ? <span className={cn('w-full text-ui-sm lg:block', t.keepHint && !t.selected ? 'block break-words' : 'hidden truncate', t.selected ? 'font-semibold text-ink' : 'text-ink-muted')}>{t.selected && !t.keepHint ? 'Showing these' : t.hint}</span> : null}
           </TileControl>
           {t.extra ? <div className="hidden min-w-0 flex-[2.8] items-end py-2 pr-3 lg:flex">{t.extra}</div> : null}
         </div>
@@ -145,12 +145,12 @@ export function StatTiles({ tiles, className, compact = false, fill = false }: {
       {tiles.map((t, i) => {
         const key = t.key ?? `${i}-${t.label}`
         // A number that could not load shows no change line either (an arrow beside "—" would be a made-up claim).
-        const change = t.compare && t.value !== null ? computeStatChange(t.compare.current, t.compare.previous, { vs: home ? shortVs(t.compare.vs) : t.compare.vs, lowerIsBetter: t.compare.lowerIsBetter }) : null
+        const change = t.compare && t.value !== null ? computeStatChange(t.compare.current, t.compare.previous, { vs: home ? shortVs(t.compare.vs) : t.compare.vs, lowerIsBetter: t.compare.lowerIsBetter, words: t.compare.words, neutral: t.compare.neutral }) : null
         const label = t.shortLabel ? <><span className="sm:hidden">{t.shortLabel}</span><span className="hidden sm:inline">{t.label}</span></> : t.label
         const changeLine = change ? (
           <p data-testid="ticker-change" className={cn('font-semibold', home ? 'whitespace-nowrap text-[13px]' : 'text-ui-sm', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
-            {ARROW[change.dir]}{change.dir === 'flat' ? '' : ' '}{change.text}
-            {change.dir !== 'flat' ? <span className="sr-only">{change.good ? ' (better)' : ' (worse)'}</span> : null}
+            {t.compare?.words ? '' : ARROW[change.dir]}{change.dir === 'flat' || t.compare?.words ? '' : ' '}{change.text}
+            {change.good !== null ? <span className="sr-only">{change.good ? ' (better)' : ' (worse)'}</span> : null}
           </p>
         ) : null
         const extras = (

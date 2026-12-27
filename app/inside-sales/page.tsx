@@ -1,17 +1,27 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react'
-import Nav from '@/components/Nav'
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { Badge } from '@/components/ui/badge'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
+import { toast } from '@/components/ui/toast'
+import { Chip } from '@/components/ui/filter-bar'
+import { PageHeader } from '@/components/ui/page-header'
+import { PageShell } from '@/components/ui/page-shell'
+import { StatTiles } from '@/components/ui/stat-tiles'
 import Link from 'next/link'
 import CloseScheduleModal, { type CloseScheduleConfirm } from '@/components/appointments/CloseScheduleModal'
 import { FEEDBACK_PROMPT_DISPLAY_TIMEZONE } from '@/lib/scheduling-prompt'
 import { EASTERN_TZ, easternDatetimeLocalToUtcIso } from '@/lib/eastern-datetime'
 import { suggestedNextAttemptDays, type HandoffContext } from '@/lib/inside-sales-priority'
 import { formatInTimeZone } from 'date-fns-tz'
-import { formatPhone } from '@/lib/format'
+import { formatPhone, telHref } from '@/lib/format'
+import { cn } from '@/lib/cn'
+import { BottomBar, ON_TAB_BAR } from '@/components/ui/bottom-bar'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { insideSalesFeatureTabs } from '@/lib/inside-sales-follow-up'
-import { CountTo } from '@/components/ui/count-to'
 
 type ActivityRow = {
   id: string
@@ -157,7 +167,8 @@ export default function InsideSalesPage() {
    * Company feature switches (Settings → Features). The "Insurance" tab is really every inspection-outcome handoff
    * (followUpKind 'handoff'), so with Insurance off it stays, renamed "Follow-ups"; the Storm tab hides with Storm alerts.
    */
-  const featureTabs = insideSalesFeatureTabs(useOrgFeatures())
+  const features = useOrgFeatures()
+  const featureTabs = insideSalesFeatureTabs(features)
   // Inside-sales reps get the one-lead conveyor as the whole page; managers get the list.
   const [viewerIsRep, setViewerIsRep] = useState(false)
   const [workMode, setWorkMode] = useState(false)
@@ -181,6 +192,13 @@ export default function InsideSalesPage() {
   const [syncNotice, setSyncNotice] = useState<{ kind: 'ok' | 'fail'; message: string } | null>(null)
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
+  /** A call, booking or move being saved (the transition above does not stay pending across the request). */
+  const [moving, setMoving] = useState(false)
+  const movingRef = useRef(false)
+  /** Just after a lead leaves: a quick second tap must not land on the next customer. */
+  const [tapGuard, setTapGuard] = useState(false)
+  const failureToast = useRef<string | number | null>(null)
+  const sessionRef = useRef<HTMLDivElement>(null)
 
   const loadQueue = useCallback(async () => {
     try {
@@ -259,6 +277,23 @@ export default function InsideSalesPage() {
   const workItem = conveyorActive
     ? workQueue[Math.min(workIndex, Math.max(workQueue.length - 1, 0))] ?? null
     : null
+  // A new lead is read from the top, and an earlier lead's failure does not follow it.
+  const workItemId = workItem?.id
+  useEffect(() => {
+    if (failureToast.current !== null) {
+      toast.dismiss(failureToast.current)
+      failureToast.current = null
+    }
+    if (!workItemId) return
+    window.scrollTo({ top: 0 })
+    if (sessionRef.current) sessionRef.current.scrollTop = 0
+  }, [workItemId])
+
+  /** Where the person is looking, in a list or in the call session, until they close it or the lead changes. */
+  function showFailure(item: QueueItem, err: unknown, fallback: string) {
+    failureToast.current = toast.error(`Not saved for ${item.customerName}. ${err instanceof Error ? err.message : fallback}`)
+  }
+
   const nextScheduled = useMemo(() => {
     const now = Date.now()
     return items
@@ -336,9 +371,23 @@ export default function InsideSalesPage() {
 
   function pickCallResult(result: string) {
     setCallResult(result)
+    setActionError(null)
     if (!nextFollowUpTouched) {
       const days = suggestedNextAttemptDays(result)
       setNextFollowUp(days !== null ? addDaysEtDatetimeLocal(days) : '')
+    }
+  }
+
+  /** One tap, one save: a second tap while the first is on its way does nothing. */
+  async function saveOnce(save: () => Promise<void>) {
+    if (movingRef.current) return
+    movingRef.current = true
+    setMoving(true)
+    try {
+      await save()
+    } finally {
+      movingRef.current = false
+      setMoving(false)
     }
   }
 
@@ -353,7 +402,7 @@ export default function InsideSalesPage() {
       return
     }
 
-    startTransition(async () => {
+    void saveOnce(async () => {
       try {
         const followUpIso = nextFollowUp ? easternDatetimeLocalToUtcIso(nextFollowUp) : null
         await postAction(modalItem.id, {
@@ -365,6 +414,7 @@ export default function InsideSalesPage() {
           next_follow_up_timezone: EASTERN_TZ,
         })
         if (modalMode === 'log') setSessionLogged((n) => n + 1)
+        toast.success(modalMode === 'log' ? 'Call logged' : 'Follow-up saved')
         closeModal()
         await loadQueue()
       } catch (err) {
@@ -373,15 +423,34 @@ export default function InsideSalesPage() {
     })
   }
 
-  function handleQuickAction(item: QueueItem, action: string) {
-    startTransition(async () => {
+  /**
+   * No Undo: the outcome and closer notes mostly survive in inspection_status_updates, but the follow-up date is kept
+   * nowhere, and nothing here puts any of it (or the cancelled insurance calls) back.
+   */
+  async function handleQuickAction(item: QueueItem, action: 'mark_unresponsive' | 'mark_lost') {
+    await saveOnce(async () => {
+      if (failureToast.current !== null) toast.dismiss(failureToast.current)
       try {
         await postAction(item.id, { action })
+        setTapGuard(true)
         await loadQueue()
+        toast.success(`${item.customerName} marked ${action === 'mark_lost' ? 'lost' : 'unresponsive'}`)
+        setTimeout(() => setTapGuard(false), 800)
       } catch (err) {
-        setActionError(err instanceof Error ? err.message : 'Action failed')
+        showFailure(item, err, 'Action failed')
       }
     })
+  }
+
+  async function markUnresponsive(item: QueueItem) {
+    if (!(await confirmDialog({ title: `Mark ${item.customerName} unresponsive?`, description: `This clears the follow-up date and cancels booked ${features.insurance ? 'insurance' : 'follow-up'} calls.` /* roofing-ok: the insurance switch picks the word */, confirmLabel: 'Mark unresponsive', cancelLabel: 'Keep', destructive: true }))) return
+    await handleQuickAction(item, 'mark_unresponsive')
+  }
+
+  /** Lost leaves the call queue, so one tap never does it. */
+  async function markLost(item: QueueItem) {
+    if (!(await confirmDialog({ title: `Mark ${item.customerName} as lost?`, description: 'They leave the call list.', confirmLabel: 'Mark lost', destructive: true }))) return
+    await handleQuickAction(item, 'mark_lost')
   }
 
   async function loadSchedulingData() {
@@ -405,14 +474,14 @@ export default function InsideSalesPage() {
         setScheduleNote('')
         setScheduleModalOpen(true)
       } catch (err) {
-        setActionError(err instanceof Error ? err.message : 'Failed to load scheduling')
+        showFailure(item, err, 'Failed to load scheduling')
       }
     })
   }
 
   function handleScheduleConfirm(confirm: CloseScheduleConfirm) {
     if (!scheduleItem) return
-    startTransition(async () => {
+    void saveOnce(async () => {
       try {
         await postAction(scheduleItem.id, {
           action: 'schedule_back_to_closer',
@@ -423,7 +492,7 @@ export default function InsideSalesPage() {
         setScheduleItem(null)
         await loadQueue()
       } catch (err) {
-        setActionError(err instanceof Error ? err.message : 'Failed to schedule')
+        showFailure(scheduleItem, err, 'Failed to schedule')
       }
     })
   }
@@ -451,76 +520,25 @@ export default function InsideSalesPage() {
   }
 
   function kindChip(item: QueueItem) {
-    if (item.followUpKind === 'knockback') {
-      const reason = (item.knockback_reason || 'knockback').replace(/_/g, ' ')
-      return (
-        <span className="rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-bold uppercase text-orange-900">
-          {reason}
-        </span>
-      )
-    }
-    if (item.followUpKind === 'didnt_sit') {
-      return (
-        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold uppercase text-amber-900">
-          Didn&apos;t sit
-        </span>
-      )
-    }
-    if (item.followUpKind === 'storm') {
-      return (
-        <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold uppercase text-sky-900">
-          Storm (est.)
-        </span>
-      )
-    }
-    return (
-      <span className="rounded-full bg-cyan-100 px-2.5 py-0.5 text-xs font-bold uppercase text-cyan-900">
-        {item.followUpOutcomeLabel || 'Handoff'}
-      </span>
-    )
+    const reason = (item.knockback_reason || 'knockback').replace(/_/g, ' ')
+    const word =
+      item.followUpKind === 'knockback'
+        ? reason.charAt(0).toUpperCase() + reason.slice(1)
+        : item.followUpKind === 'didnt_sit'
+          ? 'Didn’t sit'
+          : item.followUpKind === 'storm'
+            ? 'Storm (est.)'
+            : item.followUpOutcomeLabel || 'Handoff'
+    return <Badge tone="neutral">{word}</Badge>
   }
 
   function urgencyBadge(item: QueueItem) {
-    if (!item.callableNow) {
-      return (
-        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-          {item.eligibleAtIso ? `Opens ${formatEtDateTime(item.eligibleAtIso)}` : 'Waiting on rep'}
-        </span>
-      )
-    }
-    if (typeof item.overdueDays === 'number' && item.overdueDays > 0) {
-      return (
-        <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-bold text-white">
-          OVERDUE {item.overdueDays} day{item.overdueDays === 1 ? '' : 's'}
-        </span>
-      )
-    }
-    if (item.priorityTier === 1) {
-      return (
-        <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-800">
-          DUE NOW{item.follow_up_at ? ` — ${formatEtDateTime(item.follow_up_at)}` : ''}
-        </span>
-      )
-    }
-    if (item.follow_up_at && new Date(item.follow_up_at).getTime() > Date.now()) {
-      return (
-        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-          Scheduled {formatEtDateTime(item.follow_up_at)}
-        </span>
-      )
-    }
-    if (item.attemptCount === 0 && item.priorityTier === 2) {
-      return (
-        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-900">
-          NEW — call first
-        </span>
-      )
-    }
-    return (
-      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
-        Ready to call
-      </span>
-    )
+    if (!item.callableNow) return <Badge tone="neutral">{item.eligibleAtIso ? `Opens ${formatEtDateTime(item.eligibleAtIso)}` : 'Waiting on rep'}</Badge>
+    if (typeof item.overdueDays === 'number' && item.overdueDays > 0) return <Badge tone="danger">Overdue {item.overdueDays} day{item.overdueDays === 1 ? '' : 's'}</Badge>
+    if (item.priorityTier === 1) return <Badge tone="danger">Due now{item.follow_up_at ? ` — ${formatEtDateTime(item.follow_up_at)}` : ''}</Badge>
+    if (item.follow_up_at && new Date(item.follow_up_at).getTime() > Date.now()) return <Badge tone="neutral">Scheduled {formatEtDateTime(item.follow_up_at)}</Badge>
+    if (item.attemptCount === 0 && item.priorityTier === 2) return <Badge tone="success">New — call first</Badge>
+    return <Badge tone="success">Ready to call</Badge>
   }
 
   function factLine(item: QueueItem) {
@@ -546,20 +564,25 @@ export default function InsideSalesPage() {
         </div>
         <div className={`mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 ${large ? 'mt-4' : ''}`}>
           <h3 className={`font-bold text-gray-900 ${large ? 'text-2xl' : 'text-base'}`}>{item.customerName}</h3>
-          {renderPhone(item.customerPhone, large)}
+          {item.customerPhone ? renderPhone(item.customerPhone, large) : (
+            <Link href={`/opportunities/${item.id}`} className="inline-flex min-h-tap items-center text-sm font-semibold text-ink underline">No phone: open the record</Link>
+          )}
+          {!large && item.customerPhone ? (
+            <Link href={`/opportunities/${item.id}`} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline">Full record</Link>
+          ) : null}
         </div>
-        <p className="mt-0.5 text-sm text-gray-600">{item.address_text || 'No address'}</p>
+        {!large && <p className="mt-0.5 text-sm text-ink">{item.address_text || 'No address'}</p>}
         <p className={`mt-2 text-gray-800 ${large ? 'text-base' : 'text-sm'}`}>
           {item.story}{' '}
           <span className="font-semibold text-gray-900">→ {item.objective}</span>
         </p>
-        <p className="mt-1 text-xs font-medium text-gray-700">{factLine(item)}</p>
+        <p className="mt-1 text-sm font-medium text-gray-700">{factLine(item)}</p>
         {chips.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {chips.map((chip) => (
               <span
                 key={chip}
-                className="rounded-md bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-900 border border-purple-200"
+                className="rounded-md border border-surface-line bg-inset px-2 py-0.5 text-ui-sm font-medium text-ink"
               >
                 {chip}
               </span>
@@ -603,75 +626,87 @@ export default function InsideSalesPage() {
             Rep said: {item.handoffContext.context_line}
           </p>
         )}
+        {large && <p className="mt-2 text-sm text-ink">{item.address_text || 'No address'}</p>}
         {item.inspection_notes && (
-          <p className={`mt-2 text-sm text-gray-600 ${large ? '' : 'line-clamp-2'}`}>
+          <p className={`mt-2 text-sm text-ink ${large ? '' : 'line-clamp-2'}`}>
             Closer notes: {item.inspection_notes}
           </p>
         )}
         {item.lastAttemptSummary && (
-          <p className="mt-1 text-xs text-gray-700 truncate">Last: {item.lastAttemptSummary}</p>
+          <p className="mt-1 truncate text-sm text-gray-700">Last: {item.lastAttemptSummary}</p>
         )}
       </>
     )
   }
 
-  function renderActions(item: QueueItem) {
+  /** Phone, one lead at a time: Call and Log call stay on screen above the tab bar, however long the card is. */
+  function renderCallBar(item: QueueItem) {
+    const href = telHref(item.customerPhone)
     return (
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => openLogModal(item)}
-          className="inline-flex min-h-tap items-center rounded-lg bg-gray-900 px-3 text-sm font-semibold text-white hover:bg-gray-700"
-        >
-          Log Call
-        </button>
-        {item.followUpKind !== 'knockback' && (
-          <button
-            type="button"
-            onClick={() => openScheduleBack(item)}
-            className="inline-flex min-h-tap items-center rounded-lg bg-brand-100 px-3 text-sm font-medium text-brand-900 hover:bg-brand-200"
-          >
-            Schedule Back
-          </button>
+      <>
+        {href ? (
+          <a href={href} draggable={false} className={cn(buttonVariants({ variant: 'secondary', size: 'lg' }), 'flex-1')}>
+            Call
+          </a>
+        ) : (
+          <Link href={`/opportunities/${item.id}`} className={cn(buttonVariants({ variant: 'secondary', size: 'lg' }), 'flex-1 whitespace-normal text-center !text-ui-sm')}>
+            No phone: open the record
+          </Link>
         )}
-        <button
-          type="button"
-          onClick={() => openLogModal(item, 'reschedule')}
-          className="inline-flex min-h-tap items-center rounded-lg bg-amber-100 px-3 text-sm font-medium text-amber-900 hover:bg-amber-200"
-        >
-          Reschedule
-        </button>
-        <button
-          type="button"
-          onClick={() => handleQuickAction(item, 'mark_unresponsive')}
-          disabled={isPending}
-          className="inline-flex min-h-tap items-center rounded-lg bg-slate-100 px-3 text-sm font-medium text-slate-800 hover:bg-slate-200 disabled:bg-gray-200 disabled:text-ink"
-        >
-          Unresponsive
-        </button>
-        <button
-          type="button"
-          onClick={() => handleQuickAction(item, 'mark_lost')}
-          disabled={isPending}
-          className="inline-flex min-h-tap items-center rounded-lg bg-red-100 px-3 text-sm font-medium text-red-900 hover:bg-red-200 disabled:bg-gray-200 disabled:text-ink"
-        >
-          Lost
-        </button>
-        <Link
-          href={`/opportunities/${item.id}`}
-          className="inline-flex min-h-tap items-center rounded-lg px-3 text-sm font-medium text-gray-700 hover:bg-gray-50"
-        >
-          Full record →
-        </Link>
+        <Button type="button" size="lg" className="flex-[2]" onClick={() => openLogModal(item)}>
+          Log call
+        </Button>
+      </>
+    )
+  }
+
+  /** `pinned`: the phone already has Log call in the bar at the bottom, so the card's own shows from tablet up. */
+  /** `pinned` also means the one-lead view, which offers Skip and Full record. */
+  function renderActions(item: QueueItem, pinned = false) {
+    return (
+      <div>
+        <Button type="button" size="lg" className={cn('w-full', pinned && 'hidden sm:inline-flex')} onClick={() => openLogModal(item)}>
+          Log call
+        </Button>
+        {/* Skip shares this line: under the answers it had a row to itself on a phone. */}
+        <div className={cn('mb-1 flex items-center justify-between gap-2', pinned ? 'sm:mt-3' : 'mt-3')}>
+          <p className="text-ui-sm font-medium text-ink">Or move this lead</p>
+          {pinned && (
+            <Button type="button" variant="ghost" onClick={() => setWorkIndex((i) => Math.min(i + 1, Math.max(workQueue.length - 1, 0)))}>
+              Skip
+            </Button>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {item.followUpKind !== 'knockback' && (
+            <Button type="button" variant="secondary" onClick={() => openScheduleBack(item)}>
+              Schedule back
+            </Button>
+          )}
+          <Button type="button" variant="secondary" onClick={() => openLogModal(item, 'reschedule')}>
+            Reschedule
+          </Button>
+          <Button type="button" variant="secondary" disabled={moving} onClick={() => void markUnresponsive(item)}>
+            Unresponsive
+          </Button>
+          <Button type="button" variant="secondary" disabled={moving} onClick={() => void markLost(item)}>
+            Lost
+          </Button>
+          {pinned && (
+            <Link href={`/opportunities/${item.id}`} className="inline-flex min-h-tap items-center px-2 text-ui-sm font-semibold text-ink underline">
+              Full record
+            </Link>
+          )}
+        </div>
       </div>
     )
   }
 
   function renderRow(item: QueueItem) {
     return (
-      <div key={item.id} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-        <div className="flex flex-col gap-3">
-          {renderCardBody(item)}
+      <div key={item.id} className="look-card rounded-card border border-surface-line bg-surface p-4 shadow-card">
+        <div className="flex h-full flex-col justify-between gap-3">
+          <div>{renderCardBody(item)}</div>
           {renderActions(item)}
         </div>
       </div>
@@ -697,56 +732,57 @@ export default function InsideSalesPage() {
 
   const callResults = modalItem?.followUpKind === 'knockback' ? KNOCKBACK_CALL_RESULTS : CALL_RESULTS
 
+  const tapShield = tapGuard ? <div data-testid="tap-guard" aria-hidden className="fixed inset-0 z-[70]" /> : null
+
   // Inside-sales rep: one lead at a time — the queue decides, the rep dials.
   if (viewerIsRep) {
     return (
-      <div className="min-h-screen bg-gray-50">
-        <Nav />
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-2xl font-bold text-gray-900">Next Call</h1>
-            <p className="text-sm font-medium text-gray-600">
-              {upNextItems.length} to call · {loggedToday} logged today
-            </p>
-          </div>
+      <PageShell width="detail" className={workItem ? 'max-sm:pb-36' : undefined}>
+        <PageHeader title="Next Call" meta={`${upNextItems.length} to call · ${loggedToday} logged today`} className="pb-0" />
 
-          {error && (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700 text-sm">{error}</div>
-          )}
-          {actionError && !modalItem && (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700 text-sm">
-              {actionError}
-            </div>
-          )}
+        {error && <div className="rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
 
-          {loading ? (
-            <div className="rounded-xl border bg-white p-8 text-center text-gray-700">Loading…</div>
-          ) : workItem ? (
-            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+        {loading ? (
+          <Card className="p-8 text-center">Loading…</Card>
+        ) : workItem ? (
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+            <Card className="p-4 sm:p-6">
               {renderCardBody(workItem, true)}
-              <div className="mt-5 border-t pt-4">{renderActions(workItem)}</div>
-              <div className="mt-3 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setWorkIndex((i) => Math.min(i + 1, Math.max(workQueue.length - 1, 0)))}
-                  className="inline-flex min-h-tap items-center rounded-lg px-3 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                >
-                  Skip →
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-2xl border bg-white p-8 text-center text-gray-700">
-              <p className="text-lg font-semibold">Nothing to call right now. 🎉</p>
-              {nextScheduled?.follow_up_at && (
-                <p className="mt-2 text-sm text-gray-700">
-                  Next scheduled call: {formatEtDateTime(nextScheduled.follow_up_at)} — {nextScheduled.customerName}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
+              <div className="mt-5 border-t border-surface-line pt-4">{renderActions(workItem, true)}</div>
+            </Card>
+            {workQueue.length > 1 ? (
+              <Card className="hidden p-2 lg:block">
+                <h2 className="px-2 py-1 text-ui-lg font-semibold">Up next</h2>
+                <ul className="max-h-[32rem] divide-y divide-surface-line overflow-y-auto">
+                  {workQueue.map((q) => (
+                    <li key={q.id}>
+                      <div aria-current={q.id === workItem.id ? 'true' : undefined} className={`flex min-h-tap w-full items-center justify-between gap-3 rounded-box px-2 py-2 ${q.id === workItem.id ? 'bg-accent-soft' : ''}`}>
+                        <span className="min-w-0 break-words text-ui-base font-medium">{q.customerName}</span>
+                        <span className="shrink-0">{urgencyBadge(q)}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ) : null}
+          </div>
+        ) : (
+          <Card className="p-8 text-center">
+            <p className="text-ui-lg font-semibold">Nothing to call right now.</p>
+            {nextScheduled?.follow_up_at && (
+              <p className="mt-2 text-ui-base">
+                Next scheduled call: {formatEtDateTime(nextScheduled.follow_up_at)} — {nextScheduled.customerName}
+              </p>
+            )}
+          </Card>
+        )}
 
+        {/* Flush on the tab bar, so the card never shows through between the two. */}
+        {workItem && !loading && !modalItem && (
+          <BottomBar nav className={cn(ON_TAB_BAR, 'sm:hidden')}>{renderCallBar(workItem)}</BottomBar>
+        )}
+
+        {tapShield}
         {modalItem && renderLogModal()}
 
         <CloseScheduleModal
@@ -757,95 +793,56 @@ export default function InsideSalesPage() {
           users={scheduleUsers}
           teams={scheduleTeams}
         />
-      </div>
+      </PageShell>
     )
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Inside Sales</h1>
-            <p className="text-gray-700 mt-1 text-sm">Calls are ordered for you — start at the top.</p>
-          </div>
-          {upNextItems.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setWorkIndex(0)
-                setSessionLogged(0)
-                setWorkMode(true)
-              }}
-              className="rounded-lg bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-emerald-700"
-            >
-              ▶ Start Calling ({upNextItems.length})
-            </button>
-          )}
-        </div>
+    <div className="min-h-screen bg-surface-subtle">
+      <PageShell width="list">
+        <PageHeader
+          title="Inside Sales"
+          subtitle="Calls are ordered for you — start at the top."
+          className="pb-0"
+          primary={upNextItems.length > 0 ? (
+            <Button type="button" onClick={() => { setWorkIndex(0); setSessionLogged(0); setWorkMode(true) }}>
+              Start calling ({upNextItems.length})
+            </Button>
+          ) : undefined}
+        />
 
-        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl border border-red-200 bg-red-50 p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-red-800">Due / overdue</p>
-            <p className="mt-1 text-2xl font-bold text-red-950"><CountTo value={counts ? counts.dueNow : null} /></p>
-          </div>
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Never called</p>
-            <p className="mt-1 text-2xl font-bold text-emerald-950"><CountTo value={counts ? counts.neverAttempted : null} /></p>
-          </div>
-          <div className="rounded-xl border border-gray-200 bg-white p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-gray-700">Ready now</p>
-            <p className="mt-1 text-2xl font-bold text-gray-900"><CountTo value={counts ? counts.readyToCall : null} /></p>
-          </div>
-          <div className="rounded-xl border border-brand-200 bg-brand-50 p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-brand-900">Logged today</p>
-            <p className="mt-1 text-2xl font-bold text-brand-900"><CountTo value={counts ? loggedToday : null} /></p>
-          </div>
-        </div>
+        <StatTiles
+          tiles={[
+            { label: 'Due / overdue', value: counts ? counts.dueNow : null, tone: counts && counts.dueNow > 0 ? 'bad' : undefined },
+            { label: 'Never called', value: counts ? counts.neverAttempted : null },
+            { label: 'Ready now', value: counts ? counts.readyToCall : null },
+            { label: 'Logged today', value: counts ? loggedToday : null },
+          ]}
+        />
 
-        {error && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700 text-sm">{error}</div>
-        )}
-        {actionError && !modalItem && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700 text-sm">{actionError}</div>
-        )}
+        {error && <div className="rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
 
-        <div className="mb-6 flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
           {tabDefs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`rounded-full px-4 py-2 text-sm font-medium flex items-center gap-2 ${
-                activeTab === tab.id ? 'bg-gray-900 text-white' : 'border border-gray-200 bg-white text-gray-700'
-              }`}
-            >
-              {tab.label} ({tab.count})
-              {tab.alert && tab.alert > 0 ? (
-                <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">{tab.alert}</span>
-              ) : null}
-            </button>
+            <Chip key={tab.id} on={activeTab === tab.id} className={activeTab === tab.id ? 'text-ink' : undefined} onClick={() => setActiveTab(tab.id)}>
+              {tab.label} ({tab.count}){tab.alert && tab.alert > 0 ? ` · ${tab.alert} due` : ''}
+            </Chip>
           ))}
         </div>
 
         {loading ? (
-          <div className="rounded-xl border bg-white p-8 text-center text-gray-700">Loading queue…</div>
+          <Card className="p-8 text-center">Loading queue…</Card>
         ) : tabItems[activeTab].length > 0 ? (
-          <div className="space-y-4">{tabItems[activeTab].map(renderRow)}</div>
+          <div className="grid gap-4 lg:grid-cols-2">{tabItems[activeTab].map(renderRow)}</div>
         ) : (
-          <div className="rounded-xl border bg-white p-8 text-center text-gray-600">
-            {activeTab === 'up_next'
-              ? 'Nothing to call right now. Great work! 🎉'
-              : 'No leads in this queue.'}
-          </div>
+          <Card className="p-8 text-center">{activeTab === 'up_next' ? 'Nothing to call right now.' : 'No leads in this queue.'}</Card>
         )}
-      </div>
+      </PageShell>
 
       {/* Work mode: one lead at a time, ordered by the engine */}
       {workMode && (
-        <div className="fixed inset-0 z-40 bg-gray-900/95 overflow-y-auto">
-          <div className="mx-auto max-w-2xl px-4 py-8">
+        <div ref={sessionRef} className="fixed inset-0 z-40 overflow-y-auto bg-black/90">
+          <div className="mx-auto max-w-2xl px-4 py-8 max-sm:pb-28">
             <div className="mb-4 flex items-center justify-between text-white">
               <p className="text-sm font-semibold">
                 Call session · {Math.min(workIndex + 1, workQueue.length)} of {workQueue.length} · logged {sessionLogged}
@@ -853,7 +850,7 @@ export default function InsideSalesPage() {
               <button
                 type="button"
                 onClick={() => setWorkMode(false)}
-                className="rounded-lg border border-white/30 px-3 py-1.5 text-sm font-medium hover:bg-white/10"
+                className="min-h-tap min-w-tap rounded-lg border border-white/30 px-4 py-1.5 text-sm font-medium hover:bg-white/10"
               >
                 Exit
               </button>
@@ -861,26 +858,19 @@ export default function InsideSalesPage() {
             {workItem ? (
               <div className="rounded-2xl bg-white p-6 shadow-2xl">
                 {renderCardBody(workItem, true)}
-                <div className="mt-5 border-t pt-4">{renderActions(workItem)}</div>
-                <div className="mt-3 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setWorkIndex((i) => Math.min(i + 1, Math.max(workQueue.length - 1, 0)))}
-                    className="inline-flex min-h-tap items-center rounded-lg px-3 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                  >
-                    Skip →
-                  </button>
-                </div>
+                <div className="mt-5 border-t pt-4">{renderActions(workItem, true)}</div>
+                <BottomBar className="sm:hidden">{renderCallBar(workItem)}</BottomBar>
               </div>
             ) : (
               <div className="rounded-2xl bg-white p-8 text-center text-gray-700">
-                Queue cleared. Nothing left to call. 🎉
+                Queue cleared. Nothing left to call.
               </div>
             )}
           </div>
         </div>
       )}
 
+      {tapShield}
       {modalItem && renderLogModal()}
 
       <CloseScheduleModal
@@ -897,13 +887,8 @@ export default function InsideSalesPage() {
   function renderLogModal() {
     if (!modalItem) return null
     return (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/30" onClick={closeModal} />
-          <div className="relative w-full max-w-md rounded-xl bg-white shadow-xl p-5 max-h-[90vh] overflow-y-auto">
-            <h2 className="text-lg font-bold text-gray-900">
-              {modalMode === 'reschedule' ? 'Reschedule follow-up' : 'Log call'} — {modalItem.customerName}
-            </h2>
-
+      <Dialog open onOpenChange={(open) => { if (!open) closeModal() }}>
+        <DialogContent title={`${modalMode === 'reschedule' ? 'Reschedule follow-up' : 'Log call'} — ${modalItem.customerName}`} className="gap-0 sm:max-w-md">
             {modalMode === 'log' && (
               <div className="mt-4">
                 <label className="block text-sm font-medium text-gray-700 mb-2">Outcome</label>
@@ -913,7 +898,7 @@ export default function InsideSalesPage() {
                       key={r}
                       type="button"
                       onClick={() => pickCallResult(r)}
-                      className={`rounded-lg border px-3 py-2.5 text-sm font-medium ${
+                      className={`min-h-tap rounded-lg border px-3 py-2.5 text-sm font-medium ${
                         callResult === r
                           ? 'border-brand-600 bg-brand-50 text-brand-900'
                           : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400'
@@ -933,7 +918,7 @@ export default function InsideSalesPage() {
                   type="text"
                   value={spokeWith}
                   onChange={(e) => setSpokeWith(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                  className="min-h-tap w-full rounded-lg border border-gray-300 px-3 py-2 text-base"
                   placeholder="Name of person spoken to"
                 />
               </div>
@@ -945,13 +930,13 @@ export default function InsideSalesPage() {
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 rows={3}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm resize-none"
+                className="w-full resize-none rounded-lg border border-gray-300 px-3 py-2 text-base"
               />
             </div>
 
             <div className="mt-3">
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                Next follow-up <span className="text-gray-600 font-normal">(ET{modalMode === 'log' ? ', auto-suggested' : ''})</span>
+                Next follow-up <span className="text-gray-600 font-normal">(ET{modalMode === 'log' && nextFollowUp && !nextFollowUpTouched ? ', auto-suggested' : ''})</span>
               </label>
               {modalItem.followUpKind === 'knockback' && (
                 <div className="mb-2 flex flex-wrap gap-2">
@@ -963,7 +948,7 @@ export default function InsideSalesPage() {
                         setNextFollowUp(isoToEtDatetimeLocalInput(addCalendarMonthsIso(mo)))
                         setNextFollowUpTouched(true)
                       }}
-                      className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:border-amber-400"
+                      className="min-h-tap rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:border-amber-400"
                     >
                       +{mo} months
                     </button>
@@ -977,31 +962,22 @@ export default function InsideSalesPage() {
                   setNextFollowUp(e.target.value)
                   setNextFollowUpTouched(true)
                 }}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                className="min-h-tap w-full rounded-lg border border-gray-300 px-3 py-2 text-base"
               />
             </div>
 
-            {actionError && <p className="mt-3 text-sm text-red-600">{actionError}</p>}
+            {actionError && <p role="alert" className="mt-3 text-sm font-medium text-red-700">{actionError}</p>}
 
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={closeModal}
-                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700"
-              >
+            <DialogFooter className="mt-5">
+              <Button type="button" variant="secondary" onClick={closeModal}>
                 Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleModalSubmit}
-                disabled={isPending}
-                className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-              >
-                {isPending ? 'Saving…' : 'Save'}
-              </button>
-            </div>
-          </div>
-        </div>
+              </Button>
+              <Button type="button" onClick={handleModalSubmit} disabled={moving}>
+                {moving ? 'Saving…' : 'Save'}
+              </Button>
+            </DialogFooter>
+        </DialogContent>
+      </Dialog>
     )
   }
 }

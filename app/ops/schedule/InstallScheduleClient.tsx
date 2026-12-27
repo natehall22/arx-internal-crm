@@ -606,6 +606,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
       </Dialog>
 
       <MoveSheet
+        visitsOn={visitsOn}
         busy={calendars.busy}
         trades={trades}
         holidays={shown?.holidays ?? {}}
