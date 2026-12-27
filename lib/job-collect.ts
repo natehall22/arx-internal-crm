@@ -8,6 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import type { FieldChange } from '@/lib/change-log'
+import { jobCollections } from '@/lib/job-collection-db'
 import { jobPatchChanges, jobStatusWord, recordJobChanges, splitStatusChange } from '@/lib/job-changes'
 import { getJobPaymentSummary } from '@/lib/job-payments'
 import { projectStatusForJobStatus } from '@/lib/job-status'
@@ -55,6 +56,18 @@ export async function collectIfPaid(admin: SupabaseClient, orgId: string, jobId:
     const { data: moved, error } = await db.from('production_jobs').update({ status: 'collected' }).eq('id', jobId).eq('status', 'complete').select('id')
     if (error) throw new Error(error.message)
     if (!moved?.length) return false
+    // Undo payment at the same instant may have looked before the move and left the job alone: look again, and put it back.
+    // Before the history line, so this is not later read as a person reopening it.
+    // This read throws when it fails (the summary above reads "nothing paid" then): only payments really read put a job back.
+    const after = await jobCollections(admin, orgId, [jobId]).catch((e) => {
+      console.error('[job-collect] second paid check not read, left collected', jobId, e instanceof Error ? e.message : e)
+      return null
+    })
+    if (after?.get(jobId)?.paidByPayments === false) {
+      const { error: backError } = await db.from('production_jobs').update({ status: 'complete' }).eq('id', jobId).eq('status', 'collected')
+      if (backError) throw new Error(backError.message)
+      return false
+    }
 
     const { status } = splitStatusChange(jobPatchChanges({ status: 'complete' }, { status: 'collected' }))
     await recordJobChanges(admin, orgId, jobId, actorUserId, 'status', status, actorUserId ? null : 'Paid in full')

@@ -131,3 +131,19 @@ it('the live board carries only people with a card, and says when a read failed'
   spy.mockRestore()
   quiet.mockRestore()
 })
+
+it('Next skips work whose job is Complete, Collected or Cancelled, even if the work order was never ticked off', async () => {
+  const { loadTodayRows } = await import('@/lib/team-schedule')
+  const now = new Date('2026-11-03T17:00:00Z')
+  for (const [jobStatus, line] of [['complete', null], ['collected', null], ['cancelled', null], ['scheduled', 'Today · Job A']] as const) {
+    const fake = createFakeDb({
+      work_orders: [{ id: 'w', org_id: ORG, assigned_user_id: ME, job_id: 'j', title: 'Job A', status: 'scheduled', scheduled_date: '2026-11-03' }],
+      production_jobs: [{ id: 'j', org_id: ORG, status: jobStatus }],
+      scheduled_appointments: [],
+    })
+    const rows = await loadTodayRows(fake.client as never, ORG, 'America/New_York', now, { userIds: [ME], crewIds: [] })
+    const items = scheduleOf(rows, { userId: ME, crewIds: [] }, { showPlace: true, linkJobs: false })
+    expect(items).toHaveLength(1) // still on the profile's Today
+    expect(nextUp(items, now, rows.zone, false)).toBe(line)
+  }
+})
