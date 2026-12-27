@@ -761,7 +761,7 @@ export default function DashboardClient({
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-gray-700 truncate">{rw('Doors Knocked', 'Properties Visited')}</p>
+                  <p className="text-sm leading-tight text-gray-700">{rw('Doors Knocked', 'Properties Visited')}</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.doorsKnocked} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-blue-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -776,7 +776,7 @@ export default function DashboardClient({
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-gray-700 truncate">Contacts</p>
+                  <p className="text-sm leading-tight text-gray-700">Contacts</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.contacts} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-purple-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -790,7 +790,7 @@ export default function DashboardClient({
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-gray-700 truncate">{inspectionsSetLabel(orgProfile)}</p>
+                  <p className="text-sm leading-tight text-gray-700">{inspectionsSetLabel(orgProfile)}</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.inspectionsSet} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-amber-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -804,7 +804,7 @@ export default function DashboardClient({
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-gray-700 truncate">{sitsLabel(orgProfile)}</p>
+                  <p className="text-sm leading-tight text-gray-700">{sitsLabel(orgProfile)}</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-cyan-600"><CountTo value={personalStats.sits} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-cyan-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -818,7 +818,7 @@ export default function DashboardClient({
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-gray-700 truncate">Sales</p>
+                  <p className="text-sm leading-tight text-gray-700">Sales</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-green-600"><CountTo value={personalStats.sales} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -836,7 +836,7 @@ export default function DashboardClient({
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-gray-700 truncate">{rw('Doors Knocked', 'Properties Visited')}</p>
+                  <p className="text-sm leading-tight text-gray-700">{rw('Doors Knocked', 'Properties Visited')}</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.doorsKnocked} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-blue-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -851,7 +851,7 @@ export default function DashboardClient({
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-gray-700 truncate">{inspectionsSetLabel(orgProfile)}</p>
+                  <p className="text-sm leading-tight text-gray-700">{inspectionsSetLabel(orgProfile)}</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={personalStats.inspectionsSet} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-amber-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -865,7 +865,7 @@ export default function DashboardClient({
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-gray-700 truncate">{sitsLabel(orgProfile)}</p>
+                  <p className="text-sm leading-tight text-gray-700">{sitsLabel(orgProfile)}</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-cyan-600"><CountTo value={personalStats.sits} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-cyan-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -879,7 +879,7 @@ export default function DashboardClient({
             <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-gray-700 truncate">Sales</p>
+                  <p className="text-sm leading-tight text-gray-700">Sales</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-green-600"><CountTo value={personalStats.sales} /></p>
                 </div>
                 <div className="w-10 h-10 sm:w-12 sm:h-12 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -896,7 +896,7 @@ export default function DashboardClient({
             >
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-gray-700 truncate">Close Rate</p>
+                  <p className="text-sm leading-tight text-gray-700">Close Rate</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-brand-700">
                   {personalStats.closeRate != null && Number.isFinite(Number(personalStats.closeRate)) ? <CountTo value={Number(personalStats.closeRate)} format="percent" /> : personalStats.closeRate != null ? `${personalStats.closeRate}%` : '—'}
                 </p>
@@ -915,7 +915,7 @@ export default function DashboardClient({
             >
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-gray-700 truncate">Efficiency</p>
+                  <p className="text-sm leading-tight text-gray-700">Efficiency</p>
                   <p className="text-xl sm:text-2xl font-bold tabular-nums text-purple-600">
                   {personalStats.efficiency != null && Number.isFinite(Number(personalStats.efficiency)) ? <CountTo value={Number(personalStats.efficiency)} format="percent" /> : personalStats.efficiency != null ? `${personalStats.efficiency}%` : '—'}
                 </p>

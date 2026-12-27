@@ -4,6 +4,7 @@ import { useContext, useEffect, useLayoutEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
+import { clearNavAnswer, savedNavAnswer, saveNavAnswer } from '@/lib/nav-cache'
 import { navContextFor } from '@/lib/nav-context'
 import { activeMenuHref, activeSectionId, menuGroups, phoneBar, sectionHasSubNav, visibleNav } from '@/lib/nav-config'
 import type { OrgFeatures } from '@/lib/org-features'
@@ -21,12 +22,6 @@ import AnnouncementBanner from './AnnouncementBanner'
 import { BackHome } from './BackLink'
 import Heartbeat from './Heartbeat'
 
-/**
- * The last permissions answer this tab got. Every page draws its own <Nav />, so without it each click shrank the menu to
- * Today and Dashboard until the answer came back again. It only decides what is drawn; the fresh answer replaces it, the
- * server still checks every page, and signing out reloads the tab.
- */
-let lastAnswer: unknown = null
 const useBeforePaint = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 export default function Nav() {
@@ -69,9 +64,7 @@ export default function Nav() {
 
   const applyAnswer = (data: object) => {
     const serverRole = normalizeRole((data as { role?: unknown }).role)
-    if (serverRole) {
-      setUserRole(serverRole)
-    }
+    setUserRole(serverRole)
     const apiFullAccess =
       Boolean((data as { fullAccess?: unknown }).fullAccess) ||
       isOrgSuperuserRoleSlug(serverRole)
@@ -89,14 +82,22 @@ export default function Nav() {
     setOrgProfile(profileFromEffectivePermissions(data))
     setBranding(navBrandingFromEffectivePermissions(data))
     setLogoFailed(false)
-    if (!apiFullAccess) {
-      setEffectivePermissionNames(new Set(serverPerms))
-    }
+    setEffectivePermissionNames(new Set(apiFullAccess ? [] : serverPerms))
+  }
+
+  /** The answer was not OK: nothing kept from an earlier one stays saved or on screen. */
+  const dropAnswer = () => {
+    clearNavAnswer()
+    applyAnswer({})
+    setOrgFeatures(firstOrgFeatures(orgBoot))
+    setOrgProfile(firstOrgProfile(orgBoot))
+    setBranding(null)
   }
 
   useBeforePaint(() => {
-    if (!lastAnswer) return
-    applyAnswer(lastAnswer as object)
+    const data = savedNavAnswer()
+    if (!data) return
+    applyAnswer(data)
     setEffectivePermsReady(true)
     // Once, on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -117,13 +118,15 @@ export default function Nav() {
           typeof data === 'object' &&
           !('error' in data && (data as { error?: unknown }).error)
         ) {
-          lastAnswer = data
+          saveNavAnswer(data)
           applyAnswer(data)
         } else {
+          dropAnswer()
           console.warn('Nav: /api/me/effective-permissions unavailable', res.status)
         }
       } catch {
         // Fail closed — items with requiresAnyPermission stay hidden
+        dropAnswer()
       } finally {
         setEffectivePermsReady(true)
       }

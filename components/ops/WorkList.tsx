@@ -47,7 +47,7 @@ const BUTTON = buttonVariants({ variant: 'secondary' })
 /** Collecting money is the one gold button: solid on the job that needs it most, a quiet outline (gold on hover) on the rest. */
 const MONEY_BUTTON = buttonVariants()
 const MONEY_QUIET = cn(BUTTON, 'hover:!border-accent hover:!bg-accent-soft')
-/** 36px with a mouse; 44px wherever the pointer is a finger (phones and tablets). */
+/** The small icon button: 36px with a mouse; 44px wherever the pointer is a finger (phones and tablets). */
 const ICON_BUTTON = cn(buttonVariants({ variant: 'secondary', size: 'icon' }), 'shrink-0 px-0 [@media(pointer:fine)]:min-h-9 [@media(pointer:fine)]:min-w-9 [@media(pointer:fine)]:py-0')
 
 export type WorkOwners = {

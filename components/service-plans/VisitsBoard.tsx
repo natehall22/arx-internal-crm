@@ -268,6 +268,8 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
   }
 
   if (failed || !data) {
+    // Nothing to arrange on screen: no order is left behind to ask about.
+    if (Object.keys(arranged).length) setArranged({})
     // The toolbar stays put while the week loads (and if it can't): the other views stay one tap away.
     const step = (n: number) => from && setFrom(addDaysYmd(from, n))
     return (
@@ -297,6 +299,20 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
   // Gold marks one next action: "Done" on the first stop still to do from today on. Every other "Done" is outlined.
   const nextId = days.filter((day) => day >= d.today).flatMap((day) => shownVisits.filter((v) => v.scheduledDate === day && v.status === 'scheduled'))[0]?.id
   const byDay = new Map(days.map((day) => [day, shownVisits.filter((v) => v.scheduledDate === day)]))
+  const crewPicked = crew && crew !== 'mine' && crew !== 'none' ? crew : null
+  // Stop order is one crew's day. The stop numbers cover its whole day, so a day with open stops out of sight (a filter, a next
+  // page) is not arranged.
+  const arranging = (day: string) => {
+    const todo = (byDay.get(day) ?? []).filter((v) => v.status === 'scheduled')
+    const wholeDay = crewPicked ? d.visits.filter((v) => v.scheduledDate === day && v.subId === crewPicked) : []
+    const openStops = wholeDay.filter((v) => v.status === 'scheduled').length
+    const allInSight = d.total <= d.visits.length && openStops === todo.length
+    const orderKey = crewPicked ? `${day}|${crewPicked}` : null
+    return { todo, wholeDay, openStops, allInSight, orderKey, canArrange: d.canEdit && !!orderKey && allInSight && todo.length >= 2 }
+  }
+  // An order whose day can no longer be arranged (another crew or week, a filter) is dropped: no bar shows it, so nothing may ask about it.
+  const live = new Set(days.map(arranging).filter((a) => a.canArrange).map((a) => a.orderKey as string))
+  if (Object.keys(arranged).some((k) => !live.has(k))) setArranged((a) => Object.fromEntries(Object.entries(a).filter(([k]) => live.has(k))))
 
   return (
     <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3">
@@ -382,14 +398,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
         const list = byDay.get(day) ?? []
         // Stop order: one crew's day. With a crew picked the list can be arranged (drag, or the up / down buttons); with all crews the
         // heading offers "Best order" for each crew that has two or more stops left.
-        const crewPicked = crew && crew !== 'mine' && crew !== 'none' ? crew : null
-        const orderKey = crewPicked ? `${day}|${crewPicked}` : null
-        const todo = list.filter((v) => v.status === 'scheduled')
-        // The stop numbers cover the crew's whole day, so a day with open stops out of sight (a filter, a next page) is not arranged.
-        const wholeDay = crewPicked ? d.visits.filter((v) => v.scheduledDate === day && v.subId === crewPicked) : []
-        const openStops = wholeDay.filter((v) => v.status === 'scheduled').length
-        const allInSight = d.total <= d.visits.length && openStops === todo.length
-        const canArrange = d.canEdit && !!orderKey && allInSight && todo.length >= 2
+        const { todo, wholeDay, openStops, allInSight, orderKey, canArrange } = arranging(day)
         const mine = orderKey && canArrange ? arranged[orderKey] : undefined
         const todoOrdered = mine ? [...todo].sort((a, b) => mine.indexOf(a.id) - mine.indexOf(b.id)) : todo
         let nextTodo = 0

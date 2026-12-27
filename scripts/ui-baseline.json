@@ -858,6 +858,12 @@
     "radius": 3,
     "shadow": 1
   },
+  "components/landing/front/FrontPage.tsx": {
+    "h1": 1
+  },
+  "components/landing/front/WalkthroughForm.tsx": {
+    "h1": 2
+  },
   "components/leads/LeadInspectionScheduleModal.tsx": {
     "radius": 6,
     "shadow": 3
