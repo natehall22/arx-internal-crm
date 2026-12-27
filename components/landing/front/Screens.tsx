@@ -1,39 +1,46 @@
 /**
- * The product itself: photographs of the real Today, My day and job Financials screens with the sample data
- * (app/dev-harness/front-shots, retaken by scripts/front-shots.mjs). Set as one composition.
+ * The product itself: photographs of the real Today, My day and job Financials screens with the sample data, in the look a new
+ * company gets (app/dev-harness/front-shots, retaken by scripts/front-shots.mjs). Each label sits beside its own screen.
  */
+import type { ReactNode } from 'react'
 import type { Trade } from './copy'
 import s from './front.module.css'
 
 const src = (name: string, t: Trade) => `/brand/screens/${name}-${t.id}.webp`
 
+const Person = ({ title, line, className, children }: { title: string; line: string; className: string; children: ReactNode }) => (
+  <figure className={className} data-rise="">
+    <figcaption><b>{title}</b> {line}</figcaption>
+    {children}
+  </figure>
+)
+
 export default function Screens({ t }: { t: Trade }) {
   const worker = t.worker === 'tech' ? 'tech' : 'crew'
   return (
     <div className={s.screens}>
-      <figure className={s.browser}>
-        <div className={s.chrome} aria-hidden="true"><i /><i /><i /></div>
-        <picture>
-          <source media="(max-width: 759px)" srcSet={src('office-phone', t)} width={360} height={600} />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={src('office', t)} width={920} height={640} loading="lazy" alt={`The office's Today screen: ${t.customer} needs a date, an overdue invoice, and today's schedule`} />
-        </picture>
-        <figcaption><b>The office</b> Who needs what today.</figcaption>
-      </figure>
-      <figure className={s.handset}>
+      <Person className={s.browser} title="The office" line="Who needs what today: the overdue invoice, the quote waiting, the job with no date.">
+        <div>
+          <div className={s.chrome} aria-hidden="true"><i /><i /><i /></div>
+          <picture>
+            <source media="(max-width: 759px)" srcSet={src('office-phone', t)} width={360} height={600} />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={src('office', t)} width={920} height={640} loading="lazy" alt={`The office's Today screen: ${t.customer} needs a date, an overdue invoice, and today's schedule`} />
+          </picture>
+        </div>
+      </Person>
+      <Person className={s.handset} title={`The ${t.worker}`} line="The next stop on a phone, with directions and one button to finish. No prices.">
         <div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={src('crew', t)} width={360} height={780} loading="lazy" alt={`The ${worker}'s day on a phone: the next stop with directions and one button to finish. No prices.`} />
         </div>
-        <figcaption><b>The {t.worker}</b> The day on a phone. No prices.</figcaption>
-      </figure>
-      <figure className={s.costCard}>
+      </Person>
+      <Person className={s.costCard} title="The owner" line="What each job leaves you: the contract, the costs, the estimated profit and margin.">
         <div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={src('owner', t)} width={394} height={t.id === 'roofing' ? 243 : 219} loading="lazy" alt={`The owner's job financials: ${t.customer}, contract, costs, estimated profit and margin`} />
+          <img src={src('owner', t)} width={394} height={t.id === 'roofing' ? 219 : 195} loading="lazy" alt={`The owner's job financials: ${t.customer}, contract, costs, estimated profit and margin`} />
         </div>
-        <figcaption><b>The owner</b> What each job leaves you.</figcaption>
-      </figure>
+      </Person>
     </div>
   )
 }

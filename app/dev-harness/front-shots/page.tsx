@@ -12,12 +12,15 @@ import { TodaysCrews } from '@/components/today/TodaysCrews'
 import { PageShell } from '@/components/ui/page-shell'
 import { TRADES, type TradeId } from '@/components/landing/front/copy'
 import { HARNESS_JOB_0037 } from '@/e2e/fixtures'
+import { lookStyle } from '@/lib/company-look'
 import type { CrewProjectStop } from '@/lib/crew-day-projects'
 import { buildNeedsYouList, buildNeedsYouStrip } from '@/lib/needs-you-strip'
 import type { Queue, QueueItem } from '@/lib/today'
 import type { TodayCrewRow } from '@/lib/today-crews-view'
 
 const TODAY = '2027-03-11'
+/** What a new company looks like before it picks anything (lib/company-look.ts). */
+const LOOK = lookStyle({ preset: 'pearl_sage' })
 
 const DAY: Record<TradeId, { quoteTo: [string, string]; late: [string, string][]; rows: [string, string, string, TodayCrewRow['pill']][] }> = {
   lawn: { quoteTo: ['Lopez', 'Sent 4 days ago'], late: [['Ortiz', '$1,150.00 owed · 12 days overdue']], rows: [['8:00 AM', '14 Larkspur Court', 'Crew B', 'done'], ['9:00 AM', 'Dunn', 'Crew A', 'on_site'], ['9:15 AM', '9 Fern Street', 'Crew B', 'on_site'], ['1:00 PM', 'Vega', 'Crew C', 'scheduled']] },
@@ -75,7 +78,7 @@ const CREW: Record<TradeId, { crew: string; company: string; visits: CrewDayVisi
 
 function Crew({ id }: { id: TradeId }) {
   const c = CREW[id]
-  return <CrewDayList token="harness-token-harness-token-harness-s" crewName={c.crew} companyName={c.company} today={TODAY} visits={c.visits} projects={c.projects?.map((p) => ({ ...p, jobNumber: TRADES.find((x) => x.id === id)!.number.replace(/^\D+/, '') }))} onTheWay />
+  return <CrewDayList token="harness-token-harness-token-harness-s" crewName={c.crew} companyName={c.company} today={TODAY} visits={c.visits} lookVars={LOOK} projects={c.projects?.map((p) => ({ ...p, jobNumber: TRADES.find((x) => x.id === id)!.number.replace(/^\D+/, '') }))} onTheWay />
 }
 
 function Owner({ id }: { id: TradeId }) {
@@ -105,7 +108,14 @@ function Owner({ id }: { id: TradeId }) {
 export default function FrontShots({ searchParams }: { searchParams: { s?: string; t?: string } }) {
   const id = TRADES.find((x) => x.id === searchParams.t)?.id ?? 'lawn'
   const [ready, setReady] = React.useState(false)
-  React.useEffect(() => setReady(true), [])
+  React.useEffect(() => {
+    // the root layout does this for a signed-in company
+    const html = document.documentElement
+    Object.entries(LOOK).forEach(([k, v]) => html.style.setProperty(k, v))
+    html.setAttribute('data-look', 'themed')
+    html.setAttribute('data-look-shape', 'soft')
+    setReady(true)
+  }, [])
   if (!ready) return null
   if (searchParams.s === 'crew') return <Crew id={id} />
   if (searchParams.s === 'owner') return <Owner id={id} />

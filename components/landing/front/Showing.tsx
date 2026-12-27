@@ -11,7 +11,11 @@ import s from './front.module.css'
 export default function Showing() {
   const pick = (e: MouseEvent<HTMLButtonElement>, id: string) => {
     const radio = document.getElementById(`t-${id}`) as HTMLInputElement | null
-    if (radio) radio.checked = true
+    if (radio) {
+      radio.checked = true
+      // the opening picture listens for the change (HeroArt)
+      radio.dispatchEvent(new Event('change', { bubbles: true }))
+    }
     e.currentTarget.closest('details')?.removeAttribute('open')
   }
   return (

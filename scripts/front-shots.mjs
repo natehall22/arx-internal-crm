@@ -13,7 +13,7 @@ const SHOTS = [
   { name: 'office', screen: 'office', width: 920, height: 640 },
   { name: 'office-phone', screen: 'office', width: 360, height: 600 },
   { name: 'crew', screen: 'crew', width: 360, height: 780 },
-  { name: 'owner', screen: 'owner', width: 420, height: 900, element: true },
+  { name: 'owner', screen: 'owner', width: 420, height: 900, element: true, scale: 3 },
 ]
 
 mkdirSync(OUT, { recursive: true })
@@ -21,7 +21,7 @@ const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: p
 for (const [trade, [, materials, labor, other = 0]] of Object.entries(JOBS)) {
   if (process.env.ONLY && trade !== process.env.ONLY) continue
   for (const shot of SHOTS) {
-    const page = await browser.newPage({ viewport: { width: shot.width, height: shot.height }, deviceScaleFactor: 2, reducedMotion: 'reduce', colorScheme: 'light' })
+    const page = await browser.newPage({ viewport: { width: shot.width, height: shot.height }, deviceScaleFactor: shot.scale ?? 2, reducedMotion: 'reduce', colorScheme: 'light' })
     const json = (body) => (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
     await page.route('http://127.0.0.1:9/**', json([]))
     // every list the job page asks for, empty
@@ -34,6 +34,8 @@ for (const [trade, [, materials, labor, other = 0]] of Object.entries(JOBS)) {
     await page.waitForTimeout(1200)
     await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' })
     const target = shot.element ? page.locator('[data-job-tab="money"]', { has: page.getByRole('heading', { name: 'Financials' }) }) : page
+    // no commission plan in the sample: its empty "$0.00" row says nothing to a buyer
+    if (shot.element) await page.getByText('Commission (estimate)', { exact: true }).evaluate((el) => el.parentElement.remove())
     const png = await target.screenshot()
     const info = await sharp(png).webp({ quality: 82 }).toFile(`${OUT}/${shot.name}-${trade}.webp`)
     console.log(shot.name, trade, info.width, info.height, info.size)

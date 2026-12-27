@@ -7,17 +7,17 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { PRODUCT_NAME } from '@/lib/product'
 import AskBox from './AskBox'
-import { balance, money, SETUP, TRADES, type Trade } from './copy'
+import { balance, money, pastDue, SETUP, TRADES, type Line, type Trade } from './copy'
 import { serif } from './fonts'
 import Motion from './Motion'
 import PhoneBar from './PhoneBar'
 import Board, { type BoardColumn } from './Board'
-import HeroPanel from './HeroPanel'
-import { Wall } from './pieces'
+import HeroArt from './HeroArt'
+import Record from './Record'
+import RouteCard from './RouteCard'
 import RowArt from './RowArt'
 import Screens from './Screens'
 import Shield from './Shield'
-import Story from './Story'
 import Showing from './Showing'
 import s from './front.module.css'
 
@@ -46,23 +46,24 @@ const ByTrade = ({ children }: { children: (t: Trade) => ReactNode }) => (
 
 /** Each question is one the connector can answer: the schedule, the money-owed report, invoices, and adding a note. */
 const asks = (t: Trade) => [
-  { q: 'Who is working where today?', a: t.todayAnswer },
-  { q: 'Who is past due?', a: `${t.pastDue}.` },
-  { q: `What has ${t.customer} paid?`, a: `${money(t.deposit)} of ${money(t.price)}. The other ${money(balance(t))} is not due yet.` },
-  { q: `Add a note for ${t.customer}: call first.`, a: 'Ready to add it. It is saved only when you tap Approve.' },
+  { q: 'Who is working where today?', a: t.todayAnswer, record: { title: 'Today’s schedule · Thu, Mar 11', lines: t.today } },
+  { q: 'Who is past due?', a: `${pastDue(t)}.`, record: { title: 'Money past due', lines: t.due as Line[] } },
+  {
+    q: `What has ${t.customer} paid?`,
+    a: `${money(t.deposit)} of ${money(t.price)}. The other ${money(balance(t))} is not due yet.`,
+    record: { title: `${t.customer} · ${t.number}`, lines: [['Total', money(t.price)], ['Deposit paid Mar 8', money(t.deposit), 'good'], ['Balance, not due yet', money(balance(t))]] as Line[] },
+  },
+  {
+    q: `Add a note for ${t.customer}: call first.`,
+    a: 'Ready to add it. It is saved only when you tap Approve.',
+    record: { title: 'Note to add', lines: [['Customer', t.customer], ['Note', 'Call first.'], ['Saved', 'Not yet: waiting for you', 'wait']] as Line[] },
+  },
 ]
 
 /** The Day view's columns: the sample job is three hours; the rest of the day is theirs. */
 const HOURS = [[3, 2], [2, 3], [3, 2]]
 const boardOf = (t: Trade): BoardColumn[] =>
   t.board.map(([name, cards], i) => ({ name, cards: cards.map(([time, who, what], j) => ({ time, who, what, hours: HOURS[i][j] })) }))
-
-const Pause = ({ id }: { id: string }) => (
-  <label className={s.pause}>
-    <input type="checkbox" id={id} aria-label="Pause motion" />
-    <span aria-hidden="true" />
-  </label>
-)
 
 export default function FrontPage() {
   return (
@@ -105,8 +106,11 @@ export default function FrontPage() {
           <div className={s.book}>{BOOK}</div>
         </div>
         <div className={s.stage}>
+          <div className={s.picture}>
+            <HeroArt trades={TRADES.map(({ id, picture, stops }) => ({ id, picture, stops }))} />
+          </div>
           <div className={s.stack}>
-            {TRADES.map((t) => <div key={t.id} data-card={t.id}><HeroPanel t={t} /></div>)}
+            {TRADES.map((t) => <div key={t.id} data-card={t.id}><RouteCard t={t} /></div>)}
           </div>
         </div>
         <fieldset className={s.switch}>
@@ -132,7 +136,7 @@ export default function FrontPage() {
             <h2>Every job, from first call to final invoice.</h2>
             <p>Every call, note, photo, price and payment stays with the customer, with the next step at the top.</p>
           </div>
-          <ByTrade>{(t) => <Story t={t} />}</ByTrade>
+          <ByTrade>{(t) => <Record t={t} />}</ByTrade>
         </div>
       </section>
 
@@ -143,6 +147,7 @@ export default function FrontPage() {
               <div className={s.head}>
                 <h2>Give it a {t.worker} and a day.</h2>
                 <p>One column for each {t.worker}. Each {t.worker} gets their day on a phone.</p>
+                {/* NOTE: this picture draws today's Day view (components/schedule/DispatchDay); redraw it when the new Schedule ships. */}
               </div>
               <p className={s.date}>Tuesday, Mar 16</p>
               <Board columns={boardOf(t)} />
@@ -152,16 +157,12 @@ export default function FrontPage() {
       </section>
 
       <section className={s.asking}>
-        <div className={s.askWords} data-rise="">
-          <h2>Ask your business in plain words.</h2>
-          <p>Connect your own AI app, such as Claude or ChatGPT. It sees only what you are allowed to see, and nothing changes until you approve it.</p>
-          <ByTrade>{(t) => <AskBox asks={asks(t)} />}</ByTrade>
-        </div>
-        <div className={s.askSide}>
-          <div className={s.askWall}>
-            <ByTrade>{(t) => <Wall t={t} />}</ByTrade>
+        <div className={s.wide} data-rise="">
+          <div className={s.askWords}>
+            <h2>Ask your business in plain words.</h2>
+            <p>Connect your own AI app, such as Claude or ChatGPT. It sees only what you are allowed to see, and nothing changes until you approve it.</p>
           </div>
-          <p className={s.underWall}><Pause id="pause-ask" /></p>
+          <ByTrade>{(t) => <AskBox asks={asks(t)} />}</ByTrade>
         </div>
       </section>
 
@@ -198,7 +199,7 @@ export default function FrontPage() {
           <div className={s.priceRow}>
             <p className={s.figure}>$1,200</p>
             <div>
-              <p className={s.per}>one time, to start. It covers:</p>
+              <p className={s.per}>one-time startup fee. It covers:</p>
               <ul className={s.setup}>
                 {SETUP.map((x) => (
                   <li key={x.title}><b>{x.title}.</b> {x.body}</li>

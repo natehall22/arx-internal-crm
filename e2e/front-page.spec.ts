@@ -12,7 +12,7 @@ test('front page: the trade switch', async ({ page }) => {
   await page.getByRole('radio', { name: 'Roofing' }).check()
   await expect(h1).toContainText(HEADLINE.roofing, SHOWN)
   await expect(h1).not.toContainText(HEADLINE.lawn, SHOWN)
-  await expect(page.locator('#product').getByText('Whitfield called.')).toBeVisible()
+  await expect(page.getByRole('article', { name: 'The Whitfield job, start to finish' })).toBeVisible()
   // Keyboard: arrows move the choice.
   await page.getByRole('radio', { name: 'Roofing' }).focus()
   await page.keyboard.press('ArrowLeft')
@@ -26,13 +26,19 @@ test('front page: the trade switch', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Book a walkthrough' }).first()).toHaveAttribute('href', '/trial')
   for (const id of ['platform', 'why', 'pricing']) await expect(page.locator(`#${id}`)).toHaveCount(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
-  // The smallest phones: the opening grows, so its button never lands on top of the panel above it.
+  // A phone: the button comes before the picture, all five trades are on screen, and nothing lands on anything else.
   await page.setViewportSize({ width: 320, height: 568 })
-  const overlap = await page.evaluate(() => {
-    const panel = Array.from(document.querySelectorAll('[data-opening] dl')).find((e) => e.getBoundingClientRect().height > 0)!
-    return panel.getBoundingClientRect().bottom - document.querySelector('[data-opening] [data-book]')!.getBoundingClientRect().top
-  })
-  expect(overlap).toBeLessThanOrEqual(0)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  const box = async (css: string) => (await page.locator(css).first().boundingBox())!
+  const book = await box('[data-opening] [data-book]')
+  const trades = await box('[data-opening] fieldset')
+  expect(book.y + book.height).toBeLessThanOrEqual(trades.y)
+  expect(trades.y + trades.height).toBeLessThanOrEqual((await box('[data-opening] [data-route]')).y)
+  for (const radio of await page.locator('[data-opening] fieldset label').all()) {
+    const b = (await radio.boundingBox())!
+    expect(b.x).toBeGreaterThanOrEqual(0)
+    expect(b.x + b.width).toBeLessThanOrEqual(320)
+  }
 })
 
 test.describe(() => {

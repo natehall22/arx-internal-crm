@@ -1,13 +1,10 @@
 /** The sales page's sample data (components/landing/front): the sums add up, the dates are real, and each trade tells one story. */
 import fs from 'fs'
 import path from 'path'
-import { balance, costLines, money, TRADES, type Trade } from '@/components/landing/front/copy'
+import { balance, costLines, money, pastDue, TRADES } from '@/components/landing/front/copy'
 
 const dir = path.join(process.cwd(), 'components/landing/front')
 const source = (file: string) => fs.readFileSync(path.join(dir, file), 'utf8')
-const tileOf = (t: Trade, title: string) => t.tiles.find((x) => x.title === title)
-const dollars = (s: string) => Number(s.replace(/[$,]/g, ''))
-
 it('has the five trades, and the switch knows each one', () => {
   expect(TRADES.map((t) => t.id)).toEqual(['lawn', 'cleaning', 'service', 'builder', 'roofing'])
   const css = source('front.module.css')
@@ -15,7 +12,7 @@ it('has the five trades, and the switch knows each one', () => {
 })
 
 it('names only real days: every weekday matches its date in 2027', () => {
-  const text = ['copy.ts', 'Story.tsx', 'FrontPage.tsx', 'Drawing.tsx'].map(source).join('\n')
+  const text = ['copy.ts', 'Record.tsx', 'FrontPage.tsx'].map(source).join('\n')
   const said = Array.from(text.matchAll(/\b(Sun|Mon|Tue|Wed|Thu|Fri|Sat)(?:sday|day|nesday|rsday|urday)?,? (?:Mar )?(\d{1,2})\b/g))
   expect(said.length).toBeGreaterThan(8)
   for (const [words, day, date] of said) {
@@ -41,31 +38,23 @@ describe.each(TRADES.map((t) => [t.id, t] as const))('%s', (_id, t) => {
     expect(cards[0][1]).toContain(t.customer)
     expect(cards[0][2]).toBe(t.work)
     expect(t.asked).toBeTruthy()
-    expect(t.tiles).toHaveLength(12)
-    expect(new Set(t.tiles.map((x) => x.title)).size).toBe(12)
-    expect(tileOf(t, t.customer)?.lines).toEqual(
-      expect.arrayContaining([[t.work, money(t.price)], [t.signed, 'Mar 8', 'good'], ['Date', 'Not booked', 'wait']]),
-    )
+    expect(t.stops).toHaveLength(4)
   })
 
-  it('says the same past-due amounts in the answer and on the wall', () => {
-    const due = tileOf(t, 'Money due')!.lines
-    expect(t.pastDue).toBe(due.slice(0, 2).map(([who, what]) => `${who} ${what}`).join(' and '))
+  it('says the same past-due amounts in the answer and in the record', () => {
+    expect(t.due).toHaveLength(2)
+    for (const [who, what] of t.due) expect(pastDue(t)).toContain(`${who} ${what}`)
   })
-})
 
-it('bills the builder’s lots as one payment that is their sum', () => {
-  const lines = tileOf(TRADES[3], 'Master invoice')!.lines
-  const lots = lines.filter(([k]) => k.startsWith('Lot ')).reduce((n, [, v]) => n + dollars(v), 0)
-  expect(lines.find(([k]) => k === 'One payment')![1]).toBe(money(lots))
-})
-
-it('measures one roof: the tile, the drawing and the proposal agree', () => {
-  const roof = TRADES[4]
-  const drawing = source('Drawing.tsx')
-  const measure = Object.fromEntries(tileOf(roof, 'Roof measure')!.lines.map(([k, v]) => [k, v]))
-  expect(drawing).toContain(`${measure.Squares} squares`)
-  expect(drawing).toContain(`Ridge ${measure.Ridge}`)
-  expect(drawing).toContain(`Hips ${measure.Hips}`)
-  expect(roof.card.lines).toContainEqual(['Proposal', money(roof.price)])
+  it('has its whole picture set, and four stops on it', () => {
+    const hero = path.join(process.cwd(), 'public/brand/hero')
+    for (const layer of ['full', 'no-ribbon', 'ribbon']) {
+      for (const size of ['1920x1500', '900x700']) {
+        expect(fs.existsSync(path.join(hero, `${t.id}-${layer}-${size}.webp`))).toBe(true)
+      }
+    }
+    const positions = JSON.parse(fs.readFileSync(path.join(hero, `${t.id}-positions.json`), 'utf8'))
+    expect(positions.desktop.stops).toHaveLength(4)
+    expect(positions.phone.stops).toHaveLength(4)
+  })
 })
