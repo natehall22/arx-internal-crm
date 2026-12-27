@@ -460,7 +460,7 @@ export default function CoachingClient({
                       </div>
                       <Trend trend={teamCombined.trend} />
                     </div>
-                    <div className="flex gap-6 mt-4 text-sm">
+                    <div className="flex flex-wrap gap-x-6 gap-y-1 mt-4 text-sm">
                       <Count of="Sets" value={teamCombined.totals.sets} />
                       <Count of="Sits" value={teamCombined.totals.sits} />
                       <Count of="Sales" value={teamCombined.totals.sales} />
@@ -485,7 +485,7 @@ export default function CoachingClient({
                             {sec.combined && <Trend trend={sec.combined.trend} />}
                           </div>
                           {sec.combined && (
-                            <div className="flex gap-4 text-sm mb-2">
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm mb-2">
                               <Count of="Sets" value={sec.combined.totals.sets} />
                               <Count of="Sits" value={sec.combined.totals.sits} />
                               <Count of="Sales" value={sec.combined.totals.sales} />
@@ -499,7 +499,7 @@ export default function CoachingClient({
                 </div>
               )}
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {members.map(member => (
                 <Card key={member.id} className="hover:border-brand-200">
                   <button
@@ -520,7 +520,7 @@ export default function CoachingClient({
                     {isAdmin && member.region_name && (
                       <p className="text-sm text-gray-600 mb-1 truncate" title={member.region_name}>{member.region_name}</p>
                     )}
-                    <div className="flex gap-3 text-sm">
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
                       <Count of="Sets" value={member.totals.sets} />
                       <Count of="Sits" value={member.totals.sits} />
                       <Count of="Sales" value={member.totals.sales} />
@@ -558,7 +558,7 @@ export default function CoachingClient({
                       </div>
                       <Trend trend={regionDrillCombined.trend} />
                     </div>
-                    <div className="flex gap-6 mt-4 text-sm">
+                    <div className="flex flex-wrap gap-x-6 gap-y-1 mt-4 text-sm">
                       <Count of="Sets" value={regionDrillCombined.totals.sets} />
                       <Count of="Sits" value={regionDrillCombined.totals.sits} />
                       <Count of="Sales" value={regionDrillCombined.totals.sales} />
@@ -566,7 +566,7 @@ export default function CoachingClient({
                   </button>
                 </Card>
               )}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                 {membersInRegionView.map(member => (
                   <Card key={member.id} className="hover:border-brand-200">
                     <button
@@ -584,7 +584,7 @@ export default function CoachingClient({
                       </div>
                       <p className="font-semibold text-gray-900 text-sm leading-tight">{member.name}</p>
                       <p className="text-sm text-gray-600 capitalize mb-2">{member.role.replace(/_/g, ' ')}</p>
-                      <div className="flex gap-3 text-sm">
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
                         <Count of="Sets" value={member.totals.sets} />
                         <Count of="Sits" value={member.totals.sits} />
                         <Count of="Sales" value={member.totals.sales} />
