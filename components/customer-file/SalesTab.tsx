@@ -31,7 +31,7 @@ import { getOrgFeatures } from '@/lib/org-features-server'
 import { loadOrgProfile, outcomeLabel, pageHidden, t } from '@/lib/org-profile'
 import { markOpportunityLost } from '@/lib/opportunity-lost'
 import { assignedToLabel, canSetReferredBy, getPartnerAccess, type ReferralPartnerRow } from '@/lib/referral-partners'
-import { creditLaneWords } from '@/lib/sale-credit-words'
+import { creditLaneWords, dealCreditIds } from '@/lib/sale-credit-words'
 import { createServiceClient } from '@/lib/supabase/service'
 
 /**
@@ -62,7 +62,10 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   if (oppError) console.error('[sales-tab] deal read failed', oppError)
   if (!opp) return <p className="text-ink-muted">{oppError ? 'Couldn’t load this deal. Refresh to try again.' : 'Deal not found.'}</p>
 
-  const ids = [opp.owner_user_id, opp.setter_user_id].filter(Boolean) as string[]
+  // The lead's own details when the deal has one (that is what the scheduler books on), else the customer's.
+  const { data: dealLead } = opp.lead_id ? await admin.from('leads').select('homeowner_name, phone, address_text, closer_user_id, owner_user_id').eq('id', opp.lead_id).eq('org_id', orgId).maybeSingle() : { data: null }
+  const { closerId, setterId } = dealCreditIds(orgProfile.id, opp, dealLead)
+  const ids = [closerId, setterId].filter(Boolean) as string[]
   const { data: people } = ids.length ? await admin.from('users').select('id, full_name').in('id', ids).eq('org_id', orgId) : { data: [] as Array<{ id: string; full_name: string | null }> }
   const nameOf = (id: string | null) => (people ?? []).find((p) => p.id === id)?.full_name || '—'
 
@@ -99,8 +102,6 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const booking = dealInspectionState(activeInspections)
   const bookedSlot = booking.kind === 'booked' ? booking : null
   const zone = orgTimeZone(orgTz?.timezone)
-  // The lead's own details when the deal has one (that is what the scheduler books on), else the customer's.
-  const { data: dealLead } = opp.lead_id ? await admin.from('leads').select('homeowner_name, phone, address_text').eq('id', opp.lead_id).eq('org_id', orgId).maybeSingle() : { data: null }
   const missingBasics = missingInspectionBasics({ name: dealLead?.homeowner_name || ctx.customer.name, phone: dealLead?.phone || ctx.customer.phone, address: opp.address_text || dealLead?.address_text || ctx.customer.address_text })
   const blockedReason = missingBasics.length > 0 ? `Save ${missingBasics.join(', ')} before scheduling.` : null
   const visitUrl = ctx.deal.lead_id ? `/appointments/feedback?lead_id=${ctx.deal.lead_id}` : null
@@ -140,8 +141,8 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
         </CardHeader>
         <CardContent>
           <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-ui-base text-ink">
-            <dt className="text-ink-muted">{lane.closer}</dt><dd>{nameOf(opp.owner_user_id)}</dd>
-            {(lane.showSetter || opp.setter_user_id) && (<><dt className="text-ink-muted">Set by</dt><dd>{nameOf(opp.setter_user_id)}</dd></>)}
+            <dt className="text-ink-muted">{lane.closer}</dt><dd>{nameOf(closerId)}</dd>
+            {(lane.showSetter || setterId) && (<><dt className="text-ink-muted">Set by</dt><dd>{nameOf(setterId)}</dd></>)}
             {opp.project_type && opp.project_type !== 'roofing' && opp.project_type !== 'other' && (<><dt className="text-ink-muted">Type</dt><dd className="capitalize">{opp.project_type}</dd></>)}
             <dt className="text-ink-muted">{inspWord}</dt>
             <dd>{opp.inspection_outcome ? outcomeLabel(orgProfile, opp.inspection_outcome, opp.inspection_outcome.replace(/_/g, ' ').replace(/^./, (c: string) => c.toUpperCase())) : visited ? 'Done' : 'Not done yet'}</dd>

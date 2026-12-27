@@ -12,9 +12,15 @@ export function creditLaneWords(canvassing: boolean): CreditLaneWords {
 }
 
 /**
- * Who a deal shows as closer and setter: the closer is the linked lead's; the setter is the deal's own, else (older records)
- * the lead's owner. One lookup for the Sales tab and the Customer File.
+ * Who a deal shows as closer and setter, one lookup for the Sales tab, the opportunity page and the Customer File.
+ * Roofing: the closer is the linked lead's; the setter is the deal's own, else (older records) the lead's owner.
+ * Every other company type: the deal's owner, and the deal's own setter.
  */
-export function dealCreditIds(deal: { setter_user_id?: string | null }, lead: { closer_user_id?: string | null; owner_user_id?: string | null } | null | undefined): { closerId: string | null; setterId: string | null } {
+export function dealCreditIds(
+  companyType: string,
+  deal: { owner_user_id?: string | null; setter_user_id?: string | null },
+  lead: { closer_user_id?: string | null; owner_user_id?: string | null } | null | undefined
+): { closerId: string | null; setterId: string | null } {
+  if (companyType !== 'roofing') return { closerId: deal.owner_user_id ?? null, setterId: deal.setter_user_id ?? null }
   return { closerId: lead?.closer_user_id ?? null, setterId: deal.setter_user_id ?? lead?.owner_user_id ?? null }
 }

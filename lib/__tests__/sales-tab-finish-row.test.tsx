@@ -7,6 +7,8 @@ import { fixSpot, ROW_TARGETS } from '@/lib/needs-target'
 
 let mockStatus = 'open'
 let mockProposals: unknown[] = []
+let mockDeal: object = {}
+let mockUsers: unknown[] = []
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }) }))
 jest.mock('@/lib/customer-file/load', () => ({ loadFile: jest.fn() }))
@@ -14,8 +16,8 @@ jest.mock('@/lib/auth', () => ({ requireAuth: async () => ({ profile: { id: 'u',
 jest.mock('@/lib/supabase/service', () => {
   const chain = (table: string): unknown => new Proxy({}, {
     get: (_, key) => {
-      if (key === 'then') return (done: (v: unknown) => void) => done({ data: table === 'proposals' ? mockProposals : [], error: null, count: 0 })
-      if (key === 'maybeSingle' || key === 'single') return async () => ({ data: table === 'opportunities' ? { id: 'd1', status: mockStatus } : null, error: null })
+      if (key === 'then') return (done: (v: unknown) => void) => done({ data: table === 'proposals' ? mockProposals : table === 'users' ? mockUsers : [], error: null, count: 0 })
+      if (key === 'maybeSingle' || key === 'single') return async () => ({ data: table === 'opportunities' ? { id: 'd1', status: mockStatus, ...mockDeal } : table === 'leads' ? { closer_user_id: 'lead-closer', owner_user_id: 'lead-owner' } : null, error: null })
       return () => chain(table)
     },
   })
@@ -112,4 +114,12 @@ describe('a quote says the same thing as the stepper', () => {
   it('on a won deal nothing waits', async () => {
     expect(await text(quote('sent', { sent_at: '2026-12-20T15:00:00Z' }), 'won')).not.toContain('waiting for approval')
   })
+})
+
+it('a company that is not roofing names the deal’s owner and its own setter, never the lead’s closer', async () => {
+  mockDeal = { lead_id: 'l1', owner_user_id: 'own', setter_user_id: null }
+  mockUsers = [{ id: 'own', full_name: 'Olive Owner' }, { id: 'lead-closer', full_name: 'Lee Closer' }, { id: 'lead-owner', full_name: 'Lee Owner' }]
+  const { container } = await draw(null)
+  expect(container.textContent).toContain('Olive Owner')
+  expect(container.textContent).not.toMatch(/Lee (Closer|Owner)/)
 })

@@ -6,6 +6,7 @@ import CustomerInvoicesCard from '@/components/billing/CustomerInvoicesCard'
 import { canEmailInvoice, canPayInvoice, useCustomerInvoices } from '@/components/billing/useCustomerInvoices'
 import RecordsCard from '@/components/customer-file/RecordsCard'
 import { Button } from '@/components/ui/button'
+import { useInvoicesChanged } from '@/lib/customer-file/quick-events'
 
 /**
  * The deal file's ONE invoice list: Records, with Mark paid / Email on the rows the invoice API gives this person, then
@@ -14,6 +15,7 @@ import { Button } from '@/components/ui/button'
 export default function FileRecords({ customerId, billing, children, ...list }: { customerId: string; billing: boolean; children?: React.ReactNode } & Omit<React.ComponentProps<typeof RecordsCard>, 'onOpenInvoice' | 'actions'>) {
   const router = useRouter()
   const api = useCustomerInvoices(customerId, { enabled: billing, onChanged: () => router.refresh() })
+  useInvoicesChanged(() => void api.reload())
   return (
     <>
       <RecordsCard

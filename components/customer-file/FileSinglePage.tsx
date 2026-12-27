@@ -72,7 +72,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   const orgProfile = await loadOrgProfile(admin, orgId)
   const [moneyRead, people] = await Promise.all([
     loadFileMoneyOnce(customerId, dealId),
-    loadDealPeople(admin, ctx.viewer, ctx.deal).catch(() => ({ closer: null, setter: null })),
+    loadDealPeople(admin, ctx.viewer, orgProfile.id, ctx.deal).catch(() => ({ closer: null, setter: null })),
   ])
   const { extras, zone, today } = moneyRead
   // Documents: the same access answer as the Files section (never for pricing-barred roles).

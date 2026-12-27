@@ -22,7 +22,7 @@ import { tabsFor } from '@/lib/customer-file/access'
 import type { FileContext } from '@/lib/customer-file/load'
 import { currentStageSection, surfaceOfSection } from '@/lib/customer-file/sections'
 import { describeLastContact, type LastContact } from '@/lib/customer-last-contact'
-import type { HeaderMoney } from '@/lib/customer-file/records'
+import { fileJobHref, type HeaderMoney } from '@/lib/customer-file/records'
 import { MoreMenu } from '@/components/ui/more-menu'
 import { statusMeta } from '@/lib/status'
 import { builderBarOpts, builderLeads, fileBar } from '@/lib/customer-file/bar'
@@ -41,9 +41,10 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
   // A button per deal reads by its job; past three they fold into one picker.
   // Production is never named to someone without the Job section (field roles): their buttons keep the address.
   const seesJobs = tabsFor(ctx.viewer, { hasJob: true }).includes('job')
-  const jobOf = new Map(((seesJobs && ctx.records?.jobs) || []).flatMap((j) => (j.opportunity_id ? [[j.opportunity_id, j] as const] : [])))
+  // Newest first, so the last one set is the newest; this deal's is the job the badge above names.
+  const jobOf = new Map(((seesJobs && ctx.records?.jobs) || []).slice().reverse().flatMap((j) => (j.opportunity_id ? [[j.opportunity_id, j] as const] : [])))
   const dealName = (d: FileContext['deals'][number]) => {
-    const j = jobOf.get(d.id)
+    const j = seesJobs && d.id === deal.id && job ? job : jobOf.get(d.id)
     return j?.job_number ? `Job ${j.job_number} · ${statusMeta('job', j.status).label}` : `${(d.address_text || 'Deal').slice(0, 28)} · ${new Date(d.created_at).getFullYear()}`
   }
   const dealHref = (id: string) => `/c/${customer.id}/d/${id}`
@@ -52,6 +53,9 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
       {dealName(d)}
     </Link>
   )
+  // Owed with no unpaid invoice: this deal's Money section when the viewer has one, else the job that owes, else no link.
+  const owing = seesJobs ? ctx.records?.jobs.find((j) => j.id === money?.owingJobId) : undefined
+  const owedHref = ctx.tabs.includes('money') ? `${base}/money` : owing ? fileJobHref(customer.id, owing) : null
   const dealAddressDiffers = !!deal.address_text && !!customer.address_text && squash(deal.address_text) !== squash(customer.address_text)
   return (
     <RecordHeader
@@ -126,29 +130,32 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
         <div className="min-w-0 lg:flex-1 lg:basis-[39rem]">
           {builder && leads ? <p className="text-ui-sm font-semibold text-ink" data-testid="builder-progress">{builder.progressLine}</p> : <Stepper ctx={ctx} base={base} />}
         </div>
-        {money ? <OwedButton money={money} base={base} /> : null}
-        {bar.show && (
-          <BottomBar nav inlineAt="lg" className={`${ON_TAB_BAR} shrink-0 lg:pt-0 ${bar.next || builder?.lots ? '' : 'lg:hidden'}`}>
-            {bar.notes && <NotesSheetButton customerId={customer.id} dealId={deal.id} canSeeMoney={ctx.canViewJobBilling} surface={surfaceOfSection(currentStageSection(stages, ctx.landing))} />}
-            {bar.next?.waiting ? (
-              <p className="flex min-h-tap flex-1 items-center justify-center text-ui-base font-semibold text-ink lg:flex-none">{bar.next.label}</p>
-            ) : bar.next ? (
-              <Button asChild className={bar.next.href ? 'file-bar-quiet flex-1 lg:flex-none' : 'flex-1 lg:flex-none'}>
-                {bar.next.href ? (
-                  // A full page load: the highlight (FixSpotlight) reads the address on arrival, also when Sales is already the page.
-                  <a href={bar.next.href}>{bar.next.label}<ChevronRight aria-hidden="true" className="ml-1 h-4 w-4" strokeWidth={2} /></a>
-                ) : (
-                  <Link href={`${base}/${bar.next.tab}`}>{bar.next.label}<ChevronRight aria-hidden="true" className="ml-1 h-4 w-4" strokeWidth={2} /></Link>
-                )}
-              </Button>
-            ) : null}
-            {!bar.next && !builder?.lots && bar.notes ? <LogCallButton /> : null}
-            {builder?.lots ? (
-              // Beside the deal's own next step it is the second button (secondary). Sending an agreement is per development, on each row of the Developments card.
-              <BuilderActions customerId={builder.customerId} lots={builder.lots} secondary={!!bar.next} />
-            ) : null}
-          </BottomBar>
-        )}
+        {/* One group from lg, so what is owed and the next step never split onto two lines. */}
+        <div className="contents lg:flex lg:shrink-0 lg:items-center lg:gap-3">
+          {money ? <OwedButton money={money} href={owedHref} /> : null}
+          {bar.show && (
+            <BottomBar nav inlineAt="lg" className={`${ON_TAB_BAR} shrink-0 lg:pt-0 ${bar.next || builder?.lots ? '' : 'lg:hidden'}`}>
+              {bar.notes && <NotesSheetButton customerId={customer.id} dealId={deal.id} canSeeMoney={ctx.canViewJobBilling} surface={surfaceOfSection(currentStageSection(stages, ctx.landing))} />}
+              {bar.next?.waiting ? (
+                <p className="flex min-h-tap flex-1 items-center justify-center text-ui-base font-semibold text-ink lg:flex-none">{bar.next.label}</p>
+              ) : bar.next ? (
+                <Button asChild className={bar.next.href ? 'file-bar-quiet flex-1 lg:flex-none' : 'flex-1 lg:flex-none'}>
+                  {bar.next.href ? (
+                    // A full page load: the highlight (FixSpotlight) reads the address on arrival, also when Sales is already the page.
+                    <a href={bar.next.href}>{bar.next.label}<ChevronRight aria-hidden="true" className="ml-1 h-4 w-4" strokeWidth={2} /></a>
+                  ) : (
+                    <Link href={`${base}/${bar.next.tab}`}>{bar.next.label}<ChevronRight aria-hidden="true" className="ml-1 h-4 w-4" strokeWidth={2} /></Link>
+                  )}
+                </Button>
+              ) : null}
+              {!bar.next && !builder?.lots && bar.notes ? <LogCallButton /> : null}
+              {builder?.lots ? (
+                // Beside the deal's own next step it is the second button (secondary). Sending an agreement is per development, on each row of the Developments card.
+                <BuilderActions customerId={builder.customerId} lots={builder.lots} secondary={!!bar.next} />
+              ) : null}
+            </BottomBar>
+          )}
+        </div>
       </div>
 
       {pinned.length > 0 && (

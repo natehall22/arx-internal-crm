@@ -4,6 +4,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { chunks } from '@/lib/id-chunks'
 import { computeInvoiceOwed, isOpenInvoiceStatus, loadAppliedCents } from '@/lib/invoice-balance'
 import { loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { tabsFor } from '@/lib/customer-file/access'
@@ -34,21 +35,26 @@ export async function loadFileMoney(admin: SupabaseClient, ctx: Pick<FileContext
   if (!seesFileMoney(ctx) || (jobs.length === 0 && !opts.service)) return none
   const ids = jobs.map((j) => j.id)
   try {
-    const invoiceQuery = () => {
+    // Job ids go in groups of 200 (a builder has many lot jobs); the invoices with no job are read with the first group.
+    const groups = chunks(ids, 200)
+    const invoiceQuery = (group: string[], first: boolean) => {
       const q = orgDb(admin, ctx.viewer.orgId).from('job_invoices').select('*')
-      if (!opts.service) return q.in('job_id', ids)
-      return ids.length ? q.or(`and(customer_id.eq.${ctx.customer.id},job_id.is.null),job_id.in.(${ids.join(',')})`) : q.eq('customer_id', ctx.customer.id).is('job_id', null)
+      if (!opts.service || !first) return q.in('job_id', group)
+      return group.length ? q.or(`and(customer_id.eq.${ctx.customer.id},job_id.is.null),job_id.in.(${group.join(',')})`) : q.eq('customer_id', ctx.customer.id).is('job_id', null)
     }
-    const [pay, inv] = await Promise.all([
+    const [pays, invs] = await Promise.all([
       // org-scope-ok: the job ids were loaded company-scoped by loadFile (job_payments has no org_id)
-      ids.length ? admin.from('job_payments').select('job_id, amount_cents, funding_status').in('job_id', ids) : Promise.resolve({ data: [], error: null }),
-      invoiceQuery().order('created_at', { ascending: false }).limit(INVOICE_ROWS),
+      Promise.all(groups.map((g) => admin.from('job_payments').select('job_id, amount_cents, funding_status').in('job_id', g))),
+      Promise.all((groups.length ? groups : [[]]).map((g, i) => invoiceQuery(g, i === 0).order('created_at', { ascending: false }).limit(INVOICE_ROWS))),
     ])
-    if (pay.error || inv.error) throw new Error((pay.error ?? inv.error)!.message)
-    const rows = (inv.data ?? []) as Array<InvoiceRow & { paid_outside_cents?: number | null; due_at?: string | null; created_at: string; total_cents: number; status: string }>
+    const failure = [...pays, ...invs].find((r) => r.error)?.error
+    if (failure) throw new Error(failure.message)
+    type Row = InvoiceRow & { paid_outside_cents?: number | null; due_at?: string | null; created_at: string; total_cents: number; status: string }
+    const rows = invs.flatMap((r) => (r.data ?? []) as Row[])
+    if (invs.length > 1) rows.sort((a, b) => b.created_at.localeCompare(a.created_at))
     // A full page may not be all of them: the facts then read their own.
-    const facts = await loadJobInvoiceFacts(admin, ids, rows.length < INVOICE_ROWS ? { invoices: rows, jobs } : undefined)
-    const money = moneyOf(jobs, (pay.data ?? []) as PaymentRow[], facts)
+    const facts = await loadJobInvoiceFacts(admin, ids, invs.every((r) => (r.data?.length ?? 0) < INVOICE_ROWS) ? { invoices: rows, jobs } : undefined)
+    const money = moneyOf(jobs, pays.flatMap((r) => (r.data ?? []) as PaymentRow[]), facts)
     const service = rows.filter((r) => !r.job_id && r.status !== 'draft' && r.status !== 'void')
     const owed = computeInvoiceOwed(service, await loadAppliedCents(admin, service.map((r) => r.id)), new Map())
     for (const r of service) {
@@ -68,15 +74,16 @@ export async function loadFileMoney(admin: SupabaseClient, ctx: Pick<FileContext
 const INVOICE_ROWS = 1000
 
 /**
- * Names for the deal's closer and setter, by the Sales tab's rule (lib/sale-credit-words.ts `dealCreditIds`). Field roles are
+ * Names for the deal's closer and setter, by the Sales tab's rule for this company type (lib/sale-credit-words.ts `dealCreditIds`). Field roles are
  * not told who is on a deal: no read.
  */
-export async function loadDealPeople(admin: SupabaseClient, viewer: FileContext['viewer'], deal: { lead_id: string | null; setter_user_id: string | null }): Promise<{ closer: string | null; setter: string | null }> {
+export async function loadDealPeople(admin: SupabaseClient, viewer: FileContext['viewer'], companyType: string, deal: { lead_id: string | null; owner_user_id: string | null; setter_user_id: string | null }): Promise<{ closer: string | null; setter: string | null }> {
   const none = { closer: null, setter: null }
   if (isFieldRole(viewer)) return none
   const db = orgDb(admin, viewer.orgId)
-  const lead = deal.lead_id ? ((await db.from('leads').select('closer_user_id, owner_user_id').eq('id', deal.lead_id).maybeSingle()).data as { closer_user_id: string | null; owner_user_id: string | null } | null) : null
-  const { closerId, setterId } = dealCreditIds(deal, lead)
+  // Only the roofing rule reads the lead.
+  const lead = companyType === 'roofing' && deal.lead_id ? ((await db.from('leads').select('closer_user_id, owner_user_id').eq('id', deal.lead_id).maybeSingle()).data as { closer_user_id: string | null; owner_user_id: string | null } | null) : null
+  const { closerId, setterId } = dealCreditIds(companyType, deal, lead)
   const ids = [closerId, setterId].filter((x): x is string => !!x)
   if (!ids.length) return none
   const { data } = await db.from('users').select('id, full_name').in('id', ids)

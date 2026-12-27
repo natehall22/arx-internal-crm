@@ -176,7 +176,8 @@ export default async function OpportunityView({
       ? opportunity.leads[0]
       : opportunity.leads
     : null
-  const { closerId: closerUserIdFromLead, setterId: setterUserId } = dealCreditIds(opportunity, leadRow)
+  const orgProfile = await loadOrgProfile(createServiceClient(), profile.org_id)
+  const { closerId: closerUserId, setterId: setterUserId } = dealCreditIds(orgProfile.id, opportunity, leadRow)
 
   const setterLikeRoles = ['setter', 'canvasser'] as const
   const isSetterLikeViewer = setterLikeRoles.includes(
@@ -211,12 +212,12 @@ export default async function OpportunityView({
   }
 
   let closer = null
-  if (closerUserIdFromLead) {
+  if (closerUserId) {
     // org-scope-ok: the id comes from this company's own deal / lead (dealCreditIds)
     const { data: closerData } = await supabase
       .from('users')
       .select('id, full_name, email')
-      .eq('id', closerUserIdFromLead)
+      .eq('id', closerUserId)
       .single()
     closer = closerData
   }
@@ -411,7 +412,6 @@ export default async function OpportunityView({
   // The company's Roof measuring switch (Settings → Features) — the one answer (the old measure_tool_enabled is retired).
   const measureToolEnabled = await isOrgFeatureOn(profile.org_id, 'roofMeasure')
   const orgBrand = await getOrgBrand(createServiceClient(), profile.org_id)
-  const orgProfile = await loadOrgProfile(createServiceClient(), profile.org_id)
   const orgFeatures = await getOrgFeatures(profile.org_id)
   const unfinishedUpload = !!orderFormContracts?.some((c: any) => isUnfinishedUpload(c))
   const signedSale = orderFormContracts?.find((c: any) => c.status === 'completed' && (SALE_AGREEMENT_TYPES as readonly string[]).includes(c.agreement_type)) as any

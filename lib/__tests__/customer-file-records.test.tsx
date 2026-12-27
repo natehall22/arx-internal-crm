@@ -2,7 +2,7 @@ import { render } from '@testing-library/react'
 
 import RecordsCard from '@/components/customer-file/RecordsCard'
 import { MoneyCard, PeopleCard, PropertyCard, FilesCard } from '@/components/customer-file/SideCards'
-import { loadFileMoney, seesFileJobs, seesFileMoney } from '@/lib/customer-file/overview'
+import { loadDealPeople, loadFileMoney, seesFileJobs, seesFileMoney } from '@/lib/customer-file/overview'
 import { buildRecords, dueWords, headerMoney, moneyOf, type FileRecordsInput, type JobRow } from '@/lib/customer-file/records'
 import { dealCreditIds } from '@/lib/sale-credit-words'
 
@@ -200,8 +200,52 @@ describe('one deal job and one lot job', () => {
     expect(rows.find((r) => r.type === 'Quote')).toMatchObject({ dateWord: 'Resent', date: '2026-10-20T12:00:00Z' })
   })
 
-  it('closer is the lead’s; setter falls back to the lead’s owner (the Sales tab’s rule)', () => {
-    expect(dealCreditIds({ setter_user_id: null }, { closer_user_id: 'c', owner_user_id: 'o' })).toEqual({ closerId: 'c', setterId: 'o' })
-    expect(dealCreditIds({ setter_user_id: 's' }, null)).toEqual({ closerId: null, setterId: 's' })
+  it('who is on the deal, by company type: the Sales tab’s rule', () => {
+    const deal = { owner_user_id: 'own', setter_user_id: null }
+    const lead = { closer_user_id: 'c', owner_user_id: 'o' }
+    expect(dealCreditIds('roofing', deal, lead)).toEqual({ closerId: 'c', setterId: 'o' })
+    expect(dealCreditIds('roofing', { setter_user_id: 's' }, null)).toEqual({ closerId: null, setterId: 's' })
+    expect(dealCreditIds('lawn_landscape', deal, lead)).toEqual({ closerId: 'own', setterId: null })
+  })
+
+  it('the People card reads the lead only for a roofing company, and nothing for a field role', async () => {
+    const tables = { leads: [{ closer_user_id: 'c', owner_user_id: 'o' }], users: [{ id: 'c', full_name: 'Lee' }, { id: 'o', full_name: 'Lou' }, { id: 'own', full_name: 'Olive' }] }
+    const run = async (type: string, v: Record<string, unknown> = {}) => {
+      const reads: string[] = []
+      const from = (t: keyof typeof tables) => {
+        reads.push(t)
+        let one = false
+        const q: Record<string, unknown> = {}
+        for (const m of ['select', 'in', 'eq']) q[m] = () => q
+        q.maybeSingle = () => { one = true; return q }
+        q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: one ? tables[t][0] : tables[t], error: null }).then(ok)
+        return q
+      }
+      const people = await loadDealPeople({ from } as never, { orgId: 'o1', ...v } as never, type, { lead_id: 'l', owner_user_id: 'own', setter_user_id: null })
+      return { people, reads }
+    }
+    expect(await run('roofing')).toEqual({ people: { closer: 'Lee', setter: 'Lou' }, reads: ['leads', 'users'] })
+    expect(await run('lawn_landscape')).toEqual({ people: { closer: 'Olive', setter: null }, reads: ['users'] })
+    expect(await run('roofing', { setterLike: true })).toEqual({ people: { closer: null, setter: null }, reads: [] })
+  })
+
+  it('reads job ids in groups of 200, the no-job invoices once', async () => {
+    const calls: Array<{ table: string; ids: number; or: boolean }> = []
+    const from = (table: string) => {
+      const call = { table, ids: 0, or: false }
+      calls.push(call)
+      const q: Record<string, unknown> = {}
+      for (const m of ['select', 'eq', 'is', 'order', 'limit', 'range']) q[m] = () => q
+      q.in = (_: string, list: string[]) => { call.ids = list.length; return q }
+      q.or = (f: string) => { call.or = true; call.ids = f.split('job_id.in.(')[1].split(',').length; return q }
+      q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok)
+      return q
+    }
+    const jobs = Array.from({ length: 450 }, (_, i) => job(`j${i}`))
+    await loadFileMoney({ from } as never, { canViewJobBilling: true, viewer: { orgId: 'o1' } as never, customer: { id: 'c1' } as never, records: { quotes: [], agreements: [], jobs } }, { service: true })
+    expect(calls.filter((c) => c.table === 'job_payments').map((c) => c.ids)).toEqual([200, 200, 50])
+    const inv = calls.filter((c) => c.table === 'job_invoices' && c.or)
+    expect(inv.map((c) => c.ids)).toEqual([200])
+    expect(calls.every((c) => c.ids <= 200)).toBe(true)
   })
 })

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { ChevronRight } from 'lucide-react'
 
 import InvoiceDetailModal from '@/components/ops/InvoiceDetailModal'
+import { fireInvoicesChanged } from '@/lib/customer-file/quick-events'
 import type { HeaderMoney } from '@/lib/customer-file/records'
 import { formatCents } from '@/lib/format'
 
@@ -15,7 +16,7 @@ const BOX = 'flex min-h-tap w-full items-center gap-2 rounded-ui border px-3 py-
  * What is owed, beside the next step (under the steps on a phone), opening the unpaid invoice. Rendered only when the
  * server sent money (the same gate as the money card). Nothing owed: a phone gets the one line in place of the card.
  */
-export default function OwedButton({ money, base }: { money: HeaderMoney; base: string }) {
+export default function OwedButton({ money, href }: { money: HeaderMoney; /** With no unpaid invoice to open: a page this viewer can open, else null (plain text). */ href: string | null }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const short = money.closedShortCents > 0 ? <p className="text-ui-sm text-ink lg:hidden">Closed with {formatCents(money.closedShortCents)} not collected</p> : null
@@ -33,18 +34,20 @@ export default function OwedButton({ money, base }: { money: HeaderMoney; base: 
         <span className="text-ui-base font-bold tabular-nums">{money.label} {formatCents(money.owedCents)}</span>
         {money.due ? <span className="text-ui-sm font-semibold">{money.due}</span> : null}
       </span>
-      <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={2} />
+      {money.invoiceId || href ? <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={2} /> : null}
     </>
   )
   return (
     <div className="shrink-0" data-testid="header-owed">
       {money.invoiceId ? (
         <button type="button" className={`${BOX} border-ink`} onClick={() => setOpen(true)}>{text}</button>
+      ) : href ? (
+        <Link href={href} className={`${BOX} border-ink`}>{text}</Link>
       ) : (
-        <Link href={`${base}/money`} className={`${BOX} border-ink`}>{text}</Link>
+        <div className={`${BOX} border-transparent px-0`}>{text}</div>
       )}
       {short}
-      {open && money.invoiceId ? <InvoiceDetailModal invoiceId={money.invoiceId} onClose={() => { setOpen(false); router.refresh() }} /> : null}
+      {open && money.invoiceId ? <InvoiceDetailModal invoiceId={money.invoiceId} onClose={() => { setOpen(false); fireInvoicesChanged(); router.refresh() }} /> : null}
     </div>
   )
 }
