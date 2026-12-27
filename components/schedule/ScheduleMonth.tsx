@@ -319,7 +319,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                       const dim = d.slice(0, 7) !== month || d < today
                       return (
                         <React.Fragment key={d}>
-                          <div aria-hidden="true" className={`${i ? 'border-l' : ''} border-surface-line ${off ? 'sched-cell-off' : ''} ${glow} ${picked === d ? 'ring-2 ring-inset ring-brand-600' : ''}`} style={{ gridColumn: i + 1, gridRow: `1 / -1` }} />
+                          <div aria-hidden="true" className={`${i ? 'border-l' : ''} border-surface-line ${off ? 'sched-cell-off' : ''} ${glow} ${picked === d ? 'ring-2 ring-inset ring-ink' : ''}`} style={{ gridColumn: i + 1, gridRow: `1 / -1` }} />
                           <button
                             type="button"
                             onClick={() => pickDay(d)}

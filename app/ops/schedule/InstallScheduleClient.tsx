@@ -85,7 +85,7 @@ export type WeekBoardProps = {
   weatherTap?: boolean
 }
 
-const LABEL_W = 128
+const LABEL_W = 140
 /** A weekend day with nothing on it: narrow, so the whole week fits. */
 const NARROW_W = 64
 const DAY_W = 104
@@ -576,7 +576,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                           })
                         : null}
                       {row.bars.map((bar) => (
-                        <div key={bar.card.key} data-bar={bar.card.key} data-fix={days.slice(bar.col, bar.col + bar.span).map((d) => `${bar.card.key}@${d}`).join(' ')} className="relative z-10 min-w-0 px-1.5 py-1" style={{ gridColumn: `${bar.col + 2} / span ${bar.span}`, gridRow: bar.lane + 2 }}>
+                        <div key={bar.card.key} data-bar={bar.card.key} data-fix={days.slice(bar.col, bar.col + bar.span).map((d) => `${bar.card.key}@${d}`).join(' ')} className="relative z-10 min-w-0 px-1 py-1" style={{ gridColumn: `${bar.col + 2} / span ${bar.span}`, gridRow: bar.lane + 2 }}>
                           {cardFor(bar.card, days[bar.col], { clippedStart: bar.clippedStart, clippedEnd: bar.clippedEnd, desktop: true })}
                           {canEdit && row.droppable && bar.card.kind === 'trade' && !bar.card.locked && !moves.saving(bar.card.key) && !bar.clippedStart && !bar.clippedEnd ? (
                             <ResizeHandle

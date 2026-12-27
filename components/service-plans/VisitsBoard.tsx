@@ -377,6 +377,8 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                 </a>
               ) : null}
               {crewPicked && d.canEdit ? <CrewDayNote crewId={crewPicked} day={day} crewName={d.crews.find((c) => c.id === crewPicked)?.name ?? 'the crew'} /> : null}
+              {/* A phone keeps the stop-order buttons to one line that swipes, so they never push the stops off the screen. */}
+              <span className={`flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[&>*]:shrink-0 ${d.canEdit && crewsWithStops.length ? '' : 'hidden'}`}>
               {d.canEdit
                 ? crewsWithStops.map((id) => (
                     <Button key={id} size="sm" variant="secondary" disabled={busy} onClick={() => void runRoute(day, id, 'best')}>
@@ -392,6 +394,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                     </Button>
                   ))
                 : null}
+              </span>
             </h2>
             {Object.entries(routeNote).filter(([k]) => k.startsWith(`${day}|`) && (!crewPicked || k === orderKey)).map(([k, text]) => (
               <p key={k} role="status" className="mb-2 rounded-ui bg-brand-50 px-3 py-1 text-ui-sm text-brand-900">{text}</p>
@@ -427,7 +430,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                               v.customerName ?? ''
                             )}
                           </p>
-                          <Badge tone={STATUS_TONE[v.status] ?? 'neutral'}>{VISIT_STATUS_LABELS[v.status as VisitStatus] ?? v.status}</Badge>
+                          {v.status === 'scheduled' ? null : <Badge tone={STATUS_TONE[v.status] ?? 'neutral'}>{VISIT_STATUS_LABELS[v.status as VisitStatus] ?? v.status}</Badge>}
                           {v.emergency ? <EmergencyBadge /> : null}
                           {visitWindowLabel(v) ? <Badge tone="info">Arrive {visitWindowLabel(v)}</Badge> : null}
                           {v.result ? <span className={`rounded-full px-2.5 py-0.5 text-ui-sm font-semibold ${RESULT_TONE_CLASS[v.result.tone]}`}>{v.result.label}</span> : null}

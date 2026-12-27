@@ -563,8 +563,8 @@ export const CLAMP = 'line-clamp-2 min-w-0 [overflow-wrap:anywhere]'
 
 /** One fact, one line: cut with an ellipsis, never split in the middle of a word. */
 const ONE_LINE = 'block min-w-0 truncate'
-/** A name or a service: up to two lines, broken between words (inside one only when it is longer than the line). */
-const TWO_LINES = 'line-clamp-2 min-w-0 [overflow-wrap:break-word]'
+/** A name or a service: up to two lines, broken between words only; a word longer than the line ends in an ellipsis. */
+const TWO_LINES = 'line-clamp-2 min-w-0 text-ellipsis [overflow-wrap:normal]'
 
 /**
  * A card's status, the same on every view: Saving… (spinner), the amber "Needs crew" chip, a check for Scheduled, else a dot and
@@ -685,7 +685,7 @@ export function ScheduleCard({
       style={{ borderLeftColor: color, backgroundImage: `linear-gradient(${tint(color)}, ${tint(color)})`, ...style }}
       title={[when ?? (card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time'), title, card.what, crewName, lock ? lockLabel(lock) : null].filter(Boolean).join(' · ')}
     >
-      <div className={`flex min-w-0 items-start gap-1.5 ${compact ? 'px-2 py-1' : 'px-2 py-2'}`}>
+      <div className={`flex min-w-0 items-start gap-1.5 ${compact ? 'px-2 py-1' : 'px-1.5 py-2'}`}>
         {grip && canDrag ? <span aria-hidden="true" title="Drag onto a day" className="-ml-1 mt-0.5 shrink-0 select-none text-ui-base font-bold leading-5 tracking-[-0.2em] text-ink">⋮⋮</span> : null}
         {onSelect ? <input type="checkbox" aria-label={`Pick ${card.where}`} checked={Boolean(selected)} onChange={onSelect} className="mt-0.5 h-4 w-4 shrink-0 accent-brand-700" /> : null}
         <a href={card.jobId ? `/ops/jobs/${card.jobId}` : '/ops/schedule?view=visits'} draggable={false} onClick={onOpen} className="min-w-0 flex-1 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">

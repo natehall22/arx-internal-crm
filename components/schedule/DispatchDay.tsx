@@ -194,7 +194,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         <Link href={href} draggable={false} onClick={openOrMove(c)} className="block min-h-tap">
           <span className="flex justify-between gap-2 text-ui-sm">
             <span className="font-semibold">{[c.routePosition ? `Stop ${c.routePosition}` : null, time].filter(Boolean).join(' · ')}</span>
-            <span>{hours}</span>
+            <span className="whitespace-nowrap">{hours}</span>
           </span>
           {c.emergency ? <EmergencyBadge className="mt-1" /> : null}
           <span className={`${CLAMP} mt-1 text-ui-base font-bold`}>{c.where}</span>
