@@ -51,6 +51,9 @@ describe('diff -> changes', () => {
       rest: [{ field: 'customer_po', old: null, new: 'PO-9' }],
     })
   })
+  it('a column that was not read before writes nothing: an edit of the PO is not "(empty) → Sold"', () => {
+    expect(jobPatchChanges({ customer_po: null }, { customer_po: 'A1', status: 'sold', claim_number: 'C9' }).map((c) => c.field)).toEqual(['customer_po'])
+  })
   it('shortens long notes', () => {
     const [c] = jobPatchChanges({ internal_notes: '' }, { internal_notes: 'x'.repeat(300) })
     expect(String(c.new).length).toBeLessThan(130)

@@ -32,6 +32,17 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     ],
   },
   {
+    id: 'money',
+    title: 'Money',
+    items: [
+      { title: 'Payments & tax', description: 'Sales tax, payment terms, online payments, QuickBooks and hourly billing (owners only)', href: '/admin/s/payments', access: 'superAdmin', cards: ['/admin/s/payments#sales-tax', '/admin/s/payments#payment-terms', '/admin/s/payments#online-payments', '/admin/s/payments#quickbooks', '/admin/s/payments#hourly-billing', '/admin/s/payments#auto-draft-invoice'], keywords: 'stripe tax accounting' },
+      { title: 'Compensation plans', description: 'Commission structures and who is on which plan', href: '/admin/comp-plans', access: 'leadership', keywords: 'commission pay plan default' },
+      { title: 'Payroll & commissions', description: 'Pay periods, hourly entry, statements and exports', href: '/admin/payroll', access: 'payroll' },
+      { title: 'Job profit tracker', description: 'Contract, costs, profit and owner draw by job', href: '/admin/job-profit-tracker', access: 'payroll' },
+      { title: 'Goals & forecast', description: 'Monthly targets, scorecard and revenue forecast', href: '/admin/goals', access: 'superuser' },
+    ],
+  },
+  {
     id: 'sales',
     title: 'Sales setup',
     items: [
@@ -44,6 +55,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { title: 'Lead routing', description: 'Who gets new website leads (one person, take turns, or by service) and reminders for leads nobody has contacted', href: '/admin/lead-routing', access: 'superuser', keywords: 'assign round robin turns website form inquiry owner overdue follow up untouched' },
       { title: 'Work areas', description: 'Draw canvass areas and assign reps or teams', href: '/canvass?areas=1', access: 'workAreas', keywords: 'territories', feature: 'canvassing' },
       { title: 'Print Kit', description: 'Door-drop kit, appointment cards and print tools', href: '/admin/print-kit', access: 'leadership' },
+      { title: 'Sisu program', description: 'Heats, badges, setter ramp and accountability', href: '/admin/sisu/incentives', access: 'leadership', keywords: 'sisu incentives ramp heats badges' },
       { title: 'Door drops', description: 'Door-drop campaigns', href: '/admin/door-drop', access: 'leadership', profile: 'roofing' },
       { title: 'Inspection feedback', description: 'Pending feedback and reminders to closers', href: '/admin/inspection-feedback', access: 'leadership' },
       { title: 'Roof measure tool', description: 'In-house satellite roof measurement', href: '/tools/roof-measure', access: 'leadership', feature: 'roofMeasure' },
@@ -51,24 +63,6 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { title: 'Customer portal', description: 'Who can sign in to their account and how install dates read (owners only)', href: '/admin/customer-portal', access: 'superAdmin', feature: 'customerPortal', keywords: 'portal customer account invite sign in install date week photos' },
       { title: 'Customer messages', description: 'Visit reminders, “on the way” and “done” emails, quote follow-ups and invoice reminders (owners only)', href: '/admin/customer-messages', access: 'superAdmin', feature: 'customerMessages', keywords: 'reminder email notify customer automatic follow up unsubscribe quiet hours overdue on the way' },
       { title: 'Texting', description: 'Your company’s texting number and its status, the details carriers ask for, usage and texts nobody could be matched to (owners only)', href: '/admin/texting', access: 'superAdmin', feature: 'texting', keywords: 'sms text message number 10dlc stop opt out consent reminders' },
-    ],
-  },
-  {
-    id: 'money',
-    title: 'Money',
-    items: [
-      { title: 'Payments & tax', description: 'Sales tax, payment terms, online payments, QuickBooks and hourly billing (owners only)', href: '/admin/s/payments', access: 'superAdmin', cards: ['/admin/s/payments#sales-tax', '/admin/s/payments#payment-terms', '/admin/s/payments#online-payments', '/admin/s/payments#quickbooks', '/admin/s/payments#hourly-billing', '/admin/s/payments#auto-draft-invoice'], keywords: 'stripe tax accounting' },
-      { title: 'Compensation plans', description: 'Commission structures and who is on which plan', href: '/admin/comp-plans', access: 'leadership', keywords: 'commission pay plan default' },
-      { title: 'Payroll & commissions', description: 'Pay periods, hourly entry, statements and exports', href: '/admin/payroll', access: 'payroll' },
-      { title: 'Job profit tracker', description: 'Contract, costs, profit and owner draw by job', href: '/admin/job-profit-tracker', access: 'payroll' },
-      { title: 'Goals & forecast', description: 'Monthly targets, scorecard and revenue forecast', href: '/admin/goals', access: 'superuser' },
-    ],
-  },
-  {
-    id: 'incentives',
-    title: 'Sisu program',
-    items: [
-      { title: 'Sisu program', description: 'Heats, badges, setter ramp and accountability', href: '/admin/sisu/incentives', access: 'leadership', keywords: 'sisu incentives ramp heats badges' },
     ],
   },
   {
@@ -111,7 +105,7 @@ export const SETTINGS_CARDS: SettingsItem[] = [
       { title: 'Service plans', description: 'Recurring services like weekly or bi-weekly mowing: seasons, prices, what’s included', href: '/admin/s/jobs#plan-templates', access: 'planTemplates', feature: 'servicePlans', keywords: 'mowing recurring plan template weekly biweekly season' },
       { title: 'Soft wash at the door', description: 'Reps sell a one-visit soft wash from the canvass map: plan type, the soft wash sub, wash days, washes a day, price and the agreement (owners only)', href: '/admin/s/jobs#soft-wash', access: 'superAdmin', feature: 'softWash', keywords: 'soft wash siding house wash door canvass pressure wash' },
       { title: 'Membership packages', description: 'Annual packages: a flat monthly price for a list of included services and the months they happen', href: '/admin/s/jobs#packages', access: 'planTemplates', feature: 'servicePlans', keywords: 'package membership annual bronze silver gold included services monthly' },
-      { title: 'Job checklists', description: 'A checklist per type of work: the crew ticks it on their phone, photo items and the builder super’s sign-off, and the job can’t be marked done until it’s finished (owners and admins)', href: '/admin/s/jobs#job-checklists', access: 'planTemplates', feature: 'servicePlans', keywords: 'checklist sign-off signoff super builder signature crew done template' },
+      { title: 'Job checklists', description: 'A checklist per type of work: the crew checks it off on their phone, photo items and the builder super’s sign-off, and the job can’t be marked done until it’s finished (owners and admins)', href: '/admin/s/jobs#job-checklists', access: 'planTemplates', feature: 'servicePlans', keywords: 'checklist sign-off signoff super builder signature crew done template' },
       { title: 'Required after photos', description: 'Crews must take the front, back, left and right photos before a lot stop or a service visit can be marked done (owners and admins)', href: '/admin/s/jobs#after-photos', access: 'planTemplates', feature: 'servicePlans', keywords: 'after photos required front back left right proof builder lot visit done' },
       { title: 'Inspection report links', description: 'How long the link in an inspection report email keeps opening (owners only)', href: '/admin/s/quotes#report-links', access: 'superAdmin', keywords: 'inspection report share link expire expiry turn off forward' },
       { title: 'E-sign settings', description: 'The e-sign notice, decline, filing, reminders and signed-copy emails (owners only)', href: '/admin/s/quotes#signing', access: 'superAdmin', keywords: 'signature signing esign reminder decline signed copy notice' },

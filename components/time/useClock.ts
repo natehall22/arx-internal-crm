@@ -194,7 +194,7 @@ function sameWhere(open: { workOrderId: string | null; jobId: string | null; wor
 
 export type Clock = ReturnType<typeof useClock>
 
-/** Who is ticked as "here today": the remembered crew (else everyone) at first (untick whoever is absent), kept while the page is open. */
+/** Who is ticked as "here today": the remembered crew (else everyone) at first (uncheck whoever is absent), kept while the page is open. */
 export function usePresence(clock: Clock, remembered: readonly string[] = []): [string[], (ids: string[]) => void] {
   const [selected, setSelected] = useState<string[] | null>(null)
   const people = clock.state?.people

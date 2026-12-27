@@ -61,7 +61,7 @@ export default function AuthorizeConsent({ ticket, companyName, appLabel, claime
           <label className="flex min-h-[44px] items-start gap-3 text-base">
             <input type="checkbox" className="mt-1 h-6 w-6 shrink-0" checked={allowWrites} onChange={(e) => setAllowWrites(e.target.checked)} />
             <span>
-              <strong>Also let it propose changes.</strong> It can add a note, log a call, add a lead or customer, move a service visit, add a job cost, or start a draft invoice or purchase order. Nothing is saved by the AI: each change waits in the CRM, and only you can approve it there after seeing exactly what will change. Leave this unticked to let it look things up only.
+              <strong>Also let it propose changes.</strong> It can add a note, log a call, add a lead or customer, move a service visit, add a job cost, or start a draft invoice or purchase order. Nothing is saved by the AI: each change waits in the CRM, and only you can approve it there after seeing exactly what will change. Leave this unchecked to let it look things up only.
             </span>
           </label>
           {chatAvailable && allowWrites ? (
@@ -74,7 +74,7 @@ export default function AuthorizeConsent({ ticket, companyName, appLabel, claime
                     <span key={t} className="block">• {CHAT_APPROVE_WORDS[t]}</span>
                   ))}
                 </span>
-                <span className="mt-1 block">The app should ask you each time, but {companyName} cannot check that it did. Tick this only if you trust the app. Everything else still waits for you in the CRM.</span>
+                <span className="mt-1 block">The app should ask you each time, but {companyName} cannot check that it did. Check this only if you trust the app. Everything else still waits for you in the CRM.</span>
               </span>
             </label>
           ) : null}
@@ -87,11 +87,11 @@ export default function AuthorizeConsent({ ticket, companyName, appLabel, claime
         <ul className="mt-2 list-disc space-y-1 pl-5 text-base">
           <li>Delete anything, or send an email, text, invoice or order</li>
           <li>Take a payment, approve payroll, or change anyone&apos;s access or settings</li>
-          <li>{allowChat ? 'Save anything except the three changes ticked above, unless you approve it yourself in the CRM' : allowWrites ? 'Save a change unless you approve it yourself in the CRM' : 'Change anything'}</li>
+          <li>{allowChat ? 'Save anything except the three changes checked above, unless you approve it yourself in the CRM' : allowWrites ? 'Save a change unless you approve it yourself in the CRM' : 'Change anything'}</li>
           <li>See anything you cannot see yourself</li>
         </ul>
       </section>
-      <p className="mt-5 text-base">Every request is logged. You can disconnect it any time under Settings, Connect your AI.</p>
+      <p className="mt-5 text-base">Every request is logged. You can disconnect it any time under Settings, AI apps.</p>
       {error ? (
         <p role="alert" className="mt-4 rounded-lg border border-red-600 bg-red-50 p-3 text-base">
           {error}

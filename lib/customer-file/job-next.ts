@@ -70,8 +70,16 @@ export function uploadNext(upload: Upload | null, stage: Next, base: string): Ne
   return { label: 'Create the job', tab: 'sales', href: `${base}/sales?fix=spot&at=${UPLOAD_SPOT}&why=${encodeURIComponent('Finish here')}` }
 }
 
+/** True when the job's next step needs its trades, materials or payments read. The other states are answered by the status alone. */
+export function jobNextNeedsReads(status: string, stage: Next): boolean {
+  if (status === 'complete') return stage?.tab === 'money'
+  return !['collected', 'cancelled', 'on_hold'].includes(status)
+}
+
 export async function jobFileNext(admin: SupabaseClient, orgId: string, job: Job, stage: Next, canBill: boolean): Promise<Next> {
   try {
+    // pickJobNext answers these before it looks at anything read, so nothing is.
+    if (!jobNextNeedsReads(job.status, stage)) return pickJobNext(job, stage, { jobStatus: job.status, materialsKey: 'received', trades: [], todayYmd: '', balanceOwedCents: null, materialsStep: false, allowed: [] })
     if (job.status === 'complete' && stage?.tab === 'money') {
       const facts = canBill ? await loadJobCollectionFacts(admin, { id: job.id, sale_amount: job.sale_amount ?? null, allow_close_with_balance: job.allow_close_with_balance ?? null, close_balance_by: job.close_balance_by ?? null }) : null
       return pickJobNext(job, stage, { jobStatus: job.status, materialsKey: 'received', trades: [], todayYmd: todayYmd(DEFAULT_TIMEZONE), balanceOwedCents: null, materialsStep: true, allowed: [] }, canBill ? facts : 'hidden')

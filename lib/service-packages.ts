@@ -89,7 +89,7 @@ export function cleanIncludedServices(raw: unknown, allowRange = false): R<Inclu
     if (!Number.isInteger(n) || n < 1 || n > MAX_PER_YEAR) return { ok: false, error: `${name}: how many a year is 1 to ${MAX_PER_YEAR}` }
     const monthsIn = Array.isArray(o.months) ? o.months : []
     const months = Array.from(new Set(monthsIn.map((x) => Number(x)))).sort((a, b) => a - b)
-    if (months.length === 0 || months.some((x) => !Number.isInteger(x) || x < 1 || x > 12)) return { ok: false, error: `${name}: tick at least one month` }
+    if (months.length === 0 || months.some((x) => !Number.isInteger(x) || x < 1 || x > 12)) return { ok: false, error: `${name}: check at least one month` }
     if (n > MIN_WEEKDAYS_PER_MONTH * months.length) return { ok: false, error: `${name}: ${n} a year does not fit in ${months.length} month${months.length === 1 ? '' : 's'} (one visit a week at most)` }
     let key = typeof o.key === 'string' && /^[a-z][a-z0-9_]{0,39}$/.test(o.key) ? o.key : slug(name)
     for (let i = 2; keys.has(key); i++) key = `${slug(name).slice(0, 34)}_${i}`

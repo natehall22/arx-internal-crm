@@ -15,6 +15,7 @@ import {
   newCrewLinkToken,
   tradesOnJob,
   type DerivedJobSchedule,
+  type JobTradeCrew,
   type JobTradeFacts,
   type JobTradeRow,
 } from '@/lib/job-trades'
@@ -29,27 +30,29 @@ import {
   type Trade,
 } from '@/lib/org-trades'
 
-/** Each job's crew rows (trade + status). */
+/** Each job's crew rows (trade, status, day and crew). */
 async function loadCrewTradesByJob(
   admin: SupabaseClient,
   orgId: string,
   jobIds: string[]
-): Promise<Map<string, { trade: Trade; status: string }[]>> {
+): Promise<Map<string, JobTradeCrew[]>> {
   const ids = Array.from(new Set(jobIds.filter(Boolean)))
-  const byJob = new Map<string, { trade: Trade; status: string }[]>()
+  const byJob = new Map<string, JobTradeCrew[]>()
   for (let i = 0; i < ids.length; i += 100) {
     // One row per trade per job (plus removed ones): 100 jobs stay well under the API's 1,000-row page.
     const { data, error } = await admin
       .from('work_orders')
-      .select('job_id, trade, status')
+      .select('job_id, trade, status, scheduled_date, install_days, assigned_sub:sub_contractors!work_orders_assigned_sub_id_fkey(company_name)')
       .eq('org_id', orgId)
       .eq('work_order_type', 'install')
       .in('job_id', ids.slice(i, i + 100))
       .not('trade', 'is', null)
     if (error) throw new Error(error.message)
-    for (const row of (data ?? []) as { job_id: string; trade: Trade; status: string }[]) {
+    type Sub = { company_name: string | null }
+    for (const row of (data ?? []) as unknown as { job_id: string; trade: Trade; status: string; scheduled_date?: string | null; install_days?: number | string | null; assigned_sub?: Sub | Sub[] | null }[]) {
       const list = byJob.get(row.job_id) ?? []
-      list.push({ trade: row.trade, status: row.status })
+      const sub = Array.isArray(row.assigned_sub) ? row.assigned_sub[0] : row.assigned_sub
+      list.push({ trade: row.trade, status: row.status, date: row.scheduled_date ?? null, days: row.install_days ?? null, crew: sub?.company_name ?? null })
       byJob.set(row.job_id, list)
     }
   }

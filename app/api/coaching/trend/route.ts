@@ -8,7 +8,7 @@ import {
   type InspectionOutcomeConfigRow,
 } from '@/lib/inspection-outcomes'
 import { saleKeyOf } from '@/lib/reporting/period-metrics'
-import { countsAsInspectionSet } from '@/lib/inspection-set-metrics'
+import { coachingSeries, type CoachingData } from '@/lib/coaching-trend'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,10 +17,6 @@ const MANAGER_ROLES = ['admin', 'sales_manager', 'setter_manager', 'regional_man
 
 function isManager(role: string) {
   return MANAGER_ROLES.includes(role)
-}
-
-function isSetterLike(role: string) {
-  return role === 'canvasser' || role === 'setter'
 }
 
 type Lookback = '4w' | '2mo' | '3mo' | '6mo' | '12mo' | 'ytd' | 'prev_quarter'
@@ -218,13 +214,16 @@ export async function GET(request: NextRequest) {
     const overallStart = buckets[0].start
     const overallEnd = buckets[buckets.length - 1].end
 
-    // Fetch all data in the full range — single queries, bucket in memory
+    // Fetch all data in the full range — single queries, bucket in memory. Ids for the `or` filter come from the
+    // company's own user rows, never straight from the request.
+    const ids = (memberDetails || []).map(m => m.id).join(',')
+    if (!ids) return NextResponse.json({ members: [] })
     const [apptRes, sitRes, saleRes] = await Promise.all([
       supabase
         .from('scheduled_appointments')
-        .select('id, canvasser_user_id, created_at, appointment_type, status')
+        .select('id, canvasser_user_id, closer_user_id, created_at, appointment_type, status')
         .eq('org_id', profile.org_id)
-        .in('canvasser_user_id', memberIds)
+        .or(`canvasser_user_id.in.(${ids}),closer_user_id.in.(${ids})`)
         .gte('created_at', overallStart.toISOString())
         .lt('created_at', overallEnd.toISOString()),
       supabase
@@ -263,66 +262,42 @@ export async function GET(request: NextRequest) {
       })
     }
 
+    const data: CoachingData = {
+      appts: allAppts,
+      sits: allSitRows.map(o => ({ setter_user_id: o.setter_user_id, owner_user_id: o.owner_user_id, at: o.inspection_outcome_at })),
+      sales: allSales.map(o => ({ setter_user_id: o.setter_user_id, owner_user_id: o.owner_user_id, at: o.signed_at })),
+    }
+
     const result = (memberDetails || []).map(member => {
-      const bucketed = buckets.map(bucket => {
-        const inBucket = (dateStr: string) => {
-          const d = new Date(dateStr)
-          return d >= bucket.start && d <= bucket.end
-        }
-
-        const sets = allAppts.filter(
-          (a) =>
-            a.canvasser_user_id === member.id &&
-            inBucket(a.created_at) &&
-            countsAsInspectionSet(a)
-        ).length
-
-        const sits = allSitRows.filter(o => {
-          const attr = isSetterLike(member.role) ? o.setter_user_id : o.owner_user_id
-          return attr === member.id && inBucket(o.inspection_outcome_at)
-        }).length
-
-        const sales = allSales.filter(o => {
-          const attr = isSetterLike(member.role) ? o.setter_user_id : o.owner_user_id
-          return attr === member.id && o.signed_at && inBucket(o.signed_at)
-        }).length
-
-        return { label: bucket.label, sets, sits, sales }
-      })
-
-      // Trend: compare last bucket sits vs avg of prior buckets
-      const last = bucketed[bucketed.length - 1]
-      const prior = bucketed.slice(0, -1)
-      const priorAvg = prior.length > 0
-        ? prior.reduce((s, b) => s + b.sits, 0) / prior.length
-        : null
-      const trend = priorAvg === null ? 'flat'
-        : last.sits > priorAvg ? 'up'
-        : last.sits < priorAvg ? 'down'
-        : 'flat'
-
       const tid = member.team_id
       const rid = tid ? teamToRegion[tid] ?? null : null
-
       return {
         id: member.id,
         name: member.full_name || 'Unknown',
         role: member.role,
-        trend,
-        buckets: bucketed,
-        totals: {
-          sets: bucketed.reduce((s, b) => s + b.sets, 0),
-          sits: bucketed.reduce((s, b) => s + b.sits, 0),
-          sales: bucketed.reduce((s, b) => s + b.sales, 0),
-        },
+        ...coachingSeries([member], data, buckets),
         team_id: tid ?? null,
         region_id: rid,
         region_name: rid ? regionNames[rid] ?? null : null,
       }
     })
 
+    // Totals count each inspection, sit and sale once. Only a manager gets a team, only an admin gets regions.
+    const viewingAll = !userId && isManager(profile.role)
+    const team = viewingAll ? coachingSeries(memberDetails || [], data, buckets) : null
+    const regions = viewingAll && profile.role === 'admin'
+      ? Object.fromEntries(
+          Array.from(new Set(result.map(m => m.region_id ?? ''))).map(key => [
+            key,
+            coachingSeries(result.filter(m => (m.region_id ?? '') === key), data, buckets),
+          ])
+        )
+      : {}
+
     return NextResponse.json({
       members: result,
+      team,
+      regions,
       lookback,
       bucketCount: buckets.length,
       viewerRegion,

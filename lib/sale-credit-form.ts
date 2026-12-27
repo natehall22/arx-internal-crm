@@ -13,7 +13,7 @@ export type SaleCreditForm = {
 export type CreditPerson = { id: string; name: string | null; active: boolean }
 
 export const SELF_GEN_SETTER_PROBLEM =
-  'A self-generated sale has no separate setter. Clear the setter or untick self-generated.'
+  'A self-generated sale has no separate setter. Clear the setter or uncheck self-generated.'
 
 /** The self-generated rule the server enforces: a self-generated sale has no setter other than the closer. */
 export function saleCreditFormProblem(credit: SaleCreditForm): string | null {

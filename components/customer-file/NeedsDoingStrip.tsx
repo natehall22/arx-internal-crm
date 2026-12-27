@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { Suspense } from 'react'
 
 import { ReminderDoneButton } from '@/components/reminders/ReminderDoneButton'
 import { Button } from '@/components/ui/button'
@@ -10,7 +11,7 @@ import { isFieldRole } from '@/lib/threads/visibility'
 import type { FileContext } from '@/lib/customer-file/load'
 import { saleIsByApproval } from '@/lib/customer-file/stage'
 import { loadOrgProfile } from '@/lib/org-profile'
-import { createServiceClient } from '@/lib/supabase/service'
+import { fileDb } from '@/lib/customer-file/db'
 
 const SHOWN = 5
 
@@ -19,7 +20,7 @@ const SHOWN = 5
  * its one action. Only what the viewer may act on (money rows need money access; field roles see no sales or money rows).
  */
 export default async function NeedsDoingStrip({ ctx }: { ctx: FileContext }) {
-  const admin = createServiceClient()
+  const admin = fileDb()
   const orgProfile = await loadOrgProfile(admin, ctx.viewer.orgId)
   const { authUser, profile } = await requireAuth()
   const money = await canSeeInvoiceMoney(admin, profile, await resolveEffectivePermissionNames(admin, authUser.id, profile))
@@ -31,7 +32,11 @@ export default async function NeedsDoingStrip({ ctx }: { ctx: FileContext }) {
   )
   const shown = items.slice(0, SHOWN)
   // The header already names the one next step: an empty card must not claim "All caught up" under it.
-  if (items.length === 0 && failed.length === 0 && ctx.next) return null
+  if (items.length === 0 && failed.length === 0) {
+    if (ctx.next) return null
+    // Not known yet whether there is a next step: the card only shows once it turns out there is none.
+    if (ctx.nextLater) return <Suspense fallback={null}><AllCaughtUp later={ctx.nextLater} /></Suspense>
+  }
   return (
     <Card role="region" aria-label="Needs doing" data-testid="needs-doing" className="p-4 sm:p-5">
       <CardTitle>Needs doing</CardTitle>
@@ -55,6 +60,16 @@ export default async function NeedsDoingStrip({ ctx }: { ctx: FileContext }) {
         </ul>
       )}
       {items.length > SHOWN && <p className="mt-1 text-ui-sm text-ink">{items.length - SHOWN} more</p>}
+    </Card>
+  )
+}
+
+async function AllCaughtUp({ later }: { later: Promise<FileContext['next']> }) {
+  if (await later) return null
+  return (
+    <Card role="region" aria-label="Needs doing" data-testid="needs-doing" className="p-4 sm:p-5">
+      <CardTitle>Needs doing</CardTitle>
+      <p className="mt-1 text-ui-base text-ink">All caught up.</p>
     </Card>
   )
 }

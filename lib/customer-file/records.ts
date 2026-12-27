@@ -52,6 +52,8 @@ export type FileRecordsInput = {
   zone?: string
   /** quote id → its latest recorded send (lib/quotes/last-sent.ts). */
   lastSends?: ReadonlyMap<string, string>
+  /** Quote-approval companies: is this quote still out? Its row then says "Awaiting approval", the file's one wording. */
+  awaiting?: (q: QuoteRow) => boolean
   see: { quotes: boolean; quoteAmounts: boolean; agreements: boolean; jobs: boolean; money: boolean }
   agreementHref: (a: AgreementRow) => { href: string; action: string; newTab?: boolean }
 }
@@ -81,7 +83,7 @@ export function buildRecords(i: FileRecordsInput): FileRecord[] {
     for (const q of i.quotes) {
       const sent = i.zone ? quoteSent(q.sent_at, i.lastSends?.get(q.id), i.zone) : null
       const when = sent?.day ? { date: sent.resent ? i.lastSends!.get(q.id)! : q.sent_at || i.lastSends!.get(q.id)!, dateWord: sent.resent ? 'Resent' : 'Sent' } : { date: q.sent_at || q.created_at || null, dateWord: q.sent_at ? 'Sent' : 'Made' }
-      out.push({ ...mine(q.opportunity_id), key: `q:${q.id}`, type: i.words.quote, number: q.proposal_number || q.title || '', ...when, status: { domain: 'proposal', value: q.status || 'draft' }, amount: i.see.quoteAmounts && q.total != null ? Number(q.total) : null, href: `/proposals/${q.id}`, action: 'Open' })
+      out.push({ ...mine(q.opportunity_id), key: `q:${q.id}`, type: i.words.quote, number: q.proposal_number || q.title || '', ...when, status: { domain: 'proposal', value: q.status || 'draft', ...(i.awaiting?.(q) ? { label: 'Awaiting approval' } : {}) }, amount: i.see.quoteAmounts && q.total != null ? Number(q.total) : null, href: `/proposals/${q.id}`, action: 'Open' })
     }
   }
   if (i.see.agreements) {

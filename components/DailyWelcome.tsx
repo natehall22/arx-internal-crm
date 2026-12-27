@@ -20,7 +20,7 @@ export function DailyWelcomeCard({ welcome, company, open, onOpenChange }: { wel
   const startRef = useRef<HTMLButtonElement>(null)
   const [logoFailed, setLogoFailed] = useState(false)
   const heading = welcome.firstName ? `${welcome.greeting}, ${welcome.firstName}` : welcome.greeting
-  const cite = welcome.quote.reference ? `${welcome.quote.author} (${welcome.quote.reference})` : welcome.quote.author
+  const cite = !welcome.quote.author ? null : welcome.quote.reference ? `${welcome.quote.author} (${welcome.quote.reference})` : welcome.quote.author
   const logo = company?.logoHref && !logoFailed ? company.logoHref : null
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -53,7 +53,7 @@ export function DailyWelcomeCard({ welcome, company, open, onOpenChange }: { wel
         <p className="text-ui-base text-ink">{welcome.dateLabel}</p>
         <figure className="mx-auto mt-3 max-w-sm border-t border-surface-line pt-4">
           <blockquote className="font-serif text-ui-lg italic leading-relaxed text-ink">“{welcome.quote.text}”</blockquote>
-          <figcaption className="mt-2 text-ui-sm font-semibold text-ink">— {cite}</figcaption>
+          {cite ? <figcaption className="mt-2 text-ui-sm font-semibold text-ink">— {cite}</figcaption> : null}
         </figure>
         <DialogClose asChild>
           <Button ref={startRef} size="lg" className="mt-4 w-full">

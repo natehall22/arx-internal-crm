@@ -225,8 +225,10 @@ export default function ThreadPanel({ customerId, dealId, variant = 'inline', ca
         taskRef.current?.(prefill)
       }
     : null
+  // Nothing written yet: the panel is as small as what it holds, not a tall blank.
+  const empty = !!data && data.messages.length === 0 && !data.pinned.length
   return (
-    <section aria-label="Notes" className={variant === 'inline' ? 'look-card flex h-[44rem] flex-col rounded-card border border-surface-line bg-surface shadow-card' : variant === 'sheet' ? 'flex min-h-0 flex-1 flex-col bg-surface' : 'look-card rounded-card border border-surface-line bg-surface shadow-card'}>
+    <section aria-label="Notes" className={variant === 'inline' ? `${empty ? '' : 'h-[44rem] '}look-card flex flex-col rounded-card border border-surface-line bg-surface shadow-card` : variant === 'sheet' ? 'flex min-h-0 flex-1 flex-col bg-surface' : 'look-card rounded-card border border-surface-line bg-surface shadow-card'}>
       <header className="shrink-0 border-b border-surface-line p-3">
         <div className="flex items-center gap-2">
           {/* The sheet already has its "Notes" title. */}
@@ -520,8 +522,8 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent, p
       {replyTo && <p className="mb-1 text-ui-sm text-ink" data-testid="replying-to">{isCustomerThreadMessage(replyTo) ? customerReplyLine(effective === 'customer', { portal: !!data.customerPortal, email: !!data.customerEmail, byText: sendingText }) : <>Replying to {replyTo.author_name}</>} <button type="button" onClick={() => { setSentNote(null); onClearReply() }} className="min-h-tap px-2 underline">Cancel</button></p>}
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <label className="sr-only" htmlFor="aud">Audience</label>
-        <select id="aud" value={effective} disabled={locked} onChange={(e) => { touched.current = true; setAudience(e.target.value as Audience) }} className="min-h-tap rounded-ui border border-surface-line bg-surface px-2 text-ui-base text-ink">
-          {data.writable.map((a) => <option key={a} value={a}>{a === 'customer' ? 'To customer (they will see it)' : a === 'team' && canToCustomer ? 'Team (internal, not the customer)' : AUDIENCE_LABEL[a]}</option>)}
+        <select id="aud" value={effective} disabled={locked} onChange={(e) => { touched.current = true; setAudience(e.target.value as Audience) }} className="min-h-tap min-w-0 max-w-full rounded-ui border border-surface-line bg-surface px-2 text-ui-base text-ink">
+          {data.writable.map((a) => <option key={a} value={a}>{a === 'customer' ? 'To customer (they will see it)' : a === 'team' && canToCustomer ? 'Team (not the customer)' : AUDIENCE_LABEL[a]}</option>)}
         </select>
         <select aria-label="Priority" value={priority} onChange={(e) => setPriority(e.target.value as typeof priority)} className="min-h-tap rounded-ui border border-surface-line bg-surface px-2 text-ui-base text-ink">
           <option value="fyi">FYI</option>
@@ -560,7 +562,7 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent, p
       {choosingReaders && (
         <fieldset className="mb-2 rounded-ui border border-surface-line p-2">
           <legend className="px-1 text-ui-sm font-semibold text-ink">Who else can read it</legend>
-          <p className="mb-1 text-ui-sm text-ink">Only you, owners and the people you tick. Not the customer, not the crew.</p>
+          <p className="mb-1 text-ui-sm text-ink">Only you, owners and the people you check. Not the customer, not the crew.</p>
           {everyone.length === 0 ? <p className="text-ui-sm text-ink">Loading people…</p> : (
             <ul className="max-h-40 overflow-y-auto">
               {everyone.map((p) => (

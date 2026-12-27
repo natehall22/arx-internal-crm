@@ -69,6 +69,24 @@ export function periodDays(key: string, groupBy: '@month' | '@week', bounds: { s
   return { start: from && from > start ? from : start, end: to && to < end ? to : end }
 }
 
+/** The name under a month or week column: "Sep", "Nov 9"; January also says its year on a second line. */
+export function shortPeriod(key: string, groupBy: string | null | undefined): string {
+  if (groupBy === '@week') return dayText(key).replace(/, \d{4}$/, '')
+  const month = groupText(key, '@month')
+  return /-01$/.test(key) ? month.replace(/ 20/, '\n’') : month.slice(0, 3)
+}
+
+/** The earlier period's figure as /api/reports/run sends it (lib/reporting/compare.ts works out the dates). */
+export type Previous = { value: number | null; records: number; truncated: boolean; from: string; to: string; name: string; groups?: Record<string, number> }
+
+/** The ONE up-or-down rule for a total: nothing is claimed when either read was cut short, or there was nothing to compare with. */
+export function againstEarlier(now: number, then: Previous | null | undefined, type: string, cut: boolean, opts: { lowerIsBetter?: boolean; neutral?: boolean; /** false = the period's name only, without its figure. */ amount?: boolean } = {}) {
+  const { amount = true, ...rest } = opts
+  if (!then || then.truncated || cut) return {}
+  if (then.records === 0 || then.value === null) return { hint: 'No earlier data to compare' }
+  return { compare: { current: now, previous: then.value, vs: amount ? `vs ${then.name} (${fmtShort(then.value, type)})` : `vs ${then.name}`, words: true, ...rest } }
+}
+
 /** Short money / number for a chart's axis: $1.2M, $40K, 250. */
 export function compact(n: number, money: boolean): string {
   const t = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(Math.abs(n))

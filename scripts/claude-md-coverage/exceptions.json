@@ -231,5 +231,13 @@
   {
     "old": "Migration `202611120080` (NOT applied;",
     "reason": "Fact corrected 2026-12-26: the live database has all six project-tools tables and records the migration as applied 2026-11-12 (docs/rules/jobs-and-production.md)."
+  },
+  {
+    "old": "\"Show date stamp / history of changes made on the job.\" Migration `202612010040_production_job_changes.sql` (additive, NOT applied;",
+    "reason": "Fact corrected 2026-12-27: the job history migration is applied, live since 2026-12-03 (docs/rules/jobs-and-production.md)."
+  },
+  {
+    "old": "history starts when it is applied, no backfill).",
+    "reason": "Fact corrected 2026-12-27: the job history migration is applied, live since 2026-12-03 (docs/rules/jobs-and-production.md)."
   }
 ]

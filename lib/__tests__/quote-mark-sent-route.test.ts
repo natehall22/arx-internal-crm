@@ -82,7 +82,7 @@ describe('a $0 quote gets the send gate\'s own check', () => {
     const rows = seed({ total: 0 }, { proposal_line_items: [{ ...line, unit_price: 80, line_total: 80, is_optional: true, optional_default_on: false }] })
     const res = await patch({ status: 'sent' })
     expect(res.status).toBe(409)
-    expect(await res.json()).toEqual({ error: 'Tick at least one option to start with.', code: 'zero_quote' })
+    expect(await res.json()).toEqual({ error: 'Check at least one option to start with.', code: 'zero_quote' })
     expect(rows[0]).toMatchObject({ status: 'draft', sent_at: null })
   })
   it('a stored total above $0 is never looked at again, whatever its lines say', async () => {
@@ -109,14 +109,14 @@ describe('zeroQuoteProblem', () => {
   })
   it('an unticked recurring option starts at $0; one that cannot be sold, or an option with no price, is not offered as the fix', () => {
     const option = { is_optional: true, optional_default_on: false }
-    expect(zeroQuoteProblem(ctx([{ ...plan, ...option }], 45000))).toBe('Tick at least one option to start with.')
+    expect(zeroQuoteProblem(ctx([{ ...plan, ...option }], 45000))).toBe('Check at least one option to start with.')
     expect(zeroQuoteProblem(ctx([{ ...plan, ...option, optional_default_on: true }], 45000))).toBeNull()
     expect(zeroQuoteProblem(ctx([{ ...plan, ...option, plan_start_date: null }], 45000))).toBe('Add at least one item with a price.')
     expect(zeroQuoteProblem(ctx([{ ...work, ...option, unit_price: 0, line_total: 0 }]))).toBe('Add at least one item with a price.')
   })
   it('counts what the customer starts with: an unticked option alone is $0', () => {
     expect(zeroQuoteProblem(ctx([work]))).toBeNull()
-    expect(zeroQuoteProblem(ctx([{ ...work, is_optional: true, optional_default_on: false }]))).toBe('Tick at least one option to start with.')
+    expect(zeroQuoteProblem(ctx([{ ...work, is_optional: true, optional_default_on: false }]))).toBe('Check at least one option to start with.')
     expect(zeroQuoteProblem(ctx([{ ...work, is_optional: true, optional_default_on: true }]))).toBeNull()
   })
 })

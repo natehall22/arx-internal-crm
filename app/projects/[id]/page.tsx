@@ -202,9 +202,10 @@ export default async function ProjectDetailPage({
     console.log('Could not fetch change orders:', e)
   }
 
-  // Calculate amount already collected from job payments
-  let amountCollected = 0
-  if (productionJob?.id) {
+  // What the customer has paid is the job's books: read and sent only to people the job page shows it to.
+  const canViewJobBilling = await callerCanAccessJobBilling(createServiceClient(), profile)
+  let amountCollected: number | null = canViewJobBilling ? 0 : null
+  if (canViewJobBilling && productionJob?.id) {
     try {
       const { data: payments } = await supabase
         .from('job_payments')
@@ -223,7 +224,6 @@ export default async function ProjectDetailPage({
   const customerName = project.customers?.name || project.leads?.homeowner_name || 'Customer'
   const customerEmail = project.customers?.email || project.leads?.email || null
 
-  const canViewJobBilling = await callerCanAccessJobBilling(createServiceClient(), profile)
   // Sale credit is confirmed at contract signing; afterwards only an owner (super admin) may
   // change it, with a reason (enforced again in PATCH /api/opportunities/[id]).
   const canEditPayrollAttribution = isSuperAdmin(profile)
@@ -336,6 +336,7 @@ export default async function ProjectDetailPage({
           jobNumber={productionJob?.job_number || null}
           contractTotal={productionJob?.sale_amount || null}
           showJobDetailLink={showOpsJobLinks}
+          canViewPayments={canViewJobBilling}
         />
 
         <div className="bg-white shadow rounded-lg p-6 mb-6">

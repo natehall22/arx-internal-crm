@@ -67,7 +67,7 @@ export function nothingToCharge(oneTimeCents: number, recurringCents: number): b
 }
 
 /** What a $0 quote is told when it does have something to sell, but only as options nobody has ticked. */
-export const TICK_AN_OPTION = 'Tick at least one option to start with.'
+export const TICK_AN_OPTION = 'Check at least one option to start with.'
 
 /** Is there a priced option that starts unticked (one-time, or a recurring service)? A percent of nothing is not a price. */
 export function hasUntickedPricedOption(lines: ReadonlyArray<Pick<QuoteLine, 'is_optional' | 'optional_default_on' | 'service_plan_template_id' | 'unit' | 'quantity' | 'unit_price'>>): boolean {

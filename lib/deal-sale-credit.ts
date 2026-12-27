@@ -189,7 +189,7 @@ export function checkSaleCreditChange(args: {
   if (merged.isSelfGenerated === true && merged.setterUserId && merged.setterUserId !== merged.closerUserId) {
     return {
       status: 400,
-      error: 'A self-generated deal has no separate setter. Clear the setter, or untick self-generated.',
+      error: 'A self-generated deal has no separate setter. Clear the setter, or uncheck self-generated.',
     }
   }
   return null

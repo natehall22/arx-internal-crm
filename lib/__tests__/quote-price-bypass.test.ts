@@ -45,7 +45,7 @@ describe('H4: the customer cannot approve a quote that is past the limit without
   it('a quote inside the limit (or with the lock off) reaches the next check as before', async () => {
     for (const db of [seed({ unit_price: 198 }), seed({ lock: false })]) {
       const r = await approveQuote(db.client, link, { ...input, agreed: false })
-      expect(r).toMatchObject({ ok: false, status: 400, error: expect.stringMatching(/tick the box/) }) // past the price gate
+      expect(r).toMatchObject({ ok: false, status: 400, error: expect.stringMatching(/check the box/) }) // past the price gate
     }
   })
 })

@@ -244,7 +244,7 @@ export default function ReadyToBill() {
                 className="min-h-tap px-2 text-ui-sm font-semibold text-brand-800 underline"
                 onClick={() => setUnticked(unticked.size ? new Set() : new Set(drafts.map((d) => d.key)))}
               >
-                {unticked.size ? 'Tick all' : 'Untick all'}
+                {unticked.size ? 'Check all' : 'Uncheck all'}
               </button>
             </div>
             <ul>

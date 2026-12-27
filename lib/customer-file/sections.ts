@@ -33,11 +33,11 @@ export function currentStageSection(stages: StageStep[], fallback: FileTab): Sec
 }
 
 /**
- * Which sections are open: this visit's `?open=` wins, else what the person left open last time, else only the current stage's
- * section. An old tab URL (`focus`) always opens its own section. Only sections the viewer may open are ever returned.
+ * Which sections are open: this visit's `?open=` wins, else what the person left open last time, else none (a section reads
+ * nothing until it is opened). An old tab URL (`focus`) always opens its own section. Only sections the viewer may open are ever returned.
  */
-export function resolveOpen(a: { allowed: SectionTab[]; urlOpen: SectionTab[] | null; saved: SectionTab[] | null; focus: FileTab | null; current: SectionTab }): SectionTab[] {
-  const base = a.urlOpen ?? a.saved ?? [a.current]
+export function resolveOpen(a: { allowed: SectionTab[]; urlOpen: SectionTab[] | null; saved: SectionTab[] | null; focus: FileTab | null }): SectionTab[] {
+  const base = a.urlOpen ?? a.saved ?? []
   const withFocus = a.focus && a.focus !== 'notes' ? Array.from(new Set([...base, a.focus])) : base
   return a.allowed.filter((t) => withFocus.includes(t))
 }

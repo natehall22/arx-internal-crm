@@ -100,7 +100,7 @@ export default function SigningSettingsCard() {
         <CardTitle>Signing</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-2 text-[#2c2c2a]">
-        <Row label="Ask customers to agree to sign electronically" hint="A short notice and one tick box before they sign. Recommended before anyone outside your own team signs." checked={s.consentStep} onChange={(v) => change({ ...s, consentStep: v })} />
+        <Row label="Ask customers to agree to sign electronically" hint="A short notice and one checkbox before they sign. Recommended before anyone outside your own team signs." checked={s.consentStep} onChange={(v) => change({ ...s, consentStep: v })} />
 
         <Row label="Let customers say “I can’t sign this”" hint="They give a reason; the document is voided (kept) and your note shows why." checked={s.declineEnabled} onChange={(v) => change({ ...s, declineEnabled: v })} />
         {s.declineEnabled && (

@@ -111,7 +111,7 @@ import OpsClient from '@/app/ops/OpsClient'
 import OpsDashboardView from '@/components/ops/OpsDashboardView'
 import ProjectsView from '@/components/projects/ProjectsView'
 import IncentivesClient from '@/app/sisu/IncentivesClient'
-import { HARNESS_INCENTIVES, HARNESS_PROJECTS, HARNESS_SISU_CONTEST, HARNESS_SISU_CONTESTS, HARNESS_SISU_STORE, HARNESS_SISU_STORE_MANAGE } from '@/e2e/fixtures'
+import { HARNESS_INCENTIVES, harnessProjects, HARNESS_SISU_CONTEST, HARNESS_SISU_CONTESTS, HARNESS_SISU_STORE, HARNESS_SISU_STORE_MANAGE } from '@/e2e/fixtures'
 import ContestBoardClient from '@/components/sisu/ContestBoardClient'
 import ContestsClient from '@/components/sisu/ContestsClient'
 import StoreClient from '@/components/sisu/StoreClient'
@@ -856,7 +856,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         </div>
       )
     case 'projects':
-      return <ProjectsView {...(HARNESS_PROJECTS as unknown as React.ComponentProps<typeof ProjectsView>)} />
+      return <>{harnessLook(searchParams)}<ProjectsView {...(harnessProjects(searchParams?.who) as unknown as React.ComponentProps<typeof ProjectsView>)} /></>
     case 'sisu-contest':
       return <div className="min-h-screen bg-surface-subtle"><div className="mx-auto max-w-5xl p-4"><ContestBoardClient contestId="c1" initial={HARNESS_SISU_CONTEST as unknown as React.ComponentProps<typeof ContestBoardClient>['initial']} /></div></div>
     case 'sisu-contests':
@@ -943,7 +943,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
           open
           onOpenChange={() => undefined}
           company={{ name: 'Example Exteriors Co', logoHref: null }}
-          welcome={{ today: '2026-12-18', greeting: 'Good morning', firstName: 'Nathan', dateLabel: 'Friday, December 18, 2026', quote: { text: 'Whatsoever thy hand findeth to do, do it with thy might.', author: 'Ecclesiastes 9:10', reference: 'KJV' } }}
+          welcome={{ today: '2026-12-18', greeting: 'Good morning', firstName: 'Nathan', dateLabel: 'Friday, December 18, 2026', quote: { text: 'Whatever you find to do with your hands, do it with all your might.' } }}
         />
       )
     case 'daily-welcome-settings':

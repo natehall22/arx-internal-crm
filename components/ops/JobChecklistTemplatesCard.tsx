@@ -34,7 +34,7 @@ export default function JobChecklistTemplatesCard() {
   return (
     <Card className="flex flex-col gap-4 p-4 text-ink" data-testid="job-checklist-templates">
       <h2 className="text-lg font-bold text-ink">Job checklists</h2>
-      <p className="text-base text-ink">One checklist per type of work. A new job starts from the checklist of its type of work, and you can add items on one job. The crew ticks them on their phone and can’t mark the job done until every item is ticked. A photo item needs its photo; a super sign-off item is signed on the crew’s phone.</p>
+      <p className="text-base text-ink">One checklist per type of work. A new job starts from the checklist of its type of work, and you can add items on one job. The crew checks them off on their phone and can’t mark the job done until every item is checked off. A photo item needs its photo; a super sign-off item is signed on the crew’s phone.</p>
       {data.trades.map((t) => {
         const items = drafts[t.slug] ?? []
         return (

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { formatCurrency } from '@/lib/job-payments'
+import { formatCurrency, summaryOutstandingCents } from '@/lib/job-payments'
 import { JobPaymentSummary } from '@/lib/types/job-payments'
 import Link from 'next/link'
 
@@ -12,6 +12,8 @@ interface ProjectFinancialSnapshotProps {
   contractTotal: number | null
   /** When false, hide the link to `/ops/jobs/:id` (e.g. user cannot access job board). */
   showJobDetailLink?: boolean
+  /** Job billing access (`callerCanAccessJobBilling`): without it Collected and Remaining are left out, never shown as $0. */
+  canViewPayments: boolean
 }
 
 export default function ProjectFinancialSnapshot({ 
@@ -20,12 +22,13 @@ export default function ProjectFinancialSnapshot({
   jobNumber,
   contractTotal,
   showJobDetailLink = false,
+  canViewPayments,
 }: ProjectFinancialSnapshotProps) {
   const [summary, setSummary] = useState<JobPaymentSummary | null>(null)
-  const [loading, setLoading] = useState(!!jobId)
+  const [loading, setLoading] = useState(!!jobId && canViewPayments)
 
   useEffect(() => {
-    if (!jobId) return
+    if (!jobId || !canViewPayments) return
 
     const loadPayments = async () => {
       try {
@@ -42,11 +45,12 @@ export default function ProjectFinancialSnapshot({
     }
 
     loadPayments()
-  }, [jobId])
+  }, [jobId, canViewPayments])
 
   const contractCents = Math.round((contractTotal || 0) * 100)
   const collectedCents = summary?.collected_cents || 0
-  const remainingCents = contractCents - collectedCents
+  // The job page's own answer (invoice tax, forced paid, hourly jobs).
+  const remainingCents = summary ? summaryOutstandingCents(summary) : 0
   const percentCollected = contractCents > 0 
     ? Math.round((collectedCents / contractCents) * 100) 
     : 0
@@ -73,7 +77,7 @@ export default function ProjectFinancialSnapshot({
           </div>
         </div>
 
-        {jobId ? (
+        {jobId && !canViewPayments ? null : jobId ? (
           <>
             <div>
               <div className="text-xs text-gray-700 mb-1">Collected</div>
@@ -81,7 +85,7 @@ export default function ProjectFinancialSnapshot({
                 {loading ? (
                   <span className="text-gray-600">...</span>
                 ) : (
-                  formatCurrency(collectedCents)
+                  summary ? formatCurrency(collectedCents) : "Couldn't load"
                 )}
               </div>
             </div>
@@ -91,7 +95,7 @@ export default function ProjectFinancialSnapshot({
                 {loading ? (
                   <span className="text-gray-600">...</span>
                 ) : (
-                  formatCurrency(remainingCents)
+                  summary ? formatCurrency(remainingCents) : "Couldn't load"
                 )}
               </div>
             </div>
@@ -105,7 +109,7 @@ export default function ProjectFinancialSnapshot({
         )}
       </div>
 
-      {jobId && !loading && contractCents > 0 && (
+      {jobId && summary && contractCents > 0 && (
         <div className="mt-4">
           <div className="flex items-center justify-between text-xs text-gray-700 mb-1">
             <span>Collection Progress</span>

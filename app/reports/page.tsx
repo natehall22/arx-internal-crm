@@ -12,8 +12,10 @@ import Link from 'next/link'
 import { Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ReportsTabs } from '@/components/reports/ReportsTabs'
+import { AllReportsButton } from '@/components/reports/AllReportsButton'
 import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
-import { codeText, currentPeriodKey, groupText, periodText } from '@/components/reports/format'
+import { againstEarlier, codeText, currentPeriodKey, groupText, periodText, shortPeriod, timeKeys, type Previous } from '@/components/reports/format'
+import { CardColumns } from '@/components/reports/ReportColumns'
 import { canSeeCoaching, reportsTabFromParam } from '@/lib/reports-tabs'
 import { forecastRowHref } from '@/lib/forecast-row-keys'
 import type { ReportResult } from '@/lib/reporting/run'
@@ -29,26 +31,28 @@ type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean;
 
 const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
-type KpiDef = { key: string; label: string; money?: boolean; spec: Omit<ReportSpec, 'date'> }
+type KpiDef = { key: string; label: string; money?: boolean; /** The report this number opens. */ report: string; spec: Omit<ReportSpec, 'date'> }
 const KPI_DEFS: KpiDef[] = [
-  { key: 'sales', label: 'Sold ($)', money: true, spec: { dataset: 'sales', mode: 'summary', metric: { kind: 'sum', column: 'amount' }, filters: [] } },
-  { key: 'inspections-set', label: 'Inspections set', spec: { dataset: 'inspection_sets', mode: 'summary', metric: { kind: 'count' }, filters: [] } },
-  { key: 'sits', label: 'Sits', spec: { dataset: 'sits', mode: 'summary', metric: { kind: 'count' }, filters: [] } },
-  { key: 'doors', label: 'Doors knocked', spec: { dataset: 'canvass_doors', mode: 'summary', metric: { kind: 'count' }, filters: [] } },
-  { key: 'new-leads', label: 'New leads', spec: { dataset: 'leads', mode: 'summary', metric: { kind: 'count' }, filters: [] } },
+  { key: 'sales', label: 'Sold', money: true, report: 'sales-by-month', spec: { dataset: 'sales', mode: 'summary', metric: { kind: 'sum', column: 'amount' }, filters: [] } },
+  { key: 'inspections-set', label: 'Inspections set', report: 'sets-by-setter', spec: { dataset: 'inspection_sets', mode: 'summary', metric: { kind: 'count' }, filters: [] } },
+  { key: 'sits', label: 'Sits', report: 'sits-by-closer', spec: { dataset: 'sits', mode: 'summary', metric: { kind: 'count' }, filters: [] } },
+  { key: 'doors', label: 'Doors knocked', report: 'doors-by-rep', spec: { dataset: 'canvass_doors', mode: 'summary', metric: { kind: 'count' }, filters: [] } },
+  { key: 'new-leads', label: 'New leads', report: 'leads-by-source', spec: { dataset: 'leads', mode: 'summary', metric: { kind: 'count' }, filters: [] } },
   // Service companies (industry profile): the same revenue view the Revenue by month card reads, billed and collected as two numbers.
-  { key: 'billed', label: 'Billed ($)', money: true, spec: { dataset: 'revenue', mode: 'summary', metric: { kind: 'sum', column: 'billed' }, filters: [] } },
-  { key: 'collected', label: 'Collected ($)', money: true, spec: { dataset: 'revenue', mode: 'summary', metric: { kind: 'sum', column: 'collected' }, filters: [] } },
+  { key: 'billed', label: 'Billed', money: true, report: 'revenue-by-month', spec: { dataset: 'revenue', mode: 'summary', metric: { kind: 'sum', column: 'billed' }, filters: [] } },
+  { key: 'collected', label: 'Collected', money: true, report: 'revenue-by-month', spec: { dataset: 'revenue', mode: 'summary', metric: { kind: 'sum', column: 'collected' }, filters: [] } },
 ]
 /** Today's roofing row, in today's order. */
 const ROOFING_KPIS = ['sales', 'inspections-set', 'sits', 'doors', 'new-leads']
 const ROOFING_TILES = ['revenue-by-month', 'sales-by-closer', 'sold-rate-by-closer', 'doors-by-rep', 'appointments-by-type', 'leads-by-source', 'sales-by-month']
 
-async function run(spec: ReportSpec): Promise<ReportResult | null> {
-  const r = await fetch('/api/reports/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec }) })
+type Answer = { result: ReportResult; previous?: Previous | null }
+async function ask(spec: ReportSpec, compare = false): Promise<Answer | null> {
+  const r = await fetch('/api/reports/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(compare ? { spec, compare } : { spec }) })
   if (!r.ok) return null
-  return (await r.json()).result
+  return r.json()
 }
+const exploreHref = (template: string, preset: DatePreset) => `/reports/explore?template=${encodeURIComponent(template)}&period=${preset}`
 
 const usd = (v: unknown) => Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 const plain = (label: string) => label.replace(/^Total /, '')
@@ -57,18 +61,25 @@ function Tile({ template, preset, labelled = false }: { template: ReportTemplate
   const [result, setResult] = useState<ReportResult | null | undefined>(undefined)
   useEffect(() => {
     setResult(undefined)
-    void run({ ...template.spec, date: { preset } }).then(setResult)
+    void ask({ ...template.spec, date: { preset } }).then((a) => setResult(a?.result ?? null))
   }, [template, preset])
   // Six rows fit a card: for months and weeks the latest six, otherwise the first six as the report sorts them.
   const groupBy = template.spec.groupBy
   // "No date" is not a month: it never stands in as the latest one.
   const running = groupBy?.startsWith('@') ? currentPeriodKey(groupBy as '@month' | '@week') : null
-  const rows = groupBy?.startsWith('@') ? (result?.rows ?? []).filter((r) => r.group !== 'No date').slice(-6) : (result?.rows ?? []).slice(0, 6)
+  const overTime = !!groupBy?.startsWith('@')
   // Extra totals beside the main one (billed AND collected, jobs / service): the first is a second bar on the same scale,
   // the rest are a line of numbers under it. Captions come from the result's own column labels.
   const extras = (result?.columns ?? []).filter((c) => c.key.startsWith('sum_'))
   const extra = extras[0] ?? null
   const rest = extras.slice(1)
+  // A month or week with nothing in it is a zero column, never a missing one (up to the one still running).
+  const dated = overTime ? (result?.rows ?? []).filter((r) => r.group !== 'No date') : []
+  const byKey = new Map(dated.map((r) => [String(r.group), r]))
+  const rows = overTime
+    ? (dated.length ? timeKeys([...Array.from(byKey.keys()), running as string].filter((k, i, a) => a.indexOf(k) === i), groupBy as '@month' | '@week') : [])
+        .slice(-6).map((k): ReportResult['rows'][number] => byKey.get(k) ?? { group: k, value: 0, ...Object.fromEntries(extras.map((c) => [c.key, 0])) })
+    : (result?.rows ?? []).slice(0, 6)
   const money = result?.columns[1]?.type === 'money'
   const main = (v: unknown) => `${money ? usd(v) : Number(v).toLocaleString()}${template.spec.metric.kind === 'rate' ? '%' : ''}`
   const series = [{ label: plain(result?.columns[1]?.label ?? '') }, ...(extra ? [{ label: plain(extra.label) }] : [])]
@@ -80,36 +91,55 @@ function Tile({ template, preset, labelled = false }: { template: ReportTemplate
     note: rest.length > 0 ? rest.map((c) => `${plain(c.label)} ${usd(r[c.key])}`).join(' · ') : undefined,
   }))
   return (
-    <Link href={`/reports/explore?template=${encodeURIComponent(template.key)}&period=${preset}`} className="block rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+    <Link href={exploreHref(template.key, preset)} className="block rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
       <Card className="h-full p-4">
       <strong>{template.title}</strong>
       {result && rows.length > 0 && <div className="mt-1"><ChartLegend series={series} /></div>}
       {result === undefined && <p>Loading…</p>}
       {result === null && <p>Not available for your role.</p>}
       {result && rows.length === 0 && <p>No {template.title.toLowerCase()} {periodText({ preset }).phrase}.</p>}
-      <ReportBars stacked rows={bars} series={series} />
+      {overTime ? (
+        bars.length > 0 && (
+          <>
+            <CardColumns rows={bars} series={series} money={money} short={(k) => `${shortPeriod(k, groupBy)}${k === running ? '\nso far' : ''}`} />
+            {/* The split under the totals (jobs / service) is said once, for the latest period. */}
+            {bars[bars.length - 1].note ? <p className="mt-2 text-ui-sm text-ink-muted">{bars[bars.length - 1].label}: {bars[bars.length - 1].note}</p> : null}
+          </>
+        )
+      ) : (
+        <ReportBars stacked rows={bars} series={series} />
+      )}
       </Card>
     </Link>
   )
 }
 
-/** The KPI row: one StatTiles row, each number from the reporting layer; a read that fails shows a dash, never a 0. */
-function KpiTiles({ defs, preset }: { defs: KpiDef[]; preset: DatePreset }) {
-  const [values, setValues] = useState<Record<string, number | null | undefined>>({})
+/**
+ * The KPI row: one StatTiles row, each number from the reporting layer; a read that fails shows a dash, never a 0. Each tile
+ * opens its own report (the Explore page when that report is not on this person's list), with up or down by the reports' own rule.
+ */
+function KpiTiles({ defs, preset, reports }: { defs: KpiDef[]; preset: DatePreset; reports: Set<string> }) {
+  const [answers, setAnswers] = useState<Record<string, Answer | null | undefined>>({})
   const keys = defs.map((k) => k.key).join(',')
   useEffect(() => {
-    setValues({})
+    setAnswers({})
+    let live = true
     defs.forEach((k) => {
-      void run({ ...k.spec, date: { preset } }).then((r) => setValues((v) => ({ ...v, [k.key]: r ? r.summary?.value ?? r.rows.reduce((sum, x) => sum + (Number(x.value) || 0), 0) : null })))
+      void ask({ ...k.spec, date: { preset } }, true).then((a) => { if (live) setAnswers((v) => ({ ...v, [k.key]: a })) })
     })
+    return () => { live = false }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the KPI keys: the defs array is rebuilt every render
   }, [keys, preset])
   const tiles: StatTile[] = defs.map((k) => {
-    const v = values[k.key]
-    const base = { key: k.key, label: k.label, href: `/reports/explore` }
-    if (v === undefined) return { ...base, value: '…' }
-    if (v === null) return { ...base, value: null }
-    return k.money ? { ...base, money: true, value: usd(v) } : { ...base, value: v }
+    const a = answers[k.key]
+    const base = { key: k.key, label: k.label, href: reports.has(k.report) ? exploreHref(k.report, preset) : '/reports/explore' }
+    if (a === undefined) return { ...base, value: '…' }
+    if (a === null) return { ...base, value: null }
+    const { result, previous } = a
+    const v = result.summary?.value ?? result.rows.reduce((sum, x) => sum + (Number(x.value) || 0), 0)
+    // A tile says the direction and the period; the earlier figure itself is in the report it opens.
+    const change = againstEarlier(v, previous, k.money ? 'money' : 'number', result.truncated, { amount: false })
+    return k.money ? { ...base, ...change, money: true, value: usd(v) } : { ...base, ...change, value: v }
   })
   return <StatTiles tiles={tiles} className="mb-4" />
 }
@@ -149,16 +179,18 @@ function ReportsPageInner() {
   return (
     <PageShell>
       <div style={{ color: INK }}>
+        {/* The period and All reports stay on the title's row, on a phone too. */}
         <PageHeader
           title="Reports"
-          subtitle="Performance at a glance. Click any card for the full report, filters, CSV and email."
+          inline
+          className="[&_h1]:whitespace-nowrap"
           actions={activeTab === 'overview' ? (
-            <Select aria-label="Period" value={preset} onChange={(e) => setPreset(e.target.value as DatePreset)} className="w-auto">
-              <option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option>
+            <Select aria-label="Period" value={preset} onChange={(e) => setPreset(e.target.value as DatePreset)} className="w-auto max-[359px]:w-[7.5rem] max-[359px]:pl-2">
+              <option value="7d">7 days</option><option value="30d">30 days</option><option value="90d">90 days</option>
               <option value="ytd">This year</option><option value="all">All time</option>
             </Select>
           ) : undefined}
-          primary={<Button asChild><Link href="/reports/explore">All reports</Link></Button>}
+          primary={<AllReportsButton />}
         />
 
         <ReportsTabs active={activeTab} forecast={!!meta?.forecast} coaching={canSeeCoaching(meta?.role)} />
@@ -171,9 +203,9 @@ function ReportsPageInner() {
             {meta.labor ? (
               <Link href="/reports/labor" className="mb-3 inline-flex min-h-[44px] items-center font-semibold underline" style={{ color: INK }}>Labor hours by job — crew hours, hours per pallet, by crew</Link>
             ) : null}
-            <KpiTiles defs={shownKpis} preset={preset} />
+            <KpiTiles defs={shownKpis} preset={preset} reports={new Set(meta.templates.map((t) => t.key))} />
             {/* The last card of an uneven row takes the whole row: none is left on its own. */}
-            <div className="grid gap-3 md:grid-cols-2 md:max-xl:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-3 xl:[&>*:last-child:nth-child(3n+1)]:col-span-3">
+            <div className="grid gap-3 md:grid-cols-2 [&>*]:min-w-0 md:max-xl:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-3 xl:[&>*:last-child:nth-child(3n+1)]:col-span-3">
               {tiles.map((t) => <Tile key={t.key} template={t} preset={preset} labelled={!!meta.overview} />)}
             </div>
           </>
