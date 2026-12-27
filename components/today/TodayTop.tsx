@@ -12,7 +12,7 @@ import type { QuickCreateData } from '@/lib/home-actions'
  * (only for people who clock in), the one "Needs you" list, the viewer's own day and, for owners and office, the team.
  * The company's logo is not repeated here: the menu carries it. Pure markup: the page decides what each person gets.
  */
-export function TodayTop({ eyebrow, greeting, quickCreate, dashboardHref, setup, clock, needs, quiet, needsFooter, schedule, weather, team, teamBeside, actions, progressKey }: {
+export function TodayTop({ eyebrow, greeting, quickCreate, dashboardHref, setup, setupBelow, clock, needs, quiet, needsFooter, schedule, weather, team, teamBeside, actions, progressKey }: {
   eyebrow: string
   greeting: string
   quickCreate?: QuickCreateData | null
@@ -20,6 +20,8 @@ export function TodayTop({ eyebrow, greeting, quickCreate, dashboardHref, setup,
   dashboardHref?: string | null
   /** A new company's "Get set up" card. */
   setup?: ReactNode
+  /** The same checklist folded to one line, under the day's work. */
+  setupBelow?: ReactNode
   /** The day clock, or My day's stops when that card carries the clock. Renders nothing for anyone who does not clock in. */
   clock?: ReactNode
   needs: NeedsYouList | null
@@ -71,6 +73,7 @@ export function TodayTop({ eyebrow, greeting, quickCreate, dashboardHref, setup,
           {!teamBeside && team ? <div className="order-4 min-w-0">{team}</div> : null}
         </div>
       </div>
+      {setupBelow}
     </div>
   )
 }

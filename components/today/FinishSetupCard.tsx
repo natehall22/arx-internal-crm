@@ -19,11 +19,19 @@ function Step({ i }: { i: FinishSetupItem }) {
   )
 }
 
-/** Today's "Get set up" card for a new company's owner: a progress ring and the next steps, each a link to where it is done. */
-export default function FinishSetupCard({ items }: { items: FinishSetupItem[] }) {
+/** Today's "Get set up" card for a new company's owner: a progress ring and the next steps, each a link to where it is done. `folded` = one line that opens to the steps left. */
+export default function FinishSetupCard({ items, folded = false }: { items: FinishSetupItem[]; folded?: boolean }) {
   const done = items.filter((i) => i.done).length
   const todo = items.filter((i) => !i.done)
   const rest = [...todo.slice(SHOWN), ...items.filter((i) => i.done)]
+  if (folded) return (
+    <Card className="px-4 py-1" data-card="finish-setup">
+      <details>
+        <summary className="flex min-h-tap cursor-pointer items-center text-ui-base font-bold text-ink">{todo.length} setup {todo.length === 1 ? 'step' : 'steps'} left</summary>
+        <ul className="divide-y divide-surface-line">{todo.map((i) => <Step key={i.id} i={i} />)}</ul>
+      </details>
+    </Card>
+  )
   return (
     <Card className="p-4" data-card="finish-setup">
       <div className="flex items-center gap-4">

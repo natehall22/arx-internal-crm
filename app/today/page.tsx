@@ -11,7 +11,7 @@ import WaitingForSignatureCard from '@/components/signing/WaitingForSignatureCar
 import { requireAuth } from '@/lib/auth'
 import { canAccessJobBoardFromPermissionNames } from '@/lib/permissions'
 import FinishSetupCard from '@/components/today/FinishSetupCard'
-import { loadFinishSetup } from '@/lib/finish-setup'
+import { loadFinishSetup, setupUnderWay } from '@/lib/finish-setup'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { createServiceClient } from '@/lib/supabase/service'
 import CardGrid from '@/components/dashboard/CardGrid'
@@ -118,6 +118,9 @@ export default async function TodayPage() {
   const quietNext = seesCrews ? { label: 'Plan the schedule', href: '/ops/schedule' } : canvassOn ? canvassLink : null
   const scheduleRows = pulse && crews ? crews.rows.length : seesCrews ? crews?.rows.length ?? 0 : appointments?.items.length ?? 0
 
+  const setupFolded = !!finishSetup && setupUnderWay(finishSetup)
+  const setupCard = finishSetup ? <FinishSetupCard items={finishSetup} folded={setupFolded} /> : null
+
   return (
     <PageShell>
         <TodayTop
@@ -125,13 +128,14 @@ export default async function TodayPage() {
           greeting={hello.greeting}
           quickCreate={home?.quickCreate ?? { leadHref: null, quote: null, visitLabel: null, task: orgProfile.features.reminders === true }}
           dashboardHref={home?.items.some((i) => i.href === '/dashboard') ? '/dashboard' : null}
-          setup={finishSetup ? <FinishSetupCard items={finishSetup} /> : null}
+          setup={setupFolded ? null : setupCard}
+          setupBelow={setupFolded ? setupCard : null}
           // Only for someone on a time-tracked crew (or leading one), and only one clock on the page: My day's card carries it when it has it.
           clock={myDayHasClock ? <CardGrid cards={stops.filter((c) => c.key === 'my-day')} /> : orgProfile.features.timeTracking ? <MyDayClock /> : null}
           needs={needs}
           progressKey={`${hello.dateLabel}|capitol.today.seen.${profile.id}`}
           actions={ledCrews > 0 ? <Button asChild variant="secondary"><Link href="/my-day">My day</Link></Button> : undefined}
-          quiet={finishSetup ? null : { done: crews?.counts.done ?? 0, next: quietNext }}
+          quiet={finishSetup && !setupFolded ? null : { done: crews?.counts.done ?? 0, next: quietNext }}
           needsFooter={<>
             {printTasks}
             {/* Forms is not in the menu (2026-12-16): this link is its door. The waiting forms themselves are rows above. */}

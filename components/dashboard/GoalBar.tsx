@@ -16,21 +16,24 @@ export default function GoalBar({
   goal,
   color,
   format,
+  instant = false,
 }: {
   label: string
   current: number
   goal: number
   color: string
   format?: (n: number) => string
+  /** Money: drawn as it is, never counted. */
+  instant?: boolean
 }) {
   const elRef = useRef<HTMLDivElement>(null)
   const percentage = Math.min((current / goal) * 100, 100)
   const isComplete = current >= goal
   const show = format ?? ((n: number) => n)
   const p = 10 ** decimalsOf(current)
-  const { shown: countingCurrent, ready } = useCountMotion(current, { elRef })
+  const { shown: countingCurrent, ready } = useCountMotion(current, { elRef, instant })
   const shownCurrent = countingCurrent === null ? current : Math.round(countingCurrent * p) / p
-  const shownShare = useCountMotion(percentage / 100, { elRef }).shown ?? percentage / 100
+  const shownShare = useCountMotion(percentage / 100, { elRef, instant }).shown ?? percentage / 100
   const shownPercentage = Math.max(0, Math.min(100, shownShare * 100))
 
   return (
