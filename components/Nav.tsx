@@ -306,7 +306,7 @@ export default function Nav() {
           const Icon = icons[t.key] ?? LayoutGrid
           const active = t === activeTab
           return (
-            <Link key={t.key} href={t.href} prefetch={t.href === '/dashboard' ? false : undefined} aria-current={active ? 'page' : undefined} className={`flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-sm font-medium ${active ? 'text-amber-300' : 'text-gray-200'}`}>
+            <Link key={t.key} href={t.href} prefetch={t.href === '/dashboard' ? false : undefined} aria-current={active ? 'page' : undefined} className={`my-1 mx-0.5 flex min-h-[52px] min-w-0 flex-1 flex-col rounded-ui items-center justify-center gap-0.5 text-sm font-medium ${active ? 'text-amber-300' : 'text-gray-200'}`}>
               <Icon className="h-5 w-5" aria-hidden />
               <span className="max-w-full truncate">{t.label}</span>
             </Link>
@@ -320,7 +320,7 @@ export default function Nav() {
 
       <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
         <DialogContent title="More">
-          <div className="flex flex-col pb-[env(safe-area-inset-bottom)]">
+          <div className="flex flex-col pb-[env(safe-area-inset-bottom)] [&_[role=group]>div_a]:pl-4">
             <NavGroups
               groups={moreGroups}
               defaultOpen
@@ -328,7 +328,7 @@ export default function Nav() {
               menu={menu}
               classes={{ group: 'flex flex-col', header: 'border-surface-line text-sm font-bold text-ink [&:is(button)]:border-b' }}
               renderItem={(l) => (
-                <Link key={l.href} href={l.href} onClick={() => setMoreOpen(false)} aria-current={l.href === activeHref ? 'page' : undefined} className={`flex min-h-[48px] shrink-0 items-center border-b border-surface-line pl-4 text-ui-base text-ink ${l.href === activeHref ? 'bg-accent-soft font-bold' : 'font-medium'}`}>
+                <Link key={l.href} href={l.href} onClick={() => setMoreOpen(false)} aria-current={l.href === activeHref ? 'page' : undefined} className={`flex min-h-[48px] shrink-0 items-center border-b border-surface-line text-ui-base text-ink ${l.href === activeHref ? 'bg-accent-soft font-bold' : 'font-medium'}`}>
                   {l.label}
                 </Link>
               )}

@@ -99,10 +99,17 @@ function TileChange({ tile: t }: { tile: StatTile }) {
 }
 
 /**
+ * A row has ONE number size. If any amount in it is as long as "$1,230,684", the whole row steps down together where tiles are
+ * narrow, so no amount breaks across two lines and no tile reads bigger than its neighbour.
+ */
+const hasLongValue = (tiles: StatTile[]) => tiles.some((t) => typeof t.value === 'string' && t.value.length > 8 && /^[-$\d,.]+$/.test(t.value))
+
+/**
  * The filter form of the row (Jobs): the home card look, one row across on a computer with a hint and icon; on a phone one row of
  * small name-over-number tiles that swipes sideways, so the list below starts high up. The tile that is on has a gold edge and fill.
  */
 function FilterTiles({ tiles, className, fill }: { tiles: StatTile[]; className?: string; fill?: boolean }) {
+  const long = hasLongValue(tiles)
   return (
     <div data-testid="filter-tiles" className={cn('-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-3 pt-0.5 -mb-2.5 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:gap-3 lg:overflow-visible lg:px-0', className)}>
       {tiles.map((t, i) => (
@@ -110,7 +117,7 @@ function FilterTiles({ tiles, className, fill }: { tiles: StatTile[]; className?
           <TileControl tile={t} className={cn('relative flex min-h-tap min-w-0 flex-1 flex-col justify-start rounded-[inherit] px-3 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent motion-reduce:transition-none lg:min-h-28 lg:justify-start lg:p-4 lg:max-[1399px]:px-2.5', t.extra && 'lg:flex-none lg:pr-2', t.selected ? 'bg-accent-soft' : 'hover:bg-inset')}>
             {t.icon && !t.extra ? <span className="absolute right-3 top-3 hidden min-[1400px]:block [&>span]:h-8 [&>span]:w-8"><HomeIcon name={t.icon} /></span> : null}
             <span className={cn('home-label min-w-0 line-clamp-2 lg:max-[1399px]:tracking-tight', t.icon && !t.extra && 'min-[1400px]:pr-7')}>{t.shortLabel ? <><span className="lg:hidden">{t.shortLabel}</span><span className="max-lg:hidden">{t.label}</span></> : t.label}</span>
-            <span className={cn('home-value whitespace-nowrap', 'max-lg:!text-[1.25rem] max-lg:!leading-7', String(t.value).length > 6 && 'lg:max-2xl:!text-[1.375rem]', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])} style={t.tone === 'warn' ? { color: hueColor('amber') } : undefined}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</span>
+            <span className={cn('home-value whitespace-nowrap', 'max-lg:!text-[1.25rem] max-lg:!leading-7', long && 'lg:max-2xl:!text-[1.375rem]', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])} style={t.tone === 'warn' ? { color: hueColor('amber') } : undefined}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</span>
             <TileChange tile={t} />
             {t.hint || t.selected ? <span className={cn('w-full text-ui-sm lg:block', t.keepHint && !t.selected ? 'block break-words' : 'hidden truncate', t.selected ? 'font-semibold text-ink' : 'text-ink-muted')}>{t.selected && !t.keepHint ? 'Showing these' : t.hint}</span> : null}
           </TileControl>
@@ -121,8 +128,6 @@ function FilterTiles({ tiles, className, fill }: { tiles: StatTile[]; className?
   )
 }
 
-/** "$1,230,684" and up: drawn smaller where tiles are narrow, so an amount never breaks across two lines. */
-const longMoney = (v: StatTile['value']) => typeof v === 'string' && v.length > 8 && /^[-$\d,.]+$/.test(v)
 
 /**
  * The ONE number-tile row (Today, Dashboard, Billing, the Customer File overview): 2 across on a phone, at most 4 across from sm up.
@@ -138,6 +143,8 @@ export function StatTiles({ tiles, className, compact = false, fill = false }: {
   // Three home tiles make one row of three (none left alone); with real numbers a phone is too narrow for that, so it keeps two.
   const trio = home && tiles.length === 3
   const tight = trio && tiles.every((t) => !!t.empty)
+  const long = hasLongValue(tiles)
+  const homeSize = long && 'whitespace-nowrap max-sm:!text-[1.25rem] lg:max-2xl:!text-[1.5rem]'
   const grid = tight
     ? 'grid grid-cols-3 gap-2 sm:gap-3'
     : home
@@ -170,13 +177,13 @@ export function StatTiles({ tiles, className, compact = false, fill = false }: {
             </div>
             {t.empty ? (
               <>
-                <p className="home-value mt-1">—</p>
+                <p className={cn('home-value mt-1', homeSize)}>—</p>
                 <div aria-hidden="true" className="mt-1 border-t-2 border-dashed border-surface-line" />
                 {t.empty.cta ? <p className="mt-2 text-ui-sm font-bold text-brand-800 underline">{t.empty.cta}</p> : <p className="mt-2 text-ui-sm font-semibold text-ink">{t.empty.text}</p>}
               </>
             ) : (
               <>
-                <p className={cn('home-value mt-1 break-words', longMoney(t.value) && 'whitespace-nowrap max-sm:!text-[1.25rem] lg:max-2xl:!text-[1.5rem]', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>
+                <p className={cn('home-value mt-1 break-words', homeSize, (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>
                 {changeLine}
                 {extras}
                 <div className="mt-auto">
@@ -189,7 +196,7 @@ export function StatTiles({ tiles, className, compact = false, fill = false }: {
         ) : (
           <div className={cn('look-stat', compact ? 'h-full rounded-card border border-surface-line bg-surface px-3 py-2' : 'h-full rounded-card border border-surface-line bg-surface p-4 shadow-card', t.href && 'hover:bg-inset')} title={t.value === null ? 'Couldn’t load' : undefined}>
             <p className="look-stat-label text-ui-sm font-medium text-ink">{t.label}</p>
-            {t.empty ? <p className="mt-1 text-pretty text-ui-base font-medium text-ink">{t.empty.text}</p> : <p className={cn(compact ? 'break-words text-ui-lg font-semibold tabular-nums' : 'mt-1 break-words text-ui-value tabular-nums', t.money && String(t.value).length > 8 && 'max-sm:text-ui-lg', VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>}
+            {t.empty ? <p className="mt-1 text-pretty text-ui-base font-medium text-ink">{t.empty.text}</p> : <p className={cn(compact ? 'break-words text-ui-lg font-semibold tabular-nums' : 'mt-1 break-words text-ui-value tabular-nums', long && 'max-sm:text-ui-lg', VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>}
             {changeLine}
             {extras}
           </div>

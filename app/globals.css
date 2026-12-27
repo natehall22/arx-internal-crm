@@ -367,8 +367,10 @@ select.bg-slate-950:-webkit-autofill {
 [data-look="themed"] aside[aria-label="Main"] :is(a, button), [data-look="themed"] nav[aria-label="Main"] :is(a, button) { color: var(--theme-nav-text); }
 [data-look="themed"] aside[aria-label="Main"] :is(a, button):hover { background-color: var(--theme-nav-hover); }
 [data-look="themed"] aside[aria-label="Main"] a[aria-current="page"], [data-look="themed"] nav[aria-label="Main"] a[aria-current="page"] { color: var(--theme-nav-active); }
-/* The page you are on wears the company's full gradient with its dark text, in the sidebar and the phone bar: no guessing. */
-[data-look="themed"] aside[aria-label="Main"] a[aria-current="page"], [data-look="themed"] nav[aria-label="Main"] a[aria-current="page"] { background-color: var(--theme-accent-fill); background-image: var(--theme-gold-gradient); color: var(--theme-on-accent); font-weight: 700; }
+/* The page you are on: the full gradient with its dark text in the sidebar (no guessing); a quieter tint of it on the phone bar,
+   where a solid button would compete with the page's own. */
+[data-look="themed"] nav[aria-label="Main"] a[aria-current="page"] { background-color: color-mix(in srgb, var(--theme-accent) 28%, transparent); color: var(--theme-nav-text); font-weight: 700; }
+[data-look="themed"] aside[aria-label="Main"] a[aria-current="page"] { background-color: var(--theme-accent-fill); background-image: var(--theme-gold-gradient); color: var(--theme-on-accent); font-weight: 700; }
 [data-look="themed"] aside[aria-label="Main"] .look-nav-label { color: var(--theme-nav-muted); }
 [data-look="themed"] aside[aria-label="Main"] .look-nav-brand { color: var(--theme-nav-text); }
 /* Buttons: gold gradient + navy text + a thin darker gold border; on a navy panel a secondary button is navy with a gold border and cream text. */
