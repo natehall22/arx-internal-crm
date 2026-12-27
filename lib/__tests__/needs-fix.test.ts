@@ -75,7 +75,7 @@ describe('links', () => {
   it('one row per job, overdue money first; nothing the person may not fix', () => {
     const r = list([q('jobs-to-schedule', 'j1'), q('unpaid-invoices', 'i2', { jobId: 'j2', overdue: true }), q('orders-to-send', 'j1')])
     expect(r.rows.map((x) => x.key)).toEqual(['job:j2', 'job:j1'])
-    expect(r.rows[1]).toMatchObject({ sentence: 'Melony: needs an install date', detail: 'Job 1 · +1 more' })
+    expect(r.rows[1]).toMatchObject({ sentence: 'Melony: needs a date', detail: 'Job 1 · +1 more' })
     // Nothing to fix for them; the job waiting on payment stays a plain row that opens the job, as it did before.
     expect(list([q('jobs-to-schedule', 'j1'), q('awaiting-payment', 'j1')], null, { edit: false, billing: false }).rows.map((x) => [x.key, x.action?.href])).toEqual([['awaiting-payment:j1', '/ops/jobs/j1']])
     expect(canFix('awaiting_payment', { edit: true, billing: false })).toBe(false)

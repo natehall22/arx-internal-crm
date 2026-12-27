@@ -10,14 +10,14 @@ import AuthShell, {
   authNoticeClass,
 } from '@/components/AuthShell'
 import ForgotPasswordForm from './ForgotPasswordForm'
-import { authShellCompanyFor, loadLoginCompany } from '@/lib/company-login'
+import { authShellCompanyFor, loadLoginCompany, productPageIcons } from '@/lib/company-login'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 export const fetchCache = 'force-no-store'
 
-export const metadata: Metadata = {
-  title: 'Sign in',
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'Sign in', ...(await productPageIcons()) }
 }
 
 export default async function LoginPage({
