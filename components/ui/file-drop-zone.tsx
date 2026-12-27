@@ -8,15 +8,17 @@ import { cn } from '@/lib/cn'
 const TYPE_BY_EXTENSION: Record<string, string> = {
   heic: 'image/heic', heif: 'image/heif', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
   webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', svg: 'image/svg+xml',
-  pdf: 'application/pdf', csv: 'text/csv', txt: 'text/plain', zip: 'application/zip',
+  jfif: 'image/jpeg', pdf: 'application/pdf', csv: 'text/csv', txt: 'text/plain', zip: 'application/zip',
 }
 
 /** Does a file fit an `accept` list (".csv,text/csv,image/*")? Matched the way the browser's picker does it: by extension,
- *  by the file's type, or by the type its extension stands for. No list = anything. */
+ *  by the file's type, or by the type its extension stands for. No list = anything. A file with neither a type nor an
+ *  extension cannot be judged here, so the caller's own check gets it. */
 export function accepts(accept: string | undefined, file: { name: string; type: string }): boolean {
   const rules = (accept ?? '').split(',').map((r) => r.trim().toLowerCase()).filter(Boolean)
   if (rules.length === 0) return true
   const name = file.name.toLowerCase()
+  if (!file.type && !name.includes('.')) return true
   const types = [(file.type || '').toLowerCase(), TYPE_BY_EXTENSION[name.slice(name.lastIndexOf('.') + 1)] ?? '']
   return rules.some((r) =>
     r.startsWith('.') ? name.endsWith(r) : types.some((t) => (r.endsWith('/*') ? t.startsWith(r.slice(0, -1)) : t === r))
@@ -37,6 +39,7 @@ export function FileDropZone({
   hint,
   compact = false,
   converts = false,
+  callerChecks = false,
   className,
 }: {
   onFiles: (files: File[]) => void
@@ -50,6 +53,8 @@ export function FileDropZone({
   /** The caller turns other pictures (an iPhone HEIC) into an accepted type before sending, and checks the result itself:
    *  any picture is handed over. */
   converts?: boolean
+  /** The caller lists what it will not take itself (with a reason): every dropped file is handed over. */
+  callerChecks?: boolean
   className?: string
 }) {
   const inputRef = React.useRef<HTMLInputElement>(null)
@@ -60,9 +65,10 @@ export function FileDropZone({
   const take = (list: FileList | null | undefined) => {
     const dropped = list ? Array.from(list).filter((f) => f.size > 0) : []
     // The picker already limits by `accept`; a drop does not, so the same rule is applied here.
-    const fits = (f: File) => accepts(accept, f) || (converts && accepts('image/*', f))
+    const fits = (f: File) => callerChecks || accepts(accept, f) || (converts && accepts('image/*', f))
     const files = dropped.filter(fits)
-    setRefused(files.length < dropped.length ? `Can’t use ${dropped.find((f) => !fits(f))!.name}. Pick a different kind of file.` : null)
+    const bad = dropped.filter((f) => !fits(f))
+    setRefused(bad.length ? `Can’t use ${bad[0].name}${bad.length > 1 ? ` and ${bad.length - 1} more` : ''}. Pick a different kind of file.` : null)
     if (files.length === 0) return
     onFiles(multiple ? files : files.slice(0, 1))
   }

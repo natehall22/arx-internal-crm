@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -191,6 +191,13 @@ export default function InsideSalesPage() {
   const [syncNotice, setSyncNotice] = useState<{ kind: 'ok' | 'fail'; message: string } | null>(null)
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
+  /** A Lost / Unresponsive being saved (the transition above does not stay pending across the request). */
+  const [moving, setMoving] = useState(false)
+  const movingRef = useRef(false)
+  /** Just after a lead leaves: a quick second tap must not land on the next customer. */
+  const [tapGuard, setTapGuard] = useState(false)
+  const failureToast = useRef<string | number | null>(null)
+  const sessionRef = useRef<HTMLDivElement>(null)
 
   const loadQueue = useCallback(async () => {
     try {
@@ -269,6 +276,23 @@ export default function InsideSalesPage() {
   const workItem = conveyorActive
     ? workQueue[Math.min(workIndex, Math.max(workQueue.length - 1, 0))] ?? null
     : null
+  // A new lead is read from the top, and an earlier lead's failure does not follow it.
+  const workItemId = workItem?.id
+  useEffect(() => {
+    if (failureToast.current !== null) {
+      toast.dismiss(failureToast.current)
+      failureToast.current = null
+    }
+    if (!workItemId) return
+    window.scrollTo({ top: 0 })
+    if (sessionRef.current) sessionRef.current.scrollTop = 0
+  }, [workItemId])
+
+  /** Where the person is looking, in a list or in the call session, until they close it or the lead changes. */
+  function showFailure(item: QueueItem, err: unknown, fallback: string) {
+    failureToast.current = toast.error(`Not saved for ${item.customerName}. ${err instanceof Error ? err.message : fallback}`)
+  }
+
   const nextScheduled = useMemo(() => {
     const now = Date.now()
     return items
@@ -385,21 +409,30 @@ export default function InsideSalesPage() {
     })
   }
 
-  function handleQuickAction(item: QueueItem, action: string) {
-    startTransition(async () => {
-      try {
-        await postAction(item.id, { action })
-        await loadQueue()
-      } catch (err) {
-        setActionError(err instanceof Error ? err.message : 'Action failed')
-      }
-    })
+  /** No Undo: the server clears the outcome and notes and cancels booked calls, and has no way to put them back. */
+  async function handleQuickAction(item: QueueItem, action: 'mark_unresponsive' | 'mark_lost') {
+    if (movingRef.current) return
+    movingRef.current = true
+    setMoving(true)
+    if (failureToast.current !== null) toast.dismiss(failureToast.current)
+    try {
+      await postAction(item.id, { action })
+      setTapGuard(true)
+      await loadQueue()
+      toast.success(`${item.customerName} marked ${action === 'mark_lost' ? 'lost' : 'unresponsive'}`)
+      setTimeout(() => setTapGuard(false), 800)
+    } catch (err) {
+      showFailure(item, err, 'Action failed')
+    } finally {
+      movingRef.current = false
+      setMoving(false)
+    }
   }
 
   /** Lost leaves the call queue, so one tap never does it. */
   async function markLost(item: QueueItem) {
     if (!(await confirmDialog({ title: `Mark ${item.customerName} as lost?`, description: 'They leave the call list.', confirmLabel: 'Mark lost', destructive: true }))) return
-    handleQuickAction(item, 'mark_lost')
+    await handleQuickAction(item, 'mark_lost')
   }
 
   async function loadSchedulingData() {
@@ -423,7 +456,7 @@ export default function InsideSalesPage() {
         setScheduleNote('')
         setScheduleModalOpen(true)
       } catch (err) {
-        setActionError(err instanceof Error ? err.message : 'Failed to load scheduling')
+        showFailure(item, err, 'Failed to load scheduling')
       }
     })
   }
@@ -441,7 +474,7 @@ export default function InsideSalesPage() {
         setScheduleItem(null)
         await loadQueue()
       } catch (err) {
-        setActionError(err instanceof Error ? err.message : 'Failed to schedule')
+        showFailure(scheduleItem, err, 'Failed to schedule')
       }
     })
   }
@@ -635,10 +668,10 @@ export default function InsideSalesPage() {
           <Button type="button" variant="secondary" onClick={() => openLogModal(item, 'reschedule')}>
             Reschedule
           </Button>
-          <Button type="button" variant="secondary" disabled={isPending} onClick={() => handleQuickAction(item, 'mark_unresponsive')}>
+          <Button type="button" variant="secondary" disabled={moving} onClick={() => void handleQuickAction(item, 'mark_unresponsive')}>
             Unresponsive
           </Button>
-          <Button type="button" variant="secondary" disabled={isPending} onClick={() => void markLost(item)}>
+          <Button type="button" variant="secondary" disabled={moving} onClick={() => void markLost(item)}>
             Lost
           </Button>
           {pinned && (
@@ -681,6 +714,8 @@ export default function InsideSalesPage() {
 
   const callResults = modalItem?.followUpKind === 'knockback' ? KNOCKBACK_CALL_RESULTS : CALL_RESULTS
 
+  const tapShield = tapGuard ? <div data-testid="tap-guard" aria-hidden className="fixed inset-0 z-[70]" /> : null
+
   // Inside-sales rep: one lead at a time — the queue decides, the rep dials.
   if (viewerIsRep) {
     return (
@@ -688,7 +723,6 @@ export default function InsideSalesPage() {
         <PageHeader title="Next Call" meta={`${upNextItems.length} to call · ${loggedToday} logged today`} className="pb-0" />
 
         {error && <div className="rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
-        {actionError && !modalItem && <div className="rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-700">{actionError}</div>}
 
         {loading ? (
           <Card className="p-8 text-center">Loading…</Card>
@@ -730,6 +764,7 @@ export default function InsideSalesPage() {
           <BottomBar nav className={cn(ON_TAB_BAR, 'sm:hidden')}>{renderCallBar(workItem)}</BottomBar>
         )}
 
+        {tapShield}
         {modalItem && renderLogModal()}
 
         <CloseScheduleModal
@@ -768,7 +803,6 @@ export default function InsideSalesPage() {
         />
 
         {error && <div className="rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
-        {actionError && !modalItem && <div className="rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-700">{actionError}</div>}
 
         <div className="flex flex-wrap gap-2">
           {tabDefs.map((tab) => (
@@ -789,7 +823,7 @@ export default function InsideSalesPage() {
 
       {/* Work mode: one lead at a time, ordered by the engine */}
       {workMode && (
-        <div className="fixed inset-0 z-40 overflow-y-auto bg-black/90">
+        <div ref={sessionRef} className="fixed inset-0 z-40 overflow-y-auto bg-black/90">
           <div className="mx-auto max-w-2xl px-4 py-8 max-sm:pb-28">
             <div className="mb-4 flex items-center justify-between text-white">
               <p className="text-sm font-semibold">
@@ -818,6 +852,7 @@ export default function InsideSalesPage() {
         </div>
       )}
 
+      {tapShield}
       {modalItem && renderLogModal()}
 
       <CloseScheduleModal

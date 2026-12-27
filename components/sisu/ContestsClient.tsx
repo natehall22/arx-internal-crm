@@ -35,8 +35,8 @@ const input = 'mt-1 block min-h-[44px] w-full rounded-ui border border-surface-l
 type Tier = { place: number; cash: string; points: string; prize: string }
 
 const PHASE_ORDER: Record<ContestListItem['phase'], number> = { live: 0, upcoming: 1, ended: 2, settled: 3, cancelled: 4 }
-/** Running contests on top; within a group the server's order (soonest end first). */
-const liveFirst = (list: ContestListItem[]) => list.map((c) => ({ c, phase: phaseNow(c.phase, c.startsAt, c.endsAt) })).sort((a, b) => PHASE_ORDER[a.phase] - PHASE_ORDER[b.phase])
+/** Running contests on top; within a group the server's order (soonest end first), except settled ones: newest first. */
+const liveFirst = (list: ContestListItem[]) => list.map((c) => ({ c, phase: phaseNow(c.phase, c.startsAt, c.endsAt) })).sort((a, b) => PHASE_ORDER[a.phase] - PHASE_ORDER[b.phase] || (a.phase === 'settled' ? Date.parse(b.c.endsAt) - Date.parse(a.c.endsAt) : 0))
 
 export default function ContestsClient({ initial }: { initial?: ContestsPayload }) {
   const [data, setData] = useState<ContestsPayload | null>(initial ?? null)

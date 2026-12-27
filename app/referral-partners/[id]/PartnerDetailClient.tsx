@@ -144,7 +144,8 @@ export default function PartnerDetailClient({
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-4">
+        {/* Second on a wide screen, so history fills the left side; first on a phone, as before. */}
+        <div className="flex min-w-0 flex-col gap-4 lg:order-2">
           {detail.can_manage && <ManageSection detail={detail} reps={reps} onDone={() => void load()} />}
         </div>
 

@@ -330,7 +330,7 @@ export default function MoveSignedDocuments() {
           <CardHeader><CardTitle>1. Add your signed documents</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             <p className="text-ui-base text-ink">Drop the ZIP you downloaded from DocuSign, Dropbox Sign or PandaDoc, or pick the PDFs. A list of envelopes (.csv) helps if you have one.</p>
-            <FileDropZone multiple accept=".zip,.pdf,.csv,application/zip,application/pdf,text/csv" label="Drop a ZIP, PDFs or a CSV here, or tap to choose" hint="PDFs up to 25 MB each. Files are opened here in your browser, never run." onFiles={(f) => void addFiles(f)} />
+            <FileDropZone multiple callerChecks accept=".zip,.pdf,.csv,application/zip,application/pdf,text/csv" label="Drop a ZIP, PDFs or a CSV here, or tap to choose" hint="PDFs up to 25 MB each. Files are opened here in your browser, never run." onFiles={(f) => void addFiles(f)} />
             {state ? (
               <label className="block text-ui-base font-semibold text-ink">
                 Where did these come from?

@@ -147,7 +147,7 @@ function ImportCsv({ reps }: { reps: Rep[] }) {
         ))}
       </select>
       <FileDropZone
-        accept=".csv,text/csv"
+        accept=".csv,.txt,text/csv,text/plain"
         multiple={false}
         disabled={busy}
         label="Drop a CSV file here or tap to choose"

@@ -39,3 +39,19 @@ it('a caller that converts pictures is handed an iPhone photo, typed or not, but
   fireEvent.drop(screen.getByRole('button', { name: 'Drop' }), { dataTransfer: { files: [file('a.pdf', 'application/pdf')] } })
   expect(onFiles).toHaveBeenCalledTimes(2)
 })
+
+it('hands a file with no type and no extension to the caller, and counts the rest of the refused', () => {
+  expect(accepts('application/pdf,.pdf', file('scan', ''))).toBe(true)
+  const onFiles = jest.fn()
+  render(<FileDropZone accept=".csv" onFiles={onFiles} label="Drop" />)
+  fireEvent.drop(screen.getByRole('button', { name: 'Drop' }), { dataTransfer: { files: ['a.png', 'b.png', 'c.png'].map((n) => file(n, 'image/png')) } })
+  expect(screen.getByRole('alert').textContent).toContain('a.png and 2 more')
+})
+
+it('a caller that lists its own refusals gets every dropped file', () => {
+  const onFiles = jest.fn()
+  render(<FileDropZone callerChecks accept=".csv" onFiles={onFiles} label="Drop" />)
+  fireEvent.drop(screen.getByRole('button', { name: 'Drop' }), { dataTransfer: { files: [file('a.png', 'image/png')] } })
+  expect(onFiles).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('alert')).toBeNull()
+})

@@ -259,7 +259,7 @@ export function RepProfileModal({
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent title="Rep profile" showClose className="gap-0 max-h-[85dvh]">
-        <div className="flex items-center gap-3 mb-5">
+        <div className="mt-3 flex items-center gap-3 mb-5">
           <div
             className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-sm font-black ${bubbleClass}`}
           >
@@ -1303,7 +1303,14 @@ export function LeaderboardSection({
       {filtersOpen && (
         <Card id="sisu-board-filters" className="flex flex-col items-start gap-3 p-3 sm:flex-row sm:flex-wrap sm:items-center">
           <Segmented label="Leaderboard scope" value={(activeScope ?? '') as LeaderboardScope} items={LEADERBOARD_SCOPES.map((scope) => ({ value: scope, label: SCOPE_LABELS[scope] }))} onChange={(scope) => setFilter({ ...filter, scope })} />
-          <LeaderboardFilterControls filter={filter} onChange={setFilter} />
+          <LeaderboardFilterControls
+            filter={filter}
+            onChange={(next) => {
+              setFilter(next)
+              // On a phone the panel folds once a period is picked, so the list it changed is on screen.
+              if (next.timeFrame !== filter.timeFrame && next.timeFrame !== 'custom' && window.matchMedia?.('(max-width: 639px)').matches) setFiltersOpen(false)
+            }}
+          />
           <Segmented label="Show" value={viewTab} items={[{ value: 'rankings', label: 'Rankings' }, { value: 'movers', label: 'Top Movers' }]} onChange={setViewTab} />
         </Card>
       )}

@@ -68,7 +68,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
   useRankSlide(listRef, (board?.rows ?? []).map((r) => r.userId).join('|'), `sisu-contest:${contestId}:order`)
 
   const cancel = async () => {
-    if (!(await confirmDialog({ title: 'Cancel this contest? Nobody wins: no places, points, prizes or cash.' }))) return
+    if (!(await confirmDialog({ title: 'Cancel this contest?', description: 'Nobody wins: no places, points, prizes or cash.', confirmLabel: 'Cancel contest', cancelLabel: 'Keep it', destructive: true }))) return
     const res = await fetch(`/api/sisu/contests/${contestId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel' }) })
     const json = await res.json().catch(() => ({}))
     if (!res.ok) return toast.error(json.error || 'Could not cancel')

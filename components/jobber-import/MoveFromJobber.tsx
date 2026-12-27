@@ -958,7 +958,7 @@ function FilesStep({ runId, onDone }: { runId: string; onDone: () => void }) {
         <p className="text-ui-base text-ink">
           Jobber only lets you download files one client at a time (open the client → Files and media → Select all → download). Name them “Client Name - Contract.pdf” and drop them here: we match each one to a customer and you check before anything is saved.
         </p>
-        <FileDropZone accept={CUSTOMER_DOCUMENT_ACCEPT} onFiles={choose} disabled={!!busy} label="Drop files here or tap to choose" hint="PDF, photos, Word or CSV — any number" />
+        <FileDropZone converts accept={CUSTOMER_DOCUMENT_ACCEPT} onFiles={choose} disabled={!!busy} label="Drop files here or tap to choose" hint="PDF, photos, Word or CSV — any number" />
         {busy ? <p role="status" className="text-ui-base font-semibold text-ink">{busy}</p> : null}
         {matches.length ? (
           <>

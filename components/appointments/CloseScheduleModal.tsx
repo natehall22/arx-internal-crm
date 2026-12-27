@@ -193,13 +193,9 @@ export default function CloseScheduleModal({
 
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {intro !== undefined ? (
-            <div className="text-sm text-gray-600">{intro}</div>
+            <div className="text-sm text-ink">{intro}</div>
           ) : (
-            <p className="text-sm text-gray-600">
-              Same options as the canvass app: pick a <strong>team</strong> for round-robin assignment, or an{' '}
-              <strong>individual closer</strong> for a named rep. Then choose a free slot ({closeDurationMinutes}{' '}
-              min close duration from Admin → Scheduling).
-            </p>
+            <p className="text-sm text-ink">Pick who goes, then a time.</p>
           )}
 
           {!hasTeams && !hasUsers && (
