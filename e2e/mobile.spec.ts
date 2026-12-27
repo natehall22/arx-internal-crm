@@ -1276,7 +1276,7 @@ const SCREENS: Screen[] = [
     await p.route('**/api/ops/install-schedule/assign', (route) => route.fulfill(json({ calendar: 'synced', subNotified: true })))
   },
     states: [
-      { name: 'move-picker', run: async (p) => { await p.getByRole('button', { name: 'Move to crew…' }).first().click(); await p.waitForSelector('role=group[name^="Move "]') } },
+      { name: 'move-picker', run: async (p) => { await p.getByRole('button', { name: /^Move .+ to another crew$/ }).first().click(); await p.waitForSelector('role=group[name^="Move "]') } },
       // Phone: a tap on a card opens the "Move to…" sheet; the job itself is one more tap.
       { name: 'move-sheet', run: async (p) => { await p.locator('a[href="/ops/jobs/j-a"]').click(); await p.waitForSelector('role=dialog >> text=Landscape Crew B') } },
       { name: 'job-panel', run: async (p) => { await p.locator('a[href="/ops/jobs/j-a"]').click(); await p.getByRole('button', { name: 'Open job' }).click(); await p.waitForSelector('role=dialog >> text=DR Horton') } },
@@ -1310,9 +1310,9 @@ const SCREENS: Screen[] = [
         const hrefs = await p.locator('section[aria-label="Visits at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
         if (hrefs.length !== 4 || !hrefs.every((h) => h && /^\/ops\/schedule\?view=visits&from=\d{4}-\d{2}-\d{2}&focus=(week|done|skipped|nocrew)$/.test(h))) throw new Error(`visit tiles should open a week and list: ${hrefs.join(' ')}`)
       } },
-      { name: 'skip-sheet', run: async (p) => { await p.getByRole('button', { name: 'Skip' }).first().click(); await p.waitForSelector('[role=dialog] >> text=Why?') } },
-      { name: 'roll-chips', run: async (p) => { await p.getByRole('button', { name: 'Not ready — roll' }).first().click(); await p.getByRole('button', { name: 'Site not ready' }).waitFor(); await p.getByRole('button', { name: 'Just roll' }).waitFor() } },
-      { name: 'step-result', run: async (p) => { await p.getByRole('button', { name: 'Done', exact: true }).nth(1).click(); await p.waitForSelector('[role=dialog] >> text=How did it go?') } },
+      { name: 'skip-sheet', run: async (p) => { await p.locator('li').getByRole('button', { name: 'More', exact: true }).first().click(); await p.getByRole('button', { name: 'Skip' }).first().click(); await p.waitForSelector('[role=dialog] >> text=Why?') } },
+      { name: 'roll-chips', run: async (p) => { await p.locator('li').getByRole('button', { name: 'More', exact: true }).first().click(); await p.getByRole('button', { name: 'Not ready — roll' }).first().click(); await p.getByRole('button', { name: 'Site not ready' }).waitFor(); await p.getByRole('button', { name: 'Just roll' }).waitFor() } },
+      { name: 'step-result', run: async (p) => { const li = p.locator('li', { hasText: 'Dana Inspector' }); await li.getByRole('button', { name: 'More', exact: true }).click(); await li.getByRole('button', { name: 'Done', exact: true }).click(); await p.waitForSelector('[role=dialog] >> text=How did it go?') } },
       { name: 'bulk-move', run: async (p) => { await openScheduleTools(p); await p.getByRole('group', { name: 'Visit actions' }).getByRole('button', { name: 'More', exact: true }).click(); await p.getByRole('button', { name: 'Rain day — move visits' }).click(); await p.waitForSelector('[role=dialog] >> text=Move them to'); await p.getByRole('button', { name: 'Pick a day' }).click(); await p.waitForSelector('[role=dialog] >> text=New day for the first one') } },
       { name: 'bulk-move-preview', run: async (p) => { await openScheduleTools(p); await p.getByRole('group', { name: 'Visit actions' }).getByRole('button', { name: 'More', exact: true }).click(); await p.getByRole('button', { name: 'Rain day — move visits' }).click(); await p.getByRole('button', { name: 'Preview' }).click(); await p.waitForSelector('[role=dialog] >> text=9 visits will move.'); await p.getByRole('button', { name: 'Move 9 visits' }).waitFor() } },
       { name: 'crew-note', run: async (p) => { await openScheduleTools(p); await p.getByRole('button', { name: 'Filters', exact: true }).click(); await p.getByLabel('Crew', { exact: true }).selectOption({ label: 'Green Team' }); await p.getByRole('button', { name: /note for the crew/i }).first().click(); await p.waitForSelector('[role=dialog] >> text=Note for the crew (they will see this)') } },
@@ -3996,7 +3996,7 @@ for (const width of [1280, 1440])
       // An empty "No crew yet" takes no column.
       await expect(columns).toHaveCount(count)
       await openFoldedTray(page)
-      const tray = (await page.getByPlaceholder('Search trade, builder, town').boundingBox())!
+      const tray = (await page.getByPlaceholder('Search jobs').boundingBox())!
       for (const box of await columns.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as { left: number; right: number; width: number }))) {
         expect(box.left).toBeGreaterThanOrEqual(0)
         expect(box.right).toBeLessThan(tray.x)
