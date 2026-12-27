@@ -89,7 +89,24 @@ const range = (start: string, end: string) => ({
 })
 const GOAL = { doors_target: 20000, sets_target: 650, sits_target: 500, sales_target: 160, revenue_target: 2100000, notes: LONG_NOTE, updated_at: '2026-10-19T12:00:00Z', updater: { full_name: LONG_NAMES[0] } }
 
+const PHONE_STATEMENT = {
+  period: { id: 'p0', label: 'Week of October 19', startAt: '2026-10-19T04:00:00Z', endAt: '2026-10-26T04:00:00Z', payDate: '2026-10-30', status: 'open' },
+  rep: { id: 'u0', name: LONG_NAMES[0] },
+  deals: many(60, (i) => ({ jobId: `j${i}`, role: 'closer', customerName: name(i), jobNumber: `26-0${140 + i}`, address: LONG_ADDRESS, holdStatus: 'ready', ntpDate: '2026-10-12', installDate: '2026-10-20', commissionableAmount: 1230684, revenueCommission: 123068.4, premierPricingCommission: 1500, overrideAmount: null, dealTotal: 124568.4 })),
+  periodUnits: { total: 4200, components: [{ unitType: 'sit', label: 'Sits', count: 42, rate: 50, amount: 2100 }, { unitType: 'sale', label: 'Sales', count: 21, rate: 100, amount: 2100 }], lines: many(8, (i) => ({ unitType: 'sit', opportunityId: `o${i}`, contractId: null, customerName: name(i), payTypeLabel: 'Sit pay', eventDate: '2026-10-20', amount: 50 })) },
+  hourly: { regularHours: 40, overtimeHours: 6, hourlyRate: 22.5, regularEarnings: 900, overtimeEarnings: 202.5, total: 1102.5, notes: LONG_NOTE },
+  totals: { netPayout: 1230684, grossCommission: 1230684, hourlyEarnings: 1102.5, periodUnitEarnings: 4200, bonusEarnings: 500, adjustments: 0, chargebacksApplied: 250, hasDeficit: false },
+  chargebacks: [{ chargebackId: 'c1', jobLabel: LONG_ADDRESS, reason: LONG_NOTE, appliedAmount: 250 }], bonuses: [{ id: 'b1', description: LONG_NOTE, bonusType: 'spiff', amount: 500 }], adjustments: [],
+}
+const PHONE_HOURS = {
+  period: { id: 'p0', period_label: 'Week of October 19', status: 'open', scheduled_pay_date: '2026-10-30' }, readOnly: false,
+  rows: many(62, (i) => ({ user_id: `u${i}`, full_name: name(i), role: 'inside_sales', plan_name: 'Hourly plus sit and sale pay for inside sales', plan_type: 'hybrid', hourly_rate: 22.5, regular_hours: 40, overtime_hours: 6, hourly_earnings: 1102.5, notes: null })),
+}
+
 export const PHONE_API: Record<string, unknown> = {
+  '/api/commissions/statement': PHONE_STATEMENT,
+  '/api/admin/payroll/p0/hours': PHONE_HOURS,
+  '/api/admin/payroll/undefined/hours': PHONE_HOURS,
   '/api/admin/goals/scorecard': {
     kpis: ['Doors knocked', 'Inspections set', 'Inspections sat', 'Sales', 'Revenue sold', 'Cash collected', 'Gross profit', 'Net profit after commissions'].map((label, i) => ({ key: `k${i}`, label, value: i > 3 ? 1230684 : 12480, goal: i > 3 ? 2100000 : 20000, attainmentPct: [104, 82, 41, null][i % 4], format: i > 3 ? 'currency' : 'integer' })),
     funnel: ['Doors', 'Sets', 'Sits', 'Sales'].map((label, i) => ({ key: `f${i}`, label, value: 12480 >> (i * 2), conversionFromPrevious: i ? 0.25 : null, trailing90Conversion: i ? 0.31 : null })),

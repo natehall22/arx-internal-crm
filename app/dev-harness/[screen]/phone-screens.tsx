@@ -7,7 +7,9 @@ import GoalsClient from '@/app/admin/goals/GoalsClient'
 import CrewsPage from '@/app/admin/crews/page'
 import FinancingProgramsPage from '@/app/admin/financing-programs/page'
 import MoneyAccessClient from '@/app/admin/money-access/MoneyAccessClient'
+import PayrollHoursPage from '@/app/admin/payroll/[periodId]/hours/page'
 import PayrollPeriodsPage from '@/app/admin/payroll/periods/page'
+import PayrollStatementsPage from '@/app/admin/payroll/statements/page'
 import RegionsPage from '@/app/admin/regions/page'
 import RolesPage from '@/app/admin/roles/page'
 import AccountabilityClient from '@/app/admin/sisu/accountability/AccountabilityClient'
@@ -60,6 +62,10 @@ export function phoneScreen(screen: string): ReactNode {
           <div className="mx-auto max-w-7xl px-4 py-8 max-sm:py-3 sm:px-6 lg:px-8"><h1 className="look-h1 mb-3 text-ui-title text-ink">Goals &amp; Forecast</h1><GoalsClient /></div>
         </div>
       )
+    case 'phone-payroll-statements':
+      return <PayrollStatementsPage />
+    case 'phone-payroll-hours':
+      return <PayrollHoursPage />
     case 'phone-notifications':
       return <NotificationsPage />
     case 'phone-sub-jobs':

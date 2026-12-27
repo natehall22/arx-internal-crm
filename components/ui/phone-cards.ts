@@ -1,0 +1,6 @@
+/**
+ * Put on a `<table>` whose cells carry `data-label`: under 640px each row is a small card (the cell without a label is its title),
+ * so no column is off the screen. Computer layout untouched. Lists with search and sort use the kit DataTable instead.
+ */
+export const PHONE_CARDS =
+  'max-sm:block max-sm:[&_thead]:hidden max-sm:[&_tbody]:block max-sm:[&_tr]:block max-sm:[&_tr]:px-3 max-sm:[&_tr]:py-2 max-sm:[&_td]:flex max-sm:[&_td]:items-center max-sm:[&_td]:justify-between max-sm:[&_td]:gap-3 max-sm:[&_td]:px-0 max-sm:[&_td]:py-0.5 max-sm:[&_td]:text-right max-sm:[&_td]:before:shrink-0 max-sm:[&_td]:before:text-left max-sm:[&_td]:before:text-ink-muted max-sm:[&_td]:before:content-[attr(data-label)] max-sm:[&_td:not([data-label])]:block max-sm:[&_td:not([data-label])]:text-left'
