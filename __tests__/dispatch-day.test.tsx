@@ -35,7 +35,7 @@ it('Move to crew posts once to the assign route', async () => {
   serve(true)
   show(true)
   fireEvent.click(await screen.findByRole('button', { name: 'Move to crew…' }))
-  const target = screen.getByRole('button', { name: 'Crew Two' })
+  const target = screen.getByRole('button', { name: /^Crew Two/ })
   fireEvent.click(target)
   fireEvent.click(target)
   await waitFor(() => expect(calls.filter((c) => c.url === '/api/ops/install-schedule/assign')).toHaveLength(1))
@@ -46,7 +46,7 @@ it('a refused move puts the card back', async () => {
   serve(false)
   show(true)
   fireEvent.click(await screen.findByRole('button', { name: 'Move to crew…' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Crew Two' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Crew Two/ }))
   await waitFor(() => expect(calls.some((c) => c.url.endsWith('/assign'))).toBe(true))
   await waitFor(() => expect(column('Crew One')).toHaveTextContent('1 Elm'))
   expect(column('Crew Two')).not.toHaveTextContent('1 Elm')
@@ -102,6 +102,19 @@ it('a failed visits read still shows the job crews, with a notice; free time fol
   show(true, true, 10)
   expect(await screen.findByText(/Visits couldn’t load/)).toBeInTheDocument()
   expect(column('Crew One')).toHaveTextContent('10h planned')
-  expect(column('Crew Two')).toHaveTextContent('10h free')
+  expect(column('Crew Two')).toHaveTextContent('10h unbooked')
   expect(screen.getByText(/10 of 20 crew-hours planned/)).toBeInTheDocument()
+})
+
+it.each([1.5, 2])('a %s-day job never says Fits: the next day is not loaded here', async (installDays) => {
+  serve(true)
+  const served = global.fetch as unknown as (url: string) => Promise<unknown>
+  global.fetch = jest.fn((url: string) =>
+    url.includes('/assign') || url.includes('/availability') ? served(url) : answer({ ...board, scheduled: [{ ...board.scheduled[0], install_days: installDays }] })
+  ) as never
+  show(true)
+  fireEvent.click(await screen.findByRole('button', { name: 'Move to crew…' }))
+  const target = screen.getByRole('button', { name: /^Crew Two/ })
+  expect(target).toHaveTextContent('Next day not checked')
+  expect(target).not.toHaveTextContent('Fits')
 })

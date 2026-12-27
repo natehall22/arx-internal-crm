@@ -1,15 +1,7 @@
 /**
- * Month-cell chips for the All work calendar (pure, client-safe): a short colored type badge + "<development or customer> · <what>",
+ * Month-cell chips for the All work calendar (pure, client-safe): "<development or customer> · <what>" (the screen colors its edge),
  * at most `max` per day, then "+N more" (which opens that day's list).
  */
-
-/** Two-letter badge from a label: two words → their initials ("Final Grade" → FG), one word → its first two letters ("Sod" → SO). */
-export function typeBadge(label: string | null | undefined): string {
-  const words = (label ?? '').replace(/[^A-Za-z0-9 ]+/g, ' ').trim().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return '··'
-  if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase()
-  return words[0].slice(0, 2).toUpperCase()
-}
 
 type ChipSource = { kind: string; title: string; community?: string | null; customerName: string | null; subtitle: string | null }
 

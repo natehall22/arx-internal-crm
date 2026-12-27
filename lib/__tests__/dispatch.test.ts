@@ -71,6 +71,11 @@ describe('dispatch columns and moves', () => {
     expect(moveRequests(scheduled, { fromDay: '2027-03-13', day: '2027-03-13', crew: 'c2' })).toEqual([{ url: '/api/ops/install-schedule/assign', body: { workOrderId: 't1', subId: 'c2', expect: { scheduledDate: '2027-03-13', subId: 'c1' } } }])
     expect(moveRequests(queued, { fromDay: null, day: '2027-03-13', crew: 'c2' })[0].body).toEqual({ workOrderId: 'q1', subId: 'c2', scheduledDate: '2027-03-13', installDays: 1, expect: { scheduledDate: null } })
   })
+  it('lists a crew’s day in the saved stop order, the order its phone page and sheet use; unnumbered work follows by time', () => {
+    const visit = (id: string, address: string, routePosition: number | null, arriveStart: string | null = null) => ({ id, workOrderNumber: null, planName: 'Mowing', stepLabel: null, step: 'service', status: 'scheduled', scheduledDate: '2027-03-13', customerName: id, address, subId: 'c1', subName: 'One', userId: null, userName: null, routePosition, arriveStart, arriveEnd: arriveStart ? '18:00' : null })
+    const day = dispatchCards({ day: '2027-03-13', today: '2027-03-13', scheduled: [trade()], queue: [], tradeLabel: (s) => s, visits: [visit('early', '9 Zed', 2, '07:00'), visit('first', '1 Ash', 1, '15:00'), visit('loose', '9 Oak', null)] })
+    expect(day.map((c) => c.id)).toEqual(['first', 'early', 't1', 'loose'])
+  })
   it('a visit uses the visit route with the assign action', () => {
     const [v] = dispatchCards({ day: '2027-03-13', today: '2027-03-13', scheduled: [], queue: [], tradeLabel: (s) => s, visits: [{ id: 'v1', workOrderNumber: null, planName: 'Mowing', stepLabel: null, step: 'service', status: 'scheduled', scheduledDate: '2027-03-13', customerName: 'C', address: '3 Pine', subId: null, subName: null, userId: null, userName: null }] })
     expect(v).toMatchObject({ column: UNASSIGNED, hours: null, locked: null })

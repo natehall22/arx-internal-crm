@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import * as React from 'react'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
 import { EMPTY_FILTERS } from '@/lib/schedule-filters'
@@ -24,6 +24,9 @@ describe('ScheduleFilterBar', () => {
   it('a filter on: banner counts what is hidden; a selected inactive trade keeps its chip; a selected crew with no work here stays selectable', () => {
     render(<ScheduleFilterBar value={{ ...EMPTY_FILTERS, trades: ['old'], crew: 'gone' }} onChange={() => undefined} options={options} trades={trades} total={10} shown={4} />)
     expect(screen.getByRole('status').textContent).toContain('Filtered — 6 hidden')
+    // Each active filter is a chip that removes it; the controls themselves are behind the one Filters button.
+    expect(screen.getByRole('button', { name: 'Remove filter Old trade' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Filters (2)' }))
     expect(screen.getByRole('button', { name: 'Old trade' }).getAttribute('aria-pressed')).toBe('true')
     expect((screen.getByLabelText('Crews') as HTMLSelectElement).value).toBe('gone')
   })

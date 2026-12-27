@@ -36,17 +36,22 @@ import {
   type MoveItem,
   type ScheduleData,
   bestForCard,
+  spareLabel,
+  useCrewCalendars,
+  useTrayDock,
+  TrayTab,
   isWeekend,
 } from '@/components/schedule/schedule-kit'
+import { ScheduleToolbar, ScheduleWorkButton } from '@/components/schedule/ScheduleToolbar'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { PageHeader } from '@/components/ui/page-header'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { canMoveTo, capacityTone, crewLoad, dispatchCards, dispatchColumns, UNASSIGNED, type DispatchCard } from '@/lib/dispatch'
-import { dayTone, dropPreview, trayCards, type BestFit, previewTone, type DropPreview } from '@/lib/dispatch-week'
+import { dayTone, dropPreview, wrongTradeNote, trayCards, type BestFit, previewTone, type DropPreview } from '@/lib/dispatch-week'
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { formatDateWeekday } from '@/lib/format'
+import { calendarDaySpan } from '@/lib/job-trades'
 import { addDaysYmd } from '@/lib/service-plans'
 
 export type DispatchDayProps = {
@@ -107,6 +112,8 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   }
 
   const shown = data && data.start === day ? data : null
+  const calendars = useCrewCalendars(day, day, data?.start === day ? data : null)
+  const dock = useTrayDock()
   const label = React.useCallback((slug: string) => shown?.trades.find((t) => t.slug === slug)?.label ?? slug, [shown])
   const cards = React.useMemo(() => {
     if (!shown) return []
@@ -127,7 +134,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     [shown, today, label, moves.pending]
   )
 
-  bestRef.current = (card: DispatchCard) => (shown ? bestForCard(card, { crews: shown.crews, trades: shown.trades, days: [day], today, cellCardsOn, dayHours }) : null)
+  bestRef.current = (card: DispatchCard) => (shown ? bestForCard(card, { crews: shown.crews, trades: shown.trades, days: [day], today, cellCardsOn, dayHours, holidays: shown.holidays, busy: calendars.busy }) : null)
   const holiday = shown?.holidays[day] ?? null
   /** While one card is held: each crew's answer (gold good, red full / refused) and the tray's Best crew for this day. */
   const hints = React.useMemo(() => {
@@ -159,7 +166,10 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   const cardView = (c: DispatchCard) => {
     const movable = canEdit && !c.locked && !moves.saving(c.key)
     const targets = (shown?.crews ?? []).filter((x) => x.id !== c.column)
-    const href = c.jobId ? `/ops/jobs/${c.jobId}` : '/ops/schedule'
+    const time = cardTimeText(c) ?? (c.needsTime ? 'Set a time' : c.start ? null : 'Not scheduled')
+    const hours = c.hours === null ? (c.start ? 'No hours' : null) : `${c.hours}h`
+    const usual = c.status === 'Scheduled' && !moves.saving(c.key)
+    const href = c.jobId ? `/ops/jobs/${c.jobId}` : '/ops/schedule?view=visits'
     return (
       <LockableArticle
         key={c.key}
@@ -184,18 +194,20 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
       >
         <Link href={href} draggable={false} onClick={openOrMove(c)} className="block min-h-tap">
           <span className="flex justify-between gap-2 text-ui-sm">
-            <span className="font-semibold">{(c.timeEnd ? cardTimeText(c) : c.time) ?? (c.start ? 'No time' : 'Not scheduled')}</span>
-            <span>{c.hours === null ? (c.start ? 'No hours' : '') : `${c.hours}h`}</span>
+            <span className="font-semibold">{[c.routePosition ? `Stop ${c.routePosition}` : null, time].filter(Boolean).join(' · ')}</span>
+            <span className="whitespace-nowrap">{hours}</span>
           </span>
           {c.emergency ? <EmergencyBadge className="mt-1" /> : null}
           <span className={`${CLAMP} mt-1 text-ui-base font-bold`}>{c.where}</span>
           {c.what.split(' · ').map((part, i) => <span key={i} className={`${CLAMP} text-ui-sm`}>{part}</span>)}
           {c.customerName && c.customerName !== c.where ? <span className={`${CLAMP} text-ui-sm`}>{c.customerName}</span> : null}
         </Link>
-        {/* The same status look as Week / Month. */}
-        <span className="mt-2 flex flex-wrap items-center gap-1.5 text-ui-sm font-semibold">
-          <StatusMark card={c} saving={moves.saving(c.key)} />
-        </span>
+        {/* The same status look as Week / Month, and like them only when it says something. */}
+        {usual ? null : (
+          <span className="mt-2 flex flex-wrap items-center gap-1.5 text-ui-sm font-semibold">
+            <StatusMark card={c} saving={moves.saving(c.key)} />
+          </span>
+        )}
         {c.note ? <p title={c.note} className={`${CLAMP} mt-1 text-ui-sm`}>{c.note}</p> : null}
         {canEdit && c.locked ? <p className="mt-1"><LockMark reason={c.locked} withText /></p> : null}
         {movable && targets.length ? (
@@ -205,11 +217,21 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
             </Button>
             {picking === c.key ? (
               <div role="group" aria-label={`Move ${c.where} to`} className="mt-1 flex flex-col gap-1">
-                {targets.map((t) => (
-                  <button key={t.id} type="button" onClick={() => move(c, t.id)} className="min-h-tap rounded-ui bg-surface-subtle px-3 text-ui-sm font-semibold text-ink hover:bg-surface-line">
-                    {t.name}
-                  </button>
-                ))}
+                {/* Who has room, as the Move sheet says it. It still moves (conflicts warn, never block). */}
+                {targets.map((t) => {
+                  // A job of more than one day is only checked for the day on screen: the others are not loaded here, so it never says "Fits".
+                  const unchecked = c.kind === 'trade' && calendarDaySpan(c.installDays) > 1 ? `${c.start && c.start < day ? 'Other' : 'Next'} day not checked` : null
+                  const room = dropPreview({ ...c, column: UNASSIGNED }, { fromDay: null, day, crew: t.id }, cellCardsOn, shown?.crews ?? [], day, dayHours)
+                  const wrong = wrongTradeNote(c, t, shown?.trades ?? [])
+                  const busy = calendars.busy(t.id, day)
+                  const note = [room.over > 0 ? room.text : null, wrong ? 'Not this trade' : null, busy ? 'Calendar busy' : null, unchecked].filter(Boolean).join(' · ')
+                  return (
+                    <button key={t.id} type="button" onClick={() => move(c, t.id)} className="flex min-h-tap flex-wrap items-center justify-between gap-x-2 rounded-ui bg-surface-subtle px-3 py-1 text-left text-ui-sm font-semibold text-ink hover:bg-surface-line">
+                      <span className="min-w-0 break-words">{t.name}</span>
+                      <span className={room.over > 0 ? 'text-danger' : note ? 'text-amber-900' : ''}>{note || room.text}</span>
+                    </button>
+                  )
+                })}
               </div>
             ) : null}
           </>
@@ -222,6 +244,9 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     shown ? (
       <NotAssignedTray
         inSheet={inSheet}
+        onCollapse={inSheet ? undefined : () => dock.set(false)}
+        calendars={calendars}
+        holidays={shown.holidays}
         items={tray}
         today={today}
         trades={shown.trades}
@@ -250,25 +275,12 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     ) : null
 
   return (
-    <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-4 text-ink max-sm:pb-56">
-      <PageHeader
-        className="pb-0"
-        title="Schedule"
-        meta={[formatDateWeekday(day), holiday, summary].filter(Boolean).join(' · ')}
-        actions={
-          <>
-            <Button variant="secondary" size="icon" aria-label="Previous day" onClick={() => go(addDaysYmd(day, -1))}>
-              ‹
-            </Button>
-            <Button variant="secondary" onClick={() => go(today)} aria-current={day === today ? 'date' : undefined}>
-              Today
-            </Button>
-            <Button variant="secondary" size="icon" aria-label="Next day" onClick={() => go(addDaysYmd(day, 1))}>
-              ›
-            </Button>
-          </>
-        }
+    <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3 text-ink max-sm:pb-56">
+      <ScheduleToolbar
+        dates={{ unit: 'day', label: formatDateWeekday(day), onPrev: () => go(addDaysYmd(day, -1)), onNext: () => go(addDaysYmd(day, 1)), onToday: () => go(today), current: day === today }}
+        actions={shown ? <ScheduleWorkButton count={tray.length} canEdit={canEdit} onOpen={() => dock.reveal(() => setTrayOpen(true))} /> : null}
       />
+      {summary ? <p className="sched-num text-ui-sm font-semibold text-ink">{[holiday, summary].filter(Boolean).join(' · ')}</p> : null}
       {error ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-ui border border-surface-line bg-surface p-3 text-ui-sm font-semibold text-danger">
           {error}
@@ -284,19 +296,13 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
       ) : null}
       {shown?.moreVisits ? <p role="status" className="text-ui-sm font-semibold text-ink">Not every visit fits here. See the Visits tab for the full day.</p> : null}
       {shown && shown.crews.length === 0 ? <p className="rounded-ui border border-surface-line bg-surface p-3 text-ui-sm text-ink">No crews yet. Add them under Settings, Crews &amp; subcontractors.</p> : null}
-      {/* Phone and tablet: Not assigned is a button that opens a sheet, as on Week and Month. */}
-      {shown ? (
-        <Button variant="secondary" className="w-full justify-between lg:hidden" onClick={() => setTrayOpen(true)}>
-          <span>Not assigned</span>
-          <span className="sched-num">({tray.length})</span>
-        </Button>
-      ) : null}
       {shown ? (
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
           {/* Columns wrap to a new row, so no crew ever sits off screen or under the tray. */}
           <div className="min-w-0 flex-1 pb-2">
-            <div className="grid items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(200px,1fr))]">
-              {columns.map((col) => {
+            <div className="grid items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(160px,1fr))]">
+              {/* An empty "No crew yet" takes no room; while a card is held it joins at the END, so nothing under the pointer moves. */}
+              {[...columns.filter((c) => c.id !== UNASSIGNED || c.cards.length > 0), ...(held ? columns.filter((c) => c.id === UNASSIGNED && c.cards.length === 0) : [])].map((col) => {
                 const lane = col.id === UNASSIGNED
                 const droppable = lane || shown.crews.some((x) => x.id === col.id)
                 const load = crewLoad(col.cards.map((c) => c.hours), dayHours)
@@ -342,7 +348,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                     <div className={lane ? 'hidden' : ''}>
                       <p className="flex flex-wrap justify-between gap-x-2 text-ui-sm font-semibold">
                         <span className="text-ink">{load.label}</span>
-                        <span className={load.over > 0 ? 'text-danger' : 'text-ink'}>{load.freeLabel}</span>
+                        <span className={load.over > 0 ? 'text-danger' : 'text-ink'}>{spareLabel(load.freeLabel, calendars.spareWord(col.id))}</span>
                       </p>
                       <div aria-hidden="true" className="mt-1 h-2 overflow-hidden rounded-full bg-surface-line">
                         <div className={`h-2 rounded-full ${CAPACITY_FILL[capacityTone(load.planned, dayHours)]}`} style={{ width: `${load.pct}%` }} />
@@ -356,7 +362,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
               })}
             </div>
           </div>
-          {trayEl('sticky top-4 hidden max-h-[calc(100vh-2rem)] w-80 shrink-0 lg:flex')}
+          {dock.open ? trayEl('sticky top-4 hidden max-h-[calc(100vh-2rem)] w-64 shrink-0 lg:flex 2xl:w-80') : <TrayTab count={tray.length} onOpen={() => dock.set(true)} />}
         </div>
       ) : null}
 
@@ -367,6 +373,8 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
       </Dialog>
 
       <MoveSheet
+        visitsOn={visitsOn}
+        busy={calendars.busy}
         trades={shown?.trades}
         holidays={shown?.holidays ?? {}}
         card={sheet?.card ?? null}

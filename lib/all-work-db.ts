@@ -15,8 +15,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { calendarDaySpan } from '@/lib/job-trades'
 import { isYmd, stageEnd } from '@/lib/job-schedule'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
+import { loadOrgTimeZone } from '@/lib/org-time-zone'
 import { isMissingProjectToolsSchema } from '@/lib/project-tools/budget-db'
-import { addDaysYmd, daysBetweenYmd, SERVICE_STEP, ymdInZone } from '@/lib/service-plans'
+import { addDaysYmd, daysBetweenYmd, SERVICE_STEP, SERVICE_VISIT_TYPE, ymdInZone } from '@/lib/service-plans'
 import { UNLIMITED_SCOPE, filterByLeadScope, inScopeJobIds, seesEveryRecord, type CategoryScope } from '@/lib/category-scope'
 import { loadVisitsPage } from '@/lib/service-plans-db'
 import { workStatuses, type WorkFilterable, type WorkType } from '@/lib/schedule-filters'
@@ -172,7 +173,7 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
     items.push({
       key: `visit:${v.id}`, kind: 'visit', type: 'visit', date: v.scheduledDate, endDate: v.scheduledDate, title: what, subtitle: v.address, time: null,
       trade, crewId: v.subId, crewName: v.subName, techId: v.userId, techName: v.userName, customerId: v.customerId, customerName: v.customerName,
-      community: v.propertyId ? (community.get(v.propertyId) ?? null) : null, status: v.status, href: '/ops/schedule', rolls: v.rolls,
+      community: v.propertyId ? (community.get(v.propertyId) ?? null) : null, status: v.status, href: `/ops/schedule?view=visits&from=${v.scheduledDate}`, rolls: v.rolls,
       statuses: workStatuses({ status: v.status, dated: true, rolls: v.rolls, billed: v.status === 'completed' && readyVisits ? !readyVisits.has(v.id) : null }),
       text: [what, v.workOrderNumber, v.customerName, v.address, v.subName, v.userName, v.propertyId ? community.get(v.propertyId) : ''].filter(Boolean).join(' '),
     })
@@ -257,4 +258,12 @@ async function loadAppointments(admin: SupabaseClient, orgId: string, from: stri
     })
   }
   return { items: out, capped }
+}
+
+/** Does the company have a visit dated from 30 days ago onward (not cancelled)? One row read. Throws when it cannot say. */
+export async function companyHasVisits(admin: SupabaseClient, orgId: string): Promise<boolean> {
+  const since = addDaysYmd(ymdInZone(new Date(), await loadOrgTimeZone(admin, orgId)), -30)
+  const { data, error } = await orgDb(admin, orgId).from('work_orders').select('id').eq('work_order_type', SERVICE_VISIT_TYPE).neq('status', 'cancelled').gte('scheduled_date', since).limit(1)
+  if (error) throw error
+  return (data ?? []).length > 0
 }

@@ -1,5 +1,6 @@
 import { getRequestHostFence } from '@/lib/company-host-server'
 import { orgLogoHref } from '@/lib/files/files-object'
+import { PRODUCT_ICONS } from '@/lib/product'
 import { createServiceClient } from '@/lib/supabase/service'
 
 /**
@@ -41,10 +42,22 @@ export async function loadLoginCompany(): Promise<LoginCompany> {
 }
 
 /** What AuthShell shows for a signed-out page. `null` = the original company's look (legacy only). */
-export function authShellCompanyFor(login: LoginCompany): { name: string | null; logoSrc: string | null } | null {
+export function authShellCompanyFor(login: LoginCompany): { name: string | null; logoSrc: string | null; product?: boolean } | null {
   if (login.state === 'legacy') return null
+  // The bare product address: no company is behind it, so the product's own logo shows.
+  if (login.state === 'apex') return { name: null, logoSrc: null, product: true }
   if (login.state === 'company') return { name: login.name || null, logoSrc: login.logoSrc }
   return { name: null, logoSrc: null }
+}
+
+/**
+ * Tab / home-screen icons for a signed-out staff page: the product's on the bare product address, nothing anywhere else
+ * (a company's address keeps the company's icon, the legacy address the original company's). Set per page, never in the
+ * root layout: a customer link must never pick these up. Host only; reads no company row.
+ */
+export async function productPageIcons(): Promise<{ icons?: typeof PRODUCT_ICONS }> {
+  const fence = await getRequestHostFence()
+  return fence.kind === 'closed' && fence.reason === 'apex' ? { icons: PRODUCT_ICONS } : {}
 }
 
 /**

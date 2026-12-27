@@ -47,10 +47,10 @@ export function crewLoad(hours: ReadonlyArray<number | null>, dayHours = DEFAULT
   }
 }
 
-export type CapacityTone = 'fits' | 'near' | 'over'
-/** One scale for every capacity bar: over the hours = over; 80% of them or more = near (full is near); else fits. */
+export type CapacityTone = 'fits' | 'over'
+/** One scale for every capacity bar: over the hours = over; anything up to a full day, full included, fits. */
 export function capacityTone(planned: number, capacity: number): CapacityTone {
-  return planned > capacity ? 'over' : capacity > 0 && planned >= capacity * 0.8 ? 'near' : 'fits'
+  return planned > capacity ? 'over' : 'fits'
 }
 
 export type DispatchTone = 'waiting' | 'scheduled' | 'on_site' | 'done' | 'skipped'
@@ -89,6 +89,9 @@ export type DispatchCard = {
   workOrderNumber: string | null
   /** The row's own status as read (what an Undo puts back). */
   rawStatus?: string
+  routePosition?: number
+  /** A visit's trade slug (its crew must do it, as for a job). */
+  trade?: string
 }
 
 export type ScheduledTradeRow = {
@@ -137,6 +140,8 @@ export type DayVisitRow = {
   userId: string | null
   userName: string | null
   estimatedHours?: number | null
+  /** The saved stop number on its crew's day (what the crew page and the printed sheet sort by). */
+  routePosition?: number | null
   /** Arrival window ('HH:MM', company zone) and Emergency; absent before migration 202612220210 = any time, not an emergency. */
   arriveStart?: string | null
   arriveEnd?: string | null
@@ -212,7 +217,7 @@ export function dispatchCards(input: {
     const tone: DispatchTone = v.status === 'completed' ? 'done' : v.status === 'skipped' ? 'skipped' : v.subId || v.userId ? 'scheduled' : 'waiting'
     const person = !v.subId && v.userId ? v.userId : null
     out.push({
-      key: `visit:${v.id}`, id: v.id, kind: 'visit', column: v.subId ?? (person ? `person:${person}` : UNASSIGNED), columnName: v.subId ? v.subName : person ? (v.userName ?? 'Staff') : null,
+      trade: v.trade, key: `visit:${v.id}`, id: v.id, kind: 'visit', column: v.subId ?? (person ? `person:${person}` : UNASSIGNED), columnName: v.subId ? v.subName : person ? (v.userName ?? 'Staff') : null,
       jobId: null, hours: tone === 'skipped' ? 0 : (v.estimatedHours ?? null), time: v.arriveStart && v.arriveEnd ? v.arriveStart : null,
       ...(v.arriveStart && v.arriveEnd ? { timeEnd: v.arriveEnd } : {}), ...(v.emergency ? { emergency: true } : {}),
       // "Set a time": a still-to-do visit with no window that was moved or rolled (a day change clears it), or an Emergency (a one-off's
@@ -223,9 +228,11 @@ export function dispatchCards(input: {
       status: tone === 'done' ? 'Done' : tone === 'skipped' ? 'Skipped' : tone === 'waiting' ? 'Needs a crew' : 'Scheduled', tone,
       locked: tone === 'done' ? DONE : tone === 'skipped' ? SKIPPED : person ? PERSONS_VISIT : null,
       note: null, start: v.scheduledDate, installDays: 1, customerName: v.customerName, address: v.address, workOrderNumber: v.workOrderNumber,
+      ...(v.routePosition ? { routePosition: v.routePosition } : {}),
     })
   }
-  return out.sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99') || a.where.localeCompare(b.where, undefined, { numeric: true }) || a.key.localeCompare(b.key))
+  // The saved stop order first, as the crew's page and sheet number it; what has no number (job trades) follows, by time.
+  return out.sort((a, b) => (a.routePosition ?? 10_000) - (b.routePosition ?? 10_000) || (a.time ?? '99').localeCompare(b.time ?? '99') || a.where.localeCompare(b.where, undefined, { numeric: true }) || a.key.localeCompare(b.key))
 }
 
 export type DispatchColumn = { id: string; name: string; droppable: boolean; cards: DispatchCard[] }

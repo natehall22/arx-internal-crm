@@ -158,7 +158,7 @@ export function cellLoad(cards: readonly DispatchCard[], day: string, dayHours =
   return crewLoad(cards.map((c) => hoursOnDay(c, day, dayHours)), dayHours)
 }
 
-export type DayTone = 'fits' | 'near' | 'over' | 'empty'
+export type DayTone = 'fits' | 'over' | 'empty'
 
 /**
  * A whole day across every crew (the month dot): over = any active crew over its crew day, or more planned than all crews
@@ -397,9 +397,35 @@ export type FitCrew = { id: string; name: string; services?: readonly string[] |
 export type BestFit = { crew: string; crewName: string; day: string; free: number }
 
 /**
- * "Best: Landscape Crew A · Thu (3h free)" for a tray card: the soonest day (today or later, from `days`), then the crew with the
- * most spare hours, among crews `matches` accepts (the Board's own rule, `subServicesMatchTrade`) that have room for the job's
- * day on that day. A crew-day holding work with no hours set is skipped (never assumed free). Pure. null = nobody has room.
+ * The days a crew is suggested on (0 = Sunday … 6 = Saturday): the usual ones first; an `ask` day only when none of those
+ * fits, and then worded as a question. A day in neither list is never suggested. Booking any day by hand stays allowed. A
+ * company setting can replace this later.
+ */
+export const SUGGEST_DAYS: { usual: readonly number[]; ask: readonly number[] } = { usual: [1, 2, 3, 4, 5], ask: [6] }
+
+/** Every date a booking starting on `day` works: a 1½ or 2 day job also takes the next one. */
+export function jobDates(card: DispatchCard, day: string): string[] {
+  return card.kind === 'trade' && calendarDaySpan(card.installDays) > 1 ? [day, addDaysYmd(day, 1)] : [day]
+}
+
+/** The least spare hours a crew has over the job's dates, or null when any date has no room (or holds work with no hours set). */
+function roomFor(card: DispatchCard, crew: string, day: string, cellCardsOn: (day: string, crew: string) => readonly DispatchCard[], dayHours: number): number | null {
+  const placed: DispatchCard = { ...card, start: day }
+  let spare = dayHours
+  for (const date of jobDates(card, day)) {
+    const needed = card.kind === 'trade' ? (hoursOnDay(placed, date, dayHours) ?? 0) : (card.hours ?? 0)
+    const load = cellLoad(cellCardsOn(date, crew).filter((c) => c.key !== card.key), date, dayHours)
+    if (load.unknown > 0 || load.free < needed) return null
+    spare = Math.min(spare, load.free)
+  }
+  return spare
+}
+
+/**
+ * "Best: Landscape Crew A · Thu (3h free)" for a tray card: the soonest start (today or later, from `days`), then the crew with
+ * the most spare hours, among crews `matches` accepts (the Board's own rule, `subServicesMatchTrade`) that have room on every
+ * date the job works and are not `busy` on their calendar for any of them. A crew-day holding work with no hours set is skipped
+ * (never assumed free). Looks at exactly the start days given, any weekday. Pure. null = nobody has room.
  */
 export function bestFit(input: {
   card: DispatchCard
@@ -409,21 +435,52 @@ export function bestFit(input: {
   today: string
   cellCardsOn: (day: string, crew: string) => readonly DispatchCard[]
   dayHours?: number
+  /** The one calendar test (the tray's suggestion, the Month drop, the Move sheet). */
+  busy?: (crewId: string, day: string) => boolean
 }): BestFit | null {
   const dayHours = input.dayHours ?? DEFAULT_CREW_DAY_HOURS
-  const needed = input.card.kind === 'trade' ? Math.min(1, installDaysOrDefault(input.card.installDays)) * dayHours : (input.card.hours ?? 0)
   const crews = input.crews.filter(input.matches)
   for (const day of input.days) {
     if (day < input.today) continue
     let best: BestFit | null = null
     for (const crew of crews) {
-      const load = cellLoad(input.cellCardsOn(day, crew.id).filter((c) => c.key !== input.card.key), day, dayHours)
-      if (load.unknown > 0 || load.free < needed) continue
-      if (!best || load.free > best.free) best = { crew: crew.id, crewName: crew.name, day, free: load.free }
+      if (input.busy && jobDates(input.card, day).some((d) => input.busy?.(crew.id, d))) continue
+      const free = roomFor(input.card, crew.id, day, input.cellCardsOn, dayHours)
+      if (free === null) continue
+      if (!best || free > best.free) best = { crew: crew.id, crewName: crew.name, day, free }
     }
     if (best) return best
   }
   return null
+}
+
+/** `ask` = the job would work an ask day (Saturday): shown as a question; 'full' = no usual-day start fits, 'none' = none is left. */
+export type Suggestion = BestFit & { ask?: 'full' | 'none' }
+
+/**
+ * The crew and start day to SUGGEST for waiting work (pure): `bestFit` over starts whose every date is a usual day and not a
+ * company holiday; only when none fits, over starts that also work an ask day (Saturday). Every date the job works must be one
+ * of `days` (its room and calendar were loaded), and no date is ever outside the two lists (Sunday). An ask day is offered only
+ * when its week's usual days are all known: the whole week is on screen, or they are past or holidays. null = suggest nothing.
+ */
+export function suggestFit(input: Parameters<typeof bestFit>[0] & { holidays?: Readonly<Record<string, string>> }): Suggestion | null {
+  const bookable = (d: string) => d >= input.today && !input.holidays?.[d]
+  const usualDay = (d: string) => SUGGEST_DAYS.usual.includes(weekdayOfYmd(d))
+  const askDay = (d: string) => SUGGEST_DAYS.ask.includes(weekdayOfYmd(d))
+  const loaded = new Set(input.days)
+  const starts = input.days.filter((d) => jobDates(input.card, d).every((x) => loaded.has(x) && bookable(x)))
+  const usual = starts.filter((d) => jobDates(input.card, d).every(usualDay))
+  const fit = bestFit({ ...input, days: usual })
+  if (fit) return fit
+  // The usual days of the week that ends at this ask day (the six days before it).
+  const weekBefore = (d: string) => Array.from({ length: 6 }, (_, i) => addDaysYmd(d, -(i + 1))).filter(usualDay)
+  const known = (d: string) => input.days.length >= WEEK_LENGTH || weekBefore(d).every((w) => !bookable(w))
+  const ask = starts.filter((d) => {
+    const dates = jobDates(input.card, d)
+    return dates.every((x) => usualDay(x) || askDay(x)) && dates.some(askDay) && dates.filter(askDay).every(known)
+  })
+  const last = bestFit({ ...input, days: ask })
+  return last ? { ...last, ask: usual.length ? 'full' : 'none' } : null
 }
 
 /**
@@ -435,12 +492,12 @@ export function monthDrop(
   cards: readonly DispatchCard[],
   day: string,
   fromDay: string | null,
-  input: { crews: readonly FitCrew[]; matches: (card: DispatchCard, crew: FitCrew) => boolean; today: string; dayHours?: number; cellCardsOn: (day: string, crew: string) => readonly DispatchCard[] }
+  input: { crews: readonly FitCrew[]; matches: (card: DispatchCard, crew: FitCrew) => boolean; busy?: (crewId: string, day: string) => boolean; today: string; dayHours?: number; cellCardsOn: (day: string, crew: string) => readonly DispatchCard[] }
 ): Array<{ card: DispatchCard; target: DropTarget; auto?: boolean }> {
   const taken: DispatchCard[] = []
   return cards.map((card) => {
     if (card.start || card.kind !== 'trade') return { card, target: { fromDay: card.start ? fromDay : null, day, crew: null } }
-    const fit = bestFit({ card, crews: input.crews, matches: (c) => input.matches(card, c), days: [day], today: input.today, dayHours: input.dayHours, cellCardsOn: (d, crew) => [...input.cellCardsOn(d, crew), ...taken.filter((c) => c.column === crew)] })
+    const fit = bestFit({ card, crews: input.crews, matches: (c) => input.matches(card, c), busy: input.busy, days: [day], today: input.today, dayHours: input.dayHours, cellCardsOn: (d, crew) => [...input.cellCardsOn(d, crew), ...taken.filter((c) => c.column === crew)] })
     if (fit) taken.push({ ...card, column: fit.crew, start: day })
     return { card, target: { fromDay: null, day, crew: fit?.crew ?? null }, auto: Boolean(fit) }
   })
@@ -454,7 +511,7 @@ export function crewlessReason(input: {
   card: DispatchCard
   crews: readonly FitCrew[]
   matches: (crew: FitCrew) => boolean
-  busy: (crewId: string) => boolean
+  busy: (crewId: string, day: string) => boolean
   day: string
   cellCardsOn: (day: string, crew: string) => readonly DispatchCard[]
   dayHours?: number
@@ -463,10 +520,9 @@ export function crewlessReason(input: {
   const dayHours = input.dayHours ?? DEFAULT_CREW_DAY_HOURS
   const listed = input.crews.filter(input.matches)
   if (!listed.length) return 'No crew set'
-  const needed = Math.min(1, installDaysOrDefault(input.card.installDays)) * dayHours
-  const roomy = listed.filter((c) => cellLoad(input.cellCardsOn(input.day, c.id).filter((x) => x.key !== input.card.key), input.day, dayHours).free >= needed)
+  const roomy = listed.filter((c) => roomFor(input.card, c.id, input.day, input.cellCardsOn, dayHours) !== null)
   if (!roomy.length) return input.tradeName ? `${input.tradeName} crews full` : 'Crews full'
-  return roomy.every((c) => input.busy(c.id)) ? 'Calendars busy' : 'Needs crew'
+  return roomy.every((c) => jobDates(input.card, input.day).some((d) => input.busy(c.id, d))) ? 'Calendars busy' : 'Needs crew'
 }
 
 export type TrayGroupBy = 'none' | 'builder' | 'town'
@@ -538,8 +594,9 @@ export const crewDoesTrade = (card: DispatchCard, crew: FitCrew, trades: Readonl
 
 /** The crew is not listed for this trade (its Services): the words to warn with, else null. Never blocks. */
 export function wrongTradeNote(card: DispatchCard, crew: FitCrew | undefined, trades: ReadonlyArray<{ slug: string; label: string }>): string | null {
-  if (card.kind !== 'trade' || !crew?.services?.length) return null
-  const trade = trades.find((t) => t.label === card.what.split(' · ')[0])
+  if (!crew?.services?.length) return null
+  // A job names its trade first in `what`; a visit carries the slug.
+  const trade = trades.find((t) => (card.kind === 'trade' ? t.label === card.what.split(' · ')[0] : t.slug === card.trade))
   return trade && !subServicesMatchTrade(crew.services as string[], trade) ? `${crew.name} isn’t listed for ${trade.label}` : null
 }
 

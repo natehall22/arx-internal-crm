@@ -32,7 +32,9 @@ describe('All work calendar', () => {
     jest.useFakeTimers()
     render(<AllWorkCalendar />)
     const day = await screen.findByLabelText('Tue, Nov 10: 3 items')
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
     fireEvent.click(screen.getByRole('button', { name: 'Grading' }))
+    expect(screen.getByRole('button', { name: 'Remove filter Grading' })).toBeTruthy()
     expect(screen.getByLabelText('Tue, Nov 10: 1 item')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Grading' })) // off again
     fireEvent.click(await screen.findByLabelText('Tue, Nov 10: 3 items'))
@@ -51,12 +53,13 @@ describe('All work calendar', () => {
 })
 
 describe('All work month chips', () => {
-  it('lists chips with a type badge, narrows live with the search box, and filters by status', async () => {
+  it('lists chips in words (no two-letter codes), narrows live with the search box, and filters by status', async () => {
     render(<AllWorkCalendar />)
     await screen.findByLabelText('Tue, Nov 10: 3 items')
     const chips = Array.from(document.querySelectorAll('[data-month-chips] a')).map((a) => a.getAttribute('title'))
     expect(chips).toContain('Pat Lee · Weekly mowing')
-    expect(screen.getAllByText('LC').length).toBeGreaterThan(0) // Lawn care badge (two words → initials)
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
+    expect(screen.queryByText('LC')).toBeNull() // no "Lawn care" code
     fireEvent.change(screen.getByPlaceholderText(/Search customer/), { target: { value: 'builder' } })
     await waitFor(() => expect(document.querySelectorAll('[data-month-chips] a')).toHaveLength(2)) // the 2-day grading job sits on Nov 10 and 11
     fireEvent.change(screen.getByPlaceholderText(/Search customer/), { target: { value: '' } })
@@ -74,6 +77,7 @@ describe('All work filter bar: billing and assignee picker', () => {
     global.fetch = jest.fn(async (url: RequestInfo | URL) => (String(url).startsWith('/api/ops/all-work') ? ({ ok: true, json: async () => ({ ...HARNESS_ALL_WORK, canBill: false }) } as Response) : ({ ok: true, json: async () => ({ views: [] }) } as Response))) as never
     render(<AllWorkCalendar />)
     await screen.findByLabelText('Tue, Nov 10: 3 items')
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
     expect(screen.queryByRole('button', { name: 'Status filter: Done, ready to bill' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Status filter: Done' })).toBeTruthy()
     global.fetch = orig
@@ -91,6 +95,20 @@ describe('All work filter bar: billing and assignee picker', () => {
     expect(screen.getByLabelText('Search assignees')).toBeTruthy()
     fireEvent.mouseDown(document.body)
     expect(screen.queryByLabelText('Search assignees')).toBeNull()
+  })
+})
+
+describe('All work on a phone', () => {
+  it('starts on the day-by-day week; Month and Day stay one pick away', async () => {
+    window.matchMedia = ((q: string) => ({ matches: q.includes('max-width'), addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia
+    render(<AllWorkCalendar />)
+    const show = (await screen.findByLabelText('Show by')) as HTMLSelectElement
+    await screen.findAllByText(/Grading · 26-0201/)
+    expect(show.value).toBe('week')
+    expect(document.querySelector('[data-month-chips]')).toBeNull()
+    fireEvent.change(show, { target: { value: 'month' } })
+    expect(await screen.findByLabelText('Tue, Nov 10: 3 items')).toBeTruthy()
+    delete (window as { matchMedia?: unknown }).matchMedia
   })
 })
 

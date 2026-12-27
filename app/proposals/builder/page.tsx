@@ -1,5 +1,6 @@
 'use client'
 
+import { useLeaveWarning } from '@/hooks/useLeaveWarning'
 import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { categoryLabel } from '@/lib/categories'
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react'
@@ -1461,18 +1462,7 @@ function ProposalBuilder() {
   // Scratch pad opens on the items; leaving with unsaved lines asks first (the browser's own "Leave site?" prompt).
   useEffect(() => { if (scratch) setStep((st) => (st === 1 ? 5 : st)) }, [scratch])
   const scratchUnsaved = scratch && lineItems.length > 0 && !savingRef.current
-  useEffect(() => {
-    if (!scratchUnsaved) return
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
-    // In-app links (Nav) never fire beforeunload: ask in plain words before following one.
-    const onLink = (e: MouseEvent) => {
-      const a = (e.target as HTMLElement | null)?.closest?.('a[href]')
-      if (a && !window.confirm('This isn’t saved. Leave anyway?')) { e.preventDefault(); e.stopPropagation() }
-    }
-    window.addEventListener('beforeunload', warn)
-    document.addEventListener('click', onLink, true)
-    return () => { window.removeEventListener('beforeunload', warn); document.removeEventListener('click', onLink, true) }
-  }, [scratchUnsaved])
+  useLeaveWarning(scratchUnsaved)
 
   // The bar's Total: hidden until there is a real price, and never hidden again after that.
   const priceReady = hasRealPrice({ lines: lineItems, simple, editing: !!editingProposalId, step })

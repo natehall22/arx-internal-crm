@@ -2,12 +2,14 @@ import { dispatchCards, dispatchDay, UNASSIGNED, type DayVisitRow, type Dispatch
 import {
   barsFor,
   bestFit,
+  suggestFit,
   cardsByDay,
   cellLoad,
   createMoveGate,
   dayTone,
   dropPreview,
   dropRefusal,
+  monthDrop,
   groupTray,
   monthWeeks,
   moveRequests,
@@ -25,6 +27,7 @@ import {
   weekStartOf,
   type MoveRequest,
   type PostResult,
+  wrongTradeNote,
 } from '@/lib/dispatch-week'
 import { scheduleViewFor } from '@/lib/schedule-view'
 
@@ -229,11 +232,11 @@ describe('addresses with a spelled-out state', () => {
 })
 
 describe('month day dot', () => {
-  it('fits, near (80%+), over (any crew over its day)', () => {
+  it('fits (a full day too), over (any crew over its day)', () => {
     const one = byDayOf([trade()]).get('2027-03-15') ?? []
     expect(dayTone(one, '2027-03-15', ['c1', 'c2']).tone).toBe('fits')
     const near = byDayOf([trade(), trade({ id: 't2', assigned_sub_id: 'c2', install_days: 0.5 })], [visit({ subId: 'c2', estimatedHours: 3 })]).get('2027-03-15') ?? []
-    expect(dayTone(near, '2027-03-15', ['c1', 'c2'])).toMatchObject({ tone: 'near', planned: 15, capacity: 16 })
+    expect(dayTone(near, '2027-03-15', ['c1', 'c2'])).toMatchObject({ tone: 'fits', planned: 15, capacity: 16 })
     const over = byDayOf([trade()], [visit({ estimatedHours: 1 })]).get('2027-03-15') ?? []
     expect(dayTone(over, '2027-03-15', ['c1', 'c2']).tone).toBe('over')
     expect(dayTone([], '2027-03-15', ['c1']).tone).toBe('empty')
@@ -257,4 +260,81 @@ describe('Let the customer know (drafted, never sent)', () => {
     expect(customerNoticeText(n[0], 'ARX Capitol Demo')).toBe('Hi Bill, your roofing work moved to Thursday, Mar 18. Reply here with any questions. – ARX Capitol Demo')
     expect(customerNotices([{ card: home, target: { fromDay: '2027-03-15', day: '2027-03-15', crew: 'c2' } }])).toEqual([])
   })
+})
+
+describe('crew suggestions: Monday to Friday, some Saturdays, never Sunday', () => {
+  const MON = '2027-03-15'
+  const FRI = '2027-03-19'
+  const SAT = '2027-03-20'
+  const SUN = '2027-03-21'
+  const days = [MON, '2027-03-16', '2027-03-17', '2027-03-18', FRI, SAT, SUN]
+  const waiting = trayCards([{ id: 'q', job_id: 'jq', job_number: '9', trade: 'grading', customer_name: 'Pat', address_text: null, job_status: 'sold' }], MON, (s) => s)[0]
+  const crews = [{ id: 'c1', name: 'One' }]
+  /** Each listed day already holds `share` of a crew day. */
+  const booked = (list: string[], share: 0.5 | 1 = 1) => (day: string, crew: string): DispatchCard[] => (list.includes(day) ? [{ ...waiting, key: `b:${day}`, column: crew, start: day, installDays: share }] : [])
+  const ask = (o: Partial<Parameters<typeof suggestFit>[0]> = {}) => suggestFit({ card: waiting, crews, matches: () => true, days, today: MON, cellCardsOn: () => [], dayHours: 8, ...o })
+  const weekdays = days.slice(0, 5)
+
+  it('a weekday wins over an emptier Saturday', () => {
+    expect(ask({ card: { ...waiting, installDays: 0.5 }, cellCardsOn: booked(weekdays, 0.5) })).toMatchObject({ day: MON, free: 4 })
+    expect(ask({ today: FRI })).toEqual({ crew: 'c1', crewName: 'One', day: FRI, free: 8 })
+  })
+  it('Saturday is offered only when the weekdays are full, past or holidays, and says which', () => {
+    expect(ask({ cellCardsOn: booked(weekdays) })).toEqual({ crew: 'c1', crewName: 'One', day: SAT, free: 8, ask: 'full' })
+    expect(ask({ today: SAT })).toMatchObject({ day: SAT, ask: 'none' })
+    expect(ask({ holidays: Object.fromEntries(weekdays.map((d) => [d, 'Break'])) })).toMatchObject({ day: SAT, ask: 'none' })
+    // A holiday is never suggested, weekday or Saturday.
+    expect(ask({ holidays: { [MON]: 'Founders Day' } })?.day).toBe('2027-03-16')
+    expect(ask({ cellCardsOn: booked(weekdays), holidays: { [SAT]: 'Founders Day' } })).toBeNull()
+  })
+  it('one Saturday on screen (Day view): offered only once its weekdays are behind us', () => {
+    expect(ask({ days: [SAT] })).toBeNull()
+    expect(ask({ days: [SAT], today: SAT })).toMatchObject({ day: SAT, ask: 'none' })
+  })
+  it('Sunday is never suggested', () => {
+    expect(ask({ days: [SUN], today: SUN })).toBeNull()
+    expect(ask({ cellCardsOn: booked([...weekdays, SAT]) })).toBeNull()
+  })
+  it('a busy calendar is skipped, Saturday included; a drop on that day by hand still books with no crew', () => {
+    expect(ask({ busy: (_c, d) => d === MON })?.day).toBe('2027-03-16')
+    expect(ask({ cellCardsOn: booked(weekdays), busy: (_c, d) => d === SAT })).toBeNull()
+    // The wrong trade stays out on a Saturday too.
+    expect(ask({ cellCardsOn: booked(weekdays), matches: () => false })).toBeNull()
+    const [drop] = monthDrop([waiting], SUN, null, { crews, matches: () => true, busy: () => true, today: MON, dayHours: 8, cellCardsOn: () => [] })
+    expect(drop.target).toEqual({ fromDay: null, day: SUN, crew: null })
+  })
+
+  describe('a two-day job: every date it works is tested', () => {
+    const two = { ...waiting, installDays: 2 as const }
+    const long = (o: Partial<Parameters<typeof suggestFit>[0]> = {}) => ask({ card: two, ...o })
+    it('starting Friday it works Saturday: a question, only when no weekday-only start fits', () => {
+      expect(long()).toEqual({ crew: 'c1', crewName: 'One', day: MON, free: 8 })
+      expect(long({ today: FRI })).toMatchObject({ day: FRI, ask: 'none' })
+      expect(long({ cellCardsOn: booked(weekdays.slice(0, 4)) })).toMatchObject({ day: FRI, ask: 'full' })
+    })
+    it('starting Saturday it would work Sunday: never', () => {
+      expect(long({ today: SAT })).toBeNull()
+      expect(long({ days: [SAT, SUN], today: SAT })).toBeNull()
+    })
+    it('Monday with Tuesday busy, full or a holiday is not suggested', () => {
+      expect(long({ busy: (_c, d) => d === '2027-03-16' })?.day).toBe('2027-03-17')
+      expect(long({ cellCardsOn: booked(['2027-03-16']) })?.day).toBe('2027-03-17')
+      expect(long({ holidays: { '2027-03-16': 'Break' } })?.day).toBe('2027-03-17')
+    })
+    it('a second date that is not on screen was never read, so no suggestion', () => {
+      expect(long({ days: [MON] })).toBeNull()
+    })
+    it('a Month drop by hand still books, and picks no crew that is busy on the second day', () => {
+      const [drop] = monthDrop([two], MON, null, { crews, matches: () => true, busy: (_c, d) => d === '2027-03-16', today: MON, dayHours: 8, cellCardsOn: () => [] })
+      expect(drop.target).toEqual({ fromDay: null, day: MON, crew: null })
+    })
+  })
+})
+
+it('a visit warns about a crew that does not do its trade, as a job does', () => {
+  const card = byDayOf([], [visit({ trade: 'lawn' })]).get('2027-03-15')![0]
+  const trades = [{ slug: 'lawn', label: 'Lawn care' }, { slug: 'landscaping', label: 'Landscaping' }]
+  expect(wrongTradeNote(card, { id: 'c2', name: 'Land Crew', services: ['landscaping'] }, trades)).toBe('Land Crew isn’t listed for Lawn care')
+  expect(wrongTradeNote(card, { id: 'c1', name: 'Green', services: ['lawn'] }, trades)).toBeNull()
+  expect(wrongTradeNote(card, { id: 'c3', name: 'Any', services: [] }, trades)).toBeNull()
 })
