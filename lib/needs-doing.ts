@@ -220,7 +220,7 @@ export async function loadRecordNeeds(
           key: `proposal:${p.id}`,
           kind: 'proposal',
           title: `${word} ${p.proposal_number ?? ''} waiting for ${viewer.quote?.byApproval ? 'approval' : 'a signature'}`.replace('  ', ' '),
-          detail: days === 0 ? 'Sent today' : `Sent ${days} day${days === 1 ? '' : 's'} ago`,
+          detail: days === 0 ? 'Sent today' : `Sent ${formatDateShort(p.sent_at)}, ${days} day${days === 1 ? '' : 's'} ago`,
           ref: p.proposal_number ? `${word} ${p.proposal_number}` : word,
           severity: days >= 3 ? 'late' : 'soon',
           action: { label: `Open ${word.toLowerCase()}`, href: `/proposals/${p.id}` },

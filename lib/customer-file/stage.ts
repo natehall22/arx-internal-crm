@@ -1,5 +1,7 @@
 import { isAccepted, isDraft, liveQuotes } from '@/lib/contracts/live-quotes'
 import type { FileTab } from '@/lib/customer-file/access'
+import { formatDateShort } from '@/lib/format'
+import { WAITING_QUOTE_STATUSES } from '@/lib/proposal-tiles'
 import { approvalOneTimeCents } from '@/lib/quotes/recurring'
 import { BASE_TERMS, type Terms } from '@/lib/industry-profiles'
 
@@ -20,6 +22,24 @@ export function quoteStanding(rows: Array<{ status: string | null; accepted_at?:
   if (o.cancelled) return null
   if (!o.voidedApproval && live.some(isAccepted)) return 'accepted'
   return live.some((q) => !isDraft(q) && !isAccepted(q)) ? 'waiting' : null
+}
+
+/** Is the customer holding this quote with no answer yet? Sent or viewed (the Dashboard's rule), and not accepted. A won or lost deal's quotes wait on nobody. */
+export function quoteWaits(q: { status: string | null; accepted_at?: string | null }, dealStatus: string | null): boolean {
+  return dealStatus !== 'won' && dealStatus !== 'lost' && !isAccepted(q) && (WAITING_QUOTE_STATUSES as readonly string[]).includes(q.status ?? '')
+}
+
+/** The one line for a waiting quote: "Sent Dec 20, waiting for approval". No date known = no date said. */
+export function sentQuoteLine(sentAt: string | null | undefined, byApproval: boolean): string {
+  return `Sent${sentAt ? ` ${formatDateShort(sentAt)}` : ''}, waiting for ${byApproval ? 'approval' : 'a signature'}`
+}
+
+/** What the header and the Sales summary say about the sale: an approval company's says where the approval step stands. */
+export function agreementState(steps: StageStep[], o: { signed: boolean; approvedQuoteOnly: boolean; proposalWord: string }): string {
+  if (o.approvedQuoteOnly) return `${o.proposalWord} approved`
+  if (o.signed) return 'Signed'
+  const sale = steps.find((s) => s.key === 'signed' && s.byApproval)
+  return sale?.label === 'Awaiting approval' ? sale.label : sale?.label === 'Approved' ? `${o.proposalWord} approved` : 'Not signed'
 }
 
 /** An approved quote with no job. `oneTime` false = recurring service only, which never makes a job. `barred` = the viewer may not open quotes. */

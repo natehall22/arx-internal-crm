@@ -520,9 +520,29 @@ export function formatCardValue(display: TileData['display'], value: number | nu
   return value.toLocaleString('en-US')
 }
 
+/**
+ * "Done, not billed yet" sits right after "Unpaid and overdue" (money owed and money not yet asked for read together). Only when
+ * both cards are already there, so money access is decided where it always was. Owed last on the top row moves up one so both fit. Pure.
+ */
+function owedBesideUnbilled(cards: readonly CardData[]): readonly CardData[] {
+  const unbilled = cards.find((c) => c.key === 'unbilled-visits')
+  if (!unbilled || !cards.some((c) => c.key === 'unpaid-overdue')) return cards
+  const out = cards.filter((c) => c !== unbilled)
+  let at = out.findIndex((c) => c.key === 'unpaid-overdue')
+  const before = out.slice(0, at).filter((c) => c.kind === 'tile' && !c.parts)
+  if (before.length === TICKER_MAX - 1) {
+    const owed = out.splice(at, 1)[0]
+    at = out.indexOf(before[before.length - 1])
+    out.splice(at, 0, owed)
+  }
+  out.splice(at + 1, 0, unbilled)
+  return out
+}
+
 /** The number row on top of the dashboard: the first four number cards in the owner's order. Each is shown ONCE (as a ticker, not again in the grid). */
 export const TICKER_MAX = 4
-export function splitTickers(cards: readonly CardData[]): { tickers: TileData[]; rest: CardData[] } {
+export function splitTickers(all: readonly CardData[]): { tickers: TileData[]; rest: CardData[] } {
+  const cards = owedBesideUnbilled(all)
   const tickers: TileData[] = []
   const rest: CardData[] = []
   for (const c of cards) {

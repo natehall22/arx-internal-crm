@@ -17,7 +17,7 @@ import { isFileTab, type FileTab } from '@/lib/customer-file/access'
 import type { FileContext } from '@/lib/customer-file/load'
 import { loadFile } from '@/lib/customer-file/load'
 import { currentStageSection, parseOpenParam, resolveOpen, savedSections, sectionTabs, type SectionTab } from '@/lib/customer-file/sections'
-import { proposalCountLabel } from '@/lib/customer-file/stage'
+import { agreementState, proposalCountLabel } from '@/lib/customer-file/stage'
 import { formatDateShort, formatMoney, formatPhone } from '@/lib/format'
 
 /** What a closed section shows on its one line (from the file context only: opening is what loads the rest). */
@@ -26,7 +26,7 @@ function summaryFor(ctx: FileContext, t: SectionTab): string {
     case 'overview':
       return [ctx.customer.phone ? formatPhone(ctx.customer.phone) : null, ctx.deal.address_text || ctx.customer.address_text].filter(Boolean).join(' · ')
     case 'sales':
-      return [ctx.proposalCount > 0 ? `${ctx.proposalWord}s ${proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount)}` : `No ${ctx.proposalWord.toLowerCase()}s yet`, ctx.signedContract ? 'Signed' : 'Not signed'].join(' · ')
+      return [ctx.proposalCount > 0 ? `${ctx.proposalWord}s ${proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount)}` : `No ${ctx.proposalWord.toLowerCase()}s yet`, agreementState(ctx.stages, { signed: ctx.signedContract, approvedQuoteOnly: ctx.approvedQuoteOnly, proposalWord: ctx.proposalWord })].join(' · ')
     case 'job':
       return ctx.job ? [`Job ${ctx.job.job_number ?? ''}`.trim(), ctx.job.scheduled_date ? `${ctx.installWord ?? 'Install'} ${formatDateShort(ctx.job.scheduled_date)}` : 'Not scheduled'].join(' · ') : ''
     case 'money':
