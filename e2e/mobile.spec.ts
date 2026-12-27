@@ -828,6 +828,10 @@ const SCREENS: Screen[] = [
     await p.route('**/api/referral-partners/reports**', (route) => route.fulfill(json({ rows: [{ name: 'Concord Realty Group of the Carolinas', assigned_to: 'Sam Closer', referred: 3, jobs_sold: 1, revenue: 14200 }] })))
     await p.route('**/api/referral-partner-types', (route) => route.fulfill(json({ types: [{ id: 't1', name: 'Realtor', is_active: true, inactivity_days: 60 }] }))) } },
   { name: 'inside-sales', path: '/dev-harness/inside-sales', ready: 'text=Featherstonehaugh' },
+  // What an owner or manager sees: the whole list, not one lead at a time.
+  { name: 'inside-sales-list', path: '/dev-harness/inside-sales?view=list', ready: 'text=Featherstonehaugh', mock: async (p) => {
+    await p.route('**/api/opportunities/inside-sales', (route) => route.fulfill(json({ ...HARNESS_INSIDE_SALES, canSelfAssign: false }))) },
+    states: [{ name: 'more', run: async (p) => { await p.locator('.look-card').getByRole('button', { name: 'More', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Schedule back') } }] },
   { name: 'incentives', path: '/dev-harness/incentives', ready: 'text=Doors Knocked',
     states: [{ name: 'leaderboard', run: async (p) => { await p.getByRole('button', { name: /Leaderboard/i }).first().click(); await p.waitForSelector('text=Bartholomew >> visible=true') } }] },
   // Sisu Phase 2: the live contest board (names, ranks, counts; no dollars), the contests list + create form, the prize store.

@@ -634,12 +634,12 @@ export default function InsideSalesPage() {
         )}
         {large && <p className="mt-2 text-sm text-ink">{item.address_text || 'No address'}</p>}
         {item.inspection_notes && (
-          <p className={`mt-2 text-sm text-ink ${large ? '' : 'line-clamp-2'}`}>
+          <p className={`mt-2 text-sm text-ink ${large ? '' : 'line-clamp-1 sm:line-clamp-2'}`}>
             Closer notes: {item.inspection_notes}
           </p>
         )}
         {item.lastAttemptSummary && (
-          <p className="mt-1 line-clamp-2 break-words text-sm text-gray-700">Last: {item.lastAttemptSummary}</p>
+          <p className={`mt-1 break-words text-sm text-gray-700 ${large ? 'line-clamp-2' : 'line-clamp-1'}`}>Last: {item.lastAttemptSummary}</p>
         )}
       </>
     )
@@ -683,7 +683,7 @@ export default function InsideSalesPage() {
             </Button>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 [&>button]:px-3">
           {item.followUpKind !== 'knockback' && (
             <Button type="button" variant="secondary" onClick={() => openScheduleBack(item)}>
               Schedule back
@@ -835,7 +835,17 @@ export default function InsideSalesPage() {
       <PageShell width="list">
         <PageHeader
           title="Inside Sales"
-          subtitle="Calls are ordered for you — start at the top."
+          meta={
+            <>
+              <span className="hidden sm:inline">Calls are in order. Start at the top.</span>
+              {/* Phone: the tiles' numbers in one line, so the first call is on screen. */}
+              {counts ? (
+                <span className="text-ink sm:hidden">
+                  <strong className={counts.dueNow > 0 ? 'text-red-800' : undefined}>{counts.dueNow} due</strong> · {counts.neverAttempted} never called · {loggedToday} logged today
+                </span>
+              ) : null}
+            </>
+          }
           className="pb-0"
           primary={upNextItems.length > 0 ? (
             <Button type="button" onClick={() => { setWorkIndex(0); setSessionLogged(0); setWorkMode(true) }}>
@@ -844,12 +854,6 @@ export default function InsideSalesPage() {
           ) : undefined}
         />
 
-        {/* Phone: the same numbers in one line, so the first call is on screen. */}
-        {counts ? (
-          <p className="text-ui-base text-ink sm:hidden">
-            <strong className={counts.dueNow > 0 ? 'text-red-800' : undefined}>{counts.dueNow} due</strong> · {counts.neverAttempted} never called · {loggedToday} logged today
-          </p>
-        ) : null}
         <div className="hidden sm:block">
           <StatTiles
             tiles={[
@@ -866,7 +870,7 @@ export default function InsideSalesPage() {
         <div className="flex gap-2 sm:flex-wrap max-sm:-mx-4 max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[&>*]:shrink-0">
           {tabDefs.map((tab) => (
             <Chip key={tab.id} on={activeTab === tab.id} className={activeTab === tab.id ? 'text-ink' : undefined} onClick={() => { setActiveTab(tab.id); setShown(LIST_STEP) }}>
-              {tab.label} ({tab.count}){tab.alert && tab.alert > 0 ? ` · ${tab.alert} due` : ''}
+              {tab.label} ({tab.count}){tab.alert && tab.alert > 0 ? <span className="max-sm:hidden">&nbsp;· {tab.alert} due</span> : null}
             </Chip>
           ))}
         </div>
