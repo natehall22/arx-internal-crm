@@ -153,7 +153,7 @@ function ContactRow({ entry, active, onOpen, onAsk }: { entry: DirectoryEntry; a
       // Everything sits in the title column: the call button is taller than a name, so anything under the name's own row would hang below a gap.
       title={
         <>
-          <button type="button" onClick={onOpen} data-card={entry.id} aria-haspopup="dialog" className="-my-2.5 flex min-h-11 items-center text-left after:absolute after:inset-0">
+          <button type="button" onClick={onOpen} data-card={entry.id} aria-haspopup="dialog" className="-my-2.5 block py-2.5 text-left after:absolute after:inset-0">
             {entry.name}
           </button>
           {[entry.detail, entry.note].map((line) => (line ? <span key={line} className="block text-ui-sm font-normal text-ink-muted">{line}</span> : null))}
