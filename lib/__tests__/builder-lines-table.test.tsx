@@ -17,6 +17,7 @@ jest.mock('@/hooks/useOrgFeatures', () => {
 jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }))
 
 import Builder from '@/app/proposals/builder/page'
+import { shownLineCents } from '@/lib/proposals/builder-total'
 
 const item = (id: string, name: string, unit: string, unit_price: number, more = {}) => ({ id, name, category: 'Landscaping', unit, unit_price, is_adder: false, visibility: 'all', ...more })
 const base = {
@@ -46,7 +47,7 @@ const open = async () => { render(<Builder />); await screen.findByDisplayValue(
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
 const enter = () => fireEvent.submit(screen.getByTestId('typed-line'))
 const names = () => screen.queryAllByTestId('item-row').map((r) => r.querySelector('p')?.textContent)
-const save = async () => { tap(/^Review /); tap(/^Save /); await waitFor(() => expect(saves).toHaveLength(1)); return saves[0] }
+const save = async () => { if (screen.queryByRole('button', { name: /^Review / })) tap(/^Review /); tap(/^Save /); await waitFor(() => expect(saves).toHaveLength(1)); return saves[0] }
 
 it('three lines from the keyboard: a list name is that item at its price, another name is a typed line; the cursor goes back to the name', async () => {
   await open(); tap('Continue')
@@ -96,9 +97,9 @@ it('moving a line changes the order saved and nothing else; the first has no Up 
 it('an option says whether it is in the total', async () => {
   await open(); tap('Continue')
   type('Line name', 'Lighting'); type('Line price', '500'); enter()
-  fireEvent.click(screen.getByLabelText('Customer can choose'))
+  fireEvent.click(screen.getByLabelText('Optional'))
   expect(names()[0]).toBe('LightingOption · not in total')
-  fireEvent.click(screen.getByLabelText('Included unless they remove it'))
+  fireEvent.click(screen.getByLabelText('Starts ticked'))
   expect(names()[0]).toBe('LightingOption · in total')
 })
 
@@ -139,4 +140,132 @@ it('from 1200px the same preview sits beside every step, follows typing, names t
   tap(/^Review /)
   expect(screen.queryByRole('complementary', { name: 'Customer preview' })).toBeNull()
   expect(screen.getAllByTestId('quote-preview')).toHaveLength(1)
+})
+
+const row = (id: string, name: string, more: Record<string, unknown> = {}) => ({ id, category: 'General', name, description: '', unit: 'each', quantity: 1, unit_price: 100, line_total: 100, is_adder: false, show_to_customer: true, ...more })
+const existing = (lineItems: unknown[], proposal: Record<string, unknown> = {}) => ({ ...base, opportunity: null, existingProposal: { proposal: { id: 'p1', status: 'draft', title: 'Quote', customer_name: 'Pat Lee', customer_email: 'p@example.com', customer_phone: '7045550101', customer_address: '1 Main St', total: 1, ...proposal }, lineItems } })
+
+describe('a percent line beside an option', () => {
+  const lines = [row('a', 'Roof', { unit_price: 15000, line_total: 15000 }), row('o', 'Skylight', { unit_price: 2000, line_total: 2000, is_optional: true, optional_default_on: false }), row('p', 'Steep pitch', { unit: 'percent', unit_price: 8, line_total: 0, is_adder: true, price_type: 'percentage' })]
+  it('is a share of what the total counts, never of an unticked option', () => {
+    expect(shownLineCents(lines[2] as never, lines as never)).toBe(120000)
+    const ticked = [lines[0], { ...lines[1], optional_default_on: true }, lines[2]]
+    expect(shownLineCents(ticked[2] as never, ticked as never)).toBe(136000)
+    const optionalPercent = [lines[0], { ...lines[2], is_optional: true }]
+    expect(shownLineCents(optionalPercent[1] as never, optionalPercent as never)).toBe(120000)
+  })
+  it('the row and both breakdown figures say the same, and the total is what it always was', async () => {
+    simple = false; search = 'proposal_id=p1'
+    data = existing(lines, { tax_rate: 0 })
+    render(<Builder />)
+    await screen.findByRole('heading', { name: 'Project Items' })
+    tap(/^Step \d, Add-Ons/)
+    expect(screen.getByTestId('item-row').textContent).toContain('$1,200.00')
+    tap(/^Step \d, Review/)
+    expect(within(screen.getByTestId('staff-breakdown')).getAllByText('$1,200.00')).toHaveLength(2)
+    expect(screen.getByTestId('builder-total').textContent).toBe('Total$16,200.00')
+    const { proposal } = await save()
+    expect(proposal.total).toBe(16200)
+  })
+})
+
+describe('two items with one name', () => {
+  beforeEach(() => { data = { ...base, pricebookItems: [item('m1', 'Mulch', 'yard', 85), item('m2', 'mulch ', 'yard', 140), item('p1', 'Pine straw', 'each', 7)] } })
+  it('are never guessed between: Enter opens the two, and the one picked is the one added', async () => {
+    await open(); tap('Continue')
+    type('Line name', 'Mulch'); enter()
+    expect(names()).toEqual([])
+    expect(screen.getByTestId('which-item').textContent).toBe('2 items have this name. Pick one from the list.')
+    const options = screen.getAllByRole('option')
+    expect(options.map((o) => o.textContent)).toEqual(['Mulch$85.00 per yard', 'mulch $140.00 per yard'])
+    fireEvent.click(options[1])
+    type('Line quantity', '2'); enter()
+    const { lineItems } = await save()
+    expect(lineItems.map((l) => [l.pricebook_item_id, l.unit_price, l.line_total])).toEqual([['m2', 140, 280]])
+  })
+  it('one match left: Enter fills it without adding, Tab fills it too, Escape keeps the typed words', async () => {
+    await open(); tap('Continue')
+    const box = screen.getByLabelText('Line name') as HTMLInputElement
+    type('Line name', 'pine'); fireEvent.keyDown(box, { key: 'Enter' })
+    expect([box.value, names().length]).toEqual(['Pine straw', 0])
+    enter()
+    expect(names()).toEqual(['Pine straw'])
+    type('Line name', 'pin'); fireEvent.keyDown(box, { key: 'Tab' })
+    expect(box.value).toBe('Pine straw')
+    type('Line name', 'pin'); fireEvent.keyDown(box, { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(box.value).toBe('pin')
+  })
+})
+
+describe('leaving with unsaved lines', () => {
+  const leaving = () => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented }
+  it('any quote: asks once a line changed, on reload and on a link; not when it is put back, and never after a save', async () => {
+    search = 'proposal_id=p1'
+    data = existing([row('a', 'Mulch')])
+    const ask = jest.spyOn(window, 'confirm').mockReturnValue(false)
+    render(<Builder />)
+    await screen.findByTestId('builder-total')
+    tap(/^Step 2, Items/)
+    expect(leaving()).toBe(false)
+    fireEvent.click(screen.getByLabelText('Optional'))
+    expect(leaving()).toBe(true)
+    fireEvent.click(screen.getByTestId('back-link'))
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(router.back).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByLabelText('Optional'))
+    expect(leaving()).toBe(false)
+    fireEvent.change(screen.getAllByLabelText('Rate of Mulch')[0], { target: { value: '120' } })
+    expect(leaving()).toBe(true)
+    await save()
+    await waitFor(() => expect(router.replace).toHaveBeenCalled())
+    expect(leaving()).toBe(false)
+  })
+  it('a page that only filled itself in has nothing unsaved', async () => {
+    simple = false
+    data = { ...base, measurement: { id: 'm1', total_squares: 20, ridges_lf: 40, hips_lf: 20, status: 'completed' }, roofingTypes: [{ id: 't1', name: 'Architectural', price_per_square: 400, is_default: true, color: '#111' }] }
+    await open()
+    expect(leaving()).toBe(false)
+  })
+})
+
+it('a typed line keeps its rate box; a price-list line has none, and the saved phone is the typed one', async () => {
+  data = { ...base, opportunity: { ...base.opportunity, contact_phone: '7045550101' } }
+  await open()
+  expect(screen.getByDisplayValue('(704) 555-0101')).toBeInTheDocument()
+  fireEvent.submit(screen.getByDisplayValue('Pat Lee').closest('form')!) // Enter
+  type('Line name', 'Clean-up'); type('Line price', '50'); enter()
+  type('Line name', 'Mulch install'); enter()
+  fireEvent.change(screen.getAllByLabelText('Rate of Clean-up')[0], { target: { value: '62.5' } })
+  expect(screen.queryByLabelText('Rate of Mulch install')).toBeNull()
+  const { lineItems, proposal } = await save()
+  expect(lineItems.map((l) => l.line_total)).toEqual([62.5, 85])
+  expect(proposal.customer_phone).toBe('7045550101')
+})
+
+describe('the preview follows the company’s own rules', () => {
+  const lines = [row('a', 'Mulch'), row('o', 'Lighting', { unit_price: 500, line_total: 500, is_optional: true, optional_default_on: false })]
+  const side = () => within(screen.getByRole('complementary', { name: 'Customer preview' }))
+  it.each([[false, 'Lighting1 each', false], [true, '$500.00', true]])('line prices shown to customers: %s', async (showLinePrices, text, subtotal) => {
+    wide = true; search = 'proposal_id=p1'
+    data = { ...existing(lines), showLinePrices }
+    render(<Builder />)
+    await screen.findByTestId('builder-total')
+    const extras = side().getByRole('region', { name: 'Optional extras' })
+    expect(extras.textContent!.replace('Staff: not in total', '')).toContain(text)
+    expect(extras.textContent).toContain('Staff: not in total')
+    expect(!!side().queryByText('Subtotal')).toBe(subtotal)
+    expect(!!side().queryByText('$100.00', { selector: 'li span' })).toBe(showLinePrices)
+  })
+  it('roofing without online approval: one total, no list, and the note is the staff’s, outside the card', async () => {
+    wide = true; simple = false; search = 'proposal_id=p1'
+    data = existing([row('a', 'Shingles', { show_to_customer: false })], { tax_rate: 7 })
+    render(<Builder />)
+    await screen.findByRole('heading', { name: 'Project Items' })
+    expect(side().getByText(/They see one total/)).toBeInTheDocument()
+    const card = screen.getByTestId('quote-preview').textContent!
+    expect(card).not.toMatch(/Shingles|Subtotal|will only see/)
+    expect(card).toContain('Total Investment')
+  })
 })

@@ -29,12 +29,14 @@ import QuoteMarginPanel from '@/components/proposals/QuoteMarginPanel'
 import QuickPricing from '@/components/proposals/QuickPricing'
 import QuoteLines, { NUMBER_BOX, type QuoteLineRow } from '@/components/proposals/QuoteLines'
 import AddLineRow from '@/components/proposals/AddLineRow'
+import DraftNumber from '@/components/proposals/DraftNumber'
 import QuotePreview from '@/components/proposals/QuotePreview'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Field, Input, inputClass, Select, Textarea } from '@/components/ui/field'
 import { PageHeader } from '@/components/ui/page-header'
+import { usePhone } from '@/components/ui/more-menu'
 import { canEditProposalSettings } from '@/lib/price-list-access'
 import { cn } from '@/lib/cn'
 import FastStartSheet, { type FastStartDone } from '@/components/proposals/FastStartSheet'
@@ -42,7 +44,7 @@ import { tripChargeDue } from '@/lib/quote-margin'
 import type { BuilderQuoteExtras, BuilderQuoteMargin } from '@/lib/quote-margin-server'
 import { formatPhone } from '@/lib/format'
 import { computeProposalTotals, isPercentageLineItem } from '@/lib/proposal-pricing-visibility'
-import { hasRealPrice, hasValidItems, stepState } from '@/lib/proposals/builder-total'
+import { hasRealPrice, hasValidItems, shownLineCents, stepState } from '@/lib/proposals/builder-total'
 import { hasUntickedPricedOption, isCountedLine, nothingToCharge, TICK_AN_OPTION } from '@/lib/quotes/pricing'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { quoteCustomerFromOpportunity } from '@/lib/proposals/customer-from-opportunity'
@@ -297,6 +299,8 @@ function ProposalBuilder() {
   useEffect(() => {
     if (step >= 2) setWasteStepSeen(true)
     setReached((r) => Math.max(r, step))
+    // A new step starts at its top. Not on the first load, or when the page opens on a later step by itself.
+    if (touchedPage.current) window.scrollTo({ top: 0 })
   }, [step])
   useEffect(() => {
     if (!squaresOn && step === 2) setStep(3)
@@ -323,6 +327,19 @@ function ProposalBuilder() {
     return () => q.removeEventListener('change', sync)
   }, [])
   const brand = useOrgBrandNames()
+  const phone = usePhone()
+  /** This company's customers see a price on each line (Settings): the preview follows it. */
+  const [showLinePrices, setShowLinePrices] = useState(false)
+  /** The person has touched the page: until then a change in the lines is the page setting itself up, never unsaved work. */
+  const touchedPage = useRef(false)
+  const savedLines = useRef('')
+  const [saved, setSaved] = useState(false)
+  const [phoneFocus, setPhoneFocus] = useState(false)
+  const barRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const customerRef = useRef<HTMLFormElement>(null)
+  /** What was just added from the price list, for a screen reader (the toast says it on screen). */
+  const [addedNote, setAddedNote] = useState('')
   /** Margin panel (staff who may see costs, company switch on), sod waste default and trip rule — lib/quote-margin.ts. */
   const [quoteMargin, setQuoteMargin] = useState<BuilderQuoteMargin>(null)
   const [quoteExtras, setQuoteExtras] = useState<BuilderQuoteExtras | null>(null)
@@ -358,7 +375,6 @@ function ProposalBuilder() {
   const [selectedAdderCategory, setSelectedAdderCategory] = useState<string>('all')
   /** Phones: the "Staff only" fold, shared by the margin bar and quick pricing so no cost shows until staff open it. */
   const [staffOpen, setStaffOpen] = useState(false)
-  const [showAddItem, setShowAddItem] = useState(false)
   const [userRole, setUserRole] = useState<string>('')
   const [roofingTypes, setRoofingTypes] = useState<RoofingType[]>([])
   const [selectedRoofingType, setSelectedRoofingType] = useState<RoofingType | null>(null)
@@ -391,6 +407,7 @@ function ProposalBuilder() {
   const quantityModalValue = previewNumber(quantityModalRaw, 0)
   /** Same idea for the per-line quantity boxes, keyed by line item id. */
   const [quantityDrafts, setQuantityDrafts] = useState<Record<string, string>>({})
+  const [rateDrafts, setRateDrafts] = useState<Record<string, string>>({})
   /** Square feet the rep typed or measured for the item in the quantity box (items that say how much one unit covers: sod pallets). */
   const [quantityModalSqft, setQuantityModalSqft] = useState<number | null>(null)
   const [quantityModalSqftRaw, setQuantityModalSqftRaw] = useState('')
@@ -513,6 +530,7 @@ function ProposalBuilder() {
       setQuoteMargin(data.quoteMargin ?? null)
       setQuoteExtras(data.quoteExtras ?? null)
       setUiTone(data.uiTone === 'themed' ? 'themed' : 'plain')
+      setShowLinePrices(data.showLinePrices === true)
       // A new quote starts in the company's color; an existing one keeps the color it was saved with (set below with its other fields).
       setQuoteColors([data.quoteColor, data.existingProposal?.proposal?.accent_color].filter(Boolean).map((c: string) => c.toLowerCase()))
       setForm((prev) => ({ ...prev, accent_color: data.quoteColor || '' }))
@@ -990,7 +1008,14 @@ function ProposalBuilder() {
     else addLineItem(item, qty)
   }
 
-  const addLineItem = (item: PricebookItem, quantity?: number) => {
+  /** Said after a tap in the price list, where the table with the new line may be off the screen. */
+  const sayAdded = (name: string, amount: number | null) => {
+    const text = `Added: ${name}${amount === null ? '' : `, ${formatMoney(amount)}`}`
+    toast(text)
+    setAddedNote(text)
+  }
+
+  const addLineItem = (item: PricebookItem, quantity?: number, tapped = false) => {
     // An item with size options always asks (which size, and how many); so does an "each" type item with no quantity.
     if ((needsQuantityInput(item.unit) || readPriceOptions(item.price_options).length > 0) && !quantity) {
       openQuantityBox(item)
@@ -1025,8 +1050,8 @@ function ProposalBuilder() {
       price_type: item.price_type,
       taxable: typeof item.is_taxable === 'boolean' ? item.is_taxable : null,
     }
+    if (tapped) sayAdded(newItem.name, isPercentage ? null : newItem.line_total)
     setLineItems(prev => [...prev, newItem])
-    setShowAddItem(false)
   }
 
   const confirmQuantityAndAdd = () => {
@@ -1060,12 +1085,12 @@ function ProposalBuilder() {
       price_type: quantityModalItem.price_type,
       taxable: typeof quantityModalItem.is_taxable === 'boolean' ? quantityModalItem.is_taxable : null,
     }
+    sayAdded(newItem.name, newItem.line_total)
     setLineItems(prev => [...prev, newItem])
     setQuantityModalItem(null)
     setQuantityModalOption(null)
     setQuantityModalSqft(null)
     setQuantityModalNumber(1)
-    setShowAddItem(false)
   }
 
   const updateLineItem = (id: string, field: string, typed: any) => {
@@ -1115,23 +1140,24 @@ function ProposalBuilder() {
     return (
       <div className="flex flex-wrap items-center gap-x-4 text-ui-sm text-ink">
         {showTax && (
-          <label className="flex min-h-tap items-center gap-2 sm:min-h-8">
+          <label className="flex min-h-tap items-center gap-2 sm:min-h-6">
             <input type="checkbox" className="h-5 w-5 sm:h-4 sm:w-4" checked={item.taxable !== false} onChange={(e) => setLineItems(prev => prev.map(li => (li.id === item.id ? { ...li, taxable: e.target.checked } : li)))} />
             <span>Taxable</span>
           </label>
         )}
         {orgFeatures.quoteApproval && (
           <>
-            <label className="flex min-h-tap items-center gap-2 sm:min-h-8" title="The customer sees a checkbox for this on their quote.">
+            <label className="flex min-h-tap items-center gap-2 sm:min-h-6" title="The customer sees a checkbox for this on their quote.">
               <input type="checkbox" className="h-5 w-5 sm:h-4 sm:w-4" checked={item.is_optional === true} onChange={(e) => setLineItems(prev => prev.map(li => (li.id === item.id ? { ...li, is_optional: e.target.checked, optional_default_on: e.target.checked ? li.optional_default_on === true : false } : li)))} />
-              <span>Customer can choose</span>
+              <span>Optional</span>
             </label>
             {item.is_optional ? (
-              <label className="flex min-h-tap items-center gap-2 sm:min-h-8">
+              <label className="flex min-h-tap items-center gap-2 sm:min-h-6" title="Included unless the customer removes it.">
                 <input type="checkbox" className="h-5 w-5 sm:h-4 sm:w-4" checked={item.optional_default_on === true} onChange={(e) => setLineItems(prev => prev.map(li => (li.id === item.id ? { ...li, optional_default_on: e.target.checked } : li)))} />
-                <span>Included unless they remove it</span>
+                <span>Starts ticked</span>
               </label>
             ) : null}
+            {item.is_optional ? <p className="basis-full pb-1 sm:hidden">The customer sees a checkbox for this on their quote.</p> : null}
           </>
         )}
       </div>
@@ -1164,7 +1190,7 @@ function ProposalBuilder() {
         const open = editingPriceId === `charge:${itemId}` || (priceLock?.on === true && differs && !(item.price_reason ?? '').trim())
         return (
           <div className="mt-1">
-            <button type="button" onClick={() => setEditingPriceId(editingPriceId === `charge:${itemId}` ? null : `charge:${itemId}`)} className="min-h-[44px] text-sm font-medium text-ink underline">
+            <button type="button" onClick={() => setEditingPriceId(editingPriceId === `charge:${itemId}` ? null : `charge:${itemId}`)} className="min-h-tap text-left text-ui-sm font-medium text-ink underline sm:min-h-8">
               {differs ? `Price book ${formatMoney(so.price)} · changed` : 'Change amount'}
             </button>
             {open && (
@@ -1193,7 +1219,7 @@ function ProposalBuilder() {
         const differs = Math.round(item.unit_price * 100) !== Math.round(list * 100)
         return (
           <div className="mt-1">
-            <button type="button" onClick={() => setEditingPriceId(editingPriceId === item.id ? null : item.id)} className="min-h-[44px] text-sm font-medium text-ink underline">
+            <button type="button" onClick={() => setEditingPriceId(editingPriceId === item.id ? null : item.id)} className="min-h-tap text-left text-ui-sm font-medium text-ink underline sm:min-h-8">
               {differs ? `Price book ${formatMoney(list)} · changed` : 'Change price'}
             </button>
             {(editingPriceId === item.id || (differs && !(item.price_reason ?? '').trim())) && (
@@ -1218,30 +1244,35 @@ function ProposalBuilder() {
     )
   }
 
+  /** Quantities read to two decimals; the stored one keeps what it has until somebody types. */
+  const shownQty = (n: number) => formatQty(Math.round(n * 100) / 100)
+  /** The unit as its narrow column has room for. */
+  const shortUnit = (unit: string) => (isPerSquareUnit(unit) ? rw('sq', getUnitLabel(unit)) : getUnitLabel(unit))
   /** One line of a list as the table draws it. `base` = the main lines of a roofing quote: every one has a quantity box, down to 0. */
   const lineRow = (item: LineItem, inList: (l: LineItem) => boolean, base = false): QuoteLineRow => {
     const isAuto = item.auto_kind === 'small_order'
     const isPercent = isPercentageItem(item)
-    const amount = isPercent && !base
-      ? lineItems.filter(li => !isPercentageItem(li)).reduce((sum, li) => sum + (li.line_total || 0), 0) * (item.unit_price / 100)
-      : item.line_total || 0
+    const amount = shownLineCents(item, lineItems) / 100
+    /** A line typed on this quote (no price-book item): its rate is the rep's own, so it can be typed over. */
+    const typedRate = simple && !base && !isAuto && !isPercent && !item.pricebook_item_id
+    const taxShown = taxRateIds !== null && salesTax?.enabled && !customerTaxExempt
     const list = lineItems.filter((l) => !l.auto_kind && inList(l))
     const at = list.findIndex((l) => l.id === item.id)
-    const boxed = base || (!isPercent && !isAuto && needsQuantityInput(item.unit))
+    const boxed = base || (!isPercent && !isAuto)
     const min = base ? 0 : 0.01
     const stale = base && editingProposalId ? staleSquareLines.find(l => l.id === item.id) : undefined
     return {
       id: item.id,
       name: item.name,
       description: item.description,
-      unit: isPercent || item.unit === 'percent' ? 'percent' : getUnitLabel(item.unit),
+      unit: isPercent || item.unit === 'percent' ? 'percent' : shortUnit(item.unit),
       rate: isPercent || item.unit === 'percent' ? `${item.unit_price}%` : formatUnitPrice(item.unit_price),
       rateWords: isPercent || item.unit === 'percent' ? `${item.unit_price}% of project total` : `${formatUnitPrice(item.unit_price)} ${perUnitPhrase(item.unit)}`,
       amount: formatMoney(amount),
       option: item.is_optional ? (item.optional_default_on ? 'in' : 'out') : null,
-      qtyText: isAuto ? 'Added automatically' : isPercent ? '' : formatQty(item.quantity),
+      qtyText: isAuto ? 'Added automatically' : '',
       qty: boxed ? {
-        value: quantityDrafts[item.id] ?? formatQty(item.quantity),
+        value: quantityDrafts[item.id] ?? shownQty(item.quantity),
         min,
         step: base ? 0.1 : 'any',
         onChange: (raw) => {
@@ -1278,12 +1309,29 @@ function ProposalBuilder() {
         </>
       ),
       switches: lineSwitches(item),
+      differs: [taxShown && item.taxable === false ? 'Not taxed' : '', item.is_optional ? 'Optional' : ''].filter(Boolean),
+      rateBox: typedRate ? {
+        value: rateDrafts[item.id] ?? String(item.unit_price),
+        onChange: (raw) => {
+          setRateDrafts((prev) => ({ ...prev, [item.id]: raw }))
+          const n = parseDraftFloat(raw)
+          if (n !== null && n >= 0) updateLineItem(item.id, 'unit_price', n)
+        },
+        onBlur: () => setRateDrafts((prev) => { const next = { ...prev }; delete next[item.id]; return next }),
+      } : undefined,
       ...(isAuto ? {} : {
         onUp: at > 0 ? () => moveLine(item.id, -1, inList) : undefined,
         onDown: at < list.length - 1 ? () => moveLine(item.id, 1, inList) : undefined,
         onRemove: () => removeLineItem(item.id),
       }),
     }
+  }
+
+  /** Scrolls just enough that `el` ends 16px above the fixed bar at the bottom, whatever the bar's height is now. */
+  const keepClear = (el: HTMLElement) => {
+    const top = barRef.current?.closest('.fixed')?.getBoundingClientRect().top ?? window.innerHeight
+    const over = el.getBoundingClientRect().bottom + 16 - top
+    if (over > 0) window.scrollBy({ top: over })
   }
 
   /** The table's add row: a price-list name adds that item exactly as a tap on it does; any other name is a typed line. */
@@ -1293,7 +1341,14 @@ function ProposalBuilder() {
       items={items}
       typed={typed}
       unitLabel={getUnitLabel}
-      autoQty={(item) => !needsQuantityInput(item.unit)}
+      priceLabel={(item) => {
+        const sizes = readPriceOptions(item.price_options)
+        return item.unit === 'percent' || item.price_type === 'percentage' ? `${item.unit_price}% of total` : `${sizes.length > 0 ? 'from ' : ''}${formatUnitPrice(item.unit_price || 0)} ${perUnitPhrase(item.unit)}`
+      }}
+      // Square-foot items start at 100, as in the quantity box; a per-square item is worked out from the roof.
+      startQty={(item) => (isPerSqftUnit(item.unit) ? 100 : needsQuantityInput(item.unit) || baseSquares <= 0 ? 1 : null)}
+      keepInView={keepClear}
+      fromList={step === 5 && listItems.length > 0 ? () => listRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }) : undefined}
       onPick={(item, qty) => {
         if (readPriceOptions(item.price_options).length > 0) { openQuantityBox(item); if (qty) setQuantityModalNumber(qty) }
         else addLineItem(item, qty ? typedQuantity(qty) : undefined)
@@ -1572,6 +1627,7 @@ function ProposalBuilder() {
       const { proposal, priceNote, priceApproval } = await response.json()
       if (typeof priceNote === 'string' && priceNote) toast(priceNote)
       if (priceApproval?.state === 'needed') toast('Saved. This price is below your limit, so it needs an owner’s OK before it can go out.')
+      setSaved(true)
       router.replace(`/proposals/${proposal.id}`)
     } catch (error) {
       savingRef.current = false
@@ -1654,8 +1710,18 @@ function ProposalBuilder() {
   const scratch = quickPricingOn && searchParams.get('scratch') === '1' && !opportunityId && !proposalIdParam && !editingProposalId
   // Scratch pad opens on the items; leaving with unsaved lines asks first (the browser's own "Leave site?" prompt).
   useEffect(() => { if (scratch) setStep((st) => (st === 1 ? 5 : st)) }, [scratch])
-  const scratchUnsaved = scratch && lineItems.length > 0 && !savingRef.current
-  useLeaveWarning(scratchUnsaved)
+  /** The lines as a save would keep them. Compared with what the page opened with, so putting a change back is not unsaved work. */
+  const linesNow = JSON.stringify([...lineItems, ...recurringLines].map((l) => [l.name, l.quantity, l.unit, l.unit_price, l.taxable ?? null, l.is_optional === true, l.optional_default_on === true, l.price_reason ?? '', l.plan_start_date ?? null, l.plan_weekday ?? null]))
+  useEffect(() => { if (loading || !touchedPage.current) savedLines.current = linesNow }, [loading, linesNow])
+  const unsaved = !loading && !saving && !saved && touchedPage.current && linesNow !== savedLines.current
+  useLeaveWarning(unsaved)
+
+  // Someone at a keyboard starts on the first customer box still empty. A phone keeps its keyboard down.
+  useEffect(() => {
+    if (loading || step !== 1 || !window.matchMedia?.('(pointer: fine)').matches) return
+    const empty = Array.from(customerRef.current?.querySelectorAll<HTMLInputElement>('input[required]') ?? []).find((i) => !i.value.trim())
+    empty?.focus({ preventScroll: true })
+  }, [loading, step])
 
   // The bar's Total: hidden until there is a real price, and never hidden again after that.
   const priceReady = hasRealPrice({ lines: lineItems, simple, editing: !!editingProposalId, step })
@@ -1840,6 +1906,25 @@ function ProposalBuilder() {
                 }
   /** Beside the editing area on a computer; the Review step already is the preview. Drawn from what is on the screen, so it follows every key with no request. */
   const sidePreview = wide && step !== 6
+  /** Picking the roofing type: the price everywhere is the type's own estimate, before tax and add-ons (the bar, the preview and the step's box say one thing). */
+  const baseEstimate = step === 3 && selectedRoofingType && totalSquaresWithWaste > 0 ? formatMoney(totalSquaresWithWaste * (selectedRoofingType.price_per_square || 0)) : null
+  /** The customer reads every line by name on their online quote; without online approval the PDF names them for a company that itemizes, and a roofing one's only when marked to show. */
+  const namedForCustomer = (l: LineItem) => orgFeatures.quoteApproval || orgProfile.id !== 'roofing' || l.show_to_customer === true
+  const previewLine = (l: LineItem) => {
+    const cents = shownLineCents(l, lineItems)
+    return {
+      id: l.id,
+      name: l.name,
+      detail: isPercentageItem(l) || l.auto_kind ? '' : `${shownQty(l.quantity)} ${shortUnit(l.unit)}`,
+      // A discount line keeps its amount even when prices are hidden, as on the customer's page.
+      ...(showLinePrices || cents < 0 ? { amount: formatMoney(cents / 100) } : l.auto_kind ? { amount: 'Added to total' } : {}),
+    }
+  }
+  const optionalForCustomer = (l: LineItem) => orgFeatures.quoteApproval && l.is_optional === true
+  /** Staff note above the preview: how much of this the customer reads. */
+  const previewNote = orgFeatures.quoteApproval
+    ? `Their online ${pwLower} names each line${showLinePrices ? ' with its price' : ', with no price per line'}.`
+    : orgProfile.id !== 'roofing' ? null : 'They see one total. Lines are not listed.'
   const preview = (side = false) => (
     <QuotePreview
       side={side}
@@ -1851,14 +1936,31 @@ function ProposalBuilder() {
       priced={!side || priced || priceReady}
       taxRows={totals.taxRows.filter((row) => chargesTax || row.amount > 0)}
       monthlyPayment={displayMonthlyPayment}
-      items={simple ? lineItems.map((l) => ({ id: l.id, name: l.name, detail: isPercentageItem(l) || l.auto_kind ? '' : `${formatQty(l.quantity)} ${getUnitLabel(l.unit)}`, option: l.is_optional === true })) : []}
+      included={side && baseEstimate ? [] : lineItems.filter((l) => !optionalForCustomer(l) && isCountedLine(l) && namedForCustomer(l)).map(previewLine)}
+      options={lineItems.filter(optionalForCustomer).map((l) => ({ ...previewLine(l), inTotal: l.optional_default_on === true }))}
+      linePrices={showLinePrices}
+      estimate={side ? baseEstimate : null}
       recurring={recurringLines.map((l) => ({ id: l.id, name: l.name, price: recurringPrice(l), termMonths: planTemplates.find((t) => t.id === l.service_plan_template_id)?.package?.termMonths }))}
       recurringOnly={lineItems.length === 0 && recurringLines.length > 0}
-      simple={simple}
     />
   )
+  const steps = simple
+    ? [
+        { num: 1, label: 'Customer Info' },
+        { num: 5, label: 'Items' },
+        { num: 6, label: 'Review' },
+      ]
+    : [
+        { num: 1, label: 'Customer Info' },
+        ...(squaresOn ? [{ num: 2, label: 'Waste' }] : []),
+        { num: 3, label: rw('Roofing Type', 'Service Type') },
+        { num: 4, label: 'Items' },
+        { num: 5, label: rw('Add-Ons', t(orgProfile, 'addOns')) },
+        { num: 6, label: 'Review' },
+      ]
+  const stepAt = steps.findIndex((s) => s.num === step)
   const stepBar = (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-1" data-testid="builder-bar">
+    <div ref={barRef} onClickCapture={() => { touchedPage.current = true }} className="mx-auto flex w-full max-w-7xl flex-col gap-1" data-testid="builder-bar">
       {stepButtons.hint ? (
         <p className={`text-right text-sm font-medium ${stepButtons.bad ? 'text-red-700' : 'text-ink'}`} data-testid={stepButtons.bad ? 'recurring-price-block' : undefined} role={saving ? 'status' : undefined}>{stepButtons.hint}</p>
       ) : null}
@@ -1871,10 +1973,11 @@ function ProposalBuilder() {
               <p className="truncate text-base font-bold tabular-nums text-ink sm:text-2xl" title={recurringText}>{recurringText}</p>
             </>
           ) : (
-            <>
-              <p className="truncate text-sm font-medium text-ink">Total{recurringText ? <span className="max-sm:hidden"> + {recurringText}</span> : null}</p>
-              {priced || priceReady ? <p className="whitespace-nowrap text-xl font-bold tabular-nums text-ink sm:text-3xl">{formatMoney(primaryDisplayTotal || 0)}</p> : <p className="text-base font-bold text-ink sm:text-xl">No price yet</p>}
-            </>
+            <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-1">
+              <p className="text-sm font-medium text-ink max-sm:col-span-2">{baseEstimate ? 'Estimated base' : 'Total'}</p>
+              {recurringText ? <p className="truncate text-sm font-medium text-ink max-sm:order-3 max-sm:col-span-2"> + {recurringText}</p> : null}
+              {baseEstimate || priced || priceReady ? <p className="col-span-2 whitespace-nowrap text-xl font-bold tabular-nums text-ink sm:text-3xl">{baseEstimate ?? formatMoney(primaryDisplayTotal || 0)}</p> : <p className="col-span-2 text-base font-bold text-ink sm:text-xl">No price yet</p>}
+            </div>
           )}
         </div>
         {stepButtons.buttons}
@@ -1885,29 +1988,17 @@ function ProposalBuilder() {
   return (
     <div className={`min-h-screen ${toneClass(uiTone, 'page', 'bg-gray-100')}`}>
       <Nav />
+      <p className="sr-only" role="status">{addedNote}</p>
       
-      <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6">
+      <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6" onPointerDownCapture={() => { touchedPage.current = true }} onClickCapture={() => { touchedPage.current = true }} onKeyDownCapture={() => { touchedPage.current = true }} onChangeCapture={() => { touchedPage.current = true }}>
         <PageHeader
           inline
           back={effectiveOpportunityId ? { href: `/opportunities/${effectiveOpportunityId}`, label: 'Opportunity' } : { href: '/proposals', label: `${pw}s` }}
-          title={`${editingProposalId ? 'Edit' : 'New'} ${pwLower}`}
+          title={phone && stepAt > 0 ? `Step ${stepAt + 1} of ${steps.length} · ${steps[stepAt].label}` : `${editingProposalId ? 'Edit' : 'New'} ${pwLower}`}
+          className="max-sm:[&_h1]:col-span-2 max-sm:[&_h1]:text-[1.25rem] max-sm:[&_h1]:leading-7"
           actions={(
             <nav aria-label="Steps" className="flex items-center gap-0.5 sm:gap-4">
               {(() => {
-                const steps = simple
-                ? [
-                    { num: 1, label: 'Customer Info' },
-                    { num: 5, label: 'Items' },
-                    { num: 6, label: 'Review' },
-                  ]
-                : [
-                    { num: 1, label: 'Customer Info' },
-                    ...(squaresOn ? [{ num: 2, label: 'Waste' }] : []),
-                    { num: 3, label: rw('Roofing Type', 'Service Type') },
-                    { num: 4, label: 'Items' },
-                    { num: 5, label: rw('Add-Ons', t(orgProfile, 'addOns')) },
-                    { num: 6, label: 'Review' },
-                  ]
                 return steps.map((s, idx) => {
                   const state = stepState(s.num, { step, reached, customer: missingCustomer.length === 0, type: roofingTypes.length === 0 || !!selectedRoofingType || noRoof, items: hasValidItems(lineItems, recurringLines) })
                   return (
@@ -1917,9 +2008,9 @@ function ProposalBuilder() {
                       onClick={() => goToStep(s.num)}
                       aria-current={state === 'current' ? 'step' : undefined}
                       aria-label={`Step ${idx + 1}, ${s.label}, ${state}`}
-                      className="flex min-h-tap min-w-[30px] shrink-0 items-center justify-center gap-2 text-ui-sm text-ink"
+                      className="flex min-h-tap min-w-[30px] shrink-0 max-[359px]:min-w-[25px] items-center justify-center gap-2 text-ui-sm text-ink"
                     >
-                      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 text-sm font-bold ${
+                      <span className={`flex h-7 w-7 shrink-0 max-[359px]:h-6 max-[359px]:w-6 items-center justify-center rounded-full border-2 text-sm font-bold ${
                         state === 'current' ? (uiTone === 'themed' ? `border-transparent ${LOOK_CLASS.activeStep}` : 'border-transparent bg-brand-700 text-white') : state === 'done' ? 'border-transparent bg-green-700 text-white' : 'border-gray-500 bg-white text-ink'
                       }`}>
                         {state === 'done' ? <Check aria-hidden="true" className="h-4 w-4" strokeWidth={3} /> : idx + 1}
@@ -2004,34 +2095,18 @@ function ProposalBuilder() {
           </Card>
         )}
 
-        {/* The plan / package this quote starts with, visible on every step (it is a line of the quote, editable under Recurring service). */}
-        {recurringLines.length > 0 && step < 6 && !proposalIdParam && !editingProposalId ? (
-          <div data-testid="recurring-strip" className="rounded-ui border border-amber-300 bg-amber-50 p-3 text-base font-semibold text-[#2c2c2a]">
-            {recurringLines.map((l) => {
-              const tpl = planTemplates.find((t) => t.id === l.service_plan_template_id)
-              const pkg = tpl?.package
-              return (
-                <p key={l.id}>
-                  {l.name} · {formatMoney(l.unit_price)}{tpl ? ` ${tpl.basisLabel}` : ''}{pkg?.taxable ? ' + tax' : ''} · starts {l.plan_start_date ? formatDate(l.plan_start_date) : 'on a date you choose'}
-                  {/* A package bills its start month in full (memberMonths), so the first payment is the start month. */}
-                  {pkg && l.plan_start_date ? ` · first payment: ${monthYearLabel(l.plan_start_date)}` : ''}
-                </p>
-              )
-            })}
-          </div>
-        ) : null}
-
         {/* Step 1: Customer Info */}
         {step === 1 && (
           <div className="look-card rounded-card border border-surface-line bg-surface text-ink shadow-card p-4 sm:p-5">
             <h2 className="mb-2 text-ui-section font-semibold text-ink">Customer Information</h2>
-            
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {/* Enter in any box continues once everything needed is there (the browser never submits a form with no button of its own from several boxes, so it has a hidden one). */}
+            <form ref={customerRef} noValidate onSubmit={(e) => { e.preventDefault(); if (missingCustomer.length === 0) setStep(simple ? 5 : squaresOn ? 2 : 3) }} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
               <Field label="Customer name *" error={touched.name && !form.customer_name?.trim() ? 'This is needed' : null}>
                 {(f) => <Input {...f} type="text" required onBlur={leave('name')} value={form.customer_name} onChange={(e) => setForm(prev => ({ ...prev, customer_name: e.target.value }))} placeholder="John Smith" />}
               </Field>
               <Field label="Phone *" error={touched.phone && !form.customer_phone?.trim() ? 'This is needed' : null}>
-                {(f) => <Input {...f} type="tel" required onBlur={leave('phone')} value={form.customer_phone} onChange={(e) => setForm(prev => ({ ...prev, customer_phone: e.target.value }))} placeholder="(555) 123-4567" />}
+                {(f) => <Input {...f} type="tel" required onFocus={() => setPhoneFocus(true)} onBlur={() => { setPhoneFocus(false); leave('phone')() }} value={phoneFocus || !form.customer_phone ? form.customer_phone : formatPhone(form.customer_phone)} onChange={(e) => setForm(prev => ({ ...prev, customer_phone: e.target.value }))} placeholder="(555) 123-4567" />}
               </Field>
               <Field label={squaresOn ? 'Email *' : `Email (optional, to email the ${pwLower})`} error={touched.email && squaresOn && !form.customer_email?.trim() ? 'This is needed' : null}>
                 {(f) => <Input {...f} type="email" required={squaresOn} onBlur={leave('email')} value={form.customer_email} onChange={(e) => setForm(prev => ({ ...prev, customer_email: e.target.value }))} placeholder="john@example.com" />}
@@ -2057,7 +2132,7 @@ function ProposalBuilder() {
               </div>
 
               {priceLists.length > 1 && (
-                <Field label="Price list" hint="Prices come from this list. You can still change any line’s price." className="sm:col-span-2">
+                <Field label="Price list" hint={`Prices come from this list.${priceLock?.on ? ' You can change a line’s price on the Items step.' : ''}`} className="sm:col-span-2">
                   {(f) => (
                     <Select {...f} value={priceListId ?? ''} onChange={(e) => void switchPriceList(e.target.value)}>
                       {priceLists.map((l) => (
@@ -2067,7 +2142,7 @@ function ProposalBuilder() {
                   )}
                 </Field>
               )}
-            </div>
+            </form>
           </div>
         )}
 
@@ -2099,7 +2174,7 @@ function ProposalBuilder() {
                 </div>
                 <div className="">
                   <p className="text-sm text-gray-700 mb-1">Total Sq Ft</p>
-                  <p className="text-2xl font-bold text-gray-700">{(totalSquaresWithWaste * 100).toLocaleString()}</p>
+                  <p className="text-2xl font-bold text-gray-700">{Math.round(totalSquaresWithWaste * 100).toLocaleString('en-US')}</p>
                   <p className="text-sm text-gray-600">{rw('square feet', 'sq ft')}</p>
                 </div>
               </div>
@@ -2157,18 +2232,6 @@ function ProposalBuilder() {
             <div className="rounded-box border border-surface-line bg-inset p-4">
               <h3 className="text-sm font-semibold text-gray-700 mb-4">Material Breakdown</h3>
               <div className="space-y-3">
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-600">{rw('Measured Roof Area', 'Measured Area')}</span>
-                  <span className="font-semibold text-gray-900">{baseSquares.toFixed(1)} {rw('squares', 'area units')}</span>
-                </div>
-                <div className="flex justify-between items-center text-ink">
-                  <span>Waste ({effectiveWastePercent}%)</span>
-                  <span className="font-semibold">+{wasteSquares.toFixed(1)} {rw('squares', 'area units')}</span>
-                </div>
-                <div className="border-t border-brand-200 pt-3 flex justify-between items-center">
-                  <span className="font-semibold text-gray-900">Total Material Needed</span>
-                  <span className="text-xl font-bold text-ink">{totalSquaresWithWaste.toFixed(1)} {rw('squares', 'area units')}</span>
-                </div>
                 <div className="flex justify-between items-center text-gray-700">
                   <span>Recommended order (bundle-rounded)</span>
                   <span className="font-semibold">{recommendedOrderSquares} {rw('squares', 'area units')}</span>
@@ -2451,24 +2514,14 @@ function ProposalBuilder() {
         {step === 4 && (
           <div className="flex flex-col gap-3">
             <div className="look-card rounded-card border border-surface-line bg-surface text-ink shadow-card p-4 sm:p-5">
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <h2 className="text-ui-section font-semibold text-ink">Project Items</h2>
-                {['admin', 'operations'].includes(userRole) ? (
-                  <button
-                    onClick={() => setShowAddItem(true)}
-                    className="min-h-[44px] shrink-0 rounded-ui border border-gray-300 bg-white px-4 font-medium text-ink hover:bg-gray-50"
-                  >
-                    + Add Item
-                  </button>
-                ) : null}
-              </div>
+              <h2 className="mb-2 text-ui-section font-semibold text-ink">Project Items</h2>
 
               {/* Admin/Ops view - can see and edit line items */}
               {['admin', 'operations'].includes(userRole) ? (
                 <>
                   <QuoteLines label="Project items" rows={lineItems.filter((l) => isBase(l) && !l.auto_kind).map((l) => lineRow(l, isBase, true))} />
                   {lineItems.some((l) => isBase(l) && !l.auto_kind) ? null : <p className="py-4 text-ink">No items added yet</p>}
-                  {pricebookItems.length > 0 ? addRow(pricebookItems, false) : null}
+                  {pricebookItems.length > 0 ? addRow(pricebookItems, false) : <p className="text-ui-sm text-ink">No price-book items yet. Add them in Admin → Pricing & Costs → Pricebook Items.</p>}
                 </>
               ) : (
                 /* Sales Rep view - only sees total, not line items */
@@ -2508,8 +2561,8 @@ function ProposalBuilder() {
         {step === 5 && (
           <div className="flex flex-col gap-3">
             <Card className="p-4 sm:p-5">
-              <h2 className="mb-2 text-ui-section font-semibold text-ink">{simple ? 'Items' : rw('Add-Ons & Upgrades', `${t(orgProfile, 'addOns')} & Upgrades`)}</h2>
-              {!simple && <p className="mb-2 text-ui-sm text-ink">{rw('Add-ons', t(orgProfile, 'addOns'))} will not be itemized for the customer: they see one total.</p>}
+              <h2 className={cn('mb-2 text-ui-section font-semibold text-ink', simple && 'max-sm:sr-only')}>{simple ? 'Items' : rw('Add-Ons & Upgrades', `${t(orgProfile, 'addOns')} & Upgrades`)}</h2>
+              {!simple && <p className="mb-2 text-ui-sm text-ink">{orgFeatures.quoteApproval ? `The customer’s online ${pwLower} names each of these, and they can tick the optional ones.` : `${rw('Add-ons', t(orgProfile, 'addOns'))} will not be itemized for the customer: they see one total.`}</p>}
 
               {listMoved && (
                 <div className="mb-4 rounded-ui border border-amber-300 bg-amber-50 p-3 text-base text-[#2c2c2a]" data-testid="list-moved" role="status">
@@ -2528,104 +2581,7 @@ function ProposalBuilder() {
               {simple || listItems.length > 0 ? addRow(listItems, simple) : null}
             </Card>
 
-        {/* Recurring service (Service plans + Online quote approval): a plan template as a quote line; the plan is made when the customer approves. */}
-        {orgFeatures.servicePlans && orgFeatures.quoteApproval && (planTemplates.length > 0 || recurringLines.length > 0) && (
-          <Card className="p-4 sm:p-5">
-          <fieldset data-testid="recurring-lines">
-            <legend className="text-ui-section font-semibold text-ink">Recurring service</legend>
-            <p className="mb-3 text-ui-sm text-ink">Not part of the total. The customer sees it separately, and a service plan starts when they approve.</p>
-            {recurringLines.map((item) => {
-              const tpl = planTemplates.find((t) => t.id === item.service_plan_template_id)
-              return (
-                <div key={item.id} className="mb-3 rounded-box border border-surface-line bg-surface p-3 text-base text-ink" data-testid="recurring-picked">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2 font-semibold"><Check aria-hidden="true" className="h-5 w-5 shrink-0 text-brand-700" />{item.name}</div>
-                      {tpl ? <div className="text-sm">{tpl.schedule}</div> : null}
-                    </div>
-                    <button type="button" className="min-h-[44px] px-3 text-base font-semibold text-red-700 underline" onClick={() => setRecurringLines((prev) => prev.filter((li) => li.id !== item.id))}>Remove</button>
-                  </div>
-                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    <label className="block text-sm">Price {tpl ? tpl.basisLabel : ''}
-                      <Input type="number" inputMode="decimal" min="0" step="0.01" className={cn('mt-1', NUMBER_BOX)} value={item.unit_price || ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, unit_price: Number(e.target.value) || 0 } : li)))} />
-                      {!(item.unit_price > 0) ? <span className="mt-1 block text-sm font-semibold text-red-700" data-testid="recurring-price-missing">Enter a price</span> : null}
-                    </label>
-                    <label className="block text-sm">Starts
-                      <Input type="date" className="mt-1" value={item.plan_start_date ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, plan_start_date: e.target.value || null } : li)))} />
-                    </label>
-                    <label className="block text-sm">Visit day (optional)
-                      <Select className="mt-1" value={item.plan_weekday ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, plan_weekday: e.target.value === '' ? null : Number(e.target.value) } : li)))}>
-                        <option value="">Same as start date</option>
-                        {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => <option key={d} value={i}>{d}</option>)}
-                      </Select>
-                    </label>
-                  </div>
-                  {priceLock?.on && tpl && tpl.defaultPrice != null && Math.round(item.unit_price * 100) !== Math.round(tpl.defaultPrice * 100) ? (
-                    <label className="mt-2 block text-sm">Plan price is {formatMoney(tpl.defaultPrice)}. Why is it different?
-                      <Input type="text" maxLength={300} className="mt-1" value={item.price_reason ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, price_reason: e.target.value } : li)))} />
-                    </label>
-                  ) : null}
-                  <div className="mt-1 flex flex-wrap items-center gap-x-4">
-                    <label className="flex min-h-[44px] items-center gap-3">
-                      <input type="checkbox" className="h-5 w-5" checked={item.is_optional === true} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, is_optional: e.target.checked, optional_default_on: e.target.checked ? li.optional_default_on === true : false } : li)))} />
-                      <span>Customer can choose</span>
-                    </label>
-                    {item.is_optional ? (
-                      <label className="flex min-h-[44px] items-center gap-2 text-sm">
-                        <input type="checkbox" className="h-5 w-5" checked={item.optional_default_on === true} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, optional_default_on: e.target.checked } : li)))} />
-                        <span>Included unless they remove it</span>
-                      </label>
-                    ) : null}
-                    {item.is_optional ? <p className="basis-full text-sm text-[#2c2c2a]">The customer sees a checkbox for this on their quote.</p> : null}
-                  </div>
-                </div>
-              )
-            })}
-            {/* Packages as cards (the ONE PackageTile): Add puts it on the quote at its price, starting on the package default date. */}
-            {planTemplates.some((t) => t.package && !recurringLines.some((l) => l.service_plan_template_id === t.id)) ? (
-              <ul className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="builder-packages">
-                {[...planTemplates].filter((t) => t.package && !recurringLines.some((l) => l.service_plan_template_id === t.id)).sort(byPackagePrice).map((t) => {
-                  return (
-                    <li key={t.id} className="flex flex-col">
-                      <PackageTile pkg={t.package as PackageTileData}>
-                        <button
-                          type="button"
-                          className="min-h-[44px] flex-1 rounded-ui border border-gray-400 bg-white px-4 text-base font-semibold text-ink disabled:bg-gray-200"
-                          disabled={!(t.defaultPrice != null && t.defaultPrice > 0)}
-                          onClick={() => {
-                            if (t.defaultPrice == null || !(t.defaultPrice > 0)) return
-                            const start = startDefaultFor(t, planStartDefaults)
-                            setRecurringLines((prev) => (prev.some((l) => l.service_plan_template_id === t.id) ? prev : withOnlyPackage(prev, (id) => planTemplates.some((x) => x.id === id && x.package), packageQuoteLine(t, t.defaultPrice as number, start, crypto.randomUUID()) as LineItem)))
-                          }}
-                        >Add to quote</button>
-                      </PackageTile>
-                    </li>
-                  )
-                })}
-              </ul>
-            ) : null}
-            {planTemplates.some((t) => !t.package) ? (
-              <label className="block text-sm" data-testid="add-recurring">Add a recurring service
-                <Select
-                  aria-label="Plan template"
-                  className="mt-1"
-                  value=""
-                  onChange={(e) => {
-                    const t = planTemplates.find((x) => x.id === e.target.value)
-                    if (!t) return
-                    setRecurringLines((prev) => (prev.some((l) => l.service_plan_template_id === t.id) ? prev : [...prev, packageQuoteLine(t, t.defaultPrice != null && t.defaultPrice > 0 ? t.defaultPrice : 0, startDefaultFor(t, planStartDefaults), crypto.randomUUID())]))
-                  }}
-                >
-                  <option value="">Choose a plan…</option>
-                  {planTemplates.filter((t) => !t.package).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                </Select>
-              </label>
-            ) : null}
-          </fieldset>
-          </Card>
-        )}
-
-            <Card className={cn('p-4 sm:p-5', !quickPricingOn && !simple && adders.length === 0 && 'py-2')}>
+            <div ref={listRef} className="scroll-mt-4"><Card className={cn('p-4 sm:p-5', !quickPricingOn && !simple && adders.length === 0 && 'py-2')}>
               <h2 className="text-ui-section font-semibold text-ink">{simple ? 'Pick from your price list' : rw('Add-on price list', `${t(orgProfile, 'addOns')} price list`)}</h2>
               <p className="mb-3 text-ui-sm text-ink">{simple ? 'Tap an item to add it, then set the amount on its line.' : 'Tap one to add it.'}</p>
               {quickPricingOn && (
@@ -2692,7 +2648,7 @@ function ProposalBuilder() {
                     return (
                     <button
                       key={adder.id}
-                      onClick={() => addLineItem(adder)}
+                      onClick={() => addLineItem(adder, undefined, true)}
                       className="flex min-h-tap items-center justify-between gap-3 rounded-ui border border-surface-line bg-surface px-3 py-2 text-left hover:bg-inset"
                     >
                       <div className="flex items-center gap-3 min-w-0">
@@ -2748,8 +2704,107 @@ function ProposalBuilder() {
                   {simple ? 'Your price list has no items yet. Type a line above, or ask your admin to add price list items.' : rw('No add-ons available. Contact admin to add items.', 'Nothing available. Contact admin to add items.')}
                 </div>
               )}
-            </Card>
+            </Card></div>
 
+
+        {/* Recurring service (Service plans + Online quote approval): a plan template as a quote line; the plan is made when the customer approves. */}
+        {orgFeatures.servicePlans && orgFeatures.quoteApproval && (planTemplates.length > 0 || recurringLines.length > 0) && (
+          <Card className="p-4 sm:p-5">
+          <fieldset data-testid="recurring-lines">
+            <legend className="text-ui-section font-semibold text-ink">Recurring service</legend>
+            <p className="mb-3 text-ui-sm text-ink">Not part of the total. The customer sees it separately, and a service plan starts when they approve.</p>
+            {recurringLines.map((item) => {
+              const tpl = planTemplates.find((t) => t.id === item.service_plan_template_id)
+              return (
+                <div key={item.id} className="mb-3 rounded-box border border-surface-line bg-surface p-3 text-base text-ink" data-testid="recurring-picked">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2 font-semibold"><Check aria-hidden="true" className="h-5 w-5 shrink-0 text-brand-700" />{item.name}</div>
+                      {tpl ? <div className="text-sm">{tpl.schedule}</div> : null}
+                      {/* A package bills its start month in full (memberMonths), so the first payment is the start month. */}
+                      {tpl?.package && item.plan_start_date ? <div className="text-sm">First payment: {monthYearLabel(item.plan_start_date)}</div> : null}
+                    </div>
+                    <button type="button" className="min-h-[44px] px-3 text-base font-semibold text-red-700 underline" onClick={() => setRecurringLines((prev) => prev.filter((li) => li.id !== item.id))}>Remove</button>
+                  </div>
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <label className="block text-sm">Price {tpl ? tpl.basisLabel : ''}
+                      <Input type="number" inputMode="decimal" min="0" step="0.01" className={cn('mt-1', NUMBER_BOX)} value={item.unit_price || ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, unit_price: Number(e.target.value) || 0 } : li)))} />
+                      {!(item.unit_price > 0) ? <span className="mt-1 block text-sm font-semibold text-red-700" data-testid="recurring-price-missing">Enter a price</span> : null}
+                    </label>
+                    <label className="block text-sm">Starts
+                      <Input type="date" className="mt-1" value={item.plan_start_date ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, plan_start_date: e.target.value || null } : li)))} />
+                    </label>
+                    <label className="block text-sm">Visit day (optional)
+                      <Select className="mt-1" value={item.plan_weekday ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, plan_weekday: e.target.value === '' ? null : Number(e.target.value) } : li)))}>
+                        <option value="">Same as start date</option>
+                        {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => <option key={d} value={i}>{d}</option>)}
+                      </Select>
+                    </label>
+                  </div>
+                  {priceLock?.on && tpl && tpl.defaultPrice != null && Math.round(item.unit_price * 100) !== Math.round(tpl.defaultPrice * 100) ? (
+                    <label className="mt-2 block text-sm">Plan price is {formatMoney(tpl.defaultPrice)}. Why is it different?
+                      <Input type="text" maxLength={300} className="mt-1" value={item.price_reason ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, price_reason: e.target.value } : li)))} />
+                    </label>
+                  ) : null}
+                  <div className="mt-1 flex flex-wrap items-center gap-x-4">
+                    <label className="flex min-h-[44px] items-center gap-3">
+                      <input type="checkbox" className="h-5 w-5" checked={item.is_optional === true} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, is_optional: e.target.checked, optional_default_on: e.target.checked ? li.optional_default_on === true : false } : li)))} />
+                      <span>Optional</span>
+                    </label>
+                    {item.is_optional ? (
+                      <label className="flex min-h-[44px] items-center gap-2 text-sm">
+                        <input type="checkbox" className="h-5 w-5" checked={item.optional_default_on === true} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, optional_default_on: e.target.checked } : li)))} />
+                        <span>Starts ticked</span>
+                      </label>
+                    ) : null}
+                    {item.is_optional ? <p className="basis-full text-sm text-[#2c2c2a]">The customer sees a checkbox for this on their quote.</p> : null}
+                  </div>
+                </div>
+              )
+            })}
+            {/* Packages as cards (the ONE PackageTile): Add puts it on the quote at its price, starting on the package default date. */}
+            {planTemplates.some((t) => t.package && !recurringLines.some((l) => l.service_plan_template_id === t.id)) ? (
+              <ul className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="builder-packages">
+                {[...planTemplates].filter((t) => t.package && !recurringLines.some((l) => l.service_plan_template_id === t.id)).sort(byPackagePrice).map((t) => {
+                  return (
+                    <li key={t.id} className="flex flex-col">
+                      <PackageTile pkg={t.package as PackageTileData}>
+                        <button
+                          type="button"
+                          className="min-h-[44px] flex-1 rounded-ui border border-gray-400 bg-white px-4 text-base font-semibold text-ink disabled:bg-gray-200"
+                          disabled={!(t.defaultPrice != null && t.defaultPrice > 0)}
+                          onClick={() => {
+                            if (t.defaultPrice == null || !(t.defaultPrice > 0)) return
+                            const start = startDefaultFor(t, planStartDefaults)
+                            setRecurringLines((prev) => (prev.some((l) => l.service_plan_template_id === t.id) ? prev : withOnlyPackage(prev, (id) => planTemplates.some((x) => x.id === id && x.package), packageQuoteLine(t, t.defaultPrice as number, start, crypto.randomUUID()) as LineItem)))
+                          }}
+                        >Add to quote</button>
+                      </PackageTile>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : null}
+            {planTemplates.some((t) => !t.package) ? (
+              <label className="block text-sm" data-testid="add-recurring">Add a recurring service
+                <Select
+                  aria-label="Plan template"
+                  className="mt-1"
+                  value=""
+                  onChange={(e) => {
+                    const t = planTemplates.find((x) => x.id === e.target.value)
+                    if (!t) return
+                    setRecurringLines((prev) => (prev.some((l) => l.service_plan_template_id === t.id) ? prev : [...prev, packageQuoteLine(t, t.defaultPrice != null && t.defaultPrice > 0 ? t.defaultPrice : 0, startDefaultFor(t, planStartDefaults), crypto.randomUUID())]))
+                  }}
+                >
+                  <option value="">Choose a plan…</option>
+                  {planTemplates.filter((t) => !t.package).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </Select>
+              </label>
+            ) : null}
+          </fieldset>
+          </Card>
+        )}
 
             {quoteExtras?.trip && (() => {
               const trip = quoteExtras.trip
@@ -2784,7 +2839,7 @@ function ProposalBuilder() {
         {/* Step 6: Review */}
         {step === 6 && (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-5 lg:items-start lg:gap-6">
-            <div className="min-w-0 lg:col-span-3 lg:row-span-2">{preview()}</div>
+            <div className="min-w-0 max-lg:order-1 lg:col-span-3 lg:row-span-2">{previewNote ? <p className="mb-1.5 text-ui-sm text-ink-muted">Staff note: {previewNote}</p> : null}{preview()}</div>
 
             {/* Additional Options */}
             <div className="look-card rounded-card border border-surface-line bg-surface text-ink shadow-card p-4 sm:p-5 lg:col-span-2">
@@ -2796,25 +2851,11 @@ function ProposalBuilder() {
                   <div className="flex gap-2">
                     <label className="flex min-w-0 flex-1 items-center gap-2 text-base font-semibold text-ink">
                       <span aria-hidden="true">$</span>
-                    <Input
-                        type="number"
-                        value={form.discount_amount}
-                        onChange={(e) => setForm(prev => ({ ...prev, discount_amount: parseFloat(e.target.value) || 0, discount_percent: 0 }))}
-                        aria-label="Discount in dollars"
-                        className={cn(NUMBER_BOX, 'min-w-0 flex-1')}
-                        placeholder="$ Amount"
-                      />
+                    <DraftNumber value={form.discount_amount} onValue={(n) => setForm(prev => ({ ...prev, discount_amount: n, discount_percent: 0 }))} aria-label="Discount in dollars" className={cn(NUMBER_BOX, 'min-w-0 flex-1')} />
                     </label>
                     <span className="flex items-center text-ink">or</span>
                     <label className="flex items-center gap-2 text-base font-semibold text-ink">
-                      <Input
-                        type="number"
-                        value={form.discount_percent}
-                        onChange={(e) => setForm(prev => ({ ...prev, discount_percent: parseFloat(e.target.value) || 0, discount_amount: 0 }))}
-                        aria-label="Discount percent"
-                        className={cn(NUMBER_BOX, 'w-20')}
-                        placeholder="%"
-                      />
+                      <DraftNumber value={form.discount_percent} onValue={(n) => setForm(prev => ({ ...prev, discount_percent: n, discount_amount: 0 }))} aria-label="Discount percent" className={cn(NUMBER_BOX, 'w-20')} />
                       <span aria-hidden="true">%</span>
                     </label>
                   </div>
@@ -2957,7 +2998,7 @@ function ProposalBuilder() {
             </div>
 
             {/* Internal Breakdown - NOT shown to customer */}
-            <details className="rounded-card border border-amber-200 bg-amber-50 px-4 py-2 lg:col-span-2" data-testid="staff-breakdown">
+            <details className="rounded-card border border-amber-200 bg-amber-50 px-4 py-2 max-lg:order-2 lg:col-span-2" data-testid="staff-breakdown">
               <summary className="flex min-h-[44px] cursor-pointer flex-wrap items-center gap-x-3 gap-y-1">
                 <svg className="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
@@ -2971,7 +3012,7 @@ function ProposalBuilder() {
                 <div className="flex justify-between py-2 border-b border-amber-200">
                   <span className="text-ink">Base Project Price</span>
                   <span className="font-medium text-ink">
-                    {formatMoney(lineItems.filter(i => !i.is_adder).reduce((sum, i) => sum + (i.line_total || 0), 0))}
+                    {formatMoney(countedLineItems.filter(isBase).reduce((sum, i) => sum + shownLineCents(i, lineItems), 0) / 100)}
                   </span>
                 </div>
 
@@ -2981,35 +3022,21 @@ function ProposalBuilder() {
                     <p className="text-sm font-medium text-ink">{rw('Add-Ons Included:', `${t(orgProfile, 'addOns')} Included:`)}</p>
                     {lineItems.filter(i => i.is_adder).map((item) => {
                       const isPercent = isPercentageItem(item)
-                      const baseSubtotal = lineItems
-                        .filter(li => !isPercentageItem(li))
-                        .reduce((sum, li) => sum + (li.line_total || 0), 0)
-                      const calculatedTotal = isPercent 
-                        ? baseSubtotal * (item.unit_price / 100)
-                        : item.line_total || 0
-                      
                       return (
                       <div key={item.id} className="flex justify-between text-sm pl-4">
                         <span className="text-ink">
                           {item.name} 
-                          {isPercent ? ` (${item.unit_price}%)` : item.quantity > 1 ? ` (×${formatQty(item.quantity)})` : ''}
+                          {isPercent ? ` (${item.unit_price}%)` : item.quantity > 1 ? ` (×${shownQty(item.quantity)})` : ''}
+                          {isCountedLine(item) ? '' : ' · not in total'}
                         </span>
-                        <span className="text-ink">{formatMoney(calculatedTotal)}</span>
+                        <span className="text-ink">{formatMoney(shownLineCents(item, lineItems) / 100)}</span>
                       </div>
                       )
                     })}
                     <div className="flex justify-between py-2 border-t border-amber-200">
                       <span className="text-ink">{rw('Total Add-Ons', `Total ${t(orgProfile, 'addOns')}`)}</span>
                       <span className="font-medium text-ink">
-                        {formatMoney((() => {
-                          const baseSubtotal = lineItems
-                            .filter(li => !isPercentageItem(li))
-                            .reduce((sum, li) => sum + (li.line_total || 0), 0)
-                          return lineItems.filter(i => i.is_adder).reduce((sum, item) => {
-                            const isPercent = isPercentageItem(item)
-                            return sum + (isPercent ? baseSubtotal * (item.unit_price / 100) : item.line_total || 0)
-                          }, 0)
-                        })())}
+                        {formatMoney(countedLineItems.filter((l) => l.is_adder).reduce((sum, l) => sum + shownLineCents(l, lineItems), 0) / 100)}
                       </span>
                     </div>
                   </div>
@@ -3021,66 +3048,13 @@ function ProposalBuilder() {
 
         </div>
         {sidePreview ? (
-          <aside aria-label="Customer preview" className="sticky top-4">
-            <p className="mb-1.5 text-ui-sm font-semibold text-ink">What the customer sees</p>
+          <aside aria-label="Customer preview" className={cn('sticky top-4 overflow-y-auto', marginBarOn ? 'max-h-[calc(100dvh-13rem)]' : 'max-h-[calc(100dvh-7.5rem)]')}>
+            <p className="text-ui-sm font-semibold text-ink">What the customer sees</p>
+            <p className="mb-1.5 text-ui-sm text-ink-muted">{previewNote ? <>Staff note: {previewNote}</> : null}</p>
             {preview(true)}
           </aside>
         ) : null}
         </div>
-
-        {/* Add Item Modal */}
-        {showAddItem && (
-          <div className="fixed inset-0 bg-black/50 flex items-end justify-center z-50 sm:items-center sm:p-4">
-            <div role="dialog" aria-label="Add Item" className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:max-h-[80vh] sm:rounded-2xl">
-              <div className="flex items-center justify-between border-b p-4 sm:p-6">
-                <h2 className="text-xl font-bold text-gray-900">Add Item</h2>
-                <button
-                  onClick={() => setShowAddItem(false)}
-                  className="p-2 text-gray-600 hover:text-gray-900 rounded-ui"
-                >
-                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-              <div className="min-h-0 overflow-y-auto p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:p-6">
-                {pricebookItems.length === 0 ? (
-                  <div className="text-center py-8">
-                    <svg className="w-16 h-16 text-gray-300 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                    </svg>
-                    <h3 className="text-lg font-medium text-gray-900 mb-2">No Pricebook Items</h3>
-                    <p className="text-gray-700 mb-4">
-                      No items have been added to your pricebook yet.
-                    </p>
-                    <p className="text-sm text-gray-600">
-                      Go to <span className="font-medium">Admin → Pricing & Costs → Pricebook Items</span> to add items.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {pricebookItems.map((item) => (
-                      <button
-                        key={item.id}
-                        onClick={() => addLineItem(item)}
-                        className="w-full flex items-center justify-between p-4 border border-gray-200 rounded-box hover:border-brand-200 hover:bg-brand-50 transition-all text-left"
-                      >
-                        <div>
-                          <p className="font-medium text-gray-900">{item.name}</p>
-                          <p className="text-sm text-gray-700">{item.category}</p>
-                        </div>
-                        <div className="text-right">
-                          <p className="font-bold text-ink">{readPriceOptions(item.price_options).length > 0 ? 'from ' : ''}{formatItemPrice(item.unit_price || 0, item.unit)}</p>
-                          <p className="text-sm text-gray-600">{perUnitPhrase(item.unit)}</p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Quantity Input Modal - for "each" and "linear foot" type items */}
         {quantityModalItem && (

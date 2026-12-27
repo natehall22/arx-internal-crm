@@ -179,7 +179,7 @@ describe('Scratch pad (builder source rules)', () => {
   it('scratch needs the company switch and a brand-new quote; leaving warns in plain words', () => {
     expect(page).toMatch(/const scratch = quickPricingOn && searchParams\.get\('scratch'\) === '1' && !opportunityId && !proposalIdParam && !editingProposalId/)
     // The leave-with-unsaved-work warning is one hook (the Visits stop order uses it too).
-    expect(page).toMatch(/useLeaveWarning\(scratchUnsaved\)/)
+    expect(page).toMatch(/useLeaveWarning\(unsaved\)/)
     expect(readFileSync('hooks/useLeaveWarning.ts', 'utf8')).toMatch(/This isn’t saved\. Leave anyway\?/)
     expect(page).toMatch(/This isn&apos;t saved\./)
   })

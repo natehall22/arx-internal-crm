@@ -3162,7 +3162,7 @@ test('quote builder items (lawn) / line cards, add row and reorder fit the phone
   await mockApi(page)
   await asLawnCompany(page)
   await page.route('**/api/proposals/builder**', (route) => route.fulfill(json({
-    role: 'admin', roofingTypes: [], adders: [], priceLists: [], templates: [], financingPrograms: [],
+    role: 'admin', salesTax: { enabled: true, rates: [{ id: 'r1', name: 'Sales tax', percent: 8.25, active: true }], defaultRateIds: ['r1'] }, roofingTypes: [], adders: [], priceLists: [], templates: [], financingPrograms: [],
     pricebookItems: [{ id: 'p1', name: 'Mulch install, double-ground hardwood', category: 'Landscaping', unit: 'yard', unit_price: 85, description: 'Three inches deep in every bed.', is_adder: false, visibility: 'all' }],
     opportunity: { id: 'opp-1', contact_name: 'Pat Lee', contact_phone: '7045550101', address_text: '12 Oak Ln, Concord NC' },
   })))
@@ -3177,15 +3177,49 @@ test('quote builder items (lawn) / line cards, add row and reorder fit the phone
     await page.getByLabel('Line name').press('Enter')
   }
   await expect(page.getByTestId('item-row')).toHaveCount(3)
+  // The add row ends clear of the fixed bar after each line.
+  const gap = await page.evaluate(() => document.querySelector('[data-testid=page-bottom-bar]')!.getBoundingClientRect().top - document.querySelector('[data-testid=typed-line]')!.getBoundingClientRect().bottom)
+  expect(gap).toBeGreaterThanOrEqual(15)
   await page.getByRole('button', { name: 'Move Haul away up' }).click()
   await expect(page.getByTestId('item-row').nth(1)).toContainText('Haul away')
-  await expect(page.getByTestId('builder-total')).toContainText('$14,349.26') // 722.50 + 187.50 + 12,345.67, and the typed 8.25% tax
+  await expect(page.getByTestId('builder-total')).toContainText('$14,349.26') // 722.50 + 187.50 + 12,345.67, and 8.25% tax
+  await page.getByRole('button', { name: 'Options for Clean-up' }).click()
+  await page.getByTestId('chosen-lines').getByLabel('Taxable').locator('visible=true').uncheck()
+  await expect(page.getByRole('button', { name: 'Options for Clean-up' })).toContainText('Options · Not taxed')
   for (const theme of ['light', 'dark']) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t }, theme)
     const small = await page.getByTestId('chosen-lines').locator('button:visible, input:not([type=checkbox]):visible, label:visible').evaluateAll((els) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.height < 43.5 || r.right > window.innerWidth }).map((e) => e.getAttribute('aria-label') || e.textContent))
     expect(small, theme).toEqual([])
     await expectNoSidewaysScroll(page)
   }
+})
+
+// Unsaved lines: a menu link and the back link ask first; a new step starts at its top.
+test('quote builder / unsaved lines ask before leaving, and a step opens at its top', async ({ page }) => {
+  await mockApi(page)
+  await asLawnCompany(page)
+  await page.route('**/api/proposals/builder**', (route) => route.fulfill(json({
+    role: 'admin', roofingTypes: [], adders: [], priceLists: [], templates: [], financingPrograms: [], pricebookItems: [],
+    opportunity: { id: 'opp-1', contact_name: 'Pat Lee', contact_phone: '7045550101', address_text: '12 Oak Ln, Concord NC' },
+  })))
+  await page.goto('/dev-harness/proposal-builder?opportunity_id=opp-1')
+  await page.getByPlaceholder('John Smith').press('Enter') // everything needed is there: Enter continues
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Step 2 of 3 · Items')
+  for (let i = 1; i <= 5; i++) {
+    await page.getByLabel('Line name').fill(`Line ${i}`)
+    await page.getByLabel('Line price').fill('10')
+    await page.getByLabel('Line price').press('Enter')
+  }
+  const asked: string[] = []
+  page.on('dialog', (d) => { asked.push(d.message()); void d.dismiss() })
+  const here = page.url()
+  await page.getByTestId('back-link').click()
+  await page.getByRole('navigation', { name: 'Main' }).locator('a:visible').first().click()
+  expect(asked).toEqual(['This isn’t saved. Leave anyway?', 'This isn’t saved. Leave anyway?'])
+  expect(page.url()).toBe(here)
+  await page.evaluate(() => window.scrollTo(0, 400))
+  await page.getByRole('button', { name: 'Review Quote' }).click()
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
 })
 
 // The last step's bar: the running total beside Back and Save, down to a 320px phone and with a six-figure total.

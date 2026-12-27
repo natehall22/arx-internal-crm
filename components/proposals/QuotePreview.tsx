@@ -7,6 +7,8 @@ import { quoteHeaderStyle } from '@/lib/company-look'
 import { formatMoney, formatPhone } from '@/lib/format'
 import { shouldShowOnlyTotalInvestment } from '@/lib/proposal-pricing-visibility'
 
+export type PreviewLine = { id: string; name: string; detail: string; amount?: string }
+
 export type QuotePreviewProps = {
   form: { title: string; accent_color: string; customer_name: string; customer_address: string; customer_phone: string; customer_email: string; scope_of_work: string; financing_available: boolean; financing_term_months: number; financing_rate: number }
   /** The company's name and color: what the customer knows the company by. */
@@ -19,19 +21,23 @@ export type QuotePreviewProps = {
   priced: boolean
   taxRows: ReadonlyArray<{ label: string; amount: number }>
   monthlyPayment: number
-  /** What is on the quote, by name, for a company that itemizes. Never a price per line: customers see those only when the company says so. */
-  items: ReadonlyArray<{ id: string; name: string; detail: string; option: boolean }>
+  /** The lines the customer reads, as their page or PDF names them. `amount` only when the company shows line prices. */
+  included: ReadonlyArray<PreviewLine>
+  /** Lines the customer may tick (online approval), with whether each starts in the total. */
+  options: ReadonlyArray<PreviewLine & { inTotal: boolean }>
+  /** The company shows a price per line, so the customer also sees a subtotal. */
+  linePrices: boolean
   recurring: ReadonlyArray<{ id: string; name: string; price: string; termMonths?: number | null }>
   /** Only recurring services: no one-time total. */
   recurringOnly: boolean
-  /** Price-list companies itemize the quote; roofing shows one total. */
-  simple: boolean
+  /** Before the lines are priced (roofing type): the one answer the bar gives too. */
+  estimate?: string | null
   /** Beside the editing area on a computer: the same preview, one column. */
   side?: boolean
 }
 
 /** What the customer is shown, drawn from the builder's own numbers as they stand: no request, no maths of its own. The Review step and the side of every other step use this one. */
-export default function QuotePreview({ form, company, companyColor, totals, total, priced, taxRows, monthlyPayment, items, recurring, recurringOnly, simple, side = false }: QuotePreviewProps) {
+export default function QuotePreview({ form, company, companyColor, totals, total, priced, taxRows, monthlyPayment, included, options, linePrices, recurring, recurringOnly, estimate, side = false }: QuotePreviewProps) {
   return (
     <Card className="min-w-0 overflow-hidden p-0" data-testid="quote-preview">
       {/* Header */}
@@ -56,7 +62,7 @@ export default function QuotePreview({ form, company, companyColor, totals, tota
             {form.customer_email && <p className="text-ink">{form.customer_email}</p>}
           </div>
           <div className={side ? undefined : 'sm:text-right'}>
-            <h3 className="text-sm font-medium text-ink mb-2">{recurringOnly ? 'Recurring' : 'Project Total'}</h3>
+            <h3 className="text-sm font-medium text-ink mb-2">{recurringOnly ? 'Recurring' : estimate ? 'Estimated base' : 'Project Total'}</h3>
             {/* A plan / package-only quote has no one-time total: show what the customer pays a month (or visit / year) instead of $0. */}
             {recurringOnly ? (
               <p data-testid="preview-recurring-total" className="text-ui-value font-bold tabular-nums text-ink">
@@ -64,7 +70,7 @@ export default function QuotePreview({ form, company, companyColor, totals, tota
               </p>
             ) : (
             <p className="text-ui-value font-bold tabular-nums text-ink">
-              {priced ? formatMoney(total) : 'No price yet'}
+              {estimate ?? (priced ? formatMoney(total) : 'No price yet')}
             </p>
             )}
             {form.financing_available && (
@@ -83,19 +89,11 @@ export default function QuotePreview({ form, company, companyColor, totals, tota
           </div>
         )}
 
-        {items.length > 0 ? (
-          <ul aria-label="On this quote" className="mb-4 divide-y divide-surface-line border-y border-surface-line text-ink">
-            {items.map((l) => (
-              <li key={l.id} className="flex justify-between gap-3 py-1.5">
-                <span className="min-w-0 break-words">{l.name}{l.option ? <span className="block text-ui-sm">Your choice</span> : null}</span>
-                <span className="shrink-0 text-right tabular-nums">{l.detail}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        {included.length > 0 ? <Lines title="Included" lines={included} /> : null}
+        {options.length > 0 ? <Lines title="Optional extras" lines={options} /> : null}
 
-        {/* Customer-Facing Pricing Summary - ONLY shows total */}
-        <div className="rounded-box bg-inset p-4">
+        {/* No total to sum up while the price is only an estimate. */}
+        {estimate ? null : <div className="rounded-box bg-inset p-4">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-ui-lg font-semibold text-ink">Investment Summary</h3>
             {side ? null : <Badge tone="info" className="max-sm:hidden">Customer View</Badge>}
@@ -112,10 +110,10 @@ export default function QuotePreview({ form, company, companyColor, totals, tota
           ) : (
           <div className="space-y-2">
             {priced && !shouldShowOnlyTotalInvestment(total, totals.total) && (<>
-            <div className="flex justify-between text-ink">
+            {linePrices ? <div className="flex justify-between text-ink">
               <span>Subtotal</span>
               <span className="tabular-nums">{formatMoney((totals.subtotal || 0))}</span>
-            </div>
+            </div> : null}
             {totals.discountAmount > 0 && (
               <div className="flex justify-between text-ink">
                 <span>Discount</span>
@@ -129,9 +127,9 @@ export default function QuotePreview({ form, company, companyColor, totals, tota
               </div>
             ))}
             </>)}
-            <div className="flex justify-between gap-3 border-t pt-2 text-ui-lg font-bold text-ink">
+            <div className="flex flex-wrap justify-between gap-x-3 border-t pt-2 text-ui-lg font-bold text-ink">
               <span>Total Investment</span>
-              <span>
+              <span className="ml-auto whitespace-nowrap tabular-nums">
                 {priced ? formatMoney(total || 0) : 'No price yet'}
               </span>
             </div>
@@ -148,10 +146,7 @@ export default function QuotePreview({ form, company, companyColor, totals, tota
               ))}
             </div>
           )}
-          {!simple && <p className="text-sm text-ink mt-4 pt-3 border-t">
-            Note: Customer will only see the total investment amount. Line items and adders are not shown on the customer proposal.
-          </p>}
-        </div>
+        </div>}
 
         {/* Financing */}
         {form.financing_available && (
@@ -167,5 +162,26 @@ export default function QuotePreview({ form, company, companyColor, totals, tota
         )}
       </div>
     </Card>
+  )
+}
+
+function Lines({ title, lines }: { title: string; lines: ReadonlyArray<PreviewLine & { inTotal?: boolean }> }) {
+  return (
+    <section aria-label={title} className="mb-4 text-ink">
+      <h3 className="mb-1 text-sm font-medium">{title}</h3>
+      <ul className="divide-y divide-surface-line border-y border-surface-line">
+        {lines.map((l) => (
+          <li key={l.id} className="flex justify-between gap-3 py-1.5">
+            <span className="min-w-0 break-words">
+              {l.name}
+              {l.detail && l.amount ? <span className="block text-ui-sm">{l.detail}</span> : null}
+              {/* Staff only: the customer sees a tick box here. */}
+              {l.inTotal === undefined ? null : <span className="block text-ui-sm text-ink-muted">Staff: {l.inTotal ? 'in total' : 'not in total'}</span>}
+            </span>
+            <span className="shrink-0 whitespace-nowrap text-right tabular-nums">{l.amount ?? l.detail}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

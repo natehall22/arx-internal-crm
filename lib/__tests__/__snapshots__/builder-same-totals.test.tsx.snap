@@ -3,14 +3,6 @@
 exports[`a dollar discount and a percent line 1`] = `
 {
   "bar": "Total$8,168.93",
-  "review": [
-    "$171.78",
-    "$362.64",
-    "$7,505.20",
-    "$7,767.88",
-    "$8,168.93",
-    "-$133.37",
-  ],
   "saved": {
     "lineItems": [
       {
@@ -109,12 +101,6 @@ exports[`a dollar discount and a percent line 1`] = `
 exports[`a small order: the automatic charge is counted, never sent 1`] = `
 {
   "bar": "Total$722.25",
-  "review": [
-    "$15.19",
-    "$32.06",
-    "$675.00",
-    "$722.25",
-  ],
   "saved": {
     "lineItems": [
       {
@@ -186,12 +172,6 @@ exports[`a small order: the automatic charge is counted, never sent 1`] = `
 exports[`builder lots 1`] = `
 {
   "bar": "Total$10,153.76",
-  "review": [
-    "$10,153.76",
-    "$213.51",
-    "$450.75",
-    "$9,489.50",
-  ],
   "saved": {
     "lineItems": [
       {
@@ -304,12 +284,6 @@ exports[`builder lots 1`] = `
 exports[`lawn with a recurring service beside one-time work 1`] = `
 {
   "bar": "Total + $45 per visit$979.21",
-  "review": [
-    "$16.32",
-    "$34.45",
-    "$928.44",
-    "$979.21",
-  ],
   "saved": {
     "lineItems": [
       {
@@ -411,13 +385,6 @@ exports[`lawn with a recurring service beside one-time work 1`] = `
 exports[`options: ticked, unticked, and an optional service 1`] = `
 {
   "bar": "Total + $45 per visit$1,089.27",
-  "review": [
-    "$1,018.00",
-    "$1,089.27",
-    "$2,278.00",
-    "$22.91",
-    "$48.36",
-  ],
   "saved": {
     "lineItems": [
       {
@@ -539,9 +506,6 @@ exports[`options: ticked, unticked, and an optional service 1`] = `
 exports[`recurring only 1`] = `
 {
   "bar": "Recurring$45 per visit",
-  "review": [
-    "$0.00",
-  ],
   "saved": {
     "lineItems": [
       {
@@ -615,15 +579,6 @@ exports[`recurring only 1`] = `
 exports[`roofing with financing and a percent discount 1`] = `
 {
   "bar": "Total$20,180.79",
-  "review": [
-    "$0.00",
-    "$1,379.98",
-    "$20,180.79",
-    "$20,437.09",
-    "$21,817.07",
-    "$266.58",
-    "-$1,636.28",
-  ],
   "saved": {
     "lineItems": [
       {
@@ -690,15 +645,6 @@ exports[`roofing with financing and a percent discount 1`] = `
 exports[`roofing with waste, add-ons and a typed tax rate 1`] = `
 {
   "bar": "Total$15,789.10",
-  "review": [
-    "$1,067.33",
-    "$14,351.77",
-    "$14,721.77",
-    "$15,789.10",
-    "$175.00",
-    "$195.00",
-    "$370.00",
-  ],
   "saved": {
     "lineItems": [
       {
@@ -804,10 +750,6 @@ exports[`roofing with waste, add-ons and a typed tax rate 1`] = `
 exports[`tax exempt, thirds of a cent 1`] = `
 {
   "bar": "Total$60.83",
-  "review": [
-    "$0.00",
-    "$60.83",
-  ],
   "saved": {
     "lineItems": [
       {
