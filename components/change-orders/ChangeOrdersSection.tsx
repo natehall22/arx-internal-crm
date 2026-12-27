@@ -29,7 +29,8 @@ interface ChangeOrdersSectionProps {
   originalContractDate: string | null
   originalContractId: string | null
   paymentMethod: string | null
-  amountCollected: number
+  /** What the customer has paid; null = this person may not see it (the server works out the remaining balance). */
+  amountCollected: number | null
   jobId: string | null
   repName: string
   changeOrders: ChangeOrder[]

@@ -158,9 +158,12 @@ export function isTradeComplete(row: { status: string }): boolean {
  * Which trades are on a job, for lists, chips and filters (pure)
  * ------------------------------------------------------------------------ */
 
+/** One crew row of a job; the day and crew are what a list shows as the next date. */
+export type JobTradeCrew = { trade: Trade; status: string; date?: string | null; days?: number | string | null; crew?: string | null }
+
 /** What the database knows about one job's trades (`loadJobTradeFacts`, lib/job-trades-db.ts). */
 export type JobTradeFacts = {
-  crews: { trade: Trade; status: string }[]
+  crews: JobTradeCrew[]
   /** Trades named by the signed agreement; filled only for complete / collected jobs. */
   signed: Trade[]
 }
