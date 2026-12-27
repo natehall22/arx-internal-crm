@@ -84,7 +84,7 @@ const metric = (actual: number, projectedTotal: number, goal: number) => ({ actu
 const range = (start: string, end: string) => ({
   rangeStart: start, rangeEnd: end, goalCoverage: { months: ['2026-10'], monthsMissingGoal: [], partialMonths: [] },
   weeklyTrend: many(8, (i) => ({ weekStart: `2026-10-${String(i + 1).padStart(2, '0')}`, sets: 40 + i, sits: 30 + i, sales: 12 + i })),
-  metrics: { doors: metric(12480, 18400, 20000), sets: metric(420, 610, 650), sits: metric(300, 440, 500), sales: metric(96, 141, 160), revenue: metric(1230684, 1894220, 2100000) },
+  metrics: { doors: metric(12480, 18400, 20000), sets: metric(420, 610, 650), sits: metric(300, 440, 500), sales: metric(96, 141, 160), revenueSigned: metric(1230684, 1894220, 2100000), revenueCollected: metric(615342, 947110, 1050000) },
   assumptions: [{ key: 'setToSit', label: 'Set to sit', value: 0.71, sampleSize: 1240, window: 'last 90 days', kind: 'rate', note: LONG_NOTE }],
 })
 const GOAL = { doors_target: 20000, sets_target: 650, sits_target: 500, sales_target: 160, revenue_target: 2100000, notes: LONG_NOTE, updated_at: '2026-10-19T12:00:00Z', updater: { full_name: LONG_NAMES[0] } }
@@ -105,7 +105,12 @@ const PHONE_HOURS = {
 
 const PHONE_REPS = many(62, (i) => ({ user_id: `u${i}`, full_name: name(i), role: 'field_marketer', doors_knocked: [460, 250, 80][i % 3], inspections_set: [5, 3, 0][i % 3], doors_goal: i % 4 === 3 ? null : 500, inspections_goal: i % 4 === 3 ? null : 6, sales_goal: null, doors_pct: i % 4 === 3 ? null : [92, 50, 16][i % 3], inspections_pct: i % 4 === 3 ? null : [83, 50, 0][i % 3], on_pace_doors: i % 4 === 3 ? null : i % 3 === 0, on_pace_inspections: i % 4 === 3 ? null : i % 3 === 0 }))
 
+const PHONE_CAMPAIGNS = many(60, (i) => ({ id: `cm${i}`, name: i % 2 ? 'Spring roof replacement search campaign for Cabarrus and Rowan counties' : `Campaign ${i}`, description: i % 3 ? LONG_NOTE : null, source_type: 'google_ads', channel: 'inbound', budget: 1230684, spent: 615342, utm_source: null, utm_medium: null, utm_campaign: null, google_campaign_id: null, facebook_campaign_id: null, is_active: i % 4 !== 0, start_date: null, end_date: null, total_leads: 1240, total_appointments: 0, total_sales: 0, total_revenue: 0, cost_per_lead: 496.2, created_at: '2026-10-19T12:00:00Z' }))
+const PHONE_SOURCES = many(12, (i) => ({ id: `src${i}`, name: i % 2 ? 'Website contact form on the storm damage landing page' : `Source ${i}`, source_type: 'google_ads', webhook_token: 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0', webhook_enabled: true, default_campaign_id: null, auto_assign_user_id: null, service_options: [], public_form: false, form_daily_cap: null, is_active: true, total_leads_received: 1240, last_lead_at: '2026-10-19T12:00:00Z', campaigns: { id: 'cm1', name: PHONE_CAMPAIGNS[1].name }, auto_assign_user: { id: 'u0', full_name: LONG_NAMES[0], email: 'a@example.test' } }))
+
 export const PHONE_API: Record<string, unknown> = {
+  '/api/campaigns': { campaigns: PHONE_CAMPAIGNS },
+  '/api/lead-sources': { leadSources: PHONE_SOURCES },
   '/api/admin/sisu/accountability': { accountability: PHONE_REPS, summary: { total_reps: 62, on_pace_doors: 16, on_pace_inspections: 16, reps_with_door_goal: 47, reps_with_insp_goal: 47, needs_attention: 31, close_to_goal: 16 } },
   '/api/commissions/statement': PHONE_STATEMENT,
   '/api/admin/payroll/p0/hours': PHONE_HOURS,
@@ -117,7 +122,7 @@ export const PHONE_API: Record<string, unknown> = {
     channelFootnote: 'Channel comes from the lead source on each opportunity.', dataQuality: { jobsMissingCostData: 14, jobsInMonth: 62, commissionError: false, jobsNotPriced: 3 },
   },
   '/api/admin/goals': { goal: GOAL },
-  '/api/admin/goals/forecast': { forecast: range('2026-10-01', '2026-10-31'), compare: range('2026-07-01', '2026-09-30'), deltas: { doors: 1200, sets: -40, sits: 12, sales: 9, revenue: 184220 } },
+  '/api/admin/goals/forecast': { forecast: range('2026-10-01', '2026-10-31'), compare: range('2026-07-01', '2026-09-30'), deltas: { doors: 1200, sets: -40, sits: 12, sales: 9, revenueSigned: 184220, revenueCollected: -92110 } },
   '/api/ops/jobs/j1/payments': { payments: [], collected_cents: 61534200, collected_dollars: 615342, sale_amount_cents: 123068400, sale_amount_dollars: 1230684, remaining_cents: 61534200, remaining_dollars: 615342, payment_count: 3, paid_in_full: false, paid_by_payments: false },
   '/api/ops/jobs/j1/notes': { notes: many(10, (i) => ({ id: `jn${i}`, note: LONG_NOTE, created_at: '2026-10-19T12:00:00Z', is_internal: i % 2 === 0, users: { full_name: name(i) }, author_name: name(i) })) },
   '/api/notifications': { notifications: PHONE_NOTIFICATIONS },

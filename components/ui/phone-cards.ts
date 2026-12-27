@@ -4,3 +4,7 @@
  */
 export const PHONE_CARDS =
   'max-sm:block max-sm:[&_thead]:hidden max-sm:[&_tbody]:block max-sm:[&_tr]:block max-sm:[&_tr]:px-3 max-sm:[&_tr]:py-2 max-sm:[&_td]:flex max-sm:[&_td]:items-center max-sm:[&_td]:justify-between max-sm:[&_td]:gap-3 max-sm:[&_td]:px-0 max-sm:[&_td]:py-0.5 max-sm:[&_td]:text-right max-sm:[&_td]:before:shrink-0 max-sm:[&_td]:before:text-left max-sm:[&_td]:before:text-ink-muted max-sm:[&_td]:before:content-[attr(data-label)] max-sm:[&_td:not([data-label])]:block max-sm:[&_td:not([data-label])]:text-left'
+
+/** Put on a hand-written page or form: under 640px every control is a 44px target with 16px text (no zoom on focus). */
+export const PHONE_FIELDS =
+  'max-sm:[&_button]:min-h-tap max-sm:[&_button]:min-w-tap max-sm:[&_input:not([type=checkbox]):not([type=radio]):not([type=color])]:min-h-tap max-sm:[&_input]:text-base max-sm:[&_select]:min-h-tap max-sm:[&_select]:text-base max-sm:[&_textarea]:text-base'
