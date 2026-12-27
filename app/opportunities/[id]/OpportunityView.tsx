@@ -21,7 +21,7 @@ import { hasGivenQuote, liveQuotes } from '@/lib/contracts/live-quotes'
 import { builtInContractsAvailable, loadOrgProfile, outcomeLabel, pageHidden, roofSectionsAvailable, t } from '@/lib/org-profile'
 import { BASE_TERMS } from '@/lib/industry-profiles'
 import { markOpportunityLost } from '@/lib/opportunity-lost'
-import { creditLaneWords } from '@/lib/sale-credit-words'
+import { creditLaneWords, dealCreditIds } from '@/lib/sale-credit-words'
 import RecordGutters from '@/components/area-measure/RecordGutters'
 import OpportunityYardAndPlans from '@/components/opportunities/OpportunityYardAndPlans'
 import Link from 'next/link'
@@ -88,12 +88,15 @@ export default async function OpportunityView({
   params,
   searchParams,
   embedded = false,
+  listed,
   notesBeside = false,
 }: {
   params: { id: string }
   searchParams?: { [key: string]: string | string[] | undefined }
   /** Inside the Customer File (/c/…/sales): no Nav (the file provides it). */
   embedded?: boolean
+  /** The Customer File's Records list already shows these, so they are not listed again here. */
+  listed?: { quotes: boolean; agreements: boolean }
   /** The Customer File shows this deal's notes and history in its Notes box: don't repeat them here. */
   notesBeside?: boolean
 }) {
@@ -168,17 +171,13 @@ export default async function OpportunityView({
     permissionNames: viewerPermissionNames,
   }
 
-  // Closer on opportunities: display from linked lead (source of truth for assigned rep)
   const leadRow = opportunity.leads
     ? Array.isArray(opportunity.leads)
       ? opportunity.leads[0]
       : opportunity.leads
     : null
-  const closerUserIdFromLead = leadRow?.closer_user_id ?? null
-
-  // Setter: opportunity.setter_user_id is source of truth.
-  // Fall back to lead.owner_user_id for older records where setter_user_id was not populated.
-  const setterUserId = opportunity.setter_user_id ?? leadRow?.owner_user_id ?? null
+  const orgProfile = await loadOrgProfile(createServiceClient(), profile.org_id)
+  const { closerId: closerUserId, setterId: setterUserId } = dealCreditIds(orgProfile.id, opportunity, leadRow)
 
   const setterLikeRoles = ['setter', 'canvasser'] as const
   const isSetterLikeViewer = setterLikeRoles.includes(
@@ -203,6 +202,7 @@ export default async function OpportunityView({
   // Fetch setter info
   let setter = null
   if (setterUserId) {
+    // org-scope-ok: the id comes from this company's own deal / lead (dealCreditIds)
     const { data: setterData } = await supabase
       .from('users')
       .select('id, full_name, email')
@@ -212,11 +212,12 @@ export default async function OpportunityView({
   }
 
   let closer = null
-  if (closerUserIdFromLead) {
+  if (closerUserId) {
+    // org-scope-ok: the id comes from this company's own deal / lead (dealCreditIds)
     const { data: closerData } = await supabase
       .from('users')
       .select('id, full_name, email')
-      .eq('id', closerUserIdFromLead)
+      .eq('id', closerUserId)
       .single()
     closer = closerData
   }
@@ -411,7 +412,6 @@ export default async function OpportunityView({
   // The company's Roof measuring switch (Settings → Features) — the one answer (the old measure_tool_enabled is retired).
   const measureToolEnabled = await isOrgFeatureOn(profile.org_id, 'roofMeasure')
   const orgBrand = await getOrgBrand(createServiceClient(), profile.org_id)
-  const orgProfile = await loadOrgProfile(createServiceClient(), profile.org_id)
   const orgFeatures = await getOrgFeatures(profile.org_id)
   const unfinishedUpload = !!orderFormContracts?.some((c: any) => isUnfinishedUpload(c))
   const signedSale = orderFormContracts?.find((c: any) => c.status === 'completed' && (SALE_AGREEMENT_TYPES as readonly string[]).includes(c.agreement_type)) as any
@@ -559,7 +559,7 @@ export default async function OpportunityView({
   const card = embedded ? 'rounded-card border border-surface-line bg-surface p-4 mb-3' : 'bg-white shadow rounded-lg p-6 mb-6'
   const cardTitle = embedded ? 'text-ui-lg font-semibold text-ink' : 'text-xl font-bold text-gray-900'
   // Quotes card: roofing keeps it after the roof sections; other companies see it above the yard measure.
-  const proposalsSection = isSalesDocBarredViewer ? null : (
+  const proposalsSection = isSalesDocBarredViewer || listed?.quotes ? null : (
 
         <div id="proposals-section" className={`scroll-mt-20 ${card}`}>
           <div className="flex items-center justify-between mb-4">
@@ -1526,9 +1526,19 @@ export default async function OpportunityView({
 
           {orderFormContracts && orderFormContracts.length > 0 ? (
             <div className="space-y-3">
-              {orderFormContracts.map((contract: any) => (
+              {orderFormContracts.filter((c: any) => !(listed?.agreements && c.status === 'completed' && c.pdf_url)).map((contract: any) => (
                 <ContractListItem key={contract.id} contract={contract} />
               ))}
+              {listed?.agreements && orderFormContracts.some((c: any) => c.status === 'completed' && c.pdf_url) ? (
+                <details>
+                  <summary className="flex min-h-tap cursor-pointer items-center text-sm font-semibold text-gray-900">Signing records and certificates</summary>
+                  <div className="space-y-3">
+                    {orderFormContracts.filter((c: any) => c.status === 'completed' && c.pdf_url).map((contract: any) => (
+                      <ContractListItem key={contract.id} contract={contract} />
+                    ))}
+                  </div>
+                </details>
+              ) : null}
             </div>
           ) : (
             <div className="text-center py-6 border-2 border-dashed border-gray-200 rounded-lg">

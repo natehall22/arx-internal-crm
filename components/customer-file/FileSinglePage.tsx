@@ -1,7 +1,7 @@
+import { headers } from 'next/headers'
 import { notFound } from 'next/navigation'
 
 import { FoldedHash } from '@/components/customer-file/JobPartLinks'
-import FileTabs from '@/components/customer-file/FileTabs'
 import NeedsDoingStrip from '@/components/customer-file/NeedsDoingStrip'
 import ActiveSectionWatcher from '@/components/customer-file/ActiveSectionWatcher'
 import ScrollToSection from '@/components/customer-file/ScrollToSection'
@@ -13,18 +13,37 @@ import { builderLeads } from '@/lib/customer-file/bar'
 import { loadBuilderState } from '@/lib/customer-file/builder-state'
 import { quoteHrefFor } from '@/lib/customer-file/quote-href'
 import { loadFileAbilities } from '@/lib/customer-file/abilities'
-import { isFileTab, type FileTab } from '@/lib/customer-file/access'
+import { contractsLiveInSales, isFileTab, type FileTab } from '@/lib/customer-file/access'
 import type { FileContext } from '@/lib/customer-file/load'
 import { loadFile } from '@/lib/customer-file/load'
-import { currentStageSection, parseOpenParam, resolveOpen, savedSections, sectionTabs, type SectionTab } from '@/lib/customer-file/sections'
+import { currentStageSection, parseOpenParam, resolveOpen, savedSections, sectionTabs, surfaceOfSection, type SectionTab } from '@/lib/customer-file/sections'
 import { agreementState, proposalCountLabel } from '@/lib/customer-file/stage'
-import { formatDateShort, formatMoney, formatPhone } from '@/lib/format'
+import { formatDateShort, formatMoney } from '@/lib/format'
+import { HeaderAddActions } from '@/components/customer-file/CustomerRecords'
+import DesktopOnly from '@/components/customer-file/DesktopOnly'
+import PhoneFold from '@/components/customer-file/PhoneFold'
+import FileGrid from '@/components/customer-file/FileGrid'
+import FileRecords from '@/components/customer-file/FileRecords'
+import { loadFileMoneyOnce } from '@/lib/customer-file/header-money'
+import { lastLinkSends } from '@/lib/quotes/last-sent'
+import { FilesCard, MoneyCard, PeopleCard, PropertyCard } from '@/components/customer-file/SideCards'
+import { requireAuth } from '@/lib/auth'
+import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
+import { loadDealPeople, seesFileJobs, seesFileMoney } from '@/lib/customer-file/overview'
+import { buildRecords } from '@/lib/customer-file/records'
+import { mayStartDeal } from '@/lib/customer-file/abilities'
+import { mayQuote } from '@/lib/customer-file/quote-href'
+import { loadCustomerDocuments } from '@/lib/customer-documents'
+import { filesDocHref } from '@/lib/files/files-object'
+import { loadOrgProfile } from '@/lib/org-profile'
+import { creditLaneWords } from '@/lib/sale-credit-words'
+import { createServiceClient } from '@/lib/supabase/service'
 
 /** What a closed section shows on its one line (from the file context only: opening is what loads the rest). */
 function summaryFor(ctx: FileContext, t: SectionTab): string {
   switch (t) {
     case 'overview':
-      return [ctx.customer.phone ? formatPhone(ctx.customer.phone) : null, ctx.deal.address_text || ctx.customer.address_text].filter(Boolean).join(' · ')
+      return 'Customer details, properties and messages'
     case 'sales':
       return [ctx.proposalCount > 0 ? `${ctx.proposalWord}s ${proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount)}` : `No ${ctx.proposalWord.toLowerCase()}s yet`, agreementState(ctx.stages, { signed: ctx.signedContract, approvedQuoteOnly: ctx.approvedQuoteOnly, proposalWord: ctx.proposalWord })].join(' · ')
     case 'job':
@@ -46,11 +65,53 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   const ctx = await loadFile(customerId, dealId)
   if (focus != null && !ctx.tabs.includes(focus as FileTab)) notFound()
   const base = `/c/${customerId}/d/${dealId}`
-  const { canSendForm } = await loadFileAbilities(ctx)
+  const { canSendForm, canEditCustomer } = await loadFileAbilities(ctx)
+  const admin = createServiceClient()
+  const orgId = ctx.viewer.orgId
+  const { authUser } = await requireAuth()
+  const orgProfile = await loadOrgProfile(admin, orgId)
+  const [moneyRead, people] = await Promise.all([
+    loadFileMoneyOnce(customerId, dealId),
+    loadDealPeople(admin, ctx.viewer, orgProfile.id, ctx.deal).catch(() => ({ closer: null, setter: null })),
+  ])
+  const { extras, zone, today } = moneyRead
+  // Documents: the same access answer as the Files section (never for pricing-barred roles).
+  const access = ctx.tabs.includes('files') ? extras?.access ?? (await resolveCustomerAccess(admin, ctx.viewer, customerId).catch(() => null)) : null
+  const docs = access?.documents ? await loadCustomerDocuments(admin, orgId, customerId, access.own).catch(() => []) : []
   const builder = await loadBuilderState(ctx.viewer, customerId, ctx.category).catch(() => null)
   // A builder's deal with no pipeline yet: its quote is a one-off job and lives under the header's More, not in the quick actions.
   const leads = builderLeads(ctx, builder)
-  const quoteHref = leads ? null : quoteHrefFor(ctx)
+  // A quote is offered once: as the header's next step when it is that, else on the list.
+  const nextKey = ctx.stages.find((s) => s.state === 'current')?.key
+  const quoteHref = leads || (ctx.next && (nextKey === 'proposal' || ctx.stages.some((s) => s.declined))) ? null : quoteHrefFor(ctx)
+  const records = ctx.records ?? { quotes: [], agreements: [], jobs: [] }
+  const contractsInSales = contractsLiveInSales(ctx)
+  const manyDeals = ctx.deals.length > 1
+  // A resent quote says its latest send, to people who see quotes (one read, none without a quote that went out).
+  const seesQuotes = mayQuote(ctx.tabs, ctx.viewer)
+  const sentIds = seesQuotes ? records.quotes.filter((q) => q.sent_at || (q.status && q.status !== 'draft')).map((q) => q.id) : []
+  const lastSends = await lastLinkSends(admin, orgId, sentIds)
+  const rows = buildRecords({
+    customerId,
+    markDeal: manyDeals ? dealId : null,
+    ...records,
+    invoices: moneyRead.invoices,
+    paidJobs: moneyRead.money?.paidJobs,
+    today,
+    zone,
+    lastSends,
+    words: { quote: ctx.proposalWord, job: orgProfile.terms.job },
+    see: { quotes: seesQuotes, quoteAmounts: !ctx.viewer.pricingBarred, agreements: ctx.tabs.includes('files'), jobs: seesFileJobs(ctx.viewer), money: seesFileMoney(ctx) },
+    agreementHref: (a) => {
+      const pdf = filesDocHref(null, a.pdf_url)
+      // Not signed yet: opened where it can be resent or voided.
+      const to = contractsInSales ? 'sales#contract-section' : 'files#sec-files'
+      return pdf ? { href: pdf, action: 'PDF', newTab: true } : { href: `/c/${customerId}/d/${a.opportunity_id ?? dealId}?open=${to}`, action: 'Open' }
+    },
+  })
+  const property = !!extras && !builder
+  const newDeal = !!extras && mayStartDeal(ctx.viewer, canEditCustomer, ctx.profile.role)
+  const headerAdds = extras && (property || newDeal) ? <HeaderAddActions phoneInMore customerId={customerId} customerName={ctx.customer.name} extras={extras} property={property} newDeal={newDeal} propertiesHref={`${base}/overview#properties`} /> : null
   // With a job, its own section holds Money and Files (one of each on the page): the old /money and /files addresses open it there.
   const inJob = ctx.tabs.includes('job')
   const folded = (t: string) => inJob && (t === 'money' || t === 'files')
@@ -61,17 +122,47 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   const target = focus && folded(focus) ? 'job' : focus
   const asked = (v: ReturnType<typeof savedSections>) => v && Array.from(new Set(v.map((t) => (folded(t) ? 'job' : t))))
   const stageSection = currentStageSection(ctx.stages, ctx.landing)
-  const open = resolveOpen({ allowed, urlOpen: asked(parseOpenParam(openParam)), saved: asked(savedSections(ctx.profile.ui_prefs)), focus: target as FileTab | null, current: folded(stageSection) ? 'job' : stageSection })
+  // A phone's first visit starts with every section folded: the list and the next step are already on screen.
+  const phone = /Mobi|Android/i.test(headers().get('user-agent') ?? '')
+  const saved = asked(savedSections(ctx.profile.ui_prefs)) ?? (phone ? [] : null)
+  const open = resolveOpen({ allowed, urlOpen: asked(parseOpenParam(openParam)), saved, focus: target as FileTab | null, current: folded(stageSection) ? 'job' : stageSection })
+  const notes = ctx.tabs.includes('notes')
+  const surface = surfaceOfSection(stageSection)
   return (
-    <>
-      <FileTabs base={base} tabs={ctx.tabs} open={open} labels={ctx.tabLabels} canBill={ctx.canViewJobBilling} />
-      <div className="file-quiet space-y-4 py-4">
+    <FileGrid
+      money={<MoneyCard money={moneyRead.money} failed={moneyRead.failed} title={moneyRead.title} />}
+      notes={
+        // Computer: the notes beside the list, a note away without scrolling.
+        notes ? (
+          <DesktopOnly>
+            <ThreadPanel customerId={customerId} dealId={dealId} variant="inline" pinnedAbove canSeeMoney={ctx.canViewJobBilling} surface={surface} />
+          </DesktopOnly>
+        ) : null
+      }
+      more={
+        <PhoneFold label="Property, people and files">
+          <PropertyCard properties={extras?.properties ?? []} add={headerAdds} />
+          <PeopleCard closerWord={creditLaneWords(orgProfile.features.canvassing ?? false).closer} closer={people.closer} setter={people.setter} />
+          <FilesCard customerId={customerId} docs={docs} allHref={`${base}?open=${Array.from(new Set([...open, inJob ? 'job' : 'files'])).join(',')}#sec-${inJob ? 'job' : 'files'}`} />
+        </PhoneFold>
+      }
+    >
         <ActiveSectionWatcher />
         {/* A tab or part named in the address is scrolled to; otherwise the page stays at the top (only a #hash moves it). */}
         <ScrollToSection id={focus ? (folded(focus) ? `job-section-${focus}` : `sec-${focus}`) : urlPart ? `job-section-${urlPart}` : undefined} />
         {inJob ? <FoldedHash base={base} /> : null}
         <NeedsDoingStrip ctx={ctx} />
-        <QuickActionBox remindTarget={ctx.job ? { jobId: ctx.job.id, customerId: ctx.customer.id } : { customerId: ctx.customer.id }} quoteHref={quoteHref} quoteLabel={`Create ${ctx.proposalWord.toLowerCase()}`} canSendForm={canSendForm} canNote={ctx.tabs.includes('notes')} />
+        <QuickActionBox remindTarget={ctx.job ? { jobId: ctx.job.id, customerId: ctx.customer.id } : { customerId: ctx.customer.id }} canSendForm={canSendForm} canNote={notes} />
+        <FileRecords customerId={customerId} billing={moneyRead.billing && seesFileMoney(ctx)} rows={rows} zone={zone} add={quoteHref ? { href: quoteHref, label: `New ${ctx.proposalWord.toLowerCase()}` } : null} empty="Nothing on file yet.">
+          {/* Phone: the newest notes right under the list (the bottom bar's Notes button writes one from anywhere). */}
+          {notes ? (
+            <div className="lg:hidden" data-job-tab="notes">
+              <DesktopOnly below>
+                <ThreadPanel customerId={customerId} dealId={dealId} variant="latest" pinnedAbove canSeeMoney={ctx.canViewJobBilling} surface={surface} />
+              </DesktopOnly>
+            </div>
+          ) : null}
+        </FileRecords>
         {allowed.map((t) => {
           const isOpen = open.includes(t)
           return (
@@ -85,13 +176,6 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
             </section>
           )
         })}
-        {/* Phone: the job's notes sit after everything else (the bottom bar's Notes button opens them as a sheet from anywhere). */}
-        {inJob && ctx.tabs.includes('notes') && open.includes('job') ? (
-          <div className="lg:hidden" data-job-tab="notes">
-            <ThreadPanel customerId={customerId} dealId={dealId} variant="page" surface="job" />
-          </div>
-        ) : null}
-      </div>
-    </>
+    </FileGrid>
   )
 }

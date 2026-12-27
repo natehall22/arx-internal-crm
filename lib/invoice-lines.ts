@@ -93,3 +93,13 @@ export function invoiceItemDateLabel(serviceDate: string | null | undefined): st
 export function invoicePaidCents(invoice: { paid_outside_cents?: number | null }, appliedCents: number): number {
   return appliedCents + Math.max(0, Number(invoice.paid_outside_cents ?? 0) || 0)
 }
+
+/** Sent or part paid: money may still be owed on it. */
+export function isOpenInvoiceStatus(status: string | null | undefined): boolean {
+  return status === 'sent' || status === 'partially_paid'
+}
+
+/** Oldest due first, no due day last, then oldest made (sorted here so it never depends on the database's null order). */
+export function oldestDueFirst<T extends { due_at?: string | null; created_at: string; id?: string }>(a: T, b: T): number {
+  return (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999') || a.created_at.localeCompare(b.created_at) || String(a.id ?? '').localeCompare(String(b.id ?? ''))
+}

@@ -91,7 +91,7 @@ export default function ContactLine({ customerId, phone, email, canEdit }: { cus
         <span className="sr-only">{label}</span>
         {text ? (
           <>
-            {f === 'phone' ? <PhoneLink value={text} className="inline-flex min-h-tap items-center font-medium text-brand-800 underline-offset-2 hover:underline" /> : <EmailLink value={text} className="inline-flex min-h-tap items-center break-all font-medium text-brand-800 underline-offset-2 hover:underline" />}
+            {f === 'phone' ? <PhoneLink value={text} className="inline-flex min-h-tap items-center font-medium text-ink underline underline-offset-2" /> : <EmailLink value={text} className="inline-flex min-h-tap items-center break-all font-medium text-ink underline underline-offset-2" />}
             {canEdit ? (
               <button type="button" ref={(el) => { openers.current[f] = el }} onClick={() => start(f)} aria-label={`Edit ${label.toLowerCase()}`} className={`${opener} min-w-tap max-sm:hidden`}>
                 <Pencil aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />

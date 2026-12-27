@@ -4,6 +4,15 @@ import { REPORT_TEMPLATES } from '../lib/reporting/templates'
 import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, SCHEDULE_TEST_DAY, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS, HARNESS_SIGNING_REQUESTS_IN_ORDER, HARNESS_SIGNING_DETAIL_IN_ORDER, HARNESS_SEND_TEMPLATES_IN_ORDER, HARNESS_SEND_TEMPLATE_IN_ORDER } from './fixtures'
 import { harnessProfile } from './team-fixtures'
 
+/** The phone Customer File shows the newest two notes; "Earlier notes" opens the rest and the composer. A computer has both already. */
+async function openPhoneNotes(p: Page) {
+  if (p.viewportSize()!.width >= 1024) return
+  const composer = p.getByRole('textbox', { name: 'Message' })
+  if (await composer.count()) return
+  await p.getByRole('button', { name: 'Earlier notes' }).click()
+  await composer.waitFor()
+}
+
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
 /** A day N days after the Schedule tests' day, as the Schedule labels it ("Fri, Nov 13") and as YYYY-MM-DD. */
@@ -1179,7 +1188,7 @@ const SCREENS: Screen[] = [
   { name: 'customer-account', path: '/dev-harness/customer-account', ready: 'text=Account',
     mock: async (p) => { await p.route('**/api/referrals/from-customer**', (route) => route.fulfill(json({ referrals: [], default_bonus: 250 }))) },
     states: [{ name: 'activity-open', run: async (p) => { await p.getByText('Account activity (1)').click(); await p.waitForSelector('text=Left a voicemail') } }] },
-  { name: 'customer-page-with-deal', path: '/dev-harness/customer-page-with-deal', ready: 'text=ashley@example.com',
+  { name: 'customer-page-with-deal', path: '/dev-harness/customer-page-with-deal', ready: 'h1:has-text("Ashley Gaines")',
     states: [
       { name: 'header-edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).click(); await p.getByRole('button', { name: 'Edit customer' }).click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } },
       // "+ Add property" sits in the header beside the address on load (the Properties card lives in Overview, which may be closed): 44px, the one add form; the buried "+ Add another property" link is gone.
@@ -1196,8 +1205,9 @@ const SCREENS: Screen[] = [
           if (!box || box.height < 44) throw new Error(`More > Add property is ${box?.height}px tall`)
           await add.click()
         } else {
-          await header.getByRole('button', { name: 'New deal', exact: true }).waitFor({ state: 'visible' })
-          await header.getByRole('button', { name: '+ Add property' }).click()
+          const card = p.getByTestId('property-card')
+          await card.getByRole('button', { name: 'New deal', exact: true }).waitFor({ state: 'visible' })
+          await card.getByRole('button', { name: '+ Add property' }).click()
         }
         await p.waitForSelector('[role=dialog] >> text=Street address *')
       } },
@@ -1980,9 +1990,17 @@ const SCREENS: Screen[] = [
   { name: 'customer-file', path: '/dev-harness/customer-file', ready: 'text=Ashley Gaines',
     states: [
       { name: 'notes-loaded', run: async (p) => { await p.waitForSelector('text=Materials ordered') } },
-      { name: 'pricing-guard', run: async (p) => { await p.getByLabel('Message').fill('Signed at $18,400 today'); await p.waitForSelector("text=Looks like pricing") } },
-      { name: 'mention-picker', run: async (p) => { await p.getByLabel('Message').fill('@Ril'); await p.waitForSelector('text=Riley Ops') } },
+      { name: 'pricing-guard', run: async (p) => { await openPhoneNotes(p); await p.getByLabel('Message').fill('Signed at $18,400 today'); await p.waitForSelector("text=Looks like pricing") } },
+      { name: 'mention-picker', run: async (p) => { await openPhoneNotes(p); await p.getByLabel('Message').fill('@Ril'); await p.waitForSelector('text=Riley Ops') } },
     ] },
+  // The one list, the header's money line and the side at phone width, for each kind of file.
+  { name: 'customer-file-new', path: '/dev-harness/customer-file-new', ready: 'text=Nothing on file yet.', states: [] },
+  { name: 'customer-file-many', path: '/dev-harness/customer-file-many', ready: 'text=Christopher and Alexandra', states: [{ name: 'all-records', run: async (p) => { await p.getByText(/^Show \d+ more$/).click(); await p.getByTestId('record-row').last().scrollIntoViewIfNeeded() } }] },
+  { name: 'customer-file-cancelled', path: '/dev-harness/customer-file-cancelled', ready: 'text=Ashley Gaines', states: [] },
+  { name: 'customer-file-nomoney', path: '/dev-harness/customer-file-nomoney', ready: 'text=Ashley Gaines', states: [{ name: 'no-money', run: async (p) => { if ((await p.getByTestId('money-card').count()) !== 0) throw new Error('no money card without money access') } }] },
+  { name: 'customer-file-service', path: '/dev-harness/customer-file-service', ready: 'text=Testing Tester', states: [] },
+  { name: 'customer-file-with-lots', path: '/dev-harness/customer-file-with-lots', ready: 'text=Oak Ridge Homes', states: [] },
+  { name: 'customer-file-lawn-job', path: '/dev-harness/customer-file-lawn-job', ready: 'text=Testing Tester', states: [] },
   { name: 'customer-file-lawn', path: '/dev-harness/customer-file-lawn', ready: 'text=Testing Tester',
     mock: async (p) => { await p.route('**/api/signing/templates', (route) => route.fulfill(json({ templates: [], saleFlow: true }))) },
     // Phone: More opens the bottom sheet, and Edit customer (a dialog the menu opens) still opens after the sheet closes.
@@ -3658,16 +3676,16 @@ test('visits board / reorder controls: tap-sized, move a stop, save sends the ne
   await expectNoSidewaysScroll(page)
 })
 
-// Customer File header at DESKTOP width: Call / Text / Email / More are 44px tall at 1200px too, one corner radius, and More now holds
-// only Edit customer (Log call / Add note / Create quote / Remind / Send a form moved to the one quick-action box).
+// DESKTOP width: Call / Text / Email and More (both in the header) are 44px tall at 1200px too, and More holds only Edit
+// customer (Log call / Add note / Remind / Send a form are in the one quick-action box; a quote is the next step or the list's button).
 test('customer file header / desktop: every action control is 44px tall, More holds Edit customer', async ({ page }) => {
   await mockApi(page)
   await page.route('**/api/signing/templates', (route) => route.fulfill(json({ templates: [], saleFlow: true })))
   await page.setViewportSize({ width: 1200, height: 800 })
-  await page.goto('/dev-harness/customer-file-lawn')
+  await page.goto('/dev-harness/customer-file-lawn-job')
   await page.waitForSelector('text=Testing Tester')
   const header = page.getByTestId('record-header')
-  const heights = await header.locator('a[aria-label^="Call"], a[aria-label^="Text"], a[aria-label^="Email"], button:has-text("More")').evaluateAll((els) => els.map((e) => ({ t: (e.textContent || '').trim(), h: Math.round(e.getBoundingClientRect().height) })))
+  const heights = await page.locator('[data-testid=contact-actions] a[aria-label^="Call"], [data-testid=contact-actions] a[aria-label^="Text"], [data-testid=contact-actions] a[aria-label^="Email"], [data-testid=record-header] button:has-text("More")').evaluateAll((els) => els.map((e) => ({ t: (e.textContent || '').trim(), h: Math.round(e.getBoundingClientRect().height) })))
   expect(heights.length).toBeGreaterThanOrEqual(3)
   for (const x of heights) expect(x.h, `${x.t} is ${x.h}px tall`).toBeGreaterThanOrEqual(44)
   await header.getByRole('button', { name: 'More', exact: true }).click()
@@ -3729,31 +3747,22 @@ test('customer file sections / header opens a section and saves the choice', asy
   await expectNoSidewaysScroll(page)
 })
 
-// CF-6: the notes rail is pinned by CSS: the composer (Send) stays on screen at 800 and 600 tall, before and after scrolling the page.
-for (const height of [800, 600]) {
-  test(`customer file notes rail / composer stays on screen at 1200x${height}`, async ({ page }) => {
-    await mockApi(page)
-    await page.setViewportSize({ width: 1200, height })
-    await page.goto('/dev-harness/customer-file-rail')
-    await page.waitForSelector('text=Materials ordered', { state: 'attached' })
-    const send = page.getByRole('button', { name: 'Send', exact: true })
-    // Pinned by CSS once the page scrolls under the header (at scroll 0 the rail starts below the header, so its composer is below the fold by design).
-    for (const y of [400, 1200]) {
-      await page.evaluate((top) => window.scrollTo(0, top), y)
-      const b = await send.boundingBox()
-      expect(b!.y + b!.height, `Send bottom at scroll ${y}`).toBeLessThanOrEqual(height)
-      expect(b!.y).toBeGreaterThanOrEqual(0)
-    }
-    await page.getByRole('button', { name: 'View', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Show updates' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Money', exact: true })).toBeVisible()
-  })
-}
+// The notes box under the list is a fixed height with its own scroll: Send stays inside it.
+test('customer file notes box / composer stays inside the box at 1200x800', async ({ page }) => {
+  await mockApi(page)
+  await page.setViewportSize({ width: 1200, height: 800 })
+  await page.goto('/dev-harness/customer-file')
+  await page.waitForSelector('text=Materials ordered', { state: 'attached' })
+  const box = (await page.getByRole('region', { name: 'Notes' }).boundingBox())!
+  const send = (await page.getByRole('button', { name: 'Send', exact: true }).boundingBox())!
+  expect(box.height).toBeLessThanOrEqual(704)
+  expect(send.y + send.height).toBeLessThanOrEqual(box.y + box.height)
+  await expectNoSidewaysScroll(page)
+})
 
-// CF-3: the stepper has 7 steps (no Payroll). Phone = one "Step n of 7" line, no sideways scroll; sm+ = chips with one aria-current step.
 test('customer file stepper / 7 steps, phone line, no Payroll chip', async ({ page }) => {
   await mockApi(page)
-  await page.goto('/dev-harness/customer-file-rail')
+  await page.goto('/dev-harness/customer-file')
   await page.waitForSelector('text=Materials ordered', { state: 'attached' })
   const phone = page.viewportSize()!.width < 640
   if (phone) await expect(page.getByText(/^Step \d of 7: /)).toBeVisible()
@@ -3766,10 +3775,10 @@ test('customer file stepper / 7 steps, phone line, no Payroll chip', async ({ pa
 })
 
 // Deep link to a message on a phone: the thread lives only in the Notes sheet, so the sheet opens on arrival and the message is
-// the highlighted one. (Desktop shows the rail instead: no sheet.)
+// the highlighted one. (Desktop shows the notes under the list instead: no sheet.)
 test('customer file message link / phone opens the Notes sheet on the message', async ({ page }) => {
   await mockApi(page)
-  await page.goto('/dev-harness/customer-file-rail/m1')
+  await page.goto('/dev-harness/customer-file/m1')
   const phone = page.viewportSize()!.width < 1024
   if (phone) {
     await expect(page.getByRole('dialog', { name: 'Notes' })).toBeVisible()
@@ -3810,8 +3819,8 @@ test('customer file quick actions / 44px buttons, edit phone in place, Notes she
   await page.goto('/dev-harness/customer-file')
   const box = page.getByTestId('quick-actions')
   await box.waitFor()
-  for (const name of ['Log call', 'Add note', 'Create quote', 'Send a form']) {
-    const el = box.getByRole(name === 'Create quote' ? 'link' : 'button', { name })
+  for (const name of ['Log call', 'Add note', 'Send a form']) {
+    const el = box.getByRole('button', { name })
     const b = await el.boundingBox()
     expect(b!.height, `${name} height`).toBeGreaterThanOrEqual(44)
   }
@@ -3828,8 +3837,8 @@ test('customer file quick actions / 44px buttons, edit phone in place, Notes she
     await expect(notes).toHaveCount(0)
   }
   // edit phone in place: 16px+ input, Save sends only { phone } to the customer writer
-  // (the pencil is for wider screens; a phone edits through More > Edit customer)
-  if (page.viewportSize()!.width < 640) await page.setViewportSize({ width: 768, height: 900 })
+  // (the number and its pencil sit on the header's address row on a computer; a phone edits through More > Edit customer)
+  if (page.viewportSize()!.width < 1024) await page.setViewportSize({ width: 1200, height: 900 })
   await page.getByRole('button', { name: 'Edit phone' }).click()
   const input = page.getByLabel('Phone')
   expect(await input.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16)
@@ -3849,6 +3858,7 @@ test('thread composer / reply to a portal message starts as To customer and says
   await page.route((url) => /\/api\/threads\/[^/]+\/messages$/.test(url.pathname), (route) => route.request().method() === 'GET' ? route.fulfill(json(thread)) : route.fulfill(json({ message: portalMsg })))
   await page.goto('/dev-harness/customer-file')
   await expect(page.getByText('From customer portal')).toBeVisible()
+  await openPhoneNotes(page)
   await page.getByRole('button', { name: 'Reply to customer' }).first().click()
   await expect(page.getByTestId('replying-to')).toContainText("they'll see this in their portal")
   await expect(page.getByLabel('Audience')).toHaveValue('customer')
@@ -3928,6 +3938,7 @@ test('+ Task beside Send on a note: full-size, fits, opens the same sheet with t
   const posted: Array<Record<string, unknown>> = []
   await mockTasks(page, posted)
   await page.goto('/dev-harness/customer-file')
+  await openPhoneNotes(page)
   const composer = page.getByRole('textbox', { name: 'Message' })
   await composer.fill('Order the drip edge')
   const add = composer.locator('xpath=..').getByRole('button', { name: '+ Task' })

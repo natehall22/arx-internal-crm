@@ -80,6 +80,11 @@ async function loadCustomerGutters(admin: SupabaseClient, viewer: ThreadViewer, 
   return { canMeasure, entries }
 }
 
+/** Who is shown the service plan and service invoice cards (the invoices API still gates what they may do). */
+export function seesServicePlanCards(viewer: ThreadViewer): boolean {
+  return seesCompanyJobBoard(viewer) || (viewer.jobEdit && !isOwnRecordsOnly(viewer))
+}
+
 /** null = the viewer may not read this customer's records (or no such customer in their company). */
 export async function loadCustomerExtras(admin: SupabaseClient, viewer: ThreadViewer, customerId: string): Promise<CustomerExtras | null> {
   const access = await resolveCustomerAccess(admin, viewer, customerId)
@@ -88,7 +93,7 @@ export async function loadCustomerExtras(admin: SupabaseClient, viewer: ThreadVi
     loadCustomerProperties(admin, viewer.orgId, customerId, { includeInactive: true, accessNotes: access.accessNotes }),
     loadCustomFieldDefinitions(admin, viewer.orgId),
     loadCustomFieldValues(admin, viewer.orgId, 'customer', customerId),
-    seesCompanyJobBoard(viewer) || (viewer.jobEdit && !isOwnRecordsOnly(viewer)) ? isOrgFeatureOn(viewer.orgId, 'servicePlans') : Promise.resolve(false),
+    seesServicePlanCards(viewer) ? isOrgFeatureOn(viewer.orgId, 'servicePlans') : Promise.resolve(false),
     isOrgFeatureOn(viewer.orgId, 'areaMeasure'),
     access.edit ? isOrgFeatureOn(viewer.orgId, 'projectTools') : Promise.resolve(false),
   ])
@@ -150,6 +155,20 @@ export async function loadHeaderExtras(admin: SupabaseClient, viewer: ThreadView
     propertyFields,
     lots,
   }
+}
+
+const headerCache = perRequest(() => new Map<string, Promise<HeaderExtras | null>>())
+
+/** {@link loadHeaderExtras} once per server render: the file's Property card and Files card share one read. */
+export function loadHeaderExtrasOnce(admin: SupabaseClient, viewer: ThreadViewer, customerId: string): Promise<HeaderExtras | null> {
+  const cache = headerCache()
+  const key = `${viewer.orgId}|${viewer.userId}|${customerId}`
+  const hit = cache.get(key)
+  if (hit) return hit
+  const read = loadHeaderExtras(admin, viewer, customerId)
+  cache.set(key, read)
+  read.catch(() => cache.delete(key))
+  return read
 }
 
 const renderCache = perRequest(() => new Map<string, Promise<CustomerExtras | null>>())

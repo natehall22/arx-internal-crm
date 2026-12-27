@@ -57,7 +57,12 @@ export function jobRevenueDollars(saleAmount: number | string | null | undefined
 const missingColumn = (error: { code?: string; message?: string }, column: string) =>
   (error.code === '42703' || error.code === 'PGRST204') && String(error.message ?? '').includes(column)
 
-export async function loadJobInvoiceFacts(client: SupabaseClient, jobIds: readonly string[]): Promise<Map<string, JobInvoiceFacts>> {
+export async function loadJobInvoiceFacts(
+  client: SupabaseClient,
+  jobIds: readonly string[],
+  /** Rows the caller has already read for these jobs (every invoice of each, and the jobs themselves): used instead of reading again. */
+  preread?: { invoices: ReadonlyArray<{ job_id?: string | null }>; jobs: ReadonlyArray<{ id: string }> }
+): Promise<Map<string, JobInvoiceFacts>> {
   const out = new Map<string, JobInvoiceFacts>()
   const ids = Array.from(new Set(jobIds.filter(Boolean)))
   const facts = (id: string) => {
@@ -69,7 +74,9 @@ export async function loadJobInvoiceFacts(client: SupabaseClient, jobIds: readon
     const chunk = ids.slice(i, i + 200)
     // Filters are applied here, not in SQL, so the query is the simplest shape (select + in) every caller's client supports.
     // org-scope-ok: job ids were loaded company-scoped by every caller; job_invoices.org_id only after migration 202611100040
-    let res: { data: unknown[] | null; error: { code?: string; message?: string } | null } = await client.from('job_invoices').select('id, job_id, status, tax_cents, total_cents').in('job_id', chunk)
+    let res: { data: unknown[] | null; error: { code?: string; message?: string } | null } = preread
+      ? { data: preread.invoices.filter((r) => !!r.job_id && chunk.includes(r.job_id)), error: null }
+      : await client.from('job_invoices').select('id, job_id, status, tax_cents, total_cents').in('job_id', chunk)
     let taxReady = true
     if (res.error && missingColumn(res.error, 'tax_cents')) {
       taxReady = false
@@ -78,7 +85,7 @@ export async function loadJobInvoiceFacts(client: SupabaseClient, jobIds: readon
     }
     if (res.error) throw new Error(`invoice facts: ${res.error.message}`)
     // A full page means there may be more (the database stops at 1,000 rows): what is owed must come from all of them.
-    if ((res.data?.length ?? 0) >= 1000) {
+    if (!preread && (res.data?.length ?? 0) >= 1000) {
       const columns = taxReady ? 'id, job_id, status, tax_cents, total_cents' : 'id, job_id, status, total_cents'
       // org-scope-ok: same company-scoped job ids
       res = { data: await fetchSupabaseAllPages((from, to) => client.from('job_invoices').select(columns).in('job_id', chunk).order('id').range(from, to)), error: null }
@@ -102,7 +109,9 @@ export async function loadJobInvoiceFacts(client: SupabaseClient, jobIds: readon
       f.issuedPreTaxCents += invoicedPreTaxCents([row])
     }
     // org-scope-ok: same company-scoped job ids (the caller loaded them for its own company)
-    let jobs: { data: unknown[] | null; error: { code?: string; message?: string } | null } = await client.from('production_jobs').select('id, billing_mode, property_id, sale_amount').in('id', chunk)
+    let jobs: { data: unknown[] | null; error: { code?: string; message?: string } | null } = preread
+      ? { data: preread.jobs.filter((j) => chunk.includes(j.id)), error: null }
+      : await client.from('production_jobs').select('id, billing_mode, property_id, sale_amount').in('id', chunk)
     // Without property_id (migration 202611110010 not applied) only the lot part goes: hourly marking still works.
     let lotsReady = true
     if (jobs.error && missingColumn(jobs.error, 'property_id')) {

@@ -271,9 +271,11 @@ export async function getPinned(
   admin: SupabaseClient,
   viewer: ThreadViewer,
   deal: NonNullable<Awaited<ReturnType<typeof loadDeal>>>,
-  now = Date.now()
+  now = Date.now(),
+  /** The deal's job ids when the caller has already read them (left out = read here). */
+  knownJobIds?: string[]
 ): Promise<ThreadMessage[]> {
-  const dealJobIds = await jobIdsForDeal(admin, viewer.orgId, deal.id)
+  const dealJobIds = knownJobIds ?? (await jobIdsForDeal(admin, viewer.orgId, deal.id))
   const jobsOr = dealJobIds.length ? `,production_job_id.in.(${dealJobIds.join(',')})` : ''
   const { data: pinRows } = await selectWithVisibleCol(COLS, (cols) =>
     admin
@@ -291,7 +293,10 @@ export async function getPinned(
       .limit(20)
   )
   const rows = (pinRows ?? []) as unknown as Row[]
-  const refs = await dealRefsFor(admin, viewer.orgId, Array.from(new Set([deal.id, ...rows.map((r) => r.opportunity_id).filter((x): x is string => !!x)])))
+  // This deal's people came with `deal` (loadDeal); only pins written on another deal need a read.
+  const others = Array.from(new Set(rows.map((r) => r.opportunity_id).filter((x): x is string => !!x && x !== deal.id)))
+  const refs = await dealRefsFor(admin, viewer.orgId, others)
+  refs.set(deal.id, { owner_user_id: deal.owner_user_id, setter_user_id: deal.setter_user_id, closer_user_ids: deal.closer_user_ids, extra_user_ids: deal.extra_user_ids })
   return rows
     .filter((r) => {
       // a pin on a no-deal job note shows on the deal its job now belongs to (read as on that deal)
