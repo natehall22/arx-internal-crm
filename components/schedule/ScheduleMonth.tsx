@@ -49,6 +49,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { DEFAULT_CREW_DAY_HOURS, DEFAULT_SCHEDULE_WEEK_START } from '@/lib/crew-day'
 import { UNASSIGNED, type DispatchCard } from '@/lib/dispatch'
+import { capacityTone } from '@/lib/dispatch'
 import { barsFor, cardsByDay, crewDoesTrade, crewlessReason, dayTone, dropPreview, hoursOnDay, monthDrop, monthWeeks, shiftMonth, trayCards, type BestFit, type DayTone, previewTone, offDayWords, DAY_PASSED, type DropPreview } from '@/lib/dispatch-week'
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { calendarDaySpan } from '@/lib/job-trades'
@@ -354,23 +355,24 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                           </button>
                           {cards.length ? (
                             // Phone: how many jobs, as a filled badge at the foot of the cell (never read as part of the date).
-                            <span aria-hidden="true" /* ui-ok: phone job-count badge */ className="sched-num pointer-events-none relative z-10 mb-2 inline-flex h-5 min-w-5 items-center justify-center self-end justify-self-center rounded-full bg-brand-700 px-1 text-ui-sm font-bold text-white lg:hidden" style={{ gridColumn: i + 1, gridRow: 1 }}>
+                            <span aria-hidden="true" /* ui-ok: phone job-count badge */ className={`sched-num pointer-events-none relative z-10 mb-2 inline-flex h-5 min-w-5 items-center justify-center self-end justify-self-center rounded-full ${tone.crewsOver ? 'bg-danger' : 'bg-brand-700'} px-1 text-ui-sm font-bold text-white lg:hidden`} style={{ gridColumn: i + 1, gridRow: 1 }}>
                               {cards.length}
                             </span>
                           ) : null}
                           {tone.tone !== 'empty' ? (
                             // Phone: the same bar, thin, under the count.
                             <span aria-hidden="true" data-testid="phone-load" className="pointer-events-none relative z-10 mx-1 mb-0.5 block h-1 self-end overflow-hidden rounded-full bg-surface-line lg:hidden" style={{ gridColumn: i + 1, gridRow: 1 }}>
-                              <span className={`block h-1 rounded-full ${CAPACITY_FILL[tone.tone]}`} style={{ width: `${tone.capacity ? Math.min(100, Math.round((tone.planned / tone.capacity) * 100)) : 100}%` }} />
+                              <span className={`block h-1 rounded-full ${CAPACITY_FILL[capacityTone(tone.planned, tone.capacity)]}`} style={{ width: `${tone.capacity ? Math.min(100, Math.round((tone.planned / tone.capacity) * 100)) : 100}%` }} />
                             </span>
                           ) : null}
                           {tone.tone !== 'empty' ? (
                             // How full the day is, at the foot of the cell (never under the date, where it read as a second today marker).
                             <span title={`${Math.round(tone.planned * 10) / 10} of ${tone.capacity}h planned`} className="relative z-10 mx-2 mb-1 hidden items-center gap-1 self-end lg:flex" style={{ gridColumn: i + 1, gridRow: '-2 / -1' }}>
                               <span aria-hidden="true" className="block h-1 flex-1 overflow-hidden rounded-full bg-surface-line">
-                                <span className={`block h-1 rounded-full ${CAPACITY_FILL[tone.tone]}`} style={{ width: `${tone.capacity ? Math.min(100, Math.round((tone.planned / tone.capacity) * 100)) : 100}%` }} />
+                                <span className={`block h-1 rounded-full ${CAPACITY_FILL[capacityTone(tone.planned, tone.capacity)]}`} style={{ width: `${tone.capacity ? Math.min(100, Math.round((tone.planned / tone.capacity) * 100)) : 100}%` }} />
                               </span>
-                              <span className="sched-num whitespace-nowrap text-ui-sm font-semibold text-ink">{Math.round(tone.planned * 10) / 10}/{tone.capacity}h</span>
+                              {/* The bar is the day's total; one crew over its own day is said in words, not by turning a half-full bar red. */}
+                              {tone.crewsOver ? <span className="whitespace-nowrap text-ui-sm font-semibold text-danger">{tone.crewsOver} {tone.crewsOver === 1 ? 'crew' : 'crews'} over</span> : <span className="sched-num whitespace-nowrap text-ui-sm font-semibold text-ink">{Math.round(tone.planned * 10) / 10}/{tone.capacity}h</span>}
                             </span>
                           ) : null}
                           {hidden > 0 ? (

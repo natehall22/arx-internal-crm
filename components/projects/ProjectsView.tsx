@@ -70,10 +70,10 @@ export default function ProjectsView({ rows, trades, projectsError, userId }: Pr
 
   const columns: ColumnDef<ProjectListRow, any>[] = [
     { id: 'customer', header: 'Customer', accessorFn: (r) => r.customer, meta: { mobile: 'title' } },
-    { id: 'address', header: 'Address', accessorFn: (r) => r.address ?? '', cell: ({ row }) => row.original.address || '—', meta: { mobile: 'line', mobileCell: (r: ProjectListRow) => r.address } },
+    { id: 'address', header: 'Address', accessorFn: (r) => r.address ?? '', cell: ({ row }) => row.original.address || '—', meta: { mobile: 'line', mobileCell: (r: ProjectListRow) => <span className="block whitespace-normal break-words">{r.address}</span> } },
     { id: 'closer', header: 'Closer', accessorFn: (r) => r.closer, meta: { mobile: 'line', mobileCell: (r: ProjectListRow) => `Closer: ${r.closer}` } },
     { id: 'type', header: 'Type', accessorFn: (r) => r.trades.map((t) => t.label).join(', '), cell: ({ row }) => (row.original.trades.length ? <TradeChips trades={row.original.trades} all={trades} /> : '—'), meta: { mobile: 'pill', mobileCell: (r: ProjectListRow) => (r.trades.length ? <TradeChips trades={r.trades} all={trades} /> : null) } },
-    { id: 'status', header: 'Status', accessorFn: (r) => statusMeta('job', r.status.replace(/ /g, '_')).label, cell: ({ row }) => <StatusPill domain="job" value={row.original.status.replace(/ /g, '_')} className="whitespace-nowrap" />, meta: { mobile: 'pill' } },
+    { id: 'status', header: 'Status', accessorFn: (r) => statusMeta('job', r.status.replace(/ /g, '_')).label, cell: ({ row }) => <StatusPill domain="job" value={row.original.status.replace(/ /g, '_')} className="whitespace-nowrap" />, meta: { mobile: 'end' } },
   ]
 
   return (

@@ -1,6 +1,6 @@
 'use client'
 
-import { useContext, useEffect, useLayoutEffect, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
@@ -193,6 +193,14 @@ export default function Nav() {
 
   const openSearch = () => window.dispatchEvent(new Event('arx:open-search'))
   const isActive = (href: string) => pathname === href || pathname?.startsWith(href + '/')
+  // The phone's section tabs: only the longest match is current (/ops is also the start of /ops/schedule), and it is in sight.
+  const currentTab = activeSection?.children.filter((c) => isActive(c.href)).sort((a, b) => b.href.length - a.href.length)[0]?.href
+  const tabStrip = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const strip = tabStrip.current
+    const on = strip?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (strip && on) strip.scrollLeft = Math.max(0, on.offsetLeft - strip.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2)
+  }, [currentTab])
 
   const icons: Record<string, LucideIcon> = {
     today: Home, dashboard: LayoutDashboard, pipeline: Filter, quotes: FileText, customers: Users, canvass: MapPin, 'inside-sales': PhoneCall,
@@ -289,9 +297,9 @@ export default function Nav() {
         </div>
         {/* Phone / tablet: the active section's pages as a scrolling tab strip (desktop has them in the sidebar) */}
         {activeSection && sectionHasSubNav(activeSection) && (
-          <div className="flex gap-1 overflow-x-auto border-t border-gray-700 px-2 md:hidden look-toptabs" role="tablist" aria-label={activeSection.label}>
+          <div ref={tabStrip} className="flex gap-1 overflow-x-auto border-t border-gray-700 px-2 md:hidden look-toptabs" role="tablist" aria-label={activeSection.label}>
             {activeSection.children.map((c) => (
-              <Link key={c.href} href={c.href} aria-current={isActive(c.href) ? 'page' : undefined} className={`flex min-h-[44px] shrink-0 items-center border-b-2 px-3 text-sm font-medium ${isActive(c.href) ? 'border-amber-400 text-white' : 'border-transparent text-gray-300'}`}>
+              <Link key={c.href} href={c.href} aria-current={c.href === currentTab ? 'page' : undefined} className={`flex min-h-[44px] shrink-0 items-center border-b-2 px-3 text-sm font-medium ${c.href === currentTab ? 'border-amber-400 text-white' : 'border-transparent text-gray-300'}`}>
                 {/* The sidebar's own words for the page ("Jobs"), so phone and computer agree. */}
                 {groups.flatMap((g) => g.items).find((i) => i.href === c.href)?.label ?? c.label}
               </Link>
