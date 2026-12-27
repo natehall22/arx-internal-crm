@@ -1,5 +1,6 @@
 /**
- * POST { template?: string, spec?: ReportSpec-ish, format?: 'json' | 'csv' }
+ * POST { template?: string, spec?: ReportSpec-ish, format?: 'json' | 'csv', compare?: true }
+ * `compare` adds `previous`: the same report for the earlier period (lib/reporting/compare.ts), for "up or down".
  * Runs a report through lib/reporting/run.ts (org fence + role scope + finance-only fields).
  * CSV needs the reports:export permission.
  */
@@ -8,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canAccessJobBoardFromPermissionNames, canAccessReportsFromPermissionNames } from '@/lib/permissions'
+import { earlierPeriod } from '@/lib/reporting/compare'
 import { offeredDatasets, offeredTemplates } from '@/lib/reporting/offered'
 import { ReportAccessError, buildReportContext, resultToCsv, runReport, visibleColumns } from '@/lib/reporting/run'
 import { parseSpec } from '@/lib/reporting/report-spec'
@@ -47,7 +49,15 @@ export async function POST(request: NextRequest) {
         },
       })
     }
-    return NextResponse.json({ spec: parsed.spec, result, canExport: ctx.canExport, finance: ctx.finance })
+    // The comparison is extra: if it cannot be read, the report still answers, with no up-or-down line.
+    const earlier = body?.compare === true ? earlierPeriod(parsed.spec) : null
+    const previous = earlier
+      ? await runReport(admin, ctx, parsed.spec, { bounds: earlier.bounds }).then(
+          (p) => ({ value: p.summary?.value ?? null, records: p.scanned, truncated: p.truncated, from: earlier.from, to: earlier.to }),
+          (e) => { console.error('[reports/run] earlier period failed', e); return null },
+        )
+      : null
+    return NextResponse.json({ spec: parsed.spec, result, previous, canExport: ctx.canExport, finance: ctx.finance })
   } catch (error) {
     if (error instanceof ReportAccessError) return NextResponse.json({ error: error.message }, { status: error.status })
     console.error('[reports/run] failed', error)
