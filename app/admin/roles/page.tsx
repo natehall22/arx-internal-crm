@@ -547,7 +547,7 @@ export default function RolesPage() {
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => openEditModal(role)}
-                      className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100"
+                      className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100 max-sm:inline-flex max-sm:min-h-tap max-sm:min-w-tap max-sm:items-center max-sm:justify-center"
                       title="Edit"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -557,7 +557,7 @@ export default function RolesPage() {
                     {!role.is_system_role && (
                       <button
                         onClick={() => handleDelete(role)}
-                        className="p-2 text-gray-600 hover:text-red-600 rounded-lg hover:bg-red-50"
+                        className="p-2 text-gray-600 hover:text-red-600 rounded-lg hover:bg-red-50 max-sm:inline-flex max-sm:min-h-tap max-sm:min-w-tap max-sm:items-center max-sm:justify-center"
                         title="Delete"
                       >
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -622,7 +622,7 @@ export default function RolesPage() {
                 </h2>
                 <button
                   onClick={closeModal}
-                  className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100"
+                  className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100 max-sm:inline-flex max-sm:min-h-tap max-sm:min-w-tap max-sm:items-center max-sm:justify-center"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -851,7 +851,7 @@ export default function RolesPage() {
                     setUserPermissions(new Set())
                     setUserCustomRoleId('')
                   }}
-                  className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100"
+                  className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100 max-sm:inline-flex max-sm:min-h-tap max-sm:min-w-tap max-sm:items-center max-sm:justify-center"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

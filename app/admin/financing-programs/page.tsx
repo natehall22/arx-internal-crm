@@ -138,8 +138,8 @@ export default function AdminFinancingProgramsPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <div className="max-w-5xl mx-auto px-4 py-8">
-        <div className="flex items-center justify-between mb-8">
+      <div className="max-w-5xl mx-auto px-4 py-4 sm:py-8">
+        <div className="flex items-center justify-between mb-8 max-sm:mb-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-3">
           <div>
             <SettingsBackLink />
             <h1 className="look-h1 text-ui-title text-ink">Financing programs</h1>
@@ -151,15 +151,15 @@ export default function AdminFinancingProgramsPage() {
           <button
             type="button"
             onClick={openNew}
-            className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800"
+            className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 max-sm:min-h-tap"
           >
             Add program
           </button>
         </div>
 
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50">
+          <table className="min-w-full divide-y divide-gray-200 max-sm:block">
+            <thead className="bg-gray-50 max-sm:hidden">
               <tr>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">Lender</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase">APR %</th>
@@ -169,20 +169,20 @@ export default function AdminFinancingProgramsPage() {
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 uppercase">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-gray-100 max-sm:block">
               {programs.map((p) => (
-                <tr key={p.id} className={p.active ? '' : 'opacity-50'}>
-                  <td className="px-4 py-3 text-sm font-medium text-gray-900">{p.lender_name}</td>
-                  <td className="px-4 py-3 text-sm text-gray-700">{p.financing_rate}</td>
-                  <td className="px-4 py-3 text-sm text-gray-700">{p.term_months}</td>
-                  <td className="px-4 py-3 text-sm text-gray-700">{p.dealer_fee_percent}</td>
-                  <td className="px-4 py-3 text-sm">{p.active ? 'Yes' : 'No'}</td>
-                  <td className="px-4 py-3 text-right space-x-2">
-                    <button type="button" onClick={() => openEdit(p)} className="text-brand-700 text-sm font-medium">
+                <tr key={p.id} className={`max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-4 max-sm:px-3 max-sm:py-2 max-sm:[&>td]:p-0 ${p.active ? '' : 'opacity-50'}`}>
+                  <td className="px-4 py-3 text-sm font-medium text-gray-900 max-sm:w-full max-sm:break-words">{p.lender_name}</td>
+                  <td className="px-4 py-3 text-sm text-gray-700"><span className="sm:hidden">APR % </span>{p.financing_rate}</td>
+                  <td className="px-4 py-3 text-sm text-gray-700"><span className="sm:hidden">Term (mo) </span>{p.term_months}</td>
+                  <td className="px-4 py-3 text-sm text-gray-700"><span className="sm:hidden">Dealer fee % </span>{p.dealer_fee_percent}</td>
+                  <td className="px-4 py-3 text-sm"><span className="sm:hidden">Active </span>{p.active ? 'Yes' : 'No'}</td>
+                  <td className="px-4 py-3 text-right space-x-2 max-sm:flex max-sm:w-full max-sm:justify-end">
+                    <button type="button" onClick={() => openEdit(p)} className="text-brand-700 text-sm font-medium max-sm:min-h-tap max-sm:min-w-tap">
                       Edit
                     </button>
                     {p.active && (
-                      <button type="button" onClick={() => deactivate(p.id)} className="text-red-600 text-sm font-medium">
+                      <button type="button" onClick={() => deactivate(p.id)} className="text-red-600 text-sm font-medium max-sm:min-h-tap max-sm:px-2">
                         Deactivate
                       </button>
                     )}
@@ -204,7 +204,7 @@ export default function AdminFinancingProgramsPage() {
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/40" onClick={() => setShowModal(false)} />
-          <div className="relative bg-white rounded-xl shadow-xl max-w-md w-full p-6">
+          <div className="relative bg-white rounded-xl shadow-xl max-w-md w-full p-6 max-h-[90dvh] overflow-y-auto max-sm:[&_button]:min-h-tap max-sm:[&_input]:min-h-tap max-sm:[&_input]:text-base">
             <h2 className="text-lg font-bold text-gray-900 mb-4">{editing ? 'Edit program' : 'New program'}</h2>
             <div className="space-y-4">
               <div>

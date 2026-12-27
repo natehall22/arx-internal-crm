@@ -240,7 +240,7 @@ export default function NewWorkOrderClient({
             <p className="text-gray-700 mt-1">Create a go-back, repair, or service work order</p>
           </div>
 
-          <form onSubmit={handleSubmit} className="p-6 space-y-6">
+          <form onSubmit={handleSubmit} className="p-6 space-y-6 max-sm:[&_input:not([type=radio]):not([type=checkbox])]:min-h-tap max-sm:[&_input]:text-base max-sm:[&_select]:min-h-tap max-sm:[&_select]:text-base">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Type *</label>
@@ -365,7 +365,7 @@ export default function NewWorkOrderClient({
             <div className="border-t pt-6">
               <h3 className="text-lg font-medium text-gray-900 mb-4">Assignment</h3>
               <div className="space-y-4">
-                <div className="flex gap-4">
+                <div className="flex gap-4 max-sm:flex-wrap max-sm:gap-y-0 max-sm:[&>label]:min-h-tap">
                   <label className="flex items-center gap-2">
                     <input
                       type="radio"
@@ -488,7 +488,7 @@ export default function NewWorkOrderClient({
                 <button
                   type="button"
                   onClick={addMaterial}
-                  className="text-sm text-brand-700 hover:text-brand-900"
+                  className="text-sm text-brand-700 hover:text-brand-900 max-sm:min-h-tap"
                 >
                   + Add Material
                 </button>
@@ -543,14 +543,14 @@ export default function NewWorkOrderClient({
             <div className="border-t pt-6 flex justify-end gap-4">
               <Link
                 href="/work-orders"
-                className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50"
+                className="max-sm:inline-flex max-sm:min-h-tap max-sm:items-center px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50"
               >
                 Cancel
               </Link>
               <button
                 type="submit"
                 disabled={saving}
-                className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                className="max-sm:min-h-tap px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
               >
                 {saving ? 'Creating...' : 'Create Work Order'}
               </button>

@@ -44,12 +44,12 @@ export default function CommissionsTeamPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <div className="max-w-3xl mx-auto px-4 py-8">
-        <Link href="/dashboard" className="text-brand-700 hover:text-brand-900 text-sm font-medium">
+      <div className="max-w-3xl mx-auto px-4 py-4 sm:py-8">
+        <Link href="/dashboard" className="text-brand-700 hover:text-brand-900 text-sm font-medium max-sm:inline-flex max-sm:min-h-tap max-sm:items-center">
           ← Dashboard
         </Link>
 
-        <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8 mt-6">
+        <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8 mt-6 max-sm:mt-2 max-sm:p-4">
           <h1 className="look-h1 text-ui-title text-ink">Team pay statements</h1>
           <p className="text-gray-600 mt-2 text-sm">
             View read-only pay statements for your direct reports.
@@ -59,7 +59,7 @@ export default function CommissionsTeamPage() {
             <label className="block mt-4 text-sm">
               <span className="text-gray-600">Pay period</span>
               <select
-                className="mt-1 w-full rounded-lg border px-3 py-2"
+                className="mt-1 w-full rounded-lg border px-3 py-2 max-sm:min-h-tap max-sm:text-base"
                 value={selectedPeriod}
                 onChange={(e) => setSelectedPeriod(e.target.value)}
               >
@@ -85,17 +85,18 @@ export default function CommissionsTeamPage() {
           ) : (
             <ul className="mt-6 divide-y border rounded-lg">
               {members.map((m) => (
-                <li key={m.id} className="flex items-center justify-between px-4 py-3">
-                  <div>
+                <li key={m.id} className="flex items-center justify-between px-4 py-3 max-sm:gap-3 max-sm:px-3 max-sm:py-2">
+                  <div className="min-w-0 break-words">
                     <p className="font-medium text-gray-900">{m.full_name || m.id}</p>
                     <p className="text-xs text-gray-700">{m.role}</p>
                   </div>
                   {selectedPeriod ? (
                     <Link
                       href={`/commissions/statement/${selectedPeriod}?user_id=${encodeURIComponent(m.id)}`}
-                      className="text-sm font-medium text-brand-700 hover:text-brand-900"
+                      className="text-sm font-medium text-brand-700 hover:text-brand-900 max-sm:inline-flex max-sm:min-h-tap max-sm:shrink-0 max-sm:items-center"
                     >
-                      View statement →
+                      <span className="max-sm:hidden">View statement →</span>
+                      <span className="sm:hidden">View →</span>
                     </Link>
                   ) : (
                     <span className="text-xs text-gray-600">No periods</span>

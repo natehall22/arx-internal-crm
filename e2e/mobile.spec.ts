@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { REPORT_TEMPLATES } from '../lib/reporting/templates'
 import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, SCHEDULE_TEST_DAY, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS, HARNESS_SIGNING_REQUESTS_IN_ORDER, HARNESS_SIGNING_DETAIL_IN_ORDER, HARNESS_SEND_TEMPLATES_IN_ORDER, HARNESS_SEND_TEMPLATE_IN_ORDER } from './fixtures'
 import { harnessProfile } from './team-fixtures'
+import { PHONE_API } from './phone-fixtures'
 
 /** The phone Customer File shows the newest two notes; "Earlier notes" opens the rest and the composer. A computer has both already. */
 async function openPhoneNotes(p: Page) {
@@ -304,7 +305,24 @@ async function prizeStoreMock(p: Page) {
   await p.route('**/harness-photos/*.jpg', (route) => route.fulfill({ path: `e2e/assets/prizes/${route.request().url().split('/').pop()}`, contentType: 'image/jpeg' }))
 }
 
+/** The screens in app/dev-harness/[screen]/phone-screens.tsx: their own /api answers, long names and many rows. */
+const phoneApi = async (p: Page) => {
+  await p.route('**/api/**', (route) => {
+    const body = PHONE_API[new URL(route.request().url()).pathname]
+    return body ? route.fulfill(json(body)) : route.fallback()
+  })
+}
+const PHONE_SCREENS: Screen[] = ([
+  ['fleet', 'text=Ford F-350'], ['builders', 'text=Bartholomew'], ['inventory', 'text=Trimmer line'], ['pricebook', 'text=Architectural'], ['pricebook-rep', 'text=Architectural'],
+  ['notifications', 'text=New inspection outcome'], ['settings', 'text=Team updates'], ['sub-jobs', 'text=26-0140'], ['sub-job', 'text=Special Instructions'], ['sub-work-orders', 'text=WO-26-1000'],
+  ['work-order', 'text=Put On Hold'], ['work-order-new', 'text=Create Work Order'], ['payroll-periods', 'text=Week of October'], ['commissions-team', 'text=Bartholomew'], ['financing', 'text=Dealer fee %'],
+  ['admin-subs', 'text=20 total'], ['admin-crews', 'text=10 crews'], ['admin-teams', 'text=Team 0'], ['admin-regions', 'text=Region 0'], ['admin-roles', 'text=Role 0'], ['money-access', 'text=Company financials'],
+] as const).map(([name, ready]) => ({ name: `phone-${name}`, path: `/dev-harness/phone-${name}`, ready: `${ready} >> visible=true`, mock: phoneApi }))
+
 const SCREENS: Screen[] = [
+  ...PHONE_SCREENS,
+  { name: 'builders', path: '/dev-harness/builders', ready: 'text=Pafford Construction >> visible=true' },
+  { name: 'builders-closer', path: '/dev-harness/builders-closer', ready: 'text=Pafford Construction >> visible=true' },
   { name: 'force-paid-dialog', path: '/dev-harness/force-paid', ready: 'textarea, input' },
   { name: 'sale-credit-confirm', path: '/dev-harness/sale-credit', ready: 'text=Send Agreement',
     states: [{ name: 'credit-step', run: async (p) => {
@@ -4240,3 +4258,14 @@ test('app shell / pop-up: the page does not slide under the sidebar while a pop-
   await page.setViewportSize({ width: 375, height: 667 })
   expect((await padding(true))[0]).toBe('0px')
 })
+
+// ----- The number tiles on a phone are one short row, so the list under them starts high up (2026-12-27) -----
+for (const screen of ['all-invoices', 'phone-fleet', 'time-week', 'pay-week', 'bonuses', 'work-orders', 'signing-list'])
+  test(`phone: ${screen} keeps its numbers in one row`, async ({ page }) => {
+    await mockApi(page)
+    await page.goto(`/dev-harness/${screen}`)
+    const tiles = page.locator('.look-stat >> visible=true')
+    await tiles.first().waitFor()
+    const tops = await tiles.evaluateAll((els) => Array.from(new Set(els.map((e) => Math.round(e.getBoundingClientRect().top)))))
+    expect(tops.length, `number boxes are stacked: ${tops.join(', ')}`).toBe(1)
+  })

@@ -114,21 +114,21 @@ export default function NotificationsPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <div className="max-w-3xl mx-auto px-4 py-8">
+      <div className="max-w-3xl mx-auto px-4 py-4 sm:py-8">
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:mb-6">
           <div>
             <h1 className="look-h1 text-ui-title text-ink">Notifications</h1>
             <p className="text-gray-700 text-sm mt-1">
               {unreadCount > 0 ? `${unreadCount} unread` : 'All caught up!'}
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 max-sm:w-full max-sm:justify-between">
             {/* Filter Toggle */}
             <div className="flex bg-gray-100 rounded-lg p-1">
               <button
                 onClick={() => setFilter('all')}
-                className={`px-3 py-1.5 text-sm font-medium rounded-md transition ${
+                className={`px-3 py-1.5 text-sm font-medium rounded-md transition max-sm:min-h-tap max-sm:min-w-16 ${
                   filter === 'all' ? 'bg-white shadow text-gray-900' : 'text-gray-600 hover:text-gray-900'
                 }`}
               >
@@ -136,7 +136,7 @@ export default function NotificationsPage() {
               </button>
               <button
                 onClick={() => setFilter('unread')}
-                className={`px-3 py-1.5 text-sm font-medium rounded-md transition ${
+                className={`px-3 py-1.5 text-sm font-medium rounded-md transition max-sm:min-h-tap max-sm:min-w-16 ${
                   filter === 'unread' ? 'bg-white shadow text-gray-900' : 'text-gray-600 hover:text-gray-900'
                 }`}
               >
@@ -147,7 +147,7 @@ export default function NotificationsPage() {
             {unreadCount > 0 && (
               <button
                 onClick={() => markAsRead()}
-                className="px-4 py-2 text-sm font-medium text-brand-700 hover:text-brand-800 hover:bg-brand-50 rounded-lg transition"
+                className="px-4 py-2 text-sm font-medium text-brand-700 hover:text-brand-800 hover:bg-brand-50 rounded-lg transition max-sm:min-h-tap"
               >
                 Mark all read
               </button>
@@ -197,7 +197,7 @@ export default function NotificationsPage() {
                       {getNotificationIcon(notification.type, outcome)}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-2">
-                          <p className={`text-sm ${!notification.read_at ? 'font-semibold' : 'font-medium'} text-gray-900`}>
+                          <p className={`min-w-0 break-words text-sm ${!notification.read_at ? 'font-semibold' : 'font-medium'} text-gray-900`}>
                             {notification.title}
                           </p>
                           <div className="flex items-center gap-2 flex-shrink-0">
@@ -217,10 +217,10 @@ export default function NotificationsPage() {
                         
                         {/* Action buttons based on notification type */}
                         {notification.type === 'inspection_outcome' && data?.lead_id && (
-                          <div className="mt-3 flex gap-2">
+                          <div className="mt-3 flex flex-wrap gap-2">
                             <Link
                               href={`/leads/${data.lead_id}`}
-                              className="text-xs px-3 py-1.5 bg-brand-100 text-brand-800 rounded-lg hover:bg-brand-200 transition"
+                              className="text-xs px-3 py-1.5 bg-brand-100 text-brand-800 rounded-lg hover:bg-brand-200 transition max-sm:inline-flex max-sm:min-h-tap max-sm:items-center max-sm:text-sm"
                               onClick={(e) => e.stopPropagation()}
                             >
                               View Lead
@@ -228,7 +228,7 @@ export default function NotificationsPage() {
                             {data?.opportunity_id && (
                               <Link
                                 href={`/opportunities/${data.opportunity_id}`}
-                                className="text-xs px-3 py-1.5 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition"
+                                className="text-xs px-3 py-1.5 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition max-sm:inline-flex max-sm:min-h-tap max-sm:items-center max-sm:text-sm"
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 View Opportunity
@@ -247,7 +247,7 @@ export default function NotificationsPage() {
 
         {/* Back to Dashboard */}
         <div className="mt-6 text-center">
-          <Link href="/dashboard" className="text-brand-700 hover:text-brand-800 text-sm font-medium">
+          <Link href="/dashboard" className="text-brand-700 hover:text-brand-800 text-sm font-medium max-sm:inline-flex max-sm:min-h-tap max-sm:items-center">
             ← Back to Dashboard
           </Link>
         </div>

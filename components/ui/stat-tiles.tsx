@@ -132,6 +132,9 @@ function FilterTiles({ tiles, className, fill, phoneGrid }: { tiles: StatTile[];
 }
 
 
+/** `phoneRow`: the same tiles under 640px as one swiping row, a smaller number, no extra top margin. */
+const PHONE_ROW = 'max-sm:relative max-sm:[&>*]:relative max-sm:-mx-4 max-sm:flex max-sm:gap-2 max-sm:overflow-x-auto max-sm:px-4 max-sm:pb-1 max-sm:[&>*]:w-36 max-sm:[&>*]:shrink-0 max-sm:[&_.look-stat]:h-full max-sm:[&_.look-stat]:px-3 max-sm:[&_.look-stat]:py-2 max-sm:[&_.tabular-nums]:!mt-0 max-sm:[&_.tabular-nums]:!text-[1.25rem] max-sm:[&_.tabular-nums]:!leading-7'
+
 /**
  * The ONE number-tile row (Today, Dashboard, Billing, the Customer File overview): 2 across on a phone, at most 4 across from sm up.
  * Every tile is a real number from an existing loader; give it an `href` and it is a tap target to the list behind it.
@@ -139,7 +142,7 @@ function FilterTiles({ tiles, className, fill, phoneGrid }: { tiles: StatTile[];
  * new one when it changes while the page is open. Money and text arrive as formatted strings, so they are drawn as written, never counted on open.
  * (Promoted from Today's KpiTiles; the old per-screen Tile/Kpi/Stat copies move onto this as their screens are restyled.)
  */
-export function StatTiles({ tiles, className, compact = false, fill = false, phoneGrid = false }: { /** Filter tiles: two by two on a phone instead of a row that swipes. */ phoneGrid?: boolean; tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean; /** Filter tiles: three or fewer share the whole row. */ fill?: boolean }) {
+export function StatTiles({ tiles, className, compact = false, fill = false, phoneGrid = false, phoneRow = false }: { /** Plain tiles, phone: one row of small tiles that swipes, so the list under them starts high up. */ phoneRow?: boolean; /** Filter tiles: two by two on a phone instead of a row that swipes. */ phoneGrid?: boolean; tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean; /** Filter tiles: three or fewer share the whole row. */ fill?: boolean }) {
   if (tiles.some((t) => t.onClick)) return <FilterTiles tiles={tiles} className={className} fill={fill} phoneGrid={phoneGrid} />
   // The home screens' tiles carry an icon: bigger numbers, one-line changes, up to four across on a wide screen.
   const home = tiles.some((t) => !!t.icon)
@@ -158,7 +161,7 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
     // Five are one row only where the longest amount fits in each, three and two below that: never four and a lone one.
     : cn('grid grid-cols-2 gap-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 sm:gap-4', tiles.length === 5 ? 'sm:grid-cols-3 min-[1400px]:grid-cols-5' : long ? 'lg:grid-cols-4' : 'sm:grid-cols-4')
   return (
-    <div className={cn(grid, className)}>
+    <div className={cn(grid, phoneRow && PHONE_ROW, className)}>
       {tiles.map((t, i) => {
         const key = t.key ?? `${i}-${t.label}`
         // A number that could not load shows no change line either (an arrow beside "—" would be a made-up claim).

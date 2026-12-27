@@ -182,6 +182,7 @@ export default function PayWeekClient() {
 
       {/* The numbers the server already computed (one calculation): nothing is re-added here. */}
       <StatTiles
+        phoneRow
         tiles={[
           { key: 'total', label: draft ? 'Total to pay' : 'Total paid', value: formatMoney(week.totals.amount) },
           { key: 'people', label: 'People', value: week.totals.people },

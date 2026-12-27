@@ -120,6 +120,7 @@ export function EquipmentScreen({ initial }: { initial: EquipmentData }) {
 
       {data.fleet && data.rows.length > 0 ? (
         <StatTiles
+          phoneRow
           compact
           tiles={[
             { key: 'assets', label: 'Assets', value: data.rows.length },
@@ -200,7 +201,7 @@ export function EquipmentScreen({ initial }: { initial: EquipmentData }) {
                           <span className="break-words text-ui-lg text-ink">{r.name}</span>
                         </label>
                       ) : (
-                        <a href={`?open=${r.id}`} onClick={openInPanel(() => panel.open(r.id))} className="block break-words text-ui-lg font-semibold text-ink hover:underline">
+                        <a href={`?open=${r.id}`} onClick={openInPanel(() => panel.open(r.id))} className="block break-words text-ui-lg font-semibold text-ink hover:underline max-sm:flex max-sm:min-h-tap max-sm:items-center">
                           {r.name}
                         </a>
                       )}

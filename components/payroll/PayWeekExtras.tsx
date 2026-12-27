@@ -5,6 +5,7 @@ import * as React from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/field'
+import { MoreMenu } from '@/components/ui/more-menu'
 import { toast } from '@/components/ui/toast'
 import { formatDate, formatMoney } from '@/lib/format'
 import type { PayWeekAdvance } from '@/lib/payroll-pay-week'
@@ -134,19 +135,8 @@ export function PayWeekExports({ periodId, draft, provider, canEditCodes, csvHre
   const [busy, setBusy] = React.useState(false)
   const [tax, setTax] = React.useState<{ onCheck: string; offCheck: string } | null>(null)
   const base = `${API}/export?period=${periodId}`
-  const moreRef = React.useRef<HTMLDetailsElement>(null)
-  const closeMore = () => moreRef.current?.removeAttribute('open')
-  // The More menu is a <details>: close it on an outside press (mouse or touch) and on Escape.
-  React.useEffect(() => {
-    const away = (e: PointerEvent) => { if (moreRef.current && !moreRef.current.contains(e.target as Node)) closeMore() }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') closeMore() }
-    document.addEventListener('pointerdown', away)
-    document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
-  }, [])
   const [pick, setPick] = React.useState(false)
   const choose = async (p: ExportChoice) => {
-    closeMore()
     try {
       await send('export', 'POST', { provider: p })
       onProviderChanged(p)
@@ -157,13 +147,11 @@ export function PayWeekExports({ periodId, draft, provider, canEditCodes, csvHre
     }
   }
   const download = (p: ExportChoice) => {
-    closeMore()
     if (p === 'adp') void openAdp()
     else if (p === 'gusto') window.location.href = `${base}&format=gusto`
     else window.location.href = csvHref
   }
   const openTax = async () => {
-    closeMore()
     const r = await fetch(`${base}&format=gusto&check=1`, { cache: 'no-store' })
     const body = await r.json().catch(() => ({}))
     if (!r.ok) return toast.error(body?.error || 'Could not load the settings')
@@ -205,7 +193,6 @@ export function PayWeekExports({ periodId, draft, provider, canEditCodes, csvHre
       setBusy(false)
     }
   }
-  const item = 'flex min-h-tap w-full items-center px-3 text-left text-ui-base text-ink hover:bg-surface-subtle'
   return (
     <>
       {!draft ? (
@@ -213,15 +200,14 @@ export function PayWeekExports({ periodId, draft, provider, canEditCodes, csvHre
           {provider ? `Download for ${EXPORT_PROVIDER_LABEL[provider]}` : 'Download pay file'}
         </Button>
       ) : null}
-      <details ref={moreRef} className="relative">
-        <summary className="inline-flex min-h-tap cursor-pointer list-none items-center rounded-ui border border-surface-line bg-surface px-3 text-ui-sm font-semibold text-ink">More</summary>
-        <div className="absolute right-0 z-20 mt-1 w-64 rounded-ui border border-surface-line bg-surface py-1 shadow-lg">
-          <a href={csvHref} className={item} onClick={closeMore}>Download raw CSV</a>
-          {canEditCodes ? <button type="button" className={item} onClick={() => { closeMore(); setPick(true) }}>{provider ? 'Change payroll company' : 'Choose payroll company'}</button> : null}
-          {canEditCodes && !draft ? <button type="button" className={item} onClick={openTax}>Advance export settings</button> : null}
-          <button type="button" className={item} onClick={() => { closeMore(); onHelp() }}>How this is calculated</button>
-        </div>
-      </details>
+      <MoreMenu
+        items={[
+          { key: 'csv', label: 'Download raw CSV', href: csvHref },
+          ...(canEditCodes ? [{ key: 'company', label: provider ? 'Change payroll company' : 'Choose payroll company', onSelect: () => setPick(true) }] : []),
+          ...(canEditCodes && !draft ? [{ key: 'tax', label: 'Advance export settings', onSelect: openTax }] : []),
+          { key: 'help', label: 'How this is calculated', onSelect: onHelp },
+        ]}
+      />
       <Dialog open={pick} onOpenChange={setPick}>
         <DialogContent title="Which payroll company do you use?" description="Saved once. Pay this week then has one download button for it.">
           <div className="flex flex-col gap-2">

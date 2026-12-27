@@ -264,7 +264,7 @@ export default function CrewsPage() {
     <div className="min-h-screen bg-gray-50">
       <Nav />
       
-      <div className="max-w-7xl mx-auto px-4 py-8">
+      <div className="max-w-7xl mx-auto px-4 py-4 sm:py-8">
         <div className="mb-6">
           <SettingsBackLink />
         </div>
@@ -286,7 +286,8 @@ export default function CrewsPage() {
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        <p className="mb-3 text-base font-semibold text-gray-900 sm:hidden">{crews.length} crews · {crews.filter(c => c.active).length} active · {crews.reduce((sum, c) => sum + c.daily_capacity, 0)} daily capacity · {crews.reduce((sum, c) => sum + (c.members?.length || 0), 0)} members</p>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6 max-sm:hidden">
           <div className="bg-white rounded-xl shadow-sm border p-4">
             <div className="text-2xl font-bold text-gray-900"><CountTo value={crews.length} /></div>
             <div className="text-sm text-gray-700">Total Crews</div>
@@ -401,13 +402,13 @@ export default function CrewsPage() {
                   <div className="flex gap-2 pt-3 border-t">
                     <button
                       onClick={() => openModal(crew)}
-                      className="flex-1 text-sm py-2 px-3 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200"
+                      className="max-sm:min-h-tap flex-1 text-sm py-2 px-3 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200"
                     >
                       Edit
                     </button>
                     <button
                       onClick={() => toggleActive(crew)}
-                      className={`flex-1 text-sm py-2 px-3 rounded-lg ${
+                      className={`max-sm:min-h-tap flex-1 text-sm py-2 px-3 rounded-lg ${
                         crew.active 
                           ? 'bg-amber-50 text-amber-600 hover:bg-amber-100' 
                           : 'bg-green-50 text-green-600 hover:bg-green-100'
@@ -417,7 +418,7 @@ export default function CrewsPage() {
                     </button>
                     <button
                       onClick={() => deleteCrew(crew)}
-                      className="text-sm py-2 px-3 bg-red-50 text-red-600 rounded-lg hover:bg-red-100"
+                      className="max-sm:min-h-tap max-sm:min-w-tap text-sm py-2 px-3 bg-red-50 text-red-600 rounded-lg hover:bg-red-100"
                       title="Delete crew"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
