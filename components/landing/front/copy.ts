@@ -142,7 +142,7 @@ export const TRADES: Trade[] = [
       rows: [['9:00 AM', '15 Orchard Street', 'Windows', 'Crew B', 'on_site'], ['11:00 AM', 'Ellis · Harbor Court', '$180 a visit', 'Crew B', 'scheduled']],
       total: 3,
     },
-    stops: [{ label: 'March', up: true, phone: true }, { label: 'June' }, { label: 'September', up: true, phone: true }, { label: 'December' }],
+    stops: [{ label: 'March', phone: true }, { label: 'June' }, { label: 'September', up: true, phone: true }, { label: 'December' }],
     picture: 'A house and driveway half washed, inside a gold loop with four visits a year',
     board: [
       ['Crew A', [['8:00 AM', 'Ellis', 'House wash'], ['1:00 PM', 'Diaz', 'Driveway']]],
