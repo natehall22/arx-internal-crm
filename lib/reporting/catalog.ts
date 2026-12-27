@@ -17,6 +17,10 @@ export type DatasetColumn = {
   own?: boolean
   /** Added to the view by a later migration (its file name): until it is applied the runner reads the rest and this column is blank. */
   pendingMigration?: string
+  /** Worked out by the runner, not read from the view (lib/reporting/job-profit.ts): filtered and totalled in code, blank when unknown. */
+  computed?: boolean
+  /** Used by ratios and ready-made reports only: never offered in a list, a filter or "Group by". */
+  hidden?: boolean
 }
 
 export type DatasetRatio = { key: string; label: string; numerator: string; denominator: string }
@@ -62,7 +66,7 @@ const c = (key: string, label: string, type: ColumnType = 'text', sensitive = fa
 
 export const DATASETS: Record<DatasetKey, Dataset> = {
   jobs: {
-    idColumn: 'job_id', key: 'jobs', label: 'Jobs', description: 'Every sold job with its cost, money collected and profit.',
+    idColumn: 'job_id', key: 'jobs', label: 'Jobs', description: 'Every sold job with its cost, money collected and profit before commission.',
     view: 'rpt_jobs', dateColumn: 'sale_date', ownerColumn: 'salesperson_id',
     columns: [
       c('job_number', 'Job #'), c('status', 'Status'), c('job_type', 'Job type'), c('address', 'Address'),
@@ -70,12 +74,18 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
       c('scheduled_date', 'Install date', 'date'), c('materials_status', 'Materials'), c('permit_status', 'Permit'),
       c('salesperson', 'Salesperson'), c('sale_amount', 'Sale amount', 'money', false, true), c('collected', 'Collected', 'money'),
       c('balance_due', 'Balance due', 'money'), c('aging_bucket', 'Age of the sale', 'text', true), c('days_since_sale', 'Days since sale', 'number'),
-      c('dealer_fee', 'Lender fee', 'money', true), c('cost_total', 'Total cost', 'money', true),
-      c('profit_before_commission', 'Profit before commission', 'money', true), c('category', 'Category'),
+      // Costs and profit follow the ONE rule for known costs (lib/job-cost-state.ts): blank until costs are entered, and work still
+      // running is "Profit so far". Both are before commission.
+      c('dealer_fee', 'Lender fee', 'money', true), { ...c('cost_total', 'Total cost', 'money', true), computed: true },
+      { ...c('profit_before_commission', 'Profit', 'money', true), computed: true }, { ...c('profit_so_far', 'Profit so far', 'money', true), computed: true },
+      { ...c('cost_state', 'Cost status', 'text', true), computed: true }, c('category', 'Category'),
       { ...c('customer', 'Customer / builder'), pendingMigration: '202612160130_rpt_jobs_customer' },
+      // What the job sold for plus what was billed on top (lot work) or by the hour: the profit tracker's revenue figure.
+      { ...c('job_price', 'Sold', 'money', true), computed: true }, { ...c('price_finished', 'Sold, finished jobs', 'money', true), computed: true, hidden: true },
+      { ...c('no_costs', 'Jobs without costs', 'number', true), computed: true, hidden: true },
     ],
-    // Margin = profit before commission / sale amount (the dashboard's Profit and margin card; blank, never 0, with no sales).
-    ratios: [{ key: 'margin', label: 'Margin %', numerator: 'profit_before_commission', denominator: 'sale_amount' }],
+    // Margin = profit before commission / price, FINISHED jobs with costs only (the dashboard's Profit and margin card; blank, never 0, with none).
+    ratios: [{ key: 'margin', label: 'Margin %', numerator: 'profit_before_commission', denominator: 'price_finished' }],
   },
   sales: {
     idColumn: 'contract_id', key: 'sales', label: 'Sales', description: 'Signed sale agreements and door soft wash sales, credited to the closer (and setter), plus signed change orders (their dollar change, on the day signed; never counted as a sale). Filter or group by "Soft wash sale" or "Change order" to split them.',

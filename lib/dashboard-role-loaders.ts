@@ -47,6 +47,7 @@ import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger } from '@/lib/job-co
 import type { OrgFeatures } from '@/lib/org-features'
 import { loadQuickBooksStuckQueue } from '@/lib/quickbooks/activity'
 import type { ReportContext, ReportResult } from '@/lib/reporting/run'
+import { COST_STATE_LABEL, costsEntered } from '@/lib/job-cost-state'
 import type { ReportSpec } from '@/lib/reporting/report-spec'
 import { memberMonths, type PausePeriod } from '@/lib/service-packages'
 import { addDaysYmd, daysBetweenYmd, planPriceOn, planVisitDates, visitPrice, ymdInZone, type ServicePlan } from '@/lib/service-plans'
@@ -378,7 +379,7 @@ async function projects(ctx: RoleCtx, card: DashboardCard, goal: number | null, 
   const ids = jobs.map((j) => j.id)
   const lb: LeaderboardData = {
     kind: 'leaderboard', key: card.key, label: card.label, failed: false, group: card.group, empty: 'No jobs in progress.',
-    columns: [{ key: 'est', label: 'Est. cost', format: 'money' }, { key: 'cost', label: 'Actual cost', format: 'money' }, { key: 'eh', label: 'Est. hours', format: 'hours' }, { key: 'ah', label: 'Clocked hours', format: 'hours' }, { key: 'margin', label: 'Margin', format: 'percent' }],
+    columns: [{ key: 'est', label: 'Est. cost', format: 'money' }, { key: 'cost', label: 'Actual cost', format: 'money' }, { key: 'eh', label: 'Est. hours', format: 'hours' }, { key: 'ah', label: 'Clocked hours', format: 'hours' }, { key: 'margin', label: 'Margin so far', format: 'percent' }],
     rows: [],
   }
   if (ids.length === 0) return lb
@@ -391,9 +392,8 @@ async function projects(ctx: RoleCtx, card: DashboardCard, goal: number | null, 
   for (const b of ((budgetRes.error ? [] : budgetRes.data) ?? []) as Array<{ job_id: string; amount: number | string }>) budget.set(b.job_id, (budget.get(b.job_id) ?? 0) + (num(b.amount) ?? 0))
   lb.rows = jobs.map((j) => {
     const summary = ledgerSummaryFor(ledger, j.id)
-    const fee = num(j.dealer_fee_amount) ?? 0
-    // No cost lines at all is "no cost recorded yet", never a $0 cost and a 100% margin.
-    const cost = summary.lineCount === 0 && fee <= 0 ? null : jobDirectCost(summary, j.dealer_fee_amount)
+    // No costs entered is "no cost recorded yet", never a $0 cost and a 100% margin (lib/job-cost-state.ts).
+    const cost = !costsEntered(summary.total) ? null : jobDirectCost(summary, j.dealer_fee_amount)
     const sale = num(j.sale_amount)
     const margin = cost !== null && sale !== null && sale > 0 ? Math.round(((sale - cost) / sale) * 100) : null
     const secs = seconds ? seconds.get(j.id) ?? 0 : null
@@ -987,12 +987,12 @@ async function marginHistory(ctx: RoleCtx): Promise<Array<{ label: string; margi
   const months: string[] = [ctx.win.today.slice(0, 7)]
   while (months.length < 6) months.unshift(addDaysYmd(`${months[0]}-01`, -1).slice(0, 7))
   const spec: ReportSpec = {
-    dataset: 'jobs', mode: 'summary', groupBy: '@day', metric: { kind: 'sum', column: 'profit_before_commission' }, alsoSum: ['sale_amount'], date: { preset: 'all' }, sortDesc: true,
+    dataset: 'jobs', mode: 'summary', groupBy: '@day', metric: { kind: 'sum', column: 'profit_before_commission' }, alsoSum: ['job_price'], date: { preset: 'all' }, sortDesc: true,
     filters: [
       { column: 'completed_at', op: 'gte', value: zonedInstant(`${months[0]}-01`, '00:00', ctx.win.timeZone).toISOString() },
       { column: 'completed_at', op: 'lte', value: new Date(Date.parse(ctx.win.nextMonthStartIso) - 1).toISOString() },
       { column: 'status', op: 'neq', value: 'cancelled' },
-      { column: 'cost_total', op: 'gt', value: 0 },
+      { column: 'cost_state', op: 'eq', value: COST_STATE_LABEL.finished },
     ],
   }
   const r = await runReport(ctx.admin, await ctx.reportCtx(), spec, { day: { timeZone: ctx.win.timeZone, column: 'completed_at' } })
@@ -1003,7 +1003,7 @@ async function marginHistory(ctx: RoleCtx): Promise<Array<{ label: string; margi
     for (const row of r.rows) {
       if (String(row.group).slice(0, 7) !== m) continue
       profit += Number(row.value) || 0
-      sold += Number(row.sum_sale_amount) || 0
+      sold += Number(row.sum_job_price) || 0
     }
     return { label: new Date(`${m}-01T00:00:00Z`).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }), margin: sold > 0 ? profit / sold : null }
   })
@@ -1021,10 +1021,10 @@ async function profitMonth(ctx: RoleCtx, card: DashboardCard): Promise<TileData>
     { column: 'completed_at', op: 'lte' as const, value: new Date(Date.parse(ctx.win.nextMonthStartIso) - 1).toISOString() },
     { column: 'status', op: 'neq' as const, value: 'cancelled' },
   ]
-  const spec: ReportSpec = { dataset: 'jobs', mode: 'summary', groupBy: null, metric: { kind: 'sum', column: 'profit_before_commission' }, alsoSum: ['sale_amount', 'cost_total'], alsoRatio: ['margin'], date: { preset: 'all' }, filters: [...window, { column: 'cost_total', op: 'gt', value: 0 }], sortDesc: true }
+  const spec: ReportSpec = { dataset: 'jobs', mode: 'summary', groupBy: null, metric: { kind: 'sum', column: 'profit_before_commission' }, alsoSum: ['job_price', 'cost_total'], alsoRatio: ['margin'], date: { preset: 'all' }, filters: [...window, { column: 'cost_state', op: 'eq', value: COST_STATE_LABEL.finished }], sortDesc: true }
   const [costed, uncosted] = await Promise.all([
     ctx.runSpec(spec),
-    ctx.runSpec({ dataset: 'jobs', mode: 'summary', groupBy: null, metric: { kind: 'count' }, date: { preset: 'all' }, filters: [...window, { column: 'cost_total', op: 'lte', value: 0 }], sortDesc: true }),
+    ctx.runSpec({ dataset: 'jobs', mode: 'summary', groupBy: null, metric: { kind: 'count' }, date: { preset: 'all' }, filters: [...window, { column: 'cost_state', op: 'eq', value: COST_STATE_LABEL.no_costs }], sortDesc: true }),
   ])
   const row = (costed.rows[0] ?? {}) as Record<string, unknown>
   const n = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null)
@@ -1036,17 +1036,17 @@ async function profitMonth(ctx: RoleCtx, card: DashboardCard): Promise<TileData>
     // KR-101); the card says so.
     jobs ? `${margin === null ? '—' : `${Math.round(margin)}%`} margin (profit ÷ sale price incl. sales tax)` : null,
     `${jobs} job${jobs === 1 ? '' : 's'} finished this month`,
-    left ? `${left} with no costs logged left out` : null,
+    left ? `${left} with no costs entered left out` : null,
   ].filter(Boolean).join(' · ')
   const history = ctx.charts ? await marginHistory(ctx).catch((e) => { console.error('dashboard: margin history failed', e); return undefined }) : undefined
   return {
-    ...tile(card, null, jobs ? n(costed.summary?.value ?? row.value) ?? 0 : 0, { sub }),
+    ...tile(card, null, jobs ? n(costed.summary?.value ?? row.value) ?? 0 : left ? null : 0, { sub, ...(left ? { unavailable: `No costs entered yet on ${left} finished job${left === 1 ? '' : 's'}` } : {}) }),
     ...(history ? { history } : {}),
     ownersOnly: true,
     // The same ratio the subtitle already prints (the Jobs report). The dial does not recompute it.
     dialShare: margin === null ? null : margin / 100,
     parts: [
-      { key: 'sold', label: 'Price of finished jobs', value: jobs ? n(row.sum_sale_amount) : 0, display: 'money' },
+      { key: 'sold', label: 'Price of finished jobs', value: jobs ? n(row.sum_job_price) : 0, display: 'money' },
       { key: 'cost', label: 'Job costs', value: jobs ? n(row.sum_cost_total) : 0, display: 'money' },
     ],
   }

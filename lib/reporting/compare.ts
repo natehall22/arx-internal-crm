@@ -27,7 +27,7 @@ const AS_OF_COLUMNS = new Set(['balance_due', 'days_since_sale', 'days_overdue',
 const PLAIN_DATE = new Set(['jobs', 'payments', 'invoices', 'job_costs', 'payroll_lines'])
 
 /** Money still coming in or still being costed on a job: an older job has had longer, so the two periods are not alike. */
-const STILL_MOVING = new Set(['collected', 'profit_before_commission', 'cost_total'])
+const STILL_MOVING = new Set(['collected', 'profit_before_commission', 'profit_so_far', 'cost_total'])
 
 const daysFrom = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000)
 

@@ -333,6 +333,7 @@ const SERVICE_REPORTS = [
   'ar-aging',
   'jobs-by-status',
   'profit-by-job',
+  'profit-by-builder',
   'profit-by-month',
   'profit-by-division',
   'profit-by-division-and-code',

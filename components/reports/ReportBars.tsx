@@ -16,7 +16,7 @@ export type BarRow = {
   alert?: boolean
 }
 
-export const barColor = (i: number) => (i === 0 ? seriesColor(0) : seriesColor(3))
+export const barColor = (i: number) => seriesColor([0, 3, 2][i] ?? 3)
 export const NEGATIVE_COLOR = hueColor('red')
 
 export function ChartLegend({ series }: { series: BarSeries[] }) {
@@ -56,7 +56,7 @@ export function ReportBars({ rows, series, onPick, stacked = false, limit, showA
           <span className={cn('grid w-full items-center gap-x-3 gap-y-1', stacked ? 'grid-cols-[minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_auto]')}>
             <span className={cn('min-w-0 break-words text-ui-sm', r.alert ? 'font-bold text-red-800' : 'font-medium text-ink')}>{r.label}</span>
             <span className={cn('text-right text-ui-sm tabular-nums', r.alert ? 'font-bold text-red-800' : 'text-ink', stacked ? '' : 'sm:order-3 sm:min-w-[7rem]')}>
-              {r.texts.map((t, i) => (
+              {r.texts.map((t, i) => t === '' ? null : (
                 <span key={i} className={cn('block whitespace-nowrap', i === 0 && 'font-semibold')}>{paired ? <span className="sr-only">{series[i].label} </span> : null}{t}</span>
               ))}
               {r.change ? <span className={cn('block whitespace-nowrap font-semibold', r.change.good === null ? 'text-ink' : r.change.good ? 'text-green-800' : 'text-red-800')}>{r.change.text}</span> : null}

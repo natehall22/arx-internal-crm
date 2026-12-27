@@ -1127,7 +1127,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'reports-home':
       return <ReportsPage />
     case 'reports-explore':
-      return <ExploreClient />
+      // As app/reports/explore/page.tsx renders it: ?nav=1 puts the real menu beside it.
+      return searchParams?.nav === '1' ? <><Nav /><ExploreClient /></> : <ExploreClient />
     case 'job-sheets':
       return <JobSheetsEditor initialSheet={HARNESS_RUN_SHEET as never} canEdit scope={null} coverage={{} as never} showOrder={false} />
     case 'bonuses':

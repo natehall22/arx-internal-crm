@@ -103,7 +103,7 @@ export function canReadJobNotes(access: { canJobBoard: boolean }): boolean {
  * like money must be put in one of these lists (money-gates test fails on a migration that adds one unclassified).
  */
 // The dealer fee is a line in the one cost ledger ops reviews, so its AMOUNT follows the cost gate; its percent and the financing terms stay FINANCIALS.
-export const JOB_COST_COLUMNS = ['labor_cost', 'material_cost', 'job_costs', 'dealer_fee_amount'] as const
+export const JOB_COST_COLUMNS = ['labor_cost', 'material_cost', 'job_costs', 'job_price', 'dealer_fee_amount'] as const
 export const JOB_FINANCIALS_COLUMNS = [
   'dealer_fee_percent',
   'commission_comp_base',

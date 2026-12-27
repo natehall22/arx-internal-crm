@@ -69,6 +69,7 @@ import ChangeOrdersSection from '@/components/change-orders/ChangeOrdersSection'
 import JobProjectTools from '@/components/project-tools/JobProjectTools'
 import PayrollAttributionEditor from '@/components/payroll/PayrollAttributionEditor'
 import { JobPaymentSummary } from '@/lib/types/job-payments'
+import { COST_STATE_LABEL, hasProfit, jobCostState, profitLabel } from '@/lib/job-cost-state'
 import { COMMISSION_SOURCE_LABEL, jobProfitCents, type JobCommission } from '@/lib/job-commission-actual-shared'
 import { computeFinancedContractTotal, netCommissionableFromJob } from '@/lib/financing'
 import { canShowCompletionCertificateBoardLink } from '@/lib/ops-completion-cert-link'
@@ -1506,7 +1507,9 @@ export default function JobDetailClient({
   const directCostCents = toCents(jobDirectCost(costSummary, dealerFeeCost))
   const netToArxCents = toCents(netCommissionableFromJob(saleAmount, dealerFeeCost))
   const commissionCents = jobCommission?.cents ?? null
-  const profit = jobProfitCents({ saleCents: saleAmountCents, directCostCents, commissionCents })
+  // A job with no costs entered has no profit to show, and unfinished work shows profit so far (lib/job-cost-state.ts).
+  const costState = costSummary ? jobCostState({ status: job.status, costs: costSummary.total, price: saleAmount }) : null
+  const profit = costState && hasProfit(costState) ? jobProfitCents({ saleCents: saleAmountCents, directCostCents, commissionCents }) : null
   const profitCents = profit?.profitCents ?? 0
   const profitPercent = profit?.percent != null ? profit.percent.toFixed(1) : '0.0'
   const loanInfoParts = [
@@ -2469,15 +2472,15 @@ export default function JobDetailClient({
                     </p>
                   )}
                   <div className="flex justify-between gap-4 border-t border-gray-200 pt-2 sm:col-span-1">
-                    <span className="text-gray-900 font-medium">Est. profit</span>
-                    <span className={`font-semibold tabular-nums ${job.sale_amount !== null ? 'text-green-600' : 'text-gray-900'}`}>
-                      {job.sale_amount !== null && costSummary && profit ? formatCents(profitCents) : '—'}
+                    <span className="text-gray-900 font-medium">{costState ? profitLabel(costState) : 'Profit'}</span>
+                    <span className={`text-right font-semibold tabular-nums ${profit && profitCents >= 0 ? 'text-green-700' : 'text-gray-900'}`}>
+                      {profit ? formatCents(profitCents) : costState && !hasProfit(costState) ? COST_STATE_LABEL[costState] : '—'}
                     </span>
                   </div>
                   <div className="flex justify-between gap-4">
                     <span className="text-gray-900">Margin</span>
                     <span className="font-semibold text-gray-900 tabular-nums">
-                      {job.sale_amount !== null && costSummary && profit ? `${profitPercent}%` : '—'}
+                      {profit ? `${profitPercent}%` : '—'}
                     </span>
                   </div>
                 </div>

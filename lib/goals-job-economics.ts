@@ -1,5 +1,6 @@
 import { roundMoney } from '@/lib/money'
 import { EMPTY_JOB_COST_SUMMARY, jobDirectCost, type JobCostSummary } from '@/lib/job-cost-ledger'
+import { costsEntered } from '@/lib/job-cost-state'
 
 export type JobEconomicsRow = {
   id: string
@@ -17,6 +18,7 @@ export type JobEconomicsSummary = {
   totalCommissions: number
   netProfit: number
   jobsInMonth: number
+  /** Jobs with no costs entered yet: LEFT OUT of every total above. */
   jobsMissingCostData: number
   /** Jobs payroll could not price (no base / nobody credited): LEFT OUT of every total above, never counted as $0 commission. */
   jobsMissingCommission: number
@@ -58,17 +60,16 @@ export function summarizeJobEconomics(
   let jobsMissingCommission = 0
 
   for (const job of jobs) {
-    // A job payroll can't price is "missing", not $0 commission: it stays out of the profit totals and is counted. So is a job
-    // paid outside the CRM with no amount recorded (cents null).
-    if (commissionByJob.get(job.id)?.cents == null) {
-      jobsMissingCommission += 1
-      const costsOf = costsByJob.get(job.id) ?? EMPTY_JOB_COST_SUMMARY
-      if (costsOf.lineCount === 0) jobsMissingCostData += 1
-      continue
-    }
     const sale = money(job.sale_amount)
     const costs = costsByJob.get(job.id) ?? EMPTY_JOB_COST_SUMMARY
-    if (costs.lineCount === 0) jobsMissingCostData += 1
+    // No costs entered = no profit yet (lib/job-cost-state.ts): left out of the totals and counted, never read as pure profit.
+    const noCosts = !costsEntered(costs.total)
+    if (noCosts) jobsMissingCostData += 1
+    // A job payroll can't price is "missing", not $0 commission: it stays out of the profit totals and is counted. So is a job
+    // paid outside the CRM with no amount recorded (cents null).
+    const unpriced = commissionByJob.get(job.id)?.cents == null
+    if (unpriced) jobsMissingCommission += 1
+    if (noCosts || unpriced) continue
 
     const direct = jobDirectCosts(job, costs)
     const commissions = jobCommissions(job, commissionByJob)
