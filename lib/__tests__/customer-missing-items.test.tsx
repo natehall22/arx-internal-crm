@@ -69,7 +69,7 @@ describe('contract', () => {
     go(); at('signature', 'Please sign the agreement'); tap('draw')
     for (const key of ['changeOrders', 'propertyCondition', 'color']) { go(); at(key, 'Please initial all acknowledgement sections'); fill(key) }
     go(); at('insurance', 'Please initial the insurance acknowledgement section'); fill('insurance')
-    expect(hint()).toBe('1 thing left: agree to sign electronically')
+    expect(hint()).toBe('Last step: agree to sign electronically')
     go(); at('consent', 'Please agree to sign electronically before you sign.'); fireEvent.click(box('consent'))
     expect(screen.queryByRole('alert')).toBeNull()
     expect(hint()).toBe('')
@@ -96,7 +96,7 @@ describe('contract', () => {
 
   it('the hint by the button takes them to the first missing item', () => {
     showContract()
-    expect(hint()).toBe('7 things left: your name')
+    expect(hint()).toBe('7 left. Next: your name')
     fireEvent.click(screen.getByTestId('missing-hint'))
     at('name', 'Please enter your printed name')
   })
@@ -111,7 +111,7 @@ describe('change order', () => {
     show()
     go(); at('name', 'Please enter your printed name.'); type(box('name'), 'Pat Lee')
     go(); at('signature', 'Please add your signature.'); tap('draw')
-    expect(hint()).toBe('1 thing left: agree to sign electronically')
+    expect(hint()).toBe('Last step: agree to sign electronically')
     go(); at('consent', 'Please agree to sign electronically before you sign.'); fireEvent.click(box('consent'))
     await act(async () => { go() })
     expect(sent).toHaveLength(1)
@@ -140,14 +140,14 @@ describe('signer flow', () => {
   it('says what is left above the main button', () => {
     show([field, { ...field, id: 'f2', kind: 'text', y: 0.5 }])
     tap('Start')
-    expect(hint()).toBe('2 things left: signature')
+    expect(hint()).toBe('2 left. Next: signature')
   })
 
   it('the finish button is never dead: name, then consent', async () => {
     show([])
     tap('Start') // nothing to fill: straight to the finish sheet
     tap('Sign and finish'); at('name', 'Type your full name.'); type(box('name'), 'Pat Lee')
-    expect(hint()).toBe('1 thing left: agree to sign electronically')
+    expect(hint()).toBe('Last step: agree to sign electronically')
     tap('Sign and finish'); at('consent', 'Please tick the box to agree to sign electronically.'); fireEvent.click(box('consent'))
     await act(async () => { tap('Sign and finish') })
     expect(sent.map((s) => s.url)).toEqual(['/api/signing/requests/sign'])
@@ -168,8 +168,8 @@ describe('quote', () => {
   it('name, then the tick box, then sends once', async () => {
     showQuote()
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Your estimate from Acme Roofing')
-    tap('Approve'); at('name', 'Type your full name to approve'); type(box('name'), 'Pat Doe')
-    expect(hint()).toBe('1 thing left: tick the box')
+    tap('Approve'); at('name', 'Your name is missing.'); type(box('name'), 'Pat Doe')
+    expect(hint()).toBe('Last step: tick the box')
     tap('Approve'); at('agree', 'Please tick the box to agree'); fireEvent.click(box('agree'))
     await act(async () => { tap('Approve') })
     expect(sent.map((s) => s.url)).toEqual(['/api/q/tok/approve'])
@@ -181,7 +181,7 @@ describe('quote', () => {
     expect(screen.getByTestId('bar-price').textContent).toBe('$300 · due after the wash')
     expect(box('name').value).toBe('Pat Doe') // a drawn signature starts with their name, as before
     type(box('name'), '')
-    tap('Approve'); at('name', 'Type your full name to approve'); type(box('name'), 'Pat Doe')
+    tap('Approve'); at('name', 'Your name is missing.'); type(box('name'), 'Pat Doe')
     tap('Approve'); at('signature', 'Sign with your finger in the box to approve'); tap('draw')
     tap('Approve'); at('consent', 'Please tick the box to agree to sign electronically'); fireEvent.click(box('consent'))
     tap('Approve'); at('agree', 'Please tick the box to agree')
@@ -196,6 +196,18 @@ describe('quote', () => {
       expect(screen.queryByTestId('bar-price')).toBeNull()
       r.unmount()
     }
+  })
+
+  it('one-time plus recurring: each chosen line’s price under the total, as the page states it', () => {
+    const two = { ...visit, id: 'p2', detail: '$60 per visit + tax · May', optional: true }
+    const { unmount } = showQuote({ recurring: [visit, two] })
+    expect(screen.getByTestId('bar-plus').textContent).toBe('+ $45 per visit')
+    unmount()
+    const both = showQuote({ recurring: [visit, { ...two, optional: false }] })
+    expect(screen.getByTestId('bar-plus').textContent).toBe('+ $45 per visit, + $60 per visit + tax')
+    both.unmount()
+    showQuote({ recurring: [visit, { ...two, optional: false, detail: 'Priced after the first visit' }] })
+    expect(screen.queryByTestId('bar-plus')).toBeNull()
   })
 
   it('no phone and no email: no Questions line', () => {

@@ -1742,7 +1742,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         <div className="min-h-screen bg-surface-subtle">
           <FileHeader ctx={HARNESS_FILE_CTX as never} canSendForSignature />
           {/* The real file leaves room under its fixed action bar (app/c/.../layout.tsx). */}
-          <div className="mx-auto max-w-3xl p-4 pb-28 lg:pb-4"><QuickActionBox remindTarget={{ customerId: 'c1' }} quoteHref="/proposals/builder?opportunity_id=d2" quoteLabel="Send quote" canSendForm canNote /></div>
+          <div className="mx-auto max-w-3xl p-4 pb-28 lg:pb-4"><QuickActionBox remindTarget={{ customerId: 'c1' }} quoteHref="/proposals/builder?opportunity_id=d2" quoteLabel="Create quote" canSendForm canNote /></div>
         </div>
       )
     case 'customer-page-with-deal':
@@ -1942,7 +1942,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
 function FileSectionsSample() {
   return (
     <div className="mx-auto max-w-7xl space-y-3 p-4">
-      <QuickActionBox remindTarget={{ customerId: 'c1' }} quoteHref="/proposals/builder?opportunity_id=d2" quoteLabel="Send quote" canSendForm canNote />
+      <QuickActionBox remindTarget={{ customerId: 'c1' }} quoteHref="/proposals/builder?opportunity_id=d2" quoteLabel="Create quote" canSendForm canNote />
       <section aria-label="Needs doing" className="rounded-ui border border-surface-line bg-surface p-4">
         <h2 className="text-ui-lg font-semibold text-ink">Needs doing</h2>
         <ul><li className="flex flex-wrap items-center justify-between gap-2 py-2"><div><p className="text-ui-base font-semibold text-ink">Call about the gutter quote</p><p className="text-ui-sm text-ink">Overdue · Mon, Nov 30</p></div><ReminderDoneButton id="r1" /></li></ul>

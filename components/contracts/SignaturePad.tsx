@@ -201,7 +201,8 @@ export default function SignaturePad({
 
   return (
     <div className="space-y-2">
-      <div className="relative">
+      {/* No wider than the box it frames, so "Sign here" sits in the middle of the box. */}
+      <div className="relative" style={{ maxWidth: `${width}px` }}>
         <canvas
           ref={canvasRef}
           width={width * MAX_DPR}

@@ -48,7 +48,7 @@ import { builtInContractsAvailable, type ResolvedOrgProfile } from '@/lib/org-pr
 import { loadOrgSalesTax } from '@/lib/sales-tax-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgTimeZone } from '@/lib/timezone'
-import { readCompanyLook, readCustomerButton } from '@/lib/company-look'
+import { readCompanyLook, readCustomerButton, settingsOfRow } from '@/lib/company-look'
 import { readColorOverrides } from '@/lib/color-code'
 import { orderedCategories } from '@/lib/categories'
 import { loadOrgCategories } from '@/lib/categories-db'
@@ -87,7 +87,7 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
         anchor: 'look',
         render: async ({ admin, profile }) => {
           const { data } = await admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
-          return <CompanyLookCard initial={readCompanyLook((data as { settings?: unknown } | null)?.settings)} />
+          return <CompanyLookCard initial={readCompanyLook(settingsOfRow(data))} />
         },
       },
       {

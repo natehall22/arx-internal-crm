@@ -51,12 +51,12 @@ export function Need({ name, flag, className = '', children }: { name: string; f
   )
 }
 
-/** "2 things left: initials", by the button. Nothing when nothing is missing. */
+/** "5 left. Next: your name" / "Last step: your signature", by the button. Nothing when nothing is missing. */
 export function MissingHint({ missing, onGo, className = '' }: { missing: Missing[]; onGo: () => void; className?: string }) {
   if (missing.length === 0) return null
   return (
     <button type="button" onClick={onGo} data-testid="missing-hint" className={`${CUSTOMER_LINK} text-left ${className}`.trim()}>
-      {missing.length} {missing.length === 1 ? 'thing' : 'things'} left: {missing[0].label}
+      {missing.length === 1 ? 'Last step: ' : `${missing.length} left. Next: `}{missing[0].label}
     </button>
   )
 }
