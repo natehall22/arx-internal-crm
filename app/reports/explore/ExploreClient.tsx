@@ -7,7 +7,7 @@ import { ChevronDown, Download, MoreHorizontal, Printer, SlidersHorizontal, X } 
 import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
 import { ReportColumns } from '@/components/reports/ReportColumns'
 import { ReportList, type ReportListGroup } from '@/components/reports/ReportList'
-import { PERIODS, compact, currentPeriodKey, dayText, filterText, fmt, fmtShort, groupText, periodDays, periodText, sentence, timeKeys } from '@/components/reports/format'
+import { PERIODS, codeText, compact, currentPeriodKey, dayText, filterText, fmt, fmtShort, groupText, periodDays, periodText, rangeText, sentence, timeKeys } from '@/components/reports/format'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { MoreMenu, usePhone } from '@/components/ui/more-menu'
@@ -30,6 +30,30 @@ type DatasetInfo = { key: string; label: string; description: string; columns: D
 type Saved = { id: string; name: string; spec: ReportSpec; schedule: string | null; created_by: string }
 /** The report on screen. `id` marks it in the list; `blurb` says what it answers. */
 type Picked = { id: string; title: string; spec: ReportSpec; blurb?: string; chart?: boolean }
+type Row = ReportResult['rows'][number]
+/** One opened row: the list it runs, and the summary row that was tapped (its totals head the list). */
+type Drill = { group: string; spec: ReportSpec; row: Row; columns: ReportResult['columns'] }
+/** What is on screen, kept in the browser's history so Back closes the opened row, then the report. */
+type View = { picked: Picked; spec: ReportSpec; drill: Drill | null }
+type Previous = { value: number | null; records: number; truncated: boolean; from: string; to: string }
+
+/** Everyday words for reports whose names do not use them. */
+const SEARCH_WORDS: Record<string, string> = {
+  'ar-aging': 'aging owed money owed receivable outstanding unpaid collections',
+  'payments-by-month': 'paid cash received deposits',
+  'cost-overruns': 'expensive overrun',
+}
+/** Money out: a rise is not good news. */
+const COST_COLUMNS = new Set(['cost_total', 'cost', 'dealer_fee', 'uncosted_hours'])
+/** On a long list these follow the sorted column, so money is in sight without scrolling. */
+const LEAD_COLUMNS = ['sale_amount', 'profit_before_commission', 'address']
+/** A group that is only the absence of one: never the "top" or "highest". */
+const NOBODY = /^(\(none\)|no (date|division|stage)|not set)$/i
+/** Lists wider than this print as several tables, each repeating the first column, so no column runs off the paper. */
+const PRINT_COLUMNS = 8
+
+const remember = (how: 'pushState' | 'replaceState', view: View | null) => window.history[how]({ arxReport: view }, '')
+const remembered = (): View | null => (window.history.state as { arxReport?: View | null } | null)?.arxReport ?? null
 
 /** Printing (any browser) shows the open report and nothing else, with its bars in color and no scrolling boxes. */
 const PRINT_CSS = `@media print {
@@ -38,7 +62,9 @@ const PRINT_CSS = `@media print {
   body :has([data-report-print]) { display: block !important; margin: 0 !important; padding: 0 !important; max-width: none !important; min-height: 0 !important; background: #fff !important; }
   [data-report-print], [data-report-print] * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-shadow: none !important; }
   [data-report-print] [data-scroll] { max-height: none !important; overflow: visible !important; }
-  [data-report-print] th, [data-report-print] td { position: static !important; white-space: normal !important; padding: 4px 6px !important; font-size: 11px !important; }
+  [data-report-print] th, [data-report-print] td { position: static !important; white-space: normal !important; padding: 4px 6px !important; font-size: 11px !important; height: auto !important; }
+  [data-report-print] td[data-nowrap] { white-space: nowrap !important; }
+  [data-report-print] [data-scroll].print\\:hidden { display: none !important; }
 }`
 
 /** Dark-theme readers print on white paper: the page is light-only for as long as the print lasts. */
@@ -71,11 +97,13 @@ export default function ExploreClient() {
   const [chart, setChart] = useState(true)
   const [allBars, setAllBars] = useState(false)
   const [result, setResult] = useState<ReportResult | null>(null)
+  const [previous, setPrevious] = useState<Previous | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [saved, setSaved] = useState<Saved[]>([])
-  const [drill, setDrill] = useState<string | null>(null)
+  const [drilled, setDrill] = useState<Drill | null>(null)
+  const drill = drilled?.group ?? null
   const [listOpen, setListOpen] = useState(false)
   const [moreFilters, setMoreFilters] = useState(false)
   const phone = usePhone()
@@ -95,27 +123,43 @@ export default function ExploreClient() {
     const mine = ++latest.current
     setLoading(true)
     setError(null)
-    const r = await fetch('/api/reports/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: next }) })
+    const r = await fetch('/api/reports/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: next, compare: next.mode === 'summary' }) })
     const j = await r.json().catch(() => ({}))
     // A slower, older answer must not be drawn under a newer report's name.
     if (mine !== latest.current) return
     setLoading(false)
     if (!r.ok) { setResult(null); return setError(j.error || 'Could not run the report') }
     setResult(j.result)
+    setPrevious(j.previous ?? null)
   }, [])
 
-  const pick = (p: Picked) => {
-    setPicked(p)
-    setSpec(p.spec)
-    setDrill(null)
+  const show = useCallback((view: View | null) => {
+    setPicked(view?.picked ?? null)
+    setSpec(view?.spec ?? null)
+    setDrill(view?.drill ?? null)
     setResult(null)
+    setPrevious(null)
+    setError(null)
     setNotice(null)
     setAllBars(false)
     setMoreFilters(false)
     setListOpen(false)
-    setChart(p.chart !== false)
-    void run(p.spec)
+    setChart(view?.picked.chart !== false)
+    if (view) void run(view.drill?.spec ?? view.spec)
+    else latest.current++
     window.scrollTo(0, 0)
+  }, [run])
+
+  useEffect(() => {
+    const back = () => show(remembered())
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [show])
+
+  const pick = (p: Picked, how: 'pushState' | 'replaceState' = 'pushState') => {
+    const view = { picked: p, spec: p.spec, drill: null }
+    remember(how, view)
+    show(view)
   }
   const fromTemplate = (t: ReportTemplate, over?: Partial<ReportSpec>): Picked => ({ id: t.key, title: t.title, blurb: t.blurb, chart: t.chart !== 'none', spec: { ...t.spec, ...over } })
 
@@ -130,56 +174,80 @@ export default function ExploreClient() {
     if (!t) return
     const period = q.get('period')
     const date = period && DATE_PRESETS.includes(period as DatePreset) && period !== 'custom' ? { preset: period as DatePreset } : t.spec.date
-    pick(fromTemplate(t, { date }))
+    // Arrived from a card on the Reports page: Back goes back there.
+    pick(fromTemplate(t, { date }), 'replaceState')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meta, opened])
 
   const update = (patch: Partial<ReportSpec>) => {
-    if (!spec) return
+    if (!spec || !picked) return
     const next = { ...spec, ...patch }
     setSpec(next)
     setDrill(null)
     setNotice(null)
+    remember('replaceState', { picked, spec: next, drill: null })
     void run(next)
   }
+
+  /** Back to the summary: a step back in history when the row was opened here. */
+  const closeDrill = () => (remembered()?.drill ? window.history.back() : update({}))
 
   const ds = useMemo(() => meta?.datasets.find((d) => d.key === spec?.dataset), [meta, spec])
   const colOf = (key: string) => (ds ? columnOf(ds as unknown as Dataset, key) : undefined)
   const isTime = !!spec?.groupBy?.startsWith('@')
 
+  const drillName = () => {
+    if (!drilled) return ''
+    const by = spec?.groupBy
+    const words = codeText(spec?.dataset ?? '', by, groupText(drilled.group, by))
+    return by === '@week' ? `Week of ${words}` : words
+  }
+
   const drillInto = (group: string) => {
-    if (!spec || !spec.groupBy || group === 'No date') return
-    setDrill(group)
+    if (!spec || !picked || !spec.groupBy || group === 'No date') return
     // A month or week opens as those days; any other group as one more filter.
     const bool = colOf(spec.groupBy)?.type === 'bool'
     const filters = isTime
       ? spec.filters
       : [...spec.filters, { column: spec.groupBy, op: 'eq' as const, value: group === '(none)' ? '' : bool ? String(group === 'Yes') : group }]
     const date = isTime ? { preset: 'custom' as const, ...periodDays(group, spec.groupBy as '@month' | '@week', dateBounds(spec.date)) } : spec.date
-    void run({ ...spec, mode: 'rows', date, filters, groupBy: null, sortBy: null, alsoSum: undefined, limit: 200 })
+    const opened: Drill = {
+      group,
+      spec: { ...spec, mode: 'rows', date, filters, groupBy: null, sortBy: null, alsoSum: undefined, alsoRatio: undefined, limit: 200 },
+      // An empty month filled in on the chart has no row: its totals are zero.
+      row: result?.rows.find((r) => String(r.group) === group) ?? { group, value: 0 },
+      columns: result?.columns ?? [],
+    }
+    const view = { picked, spec, drill: opened }
+    remember('pushState', view)
+    show(view)
   }
 
+  // What is on screen: the opened list when a row is open. CSV and Save send this.
+  const onScreen = drilled?.spec ?? spec
+  const onScreenName = () => (drilled ? `${picked?.title}: ${drillName()}` : picked?.title ?? '')
+
   const download = async () => {
-    if (!spec) return
-    const r = await fetch('/api/reports/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec, format: 'csv' }) })
+    if (!onScreen) return
+    const r = await fetch('/api/reports/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: onScreen, format: 'csv' }) })
     if (!r.ok) return setError((await r.json().catch(() => ({}))).error || 'Could not export')
     const url = URL.createObjectURL(await r.blob())
     const a = document.createElement('a')
     a.href = url
-    a.download = `${picked?.title || 'report'}.csv`
+    a.download = `${(onScreenName() || 'report').replace(/[/\\:]+/g, ' ')}.csv`
     a.click()
     URL.revokeObjectURL(url)
   }
 
   const save = async () => {
-    if (!spec) return
-    const name = window.prompt('Name this report', picked?.title ?? '')
+    if (!onScreen) return
+    const name = window.prompt('Name this report', onScreenName())
     if (!name) return
     const email = window.prompt('Email it every morning to (comma separated, leave empty for no email)', '')
     const recipients = (email || '').split(',').map((e) => e.trim()).filter(Boolean)
     const r = await fetch('/api/reports/saved', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, spec, schedule: recipients.length ? 'daily' : null, schedule_recipients: recipients }),
+      body: JSON.stringify({ name, spec: onScreen, schedule: recipients.length ? 'daily' : null, schedule_recipients: recipients }),
     })
     const j = await r.json().catch(() => ({}))
     if (!r.ok) return setError(j.error || 'Could not save')
@@ -192,7 +260,7 @@ export default function ExploreClient() {
     ...(saved.length ? [{ name: 'Saved', items: saved.map((s) => ({ id: s.id, title: s.name, emailed: !!s.schedule })) }] : []),
     ...Array.from(new Set((meta?.templates ?? []).map((t) => t.group))).map((g) => ({
       name: g as string,
-      items: (meta?.templates ?? []).filter((t) => t.group === g).map((t) => ({ id: t.key, title: t.title, blurb: t.blurb })),
+      items: (meta?.templates ?? []).filter((t) => t.group === g).map((t) => ({ id: t.key, title: t.title, blurb: t.blurb, words: SEARCH_WORDS[t.key] })),
     })),
   ]
   const pickId = (id: string) => {
@@ -235,7 +303,7 @@ export default function ExploreClient() {
     ? currentPeriodKey(spec.groupBy as '@month' | '@week')
     : null
   const label = (group: unknown) => {
-    const text = groupText(group, spec.groupBy)
+    const text = codeText(spec.dataset, spec.groupBy, groupText(group, spec.groupBy))
     if (spec.groupBy === 'aging_bucket') return text.charAt(0).toUpperCase() + text.slice(1)
     return group === running ? `${text} so far` : text
   }
@@ -245,9 +313,26 @@ export default function ExploreClient() {
 
   const tiles: StatTile[] = []
   if (ready && !empty) {
-    if (!summaryShown) tiles.push({ key: 'records', money: true, label: 'Records', value: ready.matched.toLocaleString('en-US') })
+    if (!summaryShown) {
+      // An opened row keeps the totals of the row that was tapped.
+      for (const c of drilled?.columns.filter((x) => x.key === 'value' || (x.key.startsWith('sum_') && !x.label.includes(':'))).slice(0, 3) ?? []) {
+        const type = drilled!.spec && spec.metric.kind === 'rate' && c.key === 'value' ? 'percent' : c.type
+        if (!(spec.metric.kind === 'count' && c.key === 'value')) tiles.push({ key: c.key, money: true, label: sentence(c.label), value: fmtShort(drilled!.row[c.key] ?? 0, type) })
+      }
+      tiles.push({ key: 'records', money: true, label: 'Records', value: ready.matched.toLocaleString('en-US') })
+    }
     else if (valueCol) {
-      if (ready.summary) tiles.push({ key: 'total', money: true, label: spec.metric.kind === 'count' ? 'Total count' : sentence(ready.summary.label), value: fmtShort(ready.summary.value, valueCol.type) })
+      if (ready.summary) {
+        // Up or down, against the earlier period; nothing is claimed when either read was cut short.
+        const then = previous && !previous.truncated && !ready.truncated ? previous : null
+        const known = !!then && then.records > 0 && then.value !== null
+        const metricColumn = 'column' in spec.metric ? spec.metric.column : ''
+        tiles.push({
+          key: 'total', money: true, label: spec.metric.kind === 'count' ? 'Total count' : sentence(ready.summary.label), value: fmtShort(ready.summary.value, valueCol.type),
+          ...(then && !known ? { hint: 'No earlier data to compare' } : {}),
+          ...(known ? { compare: { current: ready.summary.value, previous: then.value, vs: `vs ${fmtShort(then.value, valueCol.type)}, ${rangeText(then.from, then.to)}`, lowerIsBetter: COST_COLUMNS.has(metricColumn) || spec.dataset === 'job_costs' || spec.dataset === 'payroll_lines' } } : {}),
+        })
+      }
       // The other totals are the table's own columns added up, only when the table holds every group.
       if (!ready.truncated && ready.matched === ready.rows.length) {
         // Splits of a total ("Billed: jobs") stay in the table.
@@ -260,11 +345,11 @@ export default function ExploreClient() {
         }
       }
       // Ages are a scale, not a contest: no "highest" one.
-      if (spec.groupBy && spec.groupBy !== 'aging_bucket' && dated.length > 1) {
-        const by = [...dated].sort((a, b) => Number(b.value) - Number(a.value))
+      const by = dated.filter((r) => !NOBODY.test(String(r.group))).sort((a, b) => Number(b.value) - Number(a.value))
+      if (spec.groupBy && spec.groupBy !== 'aging_bucket' && dated.length > 1 && by.length > 0) {
         const rateType = spec.metric.kind === 'rate' ? 'percent' : valueCol.type
         tiles.push({ key: 'top', money: true, label: `${!isTime && ready.summary ? 'Top' : 'Highest'} ${groupName}`, value: fmtShort(by[0].value, rateType), hint: label(by[0].group) })
-        if (!ready.summary) tiles.push({ key: 'low', money: true, label: `Lowest ${groupName}`, value: fmtShort(by[by.length - 1].value, rateType), hint: label(by[by.length - 1].group) })
+        if (!ready.summary && by.length > 1) tiles.push({ key: 'low', money: true, label: `Lowest ${groupName}`, value: fmtShort(by[by.length - 1].value, rateType), hint: label(by[by.length - 1].group) })
       }
     }
   }
@@ -298,16 +383,18 @@ export default function ExploreClient() {
   const showChart = summaryShown && chart && !!spec.groupBy && !empty && !!ready
 
   const chips: { key: string; text: string; remove: () => void }[] = [
-    ...spec.filters.map((f, i) => ({ key: `${f.column}-${i}`, text: filterText(f, colOf(f.column)), remove: () => update({ filters: spec.filters.filter((_, j) => j !== i) }) })),
-    ...(drill ? [{ key: 'drill', text: isTime ? `${spec.groupBy === '@week' ? 'Week of ' : ''}${label(drill)}` : `${colOf(spec.groupBy!)?.label ?? 'Group'}: ${label(drill)}`, remove: () => update({}) }] : []),
+    ...spec.filters.map((f, i) => ({ key: `${f.column}-${i}`, text: filterText(f, colOf(f.column), spec.dataset), remove: () => update({ filters: spec.filters.filter((_, j) => j !== i) }) })),
+    ...(drill ? [{ key: 'drill', text: isTime ? drillName() : `${colOf(spec.groupBy!)?.label ?? 'Group'}: ${label(drill)}`, remove: closeDrill }] : []),
   ]
-  const changed = picked.spec !== spec && JSON.stringify(picked.spec.filters) !== JSON.stringify(spec.filters)
-  // A ready-made report without one of its own filters is no longer what its description says.
-  const edited = !!picked.blurb && picked.spec.filters.some((f) => !spec.filters.includes(f))
+  // Another grouping, figure or missing filter and this is no longer the report its name and description say. Dates do not count.
+  const filtersGone = picked.spec.filters.some((f) => !spec.filters.some((g) => JSON.stringify(g) === JSON.stringify(f)))
+  const reshaped = spec.mode !== picked.spec.mode || (spec.groupBy ?? null) !== (picked.spec.groupBy ?? null) || JSON.stringify(spec.metric) !== JSON.stringify(picked.spec.metric)
+  const edited = filtersGone || reshaped
+  const reset = () => update(reshaped ? { ...picked.spec, date: spec.date } : { filters: picked.spec.filters })
 
-  const show = spec.mode === 'rows' ? 'rows' : spec.metric.kind === 'count' ? 'count' : `${spec.metric.kind}:${'column' in spec.metric ? spec.metric.column : ''}`
+  const showValue = spec.mode === 'rows' ? 'rows' : spec.metric.kind === 'count' ? 'count' : `${spec.metric.kind}:${'column' in spec.metric ? spec.metric.column : ''}`
   const showText = spec.mode === 'rows' ? 'Every record' : spec.metric.kind === 'count' ? 'How many' : `${spec.metric.kind === 'sum' ? 'Total' : spec.metric.kind === 'avg' ? 'Average' : '%'} ${colOf(spec.metric.column)?.label.toLowerCase() ?? ''}`
-  const subtitle = [period.label, showText.trim(), groupName ? `by ${groupName}` : null].filter(Boolean).join(' · ')
+  const subtitle = drill ? `${drillName()} records` : [period.label, showText.trim(), groupName ? `by ${groupName}` : null].filter(Boolean).join(' · ')
 
   const actions = [
     ...(meta.canExport ? [{ key: 'csv', label: 'Download CSV', onSelect: () => void download() }] : []),
@@ -317,13 +404,32 @@ export default function ExploreClient() {
 
   const opens = (group: unknown) => summaryShown && !!spec.groupBy && group !== 'No date'
 
+  // A long list leads with what it is sorted by; a count's "Rows" column would repeat the count.
+  const lead = summaryShown || !ready ? [] : [drilled ? ('column' in spec.metric ? spec.metric.column : '') : spec.sortBy ?? '', ...LEAD_COLUMNS]
+  const listed = ready?.columns.filter((c) => !(summaryShown && spec.metric.kind === 'count' && c.key === 'rows')) ?? []
+  const columnsShown = lead.length && listed.length > 1
+    ? [listed[0], ...lead.map((k) => listed.slice(1).find((c) => c.key === k)).filter((c): c is ReportResult['columns'][number] => !!c), ...listed.slice(1).filter((c) => !lead.includes(c.key))]
+    : listed
+  const heading = (c: ReportResult['columns'][number]) => (summaryShown && c.key === 'rows' ? (ds && /s$/.test(ds.label) ? ds.label : 'Records') : sentence(c.label))
+  const cell = (r: Row, c: ReportResult['columns'][number]) => {
+    if (summaryShown && c.key === 'group') return label(r.group)
+    const type = summaryShown && spec.metric.kind === 'rate' && c.key === 'value' ? 'percent' : c.type
+    return type === 'text' && r[c.key] !== null && r[c.key] !== undefined ? codeText(spec.dataset, c.key, r[c.key]) : fmt(r[c.key], type)
+  }
+  // Paper does not scroll: a wide list prints as parts. Columns blank on every row are named instead of printed.
+  const wide = columnsShown.length > PRINT_COLUMNS
+  const blank = wide ? columnsShown.filter((c, i) => i > 0 && rows.every((r) => r[c.key] === null || r[c.key] === '')) : []
+  const printed = columnsShown.filter((c, i) => i > 0 && !blank.includes(c))
+  const parts = wide ? Array.from({ length: Math.ceil(printed.length / PRINT_COLUMNS) }, (_, p) => [columnsShown[0], ...printed.slice(p * PRINT_COLUMNS, (p + 1) * PRINT_COLUMNS)]) : []
+
   const table = ready && !empty ? (
-    <div data-scroll className="max-h-[70vh] overflow-auto">
+    <>
+    <div data-scroll className={cn('max-h-[70vh] overflow-auto', wide && 'print:hidden')}>
       <table className="w-full border-collapse text-ui-sm text-ink">
         <thead>
           <tr>
-            {ready.columns.map((c, i) => (
-              <th key={c.key} className={cn('sticky top-0 border-0 border-b-2 border-solid border-gray-400 bg-surface px-2.5 py-2 align-bottom font-semibold', i === 0 ? 'left-0 z-10 text-left' : numeric(c.type) ? 'text-right' : 'text-left')}>{sentence(c.label)}</th>
+            {columnsShown.map((c, i) => (
+              <th key={c.key} className={cn('sticky top-0 whitespace-nowrap border-0 border-b-2 border-solid border-gray-400 bg-surface px-2.5 py-2 align-bottom font-semibold', i === 0 ? 'left-0 z-10 text-left' : numeric(c.type) ? 'text-right' : 'text-left')}>{heading(c)}</th>
             ))}
           </tr>
         </thead>
@@ -331,18 +437,42 @@ export default function ExploreClient() {
           {rows.map((r, i) => (
             // The row takes the click; the button in its first cell is how a keyboard gets there (its click bubbles up).
             <tr key={i} onClick={opens(r.group) ? () => drillInto(String(r.group)) : undefined} className={cn('group', opens(r.group) && 'cursor-pointer')}>
-              {ready.columns.map((c, ci) => (
-                <td key={c.key} className={cn('h-11 border-0 border-b border-solid border-surface-line px-2.5 py-1.5', ci === 0 ? cn('sticky left-0 bg-surface font-medium', (isTime || String(r[c.key] ?? '').length <= 16) && 'whitespace-nowrap') : 'whitespace-nowrap', ci > 0 && numeric(c.type) && 'text-right tabular-nums', opens(r.group) && 'group-hover:bg-inset')}>
-                  {ci === 0 && opens(r.group) ? (
-                    <button type="button" className="min-h-[44px] w-full border-0 bg-transparent p-0 text-left font-medium text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">{label(r[c.key])}</button>
-                  ) : ci === 0 && summaryShown ? label(r[c.key]) : fmt(r[c.key], c.type)}
-                </td>
-              ))}
+              {columnsShown.map((c, ci) => {
+                const button = ci === 0 && opens(r.group)
+                return (
+                  <td key={c.key} className={cn('h-11 border-0 border-b border-solid border-surface-line px-2.5', button ? 'py-0' : 'py-1.5', ci === 0 ? cn('sticky left-0 bg-surface font-medium', (isTime || c.type === 'date' || String(r[c.key] ?? '').length <= 16) && 'whitespace-nowrap') : 'whitespace-nowrap', ci > 0 && numeric(c.type) && 'text-right tabular-nums', opens(r.group) && 'group-hover:bg-inset')}>
+                    {button ? (
+                      <button type="button" className="min-h-[44px] w-full border-0 bg-transparent p-0 text-left font-medium text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">{cell(r, c)}</button>
+                    ) : cell(r, c)}
+                  </td>
+                )
+              })}
             </tr>
           ))}
         </tbody>
       </table>
     </div>
+    {wide ? (
+      <div className="hidden print:block" data-print-parts>
+        <style>{'@media print { @page { size: landscape; margin: 10mm; } }'}</style>
+        {parts.map((part, p) => (
+          <table key={p} className="mb-4 w-full border-collapse text-ink">
+            <thead>
+              <tr>{part.map((c) => <th key={c.key} className={cn('border-0 border-b-2 border-solid border-gray-400 align-bottom font-semibold', numeric(c.type) ? 'text-right' : 'text-left')}>{heading(c)}</th>)}</tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i} className="break-inside-avoid">
+                  {part.map((c) => <td key={c.key} data-nowrap={c.type === 'date' || c.type === 'money' ? '' : undefined} className={cn('border-0 border-b border-solid border-surface-line align-top', numeric(c.type) && 'text-right tabular-nums')}>{cell(r, c)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ))}
+        {blank.length ? <p className="m-0 text-ui-sm">Blank on every line, so not printed: {blank.map(heading).join(', ')}.</p> : null}
+      </div>
+    ) : null}
+    </>
   ) : null
 
   const panel = 'look-card rounded-card border border-surface-line bg-surface text-ink shadow-card'
@@ -353,7 +483,7 @@ export default function ExploreClient() {
       <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-6 print:block">
         <aside className="sticky top-3 hidden max-h-[calc(100dvh-1.5rem)] overflow-y-auto pb-4 pr-1 lg:block print:hidden">
           <div className="flex items-center justify-between">
-            <button type="button" onClick={() => { setPicked(null); setSpec(null) }} className="min-h-[44px] border-0 bg-transparent px-0 text-ui-lg font-semibold text-ink">Reports</button>
+            <button type="button" onClick={() => { remember('pushState', null); show(null) }} className="min-h-[44px] border-0 bg-transparent px-0 text-ui-lg font-semibold text-ink">Reports</button>
             <Link href="/reports" className="inline-flex min-h-[44px] items-center text-ui-sm font-semibold text-ink underline">Overview</Link>
           </div>
           <ReportList groups={groups} current={picked.id} onPick={pickId} />
@@ -399,7 +529,7 @@ export default function ExploreClient() {
                   <option value="@month">Month</option><option value="@week">Week</option>
                   {ds?.columns.filter((c) => c.type === 'text' || c.type === 'bool').map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
                 </Choice>
-                <Choice label="Show" value={show} className="sm:w-64" onChange={(v) => {
+                <Choice label="Show" value={showValue} className="sm:w-64" onChange={(v) => {
                   if (v === 'rows') return update({ mode: 'rows', groupBy: null, alsoSum: undefined })
                   if (v === 'count') return update({ mode: 'summary', metric: { kind: 'count' }, alsoSum: undefined })
                   const [kind, column] = v.split(':')
@@ -413,7 +543,7 @@ export default function ExploreClient() {
                 </Choice>
               </div>
             </div>
-            {(chips.length > 0 || changed) && (
+            {(chips.length > 0 || edited) && (
               <ul className="m-0 flex list-none flex-wrap items-center gap-2 p-0" aria-label="Active filters">
                 {chips.map((c) => (
                   <li key={c.key}>
@@ -422,7 +552,8 @@ export default function ExploreClient() {
                     </button>
                   </li>
                 ))}
-                {changed && <li><Button variant="ghost" onClick={() => update({ filters: picked.spec.filters })}>Reset filters</Button></li>}
+                {drill ? <li><Button variant="secondary" onClick={closeDrill}>Back to {isTime ? `all ${groupName}s` : 'the report'}</Button></li> : null}
+                {edited && !drill && <li><Button variant="ghost" onClick={reset}>{reshaped ? 'Reset report' : 'Reset filters'}</Button></li>}
               </ul>
             )}
           </div>
@@ -464,7 +595,7 @@ export default function ExploreClient() {
                   ) : bars.every((b) => b.values.every((v) => v === 0)) ? (
                     <p className="m-0 py-4 text-ui-base">Nothing to draw: every {groupName} adds up to {fmtShort(0, barType)} {period.phrase === 'yet' ? 'so far' : period.phrase}.</p>
                   ) : asColumns ? (
-                    <ReportColumns rows={columns} series={series} onPick={drillInto} whole={spec.metric.kind === 'count'} axis={(n) => (barType === 'percent' ? `${n}%` : compact(n, barType === 'money'))} short={(k) => `${shortPeriod(k, spec.groupBy)}${k === running ? '\nso far' : ''}`} />
+                    <ReportColumns rows={columns} series={series} onPick={drillInto} whole={spec.metric.kind === 'count'} axis={(n) => (barType === 'percent' ? `${n}%` : compact(n, barType === 'money'))} short={(k) => `${shortPeriod(k, spec.groupBy)}${k === running ? (shortPeriod(k, spec.groupBy).includes('\n') ? ' so far' : '\nso far') : ''}`} />
                   ) : (
                     <ReportBars rows={isTime ? overTime : bars} series={series} onPick={drillInto} limit={isTime ? undefined : BAR_LIMIT} showAll={allBars} />
                   )}
@@ -513,7 +644,7 @@ function ageRank(v: unknown): number {
 function shortPeriod(key: string, groupBy: string | null | undefined): string {
   if (groupBy === '@week') return dayText(key).replace(/, \d{4}$/, '')
   const month = groupText(key, '@month')
-  return /-01$/.test(key) ? month.replace(/ 20/, ' ’') : month.slice(0, 3)
+  return /-01$/.test(key) ? month.replace(/ 20/, '\n’') : month.slice(0, 3)
 }
 
 /** What the report answers, two lines at most until asked for. */

@@ -12,20 +12,26 @@ const columns = [
 ]
 const months = [{ group: '2026-09', value: 100.4, rows: 1 }, { group: '2026-10', value: 200, rows: 2 }, { group: 'No date', value: 323446, rows: 96 }]
 
-let posted: { spec: Record<string, any> }[] = []
+const people = [{ group: '(none)', value: 900, rows: 1 }, { group: 'Ann', value: 300, rows: 2 }, { group: 'Bo', value: 100, rows: 3 }]
+
+let posted: { spec: Record<string, any>; format?: string; compare?: boolean }[] = []
+let previous: Record<string, unknown> | null = null
 beforeEach(() => {
   posted = []
+  previous = null
+  window.history.replaceState(null, '')
   window.scrollTo = jest.fn()
   window.matchMedia = jest.fn(() => ({ matches: false, addEventListener: jest.fn(), removeEventListener: jest.fn() })) as never
   global.fetch = jest.fn(async (url: string, init?: { method?: string; body?: string }) => {
     if (init?.method === 'POST') {
       const body = JSON.parse(init.body!)
       posted.push(body)
-      const rows = body.spec.mode === 'rows' ? [] : months
-      return { ok: true, json: async () => ({ result: { columns, rows, matched: rows.length, scanned: 99, truncated: false, summary: { label: 'Total Amount', value: 323746.4 } } }) }
+      if (body.format === 'csv') return { ok: true, blob: async () => new Blob(['a']) }
+      const rows = body.spec.mode === 'rows' ? [{ group: 'x', value: 1 }] : body.spec.groupBy === '@month' ? months : people
+      return { ok: true, json: async () => ({ previous, result: { columns, rows, matched: rows.length, scanned: 99, truncated: false, summary: { label: 'Total Amount', value: 323746.4 } } }) }
     }
     if (String(url).includes('/saved')) return { ok: true, json: async () => ({ reports: [] }) }
-    return { ok: true, json: async () => ({ templates: REPORT_TEMPLATES, datasets: Object.values(DATASETS), canExport: false, finance: true }) }
+    return { ok: true, json: async () => ({ templates: REPORT_TEMPLATES, datasets: Object.values(DATASETS), canExport: true, finance: true }) }
   }) as never
 })
 
@@ -61,4 +67,54 @@ it('removing a filter a ready-made report is built on marks it edited and drops 
   expect(screen.queryByText(/Finished jobs grouped by customer/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }))
   await waitFor(() => expect(screen.queryByText('Edited')).toBeNull())
+})
+
+it('"Not set" is in the table but is never the top', async () => {
+  await openReport('Sales by closer')
+  expect(screen.getByText('Top closer').parentElement?.textContent).toContain('Ann')
+  expect(screen.getByRole('button', { name: 'Not set' })).toBeTruthy()
+})
+
+it('an opened row sends the opened records to CSV, shows its totals, and Back closes it, then the report', async () => {
+  window.URL.createObjectURL = jest.fn(() => 'blob:x')
+  window.URL.revokeObjectURL = jest.fn()
+  render(<ExploreClient />)
+  fireEvent.click(await screen.findByRole('button', { name: /^Sales by month/ }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Oct 2026' }))
+  expect(await screen.findByText('Oct 2026 records')).toBeTruthy()
+  await screen.findByRole('region', { name: 'Table' })
+  expect(screen.getByText('Records').previousSibling).toBeNull()
+  expect(screen.getByText('$200')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }))
+  await waitFor(() => expect(posted[posted.length - 1].format).toBe('csv'))
+  expect(posted[posted.length - 1].spec).toMatchObject({ mode: 'rows', date: { preset: 'custom', start: '2026-10-01', end: '2026-10-31' } })
+  window.history.back()
+  await waitFor(() => expect(screen.queryByText('Oct 2026 records')).toBeNull())
+  expect(screen.getByRole('heading', { level: 1, name: 'Sales by month' })).toBeTruthy()
+  window.history.back()
+  await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Sales by month' })).toBeNull())
+  expect(screen.getByRole('heading', { level: 1, name: 'Reports' })).toBeTruthy()
+})
+
+it('grouping the report another way says Edited, and Reset report puts it back', async () => {
+  await openReport('Sales by closer')
+  fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'job_source' } })
+  expect(await screen.findByText('Edited')).toBeTruthy()
+  expect(screen.queryByText('Signed sales per closer.')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Reset report' }))
+  await waitFor(() => expect(screen.queryByText('Edited')).toBeNull())
+})
+
+it('the total says up or down against the earlier period, and never invents one', async () => {
+  previous = { value: 161873.2, records: 4, truncated: false, from: '2026-07-01', to: '2026-09-30' }
+  await openReport('Sales by closer')
+  expect(posted[0].compare).toBe(true)
+  expect(screen.getByTestId('ticker-change').textContent).toContain('100% vs $161,873, Jul 1 to Sep 30')
+})
+
+it('with nothing in the earlier period it says so', async () => {
+  previous = { value: 0, records: 0, truncated: false, from: '2025-01-01', to: '2025-12-26' }
+  await openReport('Sales by month')
+  expect(screen.getByText('No earlier data to compare')).toBeTruthy()
+  expect(screen.queryByTestId('ticker-change')).toBeNull()
 })

@@ -6,7 +6,7 @@ import { ChevronDown, Mail, Search } from 'lucide-react'
 import { Input } from '@/components/ui/field'
 import { cn } from '@/lib/cn'
 
-export type ReportListItem = { id: string; title: string; blurb?: string; emailed?: boolean }
+export type ReportListItem = { id: string; title: string; blurb?: string; emailed?: boolean; /** Other words people search by. */ words?: string }
 export type ReportListGroup = { name: string; items: ReportListItem[] }
 
 /**
@@ -25,7 +25,7 @@ export function ReportList({ groups, current, onPick, layout = 'rows', folding =
   const [opened, setOpened] = useState<Record<string, boolean>>({})
   const q = query.trim().toLowerCase()
   const shown = groups
-    .map((g) => ({ ...g, items: q ? g.items.filter((t) => `${t.title} ${g.name}`.toLowerCase().includes(q)) : g.items }))
+    .map((g) => ({ ...g, items: q ? g.items.filter((t) => `${t.title} ${g.name} ${t.blurb ?? ''} ${t.words ?? ''}`.toLowerCase().includes(q)) : g.items }))
     .filter((g) => g.items.length > 0)
   const home = groups.find((g) => g.items.some((t) => t.id === current))?.name
   const page = layout === 'page'
@@ -34,7 +34,7 @@ export function ReportList({ groups, current, onPick, layout = 'rows', folding =
       <div className={cn(page && 'sm:max-w-sm')}>
         <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} onClear={() => setQuery('')} placeholder="Find a report" aria-label="Find a report" icon={<Search className="h-[18px] w-[18px]" strokeWidth={1.75} />} />
       </div>
-      {shown.length === 0 ? <p className="m-0 text-ui-base text-ink">No report is named “{query.trim()}”.</p> : null}
+      {shown.length === 0 ? <p className="m-0 text-ui-base text-ink">No report matches “{query.trim()}”.</p> : null}
       <div className={cn('flex flex-col', folding ? 'gap-2' : page ? 'gap-4' : 'gap-3')}>
         {shown.map((g, at) => {
           const open = !folding || !!q || (opened[g.name] ?? (home ? g.name === home : at === 0 || (at === 1 && shown[0].name === 'Saved')))

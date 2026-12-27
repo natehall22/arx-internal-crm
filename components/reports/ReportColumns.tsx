@@ -35,8 +35,9 @@ export function ReportColumns({ rows, series, axis, short, onPick, whole = false
   const ticks = Array.from({ length: Math.round(span / step) + 1 }, (_, i) => bottom + i * step)
   const pos = (v: number) => ((v - bottom) / span) * 100
   const shown = rows.find((r) => r.key === at) ?? rows[rows.length - 1]
-  // Week labels ("Nov 16") are wider than months: fewer of them, so a small phone does not run them together.
-  const every = rows.length > 8 ? Math.ceil(rows.length / (short(rows[0].key).length > 4 ? 4 : 6)) : 1
+  // Every column is named from 640px up (to 13 of them); a phone names fewer, and fewer still of the wider week labels.
+  const phoneEvery = rows.length > 8 ? Math.ceil(rows.length / (short(rows[0].key).split('\n')[0].length > 4 ? 4 : 6)) : 1
+  const wideEvery = rows.length > 13 ? Math.ceil(rows.length / 12) : 1
   const tall = rows.some((r) => short(r.key).includes('\n'))
   return (
     <div>
@@ -63,7 +64,7 @@ export function ReportColumns({ rows, series, axis, short, onPick, whole = false
                   // A finger has no hover: the first tap reads the column out, the second (or "See records") opens it.
                   onPointerEnter={(e) => { if (e.pointerType === 'mouse') setAt(r.key) }} onKeyUp={() => setAt(r.key)}
                   onClick={() => (at === r.key && onPick ? onPick(r.key) : setAt(r.key))}
-                  className={cn('flex h-full min-w-0 flex-1 items-stretch justify-center gap-0.5 rounded border-0 px-px py-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', at === r.key ? 'bg-inset/60' : 'bg-transparent')}
+                  className={cn('flex h-full min-w-0 flex-1 items-stretch justify-center gap-0.5 rounded border-0 px-px py-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', at === r.key ? 'bg-inset' : 'bg-transparent')}
                 >
                   {r.values.map((v, i) => (
                     <span key={i} className="relative block h-full w-full max-w-[24px]">
@@ -79,7 +80,9 @@ export function ReportColumns({ rows, series, axis, short, onPick, whole = false
           <div aria-hidden="true" className="mt-1.5 flex text-xs text-ink-muted">
             {rows.map((r, i) => (
               <span key={r.key} className={cn('relative min-w-0 flex-1', tall ? 'h-8' : 'h-4')}>
-                {(rows.length - 1 - i) % every === 0 ? <span className="absolute left-1/2 -translate-x-1/2 whitespace-pre text-center">{short(r.key)}</span> : null}
+                {(rows.length - 1 - i) % phoneEvery === 0 || (rows.length - 1 - i) % wideEvery === 0 ? (
+                  <span className={cn('absolute left-1/2 -translate-x-1/2 whitespace-pre text-center', (rows.length - 1 - i) % phoneEvery === 0 ? 'block' : 'hidden', (rows.length - 1 - i) % wideEvery === 0 ? 'sm:block' : 'sm:hidden')}>{short(r.key)}</span>
+                ) : null}
               </span>
             ))}
           </div>

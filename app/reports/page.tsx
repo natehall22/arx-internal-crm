@@ -10,7 +10,7 @@ import { Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ReportsTabs } from '@/components/reports/ReportsTabs'
 import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
-import { currentPeriodKey, groupText, periodText } from '@/components/reports/format'
+import { codeText, currentPeriodKey, groupText, periodText } from '@/components/reports/format'
 import { canSeeCoaching, reportsTabFromParam } from '@/lib/reports-tabs'
 import { forecastRowHref } from '@/lib/forecast-row-keys'
 import type { ReportResult } from '@/lib/reporting/run'
@@ -72,7 +72,7 @@ function Tile({ template, preset, labelled = false }: { template: ReportTemplate
   const series = [{ label: plain(result?.columns[1]?.label ?? '') }, ...(extra ? [{ label: plain(extra.label) }] : [])]
   const bars: BarRow[] = rows.map((r) => ({
     key: String(r.group),
-    label: `${groupText(r.group, groupBy)}${r.group === running ? ' so far' : ''}`,
+    label: `${codeText(template.spec.dataset, groupBy, groupText(r.group, groupBy))}${r.group === running ? ' so far' : ''}`,
     values: [Number(r.value) || 0, ...(extra ? [Number(r[extra.key]) || 0] : [])],
     texts: [labelled && extra ? `${series[0].label} ${usd(r.value)}` : main(r.value), ...(extra ? [`${labelled ? `${series[1].label} ` : ''}${usd(r[extra.key])}`] : [])],
     note: rest.length > 0 ? rest.map((c) => `${plain(c.label)} ${usd(r[c.key])}`).join(' · ') : undefined,

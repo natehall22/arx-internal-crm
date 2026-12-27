@@ -3276,6 +3276,21 @@ test('reports explore / report first, removable filters, print shows only the re
   await expect(page.getByLabel('Dates')).toBeHidden()
 })
 
+test('reports explore / Back closes the opened row, then the report', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/reports-explore')
+  await page.getByRole('button', { name: 'Sales by closer' }).click()
+  await page.getByRole('button', { name: /^Nathan Hall/ }).first().click()
+  const chip = page.getByRole('button', { name: /^Remove filter/ })
+  await expect(chip).toBeVisible()
+  await page.goBack()
+  await expect(chip).toBeHidden()
+  await expect(page.getByRole('heading', { level: 1, name: 'Sales by closer' })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('heading', { level: 1, name: 'Reports', exact: true })).toBeVisible()
+  expect(page.url()).toContain('/dev-harness/reports-explore')
+})
+
 // Reports tabs are links: Overview / Forecast / Team Coaching, Forecast survives ?tab=, strip scrolls in its own box.
 test('reports tabs / links, active tab, no sideways page scroll', async ({ page }) => {
   await mockApi(page)

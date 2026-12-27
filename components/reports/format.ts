@@ -1,6 +1,9 @@
 /** How reports write their values on screen. Display only: the numbers, the CSV and the saved specs are untouched. */
 import { addDaysYmd, weekdayOfYmd, ymdInZone } from '@/lib/payroll-week-schedule'
+import { JOB_COST_TYPE_LABELS } from '@/lib/job-cost-ledger'
+import { materialsStatusLabel } from '@/lib/job-materials-state'
 import type { DatasetColumn } from '@/lib/reporting/catalog'
+import { statusMeta, type StatusDomain } from '@/lib/status'
 import type { DatePreset, ReportFilter, ReportSpec } from '@/lib/reporting/report-spec'
 
 export const PERIODS: ReadonlyArray<{ value: DatePreset; label: string; phrase: string }> = [
@@ -72,6 +75,28 @@ export function compact(n: number, money: boolean): string {
   return `${n < 0 ? '−' : ''}${money ? '$' : ''}${t}`
 }
 
+/** Columns that store codes ("in_progress"), not words. Names, addresses and numbers are never touched. */
+const CODE_COLUMNS = new Set([
+  'status', 'job_status', 'materials_status', 'permit_status', 'cost_type', 'job_type', 'payment_method', 'payment_type', 'method', 'funding_status',
+  'source', 'job_source', 'disposition', 'canvass_disposition', 'appointment_type', 'pipeline_stage', 'stage', 'inspection_outcome', 'outcome',
+  'agreement_type', 'participant_role', 'period_status', 'entry', 'work_type', 'trade', 'measure_source', 'truth_source', 'confidence', 'skip_reason',
+])
+/** Whose status it is, so it reads the same as on that screen (lib/status.ts, which takes job words from lib/job-status.ts). */
+const STATUS_DOMAINS: Record<string, StatusDomain> = {
+  'jobs.status': 'job', 'leads.status': 'lead', 'opportunities.status': 'opportunity', 'invoices.status': 'invoice', 'appointments.status': 'appointment',
+}
+
+/** A stored value in plain words; anything that is not a code comes back as it is. */
+export function codeText(dataset: string, column: string | null | undefined, v: unknown): string {
+  const s = String(v)
+  if (!column || !CODE_COLUMNS.has(column) || !/^[a-z][a-z0-9]*([_-][a-z0-9]+)*$/.test(s)) return s
+  if (column === 'materials_status') return materialsStatusLabel(s) ?? statusMeta('job', s).label
+  if (column === 'cost_type' && s in JOB_COST_TYPE_LABELS) return JOB_COST_TYPE_LABELS[s as keyof typeof JOB_COST_TYPE_LABELS]
+  const domain = STATUS_DOMAINS[`${dataset}.${column}`] ?? (column === 'job_status' ? 'job' : column === 'permit_status' ? 'permit' : null)
+  const words = domain ? statusMeta(domain, s).label : s.replace(/[_-]/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 /** A group's name as people say it: month and week keys as dates, "(none)" as "Not set". */
 export function groupText(raw: unknown, groupBy: string | null | undefined): string {
   const s = String(raw)
@@ -87,14 +112,25 @@ export function groupText(raw: unknown, groupBy: string | null | undefined): str
 const WORDS: Record<ReportFilter['op'], string> = { eq: 'is', neq: 'is not', gt: 'over', gte: 'at least', lte: 'at most', contains: 'contains', is_true: 'Yes', is_false: 'No' }
 
 /** One active filter in plain words, e.g. "Balance due over $0.00", "Status is not cancelled". */
-export function filterText(f: ReportFilter, col: DatasetColumn | undefined): string {
+export function filterText(f: ReportFilter, col: DatasetColumn | undefined, dataset = ''): string {
   const label = col?.label ?? f.column
   if (f.op === 'is_true' || f.op === 'is_false') return `${label}: ${WORDS[f.op]}`
   // "Completed since 2000" is how a template says "has a completed date".
   if (col?.type === 'date' && f.op === 'gte' && String(f.value) === '2000-01-01') return `Has a ${label.toLowerCase()} date`
   if (f.value === '' || f.value === null || f.value === undefined) return `${label} ${f.op === 'neq' ? 'is set' : 'is not set'}`
-  const value = col?.type === 'money' || col?.type === 'date' ? fmt(f.value, col.type) : String(f.value)
+  const value = col?.type === 'money' || col?.type === 'date' ? fmt(f.value, col.type) : codeText(dataset, f.column, f.value)
   return `${label} ${WORDS[f.op]} ${value}`
+}
+
+/** "Nov 1 to 26", with years only where they are not this one. */
+export function rangeText(from: string, to: string, now = new Date()): string {
+  const year = ymdInZone(now, 'UTC').slice(0, 4)
+  const short = (d: string) => dayText(d).replace(/, \d{4}$/, '')
+  const a = from.slice(0, 4)
+  const b = to.slice(0, 4)
+  if (a !== b) return `${dayText(from)} to ${dayText(to)}`
+  const days = from === to ? short(from) : `${short(from)} to ${from.slice(0, 7) === to.slice(0, 7) ? Number(to.slice(8, 10)) : short(to)}`
+  return a === year ? days : `${days}, ${a}`
 }
 
 /** Every month or week key from the first to the last, so a chart over time has no silently missing period. */
