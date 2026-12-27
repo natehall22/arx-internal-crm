@@ -88,7 +88,7 @@ export type WorkListContext = {
   onOpen?: (jobId: string) => void
 }
 
-const GAP_SHORT: Record<string, string> = { 'No crew assigned': 'No crew', 'No install date': 'No date' }
+const GAP_SHORT: Record<string, string> = { 'No crew assigned': 'No crew' }
 
 /** The stage in the tile's own words. */
 const stageLabel = (g: WorkGroup<OpsBoardJob>) => (g.key === 'to_schedule' ? 'To schedule' : g.label)

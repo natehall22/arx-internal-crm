@@ -19,7 +19,7 @@ type Issue = {
 
 export const FIX_ISSUES = {
   // Today's job queues (lib/job-queue-rules.ts)
-  no_install_date: { problem: 'needs an install date', label: 'Needs an install date', action: 'Set date', needs: 'edit' },
+  no_install_date: { problem: 'needs a date', label: 'Needs a date', action: 'Set date', needs: 'edit' },
   install_past_due: { problem: 'install day passed, not started', label: 'Start it or move the date', action: 'Move date', needs: 'edit' },
   materials_to_order: { problem: 'materials not ordered', label: 'Order the materials', action: 'Order', needs: 'edit' },
   awaiting_payment: { problem: 'finished, waiting on payment', label: 'Collect the payment', action: 'Collect', needs: 'billing' },

@@ -319,7 +319,7 @@ export function deriveNextStep(f: Pick<CatchUpFacts, 'job' | 'trades' | 'materia
 /**
  * "Needs a next step" — the ONE predicate behind the Work list's first group. A job qualifies when job catch-up says it is stuck
  * (only present when the company switched catch-up on), or — with catch-up off or failed to load — when a scheduled
- * job has no install date or no crew. Returns the plain-English reason, or null when the job needs nothing. Never for a paused,
+ * job has no date or no crew. Returns the plain-English reason, or null when the job needs nothing. Never for a paused,
  * finished or cancelled job.
  */
 export function jobNextStepGap(job: {
@@ -334,7 +334,7 @@ export function jobNextStepGap(job: {
   // Only a SCHEDULED job: a started job may have had a crew marked done with no date, and a multi-trade job's date / sub are the
   // earliest crew's (deriveJobSchedule), so a started job is judged by its age instead.
   if (job.status === 'scheduled') {
-    if (!job.scheduled_date) return 'No install date'
+    if (!job.scheduled_date) return 'No date'
     if (!job.assigned_crew && !job.assigned_sub) return 'No crew assigned'
   }
   return null
