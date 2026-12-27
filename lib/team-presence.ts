@@ -10,7 +10,7 @@ import type { TeamStatus } from '@/lib/team-status'
 import { canSeeTeamHours, loadTeamStatus, type TeamPerson } from '@/lib/team-status-server'
 import { readTodaySettings } from '@/lib/today-cards'
 
-export type TeamPresence = { people: TeamPerson[]; byUser: Map<string, TeamStatus> }
+export type TeamPresence = { people: TeamPerson[]; byUser: Map<string, TeamStatus>; /** A signal could not be read. */ incomplete?: boolean }
 
 export async function loadTeamPresence(
   admin: SupabaseClient,
@@ -19,14 +19,16 @@ export async function loadTeamPresence(
   opts: { places: boolean; clockAlerts: boolean; now?: Date }
 ): Promise<TeamPresence | null> {
   const { data, error } = await admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
-  if (error || !readTodaySettings((data as { settings?: unknown } | null)?.settings).teamStatus) return null
+  // A failed read is an error, never "status is off".
+  if (error) throw new Error(`team status: settings not read: ${error.message}`)
+  if (!readTodaySettings((data as { settings?: unknown } | null)?.settings).teamStatus) return null
   const timeOn = await isOrgFeatureOn(profile.org_id, 'timeTracking').catch(() => false)
   const withHours = await canSeeTeamHours(admin, { ...profile, id: authUserId }, timeOn)
   const team = await loadTeamStatus(admin, profile.org_id, opts.now ?? new Date(), { hideWhere: !opts.places, withHours })
   const people = opts.clockAlerts
     ? team.people
     : team.people.map((p) => (p.status.alert ? { ...p, status: { ...p.status, text: 'Clocked in', tone: 'green' as const, alert: false } } : p))
-  return { people, byUser: new Map(people.map((p) => [p.userId, p.status])) }
+  return { people, byUser: new Map(people.map((p) => [p.userId, p.status])), ...(team.incomplete ? { incomplete: true } : {}) }
 }
 
 /**

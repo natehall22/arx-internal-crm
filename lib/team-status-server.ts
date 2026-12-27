@@ -2,7 +2,7 @@
  * Team status — who's where (2026-12-22). Server only, read-only (opening it never stops anyone's clock or writes anything).
  * Signals: running time-clock entries (lib/time-tracking-db.ts), appointments happening now (scheduled_appointments), doors in
  * the last 15 minutes (canvass_knocks, bulk CSV imports excluded), and `users.last_seen_at` (the heartbeat; migration
- * 202612220010, NOT applied — until it is, "Online" / "Active" are not drawn and status comes from the other signals).
+ * 202612220010, applied; where the column is missing, "Online" / "Active" are not drawn and status comes from the other signals).
  * Hours this week = the pay week's paid time (`paidTime`, the one pay rule), read without auto-closing anything.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -25,7 +25,7 @@ import { clockWeekCutoff, clockWeekPrevCutoff, isTimeTrackingNotReadyError, load
 
 /** `hours` = this pay week's paid time; null = this viewer may not see hours (payroll admins with money on only, like /admin/time). */
 export type TeamPerson = { userId: string; name: string; role: string; status: TeamStatus; hours: string | null }
-export type TeamStatusLoad = { people: TeamPerson[]; heartbeatReady: boolean; clockReady: boolean; timeZone: string }
+export type TeamStatusLoad = { people: TeamPerson[]; heartbeatReady: boolean; clockReady: boolean; timeZone: string; /** Appointments or doors could not be read. */ incomplete?: boolean }
 
 type UserRow = { id: string; full_name: string | null; role: string | null; last_seen_at?: string | null }
 
@@ -123,7 +123,7 @@ export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now =
       hours: !opts.withHours ? null : clockReady ? hoursLabel(paid) : '—',
     }
   })
-  return { people: sortTeam(list), heartbeatReady: people.heartbeatReady, clockReady, timeZone: tz }
+  return { people: sortTeam(list), heartbeatReady: people.heartbeatReady, clockReady, timeZone: tz, ...(apptsRes.error || knocksRes.error ? { incomplete: true } : {}) }
 }
 
 /**

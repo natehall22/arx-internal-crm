@@ -89,13 +89,13 @@ function StaffCard({ entry, live, next, active, onOpen, onAsk }: { entry: Direct
     <li aria-current={active ? 'true' : undefined} className="min-w-0">
       <Card className={cn('relative flex h-full flex-col p-4 transition-colors hover:bg-inset sm:p-5', active && 'ring-2 ring-accent')}>
         <button type="button" onClick={onOpen} data-card={entry.id} aria-haspopup="dialog" aria-label={[`${entry.name} ${role}`, live?.status.text].filter(Boolean).join(', ')} className="absolute inset-0 rounded-card" />
-        <div className="flex items-center gap-3">
+        <div className="flex items-start gap-3">
           <EntryAvatar entry={entry} online={false} size="md" />
           <div className="min-w-0 flex-1">
             <p className="break-words text-ui-lg font-semibold text-ink">{entry.name}</p>
             <p className="break-words text-ui-sm text-ink-muted">{role}</p>
           </div>
-          <ChevronRight aria-hidden className="h-5 w-5 shrink-0 text-ink-muted" strokeWidth={1.75} />
+          <ChevronRight aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-ink-muted" strokeWidth={1.75} />
         </div>
         {live ? (
           <p data-status className={cn('mt-3 flex items-start gap-2 text-ui-base font-semibold', TEAM_TONE[live.status.tone])}>
@@ -107,7 +107,7 @@ function StaffCard({ entry, live, next, active, onOpen, onAsk }: { entry: Direct
         <div className="mt-auto pt-3">
           <div className="flex min-h-[60px] items-center justify-between gap-3 border-t border-surface-line pt-3">
             <div className="flex min-w-0 flex-col items-start">
-              {entry.phone ? <PhoneText name={entry.name} phone={entry.phone} /> : <span className="text-ui-base text-ink-muted">No phone yet</span>}
+              {entry.phone ? <PhoneText name={entry.name} phone={entry.phone} /> : <span className="flex min-h-11 items-center text-ui-base text-ink-muted">No phone yet</span>}
               {live?.hours && live.hours !== '—' ? <span className="text-ui-sm text-ink-muted">{live.hours} this week</span> : null}
             </div>
             <Reach entry={entry} onAsk={onAsk} />
@@ -118,10 +118,10 @@ function StaffCard({ entry, live, next, active, onOpen, onAsk }: { entry: Direct
   )
 }
 
-/** The three counts over the cards. "On a job" = working right now (clocked in, on break, at an appointment, knocking). */
+/** The three counts over the cards. "Working" = working right now (clocked in, on break, at an appointment, knocking). */
 const BUCKETS: ReadonlyArray<{ label: string; dot: string; has: (s: TeamStatus) => boolean }> = [
-  { label: 'On a job', dot: 'text-green-800', has: (s) => ['on_job', 'on_break', 'appointment', 'knocking'].includes(s.tier) },
-  { label: 'Online', dot: 'text-blue-800', has: (s) => s.tier === 'online' || s.tier === 'active' },
+  { label: 'Working', dot: 'text-green-800', has: (s) => ['on_job', 'on_break', 'appointment', 'knocking'].includes(s.tier) },
+  { label: 'Active in the last hour', dot: 'text-blue-800', has: (s) => s.tier === 'online' || s.tier === 'active' },
   { label: 'Off', dot: 'text-ink-muted', has: (s) => s.tier === 'offline' },
 ]
 
@@ -130,10 +130,10 @@ function Counts({ people }: { people: TeamStatus[] }) {
     <Card>
       <dl aria-label="Right now" className="grid grid-cols-3 divide-x divide-surface-line">
         {BUCKETS.map((b) => (
-          <div key={b.label} className="flex min-w-0 flex-col-reverse px-3 py-2 sm:px-5 sm:py-3">
-            <dt className="flex items-center gap-1.5 text-ui-sm text-ink">
-              <span aria-hidden="true" className={cn('h-2 w-2 shrink-0 rounded-full bg-current', b.dot)} />
-              <span className="whitespace-nowrap">{b.label}</span>
+          <div key={b.label} className="flex min-w-0 flex-col-reverse justify-end px-3 py-2 sm:px-5 sm:py-3">
+            <dt className="flex items-start gap-1.5 text-ui-sm text-ink">
+              <span aria-hidden="true" className={cn('mt-1.5 h-2 w-2 shrink-0 rounded-full bg-current', b.dot)} />
+              <span>{b.label}</span>
             </dt>
             <dd className="text-ui-xl font-semibold tabular-nums text-ink">{people.filter(b.has).length}</dd>
           </div>

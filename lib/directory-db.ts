@@ -43,6 +43,9 @@ const rowsOf = (r: { data: unknown; error: { message: string } | null }): Row[] 
   return (r.data ?? []) as Row[]
 }
 
+/** Who has a staff card: never a tester or a subcontractor's own login. */
+export const hasStaffCard = (u: { is_test_account?: unknown; role?: unknown }) => u.is_test_account !== true && u.role !== SUB_LOGIN_ROLE
+
 /** `only` = read the one record (a profile being opened) instead of the whole list; same columns, same gates. */
 async function loadStaff(admin: SupabaseClient, orgId: string, only?: string): Promise<DirectoryEntry[]> {
   const db = orgDb(admin, orgId)
@@ -56,7 +59,7 @@ async function loadStaff(admin: SupabaseClient, orgId: string, only?: string): P
   const custom = new Map(roles.map((r) => [String(r.id), text(r.display_name)]))
   const teamName = new Map(teams.map((r) => [String(r.id), text(r.name)]))
   return users
-    .filter((u) => u.is_test_account !== true && u.role !== SUB_LOGIN_ROLE)
+    .filter(hasStaffCard)
     .map((u) => ({
       id: `staff:${u.id}`,
       kind: 'staff' as const,

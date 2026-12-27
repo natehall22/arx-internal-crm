@@ -17,6 +17,8 @@ export async function GET() {
   try {
     const board = await loadTeamBoard(createServiceClient(), auth.profile, auth.authUser.id)
     if (!board) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    // Part of it could not be read: an error, so the screen keeps what it has instead of blanking cards.
+    if (board.failed) return NextResponse.json({ error: 'Could not load' }, { status: 500 })
     return NextResponse.json(board, { headers: { 'cache-control': 'no-store' } })
   } catch (e) {
     console.error('team status refresh failed', e)

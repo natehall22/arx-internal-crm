@@ -90,7 +90,7 @@ export default function TodayCardsSettings({ today, offered, canEdit, onSaved }:
         </label>
         <label className="flex min-h-[44px] items-start gap-3 text-base font-medium text-gray-900">
           <input type="checkbox" className="mt-1 h-6 w-6" checked={today.teamStatus} disabled={!canEdit || busy} onChange={(e) => save({ teamStatus: e.target.checked })} />
-          <span>Show team status (who’s where) to owners and office<span className="block text-sm font-normal text-gray-800">From the time clock, appointments, doors and who has the app open. No GPS. Field staff never see it.</span></span>
+          <span>Show team status (who’s where)<span className="block text-sm font-normal text-gray-800">From the time clock, appointments, doors and who has the app open. No GPS. Today shows it to owners and office. The Team page shows it to all staff; field staff get no job names or hours. Each person’s “Next” on the Team page still shows when this is off.</span></span>
         </label>
       </div>
     </Card>

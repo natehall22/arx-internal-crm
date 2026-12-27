@@ -29,7 +29,7 @@ it('each card reads status, next and phone without opening; who is on comes firs
 it('with no statuses (team status off): name, role and phone only, no counts', () => {
   render(<TeamDirectory directory={HARNESS_DIRECTORY} board={NOTHING} />)
   expect(screen.getByRole('button', { name: 'Amelia Duren Sales Rep · Charlotte' })).toBeInTheDocument()
-  expect(screen.queryByText(/On a job|this week|At appointment|Last seen/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/Working|this week|At appointment|Last seen/)).not.toBeInTheDocument()
 })
 
 it('contacts have no status or hours', () => {

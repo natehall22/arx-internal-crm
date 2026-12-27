@@ -80,10 +80,54 @@ it('a number too short to dial is marked, a real one is formatted', () => {
 })
 
 it('next today: the first thing still to start, from the same rows as the profile; names only for who may see places', () => {
-  const rows = { today: '2026-11-03', zone: 'America/New_York', appointments: [{ closer_user_id: ME, scheduled_for: '2026-11-03T18:30:00Z', address_text: '9 Elm' }], work: [{ assigned_sub_id: CREW, job_id: 'j1', title: 'Today job', address: '1 A St', scheduled_time_start: '07:00:00' }] }
+  const rows = { today: '2026-11-03', zone: 'America/New_York', appointments: [{ closer_user_id: ME, scheduled_for: '2026-11-03T18:30:00Z', address_text: '9 Elm', status: 'scheduled' }], work: [{ assigned_sub_id: CREW, job_id: 'j1', title: 'Today job', address: '1 A St', scheduled_time_start: '07:00:00', status: 'scheduled' }] }
   const now = new Date('2026-11-03T17:00:00Z')
   const mine = (showPlace: boolean) => nextUp(scheduleOf(rows, { userId: ME, crewIds: [CREW] }, { showPlace, linkJobs: false }), now, rows.zone, false)
   expect(mine(true)).toBe('1:30 PM · Appointment · 9 Elm')
   expect(mine(false)).toBe('1:30 PM · Appointment')
   expect(nextUp(scheduleOf(rows, { userId: null, crewIds: [CREW] }, { showPlace: true, linkJobs: false }), now, rows.zone, false)).toBeNull()
+})
+
+it('Next never names work that is done, skipped, held or under way, nor untimed work while on the job or a break', () => {
+  const now = new Date('2026-11-03T17:00:00Z')
+  const line = (status: string, start: string | null, busy = false) => {
+    const rows = { today: '2026-11-03', zone: 'America/New_York', appointments: [], work: [{ assigned_user_id: ME, title: 'Job A', status, scheduled_time_start: start }] }
+    return nextUp(scheduleOf(rows, { userId: ME, crewIds: [] }, { showPlace: true, linkJobs: false }), now, rows.zone, busy)
+  }
+  for (const status of ['completed', 'skipped', 'on_hold', 'in_progress']) {
+    expect(line(status, null)).toBeNull()
+    expect(line(status, '15:00:00')).toBeNull()
+  }
+  expect(line('scheduled', null)).toBe('Today · Job A')
+  expect(line('scheduled', null, true)).toBeNull()
+  expect(line('scheduled', '15:00:00', true)).toBe('3:00 PM · Job A')
+})
+
+it('the live board carries only people with a card, and says when a read failed', async () => {
+  const { loadTeamBoard } = await import('@/lib/team-board')
+  const fake = createFakeDb({
+    orgs: [{ id: ORG, timezone: 'America/New_York', settings: {} }],
+    users: [
+      { id: TECH, org_id: ORG, full_name: 'Jordan', role: 'field_tech', active: true, is_test_account: true },
+      { id: ME, org_id: ORG, full_name: 'Amelia', role: 'owner', active: true },
+    ],
+    crew_members: [],
+    work_orders: [],
+    scheduled_appointments: [],
+  })
+  const load = () => loadTeamBoard(fake.client as never, { id: ME, org_id: ORG, role: 'owner' }, ME, { viewer: viewer as never, now: new Date('2026-11-03T17:00:00Z') })
+  const board = (await load())!
+  expect(board.statuses[`staff:${TECH}`]).toBeUndefined()
+  expect(board.failed).toBeUndefined()
+
+  const client = fake.client as unknown as { from: (t: string) => unknown }
+  const real = client.from.bind(client)
+  const spy = jest.spyOn(client, 'from').mockImplementation((table: string) => {
+    if (table === 'work_orders') throw new Error('down')
+    return real(table)
+  })
+  const quiet = jest.spyOn(console, 'error').mockImplementation(() => {})
+  expect((await load())!.failed).toBe(true)
+  spy.mockRestore()
+  quiet.mockRestore()
 })
