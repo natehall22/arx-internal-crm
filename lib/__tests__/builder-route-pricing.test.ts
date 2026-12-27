@@ -248,3 +248,24 @@ describe('price lock: the decision is made from the stored rows, before anything
     expect(src).not.toContain("console.log('Creating proposal")
   })
 })
+
+describe('the quote color', () => {
+  const save = { ...proposal, customer_phone: '1' }
+  const stored = (accent_color: string) => ({ ...seed(), proposals: [{ id: 'p1', org_id: O, status: 'draft', updated_at: null, opportunity_id: null, accent_color }] })
+  it('a new quote with none picked gets the company color; a picked one is kept', async () => {
+    const db = createFakeDb({ ...seed(), orgs: [{ id: O, settings: { look: { customerButton: '#0b5d3b' } } }] })
+    mockDb.current = db.client
+    await POST(req({ proposal: save, lineItems: [] }))
+    await POST(req({ proposal: { ...save, accent_color: '#dc2626' }, lineItems: [] }))
+    expect(db.tables.proposals.map((p) => p.accent_color)).toEqual(['#0b5d3b', '#dc2626'])
+  })
+  it('editing never changes a stored color unless another is sent', async () => {
+    for (const [sent, want] of [[undefined, '#4f46e5'], ['#4f46e5', '#4f46e5'], ['#059669', '#059669']] as const) {
+      const db = createFakeDb({ ...stored('#4f46e5'), orgs: [{ id: O, settings: { look: { customerButton: '#0b5d3b' } } }], order_form_contracts: [] })
+      mockDb.current = db.client
+      const res = await PUT(req({ proposal_id: 'p1', proposal: { ...save, ...(sent ? { accent_color: sent } : {}) }, lineItems: [] }))
+      expect(res.status).toBe(200)
+      expect(db.tables.proposals[0].accent_color).toBe(want)
+    }
+  })
+})

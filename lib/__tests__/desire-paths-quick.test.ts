@@ -51,7 +51,7 @@ describe('small screens cleaned up', () => {
     expect(s).not.toContain('Order Debug')
     expect(s).toMatch(/label: 'Waste'[\s\S]*label: rw\('Roofing Type', 'Service Type'\)[\s\S]*label: 'Items'[\s\S]*label: rw\('Add-Ons'[\s\S]*label: 'Review'/)
     // the circle shows its position, so a company without the Waste step reads 1-5, not 1,3,4,5,6
-    expect(s).toContain("{step > s.num ? '✓' : idx + 1}")
+    expect(s).toMatch(/state === 'done' \? <Check [^>]*> : idx \+ 1\}/)
   })
 
   it('new lead form: no Status dropdown, schedule box after the contact fields and in the profile word', () => {

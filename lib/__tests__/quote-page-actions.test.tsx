@@ -173,3 +173,12 @@ it('a percentage line reads 3%, never $3.00', async () => {
   expect(screen.getByText('3% of total')).toBeTruthy()
   expect(screen.queryByText('$3.00')).toBeNull()
 })
+
+it('the send link says "Send again" once the customer was sent the quote', async () => {
+  features.quoteApproval = true
+  extra = { proposal: { status: 'viewed', sent_at: '2026-12-20T15:00:00Z' } }
+  render(<QuotePage />)
+  await screen.findByText('Investment Summary')
+  expect(screen.getByRole('link', { name: 'Send again' }).getAttribute('href')).toBe('#next-step')
+  expect(screen.queryByRole('link', { name: 'Send proposal' })).toBeNull()
+})

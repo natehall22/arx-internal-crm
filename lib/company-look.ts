@@ -679,6 +679,23 @@ export function customerPageVars(color?: string | null): Record<string, string> 
   return { '--cust-btn': b.fill, '--cust-btn-text': b.text, '--theme-accent-ink': CUSTOMER_INK }
 }
 
+/**
+ * The color a quote starts in (staff preview and quote page): the company's customer button color, as its customer pages show it;
+ * none picked = the look's main color, or its accent when the main color is too pale to see (Pearl & Sage); a plain or unread look = ink.
+ */
+export function quoteColor(settings: unknown): string {
+  const picked = readCustomerButton(settings)
+  if (picked) return customerButton(picked).fill
+  const vars = themeVars(readCompanyLook(settings))
+  return [vars?.primary, vars?.accentFill].map((c) => c?.toLowerCase()).find((c) => c && customerButton(c).fill === c) ?? CUSTOMER_INK
+}
+
+/** The quote's header: its own stored color exactly as it is (none = the company's), and words that read on it at 4.5:1. */
+export function quoteHeaderStyle(stored: unknown, companyColor?: string | null): { backgroundColor: string; color: string } {
+  const backgroundColor = isHexColor(stored) ? stored : isHexColor(companyColor) ? companyColor : CUSTOMER_INK
+  return { backgroundColor, color: [WHITE, CUSTOMER_INK].find((t) => contrast(t, backgroundColor) >= MIN_CHIP_CONTRAST) ?? '#000000' }
+}
+
 /** A save from the customer color card: `{ color }` ('' = back to ink) → the key to merge at ['look'], or why not. */
 export function parseCustomerButtonPatch(body: unknown): { set: Record<string, string> } | { error: string } {
   const color = (body as { color?: unknown } | null)?.color

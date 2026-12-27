@@ -158,7 +158,7 @@ describe('Scratch pad (builder source rules)', () => {
   const page = readFileSync(join(process.cwd(), 'app/proposals/builder/page.tsx'), 'utf8')
   it('the builder writes only through saveProposal (one POST / PUT), and scratch mode opens Fast start instead of saving', () => {
     expect(page.match(/method: /g)).toHaveLength(1)
-    expect(page).toMatch(/if \(scratch && !attach && !resolvedOpportunityId\) \{ setScratchSheetOpen\(true\); return \}/)
+    expect(page).toMatch(/if \(scratch && !attach && !resolvedOpportunityId\) \{\s+if \(await saysZeroIsFine\(\)\) setScratchSheetOpen\(true\)\s+return\s+\}/)
   })
   it('one save at a time: the guard is armed before any await, released on failure', () => {
     const body = page.slice(page.indexOf('const saveProposal = async'), page.indexOf("const response = await fetch('/api/proposals/builder', {") + 30).split('\n').filter((l) => !l.trim().startsWith('//')).join('\n')
