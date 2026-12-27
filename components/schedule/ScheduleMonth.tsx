@@ -338,7 +338,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                               {/* The one today marker: the gold circle. A phone's holiday is a small amber mark; the list names it. */}
                               <span className={`sched-num inline-flex h-7 min-w-7 items-center justify-center px-1.5 text-ui-sm font-bold ${d === today ? 'rounded-full bg-brand-200 text-brand-900' : dim ? 'text-ink-muted' : 'text-ink'}`}>{ymdFmt(d, { day: 'numeric' })}</span>
                               {holiday ? <span aria-hidden="true" title={holiday} data-testid="holiday-mark" className="h-2 w-2 shrink-0 rounded-full bg-amber-600 lg:hidden" /> : null}
-                              {holiday ? <span title={holiday} className={`${CLAMP} hidden flex-1 text-ui-sm font-semibold leading-tight text-ink lg:block`}>{holiday}</span> : null}
+                              {holiday ? <span title={holiday} className={`${CLAMP} flex-1 text-ui-sm font-semibold leading-tight text-ink max-lg:hidden`}>{holiday}</span> : null}
                             </span>
                             {/* While a card is held, each day's answer lies over the cell: picking a card up moves nothing. */}
                             <span className="pointer-events-none absolute inset-x-0.5 top-9 hidden text-ui-sm font-semibold leading-tight lg:block">

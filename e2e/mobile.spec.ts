@@ -1275,7 +1275,7 @@ const SCREENS: Screen[] = [
     await p.route('**/api/ops/install-schedule/assign', (route) => route.fulfill(json({ calendar: 'synced', subNotified: true })))
   },
     states: [
-      { name: 'move-picker', run: async (p) => { await p.getByRole('button', { name: 'Move to crew…' }).first().click(); await p.waitForSelector('role=group[name^="Move "]') } },
+      { name: 'move-picker', run: async (p) => { await p.getByRole('button', { name: /^Move .+ to another crew$/ }).first().click(); await p.waitForSelector('role=group[name^="Move "]') } },
       // Phone: a tap on a card opens the "Move to…" sheet; the job itself is one more tap.
       { name: 'move-sheet', run: async (p) => { await p.locator('a[href="/ops/jobs/j-a"]').click(); await p.waitForSelector('role=dialog >> text=Landscape Crew B') } },
       { name: 'job-panel', run: async (p) => { await p.locator('a[href="/ops/jobs/j-a"]').click(); await p.getByRole('button', { name: 'Open job' }).click(); await p.waitForSelector('role=dialog >> text=DR Horton') } },

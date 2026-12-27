@@ -388,7 +388,8 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
       {/* The list lines up with the toolbar, edge to edge like every other view. */}
       <div className="flex w-full flex-col gap-3">
       <section aria-label="Visits at a glance">
-        <StatTiles compact tiles={visitTiles(ticker?.stats ?? null, ticker?.week ?? { weekStart: d.from, today: d.today })} className={tickerDone ? '' : 'opacity-60'} />
+        {/* Phone: one row that swipes, so the first visit starts near the top. */}
+        <StatTiles compact tiles={visitTiles(ticker?.stats ?? null, ticker?.week ?? { weekStart: d.from, today: d.today })} className={`max-sm:relative max-sm:-mx-4 max-sm:flex max-sm:overflow-x-auto max-sm:px-4 max-sm:[&>*]:w-40 max-sm:[&>*]:shrink-0 ${tickerDone ? '' : 'opacity-60'}`} />
       </section>
       {focus ? (
         <p className="flex flex-wrap items-center gap-2 text-ui-base font-semibold text-ink">
@@ -556,6 +557,8 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                               <>
                                 {v.scheduledDate <= d.today ? <Button size="sm" variant={v.id === nextId ? 'primary' : 'secondary'} onClick={() => setSheet({ kind: 'done', visit: v, result: null, notes: '' })}>Done</Button> : null}
                                 {v.scheduledDate < d.today ? rollFor(v) : null}
+                                {/* Rain days are moved from a phone: a visit still to come keeps Move in sight there. */}
+                                {v.scheduledDate > d.today ? <Button size="sm" variant="secondary" className="sm:hidden" disabled={busy} onClick={() => void startMove(v)}>Move</Button> : null}
                               </>
                             ) : v.status !== 'cancelled' ? (
                               <Button size="sm" variant="secondary" disabled={busy} onClick={() => void post(`/api/ops/visits/${v.id}`, { action: 'reopen' }, 'Visit reopened')}>Reopen</Button>
@@ -571,7 +574,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                               <div className="flex flex-wrap gap-2">
                                 {v.scheduledDate > d.today ? <Button size="sm" variant="secondary" onClick={() => setSheet({ kind: 'done', visit: v, result: null, notes: '' })}>Done</Button> : null}
                                 <Button size="sm" variant="secondary" onClick={() => setSheet({ kind: 'skip', visit: v, reason: '', notes: '' })}>Skip</Button>
-                                <Button size="sm" variant="secondary" disabled={busy} onClick={() => void startMove(v)}>Move</Button>
+                                <Button size="sm" variant="secondary" className={v.scheduledDate > d.today ? 'max-sm:hidden' : undefined} disabled={busy} onClick={() => void startMove(v)}>Move</Button>
                                 {v.scheduledDate >= d.today ? rollFor(v) : null}
                               </div>
                             ) : null}

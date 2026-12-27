@@ -323,6 +323,8 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     noForecast ? { key: 'weather', short: 'No forecast', body: <WeekWeatherNote forecast={forecast} /> } : null,
     shown?.moreVisits ? { key: 'more', short: 'Some visits not shown', body: <p role="status">Not every visit fits this week’s view. See the Visits tab for the full list.</p> } : null,
   ].filter((n): n is { key: string; short: string; body: React.ReactElement } => Boolean(n))
+  // The last notice went away: the dialog stays shut when a new one turns up.
+  if (notesOpen && !notices_.length) setNotesOpen(false)
   const noticeChip = notices_.length ? (
     <button
       type="button"

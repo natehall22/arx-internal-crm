@@ -220,7 +220,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         {canEdit && c.locked && c.status !== 'Done' ? <p className="mt-1"><LockMark reason={c.locked} withText /></p> : null}
         {canPick ? (
           <>
-            <Button variant="ghost" size="icon" className="absolute right-0.5 top-0.5 text-ui-lg font-bold" aria-label="Move to crew…" title="Move to crew…" aria-expanded={picking === c.key} onClick={() => setPicking(picking === c.key ? null : c.key)}>
+            <Button variant="ghost" size="icon" className="absolute right-0.5 top-0.5 text-ui-lg font-bold" aria-label={`Move ${name} to another crew`} title={`Move ${name} to another crew`} aria-expanded={picking === c.key} onClick={() => setPicking(picking === c.key ? null : c.key)}>
               ⋯
             </Button>
             {picking === c.key ? (
