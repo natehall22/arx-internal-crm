@@ -101,6 +101,16 @@ export type ReportResult = {
   scanned: number
   truncated: boolean
   summary: { label: string; value: number } | null
+  /** Some of these records are dated after today, so no earlier period is like for like. */
+  future?: true
+}
+
+/** The plain words for a report that does not hold everything: in the CSV file and in the scheduled email. */
+export function cutNote(r: Pick<ReportResult, 'rows' | 'matched' | 'truncated'>): string | null {
+  if (!r.truncated) return null
+  return r.matched > r.rows.length
+    ? `Cut short: only ${r.rows.length.toLocaleString('en-US')} of ${r.matched.toLocaleString('en-US')} rows are here.`
+    : 'Cut short: there are more records than one report can read.'
 }
 
 export class ReportAccessError extends Error {
@@ -289,6 +299,9 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
     all.push(...kept)
   }
 
+  const today = ymdInZone(new Date(), 'UTC')
+  const future = all.some((r) => String(r[ds.dateColumn] ?? '').slice(0, 10) > today) ? { future: true as const } : {}
+
   if (spec.mode === 'rows') {
     const cols = visibleColumns(ctx, ds)
     let rows = all
@@ -306,7 +319,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
     return {
       columns: cols.map((c) => ({ key: c.key, label: c.label, type: c.type })),
       rows: rows.slice(0, limit).map((r) => Object.fromEntries(cols.map((c) => [c.key, (r[c.key] as string | number | boolean | null) ?? null]))),
-      matched: all.length, scanned: all.length, truncated: truncated || rows.length > limit, summary: null,
+      matched: all.length, scanned: all.length, truncated: truncated || rows.length > limit, summary: null, ...future,
     }
   }
 
@@ -367,6 +380,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
     ],
     rows, matched: groups.size, scanned: all.length, truncated: truncated || cut,
     summary: total === null ? null : { label: metricLabel, value: round(total) },
+    ...future,
   }
 }
 
@@ -380,5 +394,7 @@ export function resultToCsv(result: ReportResult): string {
   }
   const lines = [result.columns.map((c) => esc(c.label)).join(',')]
   for (const r of result.rows) lines.push(result.columns.map((c) => esc(r[c.key])).join(','))
+  const cut = cutNote(result)
+  if (cut) lines.push(esc(cut))
   return lines.join('\n')
 }

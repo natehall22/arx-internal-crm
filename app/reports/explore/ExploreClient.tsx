@@ -17,7 +17,7 @@ import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { cn } from '@/lib/cn'
 import { columnOf, type Dataset, type DatasetColumn } from '@/lib/reporting/catalog'
 import type { ReportResult } from '@/lib/reporting/run'
-import { dateBounds, type DatePreset, type ReportSpec } from '@/lib/reporting/report-spec'
+import { MAX_ROWS_RETURNED, dateBounds, type DatePreset, type ReportSpec } from '@/lib/reporting/report-spec'
 import type { ReportTemplate } from '@/lib/reporting/templates'
 import { computeStatChange } from '@/lib/stat-change'
 import { ymdInZone } from '@/lib/timezone'
@@ -37,17 +37,20 @@ type Col = ReportResult['columns'][number]
 /** One opened row and the list it runs. */
 type Drill = { group: string; spec: ReportSpec }
 /** What is on screen, kept in the browser's history so Back closes the opened row, then the report. */
-type View = { picked: Picked; spec: ReportSpec; drill: Drill | null }
+type View = { picked: Picked; spec: ReportSpec; drill: Drill | null; redated?: boolean }
 type Previous = { value: number | null; records: number; truncated: boolean; name: string; groups?: Record<string, number> }
 type Answer = { result: ReportResult; previous: Previous | null }
 
 /** Everyday words for reports whose names do not use them. */
 const SEARCH_WORDS: Record<string, string> = {
-  'ar-aging': 'aging owed money owed receivable outstanding unpaid collections',
+  'ar-aging': 'aging owed money owed receivable outstanding unpaid collections overdue late',
   'payments-by-month': 'paid cash received deposits',
   'cost-overruns': 'expensive overrun',
 }
 /** Money out: a rise is not good news. */
+/** Grouped by one of these, each row is one record. */
+const RECORD_COLUMNS = new Set(['job_number', 'invoice_number', 'reference', 'address', 'property'])
+const STATUS_COLUMN = /(status|stage|disposition|outcome)$|^was_cancelled$/
 const COST_COLUMNS = new Set(['cost_total', 'cost', 'dealer_fee', 'uncosted_hours'])
 /** A list of records shows these, in this order, after its sorted column; the rest is one tap away (and always in CSV and print). */
 const KEY_COLUMNS: Partial<Record<ReportSpec['dataset'], string[]>> = {
@@ -206,6 +209,12 @@ export default function ExploreClient() {
   const update = (patch: Partial<ReportSpec>) => {
     if (!spec || !picked) return
     const next = { ...spec, ...patch }
+    // New dates keep an opened person or group open (an opened month IS its dates, so it closes).
+    if (drilled && !isTime && patch.date && Object.keys(patch).length === 1) {
+      const view = { picked, spec: next, drill: { ...drilled, spec: { ...drilled.spec, date: patch.date } }, redated: true }
+      remember('replaceState', view)
+      return show(view)
+    }
     setSpec(next)
     setDrill(null)
     setNotice(null)
@@ -214,7 +223,8 @@ export default function ExploreClient() {
   }
 
   /** Back to the summary: a step back in history when the row was opened here. */
-  const closeDrill = () => (remembered()?.drill ? window.history.back() : update({}))
+  // After new dates, the step back would bring the old dates with it, so the report is redrawn instead.
+  const closeDrill = () => (remembered()?.drill && !remembered()?.redated ? window.history.back() : update({}))
 
   const ds = useMemo(() => meta?.datasets.find((d) => d.key === spec?.dataset), [meta, spec])
   const colOf = (key: string) => (ds ? columnOf(ds as unknown as Dataset, key) : undefined)
@@ -249,13 +259,18 @@ export default function ExploreClient() {
       : [...spec.filters, { column: spec.groupBy, op: 'eq' as const, value: group === '(none)' ? '' : bool ? String(group === 'Yes') : group }]
     const date = isTime ? { preset: 'custom' as const, ...periodDays(group, spec.groupBy as '@month' | '@week', dateBounds(spec.date)) } : spec.date
     const opened: Drill = { group, spec: { ...spec, mode: 'rows', date, filters, groupBy: null, sortBy: null, limit: 200 } }
+    // What is owed reads largest first.
+    if (spec.groupBy === 'aging_bucket') Object.assign(opened.spec, { sortBy: 'balance_due', sortDesc: true })
     const view = { picked, spec, drill: opened }
     remember('pushState', view)
     show(view)
   }
 
   // What is on screen: the opened list when a row is open. CSV and Save send this.
-  const onScreen = drilled?.spec ?? spec
+  // A list on screen may be the first 200 or a "top 50"; the file, the save and the email take all the engine gives.
+  const shownSpec = drilled?.spec ?? spec
+  const onScreen = shownSpec?.mode === 'rows' ? { ...shownSpec, limit: undefined } : shownSpec
+  const overCap = onScreen?.mode === 'rows' && result && result.matched > MAX_ROWS_RETURNED ? `${MAX_ROWS_RETURNED.toLocaleString('en-US')} of ${result.matched.toLocaleString('en-US')} rows` : null
   const onScreenName = () => (drilled ? `${screenTitle()}: ${drillName()}` : screenTitle())
 
   const download = async () => {
@@ -268,6 +283,7 @@ export default function ExploreClient() {
     a.download = `${(onScreenName() || 'report').replace(/[/\\:]+/g, ' ')}.csv`
     a.click()
     URL.revokeObjectURL(url)
+    if (overCap) setNotice(`Downloaded. The file has only the first ${overCap}.`)
   }
 
   const save = async () => {
@@ -321,6 +337,10 @@ export default function ExploreClient() {
   const groupName = spec.groupBy === '@month' ? 'month' : spec.groupBy === '@week' ? 'week' : spec.groupBy ? colOf(spec.groupBy)?.label.toLowerCase() : null
   const ready = result && !loading ? result : null
   const empty = !!ready && ready.rows.length === 0
+  // A report that asks for the top so many is complete at that many: it says so instead of warning.
+  const topN = !drill && spec.mode === 'rows' && spec.sortBy && spec.sortBy !== '@group' && (spec.limit ?? MAX_ROWS_RETURNED) < MAX_ROWS_RETURNED && ready && ready.matched > ready.rows.length
+    ? `Top ${ready.rows.length} by ${colOf(spec.sortBy)?.label.toLowerCase()}`
+    : null
   const valueCol = summaryShown ? ready?.columns.find((c) => c.key === 'value') : undefined
   // A second total beside the main one (billed AND collected): drawn as a second bar, both on one scale. Profit, when there is one.
   const extra = summaryShown ? ready?.columns.find((c) => c.key.startsWith('sum_profit')) ?? ready?.columns.find((c) => c.key.startsWith('sum_')) ?? null : null
@@ -344,11 +364,13 @@ export default function ExploreClient() {
 
   const metricColumn = 'column' in spec.metric ? spec.metric.column : ''
   const lowerIsBetter = COST_COLUMNS.has(metricColumn) || spec.dataset === 'job_costs' || spec.dataset === 'payroll_lines'
+  // More Cancelled or Lost is not good news: a report about statuses shows the direction with no color.
+  const statusOnly = (!!spec.groupBy && STATUS_COLUMN.test(spec.groupBy)) || (onScreen?.filters ?? []).some((f) => f.op === 'eq' && STATUS_COLUMN.test(f.column))
   // Up or down against the earlier period; nothing is claimed when either read was cut short.
   const against = (now: number, then: Previous | null, type: string, cut: boolean): Partial<StatTile> => {
     if (!then || then.truncated || cut) return {}
     if (then.records === 0 || then.value === null) return { hint: 'No earlier data to compare' }
-    return { compare: { current: now, previous: then.value, vs: `vs ${then.name} (${fmtShort(then.value, type)})`, lowerIsBetter, words: true } }
+    return { compare: { current: now, previous: then.value, vs: `vs ${then.name} (${fmtShort(then.value, type)})`, lowerIsBetter, words: true, neutral: statusOnly } }
   }
 
   const tiles: StatTile[] = []
@@ -359,7 +381,13 @@ export default function ExploreClient() {
         const total = Number(totals!.result.rows[0]?.[c.key] ?? 0)
         tiles.push({ key: c.key, label: sentence(c.label), ...(c.key === 'value' && totals!.result.summary ? against(total, totals!.previous, type, totals!.result.truncated) : {}), money: true, value: fmtShort(total, type) } as StatTile)
       }
-      tiles.push({ key: 'records', money: true, label: 'Records', value: ready.matched.toLocaleString('en-US') })
+      // A list with no figure of its own (the costliest jobs) still leads with what those jobs add up to.
+      if (!totals && spec.dataset === 'jobs' && (topN || !ready.truncated)) {
+        for (const c of ready.columns.filter((x) => x.key === 'cost_total' || x.key === 'profit_before_commission')) {
+          tiles.push({ key: c.key, money: true, label: `${sentence(c.label)}${topN ? `, these ${ready.rows.length}` : ''}`, value: fmtShort(ready.rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0), 'money') })
+        }
+      }
+      tiles.push({ key: 'records', money: true, label: topN ? ds?.label ?? 'Records' : 'Records', value: topN ? `${ready.rows.length} of ${ready.matched.toLocaleString('en-US')}` : ready.matched.toLocaleString('en-US') })
     }
     else if (valueCol) {
       if (ready.summary) {
@@ -392,8 +420,9 @@ export default function ExploreClient() {
     const then = previous && !previous.truncated && previous.records > 0 && ready && !ready.truncated ? previous.groups : undefined
     if (!then) return undefined
     const before = then[String(r.group)]
-    if (before === undefined) return { text: 'New', good: null }
-    const change = computeStatChange(Number(r.value) || 0, before, { words: true, lowerIsBetter })
+    // A job or invoice is its own row: of course it was not in the earlier period.
+    if (before === undefined) return RECORD_COLUMNS.has(spec.groupBy ?? '') ? undefined : { text: 'New', good: null }
+    const change = computeStatChange(Number(r.value) || 0, before, { words: true, lowerIsBetter, neutral: statusOnly })
     return change ? { text: change.text, good: change.good } : undefined
   }
   const barType = spec.metric.kind === 'rate' ? 'percent' : valueCol?.type ?? 'number'
@@ -438,7 +467,8 @@ export default function ExploreClient() {
 
   const showValue = spec.mode === 'rows' ? 'rows' : spec.metric.kind === 'count' ? 'count' : `${spec.metric.kind}:${'column' in spec.metric ? spec.metric.column : ''}`
   const showText = spec.mode === 'rows' ? 'Every record' : spec.metric.kind === 'count' ? 'How many' : `${spec.metric.kind === 'sum' ? 'Total' : spec.metric.kind === 'avg' ? 'Average' : '%'} ${colOf(spec.metric.column)?.label.toLowerCase() ?? ''}`
-  const subtitle = drill ? `${drillName()} records` : [period.label, showText.trim(), groupName ? `by ${groupName}` : null].filter(Boolean).join(' · ')
+  // An opened month names its own dates; an opened person or group says which period (it is all that prints of it).
+  const subtitle = drill ? [`${drillName()} records`, isTime ? null : period.label].filter(Boolean).join(' · ') : [period.label, topN ?? showText.trim(), groupName ? `by ${groupName}` : null].filter(Boolean).join(' · ')
 
   const actions = [
     ...(meta.canExport ? [{ key: 'csv', label: 'Download CSV', onSelect: () => void download() }] : []),
@@ -457,7 +487,11 @@ export default function ExploreClient() {
     .map((k) => listed.find((c) => c.key === k))
     .filter((c): c is Col => !!c)
   const columnsShown = summaryShown || allColumns ? ordered : ordered.slice(0, KEY_COUNT)
-  const heading = (c: Col) => (summaryShown && c.key === 'rows' ? (ds && /s$/.test(ds.label) ? ds.label : 'Records') : sentence(c.label))
+  // Beside other totals, "Total" in every heading is only width.
+  const manyTotals = summaryShown && listed.some((c) => c.key.startsWith('sum_'))
+  const heading = (c: Col) => (summaryShown && c.key === 'rows' ? (ds && /s$/.test(ds.label) ? ds.label : 'Records') : sentence(manyTotals ? c.label.replace(/^Total /, '') : c.label))
+  // Many columns of figures: headings wrap and cells sit closer, so all of them fit.
+  const tight = summaryShown && listed.length > 5
   const cell = (r: Row, c: Col) => {
     if (summaryShown && c.key === 'group') return label(r.group)
     const type = summaryShown && spec.metric.kind === 'rate' && c.key === 'value' ? 'percent' : c.type
@@ -480,7 +514,12 @@ export default function ExploreClient() {
           <li key={i} className="border-0 border-b border-solid border-surface-line px-4 py-3 last:border-b-0">
             <div className="flex items-baseline justify-between gap-3 text-ui-base font-semibold">
               <span className="min-w-0 break-words">{cell(r, columnsShown[0])}</span>
-              {columnsShown[1] ? <span className="shrink-0 tabular-nums">{cell(r, columnsShown[1])}</span> : null}
+              {columnsShown[1] ? (
+                <span className="shrink-0 tabular-nums">
+                  {numeric(columnsShown[1].type) ? <span className="mr-1.5 text-ui-sm font-normal text-ink-muted">{heading(columnsShown[1])}</span> : null}
+                  {cell(r, columnsShown[1])}
+                </span>
+              ) : null}
             </div>
             <dl className="m-0 mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-ui-sm">
               {columnsShown.slice(2).filter((c) => r[c.key] !== null && r[c.key] !== '').map((c) => (
@@ -496,7 +535,7 @@ export default function ExploreClient() {
         <thead>
           <tr>
             {columnsShown.map((c, i) => (
-              <th key={c.key} className={cn('sticky top-0 whitespace-nowrap border-0 border-b-2 border-solid border-gray-400 bg-surface px-2.5 py-2 align-bottom font-semibold', i === 0 ? 'left-0 z-10 text-left' : numeric(c.type) ? 'text-right' : 'text-left')}>{heading(c)}</th>
+              <th key={c.key} className={cn('sticky top-0 border-0 border-b-2 border-solid border-gray-400 bg-surface py-2 align-bottom font-semibold', tight ? 'px-1.5' : 'whitespace-nowrap px-2.5', i === 0 ? 'left-0 z-10 text-left' : numeric(c.type) ? 'text-right' : 'text-left')}>{heading(c)}</th>
             ))}
           </tr>
         </thead>
@@ -509,7 +548,7 @@ export default function ExploreClient() {
                 // In a record list, words wrap so the columns fit; figures and dates never break.
                 const wraps = !summaryShown && c.type === 'text' && ci > 0
                 return (
-                  <td key={c.key} className={cn('h-11 border-0 border-b border-solid border-surface-line px-2.5', button ? 'py-0' : 'py-1.5', ci === 0 ? cn('sticky left-0 bg-surface font-medium', (isTime || c.type === 'date' || String(r[c.key] ?? '').length <= 16) && 'whitespace-nowrap') : wraps ? 'min-w-[6rem]' : 'whitespace-nowrap', ci > 0 && numeric(c.type) && 'text-right tabular-nums', ci === 0 && overdue(r.group) && 'font-bold text-red-800', opens(r.group) && 'group-hover:bg-inset')}>
+                  <td key={c.key} className={cn('h-11 border-0 border-b border-solid border-surface-line', tight ? 'px-1.5' : 'px-2.5', button ? 'py-0' : 'py-1.5', ci === 0 ? cn('sticky left-0 bg-surface font-medium', (isTime || c.type === 'date' || String(r[c.key] ?? '').length <= 16) && 'whitespace-nowrap') : wraps ? 'min-w-[6rem]' : 'whitespace-nowrap', ci > 0 && numeric(c.type) && 'text-right tabular-nums', ci === 0 && overdue(r.group) && 'font-bold text-red-800', opens(r.group) && 'group-hover:bg-inset')}>
                     {button ? (
                       <button type="button" className={cn('min-h-[44px] w-full border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', overdue(r.group) ? 'font-bold text-red-800' : 'font-medium text-ink')}>{cell(r, c)}</button>
                     ) : cell(r, c)}
@@ -667,7 +706,14 @@ export default function ExploreClient() {
 
           {tiles.length > 0 && <StatTiles compact tiles={tiles} className={cn(tiles[0].compare && tiles.length % 2 === 1 ? 'max-sm:[&>*:first-child]:col-span-2' : 'max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', TILE_COLS[tiles.length] ?? 'print:grid-cols-4')} />}
           {!empty && ready && lostText ? <p className="m-0 text-ui-sm font-semibold text-ink">{lostText}</p> : null}
-          {ready?.truncated && <p className="m-0 text-ui-sm font-semibold text-amber-900">Showing the first rows only. Narrow the dates or filters to see everything.</p>}
+          {ready?.truncated && !topN && (
+            <p className="m-0 text-ui-sm font-semibold text-amber-900">
+              {summaryShown || ready.matched <= ready.rows.length ? 'Showing the first rows only. Narrow the dates or filters to see everything.'
+                : overCap && meta.canExport ? `Showing ${ready.rows.length.toLocaleString('en-US')} of ${ready.matched.toLocaleString('en-US')} rows. CSV and email carry only the first ${MAX_ROWS_RETURNED.toLocaleString('en-US')}: narrow the dates to get them all.`
+                : `Showing ${ready.rows.length.toLocaleString('en-US')} of ${ready.matched.toLocaleString('en-US')} rows.`}
+              {!summaryShown && ready.matched > ready.rows.length && !overCap && meta.canExport ? <span className="print:hidden"> Download CSV has them all.</span> : null}
+            </p>
+          )}
 
           {summaryShown && !!spec.groupBy && !empty && ready && (
             <section className={cn(panel, !chart && 'print:hidden')} aria-label="Chart">
@@ -721,6 +767,7 @@ export default function ExploreClient() {
               {saving.email.trim() && onScreen?.date.preset === 'custom' ? (
                 <p role="status" className="m-0 rounded-ui border border-accent bg-accent-soft px-3 py-2 text-ui-sm font-semibold">Its dates are fixed: every email will show {periodText(onScreen.date).label}.</p>
               ) : null}
+              {overCap && saving.email.trim() ? <p role="status" className="m-0 rounded-ui border border-accent bg-accent-soft px-3 py-2 text-ui-sm font-semibold">This list is too long for one email: each one will carry only the first {overCap}.</p> : null}
               {saving.problem ? <p role="alert" className="m-0 text-ui-sm font-semibold text-danger">{saving.problem}</p> : null}
               <DialogFooter>
                 <Button type="button" variant="secondary" onClick={() => setSaving(null)}>Cancel</Button>

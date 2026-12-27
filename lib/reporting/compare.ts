@@ -20,6 +20,15 @@ export type EarlierPeriod = {
 /** What is owed or how old it is TODAY: an earlier date range would not say what was owed back then. */
 const AS_OF_COLUMNS = new Set(['balance_due', 'days_since_sale', 'days_overdue', 'carrier_outstanding', 'homeowner_outstanding', 'days_in_stage'])
 
+/**
+ * These views date a row by a plain calendar day too (the catalog does not flag them, and the dashboard reads that flag): without
+ * the day rule, the day "n days ago" would be counted in both periods.
+ */
+const PLAIN_DATE = new Set(['jobs', 'payments', 'invoices', 'job_costs', 'payroll_lines'])
+
+/** Money still coming in or still being costed on a job: an older job has had longer, so the two periods are not alike. */
+const STILL_MOVING = new Set(['collected', 'profit_before_commission'])
+
 const daysFrom = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000)
 
 /** null = nothing to compare with (all time, a balance as it stands today, a list, a rate or an average). */
@@ -29,7 +38,9 @@ export function earlierPeriod(spec: ReportSpec, now = new Date()): EarlierPeriod
   if (spec.metric.kind === 'sum' && AS_OF_COLUMNS.has(spec.metric.column)) return null
   if (spec.filters.some((f) => AS_OF_COLUMNS.has(f.column))) return null
 
-  const isDay = !!DATASETS[spec.dataset].dateColumnIsDay
+  if (spec.dataset === 'jobs' && spec.metric.kind === 'sum' && STILL_MOVING.has(spec.metric.column)) return null
+
+  const isDay = !!DATASETS[spec.dataset].dateColumnIsDay || PLAIN_DATE.has(spec.dataset)
   const today = ymdInZone(now, 'UTC')
   const days = (from: string, to: string, name = rangeText(from, to, now)): EarlierPeriod => ({
     bounds: isDay ? { start: from, end: to } : { start: `${from}T00:00:00.000Z`, end: `${to}T23:59:59.999Z` },

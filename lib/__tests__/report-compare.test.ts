@@ -1,5 +1,6 @@
+import { DATASETS } from '@/lib/reporting/catalog'
 import { earlierPeriod } from '@/lib/reporting/compare'
-import type { ReportSpec } from '@/lib/reporting/report-spec'
+import { dateBounds, type ReportSpec } from '@/lib/reporting/report-spec'
 
 const spec = (over: Partial<ReportSpec> = {}): ReportSpec => ({ dataset: 'sales', mode: 'summary', groupBy: 'closer', metric: { kind: 'sum', column: 'amount' }, date: { preset: '30d' }, filters: [], ...over })
 const days = (date: ReportSpec['date'], now: string, over: Partial<ReportSpec> = {}) => {
@@ -67,4 +68,29 @@ it('nothing to compare: all time, balances as they stand, lists, rates', () => {
   expect(days({ preset: '30d' }, '2026-12-26T12:00:00Z', { dataset: 'jobs', metric: { kind: 'count' }, filters: [{ column: 'balance_due', op: 'gt', value: 0 }] })).toBeNull()
   expect(days({ preset: '30d' }, '2026-12-26T12:00:00Z', { mode: 'rows' })).toBeNull()
   expect(days({ preset: '30d' }, '2026-12-26T12:00:00Z', { metric: { kind: 'rate', column: 'is_self_generated' } })).toBeNull()
+})
+
+/** The views whose date is a plain calendar day (their column type in the database). A new view must be put on one side. */
+const DAY_VIEWS = ['jobs', 'payments', 'invoices', 'job_costs', 'payroll_lines', 'revenue', 'visits', 'time', 'division_pnl', 'insurance_claims', 'insurance_stage_history']
+
+it('no day is in both periods, for any view and any period', () => {
+  for (const dataset of Object.keys(DATASETS) as ReportSpec['dataset'][]) {
+    expect(!!DATASETS[dataset].dateColumnIsDay && !DAY_VIEWS.includes(dataset)).toBe(false)
+    for (const now of [new Date('2026-12-27T12:00:00Z'), new Date('2027-03-15T00:00:00Z'), new Date('2028-02-29T23:59:00Z')]) {
+      for (const date of [{ preset: '7d' }, { preset: '30d' }, { preset: '90d' }, { preset: 'ytd' }, { preset: 'custom', start: '2026-09-01', end: '2026-09-30' }] as ReportSpec['date'][]) {
+        const before = earlierPeriod(spec({ dataset, groupBy: null, metric: { kind: 'count' }, date }), now)!
+        const start = dateBounds(date, now).start!
+        // A day-dated view compares whole days; a timestamped one compares instants.
+        const cut = (v: string) => (DAY_VIEWS.includes(dataset) ? v.slice(0, 10) : new Date(v).toISOString())
+        expect({ dataset, date, apart: cut(before.bounds.end) < cut(start) }).toEqual({ dataset, date, apart: true })
+      }
+    }
+  }
+})
+
+it('money still coming in or being costed on jobs is not compared', () => {
+  for (const column of ['collected', 'profit_before_commission']) {
+    expect(days({ preset: '30d' }, '2026-12-26T12:00:00Z', { dataset: 'jobs', metric: { kind: 'sum', column } })).toBeNull()
+  }
+  expect(days({ preset: '30d' }, '2026-12-26T12:00:00Z', { dataset: 'jobs', metric: { kind: 'sum', column: 'sale_amount' } })).not.toBeNull()
 })

@@ -39,6 +39,8 @@ export async function POST(request: NextRequest) {
   if (body?.format === 'csv' && !ctx.canExport) return NextResponse.json({ error: 'Not authorized to export reports' }, { status: 403 })
 
   try {
+    // Taken before the run, so a rolling earlier period can never reach into the days the report itself read.
+    const asOf = new Date()
     const result = await runReport(admin, ctx, parsed.spec)
     if (body?.format === 'csv') {
       return new NextResponse(resultToCsv(result), {
@@ -50,7 +52,7 @@ export async function POST(request: NextRequest) {
       })
     }
     // The comparison is extra: if it cannot be read, the report still answers, with no up-or-down line.
-    const earlier = body?.compare === true ? earlierPeriod(parsed.spec) : null
+    const earlier = body?.compare === true && !result.future ? earlierPeriod(parsed.spec, asOf) : null
     const previous = earlier
       ? await runReport(admin, ctx, parsed.spec, { bounds: earlier.bounds }).then(
           (p) => ({

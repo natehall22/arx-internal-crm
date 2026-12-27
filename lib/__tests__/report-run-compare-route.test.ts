@@ -38,3 +38,10 @@ it('runs once when not asked, for CSV, and for all time', async () => {
   await post({ spec: { ...spec, date: { preset: 'all' } }, compare: true })
   expect(runReport).toHaveBeenCalledTimes(3)
 })
+
+it('compares nothing when the report holds later-dated records', async () => {
+  ;(runReport as jest.Mock).mockResolvedValueOnce({ summary: { value: 100 }, scanned: 5, truncated: false, rows: [], columns: [], future: true })
+  const body = await (await post({ spec, compare: true })).json()
+  expect(body.previous).toBeNull()
+  expect(runReport).toHaveBeenCalledTimes(1)
+})
