@@ -121,6 +121,9 @@ function FilterTiles({ tiles, className, fill }: { tiles: StatTile[]; className?
   )
 }
 
+/** "$1,230,684" and up: drawn smaller where tiles are narrow, so an amount never breaks across two lines. */
+const longMoney = (v: StatTile['value']) => typeof v === 'string' && v.length > 8 && /^[-$\d,.]+$/.test(v)
+
 /**
  * The ONE number-tile row (Today, Dashboard, Billing, the Customer File overview): 2 across on a phone, at most 4 across from sm up.
  * Every tile is a real number from an existing loader; give it an `href` and it is a tap target to the list behind it.
@@ -138,7 +141,7 @@ export function StatTiles({ tiles, className, compact = false, fill = false }: {
   const grid = tight
     ? 'grid grid-cols-3 gap-2 sm:gap-3'
     : home
-    ? `grid grid-cols-2 gap-3 ${trio ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} max-lg:[&>*:last-child:nth-child(odd)]:col-span-2`
+    ? `grid grid-cols-2 gap-3 ${trio ? 'lg:grid-cols-3' : tiles.length === 2 ? 'lg:grid-cols-2' : 'lg:grid-cols-4'} max-lg:[&>*:last-child:nth-child(odd)]:col-span-2`
     : compact ? 'grid grid-cols-2 gap-2 sm:grid-cols-4' : 'grid grid-cols-2 gap-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 sm:grid-cols-4 sm:gap-4'
   return (
     <div className={cn(grid, className)}>
@@ -173,7 +176,7 @@ export function StatTiles({ tiles, className, compact = false, fill = false }: {
               </>
             ) : (
               <>
-                <p className={cn('home-value mt-1 break-words', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>
+                <p className={cn('home-value mt-1 break-words', longMoney(t.value) && 'whitespace-nowrap max-sm:!text-[1.25rem] lg:max-2xl:!text-[1.5rem]', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>
                 {changeLine}
                 {extras}
                 <div className="mt-auto">

@@ -33,3 +33,10 @@ describe('StatTiles', () => {
     expect(screen.getByText('Overdue').closest('a')).toBeNull()
   })
 })
+
+test('a long amount stays on one line, and two home tiles share the row', () => {
+  const html = render(<StatTiles tiles={[{ label: 'Billed this month', value: '$45,645', icon: 'dollar' }, { label: 'Quotes out', value: '$1,230,684', icon: 'file' }] as never} />).container.innerHTML
+  expect(html).toMatch(/class="[^"]*whitespace-nowrap[^"]*">\$1,230,684</)
+  expect(html).not.toMatch(/class="home-value[^"]*whitespace-nowrap[^"]*">\$45,645</)
+  expect(html).toContain('lg:grid-cols-2')
+})
