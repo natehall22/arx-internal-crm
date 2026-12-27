@@ -13,6 +13,7 @@ import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import { ReminderDoneButton } from '@/components/reminders/ReminderDoneButton'
 import { buildRecords, headerMoney, moneyOf } from '@/lib/customer-file/records'
 import { FILE_SAMPLES, type FileSampleKind } from '@/e2e/customer-file-fixtures'
+import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 
 /** The Customer File composed from the real pieces with sample records (the real page is a server component). */
 export default function FileSample({ kind }: { kind: FileSampleKind }) {
@@ -30,7 +31,7 @@ export default function FileSample({ kind }: { kind: FileSampleKind }) {
     money!.paidCents += (v.total_cents ?? 0) - owed
   }
   const many = ctx.deals.length > 1 || s.jobs.some((j) => !j.opportunity_id)
-  const rows = buildRecords({ markDeal: ctx.deals.length > 1 ? ctx.deal.id : null, customerId: ctx.customer.id, quotes: s.quotes, agreements: s.agreements, jobs: s.jobs, invoices: s.see.money ? s.invoices : [], paidJobs: money?.paidJobs, today, zone: 'America/New_York', words: s.words, see: s.see, agreementHref: (a) => ({ href: a.pdf_url ?? base, action: a.pdf_url ? 'PDF' : 'Open' }) })
+  const rows = buildRecords({ markDeal: ctx.deals.length > 1 ? ctx.deal.id : null, customerId: ctx.customer.id, quotes: s.quotes, agreements: s.agreements, jobs: s.jobs, invoices: s.see.money ? s.invoices : [], paidJobs: money?.paidJobs, today, zone: DEFAULT_TIMEZONE, words: s.words, see: s.see, agreementHref: (a) => ({ href: a.pdf_url ?? base, action: a.pdf_url ? 'PDF' : 'Open' }) })
   return (
     <div className="min-h-screen bg-surface-subtle">
       {/* The real menu, as the layout renders it: without it every width reads 240px wider than staff see. */}
@@ -56,7 +57,7 @@ export default function FileSample({ kind }: { kind: FileSampleKind }) {
               </section>
             ) : null}
             <QuickActionBox remindTarget={{ customerId: ctx.customer.id }} canSendForm canNote />
-            <FileRecords customerId={ctx.customer.id} billing={!!s.billing} rows={rows} zone="America/New_York" add={s.newQuote ? { href: '/proposals/builder?opportunity_id=d2', label: `New ${s.words.quote.toLowerCase()}` } : null} empty="Nothing on file yet.">
+            <FileRecords customerId={ctx.customer.id} billing={!!s.billing} rows={rows} zone={DEFAULT_TIMEZONE} add={s.newQuote ? { href: '/proposals/builder?opportunity_id=d2', label: `New ${s.words.quote.toLowerCase()}` } : null} empty="Nothing on file yet.">
               <div className="lg:hidden"><DesktopOnly below><ThreadPanel customerId="c1" dealId="d2" variant="latest" pinnedAbove canSeeMoney={s.see.money} /></DesktopOnly></div>
             </FileRecords>
             <SectionToggle base={base} tab="sales" title="Sales" summary={`${s.words.quote}s and agreements`} open={false} openSet={[]} />
