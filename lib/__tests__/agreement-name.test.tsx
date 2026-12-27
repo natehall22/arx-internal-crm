@@ -28,7 +28,7 @@ import { generateContractPdf } from '@/lib/contracts/generatePdf'
 import { agreementNameWhere, agreementTitle, agreementTitleInLabel, DEFAULT_AGREEMENT_NAME, noticeOfCancellation, APPROVED_QUOTE_NAME } from '@/lib/contracts/terms'
 import { brandDocument, resolveOrgBrand } from '@/lib/org-brand'
 import { cleanAgreementName, clientOrgProfile, coerceClientOrgProfile, resolveOrgProfile, t } from '@/lib/org-profile'
-import { approvedNoJob, approvedNoJobNext, buildStages, nextAction, quoteStanding, saleIsByApproval } from '@/lib/customer-file/stage'
+import { approvedNoJob, approvedNoJobNext, approvedNoJobStep, buildStages, nextAction, quoteStanding, saleIsByApproval } from '@/lib/customer-file/stage'
 import { buildJobStages } from '@/lib/portal/job-stages'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { resolveProposalContent } from '@/lib/proposal-content'
@@ -288,6 +288,19 @@ describe('an approved quote is never called signed', () => {
     expect(approvedNoJob([{ id: 'p1', total: 500 }], [])).toEqual({ quoteId: 'p1', oneTime: true })
     expect(approvedNoJob([{ id: 'p1', total: 0 }, { id: 'p2', total: 10 }], [])).toEqual({ quoteId: 'p2', oneTime: true })
     expect(approvedNoJob([], [])).toBeNull()
+  })
+  it('several accepted: the one behind the completed approval, else the newest accepted, among those with one-time money', () => {
+    const q = (id: string, accepted_at: string, total = 100) => ({ id, total, accepted_at })
+    const appr = (id: string, proposal_id: string, total_cents = 100) => ({ id, proposal_id, total_cents, snapshot: {} })
+    const quotes = [q('old', '2026-01-01'), q('new', '2026-03-01'), q('mid', '2026-02-01')]
+    expect(approvedNoJob(quotes, [])!.quoteId).toBe('new')
+    expect(approvedNoJob(quotes, [appr('a1', 'old'), appr('a2', 'new')], ['a1'])!.quoteId).toBe('old')
+    expect(approvedNoJob([...quotes, q('monthly', '2026-04-01', 0)], [])!.quoteId).toBe('new')
+  })
+  it('someone who may not see pricing gets no button', () => {
+    const barred = { quoteId: 'p1', oneTime: true, barred: true }
+    expect(approvedNoJobNext(barred)).toBeNull()
+    expect(approvedNoJobStep(barred, 'Quote')).toEqual({ title: 'Quote approved', body: 'There is no job for it yet.' })
   })
   it('the AI tools list it apart from signed agreements', async () => {
     const row = (id: string, quote_approval_id: string | null) => ({ id, opportunity_id: 'd1', agreement_type: 'installation', status: 'completed', customer_signed_at: '2026-12-10T12:00:00Z', customer_print_name: 'Pat', customer_email: null, rep_name: null, project_cost: 5, pdf_url: null, pdf_storage_path: null, created_at: null, quote_approval_id })

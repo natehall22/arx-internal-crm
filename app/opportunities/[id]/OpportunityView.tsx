@@ -12,6 +12,9 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { dealInViewerScope, pageNeedsDealScopeCheck } from '@/lib/deal-scope'
 import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import BackLink from '@/components/BackLink'
+import { readApprovedNoJob } from '@/lib/customer-file/approved-no-job'
+import { approvedNoJobStep, saleIsByApproval } from '@/lib/customer-file/stage'
+import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import Nav from '@/components/Nav'
 import { getOrgFeatures, isOrgFeatureOn } from '@/lib/org-features-server'
 import { sendFormHref } from '@/lib/signing/send-form-href'
@@ -351,7 +354,7 @@ export default async function OpportunityView({
       supabase
         .from('proposals')
         .select(
-          'id, proposal_number, title, status, total, created_at, created_by, measured_squares, sold_squares, sold_waste_percent, recommended_order_squares'
+          'id, proposal_number, title, status, total, accepted_at, created_at, created_by, measured_squares, sold_squares, sold_waste_percent, recommended_order_squares'
         )
         .eq('opportunity_id', params.id)
         .order('created_at', { ascending: false }),
@@ -878,6 +881,22 @@ export default async function OpportunityView({
           linkLabel: 'Review close',
         }
       }
+    }
+  }
+
+  // Sold by approval with no job: the job board has nothing to show (same rule as the Customer File header and Sales card).
+  const completedContracts = (orderFormContracts ?? []).filter((c: any) => c.status === 'completed')
+  const approvalStands = completedContracts.length
+    ? completedContracts.every((c: any) => c.quote_approval_id)
+    : !orderFormContracts?.some((c: any) => c.status === 'voided' && c.quote_approval_id)
+  if (nextStep?.link === '/ops' && saleIsByApproval(orgProfile) && approvalStands) {
+    // Any job counts, a cancelled one too.
+    const { data: anyJob } = await supabase.from('production_jobs').select('id, project:projects!inner(opportunity_id)').eq('org_id', profile.org_id).eq('project.opportunity_id', params.id).limit(1)
+    const found = anyJob?.length ? null : await readApprovedNoJob(supabase, profile.org_id, proposals ?? [], completedContracts.flatMap((c: any) => (c.quote_approval_id ? [c.quote_approval_id] : [])))
+    if (found) {
+      const barred = await resolveSalesDocAccessBarred(supabase, profile.id, profile as { role: string; custom_role_id?: string | null })
+      const { title, body, href, label } = approvedNoJobStep({ ...found, barred }, propWord)
+      nextStep = { icon: '✅', title, body, bg: 'bg-green-50 border-green-200', titleColor: 'text-green-800', link: href, linkLabel: label }
     }
   }
 

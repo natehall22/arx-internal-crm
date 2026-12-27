@@ -23,7 +23,7 @@ import { loadHasSaleFlow } from '@/lib/signing/sale-flow'
 import { sendFormHref } from '@/lib/signing/send-form-href'
 import { workStepLink } from '@/lib/customer-file/next-step'
 import { loadFile } from '@/lib/customer-file/load'
-import { visitDone } from '@/lib/customer-file/stage'
+import { approvedNoJobStep, visitDone } from '@/lib/customer-file/stage'
 import { loadInspectionCompleted } from '@/lib/customer-file/visit'
 import { formatDate, formatMoney } from '@/lib/format'
 import { getOrgFeatures } from '@/lib/org-features-server'
@@ -102,9 +102,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   // Next step (short version of the opportunity page's): visit → quote → approval → work.
   let step: { title: string; body: string; href?: string; label?: string; actions?: React.ReactNode } | null = null
   // Approved with no job: the board has nothing to show, so this card never sends anyone there.
-  if (ctx.approvedNoJob && opp.status !== 'lost') step = ctx.approvedNoJob.oneTime
-    ? { title: `${propWord} approved`, body: 'Open it to see what was approved.', href: `/proposals/${ctx.approvedNoJob.quoteId}`, label: `Open the approved ${lower(propWord)}` }
-    : { title: `${propWord} approved`, body: 'Recurring service only, so there is no job to schedule.' }
+  if (ctx.approvedNoJob && opp.status !== 'lost') step = approvedNoJobStep(ctx.approvedNoJob, propWord)
   else if (opp.status === 'won') step = work.kind === 'cancelled'
     ? { title: 'Job cancelled', body: 'This job was cancelled, so there is nothing to schedule.' }
     : { title: 'Won', body: work.kind === 'job' ? 'Schedule the work on the job.' : `Schedule the work from the ${lower(t(orgProfile, 'jobBoard'))}.`, href: work.href, label: work.label }

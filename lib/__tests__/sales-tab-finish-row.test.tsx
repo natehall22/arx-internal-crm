@@ -73,6 +73,11 @@ describe('approved with no job: the Sales card never sends anyone to the board',
     expect(c.textContent).toContain('Recurring service only, so there is no job to schedule.')
     expect(board(c)).toBeNull()
   })
+  it('no pricing access: no button to the quote', async () => {
+    const c = await card('won', { approvedNoJob: { quoteId: 'p1', oneTime: true, barred: true } })
+    expect(c.querySelector('a[href="/proposals/p1"]')).toBeNull()
+    expect(board(c)).toBeNull()
+  })
   it('with a job, and for a won deal that is not this case (ARX), the card is as before', async () => {
     const won = await card('won', { job: { status: 'sold' }, tabs: ['overview', 'sales', 'job'] })
     expect(won.textContent).toContain('Schedule the work on the job.')
