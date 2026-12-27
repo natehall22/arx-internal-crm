@@ -1,6 +1,6 @@
 'use client'
 
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
@@ -20,6 +20,14 @@ import FeedbackButton from './FeedbackButton'
 import AnnouncementBanner from './AnnouncementBanner'
 import { BackHome } from './BackLink'
 import Heartbeat from './Heartbeat'
+
+/**
+ * The last permissions answer this tab got. Every page draws its own <Nav />, so without it each click shrank the menu to
+ * Today and Dashboard until the answer came back again. It only decides what is drawn; the fresh answer replaces it, the
+ * server still checks every page, and signing out reloads the tab.
+ */
+let lastAnswer: unknown = null
+const useBeforePaint = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 export default function Nav() {
   const pathname = usePathname()
@@ -59,6 +67,41 @@ export default function Nav() {
     return normalized || null
   }
 
+  const applyAnswer = (data: object) => {
+    const serverRole = normalizeRole((data as { role?: unknown }).role)
+    if (serverRole) {
+      setUserRole(serverRole)
+    }
+    const apiFullAccess =
+      Boolean((data as { fullAccess?: unknown }).fullAccess) ||
+      isOrgSuperuserRoleSlug(serverRole)
+    const serverPerms = Array.isArray((data as { permissions?: unknown }).permissions)
+      ? ((data as { permissions: unknown[] }).permissions.filter((x) => typeof x === 'string') as string[])
+      : []
+    setEffectiveFullAccess(apiFullAccess)
+    setSuperAdmin((data as { superAdmin?: unknown }).superAdmin === true)
+    setPayWeekEnabled((data as { flags?: { payWeek?: unknown } }).flags?.payWeek === true)
+    setRoleDashboard((data as { flags?: { roleDashboard?: unknown } }).flags?.roleDashboard === true)
+    const cr = (data as { customRole?: { name?: unknown; display_name?: unknown } | null }).customRole
+    setCustomRoleName(typeof cr?.name === 'string' && cr.name ? cr.name : null)
+    setCustomRoleDisplayName(typeof cr?.display_name === 'string' && cr.display_name ? cr.display_name : null)
+    setOrgFeatures(featuresFromEffectivePermissions(data))
+    setOrgProfile(profileFromEffectivePermissions(data))
+    setBranding(navBrandingFromEffectivePermissions(data))
+    setLogoFailed(false)
+    if (!apiFullAccess) {
+      setEffectivePermissionNames(new Set(serverPerms))
+    }
+  }
+
+  useBeforePaint(() => {
+    if (!lastAnswer) return
+    applyAnswer(lastAnswer as object)
+    setEffectivePermsReady(true)
+    // Once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   useEffect(() => {
     const loadUserRoleAndPermissions = async () => {
       // Fetch effective permissions first — unconditionally. The Supabase browser
@@ -74,30 +117,8 @@ export default function Nav() {
           typeof data === 'object' &&
           !('error' in data && (data as { error?: unknown }).error)
         ) {
-          const serverRole = normalizeRole((data as { role?: unknown }).role)
-          if (serverRole) {
-            setUserRole(serverRole)
-          }
-          const apiFullAccess =
-            Boolean((data as { fullAccess?: unknown }).fullAccess) ||
-            isOrgSuperuserRoleSlug(serverRole)
-          const serverPerms = Array.isArray((data as { permissions?: unknown }).permissions)
-            ? ((data as { permissions: unknown[] }).permissions.filter((x) => typeof x === 'string') as string[])
-            : []
-          setEffectiveFullAccess(apiFullAccess)
-          setSuperAdmin((data as { superAdmin?: unknown }).superAdmin === true)
-          setPayWeekEnabled((data as { flags?: { payWeek?: unknown } }).flags?.payWeek === true)
-          setRoleDashboard((data as { flags?: { roleDashboard?: unknown } }).flags?.roleDashboard === true)
-          const cr = (data as { customRole?: { name?: unknown; display_name?: unknown } | null }).customRole
-          setCustomRoleName(typeof cr?.name === 'string' && cr.name ? cr.name : null)
-          setCustomRoleDisplayName(typeof cr?.display_name === 'string' && cr.display_name ? cr.display_name : null)
-          setOrgFeatures(featuresFromEffectivePermissions(data))
-          setOrgProfile(profileFromEffectivePermissions(data))
-          setBranding(navBrandingFromEffectivePermissions(data))
-          setLogoFailed(false)
-          if (!apiFullAccess) {
-            setEffectivePermissionNames(new Set(serverPerms))
-          }
+          lastAnswer = data
+          applyAnswer(data)
         } else {
           console.warn('Nav: /api/me/effective-permissions unavailable', res.status)
         }
