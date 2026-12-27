@@ -1,5 +1,5 @@
 /** Team Coaching on screen: a failed load or save is said, never "Saved!" or a 0; one person's form never starts from another's numbers. */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 jest.mock('@/components/Nav', () => function Stub() { return null })
 jest.mock('recharts', () => new Proxy({}, { get: () => () => null }))
@@ -45,6 +45,33 @@ it('the next person’s form starts empty, not with the last one’s goal', asyn
   fireEvent.click(await open(/Ben/))
   await waitFor(() => expect(sent).toHaveLength(1))
   expect(sent[0]).toMatchObject({ userId: 'b', annual_income_goal: null })
+})
+it('a slow answer for one person never lands on the next person’s form, and the save names who the form is for', async () => {
+  const slow: Array<() => void> = []
+  const real = global.fetch as unknown as (u: string, i?: RequestInit) => Promise<unknown>
+  global.fetch = jest.fn((u: string, i?: RequestInit) => (!i?.method && u.includes('goals?userId=a') ? new Promise((done) => slow.push(() => done(real(u, i)))) : real(u, i))) as never
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: /Ana/ }))
+  expect(screen.queryByRole('button', { name: 'Save Goals' })).toBeNull() // nothing to save while Ana's form loads
+  fireEvent.click(screen.getByRole('button', { name: /Back/ }))
+  const button = await open(/Ben/)
+  await act(async () => { slow.forEach((go) => go()) })
+  expect(screen.queryByDisplayValue('90000')).toBeNull()
+  fireEvent.click(button)
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]).toMatchObject({ userId: 'b', annual_income_goal: null })
+})
+it('a slow answer for the old period never replaces the new one', async () => {
+  show()
+  await screen.findByRole('button', { name: /Ana/ })
+  const slow: Array<() => void> = []
+  const reply = (name: string) => ({ ok: true, json: async () => ({ members: [rep('z', name)], team: rep('t', 'Team'), regions: {} }) })
+  global.fetch = jest.fn((u: string) => (u.includes('lookback=6mo') ? new Promise((done) => slow.push(() => done(reply('Old period')))) : Promise.resolve(u.includes('/trend') ? reply('New period') : { ok: true, json: async () => ({ goals: null }) }))) as never
+  fireEvent.change(screen.getByLabelText('Period'), { target: { value: '6mo' } })
+  fireEvent.change(screen.getByLabelText('Period'), { target: { value: '4w' } })
+  await screen.findByRole('button', { name: /New period/ })
+  await act(async () => { slow.forEach((go) => go()) })
+  expect(screen.queryByRole('button', { name: /Old period/ })).toBeNull()
 })
 it('goals that did not load cannot be saved over', async () => {
   goalsOk = false

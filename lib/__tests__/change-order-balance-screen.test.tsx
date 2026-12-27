@@ -50,6 +50,42 @@ it('the figure shown goes with the signature; if it changed, the new one is show
   expect(calls.at(-1)!.body).toMatchObject({ updatedRemaining: null, shownRemaining: 699.5 })
   expect([screen.getAllByText('sign'), screen.getAllByText('signed')].map((x) => x.length)).toEqual([1, 1]) // the customer's is cleared, the rep's stays
 })
+/** The two pads on the form: the customer's, then the rep's. */
+const pads = () => screen.queryAllByText(/^sign(ed)?$/).map((b) => b.textContent)
+const total = (from: string, to: string) => fireEvent.change(screen.getByDisplayValue(from), { target: { value: to } })
+
+it.each([[null], [300]])('a signature lasts only while what was signed stands (paid amount %s)', async (paid) => {
+  open(paid)
+  fireEvent.click(screen.getByText('Sign in person now'))
+  if (paid === null) expect(pads()).toEqual(['sign']) // the rep's only: no pad for the customer before the balance is up
+  await settle()
+  const text = screen.getByPlaceholderText(/Describe the changes/)
+  const customerSigns = () => { fireEvent.click(screen.getAllByText('sign')[0]); expect(pads()).toEqual(['signed', 'sign']); expect(screen.queryByTestId('signature-cleared')).toBeNull() }
+  const cleared = () => { expect(pads()).toEqual(['sign', 'sign']); expect(screen.getByTestId('signature-cleared').textContent).toMatch(/edited after the customer signed, so their signature was cleared/) }
+  customerSigns()
+  total('1000', '5000'); await settle(); cleared()
+  total('5000', '1000'); await settle(); cleared() // the old one never comes back
+  customerSigns()
+  fireEvent.change(text, { target: { value: 'More work' } }); cleared()
+  customerSigns()
+  fireEvent.change(screen.getByPlaceholderText("Customer's full name"), { target: { value: 'Pat' } })
+  expect(pads()).toEqual(['signed', 'sign']) // their own name is not a term
+})
+it('someone who may see payments, and a payment came in: the server’s figure replaces the old one, also for the next total', async () => {
+  open(300)
+  fireEvent.click(screen.getByText('Sign in person now'))
+  await settle()
+  fireEvent.change(screen.getByPlaceholderText(/Describe the changes/), { target: { value: 'Extra' } })
+  fireEvent.change(screen.getByPlaceholderText("Customer's full name"), { target: { value: 'Pat' } })
+  for (const b of screen.getAllByText('sign')) fireEvent.click(b)
+  answers = [{ ok: false, body: { error: 'The remaining balance has changed.', code: 'balance_changed', updatedRemaining: 500 } }]
+  fireEvent.click(screen.getByText('Generate & Save Change Order'))
+  await waitFor(() => expect(figures()).toContain('Remaining balance $500.00'))
+  expect(calls.at(-1)!.body).toMatchObject({ updatedRemaining: 700, shownRemaining: 700 })
+  expect(pads()).toEqual(['sign', 'signed'])
+  total('1000', '1200')
+  expect(figures()).toContain('Remaining balance $700.00')
+})
 it('someone who may see payments: the same figure beside the signature, nothing asked of the server', async () => {
   open(300)
   fireEvent.click(screen.getByText('Sign in person now'))

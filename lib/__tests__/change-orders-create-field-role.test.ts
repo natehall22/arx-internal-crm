@@ -67,12 +67,17 @@ describe('a form that may not see what was paid', () => {
   it('signed in person: only under the very figure that was on the screen; another one refuses and gives the new figure', async () => {
     seed()
     const sign = { signingMode: 'in_person', customerSignature: 'data:image/png;base64,xx' }
-    for (const shownRemaining of [undefined, null, 1100]) {
+    for (const shownRemaining of [undefined, null]) {
       const res = await send({ ...sign, shownRemaining })
+      expect([res.status, await res.json()]).toEqual([409, { error: 'Reload this page, then sign again.', code: 'balance_not_shown' }])
+    }
+    // The same check for a rep who sees the payments (their form sends its own figure), in cents.
+    for (const over of [{ shownRemaining: 1100 }, { updatedRemaining: 1100 }, { updatedRemaining: 1100, shownRemaining: 1100 }]) {
+      const res = await send({ ...sign, ...over })
       expect([res.status, await res.json()]).toEqual([409, expect.objectContaining({ code: 'balance_changed', updatedRemaining: 799.5 })])
     }
     expect(db.writes).toEqual([])
-    expect((await send({ ...sign, shownRemaining: 799.5 })).status).toBe(200)
+    expect((await send({ ...sign, updatedRemaining: 799.5000000001, shownRemaining: 799.5000000001 })).status).toBe(200)
     expect(db.writes.find((w) => w.table === 'job_change_orders')?.rows[0]).toMatchObject({ updated_remaining: 799.5 })
     expect(generateChangeOrderPdf.mock.calls.at(-1)?.[0]).toMatchObject({ updatedRemaining: 799.5 })
   })

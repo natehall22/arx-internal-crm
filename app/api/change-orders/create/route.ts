@@ -79,19 +79,26 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // The form of a person who may not see what was paid sends no balance: it is worked out here, the same sum the form does. A read that
-    // fails refuses, because the number goes on the customer's document.
+    // The remaining balance is worked out here when the form sent none (a person who may not see what was paid), and always when the customer
+    // signs in person: they sign under the figure on the screen, and the document must print that very figure. An insurance balance is typed
+    // by the rep. A read that fails refuses, because the number goes on the customer's document.
     let updatedRemaining = sentRemaining
-    if (sentRemaining == null) {
-      if (paymentMethod === 'insurance') return NextResponse.json({ error: 'Updated remaining balance is required for insurance jobs' }, { status: 400 }) // roofing-ok: only for a job whose stored payment method is insurance (the form's own words)
+    if (paymentMethod === 'insurance') {
+      if (sentRemaining == null) return NextResponse.json({ error: 'Updated remaining balance is required for insurance jobs' }, { status: 400 }) // roofing-ok: only for a job whose stored payment method is insurance (the form's own words)
+    } else if (sentRemaining == null || !isSendToCustomer) {
       const total = Number(updatedTotal)
       if (!Number.isFinite(total)) return NextResponse.json({ error: 'Updated total project cost is required' }, { status: 400 })
-      updatedRemaining = await changeOrderRemaining(createServiceClient(), { orgId: profile.org_id, projectId, jobId: jobId || null, updatedTotal: total })
-      if (updatedRemaining === null) return NextResponse.json({ error: 'The remaining balance could not be worked out. Try again.' }, { status: 503 })
-      // Signed in person: the customer signed under a figure on the screen, and the document must print that very figure.
-      if (!isSendToCustomer && Number(shownRemaining ?? NaN) !== updatedRemaining) {
-        return NextResponse.json({ error: 'The remaining balance has changed. Show the customer the new figure and have them sign again.', code: 'balance_changed', updatedRemaining }, { status: 409 })
+      const real = await changeOrderRemaining(createServiceClient(), { orgId: profile.org_id, projectId, jobId: jobId || null, updatedTotal: total })
+      if (real === null) return NextResponse.json({ error: 'The remaining balance could not be worked out. Try again.' }, { status: 503 })
+      if (!isSendToCustomer) {
+        const shown = shownRemaining ?? sentRemaining
+        // A page opened before the balance was shown: the customer can't have read it.
+        if (shown == null) return NextResponse.json({ error: 'Reload this page, then sign again.', code: 'balance_not_shown' }, { status: 409 })
+        if (Math.round(Number(shown) * 100) !== Math.round(real * 100)) {
+          return NextResponse.json({ error: 'The remaining balance has changed. Show the customer the new figure and have them sign again.', code: 'balance_changed', updatedRemaining: real }, { status: 409 })
+        }
       }
+      updatedRemaining = real
     }
 
     // Remote signature: lib/change-orders-remote.ts is the one maker (also used by approved selection overages).

@@ -9,7 +9,7 @@ import { PageShell } from '@/components/ui/page-shell'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { Card } from '@/components/ui/card'
 import { Input, Select } from '@/components/ui/field'
-import { useEffect, useState, useCallback, useMemo } from 'react'
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import {
   LineChart,
   Line,
@@ -272,7 +272,12 @@ export default function CoachingClient({
   const [saveNote, setSaveNote] = useState<string | null>(null)
   const [goalsLoaded, setGoalsLoaded] = useState(false)
 
+  /** The newest request of each kind: an older, slower answer is dropped. */
+  const goalsAsk = useRef(0)
+  const trendAsk = useRef(0)
+
   const loadTrend = useCallback(async (lb: Lookback) => {
+    const ask = ++trendAsk.current
     setLoading(true)
     setTrendError(null)
     try {
@@ -281,6 +286,7 @@ export default function CoachingClient({
         : `/api/coaching/trend?lookback=${lb}&userId=${currentUserId}`
       const res = await fetch(url)
       const data = await res.json().catch(() => ({}))
+      if (ask !== trendAsk.current) return
       // Never old numbers under a new period, and never a 0 for a read that failed.
       if (!res.ok) throw new Error(data.error || LOAD_FAILED)
       setMembers(data.members || [])
@@ -288,25 +294,33 @@ export default function CoachingClient({
       setTeam(data.team ?? null)
       setRegions(data.regions ?? {})
     } catch (e) {
+      if (ask !== trendAsk.current) return
       console.error('[coaching trend]', e)
       setMembers([])
       setTeam(null)
       setRegions({})
       setTrendError(e instanceof Error && e.message ? e.message : LOAD_FAILED)
     } finally {
-      setLoading(false)
+      if (ask === trendAsk.current) setLoading(false)
     }
   }, [isManager, currentUserId])
 
+  /** Whose form is on the screen: set only by that person's own answer, and the only person a save may name. */
+  const [goalsFor, setGoalsFor] = useState<string | null>(null)
+
   const loadGoals = useCallback(async (userId: string) => {
+    const ask = ++goalsAsk.current
+    setGoalsFor(null)
     // Another person's form never starts from the last one's numbers.
     setGoals(NO_GOALS)
     setCommissionRate(null)
     setGoalsError(null)
     setSaveNote(null)
+    setGoalsSaved(false)
     try {
       const res = await fetch(`/api/coaching/goals?userId=${userId}`)
       const data = await res.json().catch(() => ({}))
+      if (ask !== goalsAsk.current) return
       if (!res.ok) throw new Error(data.error || LOAD_FAILED)
       if (data.goals) {
         setGoals({
@@ -320,8 +334,10 @@ export default function CoachingClient({
         })
       }
       if (data.commissionRate !== undefined) setCommissionRate(data.commissionRate)
+      setGoalsFor(userId)
       setGoalsLoaded(true)
     } catch (e) {
+      if (ask !== goalsAsk.current) return
       console.error('[coaching goals load]', e)
       setGoalsError(e instanceof Error && e.message ? e.message : LOAD_FAILED)
       setGoalsLoaded(true)
@@ -337,6 +353,8 @@ export default function CoachingClient({
 
   useEffect(() => {
     if (isCoachingAggregateId(selectedMember?.id)) {
+      goalsAsk.current++
+      setGoalsFor(null)
       setGoalsLoaded(true)
       return
     }
@@ -386,11 +404,13 @@ export default function CoachingClient({
   }, [selectedRegionId, membersInRegionView, adminRegionSections])
 
   async function saveGoals() {
-    if (isCoachingAggregateId(selectedMember?.id)) return
+    // Only the person these numbers were loaded for.
+    const userId = goalsFor
+    if (!userId || userId !== (selectedMember?.id || currentUserId)) return
+    const open = goalsAsk.current
     setSavingGoals(true)
     setSaveNote(null)
     try {
-      const userId = selectedMember?.id || currentUserId
       const res = await fetch('/api/coaching/goals', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -398,10 +418,11 @@ export default function CoachingClient({
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Try again.')
+      if (open !== goalsAsk.current) return // someone else's form is open now
       setGoalsSaved(true)
       setTimeout(() => setGoalsSaved(false), 2000)
     } catch (e) {
-      setSaveNote(`Not saved. ${e instanceof Error ? e.message : 'Try again.'}`)
+      if (open === goalsAsk.current) setSaveNote(`Not saved. ${e instanceof Error ? e.message : 'Try again.'}`)
     } finally {
       setSavingGoals(false)
     }
@@ -700,7 +721,7 @@ export default function CoachingClient({
                       </div>
                     </div>
 
-                    <Button className="w-full lg:mt-6" onClick={saveGoals} disabled={savingGoals || !!goalsError}>
+                    <Button className="w-full lg:mt-6" onClick={saveGoals} disabled={savingGoals || !goalsFor}>
                       {goalsSaved ? 'Saved!' : savingGoals ? 'Saving…' : 'Save Goals'}
                     </Button>
                     {goalsError || saveNote ? <p role="alert" className="text-ui-base font-semibold text-ink">{goalsError ?? saveNote}</p> : null}
