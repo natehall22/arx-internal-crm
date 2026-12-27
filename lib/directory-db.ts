@@ -43,6 +43,9 @@ const rowsOf = (r: { data: unknown; error: { message: string } | null }): Row[] 
   return (r.data ?? []) as Row[]
 }
 
+/** Who has a staff card: never a tester or a subcontractor's own login. */
+export const hasStaffCard = (u: { is_test_account?: unknown; role?: unknown }) => u.is_test_account !== true && u.role !== SUB_LOGIN_ROLE
+
 /** `only` = read the one record (a profile being opened) instead of the whole list; same columns, same gates. */
 async function loadStaff(admin: SupabaseClient, orgId: string, only?: string): Promise<DirectoryEntry[]> {
   const db = orgDb(admin, orgId)
@@ -56,7 +59,7 @@ async function loadStaff(admin: SupabaseClient, orgId: string, only?: string): P
   const custom = new Map(roles.map((r) => [String(r.id), text(r.display_name)]))
   const teamName = new Map(teams.map((r) => [String(r.id), text(r.name)]))
   return users
-    .filter((u) => u.is_test_account !== true && u.role !== SUB_LOGIN_ROLE)
+    .filter(hasStaffCard)
     .map((u) => ({
       id: `staff:${u.id}`,
       kind: 'staff' as const,
@@ -162,12 +165,15 @@ async function loadPartners(admin: SupabaseClient, profile: Profile, authUserId:
   })
 }
 
+/** A subcontractor's own login gets no directory (and no Team page). */
+export const seesDirectory = (profile: { role: string; is_super_admin?: boolean | null }) => profile.role !== SUB_LOGIN_ROLE || isSuperAdmin(profile)
+
 /**
  * null = this sign-in gets no directory at all (a subcontractor's own login). `only` = one card's id: just that record is read
  * (the entries hold it or nothing). `viewer` = the caller's already-resolved thread viewer.
  */
 export async function loadDirectory(admin: SupabaseClient, profile: Profile, authUserId: string, opts: { viewer?: ThreadViewer; only?: string } = {}): Promise<Directory | null> {
-  if (profile.role === SUB_LOGIN_ROLE && !isSuperAdmin(profile)) return null
+  if (!seesDirectory(profile)) return null
   const [viewer, perms] = await Promise.all([opts.viewer ?? resolveThreadViewer(admin, profile), resolveEffectivePermissionNames(admin, authUserId, profile)])
   const field = viewer.fieldRoleLike === true || isFieldRole(viewer)
   const failed: DirectoryKind[] = []

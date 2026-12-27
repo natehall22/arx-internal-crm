@@ -15,7 +15,7 @@ export function MiniBars({ label, bars, onPick, className }: { label: string; ba
               <span className="text-ui-sm font-semibold leading-4 tabular-nums">{b.count}</span>
               <span aria-hidden="true" className={cn('w-full max-w-7 rounded-t-[4px] transition-[height] motion-reduce:transition-none', b.count ? b.color : 'bg-surface-line')} style={{ height: b.count ? Math.max(6, Math.round((b.count / max) * 40)) : 2 }} />
             </span>
-            <span className="whitespace-nowrap text-sm leading-5">{b.label}</span>
+            <span className="whitespace-nowrap text-sm leading-5 lg:max-[1399px]:text-xs lg:max-[1399px]:leading-5">{b.label}</span>
           </>
         )
         const cls = cn('flex flex-auto flex-col items-center justify-end rounded-ui px-0.5 py-0.5 text-ink', b.selected && 'bg-accent-soft font-semibold outline outline-2 outline-accent')

@@ -104,9 +104,11 @@ describe('Operations pulse', () => {
     expect(pulseArcs({ on_site: 1, scheduled: 0, needs_crew: 1, done: 2 }).map((a) => a.pill)).toEqual(['on_site', 'needs_crew', 'done'])
   })
 
-  it('nothing on today: a plain sentence and an empty ring', () => {
+  it('nothing on today: one plain line, no empty ring', () => {
     render(<OperationsPulse data={pulse({ rows: [], total: 0, counts: { on_site: 0, scheduled: 0, needs_crew: 0, done: 0 } })} />)
     expect(screen.getByText('Nothing on the schedule today.')).toBeTruthy()
+    expect(screen.queryByRole('img')).toBeNull()
+    expect(screen.queryByText('Who is where')).toBeNull()
     expect(pulseArcs({ on_site: 0, scheduled: 0, needs_crew: 0, done: 0 })).toEqual([])
   })
 

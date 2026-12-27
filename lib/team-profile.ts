@@ -7,9 +7,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { categoryScopeOf } from '@/lib/category-scope'
-import { addDaysYmd } from '@/lib/service-plans'
-import { tradeHoursOn } from '@/lib/dispatch'
-import { hmLabel } from '@/lib/checkup-booking'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import type { DirectoryEntry } from '@/lib/directory'
@@ -24,13 +21,13 @@ import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { orgDb } from '@/lib/supabase/org-db'
 import { teamAccessOf } from '@/lib/team-access'
 import { loadTeamPresence } from '@/lib/team-presence'
+import { loadTodayRows, scheduleOf, type ScheduleItem } from '@/lib/team-schedule'
 import type { TeamStatus } from '@/lib/team-status'
 import { resolveThreadViewer, type ViewerProfile } from '@/lib/threads/viewer'
 import { isFieldRole } from '@/lib/threads/visibility'
-import { zonedDayBounds } from '@/lib/reporting/report-spec'
-import { orgTimeZone, ymdInZone } from '@/lib/timezone'
+import { orgTimeZone } from '@/lib/timezone'
 
-export type ScheduleItem = { time: string; what: string; where: string | null; href: string | null }
+export type { ScheduleItem }
 export type TeamProfile = {
   entry: DirectoryEntry
   self: boolean
@@ -124,37 +121,10 @@ export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: str
 
   const showPlace = self || access.places
   out.schedule = await soft('schedule', async () => {
-    const today = ymdInZone(now, zone)
-    const day = zonedDayBounds('appointments', today, today, zone)
     const crewIds = crewCard ? [recordId] : Array.from(new Set(members.map((m) => String(m.sub_id))))
-    // Started yesterday too: a crew booking can run two days (the Today screen's rule, `tradeHoursOn`, decides which days).
-    const workQuery = () => db.from('work_orders').select('id, job_id, title, work_order_number, address, scheduled_date, install_days, scheduled_time_start, status, assigned_user_id, assigned_sub_id').gte('scheduled_date', addDaysYmd(today, -1)).lte('scheduled_date', today).neq('status', 'cancelled').limit(50)
-    const [appts, mine, crewWork]: Row[][] = await Promise.all([
-      person
-        ? db.from('scheduled_appointments').select('id, scheduled_for, address_text').eq('closer_user_id', recordId).in('status', ['scheduled', 'completed']).gte('scheduled_for', day.start).lte('scheduled_for', day.end).order('scheduled_for').limit(50).then(rowsOf)
-        : Promise.resolve([] as Row[]),
-      person ? workQuery().eq('assigned_user_id', recordId).then(rowsOf) : Promise.resolve([] as Row[]),
-      crewIds.length ? workQuery().in('assigned_sub_id', crewIds).then(rowsOf) : Promise.resolve([] as Row[]),
-    ])
-    const onToday = (w: Row) => w.scheduled_date === today || tradeHoursOn(String(w.scheduled_date), w.install_days, today) > 0
-    const work = new Map([...mine, ...crewWork].filter(onToday).map((w) => [String(w.id), w]))
-    const items: Array<ScheduleItem & { sort: string }> = [
-      ...appts.map((a) => {
-        const sort = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(String(a.scheduled_for)))
-        return { sort, time: hmLabel(sort), what: 'Appointment', where: showPlace ? ((a.address_text as string | null) ?? null) : null, href: null }
-      }),
-      ...Array.from(work.values()).map((w) => {
-        const start = String(w.scheduled_time_start ?? '')
-        return {
-          sort: start || '99',
-          time: hmLabel(start) || 'Today',
-          what: showPlace ? String(w.title || w.work_order_number || 'Job') : 'Job',
-          where: showPlace ? ((w.address as string | null) ?? null) : null,
-          href: access.crewWork && w.job_id ? `/ops/jobs/${w.job_id}` : null,
-        }
-      }),
-    ]
-    return items.sort((a, b) => a.sort.localeCompare(b.sort)).map(({ sort: _sort, ...rest }) => rest)
+    const userId = person ? recordId : null
+    const rows = await loadTodayRows(admin, orgId, zone, now, { userIds: userId ? [userId] : [], crewIds })
+    return scheduleOf(rows, { userId, crewIds }, { showPlace, linkJobs: access.crewWork }).map(({ sort: _sort, open: _open, ...rest }) => rest)
   })
 
   if (crewCard) {

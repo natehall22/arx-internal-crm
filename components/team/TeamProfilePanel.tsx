@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/field'
 import { PanelCard, SidePanel, useSidePanelDirty } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/cn'
-import { KIND_ONE, type DirectoryEntry } from '@/lib/directory'
+import { KIND_ONE, phoneLabel, type DirectoryEntry } from '@/lib/directory'
 import { formatPhoneDashed, mailtoHref } from '@/lib/format'
 import type { createPanelGuard } from '@/lib/side-panel'
 import type { TeamProfile } from '@/lib/team-profile'
@@ -91,7 +91,7 @@ function ContactRows({ phone, email }: { phone: string | null; email: string | n
   const label = 'text-ui-sm text-ink-muted'
   const value = 'text-ui-lg font-semibold text-ink [overflow-wrap:anywhere]'
   if (!phone && !email) return <Empty>No phone or email saved</Empty>
-  const phoneBody = phone ? <><span className={label}>Phone</span><span className={value}>{formatPhoneDashed(phone)}</span></> : null
+  const phoneBody = phone ? <><span className={label}>Phone</span><span className={value}>{phoneLabel(phone)}</span></> : null
   const emailBody = email ? <><span className={label}>Email</span><span className={value}>{local}{domain ? <><wbr />@{domain}</> : null}</span></> : null
   return (
     <div className="flex flex-col gap-3">

@@ -59,7 +59,7 @@ export function MoreNumbers({ numbers, empty }: { numbers: TileData[]; empty: Ar
       <ul className="mt-1 grid grid-cols-1 sm:grid-cols-2 sm:gap-x-8">
         {numbers.map((t) => {
           const note = [t.filterNote, t.value === null && t.unavailable ? t.unavailable : t.sub].filter(Boolean).join(' · ')
-          const href = TODAY_CARD_HREF[t.key]
+          const href = t.noLink ? undefined : TODAY_CARD_HREF[t.key]
           const row = (
             <>
               <span className="min-w-0 flex-1">

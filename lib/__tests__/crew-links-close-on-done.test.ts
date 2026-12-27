@@ -248,6 +248,33 @@ describe('/subs/jobs (logged-in subs): read on the server, never through the sub
     expect(r.status).toBe(410)
     expect(JSON.stringify(await r.json())).not.toMatch(/Main St/)
   })
+  it('a prepaid job (Collected the moment the sub completes it) stays listed inside the grace, reads "complete", then drops out', async () => {
+    asUser('u1', 'org1')
+    mockDb = serverDb({ status: 'collected', completed_at: HOURS(1) })
+    const jobs = (await (await at(() => subJobs())).json()).jobs as Array<{ id: string; status: string }>
+    expect(jobs.find((j) => j.id === 'job1')?.status).toBe('complete')
+    expect(JSON.stringify(jobs)).not.toMatch(/collected/)
+    const detail = await (await at(() => subJob(new Request('http://x') as never, { params: { id: 'job1' } }))).json()
+    expect(detail.job.status).toBe('complete')
+    mockDb = serverDb({ status: 'collected', completed_at: HOURS(3) })
+    expect(((await (await at(() => subJobs())).json()).jobs as Array<{ id: string }>).map((j) => j.id)).toEqual(['job2'])
+  })
+  it('years of finished jobs never push out the newest: finished ones are read only back to the grace window', async () => {
+    asUser('u1', 'org1')
+    const db = serverDb({ status: 'complete', completed_at: HOURS(1), scheduled_date: '2027-01-01' }) as unknown as { from: (t: string) => Record<string, unknown> }
+    for (let i = 0; i < 1100; i++) await (db.from('production_jobs') as unknown as { insert: (r: unknown) => Promise<unknown> }).insert({ id: `old${i}`, org_id: 'org1', assigned_sub_id: 'sub1', job_number: `O-${i}`, status: 'collected', scheduled_date: '2024-01-01', completed_at: '2024-01-02T00:00:00Z', cancelled_at: null, project_id: null })
+    // As the database: at most 1,000 rows an answer.
+    const real = db.from.bind(db)
+    db.from = (table: string) => {
+      const q = real(table)
+      const then = (q.then as (ok: (r: { data: unknown }) => unknown, no?: unknown) => unknown).bind(q)
+      q.then = (ok: (r: { data: unknown }) => unknown, no?: unknown) => then((r) => ok({ ...r, data: Array.isArray(r.data) ? r.data.slice(0, 1000) : r.data }), no)
+      return q
+    }
+    mockDb = db
+    const jobs = (await (await at(() => subJobs())).json()).jobs as Array<{ id: string }>
+    expect(jobs.map((j) => j.id)).toEqual(['job2', 'job1'])
+  })
   it('an open job still opens; another company\'s job never does; a non-sub is refused', async () => {
     asUser('u1', 'org1')
     mockDb = serverDb({})

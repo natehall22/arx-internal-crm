@@ -112,7 +112,7 @@ export default async function TodayPage() {
   ) : null
   // Weather beside the week's work: owners and office who see the job board (the card's own routes check again and it loads after the page).
   const seesWeather = (kind === 'owner' || kind === 'ops') && canAccessJobBoardFromPermissionNames(perms)
-  const printTasks = orgProfile.features.reminders ? <Link prefetch={false} href={`/reminders/print?who=${canSeeAllReminders(profile) ? 'all' : 'mine'}`} className={FOOT_LINK}>Print tasks</Link> : null
+  const printTasks = orgProfile.features.reminders ? <Link prefetch={false} href={`/reminders/print?who=${canSeeAllReminders(profile) ? 'all' : 'mine'}`} className={FOOT_LINK} data-print-tasks>Print tasks</Link> : null
 
   // The next thing worth doing on a quiet day, only where the person already has that page.
   const quietNext = seesCrews ? { label: 'Plan the schedule', href: '/ops/schedule' } : canvassOn ? canvassLink : null

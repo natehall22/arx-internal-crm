@@ -11,7 +11,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { crewAccessClosedMany, crewAccessClosedNow } from '@/lib/crew-link'
+import { crewAccessClosedMany, crewAccessClosedNow, loadCrewLinkGraceHours } from '@/lib/crew-link'
 import { orgDb } from '@/lib/supabase/org-db'
 
 export type SubPortalSub = { subId: string; orgId: string; companyName: string | null }
@@ -41,16 +41,30 @@ export type SubJobListItem = {
 type Rel<T> = T | T[] | null | undefined
 const one = <T>(v: Rel<T>): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null)
 
-/** The sub's open jobs (scheduled / in progress / complete still inside the grace), soonest first. Finished jobs are left out. */
+/** A sub never reads the office's money word: a paid job is simply a finished one to them. */
+const subStatus = (status: string) => (status === 'collected' ? 'complete' : status)
+
+/**
+ * The sub's open jobs (scheduled / in progress / complete still inside the grace), soonest first. Finished jobs are left out.
+ * Collected is listed like complete: a prepaid job turns Collected the moment the sub completes it and must not vanish then.
+ */
 export async function loadSubJobs(admin: SupabaseClient, sub: SubPortalSub): Promise<SubJobListItem[]> {
-  const { data, error } = await orgDb(admin, sub.orgId)
+  const query = () => orgDb(admin, sub.orgId)
     .from('production_jobs')
     .select('id, job_number, job_type, status, completed_at, cancelled_at, address_text, scheduled_date, scheduled_time_start, estimated_duration_hours, customer:customers(name, phone), project:projects(scope_of_work, product_summary)')
     .eq('assigned_sub_id', sub.subId)
-    .in('status', ['scheduled', 'in_progress', 'complete'])
     .order('scheduled_date', { ascending: true })
-  if (error) throw error
-  const rows = (data ?? []) as any[]
+  // Finished jobs are read only back to the grace window: years of them would fill the database's 1,000-row answer and push out the newest.
+  const grace = await loadCrewLinkGraceHours(admin, sub.orgId)
+  const [open, done] = await Promise.all([
+    query().in('status', ['scheduled', 'in_progress']),
+    grace > 0 ? query().in('status', ['complete', 'collected']).gte('completed_at', new Date(Date.now() - grace * 3_600_000).toISOString()) : Promise.resolve({ data: [], error: null }),
+  ])
+  if (open.error) throw open.error
+  if (done.error) throw done.error
+  // Soonest first across both reads; no date last, as the database orders it.
+  const day = (j: any) => String(j.scheduled_date ?? '9999')
+  const rows = [...((open.data ?? []) as any[]), ...((done.data ?? []) as any[])].sort((a, b) => day(a).localeCompare(day(b)))
   const closed = await crewAccessClosedMany(admin, sub.orgId, rows.map((j) => ({ jobStatus: j.status, jobCompletedAt: j.completed_at, jobCancelledAt: j.cancelled_at })))
   return rows
     .filter((_, i) => !closed[i])
@@ -61,7 +75,7 @@ export async function loadSubJobs(admin: SupabaseClient, sub: SubPortalSub): Pro
         id: job.id,
         job_number: job.job_number,
         job_type: job.job_type,
-        status: job.status,
+        status: subStatus(job.status),
         address_text: job.address_text ?? '',
         scheduled_date: job.scheduled_date,
         scheduled_time_start: job.scheduled_time_start,
@@ -115,7 +129,7 @@ export async function loadSubJobDetail(admin: SupabaseClient, sub: SubPortalSub,
       org_id: j.org_id as string,
       job_number: j.job_number,
       job_type: j.job_type,
-      status: j.status,
+      status: subStatus(j.status),
       address_text: j.address_text,
       scheduled_date: j.scheduled_date,
       scheduled_time_start: j.scheduled_time_start,

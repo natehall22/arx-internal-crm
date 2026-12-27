@@ -67,7 +67,7 @@ import { quickCreateFor } from '@/lib/home-actions'
 import { navContextFor } from '@/lib/nav-context'
 import { visibleNav } from '@/lib/nav-config'
 import TeamDirectory from '@/components/team/TeamDirectory'
-import { HARNESS_DIRECTORY, HARNESS_DIRECTORY_STATUSES, HARNESS_FIELD_DIRECTORY, HARNESS_FIELD_STATUSES, HARNESS_SETTER_DIRECTORY } from '@/e2e/team-fixtures'
+import { HARNESS_DIRECTORY, HARNESS_BOARD, HARNESS_FIELD_DIRECTORY, HARNESS_FIELD_BOARD, HARNESS_SETTER_DIRECTORY, harnessTeamOf } from '@/e2e/team-fixtures'
 import { todayTile } from '@/lib/today-cards'
 import { buildNeedsYouList, buildNeedsYouStrip, todayTeamBeside } from '@/lib/needs-you-strip'
 import type { Queue, QueueItem } from '@/lib/today'
@@ -577,7 +577,7 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
     { userId: '2', name: 'Taylor Reed', role: 'Field Tech', status: teamStatusFor({ clock: { startedAt: '2026-12-21T13:00:00Z', where: 'Pafford Lot 12' } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '41h' },
     { userId: '4', name: 'Amelia Duren', role: 'Sales Rep', status: teamStatusFor({ appointment: { startsAt: '2026-12-21T18:30:00Z', label: null } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '' },
   ]) : null
-  const counts = opts.clear ? { on_site: 1, scheduled: 0, needs_crew: 0, done: 3 } : { on_site: 2, scheduled: 1, needs_crew: 1, done: 0 }
+  const counts = opts.empty ? { on_site: 0, scheduled: 0, needs_crew: 0, done: 0 } : opts.clear ? { on_site: 1, scheduled: 0, needs_crew: 0, done: 3 } : { on_site: 2, scheduled: 1, needs_crew: 1, done: 0 }
   const schedule = role === 'crew' ? null : lead ? <OperationsPulse data={{ kind: 'pulse', key: 'operations-pulse', label: 'Schedule', rows: crews, total: crews.length, counts }} />
     : role === 'field'
     ? <TodaysCrews rows={[]} total={0} empty="Your stops are on the map." link={{ label: 'Open Canvass', href: '/canvass' }} />
@@ -599,7 +599,7 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
         setup={opts.empty ? <FinishSetupCard items={buildFinishSetupItems({ hasLogo: false, pricebookItems: 0, crews: 0, planTemplates: 0, hasPhone: false, hasEmail: false, servicePlansOn: true, customers: 0, goals: 0, users: 1, quotes: 0 })} /> : null}
         clock={role === 'crew' ? <MyDayClock /> : null} needs={needs}
         quiet={opts.empty ? null : { done: opts.clear ? counts.done : 0, next: lead || role === 'office' ? { label: 'Plan the schedule', href: '/ops/schedule' } : null }}
-        needsFooter={<Link href="/reminders/print" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">Print tasks</Link>}
+        needsFooter={<Link href="/reminders/print" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4" data-print-tasks>Print tasks</Link>}
         schedule={schedule} team={team ? <TeamList people={team} limit={6} everyoneHref="/team" /> : null}
         teamBeside={todayTeamBeside({ rows: needs.rows.length, upcoming: needs.upcoming.length, scheduleRows, ranges: lead })} />
     </PageShell>
@@ -837,9 +837,9 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         />
       )
     case 'change-order-signing':
-      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope. Add 40 LF of drip edge.', customer_print_name: 'Pat Customer', updated_total: 16825, original_amount: 16325, address: '12 Elm Street, Concord NC 28025' }} token="tok" companyName="Acme Roofing" phone="704-555-0100" email="office@acme.test" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} />
+      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope. Add 40 LF of drip edge.', customer_print_name: 'Pat Customer', updated_total: 16825, updated_remaining: 8662.5, original_amount: 16325, address: '12 Elm Street, Concord NC 28025' }} token="tok" companyName="Acme Roofing" phone="704-555-0100" email="office@acme.test" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} />
     case 'change-order-signing-consent':
-      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope.', customer_print_name: 'Pat Customer', updated_total: 16825, original_amount: 16325, address: '12 Elm Street, Concord NC 28025' }} token="tok" companyName="Acme Roofing" phone="704-555-0100" email="office@acme.test" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} consent={esignDisclosure({ name: 'Acme Roofing', phone: '555-0100', email: 'office@acme.test' })} declineEnabled />
+      return <ChangeOrderSigningForm changeOrder={{ co_number: 'CO-1', description: 'Replace 3 sheets of rotten decking at the rear slope.', customer_print_name: 'Pat Customer', updated_total: 16825, updated_remaining: 8662.5, original_amount: 16325, address: '12 Elm Street, Concord NC 28025' }} token="tok" companyName="Acme Roofing" phone="704-555-0100" email="office@acme.test" logoHref={HARNESS_LOGO} color={harnessColor(searchParams?.look)} consent={esignDisclosure({ name: 'Acme Roofing', phone: '555-0100', email: 'office@acme.test' })} declineEnabled />
     case 'signing-status':
       return (
         <div className="p-3">
@@ -1160,11 +1160,16 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'dashboard-home-empty':
       return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Evan" role="owner" showFilters divisions={HARNESS_DIVISIONS} cards={[...HARNESS_EMPTY_ROLE, { ...HARNESS_CHART_PROGRESS, total: 0, segments: [], center: { value: null, text: 'finished', share: null } }, { ...HARNESS_CHART_DIVISIONS, total: 0, segments: [] }]} layout={[...HARNESS_EMPTY_ROLE.map((c) => c.key), 'production-progress', 'work-distribution']} offered={[]} custom={false} userId="harness-user" scoreboard={{ role: 'admin', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'lawn_landscape' } })), canvassing: false }} /></div>
     case 'team-page':
-      return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><TeamDirectory directory={HARNESS_DIRECTORY} statuses={HARNESS_DIRECTORY_STATUSES} /></main></div>
+      return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><TeamDirectory directory={HARNESS_DIRECTORY} board={HARNESS_BOARD} /></main></div>
+    case 'team-page-forty':
+    case 'team-page-off': {
+      const d = harnessTeamOf(params.screen === 'team-page-off' ? 2 : 40, params.screen === 'team-page-off')
+      return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><TeamDirectory directory={d.directory} board={d.board} /></main></div>
+    }
     case 'team-page-field':
-      return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><TeamDirectory directory={HARNESS_FIELD_DIRECTORY} statuses={HARNESS_FIELD_STATUSES} /></main></div>
+      return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><TeamDirectory directory={HARNESS_FIELD_DIRECTORY} board={HARNESS_FIELD_BOARD} /></main></div>
     case 'team-page-setter':
-      return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><TeamDirectory directory={HARNESS_SETTER_DIRECTORY} statuses={HARNESS_FIELD_STATUSES} /></main></div>
+      return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><TeamDirectory directory={HARNESS_SETTER_DIRECTORY} board={HARNESS_FIELD_BOARD} /></main></div>
     case 'dashboard-empty':
       return <div className="min-h-screen bg-gray-50"><CardDashboard firstName="Pat" cards={HARNESS_EMPTY_DASHBOARD} canEdit emptyStart /></div>
     case 'dashboard-role-owner':

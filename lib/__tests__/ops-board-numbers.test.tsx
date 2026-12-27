@@ -156,11 +156,10 @@ describe('the company week, and the schedule link', () => {
     expect([whenBucket('2026-12-27', workClock(now, TZ)), whenBucket('2026-12-27', workClock(now, TZ, 0))]).toEqual(['w0', 'w1'])
     expect(whenLabels(workClock(now, TZ, 0)).w2.long).toBe('Week of Jan 3')
   })
-  it('a booked job keeps "Open schedule" (hover action and card menu)', () => {
+  it('a booked job keeps "Open schedule" (its date, on a card and in the list)', () => {
     const c = board([mk('b', { status: 'scheduled', scheduled_date: today })])
     expect(c.querySelector('a[title="Open schedule"]')?.getAttribute('href')).toBe('/ops/schedule')
-    fireEvent.click(Array.from(c.querySelectorAll('[data-job-id="b"] button')).find((b) => text(b) === 'More for 26-b')!)
-    expect(c.querySelector('[data-job-id="b"]')!.innerHTML).toContain('>Open schedule</a>')
+    expect(c.querySelector('[data-job-id="b"] a[title="Open schedule"]')?.getAttribute('href')).toBe('/ops/schedule')
     const list = board([mk('b', { status: 'scheduled', scheduled_date: today })], { initialView: 'list' })
     expect(list.querySelector('[data-job-id="b"] a[title="Open schedule"]')?.getAttribute('href')).toBe('/ops/schedule')
   })

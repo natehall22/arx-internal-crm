@@ -3,6 +3,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { CREW_WORK_FINISHED_MESSAGE, crewAccessClosedNow } from '@/lib/crew-link'
 import { loadSubForUser, loadSubJobDetail } from '@/lib/sub-portal'
 import { orgDb } from '@/lib/supabase/org-db'
+import { collectIfPaid } from '@/lib/job-collect'
 import { jobChecklistLock } from '@/lib/job-checklist-db'
 import { jobPatchChanges, recordJobChanges, splitStatusChange } from '@/lib/job-changes'
 import { projectStatusForJobStatus } from '@/lib/job-status'
@@ -89,6 +90,8 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     const { error: pErr } = await db.from('projects').update({ status: projectStatusForJobStatus(next) }).eq('id', job.project_id)
     if (pErr) console.error('[subs] project status sync failed', pErr)
   }
+  // Already paid: the office sees it Collected. The sub is still told "complete".
+  if (next === 'complete') await collectIfPaid(admin, sub.orgId, job.id, profile.id)
   return NextResponse.json({ success: true, status: next })
 }
 

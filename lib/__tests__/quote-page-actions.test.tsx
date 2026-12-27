@@ -49,13 +49,13 @@ describe('"Mark as presented or sent" on a saved quote', () => {
   it.each([['online approval off', false], ['online approval on', true]])('%s: in the Next step card, at the top on phones, not in More; one tap patches the status once', async (_n, on) => {
     features.quoteApproval = on
     render(<QuotePage />)
-    await screen.findByText('Investment Summary')
+    await screen.findByText('Quote summary')
     // Two places for one action, never both on screen: the top row on phones, the Next step card from 1024px.
     const top = within(screen.getByTestId('quote-send-row')).getByRole('button', { name: mark })
     const card = within(screen.getByTestId('quote-next')).getByRole('button', { name: mark })
     expect(screen.getByTestId('quote-send-row').className).toMatch(/\blg:hidden\b/)
     expect(card.className).toMatch(/\bmax-lg:hidden\b/)
-    expect(top.compareDocumentPosition(screen.getByText('Investment Summary')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(top.compareDocumentPosition(screen.getByText('Quote summary')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(!!screen.queryByRole('link', { name: 'Send proposal' })).toBe(on)
     openMore()
     expect(screen.getAllByText(mark)).toHaveLength(2)
@@ -67,7 +67,7 @@ describe('"Mark as presented or sent" on a saved quote', () => {
     const patches = calls.filter((c) => c.method === 'PATCH')
     expect(patches).toHaveLength(1)
     expect(patches[0].body).toEqual({ status: 'sent' }) // the date is the server's
-    await screen.findByText('Investment Summary')
+    await screen.findByText('Quote summary')
     expect(screen.queryByRole('button', { name: mark })).toBeNull()
     expect(screen.getByText(/^Sent on /)).toBeTruthy()
   })
@@ -75,7 +75,7 @@ describe('"Mark as presented or sent" on a saved quote', () => {
     brand.original = true
     const gold = /look-btn-primary/
     const view = render(<QuotePage />)
-    await screen.findByText('Investment Summary')
+    await screen.findByText('Quote summary')
     const next = within(screen.getByTestId('quote-next'))
     expect(next.getByRole('button', { name: mark }).className).toMatch(gold)
     expect(next.getByRole('button', { name: 'Create Contract' }).className).not.toMatch(gold)
@@ -99,7 +99,7 @@ describe('"Mark as presented or sent" on a saved quote', () => {
     features.quoteApproval = true
     extra = { proposal: { status } }
     render(<QuotePage />)
-    await screen.findByText('Investment Summary')
+    await screen.findByText('Quote summary')
     expect(screen.queryByRole('button', { name: mark })).toBeNull()
   })
 })
@@ -118,18 +118,18 @@ it('with online approval on, the link card delivers and the PDF stays in More', 
 
 it('shows a zero tax row only for a company that has sales tax on', async () => {
   const on = render(<QuotePage />)
-  await screen.findByText('Investment Summary')
+  await screen.findByText('Quote summary')
   expect(on.getByText(/^Tax \(/)).toBeTruthy()
   on.unmount()
   company = { name: 'Co', sales_tax_off: true }
   const off = render(<QuotePage />)
-  await screen.findByText('Investment Summary')
+  await screen.findByText('Quote summary')
   expect(off.queryByText(/^Tax \(/)).toBeNull()
   off.unmount()
   proposal.tax_rate = 6
   proposal.tax_amount = 60
   render(<QuotePage />)
-  await screen.findByText('Investment Summary')
+  await screen.findByText('Quote summary')
   expect(screen.getByText('Tax (6%)')).toBeTruthy()
   proposal.tax_rate = 0
   proposal.tax_amount = 0
@@ -178,7 +178,7 @@ it('the send link says "Send again" once the customer was sent the quote', async
   features.quoteApproval = true
   extra = { proposal: { status: 'viewed', sent_at: '2026-12-20T15:00:00Z' } }
   render(<QuotePage />)
-  await screen.findByText('Investment Summary')
+  await screen.findByText('Quote summary')
   expect(screen.getByRole('link', { name: 'Send again' }).getAttribute('href')).toBe('#next-step')
   expect(screen.queryByRole('link', { name: 'Send proposal' })).toBeNull()
 })

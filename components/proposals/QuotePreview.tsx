@@ -95,7 +95,7 @@ export default function QuotePreview({ form, company, companyColor, totals, tota
         {/* No total to sum up while the price is only an estimate. */}
         {estimate ? null : <div className="rounded-box bg-inset p-4">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-ui-lg font-semibold text-ink">Investment Summary</h3>
+            <h3 className="text-ui-lg font-semibold text-ink">Quote summary</h3>
             {side ? null : <Badge tone="info" className="max-sm:hidden">Customer View</Badge>}
           </div>
           {recurringOnly ? (
@@ -128,7 +128,7 @@ export default function QuotePreview({ form, company, companyColor, totals, tota
             ))}
             </>)}
             <div className="flex flex-wrap justify-between gap-x-3 border-t pt-2 text-ui-lg font-bold text-ink">
-              <span>Total Investment</span>
+              <span>Total</span>
               <span className="ml-auto whitespace-nowrap tabular-nums">
                 {priced ? formatMoney(total || 0) : 'No price yet'}
               </span>
