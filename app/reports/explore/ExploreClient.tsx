@@ -529,6 +529,7 @@ export default function ExploreClient() {
     )}
     {parts.length ? (
       <div className="hidden print:block" data-print-parts>
+        {blank.length ? <p className="m-0 text-ui-sm">Blank on every line, so not printed: {blank.map(heading).join(', ')}.</p> : null}
         <style>{'@media print { @page { size: landscape; margin: 10mm; } }'}</style>
         {parts.map((part, p) => {
           const widths = part.map((c) => PRINT_WIDTH[c.key] ?? PRINT_WIDTH[c.type] ?? 1.4)
@@ -540,22 +541,24 @@ export default function ExploreClient() {
                 {parts.length > 1 ? <tr><th colSpan={part.length} className="border-0 text-left font-semibold">{screenTitle()}: columns {p + 1} of {parts.length}</th></tr> : null}
                 <tr>{part.map((c) => <th key={c.key} className={cn('border-0 border-b-2 border-solid border-gray-400 align-bottom font-semibold', numeric(c.type) ? 'text-right' : 'text-left')}>{heading(c)}</th>)}</tr>
               </thead>
-              <tbody>
-                {rows.map((r, i) => (
-                  <tr key={i} className="break-inside-avoid">
-                    {part.map((c) => <td key={c.key} data-nowrap={c.type === 'date' || c.type === 'money' ? '' : undefined} className={cn('break-words border-0 border-b border-solid border-surface-line align-top', numeric(c.type) && 'text-right tabular-nums')}>{cell(r, c)}</td>)}
-                  </tr>
-                ))}
-                {part.some((c) => c.type === 'money') ? (
-                  <tr data-print-total className="break-inside-avoid font-bold">
-                    {part.map((c, i) => <td key={c.key} data-nowrap="" className={cn('border-0 border-t-2 border-solid border-gray-500', numeric(c.type) && 'text-right tabular-nums')}>{i === 0 ? (ready.truncated ? `Total of ${rows.length} shown` : 'Total') : c.type === 'money' ? fmt(totalOf(c), 'money') : ''}</td>)}
-                  </tr>
-                ) : null}
-              </tbody>
+              {/* The last few rows print together with the total, so it never lands alone on a page. */}
+              {[rows.slice(0, -3), rows.slice(-3)].map((chunk, tail) => (
+                <tbody key={tail} className={tail ? 'break-inside-avoid' : undefined}>
+                  {chunk.map((r, i) => (
+                    <tr key={i} className="break-inside-avoid">
+                      {part.map((c) => <td key={c.key} data-nowrap={c.type === 'date' || c.type === 'money' ? '' : undefined} className={cn('break-words border-0 border-b border-solid border-surface-line align-top', numeric(c.type) && 'text-right tabular-nums')}>{cell(r, c)}</td>)}
+                    </tr>
+                  ))}
+                  {tail && part.some((c) => c.type === 'money') ? (
+                    <tr data-print-total className="break-inside-avoid font-bold">
+                      {part.map((c, i) => <td key={c.key} data-nowrap="" className={cn('border-0 border-t-2 border-solid border-gray-500', numeric(c.type) && 'text-right tabular-nums')}>{i === 0 ? (ready.truncated ? `Total of ${rows.length} shown` : 'Total') : c.type === 'money' ? fmt(totalOf(c), 'money') : ''}</td>)}
+                    </tr>
+                  ) : null}
+                </tbody>
+              ))}
             </table>
           )
         })}
-        {blank.length ? <p className="m-0 text-ui-sm">Blank on every line, so not printed: {blank.map(heading).join(', ')}.</p> : null}
       </div>
     ) : null}
     </>
