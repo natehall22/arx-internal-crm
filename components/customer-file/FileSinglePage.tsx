@@ -27,7 +27,7 @@ import { ContactCard, FilesCard, MoneyCard, PeopleCard, PropertyCard } from '@/c
 import { requireAuth } from '@/lib/auth'
 import { resolveCustomerAccess } from '@/lib/customer-file/customer-access'
 import { loadHeaderExtrasOnce } from '@/lib/customer-file/customer-extras'
-import { loadDealPeople, loadFileMoney, seesFileMoney } from '@/lib/customer-file/overview'
+import { loadDealPeople, loadFileMoney, seesFileJobs, seesFileMoney } from '@/lib/customer-file/overview'
 import { buildRecords } from '@/lib/customer-file/records'
 import { mayStartDeal } from '@/lib/customer-file/abilities'
 import { mayQuote } from '@/lib/customer-file/quote-href'
@@ -94,7 +94,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
     invoices: moneyRead.invoices,
     paidJobs: moneyRead.money?.paidJobs,
     words: { quote: ctx.proposalWord, job: orgProfile.terms.job },
-    see: { quotes: mayQuote(ctx.tabs, ctx.viewer), quoteAmounts: !ctx.viewer.pricingBarred, agreements: ctx.tabs.includes('files'), jobs: ctx.tabs.includes('job'), money: seesFileMoney(ctx) },
+    see: { quotes: mayQuote(ctx.tabs, ctx.viewer), quoteAmounts: !ctx.viewer.pricingBarred, agreements: ctx.tabs.includes('files'), jobs: seesFileJobs(ctx.viewer), money: seesFileMoney(ctx) },
     agreementHref: (a) => {
       const pdf = filesDocHref(null, a.pdf_url)
       return pdf ? { href: pdf, action: 'PDF', newTab: true } : { href: `/c/${customerId}/d/${a.opportunity_id ?? dealId}?open=files#sec-files`, action: 'Open' }

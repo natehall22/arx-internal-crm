@@ -5,6 +5,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
+import { tabsFor } from '@/lib/customer-file/access'
 import type { FileContext } from '@/lib/customer-file/load'
 import { moneyOf, type FileMoney, type InvoiceRow, type PaymentRow } from '@/lib/customer-file/records'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -12,6 +13,11 @@ import { isFieldRole } from '@/lib/threads/visibility'
 
 export function seesFileMoney(ctx: Pick<FileContext, 'canViewJobBilling' | 'viewer'>): boolean {
   return ctx.canViewJobBilling && !isFieldRole(ctx.viewer)
+}
+
+/** Jobs on the list: the Job tab's own rule, asked for the customer's jobs, not only whether THIS deal has one yet. */
+export function seesFileJobs(viewer: FileContext['viewer']): boolean {
+  return tabsFor(viewer, { hasJob: true }).includes('job')
 }
 
 /** `money` null = not for this viewer; `failed` = it could not be read (say so, never show $0). */

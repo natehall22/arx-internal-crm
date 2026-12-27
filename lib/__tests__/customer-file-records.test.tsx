@@ -2,7 +2,7 @@ import { render } from '@testing-library/react'
 
 import RecordsCard from '@/components/customer-file/RecordsCard'
 import { MoneyCard, PeopleCard, PropertyCard, FilesCard } from '@/components/customer-file/SideCards'
-import { loadFileMoney, seesFileMoney } from '@/lib/customer-file/overview'
+import { loadFileMoney, seesFileJobs, seesFileMoney } from '@/lib/customer-file/overview'
 import { buildRecords, moneyOf, type FileRecordsInput, type JobRow } from '@/lib/customer-file/records'
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn(), push: jest.fn() }) }))
@@ -53,6 +53,15 @@ describe('one list of records', () => {
     const rows = buildRecords({ ...input, jobs: Array.from({ length: 10 }, (_, i) => job(`j${i}`)) })
     const { getByText } = render(<RecordsCard rows={rows} zone="America/New_York" empty="" />)
     expect(getByText(`Show ${rows.length - 8} more`)).toBeTruthy()
+  })
+})
+
+describe('jobs on the list', () => {
+  const v = (o: Record<string, unknown>) => ({ ownerLike: false, jobBoard: false, jobEdit: false, jobFinancials: false, managerLike: false, closerLike: false, setterLike: false, insideSales: false, pricingBarred: false, ...o }) as never
+  it('follows the Job tab rule even on a deal with no job of its own; never for a field role', () => {
+    expect(seesFileJobs(v({ ownerLike: true, jobBoard: true }))).toBe(true)
+    expect(seesFileJobs(v({ setterLike: true, jobBoard: true }))).toBe(false)
+    expect(seesFileJobs(v({ insideSales: true, jobBoard: true }))).toBe(false)
   })
 })
 
