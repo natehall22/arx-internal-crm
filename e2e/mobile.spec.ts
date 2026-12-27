@@ -35,6 +35,12 @@ async function statefulBoard(p: Page, opts: { hold?: boolean; holidays?: Record<
   return { board, release: () => release() }
 }
 
+/** Under 1360px a computer starts with Not assigned folded to a tab (useTrayDock); open it. */
+async function openFoldedTray(p: Page) {
+  const tab = p.getByRole('button', { name: /^Show Not assigned/ })
+  if (await tab.isVisible()) await tab.click()
+}
+
 /** A phone keeps the schedule's Today, Filters, Send schedule and less-used actions behind ⋯ (ScheduleToolbar). */
 async function openScheduleTools(p: Page) {
   const tools = p.getByRole('button', { name: /^Schedule tools/ })
@@ -3779,6 +3785,7 @@ for (const width of [1280, 1440])
       await page.goto('/dev-harness/dispatch')
       const columns = page.locator('section[data-column]')
       await expect(columns).toHaveCount(count + 1)
+      await openFoldedTray(page)
       const tray = (await page.getByPlaceholder('Search trade, builder, town').boundingBox())!
       for (const box of await columns.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as { left: number; right: number; width: number }))) {
         expect(box.left).toBeGreaterThanOrEqual(0)
@@ -3845,7 +3852,10 @@ for (const [screen, width] of [['ops-schedule', 1024], ['ops-schedule', 1280], [
       await tray.click()
       await page.getByRole('dialog').locator('[data-card]').first().waitFor()
       expect(await spills(page, '[role=dialog] [data-card], [role=dialog] aside li')).toEqual([])
-    } else expect(await spills(page, 'aside[aria-label="Not assigned"] li')).toEqual([])
+    } else {
+      await openFoldedTray(page)
+      expect(await spills(page, 'aside[aria-label="Not assigned"] li')).toEqual([])
+    }
   })
 
 // ----- "My pay" on the dashboard (components/CommissionWidget.tsx + the Estimated pay card) -----
