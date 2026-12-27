@@ -67,7 +67,9 @@ function shorten(v: unknown): unknown {
  * long notes are shortened, and a field that did not really change (same value sent again) is left out.
  */
 export function jobPatchChanges(before: Record<string, unknown>, after: Record<string, unknown>): FieldChange[] {
-  return diffFields(before, after, JOB_FIELD_LABELS).map((c) => {
+  // Only what was read before: a column nobody looked at is not "empty", so it never writes an "(empty) → now" line.
+  const read = Object.fromEntries(Object.entries(after).filter(([field]) => field in before))
+  return diffFields(before, read, JOB_FIELD_LABELS).map((c) => {
     if (c.field === 'status') return { ...c, old: jobStatusWord(c.old) || null, new: jobStatusWord(c.new) || null }
     const old = shorten(c.old)
     const next = shorten(c.new)
@@ -109,7 +111,8 @@ export async function recordJobChanges(
 
 /**
  * Since when each job has been in the status it has now, from recorded status changes only: the newest one, when it is the change INTO that
- * status. Nothing recorded (older than the history, or changed somewhere that is not recorded) = not in the answer; never a guess.
+ * status. Nothing recorded (older than the history, or changed somewhere that is not recorded) = not in the answer; never a guess. A row with
+ * no old status is not a change: until 2026-12-27 an ordinary job edit wrote "(empty) → status now" each time.
  */
 export async function loadStatusSince(admin: SupabaseClient, orgId: string, jobs: ReadonlyArray<{ id: string; status: string | null }>): Promise<Map<string, string>> {
   const newest = new Map<string, { at: string; word: unknown }>()
@@ -128,7 +131,7 @@ export async function loadStatusSince(admin: SupabaseClient, orgId: string, jobs
       for (const r of rows) {
         const change = (r.changes ?? []).find((c) => c.field === 'status')
         const seen = newest.get(r.job_id)
-        if (change && (!seen || r.changed_at > seen.at)) newest.set(r.job_id, { at: r.changed_at, word: change.new })
+        if (change && change.old && (!seen || r.changed_at > seen.at)) newest.set(r.job_id, { at: r.changed_at, word: change.new })
       }
     }
   } catch (e) {

@@ -108,10 +108,10 @@ const hasLongValue = (tiles: StatTile[]) => tiles.some((t) => typeof t.value ===
  * The filter form of the row (Jobs): the home card look, one row across on a computer with a hint and icon; on a phone one row of
  * small name-over-number tiles that swipes sideways, so the list below starts high up. The tile that is on has a gold edge and fill.
  */
-function FilterTiles({ tiles, className, fill }: { tiles: StatTile[]; className?: string; fill?: boolean }) {
+function FilterTiles({ tiles, className, fill, phoneGrid }: { tiles: StatTile[]; className?: string; fill?: boolean; phoneGrid?: boolean }) {
   const long = hasLongValue(tiles)
   return (
-    <div data-testid="filter-tiles" className={cn('-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-3 pt-0.5 -mb-2.5 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:gap-3 lg:overflow-visible lg:px-0', className)}>
+    <div data-testid="filter-tiles" className={cn('-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-3 pt-0.5 -mb-2.5 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:gap-3 lg:overflow-visible lg:px-0', phoneGrid && 'max-sm:mx-0 max-sm:mb-0 max-sm:grid max-sm:grid-cols-2 max-sm:overflow-visible max-sm:px-0 max-sm:pb-0 max-sm:[&>*]:min-w-0 max-sm:[&_button]:px-2.5 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', className)}>
       {tiles.map((t, i) => (
         <div key={t.key ?? `${i}-${t.label}`} style={{ '--phone-order': t.phoneOrder ?? i } as React.CSSProperties} className={cn('look-stat look-plain home-card flex min-w-[7.5rem] shrink-0 grow snap-start max-lg:!shadow-none max-lg:[order:var(--phone-order)] lg:min-w-[9rem] lg:flex-1 lg:shrink', tiles.length < 4 && !fill && 'lg:max-w-[16rem]', t.extra && 'lg:min-w-0 lg:max-w-[36rem] lg:flex-[2.6]', t.selected && '!border-accent ring-2 ring-accent')}>
           <TileControl tile={t} className={cn('relative flex min-h-tap min-w-0 flex-1 flex-col justify-start rounded-[inherit] px-3 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent motion-reduce:transition-none lg:min-h-28 lg:justify-start lg:p-4 lg:max-[1399px]:px-2.5', t.extra && 'lg:flex-none lg:pr-2', t.selected ? 'bg-accent-soft' : 'hover:bg-inset')}>
@@ -136,8 +136,8 @@ function FilterTiles({ tiles, className, fill }: { tiles: StatTile[]; className?
  * new one when it changes while the page is open. Money and text arrive as formatted strings, so they are drawn as written, never counted on open.
  * (Promoted from Today's KpiTiles; the old per-screen Tile/Kpi/Stat copies move onto this as their screens are restyled.)
  */
-export function StatTiles({ tiles, className, compact = false, fill = false }: { tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean; /** Filter tiles: three or fewer share the whole row. */ fill?: boolean }) {
-  if (tiles.some((t) => t.onClick)) return <FilterTiles tiles={tiles} className={className} fill={fill} />
+export function StatTiles({ tiles, className, compact = false, fill = false, phoneGrid = false }: { /** Filter tiles: two by two on a phone instead of a row that swipes. */ phoneGrid?: boolean; tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean; /** Filter tiles: three or fewer share the whole row. */ fill?: boolean }) {
+  if (tiles.some((t) => t.onClick)) return <FilterTiles tiles={tiles} className={className} fill={fill} phoneGrid={phoneGrid} />
   // The home screens' tiles carry an icon: bigger numbers, one-line changes, up to four across on a wide screen.
   const home = tiles.some((t) => !!t.icon)
   // Three home tiles make one row of three (none left alone); with real numbers a phone is too narrow for that, so it keeps two.

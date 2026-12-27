@@ -640,7 +640,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
                 (rawProject && typeof rawProject === 'object' && 'payment_method' in rawProject
                   ? (rawProject as { payment_method?: string | null }).payment_method ?? null
                   : null),
-              amountCollected,
+              amountCollected: canViewJobBilling ? amountCollected : null,
               jobId: jobRes.data.id,
               repName: profile.full_name || '',
               changeOrders,

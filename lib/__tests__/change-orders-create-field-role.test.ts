@@ -51,6 +51,31 @@ test('an allowed role still sends the change order exactly as before', async () 
   expect(createRemoteChangeOrder).toHaveBeenCalledTimes(1)
 })
 
+describe('a form that may not see what was paid', () => {
+  const send = (over: Record<string, unknown>) => POST(new Request('https://crm.example/api/change-orders/create', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, updatedRemaining: null, ...over }) }) as never)
+  const paid = [{ id: 'a', job_id: 'j1', amount_cents: 30050, funding_status: null }, { id: 'b', job_id: 'j1', amount_cents: 9900, funding_status: 'pending' }, { id: 'c', job_id: 'jx', amount_cents: 5000, funding_status: null }]
+  const seed = () => { db = createFakeDb({ projects: [{ id: 'p1', org_id: 'org-a' }], production_jobs: [{ id: 'j1', org_id: 'org-a', project_id: 'p1' }, { id: 'jx', org_id: 'org-b', project_id: 'p1' }], job_payments: paid }) }
+
+  it.each([['j1'], [null]])('the server puts the real balance on the document (job %s) and never sends the paid amount back', async (jobId) => {
+    seed()
+    const res = await send({ jobId })
+    expect(createRemoteChangeOrder.mock.calls[0][1]).toMatchObject({ updatedTotal: 1100, updatedRemaining: 799.5 })
+    expect(JSON.stringify(await res.json())).not.toMatch(/300\.5|799\.5/)
+  })
+  it('a balance the form did send is kept; an insurance one must be typed; an unreadable one refuses', async () => {
+    seed()
+    await send({ updatedRemaining: 12 })
+    expect(createRemoteChangeOrder.mock.calls[0][1]).toMatchObject({ updatedRemaining: 12 })
+    expect((await send({ paymentMethod: 'insurance' })).status).toBe(400)
+    const from = db.client.from.bind(db.client)
+    jest.spyOn(db.client, 'from').mockImplementation(((t: string) => { if (t === 'job_payments') throw new Error('down'); return from(t) }) as never)
+    const quiet = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    expect((await send({})).status).toBe(503)
+    quiet.mockRestore()
+    expect(createRemoteChangeOrder).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('in-person signing and the e-sign consent step', () => {
   const inPerson = (extra: Record<string, unknown> = {}) =>
     POST(new Request('https://crm.example/api/change-orders/create', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, signingMode: 'in_person', customerSignature: 'data:image/png;base64,xx', ...extra }) }) as never)

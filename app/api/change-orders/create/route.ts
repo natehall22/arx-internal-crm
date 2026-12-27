@@ -3,7 +3,8 @@ import { createRemoteChangeOrder } from '@/lib/change-orders-remote'
 import { requireAuthApi } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { firstForeignRef } from '@/lib/supabase/org-db'
+import { firstForeignRef, orgDb } from '@/lib/supabase/org-db'
+import { loadBoardPayments } from '@/lib/ops-board-money'
 import { completeEnvelope } from '@/lib/signing/complete'
 import { consentCheck } from '@/lib/signing/consent'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
@@ -14,6 +15,15 @@ import { changeOrderDocumentName } from '@/lib/contracts/change-order-wording'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { jobHiddenFrom, projectHiddenFrom } from '@/lib/category-scope'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
+
+/** Money in hand on the change order's job (else the project's jobs), in cents. null = could not be read. */
+async function collectedOnProject(admin: ReturnType<typeof createServiceClient>, orgId: string, projectId: string, jobId: string | null): Promise<number | null> {
+  const jobs = orgDb(admin, orgId).from('production_jobs').select('id')
+  const { data, error } = await (jobId ? jobs.eq('id', jobId) : jobs.eq('project_id', projectId))
+  if (error) return null
+  const paid = await loadBoardPayments(admin, ((data ?? []) as unknown as Array<{ id: string }>).map((j) => j.id))
+  return paid && Object.values(paid.collected).reduce((sum, cents) => sum + cents, 0)
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -33,7 +43,7 @@ export async function POST(request: NextRequest) {
       description,
       originalAmount,
       updatedTotal,
-      updatedRemaining,
+      updatedRemaining: sentRemaining,
       customerPrintName,
       customerSignature,
       repName,
@@ -75,6 +85,18 @@ export async function POST(request: NextRequest) {
         { error: 'Customer signature is required for in-person signing' },
         { status: 400 }
       )
+    }
+
+    // The form of a person who may not see what was paid sends no balance: it is worked out here, the same sum the form does. A read that
+    // fails refuses, because the number goes on the customer's document.
+    let updatedRemaining = sentRemaining
+    if (sentRemaining == null) {
+      if (paymentMethod === 'insurance') return NextResponse.json({ error: 'Updated remaining balance is required for insurance jobs' }, { status: 400 })
+      const total = Number(updatedTotal)
+      if (!Number.isFinite(total)) return NextResponse.json({ error: 'Updated total project cost is required' }, { status: 400 })
+      const collectedCents = await collectedOnProject(createServiceClient(), profile.org_id, projectId, jobId || null)
+      if (collectedCents === null) return NextResponse.json({ error: 'The remaining balance could not be worked out. Try again.' }, { status: 503 })
+      updatedRemaining = Math.round(total * 100 - collectedCents) / 100
     }
 
     // Remote signature: lib/change-orders-remote.ts is the one maker (also used by approved selection overages).

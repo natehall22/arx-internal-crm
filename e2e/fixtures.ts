@@ -762,22 +762,25 @@ export const HARNESS_LEADERBOARD = {
 }
 
 
-// Projects list (components/projects/ProjectsView). Made-up rows: every status, long names, two trades, a passed date, no crew, no price.
+// Projects list (components/projects/ProjectsView). Made-up rows: every status, long names, two trades, a passed date, no crew, no price, no recorded change.
 const projectTrade = { roofing: { slug: 'roofing', label: 'Roofing' }, gutters: { slug: 'gutters', label: 'Gutters' }, soft: { slug: 'soft_wash', label: 'Soft wash / pressure washing' }, land: { slug: 'tractor_land_work', label: 'Tractor / land work' } }
 type ProjectFixture = Record<string, unknown> & { bucket: string }
-const projectRow = (id: string, customer: string, over: ProjectFixture) => ({ id, customer, address: '12 Elm Street, Concord NC 28025', closer: 'Nathan Hall', days: null, trades: [projectTrade.roofing], next: null, thisWeek: false, valueCents: null, owedCents: null, ...over })
+const projectRow = (id: string, customer: string, over: ProjectFixture) => ({ id, customer, address: '12 Elm Street, Concord NC 28025', closer: 'Nathan Hall', days: null, stuck: false, sitting: null, trades: [projectTrade.roofing], next: null, thisWeek: false, valueCents: null, owedCents: null, ...over })
 const HARNESS_PROJECT_ROWS = [
-  projectRow('p1', 'Bartholomew Featherstonehaugh-Smythe', { address: '4400 Very Long Boulevard Name Suite 200, Mooresville NC 28117', closer: 'Sam Closer-Longname Hernandez', bucket: 'active', status: 'in_progress', days: 3, trades: [projectTrade.roofing, projectTrade.gutters], next: { date: '2026-12-29', crew: 'Queen City Seamless Gutters LLC', ahead: true, passed: false }, thisWeek: true, valueCents: 12840000, owedCents: 6420050 }),
+  projectRow('p1', 'Bartholomew Featherstonehaugh-Smythe', { address: '4400 Very Long Boulevard Name Suite 200, Mooresville NC 28117', closer: 'Sam Closer-Longname Hernandez', bucket: 'active', status: 'in_progress', days: 3, trades: [projectTrade.roofing, projectTrade.gutters], next: { date: '2026-12-29', crew: 'Queen City Seamless Gutters LLC', started: true, passed: false }, valueCents: 12840000, owedCents: 6420050 }),
   projectRow('p2', 'Ashley Gaines', { bucket: 'done', status: 'collected', trades: [projectTrade.gutters], valueCents: 318000, owedCents: 0 }),
-  projectRow('p3', 'Lot Fourteen Homes', { address: '9 Oak Ridge', bucket: 'active', status: 'on_hold', days: 21, trades: [projectTrade.soft, projectTrade.land], valueCents: 940000, owedCents: 940000 }),
+  projectRow('p3', 'Lot Fourteen Homes', { address: '9 Oak Ridge', bucket: 'active', status: 'on_hold', days: 21, stuck: true, sitting: 21, trades: [projectTrade.soft, projectTrade.land], valueCents: 940000, owedCents: 940000 }),
   projectRow('p4', 'Cancelled Carl', { address: null, closer: null, bucket: 'cancelled', status: 'cancelled', trades: [], valueCents: 1100000 }),
-  projectRow('p5', 'Dana Whitfield', { bucket: 'active', status: 'sold', days: 12, valueCents: 1632500, owedCents: 1469250 }),
-  projectRow('p6', 'Marcus Okafor', { address: '88 Church Street N, Kannapolis, NC 28081', bucket: 'active', status: 'materials', days: 2, next: { date: '2027-01-08', crew: null, ahead: true, passed: false }, valueCents: 2210000, owedCents: 1105000 }),
-  projectRow('p7', 'Priya Raman', { bucket: 'active', status: 'scheduled', days: 9, next: { date: '2026-12-22', crew: 'Ace Roofing', ahead: false, passed: true }, valueCents: 1475000, owedCents: 737500 }),
-  projectRow('p8', 'Grace Lin', { bucket: 'done', status: 'complete', days: 16, valueCents: 1980000, owedCents: 412000 }),
+  projectRow('p5', 'Dana Whitfield', { bucket: 'active', status: 'sold', days: 12, stuck: true, sitting: 12, valueCents: 1632500, owedCents: 1469250 }),
+  projectRow('p6', 'Marcus Okafor', { address: '88 Church Street N, Kannapolis, NC 28081', bucket: 'active', status: 'materials', days: 2, next: { date: '2027-01-08', crew: null, started: false, passed: false }, valueCents: 2210000, owedCents: 1105000 }),
+  projectRow('p7', 'Priya Raman', { bucket: 'active', status: 'scheduled', days: 9, stuck: true, sitting: 9, next: { date: '2026-12-22', crew: 'Ace Roofing', started: false, passed: true }, valueCents: 1475000, owedCents: 737500 }),
+  projectRow('p8', 'Grace Lin', { bucket: 'done', status: 'complete', days: 16, stuck: true, sitting: 16, valueCents: 1980000, owedCents: 412000 }),
+  // Its status was never recorded: no number, and it is not stuck by the board's rule.
+  projectRow('p9', 'Noor Haddad', { bucket: 'active', status: 'in_progress', valueCents: 760000, owedCents: 380000 }),
+  projectRow('p10', 'Teresa Lindqvist', { bucket: 'active', status: 'scheduled', days: 1, next: { date: '2026-12-31', crew: 'Ace Roofing', started: false, passed: false }, thisWeek: true, valueCents: 1210000, owedCents: 605000 }),
   ...Array.from({ length: 28 }, (_, i) => projectRow(`m${i}`, ['Owen Pratt', 'Lena Brooks', 'Hugo Marsh', 'Tess Nolan', 'Ivan Cole', 'Rosa Vega', 'Neil Frost'][i % 7] + ` ${i + 1}`, {
     address: `${100 + i} Harbor View Drive, Huntersville NC 28078`, bucket: 'active', status: i % 3 ? 'scheduled' : 'sold', days: i % 4 === 3 ? null : i % 6, closer: i % 2 ? 'Nathan Hall' : 'Riley Setter',
-    next: i % 3 ? { date: `2027-01-${String(4 + (i % 20)).padStart(2, '0')}`, crew: 'Ace Roofing', ahead: true, passed: false } : null, valueCents: 900000 + i * 41000, owedCents: 450000 + i * 20500 })),
+    next: i % 3 ? { date: `2027-01-${String(4 + (i % 20)).padStart(2, '0')}`, crew: 'Ace Roofing', started: false, passed: false } : null, valueCents: 900000 + i * 41000, owedCents: 450000 + i * 20500 })),
 ]
 export const HARNESS_PROJECTS = {
   rows: HARNESS_PROJECT_ROWS,
@@ -791,7 +794,7 @@ export const HARNESS_PROJECTS = {
 /** The same list as other people get it (`?who=`): what they may not see is not on the row at all. */
 export function harnessProjects(who?: string) {
   if (who === 'empty') return { ...HARNESS_PROJECTS, rows: [] }
-  if (who === 'closer') return { ...HARNESS_PROJECTS, showOwed: false, showTotals: false, rows: HARNESS_PROJECT_ROWS.slice(0, 7).map(({ owedCents: _owed, ...r }) => r) }
+  if (who === 'closer') return { ...HARNESS_PROJECTS, showOwed: false, showTotals: false, rows: HARNESS_PROJECT_ROWS.slice(0, 10).map(({ owedCents: _owed, ...r }) => ({ ...r, closer: 'Riley Setter' })) }
   if (who === 'ops') return { ...HARNESS_PROJECTS, showTotals: false }
   if (who === 'failed') return { ...HARNESS_PROJECTS, projectsError: 'What is owed could not be loaded. Reload to try again.', rows: HARNESS_PROJECT_ROWS.map((r) => ({ ...r, owedCents: null })) }
   return HARNESS_PROJECTS

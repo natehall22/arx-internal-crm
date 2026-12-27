@@ -37,11 +37,15 @@ export type ProjectListRow = {
   bucket: ProjectBucket
   /** The job's own stored status, else the project's. */
   status: string
-  /** Whole days in that status, from recorded status changes only. null = not recorded. */
+  /** Whole days in that status, from a recorded status change; a Sold job with none counts from its sale date. null = not known. */
   days: number | null
+  /** On hold, or stuck by the Jobs board's own rule (`isStuck`, lib/ops-groups.ts). */
+  stuck: boolean
+  /** How long the stuck rule has been counting, else `days`: what "longest first" sorts by. */
+  sitting: number | null
   trades: TradeChip[]
   next: NextDate | null
-  /** The next date is in the company's current week. */
+  /** The next date is in the company's current week and the work has not started. */
   thisWeek: boolean
   /** Contract price in cents. null = none on file. Left out for a person who may not see job prices. */
   valueCents?: number | null
@@ -94,8 +98,8 @@ export function projectTradeChips(
   return sortTradeSlugs(slugs, orgTrades).map((slug) => ({ slug, label: tradeLabel(slug, orgTrades) }))
 }
 
-/** `ahead` = today or later (a two-day booking counts through its last day). `passed` = gone by, and the job has not started. */
-export type NextDate = { date: string; crew: string | null; ahead: boolean; passed: boolean }
+/** `passed` = that day (a two-day booking: its last day) has gone by and the job has not started. */
+export type NextDate = { date: string; crew: string | null; started: boolean; passed: boolean }
 export type DatedJob = ProjectJobRow & { scheduled_date?: string | null; crew?: string | null }
 
 /**
@@ -113,7 +117,7 @@ export function nextDate(jobs: readonly DatedJob[], factsByJob: ReadonlyMap<stri
     return dates.map((d) => ({ ...d, started }))
   }).sort((a, b) => a.date.localeCompare(b.date))
   const pick = booked.find((d) => d.last >= today) ?? booked[booked.length - 1]
-  return pick ? { date: pick.date, crew: pick.crew, ahead: pick.last >= today, passed: pick.last < today && !pick.started } : null
+  return pick ? { date: pick.date, crew: pick.crew, started: pick.started, passed: pick.last < today && !pick.started } : null
 }
 
 type MoneyJob = ProjectJobRow & Partial<BoardJobCollectionFields> & Pick<BoardJobCollectionFields, 'sale_amount'>
@@ -130,20 +134,28 @@ export function projectOwedCents(jobs: readonly MoneyJob[]): number | null {
   return answers.length > 0 ? answers.reduce((sum, c) => sum + outstandingCents(c), 0) : null
 }
 
-/** Days in one status before an open project counts as stuck. */
-export const STUCK_DAYS = 7
-
-/** On hold, or 7+ recorded days in one status with no day ahead (a job waiting for its booked date is not stuck). */
-export function isStuckProject(r: Pick<ProjectListRow, 'bucket' | 'status' | 'days' | 'next'>): boolean {
-  if (r.bucket !== 'active') return false
-  return r.status === 'on_hold' || (r.days !== null && r.days >= STUCK_DAYS && !r.next?.ahead)
-}
-
 /** THE rule for what a filter or tile lists, so a tile's number is always the rows under it. */
 export function inProjectView(r: ProjectListRow, view: ProjectView): boolean {
   if (view === 'all') return true
   if (view === 'owed') return (r.owedCents ?? 0) > 0
-  if (view === 'stuck') return isStuckProject(r)
-  if (view === 'week') return r.bucket === 'active' && r.thisWeek
+  if (view === 'stuck') return r.stuck
+  if (view === 'week') return r.thisWeek
   return r.bucket === view
+}
+
+/** Orders of the list. A tile opens its own worst first; a phone picks one by hand. */
+export const PROJECT_ORDERS = ['newest', 'stuck', 'week', 'owed', 'name'] as const
+export type ProjectOrder = (typeof PROJECT_ORDERS)[number]
+
+const COMPARE: Record<Exclude<ProjectOrder, 'newest'>, (a: ProjectListRow, b: ProjectListRow) => number> = {
+  stuck: (a, b) => (b.sitting ?? -1) - (a.sitting ?? -1),
+  week: (a, b) => (a.next?.date ?? '9999').localeCompare(b.next?.date ?? '9999'),
+  // Money on finished work is the money to chase first.
+  owed: (a, b) => Number(b.bucket === 'done' && !!b.owedCents) - Number(a.bucket === 'done' && !!a.owedCents) || (b.owedCents ?? -1) - (a.owedCents ?? -1),
+  name: (a, b) => a.customer.localeCompare(b.customer),
+}
+
+/** The rows in one of the orders; `newest` is the order they were read in. Ties keep that order. */
+export function orderProjects(rows: readonly ProjectListRow[], order: ProjectOrder): ProjectListRow[] {
+  return order === 'newest' ? [...rows] : [...rows].sort(COMPARE[order])
 }

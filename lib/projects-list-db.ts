@@ -6,12 +6,14 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { resolveIsFieldRole, type EffectivePermissionsResult } from '@/lib/effective-permissions'
 import { hasFinancials } from '@/lib/financials-access'
 import { loadStatusSince } from '@/lib/job-changes'
-import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
+import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import type { JobTradeFacts } from '@/lib/job-trades'
 import { loadJobTradeFacts } from '@/lib/job-trades-db'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { loadBoardPayments } from '@/lib/ops-board-money'
-import { whenBucket, workClock } from '@/lib/ops-groups'
+import { attachBoardCatchUps } from '@/lib/job-catch-up-db'
+import { isStuck, jobGroup, rowAging, whenBucket, workClock } from '@/lib/ops-groups'
+import { loadWorkBoardSettings } from '@/lib/work-board-settings'
 import { activeTrades, loadOrgTrades, sortTradeSlugs, tradeLabel } from '@/lib/org-trades'
 import { canViewAllProjects, canViewManagedProjects, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { countedJobs, nextDate, projectOwedCents, projectState, projectTradeChips, projectValueCents, type DatedJob, type ProjectJobRow, type ProjectListRow, type ProjectTradeSource, type TradeChip } from '@/lib/projects-list'
@@ -65,11 +67,14 @@ function scopedPeople(profile: Caller, people: readonly Person[]): string[] | nu
   return Array.from(new Set([profile.id, ...mine.map((u) => u.id)]))
 }
 
-type JobRow = DatedJob & { sale_amount: number | null; allow_close_with_balance: boolean | null; close_balance_by: string | null; assigned_crew?: { name: string | null } | null; assigned_sub?: { company_name: string | null } | null }
+type JobRow = DatedJob & { sale_date: string | null; started_at: string | null; completed_at: string | null; materials_status: string | null; catch_up?: { stuck: boolean; reasons?: string[] }; sale_amount: number | null; allow_close_with_balance: boolean | null; close_balance_by: string | null; assigned_crew?: { name: string | null } | null; assigned_sub?: { company_name: string | null } | null }
 type ProjectRow = Omit<ProjectTradeSource, 'production_jobs'> & { id: string; created_at: string; address_text: string | null; status: string | null; opportunity_id: string | null; owner_user_id: string | null; customers: { name: string | null } | null; leads: { homeowner_name: string | null } | null; production_jobs?: JobRow[] | JobRow | null }
 
 const PROJECT_COLUMNS =
-  'id, created_at, address_text, project_type, scope_of_work, status, opportunity_id, owner_user_id, customers(name), leads(homeowner_name), production_jobs(id, status, job_type, scheduled_date, sale_amount, allow_close_with_balance, close_balance_by, assigned_crew:crews(name), assigned_sub:sub_contractors(company_name))'
+  'id, created_at, address_text, project_type, scope_of_work, status, opportunity_id, owner_user_id, customers(name), leads(homeowner_name), production_jobs(id, status, job_type, scheduled_date, sale_date, started_at, completed_at, materials_status, sale_amount, allow_close_with_balance, close_balance_by, assigned_crew:crews(name), assigned_sub:sub_contractors(company_name))'
+
+/** What the board's group and stuck rules read (`assigned_*`, dates, money fields); the loaded job has every one of them. */
+type BoardJob = Parameters<typeof isStuck>[0]
 
 const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null)
 
@@ -102,7 +107,7 @@ export async function loadProjectsList(admin: SupabaseClient, profile: Caller, a
   const orgId = profile.org_id
   const db = orgDb(admin, orgId)
   // Company reads that do not depend on the projects start now.
-  const company = Promise.all([loadOrgTrades(admin, orgId), loadOrgTimeZone(admin, orgId), loadCrewDaySettings(admin, orgId)])
+  const company = Promise.all([loadOrgTrades(admin, orgId), loadOrgTimeZone(admin, orgId), loadCrewDaySettings(admin, orgId), loadWorkBoardSettings(admin, orgId)])
   company.catch(() => undefined)
   const everyone = fetchSupabaseAllPages<Person>((from, to) => db.from('users').select('id, full_name, region_id, team_id').order('id').range(from, to))
   everyone.catch(() => undefined)
@@ -120,11 +125,13 @@ export async function loadProjectsList(admin: SupabaseClient, profile: Caller, a
   const live = jobs.filter((j) => j.status !== 'cancelled').map((j) => j.id)
   const dealIds = Array.from(new Set(projects.map((p) => p.opportunity_id).filter((x): x is string => !!x)))
 
-  const [orgTrades, timeZone, crewDay] = await company
+  const [orgTrades, timeZone, crewDay, board] = await company
   const names = new Map((await everyone.catch((): Person[] => [])).map((u) => [u.id, u.full_name]))
   const clock = workClock(now, timeZone, crewDay.weekStartDay)
   let error: string | null = null
-  const [facts, dealOwners, since, money] = await Promise.all([
+  // A finished job with no price is only "still to collect" when it is billed by the hour: the one invoice fact the stuck rule needs.
+  const invoiceIds = access.owed ? live : access.work ? jobs.filter((j) => j.status === 'complete' && !(Number(j.sale_amount) > 0)).map((j) => j.id) : []
+  const [facts, dealOwners, since, payments, invoices] = await Promise.all([
     loadJobTradeFacts(admin, orgId, jobIds, orgTrades).catch((e: Error) => {
       console.error('[projects] trades failed:', e.message)
       error = 'Trades and crews could not be checked. Reload to try again.'
@@ -134,17 +141,18 @@ export async function loadProjectsList(admin: SupabaseClient, profile: Caller, a
       (parts) => new Map(parts.flatMap((r) => ((r.data ?? []) as unknown as Array<{ id: string; owner_user_id: string | null }>).map((o) => [o.id, o.owner_user_id] as const)))
     ),
     access.work ? loadStatusSince(admin, orgId, jobs.filter((j) => j.status !== 'cancelled' && j.status !== 'collected')) : new Map<string, string>(),
-    access.owed
-      ? Promise.all([loadBoardPayments(admin, live), loadJobInvoiceFacts(admin, live).catch((e: Error) => { console.error('[projects] invoices failed:', e.message); return null })])
-      : null,
+    access.owed ? loadBoardPayments(admin, live) : null,
+    invoiceIds.length > 0 ? loadJobInvoiceFacts(admin, invoiceIds).catch((e: Error) => { console.error('[projects] invoices failed:', e.message); return null }) : new Map<string, JobInvoiceFacts>(),
+    // The board's catch-up summary is part of its stuck rule; off = one settings read. Sets `catch_up` on the jobs.
+    access.work ? attachBoardCatchUps(admin, orgId, profile as Parameters<typeof attachBoardCatchUps>[2], jobs, now) : null,
   ])
-  const moneyRead = money && money[0] && money[1] ? { payments: money[0], invoices: money[1] } : null
+  const moneyRead = access.owed && payments && invoices ? { payments } : null
   if (access.owed && !moneyRead) error = 'What is owed could not be loaded. Reload to try again.'
 
   const rows = projects.map((p): ProjectListRow => {
     const { bucket, status, jobId } = projectState(p)
     const counted = countedJobs(p).map((j) => {
-      const invoice = collectionInvoiceFields(moneyRead?.invoices.get(j.id))
+      const invoice = collectionInvoiceFields(invoices?.get(j.id))
       return {
         ...j,
         crew: one(j.assigned_sub)?.company_name ?? one(j.assigned_crew)?.name ?? null,
@@ -156,6 +164,12 @@ export async function loadProjectsList(admin: SupabaseClient, profile: Caller, a
     })
     const next = access.work ? nextDate(counted, facts, clock.todayYmd) : null
     const from = jobId ? since.get(jobId) : undefined
+    const day = (instant: string) => Math.max(0, daysBetweenYmd(ymdInZone(new Date(instant), timeZone), clock.todayYmd))
+    const soldOn = status === 'sold' ? counted.find((j) => j.id === jobId)?.sale_date?.slice(0, 10) : undefined
+    const days = !access.work ? null : from ? day(from) : soldOn ? Math.max(0, daysBetweenYmd(soldOn, clock.todayYmd)) : null
+    // THE Jobs board's rule with the owner's days per stage, job by job, so both screens turn stuck on the same day.
+    const stuck = access.work ? counted.filter((j) => j.status === 'on_hold' || isStuck(j as BoardJob, jobGroup(j as BoardJob, true), clock, board.targets)) : []
+    const counting = stuck.map((j) => rowAging(j as BoardJob, jobGroup(j as BoardJob, true), clock, board.targets).days ?? -1)
     return {
       id: p.id,
       customer: one(p.customers)?.name || one(p.leads)?.homeowner_name || 'No name',
@@ -163,10 +177,12 @@ export async function loadProjectsList(admin: SupabaseClient, profile: Caller, a
       closer: names.get((p.opportunity_id && dealOwners.get(p.opportunity_id)) || '') ?? names.get(p.owner_user_id ?? '') ?? null,
       bucket,
       status,
-      days: from ? Math.max(0, daysBetweenYmd(ymdInZone(new Date(from), timeZone), clock.todayYmd)) : null,
+      days,
+      stuck: stuck.length > 0,
+      sitting: Math.max(days ?? -1, ...counting) >= 0 ? Math.max(days ?? -1, ...counting) : null,
       trades: projectTradeChips(p, facts, orgTrades),
       next,
-      thisWeek: next !== null && whenBucket(next.date, clock) === 'w0',
+      thisWeek: next !== null && !next.started && whenBucket(next.date, clock) === 'w0',
       ...(access.work ? { valueCents: projectValueCents(counted) } : {}),
       ...(access.owed ? { owedCents: moneyRead ? projectOwedCents(counted) : null } : {}),
     }

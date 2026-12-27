@@ -352,7 +352,7 @@ interface JobChangeOrdersSectionProps {
   originalContractDate: string | null
   originalContractId: string | null
   paymentMethod: string | null
-  amountCollected: number
+  amountCollected: number | null
   jobId: string
   repName: string
   changeOrders: {

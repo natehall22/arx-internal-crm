@@ -79,6 +79,8 @@ export type TableApi<T> = {
   pick: (patch: Record<string, string>) => void
   /** Nothing to list and nothing asked for: a company (or person) with no records yet. */
   blank: boolean
+  /** Back to the order the page gives its rows in (a tile with its own order). */
+  clearSort: () => void
 }
 
 /** Pure: the rows that pass every chosen filter (an empty value means "all"). Exported so lists and tests share one rule. */
@@ -95,6 +97,12 @@ export function applyTableFilters<T>(rows: T[], filters: TableFilter<T>[] | unde
   }
   if (tests.length === 0) return rows
   return rows.filter((r) => tests.every((t) => t(r)))
+}
+
+/** Pure: is every word typed somewhere in the text? Upper and lower case and the order of the words do not matter. */
+export function hasWords(text: string, search: string): boolean {
+  const lower = text.toLowerCase()
+  return search.toLowerCase().split(/[\s,]+/).filter(Boolean).every((w) => lower.includes(w))
 }
 
 /** The chosen values for just these keys (empty when none are kept). */
@@ -224,10 +232,12 @@ type Props<T> = {
   noun?: [string, string]
   /** Rows a phone draws at first (then "Show more"). A computer is not changed. */
   phoneRows?: number
-  /** A phone keeps the search box on one line with the toolbar's control beside it. */
-  searchBeside?: boolean
-  /** Two-line rows at about 52px on a computer. */
+  /** Two-line rows at about 52px on a computer; on a phone the pill row uses the whole card, under the status too. */
   dense?: boolean
+  /** Search these words instead of the columns: every word typed must be somewhere in them, in any order (`hasWords`). */
+  searchText?: (row: T) => string
+  /** No "Showing N" or "Reset" beside the controls (a page whose tiles and tabs say it), so the row never grows. */
+  quietBar?: boolean
   /** Every sortable header carries an arrow, so people see that it sorts. */
   sortHints?: boolean
 }
@@ -241,7 +251,7 @@ export const ROW_LINK_TR = 'relative cursor-pointer text-ink focus-within:bg-sur
 export const ROW_LINK_A = 'font-semibold text-ink underline-offset-2 hover:underline after:absolute after:inset-0 after:content-[\'\'] focus-visible:outline-none'
 export const ROW_LINK_TD = '[&_a:not([data-row-link])]:relative [&_a:not([data-row-link])]:z-10 [&_button]:relative [&_button]:z-10 [&_input]:relative [&_input]:z-10 [&_select]:relative [&_select]:z-10 [&_textarea]:relative [&_textarea]:z-10 [&_label]:relative [&_label]:z-10 [&_[role=button]]:relative [&_[role=button]]:z-10'
 
-export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, onRowOpen, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, rowFix, initialFilters, onStateChange, keepFilterKeys, stickyHeader, above, universe, onShown, group, noun = ['result', 'results'], phoneRows, searchBeside, dense, sortHints }: Props<T>) {
+export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, onRowOpen, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, rowFix, initialFilters, onStateChange, keepFilterKeys, stickyHeader, above, universe, onShown, group, noun = ['result', 'results'], phoneRows, dense, sortHints, searchText, quietBar }: Props<T>) {
   const [sorting, setSorting] = React.useState<SortingState>(initialSorting)
   const [search, setSearch] = React.useState(initialSearch)
   const [chosen, setChosen] = React.useState<Record<string, string>>(initialFilters ?? {})
@@ -255,7 +265,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
     data: universe ?? data,
     columns,
     autoResetPageIndex: false,
-    state: { globalFilter: search },
+    state: { globalFilter: searchText ? '' : search },
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     // The words as typed; a phone number also by its digits, however either side is punctuated.
@@ -270,7 +280,11 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
     manualFiltering: !!server,
   })
   const searchedRows = searchTable.getFilteredRowModel().rows
-  const searched = React.useMemo(() => searchedRows.map((r) => r.original), [searchedRows])
+  const searched = React.useMemo(() => {
+    const all = searchedRows.map((r) => r.original)
+    return searchText && search ? all.filter((r) => hasWords(searchText(r), search)) : all
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- searchText is the page's own fixed rule
+  }, [searchedRows, search])
   const listed = React.useMemo(() => {
     if (!universe) return searched
     const here = new Set(data)
@@ -480,7 +494,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
     return m.mobileCell ? m.mobileCell(row.original) : flexRender(cell.column.columnDef.cell, cell.getContext())
   }
   const wide = 'max-[1399px]:hidden'
-  const api: TableApi<T> = { chosen, search, matching: (patch) => applyTableFilters(searched, filters, { ...chosen, ...patch }), selected, pick, blank }
+  const api: TableApi<T> = { chosen, search, matching: (patch) => applyTableFilters(searched, filters, { ...chosen, ...patch }), selected, pick, blank, clearSort: () => setSorting([]) }
   const controls = typeof toolbar === 'function' ? toolbar(api) : toolbar
 
   return (
@@ -488,7 +502,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
       {above ? above(api) : null}
       {/* Nothing to filter yet: the page's own buttons stay. */}
       {blank ? (controls ? <div className="flex flex-wrap items-center gap-2">{controls}</div> : null) : (
-      <FilterBar search={search} onSearch={setSearch} searchPlaceholder={searchPlaceholder} searchClassName={cn(searchPlaceholder.length <= 24 && 'sm:max-w-[15rem]', searchBeside && 'max-sm:w-auto max-sm:min-w-0 max-sm:flex-1')} actions={controls} collapse={!store && !(systemViews ?? []).length && visible.length === 0 ? undefined : { count: onCount, done: `Show ${shownCount.toLocaleString('en-US')} ${shownCount === 1 ? noun[0] : noun[1]}`, onClear: reset, inline: false }}>
+      <FilterBar search={search} onSearch={setSearch} searchPlaceholder={searchPlaceholder} searchClassName={searchPlaceholder.length <= 24 ? 'sm:max-w-[15rem]' : undefined} actions={controls} collapse={!store && !(systemViews ?? []).length && visible.length === 0 ? undefined : { count: onCount, done: `Show ${shownCount.toLocaleString('en-US')} ${shownCount === 1 ? noun[0] : noun[1]}`, onClear: reset, inline: false }}>
         {store || (systemViews ?? []).length > 0 ? (
           <Select value={shownView} onChange={(e) => applyView(e.target.value)} aria-label="Saved views" className="w-full sm:w-auto">
             <option value="">All (default view)</option>
@@ -510,7 +524,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
             <div className={cn('flex flex-col gap-3', moreOpen ? 'sm:order-last sm:w-full sm:flex-row sm:flex-wrap sm:gap-2' : 'sm:hidden')}>{moreFilters.map(control)}{viewButtons}</div>
           </>
         ) : viewButtons}
-        {changed ? (
+        {changed && !quietBar ? (
           <>
             {onShown || server ? null : <p role="status" data-testid="showing-count" className="hidden self-center whitespace-nowrap text-ui-sm font-semibold text-ink sm:block">Showing {shownCount.toLocaleString('en-US')}</p>}
             <Button variant="secondary" className="hidden sm:inline-flex" onClick={reset}>
@@ -596,15 +610,19 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
             {phoneList.map((row, at) => {
               const cells = row.getVisibleCells()
               const titleId = titleHeader?.column.id ?? cells[0].column.id
+              const pills = slot('pill').length > 0 ? <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm text-ink empty:hidden">{slot('pill').map((h) => <React.Fragment key={h.id}>{cellIn(row, h.column.id)}</React.Fragment>)}</span> : null
               const body = compact ? (
+                <>
                 <span className="flex items-start gap-3">
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="line-clamp-2 break-words text-ui-base font-semibold text-ink">{cellIn(row, titleId)}</span>
                     {slot('line').map((h) => <span key={h.id} className="block truncate text-ui-sm text-ink">{cellIn(row, h.column.id)}</span>)}
-                    {slot('pill').length > 0 ? <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm text-ink empty:hidden">{slot('pill').map((h) => <React.Fragment key={h.id}>{cellIn(row, h.column.id)}</React.Fragment>)}</span> : null}
+                    {dense ? null : pills}
                   </span>
                   {slot('end').map((h) => <span key={h.id} className={cn('shrink-0 text-right text-ui-base font-semibold tabular-nums text-ink', rowActions && 'self-center')}>{cellIn(row, h.column.id)}</span>)}
                 </span>
+                {dense ? pills : null}
+                </>
               ) : (
                 <span className="flex flex-col gap-1.5">
                   <span className="text-ui-base font-semibold text-ink">{cellIn(row, titleId)}</span>
