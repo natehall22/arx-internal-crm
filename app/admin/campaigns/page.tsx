@@ -488,13 +488,15 @@ export default function CampaignsPage() {
                           )}
                         </td>
                         <td data-label="Source" className="px-6 py-4">
-                          <span className="px-2 py-1 bg-gray-100 text-gray-700 text-xs rounded capitalize">
-                            {campaign.source_type.replace('_', ' ')}
-                          </span>
-                          <span className={`ml-2 px-2 py-1 text-xs rounded ${
-                            campaign.channel === 'inbound' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
-                          }`}>
-                            {campaign.channel}
+                          <span className="whitespace-nowrap">
+                            <span className="px-2 py-1 bg-gray-100 text-gray-700 text-xs rounded capitalize">
+                              {campaign.source_type.replace('_', ' ')}
+                            </span>
+                            <span className={`ml-2 px-2 py-1 text-xs rounded ${
+                              campaign.channel === 'inbound' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
+                            }`}>
+                              {campaign.channel}
+                            </span>
                           </span>
                         </td>
                         <td data-label="Leads" className="px-6 py-4 text-sm text-gray-900">
