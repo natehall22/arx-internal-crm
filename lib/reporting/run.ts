@@ -19,6 +19,7 @@ import { MAX_ROWS_RETURNED, MAX_ROWS_SCANNED, dateBounds, type ReportSpec } from
 import { hasFinancials } from '@/lib/financials-access'
 import { JOB_PROFIT_SOURCE, applyJobProfit, divisionProfitNote, hasRunning, jobProfitNote, matchesComputed } from '@/lib/reporting/job-profit'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
+import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { ymdInZone } from '@/lib/timezone'
 import { reportDatasetHidden, type OrgFeatures } from '@/lib/org-features'
@@ -274,7 +275,9 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
     for (const k of computed) wanted.delete(k)
     for (const k of JOB_PROFIT_SOURCE) wanted.add(k)
   }
-  const sqlFilters = spec.filters.filter((f) => !computed.includes(f.column))
+  // "Not cancelled" is applied here too, so money spent on a cancelled job can be named instead of vanishing.
+  const notCancelled = (f: ReportSpec['filters'][number]) => profit && f.column === 'status' && f.op === 'neq' && f.value === CANCELLED_JOB_STATUS
+  const sqlFilters = spec.filters.filter((f) => !computed.includes(f.column) && !notCancelled(f))
   // A column a newer migration adds (`pendingMigration`) may not be in the view yet: on that "missing column" error the page is
   // read again without it, and every row reads it as blank (sums count 0). Filters on it are not dropped (they fail as before).
   let select = Array.from(wanted).join(',')
@@ -333,13 +336,15 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
     all.push(...kept)
   }
 
+  const leftOut: Record<string, unknown>[] = []
   if (profit) {
     await applyJobProfit(admin, ctx.orgId, all)
     const kept = all.filter((r) => spec.filters.every((f) => !computed.includes(f.column) || matchesComputed(r, f, ds)))
     all.length = 0
-    for (const r of kept) all.push(r)
+    const live = spec.filters.some(notCancelled)
+    for (const r of kept) (live && (r.status === CANCELLED_JOB_STATUS || !r.status) ? leftOut : all).push(r)
   }
-  const text = profit ? jobProfitNote(all) : ds.key === 'division_pnl' ? await divisionNote(admin, ctx.orgId, start, end).catch((e) => {
+  const text = profit ? jobProfitNote(all, leftOut) : ds.key === 'division_pnl' ? await divisionNote(admin, ctx.orgId, start, end).catch((e) => {
     console.error('[reports] could not count jobs without costs', e)
     return 'Could not check which jobs have no costs entered yet; if any do, profit here reads high.'
   }) : ''

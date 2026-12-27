@@ -10,7 +10,7 @@ import { jobRevenueDollars, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/
 import { roundMoney } from '@/lib/money'
 import { columnOf, type Dataset } from '@/lib/reporting/catalog'
 import type { ReportFilter } from '@/lib/reporting/report-spec'
-import { isMissingTable } from '@/lib/supabase/errors'
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 
 type Row = Record<string, unknown>
@@ -20,24 +20,35 @@ export const JOB_PROFIT_SOURCE = ['status', 'sale_amount', 'cost_total', 'dealer
 
 const num = (v: unknown) => Number(v) || 0
 const STATE = Symbol('cost state')
-type Priced = Row & { [STATE]?: JobCostState }
+const FEE = Symbol('lender fee')
+type Priced = Row & { [STATE]?: JobCostState; [FEE]?: number }
 const stateOf = (r: Row): JobCostState => (r as Priced)[STATE] ?? 'no_costs'
 
+/** Job ids from one company-scoped list; a table or column an unapplied migration adds means there are none. Any other failure throws. */
+async function idsOf(read: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>, column?: string): Promise<string[]> {
+  try {
+    return (await fetchSupabaseAllPages<{ job_id?: string; id?: string }>(read)).map((r) => String(r.job_id ?? r.id))
+  } catch (e) {
+    const error = e as { code?: string; message?: string }
+    if (isMissingTable(error) || (column && isMissingColumn(error, column))) return []
+    throw e
+  }
+}
+
 /**
- * What jobs billed outside their contract have billed: a job with no contract price (hourly, or a builder's lot) and a priced lot
- * with extra work. Every other job's price is its sale amount, so nothing is read for it. A failed read throws: a guessed price
- * would be a wrong profit.
+ * What jobs billed outside their contract have billed: one billed by the hour (even when it kept a signed price), one with no
+ * contract price (a builder's lot), and a priced lot with extra work. Every other job's price is its sale amount, so nothing is
+ * read for it. A failed read throws: a guessed price would be a wrong profit.
  */
 async function loadBilledFacts(admin: SupabaseClient, orgId: string, rows: readonly Row[]): Promise<Map<string, JobInvoiceFacts>> {
   const live = rows.filter((r) => r.status !== 'cancelled' && typeof r.job_id === 'string')
   if (live.length === 0) return new Map()
-  const extras = await fetchSupabaseAllPages<{ job_id: string }>((from, to) => admin.from('lot_work_lines').select('job_id').eq('org_id', orgId).is('removed_at', null).order('id').range(from, to))
-    .catch((e: unknown) => {
-      if (isMissingTable(e as { code?: string })) return [] as { job_id: string }[]
-      throw e
-    })
-  const withExtras = new Set(extras.map((l) => l.job_id))
-  const ids = live.filter((r) => num(r.sale_amount) === 0 || withExtras.has(String(r.job_id))).map((r) => String(r.job_id))
+  const [extras, hourly] = await Promise.all([
+    idsOf((from, to) => admin.from('lot_work_lines').select('job_id').eq('org_id', orgId).is('removed_at', null).order('id').range(from, to)),
+    idsOf((from, to) => admin.from('production_jobs').select('id').eq('org_id', orgId).eq('billing_mode', 'time_materials').order('id').range(from, to), 'billing_mode'),
+  ])
+  const billed = new Set([...extras, ...hourly])
+  const ids = live.filter((r) => num(r.sale_amount) === 0 || billed.has(String(r.job_id))).map((r) => String(r.job_id))
   return ids.length ? loadJobInvoiceFacts(admin, ids) : new Map()
 }
 
@@ -46,13 +57,15 @@ export async function applyJobProfit(admin: SupabaseClient, orgId: string, rows:
   const facts = await loadBilledFacts(admin, orgId, rows)
   for (const r of rows) {
     const cost = num(r.cost_total) // the cost list plus the lender fee
+    const fee = num(r.dealer_fee)
     const price = r.status === 'cancelled' ? 0 : jobRevenueDollars(num(r.sale_amount), facts.get(String(r.job_id)))
-    const state = jobCostState({ status: r.status as string, costs: roundMoney(cost - num(r.dealer_fee)), price })
+    const state = jobCostState({ status: r.status as string, costs: roundMoney(cost - fee), price })
     const profit = roundMoney(price - cost)
-    ;(r as Priced)[STATE] = state
+    Object.assign(r, { [STATE]: state, [FEE]: fee })
     r.cost_state = COST_STATE_LABEL[state]
     r.job_price = price
-    r.cost_total = state === 'no_costs' ? null : cost
+    // The lender fee is money spent even when no other cost is in yet: it stays in the cost total.
+    r.cost_total = state === 'no_costs' && fee === 0 ? null : cost
     r.profit_before_commission = state === 'finished' ? profit : null
     r.price_finished = state === 'finished' ? price : null
     r.profit_so_far = state === 'running' ? profit : null
@@ -62,12 +75,13 @@ export async function applyJobProfit(admin: SupabaseClient, orgId: string, rows:
 
 export const hasRunning = (rows: readonly Row[]): boolean => rows.some((r) => stateOf(r) === 'running')
 
-/** "12 jobs, 4 without costs yet ($18,000 sold)." */
-export const jobProfitNote = (rows: readonly Row[]): string =>
-  coverageText(costCoverage(rows.map((r) => ({ state: stateOf(r), price: num(r.job_price), costs: num(r.cost_total) }))))
+const counted = (rows: readonly Row[]) => rows.map((r) => ({ state: stateOf(r), price: num(r.job_price), costs: num(r.cost_total), fee: (r as Priced)[FEE] ?? 0 }))
+
+/** "12 jobs, 4 without costs yet ($18,000 sold)." `leftOut` = cancelled jobs the report's own filter took away. */
+export const jobProfitNote = (rows: readonly Row[], leftOut: readonly Row[] = []): string => coverageText(costCoverage(counted(rows)), costCoverage(counted(leftOut)))
 
 export function divisionProfitNote(rows: readonly Row[]): string {
-  const t = costCoverage(rows.map((r) => ({ state: stateOf(r), price: num(r.job_price), costs: num(r.cost_total) })))
+  const t = costCoverage(counted(rows))
   if (t.noCosts === 0) return ''
   return `${t.noCosts} of ${t.jobs} ${t.jobs === 1 ? 'job' : 'jobs'} sold in these dates ${t.noCosts === 1 ? 'has' : 'have'} no costs entered yet (${t.noCostsSold.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })} sold), so profit here reads high.`
 }

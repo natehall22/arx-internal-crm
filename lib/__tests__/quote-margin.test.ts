@@ -371,7 +371,7 @@ describe('Profit by builder report', () => {
     const by = Object.fromEntries(res.rows.map((r) => [r.group as string, r]))
     expect(by['D.R. Horton']).toMatchObject({ value: 2825, sum_cost_total: 725.2, sum_profit_before_commission: 2099.8, rows: 2, ratio_margin: 74.33 })
     expect(by['Golden']).toMatchObject({ value: 1260, rows: 1, ratio_margin: 50.4 })
-    expect(calls).toEqual(expect.arrayContaining(['from:rpt_jobs', 'eq:org_id=org-1', 'neq:status=cancelled']))
+    expect(calls).toEqual(expect.arrayContaining(['from:rpt_jobs', 'eq:org_id=org-1']))
   })
   it('refused without reports:financials', async () => {
     const { admin } = fakeAdmin([])

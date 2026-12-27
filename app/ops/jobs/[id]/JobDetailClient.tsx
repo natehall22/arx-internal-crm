@@ -69,7 +69,7 @@ import ChangeOrdersSection from '@/components/change-orders/ChangeOrdersSection'
 import JobProjectTools from '@/components/project-tools/JobProjectTools'
 import PayrollAttributionEditor from '@/components/payroll/PayrollAttributionEditor'
 import { JobPaymentSummary } from '@/lib/types/job-payments'
-import { COST_STATE_LABEL, hasProfit, jobCostState, profitLabel } from '@/lib/job-cost-state'
+import { COST_STATE_LABEL, costsEntered, hasProfit, jobCostState, profitLabel } from '@/lib/job-cost-state'
 import { COMMISSION_SOURCE_LABEL, jobProfitCents, type JobCommission } from '@/lib/job-commission-actual-shared'
 import { computeFinancedContractTotal, netCommissionableFromJob } from '@/lib/financing'
 import { canShowCompletionCertificateBoardLink } from '@/lib/ops-completion-cert-link'
@@ -676,6 +676,8 @@ export default function JobDetailClient({
   const [costSummary, setCostSummary] = useState<JobCostSummary | null>(null)
   /** What payroll paid / computes for this job's commission (undefined = loading, null = not priced yet). */
   const [jobCommission, setJobCommission] = useState<JobCommission | null | undefined>(undefined)
+  /** What the job sold for or has billed (lib/job-invoice-tax.ts jobRevenueDollars), read with the commission; null = not read yet. */
+  const [jobPrice, setJobPrice] = useState<number | null>(null)
   /** Bumped when an owner adds or voids a payment made outside the CRM, so the commission figure is read again. */
   const [commissionVersion, setCommissionVersion] = useState(0)
   useEffect(() => {
@@ -683,8 +685,8 @@ export default function JobDetailClient({
     let cancelled = false
     fetch(`/api/ops/jobs/${initialJob.id}/commission`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (!cancelled) setJobCommission(d?.commission ?? null) })
-      .catch(() => { if (!cancelled) setJobCommission(null) })
+      .then((d) => { if (!cancelled) { setJobCommission(d?.commission ?? null); setJobPrice(typeof d?.price === 'number' ? d.price : null) } })
+      .catch(() => { if (!cancelled) { setJobCommission(null); setJobPrice(null) } })
     return () => { cancelled = true }
   }, [initialJob.id, canViewProfitability, canViewReportFinancials, job.sale_amount, commissionVersion])
   /** Bumped when either card changes the ledger so the other card reloads. */
@@ -1474,8 +1476,9 @@ export default function JobDetailClient({
   const netToArxCents = toCents(netCommissionableFromJob(saleAmount, dealerFeeCost))
   const commissionCents = jobCommission?.cents ?? null
   // A job with no costs entered has no profit to show, and unfinished work shows profit so far (lib/job-cost-state.ts).
-  const costState = costSummary ? jobCostState({ status: job.status, costs: costSummary.total, price: saleAmount }) : null
-  const profit = costState && hasProfit(costState) ? jobProfitCents({ saleCents: saleAmountCents, directCostCents, commissionCents }) : null
+  // The price is what was billed on an hourly job or a lot with extras; until it is read only "Costs not entered" can be said.
+  const costState = costSummary && (jobPrice !== null || !costsEntered(costSummary.total)) ? jobCostState({ status: job.status, costs: costSummary.total, price: jobPrice }) : null
+  const profit = costState && hasProfit(costState) ? jobProfitCents({ saleCents: toCents(jobPrice ?? 0), directCostCents, commissionCents }) : null
   const profitCents = profit?.profitCents ?? 0
   const profitPercent = profit?.percent != null ? profit.percent.toFixed(1) : '0.0'
   const loanInfoParts = [
@@ -2382,6 +2385,13 @@ export default function JobDetailClient({
                       {job.sale_amount !== null ? formatCents(saleAmountCents) : '—'}
                     </span>
                   </div>
+                  {/* Billed by the hour, or extra lot work on top: the figure the profit below is worked from. */}
+                  {jobPrice !== null && toCents(jobPrice) !== saleAmountCents && (
+                    <div className="flex justify-between gap-4">
+                      <span className="text-gray-900">Price used for profit</span>
+                      <span className="font-medium text-gray-900 tabular-nums">{formatCents(toCents(jobPrice))}</span>
+                    </div>
+                  )}
                   {(loanInfoLabel || job.financing_program_id) && (
                     <div className="flex justify-between gap-4">
                       <span className="text-gray-900">Loan info</span>

@@ -73,13 +73,13 @@ describe('Profit by job', () => {
     expect(r.rows.map((x) => [x.group, x.customer, x.value, x.sum_profit_so_far, x.sum_cost_total, x.cost_state])).toEqual([
       ['26-0003', 'Oak Homes', 4000, null, 6000, 'Finished'],
       ['26-0004', 'Oak Homes', null, 7000, 1000, 'Still running'],
-      ['26-0007', 'Pat Lee', null, null, null, 'Costs not entered'],
+      ['26-0007', 'Pat Lee', null, null, 2000, 'Costs not entered'],
       ['26-0002', 'Sandhill Creek', null, null, null, 'Costs not entered'],
       ['26-0001', 'Sandhill Creek', null, null, null, 'Costs not entered'],
       ['26-0005', 'Oak Homes', null, null, null, 'Costs not entered'],
     ])
     expect(r.summary).toEqual({ label: 'Total Profit', value: 4000 })
-    expect(r.note).toBe('6 jobs, 4 without costs yet ($36,600 sold). Those jobs are left out of profit and margin. 1 still running: that is profit so far, not final.')
+    expect(r.note).toBe('6 jobs, 4 without costs yet ($36,600 sold). Those jobs are left out of profit and margin. Costs include $2,000 of lender fees on jobs without costs yet. 1 still running: that is profit so far, not final. 1 cancelled job with $500 of costs is not included.')
   })
   it('the file says the same: blanks, the status and the same line', async () => {
     const csv = resultToCsv(await run('profit-by-job'))
@@ -108,7 +108,7 @@ describe('Profit by job', () => {
   it('filters on cost and profit read the honest figures', async () => {
     const f = async (column: string, op: string, value: string | number) => (await run({ metric: { kind: 'count' }, filters: [{ column, op, value }] as never })).rows[0]?.value ?? 0
     expect(await f('profit_before_commission', 'gt', 0)).toBe(1)
-    expect(await f('cost_total', 'eq', '')).toBe(4)
+    expect(await f('cost_total', 'eq', '')).toBe(3)
     expect(await f('cost_state', 'eq', COST_STATE_LABEL.running)).toBe(1)
   })
 })

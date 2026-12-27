@@ -47,29 +47,40 @@ export const profitLabel = (s: JobCostState): string => (s === 'running' ? 'Prof
 
 const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 
-export type CostCoverage = { jobs: number; noCosts: number; noCostsSold: number; noPrice: number; noPriceSpent: number; running: number }
+export type CostCoverage = { jobs: number; noCosts: number; noCostsSold: number; /** Lender fees on jobs with no other cost: they are in the cost total. */ noCostsFees: number; noPrice: number; noPriceSpent: number; running: number; /** Cancelled jobs money was spent on; never part of `jobs`. */ cancelled: number; cancelledSpent: number }
 
-/** Counts a set of jobs by the rule above (cancelled jobs are not counted). */
-export function costCoverage(jobs: Iterable<{ state: JobCostState; price: number; costs: number }>): CostCoverage {
-  const t: CostCoverage = { jobs: 0, noCosts: 0, noCostsSold: 0, noPrice: 0, noPriceSpent: 0, running: 0 }
+/** Counts a set of jobs by the rule above. `costs` includes the lender fee (`fee`), like every cost total. */
+export function costCoverage(jobs: Iterable<{ state: JobCostState; price: number; costs: number; fee?: number }>): CostCoverage {
+  const t: CostCoverage = { jobs: 0, noCosts: 0, noCostsSold: 0, noCostsFees: 0, noPrice: 0, noPriceSpent: 0, running: 0, cancelled: 0, cancelledSpent: 0 }
   for (const j of Array.from(jobs)) {
-    if (j.state === 'cancelled') continue
+    if (j.state === 'cancelled') {
+      if (cents(j.costs) !== 0) { t.cancelled += 1; t.cancelledSpent += j.costs }
+      continue
+    }
     t.jobs += 1
-    if (j.state === 'no_costs') { t.noCosts += 1; t.noCostsSold += j.price }
+    if (j.state === 'no_costs') { t.noCosts += 1; t.noCostsSold += j.price; t.noCostsFees += j.fee ?? 0 }
     if (j.state === 'no_price') { t.noPrice += 1; t.noPriceSpent += j.costs }
     if (j.state === 'running') t.running += 1
   }
   return t
 }
 
-/** The one plain sentence about what a profit number leaves out: "12 jobs, 4 without costs yet ($18,000 sold)." */
-export function coverageText(t: CostCoverage): string {
+const cancelledText = (t: CostCoverage, one: string, many: string): string =>
+  t.cancelled === 0 ? '' : ` ${t.cancelled.toLocaleString('en-US')} cancelled ${t.cancelled === 1 ? 'job' : 'jobs'} with ${usd(t.cancelledSpent)} of costs ${t.cancelled === 1 ? one : many}.`
+
+/**
+ * The one plain sentence about what a profit number leaves out: "12 jobs, 4 without costs yet ($18,000 sold)." `leftOut` = jobs the
+ * report's filter took away: money spent on a cancelled one is named, never lost silently.
+ */
+export function coverageText(t: CostCoverage, leftOut?: CostCoverage): string {
+  const gone = `${cancelledText(t, 'is in costs, not in profit', 'are in costs, not in profit')}${leftOut ? cancelledText(leftOut, 'is not included', 'are not included') : ''}`
+  if (t.jobs === 0) return gone.trim()
   const jobs = `${t.jobs.toLocaleString('en-US')} ${t.jobs === 1 ? 'job' : 'jobs'}`
-  if (t.jobs === 0) return ''
   const out: string[] = []
   if (t.noCosts > 0) out.push(`${t.noCosts.toLocaleString('en-US')} without costs yet (${usd(t.noCostsSold)} sold)`)
   if (t.noPrice > 0) out.push(`${t.noPrice.toLocaleString('en-US')} with costs but no price yet (${usd(t.noPriceSpent)} spent)`)
   const left = t.noCosts + t.noPrice
   const first = out.length ? `${jobs}, ${out.join(', ')}. ${left === 1 ? 'That job is' : 'Those jobs are'} left out of profit and margin.` : `${jobs}, all with costs entered.`
-  return `${first}${t.running > 0 ? ` ${t.running.toLocaleString('en-US')} still running: that is profit so far, not final.` : ''}`
+  const fees = cents(t.noCostsFees) !== 0 ? ` Costs include ${usd(t.noCostsFees)} of lender fees on jobs without costs yet.` : ''
+  return `${first}${fees}${t.running > 0 ? ` ${t.running.toLocaleString('en-US')} still running: that is profit so far, not final.` : ''}${gone}`
 }

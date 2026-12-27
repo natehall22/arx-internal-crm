@@ -43,6 +43,7 @@ import type { DashboardWindow } from '@/lib/dashboard-cards-server'
 import type { FilterSpan } from '@/lib/dashboard-filters'
 import { loadOrgTrades, orderedTrades, tradeLabel, MIXED_JOB_TYPE } from '@/lib/org-trades'
 import { jobCancellationReasonLabel } from '@/lib/job-status'
+import { jobRevenueDollars, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger } from '@/lib/job-cost-ledger'
 import type { OrgFeatures } from '@/lib/org-features'
 import { loadQuickBooksStuckQueue } from '@/lib/quickbooks/activity'
@@ -383,7 +384,8 @@ async function projects(ctx: RoleCtx, card: DashboardCard, goal: number | null, 
     rows: [],
   }
   if (ids.length === 0) return lb
-  const [ledger, budgetRes, seconds] = await Promise.all([
+  const [facts, ledger, budgetRes, seconds] = await Promise.all([
+    loadJobInvoiceFacts(ctx.admin, ids),
     loadJobCostLedger(ctx.admin, ctx.orgId, ids),
     db.from('job_budget_lines').select('job_id, amount').in('job_id', ids),
     ctx.features?.timeTracking === false ? Promise.resolve(null) : loadWorkSecondsByJob(ctx.admin, ctx.orgId, { fromIso: '2000-01-01T00:00:00.000Z', toIso: new Date(ctx.now.getTime() + 86_400_000).toISOString(), jobIds: ids }).catch(() => null),
@@ -394,8 +396,9 @@ async function projects(ctx: RoleCtx, card: DashboardCard, goal: number | null, 
     const summary = ledgerSummaryFor(ledger, j.id)
     // No costs entered is "no cost recorded yet", never a $0 cost and a 100% margin (lib/job-cost-state.ts).
     const cost = !costsEntered(summary.total) ? null : jobDirectCost(summary, j.dealer_fee_amount)
-    const sale = num(j.sale_amount)
-    const margin = cost !== null && sale !== null && sale > 0 ? Math.round(((sale - cost) / sale) * 100) : null
+    // Billed by the hour = what was invoiced; a lot = contract plus billed extras (the reports' own price).
+    const sale = jobRevenueDollars(j.sale_amount, facts.get(j.id))
+    const margin = cost !== null && sale > 0 ? Math.round(((sale - cost) / sale) * 100) : null
     const secs = seconds ? seconds.get(j.id) ?? 0 : null
     return { id: j.id, name: `Job ${j.job_number ?? ''}${j.address_text ? ` · ${j.address_text}` : ''}`.trim(), values: [budget.has(j.id) ? budget.get(j.id)! : null, cost, num(j.estimated_hours), secs === null ? null : hours1(secs), margin] }
   })
@@ -1022,25 +1025,29 @@ async function profitMonth(ctx: RoleCtx, card: DashboardCard): Promise<TileData>
     { column: 'status', op: 'neq' as const, value: 'cancelled' },
   ]
   const spec: ReportSpec = { dataset: 'jobs', mode: 'summary', groupBy: null, metric: { kind: 'sum', column: 'profit_before_commission' }, alsoSum: ['job_price', 'cost_total'], alsoRatio: ['margin'], date: { preset: 'all' }, filters: [...window, { column: 'cost_state', op: 'eq', value: COST_STATE_LABEL.finished }], sortDesc: true }
-  const [costed, uncosted] = await Promise.all([
+  const [costed, byState] = await Promise.all([
     ctx.runSpec(spec),
-    ctx.runSpec({ dataset: 'jobs', mode: 'summary', groupBy: null, metric: { kind: 'count' }, date: { preset: 'all' }, filters: [...window, { column: 'cost_state', op: 'eq', value: COST_STATE_LABEL.no_costs }], sortDesc: true }),
+    ctx.runSpec({ dataset: 'jobs', mode: 'summary', groupBy: 'cost_state', metric: { kind: 'count' }, date: { preset: 'all' }, filters: window, sortDesc: true }),
   ])
   const row = (costed.rows[0] ?? {}) as Record<string, unknown>
   const n = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null)
   const jobs = Number(row.rows ?? costed.scanned ?? 0) || 0
-  const left = uncosted.summary?.value ?? 0
+  const inState = (label: string) => Number(byState.rows.find((r) => r.group === label)?.value ?? 0) || 0
+  const noCosts = inState(COST_STATE_LABEL.no_costs)
+  const noPrice = inState(COST_STATE_LABEL.no_price)
+  const left = noCosts + noPrice
   const margin = n(row.ratio_margin)
   const sub = [
     // Margin here = profit before commission ÷ sale price INCLUDING sales tax (rpt_jobs), not the division P&L margin (pre-tax,
     // KR-101); the card says so.
     jobs ? `${margin === null ? '—' : `${Math.round(margin)}%`} margin (profit ÷ sale price incl. sales tax)` : null,
     `${jobs} job${jobs === 1 ? '' : 's'} finished this month`,
-    left ? `${left} with no costs entered left out` : null,
+    noCosts ? `${noCosts} with no costs entered left out` : null,
+    noPrice ? `${noPrice} with costs but no price left out` : null,
   ].filter(Boolean).join(' · ')
   const history = ctx.charts ? await marginHistory(ctx).catch((e) => { console.error('dashboard: margin history failed', e); return undefined }) : undefined
   return {
-    ...tile(card, null, jobs ? n(costed.summary?.value ?? row.value) ?? 0 : left ? null : 0, { sub, ...(left ? { unavailable: `No costs entered yet on ${left} finished job${left === 1 ? '' : 's'}` } : {}) }),
+    ...tile(card, null, jobs ? n(costed.summary?.value ?? row.value) ?? 0 : left ? null : 0, { sub, ...(left ? { unavailable: noCosts ? `No costs entered yet on ${noCosts} finished job${noCosts === 1 ? '' : 's'}` : `No price yet on ${noPrice} finished job${noPrice === 1 ? '' : 's'}` } : {}) }),
     ...(history ? { history } : {}),
     ownersOnly: true,
     // The same ratio the subtitle already prints (the Jobs report). The dial does not recompute it.
