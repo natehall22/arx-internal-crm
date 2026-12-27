@@ -3,7 +3,7 @@ import { cookies } from 'next/headers'
 import { unverifiedTokenSubject } from '@/lib/auth'
 import { getRequestHostFence } from '@/lib/company-host-server'
 import { categoryColorVars } from '@/lib/color-code'
-import { lookStyle, readCompanyLook } from '@/lib/company-look'
+import { lookStyle, readCompanyLook, settingsOfRow } from '@/lib/company-look'
 import { perRequest } from '@/lib/per-request'
 import { getSupabaseSessionFromCookieStore } from '@/lib/supabase/session-cookie'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -23,7 +23,7 @@ async function loadOrgSettings(admin: ReturnType<typeof createServiceClient>, or
   try {
     const { data, error } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
     if (error) console.error('[company-look] company settings not readable; plain look', error.message)
-    return (data as { settings?: unknown } | null)?.settings ?? null
+    return settingsOfRow(data)
   } catch (e) {
     console.error('[company-look] not readable; plain look', e)
     return null
