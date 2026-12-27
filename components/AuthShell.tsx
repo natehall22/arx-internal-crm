@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 
+import ProductLogo from '@/components/ProductLogo'
+
 /* Shared frame for the signed-out pages (/login, /reset-password).
    Palette matches the public landing page (app/page.tsx):
    night #1A1917 · gold #E2BF73 · cream #F6F1E7.
@@ -22,10 +24,11 @@ export const authNoticeClass = {
 /**
  * Whose signed-out page this is — always from `authShellCompanyFor(loadLoginCompany())` (lib/company-login.ts).
  * `null` = the original company's look, which that helper returns ONLY on an unfenced legacy address; a fenced
- * request gets its own company's name + logo, or `{ name: null, logoSrc: null }` (no company shown). Required, so
+ * request gets its own company's name + logo, or `{ name: null, logoSrc: null }` (no company shown). `product` = the
+ * bare product address, where the product's logo shows instead. Required, so
  * a new signed-out page can't fall into the original company's look by forgetting the prop.
  */
-export type AuthShellCompany = { name: string | null; logoSrc: string | null }
+export type AuthShellCompany = { name: string | null; logoSrc: string | null; product?: boolean }
 
 export default function AuthShell({
   title,
@@ -52,7 +55,9 @@ export default function AuthShell({
       />
       <div className="relative mx-auto flex min-h-screen max-w-md flex-col justify-center px-5 py-10">
         <div className="mb-8 flex flex-col items-center text-center">
-          {company ? (
+          {company?.product ? (
+            <ProductLogo surface="dark" className="h-9" />
+          ) : company ? (
             <>
               {company.logoSrc ? (
                 // eslint-disable-next-line @next/next/no-img-element
