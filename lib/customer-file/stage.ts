@@ -1,5 +1,6 @@
 import { isAccepted, isDraft, liveQuotes } from '@/lib/contracts/live-quotes'
 import type { FileTab } from '@/lib/customer-file/access'
+import { approvalOneTimeCents } from '@/lib/quotes/recurring'
 import { BASE_TERMS, type Terms } from '@/lib/industry-profiles'
 
 /** The company's words for the steps (lib/org-profile.ts terms; default = today's words). */
@@ -19,6 +20,29 @@ export function quoteStanding(rows: Array<{ status: string | null; accepted_at?:
   if (o.cancelled) return null
   if (!o.voidedApproval && live.some(isAccepted)) return 'accepted'
   return live.some((q) => !isDraft(q) && !isAccepted(q)) ? 'waiting' : null
+}
+
+/** An approved quote with no job. `oneTime` false = recurring service only, which never makes a job. */
+export type ApprovedNoJob = { quoteId: string; oneTime: boolean }
+
+/**
+ * The accepted quote to open: the first with one-time money, else the first. The approval record says what was one-time (a
+ * plan-only approval keeps an estimate in `total_cents`); a quote accepted without one goes by its own total.
+ */
+export function approvedNoJob(
+  accepted: Array<{ id: string; total?: number | string | null }>,
+  approvals: Array<{ proposal_id: string; total_cents: number; snapshot: { planOnly?: boolean } | null }>
+): ApprovedNoJob | null {
+  const all = accepted.map((q) => {
+    const a = approvals.find((x) => x.proposal_id === q.id)
+    return { quoteId: q.id, oneTime: a ? approvalOneTimeCents({ total_cents: a.total_cents, snapshot: a.snapshot ?? {} }) > 0 : Number(q.total) > 0 }
+  })
+  return all.find((q) => q.oneTime) ?? all[0] ?? null
+}
+
+/** The header's next step for it: look at the approved quote. Nothing to do for recurring service only. */
+export function approvedNoJobNext(a: ApprovedNoJob, terms: StageTerms = BASE_TERMS): { label: string; tab: FileTab; href: string } | null {
+  return a.oneTime ? { label: `Open the approved ${terms.proposal.toLowerCase()}`, tab: 'sales', href: `/proposals/${a.quoteId}` } : null
 }
 
 /** The progress stepper in the file header (7 steps: payroll is not a step anyone works; "sent to payroll" shows in the Money section). Clicking a step jumps to the tab that owns it. */

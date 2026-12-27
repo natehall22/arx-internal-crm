@@ -28,7 +28,7 @@ import { generateContractPdf } from '@/lib/contracts/generatePdf'
 import { agreementNameWhere, agreementTitle, agreementTitleInLabel, DEFAULT_AGREEMENT_NAME, noticeOfCancellation, APPROVED_QUOTE_NAME } from '@/lib/contracts/terms'
 import { brandDocument, resolveOrgBrand } from '@/lib/org-brand'
 import { cleanAgreementName, clientOrgProfile, coerceClientOrgProfile, resolveOrgProfile, t } from '@/lib/org-profile'
-import { buildStages, nextAction, quoteStanding, saleIsByApproval } from '@/lib/customer-file/stage'
+import { approvedNoJob, approvedNoJobNext, buildStages, nextAction, quoteStanding, saleIsByApproval } from '@/lib/customer-file/stage'
 import { buildJobStages } from '@/lib/portal/job-stages'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { resolveProposalContent } from '@/lib/proposal-content'
@@ -277,6 +277,17 @@ describe('an approved quote is never called signed', () => {
     expect(saleIsByApproval({ id: 'home_builder', features: { quoteApproval: true } })).toBe(true)
     expect(saleIsByApproval({ id: 'roofing', features: { quoteApproval: true } })).toBe(false)
     expect(saleIsByApproval({ id: 'lawn_landscape', features: {} })).toBe(false)
+  })
+  it('approved with no job: open the approved quote; recurring service only has no next step', () => {
+    const approval = (total_cents: number, planOnly?: boolean) => [{ proposal_id: 'p1', total_cents, snapshot: { planOnly } }]
+    const oneTime = approvedNoJob([{ id: 'p1', total: 500 }], approval(50000))!
+    expect(approvedNoJobNext(oneTime)).toEqual({ label: 'Open the approved proposal', tab: 'sales', href: '/proposals/p1' })
+    // A plan-only approval keeps its estimate in total_cents: still no job.
+    expect(approvedNoJobNext(approvedNoJob([{ id: 'p1', total: 0 }], approval(90000, true))!)).toBeNull()
+    // Accepted without an approval record: its own total says.
+    expect(approvedNoJob([{ id: 'p1', total: 500 }], [])).toEqual({ quoteId: 'p1', oneTime: true })
+    expect(approvedNoJob([{ id: 'p1', total: 0 }, { id: 'p2', total: 10 }], [])).toEqual({ quoteId: 'p2', oneTime: true })
+    expect(approvedNoJob([], [])).toBeNull()
   })
   it('the AI tools list it apart from signed agreements', async () => {
     const row = (id: string, quote_approval_id: string | null) => ({ id, opportunity_id: 'd1', agreement_type: 'installation', status: 'completed', customer_signed_at: '2026-12-10T12:00:00Z', customer_print_name: 'Pat', customer_email: null, rep_name: null, project_cost: 5, pdf_url: null, pdf_storage_path: null, created_at: null, quote_approval_id })
