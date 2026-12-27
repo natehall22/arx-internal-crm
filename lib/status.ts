@@ -23,6 +23,7 @@ export type StatusDomain =
   | 'contract'
   | 'referral'
   | 'permit'
+  | 'payment'
 
 /** `status` = a lifecycle color (lib/color-code.ts STATUSES); without it the pill wears its alert `tone`. */
 type Entry = { label: string; tone: StatusTone; status?: StatusKey }
@@ -106,6 +107,13 @@ const REGISTRY: Record<Exclude<StatusDomain, 'job'>, Record<string, Entry>> = {
     installed: { label: 'Installed', tone: 'success', status: 'done' },
     paid: { label: 'Paid', tone: 'success', status: 'paid' },
     pending: { label: 'Pending', tone: 'warning' },
+  },
+  // How a job is paid. Ops reads it at a glance: insurance stays red and cash green.
+  payment: {
+    insurance: { label: 'Insurance', tone: 'danger' },
+    cash: { label: 'Cash', tone: 'success' },
+    finance: { label: 'Financed', tone: 'info' },
+    unknown: { label: 'Payment method not set', tone: 'neutral' },
   },
   permit: {
     approved: { label: 'Approved', tone: 'success' },

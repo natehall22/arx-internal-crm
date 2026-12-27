@@ -13,9 +13,10 @@ export default function SettingsHub({ groups }: { groups: SettingsGroup[] }) {
   const shown = filterSettingsGroups(groups, q)
   return (
     <div className="flex flex-col gap-4">
-      <FilterBar search={q} onSearch={setQ} searchPlaceholder="Search settings (e.g. commission, pricing, users)" />
+      <FilterBar search={q} onSearch={setQ} searchPlaceholder="Search settings" />
       {shown.length === 0 ? <EmptyState title="No settings match" body="Try a shorter word, like “pay” or “user”." /> : null}
-      <div className="grid gap-4 md:grid-cols-2">
+      {/* Two flowing columns: a short group never leaves a blank under it. */}
+      <div className="gap-4 md:columns-2 [&>*]:mb-4 [&>*]:break-inside-avoid">
         {shown.map((g) => (
           <Card key={g.id}>
             <CardHeader>
