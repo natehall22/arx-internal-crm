@@ -105,3 +105,16 @@ it('a failed visits read still shows the job crews, with a notice; free time fol
   expect(column('Crew Two')).toHaveTextContent('10h unbooked')
   expect(screen.getByText(/10 of 20 crew-hours planned/)).toBeInTheDocument()
 })
+
+it.each([1.5, 2])('a %s-day job never says Fits: the next day is not loaded here', async (installDays) => {
+  serve(true)
+  const served = global.fetch as unknown as (url: string) => Promise<unknown>
+  global.fetch = jest.fn((url: string) =>
+    url.includes('/assign') || url.includes('/availability') ? served(url) : answer({ ...board, scheduled: [{ ...board.scheduled[0], install_days: installDays }] })
+  ) as never
+  show(true)
+  fireEvent.click(await screen.findByRole('button', { name: 'Move to crew…' }))
+  const target = screen.getByRole('button', { name: /^Crew Two/ })
+  expect(target).toHaveTextContent('Next day not checked')
+  expect(target).not.toHaveTextContent('Fits')
+})

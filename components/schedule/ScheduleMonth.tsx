@@ -2,7 +2,7 @@
 
 /**
  * Jobs → Schedule → Month (was "Calendar"): the company's month, a dot per day for how full it is across all crews (green fits,
- * amber near, red over), up to three cards a day ("+N more" opens the Day view), a job's crew that runs two days as ONE bar.
+ * red over), up to three cards a day ("+N more" opens the Day view), a job's crew that runs two days as ONE bar.
  * Drag a card to another day = the same move as the Week (crew unchanged; Undo 10 s). A Not assigned card dropped on a day is
  * scheduled right there, never a dialog: the trade's crew with the most free hours that day (the tray's own "Best" rule,
  * `bestFit`), else no crew and a "Needs crew" chip. Drag a bar's right edge to add or remove a day. Phone: tap a day, then tap
@@ -67,7 +67,7 @@ export type ScheduleMonthProps = {
 
 /** Cards shown per day before "+N more". */
 const SHOWN_LANES = 3
-const DOT_WORD: Record<DayTone, string> = { fits: 'room left', near: 'nearly full', over: 'over', empty: 'nothing planned' }
+const DOT_WORD: Record<DayTone, string> = { fits: 'room left', over: 'over', empty: 'nothing planned' }
 
 export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_WEEK_START, dayHours = DEFAULT_CREW_DAY_HOURS, visitsOn, canEdit, canViewCosts, canViewBilling, initialDay = null }: ScheduleMonthProps) {
   const [anchor, setAnchor] = React.useState(() => `${(initialDay ?? today).slice(0, 7)}-01`)

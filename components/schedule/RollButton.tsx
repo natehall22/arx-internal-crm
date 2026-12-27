@@ -33,12 +33,15 @@ export default function RollButton({
   onRoll,
   rolls = 0,
   compact = false,
+  quiet = false,
   label = 'Not ready — roll',
   className = '',
 }: {
   onRoll: (reason: RollReason | null) => Promise<RollOutcome>
   rolls?: number
   compact?: boolean
+  /** Not late: looks like any other button. Late work keeps the warm outline. */
+  quiet?: boolean
   label?: string
   className?: string
 }) {
@@ -66,7 +69,7 @@ export default function RollButton({
           aria-expanded={open}
           disabled={busy}
           onClick={() => setOpen((o) => !o)}
-          className={`inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#9a3412] bg-white px-3 font-semibold text-[#9a3412] hover:bg-[#fff7ed] disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300 ${compact ? 'text-sm' : 'text-base'}`}
+          className={`inline-flex min-h-[44px] items-center justify-center rounded-lg border px-3 font-semibold ${quiet ? 'border-[#c9c7c0] bg-white text-[#2c2c2a] hover:bg-[#f2f1ee]' : 'border-[#9a3412] bg-white text-[#9a3412] hover:bg-[#fff7ed]'} disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300 ${compact ? 'text-sm' : 'text-base'}`}
         >
           {label}
         </button>

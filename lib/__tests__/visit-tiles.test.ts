@@ -1,4 +1,4 @@
-import { computeVisitStats, visitFocusFromParam, visitMatchesFocus, visitTiles, type VisitLite } from '@/lib/visit-tiles'
+import { computeVisitStats, inFocusList, visitFocusFromParam, visitsOpenFrom, visitMatchesFocus, visitTiles, type VisitLite } from '@/lib/visit-tiles'
 
 // Company week Sun 2026-03-08 .. Sat 2026-03-14 (the spring-forward week), today Wed 03-11. Calendar days: no clock, no DST.
 const W = { weekStart: '2026-03-08', today: '2026-03-11' }
@@ -33,4 +33,33 @@ it('tiles open a week and list; dashes when the numbers did not load', () => {
   expect(visitTiles(null, W).every((x) => x.value === null)).toBe(true)
   expect(visitFocusFromParam('done')).toBe('done')
   expect(visitFocusFromParam('x')).toBeNull()
+})
+
+// The tapped list shows the number on the tile: the link's day opens as it is, and the list uses the tile's own rows.
+describe.each([
+  ['a Sunday', '2026-03-08', '2026-03-08'],
+  ['a Tuesday', '2026-03-08', '2026-03-10'],
+  ['year end (Thu Dec 31, week Dec 27 - Jan 2)', '2026-12-27', '2026-12-31'],
+])('a tile tapped on %s', (_name, weekStart, today) => {
+  const plus = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
+  // Every status, every day from two weeks before to two weeks after, one more per day back so a wrong week shows.
+  const all = Array.from({ length: 29 }, (_, i) => i - 14).flatMap((n) =>
+    Array.from({ length: (n + 15) % 4 + 1 }, () => [v('completed', plus(weekStart, n)), v('skipped', plus(weekStart, n)), v('scheduled', plus(weekStart, n), null, null)]).flat()
+  )
+  const week = { weekStart, today }
+  const stats = computeVisitStats(all, week)
+  it.each(visitTiles(stats, week).map((t) => [t.key, t] as const))('%s', (_key, tile) => {
+    const q = new URL(tile.href as string, 'http://x').searchParams
+    const focus = visitFocusFromParam(q.get('focus'))
+    // The company week starts Monday, the tiles on Sunday.
+    const from = visitsOpenFrom(q.get('from'), focus, today, 1)
+    const listed = all.filter((r) => r.scheduledDate >= from && r.scheduledDate <= plus(from, 6) && inFocusList(r, focus, today))
+    expect(listed.length).toBe(tile.value)
+  })
+})
+
+it('a link with no tile opens on the company week holding its day', () => {
+  expect(visitsOpenFrom('2026-03-08', null, '2026-03-11', 1)).toBe('2026-03-02')
+  expect(visitsOpenFrom(undefined, null, '2027-01-02', 1)).toBe('2026-12-28')
+  expect(visitsOpenFrom('nonsense', 'week', '2026-03-11', 1)).toBe('2026-03-09')
 })

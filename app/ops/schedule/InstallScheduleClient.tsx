@@ -246,6 +246,15 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     watch.observe(el)
     return () => watch.disconnect()
   })
+  // A phone's week is a list: it opens on today (or the day a link names), once. A link pointing at one card keeps its own place.
+  const openedOnDay = React.useRef(false)
+  React.useEffect(() => {
+    if (openedOnDay.current || !shown) return
+    openedOnDay.current = true
+    const at = initialDay ?? today
+    if (weatherTap || window.innerWidth >= 1024 || at === days[0] || /[?&](fix|at)=/.test(window.location.search)) return
+    document.querySelector(`[data-phone-day="${at}"]`)?.scrollIntoView?.({ block: 'start' })
+  }, [shown]) // eslint-disable-line react-hooks/exhaustive-deps
   overRef.current = ({ card, target: t, lengthDays }: MoveItem) => (days.includes(t.day) ? dropPreview(lengthDays ? { ...card, installDays: lengthDays } : card, t, cellCardsOn, shown?.crews ?? [], today, dayHours).over : 0)
   const openRecord = (card: DispatchCard) => panel.open(card.jobId ?? card.key)
   const openCard = (card: DispatchCard) =>
@@ -426,14 +435,14 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
               // An empty day is one line.
               if (!withWork.length)
                 return (
-                  <p key={d} aria-label={dayLabel(d)} className={`flex min-h-tap flex-wrap items-center justify-between gap-x-2 rounded-ui border border-surface-line bg-surface px-3 py-1 text-ui-sm text-ink ${offWord ? 'sched-cell-off' : ''}`}>
+                  <p key={d} data-phone-day={d} aria-label={dayLabel(d)} className={`scroll-mt-20 flex min-h-tap flex-wrap items-center justify-between gap-x-2 rounded-ui border border-surface-line bg-surface px-3 py-1 text-ui-sm text-ink ${offWord ? 'sched-cell-off' : ''}`}>
                     <span className="font-bold">{dayLabel(d)}</span>
                     <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{holidays[d] ? `${holidays[d]} · Holiday` : offWord ?? (open.length ? `${open.length} crew${open.length === 1 ? '' : 's'} open` : 'Nothing booked')}</span>
                     <DayWeather outlook={weather.get(d)} className="ml-auto" />
                   </p>
                 )
               return (
-                <section key={d} data-day={d} aria-label={dayLabel(d)} className={`scroll-mt-20 sched-panel border border-surface-line bg-surface ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''}`}>
+                <section key={d} data-day={d} data-phone-day={d} aria-label={dayLabel(d)} className={`scroll-mt-20 sched-panel border border-surface-line bg-surface ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''}`}>
                   <h3 className="flex flex-wrap items-center gap-2 border-b border-surface-line px-3 py-2 text-ui-base font-bold text-ink">
                     {dayLabel(d)}
                     {d === today ? <span /* ui-ok: today marker */ className="rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">Today</span> : null}

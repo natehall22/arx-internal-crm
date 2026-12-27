@@ -27,10 +27,11 @@ import { weekStartOf } from '@/lib/dispatch-week'
 import { RangeLabel, ScheduleToolbar } from '@/components/schedule/ScheduleToolbar'
 import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, workStatuses, type ScheduleFilters } from '@/lib/schedule-filters'
 import type { OrgTradeOption } from '@/lib/org-trades'
+import { useLeaveWarning } from '@/hooks/useLeaveWarning'
 import { MoreMenu } from '@/components/ui/more-menu'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { StatTiles } from '@/components/ui/stat-tiles'
-import { visitMatchesFocus, visitTiles, type VisitFocus, type VisitStats, type VisitWeek } from '@/lib/visit-tiles'
+import { inFocusList, visitTiles, type VisitFocus, type VisitStats, type VisitWeek } from '@/lib/visit-tiles'
 
 type Crew = { id: string; name: string; hasPhoneLink: boolean; phone: string | null }
 type Load = { today: string; from: string; to: string; visits: VisitView[]; total: number; hasMore: boolean; canEdit: boolean; /** Emergency can be set (migration 202612220210 applied); windows always. */ emergencyReady?: boolean; crews: Crew[]; orgTrades?: OrgTradeOption[]; incentiveMarks?: Record<string, { review: boolean; callback: boolean }> }
@@ -114,6 +115,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
   const [arranged, setArranged] = React.useState<Record<string, string[]>>({})
   const [routeNote, setRouteNote] = React.useState<Record<string, string>>({})
   const dragId = React.useRef<string | null>(null)
+  useLeaveWarning(Object.keys(arranged).length > 0)
   // "Reorder · <crew>" tapped on a day: once that crew's list is in, bring the day to the top so the first arrows are on screen.
   const reorderDay = React.useRef<string | null>(null)
   // The two sheets behind "+ Add visit": their own buttons are hidden, the menu opens them.
@@ -148,7 +150,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
   }, [load])
   React.useEffect(() => {
     if (!reorderDay.current) return
-    document.querySelector(`[data-day="${reorderDay.current}"]`)?.scrollIntoView({ block: 'start' })
+    document.querySelector(`[data-day="${reorderDay.current}"]`)?.scrollIntoView?.({ block: 'start' })
     reorderDay.current = null
   }, [data])
 
@@ -264,7 +266,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
     statuses: workStatuses({ status: v.status, dated: true, rolls: v.rolls }),
     text: [v.planName, v.stepLabel, v.workOrderNumber, v.customerName, v.address, v.subName, v.userName].filter(Boolean).join(' '),
   }))
-  const shownVisits = filterWork(rows, filters).map((r) => r.v).filter((v) => visitMatchesFocus(v, focus))
+  const shownVisits = filterWork(rows, filters).map((r) => r.v).filter((v) => inFocusList(v, focus, data.today))
   const orgTrades = d.orgTrades ?? []
   // Gold marks one next action: "Done" on the first stop still to do from today on. Every other "Done" is outlined.
   const nextId = days.filter((day) => day >= d.today).flatMap((day) => shownVisits.filter((v) => v.scheduledDate === day && v.status === 'scheduled'))[0]?.id
@@ -336,7 +338,11 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
       {focus ? (
         <p className="flex flex-wrap items-center gap-2 text-ui-base font-semibold text-ink">
           Showing: {FOCUS_LABEL[focus]}
-          <Button size="sm" variant="secondary" onClick={() => setFocus(null)}>Show all {visitsWord.toLowerCase()}</Button>
+          <Button size="sm" variant="secondary" onClick={() => {
+            setFocus(null)
+            // A tile can open mid-week (its own seven days); the whole list goes back to the company's week.
+            if (weekStartDay !== undefined && weekStartOf(d.from, weekStartDay) !== d.from) setFrom(weekStartOf(d.today, weekStartDay))
+          }}>Show all {visitsWord.toLowerCase()}</Button>
         </p>
       ) : null}
 
@@ -353,16 +359,25 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
         const crewPicked = crew && crew !== 'mine' && crew !== 'none' ? crew : null
         const orderKey = crewPicked ? `${day}|${crewPicked}` : null
         const todo = list.filter((v) => v.status === 'scheduled')
-        const mine = orderKey ? arranged[orderKey] : undefined
+        // The stop numbers cover the crew's whole day, so a day with open stops out of sight (a filter, a next page) is not arranged.
+        const wholeDay = crewPicked ? d.visits.filter((v) => v.scheduledDate === day && v.subId === crewPicked) : []
+        const openStops = wholeDay.filter((v) => v.status === 'scheduled').length
+        const allInSight = d.total <= d.visits.length && openStops === todo.length
+        const canArrange = d.canEdit && !!orderKey && allInSight && todo.length >= 2
+        const mine = orderKey && canArrange ? arranged[orderKey] : undefined
         const todoOrdered = mine ? [...todo].sort((a, b) => mine.indexOf(a.id) - mine.indexOf(b.id)) : todo
         let nextTodo = 0
         const shown = orderKey ? list.map((v) => (v.status === 'scheduled' ? todoOrdered[nextTodo++] : v)) : list
         // While arranging, the numbers are the ones Save will write: finished stops first, then this order.
-        const unsavedNumber = (v: VisitView) => (mine && v.status === 'scheduled' ? list.length - todo.length + todoOrdered.findIndex((t) => t.id === v.id) + 1 : null)
-        const canArrange = d.canEdit && !!orderKey && todo.length >= 2
+        const unsavedNumber = (v: VisitView) => (mine && v.status === 'scheduled' ? wholeDay.length - openStops + todoOrdered.findIndex((t) => t.id === v.id) + 1 : null)
         const crewsWithStops = crewPicked
           ? todo.length >= 2 ? [crewPicked] : []
           : Array.from(new Set(todo.map((v) => v.subId).filter((x): x is string => !!x))).filter((id) => todo.filter((v) => v.subId === id).length >= 2)
+        const crewName = (id: string) => d.crews.find((c) => c.id === id)?.name ?? 'Crew'
+        const bestOrderFor = (id: string) => void runRoute(day, id, 'best')
+        const reorderFor = (id: string) => { reorderDay.current = day; setCrew(id) }
+        // With all crews on screen, a day gone by has no route left to drive, so no shortcut is offered on it.
+        const stopCrews = d.canEdit && (crewPicked || day >= d.today) ? crewsWithStops : []
         return (
           <section key={day} aria-label={formatDateWeekday(day)} data-day={day} className="scroll-mt-16">
             <h2 className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ui-lg font-semibold text-ink">
@@ -378,27 +393,39 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
               ) : null}
               {crewPicked && d.canEdit ? <CrewDayNote crewId={crewPicked} day={day} crewName={d.crews.find((c) => c.id === crewPicked)?.name ?? 'the crew'} /> : null}
               {/* A phone keeps the stop-order buttons to one line that swipes, so they never push the stops off the screen. */}
-              <span className={`flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[&>*]:shrink-0 ${d.canEdit && crewsWithStops.length ? '' : 'hidden'}`}>
-              {d.canEdit
-                ? crewsWithStops.map((id) => (
-                    <Button key={id} size="sm" variant="secondary" disabled={busy} onClick={() => void runRoute(day, id, 'best')}>
-                      Best order{crewPicked ? '' : ` · ${d.crews.find((c) => c.id === id)?.name ?? 'Crew'}`}
-                    </Button>
+              <span className={`flex flex-wrap items-center gap-2 max-sm:w-full ${stopCrews.length ? '' : 'hidden'}`}>
+                {stopCrews.length > 1 ? (
+                  // Several crews: one button, not a pair per crew.
+                  <MoreMenu
+                    label="Stop order"
+                    items={stopCrews.flatMap((id) => [
+                      { key: `best-${id}`, label: `Best order · ${crewName(id)}`, onSelect: () => bestOrderFor(id), disabled: busy },
+                      { key: `reorder-${id}`, label: `Reorder · ${crewName(id)}`, onSelect: () => reorderFor(id) },
+                    ])}
+                  />
+                ) : (
+                  stopCrews.map((id) => (
+                    <React.Fragment key={id}>
+                      <Button size="sm" variant="secondary" disabled={busy} onClick={() => bestOrderFor(id)}>
+                        Best order{crewPicked ? '' : ` · ${crewName(id)}`}
+                      </Button>
+                      {/* Arranging is one crew's day: one tap picks that crew (the same filter as in Filters; its chip takes it off). */}
+                      {crewPicked ? null : (
+                        <Button size="sm" variant="secondary" onClick={() => reorderFor(id)}>
+                          Reorder · {crewName(id)}
+                        </Button>
+                      )}
+                    </React.Fragment>
                   ))
-                : null}
-              {/* Arranging is one crew's day: one tap picks that crew (the same filter as in Filters; its chip takes it off). */}
-              {d.canEdit && !crewPicked
-                ? crewsWithStops.map((id) => (
-                    <Button key={`reorder-${id}`} size="sm" variant="secondary" onClick={() => { reorderDay.current = day; setCrew(id) }}>
-                      Reorder · {d.crews.find((c) => c.id === id)?.name ?? 'Crew'}
-                    </Button>
-                  ))
-                : null}
+                )}
               </span>
             </h2>
             {Object.entries(routeNote).filter(([k]) => k.startsWith(`${day}|`) && (!crewPicked || k === orderKey)).map(([k, text]) => (
               <p key={k} role="status" className="mb-2 rounded-ui bg-brand-50 px-3 py-1 text-ui-sm text-brand-900">{text}</p>
             ))}
+            {d.canEdit && orderKey && openStops >= 2 && !allInSight ? (
+              <p className="mb-2 text-ui-sm font-semibold text-ink">{d.total > d.visits.length ? 'Load all visits to change the stop order.' : 'Some stops are hidden by a filter. Show them all to change the order.'}</p>
+            ) : null}
             {list.length === 0 ? (
               <p className="text-ui-base text-ink">No visits.</p>
             ) : (
@@ -473,6 +500,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                                 <Button size="sm" variant="secondary" onClick={() => setSheet({ kind: 'move', visit: v, date: v.scheduledDate })}>Move</Button>
                                 <RollButton
                                   compact
+                                  quiet={v.scheduledDate >= d.today}
                                   onRoll={async (reason) => {
                                     const res = await fetch(`/api/ops/work-orders/${v.id}/roll`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason, from: v.scheduledDate }) }).catch(() => null)
                                     const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; to?: string }

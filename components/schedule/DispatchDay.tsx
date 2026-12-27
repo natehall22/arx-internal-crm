@@ -51,6 +51,7 @@ import { dayTone, dropPreview, wrongTradeNote, trayCards, type BestFit, previewT
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { formatDateWeekday } from '@/lib/format'
+import { calendarDaySpan } from '@/lib/job-trades'
 import { addDaysYmd } from '@/lib/service-plans'
 
 export type DispatchDayProps = {
@@ -218,10 +219,12 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
               <div role="group" aria-label={`Move ${c.where} to`} className="mt-1 flex flex-col gap-1">
                 {/* Who has room, as the Move sheet says it. It still moves (conflicts warn, never block). */}
                 {targets.map((t) => {
+                  // A job of more than one day is only checked for the day on screen: the others are not loaded here, so it never says "Fits".
+                  const unchecked = c.kind === 'trade' && calendarDaySpan(c.installDays) > 1 ? `${c.start && c.start < day ? 'Other' : 'Next'} day not checked` : null
                   const room = dropPreview({ ...c, column: UNASSIGNED }, { fromDay: null, day, crew: t.id }, cellCardsOn, shown?.crews ?? [], day, dayHours)
                   const wrong = wrongTradeNote(c, t, shown?.trades ?? [])
                   const busy = calendars.busy(t.id, day)
-                  const note = [room.over > 0 ? room.text : null, wrong ? 'Not this trade' : null, busy ? 'Calendar busy' : null].filter(Boolean).join(' · ')
+                  const note = [room.over > 0 ? room.text : null, wrong ? 'Not this trade' : null, busy ? 'Calendar busy' : null, unchecked].filter(Boolean).join(' · ')
                   return (
                     <button key={t.id} type="button" onClick={() => move(c, t.id)} className="flex min-h-tap flex-wrap items-center justify-between gap-x-2 rounded-ui bg-surface-subtle px-3 py-1 text-left text-ui-sm font-semibold text-ink hover:bg-surface-line">
                       <span className="min-w-0 break-words">{t.name}</span>

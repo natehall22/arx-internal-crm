@@ -10,7 +10,6 @@ import { createServiceClient } from '@/lib/supabase/service'
 import InstallScheduleClient from './InstallScheduleClient'
 import DispatchDay from '@/components/schedule/DispatchDay'
 import ScheduleMonth from '@/components/schedule/ScheduleMonth'
-import { weekStartOf } from '@/lib/dispatch-week'
 import { ScheduleShell } from '@/components/schedule/ScheduleToolbar'
 import { resolveStockActor } from '@/lib/equipment-db'
 import { dispatchDay } from '@/lib/dispatch'
@@ -19,7 +18,7 @@ import { loadCrewDaySettings } from '@/lib/crew-day-db'
 import VisitsBoard from '@/components/service-plans/VisitsBoard'
 import AllWorkCalendar from '@/components/schedule/AllWorkCalendar'
 import { scheduleTabs, scheduleViewFor } from '@/lib/schedule-view'
-import { visitFocusFromParam } from '@/lib/visit-tiles'
+import { visitFocusFromParam, visitsOpenFrom } from '@/lib/visit-tiles'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadOrgProfile, t } from '@/lib/org-profile'
 
@@ -54,9 +53,8 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
   let visitsWeekStart: number | undefined
   if (visits) {
     const [zone, crewDay] = await Promise.all([loadOrgTimeZone(admin, profile.org_id), loadCrewDaySettings(admin, profile.org_id)])
-    const named = searchParams?.from ?? ''
     visitsWeekStart = crewDay.weekStartDay
-    visitsFrom = weekStartOf(/^\d{4}-\d{2}-\d{2}$/.test(named) ? named : ymdInZone(new Date(), zone), crewDay.weekStartDay)
+    visitsFrom = visitsOpenFrom(searchParams?.from, visitFocusFromParam(searchParams?.focus), ymdInZone(new Date(), zone), crewDay.weekStartDay)
   }
   // Day, Week and Month read the same company facts: today in the company's zone, its crew day and week start, money gates.
   let board: { today: string; initialDay: string; dayHours: number; weekStartDay: number; canEdit: boolean; canViewCosts: boolean; canViewBilling: boolean; fleetOn: boolean } | null = null

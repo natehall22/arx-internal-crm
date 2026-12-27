@@ -158,7 +158,7 @@ export function cellLoad(cards: readonly DispatchCard[], day: string, dayHours =
   return crewLoad(cards.map((c) => hoursOnDay(c, day, dayHours)), dayHours)
 }
 
-export type DayTone = 'fits' | 'near' | 'over' | 'empty'
+export type DayTone = 'fits' | 'over' | 'empty'
 
 /**
  * A whole day across every crew (the month dot): over = any active crew over its crew day, or more planned than all crews

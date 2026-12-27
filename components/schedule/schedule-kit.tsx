@@ -690,15 +690,15 @@ export function ScheduleCard({
         {onSelect ? <input type="checkbox" aria-label={`Pick ${card.where}`} checked={Boolean(selected)} onChange={onSelect} className="mt-0.5 h-4 w-4 shrink-0 accent-brand-700" /> : null}
         <a href={card.jobId ? `/ops/jobs/${card.jobId}` : '/ops/schedule?view=visits'} draggable={false} onClick={onOpen} className="min-w-0 flex-1 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
           {compact ? (
-            // Month: one line, who it is for; the trade is the colored edge and the rest is in the panel. A second line only when
-            // there is something to act on.
+            // Month: who it is for, then the crew (and anything to act on); the trade is the colored edge, the rest is in the panel.
             <>
               <span className={`${ONE_LINE} text-ui-sm font-semibold leading-5 text-ink`}>
                 {time ? <span className="sched-num font-bold">{time} </span> : null}
                 {title}
               </span>
-              {card.emergency || !usual || lock ? (
+              {crewName || card.emergency || !usual || lock ? (
                 <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-ui-sm leading-5 text-ink">
+                  {crewName ? <span className="min-w-0 max-w-full truncate">{crewName}</span> : null}
                   {card.emergency ? <span className="whitespace-nowrap font-bold text-red-900">Emergency</span> : null}
                   {usual ? null : <StatusMark card={card} saving={saving} />}
                   {lock ? <LockMark reason={lock} /> : null}
@@ -752,10 +752,10 @@ export function ScheduleCard({
   )
 }
 
-/** The one capacity color scale (every view): green open → amber nearly full → red over (`capacityTone`). */
+/** The one capacity color scale (every view): green up to a full day → red over (`capacityTone`). */
 /** The words-over-the-cell chip for each `previewTone`. */
 export const PREVIEW_CHIP = { ok: 'bg-emerald-50 text-emerald-900', warn: 'bg-amber-100 text-amber-900', bad: 'bg-red-50 text-danger' } as const
-export const CAPACITY_FILL: Record<CapacityTone | 'empty', string> = { fits: 'bg-emerald-600', near: 'bg-amber-500', over: 'bg-danger', empty: 'bg-transparent' }
+export const CAPACITY_FILL: Record<CapacityTone | 'empty', string> = { fits: 'bg-emerald-600', over: 'bg-danger', empty: 'bg-transparent' }
 
 /** Planned vs the crew day: a 4px bar in the one capacity scale. */
 export function LoadBar({ planned, dayHours, label }: { planned: number; dayHours: number; label?: string }) {

@@ -31,7 +31,7 @@ describe('one trade rule', () => {
 
 describe('one capacity scale', () => {
   it('open, nearly full (full included), over', () => {
-    expect([capacityTone(0, 8), capacityTone(6, 8), capacityTone(7, 8), capacityTone(8, 8), capacityTone(9, 8)]).toEqual(['fits', 'fits', 'near', 'near', 'over'])
+    expect([capacityTone(0, 8), capacityTone(6, 8), capacityTone(7, 8), capacityTone(8, 8), capacityTone(9, 8)]).toEqual(['fits', 'fits', 'fits', 'fits', 'over'])
   })
 })
 

@@ -231,11 +231,11 @@ describe('addresses with a spelled-out state', () => {
 })
 
 describe('month day dot', () => {
-  it('fits, near (80%+), over (any crew over its day)', () => {
+  it('fits (a full day too), over (any crew over its day)', () => {
     const one = byDayOf([trade()]).get('2027-03-15') ?? []
     expect(dayTone(one, '2027-03-15', ['c1', 'c2']).tone).toBe('fits')
     const near = byDayOf([trade(), trade({ id: 't2', assigned_sub_id: 'c2', install_days: 0.5 })], [visit({ subId: 'c2', estimatedHours: 3 })]).get('2027-03-15') ?? []
-    expect(dayTone(near, '2027-03-15', ['c1', 'c2'])).toMatchObject({ tone: 'near', planned: 15, capacity: 16 })
+    expect(dayTone(near, '2027-03-15', ['c1', 'c2'])).toMatchObject({ tone: 'fits', planned: 15, capacity: 16 })
     const over = byDayOf([trade()], [visit({ estimatedHours: 1 })]).get('2027-03-15') ?? []
     expect(dayTone(over, '2027-03-15', ['c1', 'c2']).tone).toBe('over')
     expect(dayTone([], '2027-03-15', ['c1']).tone).toBe('empty')
