@@ -20,7 +20,7 @@ describe('summarizeJobEconomics', () => {
     const costs = new Map([['a', { ...EMPTY_JOB_COST_SUMMARY, lineCount: 1, total: 4000 }], ['b', { ...EMPTY_JOB_COST_SUMMARY, lineCount: 1, total: 0 }]])
     const pay = new Map([['a', { cents: 100000 }], ['b', { cents: 5000 }], ['c', { cents: 5000 }]])
     const s = summarizeJobEconomics([job('a', 10000), job('b', 7000), job('c', 9000)], costs as never, pay)
-    expect(s).toMatchObject({ totalSale: 10000, totalCosts: 5000, totalCommissions: 1000, netProfit: 5000, jobsMissingCostData: 2, jobsInMonth: 3 })
+    expect(s).toMatchObject({ totalSale: 10000, totalCosts: 5000, totalCommissions: 1100, netProfit: 5000, jobsMissingCostData: 2, jobsInMonth: 3 })
   })
 
   it('no commission map at all: nothing is invented, everything is "not priced"', () => {

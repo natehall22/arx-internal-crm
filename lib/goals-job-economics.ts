@@ -18,7 +18,7 @@ export type JobEconomicsSummary = {
   totalCommissions: number
   netProfit: number
   jobsInMonth: number
-  /** Jobs with no costs entered yet: LEFT OUT of every total above. */
+  /** Jobs with no costs entered yet: LEFT OUT of sale, costs and net profit above (their commission still counts in `totalCommissions`). */
   jobsMissingCostData: number
   /** Jobs payroll could not price (no base / nobody credited): LEFT OUT of every total above, never counted as $0 commission. */
   jobsMissingCommission: number
@@ -69,13 +69,14 @@ export function summarizeJobEconomics(
     // paid outside the CRM with no amount recorded (cents null).
     const unpriced = commissionByJob.get(job.id)?.cents == null
     if (unpriced) jobsMissingCommission += 1
+    // What payroll pays on the job is real either way: only costs and net profit wait for the job's costs.
+    if (!unpriced) totalCommissions += jobCommissions(job, commissionByJob)
     if (noCosts || unpriced) continue
 
     const direct = jobDirectCosts(job, costs)
     const commissions = jobCommissions(job, commissionByJob)
     totalSale += sale
     totalCosts += direct + commissions
-    totalCommissions += commissions
   }
 
   return {
