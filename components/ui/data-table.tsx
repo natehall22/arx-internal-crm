@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import Link from 'next/link'
-import { ChevronDown, ChevronUp, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, ChevronsUpDown, X } from 'lucide-react'
 import {
   flexRender,
   getCoreRowModel,
@@ -187,7 +187,8 @@ type Props<T> = {
   onRowOpen?: (row: T) => void
   searchPlaceholder?: string
   empty?: { title: string; body?: string; action?: React.ReactNode }
-  toolbar?: React.ReactNode
+  /** The page's own controls after the search box; given the table's api when their counts must follow the search. */
+  toolbar?: React.ReactNode | ((api: TableApi<T>) => React.ReactNode)
   initialSorting?: SortingState
   /** Dropdown filters; their values are part of every saved view. */
   filters?: TableFilter<T>[]
@@ -221,6 +222,14 @@ type Props<T> = {
   onShown?: (n: number) => void
   /** What the rows are, for the phone sheet's "Show 12 leads". */
   noun?: [string, string]
+  /** Rows a phone draws at first (then "Show more"). A computer is not changed. */
+  phoneRows?: number
+  /** A phone keeps the search box on one line with the toolbar's control beside it. */
+  searchBeside?: boolean
+  /** Two-line rows at about 52px on a computer. */
+  dense?: boolean
+  /** Every sortable header carries an arrow, so people see that it sorts. */
+  sortHints?: boolean
 }
 
 /**
@@ -232,7 +241,7 @@ export const ROW_LINK_TR = 'relative cursor-pointer text-ink focus-within:bg-sur
 export const ROW_LINK_A = 'font-semibold text-ink underline-offset-2 hover:underline after:absolute after:inset-0 after:content-[\'\'] focus-visible:outline-none'
 export const ROW_LINK_TD = '[&_a:not([data-row-link])]:relative [&_a:not([data-row-link])]:z-10 [&_button]:relative [&_button]:z-10 [&_input]:relative [&_input]:z-10 [&_select]:relative [&_select]:z-10 [&_textarea]:relative [&_textarea]:z-10 [&_label]:relative [&_label]:z-10 [&_[role=button]]:relative [&_[role=button]]:z-10'
 
-export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, onRowOpen, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, rowFix, initialFilters, onStateChange, keepFilterKeys, stickyHeader, above, universe, onShown, group, noun = ['result', 'results'] }: Props<T>) {
+export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, onRowOpen, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, rowFix, initialFilters, onStateChange, keepFilterKeys, stickyHeader, above, universe, onShown, group, noun = ['result', 'results'], phoneRows, searchBeside, dense, sortHints }: Props<T>) {
   const [sorting, setSorting] = React.useState<SortingState>(initialSorting)
   const [search, setSearch] = React.useState(initialSearch)
   const [chosen, setChosen] = React.useState<Record<string, string>>(initialFilters ?? {})
@@ -422,11 +431,15 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
   // A long list is drawn a window at a time, and in one layout only; a new question starts at the top again.
   const [limit, setLimit] = React.useState(ROW_WINDOW)
   const asked = JSON.stringify([search, sorting, chosen])
-  React.useEffect(() => { setLimit(ROW_WINDOW) }, [asked])
+  const [phoneLimit, setPhoneLimit] = React.useState(phoneRows ?? ROW_WINDOW)
+  React.useEffect(() => { setLimit(ROW_WINDOW); setPhoneLimit(phoneRows ?? ROW_WINDOW) }, [asked, phoneRows])
   const long = !server && allRows.length > ROW_WINDOW
   const narrow = useNarrow()
   const rows = server ? allRows : windowOf(allRows, limit, rowFix ? (r) => rowFix(r.original) : undefined)
   const left = allRows.length - rows.length
+  // The phone's own shorter window, with its own button.
+  const phoneList = phoneRows && !server ? allRows.slice(0, phoneLimit) : rows
+  const phoneLeft = phoneRows && !server ? allRows.length - phoneList.length : 0
   const grouped = !!group && sorting[0]?.id === group.column
   const headingAt = (i: number) => {
     if (!group || !grouped) return null
@@ -467,13 +480,15 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
     return m.mobileCell ? m.mobileCell(row.original) : flexRender(cell.column.columnDef.cell, cell.getContext())
   }
   const wide = 'max-[1399px]:hidden'
+  const api: TableApi<T> = { chosen, search, matching: (patch) => applyTableFilters(searched, filters, { ...chosen, ...patch }), selected, pick, blank }
+  const controls = typeof toolbar === 'function' ? toolbar(api) : toolbar
 
   return (
     <div className="flex flex-col gap-3">
-      {above ? above({ chosen, search, matching: (patch) => applyTableFilters(searched, filters, { ...chosen, ...patch }), selected, pick, blank }) : null}
+      {above ? above(api) : null}
       {/* Nothing to filter yet: the page's own buttons stay. */}
-      {blank ? (toolbar ? <div className="flex flex-wrap items-center gap-2">{toolbar}</div> : null) : (
-      <FilterBar search={search} onSearch={setSearch} searchPlaceholder={searchPlaceholder} searchClassName={searchPlaceholder.length <= 24 ? 'sm:max-w-[15rem]' : undefined} actions={toolbar} collapse={!store && !(systemViews ?? []).length && visible.length === 0 ? undefined : { count: onCount, done: `Show ${shownCount.toLocaleString('en-US')} ${shownCount === 1 ? noun[0] : noun[1]}`, onClear: reset, inline: false }}>
+      {blank ? (controls ? <div className="flex flex-wrap items-center gap-2">{controls}</div> : null) : (
+      <FilterBar search={search} onSearch={setSearch} searchPlaceholder={searchPlaceholder} searchClassName={cn(searchPlaceholder.length <= 24 && 'sm:max-w-[15rem]', searchBeside && 'max-sm:w-auto max-sm:min-w-0 max-sm:flex-1')} actions={controls} collapse={!store && !(systemViews ?? []).length && visible.length === 0 ? undefined : { count: onCount, done: `Show ${shownCount.toLocaleString('en-US')} ${shownCount === 1 ? noun[0] : noun[1]}`, onClear: reset, inline: false }}>
         {store || (systemViews ?? []).length > 0 ? (
           <Select value={shownView} onChange={(e) => applyView(e.target.value)} aria-label="Saved views" className="w-full sm:w-auto">
             <option value="">All (default view)</option>
@@ -539,11 +554,11 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
                     const m = meta(h.column)
                     const sorted = h.column.getIsSorted()
                     return (
-                      <th key={h.id} scope="col" aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined} className={cn('whitespace-nowrap px-3 py-1 text-left text-ui-sm font-semibold first:pl-4', m.align === 'right' && 'text-right', m.desktop === 'wide' && wide, m.desktop === 'hidden' && 'hidden', !h.column.getCanSort() && 'py-3')}>
+                      <th key={h.id} scope="col" aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined} className={cn('whitespace-nowrap py-1 text-left text-ui-sm font-semibold first:pl-4', dense ? 'px-1.5 min-[1400px]:px-3' : 'px-3', m.align === 'right' && 'text-right', m.desktop === 'wide' && wide, m.desktop === 'hidden' && 'hidden', !h.column.getCanSort() && 'py-3')}>
                         {h.column.getCanSort() ? (
                           <button type="button" onClick={h.column.getToggleSortingHandler()} className="inline-flex min-h-tap items-center gap-1 font-semibold">
                             {flexRender(h.column.columnDef.header, h.getContext())}
-                            {sorted === 'asc' ? <ChevronUp aria-hidden="true" className="h-4 w-4" /> : sorted === 'desc' ? <ChevronDown aria-hidden="true" className="h-4 w-4" /> : null}
+                            {sorted === 'asc' ? <ChevronUp aria-hidden="true" className="h-4 w-4" /> : sorted === 'desc' ? <ChevronDown aria-hidden="true" className="h-4 w-4" /> : sortHints ? <ChevronsUpDown aria-hidden="true" className="h-3.5 w-3.5 text-ink-muted" /> : null}
                           </button>
                         ) : (
                           flexRender(h.column.columnDef.header, h.getContext())
@@ -563,7 +578,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
                       const m = meta(cell.column)
                       const content = grouped && m.groupedCell ? m.groupedCell(row.original) : flexRender(cell.column.columnDef.cell, cell.getContext())
                       return (
-                        <td key={cell.id} className={cn('px-3 py-2.5 align-middle first:pl-4', m.align === 'right' && 'text-right tabular-nums', m.desktop === 'wide' && wide, m.desktop === 'hidden' && 'hidden', getRowHref && ROW_LINK_TD)}>
+                        <td key={cell.id} className={cn('align-middle first:pl-4', dense ? 'px-1.5 py-1 min-[1400px]:px-3' : 'px-3 py-2.5', m.align === 'right' && 'text-right tabular-nums', m.desktop === 'wide' && wide, m.desktop === 'hidden' && 'hidden', getRowHref && ROW_LINK_TD)}>
                           {i === 0 && getRowHref ? <Link href={getRowHref(row.original)} onClick={onRowOpen ? openInPanel(() => onRowOpen(row.original)) : undefined} data-row-link className={ROW_LINK_A}>{content}</Link> : content}
                         </td>
                       )
@@ -578,7 +593,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
 
           {/* Phone: one card of divided rows */}
           {long && narrow === false ? null : <ul className="look-card divide-y divide-surface-line overflow-hidden rounded-card border border-surface-line bg-surface shadow-card sm:hidden">
-            {rows.map((row, at) => {
+            {phoneList.map((row, at) => {
               const cells = row.getVisibleCells()
               const titleId = titleHeader?.column.id ?? cells[0].column.id
               const body = compact ? (
@@ -619,8 +634,13 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
               )
             })}
           </ul>}
+          {phoneLeft > 0 ? (
+            <Button variant="secondary" className="self-center sm:hidden" onClick={() => setPhoneLimit((n) => n + (phoneRows ?? ROW_WINDOW))}>
+              Show {Math.min(phoneLeft, phoneRows ?? ROW_WINDOW).toLocaleString('en-US')} more of {allRows.length.toLocaleString('en-US')}
+            </Button>
+          ) : null}
           {left > 0 ? (
-            <Button variant="secondary" className="self-center" onClick={() => setLimit((n) => n + ROW_WINDOW)}>
+            <Button variant="secondary" className={cn('self-center', phoneRows && 'max-sm:hidden')} onClick={() => setLimit((n) => n + ROW_WINDOW)}>
               Show {Math.min(left, ROW_WINDOW).toLocaleString('en-US')} more of {allRows.length.toLocaleString('en-US')}
             </Button>
           ) : null}

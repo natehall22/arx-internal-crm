@@ -107,8 +107,8 @@ describe('project status filter', () => {
   })
 
   it('an open job wins over a finished one, a finished one over a cancelled one', () => {
-    expect(state('open', 'collected', 'sold')).toEqual({ bucket: 'active', status: 'in progress' })
-    expect(state('open', 'cancelled', 'collected')).toEqual({ bucket: 'done', status: 'collected' })
+    expect(state('open', 'collected', 'sold')).toEqual({ bucket: 'active', status: 'sold', jobId: '1' })
+    expect(state('open', 'cancelled', 'collected')).toEqual({ bucket: 'done', status: 'collected', jobId: '1' })
   })
 
   it('with no job, the project status decides', () => {

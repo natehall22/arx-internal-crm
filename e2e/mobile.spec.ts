@@ -840,26 +840,43 @@ const SCREENS: Screen[] = [
     ] },
   { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh >> visible=true',
     states: [
-      // Opens on All; a multi-trade job shows each trade; the trade and status filters narrow, and the status choice is remembered.
-      { name: 'trades-and-status', run: async (p) => {
+      // Opens on Active, 20 at a time; each trade shows; the tiles, trade and status narrow; only the status choice is remembered.
+      { name: 'tiles-trades-and-status', run: async (p) => {
         const cards = p.locator('a[data-row-link]:visible')
-        if ((await cards.count()) !== 4) throw new Error(`default is All: ${await cards.count()} cards`)
+        const tile = (name: string) => p.getByTestId('filter-tiles').getByRole('button', { name: new RegExp(`^${name}`) })
+        const must = async (n: number, what: string) => { await expect(cards, what).toHaveCount(n) }
+        await must(20, 'the first 20 of 33 active')
+        await p.getByRole('button', { name: 'Show 13 more of 33' }).click()
+        await must(33, 'show more')
         const first = await cards.first().innerText()
         if (!first.includes('Roofing') || !first.includes('Gutters')) throw new Error(`both trades: ${first}`)
-        // The search knows the pill's own words, says when nothing matches, and "Show all projects" empties it.
-        const box = p.getByRole('searchbox', { name: 'Search projects' })
+        await tile('On hold or stuck').click()
+        await must(3, 'on hold or stuck')
+        await tile('On hold or stuck').click()
+        await tile('Starting this week').click()
+        await must(1, 'this week')
+        // The search and the trade sit on one line, and the search's own empty answer clears everything.
+        const box = p.getByRole('searchbox', { name: 'Search', exact: true })
+        const a = (await box.boundingBox())!, b = (await p.getByLabel('Trade').boundingBox())!
+        if (Math.abs(a.y - b.y) > 4) throw new Error('search and trade share a line')
         await box.fill('no such customer')
         await p.getByText('No projects match').waitFor()
         await p.getByRole('button', { name: 'Show all projects' }).click()
-        if ((await box.inputValue()) !== '' || (await cards.count()) !== 4) throw new Error('Show all projects should clear the search')
+        if ((await box.inputValue()) !== '') throw new Error('Show all projects should clear the search')
         await p.getByLabel('Trade').selectOption('gutters')
-        if ((await cards.count()) !== 2) throw new Error(`gutters filter: ${await cards.count()}`)
-        await p.getByRole('button', { name: /^Done/ }).click()
+        await must(2, 'gutters')
+        await p.getByRole('group', { name: 'Status' }).getByRole('button', { name: /^Done/ }).click()
         await p.reload()
-        // The saved choice is applied after hydration, over the All default.
+        // The saved choice is applied after hydration, over the Active default.
         await p.locator('button[aria-pressed=true]', { hasText: 'Done' }).waitFor()
       } },
     ] },
+  { name: 'projects-closer', path: '/dev-harness/projects?who=closer', ready: 'text=Dana Whitfield >> visible=true',
+    states: [{ name: 'no-owed', run: async (p) => {
+      if (/owed/i.test(await p.locator('main').innerText()) || (await p.getByTestId('filter-tiles').innerText()).includes('$')) throw new Error('a closer gets no Owed tile, no owed on a card and no dollar totals')
+    } }] },
+  { name: 'projects-empty', path: '/dev-harness/projects?who=empty', ready: 'text=No projects yet' },
+  { name: 'projects-owed-failed', path: '/dev-harness/projects?who=failed', ready: 'text=What is owed could not be loaded' },
   { name: 'ops-board', path: '/dev-harness/ops-board', ready: 'text=26-0041',
     states: [
       // The tiles filter the board; List and Board are one switch; Calendar is a link to the existing month view.

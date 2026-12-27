@@ -317,6 +317,8 @@ function likeMatch(cell: unknown, pattern: string, insensitive: boolean) {
 function containsValue(cell: unknown, v: unknown): boolean {
   if (cell == null) return false
   if (Array.isArray(v)) return Array.isArray(cell) && v.every((x) => (cell as unknown[]).includes(x))
+  // A jsonb list asked with JSON text (`[{"field":"status"}]`): every asked object is inside some element.
+  if (typeof v === 'string' && v.startsWith('[{') && Array.isArray(cell)) return (JSON.parse(v) as unknown[]).every((x) => (cell as unknown[]).some((c) => containsValue(c, x)))
   if (v && typeof v === 'object') return typeof cell === 'object' && Object.entries(v as Row).every(([k, x]) => containsValue((cell as Row)[k], x) || (cell as Row)[k] === x)
   return cell === v
 }

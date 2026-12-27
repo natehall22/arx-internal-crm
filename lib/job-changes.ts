@@ -12,6 +12,8 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { describeChange, diffFields, sameValue, type FieldChange } from '@/lib/change-log'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { formatMoney } from '@/lib/format'
+import { chunks } from '@/lib/id-chunks'
+import { IN_CHUNK, fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
 
 export type JobChangeSource = 'job_edit' | 'status' | 'schedule' | 'cancel' | 'uncancel' | 'billing' | 'owner' | 'category' | 'checklist'
@@ -103,6 +105,37 @@ export async function recordJobChanges(
     console.error('[job-changes] not recorded', jobId, source, e instanceof Error ? e.message : e)
     return false
   }
+}
+
+/**
+ * Since when each job has been in the status it has now, from recorded status changes only: the newest one, when it is the change INTO that
+ * status. Nothing recorded (older than the history, or changed somewhere that is not recorded) = not in the answer; never a guess.
+ */
+export async function loadStatusSince(admin: SupabaseClient, orgId: string, jobs: ReadonlyArray<{ id: string; status: string | null }>): Promise<Map<string, string>> {
+  const newest = new Map<string, { at: string; word: unknown }>()
+  try {
+    for (const ids of chunks(jobs.map((j) => j.id), IN_CHUNK)) {
+      const rows = await fetchSupabaseAllPages<{ job_id: string; changed_at: string; changes: FieldChange[] | null }>((from, to) =>
+        orgDb(admin, orgId)
+          .from('production_job_changes')
+          .select('job_id, changed_at, changes')
+          .in('job_id', ids)
+          .contains('changes', JSON.stringify([{ field: 'status' }]))
+          .order('changed_at', { ascending: false })
+          .order('id')
+          .range(from, to)
+      )
+      for (const r of rows) {
+        const change = (r.changes ?? []).find((c) => c.field === 'status')
+        const seen = newest.get(r.job_id)
+        if (change && (!seen || r.changed_at > seen.at)) newest.set(r.job_id, { at: r.changed_at, word: change.new })
+      }
+    }
+  } catch (e) {
+    console.error('[job-changes] status days not read', e instanceof Error ? e.message : e)
+    return new Map()
+  }
+  return new Map(jobs.flatMap((j) => { const n = newest.get(j.id); return n && n.word === jobStatusWord(j.status) ? [[j.id, n.at] as const] : [] }))
 }
 
 export type JobHistoryEntry = { id: string; source: JobChangeSource; at: string; by: string | null; lines: string[]; note: string | null }
