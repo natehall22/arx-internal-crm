@@ -842,7 +842,7 @@ const SCREENS: Screen[] = [
     states: [
       // Opens on All; a multi-trade job shows each trade; the trade and status filters narrow, and the status choice is remembered.
       { name: 'trades-and-status', run: async (p) => {
-        const cards = p.locator('[data-testid=project-card]:visible')
+        const cards = p.locator('a[data-row-link]:visible')
         if ((await cards.count()) !== 4) throw new Error(`default is All: ${await cards.count()} cards`)
         const first = await cards.first().innerText()
         if (!first.includes('Roofing') || !first.includes('Gutters')) throw new Error(`both trades: ${first}`)
