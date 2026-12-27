@@ -1891,7 +1891,10 @@ function ProposalBuilder() {
                     buttons: <>{backTo(simple ? 1 : 4)}<button type="button" onClick={() => setStep(6)} disabled={recurringNeedsPrice} className={goldBtn}>Review {pw}</button></>,
                   }
               : {
-                  hint: saving ? 'Saving, one moment…' : undefined,
+                  // A quote with no price can still be saved (it asks first): say beside Save why it is not complete.
+                  hint: saving ? 'Saving, one moment…' : !isZeroQuote() ? undefined
+                    : hasUntickedPricedOption([...lineItems, ...recurringLines]) ? TICK_AN_OPTION
+                    : lineItems.length + recurringLines.length === 0 ? 'Not complete: add an item with a price.' : 'Not complete: nothing has a price yet.',
                   buttons: (
                     <>
                       {backTo(5)}
@@ -1931,7 +1934,7 @@ function ProposalBuilder() {
       companyColor={quoteColors[0]}
       totals={totals}
       total={primaryDisplayTotal}
-      priced={!side || priced || priceReady}
+      priced={priced || priceReady}
       taxRows={totals.taxRows.filter((row) => chargesTax || row.amount > 0)}
       monthlyPayment={displayMonthlyPayment}
       included={side && baseEstimate ? [] : lineItems.filter((l) => !optionalForCustomer(l) && isCountedLine(l) && namedForCustomer(l)).map(previewLine)}

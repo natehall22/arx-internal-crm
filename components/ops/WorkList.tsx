@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowDown, ArrowRight, ArrowUp, CalendarDays, ChevronDown, FileCheck2, MapPin, MoreHorizontal, Phone } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, FileCheck2, MapPin, Phone } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -17,7 +17,6 @@ import { groupColumnByDevelopment } from '@/lib/development-board'
 import { formatDate, formatDateDue, formatDateShort, formatPrice, telHref } from '@/lib/format'
 import { stateOf, townOf } from '@/lib/dispatch-week'
 import { outstandingCents } from '@/lib/job-collection'
-import { MoreMenu } from '@/components/ui/more-menu'
 import { openInPanel } from '@/components/ui/side-panel'
 import { propertyMapHref } from '@/lib/properties'
 import { JobCatchUpLine } from '@/components/ops/JobCatchUp'
@@ -93,6 +92,9 @@ const stageLabel = (g: WorkGroup<OpsBoardJob>) => (g.key === 'to_schedule' ? 'To
 
 /** What an empty column says when the board has room to show it. */
 const EMPTY_LINE: Record<WorkGroupKey, string> = { to_schedule: 'Nothing to schedule', scheduled: 'Nothing scheduled', in_progress: 'Nothing in progress', to_collect: 'Nothing to collect', done: 'Nothing done yet' }
+
+/** Said under a stage whose name could be read two ways: the board's Scheduled holds any open job with a date, whatever its own status says. */
+const STAGE_NOTE: Partial<Record<WorkGroupKey, string>> = { scheduled: 'Has a date, not started' }
 
 /** The one thing to do with a job from the list. */
 function needsSchedule(job: OpsBoardJob, group: WorkGroupKey): boolean {
@@ -280,31 +282,16 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
   )
   const owner = group === 'done' ? null : <OwnerChip job={job} owners={ctx.owners} inTable={layout === 'row'} />
   const actions = action || certificateLink ? <>{action}{certificateLink}</> : null
-  // Computer, on hover or keyboard focus: call the customer or open the map without opening the job. Their room is always kept.
-  const quick = 'inline-flex h-8 w-7 items-center justify-center rounded-ui text-ink hover:bg-inset focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent'
-  // Never an unseen target under a finger: only where there is a mouse to hover with.
   const schedule = group !== 'done' && job.scheduled_date ? (ctx.scheduleHref ?? '/ops/schedule') : null
-  const scheduleLink = schedule ? <Link href={schedule} aria-label={`Open schedule for ${name}`} title="Open schedule" className={quick}><CalendarDays aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></Link> : null
-  const callHref = telHref(job.customer?.phone)
-  const mapHref = job.address_text ? propertyMapHref({ lat: null, lng: null, address_text: job.address_text }) : null
-  // Where there is no hover, the same links sit in the card's own menu. (A list row links the date instead.)
-  const menuItems = group === 'done' ? [] : [
-    ...(schedule ? [{ key: 'schedule', label: 'Open schedule', href: schedule }] : []),
-    ...(callHref ? [{ key: 'call', label: 'Call', href: callHref }] : []),
-    ...(mapHref ? [{ key: 'map', label: 'Map', href: mapHref, newTab: true }] : []),
-  ]
-  const touchMenu = menuItems.length ? (
-    <span className="shrink-0 lg:[@media(pointer:fine)]:hidden">
-      <MoreMenu label={`More for ${job.job_number}`} icon={<MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />} items={menuItems} />
+  const callHref = group === 'done' ? null : telHref(job.customer?.phone)
+  const mapHref = group !== 'done' && job.address_text ? propertyMapHref({ lat: null, lng: null, address_text: job.address_text }) : null
+  // Call and Map are always on the card, in their own room beside the next step: never behind a hover or a menu.
+  const contact = callHref || mapHref ? (
+    <span className="ml-auto flex shrink-0 gap-2">
+      {callHref ? <a href={callHref} aria-label={`Call ${job.customer!.name}`} title={`Call ${job.customer!.phone}`} className={ICON_BUTTON}><Phone aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></a> : null}
+      {mapHref ? <a href={mapHref} target="_blank" rel="noopener noreferrer" aria-label={`Map of ${job.address_text}`} title="Open map" className={ICON_BUTTON}><MapPin aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></a> : null}
     </span>
   ) : null
-  const quickActions = group === 'done' ? null : (
-    <span className="pointer-events-none absolute right-0 top-1/2 hidden -translate-y-1/2 rounded-ui bg-surface opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/job:pointer-events-auto group-hover/job:opacity-100 motion-reduce:transition-none lg:[@media(pointer:fine)]:flex">
-      {scheduleLink}
-      {callHref ? <a href={callHref} aria-label={`Call ${job.customer!.name}`} title={`Call ${job.customer!.phone}`} className={quick}><Phone aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></a> : null}
-      {mapHref ? <a href={mapHref} target="_blank" rel="noopener noreferrer" aria-label={`Map of ${job.address_text}`} title="Open map" className={quick}><MapPin aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></a> : null}
-    </span>
-  )
   const shared = { 'data-job-id': job.id, 'data-stuck': stuck ? 'true' : undefined, onClick: openJob }
 
   if (layout === 'card') {
@@ -312,8 +299,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       <li {...shared} className="look-card ui-settle group/job flex min-w-0 cursor-pointer flex-col gap-1 rounded-card border border-surface-line bg-surface p-3 text-ink shadow-card transition hover:border-accent hover:shadow-md motion-safe:hover:-translate-y-0.5">
         <div className="min-w-0 text-ui-sm">
           {title}
-          {/* The hover links lie on this short line: they take no room, so they never cover or push down the owner. */}
-          <p className="relative flex min-w-0 items-center gap-1.5">
+          <p className="flex min-w-0 items-center gap-1.5">
             {number}
             {first ? (
               <span className="flex min-w-0 items-center gap-1.5" title={job.trades!.map((t) => t.label).join(', ')}>
@@ -323,14 +309,14 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
                 {rest.length ? <span className="shrink-0 font-semibold"><span aria-hidden="true">+{rest.length}</span><span className="sr-only">{rest.map((t) => t.label).join(', ')}</span></span> : null}
               </span>
             ) : null}
-            {quickActions}
           </p>
           {address}
         </div>
         {status || date ? (
           <div className="flex min-w-0 items-center justify-between gap-2 text-ui-sm">
             {status ? <div className="flex min-w-0">{status}</div> : null}
-            {date ? <span className={cn('shrink-0', status && 'ml-auto')}>{date}</span> : null}
+            {/* The date itself opens the schedule, as in the list. */}
+            {date ? <span className={cn('shrink-0', status && 'ml-auto')}>{schedule ? <Link href={schedule} title="Open schedule" aria-label={`Open schedule for ${name}, ${formatDate(job.scheduled_date!)}`} className="inline-flex min-h-tap items-center rounded-ui underline underline-offset-4 [@media(pointer:fine)]:min-h-0">{date}</Link> : date}</span> : null}
           </div>
         ) : null}
         {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} className="lg:truncate" /> : null}
@@ -339,10 +325,15 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
           {price || owner ? (
             <div className="flex min-w-0 flex-wrap items-center gap-x-1">
               {price}
-              <span className="ml-auto flex items-center">{touchMenu}{owner}</span>
+              <span className="ml-auto flex items-center">{owner}</span>
             </div>
           ) : null}
-          {actions ? <div className="flex gap-2 [&>*:first-child]:grow">{actions}</div> : null}
+          {actions || contact ? (
+            <div className="flex flex-wrap gap-2">
+              {actions ? <div className="flex min-w-0 grow gap-2 [&>*:first-child]:grow">{actions}</div> : null}
+              {contact}
+            </div>
+          ) : null}
         </div>
       </li>
     )
@@ -495,6 +486,7 @@ export function WorkList({
         id: `work-group-${g.key}`,
         label: stageLabel(g),
         emptyLine: EMPTY_LINE[g.key],
+        note: STAGE_NOTE[g.key],
         color: statusClass(STAGE_STATUS[g.key]).solid,
         count: g.jobs.length,
         total: shownTotal(g),
@@ -511,6 +503,7 @@ export function WorkList({
       {stageLabel(g)}
       <span data-testid="group-count" className="text-ui-sm font-semibold tabular-nums">{g.jobs.length}</span>
       {shownTotal(g) ? <span data-testid="column-total" className="text-ui-sm font-medium tabular-nums">{shownTotal(g)}</span> : null}
+      {STAGE_NOTE[g.key] ? <span className="text-ui-sm font-normal">{STAGE_NOTE[g.key]}</span> : null}
     </>
   )
   const table = layout === 'row'

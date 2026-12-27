@@ -202,7 +202,11 @@ export default function ChartCard({ chart }: { chart: ChartData }) {
         <p className="rounded-ui bg-inset px-3 py-4 text-ui-base text-ink" data-chart-empty>{chart.empty}</p>
       ) : chart.chart === 'progress' ? (
         <div className="grid items-center gap-4 min-[420px]:grid-cols-[minmax(120px,0.75fr)_minmax(0,1fr)] sm:gap-5">
-          <Ring share={chart.center.share ?? null} value={chart.center.value} text={chart.center.text} />
+          <div>
+            <Ring share={chart.center.share ?? null} value={chart.center.value} text={chart.center.text} />
+            {/* What the percent is a share of: the line under the title says which jobs those are. */}
+            <p className="mt-2 text-center text-ui-sm text-ink" data-ring-count>{chart.segments.find((s) => s.id === 'complete')?.count ?? 0} of {plural(chart.total, 'job', 'jobs')}</p>
+          </div>
           <StageBars chart={chart} onPick={setOpen} />
         </div>
       ) : (

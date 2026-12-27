@@ -18,6 +18,8 @@ export type BoardColumn = {
   count: number
   /** Already formatted, or null to leave the line out (no money access). */
   total?: string | null
+  /** One line under the heading saying what the column holds. */
+  note?: string
   /** Said under an empty column that stays wide. */
   emptyLine?: string
   /** A column that folds away (Done). `note` = one line shown when it is open. */
@@ -78,6 +80,7 @@ export function BoardColumns({ columns, className, stuck = false }: { columns: B
             <h2 id={`${c.id}-h`} className={cn(headClass, 'mb-2', !rail && 'max-lg:mb-0 max-lg:min-h-8', rail ? railBox : 'lg:px-3 lg:pt-1.5 xl:sticky xl:top-[3.6rem] xl:z-10')}>
               <Head column={c} rail={rail} />
             </h2>
+            {rail || !c.note ? null : <p className="-mt-1 mb-2 text-ui-sm text-ink lg:px-3">{c.note}</p>}
             {rail ? null : c.count === 0 && c.emptyLine ? <p className="rounded-card border border-dashed border-surface-line px-3 py-4 text-ui-sm text-ink">{c.emptyLine}</p> : c.children}
           </section>
         )

@@ -215,7 +215,7 @@ export function NeedsYouStrip({ list, quiet, footer, progressKey }: { list: Need
     <section aria-label="Needs you">
       <Card className="p-4 sm:p-5">
         <h2 className="text-ui-lg font-semibold text-ink">{total === 0 ? 'Nothing needs you now' : `${total} ${total === 1 ? 'thing needs' : 'things need'} you`}</h2>
-        {total > 1 ? <p className="hidden text-ui-sm text-ink sm:block">Most urgent first.</p> : null}
+        {total > 1 ? <p className="hidden text-ui-sm text-ink sm:block">Urgent things first.</p> : null}
         {progress}
         {chips ? (
           <div className={cn('mt-2 overflow-x-auto', !all && 'max-sm:hidden')}>

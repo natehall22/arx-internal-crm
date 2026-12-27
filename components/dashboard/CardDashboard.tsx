@@ -7,7 +7,7 @@ import { DashboardShortcuts } from '@/components/dashboard/DashboardShortcuts'
 import { EmptyStart } from '@/components/ui/empty-start'
 import { SHORT_LABELS, TILE_ICON, TODAY_CARD_HREF } from '@/lib/today-cards'
 import { foldEmptyCards, formatCardValue, splitPlainNumbers, splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
-import { NO_FILTERS, hasActiveFilters, type DashboardFilters } from '@/lib/dashboard-filters'
+import { NO_FILTERS, hasActiveFilters, type DashboardFilters, sayDates } from '@/lib/dashboard-filters'
 
 /**
  * The card dashboard (lib/dashboard-cards.ts): the owner's order, each person's role cards. Presentational only — every number
@@ -55,7 +55,8 @@ export default function CardDashboard({ cards, canEdit, emptyStart = false, filt
   /** The person's daily places (moved from Today). */
   shortcuts?: HomeShortcut[]
 }) {
-  const { shown, empty } = foldEmptyCards(cards, hasActiveFilters(filters))
+  const { shown: folded, empty } = foldEmptyCards(cards, hasActiveFilters(filters))
+  const shown = folded.map(sayDates)
   const { tickers, rest: afterTop } = splitTickers(shown)
   const { numbers, rest } = splitPlainNumbers(afterTop)
   return (

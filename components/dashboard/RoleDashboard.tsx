@@ -15,7 +15,7 @@ import { StatTiles } from '@/components/ui/stat-tiles'
 import { dashboardIsEmpty, foldEmptyCards, splitPlainNumbers, splitTickers, type CardData } from '@/lib/dashboard-cards'
 import { DASHBOARD_ROLE_LABELS, type DashboardRole } from '@/lib/dashboard-roles'
 import type { HomeShortcut } from '@/lib/home-shortcuts'
-import { NO_FILTERS, hasActiveFilters, type DashboardFilters } from '@/lib/dashboard-filters'
+import { NO_FILTERS, hasActiveFilters, type DashboardFilters, sayDates } from '@/lib/dashboard-filters'
 
 export { moveKey } from '@/components/dashboard/CustomizePanel'
 
@@ -83,7 +83,8 @@ export default function RoleDashboard({ firstName: _firstName, role, cards, layo
   // A new company (owner / office): what to do next, not a lone goal card. Whole screens and classic sections it keeps still follow.
   // A layout someone chose is never replaced: its zeros are their answer, not a missing setup.
   const emptyStart = !custom && role !== 'sales' && !filtering && dashboardIsEmpty(cards)
-  const { shown, empty } = foldEmptyCards(emptyStart ? cards.filter((c) => c.kind === 'classic' || c.kind === 'widget') : cards, filtering)
+  const { shown: folded, empty } = foldEmptyCards(emptyStart ? cards.filter((c) => c.kind === 'classic' || c.kind === 'widget') : cards, filtering)
+  const shown = folded.map(sayDates)
   const { tickers, rest: afterTop } = splitTickers(shown)
   const { numbers, rest } = splitPlainNumbers(afterTop)
   const segments = segmentCards(rest)
