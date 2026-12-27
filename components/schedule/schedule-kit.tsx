@@ -20,6 +20,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { PanelActions, PanelFact, SidePanel } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
+import { apiViewStore } from '@/components/ui/data-table'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { assignOutcomeMessage, busyDatesInRange, lockLabel, NEEDS_CREW, needsCrew as isNeedsCrew, UNASSIGNED, capacityTone, type CapacityTone, type DayVisitRow, type DispatchCard, type DispatchTone, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
 import {
@@ -59,7 +60,7 @@ import { getJson, loadSchedule, type QueueRow, type ScheduleCrew, type ScheduleD
 import { INSTALL_DAY_OPTIONS, calendarDaySpan, formatInstallDays, installDaysOrDefault, type InstallDays } from '@/lib/job-trades'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { alertClass, statusClass } from '@/lib/color-code'
-import { tradeColor } from '@/lib/schedule-filters'
+import { LAST_FILTER_VIEW, tradeColor } from '@/lib/schedule-filters'
 import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
 import { GENERIC_BRAND_NAMES } from '@/lib/org-brand-client'
 import { addDaysYmd, daysBetweenYmd } from '@/lib/service-plans'
@@ -1016,6 +1017,7 @@ export function NotAssignedTray({
   className = '',
   calendars,
   holidays,
+  onCollapse,
 }: {
   items: readonly TrayItem[]
   today: string
@@ -1034,6 +1036,8 @@ export function NotAssignedTray({
   pending: Record<string, unknown>
   /** In the phone sheet, whose title already says "Not assigned (n)": no second heading. */
   inSheet?: boolean
+  /** Computer: folds the panel into its tab. */
+  onCollapse?: () => void
   calendars: CrewCalendars
   /** Company holidays: never suggested. */
   holidays?: Readonly<Record<string, string>>
@@ -1105,6 +1109,9 @@ export function NotAssignedTray({
           <h2 className="text-ui-base font-bold text-ink">Not assigned</h2>
           <span /* ui-ok: count badge */ className="sched-num mr-auto inline-flex min-w-[28px] items-center justify-center rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">{items.length}</span>
           {selectButton}
+          {onCollapse ? (
+            <button type="button" onClick={onCollapse} aria-label="Hide Not assigned" title="Hide Not assigned" className="inline-flex min-h-tap min-w-tap shrink-0 items-center justify-center rounded-ui text-ui-lg font-bold text-ink hover:bg-surface-subtle">»</button>
+          ) : null}
         </div>
       )}
       {items.length ? (
@@ -1209,6 +1216,60 @@ export function NotAssignedTray({
         )}
       </div>
     </aside>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The panel beside a calendar on a computer: open, or a slim tab with the count
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Whether Not assigned is open beside the calendar, remembered per person (`table_views`, like the last filter). Until they
+ * choose: folded on a small laptop, where it would push days off screen.
+ */
+export function useTrayDock() {
+  const [open, setOpen] = React.useState(() => !(typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px) and (max-width: 1359px)').matches))
+  const chosen = React.useRef(false)
+  React.useEffect(() => {
+    let alive = true
+    apiViewStore('sched_tray')
+      .list()
+      .then((views) => {
+        const saved = views.find((v) => v.name === LAST_FILTER_VIEW)?.state?.filters?.open
+        if (alive && !chosen.current && saved) setOpen(saved === '1')
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
+  const set = React.useCallback((next: boolean) => {
+    chosen.current = true
+    setOpen(next)
+    void apiViewStore('sched_tray')
+      .save(LAST_FILTER_VIEW, { sorting: [], search: '', filters: { open: next ? '1' : '0' } })
+      .catch(() => undefined)
+  }, [])
+  /** "+ Schedule work" and its phone twin: a computer unfolds the panel and lands in its search; else the sheet opens. */
+  const reveal = React.useCallback(
+    (openSheet: () => void) => {
+      if (!window.matchMedia?.('(min-width: 1024px)').matches) return openSheet()
+      set(true)
+      setTimeout(() => document.querySelector<HTMLInputElement>('aside[aria-label="Not assigned"] input[type=search]')?.focus(), 0)
+    },
+    [set]
+  )
+  return { open, set, reveal }
+}
+
+/** The folded panel: a tab down the right edge that opens it again. */
+export function TrayTab({ count, onOpen }: { count: number; onOpen: () => void }) {
+  return (
+    <button type="button" aria-label={`Show Not assigned (${count})`} onClick={onOpen} className="sched-panel sticky top-4 hidden w-12 shrink-0 flex-col items-center gap-3 border border-surface-line bg-surface py-3 text-ink hover:bg-surface-subtle lg:flex">
+      <span aria-hidden="true" className="text-ui-lg font-bold">«</span>
+      <span /* ui-ok: count badge */ className="sched-num inline-flex min-w-[28px] items-center justify-center rounded-full bg-brand-200 px-1 text-ui-sm font-bold text-brand-900">{count}</span>
+      <span aria-hidden="true" className="text-ui-sm font-bold [writing-mode:vertical-rl]">Not assigned</span>
+    </button>
   )
 }
 

@@ -25,6 +25,8 @@ import {
   CAPACITY_FILL,
   bestForCard,
   useCrewCalendars,
+  useTrayDock,
+  TrayTab,
   colorOf,
   dayLabel,
   isPhone,
@@ -100,6 +102,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: () => read().catch(() => undefined), onNotice: setNotices, trades: data?.trades, overOf: (item) => overRef.current(item), onChange: (card) => setSheet({ card, fromDay: card.start }), holidays: data?.holidays, bestOf: (card) => bestRef.current(card) })
   /** The crews' shared calendars: the drop's crew pick and the suggestion both skip a busy crew. */
   const calendars = useCrewCalendars(start, end, data?.start === start && data.end === end ? data : null)
+  const dock = useTrayDock()
 
   const shown = data && data.start === start ? data : null
   const trades = React.useMemo(() => shown?.trades ?? [], [shown])
@@ -206,6 +209,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   const trayEl = (className: string, inSheet = false) => (
     <NotAssignedTray
       inSheet={inSheet}
+        onCollapse={inSheet ? undefined : () => dock.set(false)}
       calendars={calendars}
       holidays={shown?.holidays}
       items={tray}
@@ -241,7 +245,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
     <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3 text-ink max-sm:pb-56">
       <ScheduleToolbar
         dates={{ unit: 'month', label: ymdFmt(anchor, { month: 'long', year: 'numeric' }), onPrev: () => setAnchor(shiftMonth(anchor, -1)), onNext: () => setAnchor(shiftMonth(anchor, 1)), onToday: () => setAnchor(`${today.slice(0, 7)}-01`), current: month === today.slice(0, 7) }}
-        actions={shown ? <ScheduleWorkButton count={tray.length} canEdit={canEdit} onOpen={() => setTrayOpen(true)} /> : null}
+        actions={shown ? <ScheduleWorkButton count={tray.length} canEdit={canEdit} onOpen={() => dock.reveal(() => setTrayOpen(true))} /> : null}
       />
       {error ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-ui border border-surface-line bg-surface p-3 text-ui-sm font-semibold text-danger">
@@ -411,7 +415,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                 )
               })}
             </div>
-            {trayEl('sticky top-4 hidden max-h-[calc(100vh-2rem)] w-72 shrink-0 lg:flex 2xl:w-80')}
+            {dock.open ? trayEl('sticky top-4 hidden max-h-[calc(100vh-2rem)] w-72 shrink-0 lg:flex 2xl:w-80') : <TrayTab count={tray.length} onOpen={() => dock.set(true)} />}
           </div>
           {picked ? (
             <section aria-label={dayLabel(picked)} className="sched-panel flex flex-col gap-2 border border-surface-line bg-surface p-3">

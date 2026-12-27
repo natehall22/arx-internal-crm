@@ -41,6 +41,8 @@ import {
   bestForCard,
   spareLabel,
   useCrewCalendars,
+  useTrayDock,
+  TrayTab,
   useHeld,
   useScheduleMoves,
   weekdayShort,
@@ -83,7 +85,22 @@ export type WeekBoardProps = {
   weatherTap?: boolean
 }
 
-const LABEL_W = 180
+const LABEL_W = 152
+/** A weekend day with nothing on it: narrow, so the whole week fits. */
+const NARROW_W = 64
+const DAY_W = 104
+
+/** The day column under `x` px into a week row. Columns: the crew names, then the days (`narrow` ones fixed, the rest equal). */
+export function dayAt(x: number, width: number, days: readonly string[], narrow: ReadonlySet<string>): string | null {
+  const wide = (width - LABEL_W - narrow.size * NARROW_W) / Math.max(1, days.length - narrow.size)
+  let edge = LABEL_W
+  if (x < edge) return null
+  for (const d of days) {
+    edge += narrow.has(d) ? NARROW_W : wide
+    if (x < edge) return d
+  }
+  return null
+}
 const BUSY_HATCH: React.CSSProperties = { backgroundImage: 'repeating-linear-gradient(135deg, rgba(87,87,79,0.14) 0px, rgba(87,87,79,0.14) 3px, transparent 3px, transparent 11px)' }
 
 /** The harness has no server: its "today" is the browser's. Real pages always pass the company's day. */
@@ -206,6 +223,29 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   }, [byDay, tray])
 
   const fitDays = days.filter((d) => d >= today)
+  const dock = useTrayDock()
+  // Weekend days with nothing booked fold to a narrow column.
+  const narrow = new Set(days.filter((d) => isWeekend(d) && !(byDay.get(d)?.length)))
+  const columns = `${LABEL_W}px ${days.map((d) => (narrow.has(d) ? `${NARROW_W}px` : `minmax(${DAY_W}px, 1fr)`)).join(' ')}`
+  const gridMin = LABEL_W + narrow.size * NARROW_W + (days.length - narrow.size) * DAY_W
+  // Days off screen are said, and one tap away.
+  const headRef = React.useRef<HTMLDivElement>(null)
+  const [more, setMore] = React.useState({ left: false, right: false })
+  const measure = React.useCallback(() => {
+    const el = scroller.current
+    if (!el) return
+    if (headRef.current) headRef.current.scrollLeft = el.scrollLeft
+    const next = { left: el.scrollLeft > 4, right: el.scrollWidth - el.clientWidth - el.scrollLeft > 4 }
+    setMore((m) => (m.left === next.left && m.right === next.right ? m : next))
+  }, [])
+  React.useEffect(() => {
+    measure()
+    const el = scroller.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(measure)
+    watch.observe(el)
+    return () => watch.disconnect()
+  })
   overRef.current = ({ card, target: t, lengthDays }: MoveItem) => (days.includes(t.day) ? dropPreview(lengthDays ? { ...card, installDays: lengthDays } : card, t, cellCardsOn, shown?.crews ?? [], today, dayHours).over : 0)
   const openRecord = (card: DispatchCard) => panel.open(card.jobId ?? card.key)
   const openCard = (card: DispatchCard) =>
@@ -236,11 +276,10 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     const h = heldRef.current
     if (!h || !row.droppable || !canEdit) return
     const rect = e.currentTarget.getBoundingClientRect()
-    const idx = Math.floor(((e.clientX - rect.left - LABEL_W) / (rect.width - LABEL_W)) * days.length)
-    if (idx < 0 || idx >= days.length) return
+    const day = dayAt(e.clientX - rect.left, rect.width, days, narrow)
+    if (!day) return
     e.preventDefault()
     e.dataTransfer.dropEffect = 'move'
-    const day = days[idx]
     if (target?.crew === row.id && target.day === day) return
     setTarget({ crew: row.id, day, preview: h.resize ? resizePreview(h.cards[0], day) : heldPreview(h, { day, crew: row.id }, cellCardsOn, shown?.crews ?? [], today, dayHours, trades) })
   }
@@ -304,6 +343,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   const trayEl = (className: string, inSheet = false) => (
     <NotAssignedTray
       inSheet={inSheet}
+      onCollapse={inSheet ? undefined : () => dock.set(false)}
       calendars={calendars}
       holidays={shown?.holidays}
       items={tray}
@@ -352,7 +392,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
             shown={shown ? allCards.size : undefined}
           />
         }
-        actions={shown ? <ScheduleWorkButton count={tray.length} canEdit={canEdit} onOpen={() => setTrayOpen(true)} /> : null}
+        actions={shown ? <ScheduleWorkButton count={tray.length} canEdit={canEdit} onOpen={() => dock.reveal(() => setTrayOpen(true))} /> : null}
       />
 
       {calendars.source === 'no_token' && !calNoteHidden ? (
@@ -427,21 +467,31 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
 
           {/* Desktop: crews × days, Not assigned pinned on the right. */}
           <div className="hidden items-start gap-4 lg:flex">
-            <div ref={scroller} className="sched-panel min-w-0 flex-1 overflow-x-auto border border-surface-line bg-surface">
-              <div style={{ minWidth: LABEL_W + days.length * 112 }}>
-                <div className="grid border-b border-surface-line" style={{ gridTemplateColumns: `${LABEL_W}px repeat(${days.length}, minmax(112px, 1fr))` }}>
-                  <div className="px-4 py-3 text-ui-sm font-bold uppercase tracking-wide text-ink">Crew</div>
-                  {days.map((d) => (
-                    <div key={d} data-day-head className={`flex min-w-0 flex-col items-center gap-0.5 border-l border-surface-line py-2 ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''}`}>
-                      <span className="text-ui-sm font-semibold uppercase tracking-wider text-ink">{weekdayShort(d)}</span>
-                      <span aria-current={d === today ? 'date' : undefined} className={`sched-num inline-flex h-8 min-w-8 items-center justify-center px-2 text-ui-lg font-bold ${d === today ? 'rounded-full bg-brand-200 text-brand-900' : 'text-ink'}`}>
-                        {ymdFmt(d, { day: 'numeric' })}
-                      </span>
-                      {holidays[d] ? <span title={holidays[d]} className={`${CLAMP} w-fit max-w-[calc(100%-0.5rem)] text-ui-sm font-semibold text-ink`}>{holidays[d]}</span> : null}
-                      <DayWeather outlook={weather.get(d)} className="px-1" />
+            <div className="sched-panel min-w-0 flex-1 border border-surface-line bg-surface">
+              {/* The day names stay at the top of the window while the crews scroll under them. */}
+              <div className="sticky top-0 z-30 rounded-t-[12px] bg-surface">
+                <div ref={headRef} className="overflow-hidden">
+                  <div style={{ minWidth: gridMin }}>
+                    <div className="grid border-b border-surface-line" style={{ gridTemplateColumns: columns }}>
+                      <div className="px-4 py-3 text-ui-sm font-bold uppercase tracking-wide text-ink">Crew</div>
+                      {days.map((d) => (
+                        <div key={d} data-day-head className={`flex min-w-0 flex-col items-center gap-0.5 border-l border-surface-line py-2 ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''}`}>
+                          <span className="text-ui-sm font-semibold uppercase tracking-wider text-ink">{weekdayShort(d)}</span>
+                          <span aria-current={d === today ? 'date' : undefined} className={`sched-num inline-flex h-8 min-w-8 items-center justify-center px-2 text-ui-lg font-bold ${d === today ? 'rounded-full bg-brand-200 text-brand-900' : 'text-ink'}`}>
+                            {ymdFmt(d, { day: 'numeric' })}
+                          </span>
+                          {holidays[d] ? <span title={holidays[d]} className={`${CLAMP} w-fit max-w-[calc(100%-0.5rem)] text-ui-sm font-semibold text-ink`}>{holidays[d]}</span> : null}
+                          <DayWeather outlook={weather.get(d)} className="px-1" />
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  </div>
                 </div>
+                {more.left ? <button type="button" onClick={() => scroller.current?.scrollBy({ left: -DAY_W * 3, behavior: 'smooth' })} className="absolute bottom-0 left-0 z-10 min-h-tap rounded-ui border border-surface-line bg-surface px-3 text-ui-sm font-bold text-ink shadow-md">‹ Earlier days</button> : null}
+                {more.right ? <button type="button" onClick={() => scroller.current?.scrollBy({ left: DAY_W * 3, behavior: 'smooth' })} className="absolute bottom-0 right-0 z-10 min-h-tap rounded-ui border border-surface-line bg-surface px-3 text-ui-sm font-bold text-ink shadow-md">More days ›</button> : null}
+              </div>
+              <div ref={scroller} onScroll={measure} className="overflow-x-auto">
+              <div style={{ minWidth: gridMin }}>
                 {rows.map((row) => {
                   const crew = shown.crews.find((c) => c.id === row.id)
                   const avail = calendars.subs?.get(row.id)
@@ -464,7 +514,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                       onDrop={(e) => {
                         e.preventDefault()
                         const rect = e.currentTarget.getBoundingClientRect()
-                        const day = days[Math.floor(((e.clientX - rect.left - LABEL_W) / (rect.width - LABEL_W)) * days.length)] ?? (target?.crew === row.id ? target.day : null)
+                        const day = dayAt(e.clientX - rect.left, rect.width, days, narrow) ?? (target?.crew === row.id ? target.day : null)
                         if (row.droppable && day) void drop(row.id, day)
                         else {
                           pick(null)
@@ -472,7 +522,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                         }
                       }}
                       className="relative grid border-b border-surface-line last:border-b-0"
-                      style={{ gridTemplateColumns: `${LABEL_W}px repeat(${days.length}, minmax(112px, 1fr))`, gridTemplateRows: `auto repeat(${row.lanes}, auto) 1fr`, minHeight: 112 }}
+                      style={{ gridTemplateColumns: columns, gridTemplateRows: `auto repeat(${row.lanes}, auto) 1fr`, minHeight: 112 }}
                     >
                       <div data-crew-label className="flex min-w-0 flex-col gap-1.5 px-3 py-3 [overflow-wrap:anywhere]" style={{ gridColumn: 1, gridRow: `1 / span ${row.lanes + 2}` }}>
                         <div className="flex items-start gap-2">
@@ -507,15 +557,15 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                             // A holiday that would otherwise read as a good drop says it will ask.
                             const asks = Boolean(holidays[d]) && (isTarget ? goodPreview(target.preview) : Boolean(hint && goodPreview(hint)))
                             return (
-                              <div key={`cap-${d}`} className={`relative px-2 pt-2 ${isTarget ? 'z-30' : 'z-10'}`} style={{ gridColumn: i + 2, gridRow: 1 }}>
+                              <div key={`cap-${d}`} className={`relative h-7 min-w-0 whitespace-nowrap pt-2 ${narrow.has(d) ? 'overflow-hidden px-0.5' : 'px-2'} ${isTarget ? 'z-20' : 'z-10'}`} style={{ gridColumn: i + 2, gridRow: 1 }}>
                                 {isTarget ? (
-                                  <span role="status" className={`sched-num block rounded-ui px-2 py-0.5 text-center text-ui-sm font-bold shadow-sm ${PREVIEW_CHIP[asks ? 'warn' : previewTone(target.preview)]}`}>{asks ? offDayWords(true) : target.preview.text}</span>
+                                  <span role="status" title={target.preview.text} className={`sched-num block truncate rounded-ui px-1 text-center text-ui-sm font-bold shadow-sm ${PREVIEW_CHIP[asks ? 'warn' : previewTone(target.preview)]}`}>{asks ? offDayWords(true) : target.preview.text}</span>
                                 ) : hints?.best === `${row.id}|${d}` ? (
                                   <span /* ui-ok: best-day tag while dragging */ className="block rounded-full bg-brand-700 px-2 text-center text-ui-sm font-bold text-white">Best</span>
-                                ) : hints?.at.get(`${row.id}|${d}`) && !goodPreview(hints.at.get(`${row.id}|${d}`) as DropPreview) ? (
-                                  <span className={`block break-words text-center text-ui-sm font-semibold ${previewTone(hints.at.get(`${row.id}|${d}`) as DropPreview) === 'warn' ? 'text-amber-900' : 'text-danger'}`}>{(hints.at.get(`${row.id}|${d}`) as DropPreview).text}</span>
+                                ) : !lane && hints?.at.get(`${row.id}|${d}`) && !goodPreview(hints.at.get(`${row.id}|${d}`) as DropPreview) ? (
+                                  <span title={(hints.at.get(`${row.id}|${d}`) as DropPreview).text} className={`block truncate text-center text-ui-sm font-semibold ${previewTone(hints.at.get(`${row.id}|${d}`) as DropPreview) === 'warn' ? 'text-amber-900' : 'text-danger'}`}>{(hints.at.get(`${row.id}|${d}`) as DropPreview).text}</span>
                                 ) : asks ? (
-                                  <span className="block break-words text-center text-ui-sm font-semibold text-amber-900">{offDayWords(true)}</span>
+                                  <span className="block truncate text-center text-ui-sm font-semibold text-amber-900">{offDayWords(true)}</span>
                                 ) : row.byDay[i].length && !lane ? (
                                   <LoadBar planned={load.planned} dayHours={dayHours} label={load.over > 0 ? load.freeLabel : `${Math.round(load.planned * 10) / 10}h`} />
                                 ) : (
@@ -540,17 +590,13 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                           ) : null}
                         </div>
                       ))}
-                      {held && row.droppable && !target ? (
-                        <div className="pointer-events-none z-0 m-2 flex items-center justify-center rounded-ui border-2 border-dotted border-surface-line text-ui-sm font-semibold text-ink" style={{ gridColumn: `2 / span ${days.length}`, gridRow: row.lanes + 2 }}>
-                          Drop here
-                        </div>
-                      ) : null}
                     </div>
                   )
                 })}
               </div>
             </div>
-            {trayEl('sticky top-4 max-h-[calc(100vh-2rem)] w-72 shrink-0 2xl:w-80')}
+            </div>
+            {dock.open ? trayEl('sticky top-4 max-h-[calc(100vh-2rem)] w-72 shrink-0 2xl:w-80') : <TrayTab count={tray.length} onOpen={() => dock.set(true)} />}
           </div>
         </>
       ) : null}

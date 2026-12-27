@@ -22,22 +22,12 @@ export function ScheduleShell({ children, ...shell }: Shell & { children: React.
 }
 
 /**
- * "+ Schedule work": on a computer the cursor lands in the Not assigned search; on a phone or tablet (no panel beside the
- * calendar) the Not assigned sheet opens.
- */
-export function scheduleWork(openSheet: () => void) {
-  const search = window.matchMedia?.('(min-width: 1024px)').matches ? document.querySelector<HTMLInputElement>('aside[aria-label="Not assigned"] input[type=search]') : null
-  if (search) search.focus()
-  else openSheet()
-}
-
-/**
  * The button for the Not assigned list. A phone or tablet names the list and its count (it opens the sheet); a computer, where
  * the list is already on screen, says "+ Schedule work". A read-only person gets only the phone button.
  */
 export function ScheduleWorkButton({ count, canEdit, onOpen }: { count: number; canEdit: boolean; onOpen: () => void }) {
   return (
-    <Button className={`px-3 ${canEdit ? '' : 'lg:hidden'}`} variant={canEdit ? 'primary' : 'secondary'} onClick={() => scheduleWork(onOpen)}>
+    <Button className={`px-3 ${canEdit ? '' : 'lg:hidden'}`} variant={canEdit ? 'primary' : 'secondary'} onClick={onOpen}>
       <span className="sched-num lg:hidden">Not assigned ({count})</span>
       {canEdit ? <span className="hidden lg:inline">+ Schedule work</span> : null}
     </Button>

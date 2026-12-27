@@ -38,6 +38,8 @@ import {
   bestForCard,
   spareLabel,
   useCrewCalendars,
+  useTrayDock,
+  TrayTab,
   isWeekend,
 } from '@/components/schedule/schedule-kit'
 import { ScheduleToolbar, ScheduleWorkButton } from '@/components/schedule/ScheduleToolbar'
@@ -110,6 +112,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
 
   const shown = data && data.start === day ? data : null
   const calendars = useCrewCalendars(day, day, data?.start === day ? data : null)
+  const dock = useTrayDock()
   const label = React.useCallback((slug: string) => shown?.trades.find((t) => t.slug === slug)?.label ?? slug, [shown])
   const cards = React.useMemo(() => {
     if (!shown) return []
@@ -225,6 +228,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     shown ? (
       <NotAssignedTray
         inSheet={inSheet}
+        onCollapse={inSheet ? undefined : () => dock.set(false)}
         calendars={calendars}
         holidays={shown.holidays}
         items={tray}
@@ -258,7 +262,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3 text-ink max-sm:pb-56">
       <ScheduleToolbar
         dates={{ unit: 'day', label: formatDateWeekday(day), onPrev: () => go(addDaysYmd(day, -1)), onNext: () => go(addDaysYmd(day, 1)), onToday: () => go(today), current: day === today }}
-        actions={shown ? <ScheduleWorkButton count={tray.length} canEdit={canEdit} onOpen={() => setTrayOpen(true)} /> : null}
+        actions={shown ? <ScheduleWorkButton count={tray.length} canEdit={canEdit} onOpen={() => dock.reveal(() => setTrayOpen(true))} /> : null}
       />
       {summary ? <p className="sched-num text-ui-sm font-semibold text-ink">{[holiday, summary].filter(Boolean).join(' · ')}</p> : null}
       {error ? (
@@ -341,7 +345,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
               })}
             </div>
           </div>
-          {trayEl('sticky top-4 hidden max-h-[calc(100vh-2rem)] w-80 shrink-0 lg:flex')}
+          {dock.open ? trayEl('sticky top-4 hidden max-h-[calc(100vh-2rem)] w-80 shrink-0 lg:flex') : <TrayTab count={tray.length} onOpen={() => dock.set(true)} />}
         </div>
       ) : null}
 
