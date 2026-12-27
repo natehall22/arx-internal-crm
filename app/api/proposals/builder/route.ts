@@ -14,6 +14,7 @@ import { itemsForList, readFrozenSmallOrderRules } from '@/lib/price-list'
 import { ownListIdOrNull, PRICE_BOOK_READ_MESSAGE, PriceBookReadError, priceQuoteLines, resolveQuotePriceList } from '@/lib/price-list-server'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { loadBuilderQuoteMargin } from '@/lib/quote-margin-server'
+import { showsLinePrices } from '@/lib/proposal-content'
 import { quoteColor, settingsOfRow, uiToneOf } from '@/lib/company-look'
 import { roundMoney } from '@/lib/money'
 import { builderPlanTemplates, cleanRecurringLines, planStartDefaults } from '@/lib/quotes/recurring-lines'
@@ -353,6 +354,8 @@ export async function GET(request: NextRequest) {
       // The company's look (owner setting, lib/company-look.ts): 'themed' unless it chose Plain or the read failed. Colors only, no data.
       uiTone: uiToneOf(settingsOfRow(org)),
       quoteColor: quoteColor(settingsOfRow(org)),
+      // Whether this company's customers see a price on each line (lib/proposal-content.ts): the builder's preview follows it.
+      showLinePrices: showsLinePrices(org?.settings),
     })
   } catch (error) {
     console.error('Proposal builder data API error:', error)
