@@ -3479,7 +3479,7 @@ test('visits board / reorder controls: tap-sized, move a stop, save sends the ne
 })
 
 // Customer File header at DESKTOP width: Call / Text / Email / More are 44px tall at 1200px too, one corner radius, and More now holds
-// only Edit customer (Log call / Add note / Send quote / Remind / Send a form moved to the one quick-action box).
+// only Edit customer (Log call / Add note / Create quote / Remind / Send a form moved to the one quick-action box).
 test('customer file header / desktop: every action control is 44px tall, More holds Edit customer', async ({ page }) => {
   await mockApi(page)
   await page.route('**/api/signing/templates', (route) => route.fulfill(json({ templates: [], saleFlow: true })))
@@ -3630,8 +3630,8 @@ test('customer file quick actions / 44px buttons, edit phone in place, Notes she
   await page.goto('/dev-harness/customer-file')
   const box = page.getByTestId('quick-actions')
   await box.waitFor()
-  for (const name of ['Log call', 'Add note', 'Send quote', 'Send a form']) {
-    const el = box.getByRole(name === 'Send quote' ? 'link' : 'button', { name })
+  for (const name of ['Log call', 'Add note', 'Create quote', 'Send a form']) {
+    const el = box.getByRole(name === 'Create quote' ? 'link' : 'button', { name })
     const b = await el.boundingBox()
     expect(b!.height, `${name} height`).toBeGreaterThanOrEqual(44)
   }
