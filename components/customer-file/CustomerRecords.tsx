@@ -28,7 +28,7 @@ function measuredByProperty(extras: CustomerExtras): Record<string, { id: string
  * A customer's own records on the Customer File (server components; data from lib/customer-file/customer-extras.ts).
  * Every card renders nothing — or one small "add" link for people who may edit — when the company doesn't use it.
  */
-export function CustomerRecords({ customerId, extras, opportunityId, builder = false, builderChip, hideAddLots = false, headerAdd = false }: { customerId: string; extras: CustomerExtras; opportunityId?: string | null; /** The page header carries "+ Add property" (PropertyHeaderAdd): the card drops its own add button / link. */ headerAdd?: boolean; /** A builder customer: the Properties / Developments card comes first (with Add lots as a button in its header). */ builder?: boolean; /** The no-deal builder page: the category chip and the "N lots in M developments" line go in the card's header. */ builderChip?: string; /** The page header already carries Add lots (the deal file's bottom bar): the card hides its own. */ hideAddLots?: boolean }) {
+export function CustomerRecords({ customerId, extras, opportunityId, builder = false, builderChip, hideAddLots = false, headerAdd = false, hideInvoices = false }: { /** The deal file lists the invoices and has its own Billing card. */ hideInvoices?: boolean; customerId: string; extras: CustomerExtras; opportunityId?: string | null; /** The page header carries "+ Add property" (PropertyHeaderAdd): the card drops its own add button / link. */ headerAdd?: boolean; /** A builder customer: the Properties / Developments card comes first (with Add lots as a button in its header). */ builder?: boolean; /** The no-deal builder page: the category chip and the "N lots in M developments" line go in the card's header. */ builderChip?: string; /** The page header already carries Add lots (the deal file's bottom bar): the card hides its own. */ hideAddLots?: boolean }) {
   const properties = (
     <PropertiesCard
       customerId={customerId}
@@ -73,7 +73,7 @@ export function CustomerRecords({ customerId, extras, opportunityId, builder = f
       ) : null}
       {extras.servicePlans ? <ServicePlansCard customerId={customerId} /> : null}
       {/* Service invoices (no job): only billing staff see it — the card hides itself on 403 (lib/service-billing-access.ts). */}
-      {extras.servicePlans ? <CustomerInvoicesCard customerId={customerId} /> : null}
+      {extras.servicePlans && !hideInvoices ? <CustomerInvoicesCard customerId={customerId} /> : null}
     </>
   )
 }

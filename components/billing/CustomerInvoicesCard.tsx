@@ -34,7 +34,7 @@ function localToday(): string {
  * Print, and Open (lines, notes, void). Renders nothing for people who don't record money or when the company has no
  * service plans (the API answers 403 / 404). Data: /api/customers/[id]/invoices.
  */
-export default function CustomerInvoicesCard({ customerId }: { customerId: string }) {
+export default function CustomerInvoicesCard({ customerId, workOnly = false, onChanged }: { customerId: string; /** The deal file: its Records list already has every invoice, so only what still needs work is here, as "Billing". */ workOnly?: boolean; /** Something was saved (the page's own figures are out of date). */ onChanged?: () => void }) {
   const [rows, setRows] = React.useState<Row[] | null>(null)
   const [addresses, setAddresses] = React.useState<Record<string, string>>({})
   const [hidden, setHidden] = React.useState(false)
@@ -84,6 +84,7 @@ export default function CustomerInvoicesCard({ customerId }: { customerId: strin
       if (!res.ok) toast.error(body.error || 'Could not email the invoice')
       else toast.success(`Emailed ${inv.invoice_number}`)
       await load()
+      onChanged?.()
     } finally {
       setBusy(null)
     }
@@ -149,6 +150,7 @@ export default function CustomerInvoicesCard({ customerId }: { customerId: strin
       toast.success(body.invoice?.balance_cents <= 0 ? `${pay.invoice.invoice_number} is paid` : 'Payment saved')
       setPay(null)
       await load()
+      onChanged?.()
     } finally {
       setBusy(null)
     }
@@ -156,13 +158,14 @@ export default function CustomerInvoicesCard({ customerId }: { customerId: strin
 
   const unpaid = rows.filter((r) => r.status !== 'void' && r.status !== 'paid' && r.balance_cents > 0)
   const owed = unpaid.reduce((s, r) => s + r.balance_cents, 0)
-  const list = showAll ? rows : rows.slice(0, 6)
+  const mine = workOnly ? rows.filter((r) => r.status === 'draft' || unpaid.includes(r)) : rows
+  const list = showAll ? mine : mine.slice(0, 6)
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Invoices</CardTitle>
-        {owed > 0 ? <Badge tone="warning">{formatCurrency(owed)} owed</Badge> : null}
+        <CardTitle>{workOnly ? 'Billing' : 'Invoices'}</CardTitle>
+        {owed > 0 && !workOnly ? <Badge tone="warning">{formatCurrency(owed)} owed</Badge> : null}
       </CardHeader>
       <div className="flex flex-wrap items-center gap-2 border-b border-surface-line px-4 py-3">
         <Button size="sm" onClick={() => setNewOpen(true)}>New invoice</Button>
@@ -249,9 +252,9 @@ export default function CustomerInvoicesCard({ customerId }: { customerId: strin
             )
           })}
         </ul>
-        {rows.length > list.length ? (
+        {mine.length > list.length ? (
           <button type="button" className="min-h-tap px-4 text-ui-sm font-semibold text-brand-800 underline" onClick={() => setShowAll(true)}>
-            Show all {rows.length}
+            Show all {mine.length}
           </button>
         ) : null}
       </CardContent>
@@ -264,6 +267,7 @@ export default function CustomerInvoicesCard({ customerId }: { customerId: strin
             setNewOpen(false)
             setOpenId(id)
             void load()
+            onChanged?.()
           }}
         />
       ) : null}
@@ -274,6 +278,7 @@ export default function CustomerInvoicesCard({ customerId }: { customerId: strin
           onClose={() => {
             setOpenId(null)
             void load()
+            onChanged?.()
           }}
         />
       ) : null}

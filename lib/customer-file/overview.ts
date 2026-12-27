@@ -4,6 +4,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { computeInvoiceOwed, isOpenInvoiceStatus, loadAppliedCents } from '@/lib/invoice-balance'
 import { loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { tabsFor } from '@/lib/customer-file/access'
 import type { FileContext } from '@/lib/customer-file/load'
@@ -20,26 +21,51 @@ export function seesFileJobs(viewer: FileContext['viewer']): boolean {
   return tabsFor(viewer, { hasJob: true }).includes('job')
 }
 
-/** `money` null = not for this viewer; `failed` = it could not be read (say so, never show $0). */
-export async function loadFileMoney(admin: SupabaseClient, ctx: Pick<FileContext, 'canViewJobBilling' | 'viewer' | 'records'>): Promise<{ money: FileMoney | null; invoices: InvoiceRow[]; failed: boolean }> {
+/**
+ * `money` null = not for this viewer (or nothing to bill); `failed` = it could not be read (say so, never show $0).
+ * `service` = the viewer may also see the customer's invoices with no job (recurring / one-off service billing). One
+ * job_invoices read covers both kinds; what a job owes is THE paid-in-full rule, what a no-job invoice owes is THE invoice
+ * balance rule (lib/invoice-balance.ts), counted as Billing → All invoices counts it.
+ */
+export async function loadFileMoney(admin: SupabaseClient, ctx: Pick<FileContext, 'canViewJobBilling' | 'viewer' | 'records' | 'customer'>, opts: { service?: boolean } = {}): Promise<{ money: FileMoney | null; invoices: InvoiceRow[]; failed: boolean }> {
+  const none = { money: null, invoices: [], failed: false }
   const jobs = ctx.records?.jobs ?? []
-  if (!seesFileMoney(ctx) || jobs.length === 0) return { money: null, invoices: [], failed: false }
+  if (!seesFileMoney(ctx) || (jobs.length === 0 && !opts.service)) return none
   const ids = jobs.map((j) => j.id)
   try {
-    const [pay, facts, inv] = await Promise.all([
+    const invoiceQuery = () => {
+      const q = orgDb(admin, ctx.viewer.orgId).from('job_invoices').select('*')
+      if (!opts.service) return q.in('job_id', ids)
+      return ids.length ? q.or(`and(customer_id.eq.${ctx.customer.id},job_id.is.null),job_id.in.(${ids.join(',')})`) : q.eq('customer_id', ctx.customer.id).is('job_id', null)
+    }
+    const [pay, inv] = await Promise.all([
       // org-scope-ok: the job ids were loaded company-scoped by loadFile (job_payments has no org_id)
-      admin.from('job_payments').select('job_id, amount_cents, funding_status').in('job_id', ids),
-      loadJobInvoiceFacts(admin, ids),
-      // org-scope-ok: same company-scoped job ids; job_invoices.org_id only after migration 202611100040
-      admin.from('job_invoices').select('id, job_id, invoice_number, status, total_cents, created_at').in('job_id', ids).order('created_at', { ascending: false }).limit(500),
+      ids.length ? admin.from('job_payments').select('job_id, amount_cents, funding_status').in('job_id', ids) : Promise.resolve({ data: [], error: null }),
+      invoiceQuery().order('created_at', { ascending: false }).limit(INVOICE_ROWS),
     ])
     if (pay.error || inv.error) throw new Error((pay.error ?? inv.error)!.message)
-    return { money: moneyOf(jobs, (pay.data ?? []) as PaymentRow[], facts), invoices: ((inv.data ?? []) as InvoiceRow[]).filter((v) => v.status !== 'void'), failed: false }
+    const rows = (inv.data ?? []) as Array<InvoiceRow & { paid_outside_cents?: number | null; due_at?: string | null; created_at: string; total_cents: number; status: string }>
+    // A full page may not be all of them: the facts then read their own.
+    const facts = await loadJobInvoiceFacts(admin, ids, rows.length < INVOICE_ROWS ? { invoices: rows, jobs } : undefined)
+    const money = moneyOf(jobs, (pay.data ?? []) as PaymentRow[], facts)
+    const service = rows.filter((r) => !r.job_id && r.status !== 'draft' && r.status !== 'void')
+    const owed = computeInvoiceOwed(service, await loadAppliedCents(admin, service.map((r) => r.id)), new Map())
+    for (const r of service) {
+      const balance = isOpenInvoiceStatus(r.status) ? owed.get(r.id)?.balanceCents ?? 0 : 0
+      money.invoices += 1
+      money.totalCents += r.total_cents
+      money.owedCents += balance
+      money.paidCents += Math.max(0, r.total_cents - balance)
+    }
+    const listed = rows.filter((r) => r.status !== 'void')
+    return { money: jobs.length === 0 && money.invoices === 0 ? null : money, invoices: listed, failed: false }
   } catch (e) {
     console.error('[customer-file] money read failed', e)
     return { money: null, invoices: [], failed: true }
   }
 }
+
+const INVOICE_ROWS = 1000
 
 /** Names for the deal's closer and setter (none set = no read). */
 export async function loadDealPeople(admin: SupabaseClient, orgId: string, deal: { owner_user_id: string | null; setter_user_id: string | null }): Promise<{ closer: string | null; setter: string | null }> {

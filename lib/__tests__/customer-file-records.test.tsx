@@ -43,6 +43,12 @@ describe('one list of records', () => {
     expect(buildRecords({ ...input, paidJobs: paid, invoices: [{ ...input.invoices[0], status: 'draft' }] }).find((r) => r.type === 'Invoice')?.status.value).toBe('draft')
   })
 
+  it('with several deals, marks this deal’s rows (a job invoice follows its job)', () => {
+    const rows = buildRecords({ ...input, markDeal: 'd1', jobs: [job('j1'), job('j2', { opportunity_id: 'd2' })] })
+    expect(rows.filter((r) => r.thisDeal).map((r) => r.key).sort()).toEqual(['a:a1', 'i:i1', 'j:j1', 'q:q1'])
+    expect(buildRecords(input).some((r) => r.thisDeal)).toBe(false)
+  })
+
   it('a brand new file says so, with no table', () => {
     const { container, queryAllByTestId } = render(<RecordsCard rows={[]} zone="America/New_York" empty="Nothing on file yet." />)
     expect(container.textContent).toContain('Nothing on file yet.')
@@ -77,10 +83,11 @@ describe('money summary', () => {
 
   const viewer = (o = {}) => ({ setterLike: false, insideSales: false, fieldRole: false, ...o }) as never
   it('is read for nobody without job billing, and never for a field role: no query at all', async () => {
+    const cust = { id: 'c1' } as never
     const from = jest.fn()
     for (const ctx of [{ canViewJobBilling: false, viewer: viewer() }, { canViewJobBilling: true, viewer: viewer({ setterLike: true }) }]) {
       expect(seesFileMoney(ctx)).toBe(false)
-      expect(await loadFileMoney({ from } as never, { ...ctx, records: { quotes: [], agreements: [], jobs: [job('a')] } })).toEqual({ money: null, invoices: [], failed: false })
+      expect(await loadFileMoney({ from } as never, { ...ctx, customer: cust, records: { quotes: [], agreements: [], jobs: [job('a')] } })).toEqual({ money: null, invoices: [], failed: false })
     }
     expect(from).not.toHaveBeenCalled()
   })
@@ -89,15 +96,60 @@ describe('money summary', () => {
     const q: Record<string, unknown> = {}
     q.select = () => q
     q.in = () => q
+    q.eq = () => q
     q.order = () => q
     q.limit = () => q
     q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'boom' } }).then(ok)
     jest.spyOn(console, 'error').mockImplementation(() => {})
-    const r = await loadFileMoney({ from: () => q } as never, { canViewJobBilling: true, viewer: viewer(), records: { quotes: [], agreements: [], jobs: [job('a')] } })
+    const r = await loadFileMoney({ from: () => q } as never, { canViewJobBilling: true, viewer: viewer({ orgId: 'o1' }), customer: { id: 'c1' } as never, records: { quotes: [], agreements: [], jobs: [job('a')] } })
     expect(r.failed).toBe(true)
     const { container } = render(<MoneyCard money={r.money} failed={r.failed} />)
     expect(container.textContent).toContain('Couldn’t load the money')
     expect(container.textContent).not.toContain('$')
+  })
+
+  /** A fake client: each table answers its rows; every read is counted. */
+  const db = (tables: Record<string, unknown[]>) => {
+    const reads: string[] = []
+    const from = (t: string) => {
+      reads.push(t)
+      const q: Record<string, unknown> = {}
+      for (const m of ['select', 'in', 'eq', 'is', 'or', 'order', 'limit', 'range']) q[m] = () => q
+      q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: tables[t] ?? [], error: null }).then(ok)
+      return q
+    }
+    return { client: { from } as never, reads }
+  }
+  const inv = (id: string, o: Record<string, unknown>) => ({ id, job_id: null, invoice_number: id, status: 'sent', total_cents: 10000, created_at: '2026-10-01T12:00:00Z', ...o })
+  const tables = {
+    job_invoices: [inv('s1', {}), inv('s2', { status: 'partially_paid', paid_outside_cents: 2500 }), inv('s3', { status: 'paid', total_cents: 5000 }), inv('s4', { status: 'draft' }), inv('s5', { status: 'void' }), inv('j', { job_id: 'a', total_cents: 100000 })],
+    invoice_payments: [{ invoice_id: 's1', applied_cents: 1000 }],
+    job_payments: [{ job_id: 'a', amount_cents: 40000, funding_status: null }],
+    production_jobs: [],
+  }
+  const ctx = (jobs: JobRow[]) => ({ canViewJobBilling: true, viewer: viewer({ orgId: 'o1' }), customer: { id: 'c1' } as never, records: { quotes: [], agreements: [], jobs } })
+
+  it('adds invoices with no job by the invoice balance rule; drafts and void ones count nothing; job invoices are not added twice', async () => {
+    const { client, reads } = db(tables)
+    const r = await loadFileMoney(client, ctx([job('a')]), { service: true })
+    // job a: 1000 total, 400 paid. s1: 100, 10 paid. s2: 100, 25 paid. s3: 50 paid.
+    expect(r.money).toMatchObject({ totalCents: 100000 + 25000, paidCents: 40000 + 1000 + 2500 + 5000, owedCents: 60000 + 9000 + 7500, jobs: 1, invoices: 3 })
+    expect(r.invoices.map((i) => i.id)).toEqual(['s1', 's2', 's3', 's4', 'j'])
+    expect(reads.filter((t) => t === 'job_invoices')).toHaveLength(1)
+  })
+
+  it('a service customer with no jobs still sees what is owed', async () => {
+    const { client } = db({ ...tables, job_invoices: tables.job_invoices.filter((i) => !(i as { job_id: string | null }).job_id) })
+    const r = await loadFileMoney(client, ctx([]), { service: true })
+    expect(r.money).toMatchObject({ owedCents: 16500, jobs: 0, invoices: 3 })
+    const { container } = render(<MoneyCard money={r.money} failed={false} />)
+    expect(container.textContent).toContain('$165')
+  })
+
+  it('without the invoice card, a customer with no jobs is not read at all', async () => {
+    const { client, reads } = db(tables)
+    expect((await loadFileMoney(client, ctx([]))).money).toBeNull()
+    expect(reads).toEqual([])
   })
 
   it('no access = no card, not an empty box; nothing to show = no side cards', () => {

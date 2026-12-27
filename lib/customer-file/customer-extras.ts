@@ -80,6 +80,11 @@ async function loadCustomerGutters(admin: SupabaseClient, viewer: ThreadViewer, 
   return { canMeasure, entries }
 }
 
+/** Who is shown the service plan and service invoice cards (the invoices API still gates what they may do). */
+export function seesServicePlanCards(viewer: ThreadViewer): boolean {
+  return seesCompanyJobBoard(viewer) || (viewer.jobEdit && !isOwnRecordsOnly(viewer))
+}
+
 /** null = the viewer may not read this customer's records (or no such customer in their company). */
 export async function loadCustomerExtras(admin: SupabaseClient, viewer: ThreadViewer, customerId: string): Promise<CustomerExtras | null> {
   const access = await resolveCustomerAccess(admin, viewer, customerId)
@@ -88,7 +93,7 @@ export async function loadCustomerExtras(admin: SupabaseClient, viewer: ThreadVi
     loadCustomerProperties(admin, viewer.orgId, customerId, { includeInactive: true, accessNotes: access.accessNotes }),
     loadCustomFieldDefinitions(admin, viewer.orgId),
     loadCustomFieldValues(admin, viewer.orgId, 'customer', customerId),
-    seesCompanyJobBoard(viewer) || (viewer.jobEdit && !isOwnRecordsOnly(viewer)) ? isOrgFeatureOn(viewer.orgId, 'servicePlans') : Promise.resolve(false),
+    seesServicePlanCards(viewer) ? isOrgFeatureOn(viewer.orgId, 'servicePlans') : Promise.resolve(false),
     isOrgFeatureOn(viewer.orgId, 'areaMeasure'),
     access.edit ? isOrgFeatureOn(viewer.orgId, 'projectTools') : Promise.resolve(false),
   ])

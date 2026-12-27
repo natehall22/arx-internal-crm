@@ -131,7 +131,7 @@ describe('header "+ Add property"', () => {
     expect(await read('components/customers/CustomerInfoCard.tsx')).toContain('{addProperty}')
   })
   it('with the header button the deal Overview and the no-deal page drop the buried add link', async () => {
-    expect(await read('components/customer-file/TabBody.tsx')).toMatch(/<CustomerRecords [^>]*headerAdd \/>/)
+    expect(await read('components/customer-file/TabBody.tsx')).toMatch(/<CustomerRecords [^>]*headerAdd (hideInvoices )?\/>/)
     expect(await read('app/c/[customerId]/page.tsx')).toMatch(/<CustomerRecords [^>]*headerAdd \/>/)
     expect(await read('components/customer-file/PropertiesCard.tsx')).toContain('canEdit && !headerAdd')
   })

@@ -82,6 +82,11 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const list = proposals ?? []
   const lastSends = await lastLinkSends(admin, orgId, list.filter((p) => quoteWaits(p, opp.status)).map((p) => p.id))
   const base = `/c/${customerId}/d/${dealId}`
+  // The file's Records list already has these; the cards here are only for what it cannot do.
+  const quotesListed = mayQuote(ctx.tabs, ctx.viewer)
+  const named = await withAgreementNames(admin, orgId, contracts ?? [])
+  const signed = ctx.tabs.includes('files') ? named.filter((c) => c.status === 'completed' && c.pdf_url) : []
+  const toDo = named.filter((c) => !signed.includes(c))
   // The quote builder link only for people who may quote (`mayQuote`: field roles refused first), through the one URL helper.
   const builderUrl = mayQuote(ctx.tabs, ctx.viewer) ? quoteBuilderHref({ opportunityId: dealId, customerName: ctx.customer.name, customerAddress: opp.address_text }) : null
   // Same answer as the progress stepper (visitDone): a deal with a quote, a signed contract or a job is past the visit.
@@ -178,40 +183,43 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
         </Card>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{`${propWord}s`}</CardTitle>
-          {builderUrl ? <Link href={builderUrl} className={buttonVariants({ variant: 'secondary' })}>{`Build the ${lower(propWord)}`}</Link> : null}
-        </CardHeader>
-        <CardContent>
-          {list.length === 0 ? (
-            <p className="text-ink-muted">{`No ${lower(propWord)}s yet.`}</p>
-          ) : (
-            <ul className="divide-y divide-surface-line">
-              {list.map((p) => (
-                <li key={p.id} className="flex items-center justify-between gap-3 py-2">
-                  <Link href={`/proposals/${p.id}`} className="flex min-h-tap min-w-0 flex-1 flex-col justify-center text-ink">
-                    <span className="font-medium">{p.proposal_number} · {p.title || `Untitled ${lower(propWord)}`}</span>
-                    <span className="text-ui-sm text-ink-muted">
-                      {quoteWaits(p, opp.status) ? sentQuoteLine(quoteSent(p.sent_at, lastSends.get(p.id), zone), saleIsByApproval(orgProfile)) : (
-                        <>
-                          <span className="capitalize">{p.status}</span> · {formatDate(p.created_at ? ymdInZone(new Date(p.created_at), zone) : null)}
-                          {features.quoteApproval && open && p.status === 'draft' ? ' · open to send for approval' : ''}
-                        </>
-                      )}
-                    </span>
-                    {/* A sent quote is opened here; sending it again is on the quote's own page. */}
-                    {quoteWaits(p, opp.status) ? <span className={buttonVariants({ variant: 'secondary', className: 'mt-1 self-start' })}>Open</span> : null}
-                  </Link>
-                  <span className="shrink-0 font-semibold text-ink">{formatMoney(p.total || 0)}</span>
-                  <DeleteProposalButton proposalId={p.id} proposalNumber={p.proposal_number} status={p.status} createdBy={p.created_by} currentUserId={profile.id} userRole={profile.role} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+      {quotesListed ? null : (
+        <Card>
+          <CardHeader>
+            <CardTitle>{`${propWord}s`}</CardTitle>
+            {builderUrl ? <Link href={builderUrl} className={buttonVariants({ variant: 'secondary' })}>{`Build the ${lower(propWord)}`}</Link> : null}
+          </CardHeader>
+          <CardContent>
+            {list.length === 0 ? (
+              <p className="text-ink-muted">{`No ${lower(propWord)}s yet.`}</p>
+            ) : (
+              <ul className="divide-y divide-surface-line">
+                {list.map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-3 py-2">
+                    <Link href={`/proposals/${p.id}`} className="flex min-h-tap min-w-0 flex-1 flex-col justify-center text-ink">
+                      <span className="font-medium">{p.proposal_number} · {p.title || `Untitled ${lower(propWord)}`}</span>
+                      <span className="text-ui-sm text-ink-muted">
+                        {quoteWaits(p, opp.status) ? sentQuoteLine(quoteSent(p.sent_at, lastSends.get(p.id), zone), saleIsByApproval(orgProfile)) : (
+                          <>
+                            <span className="capitalize">{p.status}</span> · {formatDate(p.created_at ? ymdInZone(new Date(p.created_at), zone) : null)}
+                            {features.quoteApproval && open && p.status === 'draft' ? ' · open to send for approval' : ''}
+                          </>
+                        )}
+                      </span>
+                      {/* A sent quote is opened here; sending it again is on the quote's own page. */}
+                      {quoteWaits(p, opp.status) ? <span className={buttonVariants({ variant: 'secondary', className: 'mt-1 self-start' })}>Open</span> : null}
+                    </Link>
+                    <span className="shrink-0 font-semibold text-ink">{formatMoney(p.total || 0)}</span>
+                    <DeleteProposalButton proposalId={p.id} proposalNumber={p.proposal_number} status={p.status} createdBy={p.created_by} currentUserId={profile.id} userRole={profile.role} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
+      <div id="contract-section" className="scroll-mt-20">
       <Card>
         <CardHeader>
           <CardTitle>Agreements</CardTitle>
@@ -219,11 +227,17 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
         </CardHeader>
         <CardContent className="space-y-3">
           {agreementForms.map((v) => <AgreementFormLine key={v.quoteId} view={v} showQuote={agreementForms.length > 1} />)}
-          {(contracts ?? []).length === 0 ? <p className="text-ink-muted">No agreements yet.</p> : (
-            <div className="space-y-3">{(await withAgreementNames(admin, orgId, contracts)).map((c) => <ContractListItem key={c.id} contract={c as never} />)}</div>
-          )}
+          {named.length === 0 ? <p className="text-ink-muted">No agreements yet.</p> : null}
+          {toDo.map((c) => <ContractListItem key={c.id} contract={c as never} />)}
+          {signed.length > 0 ? (
+            <details>
+              <summary className="flex min-h-tap cursor-pointer items-center text-ui-sm font-semibold text-ink">Signing records and certificates ({signed.length})</summary>
+              <div className="space-y-3">{signed.map((c) => <ContractListItem key={c.id} contract={c as never} />)}</div>
+            </details>
+          ) : null}
         </CardContent>
       </Card>
+      </div>
     </div>
   )
 }

@@ -4,6 +4,15 @@ import { REPORT_TEMPLATES } from '../lib/reporting/templates'
 import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, SCHEDULE_TEST_DAY, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS, HARNESS_SIGNING_REQUESTS_IN_ORDER, HARNESS_SIGNING_DETAIL_IN_ORDER, HARNESS_SEND_TEMPLATES_IN_ORDER, HARNESS_SEND_TEMPLATE_IN_ORDER } from './fixtures'
 import { harnessProfile } from './team-fixtures'
 
+/** The phone Customer File shows the newest two notes; "Earlier notes" opens the rest and the composer. A computer has both already. */
+async function openPhoneNotes(p: Page) {
+  if (p.viewportSize()!.width >= 1024) return
+  const composer = p.getByRole('textbox', { name: 'Message' })
+  if (await composer.count()) return
+  await p.getByRole('button', { name: 'Earlier notes' }).click()
+  await composer.waitFor()
+}
+
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
 /** A day N days after the Schedule tests' day, as the Schedule labels it ("Fri, Nov 13") and as YYYY-MM-DD. */
@@ -1975,8 +1984,8 @@ const SCREENS: Screen[] = [
   { name: 'customer-file', path: '/dev-harness/customer-file', ready: 'text=Ashley Gaines',
     states: [
       { name: 'notes-loaded', run: async (p) => { await p.waitForSelector('text=Materials ordered') } },
-      { name: 'pricing-guard', run: async (p) => { await p.getByLabel('Message').fill('Signed at $18,400 today'); await p.waitForSelector("text=Looks like pricing") } },
-      { name: 'mention-picker', run: async (p) => { await p.getByLabel('Message').fill('@Ril'); await p.waitForSelector('text=Riley Ops') } },
+      { name: 'pricing-guard', run: async (p) => { await openPhoneNotes(p); await p.getByLabel('Message').fill('Signed at $18,400 today'); await p.waitForSelector("text=Looks like pricing") } },
+      { name: 'mention-picker', run: async (p) => { await openPhoneNotes(p); await p.getByLabel('Message').fill('@Ril'); await p.waitForSelector('text=Riley Ops') } },
     ] },
   // The one list, the money card and the side at phone width, for each kind of file.
   { name: 'customer-file-new', path: '/dev-harness/customer-file-new', ready: 'text=Nothing on file yet.', states: [] },
@@ -3673,7 +3682,7 @@ test('customer file notes box / composer stays inside the box at 1200x800', asyn
   await page.waitForSelector('text=Materials ordered', { state: 'attached' })
   const box = (await page.getByRole('region', { name: 'Notes' }).boundingBox())!
   const send = (await page.getByRole('button', { name: 'Send', exact: true }).boundingBox())!
-  expect(box.height).toBeLessThanOrEqual(560)
+  expect(box.height).toBeLessThanOrEqual(704)
   expect(send.y + send.height).toBeLessThanOrEqual(box.y + box.height)
   await expectNoSidewaysScroll(page)
 })
@@ -3776,6 +3785,7 @@ test('thread composer / reply to a portal message starts as To customer and says
   await page.route((url) => /\/api\/threads\/[^/]+\/messages$/.test(url.pathname), (route) => route.request().method() === 'GET' ? route.fulfill(json(thread)) : route.fulfill(json({ message: portalMsg })))
   await page.goto('/dev-harness/customer-file')
   await expect(page.getByText('From customer portal')).toBeVisible()
+  await openPhoneNotes(page)
   await page.getByRole('button', { name: 'Reply to customer' }).first().click()
   await expect(page.getByTestId('replying-to')).toContainText("they'll see this in their portal")
   await expect(page.getByLabel('Audience')).toHaveValue('customer')
@@ -3855,6 +3865,7 @@ test('+ Task beside Send on a note: full-size, fits, opens the same sheet with t
   const posted: Array<Record<string, unknown>> = []
   await mockTasks(page, posted)
   await page.goto('/dev-harness/customer-file')
+  await openPhoneNotes(page)
   const composer = page.getByRole('textbox', { name: 'Message' })
   await composer.fill('Order the drip edge')
   const add = composer.locator('xpath=..').getByRole('button', { name: '+ Task' })

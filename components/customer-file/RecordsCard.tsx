@@ -18,7 +18,8 @@ export default function RecordsCard({ rows, zone, add, empty }: { rows: FileReco
     <li key={r.key} data-testid="record-row" className="relative grid min-h-14 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 px-4 py-2 sm:grid-cols-[minmax(0,1fr)_11rem_8rem_6.5rem_4.5rem]">
       <span className="col-start-1 row-start-1 min-w-0 break-words text-ui-base text-ink sm:col-auto sm:row-auto">
         <span className="font-semibold">{r.type}</span>
-        {r.number ? <span className="ml-2 tabular-nums">{r.number}</span> : null}
+        {r.number ? <span className="ml-2 whitespace-nowrap tabular-nums">{r.number}</span> : null}
+        {r.thisDeal ? <span className="ml-2 whitespace-nowrap rounded-ui border border-ink px-1.5 text-ui-sm font-semibold">This deal</span> : null}
       </span>
       <span className="col-start-1 row-start-2 text-ui-sm text-ink sm:col-auto sm:row-auto">{r.date ? `${r.dateWord} ${day(r.date)}` : ''}</span>
       <span className="col-start-2 row-start-2 justify-self-end sm:col-auto sm:row-auto sm:justify-self-start"><StatusPill domain={r.status.domain} value={r.status.value} label={r.status.label} /></span>

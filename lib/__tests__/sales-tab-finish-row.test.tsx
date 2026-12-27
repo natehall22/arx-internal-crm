@@ -37,7 +37,8 @@ jest.mock('@/components/contracts/ContractListItem', () => ({ __esModule: true, 
 jest.mock('@/components/signing/AgreementFormLine', () => ({ __esModule: true, default: () => null }))
 jest.mock('@/components/opportunities/DealInspectionActions', () => ({ __esModule: true, default: () => null }))
 
-const ctx = (upload: unknown) => ({ viewer: { orgId: 'o' }, upload, job: null, tabs: ['overview', 'sales'], customer: { name: 'Pat', phone: null, address_text: null }, deal: { lead_id: null } })
+// Someone who may not quote has no quotes on the file's Records list, so this section still lists them.
+const ctx = (upload: unknown, viewer: object = { fieldRoleLike: true }) => ({ viewer: { orgId: 'o', ...viewer }, upload, job: null, tabs: ['overview', 'sales'], customer: { name: 'Pat', phone: null, address_text: null }, deal: { lead_id: null } })
 const draw = async (upload: unknown) => {
   ;(loadFile as jest.Mock).mockResolvedValue(ctx(upload))
   return render(await SalesTab({ customerId: 'c1', dealId: 'd1' }))
@@ -98,6 +99,12 @@ describe('a quote says the same thing as the stepper', () => {
     expect(c).toContain('Sent Dec 20, waiting for approval')
     expect(screen.getByRole('link', { name: /P-1/ }).textContent).toMatch(/Open$/)
     expect(c).not.toMatch(/send (it|for approval|the)/i)
+  })
+  it('someone who may quote has them on the Records list: not listed a second time here', async () => {
+    mockProposals = [quote('sent', { sent_at: '2026-12-20T15:00:00Z' })]
+    ;(loadFile as jest.Mock).mockResolvedValue(ctx(null, {}))
+    const { container } = render(await SalesTab({ customerId: 'c1', dealId: 'd1' }))
+    expect(container.textContent).not.toContain('P-1')
   })
   it('a draft is still to be sent', async () => {
     expect(await text(quote('draft'))).toContain('open to send for approval')

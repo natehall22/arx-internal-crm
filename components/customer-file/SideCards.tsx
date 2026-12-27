@@ -30,9 +30,9 @@ export function ContactCard({ customer, dealId, surface, mapsAddress, lastContac
 }
 
 /** Total, paid, owed. Rendered only for someone who may see job billing: nobody else gets a card at all. */
-export function MoneyCard({ money, failed }: { money: FileMoney | null; failed: boolean }) {
+export function MoneyCard({ money, failed, title = 'Money' }: { title?: string; money: FileMoney | null; failed: boolean }) {
   if (!money) return failed ? <Card role="region" aria-label="Money" className={CARD}><CardTitle>Money</CardTitle><p role="alert" className="mt-1 text-ui-base text-ink">Couldn’t load the money. Refresh to try again.</p></Card> : null
-  if (money.jobs === 0 && money.unpriced === 0) return null
+  if (money.jobs === 0 && money.unpriced === 0 && money.invoices === 0) return null
   const cell = (label: string, cents: number, strong = false) => (
     <div className={strong ? 'col-span-2' : ''}>
       <dt className="text-ui-sm text-ink">{label}</dt>
@@ -41,8 +41,8 @@ export function MoneyCard({ money, failed }: { money: FileMoney | null; failed: 
   )
   return (
     <Card role="region" aria-label="Money" data-testid="money-card" className={CARD}>
-      <CardTitle>Money</CardTitle>
-      {money.jobs > 0 ? (
+      <CardTitle>{title}</CardTitle>
+      {money.jobs > 0 || money.invoices > 0 ? (
         <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-2">
           {cell('Owed', money.owedCents, true)}
           {cell('Paid', money.paidCents)}

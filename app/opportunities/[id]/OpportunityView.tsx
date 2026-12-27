@@ -88,12 +88,15 @@ export default async function OpportunityView({
   params,
   searchParams,
   embedded = false,
+  listed,
   notesBeside = false,
 }: {
   params: { id: string }
   searchParams?: { [key: string]: string | string[] | undefined }
   /** Inside the Customer File (/c/…/sales): no Nav (the file provides it). */
   embedded?: boolean
+  /** The Customer File's Records list already shows these, so they are not listed again here. */
+  listed?: { quotes: boolean; agreements: boolean }
   /** The Customer File shows this deal's notes and history in its Notes box: don't repeat them here. */
   notesBeside?: boolean
 }) {
@@ -559,7 +562,7 @@ export default async function OpportunityView({
   const card = embedded ? 'rounded-card border border-surface-line bg-surface p-4 mb-3' : 'bg-white shadow rounded-lg p-6 mb-6'
   const cardTitle = embedded ? 'text-ui-lg font-semibold text-ink' : 'text-xl font-bold text-gray-900'
   // Quotes card: roofing keeps it after the roof sections; other companies see it above the yard measure.
-  const proposalsSection = isSalesDocBarredViewer ? null : (
+  const proposalsSection = isSalesDocBarredViewer || listed?.quotes ? null : (
 
         <div id="proposals-section" className={`scroll-mt-20 ${card}`}>
           <div className="flex items-center justify-between mb-4">
@@ -1526,9 +1529,19 @@ export default async function OpportunityView({
 
           {orderFormContracts && orderFormContracts.length > 0 ? (
             <div className="space-y-3">
-              {orderFormContracts.map((contract: any) => (
+              {orderFormContracts.filter((c: any) => !(listed?.agreements && c.status === 'completed' && c.pdf_url)).map((contract: any) => (
                 <ContractListItem key={contract.id} contract={contract} />
               ))}
+              {listed?.agreements && orderFormContracts.some((c: any) => c.status === 'completed' && c.pdf_url) ? (
+                <details>
+                  <summary className="flex min-h-tap cursor-pointer items-center text-sm font-semibold text-gray-900">Signing records and certificates</summary>
+                  <div className="space-y-3">
+                    {orderFormContracts.filter((c: any) => c.status === 'completed' && c.pdf_url).map((contract: any) => (
+                      <ContractListItem key={contract.id} contract={contract} />
+                    ))}
+                  </div>
+                </details>
+              ) : null}
             </div>
           ) : (
             <div className="text-center py-6 border-2 border-dashed border-gray-200 rounded-lg">

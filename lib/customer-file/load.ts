@@ -112,7 +112,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
 
   const [customerRes, dealsRes] = await Promise.all([
     admin.from('customers').select('id, name, phone, email, address_text').eq('id', customerId).eq('org_id', viewer.orgId).maybeSingle(),
-    admin.from('opportunities').select('id, address_text, status, created_at, owner_user_id, setter_user_id').eq('customer_id', customerId).eq('org_id', viewer.orgId).order('created_at', { ascending: false }),
+    admin.from('opportunities').select('id, address_text, status, created_at, owner_user_id, setter_user_id, inspection_outcome').eq('customer_id', customerId).eq('org_id', viewer.orgId).order('created_at', { ascending: false }),
   ])
   if (!customerRes.data) notFound()
 
@@ -131,14 +131,18 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   // A job outside the person's categories is hidden below, but it exists.
   let jobMade = false
   let listJobs: JobRow[] = []
+  // Every job of THIS deal (getPinned reads job notes by them: already read here).
+  let dealJobIds: string[] = []
   if (projects.length) {
     const { data } = await admin
       .from('production_jobs')
-      .select('id, job_number, status, project_id, linked_proposal_id, accepted_proposal_id, sale_amount, scheduled_date, completed_at, payroll_sent_at, allow_close_with_balance, close_balance_by, materials_status, materials_eta, job_source, created_at')
+      .select('id, job_number, status, project_id, linked_proposal_id, accepted_proposal_id, sale_amount, scheduled_date, completed_at, payroll_sent_at, allow_close_with_balance, close_balance_by, materials_status, materials_eta, job_source, created_at, billing_mode, property_id')
       .in('project_id', projects.map((p) => p.id))
       .eq('org_id', viewer.orgId)
       .order('created_at', { ascending: false })
     const rows = (data ?? []) as Array<FileJob & { allow_close_with_balance?: boolean | null; close_balance_by?: string | null; created_at?: string | null }>
+    const dealProjects = new Set(projects.filter((p) => p.opportunity_id === dealId).map((p) => p.id))
+    dealJobIds = rows.filter((r) => dealProjects.has(r.project_id ?? '')).map((r) => r.id)
     job = rows.find((r) => r.project_id === projectId) ?? null
     jobMade = !!job
     if (job) {
@@ -150,14 +154,13 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     const oppOf = new Map(projects.map((p) => [p.id, p.opportunity_id]))
     const listed = viewer.categoryScope?.limited ? rows.filter((r) => r.id === job?.id) : rows
     // Closers: only the jobs they sold (no read for anyone else).
-    listJobs = (await filterJobsToOwn(admin, ownScopeOfViewer(viewer), listed)).map((r) => ({ id: r.id, opportunity_id: oppOf.get(r.project_id ?? '') ?? dealId, job_number: r.job_number, status: r.status, sale_amount: r.sale_amount, scheduled_date: r.scheduled_date, created_at: r.created_at, allow_close_with_balance: r.allow_close_with_balance, close_balance_by: r.close_balance_by }))
+    listJobs = (await filterJobsToOwn(admin, ownScopeOfViewer(viewer), listed)).map((r) => ({ id: r.id, opportunity_id: oppOf.get(r.project_id ?? '') ?? dealId, job_number: r.job_number, status: r.status, sale_amount: r.sale_amount, scheduled_date: r.scheduled_date, created_at: r.created_at, allow_close_with_balance: r.allow_close_with_balance, close_balance_by: r.close_balance_by, billing_mode: (r as { billing_mode?: string | null }).billing_mode ?? null, property_id: (r as { property_id?: string | null }).property_id ?? null }))
   }
 
-  const [proposals, contracts, orgProfile, outcomeRes, visits] = await Promise.all([
+  const [proposals, contracts, orgProfile, visits] = await Promise.all([
     admin.from('proposals').select('id, status, accepted_at, total, opportunity_id, proposal_number, title, created_at, sent_at').in('opportunity_id', listDealIds).eq('org_id', viewer.orgId).limit(500),
     admin.from('order_form_contracts').select('id, quote_approval_id, status, agreement_type, signing_steps, signing_finalized_at, opportunity_id, created_at, customer_signed_at, pdf_url').in('opportunity_id', listDealIds).eq('org_id', viewer.orgId).limit(500),
     loadOrgProfile(admin, viewer.orgId),
-    admin.from('opportunities').select('inspection_outcome').eq('id', dealId).eq('org_id', viewer.orgId).maybeSingle(),
     loadInspectionVisits(admin, viewer.orgId, dealId),
   ])
   // Closers: other reps' work on this customer, exists only (no query for anyone else).
@@ -191,7 +194,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   }
   const stages = buildStages({
     // The same answer the Sales tab's Deal card reads (visitDone): done once an outcome is logged or the deal is past it.
-    inspectionSet: visitDone({ outcome: (outcomeRes.data as { inspection_outcome?: string | null } | null)?.inspection_outcome, hasProposal: proposalCount > 0, signed: signedContract, hasJob: !!job, appointmentCompleted: visits.completed }),
+    inspectionSet: visitDone({ outcome: ((dealsRes.data ?? []) as Array<{ id: string; inspection_outcome?: string | null }>).find((d) => d.id === dealId)?.inspection_outcome, hasProposal: proposalCount > 0, signed: signedContract, hasJob: !!job, appointmentCompleted: visits.completed }),
     hasProposal: proposalCount > 0,
     signed: signedContract,
     byApproval,
@@ -225,7 +228,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   })
   const canBill = await callerCanAccessJobBilling(admin, profile)
   const prefs = (profile as { ui_prefs?: Record<string, unknown> | null }).ui_prefs ?? null
-  const pinned = await getPinned(admin, viewer, dealRow)
+  const pinned = await getPinned(admin, viewer, dealRow, Date.now(), dealJobIds)
   // Work category (customers.category): read separately so a missing column can never break the file.
   const [categories, categoryByCustomer, customerPerms] = await Promise.all([
     loadOrgCategories(admin, viewer.orgId),

@@ -8,6 +8,7 @@ import OtherWorkList from '@/components/customer-file/OtherWorkList'
 import { StatusPill } from '@/components/ui'
 import RecordHeader from '@/components/record/RecordHeader'
 import Stepper from '@/components/customer-file/Stepper'
+import UnpinButton from '@/components/customer-file/UnpinButton'
 import BuilderActions from '@/components/customer-file/BuilderActions'
 import { categoryLabel } from '@/lib/categories'
 import type { BuilderState } from '@/lib/builder-customer'
@@ -23,6 +24,8 @@ import { builderBarOpts, builderLeads, fileBar } from '@/lib/customer-file/bar'
 export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, phoneAdds = [], canSendForSignature = false, canEditCustomer = false, builder = null }: { ctx: FileContext; /** More-menu links (the lead behind this deal). */ moreLinks?: Array<{ key: string; label: string; href: string }>; /** Delete deal in More (canDeleteDeal). */ deleteDeal?: boolean; /** The add buttons on the Property card are hidden on a phone and listed in More instead. */ phoneAdds?: Array<'add-property' | 'new-deal'>; canSendForSignature?: boolean; canEditCustomer?: boolean; /** A builder customer (lib/customer-file/builder-state.ts): lots first. Null = the homeowner header, unchanged. */ builder?: BuilderState | null }) {
   const { customer, deal, deals, job, stages, pinned } = ctx
   const bar = fileBar(ctx, builderBarOpts(ctx, builder))
+  // The same people the notes route offers pinning to.
+  const canPin = ctx.viewer.ownerLike || ctx.viewer.jobEdit || ctx.viewer.managerLike
   // A builder's deal with no pipeline of its own: the lots path replaces the homeowner stepper and next step (its quote is a one-off, under More). A deal that has its own pipeline keeps all of it.
   const leads = builderLeads(ctx, builder)
   const quoteHref = leads ? quoteHrefFor(ctx) : null
@@ -119,6 +122,7 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
             <li key={p.id} className="flex items-start gap-2 rounded-box border border-amber-500 bg-amber-50 px-3 py-2 text-ui-base font-semibold text-ink">
               <TriangleAlert aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-amber-700" strokeWidth={2} />
               <span className="min-w-0 break-words">{p.body}</span>
+              {canPin ? <UnpinButton messageId={p.id} /> : null}
             </li>
           ))}
         </ul>

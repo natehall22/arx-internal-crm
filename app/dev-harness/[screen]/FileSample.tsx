@@ -3,7 +3,7 @@
 import DesktopOnly from '@/components/customer-file/DesktopOnly'
 import FileHeader from '@/components/customer-file/FileHeader'
 import FileGrid from '@/components/customer-file/FileGrid'
-import FileTabs from '@/components/customer-file/FileTabs'
+import PhoneFold from '@/components/customer-file/PhoneFold'
 import QuickActionBox from '@/components/customer-file/QuickActionBox'
 import RecordsCard from '@/components/customer-file/RecordsCard'
 import SectionToggle from '@/components/customer-file/SectionToggle'
@@ -19,8 +19,8 @@ export default function FileSample({ kind }: { kind: FileSampleKind }) {
   const { ctx } = s
   const base = `/c/${ctx.customer.id}/d/${ctx.deal.id}`
   const money = s.see.money && s.jobs.length ? moneyOf(s.jobs, s.payments, new Map()) : null
-  const rows = buildRecords({ customerId: ctx.customer.id, quotes: s.quotes, agreements: s.agreements, jobs: s.jobs, invoices: s.see.money ? s.invoices : [], paidJobs: money?.paidJobs, words: s.words, see: s.see, agreementHref: (a) => ({ href: a.pdf_url ?? base, action: a.pdf_url ? 'PDF' : 'Open' }) })
-  const open = s.see.jobs ? (['job'] as const) : (['sales'] as const)
+  const many = ctx.deals.length > 1
+  const rows = buildRecords({ markDeal: many ? ctx.deal.id : null, customerId: ctx.customer.id, quotes: s.quotes, agreements: s.agreements, jobs: s.jobs, invoices: s.see.money ? s.invoices : [], paidJobs: money?.paidJobs, words: s.words, see: s.see, agreementHref: (a) => ({ href: a.pdf_url ?? base, action: a.pdf_url ? 'PDF' : 'Open' }) })
   return (
     <div className="min-h-screen bg-surface-subtle">
       <FileHeader ctx={ctx as never} canSendForSignature canEditCustomer />
@@ -28,12 +28,15 @@ export default function FileSample({ kind }: { kind: FileSampleKind }) {
         <main className="min-w-0">
           <FileGrid
             contact={<ContactCard customer={ctx.customer} dealId={ctx.deal.id} surface="overview" mapsAddress={ctx.deal.address_text} lastContact={s.lastContact} />}
-            money={<MoneyCard money={money} failed={false} />}
+            money={<MoneyCard money={money} failed={false} title={many || s.properties.length > 1 ? `All work for ${ctx.customer.name.split(' ')[0]}` : 'Money'} />}
             side={
               <>
+                <div className="hidden lg:block"><DesktopOnly><ThreadPanel customerId="c1" dealId="d2" variant="inline" pinnedAbove canSeeMoney={s.see.money} /></DesktopOnly></div>
+                <PhoneFold label="Property, people and files">
                 <PropertyCard properties={s.properties} add={null} />
                 <PeopleCard closerWord="Closer" closer={s.people.closer} setter={s.people.setter} />
                 <FilesCard customerId={ctx.customer.id} docs={s.docs} allHref={`${base}?open=files#sec-files`} />
+                </PhoneFold>
               </>
             }
           >
@@ -44,12 +47,10 @@ export default function FileSample({ kind }: { kind: FileSampleKind }) {
               </section>
             ) : null}
             <RecordsCard rows={rows} zone="America/New_York" add={s.newQuote ? { href: '/proposals/builder?opportunity_id=d2', label: `New ${s.words.quote.toLowerCase()}` } : null} empty="Nothing on file yet." />
+            <div className="lg:hidden"><DesktopOnly below><ThreadPanel customerId="c1" dealId="d2" variant="latest" pinnedAbove canSeeMoney={s.see.money} /></DesktopOnly></div>
             <QuickActionBox remindTarget={{ customerId: ctx.customer.id }} canSendForm canNote />
-            <DesktopOnly><ThreadPanel customerId="c1" dealId="d2" variant="inline" pinnedAbove canSeeMoney={s.see.money} /></DesktopOnly>
-            <FileTabs base={base} tabs={ctx.tabs as never} open={[...open]} />
             <SectionToggle base={base} tab="sales" title="Sales" summary={`${s.words.quote}s and agreements`} open={false} openSet={[]} />
-            {s.see.jobs && s.jobs.length ? <SectionToggle base={base} tab="job" title={s.words.job} summary={`${s.words.job} ${s.jobs[0].job_number}`} open openSet={['job']} /> : null}
-            <DesktopOnly below><ThreadPanel customerId="c1" dealId="d2" variant="page" pinnedAbove /></DesktopOnly>
+            {s.see.jobs && s.jobs.length ? <SectionToggle base={base} tab="job" title={s.words.job} summary={`${s.words.job} ${s.jobs[0].job_number}`} open={false} openSet={[]} /> : null}
           </FileGrid>
         </main>
       </div>

@@ -185,7 +185,6 @@ import ContactActions from '@/components/customer/ContactActions'
 import AccountCard from '@/components/customer-file/AccountCard'
 import ReferralsSection from '@/components/ReferralsSection'
 import FileHeader from '@/components/customer-file/FileHeader'
-import FileTabs from '@/components/customer-file/FileTabs'
 import QuickActionBox from '@/components/customer-file/QuickActionBox'
 import { PropertyCard } from '@/components/customer-file/SideCards'
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
@@ -1343,7 +1342,6 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return (
         <div className="min-h-screen bg-surface-subtle">
           <FileHeader ctx={HARNESS_FILE_CTX_LAWN as never} canSendForSignature canEditCustomer />
-          <FileTabs base="/c/c1/d/d2" tabs={HARNESS_FILE_CTX_LAWN.tabs as never} open={['sales']} />
           <main className="mx-auto max-w-7xl p-4"><ThreadPanel customerId="c1" dealId="d2" variant="page" /></main>
         </div>
       )
