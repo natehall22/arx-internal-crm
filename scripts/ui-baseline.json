@@ -375,9 +375,6 @@
     "radius": 1,
     "shadow": 2
   },
-  "app/ops/schedule/page.tsx": {
-    "h1": 1
-  },
   "app/page.tsx": {
     "radius": 9,
     "shadow": 2
@@ -419,18 +416,16 @@
   },
   "app/reports/coaching/CoachingClient.tsx": {
     "back": 1,
-    "card": 4,
     "h1": 1,
     "pill": 2,
-    "radius": 22
+    "radius": 13
   },
   "app/reports/explore/ExploreClient.tsx": {
     "h1": 2
   },
   "app/reports/page.tsx": {
-    "card": 2,
     "pill": 1,
-    "radius": 7
+    "radius": 4
   },
   "app/settings/page.tsx": {
     "card": 6,
@@ -947,9 +942,6 @@
     "card": 1,
     "radius": 6
   },
-  "components/ops/JobPaymentMethodBanner.tsx": {
-    "radius": 1
-  },
   "components/ops/JobPaymentsCard.tsx": {
     "card": 1,
     "pill": 1,
@@ -1053,11 +1045,6 @@
     "radius": 7,
     "shadow": 1
   },
-  "components/projects/ProjectsView.tsx": {
-    "card": 1,
-    "h1": 1,
-    "radius": 4
-  },
   "components/proposals/ProposalSnapshotHistory.tsx": {
     "radius": 2
   },
@@ -1101,6 +1088,9 @@
   },
   "components/schedule/ScheduleMonth.tsx": {
     "pill": 1
+  },
+  "components/schedule/ScheduleToolbar.tsx": {
+    "h1": 1
   },
   "components/selections/SelectionClient.tsx": {
     "card": 1,
