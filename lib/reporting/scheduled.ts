@@ -6,7 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getCrmEmailFrom } from '@/lib/crm-email-from'
-import { ReportAccessError, buildReportContext, resultToCsv, runReport } from '@/lib/reporting/run'
+import { ReportAccessError, buildReportContext, cutNote, resultToCsv, runReport } from '@/lib/reporting/run'
 import { parseSpec } from '@/lib/reporting/report-spec'
 
 function dueToday(schedule: string, now: Date): boolean {
@@ -73,7 +73,7 @@ export async function sendScheduledReports(
             from: await getCrmEmailFrom(orgId),
             to: person.email,
             subject: `${r.name} — ${todayKey}`,
-            text: `Your scheduled report "${r.name}" is attached (${result.rows.length} rows).`,
+            text: `Your scheduled report "${r.name}" is attached (${result.rows.length} rows).${cutNote(result) ? ` ${cutNote(result)}` : ''}`,
             attachments: [{ filename: `${String(r.name).replace(/[^a-z0-9_-]+/gi, '-')}.csv`, content: resultToCsv(result), contentType: 'text/csv' }],
           })
           delivered += 1

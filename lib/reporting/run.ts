@@ -101,6 +101,16 @@ export type ReportResult = {
   scanned: number
   truncated: boolean
   summary: { label: string; value: number } | null
+  /** Some of these records are dated after today, so no earlier period is like for like. */
+  future?: true
+}
+
+/** The plain words for a report that does not hold everything: in the CSV file and in the scheduled email. */
+export function cutNote(r: Pick<ReportResult, 'rows' | 'matched' | 'truncated'>): string | null {
+  if (!r.truncated) return null
+  return r.matched > r.rows.length
+    ? `Cut short: only ${r.rows.length.toLocaleString('en-US')} of ${r.matched.toLocaleString('en-US')} rows are here.`
+    : 'Cut short: there are more records than one report can read.'
 }
 
 export class ReportAccessError extends Error {
@@ -152,6 +162,9 @@ export function checkAccess(ctx: ReportContext, ds: Dataset, spec: ReportSpec): 
     throw new ReportAccessError('That report uses cost, margin or pay figures, which your role cannot see.')
   }
 }
+
+/** View columns that are database enums: they can be empty (null) but never '', and comparing one with '' is a database error. */
+const ENUM_COLUMNS = new Set(['rpt_invoices.status', 'rpt_job_costs.source', 'rpt_leads.status', 'rpt_opportunities.status', 'rpt_sales.payment_method'])
 
 /** Columns the viewer may see in row listings. */
 export function visibleColumns(ctx: ReportContext, ds: Dataset): DatasetColumn[] {
@@ -246,7 +259,9 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
       for (const f of spec.filters) {
         const col = columnOf(ds, f.column)!
         const v = f.value ?? ''
-        if (f.op === 'eq') q = col.type === 'bool' ? q.eq(f.column, String(v) === 'true') : q.eq(f.column, v)
+        // "is" nothing = the "Not set" group (groupKey above): no value, or blank text.
+        if (f.op === 'eq' && v === '') q = col.type === 'text' && !ENUM_COLUMNS.has(`${ds.view}.${f.column}`) ? q.or(`${f.column}.is.null,${f.column}.eq.""`) : q.is(f.column, null)
+        else if (f.op === 'eq') q = col.type === 'bool' ? q.eq(f.column, String(v) === 'true') : q.eq(f.column, v)
         else if (f.op === 'neq') q = q.neq(f.column, v)
         else if (f.op === 'gt') q = q.gt(f.column, v)
         else if (f.op === 'gte') q = q.gte(f.column, v)
@@ -284,6 +299,9 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
     all.push(...kept)
   }
 
+  const today = ymdInZone(new Date(), 'UTC')
+  const future = all.some((r) => String(r[ds.dateColumn] ?? '').slice(0, 10) > today) ? { future: true as const } : {}
+
   if (spec.mode === 'rows') {
     const cols = visibleColumns(ctx, ds)
     let rows = all
@@ -301,7 +319,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
     return {
       columns: cols.map((c) => ({ key: c.key, label: c.label, type: c.type })),
       rows: rows.slice(0, limit).map((r) => Object.fromEntries(cols.map((c) => [c.key, (r[c.key] as string | number | boolean | null) ?? null]))),
-      matched: all.length, scanned: all.length, truncated: truncated || rows.length > limit, summary: null,
+      matched: all.length, scanned: all.length, truncated: truncated || rows.length > limit, summary: null, ...future,
     }
   }
 
@@ -349,7 +367,9 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   const total = spec.metric.kind === 'count' ? Array.from(groups.values()).reduce((s, g) => s + g.n, 0)
     : spec.metric.kind === 'sum' ? rows.reduce((s, r) => s + Number(r.value), 0)
     : null
-  rows = rows.slice(0, limit)
+  // Over time the newest periods are the ones to keep; either way a shortened list says so.
+  const cut = rows.length > limit
+  rows = isTime ? rows.slice(-limit) : rows.slice(0, limit)
   return {
     columns: [
       { key: 'group', label: groupCol, type: 'text' },
@@ -358,8 +378,9 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
       ...ratios.map((rt) => ({ key: `ratio_${rt.key}`, label: rt.label, type: 'percent' as const })),
       { key: 'rows', label: 'Rows', type: 'number' as const },
     ],
-    rows, matched: groups.size, scanned: all.length, truncated,
+    rows, matched: groups.size, scanned: all.length, truncated: truncated || cut,
     summary: total === null ? null : { label: metricLabel, value: round(total) },
+    ...future,
   }
 }
 
@@ -373,5 +394,7 @@ export function resultToCsv(result: ReportResult): string {
   }
   const lines = [result.columns.map((c) => esc(c.label)).join(',')]
   for (const r of result.rows) lines.push(result.columns.map((c) => esc(r[c.key])).join(','))
+  const cut = cutNote(result)
+  if (cut) lines.push(esc(cut))
   return lines.join('\n')
 }

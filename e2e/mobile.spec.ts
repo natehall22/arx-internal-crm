@@ -926,8 +926,13 @@ const SCREENS: Screen[] = [
   { name: 'reports-explore', path: '/dev-harness/reports-explore', ready: 'text=Sales by closer',
     states: [
       { name: 'chart', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.waitForSelector('text=Nathan Hall') } },
-      { name: 'table', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.getByRole('button', { name: 'Show table' }).click() } },
-      { name: 'drill', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.getByText('Nathan Hall').first().click() } },
+      { name: 'table', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.getByRole('button', { name: 'Hide chart' }).click(); await p.waitForSelector('table') } },
+      { name: 'drill', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.getByRole('button', { name: /^Nathan Hall/ }).first().click(); await p.getByRole('button', { name: /^Remove filter/ }).waitFor() } },
+      { name: 'change-report', run: async (p) => {
+        await p.getByRole('button', { name: 'Sales by closer' }).click()
+        await p.getByRole('button', { name: 'Change report' }).click()
+        await p.getByRole('dialog', { name: 'Change report' }).getByRole('button', { name: 'Sales by closer' }).waitFor()
+      } },
     ] },
   { name: 'job-sheets-editor', path: '/dev-harness/job-sheets', ready: 'text=Scope of work',
     states: [{ name: 'editing', run: async (p) => { await p.locator('textarea').first().click(); await p.locator('textarea').first().fill('Edited scope for the crew.'); await p.waitForTimeout(200) } }] },
@@ -3250,6 +3255,46 @@ test('reports home (lawn) / billed and collected, no roofing numbers', async ({ 
   await expect(page.getByText('Inspections set')).toHaveCount(0)
   await expect(page.getByText('(top bar)')).toHaveCount(0)
   await expectNoSidewaysScroll(page)
+})
+
+// An open report: it is what the screen shows first, a template's filter is in sight and removable, and printing keeps only the report.
+test('reports explore / report first, removable filters, print shows only the report', async ({ page }) => {
+  await mockApi(page)
+  const specs: Array<{ filters: unknown[] }> = []
+  await page.route('**/api/reports/run', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill(json({ ...TEMPLATE_META(REPORT_TEMPLATES), datasets: [{ key: 'jobs', label: 'Jobs', description: '', columns: [{ key: 'balance_due', label: 'Balance due', type: 'money' }] }] }))
+    specs.push(route.request().postDataJSON().spec)
+    return route.fallback()
+  })
+  await page.goto('/dev-harness/reports-explore?template=ar-aging')
+  const title = page.getByRole('heading', { level: 1, name: 'Balance on sold jobs, by age' })
+  await expect(title).toBeVisible()
+  expect((await title.boundingBox())!.y).toBeLessThan(160)
+  await page.getByRole('button', { name: 'Remove filter Balance due over $0.00' }).click()
+  await expect.poll(() => specs.at(-1)?.filters.length).toBe(0)
+  await page.getByRole('button', { name: 'Reset filters' }).click()
+  await expect.poll(() => specs.at(-1)?.filters.length).toBe(1)
+  await expectNoSidewaysScroll(page)
+  await page.emulateMedia({ media: 'print' })
+  await expect(title).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Change report' })).toBeHidden()
+  await expect(page.getByRole('navigation', { name: 'Reports' })).toBeHidden()
+  await expect(page.getByLabel('Dates')).toBeHidden()
+})
+
+test('reports explore / Back closes the opened row, then the report', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/reports-explore')
+  await page.getByRole('button', { name: 'Sales by closer' }).click()
+  await page.getByRole('button', { name: /^Nathan Hall/ }).first().click()
+  const chip = page.getByRole('button', { name: /^Remove filter/ })
+  await expect(chip).toBeVisible()
+  await page.goBack()
+  await expect(chip).toBeHidden()
+  await expect(page.getByRole('heading', { level: 1, name: 'Sales by closer' })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('heading', { level: 1, name: 'Reports', exact: true })).toBeVisible()
+  expect(page.url()).toContain('/dev-harness/reports-explore')
 })
 
 // Reports tabs are links: Overview / Forecast / Team Coaching, Forecast survives ?tab=, strip scrolls in its own box.

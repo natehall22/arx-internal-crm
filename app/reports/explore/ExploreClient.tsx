@@ -1,47 +1,131 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
+import { ChevronDown, Download, MoreHorizontal, Printer, SlidersHorizontal, X } from 'lucide-react'
 
-import type { DatasetColumn } from '@/lib/reporting/catalog'
+import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
+import { ReportColumns } from '@/components/reports/ReportColumns'
+import { ReportList, type ReportListGroup } from '@/components/reports/ReportList'
+import { PERIODS, codeText, compact, currentPeriodKey, dayText, filterText, fmt, fmtShort, groupText, periodDays, periodText, sentence, timeKeys } from '@/components/reports/format'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/field'
+import { MoreMenu, usePhone } from '@/components/ui/more-menu'
+import { PageShell } from '@/components/ui/page-shell'
+import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
+import { cn } from '@/lib/cn'
+import { columnOf, type Dataset, type DatasetColumn } from '@/lib/reporting/catalog'
 import type { ReportResult } from '@/lib/reporting/run'
-import type { DatePreset, ReportSpec } from '@/lib/reporting/report-spec'
+import { MAX_ROWS_RETURNED, dateBounds, type DatePreset, type ReportSpec } from '@/lib/reporting/report-spec'
 import type { ReportTemplate } from '@/lib/reporting/templates'
+import { computeStatChange } from '@/lib/stat-change'
+import { ymdInZone } from '@/lib/timezone'
 
 const DATE_PRESETS: DatePreset[] = ['7d', '30d', '90d', 'ytd', 'all', 'custom']
+/** A long bar chart shows this many until "Show all": the table under it should not be a screen away. */
+const BAR_LIMIT = 12
+/** More periods than this read better as rows than as columns. */
+const COLUMN_LIMIT = 27
 
 type DatasetInfo = { key: string; label: string; description: string; columns: DatasetColumn[] }
 type Saved = { id: string; name: string; spec: ReportSpec; schedule: string | null; created_by: string }
+/** The report on screen. `id` marks it in the list; `blurb` says what it answers. */
+type Picked = { id: string; title: string; spec: ReportSpec; blurb?: string; chart?: boolean }
+type Row = ReportResult['rows'][number]
+type Col = ReportResult['columns'][number]
+/** One opened row and the list it runs. */
+type Drill = { group: string; spec: ReportSpec }
+/** What is on screen, kept in the browser's history so Back closes the opened row, then the report. */
+type View = { picked: Picked; spec: ReportSpec; drill: Drill | null; redated?: boolean }
+type Previous = { value: number | null; records: number; truncated: boolean; name: string; groups?: Record<string, number> }
+type Answer = { result: ReportResult; previous: Previous | null }
 
+/** Everyday words for reports whose names do not use them. */
+const SEARCH_WORDS: Record<string, string> = {
+  'ar-aging': 'aging owed money owed receivable outstanding unpaid collections overdue late',
+  'payments-by-month': 'paid cash received deposits',
+  'cost-overruns': 'expensive overrun',
+}
+/** Money out: a rise is not good news. */
+/** Grouped by one of these, each row is one record. */
+const RECORD_COLUMNS = new Set(['job_number', 'invoice_number', 'reference', 'address', 'property'])
+const STATUS_COLUMN = /(status|stage|disposition|outcome)$|^was_cancelled$/
+const COST_COLUMNS = new Set(['cost_total', 'cost', 'dealer_fee', 'uncosted_hours'])
+/** A list of records shows these, in this order, after its sorted column; the rest is one tap away (and always in CSV and print). */
+const KEY_COLUMNS: Partial<Record<ReportSpec['dataset'], string[]>> = {
+  jobs: ['job_number', 'sale_amount', 'profit_before_commission', 'address', 'status', 'salesperson', 'sale_date'],
+  sales: ['signed_at', 'amount', 'address', 'closer', 'setter', 'agreement_type', 'job_source'],
+  revenue: ['event_date', 'billed', 'collected', 'customer', 'reference', 'service', 'work_type'],
+}
+/** As many as fit across a computer screen without scrolling sideways. */
+const KEY_COUNT = 7
+/** A group that is only the absence of one: never the "top" or "highest". */
+const NOBODY = /^(\(none\)|no (date|division|stage)|not set)$/i
+/** A printed list is split into tables of at most this many columns (first column repeated), so none runs off the paper. */
+const PRINT_COLUMNS = 8
 
-function fmt(v: unknown, type: string): string {
-  if (v === null || v === undefined) return ''
-  if (type === 'money') return Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
-  if (type === 'date') return String(v).slice(0, 10)
-  if (type === 'bool') return v ? 'Yes' : 'No'
-  if (type === 'percent') return `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 1 })}%`
-  if (typeof v === 'number') return v.toLocaleString('en-US', { maximumFractionDigits: 2 })
-  return String(v)
+const remember = (how: 'pushState' | 'replaceState', view: View | null) => window.history[how]({ arxReport: view }, '')
+const remembered = (): View | null => (window.history.state as { arxReport?: View | null } | null)?.arxReport ?? null
+
+/** Printing (any browser) shows the open report and nothing else, with its bars in color and no scrolling boxes. */
+const PRINT_CSS = `@media print {
+  body :not(:has([data-report-print])):not([data-report-print]):not([data-report-print] *) { display: none !important; }
+  body { padding: 0 !important; }
+  body :has([data-report-print]) { display: block !important; margin: 0 !important; padding: 0 !important; max-width: none !important; min-height: 0 !important; background: #fff !important; }
+  [data-report-print], [data-report-print] * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-shadow: none !important; }
+  [data-report-print] [data-scroll] { max-height: none !important; overflow: visible !important; }
+  [data-report-print] th, [data-report-print] td { position: static !important; white-space: normal !important; padding: 4px 6px !important; font-size: 11px !important; height: auto !important; }
+  [data-report-print] td[data-nowrap] { white-space: nowrap !important; }
+  [data-report-print] [data-scroll].print\\:hidden { display: none !important; }
+}`
+
+/** Dark-theme readers print on white paper: the page is light-only for as long as the print lasts. */
+function usePrintLight() {
+  useEffect(() => {
+    const on = () => document.body.setAttribute('data-light-only', '')
+    const off = () => document.body.removeAttribute('data-light-only')
+    window.addEventListener('beforeprint', on)
+    window.addEventListener('afterprint', off)
+    return () => { window.removeEventListener('beforeprint', on); window.removeEventListener('afterprint', off); off() }
+  }, [])
+}
+
+/** One compact filter: its name inside the box, the choice beside it. */
+function Choice({ label, value, onChange, children, className }: { label: string; value: string; onChange: (v: string) => void; children: React.ReactNode; className?: string }) {
+  return (
+    <label className={cn('flex min-h-[44px] min-w-0 items-center rounded-ui border border-[var(--ui-line-strong,#cfccc4)] bg-surface pl-3 text-ui-sm text-ink focus-within:ring-2 focus-within:ring-accent', className)}>
+      <span className="shrink-0 text-ink-muted">{label}</span>
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="min-h-[44px] min-w-0 flex-1 truncate rounded-ui border-0 bg-transparent py-0 pl-2 text-base font-semibold text-ink focus:outline-none">
+        {children}
+      </select>
+    </label>
+  )
 }
 
 export default function ExploreClient() {
   const [meta, setMeta] = useState<{ templates: ReportTemplate[]; datasets: DatasetInfo[]; canExport: boolean; finance: boolean } | null>(null)
+  const [picked, setPicked] = useState<Picked | null>(null)
   const [spec, setSpec] = useState<ReportSpec | null>(null)
-  const [title, setTitle] = useState('')
   const [chart, setChart] = useState(true)
+  const [allBars, setAllBars] = useState(false)
   const [result, setResult] = useState<ReportResult | null>(null)
+  const [previous, setPrevious] = useState<Previous | null>(null)
+  /** The totals over an opened list, from the same runner: the summary of exactly what the list holds. */
+  const [totals, setTotals] = useState<Answer | null>(null)
+  const [allColumns, setAllColumns] = useState(false)
+  const [saving, setSaving] = useState<{ name: string; email: string; problem?: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [saved, setSaved] = useState<Saved[]>([])
-  const [drill, setDrill] = useState<string | null>(null)
-  // Template groups collapse on phones once a report is open; on wider screens the picker stays open.
-  const [wide, setWide] = useState(false)
-  useEffect(() => {
-    const mq = window.matchMedia('(min-width: 640px)')
-    const apply = () => setWide(mq.matches)
-    apply()
-    mq.addEventListener('change', apply)
-    return () => mq.removeEventListener('change', apply)
-  }, [])
+  const [drilled, setDrill] = useState<Drill | null>(null)
+  const drill = drilled?.group ?? null
+  const [listOpen, setListOpen] = useState(false)
+  const [moreFilters, setMoreFilters] = useState(false)
+  const phone = usePhone()
+  const latest = useRef(0)
+  usePrintLight()
 
   useEffect(() => {
     void fetch('/api/reports/run').then(async (r) => {
@@ -49,25 +133,62 @@ export default function ExploreClient() {
       if (!r.ok) return setError(j.error || 'Could not load reports')
       setMeta(j)
     })
-    void fetch('/api/reports/saved').then(async (r) => r.ok && setSaved((await r.json()).reports))
+    void fetch('/api/reports/saved').then(async (r) => r.ok && setSaved((await r.json()).reports ?? []))
   }, [])
 
   const run = useCallback(async (next: ReportSpec) => {
+    const mine = ++latest.current
     setLoading(true)
     setError(null)
-    const r = await fetch('/api/reports/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: next }) })
-    const j = await r.json().catch(() => ({}))
+    const ask = async (s: ReportSpec) => {
+      const r = await fetch('/api/reports/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: s, compare: s.mode === 'summary' }) })
+      return { ok: r.ok, j: await r.json().catch(() => ({})) }
+    }
+    const [main, sum] = await Promise.all([
+      ask(next),
+      next.mode === 'rows' && next.metric.kind !== 'count' ? ask({ ...next, mode: 'summary', groupBy: null, sortBy: null }) : null,
+    ])
+    // A slower, older answer must not be drawn under a newer report's name.
+    if (mine !== latest.current) return
     setLoading(false)
-    if (!r.ok) return setError(j.error || 'Could not run the report')
-    setResult(j.result)
+    if (!main.ok) { setResult(null); return setError(main.j.error || 'Could not run the report') }
+    setResult(main.j.result)
+    setPrevious(main.j.previous ?? null)
+    setTotals(sum?.ok ? { result: sum.j.result, previous: sum.j.previous ?? null } : null)
   }, [])
 
-  const pick = (t: ReportTemplate | { title: string; spec: ReportSpec }) => {
-    setTitle(t.title)
-    setSpec(t.spec)
-    setDrill(null)
-    void run(t.spec)
+  const show = useCallback((view: View | null) => {
+    setPicked(view?.picked ?? null)
+    setSpec(view?.spec ?? null)
+    setDrill(view?.drill ?? null)
+    setResult(null)
+    setPrevious(null)
+    setTotals(null)
+    setAllColumns(false)
+    setSaving(null)
+    setError(null)
+    setNotice(null)
+    setAllBars(false)
+    setMoreFilters(false)
+    setListOpen(false)
+    setChart(view?.picked.chart !== false)
+    if (view) void run(view.drill?.spec ?? view.spec)
+    else latest.current++
+    window.scrollTo(0, 0)
+  }, [run])
+
+  useEffect(() => {
+    const back = () => show(remembered())
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [show])
+
+  const pick = (p: Picked, how: 'pushState' | 'replaceState' = 'pushState') => {
+    const view = { picked: p, spec: p.spec, drill: null }
+    remember(how, view)
+    show(view)
   }
+  const fromTemplate = (t: ReportTemplate, over?: Partial<ReportSpec>): Picked => ({ id: t.key, title: t.title, blurb: t.blurb, chart: t.chart !== 'none', spec: { ...t.spec, ...over } })
 
   // A card on the Reports page links here with ?template=<key>&period=<preset>: open that report once, as the card showed it.
   const [opened, setOpened] = useState(false)
@@ -80,214 +201,624 @@ export default function ExploreClient() {
     if (!t) return
     const period = q.get('period')
     const date = period && DATE_PRESETS.includes(period as DatePreset) && period !== 'custom' ? { preset: period as DatePreset } : t.spec.date
-    pick({ ...t, spec: { ...t.spec, date } })
+    // Arrived from a card on the Reports page: Back goes back there.
+    pick(fromTemplate(t, { date }), 'replaceState')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meta, opened])
 
   const update = (patch: Partial<ReportSpec>) => {
-    if (!spec) return
+    if (!spec || !picked) return
     const next = { ...spec, ...patch }
+    // New dates keep an opened person or group open (an opened month IS its dates, so it closes).
+    if (drilled && !isTime && patch.date && Object.keys(patch).length === 1) {
+      const view = { picked, spec: next, drill: { ...drilled, spec: { ...drilled.spec, date: patch.date } }, redated: true }
+      remember('replaceState', view)
+      return show(view)
+    }
     setSpec(next)
     setDrill(null)
+    setNotice(null)
+    remember('replaceState', { picked, spec: next, drill: null })
     void run(next)
   }
 
-  const ds = useMemo(() => meta?.datasets.find((d) => d.key === spec?.dataset), [meta, spec])
+  /** Back to the summary: a step back in history when the row was opened here. */
+  // After new dates, the step back would bring the old dates with it, so the report is redrawn instead.
+  const closeDrill = () => (remembered()?.drill && !remembered()?.redated ? window.history.back() : update({}))
 
-  const drillInto = (group: string) => {
-    if (!spec || !spec.groupBy) return
-    setDrill(group)
-    const isTime = spec.groupBy.startsWith('@')
-    const filters = isTime
-      ? spec.filters
-      : [...spec.filters, { column: spec.groupBy, op: 'eq' as const, value: group === '(none)' ? '' : group === 'Yes' ? 'true' : group === 'No' ? 'false' : group }]
-    void run({ ...spec, mode: 'rows', filters, groupBy: null, sortBy: null, alsoSum: undefined, limit: 200 })
+  const ds = useMemo(() => meta?.datasets.find((d) => d.key === spec?.dataset), [meta, spec])
+  const colOf = (key: string) => (ds ? columnOf(ds as unknown as Dataset, key) : undefined)
+  const isTime = !!spec?.groupBy?.startsWith('@')
+
+  // What the report now shows, once it is regrouped or counts something else.
+  const screenTitle = (): string => {
+    if (!picked || !spec) return ''
+    const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+    if (spec.mode === picked.spec.mode && same(spec.groupBy, picked.spec.groupBy) && same(spec.metric, picked.spec.metric)) return picked.title
+    if (spec.mode === 'rows') return `${ds?.label ?? 'Record'} list`
+    const what = picked.blurb && same(spec.metric, picked.spec.metric) ? picked.title.split(/,? by /)[0]
+      : spec.metric.kind === 'count' ? ds?.label ?? 'Records'
+      : sentence(`${spec.metric.kind === 'sum' ? 'Total' : spec.metric.kind === 'avg' ? 'Average' : '%'} ${colOf(spec.metric.column)?.label ?? ''}`)
+    const by = spec.groupBy === '@month' ? 'month' : spec.groupBy === '@week' ? 'week' : spec.groupBy ? colOf(spec.groupBy)?.label.toLowerCase() : null
+    return by ? `${what} by ${by}` : what
   }
 
+  const drillName = () => {
+    if (!drilled) return ''
+    const by = spec?.groupBy
+    const words = codeText(spec?.dataset ?? '', by, groupText(drilled.group, by))
+    return by === '@week' ? `Week of ${words}` : words
+  }
+
+  const drillInto = (group: string) => {
+    if (!spec || !picked || !spec.groupBy || group === 'No date') return
+    // A month or week opens as those days; any other group as one more filter.
+    const bool = colOf(spec.groupBy)?.type === 'bool'
+    const filters = isTime
+      ? spec.filters
+      : [...spec.filters, { column: spec.groupBy, op: 'eq' as const, value: group === '(none)' ? '' : bool ? String(group === 'Yes') : group }]
+    const date = isTime ? { preset: 'custom' as const, ...periodDays(group, spec.groupBy as '@month' | '@week', dateBounds(spec.date)) } : spec.date
+    const opened: Drill = { group, spec: { ...spec, mode: 'rows', date, filters, groupBy: null, sortBy: null, limit: 200 } }
+    // What is owed reads largest first.
+    if (spec.groupBy === 'aging_bucket') Object.assign(opened.spec, { sortBy: 'balance_due', sortDesc: true })
+    const view = { picked, spec, drill: opened }
+    remember('pushState', view)
+    show(view)
+  }
+
+  // What is on screen: the opened list when a row is open. CSV and Save send this.
+  // A list on screen may be the first 200 or a "top 50"; the file, the save and the email take all the engine gives.
+  const shownSpec = drilled?.spec ?? spec
+  const onScreen = shownSpec?.mode === 'rows' ? { ...shownSpec, limit: undefined } : shownSpec
+  const overCap = onScreen?.mode === 'rows' && result && result.matched > MAX_ROWS_RETURNED ? `${MAX_ROWS_RETURNED.toLocaleString('en-US')} of ${result.matched.toLocaleString('en-US')} rows` : null
+  const onScreenName = () => (drilled ? `${screenTitle()}: ${drillName()}` : screenTitle())
+
   const download = async () => {
-    if (!spec) return
-    const r = await fetch('/api/reports/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec, format: 'csv' }) })
+    if (!onScreen) return
+    const r = await fetch('/api/reports/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: onScreen, format: 'csv' }) })
     if (!r.ok) return setError((await r.json().catch(() => ({}))).error || 'Could not export')
     const url = URL.createObjectURL(await r.blob())
     const a = document.createElement('a')
     a.href = url
-    a.download = `${title || 'report'}.csv`
+    a.download = `${(onScreenName() || 'report').replace(/[/\\:]+/g, ' ')}.csv`
     a.click()
     URL.revokeObjectURL(url)
+    if (overCap) setNotice(`Downloaded. The file has only the first ${overCap}.`)
   }
 
   const save = async () => {
-    if (!spec) return
-    const name = window.prompt('Name this report', title)
-    if (!name) return
-    const email = window.prompt('Email it every morning to (comma separated, leave empty for no email)', '')
-    const recipients = (email || '').split(',').map((e) => e.trim()).filter(Boolean)
+    if (!onScreen || !saving) return
+    const name = saving.name.trim()
+    if (!name) return setSaving({ ...saving, problem: 'Give the report a name' })
+    const recipients = saving.email.split(',').map((e) => e.trim()).filter(Boolean)
     const r = await fetch('/api/reports/saved', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, spec, schedule: recipients.length ? 'daily' : null, schedule_recipients: recipients }),
+      body: JSON.stringify({ name, spec: onScreen, schedule: recipients.length ? 'daily' : null, schedule_recipients: recipients }),
     })
     const j = await r.json().catch(() => ({}))
-    if (!r.ok) return setError(j.error || 'Could not save')
+    if (!r.ok) return setSaving({ ...saving, problem: j.error || 'Could not save' })
+    setSaving(null)
+    setNotice(recipients.length ? 'Saved. It will be emailed every morning.' : 'Saved.')
     const l = await fetch('/api/reports/saved')
-    if (l.ok) setSaved((await l.json()).reports)
+    if (l.ok) setSaved((await l.json()).reports ?? [])
   }
 
-  // A second total beside the main one (billed AND collected): drawn as a second bar, both on one scale.
-  const extra = result?.columns.find((c) => c.key.startsWith('sum_')) ?? null
-  const max = Math.max(1, ...(result?.rows ?? []).flatMap((r) => [Number(r.value) || 0, extra ? Number(r[extra.key]) || 0 : 0]))
-  const isSummary = spec?.mode === 'summary'
-  const groups = Array.from(new Set((meta?.templates ?? []).map((t) => t.group)))
+  const groups: ReportListGroup[] = [
+    ...(saved.length ? [{ name: 'Saved', items: saved.map((s) => ({ id: s.id, title: s.name, emailed: !!s.schedule })) }] : []),
+    ...Array.from(new Set((meta?.templates ?? []).map((t) => t.group))).map((g) => ({
+      name: g as string,
+      items: (meta?.templates ?? []).filter((t) => t.group === g).map((t) => ({ id: t.key, title: t.title, blurb: t.blurb, words: SEARCH_WORDS[t.key] })),
+    })),
+  ]
+  const pickId = (id: string) => {
+    const t = meta?.templates.find((x) => x.key === id)
+    if (t) return pick(fromTemplate(t))
+    const s = saved.find((x) => x.id === id)
+    if (s) pick({ id: s.id, title: s.name, spec: s.spec })
+  }
 
-  // The full table. In chart mode with split totals (billed AND collected, jobs / service) it also sits under the bars, so every number is visible.
-  const resultTable = result ? (
-        <div className="mt-2 max-h-[70vh] overflow-auto rounded border border-[#e6e4dc]">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr>
-                {result.columns.map((c, i) => (
-                  <th key={c.key} className={`sticky top-0 whitespace-nowrap border-b-2 border-[#5f5e5a] bg-white p-2 text-left ${i === 0 ? 'left-0 z-10' : ''}`}>{c.label}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {result.rows.map((r, i) => (
-                <tr key={i} onClick={isSummary && !drill ? () => drillInto(String(r.group)) : undefined} className={isSummary && !drill ? 'cursor-pointer' : ''}>
-                  {result.columns.map((c, ci) => (
-                    <td key={c.key} className={`border-b border-[#e6e4dc] p-2 ${ci === 0 ? 'sticky left-0 bg-white font-medium' : 'whitespace-nowrap'}`}>{fmt(r[c.key], c.type)}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+  if (!meta || !spec || !picked) {
+    return (
+      <PageShell nav={false} width="detail">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="look-h1 m-0 text-ui-title text-ink">Reports</h1>
+          <Link href="/reports" className="inline-flex min-h-[44px] items-center text-ui-sm font-semibold text-ink underline">Overview</Link>
         </div>
-  ) : null
-  const hasSplits = !!extra && (result?.columns.length ?? 0) > 4
+        {error && <p role="alert" className="m-0 text-danger">{error}</p>}
+        {!meta && !error && <p className="m-0 text-ink">Loading…</p>}
+        {meta && <ReportList layout="page" folding={phone} groups={groups} current={null} onPick={pickId} />}
+      </PageShell>
+    )
+  }
 
-  const ctl = 'block w-full min-h-[44px] rounded-lg border border-[#8a877d] bg-white px-3 py-2 text-base text-[#2c2c2a]'
-  const btn = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#5f5e5a] bg-white px-4 py-2 text-sm font-semibold text-[#2c2c2a]'
+  const isSummary = spec.mode === 'summary'
+  const summaryShown = isSummary && !drill
+  const period = periodText(spec.date)
+  const groupName = spec.groupBy === '@month' ? 'month' : spec.groupBy === '@week' ? 'week' : spec.groupBy ? colOf(spec.groupBy)?.label.toLowerCase() : null
+  const ready = result && !loading ? result : null
+  const empty = !!ready && ready.rows.length === 0
+  // A report that asks for the top so many is complete at that many: it says so instead of warning.
+  const topN = !drill && spec.mode === 'rows' && spec.sortBy && spec.sortBy !== '@group' && (spec.limit ?? MAX_ROWS_RETURNED) < MAX_ROWS_RETURNED && ready && ready.matched > ready.rows.length
+    ? `Top ${ready.rows.length} by ${colOf(spec.sortBy)?.label.toLowerCase()}`
+    : null
+  const valueCol = summaryShown ? ready?.columns.find((c) => c.key === 'value') : undefined
+  // A second total beside the main one (billed AND collected): drawn as a second bar, both on one scale. Profit, when there is one.
+  const extra = summaryShown ? ready?.columns.find((c) => c.key.startsWith('sum_profit')) ?? ready?.columns.find((c) => c.key.startsWith('sum_')) ?? null : null
+
+  // Ages read youngest to oldest, not by size.
+  const rows = ready && summaryShown && spec.groupBy === 'aging_bucket'
+    ? [...ready.rows].sort((a, b) => ageRank(a.group) - ageRank(b.group))
+    : ready?.rows ?? []
+  // The month or week still running says so (unless the report's own dates ended before today).
+  const running = isTime && !(spec.date.preset === 'custom' && spec.date.end && spec.date.end < ymdInZone(new Date(), 'UTC'))
+    ? currentPeriodKey(spec.groupBy as '@month' | '@week')
+    : null
+  const label = (group: unknown) => {
+    const text = codeText(spec.dataset, spec.groupBy, groupText(group, spec.groupBy))
+    if (spec.groupBy === 'aging_bucket') return text.charAt(0).toUpperCase() + text.slice(1)
+    return group === running ? `${text} so far` : text
+  }
+  // "No date" is not a period: it stays in the table and the total, never on the time line or in "highest".
+  const dated = isTime ? rows.filter((r) => r.group !== 'No date') : rows
+  const undated = isTime ? rows.find((r) => r.group === 'No date') : undefined
+
+  const metricColumn = 'column' in spec.metric ? spec.metric.column : ''
+  const lowerIsBetter = COST_COLUMNS.has(metricColumn) || spec.dataset === 'job_costs' || spec.dataset === 'payroll_lines'
+  // More Cancelled or Lost is not good news: a report about statuses shows the direction with no color.
+  const statusOnly = (!!spec.groupBy && STATUS_COLUMN.test(spec.groupBy)) || (onScreen?.filters ?? []).some((f) => f.op === 'eq' && STATUS_COLUMN.test(f.column))
+  // Up or down against the earlier period; nothing is claimed when either read was cut short.
+  const against = (now: number, then: Previous | null, type: string, cut: boolean): Partial<StatTile> => {
+    if (!then || then.truncated || cut) return {}
+    if (then.records === 0 || then.value === null) return { hint: 'No earlier data to compare' }
+    return { compare: { current: now, previous: then.value, vs: `vs ${then.name} (${fmtShort(then.value, type)})`, lowerIsBetter, words: true, neutral: statusOnly } }
+  }
+
+  const tiles: StatTile[] = []
+  if (ready && !empty) {
+    if (!summaryShown) {
+      for (const c of totals?.result.columns.filter((x) => x.key === 'value' || (x.key.startsWith('sum_') && !x.label.includes(':'))).slice(0, 3) ?? []) {
+        const type = spec.metric.kind === 'rate' && c.key === 'value' ? 'percent' : c.type
+        const total = Number(totals!.result.rows[0]?.[c.key] ?? 0)
+        tiles.push({ key: c.key, label: sentence(c.label), ...(c.key === 'value' && totals!.result.summary ? against(total, totals!.previous, type, totals!.result.truncated) : {}), money: true, value: fmtShort(total, type) } as StatTile)
+      }
+      // A list with no figure of its own (the costliest jobs) still leads with what those jobs add up to.
+      if (!totals && spec.dataset === 'jobs' && (topN || !ready.truncated)) {
+        for (const c of ready.columns.filter((x) => x.key === 'cost_total' || x.key === 'profit_before_commission')) {
+          tiles.push({ key: c.key, money: true, label: `${sentence(c.label)}${topN ? `, these ${ready.rows.length}` : ''}`, value: fmtShort(ready.rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0), 'money') })
+        }
+      }
+      tiles.push({ key: 'records', money: true, label: topN ? ds?.label ?? 'Records' : 'Records', value: topN ? `${ready.rows.length} of ${ready.matched.toLocaleString('en-US')}` : ready.matched.toLocaleString('en-US') })
+    }
+    else if (valueCol) {
+      if (ready.summary) {
+        tiles.push({ key: 'total', label: spec.metric.kind === 'count' ? 'Total count' : sentence(ready.summary.label), ...against(ready.summary.value, previous, valueCol.type, ready.truncated), money: true, value: fmtShort(ready.summary.value, valueCol.type) } as StatTile)
+      }
+      // The other totals are the table's own columns added up, only when the table holds every group.
+      if (!ready.truncated && ready.matched === ready.rows.length) {
+        // Splits of a total ("Billed: jobs") stay in the table.
+        for (const c of ready.columns.filter((x) => x.key.startsWith('sum_') && !x.label.includes(':')).slice(0, 2)) {
+          tiles.push({ key: c.key, money: true, label: sentence(c.label), value: fmtShort(ready.rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0), c.type) })
+        }
+        // How many records stand behind a total or a rate, when no second total already fills the row.
+        if (spec.metric.kind !== 'count' && ds && /s$|\(est\.\)$/.test(ds.label) && ready.columns.some((c) => c.key === 'rows') && !ready.columns.some((c) => c.key.startsWith('sum_'))) {
+          tiles.push({ key: 'n', money: true, label: `Number of ${ds.label.toLowerCase()}`, value: ready.rows.reduce((s, r) => s + (Number(r.rows) || 0), 0).toLocaleString('en-US') })
+        }
+      }
+      // Ages are a scale, not a contest: no "highest" one.
+      const by = dated.filter((r) => !NOBODY.test(String(r.group))).sort((a, b) => Number(b.value) - Number(a.value))
+      if (spec.groupBy && spec.groupBy !== 'aging_bucket' && dated.length > 1 && by.length > 0) {
+        const rateType = spec.metric.kind === 'rate' ? 'percent' : valueCol.type
+        tiles.push({ key: 'top', money: true, label: `${!isTime && ready.summary ? 'Top' : 'Highest'} ${groupName}`, value: fmtShort(by[0].value, rateType), hint: label(by[0].group) })
+        if (!ready.summary && by.length > 1) tiles.push({ key: 'low', money: true, label: `Lowest ${groupName}`, value: fmtShort(by[by.length - 1].value, rateType), hint: label(by[by.length - 1].group) })
+      }
+    }
+  }
+
+  const overdue = (group: unknown) => spec.groupBy === 'aging_bucket' && String(group).startsWith('over')
+  // Each name in a ranking: up or down from the same earlier read, "New" for a name it did not have.
+  const changeFor = (r: Row): BarRow['change'] => {
+    const then = previous && !previous.truncated && previous.records > 0 && ready && !ready.truncated ? previous.groups : undefined
+    if (!then) return undefined
+    const before = then[String(r.group)]
+    // A job or invoice is its own row: of course it was not in the earlier period.
+    if (before === undefined) return RECORD_COLUMNS.has(spec.groupBy ?? '') ? undefined : { text: 'New', good: null }
+    const change = computeStatChange(Number(r.value) || 0, before, { words: true, lowerIsBetter, neutral: statusOnly })
+    return change ? { text: change.text, good: change.good } : undefined
+  }
+  const barType = spec.metric.kind === 'rate' ? 'percent' : valueCol?.type ?? 'number'
+  const seriesName = (l: string) => sentence(l.replace(/^Total /, ''))
+  const series = [{ label: seriesName(valueCol?.label ?? '') }, ...(extra ? [{ label: seriesName(extra.label) }] : [])]
+  const bars: BarRow[] = summaryShown
+    ? dated.map((r) => ({
+        key: String(r.group),
+        label: label(r.group),
+        alert: overdue(r.group),
+        change: changeFor(r),
+        values: [Number(r.value) || 0, ...(extra ? [Number(r[extra.key]) || 0] : [])],
+        texts: [fmtShort(r.value, barType), ...(extra ? [fmtShort(r[extra.key], extra.type)] : [])],
+      }))
+    : []
+  // A month or week with nothing in it is a zero on the chart, not a gap closed up (totals and counts only; an average of nothing is not 0).
+  const overTime = isTime && (spec.metric.kind === 'sum' || spec.metric.kind === 'count')
+    ? timeKeys(bars.map((b) => b.key), spec.groupBy as '@month' | '@week').map((k) => bars.find((b) => b.key === k) ?? { key: k, label: label(k), values: series.map(() => 0), texts: series.map((_, i) => fmtShort(0, i === 0 ? barType : extra?.type ?? barType)) })
+    : bars
+  // Too many periods for columns: the latest ones, until "Show all" lists every one.
+  const long = isTime && overTime.length > COLUMN_LIMIT
+  const columns = long && !allBars ? overTime.slice(-BAR_LIMIT) : overTime
+  const asColumns = isTime && columns.length > 1 && columns.length <= COLUMN_LIMIT
+  // What has no date, said once in words (sums and counts only; an average of it would mislead).
+  const lost = undated && (spec.metric.kind === 'sum' || spec.metric.kind === 'count')
+    ? [undated.value, ...(extra ? [undated[extra.key]] : [])].map((v, i) => ({ n: Number(v) || 0, text: fmtShort(v, i === 0 ? barType : extra!.type), name: series[i].label })).filter((x) => x.n !== 0)
+    : []
+  const lostText = lost.length === 0 ? null
+    : series.length > 1 ? `${lost.map((x, i) => `${i === 0 ? x.name : x.name.toLowerCase()} ${x.text}`).join(' and ')} ${lost.length > 1 ? 'have' : 'has'} no date`
+    : `${lost[0].text} ${spec.metric.kind === 'count' && lost[0].n !== 1 ? 'have' : 'has'} no date`
+  const showChart = summaryShown && chart && !!spec.groupBy && !empty && !!ready
+
+  const chips: { key: string; text: string; remove: () => void }[] = [
+    ...spec.filters.map((f, i) => ({ key: `${f.column}-${i}`, text: filterText(f, colOf(f.column), spec.dataset), remove: () => update({ filters: spec.filters.filter((_, j) => j !== i) }) })),
+    ...(drill ? [{ key: 'drill', text: isTime ? drillName() : `${colOf(spec.groupBy!)?.label ?? 'Group'}: ${label(drill)}`, remove: closeDrill }] : []),
+  ]
+  // Another grouping, figure or missing filter and this is no longer the report its name and description say. Dates do not count.
+  const filtersGone = picked.spec.filters.some((f) => !spec.filters.some((g) => JSON.stringify(g) === JSON.stringify(f)))
+  const reshaped = spec.mode !== picked.spec.mode || (spec.groupBy ?? null) !== (picked.spec.groupBy ?? null) || JSON.stringify(spec.metric) !== JSON.stringify(picked.spec.metric)
+  const edited = filtersGone || reshaped
+  const reset = () => update(reshaped ? { ...picked.spec, date: spec.date } : { filters: picked.spec.filters })
+
+  const showValue = spec.mode === 'rows' ? 'rows' : spec.metric.kind === 'count' ? 'count' : `${spec.metric.kind}:${'column' in spec.metric ? spec.metric.column : ''}`
+  const showText = spec.mode === 'rows' ? 'Every record' : spec.metric.kind === 'count' ? 'How many' : `${spec.metric.kind === 'sum' ? 'Total' : spec.metric.kind === 'avg' ? 'Average' : '%'} ${colOf(spec.metric.column)?.label.toLowerCase() ?? ''}`
+  // An opened month names its own dates; an opened person or group says which period (it is all that prints of it).
+  const subtitle = drill ? [`${drillName()} records`, isTime ? null : period.label].filter(Boolean).join(' · ') : [period.label, topN ?? showText.trim(), groupName ? `by ${groupName}` : null].filter(Boolean).join(' · ')
+
+  const actions = [
+    ...(meta.canExport ? [{ key: 'csv', label: 'Download CSV', onSelect: () => void download() }] : []),
+    { key: 'print', label: 'Print', onSelect: () => window.print() },
+    { key: 'save', label: 'Save / email…', onSelect: () => setSaving({ name: onScreenName(), email: '' }) },
+  ]
+
+  const opens = (group: unknown) => summaryShown && !!spec.groupBy && group !== 'No date'
+
+  // A list of records leads with what matters: its first column, the figure it is about, then the dataset's key columns.
+  // A count's "Rows" column would repeat the count.
+  const listed = ready?.columns.filter((c) => !(summaryShown && spec.metric.kind === 'count' && c.key === 'rows')) ?? []
+  const keys = KEY_COLUMNS[spec.dataset] ?? listed.map((c) => c.key)
+  const ordered = summaryShown ? listed : [keys[0], (drilled ? metricColumn : spec.sortBy) || keys[1], ...keys.slice(1), ...listed.map((c) => c.key)]
+    .filter((k, i, all) => all.indexOf(k) === i)
+    .map((k) => listed.find((c) => c.key === k))
+    .filter((c): c is Col => !!c)
+  const columnsShown = summaryShown || allColumns ? ordered : ordered.slice(0, KEY_COUNT)
+  // Beside other totals, "Total" in every heading is only width.
+  const manyTotals = summaryShown && listed.some((c) => c.key.startsWith('sum_'))
+  const heading = (c: Col) => (summaryShown && c.key === 'rows' ? (ds && /s$/.test(ds.label) ? ds.label : 'Records') : sentence(manyTotals ? c.label.replace(/^Total /, '') : c.label))
+  // Many columns of figures: headings wrap and cells sit closer, so all of them fit.
+  const tight = summaryShown && listed.length > 5
+  const cell = (r: Row, c: Col) => {
+    if (summaryShown && c.key === 'group') return label(r.group)
+    const type = summaryShown && spec.metric.kind === 'rate' && c.key === 'value' ? 'percent' : c.type
+    return type === 'text' && r[c.key] !== null && r[c.key] !== undefined ? codeText(spec.dataset, c.key, r[c.key]) : fmt(r[c.key], type)
+  }
+  // Paper does not scroll: a list prints every column, in as many even tables as that takes, each with its totals. Columns
+  // blank on every row are named instead of printed.
+  const blank = summaryShown ? [] : ordered.filter((c, i) => i > 0 && rows.every((r) => r[c.key] === null || r[c.key] === ''))
+  const printed = summaryShown ? [] : ordered.filter((c, i) => i > 0 && !blank.includes(c))
+  const each = Math.max(1, Math.ceil(printed.length / Math.max(1, Math.ceil(printed.length / PRINT_COLUMNS))))
+  const parts = printed.length ? Array.from({ length: Math.ceil(printed.length / each) }, (_, p) => [ordered[0], ...printed.slice(p * each, (p + 1) * each)]) : []
+  const totalOf = (c: Col) => rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0)
+
+  // The table's card is one flat fill (no look-card gradient), so the pinned first column shows no seam against it.
+  const table = ready && !empty ? (
+    <>
+    {phone && !summaryShown ? (
+      <ul className="m-0 flex list-none flex-col p-0 print:hidden">
+        {rows.map((r, i) => (
+          <li key={i} className="border-0 border-b border-solid border-surface-line px-4 py-3 last:border-b-0">
+            <div className="flex items-baseline justify-between gap-3 text-ui-base font-semibold">
+              <span className="min-w-0 break-words">{cell(r, columnsShown[0])}</span>
+              {columnsShown[1] ? (
+                <span className="shrink-0 tabular-nums">
+                  {numeric(columnsShown[1].type) ? <span className="mr-1.5 text-ui-sm font-normal text-ink-muted">{heading(columnsShown[1])}</span> : null}
+                  {cell(r, columnsShown[1])}
+                </span>
+              ) : null}
+            </div>
+            <dl className="m-0 mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-ui-sm">
+              {columnsShown.slice(2).filter((c) => r[c.key] !== null && r[c.key] !== '').map((c) => (
+                <Fragment key={c.key}><dt className="text-ink-muted">{heading(c)}</dt><dd className="m-0 break-words text-right">{cell(r, c)}</dd></Fragment>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ul>
+    ) : (
+    <div data-scroll className={cn('max-h-[70vh] overflow-auto', !summaryShown && 'print:hidden')}>
+      <table className="w-full border-collapse text-ui-sm text-ink">
+        <thead>
+          <tr>
+            {columnsShown.map((c, i) => (
+              <th key={c.key} className={cn('sticky top-0 border-0 border-b-2 border-solid border-gray-400 bg-surface py-2 align-bottom font-semibold', tight ? 'px-1.5' : 'whitespace-nowrap px-2.5', i === 0 ? 'left-0 z-10 text-left' : numeric(c.type) ? 'text-right' : 'text-left')}>{heading(c)}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            // The row takes the click; the button in its first cell is how a keyboard gets there (its click bubbles up).
+            <tr key={i} onClick={opens(r.group) ? () => drillInto(String(r.group)) : undefined} className={cn('group', opens(r.group) && 'cursor-pointer')}>
+              {columnsShown.map((c, ci) => {
+                const button = ci === 0 && opens(r.group)
+                // In a record list, words wrap so the columns fit; figures and dates never break.
+                const wraps = !summaryShown && c.type === 'text' && ci > 0
+                return (
+                  <td key={c.key} className={cn('h-11 border-0 border-b border-solid border-surface-line', tight ? 'px-1.5' : 'px-2.5', button ? 'py-0' : 'py-1.5', ci === 0 ? cn('sticky left-0 bg-surface font-medium', (isTime || c.type === 'date' || String(r[c.key] ?? '').length <= 16) && 'whitespace-nowrap') : wraps ? 'min-w-[6rem]' : 'whitespace-nowrap', ci > 0 && numeric(c.type) && 'text-right tabular-nums', ci === 0 && overdue(r.group) && 'font-bold text-red-800', opens(r.group) && 'group-hover:bg-inset')}>
+                    {button ? (
+                      <button type="button" className={cn('min-h-[44px] w-full border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', overdue(r.group) ? 'font-bold text-red-800' : 'font-medium text-ink')}>{cell(r, c)}</button>
+                    ) : cell(r, c)}
+                  </td>
+                )
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    )}
+    {!summaryShown && ordered.length > KEY_COUNT && (
+      <div className="px-4 py-2 print:hidden">
+        <Button variant="secondary" onClick={() => setAllColumns((a) => !a)}>{allColumns ? 'Show key columns' : `Show all ${ordered.length} columns`}</Button>
+      </div>
+    )}
+    {parts.length ? (
+      <div className="hidden print:block" data-print-parts>
+        {blank.length ? <p className="m-0 text-ui-sm">Blank on every line, so not printed: {blank.map(heading).join(', ')}.</p> : null}
+        <style>{'@media print { @page { size: landscape; margin: 10mm; } }'}</style>
+        {parts.map((part, p) => {
+          const widths = part.map((c) => PRINT_WIDTH[c.key] ?? PRINT_WIDTH[c.type] ?? 1.4)
+          const whole = widths.reduce((s, w) => s + w, 0)
+          return (
+            <table key={p} className="mb-5 w-full table-fixed border-collapse text-ink">
+              <colgroup>{widths.map((w, i) => <col key={i} style={{ width: `${(w / whole) * 100}%` }} />)}</colgroup>
+              <thead>
+                {parts.length > 1 ? <tr><th colSpan={part.length} className="border-0 text-left font-semibold">{screenTitle()}: columns {p + 1} of {parts.length}</th></tr> : null}
+                <tr>{part.map((c) => <th key={c.key} className={cn('border-0 border-b-2 border-solid border-gray-400 align-bottom font-semibold', numeric(c.type) ? 'text-right' : 'text-left')}>{heading(c)}</th>)}</tr>
+              </thead>
+              {/* The last few rows print together with the total, so it never lands alone on a page. */}
+              {[rows.slice(0, -3), rows.slice(-3)].map((chunk, tail) => (
+                <tbody key={tail} className={tail ? 'break-inside-avoid' : undefined}>
+                  {chunk.map((r, i) => (
+                    <tr key={i} className="break-inside-avoid">
+                      {part.map((c) => <td key={c.key} data-nowrap={c.type === 'date' || c.type === 'money' ? '' : undefined} className={cn('break-words border-0 border-b border-solid border-surface-line align-top', numeric(c.type) && 'text-right tabular-nums')}>{cell(r, c)}</td>)}
+                    </tr>
+                  ))}
+                  {tail && part.some((c) => c.type === 'money') ? (
+                    <tr data-print-total className="break-inside-avoid font-bold">
+                      {part.map((c, i) => <td key={c.key} data-nowrap="" className={cn('border-0 border-t-2 border-solid border-gray-500', numeric(c.type) && 'text-right tabular-nums')}>{i === 0 ? (ready.truncated ? `Total of ${rows.length} shown` : 'Total') : c.type === 'money' ? fmt(totalOf(c), 'money') : ''}</td>)}
+                    </tr>
+                  ) : null}
+                </tbody>
+              ))}
+            </table>
+          )
+        })}
+      </div>
+    ) : null}
+    </>
+  ) : null
+
+  const panel = 'look-card rounded-card border border-surface-line bg-surface text-ink shadow-card'
 
   return (
-    <main className="mx-auto max-w-[1000px] p-4 pb-28 sm:pb-4 text-[#2c2c2a]">
-      <h1 className="mt-0 text-2xl font-bold">Reports</h1>
-      {error && <p className="text-[#a32d2d]">{error}</p>}
-      {!meta && !error && <p>Loading…</p>}
-      {meta && (
-        <>
-          {saved.length > 0 && (
-            <div className="mb-3 rounded-lg border border-[#d3d1c7] bg-white p-3">
-              <strong className="text-sm">Saved</strong>
-              <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                {saved.map((sv) => (
-                  <button key={sv.id} type="button" className={btn} onClick={() => pick({ title: sv.name, spec: sv.spec })}>
-                    {sv.name}{sv.schedule ? ' ✉' : ''}
-                  </button>
+    <PageShell nav={false} width="detail" className="print:block">
+      <style>{PRINT_CSS}</style>
+      <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-6 print:block">
+        <aside className="sticky top-3 hidden max-h-[calc(100dvh-1.5rem)] overflow-y-auto pb-4 pr-1 lg:block print:hidden">
+          <div className="flex items-center justify-between">
+            <button type="button" onClick={() => { remember('pushState', null); show(null) }} className="min-h-[44px] border-0 bg-transparent px-0 text-ui-lg font-semibold text-ink">Reports</button>
+            <Link href="/reports" className="inline-flex min-h-[44px] items-center text-ui-sm font-semibold text-ink underline">Overview</Link>
+          </div>
+          <ReportList groups={groups} current={picked.id} onPick={pickId} />
+        </aside>
+
+        <div data-report-print className="flex min-w-0 flex-col gap-3">
+          <div className="flex gap-2 lg:hidden print:hidden">
+            <Button variant="secondary" className="flex-1 justify-between sm:flex-none" onClick={() => setListOpen(true)}>
+              Change report<ChevronDown aria-hidden="true" className="h-4 w-4" />
+            </Button>
+            {phone ? <MoreMenu items={actions} label="More" phoneIcon={<MoreHorizontal className="h-5 w-5" />} /> : null}
+          </div>
+
+          <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+            <div className="min-w-0 flex-1 basis-[16rem]">
+              <h1 className="look-h1 m-0 text-balance break-words text-ui-title text-ink">
+                {screenTitle()}
+                {edited && !reshaped ? <span className="ml-2 inline-block rounded-full border border-accent bg-accent-soft px-2.5 py-0.5 align-middle text-ui-sm font-semibold">Edited</span> : null}
+              </h1>
+              {reshaped ? <p className="m-0 text-ui-sm font-semibold text-ink-muted">Edited from {picked.title}</p> : null}
+              <p className="m-0 text-ui-base font-semibold text-ink">{subtitle}</p>
+              {picked.blurb && !edited ? <Blurb key={picked.id} text={picked.blurb} /> : null}
+              {chips.length > 0 ? <p className="m-0 hidden text-ui-sm print:block">Filters: {chips.map((c) => c.text).join('; ')}</p> : null}
+            </div>
+            <div className="hidden gap-2 sm:flex print:hidden">
+              {meta.canExport && <Button variant="secondary" onClick={() => void download()}><Download aria-hidden="true" className="h-4 w-4" />Download CSV</Button>}
+              <Button variant="secondary" onClick={() => window.print()}><Printer aria-hidden="true" className="h-4 w-4" />Print</Button>
+              <Button onClick={() => setSaving({ name: onScreenName(), email: '' })}>Save / email…</Button>
+            </div>
+          </header>
+
+          <div className="flex flex-col gap-2 print:hidden">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex sm:flex-wrap">
+              <Choice label="Dates" value={spec.date.preset} onChange={(v) => update({ date: { preset: v as DatePreset } })} className="sm:w-52">
+                {PERIODS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                {spec.date.preset === 'custom' && <option value="custom">{period.label}</option>}
+              </Choice>
+              <button type="button" aria-expanded={moreFilters} onClick={() => setMoreFilters((o) => !o)} className="inline-flex min-h-[44px] items-center gap-2 rounded-ui border border-[var(--ui-line-strong,#cfccc4)] bg-surface px-3 text-ui-sm font-semibold text-ink sm:hidden">
+                <SlidersHorizontal aria-hidden="true" className="h-[18px] w-[18px]" />Filters
+              </button>
+              <div className={cn('col-span-2 flex-col gap-2 sm:contents', moreFilters ? 'flex' : 'hidden')}>
+                <Choice label="Group by" value={spec.groupBy ?? ''} onChange={(v) => update({ groupBy: v || null, mode: 'summary' })} className="sm:w-64">
+                  <option value="">None</option>
+                  <option value="@month">Month</option><option value="@week">Week</option>
+                  {ds?.columns.filter((c) => c.type === 'text' || c.type === 'bool').map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                </Choice>
+                <Choice label="Show" value={showValue} className="sm:w-64" onChange={(v) => {
+                  if (v === 'rows') return update({ mode: 'rows', groupBy: null, alsoSum: undefined })
+                  if (v === 'count') return update({ mode: 'summary', metric: { kind: 'count' }, alsoSum: undefined })
+                  const [kind, column] = v.split(':')
+                  update({ mode: 'summary', metric: { kind: kind as 'sum' | 'avg' | 'rate', column } as ReportSpec['metric'], alsoSum: undefined })
+                }}>
+                  <option value="count">How many</option>
+                  {ds?.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={c.key} value={`sum:${c.key}`}>{sentence(`Total ${c.label}`)}</option>)}
+                  {ds?.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={`a${c.key}`} value={`avg:${c.key}`}>{sentence(`Average ${c.label}`)}</option>)}
+                  {ds?.columns.filter((c) => c.type === 'bool').map((c) => <option key={`r${c.key}`} value={`rate:${c.key}`}>% {c.label}</option>)}
+                  <option value="rows">The list itself</option>
+                </Choice>
+              </div>
+            </div>
+            {(chips.length > 0 || edited) && (
+              <ul className="m-0 flex list-none flex-wrap items-center gap-2 p-0" aria-label="Active filters">
+                {chips.map((c) => (
+                  <li key={c.key}>
+                    <button type="button" onClick={c.remove} aria-label={`Remove filter ${c.text}`} className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-accent bg-accent-soft py-1 pl-4 pr-3 text-left text-ui-sm font-semibold text-ink">
+                      {c.text}<X aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    </button>
+                  </li>
                 ))}
+                {drill ? <li><Button variant="secondary" onClick={closeDrill}>Back to {isTime ? `all ${groupName}s` : 'the report'}</Button></li> : null}
+                {edited && !drill && <li><Button variant="ghost" onClick={reset}>{reshaped ? 'Reset report' : 'Reset filters'}</Button></li>}
+              </ul>
+            )}
+          </div>
+
+          {error && <p role="alert" className="m-0 text-ui-base font-semibold text-danger">{error}</p>}
+          {notice && <p role="status" className="m-0 text-ui-base font-semibold text-ink print:hidden">{notice}</p>}
+          {loading && <div className={cn(panel, 'p-4')} role="status"><p className="m-0">Loading…</p><div aria-hidden="true" className="mt-3 h-40 animate-pulse rounded-ui bg-inset motion-reduce:animate-none" /></div>}
+
+          {empty && (
+            <div className={cn(panel, 'p-5')}>
+              <h2 className="m-0 text-ui-lg font-semibold">No {ds?.label.toLowerCase() ?? 'records'} {drill && isTime ? `in ${spec.groupBy === '@week' ? 'the week of ' : ''}${label(drill)}` : period.phrase}{chips.length > (drill ? 1 : 0) ? ' match these filters' : ''}</h2>
+              <p className="mb-0 mt-1 text-ui-base text-ink-muted">
+                {drill ? 'Remove the last filter to go back.' : spec.date.preset === 'all' ? 'Numbers show here as soon as the first one is recorded.' : 'Try a longer period.'}
+              </p>
+              <div className={cn('mt-3 flex flex-wrap gap-2 print:hidden', drill && 'hidden')}>
+                {spec.date.preset !== 'all' && <Button onClick={() => update({ date: { preset: 'all' } })}>Show all time</Button>}
+                {chips.length > 0 && <Button variant="secondary" onClick={() => update({ filters: [] })}>Remove filters</Button>}
               </div>
             </div>
           )}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {groups.map((g) => (
-              <details key={g} className="rounded-lg border border-[#d3d1c7] bg-white p-3" open={wide || !spec}>
-                <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">{g}</summary>
-                <div className="mt-1 flex flex-col gap-2">
-                  {meta.templates.filter((t) => t.group === g).map((t) => (
-                    <button key={t.key} type="button" onClick={() => pick(t)} title={t.blurb}
-                      className={`flex min-h-[44px] w-full items-center rounded-md border border-[#d3d1c7] px-3 py-2 text-left text-sm ${title === t.title ? 'bg-[#e6e4dc] font-semibold' : 'bg-[#f4f3ee]'}`}>
-                      {t.title}
-                    </button>
-                  ))}
-                </div>
-              </details>
-            ))}
-          </div>
 
-          {spec && ds && (
-            <section className="mt-4 rounded-lg border border-[#d3d1c7] bg-white p-3 sm:p-4">
-              <h2 className="mb-3 mt-0 text-lg font-bold">{title}</h2>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="text-sm font-medium">Dates
-                  <select className={ctl} value={spec.date.preset} onChange={(e) => update({ date: { preset: e.target.value as ReportSpec['date']['preset'] } })}>
-                    <option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option>
-                    <option value="ytd">This year</option><option value="all">All time</option>
-                  </select>
-                </label>
-                <label className="text-sm font-medium">Group by
-                  <select className={ctl} value={spec.groupBy ?? ''} onChange={(e) => update({ groupBy: e.target.value || null, mode: 'summary' })}>
-                    <option value="">Nothing (total)</option>
-                    <option value="@month">Month</option><option value="@week">Week</option>
-                    {ds.columns.filter((c) => c.type === 'text' || c.type === 'bool').map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-                  </select>
-                </label>
-                <label className="text-sm font-medium">Show
-                  <select className={ctl} value={spec.mode === 'rows' ? 'rows' : spec.metric.kind === 'count' ? 'count' : `${spec.metric.kind}:${'column' in spec.metric ? spec.metric.column : ''}`}
-                    onChange={(e) => {
-                      const v = e.target.value
-                      if (v === 'rows') return update({ mode: 'rows', groupBy: null, alsoSum: undefined })
-                      if (v === 'count') return update({ mode: 'summary', metric: { kind: 'count' }, alsoSum: undefined })
-                      const [kind, column] = v.split(':')
-                      update({ mode: 'summary', metric: { kind: kind as 'sum' | 'avg' | 'rate', column } as ReportSpec['metric'], alsoSum: undefined })
-                    }}>
-                    <option value="count">How many</option>
-                    {ds.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={c.key} value={`sum:${c.key}`}>Total {c.label}</option>)}
-                    {ds.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={`a${c.key}`} value={`avg:${c.key}`}>Average {c.label}</option>)}
-                    {ds.columns.filter((c) => c.type === 'bool').map((c) => <option key={`r${c.key}`} value={`rate:${c.key}`}>% {c.label}</option>)}
-                    <option value="rows">The list itself</option>
-                  </select>
-                </label>
+          {tiles.length > 0 && <StatTiles compact tiles={tiles} className={cn(tiles[0].compare && tiles.length % 2 === 1 ? 'max-sm:[&>*:first-child]:col-span-2' : 'max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', TILE_COLS[tiles.length] ?? 'print:grid-cols-4')} />}
+          {!empty && ready && lostText ? <p className="m-0 text-ui-sm font-semibold text-ink">{lostText}</p> : null}
+          {ready?.truncated && !topN && (
+            <p className="m-0 text-ui-sm font-semibold text-amber-900">
+              {summaryShown || ready.matched <= ready.rows.length ? 'Showing the first rows only. Narrow the dates or filters to see everything.'
+                : overCap && meta.canExport ? `Showing ${ready.rows.length.toLocaleString('en-US')} of ${ready.matched.toLocaleString('en-US')} rows. CSV and email carry only the first ${MAX_ROWS_RETURNED.toLocaleString('en-US')}: narrow the dates to get them all.`
+                : `Showing ${ready.rows.length.toLocaleString('en-US')} of ${ready.matched.toLocaleString('en-US')} rows.`}
+              {!summaryShown && ready.matched > ready.rows.length && !overCap && meta.canExport ? <span className="print:hidden"> Download CSV has them all.</span> : null}
+            </p>
+          )}
+
+          {summaryShown && !!spec.groupBy && !empty && ready && (
+            <section className={cn(panel, !chart && 'print:hidden')} aria-label="Chart">
+              <div className={cn('flex items-center justify-between gap-2 px-4 py-2', chart && 'pb-0')}>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4">
+                  <h2 className="m-0 text-ui-base font-semibold">{sentence(valueCol?.label ?? 'Chart')} by {groupName}</h2>
+                  <ChartLegend series={series} />
+                </div>
+                <Button variant="ghost" size="sm" className="shrink-0 print:hidden" onClick={() => setChart(!chart)}>{chart ? 'Hide chart' : 'Show chart'}</Button>
               </div>
-              <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                {isSummary && <button type="button" className={btn} onClick={() => setChart(!chart)}>{chart ? 'Show table' : 'Show chart'}</button>}
-                {meta.canExport && <button type="button" className={btn} onClick={download}>Download CSV</button>}
-              </div>
-              {drill && (
-                <p className="mt-3 text-sm">Showing rows for <strong>{drill}</strong>{' '}
-                  <button type="button" className={btn} onClick={() => update({})}>Back</button>
-                </p>
-              )}
-              {loading && <p>Loading…</p>}
-              {result && !loading && (
-                <>
-                  {result.summary && <p className="mt-3 font-semibold">{result.summary.label}: {fmt(result.summary.value, result.columns[1]?.type ?? 'number')}</p>}
-                  {result.truncated && <p className="text-sm text-[#7a4b00]">Showing the first rows only — narrow the dates or filters to see everything.</p>}
-                  {isSummary && chart && !drill ? (
-                    <div className="mt-2">
-                      {result.rows.map((r) => (
-                        <button key={String(r.group)} type="button" onClick={() => drillInto(String(r.group))}
-                          className="grid min-h-[44px] w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-0 bg-transparent py-1 text-left text-[#2c2c2a]">
-                          <span className="truncate text-sm">{String(r.group)}</span>
-                          <span className="text-sm font-semibold tabular-nums">{fmt(r.value, result.columns[1].type)}</span>
-                          <span className="col-span-2 h-2.5 rounded bg-[#e6e4dc]">
-                            <span className="block h-2.5 rounded bg-[#5f5e5a]" style={{ width: `${Math.max(1, ((Number(r.value) || 0) / max) * 100)}%` }} />
-                          </span>
-                          {extra && (
-                            <>
-                              <span className="text-sm text-[#2c2c2a]">{extra.label}</span>
-                              <span className="text-sm font-semibold tabular-nums">{fmt(r[extra.key], extra.type)}</span>
-                              <span className="col-span-2 h-2.5 rounded bg-[#e6e4dc]">
-                                <span className="block h-2.5 rounded bg-[#2b0a3d]" style={{ width: `${Math.max(1, ((Number(r[extra.key]) || 0) / max) * 100)}%` }} />
-                              </span>
-                            </>
-                          )}
-                        </button>
-                      ))}
-                      {hasSplits && <div className="mt-3">{resultTable}</div>}
-                    </div>
+              {showChart && (
+                <div className="px-3 pb-3 pt-2 sm:px-4">
+                  {bars.length === 0 ? (
+                    <p className="m-0 py-4 text-ui-base">Nothing to draw: none of it has a date.</p>
+                  ) : bars.every((b) => b.values.every((v) => v === 0)) ? (
+                    <p className="m-0 py-4 text-ui-base">Nothing to draw: every {groupName} adds up to {fmtShort(0, barType)} {period.phrase === 'yet' ? 'so far' : period.phrase}.</p>
+                  ) : asColumns ? (
+                    <ReportColumns rows={columns} series={series} onPick={drillInto} whole={spec.metric.kind === 'count'} axis={(n) => (barType === 'percent' ? `${n}%` : compact(n, barType === 'money'))} short={(k) => `${shortPeriod(k, spec.groupBy)}${k === running ? (shortPeriod(k, spec.groupBy).includes('\n') ? ' so far' : '\nso far') : ''}`} />
                   ) : (
-                    resultTable
+                    <ReportBars rows={isTime ? overTime : bars} series={series} onPick={drillInto} limit={isTime ? undefined : BAR_LIMIT} showAll={allBars} />
                   )}
-                </>
+                  {(long || (!isTime && bars.length > BAR_LIMIT)) && (
+                    <Button variant="secondary" className="mt-2 print:hidden" onClick={() => setAllBars((a) => !a)}>
+                      {allBars ? `Show ${isTime ? 'latest' : 'first'} ${BAR_LIMIT}` : `Show all ${isTime ? `${overTime.length} ${groupName}s` : bars.length}`}
+                    </Button>
+                  )}
+                </div>
               )}
             </section>
           )}
-        </>
-      )}
-      {spec && ds && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#d3d1c7] bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:static sm:mt-4 sm:border-0 sm:p-0">
-          <button type="button" onClick={save} className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-[#2b0a3d] px-4 py-2 text-sm font-semibold text-white sm:w-auto">
-            Save / email…
-          </button>
+
+          {table && (
+            <section className="overflow-hidden rounded-card border border-surface-line bg-surface text-ink shadow-card" aria-label="Table">
+              {table}
+            </section>
+          )}
         </div>
-      )}
-    </main>
+      </div>
+
+      <Dialog open={!!saving} onOpenChange={(open) => { if (!open) setSaving(null) }}>
+        <DialogContent title="Save report">
+          {saving && (
+            <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void save() }}>
+              <label className="flex flex-col gap-1 text-ui-sm font-semibold">Name
+                <Input value={saving.name} onChange={(e) => setSaving({ ...saving, name: e.target.value, problem: undefined })} />
+              </label>
+              <label className="flex flex-col gap-1 text-ui-sm font-semibold">Email it every morning to
+                <Input inputMode="email" autoCapitalize="none" placeholder="Leave empty for no email" value={saving.email} onChange={(e) => setSaving({ ...saving, email: e.target.value, problem: undefined })} />
+                <span className="font-normal">Separate several addresses with commas.</span>
+              </label>
+              {saving.email.trim() && onScreen?.date.preset === 'custom' ? (
+                <p role="status" className="m-0 rounded-ui border border-accent bg-accent-soft px-3 py-2 text-ui-sm font-semibold">Its dates are fixed: every email will show {periodText(onScreen.date).label}.</p>
+              ) : null}
+              {overCap && saving.email.trim() ? <p role="status" className="m-0 rounded-ui border border-accent bg-accent-soft px-3 py-2 text-ui-sm font-semibold">This list is too long for one email: each one will carry only the first {overCap}.</p> : null}
+              {saving.problem ? <p role="alert" className="m-0 text-ui-sm font-semibold text-danger">{saving.problem}</p> : null}
+              <DialogFooter>
+                <Button type="button" variant="secondary" onClick={() => setSaving(null)}>Cancel</Button>
+                <Button type="submit">Save</Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={listOpen} onOpenChange={setListOpen}>
+        <DialogContent title="Change report" showClose>
+          <ReportList folding={phone} groups={groups} current={picked.id} onPick={pickId} />
+        </DialogContent>
+      </Dialog>
+    </PageShell>
+  )
+}
+
+/** The tiles fill their row, however many there are. */
+const TILE_COLS: Record<number, string> = { 1: 'sm:!grid-cols-1 print:!grid-cols-1', 2: 'sm:!grid-cols-2 print:!grid-cols-2', 3: 'sm:!grid-cols-3 print:!grid-cols-3' }
+
+/** How wide a printed column is beside the others, by column or else by type (default 1.4). */
+const PRINT_WIDTH: Record<string, number> = { address: 2.4, customer: 2, job_number: 0.9, money: 1.3, date: 1.2, number: 0.8, bool: 0.8 }
+
+const numeric = (type: string) => type === 'money' || type === 'number' || type === 'percent'
+
+/** "not due yet" < "0-30 days" < "31-60 days" < … < "over 90 days" < "no sale date" and "paid". */
+function ageRank(v: unknown): number {
+  const s = String(v)
+  if (s === 'not due yet') return -1
+  if (s.startsWith('over')) return 1000
+  const n = parseInt(s, 10)
+  return Number.isNaN(n) ? 2000 : n
+}
+
+/** A column's label under the axis: "Sep", "Jan 26" at a new year; a week as "Sep 21". */
+function shortPeriod(key: string, groupBy: string | null | undefined): string {
+  if (groupBy === '@week') return dayText(key).replace(/, \d{4}$/, '')
+  const month = groupText(key, '@month')
+  return /-01$/.test(key) ? month.replace(/ 20/, '\n’') : month.slice(0, 3)
+}
+
+/** What the report answers, two lines at most until asked for. */
+function Blurb({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const long = text.length > 130
+  return (
+    <div className="max-w-3xl print:hidden">
+      <p className={cn('m-0 text-ui-sm text-ink-muted', !open && long && 'line-clamp-1 sm:line-clamp-2')}>{text}</p>
+      {long && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-[44px] border-0 bg-transparent px-0 text-ui-sm font-semibold text-ink underline">{open ? 'Less' : 'How this is counted'}</button>}
+    </div>
   )
 }
