@@ -1,5 +1,6 @@
 import type { StatTile } from '@/components/ui/stat-tiles'
 import { applyTableFilters, type TableFilter, type TableView } from '@/components/ui/data-table'
+import type { JobCostState } from '@/lib/job-cost-state'
 import { addDaysYmd, daysBetweenYmd } from '@/lib/service-plans'
 import type { TickerMonthDays } from '@/lib/ticker-windows'
 
@@ -32,6 +33,8 @@ export type ProfitRow = {
   commissionNote: string | null
   /** Paid outside the CRM with no amount recorded (lib/job-commission-actual.ts source 'unrecorded'): no commission figure, but not a payroll gap. */
   commissionUnrecorded?: boolean
+  /** Whether the costs are known and the work finished (lib/job-cost-state.ts); missing on older callers. */
+  costState?: JobCostState
   grossProfit: number | null
   grossPercent: number | null
   notes: string | null
@@ -79,7 +82,7 @@ export const PROFIT_FILTERS: TableFilter<ProfitRow>[] = [
   { key: 'status', label: 'Tracker status', options: ['Reconciled & Closed', 'Deposit Received', 'Sold', 'Materials', 'Scheduled', 'In Progress', 'Complete', 'Collected', 'On Hold'].map((v) => ({ value: v, label: v })), accessor: (r) => r.status },
   { key: 'margin', label: 'Gross margin', options: [{ value: 'low', label: 'Under 20%' }, { value: 'ok', label: '20–35%' }, { value: 'high', label: '35% and up' }], accessor: marginBand },
   { key: 'recon', label: 'Reconciled', options: [{ value: 'open', label: 'Not reconciled yet' }, { value: 'done', label: 'Reconciled & closed' }], accessor: (r) => (r.status === 'Reconciled & Closed' ? 'done' : 'open') },
-  { key: 'costs', label: 'Cost lines', options: [{ value: 'unreviewed', label: 'Has unreviewed lines' }], accessor: (r) => (r.unreviewed ? 'unreviewed' : '') },
+  { key: 'costs', label: 'Cost lines', options: [{ value: 'unreviewed', label: 'Has unreviewed lines' }, { value: 'none', label: 'Costs not entered' }], accessor: (r) => (r.costState === 'no_costs' ? 'none' : r.unreviewed ? 'unreviewed' : '') },
   { key: 'priced', label: 'Commission', options: [{ value: 'unpriced', label: 'Not priced yet' }, { value: 'priced', label: 'Priced' }], accessor: (r) => (r.commission != null ? 'priced' : r.jobStatus === CANCELLED ? '' : 'unpriced') },
 ]
 export const PROFIT_FILTER_KEYS = PROFIT_FILTERS.map((f) => f.key)
@@ -108,11 +111,11 @@ export function visibleProfitRows(all: ProfitRow[], chosen: Record<string, strin
   return applyTableFilters(all, filters, chosen).filter((r) => profitRowMatchesSearch(r, search))
 }
 
-export type ProfitTotals = { count: number; contract: number; finance: number; expenses: number; commission: number; gross: number; grossBase: number; unpriced: number; /** Of `unpriced`: paid outside the CRM, amount not recorded. */ unrecorded: number; margin: number | null }
+export type ProfitTotals = { count: number; contract: number; finance: number; expenses: number; commission: number; gross: number; grossBase: number; unpriced: number; /** Of `unpriced`: paid outside the CRM, amount not recorded. */ unrecorded: number; margin: number | null; /** No costs entered yet: left out of gross profit and margin. */ noCosts: number; noCostsSold: number; /** Costs, but nothing sold or billed yet: left out too. */ noPrice: number; /** Of `gross`: from jobs still running. */ soFar: number }
 
 /** The ONE sum behind a tile row. Gross profit and margin count only jobs payroll could price (a null gross is left out, never a $0). A cancelled job with nothing paid is left out of `unpriced`. */
 export function computeProfitTotals(rows: readonly ProfitRow[]): ProfitTotals {
-  const t = { count: rows.length, contract: 0, finance: 0, expenses: 0, commission: 0, gross: 0, grossBase: 0, unpriced: 0, unrecorded: 0, margin: null as number | null }
+  const t = { count: rows.length, contract: 0, finance: 0, expenses: 0, commission: 0, gross: 0, grossBase: 0, unpriced: 0, unrecorded: 0, margin: null as number | null, noCosts: 0, noCostsSold: 0, noPrice: 0, soFar: 0 }
   for (const r of rows) {
     t.contract += r.saleAmount
     t.finance += r.financeCost
@@ -120,7 +123,10 @@ export function computeProfitTotals(rows: readonly ProfitRow[]): ProfitTotals {
     if (r.commission != null) t.commission += r.commission
     else if (r.commissionUnrecorded) { t.unpriced += 1; t.unrecorded += 1 } // paid outside the CRM: no figure until the payments are recorded
     else if (r.jobStatus !== CANCELLED) t.unpriced += 1 // a cancelled job is never priced (no payout): not a gap
+    if (r.costState === 'no_costs') { t.noCosts += 1; t.noCostsSold += r.saleAmount }
+    if (r.costState === 'no_price') t.noPrice += 1
     if (r.grossProfit != null) {
+      if (r.costState === 'running') t.soFar += r.grossProfit
       t.gross += r.grossProfit
       t.grossBase += r.saleAmount
     }
@@ -192,7 +198,10 @@ export function profitTiles(pair: ProfitTicker, chosen: Record<string, string>, 
   // Profit, margin and commission move with how many jobs payroll could price: no change line unless both windows are fully priced.
   const priced = !pair.commissionError && !!previous && period.unpriced === 0 && previous.unpriced === 0
   const cmpMoney = (cur: number, prev: number | undefined, lowerIsBetter = false) => (priced ? cmp(cur, prev, lowerIsBetter) : undefined)
-  const pts = priced && vs && period.margin != null && previous!.margin != null ? period.margin - previous!.margin : null
+  // Gross profit and margin also move with how many jobs have costs: same rule.
+  const costed = priced && period.noCosts + period.noPrice === 0 && previous!.noCosts + previous!.noPrice === 0
+  const left = listed.noCosts + listed.noPrice
+  const pts = costed && vs && period.margin != null && previous!.margin != null ? period.margin - previous!.margin : null
   const trend = pts == null || Math.abs(pts) < 0.05 ? undefined : { dir: pts > 0 ? ('up' as const) : ('down' as const), text: `${Math.abs(pts).toFixed(1)} pts ${vs}` }
   // With no dates the arrow is about THIS MONTH, not the big number: say what this month is, beside it.
   const own = (shown: boolean, text: string) => (monthOnly && vs && previous && shown ? `This month so far: ${text}` : undefined)
@@ -202,8 +211,8 @@ export function profitTiles(pair: ProfitTicker, chosen: Record<string, string>, 
     { key: 'contract', label: cc ? 'Call Center Contract' : 'Contract', value: usd(listed.contract), hint: join(`${listed.count} ${listed.count === 1 ? 'job' : 'jobs'} listed`, own(true, usd(period.contract))), compare: cmp(period.contract, previous?.contract) },
     { key: 'finance', label: 'Finance costs', value: usd(listed.finance), hint: own(true, usd(period.finance)), compare: cmp(period.finance, previous?.finance, true) },
     { key: 'expenses', label: 'Expenses', value: usd(listed.expenses), hint: own(true, usd(period.expenses)), compare: cmp(period.expenses, previous?.expenses, true) },
-    { key: 'gross', label: cc ? 'Call Center Gross Profit' : 'Gross profit', value: usd(listed.gross), hint: own(priced, usd(period.gross)), compare: cmpMoney(period.gross, previous?.gross) },
-    { key: 'margin', label: 'Gross margin', value: listed.margin == null ? '—' : `${listed.margin.toFixed(1)}%`, hint: join(listed.unpriced > 0 ? 'priced jobs only' : undefined, own(priced && period.margin != null, period.margin == null ? '' : `${period.margin.toFixed(1)}%`)), trend, tone: listed.margin != null && listed.margin < 20 ? 'warn' : undefined, href: href({ margin: 'low' }) },
+    { key: 'gross', label: cc ? 'Call Center Gross Profit' : 'Gross profit', value: listed.grossBase === 0 && left > 0 ? null : usd(listed.gross), hint: join(listed.soFar !== 0 ? `${usd(listed.soFar)} of it so far, not final` : undefined, listed.noCosts > 0 ? `${listed.noCosts} without costs yet left out` : undefined, own(costed, usd(period.gross))), compare: costed ? cmpMoney(period.gross, previous?.gross) : undefined },
+    { key: 'margin', label: 'Gross margin', value: listed.margin == null ? '—' : `${listed.margin.toFixed(1)}%`, hint: join(listed.unpriced > 0 ? 'priced jobs only' : undefined, own(costed && period.margin != null, period.margin == null ? '' : `${period.margin.toFixed(1)}%`)), trend, tone: listed.margin != null && listed.margin < 20 ? 'warn' : undefined, href: href({ margin: 'low' }) },
     { key: 'commission', label: 'Commission', value: usd(listed.commission), hint: join(listed.unpriced > 0 ? `${listed.unpriced} not priced yet` : undefined, own(priced, usd(period.commission))), compare: cmpMoney(period.commission, previous?.commission, true), href: listed.unpriced > 0 ? href({ priced: 'unpriced' }) : undefined },
   ]
 }
@@ -225,7 +234,7 @@ export function profitStateFromParams(sp: Record<string, string | string[] | und
   if (['low', 'ok', 'high'].includes(one('margin'))) filters.margin = one('margin')
   if (PROFIT_FILTERS.find((f) => f.key === 'status')!.options.some((o) => o.value === one('tracker'))) filters.status = one('tracker')
   if (['open', 'done'].includes(one('recon'))) filters.recon = one('recon')
-  if (one('costs') === 'unreviewed') filters.costs = 'unreviewed'
+  if (['unreviewed', 'none'].includes(one('costs'))) filters.costs = one('costs')
   if (['priced', 'unpriced'].includes(one('priced'))) filters.priced = one('priced')
   return { filters, search: one('q').trim() }
 }

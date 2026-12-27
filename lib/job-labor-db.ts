@@ -11,6 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { excelCsvCell } from '@/lib/csv'
 import { finishedFast, START_FLAG_LABELS, type StartFlag } from '@/lib/crew-flow'
+import { costsEntered } from '@/lib/job-cost-state'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger } from '@/lib/job-cost-ledger'
 import { jobRevenueDollars, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import {
@@ -233,7 +234,7 @@ export async function loadJobLaborView(admin: SupabaseClient, orgId: string, job
       unpricedNote: clockLines.some((l) => /not costed/i.test(l.description)),
       revenue,
       directCost,
-      profitPerCrewHour: profitPerCrewHour(revenue > 0 ? revenue : null, directCost, s.crewSeconds),
+      profitPerCrewHour: profitPerCrewHour(revenue > 0 && costsEntered(ledgerSummaryFor(ledger, jobId).total) ? revenue : null, directCost, s.crewSeconds),
     }
   }
   const flags = (labor.startFlags.get(jobId) ?? []).map((n) => startFlagText(n, labor.timeZone))
@@ -519,7 +520,7 @@ export async function loadLaborReport(admin: SupabaseClient, orgId: string, f: L
       const revenue = jobRevenueDollars(j.sale_amount, facts.get(j.id))
       row.laborCost = Math.round(clock.reduce((t, l) => t + Number(l.amount || 0), 0) * 100) / 100
       row.revenue = revenue
-      row.profitPerCrewHour = profitPerCrewHour(revenue > 0 ? revenue : null, direct, s.crewSeconds)
+      row.profitPerCrewHour = profitPerCrewHour(revenue > 0 && costsEntered(ledgerSummaryFor(ledger, j.id).total) ? revenue : null, direct, s.crewSeconds)
     }
     rows.push(row)
     unitJobs.push({ jobId: j.id, crewSeconds: seconds, crewSize: size, units, unitSource, crewKey: rowCrew, crewName: row.crew })

@@ -22,6 +22,7 @@ import { writeAudit } from '@/lib/ai-connector/audit'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { listBlockedQuotes } from '@/lib/quotes/blocked'
 import { buildReportContext, runReport } from '@/lib/reporting/run'
+import { COST_STATE_LABEL } from '@/lib/job-cost-state'
 import type { ReportSpec } from '@/lib/reporting/report-spec'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -160,7 +161,7 @@ export async function countJobsUnderMarginTarget(admin: SupabaseClient, profile:
         { column: 'completed_at', op: 'gte', value: win.monthStartIso },
         { column: 'completed_at', op: 'lte', value: new Date(Date.parse(win.nextMonthStartIso) - 1).toISOString() },
         { column: 'status', op: 'neq', value: 'cancelled' },
-        { column: 'cost_total', op: 'gt', value: 0 },
+        { column: 'cost_state', op: 'eq', value: COST_STATE_LABEL.finished },
       ],
     }
     const r = await runReport(admin, ctx, spec)

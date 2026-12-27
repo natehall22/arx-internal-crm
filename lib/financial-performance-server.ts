@@ -15,6 +15,7 @@ import { PERF_DEFAULT, PERF_PERIODS, buildPerfView, monthsOf, type PerfMetric, t
 import { fetchMonthlyGoalRows } from '@/lib/goals-scorecard'
 import { addDaysYmd } from '@/lib/service-plans'
 import { runReport, type ReportContext } from '@/lib/reporting/run'
+import { COST_STATE_LABEL } from '@/lib/job-cost-state'
 import type { ReportSpec } from '@/lib/reporting/report-spec'
 import { zonedInstant } from '@/lib/timezone'
 import { rangeSpan } from '@/lib/today-ranges'
@@ -31,7 +32,7 @@ export const PERF_SPECS: Record<PerfMetric, (range: { startIso: string; endIso: 
       { column: 'completed_at', op: 'gte', value: r.startIso },
       { column: 'completed_at', op: 'lte', value: r.endIso },
       { column: 'status', op: 'neq', value: 'cancelled' },
-      { column: 'cost_total', op: 'gt', value: 0 },
+      { column: 'cost_state', op: 'eq', value: COST_STATE_LABEL.finished },
     ],
   }),
 }

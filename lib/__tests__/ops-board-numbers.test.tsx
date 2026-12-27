@@ -164,3 +164,26 @@ describe('the company week, and the schedule link', () => {
     expect(list.querySelector('[data-job-id="b"] a[title="Open schedule"]')?.getAttribute('href')).toBe('/ops/schedule')
   })
 })
+
+describe('profit on the board is the report’s own rule (lib/job-cost-state.ts)', () => {
+  const costs = (total: number) => ({ materials: total, labor: 0, other: 0, total, dealerFeeLine: 0, lineCount: total ? 1 : 0, hasMaterials: total !== 0, hasLabor: false, hasUnreviewed: false })
+  it('running and finished apart; no costs or no price is counted, never shown as profit or loss', () => {
+    const c = board([
+      mk('a', { status: 'in_progress', job_costs: costs(400) }),
+      mk('b', { status: 'complete', job_costs: costs(250) }),
+      mk('c', { job_costs: costs(0) }), mk('d', { job_costs: costs(0) }),
+      // Billed by the hour, nothing invoiced yet: $2,266 spent is not a $2,266 loss.
+      mk('e', { status: 'in_progress', sale_amount: null, job_price: 0, job_costs: costs(2266) }),
+      mk('f', { status: 'in_progress', sale_amount: null, job_price: 3000, tm_invoiced_cents: 300000, job_costs: costs(1000) }),
+    ])
+    expect(header(c)).toContain('Profit so far $2,600')
+    expect(header(c)).toContain('Profit, finished $750')
+    expect(header(c)).toContain('Costs not entered 2 ')
+    expect(header(c)).toContain('Costs but no price yet 1 ')
+    expect(header(c)).not.toContain('-$')
+  })
+  it('without financial access: no profit and no cost counts', () => {
+    const c = board([mk('a', { status: 'in_progress', job_costs: costs(400) }), mk('c', { job_costs: costs(0) })], { canViewCompanyTotals: false })
+    expect(header(c)).not.toMatch(/Profit|Costs/)
+  })
+})

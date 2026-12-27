@@ -17,6 +17,9 @@ import { canExportReportsFromPermissionNames, getReportScopeFromPermissionNames 
 import { DATASETS, columnOf, type Dataset, type DatasetColumn } from '@/lib/reporting/catalog'
 import { MAX_ROWS_RETURNED, MAX_ROWS_SCANNED, dateBounds, type ReportSpec } from '@/lib/reporting/report-spec'
 import { hasFinancials } from '@/lib/financials-access'
+import { JOB_PROFIT_SOURCE, applyJobProfit, divisionProfitNote, hasRunning, jobProfitNote, matchesComputed } from '@/lib/reporting/job-profit'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
+import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { ymdInZone } from '@/lib/timezone'
 import { reportDatasetHidden, type OrgFeatures } from '@/lib/org-features'
@@ -89,6 +92,8 @@ export type ReportResult = {
   scanned: number
   truncated: boolean
   summary: { label: string; value: number } | null
+  /** What a profit or cost figure leaves out, in plain words: on screen, on paper, in the CSV file and in the scheduled email. */
+  note?: string
   /** Some of these records are dated after today, so no earlier period is like for like. */
   future?: true
 }
@@ -154,9 +159,14 @@ export function checkAccess(ctx: ReportContext, ds: Dataset, spec: ReportSpec): 
 /** View columns that are database enums: they can be empty (null) but never '', and comparing one with '' is a database error. */
 const ENUM_COLUMNS = new Set(['rpt_invoices.status', 'rpt_job_costs.source', 'rpt_leads.status', 'rpt_opportunities.status', 'rpt_sales.payment_method'])
 
+/** A company with property tools has builders (the Builders page, lib/nav-config.ts, asks the same switch); any other has customers. */
+export const customerWord = (ctx: Pick<ReportContext, 'features'>): 'Builder' | 'Customer' => (ctx.features?.projectTools === true ? 'Builder' : 'Customer')
+/** A column's name for this company. */
+export const columnLabel = (ctx: Pick<ReportContext, 'features'>, ds: Dataset, col: DatasetColumn): string => (ds.key === 'jobs' && col.key === 'customer' ? customerWord(ctx) : col.label)
+
 /** Columns the viewer may see in row listings. */
 export function visibleColumns(ctx: ReportContext, ds: Dataset): DatasetColumn[] {
-  return ds.columns.filter((c) => !needsFinancials(ctx, c))
+  return ds.columns.filter((c) => !c.hidden && !needsFinancials(ctx, c))
 }
 
 /**
@@ -174,6 +184,9 @@ function warnPendingMigration(ds: Dataset, missing: string[]) {
     console.error(`[reports] MIGRATION NOT APPLIED: ${col?.pendingMigration ?? 'a pending migration'} (${tag} is missing); read without it.${extra}`)
   }
 }
+
+/** "Total Sold"; a column already called a total says it once. */
+const totalLabel = (label: string) => (/^total /i.test(label) ? label : `Total ${label}`)
 
 function startOfWeek(iso: string): string {
   const d = new Date(iso)
@@ -202,6 +215,29 @@ function groupKey(row: Record<string, unknown>, ds: Dataset, groupBy: string | n
   return typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v)
 }
 
+/** Whose job each number is, for reports whose own rows do not say. Extra: when it cannot be read the numbers stand alone. */
+async function customersByJobNumber(admin: SupabaseClient, orgId: string, numbers: string[]): Promise<Map<string, string>> {
+  try {
+    const rows = await selectIn<{ job_number: string; customer: string | null }>(numbers.filter((n) => n !== '(none)'), (chunk) => admin.from('rpt_jobs').select('job_number,customer').eq('org_id', orgId).in('job_number', chunk))
+    return new Map(rows.filter((r) => r.customer).map((r) => [r.job_number, r.customer as string]))
+  } catch (e) {
+    console.error('[reports] customer names for job numbers failed', e)
+    return new Map()
+  }
+}
+
+/** Profit by division counts dollars, not jobs, so it cannot leave a job out: it says how many jobs sold in its dates have no costs yet. */
+async function divisionNote(admin: SupabaseClient, orgId: string, start: string | null, end: string | null): Promise<string> {
+  const rows = await fetchSupabaseAllPages<Record<string, unknown>>((from, to) => {
+    let q = admin.from('rpt_jobs').select(['job_id', ...JOB_PROFIT_SOURCE].join(',')).eq('org_id', orgId)
+    if (start) q = q.gte('sale_date', start.slice(0, 10))
+    if (end) q = q.lte('sale_date', end.slice(0, 10))
+    return q.order('job_id').range(from, to) as never
+  })
+  await applyJobProfit(admin, orgId, rows)
+  return divisionProfitNote(rows)
+}
+
 /**
  * `opts.bounds` = exact timestamps to use in place of `spec.date` (a caller that knows its own time zone, e.g. the dashboard's
  * "this week"). Left out, nothing changes for any caller: `spec.date` is read through `dateBounds`.
@@ -217,7 +253,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   if (ds.ownerColumn) wanted.add(ds.ownerColumn)
   if (spec.groupBy && !spec.groupBy.startsWith('@')) wanted.add(spec.groupBy)
   if ('column' in spec.metric) wanted.add(spec.metric.column)
-  const alsoSum = spec.mode === 'summary' && spec.metric.kind === 'sum' ? spec.alsoSum ?? [] : []
+  const alsoSum = spec.mode === 'summary' && spec.metric.kind === 'sum' ? [...(spec.alsoSum ?? [])] : []
   for (const k of alsoSum) wanted.add(k)
   const ratios = spec.mode === 'summary' && spec.metric.kind === 'sum' ? (spec.alsoRatio ?? []).flatMap((k) => (ds.ratios ?? []).filter((r) => r.key === k)) : []
   for (const r of ratios) { wanted.add(r.numerator); wanted.add(r.denominator) }
@@ -229,6 +265,19 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   if (ctx.categoryScope?.limited) wanted.add('category')
   const adjustment = ds.adjustment ?? null
   if (adjustment) { wanted.add(adjustment.column); if (adjustment.flagColumn) wanted.add(adjustment.flagColumn) }
+  // A job by its number also says whose it is (chart, table, file).
+  const byJob = spec.mode === 'summary' && spec.groupBy === 'job_number'
+  if (byJob && columnOf(ds, 'customer')) wanted.add('customer')
+  // Computed columns (the Jobs report's costs and profit) are made here from the view's own ones: never selected or filtered in SQL.
+  const computed = ds.columns.filter((c) => c.computed).map((c) => c.key)
+  const profit = computed.some((k) => wanted.has(k))
+  if (profit) {
+    for (const k of computed) wanted.delete(k)
+    for (const k of JOB_PROFIT_SOURCE) wanted.add(k)
+  }
+  // "Not cancelled" is applied here too, so money spent on a cancelled job can be named instead of vanishing.
+  const notCancelled = (f: ReportSpec['filters'][number]) => profit && f.column === 'status' && f.op === 'neq' && f.value === CANCELLED_JOB_STATUS
+  const sqlFilters = spec.filters.filter((f) => !computed.includes(f.column) && !notCancelled(f))
   // A column a newer migration adds (`pendingMigration`) may not be in the view yet: on that "missing column" error the page is
   // read again without it, and every row reads it as blank (sums count 0). Filters on it are not dropped (they fail as before).
   let select = Array.from(wanted).join(',')
@@ -244,7 +293,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
       if (ctx.scopedUserIds && ds.ownerColumn) q = q.in(ds.ownerColumn, ctx.scopedUserIds)
       if (start) q = q.gte(ds.dateColumn, start)
       if (end) q = q.lte(ds.dateColumn, end)
-      for (const f of spec.filters) {
+      for (const f of sqlFilters) {
         const col = columnOf(ds, f.column)!
         const v = f.value ?? ''
         // "is" nothing = the "Not set" group (groupKey above): no value, or blank text.
@@ -287,6 +336,20 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
     all.push(...kept)
   }
 
+  const leftOut: Record<string, unknown>[] = []
+  if (profit) {
+    await applyJobProfit(admin, ctx.orgId, all)
+    const kept = all.filter((r) => spec.filters.every((f) => !computed.includes(f.column) || matchesComputed(r, f, ds)))
+    all.length = 0
+    const live = spec.filters.some(notCancelled)
+    for (const r of kept) (live && (r.status === CANCELLED_JOB_STATUS || !r.status) ? leftOut : all).push(r)
+  }
+  const text = profit ? jobProfitNote(all, leftOut) : ds.key === 'division_pnl' ? await divisionNote(admin, ctx.orgId, start, end).catch((e) => {
+    console.error('[reports] could not count jobs without costs', e)
+    return 'Could not check which jobs have no costs entered yet; if any do, profit here reads high.'
+  }) : ''
+  const note = text ? { note: text } : {}
+
   const today = ymdInZone(new Date(), 'UTC')
   const future = all.some((r) => String(r[ds.dateColumn] ?? '').slice(0, 10) > today) ? { future: true as const } : {}
 
@@ -305,13 +368,21 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
     }
     const limit = Math.min(spec.limit ?? MAX_ROWS_RETURNED, MAX_ROWS_RETURNED)
     return {
-      columns: cols.map((c) => ({ key: c.key, label: c.label, type: c.type })),
-      rows: rows.slice(0, limit).map((r) => Object.fromEntries(cols.map((c) => [c.key, (r[c.key] as string | number | boolean | null) ?? null]))),
-      matched: all.length, scanned: all.length, truncated: truncated || rows.length > limit, summary: null, ...future,
+      columns: cols.map((c) => ({ key: c.key, label: columnLabel(ctx, ds, c), type: c.type })),
+      // `job_id` is no column (never in the file): it opens the job from its row.
+      rows: rows.slice(0, limit).map((r) => ({ ...Object.fromEntries(cols.map((c) => [c.key, (r[c.key] as string | number | boolean | null) ?? null])), ...(ds.key === 'jobs' ? { job_id: String(r.job_id) } : {}) })),
+      matched: all.length, scanned: all.length, truncated: truncated || rows.length > limit, summary: null, ...note, ...future,
     }
   }
 
-  const groups = new Map<string, { n: number; sum: number; yes: number; extra: number[]; ratio: number[]; order: string | null }>()
+  // A report that asks for profit also shows what running jobs have made so far, on its own, whenever there are any.
+  if (spec.metric.kind === 'sum' && [spec.metric.column, ...alsoSum].includes('profit_before_commission') && ![spec.metric.column, ...alsoSum].includes('profit_so_far') && hasRunning(all)) {
+    alsoSum.splice(alsoSum.indexOf('profit_before_commission') + 1, 0, 'profit_so_far')
+  }
+  // A computed figure nobody knows stays blank (null) in its group, never $0, and is no part of an average.
+  const maybeBlank = (col: string) => computed.includes(col)
+  const known = (r: Record<string, unknown>, col: string) => !maybeBlank(col) || (r[col] !== null && r[col] !== undefined)
+  const groups = new Map<string, { n: number; known: number; sum: number; yes: number; extra: number[]; extraKnown: boolean[]; ratio: number[]; order: string | null; customer: string | null; job: string | null; state: string | null }>()
   // An adjustment row (a signed change order in Sales) adds dollars only: never a count, an average's count or a rate.
   const isAdjustment = (r: Record<string, unknown>) => !!adjustment && r[adjustment.column] === adjustment.value
   const dollarsOnly = spec.metric.kind === 'sum'
@@ -319,11 +390,17 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
     const adj = isAdjustment(r)
     if (adj && spec.metric.kind === 'rate') continue
     const k = groupKey(r, ds, spec.groupBy, opts.day)
-    const g = groups.get(k) ?? { n: 0, sum: 0, yes: 0, extra: alsoSum.map(() => 0), ratio: ratios.flatMap(() => [0, 0]), order: null }
+    const g = groups.get(k) ?? { n: 0, known: 0, sum: 0, yes: 0, extra: alsoSum.map(() => 0), extraKnown: alsoSum.map(() => false), ratio: ratios.flatMap(() => [0, 0]), order: null, customer: null, job: null, state: null }
     if (!adj) g.n += 1
+    if (!adj && 'column' in spec.metric && known(r, spec.metric.column)) g.known += 1
+    if (byJob) {
+      if (typeof r.customer === 'string') g.customer = r.customer
+      if (ds.key === 'jobs') g.job = String(r.job_id)
+      if (profit) g.state = String(r.cost_state)
+    }
     if (groupSort) { const o = String(r[groupSort] ?? ''); if (g.order === null || o < g.order) g.order = o }
     ratios.forEach((rt, i) => { g.ratio[i * 2] += Number(r[rt.numerator]) || 0; g.ratio[i * 2 + 1] += Number(r[rt.denominator]) || 0 })
-    alsoSum.forEach((col, i) => { g.extra[i] += Number(r[col]) || 0 })
+    alsoSum.forEach((col, i) => { g.extra[i] += Number(r[col]) || 0; if (known(r, col)) g.extraKnown[i] = true })
     if (spec.metric.kind === 'sum' || spec.metric.kind === 'avg') g.sum += Number(r[spec.metric.column]) || 0
     if (spec.metric.kind === 'rate' && r[spec.metric.column] === true) g.yes += 1
     groups.set(k, g)
@@ -333,25 +410,40 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   const metricLabel =
     spec.metric.kind === 'count' ? 'Count'
     : spec.metric.kind === 'rate' ? `% ${columnOf(ds, spec.metric.column)!.label}`
-    : `${spec.metric.kind === 'sum' ? 'Total' : 'Average'} ${columnOf(ds, spec.metric.column)!.label}`
-  const valueOf = (g: { n: number; sum: number; yes: number }) =>
+    : spec.metric.kind === 'sum' ? totalLabel(columnOf(ds, spec.metric.column)!.label) : `Average ${columnOf(ds, spec.metric.column)!.label}`
+  const metricBlank = 'column' in spec.metric && maybeBlank(spec.metric.column)
+  const valueOf = (g: { n: number; known: number; sum: number; yes: number }) =>
     spec.metric.kind === 'count' ? g.n
     : spec.metric.kind === 'sum' ? g.sum
-    : spec.metric.kind === 'avg' ? (g.n ? g.sum / g.n : 0)
+    : spec.metric.kind === 'avg' ? (g.known ? g.sum / g.known : 0)
     : g.n ? (g.yes / g.n) * 100 : 0
   const round = (n: number) => Math.round(n * 100) / 100
+  // Biggest first; a group whose figure is not known comes after every known one, by its next figure (profit, then profit so far).
+  const byValue = (a: Record<string, string | number | null>, b: Record<string, string | number | null>): number => {
+    for (const k of metricBlank ? ['value', ...alsoSum.map((col) => `sum_${col}`)] : ['value']) {
+      if (a[k] === null && b[k] === null) continue
+      if (a[k] === null) return 1
+      if (b[k] === null) return -1
+      const d = Number(a[k]) - Number(b[k])
+      return spec.sortDesc === false ? d : -d
+    }
+    return 0
+  }
   const isTime = spec.groupBy === '@month' || spec.groupBy === '@week' || spec.groupBy === '@day'
   const orderOf = new Map(Array.from(groups.entries()).map(([k, g]) => [k, g.order ?? k]))
+  const names = byJob && !columnOf(ds, 'customer') ? await customersByJobNumber(admin, ctx.orgId, Array.from(groups.keys())) : null
   let rows = Array.from(groups.entries()).map(([group, g]) => ({
-    group, value: round(valueOf(g)),
-    ...Object.fromEntries(alsoSum.map((col, i) => [`sum_${col}`, round(g.extra[i])])),
+    group, value: metricBlank && g.known === 0 ? null : round(valueOf(g)),
+    ...(byJob ? { customer: names?.get(group) ?? g.customer } : {}), ...(g.job ? { job_id: g.job } : {}), ...(g.state ? { cost_state: g.state } : {}),
+    ...Object.fromEntries(alsoSum.map((col, i) => [`sum_${col}`, maybeBlank(col) && !g.extraKnown[i] ? null : round(g.extra[i])])),
     // A ratio is blank (null), never 0, when its denominator totals 0.
     ...Object.fromEntries(ratios.map((rt, i) => [`ratio_${rt.key}`, g.ratio[i * 2 + 1] === 0 ? null : round((g.ratio[i * 2] / g.ratio[i * 2 + 1]) * 100)])),
     rows: g.n,
   })) as Array<Record<string, string | number | null>>
-  rows.sort(isTime || spec.sortBy === '@group' ? (a, b) => String(orderOf.get(String(a.group))).localeCompare(String(orderOf.get(String(b.group)))) : (a, b) => (spec.sortDesc === false ? Number(a.value) - Number(b.value) : Number(b.value) - Number(a.value)))
+  rows.sort(isTime || spec.sortBy === '@group' ? (a, b) => String(orderOf.get(String(a.group))).localeCompare(String(orderOf.get(String(b.group)))) : (a, b) => byValue(a, b))
   const limit = Math.min(spec.limit ?? MAX_ROWS_RETURNED, MAX_ROWS_RETURNED)
-  const groupCol = spec.groupBy && !isTime ? columnOf(ds, spec.groupBy)?.label ?? 'Group' : spec.groupBy === '@week' ? 'Week of' : spec.groupBy === '@month' ? 'Month' : spec.groupBy === '@day' ? 'Day' : 'All'
+  const groupBy = spec.groupBy && !isTime ? columnOf(ds, spec.groupBy) : undefined
+  const groupCol = spec.groupBy && !isTime ? (groupBy ? columnLabel(ctx, ds, groupBy) : 'Group') : spec.groupBy === '@week' ? 'Week of' : spec.groupBy === '@month' ? 'Month' : spec.groupBy === '@day' ? 'Day' : 'All'
   const total = spec.metric.kind === 'count' ? Array.from(groups.values()).reduce((s, g) => s + g.n, 0)
     : spec.metric.kind === 'sum' ? rows.reduce((s, r) => s + Number(r.value), 0)
     : null
@@ -361,14 +453,17 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   return {
     columns: [
       { key: 'group', label: groupCol, type: 'text' },
+      ...(byJob ? [{ key: 'customer', label: customerWord(ctx), type: 'text' as const }] : []),
       { key: 'value', label: metricLabel, type: spec.metric.kind === 'rate' ? 'number' : spec.metric.kind === 'count' ? 'number' : (columnOf(ds, (spec.metric as { column: string }).column)?.type ?? 'number') },
-      ...alsoSum.map((col) => ({ key: `sum_${col}`, label: `Total ${columnOf(ds, col)!.label}`, type: columnOf(ds, col)!.type })),
+      ...alsoSum.map((col) => ({ key: `sum_${col}`, label: totalLabel(columnOf(ds, col)!.label), type: columnOf(ds, col)!.type })),
       ...ratios.map((rt) => ({ key: `ratio_${rt.key}`, label: rt.label, type: 'percent' as const })),
-      { key: 'rows', label: 'Rows', type: 'number' as const },
+      ...(byJob && profit ? [{ key: 'cost_state', label: 'Cost status', type: 'text' as const }] : []),
+      { key: 'rows', label: profit ? 'Jobs' : 'Rows', type: 'number' as const },
     ],
     rows, matched: groups.size, scanned: all.length, truncated: truncated || cut,
-    summary: total === null ? null : { label: metricLabel, value: round(total) },
-    ...future,
+    // Nothing known yet = no total, never "$0".
+    summary: total === null || (metricBlank && all.length > 0 && !Array.from(groups.values()).some((g) => g.known > 0)) ? null : { label: metricLabel, value: round(total) },
+    ...note, ...future,
   }
 }
 
@@ -382,6 +477,7 @@ export function resultToCsv(result: ReportResult): string {
   }
   const lines = [result.columns.map((c) => esc(c.label)).join(',')]
   for (const r of result.rows) lines.push(result.columns.map((c) => esc(r[c.key])).join(','))
+  if (result.note) lines.push(esc(result.note))
   const cut = cutNote(result)
   if (cut) lines.push(esc(cut))
   return lines.join('\n')

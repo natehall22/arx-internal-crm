@@ -6,12 +6,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadCrewDaySettings } from '@/lib/crew-day-db'
+import { FINISHED_JOB_STATUSES } from '@/lib/job-status'
 
 /** What a crew or sub sees once the work is done: no address, no details (page and API alike). */
 export const CREW_WORK_FINISHED_MESSAGE = 'This job is finished. Ask the office if you need something.'
 
-/** Job statuses that mean the job's work is finished (lib/job-status.ts JOB_STATUSES). */
-export const FINISHED_JOB_STATUSES: readonly string[] = ['complete', 'collected']
+export { FINISHED_JOB_STATUSES }
 
 export type CrewAccessRow = {
   /** The trade / visit work order's status and when it was completed. */

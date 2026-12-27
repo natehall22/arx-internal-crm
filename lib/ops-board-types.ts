@@ -28,6 +28,8 @@ export interface OpsBoardJob {
   dealer_fee_amount?: number | null
   /** Job cost ledger summary (lib/job-cost-ledger.ts); absent when redacted or unavailable. */
   job_costs?: JobCostSummary | null
+  /** What the job sold for or has billed (lib/job-invoice-tax.ts jobRevenueDollars): the price its profit is worked out from. Goes with the costs gate. */
+  job_price?: number | null
   sale_date: string | null
   cancelled_at?: string | null
   cancellation_reason?: string | null

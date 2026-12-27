@@ -241,7 +241,7 @@ function ScorecardTab({
           </div>
 
           <p className="text-sm" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
-            Data quality: {data.dataQuality.jobsMissingCostData} of {data.dataQuality.jobsInMonth} jobs this month missing cost data.
+            Data quality: {data.dataQuality.jobsMissingCostData} of {data.dataQuality.jobsInMonth} jobs this month have no costs entered yet, so they are left out of costs and net profit.
           </p>
           {data.dataQuality.commissionError ? (
             <p className="text-sm font-semibold" style={{ color: 'rgb(var(--p-hex-text-7f1d1d, 127 29 29))' }}>

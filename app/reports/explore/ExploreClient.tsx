@@ -15,6 +15,7 @@ import { MoreMenu, usePhone } from '@/components/ui/more-menu'
 import { PageShell } from '@/components/ui/page-shell'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { cn } from '@/lib/cn'
+import { COST_STATE_LABEL } from '@/lib/job-cost-state'
 import { columnOf, type Dataset, type DatasetColumn } from '@/lib/reporting/catalog'
 import type { ReportResult } from '@/lib/reporting/run'
 import { MAX_ROWS_RETURNED, dateBounds, type DatePreset, type ReportSpec } from '@/lib/reporting/report-spec'
@@ -42,6 +43,7 @@ type Answer = { result: ReportResult; previous: Previous | null }
 
 /** Everyday words for reports whose names do not use them. */
 const SEARCH_WORDS: Record<string, string> = {
+  'profit-by-builder': 'builder customer client margin',
   'ar-aging': 'aging owed money owed receivable outstanding unpaid collections overdue late',
   'payments-by-month': 'paid cash received deposits',
   'cost-overruns': 'expensive overrun',
@@ -53,7 +55,7 @@ const STATUS_COLUMN = /(status|stage|disposition|outcome)$|^was_cancelled$/
 const COST_COLUMNS = new Set(['cost_total', 'cost', 'dealer_fee', 'uncosted_hours'])
 /** A list of records shows these, in this order, after its sorted column; the rest is one tap away (and always in CSV and print). */
 const KEY_COLUMNS: Partial<Record<ReportSpec['dataset'], string[]>> = {
-  jobs: ['job_number', 'sale_amount', 'profit_before_commission', 'address', 'status', 'salesperson', 'sale_date'],
+  jobs: ['job_number', 'customer', 'job_price', 'sale_amount', 'cost_total', 'profit_before_commission', 'profit_so_far', 'cost_state', 'status', 'address', 'salesperson', 'sale_date'],
   sales: ['signed_at', 'amount', 'address', 'closer', 'setter', 'agreement_type', 'job_source'],
   revenue: ['event_date', 'billed', 'collected', 'customer', 'reference', 'service', 'work_type'],
 }
@@ -63,6 +65,8 @@ const KEY_COUNT = 7
 const NOBODY = /^(\(none\)|no (date|division|stage)|not set)$/i
 /** A printed list is split into tables of at most this many columns (first column repeated), so none runs off the paper. */
 const PRINT_COLUMNS = 8
+/** A tile whose figure needs costs, or a price, that nobody has entered. */
+const NOTHING_YET = 'Nothing yet'
 
 const remember = (how: 'pushState' | 'replaceState', view: View | null) => window.history[how]({ arxReport: view }, '')
 const remembered = (): View | null => (window.history.state as { arxReport?: View | null } | null)?.arxReport ?? null
@@ -237,7 +241,10 @@ export default function ExploreClient() {
   // After new dates, the step back would bring the old dates with it, so the report is redrawn instead.
   const closeDrill = () => (remembered()?.drill && !remembered()?.redated ? window.history.back() : update({}))
 
-  const ds = useMemo(() => meta?.datasets.find((d) => d.key === spec?.dataset), [meta, spec])
+  const ds = useMemo(() => {
+    const d = meta?.datasets.find((x) => x.key === spec?.dataset)
+    return d && { ...d, columns: d.columns.filter((c) => !c.hidden) }
+  }, [meta, spec])
   const colOf = (key: string) => (ds ? columnOf(ds as unknown as Dataset, key) : undefined)
   const isTime = !!spec?.groupBy?.startsWith('@')
 
@@ -354,7 +361,10 @@ export default function ExploreClient() {
     : null
   const valueCol = summaryShown ? ready?.columns.find((c) => c.key === 'value') : undefined
   // A second total beside the main one (billed AND collected): drawn as a second bar, both on one scale. Profit, when there is one.
-  const extra = summaryShown ? ready?.columns.find((c) => c.key.startsWith('sum_profit')) ?? ready?.columns.find((c) => c.key.startsWith('sum_')) ?? null : null
+  // Profit so far (jobs still running) is its own bar beside profit, never added to it.
+  const sums = summaryShown ? ready?.columns.filter((c) => c.key.startsWith('sum_')) ?? [] : []
+  const profits = sums.filter((c) => c.key.startsWith('sum_profit') && ready!.rows.some((r) => r[c.key] !== null))
+  const extras = profits.length ? profits : sums.filter((c) => !c.key.startsWith('sum_profit')).slice(0, valueCol?.label.includes('rofit') ? 0 : 1)
 
   // Ages read youngest to oldest, not by size.
   const rows = ready && summaryShown && spec.groupBy === 'aging_bucket'
@@ -369,6 +379,11 @@ export default function ExploreClient() {
     if (spec.groupBy === 'aging_bucket') return text.charAt(0).toUpperCase() + text.slice(1)
     return group === running ? `${text} so far` : text
   }
+  /** A job's number with whose job it is: "26-0004 · Sandhill Creek". */
+  const named = (r: Row) => (typeof r.customer === 'string' && r.customer ? `${label(r.group)} · ${r.customer}` : label(r.group))
+  // The first figure that depends on costs says so when nobody has entered any; the others after it are a dash.
+  const uncosted = (r: Row) => r.cost_state === COST_STATE_LABEL.no_costs || (Number(r.sum_no_costs) > 0 && Number(r.sum_no_costs) === Number(r.rows))
+  const allUncosted = !!ready && rows.length > 0 && rows.every(uncosted)
   // "No date" is not a period: it stays in the table and the total, never on the time line or in "highest".
   const dated = isTime ? rows.filter((r) => r.group !== 'No date') : rows
   const undated = isTime ? rows.find((r) => r.group === 'No date') : undefined
@@ -385,6 +400,7 @@ export default function ExploreClient() {
       for (const c of totals?.result.columns.filter((x) => x.key === 'value' || (x.key.startsWith('sum_') && !x.label.includes(':'))).slice(0, 3) ?? []) {
         const type = spec.metric.kind === 'rate' && c.key === 'value' ? 'percent' : c.type
         const total = Number(totals!.result.rows[0]?.[c.key] ?? 0)
+        if (totals!.result.rows[0]?.[c.key] === null) { tiles.push({ key: c.key, label: sentence(c.label), money: true, value: null, empty: { text: uncosted(totals!.result.rows[0]) ? 'No costs entered yet' : NOTHING_YET } }); continue }
         tiles.push({ key: c.key, label: sentence(c.label), ...(c.key === 'value' && totals!.result.summary ? against(total, totals!.previous, type, totals!.result.truncated) : {}), money: true, value: fmtShort(total, type) } as StatTile)
       }
       // A list with no figure of its own (the costliest jobs) still leads with what those jobs add up to.
@@ -396,13 +412,15 @@ export default function ExploreClient() {
       tiles.push({ key: 'records', money: true, label: topN ? ds?.label ?? 'Records' : 'Records', value: topN ? `${ready.rows.length} of ${ready.matched.toLocaleString('en-US')}` : ready.matched.toLocaleString('en-US') })
     }
     else if (valueCol) {
+      if (!ready.summary && spec.metric.kind === 'sum') tiles.push({ key: 'total', label: sentence(valueCol.label), money: true, value: null, empty: { text: allUncosted ? 'No costs entered yet' : NOTHING_YET } })
       if (ready.summary) {
         tiles.push({ key: 'total', label: spec.metric.kind === 'count' ? 'Total count' : sentence(ready.summary.label), ...against(ready.summary.value, previous, valueCol.type, ready.truncated), money: true, value: fmtShort(ready.summary.value, valueCol.type) } as StatTile)
       }
       // The other totals are the table's own columns added up, only when the table holds every group.
       if (!ready.truncated && ready.matched === ready.rows.length) {
         // Splits of a total ("Billed: jobs") stay in the table.
-        for (const c of ready.columns.filter((x) => x.key.startsWith('sum_') && !x.label.includes(':')).slice(0, 2)) {
+        for (const c of ready.columns.filter((x) => x.key.startsWith('sum_') && !x.label.includes(':')).slice(0, ready.note ? 3 : 2)) {
+          if (ready.rows.length > 0 && ready.rows.every((r) => r[c.key] === null)) { tiles.push({ key: c.key, money: true, label: sentence(c.label), value: null, empty: { text: NOTHING_YET } }); continue }
           tiles.push({ key: c.key, money: true, label: sentence(c.label), value: fmtShort(ready.rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0), c.type) })
         }
         // How many records stand behind a total or a rate, when no second total already fills the row.
@@ -411,11 +429,11 @@ export default function ExploreClient() {
         }
       }
       // Ages are a scale, not a contest: no "highest" one.
-      const by = dated.filter((r) => !NOBODY.test(String(r.group))).sort((a, b) => Number(b.value) - Number(a.value))
-      if (spec.groupBy && spec.groupBy !== 'aging_bucket' && dated.length > 1 && by.length > 0) {
+      const by = dated.filter((r) => r.value !== null && !NOBODY.test(String(r.group))).sort((a, b) => Number(b.value) - Number(a.value))
+      if (spec.groupBy && spec.groupBy !== 'aging_bucket' && dated.length > 1 && by.length > 0 && tiles.length < 4) {
         const rateType = spec.metric.kind === 'rate' ? 'percent' : valueCol.type
-        tiles.push({ key: 'top', money: true, label: `${!isTime && ready.summary ? 'Top' : 'Highest'} ${groupName}`, value: fmtShort(by[0].value, rateType), hint: label(by[0].group) })
-        if (!ready.summary && by.length > 1) tiles.push({ key: 'low', money: true, label: `Lowest ${groupName}`, value: fmtShort(by[by.length - 1].value, rateType), hint: label(by[by.length - 1].group) })
+        tiles.push({ key: 'top', money: true, label: `${!isTime && ready.summary ? 'Top' : 'Highest'} ${groupName}`, value: fmtShort(by[0].value, rateType), hint: named(by[0]) })
+        if (!ready.summary && spec.metric.kind !== 'sum' && by.length > 1) tiles.push({ key: 'low', money: true, label: `Lowest ${groupName}`, value: fmtShort(by[by.length - 1].value, rateType), hint: named(by[by.length - 1]) })
       }
     }
   }
@@ -433,20 +451,23 @@ export default function ExploreClient() {
   }
   const barType = spec.metric.kind === 'rate' ? 'percent' : valueCol?.type ?? 'number'
   const seriesName = (l: string) => sentence(l.replace(/^Total /, ''))
-  const series = [{ label: seriesName(valueCol?.label ?? '') }, ...(extra ? [{ label: seriesName(extra.label) }] : [])]
+  const series = [{ label: seriesName(valueCol?.label ?? '') }, ...extras.map((c) => ({ label: seriesName(c.label) }))]
   const bars: BarRow[] = summaryShown
-    ? dated.map((r) => ({
+    // A name with nothing known (no costs entered) is not in the ranking: the line above the chart and the table count it.
+    ? dated.filter((r) => isTime || r.value !== null || extras.some((c) => r[c.key] !== null)).map((r) => ({
         key: String(r.group),
-        label: label(r.group),
+        label: named(r),
         alert: overdue(r.group),
-        change: changeFor(r),
-        values: [Number(r.value) || 0, ...(extra ? [Number(r[extra.key]) || 0] : [])],
-        texts: [fmtShort(r.value, barType), ...(extra ? [fmtShort(r[extra.key], extra.type)] : [])],
+        change: r.value === null ? undefined : changeFor(r),
+        values: [Number(r.value) || 0, ...extras.map((c) => Number(r[c.key]) || 0)],
+        texts: [r.value === null ? '' : fmtShort(r.value, barType), ...extras.map((c) => (r[c.key] === null ? '' : fmtShort(r[c.key], c.type)))],
+        // Sold, but no profit figure at all: said in words under the name.
+        ...(profits.length && !metricColumn.startsWith('profit_') && r.value !== null && extras.every((c) => r[c.key] === null) ? { note: uncosted(r) ? 'Costs not entered yet' : 'No profit to show yet' } : {}),
       }))
     : []
   // A month or week with nothing in it is a zero on the chart, not a gap closed up (totals and counts only; an average of nothing is not 0).
   const overTime = isTime && (spec.metric.kind === 'sum' || spec.metric.kind === 'count')
-    ? timeKeys(bars.map((b) => b.key), spec.groupBy as '@month' | '@week').map((k) => bars.find((b) => b.key === k) ?? { key: k, label: label(k), values: series.map(() => 0), texts: series.map((_, i) => fmtShort(0, i === 0 ? barType : extra?.type ?? barType)) })
+    ? timeKeys(bars.map((b) => b.key), spec.groupBy as '@month' | '@week').map((k) => bars.find((b) => b.key === k) ?? { key: k, label: label(k), values: series.map(() => 0), texts: series.map((_, i) => fmtShort(0, i === 0 ? barType : extras[i - 1]?.type ?? barType)) })
     : bars
   // Too many periods for columns: the latest ones, until "Show all" lists every one.
   const long = isTime && overTime.length > COLUMN_LIMIT
@@ -454,7 +475,7 @@ export default function ExploreClient() {
   const asColumns = isTime && columns.length > 1 && columns.length <= COLUMN_LIMIT
   // What has no date, said once in words (sums and counts only; an average of it would mislead).
   const lost = undated && (spec.metric.kind === 'sum' || spec.metric.kind === 'count')
-    ? [undated.value, ...(extra ? [undated[extra.key]] : [])].map((v, i) => ({ n: Number(v) || 0, text: fmtShort(v, i === 0 ? barType : extra!.type), name: series[i].label })).filter((x) => x.n !== 0)
+    ? [undated.value, ...extras.map((c) => undated[c.key])].map((v, i) => ({ n: Number(v) || 0, text: fmtShort(v, i === 0 ? barType : extras[i - 1].type), name: series[i].label })).filter((x) => x.n !== 0)
     : []
   const lostText = lost.length === 0 ? null
     : series.length > 1 ? `${lost.map((x, i) => `${i === 0 ? x.name : x.name.toLowerCase()} ${x.text}`).join(' and ')} ${lost.length > 1 ? 'have' : 'has'} no date`
@@ -486,8 +507,11 @@ export default function ExploreClient() {
 
   // A list of records leads with what matters: its first column, the figure it is about, then the dataset's key columns.
   // A count's "Rows" column would repeat the count.
-  const listed = ready?.columns.filter((c) => !(summaryShown && spec.metric.kind === 'count' && c.key === 'rows')) ?? []
-  const keys = KEY_COLUMNS[spec.dataset] ?? listed.map((c) => c.key)
+  // Neither does a line per job need to say "1".
+  const listed = ready?.columns.filter((c) => !(summaryShown && c.key === 'rows' && (spec.metric.kind === 'count' || spec.groupBy === 'job_number'))) ?? []
+  // The price a job's profit is worked from stands in for its sale amount; an opened group's own name is not repeated on every line.
+  const priced = listed.some((c) => c.key === 'job_price')
+  const keys = (KEY_COLUMNS[spec.dataset] ?? listed.map((c) => c.key)).filter((k, i) => !(priced && k === 'sale_amount') && !(drilled && i > 0 && k === spec.groupBy))
   const ordered = summaryShown ? listed : [keys[0], (drilled ? metricColumn : spec.sortBy) || keys[1], ...keys.slice(1), ...listed.map((c) => c.key)]
     .filter((k, i, all) => all.indexOf(k) === i)
     .map((k) => listed.find((c) => c.key === k))
@@ -495,11 +519,29 @@ export default function ExploreClient() {
   const columnsShown = summaryShown || allColumns ? ordered : ordered.slice(0, KEY_COUNT)
   // Beside other totals, "Total" in every heading is only width.
   const manyTotals = summaryShown && listed.some((c) => c.key.startsWith('sum_'))
-  const heading = (c: Col) => (summaryShown && c.key === 'rows' ? (ds && /s$/.test(ds.label) ? ds.label : 'Records') : sentence(manyTotals ? c.label.replace(/^Total /, '') : c.label))
+  const heading = (c: Col) => (summaryShown && c.key === 'rows' ? (ds && /s$/.test(ds.label) ? ds.label : 'Records') : sentence(manyTotals ? (c.label === 'Total cost' ? 'Costs' : c.label.replace(/^Total /, '')) : c.label))
   // Many columns of figures: headings wrap and cells sit closer, so all of them fit.
   const tight = summaryShown && listed.length > 5
+  // The same report on a phone: one card a line, so nothing is a sideways swipe away.
+  const cards = summaryShown && !!ready?.note && listed.length > 5
+  /** What a card lists under its name: every known figure; "Costs not entered" once. */
+  const inCard = (r: Row, c: Col) => {
+    if (c.key === lead(r)?.key || (cards && c.key === 'customer')) return false
+    if (unknown(r, c)) return uncosted(r) && c.key.endsWith('cost_total') && !(cards && lead(r)?.key === 'value' && r.value === null)
+    return r[c.key] !== null && r[c.key] !== '' && !(uncosted(r) && c.key === 'cost_state')
+  }
+  /** The figure beside a card's name: the report's own, or, for a job still running, its profit so far. */
+  const lead = (r: Row): Col | undefined => {
+    if (!cards) return columnsShown[1]
+    const own = columnsShown.find((c) => c.key === 'value')
+    return r.value === null ? extras.find((c) => r[c.key] !== null) ?? own : own
+  }
+  // Costs and profits nobody knows yet are blank in the answer: words on the first of them, a dash on the rest.
+  const unknown = (r: Row, c: Col) => c.type === 'money' && r[c.key] === null && (c.key === 'value' || /(^|_)(cost_total|profit_)/.test(c.key))
   const cell = (r: Row, c: Col) => {
     if (summaryShown && c.key === 'group') return label(r.group)
+    if (unknown(r, c)) return uncosted(r) && columnsShown.find((x) => unknown(r, x))?.key === c.key ? COST_STATE_LABEL.no_costs : '—'
+    if (c.type === 'percent' && r[c.key] === null) return '—'
     const type = summaryShown && spec.metric.kind === 'rate' && c.key === 'value' ? 'percent' : c.type
     return type === 'text' && r[c.key] !== null && r[c.key] !== undefined ? codeText(spec.dataset, c.key, r[c.key]) : fmt(r[c.key], type)
   }
@@ -509,26 +551,28 @@ export default function ExploreClient() {
   const printed = summaryShown ? [] : ordered.filter((c, i) => i > 0 && !blank.includes(c))
   const each = Math.max(1, Math.ceil(printed.length / Math.max(1, Math.ceil(printed.length / PRINT_COLUMNS))))
   const parts = printed.length ? Array.from({ length: Math.ceil(printed.length / each) }, (_, p) => [ordered[0], ...printed.slice(p * each, (p + 1) * each)]) : []
+  /** A list row opens its job. */
+  const jobLink = (r: Row, words: React.ReactNode) => (!summaryShown && typeof r.job_id === 'string' ? <Link href={`/ops/jobs/${r.job_id}`} className="inline-flex min-h-[44px] items-center font-semibold text-ink underline">{words}</Link> : words)
   const totalOf = (c: Col) => rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0)
 
   // The table's card is one flat fill (no look-card gradient), so the pinned first column shows no seam against it.
   const table = ready && !empty ? (
     <>
-    {phone && !summaryShown ? (
+    {phone && (!summaryShown || cards) ? (
       <ul className="m-0 flex list-none flex-col p-0 print:hidden">
         {rows.map((r, i) => (
-          <li key={i} className="border-0 border-b border-solid border-surface-line px-4 py-3 last:border-b-0">
+          <li key={i} onClick={opens(r.group) ? () => drillInto(String(r.group)) : undefined} className="border-0 border-b border-solid border-surface-line px-4 py-3 last:border-b-0">
             <div className="flex items-baseline justify-between gap-3 text-ui-base font-semibold">
-              <span className="min-w-0 break-words">{cell(r, columnsShown[0])}</span>
-              {columnsShown[1] ? (
-                <span className="shrink-0 tabular-nums">
-                  {numeric(columnsShown[1].type) ? <span className="mr-1.5 text-ui-sm font-normal text-ink-muted">{heading(columnsShown[1])}</span> : null}
-                  {cell(r, columnsShown[1])}
+              <span className="min-w-0 break-words">{opens(r.group) ? <button type="button" className="min-h-[44px] border-0 bg-transparent p-0 text-left font-semibold text-ink underline">{named(r)}</button> : jobLink(r, cell(r, columnsShown[0]))}</span>
+              {[lead(r)].map((c) => c ? (
+                <span key={c.key} className="shrink-0 text-right tabular-nums">
+                  {numeric(c.type) && !(unknown(r, c) && uncosted(r)) ? <span className="mr-1.5 text-ui-sm font-normal text-ink-muted">{heading(c)}</span> : null}
+                  {cell(r, c)}
                 </span>
-              ) : null}
+              ) : null)}
             </div>
             <dl className="m-0 mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-ui-sm">
-              {columnsShown.slice(2).filter((c) => r[c.key] !== null && r[c.key] !== '').map((c) => (
+              {columnsShown.slice(1).filter((c) => inCard(r, c)).map((c) => (
                 <Fragment key={c.key}><dt className="text-ink-muted">{heading(c)}</dt><dd className="m-0 break-words text-right">{cell(r, c)}</dd></Fragment>
               ))}
             </dl>
@@ -552,12 +596,12 @@ export default function ExploreClient() {
               {columnsShown.map((c, ci) => {
                 const button = ci === 0 && opens(r.group)
                 // In a record list, words wrap so the columns fit; figures and dates never break.
-                const wraps = !summaryShown && c.type === 'text' && ci > 0
+                const wraps = (!summaryShown || c.key === 'customer') && c.type === 'text' && ci > 0
                 return (
-                  <td key={c.key} className={cn('h-11 border-0 border-b border-solid border-surface-line', tight ? 'px-1.5' : 'px-2.5', button ? 'py-0' : 'py-1.5', ci === 0 ? cn('sticky left-0 bg-surface font-medium', (isTime || c.type === 'date' || String(r[c.key] ?? '').length <= 16) && 'whitespace-nowrap') : wraps ? 'min-w-[6rem]' : 'whitespace-nowrap', ci > 0 && numeric(c.type) && 'text-right tabular-nums', ci === 0 && overdue(r.group) && 'font-bold text-red-800', opens(r.group) && 'group-hover:bg-inset')}>
+                  <td key={c.key} className={cn('h-11 border-0 border-b border-solid border-surface-line', tight ? 'px-1.5' : 'px-2.5', button ? 'py-0' : 'py-1.5', ci === 0 ? cn('sticky left-0 bg-surface font-medium', (isTime || c.type === 'date' || String(r[c.key] ?? '').length <= 16) && 'whitespace-nowrap') : wraps ? (c.key === 'customer' ? 'min-w-[9rem]' : 'min-w-[6rem]') : 'whitespace-nowrap', ci > 0 && numeric(c.type) && 'text-right tabular-nums', ci === 0 && overdue(r.group) && 'font-bold text-red-800', opens(r.group) && 'group-hover:bg-inset')}>
                     {button ? (
                       <button type="button" className={cn('min-h-[44px] w-full border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', overdue(r.group) ? 'font-bold text-red-800' : 'font-medium text-ink')}>{cell(r, c)}</button>
-                    ) : cell(r, c)}
+                    ) : ci === 0 ? jobLink(r, cell(r, c)) : cell(r, c)}
                   </td>
                 )
               })}
@@ -714,6 +758,7 @@ export default function ExploreClient() {
           )}
 
           {tiles.length > 0 && <StatTiles compact tiles={tiles} className={cn(tiles[0].compare && tiles.length % 2 === 1 ? 'max-sm:[&>*:first-child]:col-span-2' : 'max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', TILE_COLS[tiles.length] ?? 'print:grid-cols-4')} />}
+          {!empty && ready?.note ? <p className="m-0 text-ui-base font-semibold text-ink">{ready.note}</p> : null}
           {!empty && ready && lostText ? <p className="m-0 text-ui-sm font-semibold text-ink">{lostText}</p> : null}
           {ready?.truncated && !topN && (
             <p className="m-0 text-ui-sm font-semibold text-amber-900">
@@ -736,7 +781,7 @@ export default function ExploreClient() {
               {showChart && (
                 <div className="px-3 pb-3 pt-2 sm:px-4">
                   {bars.length === 0 ? (
-                    <p className="m-0 py-4 text-ui-base">Nothing to draw: none of it has a date.</p>
+                    <p className="m-0 py-4 text-ui-base">Nothing to draw: {dated.length > 0 ? 'none of these jobs has a profit to show yet' : 'none of it has a date'}.</p>
                   ) : bars.every((b) => b.values.every((v) => v === 0)) ? (
                     <p className="m-0 py-4 text-ui-base">Nothing to draw: every {groupName} adds up to {fmtShort(0, barType)} {period.phrase === 'yet' ? 'so far' : period.phrase}.</p>
                   ) : asColumns ? (

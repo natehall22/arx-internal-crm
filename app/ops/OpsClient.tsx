@@ -12,6 +12,7 @@ import { manageSubsLabel } from '@/lib/industry-profiles'
 import Link from 'next/link'
 import { outstandingCents } from '@/lib/job-collection'
 import { jobDirectCost } from '@/lib/job-cost-ledger'
+import { jobCostState } from '@/lib/job-cost-state'
 import { handoffPreviewForJobBoard } from '@/lib/project-review'
 import { CANCELLED_JOB_STATUS, boardJobCollection, jobCancellationReasonLabel, resumeStatusForJob } from '@/lib/job-status'
 import type { JobStatus, OpsBoardJob } from '@/lib/ops-board-types'
@@ -296,17 +297,26 @@ export default function OpsClient({
   const tileGroups = useMemo(() => groupWorkJobs(filtered, materialsOn), [filtered, materialsOn])
   const openJobs = useMemo(() => tileGroups.filter((g) => g.key !== 'done').flatMap((g) => g.jobs), [tileGroups])
   const openSales = canViewCompanyTotals ? openJobs.reduce((sum, j) => sum + (j.sale_amount || 0), 0) : 0
-  const costedJobs = canViewProfitability ? openJobs.filter((j) => Boolean(j.job_costs?.hasMaterials && j.job_costs?.hasLabor)) : null
+  // Profit by the ONE rule for known costs (lib/job-cost-state.ts), the same figures as Profit by job in Reports: a job with no costs
+  // (or no price) has no profit yet and is counted instead. A job whose costs could not be read is left out of both.
+  const profitJobs = (canViewProfitability ? openJobs.filter((j) => j.job_costs) : []).map((j) => {
+    const price = j.job_price ?? j.sale_amount ?? 0
+    return { state: jobCostState({ status: j.status, costs: j.job_costs!.total, price }), price, profit: price - jobDirectCost(j.job_costs, j.dealer_fee_amount) }
+  })
   // A money figure only when there is a number to show: nothing sold or nothing costed yet = nothing.
   const dollars = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`
   const money: Array<{ label: string; value: string }> = []
   if (canViewCompanyTotals && openSales) {
     money.push({ label: 'Pipeline value', value: dollars(openSales) })
   }
-  if (costedJobs?.length) {
-    const profit = costedJobs.reduce((sum, j) => sum + ((j.sale_amount || 0) - jobDirectCost(j.job_costs, j.dealer_fee_amount)), 0)
-    money.push({ label: 'Gross profit (known)', value: dollars(profit) })
+  for (const [state, label] of [['running', 'Profit so far'], ['finished', 'Profit, finished']] as const) {
+    const known = profitJobs.filter((j) => j.state === state)
+    if (known.length) money.push({ label, value: dollars(known.reduce((sum, j) => sum + j.profit, 0)) })
   }
+  const withoutCosts = profitJobs.filter((j) => j.state === 'no_costs').length
+  if (withoutCosts) money.push({ label: 'Costs not entered', value: `${withoutCosts} ${withoutCosts === 1 ? words.job : words.jobs}` })
+  const withoutPrice = profitJobs.filter((j) => j.state === 'no_price').length
+  if (withoutPrice) money.push({ label: 'Costs but no price yet', value: `${withoutPrice} ${withoutPrice === 1 ? words.job : words.jobs}` })
 
   // Schedule: with edit rights, the job's one unscheduled crew is booked right here; anything else happens on the job page.
   const [scheduling, setScheduling] = useState<ScheduleTarget | null>(null)

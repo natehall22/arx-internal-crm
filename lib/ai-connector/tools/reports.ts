@@ -53,9 +53,10 @@ export const runReportTool: McpTool = {
           matched: result.matched,
           truncated: result.truncated || result.rows.length > 50,
           summary: result.summary,
+          ...(result.note ? { note: result.note } : {}),
         },
-        // Totals name no customer; a list of records can.
-        customerRecords: parsed.spec.mode === 'summary' ? [] : result.rows.slice(0, 50).map(lineRecord),
+        // Totals name no customer, unless they are per job or per customer; a list of records can.
+        customerRecords: parsed.spec.mode === 'summary' && !result.columns.some((c) => c.key === 'customer') && parsed.spec.groupBy !== 'customer' ? [] : result.rows.slice(0, 50).map(lineRecord),
       }
     } catch (e) {
       if (e instanceof ReportAccessError) throw new ToolError('denied')

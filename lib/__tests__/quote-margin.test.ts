@@ -352,17 +352,17 @@ describe('Profit by builder report', () => {
   function fakeAdmin(rows: Record<string, unknown>[]) {
     const calls: string[] = []
     const q: Record<string, any> = {}
-    for (const m of ['select', 'eq', 'in', 'gte', 'lte', 'gt', 'neq', 'ilike', 'order']) q[m] = (...a: unknown[]) => { calls.push(`${m}:${a[0]}${a.length > 1 ? '=' + a[1] : ''}`); return q }
+    for (const m of ['select', 'eq', 'is', 'in', 'gte', 'lte', 'gt', 'neq', 'ilike', 'order']) q[m] = (...a: unknown[]) => { calls.push(`${m}:${a[0]}${a.length > 1 ? '=' + a[1] : ''}`); return q }
     q.range = async (from: number) => ({ data: from === 0 ? rows : [], error: null })
     return { admin: { from: (v: string) => { calls.push(`from:${v}`); return q } } as any, calls }
   }
   const job = (customer: string, sale: number, cost: number) => ({ job_id: `${customer}-${sale}`, customer, sale_amount: sale, cost_total: cost, profit_before_commission: sale - cost, completed_at: '2026-11-01', status: 'collected', sale_date: '2026-10-01' })
 
-  it('is a valid finance-only spec grouped by customer over the existing job profit (rpt_jobs), finished jobs with cost only', () => {
+  it('is a valid finance-only spec grouped by customer over the existing job profit (rpt_jobs), every job but cancelled ones', () => {
     expect(parseSpec(t.spec).ok).toBe(true)
     expect(t.finance).toBe(true)
     expect(specTouchesFinancials(t.spec)).toBe(true)
-    expect(t.spec).toMatchObject({ dataset: 'jobs', groupBy: 'customer', metric: { kind: 'sum', column: 'sale_amount' }, alsoSum: ['cost_total', 'profit_before_commission'], alsoRatio: ['margin'] })
+    expect(t.spec).toMatchObject({ dataset: 'jobs', groupBy: 'customer', metric: { kind: 'sum', column: 'job_price' }, alsoSum: ['cost_total', 'profit_before_commission', 'profit_so_far', 'balance_due', 'no_costs'], alsoRatio: ['margin'] })
     expect(DATASETS.jobs.columns.find((c) => c.key === 'customer')?.pendingMigration).toBe('202612160130_rpt_jobs_customer')
   })
   it('groups jobs per builder: jobs, revenue, cost, profit, margin; filters and org scope go to the query', async () => {
@@ -371,7 +371,7 @@ describe('Profit by builder report', () => {
     const by = Object.fromEntries(res.rows.map((r) => [r.group as string, r]))
     expect(by['D.R. Horton']).toMatchObject({ value: 2825, sum_cost_total: 725.2, sum_profit_before_commission: 2099.8, rows: 2, ratio_margin: 74.33 })
     expect(by['Golden']).toMatchObject({ value: 1260, rows: 1, ratio_margin: 50.4 })
-    expect(calls).toEqual(expect.arrayContaining(['from:rpt_jobs', 'eq:org_id=org-1', 'gte:completed_at=2000-01-01', 'neq:status=cancelled', 'gt:cost_total=0']))
+    expect(calls).toEqual(expect.arrayContaining(['from:rpt_jobs', 'eq:org_id=org-1']))
   })
   it('refused without reports:financials', async () => {
     const { admin } = fakeAdmin([])

@@ -73,7 +73,7 @@ export async function sendScheduledReports(
             from: await getCrmEmailFrom(orgId),
             to: person.email,
             subject: `${r.name} — ${todayKey}`,
-            text: `Your scheduled report "${r.name}" is attached (${result.rows.length} rows).${cutNote(result) ? ` ${cutNote(result)}` : ''}`,
+            text: `Your scheduled report "${r.name}" is attached (${result.rows.length} rows).${result.note ? ` ${result.note}` : ''}${cutNote(result) ? ` ${cutNote(result)}` : ''}`,
             attachments: [{ filename: `${String(r.name).replace(/[^a-z0-9_-]+/gi, '-')}.csv`, content: resultToCsv(result), contentType: 'text/csv' }],
           })
           delivered += 1

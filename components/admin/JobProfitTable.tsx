@@ -6,6 +6,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 
 import { DataTable, type ViewState } from '@/components/ui/data-table'
 import { StatTiles } from '@/components/ui/stat-tiles'
+import { COST_STATE_LABEL } from '@/lib/job-cost-state'
 import { formatMoney } from '@/lib/format'
 import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, profitTicker, profitTiles, visibleProfitRows, type ProfitRow } from '@/lib/job-profit-tiles'
 import type { TickerMonthDays } from '@/lib/ticker-windows'
@@ -89,7 +90,11 @@ function buildColumns(canApprove: boolean): ColumnDef<ProfitRow, any>[] {
     },
     meta: R,
   },
-  { accessorKey: 'grossProfit', enableGlobalFilter: false, header: 'Gross profit', cell: (c) => (c.getValue() == null ? '—' : formatMoney(Number(c.getValue()))), meta: R },
+  { accessorKey: 'grossProfit', enableGlobalFilter: false, header: 'Gross profit', cell: (c) => {
+    const state = c.row.original.costState
+    if (c.getValue() == null) return state === 'no_costs' || state === 'no_price' ? COST_STATE_LABEL[state] : '—'
+    return <span>{formatMoney(Number(c.getValue()))}{state === 'running' ? <span className="block text-ui-sm text-ink">so far</span> : null}</span>
+  }, meta: R },
   { accessorKey: 'grossPercent', enableGlobalFilter: false, header: 'GP %', cell: (c) => pct(c.getValue()), meta: R },
   { id: 'notes', header: 'Notes', accessorFn: (r) => r.notes ?? '', cell: (c) => <span className="block max-w-[14rem] truncate" title={(c.getValue() as string) || undefined}>{(c.getValue() as string) || '—'}</span>, meta: { mobile: 'hide' as const } },
   { accessorKey: 'status', header: 'Status' },
@@ -153,6 +158,11 @@ export default function JobProfitTable({
       {unrecorded > 0 && (
         <p className="mb-4 text-sm text-gray-900">
           {unrecorded} {unrecorded === 1 ? 'job was' : 'jobs were'} paid outside the CRM with no amount recorded, so {unrecorded === 1 ? 'it is' : 'they are'} left out of commission and profit. An owner can record the payments on the job page.
+        </p>
+      )}
+      {ticker.listed.noCosts > 0 && (
+        <p className="mb-4 text-sm text-gray-900">
+          {ticker.listed.noCosts} of {ticker.listed.count} {ticker.listed.count === 1 ? 'job has' : 'jobs have'} no costs entered yet ({formatMoney(ticker.listed.noCostsSold)} sold), so {ticker.listed.noCosts === 1 ? 'it is' : 'they are'} left out of gross profit and margin.
         </p>
       )}
       {cancelledUnpaid && <p className="mb-4 text-sm text-gray-900">Cancelled jobs are never priced by payroll: a commission shows only where one was already paid.</p>}

@@ -13,6 +13,7 @@ import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { profitStateFromParams } from '@/lib/job-profit-tiles'
 import { tickerMonthDays } from '@/lib/ticker-windows'
+import { hasProfit, jobCostState } from '@/lib/job-cost-state'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger, type JobCostLedger } from '@/lib/job-cost-ledger'
 import { COMMISSION_SOURCE_LABEL, jobProfitCents, loadJobCommissions, type JobCommission } from '@/lib/job-commission-actual'
 
@@ -200,7 +201,9 @@ export default async function AdminJobProfitTrackerPage({
     // "Lender / dealer fee" cost line, so older financed jobs overstated profit.
     const directCost = jobDirectCost(costs, financeCost)
     const commission = commissions.get(job.id) ?? null
-    const profit = jobProfitCents({ saleCents: Math.round(saleAmount * 100), directCostCents: Math.round(directCost * 100), commissionCents: commission?.cents ?? null })
+    // No costs entered (or no price yet) = no profit to show; unfinished work shows profit so far (lib/job-cost-state.ts).
+    const costState = jobCostState({ status: job.status, costs: costs.total, price: saleAmount })
+    const profit = !hasProfit(costState) ? null : jobProfitCents({ saleCents: Math.round(saleAmount * 100), directCostCents: Math.round(directCost * 100), commissionCents: commission?.cents ?? null })
     const grossProfit = profit ? profit.profitCents / 100 : null
     const grossProfitPercent = profit?.percent ?? null
     const collected = (collectedCentsByJob.get(job.id) || 0) / 100
@@ -241,6 +244,7 @@ export default async function AdminJobProfitTrackerPage({
       commission: commission?.cents != null ? commission.cents / 100 : null,
       commissionNote: commission ? COMMISSION_SOURCE_LABEL[commission.source] : null,
       commissionUnrecorded: commission?.source === 'unrecorded',
+      costState,
       grossProfit,
       grossProfitPercent,
       collected,
@@ -296,6 +300,7 @@ export default async function AdminJobProfitTrackerPage({
             commission: r.commission,
             commissionNote: r.commissionNote,
             commissionUnrecorded: r.commissionUnrecorded,
+            costState: r.costState,
             grossProfit: r.grossProfit,
             grossPercent: r.grossProfitPercent,
             notes: r.job.internal_notes ?? null,

@@ -32,6 +32,9 @@ export type JobStatus = (typeof JOB_STATUSES)[number]
  */
 export const CANCELLED_JOB_STATUS = 'cancelled' satisfies JobStatus
 
+/** Statuses that mean the job's work is finished. */
+export const FINISHED_JOB_STATUSES: readonly string[] = ['complete', 'collected']
+
 /**
  * Every status of a job that was sold and still stands: all of them except `cancelled` (on hold and collected included).
  * The allowlist for "sales / signed jobs" readers such as the forecast; a new status is counted unless it is the cancelled one.

@@ -2,7 +2,7 @@ import { hasFinancials } from '@/lib/financials-access'
 import { loadBoardPayments } from '@/lib/ops-board-money'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { enrichJobsWithDevelopment } from '@/lib/lot-jobs-queue'
-import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
+import { collectionInvoiceFields, jobRevenueDollars, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { NextResponse } from 'next/server'
 import { isUuid } from '@/lib/uuid'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -364,6 +364,7 @@ export async function GET(request: Request) {
       ...j,
       ...(payments ? { collected_cents: payments.collected[j.id] || 0 } : {}),
       invoice_tax_cents: invoiceTaxByJob.get(j.id)?.taxCents ?? 0,
+      job_price: jobRevenueDollars(j.sale_amount as number | null, invoiceTaxByJob.get(j.id)),
       tm_invoiced_cents: collectionInvoiceFields(invoiceTaxByJob.get(j.id)).timeAndMaterialsInvoicedCents, tm_pending: collectionInvoiceFields(invoiceTaxByJob.get(j.id)).timeAndMaterialsPending,
     }))
 

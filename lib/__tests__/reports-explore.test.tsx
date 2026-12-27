@@ -69,9 +69,9 @@ it('a month row is a button that lists just that month', async () => {
 it('removing a filter a ready-made report is built on marks it edited and drops its description', async () => {
   await openReport('Profit by builder')
   expect(screen.queryByText('Edited')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: /^Remove filter Has a/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^Remove filter Status is not/ }))
   expect(await screen.findByText('Edited')).toBeTruthy()
-  expect(screen.queryByText(/Finished jobs grouped by customer/)).toBeNull()
+  expect(screen.queryByText(/Every builder and customer/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }))
   await waitFor(() => expect(screen.queryByText('Edited')).toBeNull())
 })
@@ -189,4 +189,45 @@ it('the costliest jobs say they are the top 50 of all of them, and the file take
   fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }))
   await waitFor(() => expect(posted[posted.length - 1].format).toBe('csv'))
   expect(posted[posted.length - 1].spec.limit).toBeUndefined()
+})
+
+describe('jobs with no costs entered', () => {
+  const answer = {
+    columns: [{ key: 'group', label: 'Job #', type: 'text' }, { key: 'customer', label: 'Builder', type: 'text' }, { key: 'value', label: 'Total Profit', type: 'money' }, { key: 'sum_profit_so_far', label: 'Total Profit so far', type: 'money' }, { key: 'sum_cost_total', label: 'Total Total cost', type: 'money' }, { key: 'cost_state', label: 'Cost status', type: 'text' }, { key: 'rows', label: 'Rows', type: 'number' }],
+    rows: [
+      { group: '26-0003', customer: 'Oak Homes', value: 4000, sum_profit_so_far: null, sum_cost_total: 6000, cost_state: 'Finished', rows: 1 },
+      { group: '26-0004', customer: 'Oak Homes', value: null, sum_profit_so_far: 700, sum_cost_total: 100, cost_state: 'Still running', rows: 1 },
+      { group: '26-0001', customer: 'Sandhill Creek', value: null, sum_profit_so_far: null, sum_cost_total: null, cost_state: 'Costs not entered', rows: 1 },
+    ],
+    matched: 3, scanned: 3, truncated: false, summary: { label: 'Total Profit', value: 4000 }, note: '3 jobs, 1 without costs yet ($5,200 sold).',
+  }
+  const serve = (result: unknown) => {
+    const plain = global.fetch
+    global.fetch = jest.fn((url: string, init?: { method?: string }) => (init?.method === 'POST' && !String(url).includes('/saved') ? Promise.resolve({ ok: true, json: async () => ({ previous: null, result }) }) : (plain as unknown as typeof fetch)(url as never, init as never))) as never
+  }
+  it('are counted in words, in the table, and not in the chart; a bar carries the customer’s name', async () => {
+    serve(answer)
+    await openReport('Profit by job')
+    expect(screen.getByText('3 jobs, 1 without costs yet ($5,200 sold).')).toBeTruthy()
+    const chart = screen.getByRole('region', { name: 'Chart' })
+    expect(chart.textContent).toContain('26-0003 · Oak Homes')
+    expect(chart.textContent).toContain('26-0004 · Oak Homes')
+    expect(chart.textContent).not.toContain('26-0001')
+    const last = screen.getByRole('region', { name: 'Table' }).querySelectorAll('tbody tr')[2]
+    expect(last.textContent).toBe('26-0001Sandhill CreekCosts not entered——Costs not entered')
+    expect(screen.getByText('Top job #').parentElement?.textContent).toContain('26-0003 · Oak Homes')
+  })
+  it('all of them: no chart and no "$0" total', async () => {
+    serve({ ...answer, rows: [answer.rows[2]], matched: 1, summary: null })
+    await openReport('Profit by job')
+    expect(screen.getByText('No costs entered yet')).toBeTruthy()
+    expect(screen.getByText(/none of these jobs has a profit to show yet/)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('$0')
+  })
+  it('an opened list links each job to its page', async () => {
+    records = { columns: [{ key: 'job_number', label: 'Job #', type: 'text' }, { key: 'cost_total', label: 'Total cost', type: 'money' }], rows: [{ job_number: '26-0001', cost_total: null, cost_state: 'Costs not entered', job_id: 'j1' }], matched: 1, scanned: 1, truncated: false, summary: null }
+    await openReport('Costliest jobs')
+    expect(screen.getByRole('link', { name: '26-0001' }).getAttribute('href')).toBe('/ops/jobs/j1')
+    expect(screen.getByText('Costs not entered')).toBeTruthy()
+  })
 })

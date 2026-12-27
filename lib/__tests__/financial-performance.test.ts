@@ -27,6 +27,7 @@ function fakeAdmin(tables: Record<string, Array<Record<string, unknown>>>) {
         select: () => q,
         eq: (k: string, v: unknown) => { preds.push((r) => r[k] === v); return q },
         neq: (k: string, v: unknown) => { preds.push((r) => r[k] !== v); return q },
+        is: () => q,
         in: (k: string, v: unknown[]) => { preds.push((r) => v.includes(r[k])); return q },
         gt: (k: string, v: unknown) => { preds.push((r) => r[k] !== null && r[k] !== undefined && cmp(r[k], v) > 0); return q },
         gte: (k: string, v: unknown) => { preds.push((r) => r[k] !== null && r[k] !== undefined && cmp(r[k], v) >= 0); return q },

@@ -73,7 +73,7 @@ describe('Revenue by month / Revenue by service templates', () => {
   })
 
   it('existing templates are untouched (ARX numbers cannot move): no existing spec gained alsoSum, and the old ones still read the same views', () => {
-    const NEW_LATER = new Set(['claims-by-stage', 'insurer-money-outstanding', 'days-in-claim-stage', 'supplements-requested-vs-approved', 'profit-by-builder']) // insurance claim templates (2026-11-30) and Profit by builder (2026-12-16): new, not changed
+    const NEW_LATER = new Set(['claims-by-stage', 'insurer-money-outstanding', 'days-in-claim-stage', 'supplements-requested-vs-approved', 'profit-by-builder', 'profit-by-job', 'profit-by-month']) // new, or (the profit ones, 2026-12-27) split into profit and profit so far
     const old = REPORT_TEMPLATES.filter((t) => !t.key.startsWith('revenue-') && !t.key.startsWith('profit-by-division') && !NEW_LATER.has(t.key))
     expect(old.length).toBeGreaterThanOrEqual(24)
     for (const t of old) expect(t.spec.alsoSum).toBeUndefined()

@@ -4,7 +4,7 @@ import { enrichJobsWithCategory, loadOrgCategories } from '@/lib/categories-db'
 import { loadBoardPayments } from '@/lib/ops-board-money'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { loadCrewDaySettings } from '@/lib/crew-day-db'
-import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
+import { collectionInvoiceFields, jobRevenueDollars, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { requireAuth } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
@@ -150,6 +150,7 @@ export default async function OpsPage() {
       collected_cents: payments?.collected[job.id] || 0,
       last_payment_at: payments?.lastPayment[job.id] ?? null,
       invoice_tax_cents: invoiceTaxByJob.get(job.id)?.taxCents ?? 0,
+      job_price: jobRevenueDollars(job.sale_amount, invoiceTaxByJob.get(job.id)),
       tm_invoiced_cents: collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsInvoicedCents, tm_pending: collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsPending,
       assigned_crew: Array.isArray(job.assigned_crew) ? job.assigned_crew[0] : job.assigned_crew,
       assigned_sub: Array.isArray(job.assigned_sub) ? job.assigned_sub[0] : job.assigned_sub,
