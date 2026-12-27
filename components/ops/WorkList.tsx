@@ -277,7 +277,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
   const title = (
     // A full tap target on a phone even when the name fits one line.
     <Link href={`/ops/jobs/${job.id}`} onClick={inPanel} title={name} aria-label={layout === 'card' ? `${name} ${job.job_number}` : undefined} className={cn('block min-h-tap text-ui-base font-semibold text-ink hover:underline lg:min-h-0', layout === 'card' && 'max-lg:-my-[11px] max-lg:py-[11px]')}>
-      <span className="line-clamp-2 break-words">{name}{layout === 'row' ? <> {number}</> : null}</span>
+      <span className="break-words">{name}{layout === 'row' ? <> {number}</> : null}</span>
     </Link>
   )
   const owner = group === 'done' ? null : <OwnerChip job={job} owners={ctx.owners} inTable={layout === 'row'} />
@@ -301,7 +301,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
     </span>
   ) : null
   const quickActions = group === 'done' ? null : (
-    <span className="pointer-events-none absolute right-9 top-1/2 hidden -translate-y-1/2 rounded-ui bg-surface opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/job:pointer-events-auto group-hover/job:opacity-100 motion-reduce:transition-none lg:[@media(pointer:fine)]:flex">
+    <span className="pointer-events-none absolute right-0 top-1/2 hidden -translate-y-1/2 rounded-ui bg-surface opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/job:pointer-events-auto group-hover/job:opacity-100 motion-reduce:transition-none lg:[@media(pointer:fine)]:flex">
       {scheduleLink}
       {callHref ? <a href={callHref} aria-label={`Call ${job.customer!.name}`} title={`Call ${job.customer!.phone}`} className={quick}><Phone aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></a> : null}
       {mapHref ? <a href={mapHref} target="_blank" rel="noopener noreferrer" aria-label={`Map of ${job.address_text}`} title="Open map" className={quick}><MapPin aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></a> : null}
@@ -314,7 +314,8 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       <li {...shared} className="look-card ui-settle group/job flex min-w-0 cursor-pointer flex-col gap-1 rounded-card border border-surface-line bg-surface p-3 text-ink shadow-card transition hover:border-accent hover:shadow-md motion-safe:hover:-translate-y-0.5">
         <div className="min-w-0 text-ui-sm">
           {title}
-          <p className="flex min-w-0 items-center gap-1.5">
+          {/* The hover links lie on this short line: they take no room, so they never cover or push down the owner. */}
+          <p className="relative flex min-w-0 items-center gap-1.5">
             {number}
             {first ? (
               <span className="flex min-w-0 items-center gap-1.5" title={job.trades!.map((t) => t.label).join(', ')}>
@@ -324,6 +325,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
                 {rest.length ? <span className="shrink-0 font-semibold"><span aria-hidden="true">+{rest.length}</span><span className="sr-only">{rest.map((t) => t.label).join(', ')}</span></span> : null}
               </span>
             ) : null}
+            {quickActions}
           </p>
           {address}
         </div>
@@ -337,9 +339,8 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
         {/* Price, owner and the button sit at the bottom, so cards side by side line up. */}
         <div className="mt-auto flex flex-col gap-1">
           {price || owner ? (
-            <div className="relative flex min-w-0 items-center gap-x-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1">
               {price}
-              {quickActions}
               <span className="ml-auto flex items-center">{touchMenu}{owner}</span>
             </div>
           ) : null}

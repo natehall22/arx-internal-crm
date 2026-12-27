@@ -126,7 +126,7 @@ export function proposalWaitingSince(p: Pick<UnsignedRow, 'sent_at' | 'pdf_gener
 }
 
 /** A waiting proposal as `listUnsignedProposals` returns it: `sent_at` = when it started waiting (`proposalWaitingSince`). */
-export type UnsignedProposal = ProposalRow & { sent_at: string; opportunity_id: string | null; customer_email: string | null }
+export type UnsignedProposal = ProposalRow & { sent_at: string; /** The send the quote itself recorded; null when `sent_at` above is a stand-in. */ recorded_sent_at: string | null; opportunity_id: string | null; customer_email: string | null }
 
 /** Which of these deals are already won or lost: their other quotes wait on nobody. The Quotes list asks the same question. */
 export async function closedDealIds(admin: SupabaseClient, orgId: string, opportunityIds: ReadonlyArray<string | null | undefined>): Promise<Set<string>> {
@@ -173,6 +173,7 @@ export async function listUnsignedProposals(
       total: r.total,
       opportunity_id: r.opportunity_id,
       sent_at: proposalWaitingSince(r),
+      recorded_sent_at: r.sent_at || null,
     }))
     .filter((r) => cutoff == null || new Date(r.sent_at).getTime() < cutoff)
     .sort((a, b) => a.sent_at.localeCompare(b.sent_at))
