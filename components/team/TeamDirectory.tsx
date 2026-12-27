@@ -76,6 +76,9 @@ function Reach({ entry, onAsk }: { entry: DirectoryEntry; onAsk: (id: string) =>
   )
 }
 
+/** A time never breaks across two lines ("since 7:00" / "AM"). Non-breaking spaces read and search as spaces. */
+const keepTimes = (text: string) => text.replace(/ (?=[AP]M\b)/g, '\u00a0').replace(/since (?=\d)/g, 'since\u00a0')
+
 /**
  * One staff member. The whole card opens the profile (a button laid under the content); call and copy sit above it.
  * `live` arrives already cut to what the viewer may see; without it the card is name, role and phone.
@@ -97,10 +100,10 @@ function StaffCard({ entry, live, next, active, onOpen, onAsk }: { entry: Direct
         {live ? (
           <p data-status className={cn('mt-3 flex items-start gap-2 text-ui-base font-semibold', TEAM_TONE[live.status.tone])}>
             <span aria-hidden="true" className="mt-2 h-2 w-2 shrink-0 rounded-full bg-current" />
-            <span className="min-w-0 break-words">{live.status.text}</span>
+            <span className="min-w-0 break-words">{keepTimes(live.status.text)}</span>
           </p>
         ) : null}
-        {next ? <p className={cn('line-clamp-2 break-words text-ui-sm text-ink', live ? 'mt-1 pl-4' : 'mt-3')}>Next: {next}</p> : null}
+        {next ? <p className={cn('line-clamp-2 break-words text-ui-sm text-ink', live ? 'mt-1 pl-4' : 'mt-3')}>Next: {keepTimes(next)}</p> : null}
         <div className="mt-auto pt-3">
           <div className="flex min-h-[60px] items-center justify-between gap-3 border-t border-surface-line pt-3">
             <div className="flex min-w-0 flex-col items-start">
@@ -148,7 +151,7 @@ function ContactRow({ entry, active, onOpen, onAsk }: { entry: DirectoryEntry; a
       className={cn('relative !items-center', active && 'bg-accent-soft')}
       leading={<EntryAvatar entry={entry} online={false} size="md" />}
       title={
-        <button type="button" onClick={onOpen} data-card={entry.id} aria-haspopup="dialog" className="text-left after:absolute after:inset-0">
+        <button type="button" onClick={onOpen} data-card={entry.id} aria-haspopup="dialog" className="flex min-h-11 items-center text-left after:absolute after:inset-0">
           {entry.name}
         </button>
       }
