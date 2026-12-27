@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ChevronDown, Download, Printer, SlidersHorizontal, X } from 'lucide-react'
+import { ChevronDown, Download, MoreHorizontal, Printer, SlidersHorizontal, X } from 'lucide-react'
 
 import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
 import { ReportColumns } from '@/components/reports/ReportColumns'
 import { ReportList, type ReportListGroup } from '@/components/reports/ReportList'
-import { PERIODS, compact, dayText, filterText, fmt, groupText, periodText } from '@/components/reports/format'
+import { PERIODS, compact, dayText, filterText, fmt, groupText, periodText, sentence } from '@/components/reports/format'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { MoreMenu, usePhone } from '@/components/ui/more-menu'
@@ -232,24 +232,27 @@ export default function ExploreClient() {
   if (ready && !empty) {
     if (!summaryShown) tiles.push({ key: 'records', money: true, label: 'Records', value: ready.matched.toLocaleString('en-US') })
     else if (valueCol) {
-      if (ready.summary) tiles.push({ key: 'total', money: true, label: spec.metric.kind === 'count' ? 'Total count' : ready.summary.label, value: fmt(ready.summary.value, valueCol.type) })
+      if (ready.summary) tiles.push({ key: 'total', money: true, label: spec.metric.kind === 'count' ? 'Total count' : sentence(ready.summary.label), value: fmt(ready.summary.value, valueCol.type) })
       // The other totals are the table's own columns added up, only when the table holds every group.
       if (!ready.truncated && ready.matched === ready.rows.length) {
-        for (const c of ready.columns.filter((x) => x.key.startsWith('sum_')).slice(0, 2)) {
-          tiles.push({ key: c.key, money: true, label: c.label, value: fmt(ready.rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0), c.type) })
+        // Splits of a total ("Billed: jobs") stay in the table.
+        for (const c of ready.columns.filter((x) => x.key.startsWith('sum_') && !x.label.includes(':')).slice(0, 2)) {
+          tiles.push({ key: c.key, money: true, label: sentence(c.label), value: fmt(ready.rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0), c.type) })
         }
       }
-      if (spec.groupBy && rows.length > 1) {
+      // Ages are a scale, not a contest: no "highest" one.
+      if (spec.groupBy && spec.groupBy !== 'aging_bucket' && rows.length > 1) {
         const by = [...rows].sort((a, b) => Number(b.value) - Number(a.value))
         const rateType = spec.metric.kind === 'rate' ? 'percent' : valueCol.type
-        tiles.push({ key: 'top', money: true, label: isTime ? `Best ${groupName}` : `Highest ${groupName ?? 'group'}`, value: fmt(by[0].value, rateType), hint: label(by[0].group) })
-        if (!ready.summary) tiles.push({ key: 'low', money: true, label: isTime ? `Lowest ${groupName}` : `Lowest ${groupName ?? 'group'}`, value: fmt(by[by.length - 1].value, rateType), hint: label(by[by.length - 1].group) })
+        tiles.push({ key: 'top', money: true, label: isTime ? `Best ${groupName}` : `${ready.summary ? 'Top' : 'Highest'} ${groupName}`, value: fmt(by[0].value, rateType), hint: label(by[0].group) })
+        if (!ready.summary) tiles.push({ key: 'low', money: true, label: `Lowest ${groupName}`, value: fmt(by[by.length - 1].value, rateType), hint: label(by[by.length - 1].group) })
       }
     }
   }
 
   const barType = spec.metric.kind === 'rate' ? 'percent' : valueCol?.type ?? 'number'
-  const series = [{ label: (valueCol?.label ?? '').replace(/^Total /, '') }, ...(extra ? [{ label: extra.label.replace(/^Total /, '') }] : [])]
+  const seriesName = (l: string) => sentence(l.replace(/^Total /, ''))
+  const series = [{ label: seriesName(valueCol?.label ?? '') }, ...(extra ? [{ label: seriesName(extra.label) }] : [])]
   const bars: BarRow[] = summaryShown
     ? rows.map((r) => ({
         key: String(r.group),
@@ -283,7 +286,7 @@ export default function ExploreClient() {
         <thead>
           <tr>
             {ready.columns.map((c, i) => (
-              <th key={c.key} className={cn('sticky top-0 whitespace-nowrap border-0 border-b-2 border-solid border-gray-400 bg-surface px-3 py-2 font-semibold', i === 0 ? 'left-0 z-10 text-left' : numeric(c.type) ? 'text-right' : 'text-left')}>{c.label}</th>
+              <th key={c.key} className={cn('sticky top-0 border-0 border-b-2 border-solid border-gray-400 bg-surface px-2.5 py-2 align-bottom font-semibold', i === 0 ? 'left-0 z-10 text-left' : numeric(c.type) ? 'text-right' : 'text-left')}>{sentence(c.label)}</th>
             ))}
           </tr>
         </thead>
@@ -291,7 +294,7 @@ export default function ExploreClient() {
           {rows.map((r, i) => (
             <tr key={i} onClick={summaryShown && spec.groupBy ? () => drillInto(String(r.group)) : undefined} className={cn('group', summaryShown && spec.groupBy && 'cursor-pointer')}>
               {ready.columns.map((c, ci) => (
-                <td key={c.key} className={cn('h-11 border-0 border-b border-solid border-surface-line px-3 py-1.5', ci === 0 ? 'sticky left-0 bg-surface font-medium' : 'whitespace-nowrap', ci > 0 && numeric(c.type) && 'text-right tabular-nums', summaryShown && 'group-hover:bg-inset')}>
+                <td key={c.key} className={cn('h-11 border-0 border-b border-solid border-surface-line px-2.5 py-1.5', ci === 0 ? cn('sticky left-0 bg-surface font-medium', (isTime || String(r[c.key] ?? '').length <= 16) && 'whitespace-nowrap') : 'whitespace-nowrap', ci > 0 && numeric(c.type) && 'text-right tabular-nums', summaryShown && 'group-hover:bg-inset')}>
                   {ci === 0 && summaryShown ? label(r[c.key]) : fmt(r[c.key], c.type)}
                 </td>
               ))}
@@ -321,7 +324,7 @@ export default function ExploreClient() {
             <Button variant="secondary" className="flex-1 justify-between sm:flex-none" onClick={() => setListOpen(true)}>
               Change report<ChevronDown aria-hidden="true" className="h-4 w-4" />
             </Button>
-            {phone ? <MoreMenu items={actions} label="Export" phoneIcon={<Download className="h-5 w-5" />} /> : null}
+            {phone ? <MoreMenu items={actions} label="More" phoneIcon={<MoreHorizontal className="h-5 w-5" />} /> : null}
           </div>
 
           <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
@@ -348,8 +351,8 @@ export default function ExploreClient() {
                 <SlidersHorizontal aria-hidden="true" className="h-[18px] w-[18px]" />Filters
               </button>
               <div className={cn('col-span-2 flex-col gap-2 sm:contents', moreFilters ? 'flex' : 'hidden')}>
-                <Choice label="Group by" value={spec.groupBy ?? ''} onChange={(v) => update({ groupBy: v || null, mode: 'summary' })} className="sm:w-56">
-                  <option value="">Nothing (total)</option>
+                <Choice label="Group by" value={spec.groupBy ?? ''} onChange={(v) => update({ groupBy: v || null, mode: 'summary' })} className="sm:w-64">
+                  <option value="">None</option>
                   <option value="@month">Month</option><option value="@week">Week</option>
                   {ds?.columns.filter((c) => c.type === 'text' || c.type === 'bool').map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
                 </Choice>
@@ -360,8 +363,8 @@ export default function ExploreClient() {
                   update({ mode: 'summary', metric: { kind: kind as 'sum' | 'avg' | 'rate', column } as ReportSpec['metric'], alsoSum: undefined })
                 }}>
                   <option value="count">How many</option>
-                  {ds?.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={c.key} value={`sum:${c.key}`}>Total {c.label}</option>)}
-                  {ds?.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={`a${c.key}`} value={`avg:${c.key}`}>Average {c.label}</option>)}
+                  {ds?.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={c.key} value={`sum:${c.key}`}>{sentence(`Total ${c.label}`)}</option>)}
+                  {ds?.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={`a${c.key}`} value={`avg:${c.key}`}>{sentence(`Average ${c.label}`)}</option>)}
                   {ds?.columns.filter((c) => c.type === 'bool').map((c) => <option key={`r${c.key}`} value={`rate:${c.key}`}>% {c.label}</option>)}
                   <option value="rows">The list itself</option>
                 </Choice>
@@ -398,17 +401,17 @@ export default function ExploreClient() {
             </div>
           )}
 
-          {tiles.length > 0 && <StatTiles compact tiles={tiles} className="print:grid-cols-4" />}
+          {tiles.length > 0 && <StatTiles compact tiles={tiles} className="max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 print:grid-cols-4" />}
           {ready?.truncated && <p className="m-0 text-ui-sm font-semibold text-amber-900">Showing the first rows only. Narrow the dates or filters to see everything.</p>}
 
           {summaryShown && !!spec.groupBy && !empty && ready && (
             <section className={cn(panel, !chart && 'print:hidden')} aria-label="Chart">
-              <div className={cn('flex flex-wrap items-center justify-between gap-2 px-4 py-2', chart && 'pb-0')}>
-                <div className="flex min-w-0 flex-wrap items-center gap-x-4">
-                  <h2 className="m-0 text-ui-base font-semibold">{valueCol?.label ?? 'Chart'} by {groupName}</h2>
+              <div className={cn('flex items-center justify-between gap-2 px-4 py-2', chart && 'pb-0')}>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4">
+                  <h2 className="m-0 text-ui-base font-semibold">{sentence(valueCol?.label ?? 'Chart')} by {groupName}</h2>
                   <ChartLegend series={series} />
                 </div>
-                <Button variant="ghost" size="sm" className="print:hidden" onClick={() => setChart(!chart)}>{chart ? 'Hide chart' : 'Show chart'}</Button>
+                <Button variant="ghost" size="sm" className="shrink-0 print:hidden" onClick={() => setChart(!chart)}>{chart ? 'Hide chart' : 'Show chart'}</Button>
               </div>
               {showChart && (
                 <div className="px-3 pb-3 pt-2 sm:px-4">

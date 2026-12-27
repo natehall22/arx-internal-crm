@@ -19,6 +19,11 @@ export function dayText(v: unknown): string {
   return m && MONTHS[Number(m[2]) - 1] ? `${MONTHS[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}` : s
 }
 
+/** A column label in sentence case ("Total Sale amount" → "Total sale amount"); short all-capital words (ACV) stay. */
+export function sentence(label: string): string {
+  return label.split(' ').map((w, i) => (i === 0 || (w.length > 1 && w === w.toUpperCase()) ? w : w.toLowerCase())).join(' ')
+}
+
 export function periodText(date: ReportSpec['date']): { label: string; phrase: string } {
   if (date.preset === 'custom') {
     const label = date.start && date.end ? `${dayText(date.start)} to ${dayText(date.end)}` : date.start ? `Since ${dayText(date.start)}` : date.end ? `Up to ${dayText(date.end)}` : 'All time'

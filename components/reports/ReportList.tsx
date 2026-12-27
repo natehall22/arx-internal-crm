@@ -9,6 +9,8 @@ import { cn } from '@/lib/cn'
 export type ReportListItem = { id: string; title: string; blurb?: string; emailed?: boolean }
 export type ReportListGroup = { name: string; items: ReportListItem[] }
 
+const PAGE_ORDER = ['Saved', 'Money', 'Sales', 'Pipeline', 'Field', 'Jobs', 'Payroll']
+
 /**
  * The ONE list of reports: searchable and grouped. `rows` = a slim column (side of an open report, or the phone sheet);
  * `page` = the whole screen when no report is picked, with what each one answers under its name. `folding` (phones) closes
@@ -24,7 +26,9 @@ export function ReportList({ groups, current, onPick, layout = 'rows', folding =
   const [query, setQuery] = useState('')
   const [opened, setOpened] = useState<Record<string, boolean>>({})
   const q = query.trim().toLowerCase()
-  const shown = groups
+  // The full-screen list is laid out in columns, filled top to bottom: this order keeps the three about level.
+  const ordered = layout === 'page' && !folding ? [...groups].sort((a, b) => PAGE_ORDER.indexOf(a.name) - PAGE_ORDER.indexOf(b.name)) : groups
+  const shown = ordered
     .map((g) => ({ ...g, items: q ? g.items.filter((t) => `${t.title} ${g.name}`.toLowerCase().includes(q)) : g.items }))
     .filter((g) => g.items.length > 0)
   const home = groups.find((g) => g.items.some((t) => t.id === current))?.name
@@ -37,7 +41,7 @@ export function ReportList({ groups, current, onPick, layout = 'rows', folding =
       {shown.length === 0 ? <p className="m-0 text-ui-base text-ink">No report is named “{query.trim()}”.</p> : null}
       <div className={cn(page ? 'gap-4 sm:columns-2 xl:columns-3' : 'flex flex-col gap-3', folding && 'flex flex-col gap-2')}>
         {shown.map((g, at) => {
-          const open = !folding || !!q || (opened[g.name] ?? (home ? g.name === home : at === 0))
+          const open = !folding || !!q || (opened[g.name] ?? (home ? g.name === home : at === 0 || (at === 1 && shown[0].name === 'Saved')))
           return (
             <section key={g.name} className={cn(page && 'look-card mb-4 break-inside-avoid rounded-card border border-surface-line bg-surface p-2 shadow-card', folding && 'mb-0')}>
               {folding && !q ? (
