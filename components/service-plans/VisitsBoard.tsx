@@ -23,6 +23,7 @@ import MoveHistory from '@/components/schedule/MoveHistory'
 import RemindButton from '@/components/reminders/RemindButton'
 import RollButton from '@/components/schedule/RollButton'
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
+import { weekStartOf } from '@/lib/dispatch-week'
 import { RangeLabel, ScheduleToolbar } from '@/components/schedule/ScheduleToolbar'
 import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, workStatuses, type ScheduleFilters } from '@/lib/schedule-filters'
 import type { OrgTradeOption } from '@/lib/org-trades'
@@ -70,8 +71,11 @@ function mapHref(v: Pick<VisitView, 'lat' | 'lng' | 'address'>): string {
  */
 const focusLabels = (visits: string): Record<VisitFocus, string> => ({ week: `${visits} this week`, done: 'Done so far', skipped: 'Skipped so far', nocrew: 'No crew yet' })
 
-/** `initialFrom` / `initialFocus`: a ticker tile opened the board on that week and list (?from=&focus=). */
-export default function VisitsBoard({ initialFrom = null, initialFocus = null }: { initialFrom?: string | null; initialFocus?: VisitFocus | null } = {}) {
+/**
+ * `initialFrom`: the first day of the week to open (the page gives the company's week start, as Week uses). `initialFocus`: a
+ * ticker tile's list (?focus=). `linked`: a link named the week or the list, so remembered filters are not applied over it.
+ */
+export default function VisitsBoard({ initialFrom = null, initialFocus = null, linked = false, weekStartDay }: { initialFrom?: string | null; initialFocus?: VisitFocus | null; linked?: boolean; /** The company's week start: "Today" returns to that week. */ weekStartDay?: number } = {}) {
   // Company words (lawn: "Service visit" / "Service"; everyone else: "Visit" / "Visits").
   const { visit: visitWord, visits: visitsWord } = useOrgProfile().terms
   const FOCUS_LABEL = focusLabels(visitsWord)
@@ -240,7 +244,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
     const step = (n: number) => from && setFrom(addDaysYmd(from, n))
     return (
       <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3">
-        <ScheduleToolbar dates={{ unit: 'week', label: from ? <RangeLabel from={from} to={addDaysYmd(from, 6)} /> : '', onPrev: () => step(-7), onNext: () => step(7), onToday: () => setFrom(null) }} />
+        <ScheduleToolbar dates={{ unit: 'week', label: from ? <RangeLabel from={from} to={addDaysYmd(from, 6)} /> : '', onPrev: () => step(-7), onNext: () => step(7), onToday: () => setFrom(initialFrom) }} />
         <p className="text-ui-base text-ink">{failed ? `${visitsWord} couldn’t load. Refresh to try again.` : `Loading ${visitsWord.toLowerCase()}…`}</p>
       </div>
     )
@@ -262,12 +266,14 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
   }))
   const shownVisits = filterWork(rows, filters).map((r) => r.v).filter((v) => visitMatchesFocus(v, focus))
   const orgTrades = d.orgTrades ?? []
+  // Gold marks one next action: "Done" on the first stop still to do from today on. Every other "Done" is outlined.
+  const nextId = days.filter((day) => day >= d.today).flatMap((day) => shownVisits.filter((v) => v.scheduledDate === day && v.status === 'scheduled'))[0]?.id
   const byDay = new Map(days.map((day) => [day, shownVisits.filter((v) => v.scheduledDate === day)]))
 
   return (
     <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3">
       <ScheduleToolbar
-        dates={{ unit: 'week', label: <RangeLabel from={d.from} to={addDaysYmd(d.from, 6)} />, onPrev: () => setFrom(addDaysYmd(d.from, -7)), onNext: () => setFrom(addDaysYmd(d.from, 7)), onToday: () => setFrom(null), current: days.includes(d.today) }}
+        dates={{ unit: 'week', label: <RangeLabel from={d.from} to={addDaysYmd(d.from, 6)} />, onPrev: () => setFrom(addDaysYmd(d.from, -7)), onNext: () => setFrom(addDaysYmd(d.from, 7)), onToday: () => setFrom(weekStartDay === undefined ? null : weekStartOf(d.today, weekStartDay)), current: days.includes(d.today) }}
         filters={
           <ScheduleFilterBar
             // The crew is read by the server (it also drives Print sheet and the stop order), so it brings its own picker and chip.
@@ -293,7 +299,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
             show={{ crew: false }}
             statusChoices={['scheduled', 'rolled', 'done']}
             viewsKey="sched_visits"
-            ignoreRemembered={initialFocus !== null || initialFrom !== null}
+            ignoreRemembered={linked || initialFocus !== null}
             searchPlaceholder="Search customer, address, plan, crew"
           />
         }
@@ -322,7 +328,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
         }
       />
       {/* The list reads as one column; the toolbar above is the same full width as every other view's. */}
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-3">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-3">
       <section aria-label="Visits at a glance">
         {/* Phone: one row that swipes, so the list starts high up. */}
         <StatTiles compact tiles={visitTiles(ticker?.stats ?? null, ticker?.week ?? { weekStart: d.from, today: d.today })} className={`max-sm:relative max-sm:-mx-4 max-sm:flex max-sm:overflow-x-auto max-sm:px-4 max-sm:[&>*]:w-40 max-sm:[&>*]:shrink-0 ${tickerDone ? '' : 'opacity-60'}`} />
@@ -378,17 +384,15 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                     </Button>
                   ))
                 : null}
+              {/* Arranging is one crew's day: one tap picks that crew (the same filter as in Filters; its chip takes it off). */}
+              {d.canEdit && !crewPicked
+                ? crewsWithStops.map((id) => (
+                    <Button key={`reorder-${id}`} size="sm" variant="secondary" onClick={() => { reorderDay.current = day; setCrew(id) }}>
+                      Reorder · {d.crews.find((c) => c.id === id)?.name ?? 'Crew'}
+                    </Button>
+                  ))
+                : null}
             </h2>
-            {/* Arranging is one crew's day: one tap picks that crew (the same filter as in Filters; its chip takes it off). */}
-            {crewsWithStops.length > 0 && d.canEdit && !crewPicked ? (
-              <div className="mb-2 flex flex-wrap gap-2">
-                {crewsWithStops.map((id) => (
-                  <Button key={id} size="sm" variant="secondary" onClick={() => { reorderDay.current = day; setCrew(id) }}>
-                    Reorder · {d.crews.find((c) => c.id === id)?.name ?? 'Crew'}
-                  </Button>
-                ))}
-              </div>
-            ) : null}
             {Object.entries(routeNote).filter(([k]) => k.startsWith(`${day}|`) && (!crewPicked || k === orderKey)).map(([k, text]) => (
               <p key={k} role="status" className="mb-2 rounded-ui bg-brand-50 px-3 py-1 text-ui-sm text-brand-900">{text}</p>
             ))}
@@ -412,7 +416,8 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                     }}
                   >
                     <Card>
-                      <CardContent className="flex flex-col gap-1 p-3">
+                      <CardContent className="flex flex-col gap-1 px-3 py-2 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-3">
+                        <div className="flex min-w-0 flex-col gap-1 lg:flex-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <p className="text-ui-base font-semibold text-ink">
                             {unsavedNumber(v) !== null ? <span className="sched-num rounded-ui bg-amber-100 px-1 text-amber-900">{unsavedNumber(v)}.</span> : v.routePosition ? `${v.routePosition}.` : ''}{' '}
@@ -455,11 +460,12 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                             {checklistSummary(v.checklist ?? [])}
                           </p>
                         ) : null}
+                        </div>
                         {d.canEdit ? (
-                          <div className="flex flex-wrap gap-2 pt-1">
+                          <div className="flex flex-wrap gap-2 lg:shrink-0 lg:justify-end">
                             {v.status === 'scheduled' ? (
                               <>
-                                <Button size="sm" onClick={() => setSheet({ kind: 'done', visit: v, result: null, notes: '' })}>Done</Button>
+                                <Button size="sm" variant={v.id === nextId ? 'primary' : 'secondary'} onClick={() => setSheet({ kind: 'done', visit: v, result: null, notes: '' })}>Done</Button>
                                 <Button size="sm" variant="secondary" onClick={() => setSheet({ kind: 'skip', visit: v, reason: '', notes: '' })}>Skip</Button>
                                 <Button size="sm" variant="secondary" onClick={() => setSheet({ kind: 'move', visit: v, date: v.scheduledDate })}>Move</Button>
                                 <RollButton
@@ -482,7 +488,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                           </div>
                         ) : null}
                         {d.canEdit && open.has(v.id) ? (
-                          <div className="flex flex-col gap-2 border-t border-surface-line pt-2">
+                          <div className="flex flex-col gap-2 border-t border-surface-line pt-2 lg:basis-full">
                             {v.status === 'scheduled' && v.step === SERVICE_STEP ? (
                               <Select aria-label="Crew for this visit" className="min-h-tap text-base" value={v.subId ?? ''} disabled={busy} onChange={(e) => void post(`/api/ops/visits/${v.id}`, { action: 'assign', subId: e.target.value || null }, 'Crew changed')}>
                                 <option value="">No crew</option>

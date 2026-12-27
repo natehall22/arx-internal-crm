@@ -10,6 +10,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import InstallScheduleClient from './InstallScheduleClient'
 import DispatchDay from '@/components/schedule/DispatchDay'
 import ScheduleMonth from '@/components/schedule/ScheduleMonth'
+import { weekStartOf } from '@/lib/dispatch-week'
 import { ScheduleShell } from '@/components/schedule/ScheduleToolbar'
 import { resolveStockActor } from '@/lib/equipment-db'
 import { dispatchDay } from '@/lib/dispatch'
@@ -48,6 +49,15 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
   const calendar = view === 'calendar'
   const all = view === 'all'
   const day = view === 'day'
+  // Visits opens on the company's week, like Week: the week holding today, or the day a link names.
+  let visitsFrom: string | null = null
+  let visitsWeekStart: number | undefined
+  if (visits) {
+    const [zone, crewDay] = await Promise.all([loadOrgTimeZone(admin, profile.org_id), loadCrewDaySettings(admin, profile.org_id)])
+    const named = searchParams?.from ?? ''
+    visitsWeekStart = crewDay.weekStartDay
+    visitsFrom = weekStartOf(/^\d{4}-\d{2}-\d{2}$/.test(named) ? named : ymdInZone(new Date(), zone), crewDay.weekStartDay)
+  }
   // Day, Week and Month read the same company facts: today in the company's zone, its crew day and week start, money gates.
   let board: { today: string; initialDay: string; dayHours: number; weekStartDay: number; canEdit: boolean; canViewCosts: boolean; canViewBilling: boolean; fleetOn: boolean } | null = null
   if (day || calendar || view === 'board') {
@@ -79,7 +89,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
         ) : all ? (
           <AllWorkCalendar />
         ) : visits ? (
-          <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={/^\d{4}-\d{2}-\d{2}$/.test(searchParams?.from ?? '') ? (searchParams?.from as string) : null} initialFocus={visitFocusFromParam(searchParams?.focus)} />
+          <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={visitsFrom} weekStartDay={visitsWeekStart} linked={Boolean(searchParams?.from || searchParams?.focus)} initialFocus={visitFocusFromParam(searchParams?.focus)} />
         ) : calendar && board ? (
           <ScheduleMonth {...board} visitsOn={visitsOn} />
         ) : board ? (
