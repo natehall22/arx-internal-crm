@@ -547,9 +547,9 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
         </p>
       </div>
 
-      <section aria-label="Bonuses at a glance"><StatTiles tiles={tiles} className="sm:grid-cols-3" /></section>
+      <section aria-label="Bonuses at a glance"><StatTiles phoneRow tiles={tiles} className="sm:grid-cols-3" /></section>
 
-      <div className="flex flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1">
+      <div className="flex flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[&>*]:shrink-0">
         {STATUS_FILTERS.map((filter) => (
           <button
             key={filter.key}

@@ -205,7 +205,7 @@ export default function RegionsPage() {
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => openEditModal(region)}
-                      className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100"
+                      className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100 max-sm:inline-flex max-sm:min-h-tap max-sm:min-w-tap max-sm:items-center max-sm:justify-center"
                       title="Edit"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -214,7 +214,7 @@ export default function RegionsPage() {
                     </button>
                     <button
                       onClick={() => handleDelete(region)}
-                      className="p-2 text-gray-600 hover:text-red-600 rounded-lg hover:bg-red-50"
+                      className="p-2 text-gray-600 hover:text-red-600 rounded-lg hover:bg-red-50 max-sm:inline-flex max-sm:min-h-tap max-sm:min-w-tap max-sm:items-center max-sm:justify-center"
                       title="Delete"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -232,7 +232,7 @@ export default function RegionsPage() {
                         <Link
                           key={team.id}
                           href={`/admin/teams?region=${region.id}`}
-                          className="px-3 py-1 bg-gray-100 text-gray-700 rounded-full text-sm hover:bg-gray-200"
+                          className="px-3 py-1 bg-gray-100 text-gray-700 rounded-full text-sm hover:bg-gray-200 max-sm:inline-flex max-sm:min-h-tap max-sm:items-center"
                         >
                           {team.name}
                         </Link>

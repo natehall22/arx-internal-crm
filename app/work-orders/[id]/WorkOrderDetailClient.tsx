@@ -195,7 +195,7 @@ export default function WorkOrderDetailClient({
                   <button
                     onClick={() => updateStatus('in_progress')}
                     disabled={saving}
-                    className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm"
+                    className="max-sm:min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm"
                   >
                     Start Work
                   </button>
@@ -204,7 +204,7 @@ export default function WorkOrderDetailClient({
                   <button
                     onClick={() => updateStatus('in_progress')}
                     disabled={saving}
-                    className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm"
+                    className="max-sm:min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm"
                   >
                     Start Work
                   </button>
@@ -213,7 +213,7 @@ export default function WorkOrderDetailClient({
                   <button
                     onClick={() => updateStatus('completed')}
                     disabled={saving}
-                    className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm"
+                    className="max-sm:min-h-tap px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm"
                   >
                     Mark Complete
                   </button>
@@ -223,14 +223,14 @@ export default function WorkOrderDetailClient({
                     <button
                       onClick={() => updateStatus('on_hold')}
                       disabled={saving}
-                      className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm"
+                      className="max-sm:min-h-tap px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm"
                     >
                       Put On Hold
                     </button>
                     <button
                       onClick={() => updateStatus('cancelled')}
                       disabled={saving}
-                      className="px-4 py-2 border border-red-300 text-red-600 rounded-lg hover:bg-red-50 text-sm"
+                      className="max-sm:min-h-tap px-4 py-2 border border-red-300 text-red-600 rounded-lg hover:bg-red-50 text-sm"
                     >
                       Cancel
                     </button>
@@ -301,7 +301,7 @@ export default function WorkOrderDetailClient({
                   <button
                     onClick={addComment}
                     disabled={saving || !newComment.trim()}
-                    className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
+                    className="max-sm:min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                   >
                     Add Comment
                   </button>
@@ -371,7 +371,7 @@ export default function WorkOrderDetailClient({
                   <div className="text-sm text-gray-700">Related Project</div>
                   <Link
                     href={`/projects/${workOrder.projects.id}`}
-                    className="text-brand-700 hover:text-brand-900 text-sm"
+                    className="text-brand-700 hover:text-brand-900 text-sm max-sm:inline-flex max-sm:min-h-tap max-sm:items-center"
                   >
                     View Project →
                   </Link>

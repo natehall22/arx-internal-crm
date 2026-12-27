@@ -1,0 +1,82 @@
+/**
+ * Long, realistic data for the phone screens in app/dev-harness/[screen]/phone-screens.tsx and e2e/mobile.spec.ts (the owner's view,
+ * long names and addresses, six-figure amounts, 60+ rows). Fictional only.
+ */
+import { HARNESS_BUILDERS_OWNER, HARNESS_FLEET } from './fixtures'
+
+export const LONG_NAMES = ['Bartholomew Featherstonehaugh-Vanderbilt', 'Hollis Property Management & Restoration LLC', 'Maria-Fernanda de la Cruz Santibañez', 'Dana Whitfield', 'Sam Closer']
+export const LONG_ADDRESS = '4400 Very Long Boulevard Name Extension, Suite 200, Mooresville NC 28117'
+const LONG_NOTE = 'Gate code 4471, park on the street, the dog is friendly but loud and the back fence latch sticks when it rains'
+const many = <T,>(n: number, make: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => make(i))
+const name = (i: number) => LONG_NAMES[i % LONG_NAMES.length]
+
+export const PHONE_INVENTORY = {
+  ready: true,
+  vendors: [{ id: 'v1', name: 'Piedmont Professional Landscape & Irrigation Supply' }],
+  rows: many(62, (i) => ({ id: `inv${i}`, name: i % 3 === 0 ? 'Commercial-grade slow release fertilizer 24-0-11 with iron, 50 lb bag' : `Trimmer line ${i}`, unit: i % 3 === 0 ? 'bag' : 'each', onHand: i === 1 ? 125000 : i % 9, lowAt: 3, reorderQty: 12, defaultVendorId: 'v1', defaultVendorName: 'Piedmont Professional Landscape & Irrigation Supply', notes: null, low: i % 4 === 0, orderQty: 12 })),
+}
+
+export const PHONE_PRICEBOOK = many(60, (i) => ({
+  id: `item${i}`, category: ['roofing', 'gutters and downspouts', 'repairs'][i % 3], name: i % 4 === 0 ? 'Architectural shingle roof replacement with synthetic underlayment and ridge vent' : `Item ${i}`,
+  description: i % 5 === 0 ? LONG_NOTE : null, type: 'material', unit: 'square', price: i % 7 === 0 ? 'Small $1,250.00 · Medium $12,500.00 · Extra large $125,000.00' : '$128,450.00', labor: i % 2 === 0, taxable: true, imageUrl: null,
+}))
+
+export const PHONE_NOTIFICATIONS = many(40, (i) => ({
+  id: `n${i}`, type: i % 3 === 0 ? 'inspection_outcome' : 'thread_mention', title: i % 2 === 0 ? `${name(i)} mentioned you on ${LONG_ADDRESS}` : 'New inspection outcome: Sale', body: i % 2 === 0 ? LONG_NOTE : null,
+  data: { outcome: 'sale', lead_id: 'l1', opportunity_id: 'o1' }, link_url: '/customers', created_at: '2026-10-19T12:00:00Z', read_at: i < 12 ? null : '2026-10-20T12:00:00Z',
+}))
+
+export const PHONE_SUB_COMPANY = 'Queen City Seamless Gutter & Exterior Specialists LLC'
+export const PHONE_SUB_JOBS = many(30, (i) => ({
+  id: `sj${i}`, job_number: `26-0${140 + i}`, job_type: i % 2 ? 'roofing' : 'siding', status: ['scheduled', 'in_progress', 'complete'][i % 3], address_text: LONG_ADDRESS, scheduled_date: '2026-11-13', scheduled_time_start: '07:30', estimated_duration_hours: 12,
+  customer_name: name(i), customer_phone: '(704) 555-0100', scope_of_work: LONG_NOTE, product_summary: 'IKO Dynasty Granite Black, 42 squares',
+}))
+export const PHONE_SUB_JOB = {
+  ...PHONE_SUB_JOBS[0], scheduled_time_end: '17:00', permit_required: true, permit_number: 'BLD-2026-000184726-RES', permit_status: 'approved', special_instructions: LONG_NOTE, job_packet_pdf_path: null,
+  line_items: many(8, (i) => ({ id: `li${i}`, name: 'Architectural shingle roof replacement with synthetic underlayment', description: LONG_NOTE, category: 'roofing', quantity: 42.5, unit: 'square' })),
+  notes: [{ id: 'n1', note: LONG_NOTE, created_at: '2026-10-19T12:00:00Z' }], files: [],
+}
+export const PHONE_SUB_WORK_ORDERS = many(30, (i) => ({
+  id: `wo${i}`, work_order_number: `WO-26-${1000 + i}`, work_order_type: 'repair', status: ['pending', 'assigned', 'scheduled', 'in_progress', 'completed'][i % 5], priority: i % 4 === 0 ? 'urgent' : 'normal', title: 'Replace damaged ridge cap and reseal every pipe boot on the rear slope', description: LONG_NOTE,
+  full_address: LONG_ADDRESS, scheduled_date: '2026-11-13', scheduled_time_start: '07:30', estimated_hours: 6, materials: null, completion_notes: null, sub_completion_notes: null, completed_at: null, job_id: null, customer_name: name(i), customer_phone: '(704) 555-0100', photo_counts: { work_done: 3, cleanup: 1 },
+}))
+
+export const PHONE_WORK_ORDER = {
+  id: 'wo1', work_order_number: 'WO-26-001284', work_order_type: 'repair', status: 'scheduled', priority: 'high', title: 'Replace damaged ridge cap and reseal every pipe boot on the rear slope', description: LONG_NOTE, scope_of_work: LONG_NOTE, address: '4400 Very Long Boulevard Name Extension, Suite 200', city: 'Mooresville', state: 'NC', zip: '28117',
+  scheduled_date: '2026-11-13', scheduled_time_start: '07:30', estimated_hours: 6, materials: [], completed_at: null, completion_notes: null, created_at: '2026-10-19T12:00:00Z', projects: { id: 'p1', address_text: LONG_ADDRESS }, customers: { id: 'c1', name: LONG_NAMES[1], phone: '(704) 555-0100' },
+  assigned_user: { id: 'u1', full_name: LONG_NAMES[2], email: 'maria.fernanda.de.la.cruz@example.test' }, assigned_sub: { id: 's1', company_name: PHONE_SUB_COMPANY, contact_name: LONG_NAMES[0], phone: '(704) 555-0111' }, created_by_user: { full_name: LONG_NAMES[0] },
+}
+export const PHONE_NEW_WORK_ORDER = {
+  customers: [{ id: 'c1', name: LONG_NAMES[1], address_text: LONG_ADDRESS }], projects: [{ id: 'p1', address_text: LONG_ADDRESS, customer_id: 'c1' }], users: [{ id: 'u1', full_name: LONG_NAMES[0], role: 'field_tech' }], subs: [{ id: 's1', company_name: PHONE_SUB_COMPANY, contact_name: LONG_NAMES[2], services: ['gutters'] }],
+}
+
+const periods = many(30, (i) => ({ id: `pp${i}`, period_label: `Week of October ${(i % 27) + 1} to November ${(i % 27) + 1}, 2026`, cutoff_at: '2026-10-25T23:59:00Z', lock_at: '2026-10-28T23:59:00Z', scheduled_pay_date: '2026-10-30', status: ['open', 'locked', 'paid'][i % 3], locked_at: i % 3 ? '2026-10-28T23:59:00Z' : null, paid_at: i % 3 === 2 ? '2026-10-30T12:00:00Z' : null }))
+const people = many(24, (i) => ({ id: `u${i}`, full_name: name(i), email: `person.with.a.long.address${i}@example.test`, role: ['closer', 'setter', 'regional_manager', 'field_tech'][i % 4], active: true }))
+const subs = many(20, (i) => ({ id: `s${i}`, company_name: i % 2 ? PHONE_SUB_COMPANY : `Crew ${i}`, contact_name: name(i), phone: '(704) 555-0100', email: `scheduling.department${i}@queencityseamlessgutter.example.test`, scheduling_email: null, scheduling_calendar_id: null, calendar_share_verified_at: null, services: ['roofing', 'gutters', 'siding'], active: i % 7 !== 6, portal_access_enabled: i % 3 === 0, rating: 5, created_at: '2026-01-01T12:00:00Z' }))
+const teams = many(8, (i) => ({ id: `t${i}`, name: i % 2 ? 'Charlotte North and Lake Norman door-to-door team' : `Team ${i}`, region_id: 'r1', manager_user_id: 'u0', manager: { id: 'u0', full_name: LONG_NAMES[0] }, region: { id: 'r1', name: 'Greater Charlotte and the Upstate' }, members: people.slice(0, 6), member_count: 6 }))
+
+export const PHONE_FLEET = {
+  ...HARNESS_FLEET,
+  rows: many(63, (i) => ({ ...HARNESS_FLEET.rows[i % HARNESS_FLEET.rows.length], id: `f${i}`, name: i % 3 === 0 ? 'Ford F-350 crew cab dump body with the long ladder rack' : `Truck ${i}` })),
+}
+export const PHONE_BUILDERS = { ...HARNESS_BUILDERS_OWNER, builders: many(60, (i) => ({ ...HARNESS_BUILDERS_OWNER.builders[i % 4], id: `b${i}`, name: name(i), owes: { owedCents: 128450000, overdueCents: 120000, count: 12 } })) }
+
+/** GET answers for the phone screens' own /api calls, by exact path. */
+export const PHONE_API: Record<string, unknown> = {
+  '/api/notifications': { notifications: PHONE_NOTIFICATIONS },
+  '/api/settings': { profile: { role: 'owner', full_name: LONG_NAMES[0], isOwner: true }, aiConnector: { address: 'https://very-long-company-name.example.test/api/mcp', companyName: LONG_NAMES[1] }, userSettings: null },
+  '/api/admin/payroll/periods': { periods },
+  '/api/admin/payroll/consultants': { consultants: people },
+  '/api/commissions/team-members': { members: people },
+  '/api/commissions/periods': { periods },
+  '/api/admin/financing-programs': { programs: many(12, (i) => ({ id: `f${i}`, lender_name: i % 2 ? 'Sunlight Financial Home Improvement Lending' : 'Hearth', financing_rate: 9.99, term_months: 144, dealer_fee_percent: 24.5, sort_order: i, active: i % 5 !== 4 })) },
+  '/api/admin/subs': { subs, orgId: 'org-1' },
+  '/api/admin/crews': { crews: many(10, (i) => ({ id: `c${i}`, name: i % 2 ? 'Charlotte North repair and warranty crew' : `Crew ${i}`, crew_type: 'roofing', foreman_user_id: 'u0', members: ['u1', 'u2'], color: '#2563eb', phone: '(704) 555-0100', daily_capacity: 2, active: true, notes: LONG_NOTE, created_at: '2026-01-01T12:00:00Z' })), users: people, orgId: 'org-1' },
+  '/api/admin/data': { teams, regions: many(5, (i) => ({ id: `r${i}`, name: i % 2 ? 'Greater Charlotte and the Upstate' : `Region ${i}`, teams: teams.slice(0, 3) })) },
+  '/api/admin/roles': { permissions: [], roles: many(8, (i) => ({ id: `ro${i}`, name: `role_${i}`, display_name: i % 2 ? 'Regional production and warranty coordinator' : `Role ${i}`, description: LONG_NOTE, is_system: i < 3, permissions: [], user_count: 12 })) },
+  '/api/admin/money-access': { people: people.map((p, i) => ({ id: p.id, name: p.full_name, role: p.role, isOwner: i === 0, financials: { effective: i % 2 === 0, mode: 'default' }, moneyRecord: { effective: i % 3 === 0, mode: 'default' } })) },
+  '/api/admin/sisu/accountability': {
+    accountability: people.map((p, i) => ({ user_id: p.id, full_name: p.full_name, role: p.role, doors_knocked: 1240, inspections_set: 18, doors_goal: 1500, inspections_goal: 24, sales_goal: 8, doors_pct: 82, inspections_pct: 75, on_pace_doors: i % 2 === 0, on_pace_inspections: i % 3 === 0 })),
+    summary: { total_reps: 24, on_pace_doors: 12, on_pace_inspections: 8, reps_with_door_goal: 24, reps_with_insp_goal: 24, needs_attention: 7, close_to_goal: 5 },
+  },
+}

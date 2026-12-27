@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-27 · The phone suite had one role's view and short data per page, so the owner's long list ran off the screen unseen. Every screen's phone case uses the owner's view with long names and 60+ rows (`app/dev-harness/[screen]/phone-screens.tsx`); a `-mx-4` swiping row must match the page's own side padding, and an `sr-only` span inside a swiping row needs a positioned parent or it widens the page.
 - 2026-12-27 · A screen harness that leaves out the app menu measures every width 240px too wide (the Customer File pictures passed while Records broke to one letter per line at 1024). Render the real `<Nav />` in harness screens and check 1024, 1200, 1280, 1440, 390 and 320; switch layouts on the card's width, not the window's.
 - 2026-11-23 · Leftover playwright dev server (port 3111) held ~2 GB and OOM-killed `next build` in gates. Kill it after phone tests.
 - 2026-11-23 · Phone tables: a wide table inside a flex/grid child pushes the whole page sideways and floats the fixed bottom nav. Phones get stacked cards (`sm:hidden`), table `hidden sm:block`.

@@ -232,13 +232,13 @@ export default function TeamsPage() {
 
         {/* Region filter */}
         {!regionFilter && regions.length > 0 && (
-          <div className="mb-6 flex items-center gap-2 flex-wrap">
+          <div className="mb-6 flex items-center gap-2 flex-wrap max-sm:-mx-4 max-sm:mb-4 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4 max-sm:[&>*]:shrink-0">
             <span className="text-sm text-gray-700">Filter by region:</span>
             {regions.map((region) => (
               <Link
                 key={region.id}
                 href={`/admin/teams?region=${region.id}`}
-                className="px-3 py-1 bg-white border border-gray-200 text-gray-700 rounded-full text-sm hover:border-brand-200 hover:text-brand-700"
+                className="px-3 py-1 bg-white border border-gray-200 text-gray-700 rounded-full text-sm hover:border-brand-200 hover:text-brand-700 max-sm:inline-flex max-sm:min-h-tap max-sm:items-center"
               >
                 {region.name}
               </Link>
@@ -293,7 +293,7 @@ export default function TeamsPage() {
                   <div className="flex items-center gap-2">
                     <Link
                       href={`/admin/teams/${team.id}/closers`}
-                      className="p-2 text-gray-600 hover:text-brand-700 rounded-lg hover:bg-brand-50"
+                      className="p-2 text-gray-600 hover:text-brand-700 rounded-lg hover:bg-brand-50 max-sm:inline-flex max-sm:min-h-tap max-sm:min-w-tap max-sm:items-center max-sm:justify-center"
                       title="Manage Closers"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -302,7 +302,7 @@ export default function TeamsPage() {
                     </Link>
                     <button
                       onClick={() => openEditModal(team)}
-                      className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100"
+                      className="p-2 text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100 max-sm:inline-flex max-sm:min-h-tap max-sm:min-w-tap max-sm:items-center max-sm:justify-center"
                       title="Edit"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -311,7 +311,7 @@ export default function TeamsPage() {
                     </button>
                     <button
                       onClick={() => handleDelete(team)}
-                      className="p-2 text-gray-600 hover:text-red-600 rounded-lg hover:bg-red-50"
+                      className="p-2 text-gray-600 hover:text-red-600 rounded-lg hover:bg-red-50 max-sm:inline-flex max-sm:min-h-tap max-sm:min-w-tap max-sm:items-center max-sm:justify-center"
                       title="Delete"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

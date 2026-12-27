@@ -120,12 +120,13 @@ export function EquipmentScreen({ initial }: { initial: EquipmentData }) {
 
       {data.fleet && data.rows.length > 0 ? (
         <StatTiles
+          phoneRow
           compact
           tiles={[
             { key: 'assets', label: 'Assets', value: data.rows.length },
             { key: 'use', label: 'In use', value: data.rows.filter((r) => !!(r.crewId || r.holderId) && r.status !== 'out_of_service').length },
             { key: 'soon', label: 'Due soon', value: data.rows.filter((r) => r.dueSoon).length, tone: data.rows.some((r) => r.dueSoon) ? 'warn' : 'neutral' },
-            { key: 'attn', label: 'Needs attention', value: attention.length, tone: attention.some((r) => r.status === 'out_of_service') ? 'bad' : attention.length > 0 ? 'warn' : 'neutral' },
+            { key: 'attn', label: 'Needs attention', phoneOrder: -1, value: attention.length, tone: attention.some((r) => r.status === 'out_of_service') ? 'bad' : attention.length > 0 ? 'warn' : 'neutral' },
           ]}
         />
       ) : null}
@@ -200,7 +201,7 @@ export function EquipmentScreen({ initial }: { initial: EquipmentData }) {
                           <span className="break-words text-ui-lg text-ink">{r.name}</span>
                         </label>
                       ) : (
-                        <a href={`?open=${r.id}`} onClick={openInPanel(() => panel.open(r.id))} className="block break-words text-ui-lg font-semibold text-ink hover:underline">
+                        <a href={`?open=${r.id}`} onClick={openInPanel(() => panel.open(r.id))} className="block break-words text-ui-lg font-semibold text-ink hover:underline max-sm:flex max-sm:min-h-tap max-sm:items-center">
                           {r.name}
                         </a>
                       )}

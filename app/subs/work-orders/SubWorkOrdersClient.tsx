@@ -72,12 +72,12 @@ export default function SubWorkOrdersClient({ workOrders, companyName }: SubWork
       {/* Header */}
       <header className="bg-white shadow-sm border-b">
         <div className="max-w-4xl mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-xl font-bold text-gray-900">{companyName}</h1>
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h1 className="break-words text-xl font-bold text-gray-900 max-sm:line-clamp-2 max-sm:text-lg">{companyName}</h1>
               <p className="text-sm text-gray-700">{t('subContractorPortal')}</p>
             </div>
-            <div className="flex items-center gap-4">
+            <div className="flex shrink-0 items-center gap-4 max-sm:gap-2">
               <LanguageToggle />
               {/* Plain link, not next/link: a prefetch of a logout URL would sign the person out. */}
               <a
@@ -111,9 +111,10 @@ export default function SubWorkOrdersClient({ workOrders, companyName }: SubWork
         </div>
       </div>
 
-      <main className="max-w-4xl mx-auto px-4 py-6">
+      <main className="max-w-4xl mx-auto px-4 py-4 sm:py-6">
         {/* Stats */}
-        <div className="grid grid-cols-3 gap-4 mb-6">
+        <p className="mb-3 text-base font-semibold text-gray-900 sm:hidden">{pendingCount} {t('statusPending')} · {inProgressCount} {t('inProgress')} · {completedCount} {t('completed')}</p>
+        <div className="mb-6 grid grid-cols-3 gap-4 max-sm:hidden">
           <div className="bg-white rounded-lg shadow-sm border p-4 text-center">
             <p className="text-2xl font-bold text-purple-600">{pendingCount}</p>
             <p className="text-sm text-gray-700">{t('statusPending')}</p>
@@ -134,7 +135,7 @@ export default function SubWorkOrdersClient({ workOrders, companyName }: SubWork
             <button
               key={f}
               onClick={() => setFilter(f)}
-              className={`px-3 py-1.5 text-sm font-medium rounded-full whitespace-nowrap ${
+              className={`px-3 py-1.5 text-sm font-medium rounded-full max-sm:min-h-tap max-sm:min-w-tap max-sm:shrink-0 whitespace-nowrap ${
                 filter === f
                   ? 'bg-gray-900 text-white'
                   : 'bg-white text-gray-700 border hover:bg-gray-50'

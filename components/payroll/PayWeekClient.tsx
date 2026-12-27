@@ -182,12 +182,13 @@ export default function PayWeekClient() {
 
       {/* The numbers the server already computed (one calculation): nothing is re-added here. */}
       <StatTiles
+        phoneRow
         tiles={[
           { key: 'total', label: draft ? 'Total to pay' : 'Total paid', value: formatMoney(week.totals.amount) },
           { key: 'people', label: 'People', value: week.totals.people },
           ...(draft ? [
             { key: 'waiting', label: 'Waiting', value: week.waiting.length, hint: 'rolls to next week' },
-            { key: 'needs', label: 'Needs you', value: openNeeds.length, tone: openNeeds.length > 0 ? 'warn' as const : 'neutral' as const, href: openNeeds.length > 0 ? '#needs-h' : undefined },
+            { key: 'needs', label: 'Needs you', phoneOrder: -1, value: openNeeds.length, tone: openNeeds.length > 0 ? 'warn' as const : 'neutral' as const, href: openNeeds.length > 0 ? '#needs-h' : undefined },
           ] : []),
         ]}
       />

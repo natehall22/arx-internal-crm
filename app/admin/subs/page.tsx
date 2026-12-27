@@ -357,7 +357,7 @@ export default function SubContractorsPage() {
     <div className="min-h-screen bg-gray-50">
       <Nav />
       
-      <div className="max-w-7xl mx-auto px-4 py-8">
+      <div className="max-w-7xl mx-auto px-4 py-8 max-sm:flex max-sm:flex-col max-sm:py-4">
         <div className="mb-6">
           <SettingsBackLink />
         </div>
@@ -378,13 +378,17 @@ export default function SubContractorsPage() {
           </button>
         </div>
 
-        <InstallAccountCard onChanged={loadSubs} />
-        <CrewDayCard />
-        <CompanyHolidaysCard />
-        <WeatherLimitsCard />
+        {/* Phone: the list first, these company settings under it. */}
+        <div className="max-sm:order-last max-sm:mt-4">
+          <InstallAccountCard onChanged={loadSubs} />
+          <CrewDayCard />
+          <CompanyHolidaysCard />
+          <WeatherLimitsCard />
+        </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-3 gap-4 mb-6">
+        <p className="mb-3 text-base font-semibold text-gray-900 sm:hidden">{subs.length} total · {subs.filter(s => s.active).length} active · {subs.filter(s => !s.active).length} inactive</p>
+        <div className="grid grid-cols-3 gap-4 mb-6 max-sm:hidden">
           <div className="bg-white rounded-xl shadow-sm border p-4">
             <div className="text-2xl font-bold text-gray-900"><CountTo value={subs.length} /></div>
             <div className="text-sm text-gray-700">{isBase ? 'Total Subs' : 'Total'}</div>

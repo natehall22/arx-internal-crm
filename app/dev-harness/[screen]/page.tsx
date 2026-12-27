@@ -279,6 +279,7 @@ const HARNESS_MESSAGES_VIEW = {
   blockers: ['The database needs an update before any email can go out (migration 202611120050).'],
   samples: Object.fromEntries(MESSAGE_KINDS.map((k) => [k, { subject: HARNESS_MESSAGE_SAMPLES[k].subject, html: HARNESS_MESSAGE_SAMPLES[k].html }])) as Record<(typeof MESSAGE_KINDS)[number], { subject: string; html: string }>,
 }
+import { phoneScreen } from './phone-screens'
 import ContractUpload, { ContractFiles } from '@/components/ContractUpload'
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
 import ItemPricingRules, { emptyRules, type RulesForm } from '@/components/admin/ItemPricingRules'
@@ -1924,7 +1925,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'moved-host-ready':
       return <div className="h-screen bg-gray-100"><MovedHostNotice target={HANDOFF_TARGET} deps={HANDOFF_DONE} /></div>
     default:
-      notFound()
+      return phoneScreen(params.screen) ?? notFound()
   }
 }
 

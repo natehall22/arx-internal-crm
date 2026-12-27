@@ -105,6 +105,8 @@ function TileChange({ tile: t }: { tile: StatTile }) {
 const isAmount = (v: StatTile['value']) => typeof v === 'string' && /^[-$\d,.]+\+?$/.test(v)
 /** The longest amount in the row, in characters; 0 = no amounts. `.tile-fit` (globals.css) sizes the whole row to it. */
 const amountChars = (tiles: StatTile[]) => Math.max(0, ...tiles.map((t) => (isAmount(t.value) ? String(t.value).length : 0)))
+/** The one row size for amounts where tiles are narrow: a tile can be about 106px for its number. Used by the small laptop row and by phones. */
+const rowSizeVar = (chars: number): Record<string, string> => (chars ? { '--row-size': `${Math.min(28, Math.floor(106 / (chars * 0.62)))}px` } : {})
 const hasLongValue = (tiles: StatTile[]) => tiles.some((t) => isAmount(t.value) && String(t.value).length > 8)
 
 /**
@@ -113,9 +115,9 @@ const hasLongValue = (tiles: StatTile[]) => tiles.some((t) => isAmount(t.value) 
  */
 function FilterTiles({ tiles, className, fill, phoneGrid }: { tiles: StatTile[]; className?: string; fill?: boolean; phoneGrid?: boolean }) {
   const long = hasLongValue(tiles)
-  // Under 1400px a tile can be 8rem, about 106px for its number: the row takes the size at which its longest amount fits.
+  // Under 1400px a tile can be 8rem: the row takes the size at which its longest amount fits.
   const chars = amountChars(tiles)
-  const rowSize: Record<string, string> = chars ? { '--row-size': `${Math.min(28, Math.floor(106 / (chars * 0.62)))}px` } : {}
+  const rowSize = rowSizeVar(chars)
   return (
     <div data-testid="filter-tiles" className={cn('-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-3 pt-0.5 -mb-2.5 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:gap-3 lg:overflow-visible lg:px-0', phoneGrid && 'max-sm:mx-0 max-sm:mb-0 max-sm:grid max-sm:grid-cols-2 max-sm:overflow-visible max-sm:px-0 max-sm:pb-0 max-sm:[&>*]:min-w-0 max-sm:[&_button]:px-2.5 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', className)}>
       {tiles.map((t, i) => (
@@ -123,7 +125,7 @@ function FilterTiles({ tiles, className, fill, phoneGrid }: { tiles: StatTile[];
           <TileControl tile={t} className={cn('relative flex min-h-tap min-w-0 flex-1 flex-col justify-start rounded-[inherit] px-3 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent motion-reduce:transition-none lg:min-h-28 lg:justify-start lg:p-4 lg:max-[1399px]:px-2.5', t.extra && 'lg:flex-none lg:pr-2', t.selected ? 'bg-accent-soft' : 'hover:bg-inset')}>
             {t.icon && !t.extra ? <span className="absolute right-3 top-3 hidden min-[1400px]:block [&>span]:h-8 [&>span]:w-8"><HomeIcon name={t.icon} /></span> : null}
             <span className={cn('home-label min-w-0 line-clamp-2 lg:max-[1399px]:tracking-tight', t.icon && !t.extra && 'min-[1400px]:pr-7')}>{t.shortLabel ? <><span className="lg:hidden">{t.shortLabel}</span><span className="max-lg:hidden">{t.label}</span></> : t.label}</span>
-            <span className={cn('home-value whitespace-nowrap', 'max-lg:!text-[1.25rem] max-lg:!leading-7', long && 'min-[1400px]:max-2xl:!text-[1.375rem]', chars > 0 && 'lg:max-[1399px]:!text-[length:var(--row-size)]', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])} style={t.tone === 'warn' ? { color: hueColor('amber') } : undefined}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</span>
+            <span className={cn('home-value whitespace-nowrap', 'max-lg:!text-[1.25rem] max-lg:!leading-7', phoneGrid && chars > 0 && 'max-sm:!text-[length:min(1.25rem,var(--row-size))]', long && 'min-[1400px]:max-2xl:!text-[1.375rem]', chars > 0 && 'lg:max-[1399px]:!text-[length:var(--row-size)]', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])} style={t.tone === 'warn' ? { color: hueColor('amber') } : undefined}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</span>
             <TileChange tile={t} />
             {t.hint || t.selected ? <span className={cn('w-full text-ui-sm lg:block', t.keepHint ? 'block break-words' : 'hidden truncate', t.selected ? 'font-semibold text-ink' : 'text-ink-muted')}>{t.selected && !t.keepHint ? 'Showing these' : t.hint}</span> : null}
           </TileControl>
@@ -135,6 +137,9 @@ function FilterTiles({ tiles, className, fill, phoneGrid }: { tiles: StatTile[];
 }
 
 
+/** `phoneRow`: the same tiles under 640px as one swiping row (in `phoneOrder`), a smaller number that always fits, no extra top margin. */
+const PHONE_ROW = 'max-sm:relative max-sm:[&>*]:relative max-sm:-mx-4 max-sm:flex max-sm:gap-2 max-sm:overflow-x-auto max-sm:px-4 max-sm:pb-1 max-sm:[&>*]:w-36 max-sm:[&>*]:shrink-0 max-sm:[&_.look-stat]:h-full max-sm:[&_.look-stat]:px-3 max-sm:[&_.look-stat]:py-2 max-sm:[&_.tabular-nums]:!mt-0 max-sm:[&_.tabular-nums]:!text-[length:min(1.25rem,var(--row-size,1.25rem))] max-sm:[&_.tabular-nums]:!leading-7'
+
 /**
  * The ONE number-tile row (Today, Dashboard, Billing, the Customer File overview): 2 across on a phone, at most 4 across from sm up.
  * Every tile is a real number from an existing loader; give it an `href` and it is a tap target to the list behind it.
@@ -142,7 +147,7 @@ function FilterTiles({ tiles, className, fill, phoneGrid }: { tiles: StatTile[];
  * new one when it changes while the page is open. Money and text arrive as formatted strings, so they are drawn as written, never counted on open.
  * (Promoted from Today's KpiTiles; the old per-screen Tile/Kpi/Stat copies move onto this as their screens are restyled.)
  */
-export function StatTiles({ tiles, className, compact = false, fill = false, phoneGrid = false }: { /** Filter tiles: two by two on a phone instead of a row that swipes. */ phoneGrid?: boolean; tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean; /** Filter tiles: three or fewer share the whole row. */ fill?: boolean }) {
+export function StatTiles({ tiles, className, compact = false, fill = false, phoneGrid = false, phoneRow = false }: { /** Plain tiles, phone: one row of small tiles that swipes, so the list under them starts high up. */ phoneRow?: boolean; /** Filter tiles: two by two on a phone instead of a row that swipes. */ phoneGrid?: boolean; tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean; /** Filter tiles: three or fewer share the whole row. */ fill?: boolean }) {
   if (tiles.some((t) => t.onClick)) return <FilterTiles tiles={tiles} className={className} fill={fill} phoneGrid={phoneGrid} />
   // The home screens' tiles carry an icon: bigger numbers, one-line changes, up to four across on a wide screen.
   const home = tiles.some((t) => !!t.icon)
@@ -161,7 +166,7 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
     // Five are one row only where the longest amount fits in each, three and two below that: never four and a lone one.
     : cn('grid grid-cols-2 gap-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 sm:gap-4', tiles.length === 5 ? 'sm:grid-cols-3 min-[1400px]:grid-cols-5' : long ? 'lg:grid-cols-4' : 'sm:grid-cols-4')
   return (
-    <div className={cn(grid, className)}>
+    <div className={cn(grid, phoneRow && PHONE_ROW, className)} style={phoneRow ? (rowSizeVar(amountChars(tiles)) as React.CSSProperties) : undefined}>
       {tiles.map((t, i) => {
         const key = t.key ?? `${i}-${t.label}`
         // A number that could not load shows no change line either (an arrow beside "—" would be a made-up claim).
@@ -211,10 +216,11 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
             {extras}
           </div>
         )
+        const order = phoneRow ? ({ '--phone-order': t.phoneOrder ?? i } as React.CSSProperties) : undefined
         return t.href ? (
-          <Link key={key} href={t.href} className="block min-h-tap rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">{body}</Link>
+          <Link key={key} href={t.href} style={order} className={cn('block min-h-tap rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600', phoneRow && 'max-sm:[order:var(--phone-order)]')}>{body}</Link>
         ) : (
-          <div key={key}>{body}</div>
+          <div key={key} style={order} className={phoneRow ? 'max-sm:[order:var(--phone-order)]' : undefined}>{body}</div>
         )
       })}
     </div>

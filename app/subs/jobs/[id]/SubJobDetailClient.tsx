@@ -139,19 +139,19 @@ export default function SubJobDetailClient({ job, companyName, runSheet = null, 
       {/* Header */}
       <header className="bg-white shadow-sm border-b">
         <div className="max-w-4xl mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-4 max-sm:gap-1">
               <Link href="/subs/jobs" className="text-gray-700 hover:text-gray-900 min-h-[44px] min-w-[44px] flex items-center justify-center">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                 </svg>
               </Link>
-              <div>
+              <div className="min-w-0">
                 <h1 className="text-lg font-bold text-gray-900">{job.job_number}</h1>
                 <p className="text-sm text-gray-700">{companyName}</p>
               </div>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 max-sm:w-full max-sm:justify-between">
               <LanguageToggle />
               <span className={`px-3 py-1 text-sm font-medium rounded-full ${statusPillClass('job', job.status)}`}>
                 {getStatusLabel(job.status)}
