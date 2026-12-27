@@ -52,7 +52,7 @@ export default function RoleDashboardSettings({ roles, canSwitch, canEditGoals, 
         Use role dashboards
       </label>
       {!canSwitch ? <p className="text-sm text-gray-800">Only the owner can turn this on or off.</p> : null}
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         {(['owner', 'sales'] as const).map((r) => {
           const key = r === 'owner' ? 'ownerGoalType' : 'salesGoalType'
           return (

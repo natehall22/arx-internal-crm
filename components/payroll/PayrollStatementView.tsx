@@ -94,7 +94,7 @@ export default function PayrollStatementView({
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <SummaryCard
           label="Period"
           value={formatPeriodDateRange(period.startAt, period.endAt)}
@@ -332,7 +332,7 @@ export default function PayrollStatementView({
         </section>
       )}
 
-      <footer className="border-t pt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <footer className="border-t pt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <SummaryCard label={COMMISSION_WORD} value={formatPayrollMoney(totals.grossCommission)} />
         <SummaryCard label="Hourly" value={formatPayrollMoney(totals.hourlyEarnings)} />
         {totals.periodUnitEarnings > 0 && (

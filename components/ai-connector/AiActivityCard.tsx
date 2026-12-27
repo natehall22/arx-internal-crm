@@ -111,7 +111,7 @@ export default function AiActivityCard() {
           <CardTitle>Activity</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="mb-3 grid gap-3 sm:grid-cols-3">
+          <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
             {select('Person', 'person', people.map((p) => [p.id, p.name]))}
             {select('What', 'type', AUDIT_TYPES.map((t) => [t, t]))}
             {select('Result', 'result', Object.entries(RESULT_WORDS))}

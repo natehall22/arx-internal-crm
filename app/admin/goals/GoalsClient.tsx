@@ -191,7 +191,7 @@ function ScorecardTab({
 
           <div className="rounded-xl border border-gray-200 bg-white p-4">
             <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-600">Funnel</h3>
-            <div className="grid gap-3 sm:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
               {data.funnel.map((stage, index) => (
                 <div key={stage.key} className="rounded-lg bg-gray-50 p-3">
                   <p className="text-xs font-medium text-gray-600">{stage.label}</p>
@@ -443,7 +443,7 @@ function GoalsTab({
 
       {loading ? <p className="text-sm text-gray-600">Loading…</p> : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {([
           ['doors_target', 'Doors target'],
           ['sets_target', 'Sets target'],

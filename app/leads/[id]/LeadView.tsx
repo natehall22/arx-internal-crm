@@ -778,7 +778,7 @@ export default async function LeadView({
       </RecordHeader>
 
       {/* The next step in the header is the one filled button: buttons in the cards below are outlines (.file-quiet). */}
-      <div className="file-quiet mx-auto grid max-w-7xl gap-4 px-4 pt-4 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start">
+      <div className="file-quiet mx-auto grid grid-cols-1 max-w-7xl gap-4 px-4 pt-4 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start">
         <div className="flex min-w-0 flex-col gap-4">
           {hasUpdates && inspectionUpdates && (
             <Card className={card}>

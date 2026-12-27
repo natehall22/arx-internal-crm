@@ -1577,7 +1577,7 @@ export default function IncentivesClient({
       />
 
       {mainView === 'stats' ? (
-        <div className="grid items-start gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
           <ThisWeekHero
             isSetterLike={isSetterLike}
             metrics={liveMetrics}

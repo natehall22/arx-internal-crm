@@ -83,7 +83,7 @@ export default function ConnectAiCard({ address, companyName }: { address: strin
         </Button>
         {selectHint ? <p role="status" className="mt-2 text-ui-sm text-ink">Your browser would not copy it. The address is selected: press and hold, then tap Copy.</p> : null}
 
-        <div className="mt-5 grid gap-5 sm:grid-cols-2">
+        <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2">
           <div>
             <Button variant="secondary" className="min-h-tap w-full" onClick={() => openApp(CLAUDE_CONNECTORS_URL)}>Open Claude</Button>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-ui-base text-ink">

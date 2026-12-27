@@ -620,7 +620,7 @@ export default function DealsView() {
             insideSalesLoading ? (
               <p className="rounded-card border border-surface-line bg-surface p-8 text-center text-ui-base text-ink">Loading inside sales queue...</p>
             ) : filteredInsideSalesItems.length > 0 ? (
-              <div className="grid items-start gap-3 xl:grid-cols-2">
+              <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-2">
                 {filteredInsideSalesItems.map((item) => {
                   const kindLabel =
                     item.followUpKind === 'knockback'

@@ -45,7 +45,7 @@ export default function TodayCardsSettings({ today, offered, canEdit, onSaved }:
       <p className="mb-4 text-sm text-gray-800">The number cards each role sees at the top of Today. You set them for everyone in the role. Crews keep their own day. Money cards show only to people who may see money.</p>
       {message ? <p role="status" className={`mb-4 rounded-ui border p-3 text-sm ${message.kind === 'ok' ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-800'}`}>{message.text}</p> : null}
       {!canEdit ? <p className="mb-4 text-sm text-gray-800">Only the owner can change Today.</p> : null}
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {ROLES.map((role) => {
           const list = lists[role]
           const addable = offered[role].filter((o) => !list.includes(o.key))
@@ -79,7 +79,7 @@ export default function TodayCardsSettings({ today, offered, canEdit, onSaved }:
           )
         })}
       </div>
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label className="block">
           <span className="block text-sm font-semibold text-gray-900">Gross margin target (%)</span>
           <span className="flex gap-2">

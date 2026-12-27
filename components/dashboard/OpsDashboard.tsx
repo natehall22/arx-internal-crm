@@ -249,7 +249,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
         )}
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card className="overflow-hidden p-0">
           <div className={head}><h3 className="text-ui-lg font-semibold text-ink">Recent material orders</h3></div>
           {recentOrders.length === 0 ? (

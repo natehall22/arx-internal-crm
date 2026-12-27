@@ -68,7 +68,7 @@ export default function DoorDropClient() {
             </div>
           </div>
 
-          <div className="grid gap-3 rounded-b-lg border border-t-0 border-slate-300 bg-white p-5 shadow-sm md:grid-cols-[repeat(4,minmax(0,1fr))_auto] md:items-end">
+          <div className="grid grid-cols-1 gap-3 rounded-b-lg border border-t-0 border-slate-300 bg-white p-5 shadow-sm md:grid-cols-[repeat(4,minmax(0,1fr))_auto] md:items-end">
             {(
               [
                 ['name', 'Rep Full Name'],
