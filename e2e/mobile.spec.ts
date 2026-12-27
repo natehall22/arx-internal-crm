@@ -4270,3 +4270,23 @@ for (const screen of ['all-invoices', 'phone-fleet', 'time-week', 'pay-week', 'b
     const tops = await tiles.evaluateAll((els) => Array.from(new Set(els.map((e) => Math.round(e.getBoundingClientRect().top)))))
     expect(tops.length, `number boxes are stacked: ${tops.join(', ')}`).toBe(1)
   })
+
+/** Label of the tile furthest to the left: on a phone the warning one leads the row. */
+const firstTile = (page: Page) => page.locator('.look-stat >> visible=true').evaluateAll((els) => els.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)[0].querySelector('p')?.textContent)
+
+test('phone: a seven-figure total stays inside its small tile, and Needs you leads', async ({ page }) => {
+  await mockApi(page)
+  await page.route('**/api/admin/payroll/pay-week', (r) => r.fulfill(json({ ...PAY_WEEK, totals: { ...PAY_WEEK.totals, amount: 1230684 } })))
+  await page.goto('/dev-harness/pay-week')
+  const amount = page.locator('.look-stat p', { hasText: '$1,230,684.00' })
+  await amount.waitFor()
+  expect(await amount.evaluate((p) => { const r = document.createRange(); r.selectNodeContents(p); const tile = p.closest('.look-stat')!.getBoundingClientRect(); return Math.ceil(r.getBoundingClientRect().right - (tile.right - 8)) })).toBeLessThanOrEqual(0)
+  expect(await firstTile(page)).toBe('Needs you')
+})
+
+test('phone: Declined or expired leads the forms tiles', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/signing-list')
+  await page.locator('.look-stat >> visible=true').first().waitFor()
+  expect(await firstTile(page)).toBe('Declined or expired')
+})

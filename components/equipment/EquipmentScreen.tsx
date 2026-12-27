@@ -126,7 +126,7 @@ export function EquipmentScreen({ initial }: { initial: EquipmentData }) {
             { key: 'assets', label: 'Assets', value: data.rows.length },
             { key: 'use', label: 'In use', value: data.rows.filter((r) => !!(r.crewId || r.holderId) && r.status !== 'out_of_service').length },
             { key: 'soon', label: 'Due soon', value: data.rows.filter((r) => r.dueSoon).length, tone: data.rows.some((r) => r.dueSoon) ? 'warn' : 'neutral' },
-            { key: 'attn', label: 'Needs attention', value: attention.length, tone: attention.some((r) => r.status === 'out_of_service') ? 'bad' : attention.length > 0 ? 'warn' : 'neutral' },
+            { key: 'attn', label: 'Needs attention', phoneOrder: -1, value: attention.length, tone: attention.some((r) => r.status === 'out_of_service') ? 'bad' : attention.length > 0 ? 'warn' : 'neutral' },
           ]}
         />
       ) : null}
