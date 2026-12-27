@@ -49,7 +49,7 @@ export function ReportList({ groups, current, onPick, layout = 'rows', folding =
                 <h2 className="m-0 px-2 pb-1 pt-1 text-ui-sm font-semibold uppercase tracking-wide text-ink-muted">{g.name}</h2>
               )}
               {open ? (
-                <ul className={cn('m-0 list-none p-0', page && !folding ? 'grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3' : 'flex flex-col')}>
+                <ul className={cn('m-0 list-none p-0', page && !folding ? 'grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3' : 'flex flex-col')}>
                   {g.items.map((t) => {
                     const on = t.id === current
                     return (

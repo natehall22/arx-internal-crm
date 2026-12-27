@@ -576,7 +576,7 @@ export default function CoachingClient({
                 <div className="h-40 animate-pulse rounded-lg bg-inset" />
               ) : (
                 <div>
-                  <div className="grid gap-3 lg:grid-cols-3 lg:items-start">
+                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-3 lg:items-start">
                     <div>
                       <label className="block text-ui-sm font-medium text-ink mb-1">Annual income goal ($)</label>
                       <Input

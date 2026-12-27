@@ -102,7 +102,7 @@ export default function AppointmentCardsClient({ brand, softWash = false }: { br
             </div>
           </div>
 
-          <div className="grid gap-3 rounded-b-lg border border-t-0 border-slate-300 bg-white p-5 shadow-sm sm:grid-cols-[repeat(2,minmax(0,1fr))_auto] sm:items-end">
+          <div className="grid grid-cols-1 gap-3 rounded-b-lg border border-t-0 border-slate-300 bg-white p-5 shadow-sm sm:grid-cols-[repeat(2,minmax(0,1fr))_auto] sm:items-end">
             {(
               [
                 ['name', 'Field Marketer Name'],

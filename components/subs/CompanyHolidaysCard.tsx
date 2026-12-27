@@ -64,7 +64,7 @@ export default function CompanyHolidaysCard() {
       <p className="mt-1 text-ui-sm text-ink">The Schedule shades these days and asks before a job is booked on one.</p>
       <fieldset className="mt-3">
         <legend className="text-ui-base font-semibold text-ink">US federal holidays</legend>
-        <ul className="mt-1 grid gap-1 sm:grid-cols-2">
+        <ul className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
           {FEDERAL_HOLIDAY_KEYS.map((h) => {
             const on = !holidays.off.includes(h.key)
             return (

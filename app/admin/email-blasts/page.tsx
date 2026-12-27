@@ -271,11 +271,11 @@ export default function EmailBlastsPage() {
                     </div>
                   </div>
 
-                  <div className="mt-6 grid gap-6 lg:grid-cols-2">
+                  <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
                     <div>
                       <h3 className="text-sm font-semibold text-gray-900">Levels</h3>
                       <p className="mt-1 text-sm text-gray-700">Choose the roles that should always receive this email.</p>
-                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {roleOptionsForBlast.map((option) => (
                           <label
                             key={`${definition.id}-${option.role}`}

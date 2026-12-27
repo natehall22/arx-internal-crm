@@ -75,7 +75,7 @@ export default function CompanyLookCard({ initial }: { initial: CompanyLook }) {
           </div>
 
           {draft.preset === 'custom' && (
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {COLOR_FIELDS.map((f) => (
                 <label key={f.key} className="flex flex-col gap-1 text-ui-sm font-semibold text-ink">
                   {f.label}

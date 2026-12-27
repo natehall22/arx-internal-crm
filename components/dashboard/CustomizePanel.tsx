@@ -100,7 +100,7 @@ export default function CustomizePanel({ layout, offered, labelOf, tagOf, intro,
       {left.length === 0 ? (
         <p className="mt-1 text-sm text-gray-800">Every card you can use is on your dashboard.</p>
       ) : (
-        <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+        <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {left.map((o) => (
             <li key={o.key} className="flex items-start gap-3 rounded-ui border border-gray-200 p-3" data-add-card={o.key}>
               <div className="flex-1 min-w-0">

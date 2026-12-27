@@ -53,7 +53,7 @@ export default async function PrintKitPage() {
         </div>
 
         {printTools.length === 0 ? <p className="text-base font-semibold text-gray-900">{PRINT_KIT_EMPTY_TEXT}</p> : null}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {printTools.map((tool) => (
             <Link
               key={tool.href}

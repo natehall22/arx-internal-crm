@@ -173,7 +173,7 @@ export default function JobSheetsEditor({ initialSheet, canEdit, scope, coverage
       </div>
 
       <div className="mx-auto max-w-[1400px] px-6 py-6">
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           {/* Editor */}
           <div>
             <div className="mb-4 rounded-lg border border-[#d6d4ce] bg-white p-4">
