@@ -115,7 +115,7 @@ function FilterTiles({ tiles, className, fill, phoneGrid }: { tiles: StatTile[];
   const long = hasLongValue(tiles)
   // Under 1400px a tile can be 8rem, about 106px for its number: the row takes the size at which its longest amount fits.
   const chars = amountChars(tiles)
-  const rowSize = chars ? { '--row-size': `${Math.min(28, Math.floor(106 / (chars * 0.62)))}px` } : {}
+  const rowSize: Record<string, string> = chars ? { '--row-size': `${Math.min(28, Math.floor(106 / (chars * 0.62)))}px` } : {}
   return (
     <div data-testid="filter-tiles" className={cn('-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-3 pt-0.5 -mb-2.5 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:gap-3 lg:overflow-visible lg:px-0', phoneGrid && 'max-sm:mx-0 max-sm:mb-0 max-sm:grid max-sm:grid-cols-2 max-sm:overflow-visible max-sm:px-0 max-sm:pb-0 max-sm:[&>*]:min-w-0 max-sm:[&_button]:px-2.5 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', className)}>
       {tiles.map((t, i) => (
