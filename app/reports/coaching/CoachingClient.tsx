@@ -1,6 +1,7 @@
 'use client'
 
 import { seriesColor } from '@/lib/color-code'
+import { Card } from '@/components/ui/card'
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import {
   LineChart,
@@ -429,7 +430,7 @@ export default function CoachingClient({
           {loading ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {[...Array(4)].map((_, i) => (
-                <div key={i} className="bg-white rounded-xl border border-gray-200 p-4 animate-pulse h-28" />
+                <Card key={i} className="h-28 animate-pulse" />
               ))}
             </div>
           ) : members.length === 0 ? (
@@ -437,33 +438,35 @@ export default function CoachingClient({
           ) : (
             <>
               {teamCombined && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedMember(teamCombined)}
-                  className="w-full mb-4 bg-gradient-to-r from-brand-50 to-white rounded-xl border-2 border-brand-200 p-4 sm:p-5 text-left hover:border-brand-600 hover:shadow-sm transition-all"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold uppercase tracking-wide text-brand-700 mb-1">
-                        {isRegionalManager ? 'Region total' : 'Team total'}
-                      </p>
-                      <p className="text-lg font-bold text-gray-900">
-                        {isRegionalManager && viewerRegion
-                          ? `${viewerRegion.name} — combined`
-                          : 'Everyone in scope — combined'}
-                      </p>
-                      <p className="text-sm text-gray-700 mt-1">
-                        Sets, sits, and sales summed across all reps below. Click for trend chart.
-                      </p>
+                <Card className="mb-4 border-2 border-brand-200 bg-gradient-to-r from-brand-50 to-white hover:border-brand-600">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMember(teamCombined)}
+                    className="block h-full w-full rounded-card p-4 text-left sm:p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold uppercase tracking-wide text-brand-700 mb-1">
+                          {isRegionalManager ? 'Region total' : 'Team total'}
+                        </p>
+                        <p className="text-lg font-bold text-gray-900">
+                          {isRegionalManager && viewerRegion
+                            ? `${viewerRegion.name} — combined`
+                            : 'Everyone in scope — combined'}
+                        </p>
+                        <p className="text-sm text-gray-700 mt-1">
+                          Sets, sits, and sales summed across all reps below. Click for trend chart.
+                        </p>
+                      </div>
+                      <TrendArrow trend={teamCombined.trend} />
                     </div>
-                    <TrendArrow trend={teamCombined.trend} />
-                  </div>
-                  <div className="flex gap-6 mt-4 text-sm">
-                    <span><span className="text-gray-700">Sets </span><span className="font-bold text-orange-500">{teamCombined.totals.sets}</span></span>
-                    <span><span className="text-gray-700">Sits </span><span className="font-bold text-cyan-600">{teamCombined.totals.sits}</span></span>
-                    <span><span className="text-gray-700">Sales </span><span className="font-bold text-green-600">{teamCombined.totals.sales}</span></span>
-                  </div>
-                </button>
+                    <div className="flex gap-6 mt-4 text-sm">
+                      <span><span className="text-gray-700">Sets </span><span className="font-bold text-orange-500">{teamCombined.totals.sets}</span></span>
+                      <span><span className="text-gray-700">Sits </span><span className="font-bold text-cyan-600">{teamCombined.totals.sits}</span></span>
+                      <span><span className="text-gray-700">Sales </span><span className="font-bold text-green-600">{teamCombined.totals.sales}</span></span>
+                    </div>
+                  </button>
+                </Card>
               )}
 
               {showAdminRegionCards && (
@@ -471,25 +474,26 @@ export default function CoachingClient({
                   <p className="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-2">By region</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {adminRegionSections.map(sec => (
-                      <button
-                        key={sec.key}
-                        type="button"
-                        onClick={() => setSelectedRegionId(sec.key)}
-                        className="bg-white rounded-xl border border-gray-200 p-4 text-left hover:border-amber-400 hover:shadow-sm transition-all"
-                      >
-                        <div className="flex items-start justify-between gap-2 mb-2">
-                          <p className="font-semibold text-gray-900 text-sm">{sec.displayName}</p>
-                          {sec.combined && <TrendArrow trend={sec.combined.trend} />}
-                        </div>
-                        {sec.combined && (
-                          <div className="flex gap-4 text-sm mb-2">
-                            <span><span className="text-gray-600">Sets </span><span className="font-semibold text-orange-500">{sec.combined.totals.sets}</span></span>
-                            <span><span className="text-gray-600">Sits </span><span className="font-semibold text-cyan-600">{sec.combined.totals.sits}</span></span>
-                            <span><span className="text-gray-600">Sales </span><span className="font-semibold text-green-600">{sec.combined.totals.sales}</span></span>
+                      <Card key={sec.key} className="hover:border-amber-400">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedRegionId(sec.key)}
+                          className="block h-full w-full rounded-card p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                        >
+                          <div className="flex items-start justify-between gap-2 mb-2">
+                            <p className="font-semibold text-gray-900 text-sm">{sec.displayName}</p>
+                            {sec.combined && <TrendArrow trend={sec.combined.trend} />}
                           </div>
-                        )}
-                        <p className="text-sm text-amber-700 font-medium">View region →</p>
-                      </button>
+                          {sec.combined && (
+                            <div className="flex gap-4 text-sm mb-2">
+                              <span><span className="text-gray-600">Sets </span><span className="font-semibold text-orange-500">{sec.combined.totals.sets}</span></span>
+                              <span><span className="text-gray-600">Sits </span><span className="font-semibold text-cyan-600">{sec.combined.totals.sits}</span></span>
+                              <span><span className="text-gray-600">Sales </span><span className="font-semibold text-green-600">{sec.combined.totals.sales}</span></span>
+                            </div>
+                          )}
+                          <p className="text-sm text-amber-700 font-medium">View region →</p>
+                        </button>
+                      </Card>
                     ))}
                   </div>
                 </div>
@@ -497,31 +501,32 @@ export default function CoachingClient({
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {members.map(member => (
-                <button
-                  key={member.id}
-                  type="button"
-                  onClick={() => setSelectedMember(member)}
-                  className="bg-white rounded-xl border border-gray-200 p-4 text-left hover:border-brand-200 hover:shadow-sm transition-all"
-                >
-                  <div className="flex items-start justify-between mb-2">
-                    <div className="w-9 h-9 bg-brand-100 rounded-full flex items-center justify-center">
-                      <span className="text-sm font-semibold text-brand-800">
-                        {member.name.charAt(0).toUpperCase()}
-                      </span>
+                <Card key={member.id} className="hover:border-brand-200">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMember(member)}
+                    className="block h-full w-full rounded-card p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                  >
+                    <div className="flex items-start justify-between mb-2">
+                      <div className="w-9 h-9 bg-brand-100 rounded-full flex items-center justify-center">
+                        <span className="text-sm font-semibold text-brand-800">
+                          {member.name.charAt(0).toUpperCase()}
+                        </span>
+                      </div>
+                      <TrendArrow trend={member.trend} />
                     </div>
-                    <TrendArrow trend={member.trend} />
-                  </div>
-                  <p className="font-semibold text-gray-900 text-sm leading-tight">{member.name}</p>
-                  <p className="text-sm text-gray-600 capitalize mb-2">{member.role.replace(/_/g, ' ')}</p>
-                  {isAdmin && member.region_name && (
-                    <p className="text-sm text-gray-600 mb-1 truncate" title={member.region_name}>{member.region_name}</p>
-                  )}
-                  <div className="flex gap-3 text-sm">
-                    <span><span className="text-gray-600">Sets </span><span className="font-semibold text-orange-500">{member.totals.sets}</span></span>
-                    <span><span className="text-gray-600">Sits </span><span className="font-semibold text-cyan-600">{member.totals.sits}</span></span>
-                    <span><span className="text-gray-600">Sales </span><span className="font-semibold text-green-600">{member.totals.sales}</span></span>
-                  </div>
-                </button>
+                    <p className="font-semibold text-gray-900 text-sm leading-tight">{member.name}</p>
+                    <p className="text-sm text-gray-600 capitalize mb-2">{member.role.replace(/_/g, ' ')}</p>
+                    {isAdmin && member.region_name && (
+                      <p className="text-sm text-gray-600 mb-1 truncate" title={member.region_name}>{member.region_name}</p>
+                    )}
+                    <div className="flex gap-3 text-sm">
+                      <span><span className="text-gray-600">Sets </span><span className="font-semibold text-orange-500">{member.totals.sets}</span></span>
+                      <span><span className="text-gray-600">Sits </span><span className="font-semibold text-cyan-600">{member.totals.sits}</span></span>
+                      <span><span className="text-gray-600">Sales </span><span className="font-semibold text-green-600">{member.totals.sales}</span></span>
+                    </div>
+                  </button>
+                </Card>
               ))}
             </div>
             </>
@@ -539,50 +544,53 @@ export default function CoachingClient({
           ) : (
             <>
               {regionDrillCombined && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedMember(regionDrillCombined)}
-                  className="w-full mb-4 bg-gradient-to-r from-amber-50 to-white rounded-xl border-2 border-amber-200 p-4 sm:p-5 text-left hover:border-amber-400 hover:shadow-sm transition-all"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold uppercase tracking-wide text-amber-700 mb-1">Region total</p>
-                      <p className="text-lg font-bold text-gray-900">{regionDrillCombined.name}</p>
-                      <p className="text-sm text-gray-700 mt-1">Summed across reps in this region. Click for trend chart.</p>
+                <Card className="mb-4 border-2 border-amber-200 bg-gradient-to-r from-amber-50 to-white hover:border-amber-400">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMember(regionDrillCombined)}
+                    className="block h-full w-full rounded-card p-4 text-left sm:p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold uppercase tracking-wide text-amber-700 mb-1">Region total</p>
+                        <p className="text-lg font-bold text-gray-900">{regionDrillCombined.name}</p>
+                        <p className="text-sm text-gray-700 mt-1">Summed across reps in this region. Click for trend chart.</p>
+                      </div>
+                      <TrendArrow trend={regionDrillCombined.trend} />
                     </div>
-                    <TrendArrow trend={regionDrillCombined.trend} />
-                  </div>
-                  <div className="flex gap-6 mt-4 text-sm">
-                    <span><span className="text-gray-700">Sets </span><span className="font-bold text-orange-500">{regionDrillCombined.totals.sets}</span></span>
-                    <span><span className="text-gray-700">Sits </span><span className="font-bold text-cyan-600">{regionDrillCombined.totals.sits}</span></span>
-                    <span><span className="text-gray-700">Sales </span><span className="font-bold text-green-600">{regionDrillCombined.totals.sales}</span></span>
-                  </div>
-                </button>
+                    <div className="flex gap-6 mt-4 text-sm">
+                      <span><span className="text-gray-700">Sets </span><span className="font-bold text-orange-500">{regionDrillCombined.totals.sets}</span></span>
+                      <span><span className="text-gray-700">Sits </span><span className="font-bold text-cyan-600">{regionDrillCombined.totals.sits}</span></span>
+                      <span><span className="text-gray-700">Sales </span><span className="font-bold text-green-600">{regionDrillCombined.totals.sales}</span></span>
+                    </div>
+                  </button>
+                </Card>
               )}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                 {membersInRegionView.map(member => (
-                  <button
-                    key={member.id}
-                    type="button"
-                    onClick={() => setSelectedMember(member)}
-                    className="bg-white rounded-xl border border-gray-200 p-4 text-left hover:border-brand-200 hover:shadow-sm transition-all"
-                  >
-                    <div className="flex items-start justify-between mb-2">
-                      <div className="w-9 h-9 bg-brand-100 rounded-full flex items-center justify-center">
-                        <span className="text-sm font-semibold text-brand-800">
-                          {member.name.charAt(0).toUpperCase()}
-                        </span>
+                  <Card key={member.id} className="hover:border-brand-200">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMember(member)}
+                      className="block h-full w-full rounded-card p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                    >
+                      <div className="flex items-start justify-between mb-2">
+                        <div className="w-9 h-9 bg-brand-100 rounded-full flex items-center justify-center">
+                          <span className="text-sm font-semibold text-brand-800">
+                            {member.name.charAt(0).toUpperCase()}
+                          </span>
+                        </div>
+                        <TrendArrow trend={member.trend} />
                       </div>
-                      <TrendArrow trend={member.trend} />
-                    </div>
-                    <p className="font-semibold text-gray-900 text-sm leading-tight">{member.name}</p>
-                    <p className="text-sm text-gray-600 capitalize mb-2">{member.role.replace(/_/g, ' ')}</p>
-                    <div className="flex gap-3 text-sm">
-                      <span><span className="text-gray-600">Sets </span><span className="font-semibold text-orange-500">{member.totals.sets}</span></span>
-                      <span><span className="text-gray-600">Sits </span><span className="font-semibold text-cyan-600">{member.totals.sits}</span></span>
-                      <span><span className="text-gray-600">Sales </span><span className="font-semibold text-green-600">{member.totals.sales}</span></span>
-                    </div>
-                  </button>
+                      <p className="font-semibold text-gray-900 text-sm leading-tight">{member.name}</p>
+                      <p className="text-sm text-gray-600 capitalize mb-2">{member.role.replace(/_/g, ' ')}</p>
+                      <div className="flex gap-3 text-sm">
+                        <span><span className="text-gray-600">Sets </span><span className="font-semibold text-orange-500">{member.totals.sets}</span></span>
+                        <span><span className="text-gray-600">Sits </span><span className="font-semibold text-cyan-600">{member.totals.sits}</span></span>
+                        <span><span className="text-gray-600">Sales </span><span className="font-semibold text-green-600">{member.totals.sales}</span></span>
+                      </div>
+                    </button>
+                  </Card>
                 ))}
               </div>
             </>
@@ -594,7 +602,7 @@ export default function CoachingClient({
       {(selectedMember || !isManager) && (
         <>
           {/* Line chart */}
-          <div className="bg-white rounded-xl border border-gray-200 p-4 sm:p-6 mb-6">
+          <Card className="mb-6 p-4 sm:p-6">
             <h2 className="text-sm font-semibold text-gray-700 mb-4">
               Performance Trend — {displayName}
             </h2>
@@ -614,16 +622,16 @@ export default function CoachingClient({
                 </LineChart>
               </ResponsiveContainer>
             )}
-          </div>
+          </Card>
 
           {/* Goal Calculator — individual reps only */}
           {isCoachingAggregateId(selectedMember?.id) ? (
-            <div className="bg-white rounded-xl border border-gray-200 p-4 sm:p-6 text-sm text-gray-600">
+            <Card className="p-4 text-sm sm:p-6">
               <p className="font-medium text-gray-800 mb-1">Goal calculator</p>
               <p>Income goals are tracked per person. Choose a team member from the grid above to view or edit their goals.</p>
-            </div>
+            </Card>
           ) : (
-          <div className="bg-white rounded-xl border border-gray-200 p-4 sm:p-6">
+          <Card className="p-4 sm:p-6">
             <h2 className="text-sm font-semibold text-gray-700 mb-4">Goal Calculator</h2>
 
             {!goalsLoaded ? (
@@ -807,7 +815,7 @@ export default function CoachingClient({
                 </div>
               </div>
             )}
-          </div>
+          </Card>
           )}
         </>
       )}

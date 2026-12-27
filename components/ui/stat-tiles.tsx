@@ -149,7 +149,9 @@ export function StatTiles({ tiles, className, compact = false, fill = false }: {
     ? 'grid grid-cols-3 gap-2 sm:gap-3'
     : home
     ? `grid grid-cols-2 gap-3 ${trio ? 'lg:grid-cols-3' : tiles.length === 2 ? 'lg:grid-cols-2' : 'lg:grid-cols-4'} max-lg:[&>*:last-child:nth-child(odd)]:col-span-2`
-    : compact ? 'grid grid-cols-2 gap-2 sm:grid-cols-4' : 'grid grid-cols-2 gap-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 sm:grid-cols-4 sm:gap-4'
+    : compact ? 'grid grid-cols-2 gap-2 sm:grid-cols-4'
+    // Five are one row on a computer, three and two below it: never four and a lone one.
+    : cn('grid grid-cols-2 gap-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 sm:gap-4', tiles.length === 5 ? 'sm:grid-cols-3 lg:grid-cols-5' : 'sm:grid-cols-4')
   return (
     <div className={cn(grid, className)}>
       {tiles.map((t, i) => {
