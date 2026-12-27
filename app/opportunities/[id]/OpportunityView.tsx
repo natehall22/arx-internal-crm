@@ -17,6 +17,7 @@ import { approvedNoJobStep, saleIsByApproval } from '@/lib/customer-file/stage'
 import Nav from '@/components/Nav'
 import { getOrgFeatures, isOrgFeatureOn } from '@/lib/org-features-server'
 import { sendFormHref } from '@/lib/signing/send-form-href'
+import { hasGivenQuote, liveQuotes } from '@/lib/contracts/live-quotes'
 import { builtInContractsAvailable, loadOrgProfile, outcomeLabel, pageHidden, roofSectionsAvailable, t } from '@/lib/org-profile'
 import { BASE_TERMS } from '@/lib/industry-profiles'
 import { markOpportunityLost } from '@/lib/opportunity-lost'
@@ -854,9 +855,11 @@ export default async function OpportunityView({
     } else if (!isRoofing && orgFeatures.quoteApproval && !orgFeatures.canvassing && !closeScheduledFor) {
       // Quote approval companies close by the customer's own approval link (no separate close appointment).
       const approved = proposals.some((p: any) => p?.status === 'accepted')
-      const latest = proposals[0]
+      const latest = liveQuotes(proposals)[0] ?? proposals[0]
       nextStep = approved
         ? { icon: '✅', title: `${propWord} approved`, body: 'The customer approved. Schedule the work from the work board.', bg: 'bg-green-50 border-green-200', titleColor: 'text-green-800', link: '/ops', linkLabel: `Go to ${t(orgProfile, 'jobBoard')}` }
+        : hasGivenQuote(proposals)
+        ? { icon: '📨', title: `${propWord} awaiting approval`, body: `The customer has the ${lowerProp}. Open it to send it again.`, bg: 'bg-purple-50 border-purple-200', titleColor: 'text-purple-800', link: `/proposals/${latest.id}`, linkLabel: `Open ${lowerProp}` }
         : { icon: '📨', title: `Send the ${lowerProp} for approval`, body: `Send the customer their ${lowerProp} link to approve online.`, bg: 'bg-purple-50 border-purple-200', titleColor: 'text-purple-800', link: `/proposals/${latest.id}`, linkLabel: `Open ${lowerProp}` }
     } else if (!closeScheduledFor) {
       // Step 3 — proposal exists, need to schedule the close

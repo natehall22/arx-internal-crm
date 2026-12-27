@@ -49,7 +49,7 @@ const monthBoard = {
 }
 
 function renderSection() {
-  return render(
+  render(
     <LeaderboardSection
       leaderboard={weekBoard}
       loading={false}
@@ -60,6 +60,12 @@ function renderSection() {
       leaderboardAsOf={new Date(weekBoard.asOf)}
     />,
   )
+  openFilter()
+}
+
+/** Area, dates and Top Movers live behind one Filter button. */
+function openFilter() {
+  fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
 }
 
 describe('Sisu leaderboard date filter', () => {
@@ -170,6 +176,7 @@ describe('Sisu leaderboard date filter', () => {
         leaderboardAsOf={new Date(weekBoard.asOf)}
       />,
     )
+    openFilter()
     fireEvent.click(screen.getByRole('button', { name: 'Top Movers' }))
     expect(screen.getByText('↑2 today')).toBeInTheDocument()
     expect(Object.keys(window.localStorage).filter((k) => k.startsWith('sisu_lb_ranks_'))).toEqual([])

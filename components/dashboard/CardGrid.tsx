@@ -23,7 +23,7 @@ import { TODAY_CARD_HREF } from '@/lib/today-cards'
  * The card dashboard (lib/dashboard-cards.ts): one tile per number card, one table per leaderboard, in the owner's order.
  * Presentational only — every number was read from an existing source on the server and arrives ready; a failed read is "—".
  * Text is dark on white (contrast rule); no hover-only actions; tables scroll inside their own box with the name pinned.
- * Every number counts up from 0 on every open and bars fill (components/ui/count-to.tsx); dollars too.
+ * Counts and percents count up from 0 on every open and bars fill (components/ui/count-to.tsx); money never counts.
  * The server HTML carries the real numbers.
  */
 const BAR = 'bg-green-500'
@@ -32,6 +32,11 @@ const GOLD_BAR = 'bg-cc-gold-solid'
 
 /** The counting format for a tile's display (a percent tile shows whole percents, like formatCardValue). */
 const tileFormat = (d: TileData['display']): CountFormat => (d === 'money' ? 'money' : d === 'percent' ? 'percent' : 'count')
+
+/** Money is drawn as it is, never counted through amounts that were never true; counts and percents still move. */
+function Num({ value, format }: { value: number | null; format: CountFormat }) {
+  return <CountTo value={value} format={format} instant={format === 'money'} />
+}
 
 /** What a card cannot narrow by the page filters ("All divisions · This month"), in small dark text under its name. */
 export function FilterNote({ note, className = '' }: { note?: string; className?: string }) {
@@ -76,7 +81,7 @@ export function MoreNumbers({ numbers, empty }: { numbers: TileData[]; empty: Ar
 
 /** A tile's number, counting (a percent is whole, the same text formatCardValue writes). */
 export function TileNumber({ t }: { t: TileData }) {
-  return <CountTo value={t.value === null ? null : t.display === 'percent' ? Math.round(t.value) : t.value} format={tileFormat(t.display)} />
+  return <Num value={t.value === null ? null : t.display === 'percent' ? Math.round(t.value) : t.value} format={tileFormat(t.display)} />
 }
 
 function Tile({ t }: { t: TileData }) {
@@ -108,7 +113,7 @@ function Tile({ t }: { t: TileData }) {
         <div className="mt-3 space-y-2">
           {t.parts.map((p) => (
             <div key={p.key}>
-              <div className="flex justify-between text-sm text-ink"><span>{p.label}</span><span className="font-semibold tabular-nums"><CountTo value={p.value} format={tileFormat(p.display)} /></span></div>
+              <div className="flex justify-between text-sm text-ink"><span>{p.label}</span><span className="font-semibold tabular-nums"><Num value={p.value} format={tileFormat(p.display)} /></span></div>
               <FillBar share={max > 0 && p.value !== null ? p.value / max : 0} barClassName={p.key === 'cost' ? 'bg-cc-slate-solid' : GOLD_BAR} className="mt-1 h-2" />
             </div>
           ))}
@@ -117,7 +122,7 @@ function Tile({ t }: { t: TileData }) {
       {t.history ? <MarginHistory months={t.history} target={t.target ?? null} /> : null}
       {t.goal !== null && t.value !== null ? (
         <div className="mt-3">
-          <GoalBar label="Goal" current={t.value} goal={t.goal} color={BAR} format={(n) => formatCardValue(t.display, n)} />
+          <GoalBar label="Goal" instant={t.display === 'money'} current={t.value} goal={t.goal} color={BAR} format={(n) => formatCardValue(t.display, n)} />
         </div>
       ) : null}
       </>}
@@ -186,7 +191,7 @@ function BarList({ lb }: { lb: LeaderboardData }) {
             <li key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1.5">
               <span className="text-ui-sm font-medium text-ink">{r.name}</span>
               <FillBar share={max > 0 && r.values[0] !== null ? (r.values[0] ?? 0) / max : 0} className="order-last col-span-2 h-2.5" barClassName={GOLD_BAR} />
-              <span className="text-right text-ui-sm font-semibold tabular-nums text-ink"><CountTo value={r.values[0] ?? null} format={format} /></span>
+              <span className="text-right text-ui-sm font-semibold tabular-nums text-ink"><Num value={r.values[0] ?? null} format={format} /></span>
             </li>
           ))}
         </ul>
@@ -209,7 +214,7 @@ function StackedAging({ lb }: { lb: LeaderboardData }) {
     <Card className="p-4 sm:col-span-2 sm:p-5" data-card={lb.key}>
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-ui-lg font-semibold text-ink">{lb.label}</h2>
-        <p className="text-lg font-semibold tabular-nums text-ink"><CountTo value={total} format="money" /></p>
+        <p className="text-lg font-semibold tabular-nums text-ink"><Num value={total} format="money" /></p>
       </div>
       <FilterNote note={lb.filterNote} />
       <div aria-hidden="true" data-testid="aging-bar" className="home-track mt-3 flex h-4 overflow-hidden">
@@ -220,7 +225,7 @@ function StackedAging({ lb }: { lb: LeaderboardData }) {
           <li key={r.id} className="flex items-center gap-2 text-sm text-ink">
             {/* ui-ok: a legend dot */}<span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full" style={{ background: AGE_COLORS[r.id] }} />
             <span className="min-w-0 flex-1">{r.name}{count >= 0 ? <span className="text-ink"> · {r.values[count] ?? 0}</span> : null}</span>
-            <span className="font-semibold tabular-nums"><CountTo value={r.values[amount] ?? 0} format="money" /></span>
+            <span className="font-semibold tabular-nums"><Num value={r.values[amount] ?? 0} format="money" /></span>
           </li>
         ))}
       </ul>
@@ -287,7 +292,7 @@ function Leaderboard({ lb }: { lb: LeaderboardData }) {
                 <tr key={r.id}>
                   <th scope="row" className="sticky left-0 bg-surface px-4 py-3 text-left font-medium text-ink">{r.name}</th>
                   {r.values.map((v, i) => (
-                    <td key={lb.columns[i]?.key ?? i} className="px-3 py-3 text-right font-semibold text-ink whitespace-nowrap"><CountTo value={v} format={cellFormat(lb.columns[i]?.format ?? 'count')} /></td>
+                    <td key={lb.columns[i]?.key ?? i} className="px-3 py-3 text-right font-semibold text-ink whitespace-nowrap"><Num value={v} format={cellFormat(lb.columns[i]?.format ?? 'count')} /></td>
                   ))}
                 </tr>
               ))}

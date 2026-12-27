@@ -7,6 +7,7 @@ let mockRows: Record<string, unknown[]> = {}
 let mockRole = 'admin'
 let mockJobError = false
 let mockProfileId = 'lawn_landscape'
+let mockFeatures: Record<string, boolean> = {}
 jest.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
     from: (table: string) => {
@@ -30,6 +31,10 @@ jest.mock('@/lib/org-profile', () => {
   const actual = jest.requireActual('@/lib/org-profile')
   return { ...actual, loadOrgProfile: async () => actual.resolveOrgProfile(mockProfileId === 'roofing' ? {} : { profile: { id: mockProfileId } }) }
 })
+jest.mock('@/lib/org-features-server', () => {
+  const actual = jest.requireActual('@/lib/org-features-server')
+  return { ...actual, getOrgFeatures: async (o: string) => ({ ...(await actual.getOrgFeatures(o)), ...mockFeatures }) }
+})
 
 import OpportunityView from '@/app/opportunities/[id]/OpportunityView'
 
@@ -45,6 +50,7 @@ function hrefs(node: unknown, out: string[] = []): string[] {
 const page = async () => hrefs(await OpportunityView({ params: { id: 'd1' }, searchParams: {}, embedded: true } as never))
 
 beforeEach(() => {
+  mockFeatures = {}
   mockRole = 'admin'
   mockJobError = false
   mockProfileId = 'lawn_landscape'
@@ -79,4 +85,19 @@ it.each(['lawn_landscape', 'roofing'])('inside sales on a won deal (%s): no link
   const links = await page()
   expect(links).not.toContain('/ops')
   expect(links).not.toContain('/proposals/p1')
+})
+
+describe('a quote not approved yet', () => {
+  const words = (node: unknown): string => (typeof node === 'string' ? node : Array.isArray(node) ? node.map(words).join(' ') : node && typeof node === 'object' && 'props' in node ? Object.values((node as { props: object }).props).map(words).join(' ') : '')
+  const text = async () => words(await OpportunityView({ params: { id: 'd1' }, searchParams: {}, embedded: true } as never))
+  const withQuotes = (proposals: unknown[]) => { mockRows.opportunities = [{ ...(mockRows.opportunities[0] as object), status: 'open' }]; mockRows.proposals = proposals; mockFeatures = { quoteApproval: true, canvassing: false } }
+  it('a draft says send it; one the customer has says awaiting approval, and opens that one', async () => {
+    withQuotes([{ id: 'p1', status: 'draft', total: 500 }])
+    expect(await text()).toContain('Send the quote for approval')
+    withQuotes([{ id: 'p2', status: 'draft', total: 500 }, { id: 'p1', status: 'sent', total: 500 }])
+    const sent = await text()
+    expect(sent).toContain('Quote awaiting approval')
+    expect(sent).not.toContain('Send the quote for approval')
+    expect(await page()).toContain('/proposals/p1')
+  })
 })

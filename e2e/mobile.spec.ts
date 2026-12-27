@@ -1,14 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { REPORT_TEMPLATES } from '../lib/reporting/templates'
-import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS, HARNESS_SIGNING_REQUESTS_IN_ORDER, HARNESS_SIGNING_DETAIL_IN_ORDER, HARNESS_SEND_TEMPLATES_IN_ORDER, HARNESS_SEND_TEMPLATE_IN_ORDER } from './fixtures'
+import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, SCHEDULE_TEST_DAY, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS, HARNESS_SIGNING_REQUESTS_IN_ORDER, HARNESS_SIGNING_DETAIL_IN_ORDER, HARNESS_SEND_TEMPLATES_IN_ORDER, HARNESS_SEND_TEMPLATE_IN_ORDER } from './fixtures'
 import { harnessProfile } from './team-fixtures'
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
-/** A day N days from now, as the Schedule labels it ("Fri, Dec 25") and as YYYY-MM-DD (local, like the harness's today). */
+/** A day N days after the Schedule tests' day, as the Schedule labels it ("Fri, Nov 13") and as YYYY-MM-DD. */
 const dayIn = (n: number) => {
-  const d = new Date()
+  const d = new Date(`${SCHEDULE_TEST_DAY}T12:00:00`)
   d.setDate(d.getDate() + n)
   return d
 }
@@ -712,7 +712,7 @@ const SCREENS: Screen[] = [
       }
       if (xs.size !== 2) throw new Error(`pipeline tiles should sit in 2 columns, found ${xs.size}`)
     } }] },
-  { name: 'ops-schedule', path: '/dev-harness/ops-schedule', ready: 'text=Not assigned', mock: async (p) => {
+  { name: 'ops-schedule', path: '/dev-harness/ops-schedule?today=' + SCHEDULE_TEST_DAY, ready: 'text=Not assigned', mock: async (p) => {
       await p.route('**/api/ops/install-schedule/send-schedule', (route) => route.fulfill(json({ crews: [{ subId: 's1', name: 'Bartholomew Featherstonehaugh Exteriors', channel: 'email', to: 'bartholomew.featherstonehaugh@example.test', items: [{ id: 'w1', line: 'Moved: Golden · Lot 18, Tue 11/10 to Thu 11/12' }] }] })))
     },
     states: [
@@ -721,9 +721,9 @@ const SCREENS: Screen[] = [
       { name: 'tray-sheet', run: async (p) => { await p.getByRole('button', { name: /^Not assigned/ }).click(); await p.waitForSelector('[role=dialog] >> text=26-0044') } },
       { name: 'move-sheet', run: async (p) => { await p.getByRole('button', { name: /^Move .*…$/ }).first().click(); await p.waitForSelector('[role=dialog] >> text=Crew') } },
     ] },
-  { name: 'ops-schedule-readonly', path: '/dev-harness/ops-schedule-readonly', ready: 'text=Not assigned',
+  { name: 'ops-schedule-readonly', path: '/dev-harness/ops-schedule-readonly?today=' + SCHEDULE_TEST_DAY, ready: 'text=Not assigned',
     states: [{ name: 'no-moves', run: async (p) => { if ((await p.getByRole('button', { name: /^Move .*…$/ }).count()) !== 0) throw new Error('read-only must not move') } }] },
-  { name: 'schedule-month', path: '/dev-harness/schedule-month', ready: 'text=Not assigned',
+  { name: 'schedule-month', path: '/dev-harness/schedule-month?today=' + SCHEDULE_TEST_DAY, ready: 'text=Not assigned',
     states: [{ name: 'day-list', run: async (p) => { await p.locator('button[aria-label*=" item"]').filter({ hasText: /\d/ }).first().click(); await p.waitForSelector('text=Open the day') } },
       // Review 2026-12-23 ("booked Fri 25" not on the 25th): a booking lands on the day it says, after the board reads again.
       { name: 'booked-lands-on-its-day', run: async (p) => {
@@ -791,6 +791,12 @@ const SCREENS: Screen[] = [
       const hrefs = await p.locator('section[aria-label="Referral partners at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
       if (hrefs.length !== 4 || !hrefs.slice(0, 3).every((h) => h && h.startsWith('/referral-partners?scope='))) throw new Error(`partner tiles should open list scopes: ${hrefs.join(' ')}`)
     } }] },
+  { name: 'referral-partner', path: '/dev-harness/referral-partner', ready: 'text=Touch history', mock: async (p) => {
+    await p.route('**/api/referral-partners/rp1', (route) => route.fulfill(json({ partner: HARNESS_PARTNERS.partners[0], can_work: true, can_manage: true, touches: [], assignment_log: [], referred_count: 3, jobs_sold: 1, revenue_sold: 14200 }))) },
+    states: [{ name: 'admin-open', run: async (p) => { await p.getByRole('button', { name: 'Reassign or open up' }).click(); await p.waitForSelector('text=Mark Company Relationship') } }] },
+  { name: 'referral-partners-manage', path: '/dev-harness/referral-partners-manage', ready: 'text=Partner types', mock: async (p) => {
+    await p.route('**/api/referral-partners/reports**', (route) => route.fulfill(json({ rows: [{ name: 'Concord Realty Group of the Carolinas', assigned_to: 'Sam Closer', referred: 3, jobs_sold: 1, revenue: 14200 }] })))
+    await p.route('**/api/referral-partner-types', (route) => route.fulfill(json({ types: [{ id: 't1', name: 'Realtor', is_active: true, inactivity_days: 60 }] }))) } },
   { name: 'inside-sales', path: '/dev-harness/inside-sales', ready: 'text=Featherstonehaugh' },
   { name: 'incentives', path: '/dev-harness/incentives', ready: 'text=Doors Knocked',
     states: [{ name: 'leaderboard', run: async (p) => { await p.getByRole('button', { name: /Leaderboard/i }).first().click(); await p.waitForSelector('text=Bartholomew >> visible=true') } }] },
@@ -920,8 +926,13 @@ const SCREENS: Screen[] = [
   { name: 'reports-explore', path: '/dev-harness/reports-explore', ready: 'text=Sales by closer',
     states: [
       { name: 'chart', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.waitForSelector('text=Nathan Hall') } },
-      { name: 'table', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.getByRole('button', { name: 'Show table' }).click() } },
-      { name: 'drill', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.getByText('Nathan Hall').first().click() } },
+      { name: 'table', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.getByRole('button', { name: 'Hide chart' }).click(); await p.waitForSelector('table') } },
+      { name: 'drill', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.getByRole('button', { name: /^Nathan Hall/ }).first().click(); await p.getByRole('button', { name: /^Remove filter/ }).waitFor() } },
+      { name: 'change-report', run: async (p) => {
+        await p.getByRole('button', { name: 'Sales by closer' }).click()
+        await p.getByRole('button', { name: 'Change report' }).click()
+        await p.getByRole('dialog', { name: 'Change report' }).getByRole('button', { name: 'Sales by closer' }).waitFor()
+      } },
     ] },
   { name: 'job-sheets-editor', path: '/dev-harness/job-sheets', ready: 'text=Scope of work',
     states: [{ name: 'editing', run: async (p) => { await p.locator('textarea').first().click(); await p.locator('textarea').first().fill('Edited scope for the crew.'); await p.waitForTimeout(200) } }] },
@@ -2951,7 +2962,7 @@ test('proposal-builder / step 3 tear-off buttons fit the phone', async ({ page }
     measurement: { id: 'm1', total_squares: 11.75, suggested_waste_percent: 12 },
   })))
   await page.goto('/dev-harness/proposal-builder?opportunity_id=opp-1&measurement_id=m1')
-  await page.getByRole('button', { name: '3', exact: true }).click()
+  await page.getByRole('button', { name: /^Step 3,/ }).click()
   await page.waitForSelector('text=Is this a tear-off job?')
   const yes = page.getByRole('button', { name: /Yes, Tear-off Required/ })
   const no = page.getByRole('button', { name: /No, Overlay\/New/ })
@@ -3020,7 +3031,7 @@ test('nothing floating covers the buttons on the proposal builder', async ({ pag
     measurement: { id: 'm1', total_squares: 11.75, suggested_waste_percent: 12 },
   })))
   await page.goto('/dev-harness/proposal-builder?opportunity_id=opp-1&measurement_id=m1')
-  await page.getByRole('button', { name: '3', exact: true }).click()
+  await page.getByRole('button', { name: /^Step 3,/ }).click()
   await page.waitForSelector('text=Is this a tear-off job?')
   await page.waitForTimeout(800)
   const cont = page.getByRole('button', { name: /Continue to Pricing/ })
@@ -3082,8 +3093,8 @@ test('simple quote (lawn) / three steps, email optional, price list first', asyn
   await page.goto('/dev-harness/proposal-builder?opportunity_id=opp-1')
   await page.waitForSelector('text=Customer Information')
   // The step bar shows only the steps that appear: 1, 2, 3 (no fourth, fifth or sixth).
-  await expect(page.getByRole('button', { name: '3', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: '4', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Step 3,/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Step 4,/ })).toHaveCount(0)
   await expect(page.getByText('Quote Title')).toBeVisible()
   await expect(page.getByText('(optional — needed only to email the quote)')).toBeVisible()
   await page.getByPlaceholder('John Smith').fill('Pat Lee')
@@ -3116,13 +3127,58 @@ test('simple quote / roofing keeps its six steps and required email', async ({ p
   })))
   await page.goto('/dev-harness/proposal-builder?opportunity_id=opp-1&measurement_id=m1')
   await page.waitForSelector('text=Customer Information')
-  await expect(page.getByRole('button', { name: '6', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Step 6,/ })).toBeVisible()
   await expect(page.getByText('Proposal Title')).toBeVisible()
   await page.getByPlaceholder('John Smith').fill('Pat Lee')
   await page.getByPlaceholder('(555) 123-4567').fill('7045550101')
   await page.getByPlaceholder('Start typing the address').fill('12 Oak Ln, Concord NC')
   await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled() // email still required
 })
+
+// The last step's bar: the running total beside Back and Save, down to a 320px phone and with a six-figure total.
+for (const [company, price] of [['lawn', 120], ['roofing', 11000]] as const) {
+  test(`quote builder last step (${company}) / total and buttons never overlap or cut`, async ({ page }) => {
+    await mockApi(page)
+    if (company === 'lawn') await asLawnCompany(page)
+    await page.route('**/api/proposals/builder**', (route) => route.fulfill(json({
+      role: 'admin', roofingTypes: company === 'lawn' ? [] : [{ id: 'rt1', name: 'Asphalt Shingles', price_per_square: price, is_default: true }],
+      pricebookItems: [], adders: [], priceLists: [], templates: [], financingPrograms: [],
+      ...(company === 'lawn' ? {} : { measurement: { id: 'm1', status: 'completed', total_squares: 11.75, suggested_waste_percent: 12 } }),
+      opportunity: { id: 'opp-1', contact_name: 'Pat Lee', contact_email: 'pat@example.com', contact_phone: '7045550101', address_text: '12 Oak Ln, Concord NC' },
+    })))
+    await page.goto('/dev-harness/proposal-builder?opportunity_id=opp-1')
+    await expect(page.getByPlaceholder('John Smith')).toHaveValue('Pat Lee')
+    if (company === 'lawn') {
+      await page.getByRole('button', { name: 'Continue', exact: true }).click()
+      await page.getByLabel('Line name').fill('Clean-up')
+      await page.getByLabel('Line price').fill(String(price))
+      await page.getByRole('button', { name: 'Add line' }).click()
+    } else {
+      for (let i = 0; i < 3; i++) await page.getByRole('button', { name: /^Continue/ }).click()
+      await page.getByRole('button', { name: /^Continue/ }).click()
+    }
+    await page.getByRole('button', { name: /^Review / }).click()
+    await page.getByRole('button', { name: /^Save / }).waitFor()
+    const { width, height } = page.viewportSize()!
+    for (const w of [width, 320]) {
+      await page.setViewportSize({ width: w, height })
+      const bar = page.getByTestId('builder-bar')
+      const total = (await bar.getByTestId('builder-total').boundingBox())!
+      const boxes = await Promise.all((await bar.getByRole('button').all()).map(async (b) => (await b.boundingBox())!))
+      expect(boxes.length, `${w}px`).toBe(2)
+      expect(total.x, `${w}px left edge`).toBeGreaterThanOrEqual(15.5)
+      let right = total.x + total.width
+      for (const b of boxes) {
+        expect(b.x, `${w}px overlap`).toBeGreaterThanOrEqual(right)
+        expect(Math.min(b.width, b.height), `${w}px tap size`).toBeGreaterThanOrEqual(43.5)
+        right = b.x + b.width
+      }
+      expect(right, `${w}px right edge`).toBeLessThanOrEqual(w)
+      expect(await bar.evaluate((el) => Array.from(el.querySelectorAll<HTMLElement>('p, button')).filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent)), `${w}px cut text`).toEqual([])
+      await expectNoSidewaysScroll(page)
+    }
+  })
+}
 
 // One "+ New customer" start (lawn): one sheet, three ways to finish, all tappable on a phone.
 test('new customer (lawn) / one sheet, three end buttons', async ({ page }) => {
@@ -3244,6 +3300,46 @@ test('reports home (lawn) / billed and collected, no roofing numbers', async ({ 
   await expect(page.getByText('Inspections set')).toHaveCount(0)
   await expect(page.getByText('(top bar)')).toHaveCount(0)
   await expectNoSidewaysScroll(page)
+})
+
+// An open report: it is what the screen shows first, a template's filter is in sight and removable, and printing keeps only the report.
+test('reports explore / report first, removable filters, print shows only the report', async ({ page }) => {
+  await mockApi(page)
+  const specs: Array<{ filters: unknown[] }> = []
+  await page.route('**/api/reports/run', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill(json({ ...TEMPLATE_META(REPORT_TEMPLATES), datasets: [{ key: 'jobs', label: 'Jobs', description: '', columns: [{ key: 'balance_due', label: 'Balance due', type: 'money' }] }] }))
+    specs.push(route.request().postDataJSON().spec)
+    return route.fallback()
+  })
+  await page.goto('/dev-harness/reports-explore?template=ar-aging')
+  const title = page.getByRole('heading', { level: 1, name: 'Balance on sold jobs, by age' })
+  await expect(title).toBeVisible()
+  expect((await title.boundingBox())!.y).toBeLessThan(160)
+  await page.getByRole('button', { name: 'Remove filter Balance due over $0.00' }).click()
+  await expect.poll(() => specs.at(-1)?.filters.length).toBe(0)
+  await page.getByRole('button', { name: 'Reset filters' }).click()
+  await expect.poll(() => specs.at(-1)?.filters.length).toBe(1)
+  await expectNoSidewaysScroll(page)
+  await page.emulateMedia({ media: 'print' })
+  await expect(title).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Change report' })).toBeHidden()
+  await expect(page.getByRole('navigation', { name: 'Reports' })).toBeHidden()
+  await expect(page.getByLabel('Dates')).toBeHidden()
+})
+
+test('reports explore / Back closes the opened row, then the report', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/reports-explore')
+  await page.getByRole('button', { name: 'Sales by closer' }).click()
+  await page.getByRole('button', { name: /^Nathan Hall/ }).first().click()
+  const chip = page.getByRole('button', { name: /^Remove filter/ })
+  await expect(chip).toBeVisible()
+  await page.goBack()
+  await expect(chip).toBeHidden()
+  await expect(page.getByRole('heading', { level: 1, name: 'Sales by closer' })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('heading', { level: 1, name: 'Reports', exact: true })).toBeVisible()
+  expect(page.url()).toContain('/dev-harness/reports-explore')
 })
 
 // Reports tabs are links: Overview / Forecast / Team Coaching, Forecast survives ?tab=, strip scrolls in its own box.

@@ -520,9 +520,29 @@ export function formatCardValue(display: TileData['display'], value: number | nu
   return value.toLocaleString('en-US')
 }
 
+/**
+ * "Unpaid and overdue" and "Done, not billed yet" read together (money owed, money not yet asked for): when either would be on the
+ * top row, both are. Only when both cards are already there, so money access is decided where it always was. Pure.
+ */
+function owedBesideUnbilled(cards: readonly CardData[]): readonly CardData[] {
+  const numbers = cards.filter((c) => c.kind === 'tile' && !c.parts)
+  const owed = numbers.findIndex((c) => c.key === 'unpaid-overdue')
+  const unbilled = numbers.findIndex((c) => c.key === 'unbilled-visits')
+  if (owed < 0 || unbilled < 0) return cards
+  const pair = [numbers[owed], numbers[unbilled]]
+  const rest = cards.filter((c) => !pair.includes(c))
+  const first = Math.min(owed, unbilled)
+  // On the top row: from the earlier one's place, never so late that one falls off. Else: unbilled right after owed.
+  const at = first < TICKER_MAX ? Math.min(first, TICKER_MAX - 2) : owed - (unbilled < owed ? 1 : 0)
+  const before = rest.filter((c) => c.kind === 'tile' && !c.parts)[at]
+  rest.splice(before ? rest.indexOf(before) : rest.length, 0, ...pair)
+  return rest
+}
+
 /** The number row on top of the dashboard: the first four number cards in the owner's order. Each is shown ONCE (as a ticker, not again in the grid). */
 export const TICKER_MAX = 4
-export function splitTickers(cards: readonly CardData[]): { tickers: TileData[]; rest: CardData[] } {
+export function splitTickers(all: readonly CardData[]): { tickers: TileData[]; rest: CardData[] } {
+  const cards = owedBesideUnbilled(all)
   const tickers: TileData[] = []
   const rest: CardData[] = []
   for (const c of cards) {

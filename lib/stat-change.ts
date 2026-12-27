@@ -6,6 +6,8 @@
  *  - previous 0 and current not 0 -> a percentage can't be computed: arrow + "up from 0" / "down from 0"
  *  - percentage = (current - previous) / |previous| rounded to a whole number (so a negative previous still reads right)
  *  - `lowerIsBetter` (late invoices, cancellations) flips which direction is good; flat is neither
+ *  - `neutral` (a count of Cancelled or Lost records): the direction, never good or bad
+ *  - `words` writes the direction out ("Up 12% vs Aug") for places that draw no arrow
  */
 export type StatChange = {
   dir: 'up' | 'down' | 'flat'
@@ -18,17 +20,19 @@ export type StatChange = {
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
 
-export function computeStatChange(current: number | null | undefined, previous: number | null | undefined, opts: { vs?: string; lowerIsBetter?: boolean } = {}): StatChange | null {
+export function computeStatChange(current: number | null | undefined, previous: number | null | undefined, opts: { vs?: string; lowerIsBetter?: boolean; words?: boolean; neutral?: boolean } = {}): StatChange | null {
   if (!finite(current) || !finite(previous)) return null
   const vs = opts.vs ? ` ${opts.vs}` : ''
+  const flat = `${opts.words ? 'No' : 'no'} change${vs}`
+  const word = (dir: 'up' | 'down') => (opts.words ? (dir === 'up' ? 'Up ' : 'Down ') : '')
   if (previous === 0) {
-    if (current === 0) return { dir: 'flat', pct: 0, good: null, text: `no change${vs}` }
+    if (current === 0) return { dir: 'flat', pct: 0, good: null, text: flat }
     const dir = current > 0 ? 'up' : 'down'
-    return { dir, pct: null, good: (dir === 'up') !== !!opts.lowerIsBetter, text: `${dir} from 0${vs}` }
+    return { dir, pct: null, good: opts.neutral ? null : (dir === 'up') !== !!opts.lowerIsBetter, text: `${opts.words ? word(dir).trim() : dir} from 0${vs}` }
   }
   const raw = ((current - previous) / Math.abs(previous)) * 100
-  if (Math.abs(raw) < 0.5) return { dir: 'flat', pct: 0, good: null, text: `no change${vs}` }
+  if (Math.abs(raw) < 0.5) return { dir: 'flat', pct: 0, good: null, text: flat }
   const dir = raw > 0 ? 'up' : 'down'
   const pct = Math.round(Math.abs(raw))
-  return { dir, pct, good: (dir === 'up') !== !!opts.lowerIsBetter, text: `${pct}%${vs}` }
+  return { dir, pct, good: opts.neutral ? null : (dir === 'up') !== !!opts.lowerIsBetter, text: `${word(dir)}${pct}%${vs}` }
 }

@@ -164,7 +164,7 @@ export default function CustomerDocumentsCard({
                 </Field>
               ) : null}
             </div>
-            <FileDropZone accept={CUSTOMER_DOCUMENT_ACCEPT} disabled={busy !== null} label={busy ?? 'Drop files here or tap to choose'} hint="PDF, photos, Word or CSV" onFiles={(f) => void upload(f)} />
+            <FileDropZone converts accept={CUSTOMER_DOCUMENT_ACCEPT} disabled={busy !== null} label={busy ?? 'Drop files here or tap to choose'} hint="PDF, photos, Word or CSV" onFiles={(f) => void upload(f)} />
           </div>
         ) : null}
       </CardContent>

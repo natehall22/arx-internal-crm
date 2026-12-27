@@ -18,7 +18,7 @@ export default async function ContestsPage() {
   return (
     <div className="min-h-screen bg-surface-subtle text-ink">
       <Nav />
-      <main className="mx-auto max-w-2xl px-4 py-4">
+      <main className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
         <ContestsClient />
       </main>
     </div>

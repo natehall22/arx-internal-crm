@@ -7,6 +7,7 @@ import { requireOrgFeaturePage } from '@/lib/org-features-server'
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import Nav from '@/components/Nav'
+import { buttonVariants } from '@/components/ui/button'
 import IncentivesClient from './IncentivesClient'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import { countDoorsForBadgeAward, countSalesForBadgeAward } from '@/lib/sisu-badge-counts'
@@ -39,8 +40,6 @@ export default async function IncentivesPage() {
   const zone = await loadOrgTimeZone(admin, profile.org_id)
   const { start: weekStart, end: weekEnd } = getDateRangeForTimeFrame('week', zone)
   const today = new Date().toLocaleDateString('en-CA', { timeZone: zone }) // YYYY-MM-DD in the company zone
-
-  const metricsAsOf = new Date().toISOString()
 
   // ── Live metrics ─────────────────────────────────────────────────────────────
 
@@ -131,57 +130,6 @@ export default async function IncentivesPage() {
     }
   })
 
-  // ── Approved/paid bonus lines (rep-visible pay confirmations) ────────────────
-  // Pending/rejected are invisible to reps; paid rows stay visible after payroll.
-  type ApprovedBonus = {
-    id: string
-    bonus_type: string
-    amount: number
-    source_id: string | null
-    status: string
-    scheduled_pay_date: string | null
-  }
-
-  // Supabase returns joined rows as an array when using !fkey syntax; normalize to first element.
-  function pickScheduledPayDate(period: unknown): string | null {
-    if (!period) return null
-    const row = Array.isArray(period) ? period[0] : period
-    if (!row || typeof row !== 'object') return null
-    const p = row as Record<string, unknown>
-    return typeof p.scheduled_pay_date === 'string' ? p.scheduled_pay_date : null
-  }
-
-  const { data: approvedBonusRows, error: bonusError } = await supabase
-    .from('payroll_bonus_lines')
-    .select(`
-      id,
-      bonus_type,
-      amount,
-      source_id,
-      status,
-      period:payroll_periods!payroll_bonus_lines_payroll_period_id_fkey (
-        scheduled_pay_date
-      )
-    `)
-    .eq('user_id', profile.id)
-    .eq('org_id', profile.org_id)
-    .in('status', ['approved', 'paid'])
-
-  if (bonusError) {
-    console.error('[sisu/page] Failed to fetch approved bonus lines:', bonusError)
-  }
-
-  const approvedBonuses: ApprovedBonus[] = (approvedBonusRows ?? [])
-    .filter((row): row is NonNullable<typeof row> => row != null)
-    .map((row) => ({
-      id: row.id as string,
-      bonus_type: row.bonus_type as string,
-      amount: Number(row.amount),
-      source_id: (row.source_id as string | null) ?? null,
-      status: (row.status as string) ?? 'approved',
-      scheduled_pay_date: pickScheduledPayDate(row.period),
-    }))
-
   // ── Badges ────────────────────────────────────────────────────────────────────
   // Fetch all org badges + which ones this user has earned
   const { data: allBadgeRows } = await supabase
@@ -217,14 +165,6 @@ export default async function IncentivesPage() {
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
-      {/* Sisu Phase 2: contests and the prize store. Before their database update only owners / admins see the buttons
-          (their pages tell them what is waiting); reps and managers see nothing new. */}
-      {(contestsOn || isContestAdmin(profile)) && (
-      <nav aria-label="Contests and prizes" className="mx-auto flex max-w-6xl flex-wrap gap-2 px-4 pt-4">
-        <Link href="/sisu/contests" className="look-chip look-chip-on inline-flex min-h-[44px] items-center rounded-ui bg-brand-700 px-4 text-base font-semibold text-white">Contests</Link>
-        <Link href="/sisu/store" className="look-chip inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Prize store</Link>
-      </nav>
-      )}
         <IncentivesClient
           profile={profile}
           liveMetrics={liveMetrics}
@@ -232,9 +172,15 @@ export default async function IncentivesPage() {
           activeSpiffs={activeSpiffs}
           earnedBadges={earnedBadges}
           isSetterLike={isSetterLikeRole(profile.role)}
-          approvedBonuses={approvedBonuses}
-          metricsAsOf={metricsAsOf}
           orgProfile={clientOrgProfile(orgProfile)}
+          // Sisu Phase 2: contests and the prize store. Before their database update only owners / admins see the buttons
+          // (their pages tell them what is waiting); reps and managers see nothing new.
+          links={contestsOn || isContestAdmin(profile) ? (
+            <nav aria-label="Contests and prizes" className="flex flex-wrap gap-2">
+              <Link href="/sisu/contests" className={buttonVariants({ variant: 'secondary' })}>Contests</Link>
+              <Link href="/sisu/store" className={buttonVariants({ variant: 'secondary' })}>Prize store</Link>
+            </nav>
+          ) : null}
         />
     </div>
   )

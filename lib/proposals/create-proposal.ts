@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { computeFinancedContractTotal } from '@/lib/financing'
 import { roundMoney } from '@/lib/money'
+import { quoteColor, settingsOfRow } from '@/lib/company-look'
 import { ownListIdOrNull, PRICE_BOOK_READ_MESSAGE, PriceBookReadError, priceQuoteLines } from '@/lib/price-list-server'
 import { cleanRecurringLines } from '@/lib/quotes/recurring-lines'
 import { isRecurringLine } from '@/lib/quotes/recurring'
@@ -161,6 +162,12 @@ export async function mergeFinancingIntoProposal(
   }
 }
 
+/** The company's own quote color, for a quote saved with none picked (AI drafts, soft wash). An unread row = ink; it never blocks a save. */
+async function companyQuoteColor(adminClient: SupabaseClient, orgId: string): Promise<string> {
+  const { data } = await adminClient.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+  return quoteColor(settingsOfRow(data))
+}
+
 /** One proposal_line_items row from a builder line (POST and PUT). `taxable` only when the builder sent it (company rates). */
 export function proposalLineItemRow(item: any, index: number, orgId: string, proposalId: string): Record<string, unknown> {
   const qty = Number(item.quantity)
@@ -281,7 +288,7 @@ export async function planProposal(
     sold_squares: proposal.sold_squares != null ? Number(proposal.sold_squares) : null,
     recommended_order_squares:
       proposal.recommended_order_squares != null ? Number(proposal.recommended_order_squares) : null,
-    accent_color: proposal.accent_color || '#4f46e5',
+    accent_color: proposal.accent_color || (await companyQuoteColor(adminClient, orgId)),
   }
 
   // Price list this quote was built from (only when the browser sent one that is this company's own).

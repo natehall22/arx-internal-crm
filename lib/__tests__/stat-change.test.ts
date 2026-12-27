@@ -39,3 +39,10 @@ describe('flat reads as words', () => {
     expect(computeStatChange(5, 5, { vs: 'vs last week' })?.text).toBe('no change vs last week')
   })
 })
+
+test('words: the direction written out', () => {
+  expect(computeStatChange(112, 100, { vs: 'vs Aug ($100)', words: true })?.text).toBe('Up 12% vs Aug ($100)')
+  expect(computeStatChange(88, 100, { words: true })?.text).toBe('Down 12%')
+  expect(computeStatChange(100, 100, { words: true })?.text).toBe('No change')
+  expect(computeStatChange(5, 0, { vs: 'vs Aug ($0)', words: true })?.text).toBe('Up from 0 vs Aug ($0)')
+})
