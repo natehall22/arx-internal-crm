@@ -44,7 +44,7 @@ export async function loadTodayRows(admin: SupabaseClient, orgId: string, zone: 
   const work = new Map([...mine, ...crews].filter(onToday).map((w) => [String(w.id), w]))
   // Work whose job is finished or cancelled is nobody's next thing, even if the work order was never ticked off.
   const jobIds = Array.from(new Set(Array.from(work.values()).flatMap((w) => (w.job_id ? [String(w.job_id)] : []))))
-  const jobs = jobIds.length ? await db.from('production_jobs').select('id, status').in('id', jobIds).then(rowsOf) : []
+  const jobs: Row[] = jobIds.length ? await db.from('production_jobs').select('id, status').in('id', jobIds).then(rowsOf) : []
   const over = new Set(jobs.filter((j) => j.status === 'cancelled' || FINISHED_JOB_STATUSES.includes(String(j.status))).map((j) => String(j.id)))
   return { today, zone, appointments, work: Array.from(work.values()).map((w) => (over.has(String(w.job_id)) ? { ...w, job_over: true } : w)) }
 }
