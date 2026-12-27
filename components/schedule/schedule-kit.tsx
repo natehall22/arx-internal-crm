@@ -158,6 +158,9 @@ export function noBestWords(card: DispatchCard, crews: readonly ScheduleCrew[], 
   return crews.some((c) => crewDoesTrade(card, c, trades)) ? 'No Best: no crew has room on a day shown' : `No Best: no crew is listed for ${card.what.split(' · ')[0]}`
 }
 
+/** The days on screen are still ahead but hold no working day: the Move sheet then reads on into the next week. */
+const nextWeekOnly = (days: readonly string[], today: string, holidays: Readonly<Record<string, string>>) => days.some((d) => d >= today) && !days.some((d) => d >= today && workingDay(d, holidays))
+
 /** A working day the sheet may open on: a usual weekday that is not a company holiday. */
 const workingDay = (d: string, holidays: Readonly<Record<string, string>>) => SUGGEST_DAYS.usual.includes(weekdayOfYmd(d)) && !holidays[d]
 
@@ -179,6 +182,8 @@ function useNextWeek(from: string | null, today: string, visitsOn: boolean, dayH
       .catch(() => live && setRead({ from, week: 'failed' }))
     return () => {
       live = false
+      // Closed (or another week): the hours are dropped, so the next booking reads them again.
+      setRead(null)
     }
   }, [from, today, visitsOn, dayHours])
   return from && read?.from === from ? read.week : null
@@ -873,6 +878,9 @@ export function MoveSheet({
   const cellCardsOn = (d: string, crew: string) => (more?.days.includes(d) ? (more.cards.get(d) ?? []).filter((c) => c.column === crew) : shownCards(d, crew))
   const busy = (id: string, d: string) => (more?.days.includes(d) ? moreCalendars.busy(id, d) : Boolean(shownBusy?.(id, d)))
   const reading = short && !next
+  // The next week's jobs loaded but its visits did not: its hours are not the whole day, so nothing there "fits" or is suggested.
+  const noVisits = Boolean(more?.data.visitsFailed)
+  const unread = (d: string) => noVisits && Boolean(more?.days.includes(d))
   const choices = days.filter((d) => d >= today)
   const [day, setDay] = React.useState<string | null>(null)
   const [length, setLength] = React.useState<InstallDays>(1)
@@ -890,7 +898,7 @@ export function MoveSheet({
   }
   /** The day the sheet opens on for waiting work: the suggested one (never an ask day), else the first working day. Never a weekend. */
   const openingDay = (c: DispatchCard) => {
-    const s = suggestFit(sheetFit(c, choices, installDaysOrDefault(c.installDays)))
+    const s = noVisits ? null : suggestFit(sheetFit(c, choices, installDaysOrDefault(c.installDays)))
     return s && !s.ask ? s.day : choices.find((d) => workingDay(d, holidays))
   }
   React.useEffect(() => {
@@ -919,15 +927,19 @@ export function MoveSheet({
       return { ok: true, over, text: over > 0 ? `Over by ${Math.round(over * 100) / 100}h` : formatInstallDays(length) }
     }
     // A day outside the ones read (the Day view's date box) has no known room.
-    return p.ok && !days.includes(day) ? { ...p, over: 0, text: '' } : p
+    if (p.ok && !days.includes(day)) return { ...p, over: 0, text: '' }
+    // Over on jobs alone is still over; "fits" is not known without the visits.
+    const partial = p.ok && p.over === 0 && crew && crew !== UNASSIGNED && jobDates(trade ? { ...card, installDays: length } : card, day).some(unread)
+    return partial ? { ...p, text: '' } : p
   }
-  // Preselected: the crew it is on, whatever its hours (Book asks when over). Only unassigned work gets the Best crew.
+  // Preselected: the crew it is on, whatever its hours (Book asks when over). Only work still waiting gets the Best crew.
   const current = card.column && card.column !== UNASSIGNED && !card.column.startsWith('person:') ? card.column : null
   // The day is already chosen (any day can be booked by hand): the best crew on it. As in the tray, only when every date the
   // job works is loaded (`days`): a second day that was never read has unknown room and calendar.
-  const loaded = day ? jobDates(card.kind === 'trade' ? { ...card, installDays: length } : card, day).every((d) => days.includes(d)) : false
+  const loaded = day ? jobDates(card.kind === 'trade' ? { ...card, installDays: length } : card, day).every((d) => days.includes(d) && !unread(d)) : false
   const best = card.column === UNASSIGNED && day && loaded ? bestFit(sheetFit(card, [day], length))?.crew ?? null : null
-  const crewPick = tapped ?? current ?? best
+  // Work that has a day and no crew keeps "No crew yet" when it moves: Best is only a tag there.
+  const crewPick = tapped ?? current ?? (card.start && card.column === UNASSIGNED ? UNASSIGNED : best)
   const notListed = (id: string | null) => {
     const crew = crews.find((c) => c.id === id)
     return crew ? wrongTradeNote(card, crew, trades) : null
@@ -954,6 +966,7 @@ export function MoveSheet({
             </div>
             <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 flex w-12 items-center justify-end bg-gradient-to-l from-white via-white/80 to-transparent pb-1 text-2xl font-bold text-ink">›</span>
           </div>
+          {noVisits ? <p role="status" className="mt-1 text-ui-sm font-semibold text-ink">Visits couldn’t load, so hours here are job crews only.</p> : null}
           {reading ? <p role="status" className="mt-1 text-ui-sm font-semibold text-ink">Loading next week…</p> : null}
           {shownDays.length === 1 || anyDay || short ? (
             <label className="mt-1 flex items-center gap-2 text-ui-sm font-semibold text-ink">
@@ -1266,7 +1279,16 @@ export function NotAssignedTray({
                           </>
                         }
                       />
-                      {!fit && canEdit && it.card.kind === 'trade' && !it.card.start && !it.card.locked ? <p className="mt-1 px-2 text-ui-sm text-ink">{noBestWords(it.card, crews, trades)}</p> : null}
+                      {!fit && canEdit && it.card.kind === 'trade' && !it.card.start && !it.card.locked ? (
+                        // No working day on screen (a weekend): one tap opens the sheet, which reads next week and suggests there.
+                        nextWeekOnly(fitDays, today, holidays ?? {}) && crews.some((c) => crewDoesTrade(it.card, c, trades)) ? (
+                          <button type="button" onClick={() => onMoveOpen(it.card)} className="mt-1 flex min-h-tap w-full items-center gap-1.5 rounded-ui px-2 text-left text-ui-sm font-semibold text-emerald-900 hover:bg-emerald-50">
+                            <span aria-hidden="true">→</span>Next week: see days
+                          </button>
+                        ) : (
+                          <p className="mt-1 px-2 text-ui-sm text-ink">{noBestWords(it.card, crews, trades)}</p>
+                        )
+                      ) : null}
                       {fit ? (
                         <button type="button" onClick={() => onPlace([{ card: it.card, target: { fromDay: null, day: fit.day, crew: fit.crew } }])} className="mt-1 flex min-h-tap w-full items-center gap-1.5 rounded-ui px-2 text-left text-ui-sm font-semibold text-emerald-900 hover:bg-emerald-50">
                           <span aria-hidden="true">→</span>
