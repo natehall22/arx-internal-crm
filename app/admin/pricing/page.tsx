@@ -329,7 +329,7 @@ export default function AdminPricingPage() {
                       </div>
                     </div>
                     
-                    <div className="flex items-center gap-6 max-sm:justify-between max-sm:gap-2">
+                    <div className="flex items-center gap-6 max-sm:flex-wrap max-sm:justify-between max-sm:gap-x-2 max-sm:gap-y-0 max-sm:[&>div:last-child]:ml-auto">
                       <div className="text-right max-sm:flex max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-1 max-sm:text-left">
                         <p className="text-2xl font-bold max-sm:text-lg" style={{ color: type.color }}>
                           ${(type.unit_price || 0).toLocaleString(undefined, { minimumFractionDigits: type.pricing_unit === 'square' ? 0 : 2 })}
