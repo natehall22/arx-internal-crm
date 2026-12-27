@@ -5,6 +5,7 @@ import SalesTab from '@/components/customer-file/SalesTab'
 import { loadFile } from '@/lib/customer-file/load'
 import { fixSpot, ROW_TARGETS } from '@/lib/needs-target'
 
+let mockStatus = 'open'
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }) }))
 jest.mock('@/lib/customer-file/load', () => ({ loadFile: jest.fn() }))
@@ -13,7 +14,7 @@ jest.mock('@/lib/supabase/service', () => {
   const chain = (table: string): unknown => new Proxy({}, {
     get: (_, key) => {
       if (key === 'then') return (done: (v: unknown) => void) => done({ data: [], error: null, count: 0 })
-      if (key === 'maybeSingle' || key === 'single') return async () => ({ data: table === 'opportunities' ? { id: 'd1', status: 'open' } : null, error: null })
+      if (key === 'maybeSingle' || key === 'single') return async () => ({ data: table === 'opportunities' ? { id: 'd1', status: mockStatus } : null, error: null })
       return () => chain(table)
     },
   })
@@ -51,4 +52,36 @@ it('draws neither for someone who may not finish it', async () => {
   const { container } = await draw({ unfinished: true, waitingFile: null, mayFinish: false })
   expect(screen.queryByText('finish row')).not.toBeInTheDocument()
   expect(container.querySelector('[data-fix]')).toBeNull()
+})
+
+describe('approved with no job: the Sales card never sends anyone to the board', () => {
+  afterEach(() => { mockStatus = 'open' })
+  const card = async (status: string, over: object) => {
+    mockStatus = status
+    ;(loadFile as jest.Mock).mockResolvedValue({ ...ctx(null), ...over })
+    return render(await SalesTab({ customerId: 'c1', dealId: 'd1' })).container
+  }
+  const board = (c: HTMLElement) => c.querySelector('a[href="/ops"]')
+
+  it.each(['open', 'won'])('one-time quote, deal %s: the header opens the quote, this card says nothing about scheduling', async (status) => {
+    const c = await card(status, { approvedNoJob: { quoteId: 'p1', oneTime: true } })
+    expect(board(c)).toBeNull()
+    expect(c.textContent).not.toMatch(/Schedule the work/)
+  })
+  it.each(['open', 'won'])('recurring service only, deal %s: no job to schedule', async (status) => {
+    const c = await card(status, { approvedNoJob: { quoteId: 'p1', oneTime: false } })
+    expect(c.textContent).toContain('Recurring service only, so there is no job to schedule.')
+    expect(board(c)).toBeNull()
+  })
+  it('no pricing access: no button to the quote', async () => {
+    const c = await card('won', { approvedNoJob: { quoteId: 'p1', oneTime: true, barred: true } })
+    expect(c.querySelector('a[href="/proposals/p1"]')).toBeNull()
+    expect(board(c)).toBeNull()
+  })
+  it('with a job, and for a won deal that is not this case (ARX), the card is as before', async () => {
+    const won = await card('won', { job: { status: 'sold' }, tabs: ['overview', 'sales', 'job'] })
+    expect(won.textContent).toContain('Schedule the work on the job.')
+    expect(won.querySelector('a[href="/c/c1/d/d1/job"]')).not.toBeNull()
+    expect(board(await card('won', {}))).not.toBeNull()
+  })
 })

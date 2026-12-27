@@ -14,7 +14,7 @@ import { alertClass, statusClass, type StatusKey } from '@/lib/color-code'
 
 import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { groupColumnByDevelopment } from '@/lib/development-board'
-import { formatDate, formatDateDue, formatDateShort, formatPrice } from '@/lib/format'
+import { formatDate, formatDateDue, formatDateShort, formatPrice, telHref } from '@/lib/format'
 import { stateOf, townOf } from '@/lib/dispatch-week'
 import { outstandingCents } from '@/lib/job-collection'
 import { MoreMenu } from '@/components/ui/more-menu'
@@ -261,14 +261,14 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       {money > 0 ? <span className="block text-ui-sm">{formatPrice(money / 100)} left</span> : null}
     </span>
   ) : null
-  // Street, then town: when both do not fit one line the town goes under the street, so an ordinary address is never cut.
+  // Street, then town: when both do not fit one line the town goes under the street, and a long one of either wraps: never cut.
   const [street, ...place] = shortAddress(job.address_text, ctx.homeState).split(' · ')
   // The dot sits in the gap before the town: a town that wraps starts the line, where the dot is clipped away.
   const address = (
     <p className="flex min-w-0 flex-wrap gap-x-3 overflow-hidden" title={job.address_text}>
-      <span className="max-w-full truncate">{street}</span>
+      <span className="min-w-0 max-w-full break-words">{street}</span>
       {place.length ? (
-        <span className="relative flex min-w-0 max-w-full before:absolute before:-left-2 before:content-['·']"><span className="truncate">{place.join(' · ')}</span></span>
+        <span className="relative flex min-w-0 max-w-full before:absolute before:-left-2 before:content-['·']"><span className="min-w-0 break-words">{place.join(' · ')}</span></span>
       ) : null}
     </p>
   )
@@ -287,17 +287,24 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
   // Never an unseen target under a finger: only where there is a mouse to hover with.
   const schedule = group !== 'done' && job.scheduled_date ? (ctx.scheduleHref ?? '/ops/schedule') : null
   const scheduleLink = schedule ? <Link href={schedule} aria-label={`Open schedule for ${name}`} title="Open schedule" className={quick}><CalendarDays aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></Link> : null
-  // Where there is no hover, the same link sits in the card's own menu. (A list row links the date instead.)
-  const touchMenu = schedule ? (
+  const callHref = telHref(job.customer?.phone)
+  const mapHref = job.address_text ? propertyMapHref({ lat: null, lng: null, address_text: job.address_text }) : null
+  // Where there is no hover, the same links sit in the card's own menu. (A list row links the date instead.)
+  const menuItems = group === 'done' ? [] : [
+    ...(schedule ? [{ key: 'schedule', label: 'Open schedule', href: schedule }] : []),
+    ...(callHref ? [{ key: 'call', label: 'Call', href: callHref }] : []),
+    ...(mapHref ? [{ key: 'map', label: 'Map', href: mapHref, newTab: true }] : []),
+  ]
+  const touchMenu = menuItems.length ? (
     <span className="shrink-0 lg:[@media(pointer:fine)]:hidden">
-      <MoreMenu label={`More for ${job.job_number}`} icon={<MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />} items={[{ key: 'schedule', label: 'Open schedule', href: schedule }]} />
+      <MoreMenu label={`More for ${job.job_number}`} icon={<MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />} items={menuItems} />
     </span>
   ) : null
   const quickActions = group === 'done' ? null : (
     <span className="pointer-events-none absolute right-9 top-1/2 hidden -translate-y-1/2 rounded-ui bg-surface opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/job:pointer-events-auto group-hover/job:opacity-100 motion-reduce:transition-none lg:[@media(pointer:fine)]:flex">
       {scheduleLink}
-      {job.customer?.phone ? <a href={`tel:${job.customer.phone}`} aria-label={`Call ${job.customer.name}`} title={`Call ${job.customer.phone}`} className={quick}><Phone aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></a> : null}
-      {job.address_text ? <a href={propertyMapHref({ lat: null, lng: null, address_text: job.address_text })} target="_blank" rel="noopener noreferrer" aria-label={`Map of ${job.address_text}`} title="Open map" className={quick}><MapPin aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></a> : null}
+      {callHref ? <a href={callHref} aria-label={`Call ${job.customer!.name}`} title={`Call ${job.customer!.phone}`} className={quick}><Phone aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></a> : null}
+      {mapHref ? <a href={mapHref} target="_blank" rel="noopener noreferrer" aria-label={`Map of ${job.address_text}`} title="Open map" className={quick}><MapPin aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></a> : null}
     </span>
   )
   const shared = { 'data-job-id': job.id, 'data-stuck': stuck ? 'true' : undefined, onClick: openJob }

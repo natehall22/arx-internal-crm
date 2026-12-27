@@ -1,22 +1,25 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import * as React from 'react'
 
 import ScheduleJobModal, { fetchScheduleSubs, type ScheduleTrade, type SubContractor } from '@/components/ops/ScheduleJobModal'
 import { Button, Dialog, DialogContent, DialogFooter } from '@/components/ui'
 import { tradeLabel, type OrgTradeOption } from '@/lib/org-trades'
 
-export type ScheduleTarget = { jobId: string; workOrderId: string; lotName: string }
+/** `workOrderId` left out = "this job's one unscheduled crew"; with none or several the job page opens instead. */
+export type ScheduleTarget = { jobId: string; workOrderId?: string; lotName: string }
 
 type TradeRow = { id: string; trade: string; status: string; scheduled_date: string | null; scheduled_time_start: string | null; install_days: number | null; sub?: { id: string } | null }
 
 /**
- * Developments board → one lot's crew: opens the EXISTING ScheduleJobModal (which saves through the one assign route,
+ * Developments board → one lot's crew, and the Jobs board's Schedule button: opens the EXISTING ScheduleJobModal (which saves through the one assign route,
  * POST /api/ops/install-schedule/assign → assignInstallTradeAsStaff). The crew row is read fresh from the job's crews list
  * (GET /api/ops/jobs/[id]/trades, the job page's own reader) so the modal starts from what is saved now, not from the page load.
  */
-export default function LotScheduleLauncher({ target, onClose, onSaved }: { target: ScheduleTarget; onClose: () => void; onSaved: () => void }) {
+export default function LotScheduleLauncher({ target, onClose, onSaved, from }: { target: ScheduleTarget; onClose: () => void; onSaved: () => void; /** The Developments board asks the server for its own stricter gate. */ from?: 'development_board' }) {
+  const router = useRouter()
   const [trade, setTrade] = React.useState<ScheduleTrade | null>(null)
   const [subs, setSubs] = React.useState<SubContractor[]>([])
   const [error, setError] = React.useState<string | null>(null)
@@ -28,7 +31,17 @@ export default function LotScheduleLauncher({ target, onClose, onSaved }: { targ
       const data = res ? await res.json().catch(() => null) : null
       if (!live) return
       if (!res || !res.ok) return setError(data?.error || 'Could not load this crew. Try again, or open the job.')
-      const row = ((data?.trades ?? []) as TradeRow[]).find((t) => t.id === target.workOrderId)
+      const rows = (data?.trades ?? []) as TradeRow[]
+      let row = rows.find((t) => t.id === target.workOrderId)
+      if (!target.workOrderId) {
+        const open = rows.filter((t) => t.status !== 'completed' && !t.scheduled_date)
+        if (open.length !== 1) {
+          onClose()
+          router.push(`/ops/jobs/${target.jobId}#job-trades`)
+          return
+        }
+        row = open[0]
+      }
       if (!row) return setError('This crew is no longer on the job. Refresh the board.')
       if (row.status === 'completed') return setError('This crew is already done. Open the job to reopen it.')
       setSubs(list ?? [])
@@ -45,9 +58,11 @@ export default function LotScheduleLauncher({ target, onClose, onSaved }: { targ
     return () => {
       live = false
     }
+    // Read once per crew asked for; onClose / router are new on every parent render and must not read it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target.jobId, target.workOrderId])
 
-  if (trade) return <ScheduleJobModal trade={trade} jobLabel={target.lotName} subs={subs} onClose={onClose} onSave={onSaved} from="development_board" />
+  if (trade) return <ScheduleJobModal trade={trade} jobLabel={target.lotName} subs={subs} onClose={onClose} onSave={onSaved} from={from} />
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent title={target.lotName} description={error ? undefined : 'Loading the crew…'}>

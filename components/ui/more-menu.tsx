@@ -6,7 +6,7 @@ import { buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { cn } from '@/lib/cn'
 
-export type MoreMenuItem = { key: string; label: string; href?: string; onSelect?: () => void; disabled?: boolean; /** Listed only on a phone (the wider screen shows it as a button). */ phoneOnly?: boolean }
+export type MoreMenuItem = { key: string; label: string; href?: string; /** With href: open in a new tab. */ newTab?: boolean; onSelect?: () => void; disabled?: boolean; /** Listed only on a phone (the wider screen shows it as a button). */ phoneOnly?: boolean }
 
 const PANEL_WIDTH = 224 // px, min-w-[14rem]
 const rowCls = 'flex min-h-[44px] w-full items-center px-3 text-left text-base font-medium text-ink hover:bg-inset disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed disabled:hover:bg-gray-200'
@@ -64,7 +64,7 @@ export function MoreMenu({ items, label = 'More', primary = false, phoneIcon, ic
   }
   const list = listed.map((it) =>
     it.href ? (
-      <a key={it.key} href={it.href} className={rowCls} onClick={() => setOpen(false)}>{it.label}</a>
+      <a key={it.key} href={it.href} {...(it.newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})} className={rowCls} onClick={() => setOpen(false)}>{it.label}</a>
     ) : (
       <button key={it.key} type="button" disabled={it.disabled} className={rowCls} onClick={() => pick(it)}>{it.label}</button>
     )
