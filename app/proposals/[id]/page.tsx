@@ -856,7 +856,7 @@ export default function ProposalDetailPage() {
             )}
             {/* Pricing Summary */}
             <div className="bg-gray-50 rounded-xl p-4 sm:p-6">
-              <h3 className="text-lg font-semibold text-gray-900 mb-4">Investment Summary</h3>
+              <h3 className="text-lg font-semibold text-gray-900 mb-4">Quote summary</h3>
               <div className="space-y-2">
                 {!pricing.showOnlyTotalInvestment && (<>
                 <div className="flex justify-between text-gray-900">
