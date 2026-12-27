@@ -215,7 +215,7 @@ export default function SettingsPage() {
   ] as const
 
   return (
-    <PageShell width="form">
+    <PageShell width="form" className="max-w-4xl">
       <PageHeader title="Settings" subtitle="Your preferences and connections" back={{ href: '/today', label: 'Today' }} className="pb-0" />
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)}>
         <TabsList className="mb-4">
