@@ -50,7 +50,7 @@ export default function ProjectFileUpload({ projectId }: ProjectFileUploadProps)
       <select
         value={selectedTag}
         onChange={(e) => setSelectedTag(e.target.value)}
-        className="text-sm border border-gray-300 rounded px-2 py-1"
+        className="text-sm border border-gray-300 rounded px-2 py-1 max-sm:min-h-tap max-sm:text-base"
       >
         <option value="document">Document</option>
         <option value="photo">Photo</option>
@@ -59,7 +59,7 @@ export default function ProjectFileUpload({ projectId }: ProjectFileUploadProps)
         <option value="invoice">Invoice</option>
         <option value="other">Other</option>
       </select>
-      <label className={`inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium rounded cursor-pointer ${
+      <label className={`inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium rounded cursor-pointer max-sm:min-h-tap ${
         uploading 
           ? 'bg-gray-100 text-gray-600 cursor-wait' 
           : 'bg-brand-700 text-white hover:bg-brand-800'

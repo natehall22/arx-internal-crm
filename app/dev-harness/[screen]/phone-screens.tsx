@@ -24,10 +24,11 @@ import BuildersView from '@/components/builders/BuildersView'
 import { EquipmentScreen, type EquipmentData } from '@/components/equipment/EquipmentScreen'
 import { InventoryScreen } from '@/components/equipment/InventoryScreen'
 import Nav from '@/components/Nav'
+import ProjectDetailView from '@/components/projects/ProjectDetailView'
 import PricebookView from '@/components/pricebook/PricebookView'
 import { PageShell } from '@/components/ui/page-shell'
 import { SubPortalLanguageProvider } from '@/lib/i18n/SubPortalLanguageContext'
-import { PHONE_BUILDERS, PHONE_FLEET, PHONE_INVENTORY, PHONE_NEW_WORK_ORDER, PHONE_PRICEBOOK, PHONE_SUB_COMPANY, PHONE_SUB_JOB, PHONE_SUB_JOBS, PHONE_SUB_WORK_ORDERS, PHONE_WORK_ORDER } from '@/e2e/phone-fixtures'
+import { PHONE_BUILDERS, PHONE_FLEET, PHONE_INVENTORY, PHONE_NEW_WORK_ORDER, PHONE_PRICEBOOK, PHONE_PROJECT, PHONE_SUB_COMPANY, PHONE_SUB_JOB, PHONE_SUB_JOBS, PHONE_SUB_WORK_ORDERS, PHONE_WORK_ORDER } from '@/e2e/phone-fixtures'
 
 const sub = (node: ReactNode) => <SubPortalLanguageProvider>{node}</SubPortalLanguageProvider>
 const pricebook = (canAdd: boolean) => (
@@ -49,6 +50,8 @@ export function phoneScreen(screen: string): ReactNode {
       return pricebook(true)
     case 'phone-pricebook-rep':
       return pricebook(false)
+    case 'phone-project':
+      return <ProjectDetailView {...PHONE_PROJECT} updateAddress={async () => {}} />
     case 'phone-notifications':
       return <NotificationsPage />
     case 'phone-sub-jobs':

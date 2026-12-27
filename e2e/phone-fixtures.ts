@@ -62,7 +62,27 @@ export const PHONE_FLEET = {
 export const PHONE_BUILDERS = { ...HARNESS_BUILDERS_OWNER, builders: many(60, (i) => ({ ...HARNESS_BUILDERS_OWNER.builders[i % 4], id: `b${i}`, name: name(i), owes: { owedCents: 128450000, overdueCents: 120000, count: 12 } })) }
 
 /** GET answers for the phone screens' own /api calls, by exact path. */
+/** The single project page (components/projects/ProjectDetailView), every card showing. */
+export const PHONE_PROJECT = {
+  project: {
+    id: 'p1', customer_id: 'c1', customers: { name: LONG_NAMES[1] }, leads: null, address_text: LONG_ADDRESS, status: 'open', roof_squares: 128.4, siding_squares: 42, vents_count: 14, layers: 2, total_windows: 36,
+    windows_by_type: { double_hung_vinyl_with_grids_between_the_glass: 24, picture: 12 }, notes: LONG_NOTE, sold_roof_squares: 128.4, scope_of_work: LONG_NOTE, product_summary: 'IKO Dynasty Granite Black architectural shingle with ridge vent', permits_status: 'Approved BLD-2026-000184726-RES', install_date: '2026-11-13', ops_notes: LONG_NOTE,
+  },
+  productionJob: { id: 'j1', job_number: '26-0141', sale_amount: 1230684, status: 'scheduled' },
+  profile: { role: 'owner', full_name: LONG_NAMES[0] },
+  showOpsJobLinks: true, canViewJobBilling: true, reviewEligible: false, canEditProjectAddress: true, suggestedSendToOpsSale: 1230684, projectReviewStored: null, tradeNames: 'Roofing, Siding, Gutters and downspouts, Windows',
+  showPayrollAttribution: { opportunity_id: 'o1', setter_user_id: 'u1', closer_user_id: 'u2', setter_name: LONG_NAMES[2], closer_name: LONG_NAMES[0] }, canEditPayrollAttribution: true,
+  installationAgreement: { pdf_url: 'contracts/a.pdf' }, agreementLabel: 'Roofing & Exterior Installation Agreement',
+  originalContract: { id: 'ct1', created_at: '2026-10-19T12:00:00Z', payment_method: 'finance' }, currentContractTotal: 1230684, amountCollected: 615342,
+  changeOrders: many(3, (i) => ({ id: `co${i}`, co_number: `CO-${i + 1}`, signed_at: '2026-10-21T12:00:00Z', customer_signed_at: i ? '2026-10-21T12:00:00Z' : null, updated_total: 1230684, pdf_url: null, pdf_storage_path: 'co/a.pdf', status: i ? 'completed' : 'pending_customer', signing_token: 't' })),
+  customerName: LONG_NAMES[1], customerEmail: 'accounts.payable@hollis-property-management-and-restoration.example.test',
+  activities: many(62, (i) => ({ id: `a${i}`, users: { full_name: name(i) }, created_at: '2026-10-19T12:00:00Z', type: 'status_change', body: i % 2 ? LONG_NOTE : `Status changed: Sold to Scheduled for ${LONG_ADDRESS}` })),
+  files: many(62, (i) => ({ id: `fl${i}`, storage_path: 'files/a.jpg', mime_type: i % 3 ? 'image/jpeg' : 'application/pdf', tag: 'before', file_name: i % 2 ? 'IMG_20261019_rear_slope_damaged_ridge_cap_and_pipe_boot_closeup_0001234.jpeg' : `photo-${i}.jpg` })),
+}
+
 export const PHONE_API: Record<string, unknown> = {
+  '/api/ops/jobs/j1/payments': { payments: [], collected_cents: 61534200, collected_dollars: 615342, sale_amount_cents: 123068400, sale_amount_dollars: 1230684, remaining_cents: 61534200, remaining_dollars: 615342, payment_count: 3, paid_in_full: false, paid_by_payments: false },
+  '/api/ops/jobs/j1/notes': { notes: many(10, (i) => ({ id: `jn${i}`, note: LONG_NOTE, created_at: '2026-10-19T12:00:00Z', is_internal: i % 2 === 0, users: { full_name: name(i) }, author_name: name(i) })) },
   '/api/notifications': { notifications: PHONE_NOTIFICATIONS },
   '/api/settings': { profile: { role: 'owner', full_name: LONG_NAMES[0], isOwner: true }, aiConnector: { address: 'https://very-long-company-name.example.test/api/mcp', companyName: LONG_NAMES[1] }, userSettings: null },
   '/api/admin/payroll/periods': { periods },
