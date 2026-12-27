@@ -9,7 +9,7 @@ export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDiv
   return <div className={cn('flex items-start justify-between gap-3 p-4 pb-2 sm:p-5 sm:pb-2', className)} {...props} />
 }
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn('look-card-title text-ui-lg font-semibold text-ink', className)} {...props} />
+  return <h3 className={cn('look-card-title text-ui-section font-semibold text-ink', className)} {...props} />
 }
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return <div className={cn('p-4 pt-2 text-ui-base sm:p-5 sm:pt-2', className)} {...props} />
