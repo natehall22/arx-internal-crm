@@ -2,7 +2,6 @@ export const dynamic = 'force-dynamic'
 
 import { requireAuth } from '@/lib/auth'
 import { redirect } from 'next/navigation'
-import Nav from '@/components/Nav'
 import CoachingClient from './CoachingClient'
 import { ReportsTabs } from '@/components/reports/ReportsTabs'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
@@ -36,15 +35,13 @@ export default async function CoachingPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      <CoachingClient
-        currentUserId={profile.id}
-        currentUserName={profile.full_name || 'You'}
-        currentUserRole={profile.role}
-        isManager={isManager}
-        tabs={<ReportsTabs active="coaching" overview={overview} forecast={forecast} coaching />}
-      />
-    </div>
+    <CoachingClient
+      currentUserId={profile.id}
+      currentUserName={profile.full_name || 'You'}
+      currentUserRole={profile.role}
+      isManager={isManager}
+      canReports={overview}
+      tabs={<ReportsTabs active="coaching" overview={overview} forecast={forecast} coaching />}
+    />
   )
 }

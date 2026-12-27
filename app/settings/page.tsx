@@ -1,6 +1,7 @@
 'use client'
 
 import { settingsTabHasSave } from '@/lib/settings-tabs'
+import { canOpenSettingsHub } from '@/lib/settings-registry'
 import CalendarConnectCard from '@/components/CalendarConnectCard'
 import { useState, useEffect } from 'react'
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
@@ -78,17 +79,19 @@ export default function SettingsPage() {
   const [settings, setSettings] = useState<UserSettings>(defaultSettings)
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null)
   const [aiConnector, setAiConnector] = useState<AiConnectorInfo>(null)
-  const [activeTab, setActiveTab] = useState<'notifications' | 'calendar' | 'connect' | 'reports' | 'announcements' | 'display' | 'signin'>('notifications')
+  const [activeTab, setActiveTab] = useState<'notifications' | 'calendar' | 'connect' | 'announcements' | 'display' | 'signin'>('notifications')
   const [calendarMessage, setCalendarMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
   useEffect(() => {
     loadSettings()
 
     const tab = searchParams.get('tab')
+    // Old links: the My Reports tab was two links to Reports, so it goes straight there.
+    if (tab === 'reports') router.replace('/reports')
     if (
       tab === 'notifications' ||
       tab === 'calendar' ||
-      tab === 'reports' ||
+      tab === 'announcements' ||
       tab === 'display' ||
       tab === 'connect' ||
       tab === 'signin'
@@ -169,6 +172,10 @@ export default function SettingsPage() {
     }
   }
 
+  useEffect(() => {
+    if (activeTab === 'announcements' && userProfile?.isOwner && canOpenSettingsHub(userProfile.role)) router.replace('/admin/announcements')
+  }, [activeTab, userProfile, router])
+
   const saveSettings = async () => {
     setSaving(true)
     
@@ -204,99 +211,67 @@ export default function SettingsPage() {
 
   if (loading) return <PageLoading />
 
+  // Owners reach Announcements from the Settings menu; the tab is only for one whose role cannot open that menu.
+  const announcementsHere = !!userProfile?.isOwner && !canOpenSettingsHub(userProfile.role)
+
   const settingsTabs = [
     { id: 'notifications', label: 'Notifications' },
     { id: 'calendar', label: 'Calendar' },
     ...(aiConnector ? [{ id: 'connect', label: 'AI apps' }] : []),
-    { id: 'reports', label: 'My Reports' },
-    ...(userProfile?.isOwner ? [{ id: 'announcements', label: 'Announcements' }] : []),
+    ...(announcementsHere ? [{ id: 'announcements', label: 'Announcements' }] : []),
     { id: 'display', label: 'Display' },
     { id: 'signin', label: 'Sign-in' },
   ] as const
 
   return (
-    <PageShell width="form" className="max-w-4xl">
-      <PageHeader title="Settings" subtitle="Your preferences and connections" back={{ href: '/today', label: 'Today' }} className="pb-0" />
+    <PageShell
+      width="form"
+      className="max-w-4xl"
+      // Save stays at the bottom of a phone; only on tabs with fields this button saves.
+      bottomBar={settingsTabHasSave(activeTab) ? <Button size="lg" className="w-full sm:ml-auto sm:w-auto" onClick={saveSettings} disabled={saving}>{saving ? 'Saving...' : 'Save'}</Button> : undefined}
+    >
+      <PageHeader title="My settings" back={{ href: '/today', label: 'Today' }} className="pb-0" />
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)}>
         <TabsList className="mb-4 sm:flex-wrap">
           {settingsTabs.map((tab) => <TabsTrigger key={tab.id} value={tab.id} className="sm:px-3">{tab.label}</TabsTrigger>)}
         </TabsList>
         <TabsContent value={activeTab}>
 
-        {/* Notifications Tab */}
+        {/* Notifications Tab: one plain list */}
         {activeTab === 'notifications' && (
-          <Card className="space-y-6 p-4 sm:p-6">
-            <div>
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Notification Preferences</h2>
-              
-              <div className="space-y-4">
-                <label className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
-                  <div>
-                    <p className="font-medium text-gray-900">Enable Notifications</p>
-                    <p className="text-sm text-gray-700">Receive notifications about your activities</p>
-                  </div>
-                  <Checkbox
-                    checked={settings.notifications_enabled}
-                    onChange={(e) => setSettings(prev => ({ ...prev, notifications_enabled: e.target.checked }))}
-                  />
-                </label>
-
-                {settings.notifications_enabled && (
-                  <>
-                    <label className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
-                      <div>
-                        <p className="font-medium text-gray-900">Email Notifications</p>
-                        <p className="text-sm text-gray-700">Receive notifications via email</p>
-                      </div>
-                      <Checkbox
-                        checked={settings.email_notifications}
-                        onChange={(e) => setSettings(prev => ({ ...prev, email_notifications: e.target.checked }))}
-                      />
-                    </label>
-
-                    <label className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
-                      <div>
-                        <p className="font-medium text-gray-900">Push Notifications</p>
-                        <p className="text-sm text-gray-700">Receive push notifications in browser/app</p>
-                      </div>
-                      <Checkbox
-                        checked={settings.push_notifications}
-                        onChange={(e) => setSettings(prev => ({ ...prev, push_notifications: e.target.checked }))}
-                      />
-                    </label>
-
-                    <div className="border-t pt-4 mt-4">
-                      <h3 className="font-medium text-gray-900 mb-3">Notification Types</h3>
-                      <div className="space-y-2">
-                        {[
-                          { key: 'inspection_outcome', label: `${visitWord} Outcomes`, desc: 'When your appointments are completed' },
-                          { key: 'appointment_reminder', label: 'Appointment Reminders', desc: 'Before scheduled appointments' },
-                          { key: 'commission_update', label: 'Commission Updates', desc: 'When commissions are calculated or paid' },
-                          { key: 'team_updates', label: 'Team Updates', desc: 'News and updates from your team' },
-                        ].map((type) => (
-                          <label key={type.key} className="flex items-center justify-between p-3 border rounded-lg">
-                            <div>
-                              <p className="font-medium text-gray-900 text-sm">{type.label}</p>
-                              <p className="text-sm text-gray-700">{type.desc}</p>
-                            </div>
-                            <Checkbox
-                              checked={settings.notification_types[type.key as keyof typeof settings.notification_types]}
-                              onChange={(e) => setSettings(prev => ({
-                                ...prev,
-                                notification_types: {
-                                  ...prev.notification_types,
-                                  [type.key]: e.target.checked
-                                }
-                              }))}
-                            />
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
+          <Card className="px-4 py-1 sm:px-6">
+            <h2 className="sr-only">Notifications</h2>
+            <ul className="m-0 list-none divide-y divide-surface-line p-0">
+              {[
+                { key: 'all', label: 'Notifications', desc: 'Turn everything on or off', on: settings.notifications_enabled, set: (on: boolean) => setSettings(prev => ({ ...prev, notifications_enabled: on })) },
+                ...(settings.notifications_enabled
+                  ? [
+                      { key: 'email', label: 'By email', desc: 'Sent to your email', on: settings.email_notifications, set: (on: boolean) => setSettings(prev => ({ ...prev, email_notifications: on })) },
+                      { key: 'push', label: 'On this device', desc: 'Push notifications in the browser or app', on: settings.push_notifications, set: (on: boolean) => setSettings(prev => ({ ...prev, push_notifications: on })) },
+                      ...([
+                        { key: 'inspection_outcome', label: `${visitWord} outcomes`, desc: 'When your appointments are completed' },
+                        { key: 'appointment_reminder', label: 'Appointment reminders', desc: 'Before scheduled appointments' },
+                        { key: 'commission_update', label: 'Commission updates', desc: 'When commissions are calculated or paid' },
+                        { key: 'team_updates', label: 'Team updates', desc: 'News from your team' },
+                      ] as const).map((type) => ({
+                        ...type,
+                        on: settings.notification_types[type.key],
+                        set: (on: boolean) => setSettings(prev => ({ ...prev, notification_types: { ...prev.notification_types, [type.key]: on } })),
+                      })),
+                    ]
+                  : []),
+              ].map((row) => (
+                <li key={row.key}>
+                  <label className="flex min-h-tap cursor-pointer items-center justify-between gap-4 py-2">
+                    <span>
+                      <span className="block text-ui-base font-semibold text-ink">{row.label}</span>
+                      <span className="block text-ui-sm text-ink">{row.desc}</span>
+                    </span>
+                    <Checkbox checked={row.on} onChange={(e) => row.set(e.target.checked)} />
+                  </label>
+                </li>
+              ))}
+            </ul>
           </Card>
         )}
 
@@ -437,63 +412,7 @@ export default function SettingsPage() {
         {/* Two-step sign-in Tab (lib/mfa.ts; saves itself through /api/auth/mfa) */}
         {activeTab === 'signin' && <TwoStepPanel mode="settings" />}
 
-        {/* Reports Tab */}
-        {activeTab === 'reports' && (
-          <Card className="space-y-6 p-4 sm:p-6">
-            <div>
-              <h2 className="text-lg font-semibold text-gray-900 mb-2">My Reports</h2>
-              <p className="text-gray-700 text-sm mb-4">
-                Create and manage custom reports based on your permissions
-              </p>
-              
-              <div className="space-y-4">
-                <a
-                  href="/reports/explore"
-                  className="flex items-center justify-between p-4 bg-brand-50 rounded-lg hover:bg-brand-100 transition-colors border border-brand-100"
-                >
-                  <div className="flex items-center gap-3">
-                    <div>
-                      <p className="font-medium text-brand-900">Open Reports</p>
-                      <p className="text-sm text-brand-700">Ready-made reports, charts, CSV and email</p>
-                    </div>
-                  </div>
-                  <svg className="w-5 h-5 text-brand-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                  </svg>
-                </a>
-
-                <a
-                  href="/reports"
-                  className="flex items-center justify-between p-4 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors border border-gray-200"
-                >
-                  <div className="flex items-center gap-3">
-                    <div>
-                      <p className="font-medium text-gray-900">View All Reports</p>
-                      <p className="text-sm text-gray-700">Access your reports and team dashboards</p>
-                    </div>
-                  </div>
-                  <svg className="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                  </svg>
-                </a>
-
-                <div className="p-4 bg-amber-50 rounded-lg border border-amber-100">
-                  <h3 className="font-medium text-amber-900 mb-2">Report Permissions</h3>
-                  <p className="text-sm text-amber-700">
-                    You can create reports based on data you have access to. Reports you create can be:
-                  </p>
-                  <ul className="text-sm text-amber-700 mt-2 space-y-1">
-                    <li>• <strong>Private</strong> - Only visible to you</li>
-                    <li>• <strong>Public</strong> - Visible to your team (if you have permission)</li>
-                    <li>• <strong>Dashboard Widget</strong> - Display on your dashboard</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-          </Card>
-        )}
-
-        {activeTab === 'announcements' && userProfile?.isOwner && (
+        {activeTab === 'announcements' && announcementsHere && (
           <Card className="p-4 sm:p-6">
             <h2 className="text-lg font-semibold text-[#2c2c2a] mb-2">Announcements</h2>
             <p className="text-sm text-[#2c2c2a] mb-4">
@@ -537,10 +456,6 @@ export default function SettingsPage() {
           </Card>
         )}
 
-        {/* Save Button: only on tabs that have fields this button saves */}
-        {settingsTabHasSave(activeTab) && <div className="mt-4 flex justify-end">
-          <Button size="lg" onClick={saveSettings} disabled={saving}>{saving ? 'Saving...' : 'Save Settings'}</Button>
-        </div>}
         </TabsContent>
       </Tabs>
     </PageShell>

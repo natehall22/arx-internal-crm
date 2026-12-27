@@ -7,7 +7,7 @@ import { ChevronDown, Download, MoreHorizontal, Printer, SlidersHorizontal, X } 
 import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
 import { ReportColumns } from '@/components/reports/ReportColumns'
 import { ReportList, type ReportListGroup } from '@/components/reports/ReportList'
-import { PERIODS, codeText, compact, currentPeriodKey, dayText, filterText, fmt, fmtShort, groupText, periodDays, periodText, sentence, timeKeys } from '@/components/reports/format'
+import { PERIODS, codeText, compact, currentPeriodKey, dayText, filterText, fmt, fmtShort, groupText, periodDays, periodText, sentence, shortPeriod, againstEarlier, timeKeys, type Previous } from '@/components/reports/format'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/field'
@@ -38,7 +38,6 @@ type Col = ReportResult['columns'][number]
 type Drill = { group: string; spec: ReportSpec }
 /** What is on screen, kept in the browser's history so Back closes the opened row, then the report. */
 type View = { picked: Picked; spec: ReportSpec; drill: Drill | null; redated?: boolean }
-type Previous = { value: number | null; records: number; truncated: boolean; name: string; groups?: Record<string, number> }
 type Answer = { result: ReportResult; previous: Previous | null }
 
 /** Everyday words for reports whose names do not use them. */
@@ -366,12 +365,7 @@ export default function ExploreClient() {
   const lowerIsBetter = COST_COLUMNS.has(metricColumn) || spec.dataset === 'job_costs' || spec.dataset === 'payroll_lines'
   // More Cancelled or Lost is not good news: a report about statuses shows the direction with no color.
   const statusOnly = (!!spec.groupBy && STATUS_COLUMN.test(spec.groupBy)) || (onScreen?.filters ?? []).some((f) => f.op === 'eq' && STATUS_COLUMN.test(f.column))
-  // Up or down against the earlier period; nothing is claimed when either read was cut short.
-  const against = (now: number, then: Previous | null, type: string, cut: boolean): Partial<StatTile> => {
-    if (!then || then.truncated || cut) return {}
-    if (then.records === 0 || then.value === null) return { hint: 'No earlier data to compare' }
-    return { compare: { current: now, previous: then.value, vs: `vs ${then.name} (${fmtShort(then.value, type)})`, lowerIsBetter, words: true, neutral: statusOnly } }
-  }
+  const against = (now: number, then: Previous | null, type: string, cut: boolean): Partial<StatTile> => againstEarlier(now, then, type, cut, { lowerIsBetter, neutral: statusOnly })
 
   const tiles: StatTile[] = []
   if (ready && !empty) {
@@ -804,12 +798,6 @@ function ageRank(v: unknown): number {
   return Number.isNaN(n) ? 2000 : n
 }
 
-/** A column's label under the axis: "Sep", "Jan 26" at a new year; a week as "Sep 21". */
-function shortPeriod(key: string, groupBy: string | null | undefined): string {
-  if (groupBy === '@week') return dayText(key).replace(/, \d{4}$/, '')
-  const month = groupText(key, '@month')
-  return /-01$/.test(key) ? month.replace(/ 20/, '\n’') : month.slice(0, 3)
-}
 
 /** What the report answers, two lines at most until asked for. */
 function Blurb({ text }: { text: string }) {

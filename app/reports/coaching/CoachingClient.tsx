@@ -1,7 +1,11 @@
 'use client'
 
 import { seriesColor } from '@/lib/color-code'
+import { AllReportsButton } from '@/components/reports/AllReportsButton'
 import { Button } from '@/components/ui/button'
+import { PageHeader } from '@/components/ui/page-header'
+import { PageShell } from '@/components/ui/page-shell'
+import { StatTiles } from '@/components/ui/stat-tiles'
 import { Card } from '@/components/ui/card'
 import { Input, Select } from '@/components/ui/field'
 import { useEffect, useState, useCallback, useMemo } from 'react'
@@ -43,13 +47,13 @@ type CoachingGoals = {
 }
 
 const LOOKBACK_OPTIONS: { value: Lookback; label: string }[] = [
-  { value: '4w', label: 'Last 4 weeks' },
-  { value: '2mo', label: 'Last 2 months' },
-  { value: '3mo', label: 'Last 3 months' },
-  { value: '6mo', label: 'Last 6 months' },
-  { value: '12mo', label: 'Last 12 months' },
+  { value: '4w', label: '4 weeks' },
+  { value: '2mo', label: '2 months' },
+  { value: '3mo', label: '3 months' },
+  { value: '6mo', label: '6 months' },
+  { value: '12mo', label: '12 months' },
   { value: 'ytd', label: 'Year to date' },
-  { value: 'prev_quarter', label: 'Previous quarter' },
+  { value: 'prev_quarter', label: 'Last quarter' },
 ]
 
 const TREND_WORD = { up: 'Up', down: 'Down', flat: 'Steady' } as const
@@ -63,8 +67,80 @@ const MEASURE = { Sales: 2, Sits: 1, Sets: 0 } as const
 function Dot({ of }: { of: keyof typeof MEASURE }) {
   return <span aria-hidden="true" className="mr-1.5 inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: seriesColor(MEASURE[of]) }} />
 }
-function Count({ of, value }: { of: keyof typeof MEASURE; value: number }) {
-  return <span className="whitespace-nowrap text-ink"><Dot of={of} />{of} <span className="font-bold tabular-nums">{value}</span></span>
+
+const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : '—')
+/** Most sales first; a tie goes to the better close rate, then the name. */
+const byRank = (a: MemberTrend, b: MemberTrend) =>
+  b.totals.sales - a.totals.sales || b.totals.sales / (b.totals.sits || 1) - a.totals.sales / (a.totals.sits || 1) || a.name.localeCompare(b.name)
+
+const COLUMNS = 'sm:grid-cols-[2rem_minmax(0,1fr)_repeat(3,4.5rem)_repeat(2,6rem)_4.5rem]'
+/**
+ * The ONE ranked table (reps, and regions for an admin): every row opens that record. One line per row from 640px; on a phone
+ * the name over its counts, with close rate and trend on the right.
+ */
+function RankTable({ label, first, rows, under, onOpen }: {
+  label: string
+  first: string
+  rows: MemberTrend[]
+  under?: (m: MemberTrend) => string
+  onOpen: (m: MemberTrend) => void
+}) {
+  const ranked = [...rows].sort(byRank)
+  return (
+    <Card className="overflow-hidden">
+      <div aria-hidden="true" className={`hidden gap-x-3 border-b border-surface-line px-4 py-2 text-ui-sm font-semibold text-ink sm:grid ${COLUMNS}`}>
+        <span />
+        <span>{first}</span>
+        {(['Sets', 'Sits', 'Sales'] as const).map((of) => <span key={of} className="whitespace-nowrap text-right"><Dot of={of} />{of}</span>)}
+        <span className="text-right">Sit rate</span>
+        <span className="text-right">Close rate</span>
+        <span className="text-right">Trend</span>
+      </div>
+      <ol aria-label={label} className="m-0 list-none p-0">
+        {ranked.map((m, i) => (
+          <li key={m.id} className="border-b border-surface-line last:border-b-0">
+            <button
+              type="button"
+              onClick={() => onOpen(m)}
+              className={`grid min-h-[64px] w-full grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 text-left text-ui-base text-ink hover:bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:min-h-[52px] ${COLUMNS}`}
+            >
+              <span className="tabular-nums">{i + 1}</span>
+              <span className="min-w-0">
+                <span className="block break-words font-semibold">{m.name}</span>
+                {under?.(m) ? <span className="block text-ui-sm capitalize">{under(m)}</span> : null}
+                <span className="block text-ui-sm tabular-nums sm:hidden">Sets {m.totals.sets} · Sits {m.totals.sits} · Sales {m.totals.sales}</span>
+              </span>
+              <span className="hidden text-right tabular-nums sm:block"><span className="sr-only">Sets </span>{m.totals.sets}</span>
+              <span className="hidden text-right tabular-nums sm:block"><span className="sr-only">Sits </span>{m.totals.sits}</span>
+              <span className="hidden text-right font-bold tabular-nums sm:block"><span className="sr-only">Sales </span>{m.totals.sales}</span>
+              <span className="hidden text-right tabular-nums sm:block"><span className="sr-only">Sit rate </span>{pct(m.totals.sits, m.totals.sets)}</span>
+              <span className="text-right tabular-nums">
+                <span className="block whitespace-nowrap font-semibold">{pct(m.totals.sales, m.totals.sits)}<span className="font-normal sm:sr-only"> close</span></span>
+                <span className="block text-ui-sm sm:hidden">{TREND_WORD[m.trend]}</span>
+              </span>
+              <span className="hidden text-right sm:block"><Trend trend={m.trend} /></span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </Card>
+  )
+}
+
+/** A group's totals as number tiles, with its close rate, and the way into its trend chart. */
+function TeamTiles({ total, open, onOpen }: { total: MemberTrend; open: string; onOpen: () => void }) {
+  const { sets, sits, sales } = total.totals
+  return (
+    <div>
+      <StatTiles compact tiles={[
+        { key: 'sets', label: 'Sets', value: sets },
+        { key: 'sits', label: 'Sits', value: sits },
+        { key: 'sales', label: 'Sales', value: sales },
+        { key: 'close', label: 'Close rate', value: pct(sales, sits), hint: `Trend: ${TREND_WORD[total.trend]}` },
+      ]} />
+      <Button variant="secondary" className="mt-2" onClick={onOpen}>{open}</Button>
+    </div>
+  )
 }
 
 function calcTargets(goals: CoachingGoals, commissionRate: number | null, liveClose: number, liveStick: number) {
@@ -122,9 +198,9 @@ function fmt(n: number | null | undefined, decimals = 0) {
 }
 
 function GapBadge({ target, actual }: { target: number | null; actual: number }) {
-  if (target === null) return <span className="text-gray-600 text-sm">—</span>
+  if (target === null) return <span className="text-sm text-ink">—</span>
   const pct = target > 0 ? Math.round((actual / target) * 100) : 0
-  const color = pct >= 90 ? 'text-green-600' : pct >= 60 ? 'text-yellow-600' : 'text-red-600'
+  const color = pct >= 90 ? 'text-green-800' : pct >= 60 ? 'text-amber-900' : 'text-red-800'
   return <span className={`text-sm font-semibold ${color}`}>{pct}%</span>
 }
 
@@ -200,6 +276,7 @@ export default function CoachingClient({
   currentUserRole,
   isManager,
   tabs = null,
+  canReports = false,
 }: {
   currentUserId: string
   currentUserName: string
@@ -207,6 +284,8 @@ export default function CoachingClient({
   isManager: boolean
   /** The Reports tab strip, shown under the header exactly as on /reports. */
   tabs?: React.ReactNode
+  /** May open Reports: the All reports button, as on /reports. */
+  canReports?: boolean
 }) {
   const [lookback, setLookback] = useState<Lookback>('3mo')
   const [members, setMembers] = useState<MemberTrend[]>([])
@@ -378,231 +457,141 @@ export default function CoachingClient({
   const regionDrillTitle =
     selectedRegionId && adminRegionSections.find(s => s.key === selectedRegionId)?.displayName
 
+  const under = (m: MemberTrend) => [m.role.replace(/_/g, ' '), isAdmin && !selectedRegionId ? m.region_name : null].filter(Boolean).join(' · ')
+  const drilled = !!(selectedMember || selectedRegionId)
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
-        <div className="flex items-center gap-3">
-          {(selectedMember || selectedRegionId) && (
-            <Button variant="secondary" onClick={() => { if (selectedMember) setSelectedMember(null); else setSelectedRegionId(null) }}>
-              <span aria-hidden="true">←</span> Back
-            </Button>
-          )}
-          <div>
-            <h1 className="look-h1 text-ui-title text-ink">
-              {selectedMember
-                ? selectedMember.id === TEAM_COMBINED_ID
-                  ? 'Team (combined)'
-                  : selectedMember.name
-                : selectedRegionId
-                  ? regionDrillTitle || 'Region'
-                  : 'Team Coaching'}
-            </h1>
-            {selectedMember ? (
-              <p className="text-sm text-gray-700 capitalize">
-                {selectedMember.id === TEAM_COMBINED_ID
-                  ? isRegionalManager && viewerRegion
-                    ? `Everyone in ${viewerRegion.name} — totals summed`
-                    : 'Everyone in your coaching scope — totals summed'
-                  : isCoachingAggregateId(selectedMember.id)
-                    ? 'Totals summed for this region'
-                    : selectedMember.role.replace(/_/g, ' ')}
-              </p>
-            ) : selectedRegionId ? (
-              <p className="text-sm text-gray-700">
-                {membersInRegionView.length} rep{membersInRegionView.length === 1 ? '' : 's'} in this region · click a card or open the combined trend
-              </p>
-            ) : null}
-          </div>
-        </div>
-        <Select aria-label="Period" value={lookback} onChange={e => setLookback(e.target.value as Lookback)} className="w-auto">
-          {LOOKBACK_OPTIONS.map(o => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </Select>
-      </div>
+    <PageShell>
+      {drilled ? (
+        <Button variant="secondary" className="self-start" onClick={() => { if (selectedMember) setSelectedMember(null); else setSelectedRegionId(null) }}>
+          <span aria-hidden="true">←</span> Back
+        </Button>
+      ) : null}
+      {/* The same frame and title as Reports; a person or region opened from the table is named. */}
+      <PageHeader
+        title={selectedMember
+          ? selectedMember.id === TEAM_COMBINED_ID ? 'Team (combined)' : selectedMember.name
+          : selectedRegionId ? regionDrillTitle || 'Region' : 'Reports'}
+        subtitle={selectedMember
+          ? selectedMember.id === TEAM_COMBINED_ID
+            ? isRegionalManager && viewerRegion ? `Everyone in ${viewerRegion.name}, added together` : 'Everyone you coach, added together'
+            : isCoachingAggregateId(selectedMember.id) ? 'This region, added together' : selectedMember.role.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
+          : selectedRegionId ? `${membersInRegionView.length} rep${membersInRegionView.length === 1 ? '' : 's'} in this region` : undefined}
+        // The list's period and button share the title's row on a phone; a person's name gets the full width.
+        inline={!drilled}
+        className={drilled ? undefined : '[&_h1]:whitespace-nowrap'}
+        actions={
+          <Select aria-label="Period" value={lookback} onChange={e => setLookback(e.target.value as Lookback)} className="w-auto max-[359px]:w-[7.5rem] max-[359px]:pl-2">
+            {LOOKBACK_OPTIONS.map(o => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </Select>
+        }
+        primary={canReports && !drilled ? <AllReportsButton /> : undefined}
+      />
 
       {tabs}
 
-      {/* Team overview: org (admin: + region cards) or region drill-down */}
-      {!selectedMember && isManager && !selectedRegionId && (
-        <div className="mb-8">
-          {loading ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-              {[...Array(4)].map((_, i) => (
-                <Card key={i} className="h-28 animate-pulse" />
-              ))}
-            </div>
-          ) : members.length === 0 ? (
-            <p className="text-gray-700 text-sm py-10 text-center">No team members found.</p>
-          ) : (
-            <>
-              {teamCombined && (
-                <Card className="mb-4 border-2 border-brand-200 bg-gradient-to-r from-brand-50 to-white hover:border-brand-600">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedMember(teamCombined)}
-                    className="block h-full w-full rounded-card p-4 text-left sm:p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-semibold uppercase tracking-wide text-brand-700 mb-1">
-                          {isRegionalManager ? 'Region total' : 'Team total'}
-                        </p>
-                        <p className="text-lg font-bold text-gray-900">
-                          {isRegionalManager && viewerRegion
-                            ? `${viewerRegion.name} — combined`
-                            : 'Everyone in scope — combined'}
-                        </p>
-                        <p className="text-sm text-gray-700 mt-1">
-                          Sets, sits, and sales summed across all reps below. Click for trend chart.
-                        </p>
-                      </div>
-                      <Trend trend={teamCombined.trend} />
-                    </div>
-                    <div className="flex flex-wrap gap-x-6 gap-y-1 mt-4 text-sm">
-                      <Count of="Sets" value={teamCombined.totals.sets} />
-                      <Count of="Sits" value={teamCombined.totals.sits} />
-                      <Count of="Sales" value={teamCombined.totals.sales} />
-                    </div>
-                  </button>
-                </Card>
-              )}
-
-              {showAdminRegionCards && (
-                <div className="mb-4">
-                  <p className="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-2">By region</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {adminRegionSections.map(sec => (
-                      <Card key={sec.key} className="hover:border-amber-400">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedRegionId(sec.key)}
-                          className="block h-full w-full rounded-card p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-                        >
-                          <div className="flex items-start justify-between gap-2 mb-2">
-                            <p className="font-semibold text-gray-900 text-sm">{sec.displayName}</p>
-                            {sec.combined && <Trend trend={sec.combined.trend} />}
-                          </div>
-                          {sec.combined && (
-                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm mb-2">
-                              <Count of="Sets" value={sec.combined.totals.sets} />
-                              <Count of="Sits" value={sec.combined.totals.sits} />
-                              <Count of="Sales" value={sec.combined.totals.sales} />
-                            </div>
-                          )}
-                          <p className="text-sm text-amber-700 font-medium">View region →</p>
-                        </button>
-                      </Card>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-              {members.map(member => (
-                <Card key={member.id} className="hover:border-brand-200">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedMember(member)}
-                    className="block h-full w-full rounded-card p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-                  >
-                    <div className="flex items-start justify-between mb-2">
-                      <div className="w-9 h-9 bg-brand-100 rounded-full flex items-center justify-center">
-                        <span className="text-sm font-semibold text-brand-800">
-                          {member.name.charAt(0).toUpperCase()}
-                        </span>
-                      </div>
-                      <Trend trend={member.trend} />
-                    </div>
-                    <p className="font-semibold text-gray-900 text-sm leading-tight">{member.name}</p>
-                    <p className="text-sm text-gray-600 capitalize mb-2">{member.role.replace(/_/g, ' ')}</p>
-                    {isAdmin && member.region_name && (
-                      <p className="text-sm text-gray-600 mb-1 truncate" title={member.region_name}>{member.region_name}</p>
-                    )}
-                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-                      <Count of="Sets" value={member.totals.sets} />
-                      <Count of="Sits" value={member.totals.sits} />
-                      <Count of="Sales" value={member.totals.sales} />
-                    </div>
-                  </button>
-                </Card>
-              ))}
-            </div>
-            </>
-          )}
-        </div>
+      {/* Team overview: org (admin: + regions) or region drill-down */}
+      {!selectedMember && isManager && (
+        loading ? (
+          <Card className="h-40 animate-pulse" />
+        ) : (selectedRegionId ? membersInRegionView : members).length === 0 ? (
+          <p className="py-10 text-center text-ui-base text-ink">{selectedRegionId ? 'No reps in this region.' : 'No team members found.'}</p>
+        ) : (
+          <div className="space-y-4">
+            {selectedRegionId
+              ? regionDrillCombined && <TeamTiles total={regionDrillCombined} open="See the region’s trend" onOpen={() => setSelectedMember(regionDrillCombined)} />
+              : teamCombined && <TeamTiles total={teamCombined} open={isRegionalManager ? 'See the region’s trend' : 'See the team’s trend'} onOpen={() => setSelectedMember(teamCombined)} />}
+            {showAdminRegionCards && !selectedRegionId ? (
+              <RankTable
+                label="Regions"
+                first="Region"
+                rows={adminRegionSections.flatMap(sec => (sec.combined ? [{ ...sec.combined, name: sec.displayName }] : []))}
+                onOpen={(m) => setSelectedRegionId(m.id.slice(REGION_COMBINED_PREFIX.length))}
+              />
+            ) : null}
+            <RankTable label="Reps" first="Rep" rows={selectedRegionId ? membersInRegionView : members} under={under} onOpen={setSelectedMember} />
+          </div>
+        )
       )}
 
-      {/* Admin: one region — reps + region combined */}
-      {!selectedMember && isManager && selectedRegionId && (
-        <div className="mb-8">
-          {loading ? (
-            <div className="h-32 animate-pulse bg-gray-100 rounded-xl" />
-          ) : membersInRegionView.length === 0 ? (
-            <p className="text-gray-700 text-sm py-10 text-center">No reps in this region.</p>
-          ) : (
-            <>
-              {regionDrillCombined && (
-                <Card className="mb-4 border-2 border-amber-200 bg-gradient-to-r from-amber-50 to-white hover:border-amber-400">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedMember(regionDrillCombined)}
-                    className="block h-full w-full rounded-card p-4 text-left sm:p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-semibold uppercase tracking-wide text-amber-700 mb-1">Region total</p>
-                        <p className="text-lg font-bold text-gray-900">{regionDrillCombined.name}</p>
-                        <p className="text-sm text-gray-700 mt-1">Summed across reps in this region. Click for trend chart.</p>
-                      </div>
-                      <Trend trend={regionDrillCombined.trend} />
-                    </div>
-                    <div className="flex flex-wrap gap-x-6 gap-y-1 mt-4 text-sm">
-                      <Count of="Sets" value={regionDrillCombined.totals.sets} />
-                      <Count of="Sits" value={regionDrillCombined.totals.sits} />
-                      <Count of="Sales" value={regionDrillCombined.totals.sales} />
-                    </div>
-                  </button>
-                </Card>
-              )}
-              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                {membersInRegionView.map(member => (
-                  <Card key={member.id} className="hover:border-brand-200">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedMember(member)}
-                      className="block h-full w-full rounded-card p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-                    >
-                      <div className="flex items-start justify-between mb-2">
-                        <div className="w-9 h-9 bg-brand-100 rounded-full flex items-center justify-center">
-                          <span className="text-sm font-semibold text-brand-800">
-                            {member.name.charAt(0).toUpperCase()}
-                          </span>
-                        </div>
-                        <Trend trend={member.trend} />
-                      </div>
-                      <p className="font-semibold text-gray-900 text-sm leading-tight">{member.name}</p>
-                      <p className="text-sm text-gray-600 capitalize mb-2">{member.role.replace(/_/g, ' ')}</p>
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-                        <Count of="Sets" value={member.totals.sets} />
-                        <Count of="Sits" value={member.totals.sits} />
-                        <Count of="Sales" value={member.totals.sales} />
-                      </div>
-                    </button>
-                  </Card>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
-      {/* Individual view: chart + goals */}
+      {/* One person (or a group): pace against the goal first, then the trend, then the goal's own numbers. */}
       {(selectedMember || !isManager) && (
         <>
+          {!isCoachingAggregateId(selectedMember?.id) && (
+            <Card className="p-4 sm:p-6">
+              <h2 className="mb-3 text-ui-base font-semibold text-ink">What it takes</h2>
+              {!goalsLoaded ? (
+                <div className="h-24 animate-pulse rounded-lg bg-inset" />
+              ) : (
+                <div>
+                  {!targets ? (
+                    <p className="text-ui-base text-ink">Add an annual income goal, average deal value and commission rate under Your goal to see your pace.</p>
+                  ) : (
+                    <div className="space-y-1">
+                      {/* Header row */}
+                      <div className="grid grid-cols-4 gap-2 text-ui-sm font-semibold text-ink pb-1 border-b border-surface-line">
+                        <span>Metric</span>
+                        <span className="text-center">/ Month</span>
+                        <span className="text-center">/ Week</span>
+                        <span className="text-center">Pace</span>
+                      </div>
+
+                      {/* Sales */}
+                      <div className="grid grid-cols-4 gap-2 items-center py-2 border-b border-surface-line">
+                        <span className="text-sm font-medium text-ink"><Dot of="Sales" />Sales</span>
+                        <span className="text-center text-sm font-semibold">{fmt(targets.salesPerMonth)}</span>
+                        <span className="text-center text-sm">{fmt(targets.salesPerWeek, 1)}</span>
+                        <div className="text-center">
+                          <GapBadge target={targets.salesPerMonth} actual={avgSales} />
+                        </div>
+                      </div>
+
+                      {/* Sits */}
+                      <div className="grid grid-cols-4 gap-2 items-center py-2 border-b border-surface-line">
+                        <span className="text-sm font-medium text-ink"><Dot of="Sits" />Sits</span>
+                        <span className="text-center text-sm font-semibold">{fmt(targets.sitsPerMonth)}</span>
+                        <span className="text-center text-sm">{fmt(targets.sitsPerWeek, 1)}</span>
+                        <div className="text-center">
+                          <GapBadge target={targets.sitsPerMonth} actual={avgSits} />
+                        </div>
+                      </div>
+
+                      {/* Sets */}
+                      <div className="grid grid-cols-4 gap-2 items-center py-2 border-b border-surface-line">
+                        <span className="text-sm font-medium text-ink"><Dot of="Sets" />Sets</span>
+                        <span className="text-center text-sm font-semibold">{fmt(targets.setsPerWeek ? Math.ceil(targets.setsPerWeek * 4.33) : null)}</span>
+                        <span className="text-center text-sm">{fmt(targets.setsPerWeek)}</span>
+                        <div className="text-center">
+                          <GapBadge target={targets.setsPerWeek ? Math.ceil(targets.setsPerWeek * 4.33) : null} actual={avgSets} />
+                        </div>
+                      </div>
+
+                      {/* Sets per day */}
+                      {targets.setsPerDay !== null && (
+                        <div className="grid grid-cols-4 gap-2 items-center py-2">
+                          <span className="whitespace-nowrap text-sm font-medium text-ink"><Dot of="Sets" />Per day</span>
+                          <span className="text-center text-sm text-ink">—</span>
+                          <span className="text-center text-sm text-ink">—</span>
+                          <span className="text-center text-sm font-bold text-ink">{fmt(targets.setsPerDay, 1)} sets</span>
+                        </div>
+                      )}
+
+                      {/* Commission per sale callout */}
+                      <div className="mt-3 p-3 bg-brand-50 rounded-lg text-sm text-brand-800">
+                        <span className="font-semibold">${targets.commissionPerSale.toLocaleString()}/sale</span> estimated commission
+                        · <span className="font-semibold">{targets.salesPerYear}</span> sales needed/year
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </Card>
+          )}
+
           {/* Line chart */}
-          <Card className="mb-6 p-4 sm:p-6">
+          <Card className="p-4 sm:p-6">
             <h2 className="text-sm font-semibold text-gray-700 mb-4">
               Performance Trend — {displayName}
             </h2>
@@ -624,26 +613,21 @@ export default function CoachingClient({
             )}
           </Card>
 
-          {/* Goal Calculator — individual reps only */}
           {isCoachingAggregateId(selectedMember?.id) ? (
-            <Card className="p-4 text-sm sm:p-6">
-              <p className="font-medium text-gray-800 mb-1">Goal calculator</p>
-              <p>Income goals are tracked per person. Choose a team member from the grid above to view or edit their goals.</p>
+            <Card className="p-4 text-ui-base text-ink sm:p-6">
+              <p className="mb-1 font-semibold">Goals are per person</p>
+              <p>Go back and choose a rep to see or change their goal.</p>
             </Card>
           ) : (
-          <Card className="p-4 sm:p-6">
-            <h2 className="text-sm font-semibold text-gray-700 mb-4">Goal Calculator</h2>
-
-            {!goalsLoaded ? (
-              <div className="h-40 animate-pulse bg-gray-100 rounded-lg" />
-            ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Inputs */}
+            <Card className="p-4 sm:p-6">
+              <h2 className="mb-3 text-ui-base font-semibold text-ink">{selectedMember && selectedMember.id !== currentUserId ? 'Their goal' : 'Your goal'}</h2>
+              {!goalsLoaded ? (
+                <div className="h-40 animate-pulse rounded-lg bg-inset" />
+              ) : (
                 <div>
-                  <p className="text-sm font-medium text-gray-700 uppercase tracking-wide mb-3">Inputs</p>
-                  <div className="space-y-3">
+                  <div className="grid gap-3 lg:grid-cols-3 lg:items-start">
                     <div>
-                      <label className="block text-sm text-gray-600 mb-1">Annual income goal ($)</label>
+                      <label className="block text-ui-sm font-medium text-ink mb-1">Annual income goal ($)</label>
                       <Input
                         type="number"
                         value={goals.annual_income_goal ?? ''}
@@ -652,7 +636,7 @@ export default function CoachingClient({
                       />
                     </div>
                     <div>
-                      <label className="block text-sm text-gray-600 mb-1">
+                      <label className="block text-ui-sm font-medium text-ink mb-1">
                         Avg deal / contract value ($)
                       </label>
                       <Input
@@ -664,7 +648,7 @@ export default function CoachingClient({
                     </div>
 
                     <div>
-                      <label className="block text-sm text-gray-600 mb-1">
+                      <label className="block text-ui-sm font-medium text-ink mb-1">
                         Commission rate %
                         {commissionRate && (
                           <span className="text-brand-700 ml-1">(comp plan: {commissionRate}%)</span>
@@ -680,7 +664,7 @@ export default function CoachingClient({
                         className={commissionRate ? 'bg-inset cursor-not-allowed' : undefined}
                       />
                       {(commissionRate || goals.commission_rate_override) && goals.avg_deal_value && (
-                        <p className="text-sm text-gray-600 mt-1">
+                        <p className="text-ui-sm text-ink mt-1">
                           ~${Math.round(goals.avg_deal_value * (commissionRate ?? goals.commission_rate_override ?? 0) / 100).toLocaleString()}/sale
                         </p>
                       )}
@@ -688,7 +672,7 @@ export default function CoachingClient({
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-sm text-gray-600 mb-1">Days worked/week</label>
+                        <label className="block text-ui-sm font-medium text-ink mb-1">Days worked/week</label>
                         <Input
                           type="number"
                           min={1} max={7}
@@ -697,7 +681,7 @@ export default function CoachingClient({
                         />
                       </div>
                       <div>
-                        <label className="block text-sm text-gray-600 mb-1">Weeks worked/year</label>
+                        <label className="block text-ui-sm font-medium text-ink mb-1">Weeks worked/year</label>
                         <Input
                           type="number"
                           min={1} max={52}
@@ -709,8 +693,8 @@ export default function CoachingClient({
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-sm text-gray-600 mb-1">
-                          Close rate % <span className="text-gray-600">(live: {liveClose}%)</span>
+                        <label className="block text-ui-sm font-medium text-ink mb-1">
+                          Close rate % <span className="text-ink">(live: {liveClose}%)</span>
                         </label>
                         <Input
                           type="number"
@@ -720,8 +704,8 @@ export default function CoachingClient({
                         />
                       </div>
                       <div>
-                        <label className="block text-sm text-gray-600 mb-1">
-                          Stick rate % <span className="text-gray-600">(live: {liveStick}%)</span>
+                        <label className="block text-ui-sm font-medium text-ink mb-1">
+                          Sit rate % <span className="text-ink">(live: {liveStick}%)</span>
                         </label>
                         <Input
                           type="number"
@@ -732,83 +716,16 @@ export default function CoachingClient({
                       </div>
                     </div>
 
-                    <Button className="w-full" onClick={saveGoals} disabled={savingGoals}>
+                    <Button className="w-full lg:mt-6" onClick={saveGoals} disabled={savingGoals}>
                       {goalsSaved ? 'Saved!' : savingGoals ? 'Saving…' : 'Save Goals'}
                     </Button>
                   </div>
                 </div>
-
-                {/* Backworked targets vs current pace */}
-                <div>
-                  <p className="text-sm font-medium text-gray-700 uppercase tracking-wide mb-3">Backworked Targets</p>
-                  {!targets ? (
-                    <div className="flex items-center justify-center h-40 text-sm text-gray-600 text-center">
-                      Enter an annual goal, avg deal value,<br />and commission rate to see targets.
-                    </div>
-                  ) : (
-                    <div className="space-y-1">
-                      {/* Header row */}
-                      <div className="grid grid-cols-4 gap-2 text-sm font-medium text-gray-600 pb-1 border-b border-gray-100">
-                        <span>Metric</span>
-                        <span className="text-center">/ Month</span>
-                        <span className="text-center">/ Week</span>
-                        <span className="text-center">Pace</span>
-                      </div>
-
-                      {/* Sales */}
-                      <div className="grid grid-cols-4 gap-2 items-center py-2 border-b border-gray-50">
-                        <span className="text-sm font-medium text-ink"><Dot of="Sales" />Sales</span>
-                        <span className="text-center text-sm font-semibold">{fmt(targets.salesPerMonth)}</span>
-                        <span className="text-center text-sm">{fmt(targets.salesPerWeek, 1)}</span>
-                        <div className="text-center">
-                          <GapBadge target={targets.salesPerMonth} actual={avgSales} />
-                        </div>
-                      </div>
-
-                      {/* Sits */}
-                      <div className="grid grid-cols-4 gap-2 items-center py-2 border-b border-gray-50">
-                        <span className="text-sm font-medium text-ink"><Dot of="Sits" />Sits</span>
-                        <span className="text-center text-sm font-semibold">{fmt(targets.sitsPerMonth)}</span>
-                        <span className="text-center text-sm">{fmt(targets.sitsPerWeek, 1)}</span>
-                        <div className="text-center">
-                          <GapBadge target={targets.sitsPerMonth} actual={avgSits} />
-                        </div>
-                      </div>
-
-                      {/* Sets */}
-                      <div className="grid grid-cols-4 gap-2 items-center py-2 border-b border-gray-50">
-                        <span className="text-sm font-medium text-ink"><Dot of="Sets" />Sets</span>
-                        <span className="text-center text-sm font-semibold">{fmt(targets.setsPerWeek ? Math.ceil(targets.setsPerWeek * 4.33) : null)}</span>
-                        <span className="text-center text-sm">{fmt(targets.setsPerWeek)}</span>
-                        <div className="text-center">
-                          <GapBadge target={targets.setsPerWeek ? Math.ceil(targets.setsPerWeek * 4.33) : null} actual={avgSets} />
-                        </div>
-                      </div>
-
-                      {/* Sets per day */}
-                      {targets.setsPerDay !== null && (
-                        <div className="grid grid-cols-4 gap-2 items-center py-2">
-                          <span className="text-sm font-medium text-ink"><Dot of="Sets" />Sets/day</span>
-                          <span className="text-center text-sm text-gray-600">—</span>
-                          <span className="text-center text-sm text-gray-600">—</span>
-                          <span className="text-center text-sm font-bold text-ink">{fmt(targets.setsPerDay, 1)}/day</span>
-                        </div>
-                      )}
-
-                      {/* Commission per sale callout */}
-                      <div className="mt-3 p-3 bg-brand-50 rounded-lg text-sm text-brand-800">
-                        <span className="font-semibold">${targets.commissionPerSale.toLocaleString()}/sale</span> estimated commission
-                        · <span className="font-semibold">{targets.salesPerYear}</span> sales needed/year
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </Card>
+              )}
+            </Card>
           )}
         </>
       )}
-    </div>
+    </PageShell>
   )
 }

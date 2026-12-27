@@ -414,8 +414,6 @@
     "radius": 2
   },
   "app/reports/coaching/CoachingClient.tsx": {
-    "h1": 1,
-    "pill": 2,
     "radius": 4
   },
   "app/reports/explore/ExploreClient.tsx": {
@@ -424,9 +422,6 @@
   "app/reports/page.tsx": {
     "pill": 1,
     "radius": 4
-  },
-  "app/settings/page.tsx": {
-    "radius": 7
   },
   "app/sisu/loading.tsx": {
     "radius": 15
@@ -1065,7 +1060,7 @@
     "radius": 3
   },
   "components/reports/ReportColumns.tsx": {
-    "radius": 4
+    "radius": 6
   },
   "components/reviews/OpsReviewBackstopList.tsx": {
     "card": 2,
