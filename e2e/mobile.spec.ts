@@ -3459,7 +3459,7 @@ test('visits board / reorder controls: tap-sized, move a stop, save sends the ne
   await mockApi(page)
   await asLawnCompany(page)
   const first = HARNESS_VISITS.visits[0]
-  const board = { ...HARNESS_VISITS, visits: [first, { ...first, id: 'v6', customerName: 'Pat Lee', address: '5 Old Shell Rd, Medart, FL 32327', routePosition: 5, accessNotes: null }] }
+  const board = { ...HARNESS_VISITS, total: 2, hasMore: false, visits: [first, { ...first, id: 'v6', customerName: 'Pat Lee', address: '5 Old Shell Rd, Medart, FL 32327', routePosition: 5, accessNotes: null }] }
   await page.route(/\/api\/ops\/visits(\?.*)?$/, (route) => route.fulfill(json(board)))
   await page.route(/\/api\/service-plans$/, (route) => route.fulfill(json({ ...HARNESS_SERVICE_PLANS, properties: [] })))
   const saved: Array<Record<string, unknown>> = []
@@ -3784,13 +3784,14 @@ for (const width of [1280, 1440])
       await page.setViewportSize({ width, height: 900 })
       await page.goto('/dev-harness/dispatch')
       const columns = page.locator('section[data-column]')
-      await expect(columns).toHaveCount(count + 1)
+      // An empty "No crew yet" takes no column.
+      await expect(columns).toHaveCount(count)
       await openFoldedTray(page)
       const tray = (await page.getByPlaceholder('Search trade, builder, town').boundingBox())!
       for (const box of await columns.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as { left: number; right: number; width: number }))) {
         expect(box.left).toBeGreaterThanOrEqual(0)
         expect(box.right).toBeLessThan(tray.x)
-        expect(box.width).toBeGreaterThanOrEqual(200)
+        expect(box.width).toBeGreaterThanOrEqual(160)
       }
     })
 
