@@ -445,6 +445,10 @@ function ThisWeekHero({
         )}
       </div>
 
+      {/* A target only (this page has no sold-revenue figure), so it reads as a sentence, never as a number earned. */}
+      {!isSetterLike && goal?.weekly_revenue_target != null ? (
+        <p className="mt-3 text-ui-base">Revenue goal this week: <span className="font-semibold tabular-nums">${goal.weekly_revenue_target.toLocaleString()}</span></p>
+      ) : null}
       {earnedFromHeats > 0 ? (
         <p className="mt-3 text-ui-base">
           <span className="font-semibold tabular-nums"><CountTo value={earnedFromHeats} format="money" /></span> won in heats · pays after approval
