@@ -227,7 +227,7 @@ export default function AllWorkCalendar() {
       ) : null}
 
       {mode === 'week' ? (
-        <div className="grid gap-2 lg:grid-cols-7">
+        <div className="grid grid-cols-1 gap-2 lg:grid-cols-7">
           {Array.from({ length: 7 }, (_, n) => addDaysYmd(week, n)).map((d) => {
             const list = onDay(shown, d)
             return (

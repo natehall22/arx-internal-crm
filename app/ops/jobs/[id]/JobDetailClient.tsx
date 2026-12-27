@@ -2017,7 +2017,7 @@ export default function JobDetailClient({
         ) : null}
 
         {/* From lg: the job's sections on the left; its category, fields, documents and notes on the right. */}
-        <div className={embedded ? 'flex flex-col gap-4' : 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr] lg:gap-x-6 lg:gap-y-0'}>
+        <div className={embedded ? 'flex flex-col gap-4' : 'grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr] lg:gap-x-6 lg:gap-y-0'}>
           <div className="flex min-w-0 flex-col gap-4 empty:hidden lg:col-start-2 lg:row-start-1 lg:pb-4">
             {/* The company's own job fields (absent for a company without any). */}
             {detailsSlot}
@@ -2314,7 +2314,7 @@ export default function JobDetailClient({
                 </div>
                 {canEditFinancialSource && editingFinancialSource && (
                   <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <label className="block">
                         <span className="mb-1 block text-sm font-medium text-gray-900">
                           Payment method
@@ -2406,7 +2406,7 @@ export default function JobDetailClient({
                     </div>
                   </div>
                 )}
-                <div className="grid gap-x-8 gap-y-1 text-sm sm:grid-cols-2 sm:text-base">
+                <div className="grid grid-cols-1 gap-x-8 gap-y-1 text-sm sm:grid-cols-2 sm:text-base">
                   <div className="flex justify-between gap-4">
                     <span className="text-gray-900">Total contract</span>
                     <span className="font-medium text-gray-900 tabular-nums">

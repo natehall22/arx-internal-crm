@@ -91,7 +91,7 @@ export default function ContestBoardClient({ contestId, initial }: { contestId: 
         subtitle={`${board.formatLabel} · ${board.metricLabel}`}
         more={board.canCancel ? <MoreMenu items={[{ key: 'cancel', label: 'Cancel contest', onSelect: () => void cancel() }]} /> : undefined}
       />
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
       <Card className="p-4">
         <p className="text-[28px] font-bold leading-tight tabular-nums text-ink">{phase === 'live' ? timeRemainingLabel(board.endsAt) : PHASE_WORDS[phase]}</p>
         <p className="mt-1 flex flex-wrap items-center gap-2 text-base text-ink">

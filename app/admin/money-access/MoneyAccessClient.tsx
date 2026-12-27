@@ -57,7 +57,7 @@ export default function MoneyAccessClient() {
               <h2 className="text-ui-lg font-semibold text-ink">{p.name}</h2>
               <span className="text-ui-sm text-ink-muted">{p.role}{p.isOwner ? ' · owner' : ''}</span>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Switch person={p} permission="reports:financials" value={p.financials} busy={busy === p.id + 'reports:financials'} onChange={(m) => change(p, 'reports:financials', m)} />
               <Switch person={p} permission="money:record" value={p.moneyRecord} busy={busy === p.id + 'money:record'} onChange={(m) => change(p, 'money:record', m)} />
             </div>

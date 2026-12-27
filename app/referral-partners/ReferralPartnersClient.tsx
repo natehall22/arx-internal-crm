@@ -112,7 +112,7 @@ export default function ReferralPartnersClient({
         </div>
       )}
 
-      <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {error && <p className="col-span-full rounded-lg bg-red-50 p-3 text-sm font-medium text-red-900">{error}</p>}
         {loading && partners.length === 0 && <div className="col-span-full h-20 animate-pulse rounded-card bg-gray-200" />}
         {!loading && !error && partners.length === 0 && (

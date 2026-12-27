@@ -189,7 +189,7 @@ export default function PayrollPeriodsPage() {
             </p>
           )}
 
-          <form onSubmit={createPeriod} className="mt-6 grid gap-4 sm:grid-cols-3 border rounded-lg p-4 bg-gray-50/50">
+          <form onSubmit={createPeriod} className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3 border rounded-lg p-4 bg-gray-50/50">
             <label className="text-sm">
               <span className="text-[#2c2c2a]">Label</span>
               <input

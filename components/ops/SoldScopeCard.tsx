@@ -290,7 +290,7 @@ export default function SoldScopeCard({
                 )}
               </div>
               {hasSquareData && (
-                <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <div className="rounded-md bg-white/70 px-3 py-2">
                     <div className="text-[11px] uppercase tracking-wide text-green-700">Sold</div>
                     <div className="text-sm font-semibold text-green-900">

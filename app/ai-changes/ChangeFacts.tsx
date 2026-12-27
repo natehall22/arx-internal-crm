@@ -4,7 +4,7 @@ import { TriangleAlert } from 'lucide-react'
 export function ChangeFacts({ lines, warnings, tight = false }: { lines: Array<{ label: string; value: string }>; warnings: string[]; tight?: boolean }) {
   return (
     <>
-      <dl className={tight ? 'flex flex-wrap gap-x-4 gap-y-1' : 'grid gap-3 sm:grid-cols-2'}>
+      <dl className={tight ? 'flex flex-wrap gap-x-4 gap-y-1' : 'grid grid-cols-1 gap-3 sm:grid-cols-2'}>
         {lines.map((l, i) => (
           <div key={i} className={tight ? 'min-w-0 max-w-full text-ui-sm' : 'min-w-0 rounded-ui bg-surface-subtle px-4 py-3'}>
             <dt className={tight ? 'inline text-ink-muted' : 'text-ui-sm text-ink-muted'}>{l.label}{tight ? ': ' : ''}</dt>

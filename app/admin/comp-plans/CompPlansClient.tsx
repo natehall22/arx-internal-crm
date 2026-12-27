@@ -2021,7 +2021,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                       Who this plan is for. Pay comes from the plan assigned to each person.
                     </p>
                   )}
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {roleOptions.map(({ role, label, note }) => (
                       <label key={role} className="flex items-start gap-2 cursor-pointer">
                         <input
