@@ -74,7 +74,7 @@ export default function ProjectsView({ rows, trades, projectsError, userId }: Pr
       <Nav />
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
         <div className="mb-4">
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Projects</h1>
+          <h1 className="look-h1 text-ui-title text-ink">Projects</h1>
           <p className="mt-1 text-sm text-gray-700">Closer is from the linked opportunity when available, otherwise project owner.</p>
           {projectsError && <p className="mt-2 text-sm text-red-700 font-medium">Query error: {projectsError}</p>}
         </div>

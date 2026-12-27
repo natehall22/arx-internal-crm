@@ -125,7 +125,7 @@ export default function AdminPayrollPage({ features: serverFeatures = null }: { 
         <SettingsBackLink />
 
         <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8">
-          <h1 className="text-2xl font-semibold text-gray-900">Payroll &amp; commission export</h1>
+          <h1 className="look-h1 text-ui-title text-ink">Payroll &amp; commission export</h1>
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-medium">
             <Link href="/admin/payroll/periods" className="text-brand-700 hover:text-brand-900">
               Pay periods &amp; lock →

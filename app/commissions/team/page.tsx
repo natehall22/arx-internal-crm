@@ -50,7 +50,7 @@ export default function CommissionsTeamPage() {
         </Link>
 
         <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8 mt-6">
-          <h1 className="text-2xl font-semibold text-gray-900">Team pay statements</h1>
+          <h1 className="look-h1 text-ui-title text-ink">Team pay statements</h1>
           <p className="text-gray-600 mt-2 text-sm">
             View read-only pay statements for your direct reports.
           </p>

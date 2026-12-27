@@ -196,7 +196,7 @@ export default function InspectionFeedbackAdmin() {
           <SettingsBackLink />
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-2xl font-bold text-gray-900">Inspection Feedback</h1>
+              <h1 className="look-h1 text-ui-title text-ink">Inspection Feedback</h1>
               <p className="text-gray-600 mt-1">Manage pending and completed inspection feedback</p>
             </div>
             {sortedPending.length > 0 && (

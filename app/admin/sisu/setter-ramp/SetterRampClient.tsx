@@ -265,7 +265,7 @@ export default function SetterRampClient({
     <div className="space-y-6 text-slate-100">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-3xl font-black tracking-tight text-white">
+          <h1 className="text-ui-title text-white">
             Setter Ramp{' '}
             <span className="bg-gradient-to-r from-amber-300 to-amber-500 bg-clip-text text-transparent">
               ${weeklyFloorAmount}/wk or {commissionRate}%

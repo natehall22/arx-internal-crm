@@ -1053,7 +1053,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
 
         <div className="flex items-center justify-between mb-8">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Compensation Plans</h1>
+            <h1 className="look-h1 text-ui-title text-ink">Compensation Plans</h1>
             <p className="mt-1" style={{ color: INK }}>
               Manage commission structures and assignments
             </p>

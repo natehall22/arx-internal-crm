@@ -568,7 +568,7 @@ export default function CalendarView() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
               </svg>
             </button>
-            <h1 className="text-xl sm:text-2xl font-bold text-gray-900 min-w-[200px] text-center">
+            <h1 className="look-h1 text-ui-title min-w-[200px] text-center text-ink">
               {headerTitle}
             </h1>
             <button

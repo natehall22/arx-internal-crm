@@ -122,7 +122,7 @@ export default function ScheduleView() {
   return (
     <div>
       <div className="max-w-2xl mx-auto px-4 py-8">
-        <h1 className="text-2xl font-bold text-gray-900 mb-2">
+        <h1 className="look-h1 text-ui-title mb-2 text-ink">
           {rescheduleId ? 'Reschedule Appointment' : 'Schedule Appointment'}
         </h1>
         

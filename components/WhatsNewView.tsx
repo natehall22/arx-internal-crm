@@ -14,7 +14,7 @@ export default function WhatsNewView({
 }) {
   return (
     <main className="mx-auto max-w-2xl p-4 pb-12 text-[#2c2c2a]">
-      <h1 className="mb-1 mt-2 text-2xl font-bold">What&apos;s new</h1>
+      <h1 className="look-h1 text-ui-title mb-1 mt-2 text-ink">What&apos;s new</h1>
       {!title || lines.length === 0 ? (
         <p className="mt-3 text-base">Nothing new to show right now.</p>
       ) : (

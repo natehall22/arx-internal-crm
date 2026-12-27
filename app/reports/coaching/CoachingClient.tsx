@@ -384,7 +384,7 @@ export default function CoachingClient({
             </button>
           )}
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">
+            <h1 className="look-h1 text-ui-title text-ink">
               {selectedMember
                 ? selectedMember.id === TEAM_COMBINED_ID
                   ? 'Team (combined)'

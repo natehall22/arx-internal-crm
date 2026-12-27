@@ -242,7 +242,7 @@ export default function AdminPricingPage() {
         <PriceBookTabs active="prices" showServicePrices />
 
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">Pricing Setup</h1>
+          <h1 className="look-h1 text-ui-title text-ink">Pricing Setup</h1>
           <p className="text-gray-700 mt-1">Set your prices for different job types. Reps will select from these when building proposals.</p>
         </div>
 

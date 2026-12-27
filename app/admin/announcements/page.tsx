@@ -13,7 +13,7 @@ export default async function AnnouncementsPage() {
       <>
         <Nav />
         <main className="mx-auto max-w-xl p-6 text-[#2c2c2a]">
-          <h1 className="text-xl font-bold">Announcements</h1>
+          <h1 className="look-h1 text-ui-title text-ink">Announcements</h1>
           <p className="mt-2">Only owners can manage announcements.</p>
         </main>
       </>

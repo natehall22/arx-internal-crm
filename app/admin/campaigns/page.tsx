@@ -396,7 +396,7 @@ export default function CampaignsPage() {
         <div className="flex items-center justify-between mb-8">
           <div>
             <SettingsBackLink />
-            <h1 className="text-3xl font-bold text-gray-900">Campaigns & Lead Sources</h1>
+            <h1 className="look-h1 text-ui-title text-ink">Campaigns & Lead Sources</h1>
             <p className="mt-1 text-gray-600">Track marketing campaigns and configure inbound lead sources</p>
           </div>
         </div>

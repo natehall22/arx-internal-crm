@@ -285,7 +285,7 @@ export default function PresetsPage() {
         <div className="flex items-center justify-between mb-8">
           <div>
             <SettingsBackLink />
-            <h1 className="text-3xl font-bold text-gray-900">Permission Presets</h1>
+            <h1 className="look-h1 text-ui-title text-ink">Permission Presets</h1>
             <p className="mt-1 text-gray-600">Create reusable permission templates for quick user setup</p>
           </div>
           <button

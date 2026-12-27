@@ -520,7 +520,7 @@ export default function UsersPage() {
         <div className="flex items-end sm:items-center justify-between gap-3 mb-3 sm:mb-6">
           <div>
             <SettingsBackLink />
-            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Users</h1>
+            <h1 className="look-h1 text-ui-title text-ink">Users</h1>
             <p className="mt-1 text-sm text-gray-600 hidden sm:block">Manage user accounts and role assignments</p>
           </div>
           <button

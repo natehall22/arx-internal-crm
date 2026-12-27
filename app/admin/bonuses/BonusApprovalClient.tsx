@@ -535,7 +535,7 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
     <div className="space-y-6 text-gray-900">
       <div>
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl font-black tracking-tight text-gray-900">Bonuses</h1>
+          <h1 className="look-h1 text-ui-title text-ink">Bonuses</h1>
           {pendingCount > 0 && (
             <span className="inline-flex rounded-full border border-amber-300 bg-amber-100 px-2.5 py-1 text-sm font-black text-amber-900">
               {pendingCount} pending

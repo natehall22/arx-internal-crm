@@ -21,7 +21,7 @@ export default async function AdminGoalsPage() {
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <SettingsBackLink />
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">Goals &amp; Forecast</h1>
+          <h1 className="look-h1 text-ui-title text-ink">Goals &amp; Forecast</h1>
           <p className="mt-2 text-gray-600">Monthly targets, scorecard, and revenue forecasting</p>
         </div>
         <GoalsClient />

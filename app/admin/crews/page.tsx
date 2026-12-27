@@ -271,7 +271,7 @@ export default function CrewsPage() {
 
         <div className="flex items-center justify-between mb-6">
           <div>
-            <h1 className="text-3xl font-bold text-gray-900">Crews</h1>
+            <h1 className="look-h1 text-ui-title text-ink">Crews</h1>
             <p className="text-gray-700 mt-1">Manage your in-house installation crews</p>
           </div>
           <button

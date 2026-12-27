@@ -671,7 +671,7 @@ export default function DashboardClient({
             {embedded ? (
               <h2 className="text-lg sm:text-xl font-bold text-gray-900">Your field numbers</h2>
             ) : (
-            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">
+            <h1 className="look-h1 text-ui-title text-ink">
               Welcome back, {profile.full_name?.split(' ')[0] || 'there'}!
             </h1>
             )}
