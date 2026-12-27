@@ -387,7 +387,7 @@ function GateBar({
         <span className={`font-semibold ${tone.className}`}>{value}/{target}</span>
         <span className={tone.className}>{tone.label}</span>
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-gray-200">
+      <div className="h-2 overflow-hidden rounded-full bg-gray-200"> {/* ui-ok: a progress bar, not a pill */}
         <div
           className={`h-full rounded-full transition-all ${tone.barClassName}`}
           style={{ width: `${width}%` }}
@@ -540,7 +540,7 @@ export default function AccountabilityClient() {
             type="button"
             onClick={() => { void handleSyncNow() }}
             disabled={syncing}
-            className="inline-flex items-center gap-2 rounded-lg border border-surface-line bg-surface px-3 py-2 text-xs font-semibold text-ink transition hover:bg-inset disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-h-tap max-sm:text-sm"
+            className="inline-flex items-center gap-2 rounded-lg border border-surface-line bg-surface px-3 py-2 text-xs font-semibold text-ink transition hover:bg-inset disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300 max-sm:min-h-tap max-sm:text-sm"
           >
             {syncing ? (
               <>
