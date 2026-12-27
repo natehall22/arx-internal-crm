@@ -97,7 +97,7 @@ it.each(['recurring', 'one-time'])('only an unticked %s option: asks, and says t
     fireEvent.change(screen.getByLabelText('Line price'), { target: { value: '120' } })
     tap('Add line')
   }
-  fireEvent.click(screen.getByLabelText('Customer can choose'))
+  fireEvent.click(screen.getByLabelText('Optional'))
   tap('Review Quote'); tap('Save quote')
   const d = await dialog()
   expect(d.getByText('This quote is $0. Save it anyway?')).toBeTruthy()
@@ -106,7 +106,7 @@ it.each(['recurring', 'one-time'])('only an unticked %s option: asks, and says t
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
   expect(saves).toHaveLength(0)
   tap(/^Step 2, Items/)
-  fireEvent.click(screen.getByLabelText('Included unless they remove it'))
+  fireEvent.click(screen.getByLabelText('Starts ticked'))
   tap('Review Quote'); tap('Save quote')
   await waitFor(() => expect(saves).toHaveLength(1))
   expect(screen.queryByRole('alertdialog')).toBeNull()
