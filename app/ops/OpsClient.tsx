@@ -3,6 +3,7 @@
 import { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import JobPanel from '@/components/ops/JobPanel'
+import LotScheduleLauncher, { type ScheduleTarget } from '@/components/ops/LotScheduleLauncher'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { CalendarDays, Eye, MoreHorizontal, X } from 'lucide-react'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
@@ -188,7 +189,7 @@ export default function OpsClient({
 
   const loadData = useCallback(async () => {
     const response = await fetch(catchUpOn ? '/api/ops/jobs?catch_up=1' : '/api/ops/jobs')
-    if (!response.ok) return
+    if (!response.ok) return false
     const { jobs: jobsData, catch_up_failed: refreshFailed, payments_failed: moneyFailed } = await response.json()
     setPaymentsFailed(moneyFailed === true)
     if (catchUpOn) setCatchUpFailed(refreshFailed === true)
@@ -228,6 +229,7 @@ export default function OpsClient({
       const before = new Map(prev.map((j) => [j.id, j]))
       return transformedJobs.map((j: OpsBoardJob) => ({ ...(before.get(j.id) ?? {}), ...j }) as OpsBoardJob)
     })
+    return true
   }, [catchUpOn])
 
   const canViewProfitability = canViewJobFinancialsProp && canViewCompanyTotals
@@ -306,11 +308,14 @@ export default function OpsClient({
     money.push({ label: 'Gross profit (known)', value: dollars(profit) })
   }
 
+  // Schedule: with edit rights, the job's one unscheduled crew is booked right here; anything else happens on the job page.
+  const [scheduling, setScheduling] = useState<ScheduleTarget | null>(null)
   const openJobCrews = useCallback(
     (job: OpsBoardJob) => {
-      router.push(`/ops/jobs/${job.id}#job-trades`)
+      if (canEditJobs) setScheduling({ jobId: job.id, lotName: job.customer?.name || job.job_number })
+      else router.push(`/ops/jobs/${job.id}#job-trades`)
     },
-    [router]
+    [router, canEditJobs]
   )
 
   const updateJobStatus = useCallback(async (jobId: string, newStatus: JobStatus) => {
@@ -424,7 +429,7 @@ export default function OpsClient({
     stuckCount || stuckOnly ? { key: 'stuck', label: 'Stuck', hint: 'Needs you', icon: 'stuck', value: stuckCount, tone: 'bad' as const, onClick: () => { jump(null); setStuckOnly((v) => !v) }, selected: stuckOnly } : null,
     collectCount || stage === 'to_collect'
       ? dueCents > 0
-        ? { key: 'to_collect', label: 'To collect', hint: `${collectCount} finished`, icon: 'money', money: true as const, value: `$${Math.round(dueCents / 100).toLocaleString('en-US')}`, onClick: pickStage('to_collect'), selected: stage === 'to_collect' }
+        ? { key: 'to_collect', label: 'To collect', hint: `Balance on ${collectCount} finished`, keepHint: true, icon: 'money', money: true as const, value: `$${Math.round(dueCents / 100).toLocaleString('en-US')}`, onClick: pickStage('to_collect'), selected: stage === 'to_collect' }
         : stageTile('to_collect', 'To collect', 'Finished, not paid', 'money')
       : null,
   ].filter((t): t is NonNullable<typeof t> => t !== null) as StatTile[]
@@ -432,7 +437,7 @@ export default function OpsClient({
   const PHONE_ORDER: Record<string, number> = { to_schedule: 1, stuck: 2, to_collect: 3, scheduled: 4, in_progress: 5 }
   // Payments unread: what is owed is unknown, so it is a dash.
   const collectTile = tiles.findIndex((t) => t.key === 'to_collect')
-  if (paymentsFailed && canViewCompanyTotals && collectTile >= 0) tiles[collectTile] = { key: 'to_collect', label: 'To collect', hint: `${collectCount} finished`, icon: 'money', money: true, value: null, onClick: pickStage('to_collect'), selected: stage === 'to_collect' }
+  if (paymentsFailed && canViewCompanyTotals && collectTile >= 0) tiles[collectTile] = { key: 'to_collect', label: 'To collect', hint: `Balance on ${collectCount} finished`, keepHint: true, icon: 'money', money: true, value: null, onClick: pickStage('to_collect'), selected: stage === 'to_collect' }
   for (const t of tiles) t.phoneOrder = PHONE_ORDER[t.key ?? '']
   // A stage no tile stands for (Scheduled, Done: from a link) gets its own way out.
   const linkedStage = stage && !tiles.some((t) => t.key === stage) ? WORK_GROUPS.find((g) => g.key === stage)! : null
@@ -475,6 +480,7 @@ export default function OpsClient({
         canViewBilling={canViewJobBilling}
         checklists={checklists}
       />
+      {scheduling ? <LotScheduleLauncher target={scheduling} onClose={() => setScheduling(null)} onSaved={() => { setScheduling(null); void loadData().catch(() => false).then((ok) => { if (!ok) toast('Booked. Refresh to see it.') }) }} /> : null}
 
         <PageHeader
           title={terms.jobs}

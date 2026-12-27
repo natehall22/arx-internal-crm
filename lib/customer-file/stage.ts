@@ -22,27 +22,45 @@ export function quoteStanding(rows: Array<{ status: string | null; accepted_at?:
   return live.some((q) => !isDraft(q) && !isAccepted(q)) ? 'waiting' : null
 }
 
-/** An approved quote with no job. `oneTime` false = recurring service only, which never makes a job. */
-export type ApprovedNoJob = { quoteId: string; oneTime: boolean }
+/** An approved quote with no job. `oneTime` false = recurring service only, which never makes a job. `barred` = the viewer may not open quotes. */
+export type ApprovedNoJob = { quoteId: string; oneTime: boolean; barred?: boolean }
 
 /**
- * The accepted quote to open: the first with one-time money, else the first. The approval record says what was one-time (a
- * plan-only approval keeps an estimate in `total_cents`); a quote accepted without one goes by its own total.
+ * The accepted quote to open, among those with one-time money (else any): the one behind a completed approval, else the newest
+ * accepted. The approval record says what was one-time (a plan-only approval keeps an estimate in `total_cents`); a quote
+ * accepted without one goes by its own total.
  */
 export function approvedNoJob(
-  accepted: Array<{ id: string; total?: number | string | null }>,
-  approvals: Array<{ proposal_id: string; total_cents: number; snapshot: { planOnly?: boolean } | null }>
+  accepted: Array<{ id: string; total?: number | string | null; accepted_at?: string | null }>,
+  approvals: Array<{ id?: string; proposal_id: string; total_cents: number; snapshot: { planOnly?: boolean } | null; approved_at?: string | null }>,
+  completedApprovalIds: string[] = []
 ): ApprovedNoJob | null {
   const all = accepted.map((q) => {
     const a = approvals.find((x) => x.proposal_id === q.id)
-    return { quoteId: q.id, oneTime: a ? approvalOneTimeCents({ total_cents: a.total_cents, snapshot: a.snapshot ?? {} }) > 0 : Number(q.total) > 0 }
+    return {
+      quoteId: q.id,
+      oneTime: a ? approvalOneTimeCents({ total_cents: a.total_cents, snapshot: a.snapshot ?? {} }) > 0 : Number(q.total) > 0,
+      completed: !!a?.id && completedApprovalIds.includes(a.id),
+      at: Date.parse(q.accepted_at ?? a?.approved_at ?? '') || 0,
+    }
   })
-  return all.find((q) => q.oneTime) ?? all[0] ?? null
+  const oneTime = all.filter((q) => q.oneTime)
+  const [pick] = (oneTime.length ? oneTime : all).sort((a, b) => Number(b.completed) - Number(a.completed) || b.at - a.at)
+  return pick ? { quoteId: pick.quoteId, oneTime: pick.oneTime } : null
 }
 
-/** The header's next step for it: look at the approved quote. Nothing to do for recurring service only. */
+/** What to say about it, on the Sales card and the deal page alike: never a schedule, and a link only to a quote they may open. */
+export function approvedNoJobStep(a: ApprovedNoJob, proposalWord: string): { title: string; body: string; href?: string; label?: string } {
+  const title = `${proposalWord} approved`
+  if (!a.oneTime) return { title, body: 'Recurring service only, so there is no job to schedule.' }
+  if (a.barred) return { title, body: 'There is no job for it yet.' }
+  return { title, body: 'Open it to see what was approved.', href: `/proposals/${a.quoteId}`, label: `Open the approved ${proposalWord.toLowerCase()}` }
+}
+
+/** The header's next step for it: look at the approved quote. */
 export function approvedNoJobNext(a: ApprovedNoJob, terms: StageTerms = BASE_TERMS): { label: string; tab: FileTab; href: string } | null {
-  return a.oneTime ? { label: `Open the approved ${terms.proposal.toLowerCase()}`, tab: 'sales', href: `/proposals/${a.quoteId}` } : null
+  const { href, label } = approvedNoJobStep(a, terms.proposal)
+  return href && label ? { label, tab: 'sales', href } : null
 }
 
 /** The progress stepper in the file header (7 steps: payroll is not a step anyone works; "sent to payroll" shows in the Money section). Clicking a step jumps to the tab that owns it. */
