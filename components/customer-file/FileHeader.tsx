@@ -8,7 +8,7 @@ import { StatusPill } from '@/components/ui'
 import ContactLine from '@/components/customer-file/ContactLine'
 import RecordHeader, { RecordFacts } from '@/components/record/RecordHeader'
 import { PanelFact } from '@/components/ui/side-panel'
-import { proposalCountLabel } from '@/lib/customer-file/stage'
+import { agreementState, proposalCountLabel } from '@/lib/customer-file/stage'
 import { formatDateShort, formatMoney } from '@/lib/format'
 import Stepper from '@/components/customer-file/Stepper'
 import BuilderActions from '@/components/customer-file/BuilderActions'
@@ -35,13 +35,14 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
   const base = `/c/${customer.id}/d/${deal.id}`
   const maps = deal.address_text || customer.address_text
   const scheduled = job?.scheduled_date ? `${formatDateShort(job.scheduled_date)}` : null
+  const agreement = agreementState(stages, { signed: ctx.signedContract, approvedQuoteOnly: ctx.approvedQuoteOnly, proposalWord: ctx.proposalWord })
   const fact = (tab: FileTab, label: string, value: string, empty = false) =>
     ctx.tabs.includes(tab) ? <PanelFact key={label} label={label} href={`${base}/${tab}`} empty={empty}>{value}</PanelFact> : null
   const facts = leads
     ? []
     : [
         fact('sales', `${ctx.proposalWord}s`, ctx.proposalCount > 0 ? proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount) : 'None yet', ctx.proposalCount === 0),
-        fact(ctx.tabs.includes('files') ? 'files' : 'sales', 'Agreement', ctx.approvedQuoteOnly ? `${ctx.proposalWord} approved` : ctx.signedContract ? 'Signed' : 'Not signed', !ctx.signedContract && !ctx.approvedQuoteOnly),
+        fact(ctx.tabs.includes('files') ? 'files' : 'sales', 'Agreement', agreement, agreement === 'Not signed'),
         job ? fact('job', ctx.installWord ?? 'Install', scheduled ?? 'Not scheduled', !scheduled) : null,
         ctx.canViewJobBilling && job?.sale_amount != null ? fact('money', 'Sold', formatMoney(job.sale_amount, { whole: true })) : null,
       ].filter(Boolean)

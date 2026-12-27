@@ -23,7 +23,7 @@ import { loadHasSaleFlow } from '@/lib/signing/sale-flow'
 import { sendFormHref } from '@/lib/signing/send-form-href'
 import { workStepLink } from '@/lib/customer-file/next-step'
 import { loadFile } from '@/lib/customer-file/load'
-import { approvedNoJobStep, visitDone } from '@/lib/customer-file/stage'
+import { approvedNoJobStep, quoteWaits, saleIsByApproval, sentQuoteLine, visitDone } from '@/lib/customer-file/stage'
 import { loadInspectionCompleted } from '@/lib/customer-file/visit'
 import { formatDate, formatMoney } from '@/lib/format'
 import { getOrgFeatures } from '@/lib/org-features-server'
@@ -55,7 +55,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
 
   const [{ data: opp, error: oppError }, { data: proposals }, { data: contracts }] = await Promise.all([
     admin.from('opportunities').select('id, status, project_type, owner_user_id, setter_user_id, lead_id, address_text, inspection_outcome, referral_partner_id').eq('id', dealId).eq('org_id', orgId).maybeSingle(),
-    admin.from('proposals').select('id, proposal_number, title, status, total, created_at, created_by').eq('opportunity_id', dealId).eq('org_id', orgId).order('created_at', { ascending: false }),
+    admin.from('proposals').select('id, proposal_number, title, status, total, created_at, created_by, sent_at, accepted_at').eq('opportunity_id', dealId).eq('org_id', orgId).order('created_at', { ascending: false }),
     admin.from('order_form_contracts').select('id, status, customer_signed_at, pdf_url, created_at, agreement_type').eq('opportunity_id', dealId).eq('org_id', orgId).order('created_at', { ascending: false }),
   ])
   if (oppError) console.error('[sales-tab] deal read failed', oppError)
@@ -99,7 +99,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const visitUrl = ctx.deal.lead_id ? `/appointments/feedback?lead_id=${ctx.deal.lead_id}` : null
 
   const work = workStepLink({ hasJobTab: ctx.tabs.includes('job'), jobStatus: ctx.job?.status ?? null, base, boardWord: t(orgProfile, 'jobBoard') })
-  // Next step (short version of the opportunity page's): visit → quote → approval → work.
+  // Next step (short version of the opportunity page's): visit → quote → work. Waiting on the customer is said by the stepper and the quote's own line.
   let step: { title: string; body: string; href?: string; label?: string; actions?: React.ReactNode } | null = null
   // Approved with no job: the board has nothing to show, so this card never sends anyone there.
   if (ctx.approvedNoJob && opp.status !== 'lost') step = approvedNoJobStep(ctx.approvedNoJob, propWord)
@@ -115,7 +115,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
     actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule={canSchedule} blockedReason={blockedReason} submitHref={visitUrl} submitLabel={`Log the ${lower(inspWord)}`} rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} />,
   }
   else if (list.length === 0) step = { title: `Build the ${lower(propWord)}`, body: opp.inspection_outcome ? `The ${lower(inspWord)} is done.` : 'Build it and send it to the customer.', ...(builderUrl ? { href: builderUrl, label: `Build the ${lower(propWord)}` } : {}), ...(!visited && !visitUrl && canSchedule ? { actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule blockedReason={blockedReason} submitHref={null} submitLabel="" rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} /> } : {}) }
-  else if (!list.some((p) => p.status === 'accepted')) step = { title: `Send the ${lower(propWord)} for approval`, body: features.quoteApproval ? 'Open it to send the customer their approval link.' : 'Open it to send it to the customer.', href: `/proposals/${list[0].id}`, label: `Open the ${lower(propWord)}` }
+  else if (!list.some((p) => p.status === 'accepted')) step = null // the header's next step and the quote's own line say where it stands
   else step = work.kind === 'cancelled' ? { title: 'Job cancelled', body: 'This job was cancelled, so there is nothing to schedule.' } : { title: `${propWord} approved`, body: 'Schedule the work.', href: work.href, label: work.label }
 
   const lostAction = async () => {
@@ -191,8 +191,12 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
                   <Link href={`/proposals/${p.id}`} className="flex min-h-tap min-w-0 flex-1 flex-col justify-center text-ink">
                     <span className="font-medium">{p.proposal_number} · {p.title || `Untitled ${lower(propWord)}`}</span>
                     <span className="text-ui-sm text-ink-muted">
-                      <span className="capitalize">{p.status}</span> · {formatDate(p.created_at)}
-                      {features.quoteApproval && p.status !== 'accepted' && p.status !== 'declined' ? ' · open to send for approval' : ''}
+                      {quoteWaits(p, opp.status) ? sentQuoteLine(p.sent_at, saleIsByApproval(orgProfile)) : (
+                        <>
+                          <span className="capitalize">{p.status}</span> · {formatDate(p.created_at)}
+                          {features.quoteApproval && open && p.status === 'draft' ? ' · open to send for approval' : ''}
+                        </>
+                      )}
                     </span>
                   </Link>
                   <span className="shrink-0 font-semibold text-ink">{formatMoney(p.total || 0)}</span>
