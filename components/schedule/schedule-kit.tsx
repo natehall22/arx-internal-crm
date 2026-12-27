@@ -561,6 +561,9 @@ const TONE_DOT: Record<DispatchTone, string> = { waiting: alertClass('warning').
 /** Long names on the board stop at two lines with an ellipsis (the full words go in a `title`). Never add `block`: it undoes the clamp. */
 export const CLAMP = 'line-clamp-2 min-w-0 [overflow-wrap:anywhere]'
 
+/** One fact, one line: cut with an ellipsis, never split in the middle of a word. */
+const ONE_LINE = 'block min-w-0 truncate'
+
 /**
  * A card's status, the same on every view: Saving… (spinner), the amber "Needs crew" chip, a check for Scheduled, else a dot and
  * the word. Always dark ink.
@@ -642,7 +645,7 @@ export function ScheduleCard({
   onDragEnd?: () => void
   className?: string
   style?: React.CSSProperties
-  /** Month bars: the crew's name on the second line. */
+  /** The crew's name, for the tooltip. */
   crewName?: string | null
   /** Not assigned: a visible grab handle. */
   grip?: boolean
@@ -651,7 +654,12 @@ export function ScheduleCard({
   const time = cardTimeText(card)
   // A builder's lot reads as its lot ("Golden · Lot 18"); a homeowner's job reads as their name (the address is in the panel).
   const title = card.where === card.address && card.customerName ? card.customerName : card.where
-  const when = time ?? (card.needsTime ? 'Set a time' : card.start ? (card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time') : 'Needs a day')
+  // Only facts that say something: a real time (or that one is missing), a length other than the usual day, and a status that
+  // needs a look. "All day", "Any time" and "Scheduled" are the defaults, so a card does not print them.
+  const when = time ?? (card.needsTime ? 'Set a time' : card.start ? null : 'Needs a day')
+  const length = dur && !(card.kind === 'trade' && card.installDays === 1) ? dur : null
+  const meta = [when, length].filter(Boolean).join(' · ')
+  const usual = !saving && !isNeedsCrew(card) && card.status === 'Scheduled'
   const lock = canEdit ? card.locked : null
   return (
     <LockableArticle
@@ -674,52 +682,52 @@ export function ScheduleCard({
       aria-busy={saving || undefined}
       className={`sched-card group relative flex min-w-0 flex-col border-l-[3px] bg-surface text-ink ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''} ${selected ? 'ring-2 ring-brand-600' : ''} ${className}`}
       style={{ borderLeftColor: color, backgroundImage: `linear-gradient(${tint(color)}, ${tint(color)})`, ...style }}
-      title={[when, title, card.what, crewName, lock ? lockLabel(lock) : null].filter(Boolean).join(' · ')}
+      title={[when ?? (card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time'), title, card.what, crewName, lock ? lockLabel(lock) : null].filter(Boolean).join(' · ')}
     >
       <div className={`flex min-w-0 items-start gap-1.5 ${compact ? 'px-2 py-1' : 'px-2 py-2'}`}>
         {grip && canDrag ? <span aria-hidden="true" title="Drag onto a day" className="-ml-1 mt-0.5 shrink-0 select-none text-ui-base font-bold leading-5 tracking-[-0.2em] text-ink">⋮⋮</span> : null}
         {onSelect ? <input type="checkbox" aria-label={`Pick ${card.where}`} checked={Boolean(selected)} onChange={onSelect} className="mt-0.5 h-4 w-4 shrink-0 accent-brand-700" /> : null}
         <a href={card.jobId ? `/ops/jobs/${card.jobId}` : '/ops/schedule?view=visits'} draggable={false} onClick={onOpen} className="min-w-0 flex-1 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
           {compact ? (
+            // Month: one line, who it is for; the trade is the colored edge and the rest is in the panel. A second line only when
+            // there is something to act on.
             <>
-              {time || card.emergency ? (
-                <span className="sched-num block break-words text-ui-sm leading-5 text-ink">
-                  {card.emergency ? <span className="font-bold text-red-900">Emergency </span> : null}
-                  {time ? <span className="font-semibold">{time}</span> : null}
+              <span className={`${ONE_LINE} text-ui-sm font-semibold leading-5 text-ink`}>
+                {time ? <span className="sched-num font-bold">{time} </span> : null}
+                {title}
+              </span>
+              {card.emergency || !usual || lock ? (
+                <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-ui-sm leading-5 text-ink">
+                  {card.emergency ? <span className="whitespace-nowrap font-bold text-red-900">Emergency</span> : null}
+                  {usual ? null : <StatusMark card={card} saving={saving} />}
+                  {lock ? <LockMark reason={lock} /> : null}
                 </span>
               ) : null}
-              <span className={`${CLAMP} text-ui-sm font-semibold leading-5 text-ink`}>{title}</span>
-              {/* Month detail: what, then who on its own line (the bar's width is its length); no crew = the chip there. */}
-              <span className={`${CLAMP} text-ui-sm leading-5 text-ink`}>
-                {[card.what.split(' · ')[0], dur && !(card.kind === 'trade' && card.installDays === 1) ? dur : null].filter(Boolean).join(' · ')}
-              </span>
-              {crewName ? <span className={`${CLAMP} text-ui-sm leading-5 text-ink`}>{crewName}</span> : null}
-              <span className="mt-0.5 flex flex-wrap items-center gap-1 text-ui-sm leading-5">
-                <StatusMark card={card} saving={saving} />
-                {lock ? <LockMark reason={lock} /> : null}
-              </span>
             </>
           ) : (
             <>
-              <span className={`sched-num flex items-center gap-1.5 text-ui-sm font-semibold text-ink ${onMove ? 'pr-7' : ''}`}>
-                <span className="min-w-0 break-words">
-                  {clippedStart ? <span aria-label="Started earlier">‹ </span> : null}
-                  {when}
-                  {dur && !(card.kind === 'trade' && card.installDays === 1) ? <span className="text-ink"> · {dur}</span> : null}
-                  {clippedEnd ? <span aria-label="Runs past this week"> ›</span> : null}
+              {meta || lock || clippedStart || clippedEnd ? (
+                <span className={`sched-num flex min-w-0 items-center gap-1.5 text-ui-sm font-semibold text-ink ${onMove ? 'pr-7' : ''}`}>
+                  <span className={ONE_LINE}>
+                    {clippedStart ? <span aria-label="Started earlier">‹ </span> : null}
+                    {meta}
+                    {clippedEnd ? <span aria-label="Runs past this week"> ›</span> : null}
+                  </span>
+                  {lock ? <LockMark reason={lock} /> : null}
                 </span>
-                {lock ? <LockMark reason={lock} /> : null}
-              </span>
-              {card.emergency ? <EmergencyBadge className="mt-1 self-start" /> : null}
-              <span className={`${CLAMP} mt-0.5 text-ui-sm font-semibold leading-5 text-ink`}>{title}</span>
-              {/* The trade and the job number each get their own line. */}
+              ) : null}
+              {card.emergency ? <EmergencyBadge className="mt-1 self-start whitespace-nowrap" /> : null}
+              {/* A name may take two lines, broken between words; every other fact keeps to one. */}
+              <span className={`line-clamp-2 min-w-0 text-ui-sm font-semibold leading-5 text-ink [overflow-wrap:break-word] ${!meta && !lock && onMove ? 'pr-7' : ''}`}>{title}</span>
               {card.what.split(' · ').map((part, i) => (
-                <span key={i} className={`${CLAMP} text-ui-sm leading-5 text-ink`}>{part}</span>
+                <span key={i} className={`${ONE_LINE} text-ui-sm leading-5 text-ink`}>{part}</span>
               ))}
-              <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-ui-sm leading-5 text-ink">
-                <StatusMark card={card} saving={saving} />
-                {icons}
-              </span>
+              {!usual || icons ? (
+                <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-ui-sm leading-5 text-ink">
+                  {usual ? null : <StatusMark card={card} saving={saving} />}
+                  {icons}
+                </span>
+              ) : null}
               {extra ? <span className="mt-1 flex flex-wrap items-center gap-1.5">{extra}</span> : null}
             </>
           )}
