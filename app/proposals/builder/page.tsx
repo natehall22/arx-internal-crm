@@ -63,7 +63,7 @@ import {
   type SalesTaxSettings,
 } from '@/lib/sales-tax'
 import { LOOK_CLASS, quoteHeaderStyle, toneClass, type UiTone } from '@/lib/company-look'
-import { describeQuantityBreaks, lineNameWithOption, moveLinesToList, perUnitPhrase, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, stepDown, typedQuantity, unitLabel as getUnitLabel, unitNeedsQuantity, unitStep, unitsForArea, type PriceOption } from '@/lib/price-list'
+import { describeQuantityBreaks, lineNameWithOption, moveLinesToList, perUnitPhrase, quantityWithUnit, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, stepDown, typedQuantity, unitLabel as getUnitLabel, unitNeedsQuantity, unitStep, unitsForArea, type PriceOption } from '@/lib/price-list'
 
 interface PricebookItem {
   id: string
@@ -866,7 +866,7 @@ function ProposalBuilder() {
   ])
 
   const unitLower = (u?: string) => (u || '').trim().toLowerCase()
-  const isPerSqftUnit = (u?: string) => unitLower(u) === 'per_sqft'
+  const isPerSqftUnit = (u?: string) => !!u && getUnitLabel(u) === 'sq ft'
 
   // Convert quantity based on unit type
   // 1 square = 100 sq ft
@@ -959,6 +959,11 @@ function ProposalBuilder() {
   // Check if an item needs quantity input (for "each", "sheet", "bundle", "linear foot", per-sq-ft type items)
   const needsQuantityInput = unitNeedsQuantity
 
+  /** What the measured roof makes the quantity of an item. Per-square lines use the sold squares shown in step 2 (waste included), same as the base price. */
+  const roofQuantity = (item: PricebookItem) => convertQuantityForUnit(isPerSquareUnit(item.unit) ? totalSquaresWithWaste : baseSquares, item.unit)
+  /** What a new line of this item starts at: 100 for square feet someone measures, 1 for the rest; null = worked out from the roof. */
+  const startQuantity = (item: PricebookItem) => (!needsQuantityInput(item.unit) && baseSquares > 0 ? null : isPerSqftUnit(item.unit) ? 100 : 1)
+
   /** Set the modal quantity from a button/stepper. */
   const setQuantityModalNumber = (value: number) => {
     setQuantityModalRaw(formatNumericDraft(value))
@@ -1022,17 +1027,8 @@ function ProposalBuilder() {
       return
     }
 
-    // If no quantity provided, calculate based on measurement data and unit type
-    let calculatedQuantity = quantity || 1
-    
-    if (!quantity && baseSquares > 0) {
-      // Per-square lines use the sold squares shown in step 2 (waste included), same as the base price.
-      calculatedQuantity = convertQuantityForUnit(
-        isPerSquareUnit(item.unit) ? totalSquaresWithWaste : baseSquares,
-        item.unit
-      )
-    }
-    
+    const calculatedQuantity = quantity || (startQuantity(item) ?? roofQuantity(item))
+
     const isPercentage = item.price_type === 'percentage' || item.unit === 'percent'
     const unitPrice = priceForItem(item, null, isPercentage ? undefined : calculatedQuantity)
     const newItem: LineItem = {
@@ -1345,8 +1341,8 @@ function ProposalBuilder() {
         const sizes = readPriceOptions(item.price_options)
         return item.unit === 'percent' || item.price_type === 'percentage' ? `${item.unit_price}% of total` : `${sizes.length > 0 ? 'from ' : ''}${formatUnitPrice(item.unit_price || 0)} ${perUnitPhrase(item.unit)}`
       }}
-      // Square-foot items start at 100, as in the quantity box; a per-square item is worked out from the roof.
-      startQty={(item) => (isPerSqftUnit(item.unit) ? 100 : needsQuantityInput(item.unit) || baseSquares <= 0 ? 1 : null)}
+      startQty={startQuantity}
+      autoQty={roofQuantity}
       keepInView={keepClear}
       fromList={step === 5 && listItems.length > 0 ? () => listRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }) : undefined}
       onPick={(item, qty) => {
@@ -1915,7 +1911,9 @@ function ProposalBuilder() {
     return {
       id: l.id,
       name: l.name,
-      detail: isPercentageItem(l) || l.auto_kind ? '' : `${shownQty(l.quantity)} ${shortUnit(l.unit)}`,
+      // As their online page writes it (nothing for one of something) or as the PDF does ("1 each", and no description).
+      detail: isPercentageItem(l) || l.auto_kind ? '' : orgFeatures.quoteApproval ? quantityWithUnit(Math.round(l.quantity * 100) / 100, l.unit) : `${shownQty(l.quantity)} ${shortUnit(l.unit)}`,
+      description: orgFeatures.quoteApproval && !l.auto_kind ? (l.description ?? '').trim() : '',
       // A discount line keeps its amount even when prices are hidden, as on the customer's page.
       ...(showLinePrices || cents < 0 ? { amount: formatMoney(cents / 100) } : l.auto_kind ? { amount: 'Added to total' } : {}),
     }

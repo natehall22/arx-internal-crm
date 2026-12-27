@@ -20,7 +20,7 @@ const key = (s: string) => s.trim().toLowerCase()
  * has it) goes on as THAT item (`onPick`, the builder's own add); any other name, or a rate or unit typed over, is a typed line (`onType`).
  * Two items with one name are never guessed between. `typed` off = price-list items only (roofing).
  */
-export default function AddLineRow<T extends AddLineItem>({ items, typed = true, unitLabel, priceLabel, startQty, onPick, onType, keepInView, fromList, children }: {
+export default function AddLineRow<T extends AddLineItem>({ items, typed = true, unitLabel, priceLabel, startQty, autoQty, onPick, onType, keepInView, fromList, children }: {
   items: readonly T[]
   typed?: boolean
   unitLabel: (unit: string) => string
@@ -28,6 +28,8 @@ export default function AddLineRow<T extends AddLineItem>({ items, typed = true,
   priceLabel: (item: T) => string
   /** What the amount starts at; null = the builder works it out itself (per square), and the box says Auto until someone types. */
   startQty: (item: T) => number | null
+  /** The number behind Auto: a rate or unit typed over an Auto item puts it in the box, since a typed line has nothing to work it out from. */
+  autoQty: (item: T) => number
   /** `qty` null = Auto. */
   onPick: (item: T, qty: number | null) => void
   onType: (line: TypedLine) => void
@@ -40,7 +42,7 @@ export default function AddLineRow<T extends AddLineItem>({ items, typed = true,
 }) {
   const [line, setLine] = useState<TypedLine>(BLANK)
   const [pickedId, setPickedId] = useState<string | null>(null)
-  const [touched, setTouched] = useState({ qty: false, rate: false })
+  const [touched, setTouched] = useState<{ qty: false | 'typed' | 'kept'; rate: boolean }>({ qty: false, rate: false })
   /** The list: closed, what matches the typing, or everything (the arrow button). */
   const [list, setList] = useState<'closed' | 'matches' | 'all'>('closed')
   const [active, setActive] = useState(-1)
@@ -71,7 +73,12 @@ export default function AddLineRow<T extends AddLineItem>({ items, typed = true,
   const unit = match ? unitLabel(match.unit) : line.unit
   const price = match ? String(match.unit_price ?? '') : line.price
   const ready = match ? auto || Number(qty) > 0 : typed && !which && !!line.name.trim() && Number(qty) > 0 && line.price !== '' && Number(line.price) >= 0
-  const over = (patch: Partial<TypedLine>) => { setLine((l) => ({ ...l, unit, price, ...patch })); setTouched((t) => ({ ...t, rate: true })) }
+  /** A rate or unit typed over a matched item makes it a typed line, at the amount the box had. */
+  const over = (patch: Partial<TypedLine>) => {
+    const kept = match && !touched.qty ? String(start ?? Math.round(autoQty(match) * 100) / 100) : null
+    setLine((l) => ({ ...l, unit, price, ...(kept === null ? {} : { qty: kept }), ...patch }))
+    setTouched((t) => ({ qty: kept === null ? t.qty : 'kept', rate: true }))
+  }
   const show = (what: 'matches' | 'all') => {
     const box = nameRef.current?.getBoundingClientRect()
     // Near the bottom bar the list opens upward.
@@ -80,7 +87,7 @@ export default function AddLineRow<T extends AddLineItem>({ items, typed = true,
   }
   const fill = (i: T) => {
     setLine((l) => ({ ...l, name: i.name, unit: BLANK.unit, price: '' }))
-    setPickedId(i.id); setTouched((t) => ({ ...t, rate: false })); setList('closed'); setActive(-1)
+    setPickedId(i.id); setTouched((t) => ({ qty: t.qty === 'typed' && t.qty, rate: false })); setList('closed'); setActive(-1)
   }
   const add = () => {
     if (which) { show('matches'); return }
@@ -119,7 +126,7 @@ export default function AddLineRow<T extends AddLineItem>({ items, typed = true,
               <Input
                 ref={nameRef} {...f} autoComplete="off" aria-label="Line name" role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
                 aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
-                placeholder={typed ? 'Type a name or pick an item' : 'Pick or type an item'} className={items.length > 0 ? 'pr-11' : undefined}
+                placeholder={typed ? 'Name or item' : 'Pick an item'} className={items.length > 0 ? 'pr-11' : undefined}
                 value={line.name}
                 onChange={(e) => { const name = e.target.value; setLine((l) => ({ ...l, name })); setPickedId(null); if (!name) setTouched({ qty: false, rate: false }); show('matches') }}
                 onKeyDown={onNameKey}
@@ -141,7 +148,7 @@ export default function AddLineRow<T extends AddLineItem>({ items, typed = true,
           )}
         </Field>
         <Field label="Qty" className={label}>
-          {(f) => <Input ref={qtyRef} {...f} type="number" inputMode="decimal" min="0" step="any" aria-label="Line quantity" className={NUMBER_BOX} placeholder={auto ? 'Auto' : undefined} value={qty} onFocus={(e) => e.target.select()} onChange={(e) => { const v = e.target.value; setLine((l) => ({ ...l, qty: v })); setTouched((t) => ({ ...t, qty: true })) }} />}
+          {(f) => <Input ref={qtyRef} {...f} type="number" inputMode="decimal" min="0" step="any" aria-label="Line quantity" className={NUMBER_BOX} placeholder={auto ? 'Auto' : undefined} value={qty} onFocus={(e) => e.target.select()} onChange={(e) => { const v = e.target.value; setLine((l) => ({ ...l, qty: v })); setTouched((t) => ({ ...t, qty: 'typed' })) }} />}
         </Field>
         <Field label="Unit" className={label}>
           {(f) => <Input {...f} aria-label="Line unit" className="px-1.5" readOnly={!typed} value={unit} onChange={(e) => over({ unit: e.target.value })} />}

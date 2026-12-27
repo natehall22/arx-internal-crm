@@ -199,6 +199,50 @@ describe('two items with one name', () => {
   })
 })
 
+describe('a rate or unit typed over a matched item keeps the amount on screen', () => {
+  const qty = () => (screen.getByLabelText('Line quantity') as HTMLInputElement).value
+  const saved = async () => (await save()).lineItems.map((l) => [l.name, l.pricebook_item_id, l.quantity, l.unit_price, l.line_total])
+  it.each(['per_sqft', 'sqft', 'sq ft'])('%s starts at 100 and stays 100 at another rate', async (unit) => {
+    data = { ...base, pricebookItems: [item('w1', 'House wash', unit, 0.5), item('p1', 'Pine straw', 'each', 7)] }
+    await open(); tap('Continue')
+    type('Line name', 'House wash')
+    expect(qty()).toBe('100')
+    enter()
+    type('Line name', 'House wash'); type('Line price', '0.6')
+    expect(qty()).toBe('100')
+    enter()
+    type('Line name', 'House wash'); type('Line unit', 'panels'); enter()
+    type('Line name', 'House wash'); type('Line quantity', '250'); type('Line price', '0.6'); enter()
+    expect(await saved()).toEqual([['House wash', 'w1', 100, 0.5, 50], ['House wash', null, 100, 0.6, 60], ['House wash', null, 100, 0.5, 50], ['House wash', null, 250, 0.6, 150]])
+  })
+  it('a tap in the price list starts square feet at 100 too', async () => {
+    data = { ...base, pricebookItems: [item('w1', 'House wash', 'sqft', 0.5)] }
+    await open(); tap('Continue'); tap(/House wash/)
+    expect(await saved()).toEqual([['House wash', 'w1', 100, 0.5, 50]])
+  })
+  it('an amount only kept goes away when another item is picked; a typed one stays', async () => {
+    data = { ...base, pricebookItems: [item('w1', 'House wash', 'per_sqft', 0.5), item('p1', 'Pine straw', 'each', 7)] }
+    await open(); tap('Continue')
+    const pine = () => { type('Line name', 'pine'); fireEvent.keyDown(screen.getByLabelText('Line name'), { key: 'Enter' }) }
+    type('Line name', 'House wash'); type('Line price', '0.6'); pine()
+    expect(qty()).toBe('1')
+    type('Line quantity', '4'); type('Line price', '8'); pine()
+    expect(qty()).toBe('4')
+  })
+  it('Auto becomes the number the roof gives, the same one the item itself would have had', async () => {
+    search = 'opportunity_id=o1&squares=20'
+    data = { ...base, pricebookItems: [item('w1', 'House wash', 'sqft', 0.5)] }
+    await open(); tap('Continue')
+    type('Line name', 'House wash')
+    expect([qty(), (screen.getByLabelText('Line quantity') as HTMLInputElement).placeholder]).toEqual(['', 'Auto'])
+    enter()
+    type('Line name', 'House wash'); type('Line price', '0.6')
+    expect(qty()).toBe('2000')
+    enter()
+    expect(await saved()).toEqual([['House wash', 'w1', 2000, 0.5, 1000], ['House wash', null, 2000, 0.6, 1200]])
+  })
+})
+
 describe('leaving with unsaved lines', () => {
   const leaving = () => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented }
   it('any quote: asks once a line changed, on reload and on a link; not when it is put back, and never after a save', async () => {
@@ -247,7 +291,7 @@ it('a typed line keeps its rate box; a price-list line has none, and the saved p
 describe('the preview follows the company’s own rules', () => {
   const lines = [row('a', 'Mulch'), row('o', 'Lighting', { unit_price: 500, line_total: 500, is_optional: true, optional_default_on: false })]
   const side = () => within(screen.getByRole('complementary', { name: 'Customer preview' }))
-  it.each([[false, 'Lighting1 each', false], [true, '$500.00', true]])('line prices shown to customers: %s', async (showLinePrices, text, subtotal) => {
+  it.each([[false, 'Optional extrasLighting', false], [true, '$500.00', true]])('line prices shown to customers: %s', async (showLinePrices, text, subtotal) => {
     wide = true; search = 'proposal_id=p1'
     data = { ...existing(lines), showLinePrices }
     render(<Builder />)
@@ -257,6 +301,13 @@ describe('the preview follows the company’s own rules', () => {
     expect(extras.textContent).toContain('Staff: not in total')
     expect(!!side().queryByText('Subtotal')).toBe(subtotal)
     expect(!!side().queryByText('$100.00', { selector: 'li span' })).toBe(showLinePrices)
+  })
+  it('a description sits under its line, and a quantity only when it is not one, as on their online page', async () => {
+    wide = true; search = 'proposal_id=p1'
+    data = existing([row('a', 'Mulch', { description: 'Double-ground' }), row('b', 'Sod', { unit: 'pallet', quantity: 3 })])
+    render(<Builder />)
+    await screen.findByTestId('builder-total')
+    expect(within(side().getByRole('region', { name: 'Included' })).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['MulchDouble-ground', 'Sod3 pallets'])
   })
   it('roofing without online approval: one total, no list, and the note is the staff’s, outside the card', async () => {
     wide = true; simple = false; search = 'proposal_id=p1'

@@ -7,7 +7,7 @@ import { quoteHeaderStyle } from '@/lib/company-look'
 import { formatMoney, formatPhone } from '@/lib/format'
 import { shouldShowOnlyTotalInvestment } from '@/lib/proposal-pricing-visibility'
 
-export type PreviewLine = { id: string; name: string; detail: string; amount?: string }
+export type PreviewLine = { id: string; name: string; detail: string; description?: string; amount?: string }
 
 export type QuotePreviewProps = {
   form: { title: string; accent_color: string; customer_name: string; customer_address: string; customer_phone: string; customer_email: string; scope_of_work: string; financing_available: boolean; financing_term_months: number; financing_rate: number }
@@ -175,6 +175,7 @@ function Lines({ title, lines }: { title: string; lines: ReadonlyArray<PreviewLi
             <span className="min-w-0 break-words">
               {l.name}
               {l.detail && l.amount ? <span className="block text-ui-sm">{l.detail}</span> : null}
+              {l.description ? <span className="block text-ui-sm">{l.description}</span> : null}
               {/* Staff only: the customer sees a tick box here. */}
               {l.inTotal === undefined ? null : <span className="block text-ui-sm text-ink-muted">Staff: {l.inTotal ? 'in total' : 'not in total'}</span>}
             </span>
