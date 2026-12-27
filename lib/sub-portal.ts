@@ -41,13 +41,19 @@ export type SubJobListItem = {
 type Rel<T> = T | T[] | null | undefined
 const one = <T>(v: Rel<T>): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null)
 
-/** The sub's open jobs (scheduled / in progress / complete still inside the grace), soonest first. Finished jobs are left out. */
+/** A sub never reads the office's money word: a paid job is simply a finished one to them. */
+const subStatus = (status: string) => (status === 'collected' ? 'complete' : status)
+
+/**
+ * The sub's open jobs (scheduled / in progress / complete still inside the grace), soonest first. Finished jobs are left out.
+ * Collected is listed like complete: a prepaid job turns Collected the moment the sub completes it and must not vanish then.
+ */
 export async function loadSubJobs(admin: SupabaseClient, sub: SubPortalSub): Promise<SubJobListItem[]> {
   const { data, error } = await orgDb(admin, sub.orgId)
     .from('production_jobs')
     .select('id, job_number, job_type, status, completed_at, cancelled_at, address_text, scheduled_date, scheduled_time_start, estimated_duration_hours, customer:customers(name, phone), project:projects(scope_of_work, product_summary)')
     .eq('assigned_sub_id', sub.subId)
-    .in('status', ['scheduled', 'in_progress', 'complete'])
+    .in('status', ['scheduled', 'in_progress', 'complete', 'collected'])
     .order('scheduled_date', { ascending: true })
   if (error) throw error
   const rows = (data ?? []) as any[]
@@ -61,7 +67,7 @@ export async function loadSubJobs(admin: SupabaseClient, sub: SubPortalSub): Pro
         id: job.id,
         job_number: job.job_number,
         job_type: job.job_type,
-        status: job.status,
+        status: subStatus(job.status),
         address_text: job.address_text ?? '',
         scheduled_date: job.scheduled_date,
         scheduled_time_start: job.scheduled_time_start,
@@ -115,7 +121,7 @@ export async function loadSubJobDetail(admin: SupabaseClient, sub: SubPortalSub,
       org_id: j.org_id as string,
       job_number: j.job_number,
       job_type: j.job_type,
-      status: j.status,
+      status: subStatus(j.status),
       address_text: j.address_text,
       scheduled_date: j.scheduled_date,
       scheduled_time_start: j.scheduled_time_start,

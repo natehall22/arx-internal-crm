@@ -248,6 +248,17 @@ describe('/subs/jobs (logged-in subs): read on the server, never through the sub
     expect(r.status).toBe(410)
     expect(JSON.stringify(await r.json())).not.toMatch(/Main St/)
   })
+  it('a prepaid job (Collected the moment the sub completes it) stays listed inside the grace, reads "complete", then drops out', async () => {
+    asUser('u1', 'org1')
+    mockDb = serverDb({ status: 'collected', completed_at: HOURS(1) })
+    const jobs = (await (await at(() => subJobs())).json()).jobs as Array<{ id: string; status: string }>
+    expect(jobs.find((j) => j.id === 'job1')?.status).toBe('complete')
+    expect(JSON.stringify(jobs)).not.toMatch(/collected/)
+    const detail = await (await at(() => subJob(new Request('http://x') as never, { params: { id: 'job1' } }))).json()
+    expect(detail.job.status).toBe('complete')
+    mockDb = serverDb({ status: 'collected', completed_at: HOURS(3) })
+    expect(((await (await at(() => subJobs())).json()).jobs as Array<{ id: string }>).map((j) => j.id)).toEqual(['job2'])
+  })
   it('an open job still opens; another company\'s job never does; a non-sub is refused', async () => {
     asUser('u1', 'org1')
     mockDb = serverDb({})

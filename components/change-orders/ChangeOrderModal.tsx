@@ -60,6 +60,8 @@ export default function ChangeOrderModal({
   const [signatureCleared, setSignatureCleared] = useState(false)
   /** What was paid, for someone who may see it; the server's newer figure replaces the page's when a payment came in meanwhile. */
   const [collected, setCollected] = useState(amountCollected)
+  /** Reading the payments again as signing here starts: no figure and no signature until it is back. */
+  const [checkingPaid, setCheckingPaid] = useState(false)
   const [customerEmailInput, setCustomerEmailInput] = useState(customerEmail || '')
   const [repPrintName, setRepPrintName] = useState(repName)
   const [repSignature, setRepSignature] = useState<string | null>(null)
@@ -134,18 +136,31 @@ export default function ChangeOrderModal({
     }, 400)
     return () => { live = false; clearTimeout(timer) }
   }, [askServer, projectId, jobId, updatedTotalNum, remainingTry])
+  // Someone who sees payments starts from the page's figure, which may be minutes old: read it again when signing here starts,
+  // so a payment just taken doesn't make the customer sign twice. A failed read keeps the page's figure (saving checks it again).
+  const signHere = async () => {
+    const wasHere = signingMode === 'in_person'
+    setSigningMode('in_person')
+    const total = updatedTotalNum > 0 ? updatedTotalNum : originalContractAmount
+    if (wasHere || isInsurance || collected === null || !(total > 0)) return
+    setCheckingPaid(true)
+    const res = await fetch('/api/change-orders/remaining', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId, jobId, updatedTotal: total }) }).catch(() => null)
+    const data = res?.ok ? await res.json().catch(() => null) : null
+    if (typeof data?.updatedRemaining === 'number') setCollected(Math.round((total - data.updatedRemaining) * 100) / 100)
+    setCheckingPaid(false)
+  }
   /** null = not known (yet): the customer can't sign under a missing figure. */
-  const printedRemaining = isInsurance ? parseDraftFloat(updatedRemaining) : collected !== null ? updatedTotalNum - collected : remaining?.forTotal === updatedTotalNum ? remaining.amount : null
+  const printedRemaining = isInsurance ? parseDraftFloat(updatedRemaining) : checkingPaid ? null : collected !== null ? updatedTotalNum - collected : remaining?.forTotal === updatedTotalNum ? remaining.amount : null
   const remainingFailed = askServer && remaining?.forTotal === updatedTotalNum && remaining.amount === null
 
   // Everything the customer reads before signing. If any of it changes, the signature was given for something else.
   const terms = JSON.stringify([nextCoNumber, originalContractAmount, updatedTotalNum, printedRemaining, description])
   const customerSignature = signedAs?.under === terms ? signedAs.image : null
   useEffect(() => {
-    if (!signedAs || signedAs.under === terms) return
+    if (checkingPaid || !signedAs || signedAs.under === terms) return
     setSignedAs(null)
     setSignatureCleared(true)
-  }, [signedAs, terms])
+  }, [signedAs, terms, checkingPaid])
 
   const handleSubmit = async (mode: 'in_person' | 'send_to_customer') => {
     setError(null)
@@ -473,7 +488,7 @@ export default function ChangeOrderModal({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSigningMode('in_person')}
+                    onClick={() => void signHere()}
                     className={`text-left rounded-lg border-2 p-4 transition-colors ${
                       signingMode === 'in_person'
                         ? 'border-brand-700 bg-brand-50'

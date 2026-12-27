@@ -127,3 +127,18 @@ test('setting a collected job back to Complete by hand leaves it Complete', asyn
   expect((await res.json()).job.status).toBe('complete')
   expect(job().status).toBe('complete')
 })
+
+test('an Undo landing at the same instant: the job is put back, and no history line reads as a person reopening it', async () => {
+  world({}, { job_payments: [{ id: 'p', job_id: 'job1', amount_cents: 10000, paid_at: '2026-12-01' }] })
+  const client = mockDb.client as unknown as { from: (t: string) => unknown }
+  const real = client.from.bind(client)
+  // The reversal is written just before the job moves.
+  const spy = jest.spyOn(client, 'from').mockImplementation((table: string) => {
+    if (table === 'production_job_changes') (mockDb.tables.job_payments as Row[]).push({ id: 'u', job_id: 'job1', amount_cents: -10000, paid_at: '2026-12-27' })
+    return real(table)
+  })
+  expect(await collectIfPaid(mockDb.client as never, ORG, 'job1', 'u-office')).toBe(false)
+  spy.mockRestore()
+  expect(job().status).toBe('complete')
+  expect(history()).toEqual([])
+})

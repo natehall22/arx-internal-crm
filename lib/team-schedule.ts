@@ -5,6 +5,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { hmLabel } from '@/lib/checkup-booking'
+import { FINISHED_JOB_STATUSES } from '@/lib/crew-access-window'
 import { tradeHoursOn } from '@/lib/dispatch'
 import { addDaysYmd } from '@/lib/service-plans'
 import { zonedDayBounds } from '@/lib/reporting/report-spec'
@@ -41,7 +42,11 @@ export async function loadTodayRows(admin: SupabaseClient, orgId: string, zone: 
   ])
   const onToday = (w: Row) => w.scheduled_date === today || tradeHoursOn(String(w.scheduled_date), w.install_days, today) > 0
   const work = new Map([...mine, ...crews].filter(onToday).map((w) => [String(w.id), w]))
-  return { today, zone, appointments, work: Array.from(work.values()) }
+  // Work whose job is finished or cancelled is nobody's next thing, even if the work order was never ticked off.
+  const jobIds = Array.from(new Set(Array.from(work.values()).flatMap((w) => (w.job_id ? [String(w.job_id)] : []))))
+  const jobs = jobIds.length ? await db.from('production_jobs').select('id, status').in('id', jobIds).then(rowsOf) : []
+  const over = new Set(jobs.filter((j) => j.status === 'cancelled' || FINISHED_JOB_STATUSES.includes(String(j.status))).map((j) => String(j.id)))
+  return { today, zone, appointments, work: Array.from(work.values()).map((w) => (over.has(String(w.job_id)) ? { ...w, job_over: true } : w)) }
 }
 
 /**
@@ -62,7 +67,7 @@ export function scheduleOf(rows: TodayRows, who: { userId: string | null; crewId
       const start = String(w.scheduled_time_start ?? '')
       return {
         sort: start || '99',
-        open: WAITING_WORK.has(String(w.status)),
+        open: WAITING_WORK.has(String(w.status)) && !w.job_over,
         time: hmLabel(start) || 'Today',
         what: see.showPlace ? String(w.title || w.work_order_number || 'Job') : 'Job',
         where: see.showPlace ? ((w.address as string | null) ?? null) : null,
