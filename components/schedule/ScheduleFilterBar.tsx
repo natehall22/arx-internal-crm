@@ -1,12 +1,12 @@
 'use client'
 
+import { SlidersHorizontal } from 'lucide-react'
 import { hueColor, statusColor } from '@/lib/color-code'
 import * as React from 'react'
 
 import { Button } from '@/components/ui/button'
 import { apiViewStore, type TableView } from '@/components/ui/data-table'
-import { Select } from '@/components/ui/field'
-import { FilterBar } from '@/components/ui/filter-bar'
+import { Input, Select } from '@/components/ui/field'
 import { toast } from '@/components/ui/toast'
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import {
@@ -24,6 +24,8 @@ import {
 } from '@/lib/schedule-filters'
 
 export type FilterBarOptions = { crews: FilterOption[]; techs: FilterOption[]; customers: FilterOption[]; developments: FilterOption[] }
+/** An active filter, shown as a chip that removes it. */
+export type FilterChip = { key: string; label: string; remove: () => void }
 
 /** Type chip words follow the company profile (lawn: "Service" / "Projects & crews"; roofing: "Visits" / "Jobs & crews"). */
 const typeLabels = (terms: { visits: string; jobs: string }): Record<WorkType, string> => ({ visit: terms.visits, job: `${terms.jobs} & crews`, appointment: 'Appointments', task: 'Tasks' })
@@ -32,10 +34,12 @@ const chipClass = (on: boolean) =>
   `look-chip ${on ? 'look-chip-on ' : ''}inline-flex min-h-tap items-center gap-2 rounded-full border px-3 text-ui-sm font-semibold ${on ? 'border-brand-700 bg-brand-700 text-white' : 'border-surface-line bg-surface text-ink hover:bg-surface-subtle'}`
 
 /**
- * THE filter bar for every schedule screen (Board, Visits, All work): text search + crew / tech / customer / development
- * dropdowns, plus trade chips (multi-select) and type chips when the screen has them. With `viewsKey` it remembers each
- * person's last filter and offers named saved views — both stored in `table_views` (/api/table-views), the same store the
- * DataTable lists use. The rule that applies it is `filterWork` (lib/schedule-filters.ts).
+ * THE filters of every schedule screen (Week, Visits, All work): one "Filters" button in the Schedule toolbar with the count of
+ * active filters, each active one as a removable chip, and behind the button the search, crew / tech / customer / development
+ * pickers, trade / status / type chips and saved views. With `viewsKey` it remembers each person's last filter and offers named
+ * saved views — both stored in `table_views` (/api/table-views), the same store the DataTable lists use. The rule that applies
+ * it is `filterWork` (lib/schedule-filters.ts). Draws as `contents`: the button sits in the toolbar's row, the chips and the
+ * panel wrap onto their own lines under it.
  */
 const STATUS_MARK: Record<WorkStatus, string> = { needs_scheduling: '?', scheduled: '✓', rolled: '↻', done: '✓', ready_to_bill: '$' }
 
@@ -55,9 +59,7 @@ export default function ScheduleFilterBar({
   searchPlaceholder = 'Search customer, address, job, crew',
   total,
   shown,
-  compact = false,
-  oneRow = false,
-  inline,
+  extra,
 }: {
   value: ScheduleFilters
   onChange: (f: ScheduleFilters) => void
@@ -82,16 +84,13 @@ export default function ScheduleFilterBar({
   /** Rows before / after the filter: drives the "Filtered — N hidden" banner. */
   total?: number
   shown?: number
-  /** One search row (search + `inline` + a Filters button); trade / status / type chips, the other dropdowns and saved views sit behind Filters. */
-  compact?: boolean
-  /** Controls that share the search row in compact mode (e.g. a Crew picker). */
-  inline?: React.ReactNode
-  /** The Week board: every chip on ONE row, then search + crew + saved views on one row; customer / development behind "More filters". */
-  oneRow?: boolean
+  /** A picker the screen filters by itself (Visits: the crew the server reads), with its chip. */
+  extra?: { field: React.ReactNode; chips: FilterChip[] }
 }) {
   const orgTerms = useOrgProfile().terms
   const typeLabelMap = typeLabels(orgTerms)
   const [panel, setPanel] = React.useState(false)
+  const panelId = React.useId()
   const store = React.useMemo(() => (viewsKey ? apiViewStore(viewsKey) : null), [viewsKey])
   const [views, setViews] = React.useState<TableView[]>([])
   const [activeView, setActiveView] = React.useState('')
@@ -176,7 +175,6 @@ export default function ScheduleFilterBar({
     ...(trades ?? []).filter((t) => t.active !== false || value.trades.includes(t.slug)),
     ...value.trades.filter((s) => !(trades ?? []).some((t) => t.slug === s)).map((s) => ({ slug: s, label: s, color: hueColor('gray') })),
   ]
-  const activeCount = value.trades.length + value.statuses.length + value.types.length + (value.customer ? 1 : 0) + (value.development ? 1 : 0) + (show.crew !== false && value.crew ? 1 : 0) + (show.tech !== false && value.tech ? 1 : 0)
   const multiCrew = value.crew.includes(',')
   const hidden = typeof total === 'number' && typeof shown === 'number' ? Math.max(0, total - shown) : null
   const saveView = async () => {
@@ -201,6 +199,25 @@ export default function ScheduleFilterBar({
       toast.error('Could not delete the view')
     }
   }
+
+  const labelIn = (opts: FilterOption[], v: string) => opts.find((o) => o.value === v)?.label ?? 'Selected (nothing here)'
+  const ids = (s: string) => s.split(',').filter(Boolean)
+  const without = (s: string, id: string) => ids(s).filter((x) => x !== id).join(',')
+  // Every filter that is on, whichever control set it (a saved view can set one this screen has no control for).
+  const active: FilterChip[] = [
+    ...(extra?.chips ?? []),
+    ...(value.q.trim() ? [{ key: 'q', label: `“${value.q.trim()}”`, remove: () => set({ q: '' }) }] : []),
+    ...value.trades.map((slug) => ({ key: `trade:${slug}`, label: tradeChips.find((t) => t.slug === slug)?.label ?? slug, remove: () => toggle('trades', slug) })),
+    ...value.statuses.map((st) => ({ key: `status:${st}`, label: WORK_STATUS_LABELS[st], remove: () => toggle('statuses', st) })),
+    ...value.types.map((t) => ({ key: `type:${t}`, label: typeLabelMap[t], remove: () => toggle('types', t) })),
+    // The single crew picker writes "My crews" as several ids at once; it comes off as one chip there.
+    ...(!assigneePicker && multiCrew
+      ? [{ key: 'crew', label: 'My crews', remove: () => set({ crew: '' }) }]
+      : ids(value.crew).map((id) => ({ key: `crew:${id}`, label: labelIn(options.crews, id), remove: () => set({ crew: without(value.crew, id) }) }))),
+    ...ids(value.tech).map((id) => ({ key: `tech:${id}`, label: labelIn(options.techs, id), remove: () => set({ tech: without(value.tech, id) }) })),
+    ...(value.customer ? [{ key: 'customer', label: labelIn(options.customers, value.customer), remove: () => set({ customer: '' }) }] : []),
+    ...(value.development ? [{ key: 'development', label: labelIn(options.developments, value.development), remove: () => set({ development: '' }) }] : []),
+  ]
 
   const chipsBlock = (
     <>
@@ -305,72 +322,44 @@ export default function ScheduleFilterBar({
   )
 
   return (
-    <div className="flex flex-col gap-2" data-schedule-filters>
-      {/* Says so only when the filter really hides something; the chips and "Clear filters" show that one is on. */}
-      {isFiltering(value) && hidden !== 0 ? (
-        <div role="status" className="flex flex-wrap items-center gap-3 rounded-ui border border-surface-line bg-surface px-3 text-ui-sm font-semibold text-ink">
-          <span>{hidden === null ? 'Filtered' : `Filtered — ${hidden} hidden`}</span>
-          <button type="button" onClick={() => set({ ...EMPTY_FILTERS })} className="min-h-tap font-bold underline">
-            Clear
-          </button>
-        </div>
-      ) : null}
-      {compact ? null : oneRow ? <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{chipsBlock}</div> : chipsBlock}
-      {compact ? (
-        <>
-          <FilterBar search={value.q} onSearch={(q) => set({ q })} searchPlaceholder={searchPlaceholder}>
-            {inline}
-            <Button variant="secondary" size="sm" aria-expanded={panel} onClick={() => setPanel((o) => !o)}>
-              {activeCount > 0 ? `Filters (${activeCount})` : 'Filters'}
-            </Button>
-            {isFiltering(value) ? (
-              <Button variant="ghost" size="sm" onClick={() => set({ ...EMPTY_FILTERS })}>
-                Clear filters
-              </Button>
-            ) : null}
-          </FilterBar>
-          {panel ? (
-            <div className="flex flex-col gap-3 rounded-ui border border-surface-line bg-surface p-3">
-              {chipsBlock}
-              <div className="flex flex-wrap items-center gap-2">
-                {selectsBlock}
-                {viewsBlock}
-              </div>
-            </div>
-          ) : null}
-        </>
-      ) : oneRow ? (
-        <>
-          <FilterBar search={value.q} onSearch={(q) => set({ q })} searchPlaceholder={searchPlaceholder}>
-            {!assigneePicker && show.crew !== false ? select('crew', 'Crews', options.crews, multiCrew ? { value: value.crew, label: 'My crews' } : undefined) : null}
-            {viewsBlock}
-            <Button variant="ghost" size="sm" aria-expanded={panel} onClick={() => setPanel((o) => !o)}>
-              {value.customer || value.development ? 'More filters (on)' : 'More filters'}
-            </Button>
-            {isFiltering(value) ? (
-              <Button variant="ghost" size="sm" onClick={() => set({ ...EMPTY_FILTERS })}>
-                Clear filters
-              </Button>
-            ) : null}
-          </FilterBar>
-          {panel ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-ui border border-surface-line bg-surface p-3">
-              {show.customer !== false ? select('customer', 'Customers', options.customers) : null}
-              {options.developments.length > 0 ? select('development', 'Developments', options.developments) : null}
-            </div>
-          ) : null}
-        </>
-      ) : (
-        <FilterBar search={value.q} onSearch={(q) => set({ q })} searchPlaceholder={searchPlaceholder}>
-          {selectsBlock}
-        {isFiltering(value) ? (
-          <Button variant="ghost" size="sm" onClick={() => set({ ...EMPTY_FILTERS })}>
+    <div className="contents" data-schedule-filters>
+      <Button variant="secondary" data-secondary className="relative px-3" aria-expanded={panel} aria-controls={panelId} onClick={() => setPanel((o) => !o)}>
+        {/* A computer under 1400px shows the icon (the word stays the button's name), so the toolbar keeps to one row. */}
+        <SlidersHorizontal className="hidden h-5 w-5 sm:max-[1399px]:block" aria-hidden="true" />
+        <span className="sm:max-[1399px]:sr-only">Filters</span>
+        {active.length > 0 ? <span>({active.length})</span> : null}
+      </Button>
+      {active.length > 0 || isFiltering(value) ? (
+        <div className="order-last flex w-full flex-wrap items-center gap-2" data-active-filters>
+          {active.map((c) => (
+            <button key={c.key} type="button" aria-label={`Remove filter ${c.label}`} onClick={c.remove} className="look-chip inline-flex min-h-tap max-w-full items-center gap-2 rounded-full border border-surface-line bg-surface px-3 text-ui-sm font-semibold text-ink hover:bg-surface-subtle">
+              <span className="min-w-0 truncate">{c.label}</span>
+              <span aria-hidden="true" className="text-ui-lg leading-none">×</span>
+            </button>
+          ))}
+          {/* Says how much is hidden only when the filter really hides something. */}
+          {isFiltering(value) && hidden !== 0 ? <span role="status" className="sched-num text-ui-sm font-semibold text-ink">{hidden === null ? 'Filtered' : `Filtered — ${hidden} hidden`}</span> : null}
+          <Button variant="ghost" size="sm" className="underline" onClick={() => { extra?.chips.forEach((c) => c.remove()); set({ ...EMPTY_FILTERS }) }}>
             Clear filters
           </Button>
-        ) : null}
-          {viewsBlock}
-        </FilterBar>
-      )}
+        </div>
+      ) : null}
+      {panel ? (
+        <div id={panelId} role="group" aria-label="Filters" className="order-last flex w-full flex-col gap-3 rounded-ui border border-surface-line bg-surface p-3" onKeyDown={(e) => e.key === 'Escape' && !e.defaultPrevented && setPanel(false)}>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="w-full sm:w-72">
+              <Input type="search" aria-label="Search the schedule" placeholder={searchPlaceholder} value={value.q} onChange={(e) => set({ q: e.target.value })} onClear={() => set({ q: '' })} />
+            </div>
+            {extra?.field}
+            {selectsBlock}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{chipsBlock}</div>
+          <div className="flex flex-wrap items-center gap-2 border-t border-surface-line pt-3">
+            {viewsBlock}
+            <Button variant="secondary" size="sm" className="ml-auto" onClick={() => setPanel(false)}>Done</Button>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

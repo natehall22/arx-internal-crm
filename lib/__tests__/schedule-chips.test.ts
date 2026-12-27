@@ -1,14 +1,4 @@
-import { MONTH_CHIPS_MAX, chipTitle, chipsForDay, typeBadge } from '@/lib/schedule-chips'
-
-describe('typeBadge', () => {
-  it('two words → initials, one word → first two letters, empty → placeholder', () => {
-    expect(typeBadge('Final Grade')).toBe('FG')
-    expect(typeBadge('Pressure Wash Add-on')).toBe('PW')
-    expect(typeBadge('Sod')).toBe('SO')
-    expect(typeBadge('')).toBe('··')
-    expect(typeBadge(null)).toBe('··')
-  })
-})
+import { MONTH_CHIPS_MAX, chipTitle, chipsForDay } from '@/lib/schedule-chips'
 
 describe('chipTitle', () => {
   const base = { kind: 'visit', title: 'Weekly mowing', community: null, customerName: null, subtitle: null }

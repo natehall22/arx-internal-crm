@@ -304,7 +304,7 @@ export const TODAY_CARD_HREF: Readonly<Record<string, string>> = {
   'open-pipeline': '/proposals',
   'projects-active': '/ops',
   'jobs-today': '/ops/schedule',
-  'office-not-assigned': '/ops/schedule',
+  'office-not-assigned': '/ops/schedule?view=visits',
   'unpaid-overdue': '/billing',
   'deals-by-stage': '/opportunities',
   'my-quotes-out': '/proposals',

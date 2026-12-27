@@ -1,4 +1,5 @@
 import type { StatTile } from '@/components/ui/stat-tiles'
+import { weekStartOf } from '@/lib/dispatch-week'
 import { addDaysYmd } from '@/lib/service-plans'
 
 /**
@@ -25,6 +26,20 @@ export function visitMatchesFocus(v: Pick<VisitLite, 'status' | 'subId' | 'userI
     case 'nocrew': return v.status === 'scheduled' && !v.subId && !v.userId
     default: return true
   }
+}
+
+/**
+ * The first day the board opens on. A tile's link (`focus`) opens exactly on its `from` day, which is the day its number was
+ * counted from; any other link (or none) opens on the company's week holding that day (or today).
+ */
+export function visitsOpenFrom(from: string | null | undefined, focus: VisitFocus | null, today: string, weekStartDay: number): string {
+  const named = from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : null
+  return focus && named ? named : weekStartOf(named ?? today, weekStartDay)
+}
+
+/** What a tapped tile lists: the tile's own rows, so "so far" stops at today. */
+export function inFocusList(v: Pick<VisitLite, 'status' | 'scheduledDate' | 'subId' | 'userId'>, focus: VisitFocus | null, today: string): boolean {
+  return visitMatchesFocus(v, focus) && !((focus === 'done' || focus === 'skipped') && v.scheduledDate > today)
 }
 
 export type VisitWeek = { weekStart: string; today: string }
@@ -62,7 +77,7 @@ export function computeVisitStats(rows: readonly VisitLite[], w: VisitWeek): Vis
 /** `week` = { weekStart, today } days for the tap-through links. `stats` null = could not load: dashes. */
 export function visitTiles(stats: VisitStats | null, week: VisitWeek, base = '/ops/schedule'): StatTile[] {
   const vs = 'vs last week'
-  const weekHref = (focus: VisitFocus, from: string) => `${base}?from=${from}&focus=${focus}`
+  const weekHref = (focus: VisitFocus, from: string) => `${base}?view=visits&from=${from}&focus=${focus}`
   return [
     { key: 'week', label: 'Visits this week', value: stats ? stats.week : null, compare: { current: stats ? stats.week : null, previous: stats?.weekPrev, vs }, href: weekHref('week', week.weekStart) },
     { key: 'done', label: 'Done so far', value: stats ? stats.done : null, compare: { current: stats ? stats.done : null, previous: stats?.donePrev, vs }, href: weekHref('done', week.weekStart) },

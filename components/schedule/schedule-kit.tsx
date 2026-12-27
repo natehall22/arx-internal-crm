@@ -20,10 +20,16 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { PanelActions, PanelFact, SidePanel } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
+import { apiViewStore } from '@/components/ui/data-table'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { assignOutcomeMessage, busyDatesInRange, lockLabel, NEEDS_CREW, needsCrew as isNeedsCrew, UNASSIGNED, capacityTone, type CapacityTone, type DayVisitRow, type DispatchCard, type DispatchTone, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
 import {
   bestFit,
+  jobDates,
+  suggestFit,
+  type FitCrew,
+  SUGGEST_DAYS,
+  type Suggestion,
   isWeekend,
   crewDoesTrade,
   customerNotices,
@@ -41,6 +47,7 @@ import {
   undoRequests,
   waitingTag,
   wrongTradeNote,
+  cardsByDay,
   type BestFit,
   type CustomerNotice,
   type DropPreview,
@@ -54,10 +61,11 @@ import { getJson, loadSchedule, type QueueRow, type ScheduleCrew, type ScheduleD
 import { INSTALL_DAY_OPTIONS, calendarDaySpan, formatInstallDays, installDaysOrDefault, type InstallDays } from '@/lib/job-trades'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { alertClass, statusClass } from '@/lib/color-code'
-import { tradeColor } from '@/lib/schedule-filters'
+import { LAST_FILTER_VIEW, tradeColor } from '@/lib/schedule-filters'
 import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
 import { GENERIC_BRAND_NAMES } from '@/lib/org-brand-client'
 import { addDaysYmd, daysBetweenYmd } from '@/lib/service-plans'
+import { weekdayOfYmd } from '@/lib/payroll-week-schedule'
 import type { RollReason } from '@/lib/work-order-rolls'
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -82,7 +90,7 @@ export { isWeekend }
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** `auto` = the board picked the crew (a Month drop): the toast offers "Change". */
-export type MoveItem = { card: DispatchCard; target: DropTarget; lengthDays?: number; auto?: boolean }
+export type MoveItem = { card: DispatchCard; target: DropTarget; lengthDays?: number; auto?: boolean; /** Holidays of days the board has not read (the Move sheet's next week): they ask too. */ holidays?: Record<string, string> }
 
 async function post(req: MoveRequest): Promise<PostResult> {
   const res = await fetch(req.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(req.body) })
@@ -91,12 +99,89 @@ async function post(req: MoveRequest): Promise<PostResult> {
 }
 
 /**
- * The tray's "Best" (`bestFit`, the soonest day with room on a crew listed for the trade) for one waiting card, from what a board
- * has loaded. Every board uses this one: the tray hint, the "Best" tag while a card is dragged, and the toast when it lands elsewhere.
+ * Crews' shared calendars over the days on screen, for every board (best effort, never blocks it). One read per board read:
+ * `board` is the loaded board of THIS range (null while it loads). An answer counts only for the range it was read for, and a
+ * failed read drops it. `busy` is the one calendar test; `spareWord` says "free" only for a calendar that was really read,
+ * else "unbooked" (nothing is booked here, which is all the CRM knows).
  */
-export function bestForCard(card: DispatchCard, o: { crews: readonly ScheduleCrew[]; trades: ReadonlyArray<{ slug: string; label: string }>; days: readonly string[]; today: string; cellCardsOn: (day: string, crew: string) => readonly DispatchCard[]; dayHours: number }): BestFit | null {
+export function useCrewCalendars(start: string, end: string, board: unknown) {
+  type Read = { range: string; source: 'connected' | 'no_token'; subs: Map<string, { shareStatus: string; busy: Set<string> }>; rsvp: Record<string, string | null> }
+  const range = `${start}|${end}`
+  const [answer, setAnswer] = React.useState<Read | null>(null)
+  const reads = React.useRef(0)
+  React.useEffect(() => {
+    if (!board) return
+    const mine = ++reads.current
+    getJson<{ source?: string; subs?: Array<{ id?: string; shareStatus?: string; busyDates?: unknown }>; rsvp?: Record<string, string | null> }>(`/api/ops/install-schedule/availability?start=${start}&end=${end}`)
+      .then((a) => {
+        if (mine !== reads.current || !a) return
+        const subs: Read['subs'] = new Map()
+        for (const x of a.subs ?? []) if (typeof x?.id === 'string') subs.set(x.id, { shareStatus: String(x.shareStatus ?? 'error'), busy: new Set(Array.isArray(x.busyDates) ? x.busyDates.filter((d): d is string => typeof d === 'string') : []) })
+        setAnswer({ range: `${start}|${end}`, source: a.source === 'connected' ? 'connected' : 'no_token', subs, rsvp: a.rsvp && typeof a.rsvp === 'object' ? a.rsvp : {} })
+      })
+      .catch(() => {
+        if (mine === reads.current) setAnswer(null)
+      })
+  }, [start, end, board])
+  const read = answer?.range === range ? answer : null
+  return React.useMemo(
+    () => ({
+      source: read?.source ?? null,
+      subs: read?.subs ?? null,
+      rsvp: read?.rsvp ?? null,
+      busy: (crewId: string, day: string) => Boolean(read?.subs.get(crewId)?.busy.has(day)),
+      spareWord: (crewId: string): 'free' | 'unbooked' => (read?.source === 'connected' && read.subs.get(crewId)?.shareStatus === 'ok' ? 'free' : 'unbooked'),
+    }),
+    [read]
+  )
+}
+export type CrewCalendars = ReturnType<typeof useCrewCalendars>
+/** "4h free" → "4h unbooked" where the crew's calendar was not read. */
+export const spareLabel = (label: string, word: 'free' | 'unbooked') => label.replace(/free$/, word)
+
+type SuggestFrom = { crews: readonly ScheduleCrew[]; trades: ReadonlyArray<{ slug: string; label: string }>; days: readonly string[]; today: string; cellCardsOn: (day: string, crew: string) => readonly DispatchCard[]; dayHours: number; holidays?: Readonly<Record<string, string>>; busy?: (crewId: string, day: string) => boolean }
+
+/** The tray's suggestion (`suggestFit`: working days, holidays, calendars, the trade, room) for one waiting card. */
+export function suggestForCard(card: DispatchCard, o: SuggestFrom): Suggestion | null {
   if (card.start || card.kind !== 'trade' || card.locked) return null
-  return bestFit({ card, crews: o.crews, matches: (c) => crewDoesTrade(card, c, o.trades), days: o.days.filter((d) => d >= o.today), today: o.today, cellCardsOn: o.cellCardsOn, dayHours: o.dayHours })
+  return suggestFit({ card, crews: o.crews, matches: (c) => crewDoesTrade(card, c, o.trades), days: o.days, today: o.today, cellCardsOn: o.cellCardsOn, dayHours: o.dayHours, holidays: o.holidays, busy: o.busy })
+}
+
+/** The plain "Best" (tag while a card is dragged, the note when it lands elsewhere): never an ask day, that one is a question. */
+export function bestForCard(card: DispatchCard, o: SuggestFrom): BestFit | null {
+  const s = suggestForCard(card, o)
+  return s?.ask ? null : s
+}
+
+/** Why a waiting job has no "Best", in a few words. */
+export function noBestWords(card: DispatchCard, crews: readonly ScheduleCrew[], trades: ReadonlyArray<{ slug: string; label: string }>): string {
+  return crews.some((c) => crewDoesTrade(card, c, trades)) ? 'No Best: no crew has room on a day shown' : `No Best: no crew is listed for ${card.what.split(' · ')[0]}`
+}
+
+/** A working day the sheet may open on: a usual weekday that is not a company holiday. */
+const workingDay = (d: string, holidays: Readonly<Record<string, string>>) => SUGGEST_DAYS.usual.includes(weekdayOfYmd(d)) && !holidays[d]
+
+/**
+ * The week after the days on screen, read (look only) when those hold no working day, e.g. a board opened on a Sunday. `from`
+ * null = not needed. 'failed' = it could not be read: the sheet then offers the shown days and its date box.
+ */
+function useNextWeek(from: string | null, today: string, visitsOn: boolean, dayHours: number) {
+  const [read, setRead] = React.useState<{ from: string; week: { data: ScheduleData; days: string[]; cards: Map<string, DispatchCard[]> } | 'failed' } | null>(null)
+  React.useEffect(() => {
+    if (!from) return
+    let live = true
+    const days = Array.from({ length: 7 }, (_, i) => addDaysYmd(from, i))
+    loadSchedule(from, days[6], visitsOn, { readOnly: true })
+      .then((data) => {
+        const label = (slug: string) => data.trades.find((t) => t.slug === slug)?.label ?? slug
+        if (live) setRead({ from, week: { data, days, cards: cardsByDay({ days, today, scheduled: data.scheduled, visits: data.visits, tradeLabel: label, dayHours }) } })
+      })
+      .catch(() => live && setRead({ from, week: 'failed' }))
+    return () => {
+      live = false
+    }
+  }, [from, today, visitsOn, dayHours])
+  return from && read?.from === from ? read.week : null
 }
 
 /** A card's short name for messages: the homeowner, else the lot / address. */
@@ -178,7 +263,7 @@ export function useScheduleMoves(opts: { crews: readonly ScheduleCrew[]; canEdit
       const lengthOf = (w: (typeof work)[number]) => w.lengthDays ?? w.card.installDays
       const daysOf = (w: (typeof work)[number]) => Array.from({ length: w.card.kind === 'trade' ? calendarDaySpan(lengthOf(w)) : 1 }, (_, i) => addDaysYmd(startOf(w), i))
       // A company holiday asks first (the only drop that does).
-      const holidays = latest.current.holidays ?? {}
+      const holidays: Record<string, string> = Object.assign({}, latest.current.holidays, ...work.map((w) => w.holidays))
       const onHoliday = Array.from(new Set(work.flatMap(daysOf))).filter((d) => holidays[d]).sort()
       if (onHoliday.length) {
         const first = onHoliday[0]
@@ -508,6 +593,11 @@ const TONE_DOT: Record<DispatchTone, string> = { waiting: alertClass('warning').
 /** Long names on the board stop at two lines with an ellipsis (the full words go in a `title`). Never add `block`: it undoes the clamp. */
 export const CLAMP = 'line-clamp-2 min-w-0 [overflow-wrap:anywhere]'
 
+/** One fact, one line: cut with an ellipsis, never split in the middle of a word. */
+const ONE_LINE = 'block min-w-0 truncate'
+/** A name or a service: up to two lines, broken between words; inside a word only when that word alone is wider than the card. */
+const TWO_LINES = 'line-clamp-2 min-w-0 [overflow-wrap:break-word]'
+
 /**
  * A card's status, the same on every view: Saving… (spinner), the amber "Needs crew" chip, a check for Scheduled, else a dot and
  * the word. Always dark ink.
@@ -522,7 +612,7 @@ export function StatusMark({ card, saving = false }: { card: DispatchCard; savin
     )
   if (isNeedsCrew(card)) return <Badge data-status-word tone="warning" className="min-w-0 max-w-full px-1.5 py-0 font-semibold [overflow-wrap:normal]">Needs crew</Badge>
   return (
-    <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1 text-ink">
+    <span className="inline-flex min-w-0 max-w-full items-center gap-x-1 text-ink">
       {card.status === 'Scheduled' ? (
         <span aria-hidden="true" data-mark="scheduled" className={`shrink-0 font-bold ${statusClass('scheduled').ink}`}>✓</span>
       ) : (
@@ -589,7 +679,7 @@ export function ScheduleCard({
   onDragEnd?: () => void
   className?: string
   style?: React.CSSProperties
-  /** Month bars: the crew's name on the second line. */
+  /** The crew's name, for the tooltip. */
   crewName?: string | null
   /** Not assigned: a visible grab handle. */
   grip?: boolean
@@ -598,7 +688,11 @@ export function ScheduleCard({
   const time = cardTimeText(card)
   // A builder's lot reads as its lot ("Golden · Lot 18"); a homeowner's job reads as their name (the address is in the panel).
   const title = card.where === card.address && card.customerName ? card.customerName : card.where
-  const when = time ?? (card.needsTime ? 'Set a time' : card.start ? (card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time') : 'Needs a day')
+  // Only facts that say something: a real time (or that one is missing), a length other than the usual day, and a status that
+  // needs a look. "All day", "Any time" and "Scheduled" are the defaults, so a card does not print them.
+  const when = time ?? (card.needsTime ? 'Set a time' : card.start ? null : 'Needs a day')
+  const length = dur && !(card.kind === 'trade' && card.installDays === 1) ? dur : null
+  const usual = !saving && !isNeedsCrew(card) && card.status === 'Scheduled'
   const lock = canEdit ? card.locked : null
   return (
     <LockableArticle
@@ -621,52 +715,55 @@ export function ScheduleCard({
       aria-busy={saving || undefined}
       className={`sched-card group relative flex min-w-0 flex-col border-l-[3px] bg-surface text-ink ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''} ${selected ? 'ring-2 ring-brand-600' : ''} ${className}`}
       style={{ borderLeftColor: color, backgroundImage: `linear-gradient(${tint(color)}, ${tint(color)})`, ...style }}
-      title={[when, title, card.what, crewName, lock ? lockLabel(lock) : null].filter(Boolean).join(' · ')}
+      title={[when ?? (card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time'), title, card.what, crewName, lock ? lockLabel(lock) : null].filter(Boolean).join(' · ')}
     >
-      <div className={`flex min-w-0 items-start gap-1.5 ${compact ? 'px-2 py-1' : 'px-2 py-2'}`}>
+      <div className={`flex min-w-0 items-start gap-1.5 ${compact ? 'px-2 py-1' : 'px-1.5 py-2'}`}>
         {grip && canDrag ? <span aria-hidden="true" title="Drag onto a day" className="-ml-1 mt-0.5 shrink-0 select-none text-ui-base font-bold leading-5 tracking-[-0.2em] text-ink">⋮⋮</span> : null}
         {onSelect ? <input type="checkbox" aria-label={`Pick ${card.where}`} checked={Boolean(selected)} onChange={onSelect} className="mt-0.5 h-4 w-4 shrink-0 accent-brand-700" /> : null}
-        <a href={card.jobId ? `/ops/jobs/${card.jobId}` : '/ops/schedule'} draggable={false} onClick={onOpen} className="min-w-0 flex-1 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
+        <a href={card.jobId ? `/ops/jobs/${card.jobId}` : '/ops/schedule?view=visits'} draggable={false} onClick={onOpen} className="min-w-0 flex-1 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
           {compact ? (
+            // Month: who it is for, then the crew (and anything to act on); the trade is the colored edge, the rest is in the panel.
             <>
-              {time || card.emergency ? (
-                <span className="sched-num block break-words text-ui-sm leading-5 text-ink">
-                  {card.emergency ? <span className="font-bold text-red-900">Emergency </span> : null}
-                  {time ? <span className="font-semibold">{time}</span> : null}
+              <span className={`${ONE_LINE} text-ui-sm font-semibold leading-5 text-ink`}>
+                {time ? <span className="sched-num font-bold">{time} </span> : null}
+                {title}
+              </span>
+              {crewName || card.emergency || !usual || lock ? (
+                <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-ui-sm leading-5 text-ink">
+                  {crewName ? <span className="min-w-0 max-w-full truncate">{crewName}</span> : null}
+                  {card.emergency ? <span className="whitespace-nowrap font-bold text-red-900">Emergency</span> : null}
+                  {usual ? null : <StatusMark card={card} saving={saving} />}
+                  {lock ? <LockMark reason={lock} /> : null}
                 </span>
               ) : null}
-              <span className={`${CLAMP} text-ui-sm font-semibold leading-5 text-ink`}>{title}</span>
-              {/* Month detail: what, then who on its own line (the bar's width is its length); no crew = the chip there. */}
-              <span className={`${CLAMP} text-ui-sm leading-5 text-ink`}>
-                {[card.what.split(' · ')[0], dur && !(card.kind === 'trade' && card.installDays === 1) ? dur : null].filter(Boolean).join(' · ')}
-              </span>
-              {crewName ? <span className={`${CLAMP} text-ui-sm leading-5 text-ink`}>{crewName}</span> : null}
-              <span className="mt-0.5 flex flex-wrap items-center gap-1 text-ui-sm leading-5">
-                <StatusMark card={card} saving={saving} />
-                {lock ? <LockMark reason={lock} /> : null}
-              </span>
             </>
           ) : (
             <>
-              <span className={`sched-num flex items-center gap-1.5 text-ui-sm font-semibold text-ink ${onMove ? 'pr-7' : ''}`}>
-                <span className="min-w-0 break-words">
-                  {clippedStart ? <span aria-label="Started earlier">‹ </span> : null}
-                  {when}
-                  {dur && !(card.kind === 'trade' && card.installDays === 1) ? <span className="text-ink"> · {dur}</span> : null}
-                  {clippedEnd ? <span aria-label="Runs past this week"> ›</span> : null}
+              {when || length || lock || clippedStart || clippedEnd ? (
+                <span className={`sched-num flex min-w-0 items-center gap-1.5 text-ui-sm font-semibold text-ink ${onMove ? '[@media(hover:none)]:pr-7' : ''}`}>
+                  {/* A time is never cut off: the two parts wrap between each other, not inside. */}
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-1">
+                    {clippedStart ? <span aria-label="Started earlier">‹</span> : null}
+                    {when ? <span className="whitespace-nowrap">{when}</span> : null}
+                    {when && length ? <span aria-hidden="true">·</span> : null}
+                    {length ? <span className="whitespace-nowrap">{length}</span> : null}
+                    {clippedEnd ? <span aria-label="Runs past this week">›</span> : null}
+                  </span>
+                  {lock ? <LockMark reason={lock} /> : null}
                 </span>
-                {lock ? <LockMark reason={lock} /> : null}
-              </span>
-              {card.emergency ? <EmergencyBadge className="mt-1 self-start" /> : null}
-              <span className={`${CLAMP} mt-0.5 text-ui-sm font-semibold leading-5 text-ink`}>{title}</span>
-              {/* The trade and the job number each get their own line. */}
+              ) : null}
+              {card.emergency ? <EmergencyBadge className="mt-1 self-start whitespace-nowrap px-1.5 before:hidden" /> : null}
+              {/* A name may take two lines, broken between words; every other fact keeps to one. */}
+              <span className={`${TWO_LINES} text-ui-sm font-semibold leading-5 text-ink ${!when && !length && !lock && onMove ? '[@media(hover:none)]:pr-7' : ''}`}>{title}</span>
               {card.what.split(' · ').map((part, i) => (
-                <span key={i} className={`${CLAMP} text-ui-sm leading-5 text-ink`}>{part}</span>
+                <span key={i} className={`${TWO_LINES} text-ui-sm leading-5 text-ink`}>{part}</span>
               ))}
-              <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-ui-sm leading-5 text-ink">
-                <StatusMark card={card} saving={saving} />
-                {icons}
-              </span>
+              {!usual || icons ? (
+                <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-ui-sm leading-5 text-ink">
+                  {usual ? null : <StatusMark card={card} saving={saving} />}
+                  {icons}
+                </span>
+              ) : null}
               {extra ? <span className="mt-1 flex flex-wrap items-center gap-1.5">{extra}</span> : null}
             </>
           )}
@@ -677,7 +774,7 @@ export function ScheduleCard({
             onClick={onMove}
             aria-label={`Move ${card.where}…`}
             title="Move…"
-            className="absolute right-1 top-1 inline-flex h-8 w-8 items-center justify-center rounded-ui text-ui-lg font-bold leading-none text-gray-800 hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 [@media(hover:none)]:min-h-tap [@media(hover:none)]:min-w-tap"
+            className="absolute right-0.5 top-0.5 inline-flex h-8 w-8 items-center justify-center rounded-ui bg-surface [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:focus-visible:opacity-100 [@media(hover:hover)]:group-hover:opacity-100 text-ui-lg font-bold leading-none text-gray-800 hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 [@media(hover:none)]:min-h-tap [@media(hover:none)]:min-w-tap"
           >
             ⋯
           </button>
@@ -687,10 +784,10 @@ export function ScheduleCard({
   )
 }
 
-/** The one capacity color scale (every view): green open → amber nearly full → red over (`capacityTone`). */
+/** The one capacity color scale (every view): green up to a full day → red over (`capacityTone`). */
 /** The words-over-the-cell chip for each `previewTone`. */
 export const PREVIEW_CHIP = { ok: 'bg-emerald-50 text-emerald-900', warn: 'bg-amber-100 text-amber-900', bad: 'bg-red-50 text-danger' } as const
-export const CAPACITY_FILL: Record<CapacityTone | 'empty', string> = { fits: 'bg-emerald-600', near: 'bg-amber-500', over: 'bg-danger', empty: 'bg-transparent' }
+export const CAPACITY_FILL: Record<CapacityTone | 'empty', string> = { fits: 'bg-emerald-600', over: 'bg-danger', empty: 'bg-transparent' }
 
 /** Planned vs the crew day: a 4px bar in the one capacity scale. */
 export function LoadBar({ planned, dayHours, label }: { planned: number; dayHours: number; label?: string }) {
@@ -719,10 +816,11 @@ export function MoveSheet({
   card,
   fromDay,
   crews,
-  days,
+  days: shownDays,
   today,
   dayHours,
-  cellCardsOn,
+  cellCardsOn: shownCards,
+  visitsOn = false,
   initialDay = null,
   rollEnabled = false,
   onMove,
@@ -730,9 +828,14 @@ export function MoveSheet({
   onRoll,
   onOpenRecord,
   onClose,
-  holidays = {},
+  holidays: shownHolidays = {},
   trades = [],
+  busy: shownBusy,
+  anyDay = false,
 }: {
+  anyDay?: boolean
+  /** The company has service plans: the next week's read includes visits. */
+  visitsOn?: boolean
   card: DispatchCard | null
   fromDay: string | null
   crews: readonly ScheduleCrew[]
@@ -754,34 +857,55 @@ export function MoveSheet({
   holidays?: Record<string, string>
   /** Which crews do this trade: the preselected "Best" crew is one of them. */
   trades?: ReadonlyArray<{ slug: string; label: string }>
+  /** The crews' calendar test: a busy crew is not preselected. */
+  busy?: (crewId: string, day: string) => boolean
 }) {
   const open = Boolean(card)
+  // No working day left on screen (a Sunday, a Saturday, a month that ends on one): the sheet reads on into the next week.
+  const short = open && !shownDays.some((d) => d >= today && workingDay(d, shownHolidays))
+  const lastShown = shownDays[shownDays.length - 1]
+  const nextFrom = short ? (lastShown && lastShown >= today ? addDaysYmd(lastShown, 1) : today) : null
+  const next = useNextWeek(nextFrom, today, visitsOn, dayHours)
+  const more = next && next !== 'failed' ? next : null
+  const moreCalendars = useCrewCalendars(nextFrom ?? today, nextFrom ? addDaysYmd(nextFrom, 6) : today, more?.data ?? null)
+  const days = more ? [...shownDays, ...more.days] : shownDays
+  const holidays = more ? { ...shownHolidays, ...more.data.holidays } : shownHolidays
+  const cellCardsOn = (d: string, crew: string) => (more?.days.includes(d) ? (more.cards.get(d) ?? []).filter((c) => c.column === crew) : shownCards(d, crew))
+  const busy = (id: string, d: string) => (more?.days.includes(d) ? moreCalendars.busy(id, d) : Boolean(shownBusy?.(id, d)))
+  const reading = short && !next
   const choices = days.filter((d) => d >= today)
   const [day, setDay] = React.useState<string | null>(null)
   const [length, setLength] = React.useState<InstallDays>(1)
   const [rolling, setRolling] = React.useState(false)
   /** The crew the person tapped (a row is a choice; Book commits). UNASSIGNED = "No crew yet"; null = the preselected one. */
   const [tapped, setCrewPick] = React.useState<string | null>(null)
-  /** The tray's "Best" rule over these days: crews listed for the trade with room, never one the booking would put over. */
-  const bestCrew = (c: DispatchCard, on: readonly string[], installDays: InstallDays) => {
+  /** Crews listed for the trade, with room, not busy, never one the booking would put over. */
+  const sheetFit = (c: DispatchCard, on: readonly string[], installDays: InstallDays) => {
     const sized = c.kind === 'trade' ? { ...c, installDays } : c
-    for (const d of on) {
-      const fits = (id: string) => {
-        const p = dropPreview({ ...sized, column: UNASSIGNED }, { fromDay, day: d, crew: id }, cellCardsOn, crews, today, dayHours)
-        return p.ok && p.over === 0
-      }
-      const fit = bestFit({ card: sized, crews, matches: (x) => crewDoesTrade(c, x, trades) && fits(x.id), days: [d], today, cellCardsOn, dayHours })
-      if (fit) return fit
+    const fits = (id: string, d: string) => {
+      const p = dropPreview({ ...sized, column: UNASSIGNED }, { fromDay, day: d, crew: id }, cellCardsOn, crews, today, dayHours)
+      return p.ok && p.over === 0
     }
-    return null
+    return { card: sized, crews, matches: (x: FitCrew) => crewDoesTrade(c, x, trades), days: on, today, cellCardsOn, dayHours, holidays, busy: (id: string, d: string) => busy(id, d) || !fits(id, d) }
+  }
+  /** The day the sheet opens on for waiting work: the suggested one (never an ask day), else the first working day. Never a weekend. */
+  const openingDay = (c: DispatchCard) => {
+    const s = suggestFit(sheetFit(c, choices, installDaysOrDefault(c.installDays)))
+    return s && !s.ask ? s.day : choices.find((d) => workingDay(d, holidays))
   }
   React.useEffect(() => {
     if (!card) return
-    setDay(initialDay && choices.includes(initialDay) ? initialDay : card.start && card.start >= today && choices.includes(card.start) ? card.start : (!card.start ? bestCrew(card, choices, installDaysOrDefault(card.installDays))?.day : undefined) ?? choices[0] ?? null)
+    setDay(null)
     setLength(installDaysOrDefault(card.installDays))
     setRolling(false)
     setCrewPick(null)
   }, [card?.key]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Preselect once the days are all in (a tap made meanwhile stays): the day it is on, else a working day, else none.
+  React.useEffect(() => {
+    if (!card || reading) return
+    const own = initialDay && choices.includes(initialDay) ? initialDay : card.start && choices.includes(card.start) ? card.start : null
+    setDay((picked) => picked ?? own ?? (!card.start ? openingDay(card) : choices.find((d) => workingDay(d, holidays))) ?? null)
+  }, [card?.key, reading]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!card) return null
   const trade = card.kind === 'trade'
   const resized = trade && Boolean(card.start) && length !== installDaysOrDefault(card.installDays)
@@ -799,14 +923,17 @@ export function MoveSheet({
   }
   // Preselected: the crew it is on, whatever its hours (Book asks when over). Only unassigned work gets the Best crew.
   const current = card.column && card.column !== UNASSIGNED && !card.column.startsWith('person:') ? card.column : null
-  const best = card.column === UNASSIGNED && day && days.includes(day) ? bestCrew(card, [day], length)?.crew ?? null : null
+  // The day is already chosen (any day can be booked by hand): the best crew on it. As in the tray, only when every date the
+  // job works is loaded (`days`): a second day that was never read has unknown room and calendar.
+  const loaded = day ? jobDates(card.kind === 'trade' ? { ...card, installDays: length } : card, day).every((d) => days.includes(d)) : false
+  const best = card.column === UNASSIGNED && day && loaded ? bestFit(sheetFit(card, [day], length))?.crew ?? null : null
   const crewPick = tapped ?? current ?? best
   const notListed = (id: string | null) => {
     const crew = crews.find((c) => c.id === id)
     return crew ? wrongTradeNote(card, crew, trades) : null
   }
   const pickedName = crewPick === UNASSIGNED ? 'No crew yet' : crews.find((c) => c.id === crewPick)?.name ?? null
-  const item = (crew: string | null): MoveItem => ({ card, target: { fromDay, day: day as string, crew }, lengthDays: trade ? length : undefined })
+  const item = (crew: string | null): MoveItem => ({ card, target: { fromDay, day: day as string, crew }, lengthDays: trade ? length : undefined, ...(more ? { holidays: more.data.holidays } : {}) })
   const noCrew = card.column === UNASSIGNED ? preview(null) : null
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -827,7 +954,8 @@ export function MoveSheet({
             </div>
             <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 flex w-12 items-center justify-end bg-gradient-to-l from-white via-white/80 to-transparent pb-1 text-2xl font-bold text-ink">›</span>
           </div>
-          {days.length === 1 ? (
+          {reading ? <p role="status" className="mt-1 text-ui-sm font-semibold text-ink">Loading next week…</p> : null}
+          {shownDays.length === 1 || anyDay || short ? (
             <label className="mt-1 flex items-center gap-2 text-ui-sm font-semibold text-ink">
               Another day
               <input type="date" min={today} value={day ?? ''} onChange={(e) => setDay(e.target.value >= today ? e.target.value : null)} className="min-h-tap min-w-0 flex-1 rounded-ui border border-surface-line bg-white px-3 text-ui-base text-ink" />
@@ -955,6 +1083,9 @@ export function NotAssignedTray({
   onPlace,
   pending,
   className = '',
+  calendars,
+  holidays,
+  onCollapse,
 }: {
   items: readonly TrayItem[]
   today: string
@@ -973,6 +1104,11 @@ export function NotAssignedTray({
   pending: Record<string, unknown>
   /** In the phone sheet, whose title already says "Not assigned (n)": no second heading. */
   inSheet?: boolean
+  /** Computer: folds the panel into its tab. */
+  onCollapse?: () => void
+  calendars: CrewCalendars
+  /** Company holidays: never suggested. */
+  holidays?: Readonly<Record<string, string>>
   className?: string
 }) {
   const [q, setQ] = React.useState('')
@@ -1018,10 +1154,7 @@ export function NotAssignedTray({
       // private mode: hidden for this visit only
     }
   }
-  const fitFor = (it: TrayItem): BestFit | null => {
-    if (!canEdit || it.card.locked) return null
-    return bestFit({ card: it.card, crews, matches: (c) => crewDoesTrade(it.card, c, trades), days: fitDays, today, cellCardsOn, dayHours })
-  }
+  const fitFor = (it: TrayItem): Suggestion | null => (canEdit ? suggestForCard(it.card, { crews, trades, days: fitDays, today, cellCardsOn, dayHours, holidays, busy: calendars.busy }) : null)
   const selectButton =
     canEdit && items.length > 1 ? (
       <button
@@ -1044,6 +1177,9 @@ export function NotAssignedTray({
           <h2 className="text-ui-base font-bold text-ink">Not assigned</h2>
           <span /* ui-ok: count badge */ className="sched-num mr-auto inline-flex min-w-[28px] items-center justify-center rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">{items.length}</span>
           {selectButton}
+          {onCollapse ? (
+            <button type="button" onClick={onCollapse} aria-label="Hide Not assigned" title="Hide Not assigned" className="inline-flex min-h-tap min-w-tap shrink-0 items-center justify-center rounded-ui text-ui-lg font-bold text-ink hover:bg-surface-subtle">»</button>
+          ) : null}
         </div>
       )}
       {items.length ? (
@@ -1130,10 +1266,14 @@ export function NotAssignedTray({
                           </>
                         }
                       />
+                      {!fit && canEdit && it.card.kind === 'trade' && !it.card.start && !it.card.locked ? <p className="mt-1 px-2 text-ui-sm text-ink">{noBestWords(it.card, crews, trades)}</p> : null}
                       {fit ? (
                         <button type="button" onClick={() => onPlace([{ card: it.card, target: { fromDay: null, day: fit.day, crew: fit.crew } }])} className="mt-1 flex min-h-tap w-full items-center gap-1.5 rounded-ui px-2 text-left text-ui-sm font-semibold text-emerald-900 hover:bg-emerald-50">
                           <span aria-hidden="true">→</span>
-                          <span title={fit.crewName} className={CLAMP}>Best: {fit.crewName} · {weekdayShort(fit.day)} ({Math.round(fit.free * 100) / 100}h free)</span>
+                          {/* Saturday is a question, never "Best": it is said in full. */}
+                          <span title={fit.crewName} className={fit.ask ? 'min-w-0 break-words' : CLAMP}>
+                            {fit.ask ? `${fit.ask === 'full' ? 'Weekdays are full' : 'No weekdays left'}. ${jobDates(it.card, fit.day).map(weekdayShort).join(' + ')}? ${fit.crewName}` : `Best: ${fit.crewName} · ${weekdayShort(fit.day)}`} ({Math.round(fit.free * 100) / 100}h {calendars.spareWord(fit.crew)})
+                          </span>
                         </button>
                       ) : null}
                     </li>
@@ -1145,6 +1285,60 @@ export function NotAssignedTray({
         )}
       </div>
     </aside>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The panel beside a calendar on a computer: open, or a slim tab with the count
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Whether Not assigned is open beside the calendar, remembered per person (`table_views`, like the last filter). Until they
+ * choose: folded on a small laptop, where it would push days off screen.
+ */
+export function useTrayDock() {
+  const [open, setOpen] = React.useState(() => !(typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px) and (max-width: 1359px)').matches))
+  const chosen = React.useRef(false)
+  React.useEffect(() => {
+    let alive = true
+    apiViewStore('sched_tray')
+      .list()
+      .then((views) => {
+        const saved = views.find((v) => v.name === LAST_FILTER_VIEW)?.state?.filters?.open
+        if (alive && !chosen.current && saved) setOpen(saved === '1')
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
+  const set = React.useCallback((next: boolean) => {
+    chosen.current = true
+    setOpen(next)
+    void apiViewStore('sched_tray')
+      .save(LAST_FILTER_VIEW, { sorting: [], search: '', filters: { open: next ? '1' : '0' } })
+      .catch(() => undefined)
+  }, [])
+  /** "+ Schedule work" and its phone twin: a computer unfolds the panel and lands in its search; else the sheet opens. */
+  const reveal = React.useCallback(
+    (openSheet: () => void) => {
+      if (!window.matchMedia?.('(min-width: 1024px)').matches) return openSheet()
+      set(true)
+      setTimeout(() => document.querySelector<HTMLInputElement>('aside[aria-label="Not assigned"] input[type=search]')?.focus(), 0)
+    },
+    [set]
+  )
+  return { open, set, reveal }
+}
+
+/** The folded panel: a tab down the right edge that opens it again. */
+export function TrayTab({ count, onOpen }: { count: number; onOpen: () => void }) {
+  return (
+    <button type="button" aria-label={`Show Not assigned (${count})`} onClick={onOpen} className="sched-panel sticky top-4 hidden w-12 shrink-0 flex-col items-center gap-3 border border-surface-line bg-surface py-3 text-ink hover:bg-surface-subtle lg:flex">
+      <span aria-hidden="true" className="text-ui-lg font-bold">«</span>
+      <span /* ui-ok: count badge */ className="sched-num inline-flex min-w-[28px] items-center justify-center rounded-full bg-brand-200 px-1 text-ui-sm font-bold text-brand-900">{count}</span>
+      <span aria-hidden="true" className="text-ui-sm font-bold [writing-mode:vertical-rl]">Not assigned</span>
+    </button>
   )
 }
 
@@ -1188,7 +1382,7 @@ export function ScheduleEdit({ cards, onEdit }: { cards: readonly DispatchCard[]
 
 export function ScheduleVisitPanel({ open, card, crewName, onClose, guard, recordKey, edit }: { open: boolean; card: DispatchCard | undefined; crewName: string; onClose: () => void; guard: React.ComponentProps<typeof SidePanel>['guard']; recordKey?: string; edit?: React.ReactNode }) {
   return (
-    <SidePanel open={open} onClose={onClose} guard={guard} recordKey={recordKey} title={card?.customerName || card?.where || 'Visit'} fullPageHref={`/ops/schedule${card?.start ? `?from=${card.start}` : ''}`}>
+    <SidePanel open={open} onClose={onClose} guard={guard} recordKey={recordKey} title={card?.customerName || card?.where || 'Visit'} fullPageHref={`/ops/schedule?view=visits${card?.start ? `&from=${card.start}` : ''}`}>
       {card ? (
         <div className="flex flex-col gap-3">
           <div className="panel-facts">

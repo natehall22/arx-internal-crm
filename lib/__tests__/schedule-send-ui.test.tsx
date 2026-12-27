@@ -19,17 +19,16 @@ beforeEach(() => {
 
 it('counts and sends only what can send; a crew with no email is shown apart', async () => {
   render(<SendSchedule />)
-  await screen.findByText('3 to send')
-  expect(screen.getByText('for 2 crews')).toBeTruthy()
-  expect(screen.getByText('1 can’t send')).toBeTruthy()
-
-  // The header button sends the listed set, never "everything changed by now".
-  await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Send' })))
-  const listed = (c: (typeof CREWS)[number]) => ({ subId: c.subId, items: c.items })
-  await waitFor(() => expect(posts).toEqual([{ crews: [listed(CREWS[0]), listed(CREWS[1])] }]))
-
-  await act(async () => void fireEvent.click(screen.getByRole('button', { name: /^Send schedule/ })))
-  expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
+  const button = await screen.findByRole('button', { name: 'Send schedule, 3 to send, 1 can’t send' })
+  // Nothing is sent from the button itself: it opens who and what first.
+  await act(async () => void fireEvent.click(button))
+  expect(posts).toHaveLength(0)
+  expect(screen.getByText('3 to send for 2 crews · 1 can’t send')).toBeTruthy()
   expect(screen.getByTestId('cant-send').textContent).toContain('Can’t send – no email on file')
   expect(screen.queryByRole('button', { name: 'Send to Nomail' })).toBeNull()
+
+  // "Send to all" sends the listed set, never "everything changed by now".
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Send to all 2 crews' })))
+  const listed = (c: (typeof CREWS)[number]) => ({ subId: c.subId, items: c.items })
+  await waitFor(() => expect(posts).toEqual([{ crews: [listed(CREWS[0]), listed(CREWS[1])] }]))
 })

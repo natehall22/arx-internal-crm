@@ -10,7 +10,8 @@ import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.share
 import { ColorLegend } from '@/components/ui/ColorLegend'
 import DispatchDay from '@/components/schedule/DispatchDay'
 import ScheduleMonth from '@/components/schedule/ScheduleMonth'
-import SendSchedule from '@/components/schedule/SendSchedule'
+import { ScheduleShell } from '@/components/schedule/ScheduleToolbar'
+import { scheduleTabs, type ScheduleView } from '@/lib/schedule-view'
 import { lookStyle } from '@/lib/company-look'
 import CustomerButtonCard from '@/components/admin/CustomerButtonCard'
 import { notFound } from 'next/navigation'
@@ -871,24 +872,15 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'inside-sales':
       return <InsideSalesPage />
     case 'ops-schedule':
-      return (
-        <>
-          <div className="px-4 pt-3"><SendSchedule /></div>
-          <InstallScheduleClient today={searchParams?.today} />
-        </>
-      )
+      // A company without service plans (no Visits / All work tabs).
+      return <HarnessSchedule current="board" q={searchParams}><InstallScheduleClient today={searchParams?.today} /></HarnessSchedule>
     case 'ops-schedule-readonly':
-      return <InstallScheduleClient today={searchParams?.today} canEdit={false} />
+      return <HarnessSchedule current="board" canEdit={false} q={searchParams}><InstallScheduleClient today={searchParams?.today} canEdit={false} /></HarnessSchedule>
     case 'schedule-month': {
       // The harness's own "today" (`?today=` pins it for the phone tests); real pages get the company's day from the server.
       const d = new Date()
       const today = searchParams?.today ?? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      return (
-        <>
-          <div className="px-4 pt-3"><SendSchedule /></div>
-          <ScheduleMonth today={today} visitsOn={false} canEdit canViewCosts={false} canViewBilling={false} />
-        </>
-      )
+      return <HarnessSchedule current="calendar" q={searchParams}><ScheduleMonth today={today} visitsOn={false} canEdit canViewCosts={false} canViewBilling={false} /></HarnessSchedule>
     }
     case 'referral-partner':
       return <PartnerDetailClient partnerId="rp1" types={[{ id: 't1', name: 'Realtor' }, { id: 't2', name: 'Adjuster' }]} reps={[{ id: 'u1', full_name: 'Sam Closer' }]} />
@@ -1453,9 +1445,9 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         </div>
       )
     case 'visits-board':
-      return <VisitsBoard />
+      return <HarnessSchedule current="visits" visitsOn q={searchParams}><VisitsBoard /></HarnessSchedule>
     case 'all-work':
-      return <AllWorkCalendar />
+      return <HarnessSchedule current="all" visitsOn q={searchParams}><AllWorkCalendar /></HarnessSchedule>
     case 'remind':
       // The Remind sheet as the job page / Customer File header shows it (mocked /api/reminders, needs the `reminders` feature on).
       return (
@@ -1899,17 +1891,12 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'job-setup':
       return <div className="mx-auto max-w-3xl p-4"><h1 className="text-ui-xl font-bold text-ink">Job setup</h1><JobSetupClient /></div>
     case 'dispatch':
-      return <DispatchDay initialDay="2026-11-10" today="2026-11-10" visitsOn canEdit canViewCosts={false} canViewBilling={false} />
+      return <HarnessSchedule current="day" visitsOn q={searchParams}><DispatchDay initialDay="2026-11-10" today="2026-11-10" visitsOn canEdit canViewCosts={false} canViewBilling={false} /></HarnessSchedule>
     case 'dispatch-today': {
       // Like the real page: opens on today (the harness's own clock).
       const d = new Date()
       const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      return (
-        <>
-          <div className="px-4 pt-3"><SendSchedule /></div>
-          <DispatchDay initialDay={today} today={today} visitsOn canEdit canViewCosts={false} canViewBilling={false} />
-        </>
-      )
+      return <HarnessSchedule current="day" visitsOn q={searchParams}><DispatchDay initialDay={today} today={today} visitsOn canEdit canViewCosts={false} canViewBilling={false} /></HarnessSchedule>
     }
     case 'pay-week':
       return <div className="mx-auto max-w-3xl p-4"><PayWeekClient /></div>
@@ -1968,6 +1955,17 @@ function BoardDemo() {
       {q.get('look') === 'none' ? null : <HarnessLook preset="pearl_sage" />}
       <OpsClient initialJobs={jobs as never} orgId="org-1" canViewProfitability={money} canViewCompanyTotals={money} viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: gone ? null : HARNESS_VIEWER_ID }} canEditJobs canEditCustomer timeZone={DEFAULT_TIMEZONE} tradeList={trades} quoteHref="/proposals/builder" homeState="NC" />
     </AtOps>
+  )
+}
+
+/** Jobs → Schedule as the page draws it: the view tabs and Send schedule; `?nav=1` adds the app's menu and top bar. */
+function HarnessSchedule({ current, visitsOn = false, canEdit = true, q, children }: { current: ScheduleView; visitsOn?: boolean; canEdit?: boolean; q?: Record<string, string | undefined>; children: React.ReactNode }) {
+  return (
+    <div className="min-h-screen bg-surface-subtle">
+      {harnessLook(q)}
+      {q?.nav === '1' ? <Nav /> : null}
+      <ScheduleShell tabs={scheduleTabs(visitsOn, 'Visits')} current={current} canEdit={canEdit}>{children}</ScheduleShell>
+    </div>
   )
 }
 

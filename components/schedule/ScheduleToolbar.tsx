@@ -1,0 +1,155 @@
+'use client'
+
+/**
+ * THE toolbar of Jobs → Schedule, in every view (All work, Visits, Day, Week, Month): view tabs, date arrows + Today, Filters,
+ * Send schedule with its count, the view's main action. A computer shows it in one row (shorter words under 1400px). A phone
+ * shows two: the tabs, then the dates, the main action and ⋯, which opens a third row with whatever is marked `data-secondary`
+ * (Today, Filters, Send schedule, less-used actions); chips for filters that are on always show. The server page wraps the view in `ScheduleShell` (tabs + whether this
+ * person may edit); each view draws one `ScheduleToolbar` with its own dates, filters and actions. Without a shell (tests, the
+ * harness's bare screens) the toolbar simply has no tabs and no Send schedule.
+ */
+import * as React from 'react'
+import Link from 'next/link'
+import { MoreHorizontal } from 'lucide-react'
+
+import SendSchedule from '@/components/schedule/SendSchedule'
+import { Button } from '@/components/ui/button'
+import type { ScheduleTab } from '@/lib/schedule-view'
+
+type Shell = { tabs: ScheduleTab[]; current: string; canEdit: boolean }
+const ShellContext = React.createContext<Shell | null>(null)
+export const useScheduleShell = () => React.useContext(ShellContext)
+
+export function ScheduleShell({ children, ...shell }: Shell & { children: React.ReactNode }) {
+  return <ShellContext.Provider value={shell}>{children}</ShellContext.Provider>
+}
+
+/**
+ * The button for the Not assigned list. A phone or tablet names the list and its count (it opens the sheet); a computer, where
+ * the list is already on screen, says "+ Schedule work". A read-only person gets only the phone button.
+ */
+export function ScheduleWorkButton({ count, canEdit, onOpen }: { count: number; canEdit: boolean; onOpen: () => void }) {
+  return (
+    <Button className={`relative px-3 max-sm:w-24 max-sm:whitespace-normal max-sm:px-0 max-sm:py-1 max-sm:leading-4 ${canEdit ? '' : 'lg:hidden'}`} variant={canEdit ? 'primary' : 'secondary'} onClick={onOpen}>
+      <span className="sched-num lg:hidden">Not assigned ({count})</span>
+      {canEdit ? <span className="hidden lg:inline">+ Schedule<span className="max-[1399px]:sr-only"> work</span></span> : null}
+    </Button>
+  )
+}
+
+const shortDay = (ymd: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${ymd}T12:00:00Z`))
+/** A week on screen: "Nov 9 – Nov 15, 2026"; a narrower screen leaves the year off (a phone also the second month) so it fits. */
+export function RangeLabel({ from, to }: { from: string; to: string }) {
+  return (
+    <>
+      {shortDay(from)} –{' '}
+      {from.slice(0, 7) === to.slice(0, 7) ? (
+        <>
+          <span className="max-sm:hidden">{shortDay(to).slice(0, 4)}</span>
+          {shortDay(to).slice(4)}
+        </>
+      ) : (
+        shortDay(to)
+      )}
+      <span className="hidden min-[1400px]:inline">, {to.slice(0, 4)}</span>
+    </>
+  )
+}
+
+/** "December 2026"; a phone reads "Dec 2026". */
+export function MonthLabel({ text }: { text: string }) {
+  const [month, year] = text.split(' ')
+  return (
+    <>
+      {month.slice(0, 3)}
+      {month.length > 3 ? <span className="max-sm:hidden">{month.slice(3)}</span> : null} {year}
+    </>
+  )
+}
+
+/**
+ * A phone's week is a long list of days (`data-phone-day`): it opens on `openOn` (today), once, and the function it returns
+ * brings a day back up (the Today button). A wider screen shows the week at once. Opening leaves a link to one card
+ * (`?fix=` / `?at=`) where it lands, and the first day where it is.
+ */
+export function usePhoneDay(openOn: string | null | undefined, skipOpen = false): (day: string) => void {
+  const opened = React.useRef(false)
+  const asked = React.useRef<string | null>(null)
+  const [, redraw] = React.useState(0)
+  React.useEffect(() => {
+    const day = asked.current ?? (opened.current ? null : openOn)
+    if (!day) return
+    const el = document.querySelector<HTMLElement>(`[data-phone-day="${day}"]`)
+    if (!el) return
+    const opening = !asked.current
+    opened.current = true
+    asked.current = null
+    if (window.innerWidth >= 1024) return
+    if (opening && (skipOpen || el === document.querySelector('[data-phone-day]') || /[?&](fix|at)=/.test(window.location.search))) return
+    el.scrollIntoView?.({ block: 'start' })
+  })
+  return React.useCallback((day: string) => {
+    asked.current = day
+    redraw((n) => n + 1)
+  }, [])
+}
+
+export type ScheduleDates = {
+  /** 'week' | 'month' | 'day': names the arrows ("Previous week"). */
+  unit: string
+  /** The range on screen, the view's heading. */
+  label: React.ReactNode
+  onPrev: () => void
+  onNext: () => void
+  onToday: () => void
+  /** Today is on screen. */
+  current?: boolean
+}
+
+export function ScheduleToolbar({ dates, range, filters, actions }: { dates: ScheduleDates; /** A second switch beside the dates (All work: Month / Week / Day). */ range?: React.ReactNode; filters?: React.ReactNode; actions?: React.ReactNode }) {
+  const shell = useScheduleShell()
+  const tabs = React.useRef<HTMLElement>(null)
+  const [more, setMore] = React.useState(false)
+  const [toSend, setToSend] = React.useState(0)
+  // Phone: the tab strip scrolls sideways; the open view is always in sight.
+  React.useEffect(() => {
+    const strip = tabs.current
+    const on = strip?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (strip && on) strip.scrollLeft = Math.max(0, on.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2)
+  }, [shell?.current])
+
+  return (
+    <div data-schedule-toolbar className={`flex flex-wrap items-center gap-2 text-ink max-[1399px]:gap-1.5 max-sm:gap-x-1 max-sm:[&_[data-secondary]]:order-2 ${more ? '' : 'max-sm:[&_[data-secondary]]:!hidden'}`}>
+      {shell ? (
+        <nav ref={tabs} aria-label="Schedule views" className="look-seg relative flex max-w-full overflow-x-auto rounded-ui border border-surface-line bg-surface [scrollbar-width:none] max-sm:order-[-3] max-sm:w-full">
+          {shell.tabs.map((v) => {
+            const on = v.key === shell.current
+            return (
+              <Link key={v.key} href={v.href} aria-current={on ? 'page' : undefined} className={`look-chip ${on ? 'look-chip-on bg-brand-700 text-white' : 'text-ink hover:bg-surface-subtle'} relative inline-flex min-h-tap shrink-0 grow items-center justify-center whitespace-nowrap px-2.5 text-ui-sm font-semibold sm:max-[1399px]:px-2 2xl:px-3`}>
+                {v.label}
+                {v.more ? <span className="whitespace-pre max-[1399px]:sr-only">{v.more}</span> : null}
+              </Link>
+            )
+          })}
+        </nav>
+      ) : null}
+      <div className="flex items-center gap-1 max-sm:contents">
+        <Button variant="secondary" size="icon" className="max-sm:order-[-2]" aria-label={`Previous ${dates.unit}`} onClick={dates.onPrev}>‹</Button>
+        <Button variant="secondary" data-secondary className="px-3" onClick={dates.onToday} aria-current={dates.current ? 'date' : undefined}>Today</Button>
+        <Button variant="secondary" size="icon" aria-label={`Next ${dates.unit}`} onClick={dates.onNext}>›</Button>
+        <h2 className="sched-num min-w-0 text-ui-base font-bold text-ink max-sm:order-[-1] max-sm:basis-0 max-sm:grow max-sm:text-center max-sm:leading-tight sm:whitespace-nowrap sm:pl-1.5 min-[1400px]:text-ui-lg">{dates.label}</h2>
+      </div>
+      {range}
+      {/* Pushes what follows to the right edge; on a phone, ends the second row before the ⋯ row. */}
+      <span aria-hidden="true" className="grow max-sm:hidden" />
+      {filters}
+      {shell?.canEdit ? <SendSchedule onCount={setToSend} /> : null}
+      {actions}
+      <Button variant="secondary" size="icon" className="relative sm:hidden" aria-label={toSend ? `Schedule tools, ${toSend} to send` : 'Schedule tools'} aria-expanded={more} onClick={() => setMore((o) => !o)}>
+        <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+        {toSend ? <span aria-hidden="true" /* ui-ok: count badge */ className="sched-num absolute -right-1 -top-1 rounded-full bg-brand-200 px-1.5 text-ui-sm font-bold leading-5 text-brand-900">{toSend}</span> : null}
+      </Button>
+      {more ? <span aria-hidden="true" className="-mb-2 basis-full max-sm:order-1 sm:hidden" /> : null}
+    </div>
+  )
+}
