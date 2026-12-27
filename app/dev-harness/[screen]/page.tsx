@@ -576,7 +576,7 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
     { userId: '2', name: 'Taylor Reed', role: 'Field Tech', status: teamStatusFor({ clock: { startedAt: '2026-12-21T13:00:00Z', where: 'Pafford Lot 12' } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '41h' },
     { userId: '4', name: 'Amelia Duren', role: 'Sales Rep', status: teamStatusFor({ appointment: { startsAt: '2026-12-21T18:30:00Z', label: null } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '' },
   ]) : null
-  const counts = opts.clear ? { on_site: 1, scheduled: 0, needs_crew: 0, done: 3 } : { on_site: 2, scheduled: 1, needs_crew: 1, done: 0 }
+  const counts = opts.empty ? { on_site: 0, scheduled: 0, needs_crew: 0, done: 0 } : opts.clear ? { on_site: 1, scheduled: 0, needs_crew: 0, done: 3 } : { on_site: 2, scheduled: 1, needs_crew: 1, done: 0 }
   const schedule = role === 'crew' ? null : lead ? <OperationsPulse data={{ kind: 'pulse', key: 'operations-pulse', label: 'Schedule', rows: crews, total: crews.length, counts }} />
     : role === 'field'
     ? <TodaysCrews rows={[]} total={0} empty="Your stops are on the map." link={{ label: 'Open Canvass', href: '/canvass' }} />
