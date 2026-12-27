@@ -117,6 +117,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   const [filters, setFilters] = React.useState<ScheduleFilters>(EMPTY_FILTERS)
   const [sheet, setSheet] = React.useState<{ card: DispatchCard; fromDay: string | null; openRecord?: boolean } | null>(null)
   const [trayOpen, setTrayOpen] = React.useState(false)
+  const [notesOpen, setNotesOpen] = React.useState(false)
   const [target, setTarget] = React.useState<{ crew: string; day: string; preview: DropPreview } | null>(null)
   const [settled, setSettled] = React.useState<string | null>(null)
   // "Connect a calendar" can be hidden (remembered on this device); Settings keeps the way to connect.
@@ -303,6 +304,37 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
 
   const workdays = days.filter((d) => !isWeekend(d)).length || 7
 
+  // Everything the board has to say about itself, behind one small chip.
+  const noForecast = forecast.state === 'error' || (forecast.state === 'ready' && forecast.data.status !== 'ok')
+  const notices_ = [
+    shown?.visitsFailed ? { key: 'visits', short: 'Visits missing', body: <p role="status">Visits couldn’t load, so hours here are job crews only.</p> } : null,
+    calendars.source === 'no_token' && !calNoteHidden
+      ? {
+          key: 'calendar',
+          short: 'Calendars off',
+          body: (
+            <p className="flex flex-wrap items-center gap-x-2">
+              Crew availability isn’t shown: connect a calendar to see who’s already busy.
+              <button type="button" onClick={hideCalNote} className="min-h-tap rounded-ui px-2 text-ui-sm font-semibold text-ink underline">Hide</button>
+            </p>
+          ),
+        }
+      : null,
+    noForecast ? { key: 'weather', short: 'No forecast', body: <WeekWeatherNote forecast={forecast} /> } : null,
+    shown?.moreVisits ? { key: 'more', short: 'Some visits not shown', body: <p role="status">Not every visit fits this week’s view. See the Visits tab for the full list.</p> } : null,
+  ].filter((n): n is { key: string; short: string; body: React.ReactElement } => Boolean(n))
+  const noticeChip = notices_.length ? (
+    <button
+      type="button"
+      onClick={() => setNotesOpen(true)}
+      aria-haspopup="dialog"
+      data-notices
+      className={`inline-flex min-h-tap max-w-full items-center rounded-full border px-2 text-left text-ui-sm font-semibold normal-case leading-tight tracking-normal ${shown?.visitsFailed ? 'border-amber-500 bg-amber-50 text-amber-900' : 'border-surface-line bg-surface text-ink'}`}
+    >
+      {notices_.length === 1 ? notices_[0].short : shown?.visitsFailed ? `Visits missing +${notices_.length - 1}` : `${notices_.length} notices`}
+    </button>
+  ) : null
+
   const cardFor = (card: DispatchCard, fromDay: string, opts: { clippedStart?: boolean; clippedEnd?: boolean; desktop: boolean }) => {
     const sched = shown?.scheduled.find((s) => s.id === card.id)
     const rsvp = calendars.rsvp?.[card.id] ?? null
@@ -396,13 +428,6 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
         actions={shown ? <ScheduleWorkButton count={tray.length} canEdit={canEdit} onOpen={() => dock.reveal(() => setTrayOpen(true))} /> : null}
       />
 
-      {calendars.source === 'no_token' && !calNoteHidden ? (
-        <p className="flex flex-wrap items-center gap-x-2 text-ui-sm text-ink">
-          Crew availability isn’t shown: connect a calendar to see who’s already busy.
-          <button type="button" onClick={hideCalNote} className="min-h-tap rounded-ui px-2 text-ui-sm font-semibold text-ink underline">Hide</button>
-        </p>
-      ) : null}
-
       {error ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-ui border border-surface-line bg-surface p-3 text-ui-sm font-semibold text-danger">
           {error}
@@ -410,9 +435,8 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
         </div>
       ) : null}
       {!shown && !error ? <p className="text-ui-sm text-ink">Loading…</p> : null}
-      <WeekWeatherNote forecast={forecast} />
-      {shown?.visitsFailed ? <p role="status" className="text-ui-sm font-semibold text-ink">Visits couldn’t load, so hours here are job crews only.</p> : null}
-      {shown?.moreVisits ? <p role="status" className="text-ui-sm font-semibold text-ink">Not every visit fits this week’s view. See the Visits tab for the full list.</p> : null}
+      {/* A phone has no grid header to hold the chip. */}
+      {notices_.length ? <div className="lg:hidden">{noticeChip}</div> : null}
       {shown && shown.crews.length === 0 ? <p className="rounded-ui border border-surface-line bg-surface p-3 text-ui-sm text-ink">No crews yet. Add them under Settings, Crews &amp; subcontractors.</p> : null}
 
       {shown ? (
@@ -474,7 +498,10 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                 <div ref={headRef} className="overflow-hidden">
                   <div style={{ minWidth: gridMin }}>
                     <div className="grid border-b border-surface-line" style={{ gridTemplateColumns: columns }}>
-                      <div className="px-4 py-3 text-ui-sm font-bold uppercase tracking-wide text-ink">Crew</div>
+                      <div className="flex flex-col items-start justify-center gap-1 px-4 py-2 text-ui-sm font-bold uppercase tracking-wide text-ink">
+                        Crew
+                        {noticeChip}
+                      </div>
                       {days.map((d) => (
                         <div key={d} data-day-head className={`flex min-w-0 flex-col items-center gap-0.5 border-l border-surface-line py-2 ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''}`}>
                           <span className="text-ui-sm font-semibold uppercase tracking-wider text-ink">{weekdayShort(d)}</span>
@@ -499,6 +526,8 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                   const weekPlanned = days.reduce((a, d, i) => a + cellLoad(row.byDay[i], d, dayHours).planned, 0)
                   const weekCap = workdays * dayHours
                   // Quiet: a short amber label (the full words on hover), never red text in the grid.
+                  // Nothing waiting for a crew: the row is one line, and still takes a drop.
+                  const idle = row.id === UNASSIGNED && !row.bars.length
                   const warnings = [
                     // Calendar invites go to the scheduling address only; Send schedule can still use the crew's own (`canEmail`).
                     crew && !crew.schedulingEmail ? (crew.canEmail ? { label: 'No calendar invite', title: 'No scheduling email: calendar invites won’t reach this crew. Send schedule still can.' } : { label: 'No email on file', title: 'No email: calendar invites and Send schedule emails can’t reach this crew' }) : null,
@@ -523,12 +552,12 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                         }
                       }}
                       className="relative grid border-b border-surface-line last:border-b-0"
-                      style={{ gridTemplateColumns: columns, gridTemplateRows: `auto repeat(${row.lanes}, auto) 1fr`, minHeight: 112 }}
+                      style={{ gridTemplateColumns: columns, gridTemplateRows: `auto repeat(${row.lanes}, auto) 1fr`, minHeight: idle ? 44 : 112 }}
                     >
-                      <div data-crew-label className="flex min-w-0 flex-col gap-1.5 px-3 py-3 [overflow-wrap:anywhere]" style={{ gridColumn: 1, gridRow: `1 / span ${row.lanes + 2}` }}>
+                      <div data-crew-label className={`flex min-w-0 flex-col gap-1.5 px-3 [overflow-wrap:anywhere] ${idle ? 'justify-center py-1' : 'py-3'}`} style={{ gridColumn: 1, gridRow: `1 / span ${row.lanes + 2}` }}>
                         <div className="flex items-start gap-2">
                           {/* No initials circle: the name gets the whole column, so it breaks between words only. */}
-                          {row.id === UNASSIGNED ? <NoCrewIcon /> : null}
+                          {row.id === UNASSIGNED && !idle ? <NoCrewIcon /> : null}
                           <span className={`line-clamp-2 min-w-0 flex-1 [overflow-wrap:break-word] text-ui-sm font-bold leading-5 text-ink`} title={[row.name, crew?.phone ? formatPhone(crew.phone) : null].filter(Boolean).join(' · ')}>{row.name}</span>
                         </div>
                         {crew?.services.length ? <span className="w-fit max-w-full break-words rounded-ui bg-surface-subtle px-1.5 text-ui-sm text-ink">{crew.services[0]}</span> : null}
@@ -537,7 +566,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                           <span key={w.label} title={w.title} className="w-fit max-w-full break-words rounded-ui bg-amber-100 px-1.5 text-ui-sm font-semibold text-amber-900">{w.label}</span>
                         ))}
                         <FleetDownChip names={fleetDown[row.id]} />
-                        {row.id === UNASSIGNED ? <span className="text-ui-sm text-ink">Has a day, needs a crew</span> : row.droppable ? <LoadBar planned={weekPlanned} dayHours={weekCap} label={`${Math.round(weekPlanned * 10) / 10}/${weekCap}h`} /> : <span className="text-ui-sm text-ink">{row.id.startsWith('person:') ? 'A person’s own visits' : 'Turned off'}</span>}
+                        {idle ? null : row.id === UNASSIGNED ? <span className="text-ui-sm text-ink">Has a day, needs a crew</span> : row.droppable ? <LoadBar planned={weekPlanned} dayHours={weekCap} label={`${Math.round(weekPlanned * 10) / 10}/${weekCap}h`} /> : <span className="text-ui-sm text-ink">{row.id.startsWith('person:') ? 'A person’s own visits' : 'Turned off'}</span>}
                       </div>
                       {days.map((d, i) => {
                         const isTarget = target?.crew === row.id && target.day === d
@@ -598,6 +627,12 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
           </div>
         </>
       ) : null}
+
+      <Dialog open={notesOpen && notices_.length > 0} onOpenChange={setNotesOpen}>
+        <DialogContent title="Notices" showClose>
+          <div className="flex flex-col gap-3 text-ui-base text-ink">{notices_.map((n) => <React.Fragment key={n.key}>{n.body}</React.Fragment>)}</div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={trayOpen} onOpenChange={setTrayOpen}>
         <DialogContent title={`Not assigned (${tray.length})`} showClose>

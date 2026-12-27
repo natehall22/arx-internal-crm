@@ -168,6 +168,12 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     const targets = (shown?.crews ?? []).filter((x) => x.id !== c.column)
     const time = cardTimeText(c) ?? (c.needsTime ? 'Set a time' : c.start ? null : 'Not scheduled')
     const hours = c.hours === null ? (c.start ? 'No hours' : null) : `${c.hours}h`
+    // The customer leads; the lot or street sits under the name.
+    const name = c.customerName || c.where
+    const span = c.kind === 'trade' && c.start ? calendarDaySpan(c.installDays) : 1
+    const dayOf = span > 1 ? `Day ${Math.round((Date.parse(day) - Date.parse(c.start as string)) / 86_400_000) + 1} of ${span}` : null
+    const top = [c.routePosition ? `Stop ${c.routePosition}` : null, time, dayOf].filter(Boolean).join(' · ')
+    const canPick = movable && targets.length > 0
     const usual = c.status === 'Scheduled' && !moves.saving(c.key)
     const href = c.jobId ? `/ops/jobs/${c.jobId}` : '/ops/schedule?view=visits'
     return (
@@ -190,17 +196,18 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         data-lifted={held?.cards.some((x) => x.key === c.key) ? '' : undefined}
         data-saving={moves.saving(c.key) ? '' : undefined}
         aria-busy={moves.saving(c.key) ? true : undefined}
-        className={`sched-card border border-surface-line bg-surface p-3 text-ink ${movable ? 'sm:cursor-grab' : ''}`}
+        className={`sched-card relative border border-surface-line bg-surface p-3 text-ink ${movable ? 'sm:cursor-grab' : ''}`}
       >
         <Link href={href} draggable={false} onClick={openOrMove(c)} className="block min-h-tap">
-          <span className="flex justify-between gap-2 text-ui-sm">
-            <span className="font-semibold">{[c.routePosition ? `Stop ${c.routePosition}` : null, time].filter(Boolean).join(' · ')}</span>
-            <span className="whitespace-nowrap">{hours}</span>
-          </span>
+          {top ? <span className={`block text-ui-sm font-semibold ${canPick ? 'pr-11' : ''}`}>{top}</span> : null}
           {c.emergency ? <EmergencyBadge className="mt-1" /> : null}
-          <span className={`${CLAMP} mt-1 text-ui-base font-bold`}>{c.where}</span>
+          {/* The hours drop under the name before the name is ever cut. The ⋯ corner is only on the first line. */}
+          <span className={`flex flex-wrap items-baseline justify-between gap-x-2 ${canPick && !top && !c.emergency ? 'pr-11' : ''}`}>
+            <span className="line-clamp-2 min-w-0 text-ui-base font-bold [overflow-wrap:break-word]">{name}</span>
+            <span className="sched-num whitespace-nowrap text-ui-sm">{hours}</span>
+          </span>
+          {c.where !== name ? <span className={`${CLAMP} text-ui-sm`}>{c.where}</span> : null}
           {c.what.split(' · ').map((part, i) => <span key={i} className={`${CLAMP} text-ui-sm`}>{part}</span>)}
-          {c.customerName && c.customerName !== c.where ? <span className={`${CLAMP} text-ui-sm`}>{c.customerName}</span> : null}
         </Link>
         {/* The same status look as Week / Month, and like them only when it says something. */}
         {usual ? null : (
@@ -209,11 +216,12 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
           </span>
         )}
         {c.note ? <p title={c.note} className={`${CLAMP} mt-1 text-ui-sm`}>{c.note}</p> : null}
-        {canEdit && c.locked ? <p className="mt-1"><LockMark reason={c.locked} withText /></p> : null}
-        {movable && targets.length ? (
+        {/* A finished card already says Done; why it can't move is still told on a drag or a tap. */}
+        {canEdit && c.locked && c.status !== 'Done' ? <p className="mt-1"><LockMark reason={c.locked} withText /></p> : null}
+        {canPick ? (
           <>
-            <Button variant="secondary" className="mt-2 w-full" aria-expanded={picking === c.key} onClick={() => setPicking(picking === c.key ? null : c.key)}>
-              Move to crew…
+            <Button variant="ghost" size="icon" className="absolute right-0.5 top-0.5 text-ui-lg font-bold" aria-label="Move to crew…" title="Move to crew…" aria-expanded={picking === c.key} onClick={() => setPicking(picking === c.key ? null : c.key)}>
+              ⋯
             </Button>
             {picking === c.key ? (
               <div role="group" aria-label={`Move ${c.where} to`} className="mt-1 flex flex-col gap-1">

@@ -695,7 +695,9 @@ export function ScheduleCard({
   const title = card.where === card.address && card.customerName ? card.customerName : card.where
   // Only facts that say something: a real time (or that one is missing), a length other than the usual day, and a status that
   // needs a look. "All day", "Any time" and "Scheduled" are the defaults, so a card does not print them.
-  const when = time ?? (card.needsTime ? 'Set a time' : card.start ? null : 'Needs a day')
+  // Work with no day says so only on hover: it sits in Not assigned, which already says it.
+  const when = time ?? (card.needsTime ? 'Set a time' : null)
+  const town = townOf(card.address)
   const length = dur && !(card.kind === 'trade' && card.installDays === 1) ? dur : null
   const usual = !saving && !isNeedsCrew(card) && card.status === 'Scheduled'
   const lock = canEdit ? card.locked : null
@@ -720,7 +722,7 @@ export function ScheduleCard({
       aria-busy={saving || undefined}
       className={`sched-card group relative flex min-w-0 flex-col border-l-[3px] bg-surface text-ink ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''} ${selected ? 'ring-2 ring-brand-600' : ''} ${className}`}
       style={{ borderLeftColor: color, backgroundImage: `linear-gradient(${tint(color)}, ${tint(color)})`, ...style }}
-      title={[when ?? (card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time'), title, card.what, crewName, lock ? lockLabel(lock) : null].filter(Boolean).join(' · ')}
+      title={[when ?? (!card.start ? 'Needs a day' : card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time'), title, card.what, crewName, lock ? lockLabel(lock) : null].filter(Boolean).join(' · ')}
     >
       <div className={`flex min-w-0 items-start gap-1.5 ${compact ? 'px-2 py-1' : 'px-1.5 py-2'}`}>
         {grip && canDrag ? <span aria-hidden="true" title="Drag onto a day" className="-ml-1 mt-0.5 shrink-0 select-none text-ui-base font-bold leading-5 tracking-[-0.2em] text-ink">⋮⋮</span> : null}
@@ -763,6 +765,7 @@ export function ScheduleCard({
               {card.what.split(' · ').map((part, i) => (
                 <span key={i} className={`${TWO_LINES} text-ui-sm leading-5 text-ink`}>{part}</span>
               ))}
+              {town && !title.includes(town) ? <span className={`${TWO_LINES} text-ui-sm leading-5 text-ink`}>{town}</span> : null}
               {!usual || icons ? (
                 <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-ui-sm leading-5 text-ink">
                   {usual ? null : <StatusMark card={card} saving={saving} />}
@@ -1187,7 +1190,7 @@ export function NotAssignedTray({
       {/* In the phone sheet the sheet's title names the list and counts it, so there is no header row here. */}
       {inSheet ? null : (
         <div className="flex items-center justify-between gap-2 border-b border-surface-line px-3 py-3">
-          <h2 className="text-ui-base font-bold text-ink">Not assigned</h2>
+          <h2 className="whitespace-nowrap text-ui-base font-bold text-ink">Not assigned</h2>
           <span /* ui-ok: count badge */ className="sched-num mr-auto inline-flex min-w-[28px] items-center justify-center rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">{items.length}</span>
           {selectButton}
           {onCollapse ? (
@@ -1198,17 +1201,17 @@ export function NotAssignedTray({
       {items.length ? (
         <div className="flex flex-col gap-2 border-b border-surface-line px-3 py-2">
           <div className="flex items-center gap-2">
-            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={inSheet ? 'Search' : 'Search trade, builder, town'} aria-label="Search Not assigned" className="min-h-tap w-full min-w-0 flex-1 rounded-ui border border-surface-line bg-white px-3 text-ui-base text-ink" />
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={inSheet ? 'Search' : 'Search jobs'} aria-label="Search Not assigned" className="min-h-tap w-full min-w-0 flex-1 rounded-ui border border-surface-line bg-white px-3 text-ui-base text-ink" />
             {inSheet ? selectButton : null}
           </div>
-          <div className="flex flex-col gap-2">
-            <select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as TraySort)} className="min-h-tap w-full rounded-ui border border-surface-line bg-white px-2 text-ui-base text-ink">
-              <option value="oldest">Oldest first</option>
+          <div className="grid grid-cols-2 gap-2">
+            <select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as TraySort)} className="min-h-tap w-full min-w-0 rounded-ui border border-surface-line bg-white px-1 text-ui-sm text-ink max-lg:text-ui-base">
+              <option value="oldest">Oldest</option>
               <option value="town">Town</option>
               <option value="trade">Trade</option>
             </select>
-            <select aria-label="Group" value={group} onChange={(e) => setGroup(e.target.value as TrayGroupBy)} className="min-h-tap w-full rounded-ui border border-surface-line bg-white px-2 text-ui-base text-ink">
-              <option value="none">No groups</option>
+            <select aria-label="Group" value={group} onChange={(e) => setGroup(e.target.value as TrayGroupBy)} className="min-h-tap w-full min-w-0 rounded-ui border border-surface-line bg-white px-1 text-ui-sm text-ink max-lg:text-ui-base">
+              <option value="none">No group</option>
               <option value="builder">Builder › development</option>
               <option value="town">Town</option>
             </select>
@@ -1216,7 +1219,7 @@ export function NotAssignedTray({
           {canEdit && !hintHidden && !isPhone() ? (
             <p className="flex items-center justify-between gap-2 rounded-ui bg-surface-subtle px-2 text-ui-sm font-semibold text-ink">
               <span><span aria-hidden="true">⋮⋮ </span>Drag a card onto a day</span>
-              <button type="button" onClick={hideHint} className="min-h-tap rounded-ui px-2 text-ui-sm font-semibold text-ink hover:bg-surface">Got it</button>
+              <button type="button" onClick={hideHint} className="min-h-tap shrink-0 whitespace-nowrap rounded-ui px-2 text-ui-sm font-semibold text-ink hover:bg-surface">Got it</button>
             </p>
           ) : null}
           {canEdit && picked.length ? (
@@ -1271,6 +1274,8 @@ export function NotAssignedTray({
                           e.dataTransfer.effectAllowed = 'move'
                           e.dataTransfer.setData('text/plain', cards.map((c) => c.key).join(','))
                           onPick({ cards, fromDay: it.card.start })
+                          // Dragged once: the hint has done its job. A moment later, so nothing shifts as the drag starts.
+                          window.setTimeout(hideHint, 500)
                         }}
                         onDragEnd={() => onPick(null)}
                         extra={

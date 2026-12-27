@@ -125,12 +125,12 @@ export default function AllWorkCalendar() {
       className="flex min-h-tap flex-col justify-center rounded-ui border border-surface-line bg-surface px-2 py-1 text-ui-sm text-ink hover:bg-surface-subtle"
       style={{ borderLeft: `6px solid ${color(i.trade)}` }}
     >
-      <span className="font-semibold">
-        {i.time ? `${cardTimeText({ time: i.time })} · ` : ''}
-        {i.title}
-      </span>
-      <span className="text-ink">{[i.customerName, i.subtitle].filter(Boolean).join(' · ')}</span>
-      {who && i.kind !== 'task' && i.kind !== 'appointment' ? <span className="text-ink">{i.crewName ?? i.techName ?? 'No crew'}</span> : null}
+      {/* Who it is for leads; then when and which crew; then the work. */}
+      <span className="font-bold">{i.customerName || i.title}</span>
+      {i.time || (who && i.kind !== 'task' && i.kind !== 'appointment') ? (
+        <span className="font-semibold">{[i.time ? cardTimeText({ time: i.time }) : null, who && i.kind !== 'task' && i.kind !== 'appointment' ? i.crewName ?? i.techName ?? 'No crew' : null].filter(Boolean).join(' · ')}</span>
+      ) : null}
+      <span>{[i.customerName ? i.title : null, i.subtitle].filter(Boolean).join(' · ')}</span>
       {STATE_WORDS[i.status] ? <span className="font-semibold text-ink">{STATE_WORDS[i.status]}</span> : null}
       {i.rolls > 0 ? <span className="font-semibold text-[#7c2d12]">{rolledLabel(i.rolls)}</span> : null}
     </Link>
@@ -178,25 +178,27 @@ export default function AllWorkCalendar() {
       ) : null}
 
       {mode === 'month' ? (
-        <div className="overflow-hidden rounded-ui border border-surface-line bg-surface">
-          <div className="grid grid-cols-7 border-b border-surface-line bg-surface-subtle text-center text-ui-sm font-semibold text-ink">
+        <div className="sched-panel overflow-hidden border border-surface-line bg-surface">
+          <div className="grid grid-cols-7 border-b border-surface-line text-center text-ui-sm font-semibold uppercase tracking-wider text-ink">
             {WEEKDAYS.map((w) => (
-              <div key={w} className="py-1">
+              <div key={w} className="py-2">
                 {w}
               </div>
             ))}
           </div>
           <div className="grid grid-cols-7">
-            {Array.from({ length: 42 }, (_, n) => addDaysYmd(start, n)).map((d) => {
+            {Array.from({ length: 42 }, (_, n) => addDaysYmd(start, n)).map((d, n) => {
               const here = onDay(shown, d)
               const bySection = new Map<string, number>()
               for (const i of here) bySection.set(i.trade ?? '', (bySection.get(i.trade ?? '') ?? 0) + 1)
               const inMonth = monthKey(d) === monthKey(day)
+              // A week gone by with nothing on it stays short.
+              const quiet = Array.from({ length: 7 }, (_, k) => addDaysYmd(start, n - (n % 7) + k)).every((x) => x < data.today && !onDay(shown, x).length)
               const { shown: chips, more } = chipsForDay(here)
               return (
-                <div key={d} className={`flex min-h-[64px] flex-col items-stretch gap-1 border-b border-r border-surface-line p-1 lg:min-h-[132px] ${inMonth ? 'bg-surface' : 'bg-surface-subtle'} ${d === data.today ? 'ring-2 ring-inset ring-brand-600' : ''}`}>
+                <div key={d} className={`flex min-w-0 flex-col items-stretch gap-1 border-b border-r border-surface-line p-1 ${quiet ? '' : 'min-h-[64px] lg:min-h-[120px]'} ${weekdayOfYmd(d) % 6 === 0 ? 'sched-cell-off' : ''}`}>
                   <button type="button" onClick={() => openDay(d)} aria-label={`${formatDateWeekday(d)}: ${here.length} item${here.length === 1 ? '' : 's'}`} className="flex min-h-[44px] flex-col items-start gap-1 text-left lg:min-h-0">
-                    <span className={d === data.today ? TODAY_MARK : 'text-ui-sm font-semibold text-ink'}>{Number(d.slice(8))}</span>
+                    <span className={d === data.today ? TODAY_MARK : `sched-num inline-flex h-7 items-center px-1.5 text-ui-sm font-bold ${inMonth && d >= data.today ? 'text-ink' : 'text-ink-muted'}`}>{Number(d.slice(8))}</span>
                     {/* Phone: a count per section (tap the day for the list). */}
                     <span className="flex flex-wrap gap-1 lg:hidden">
                       {Array.from(bySection, ([slug, n]) => (
@@ -210,7 +212,11 @@ export default function AllWorkCalendar() {
                     {chips.map((i) => (
                       <Link key={i.key} href={i.href} title={`${chipTitle(i)}${i.rolls > 0 ? ` (${rolledLabel(i.rolls)})` : ''}`} className="min-w-0 rounded-ui bg-surface-subtle px-1 text-ui-sm leading-5 text-ink hover:bg-surface-line" style={{ borderLeft: `4px solid ${color(i.trade)}` }}>
                         {/* Words, never a two-letter code: who and what, on up to two lines. */}
-                        <span className="line-clamp-2 [overflow-wrap:break-word]">{chipTitle(i)}</span>
+                        <span className="line-clamp-2 [overflow-wrap:break-word]">
+                          <span className="font-bold">{i.customerName || chipTitle(i)}</span>
+                          {i.customerName ? ` · ${i.title}` : ''}
+                        </span>
+                        {i.time || i.crewName || i.techName ? <span className="block truncate">{[i.time ? cardTimeText({ time: i.time }) : null, i.crewName ?? i.techName].filter(Boolean).join(' · ')}</span> : null}
                       </Link>
                     ))}
                     {more > 0 ? (
@@ -232,7 +238,7 @@ export default function AllWorkCalendar() {
             const list = onDay(shown, d)
             return (
               // Phone: the day-by-day list; an empty day is one line.
-              <section key={d} data-phone-day={d} className={`scroll-mt-20 flex min-w-0 gap-1 rounded-ui border bg-surface px-2 ${d === data.today ? 'border-2 border-brand-600' : 'border-surface-line'} ${list.length ? 'flex-col py-2' : 'items-center justify-between lg:flex-col lg:items-stretch lg:justify-start lg:py-2'}`}>
+              <section key={d} data-phone-day={d} className={`scroll-mt-20 flex min-w-0 gap-1 rounded-ui border bg-surface px-2 ${d === data.today ? 'border-accent' : 'border-surface-line'} ${list.length ? 'flex-col py-2' : 'items-center justify-between lg:flex-col lg:items-stretch lg:justify-start lg:py-2'}`}>
                 <button type="button" onClick={() => openDay(d)} className="flex min-h-tap flex-wrap items-center gap-x-2 text-left text-ui-sm font-bold text-ink">
                   {formatDateWeekday(d)}
                   {d === data.today ? <span className={TODAY_MARK}>Today</span> : null}
