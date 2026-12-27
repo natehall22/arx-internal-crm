@@ -75,7 +75,8 @@ export default function SendSchedule() {
   return (
     <>
       <Button variant="secondary" className="px-3" aria-label={spoken} aria-haspopup="dialog" onClick={() => { setOpen(true); void load() }}>
-        <span>Send<span className="hidden sm:inline"> schedule</span></span>
+        {/* The word "schedule" only where the whole toolbar fits one row with it. */}
+        <span>Send<span className="hidden 2xl:inline"> schedule</span></span>
         {sendable.length ? <span /* ui-ok: count badge */ className="sched-num rounded-full bg-brand-200 px-2 text-ui-sm font-bold text-brand-900">{changes}</span> : null}
         {stuck.length ? <span /* ui-ok: cannot-send count badge */ title={`${stuckChanges} can’t send`} className="sched-num rounded-full bg-amber-100 px-2 text-ui-sm font-bold text-amber-900">⚠ {stuckChanges}</span> : null}
       </Button>

@@ -3440,8 +3440,8 @@ test('remind sheet / phone: tap targets, 16px inputs, Done for the creator, sets
   await expectNoSidewaysScroll(page)
 })
 
-// Stop order for a crew's day: with one crew picked and two stops left, "Best order" and the ▲ ▼ buttons are tap-sized, moving a
-// stop offers Save order, and Save sends the arranged list. Nothing scrolls sideways.
+// Stop order for a crew's day: the day itself offers "Reorder · <crew>" (no trip through Filters); then "Best order" and the ▲ ▼
+// buttons are tap-sized, moving a stop offers Save order, and Save sends the arranged list. Nothing scrolls sideways.
 test('visits board / reorder controls: tap-sized, move a stop, save sends the new order', async ({ page }) => {
   await mockApi(page)
   await asLawnCompany(page)
@@ -3455,7 +3455,12 @@ test('visits board / reorder controls: tap-sized, move a stop, save sends the ne
     return route.fulfill(json({ ok: true, beforeMiles: 12.4, afterMiles: 9.8, startKnown: true, withoutLocation: 0, order: ['v6', 'v1'], changedStops: 2 }))
   })
   await page.goto('/dev-harness/visits-board')
-  await page.getByLabel('Crew', { exact: true }).selectOption({ label: 'Green Team' })
+  const reorder = page.getByRole('button', { name: 'Reorder · Green Team' }).first()
+  await reorder.waitFor()
+  expect((await reorder.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+  await reorder.click()
+  // The crew shows as a filter chip, the way back to every crew.
+  await expect(page.getByRole('button', { name: 'Remove filter Green Team' })).toBeVisible()
   const down = page.getByRole('button', { name: 'Move Gulf Coast Property Group down' })
   await down.waitFor()
   const vw = page.viewportSize()!.width

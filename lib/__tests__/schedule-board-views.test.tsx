@@ -48,6 +48,17 @@ it('Move sheet: an unassigned card gets the Best crew, and a gutters crew says i
   expect(gutters.textContent).not.toContain('Fits')
 })
 
+it('Move sheet: a two-day job gets no Best when its second day is not on screen', async () => {
+  const two = { ...waiting, installDays: 2 as const }
+  // The last day offered: the job would also work Dec 25, which this board never read.
+  await act(async () => void render(<MoveSheet card={two} fromDay={null} crews={list} days={[DAY, '2026-12-24']} today={DAY} dayHours={8} cellCardsOn={() => []} initialDay="2026-12-24" trades={trades} onMove={() => undefined} onClose={() => undefined} />))
+  expect(screen.queryByText('Best')).toBeNull()
+  expect(checked()).toEqual([])
+  // Dec 23 and 24 are both on screen.
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name: /^Wed, Dec 23/ })))
+  expect(screen.getByText('Best')).toBeTruthy()
+})
+
 it('Move sheet: a card keeps its current crew even when that day is over hours', async () => {
   const mine = { ...waiting, key: 'wo:m', column: 's1', start: '2026-12-24' }
   const other = { ...waiting, key: 'wo:o', column: 's1', start: DAY }

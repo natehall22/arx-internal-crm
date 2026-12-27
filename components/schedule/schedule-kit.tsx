@@ -855,8 +855,10 @@ export function MoveSheet({
   }
   // Preselected: the crew it is on, whatever its hours (Book asks when over). Only unassigned work gets the Best crew.
   const current = card.column && card.column !== UNASSIGNED && !card.column.startsWith('person:') ? card.column : null
-  // The day is already chosen (any day can be booked by hand): the best crew on it.
-  const best = card.column === UNASSIGNED && day && days.includes(day) ? bestFit(sheetFit(card, [day], length))?.crew ?? null : null
+  // The day is already chosen (any day can be booked by hand): the best crew on it. As in the tray, only when every date the
+  // job works is loaded (`days`): a second day that was never read has unknown room and calendar.
+  const loaded = day ? jobDates(card.kind === 'trade' ? { ...card, installDays: length } : card, day).every((d) => days.includes(d)) : false
+  const best = card.column === UNASSIGNED && day && loaded ? bestFit(sheetFit(card, [day], length))?.crew ?? null : null
   const crewPick = tapped ?? current ?? best
   const notListed = (id: string | null) => {
     const crew = crews.find((c) => c.id === id)

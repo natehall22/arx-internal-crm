@@ -45,12 +45,12 @@ export function ScheduleWorkButton({ count, canEdit, onOpen }: { count: number; 
 }
 
 const shortDay = (ymd: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${ymd}T12:00:00Z`))
-/** A week on screen: "Nov 9 – Nov 15, 2026"; a phone leaves the year off. */
+/** A week on screen: "Nov 9 – Nov 15, 2026"; a narrower screen leaves the year off so the toolbar stays one row. */
 export function RangeLabel({ from, to }: { from: string; to: string }) {
   return (
     <>
       {shortDay(from)} – {shortDay(to)}
-      <span className="hidden sm:inline">, {to.slice(0, 4)}</span>
+      <span className="hidden xl:inline">, {to.slice(0, 4)}</span>
     </>
   )
 }
@@ -84,7 +84,7 @@ export function ScheduleToolbar({ dates, range, filters, actions }: { dates: Sch
           {shell.tabs.map((v) => {
             const on = v.key === shell.current
             return (
-              <Link key={v.key} href={v.href} aria-current={on ? 'page' : undefined} className={`look-chip ${on ? 'look-chip-on bg-brand-700 text-white' : 'text-ink hover:bg-surface-subtle'} inline-flex min-h-tap shrink-0 grow items-center justify-center whitespace-nowrap px-2.5 text-ui-sm font-semibold sm:px-3`}>
+              <Link key={v.key} href={v.href} aria-current={on ? 'page' : undefined} className={`look-chip ${on ? 'look-chip-on bg-brand-700 text-white' : 'text-ink hover:bg-surface-subtle'} inline-flex min-h-tap shrink-0 grow items-center justify-center whitespace-nowrap px-2.5 text-ui-sm font-semibold 2xl:px-3`}>
                 {v.label}
                 {v.more ? <span className="hidden whitespace-pre sm:inline">{v.more}</span> : null}
               </Link>

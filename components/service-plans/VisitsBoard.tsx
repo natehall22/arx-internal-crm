@@ -316,7 +316,8 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
       {/* The list reads as one column; the toolbar above is the same full width as every other view's. */}
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-3">
       <section aria-label="Visits at a glance">
-        <StatTiles compact tiles={visitTiles(ticker?.stats ?? null, ticker?.week ?? { weekStart: d.from, today: d.today })} className={tickerDone ? undefined : 'opacity-60'} />
+        {/* Phone: one row that swipes, so the list starts high up. */}
+        <StatTiles compact tiles={visitTiles(ticker?.stats ?? null, ticker?.week ?? { weekStart: d.from, today: d.today })} className={`max-sm:relative max-sm:-mx-4 max-sm:flex max-sm:overflow-x-auto max-sm:px-4 max-sm:[&>*]:w-40 max-sm:[&>*]:shrink-0 ${tickerDone ? '' : 'opacity-60'}`} />
       </section>
       {focus ? (
         <p className="flex flex-wrap items-center gap-2 text-ui-base font-semibold text-ink">
@@ -374,7 +375,16 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                 </>
               ) : null}
             </h2>
-            {crewsWithStops.length > 0 && d.canEdit && !crewPicked ? <p className="mb-2 text-ui-sm text-ink">Pick a crew in Filters to drag its stops into a different order.</p> : null}
+            {/* Arranging is one crew's day: one tap picks that crew (the same filter as in Filters; its chip takes it off). */}
+            {crewsWithStops.length > 0 && d.canEdit && !crewPicked ? (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {crewsWithStops.map((id) => (
+                  <Button key={id} size="sm" variant="secondary" onClick={() => setCrew(id)}>
+                    Reorder · {d.crews.find((c) => c.id === id)?.name ?? 'Crew'}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
             {Object.entries(routeNote).filter(([k]) => k.startsWith(`${day}|`) && (!crewPicked || k === orderKey)).map(([k, text]) => (
               <p key={k} role="status" className="mb-2 rounded-ui bg-brand-50 px-3 py-1 text-ui-sm text-brand-900">{text}</p>
             ))}
