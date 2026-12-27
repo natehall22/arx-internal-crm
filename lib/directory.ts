@@ -2,6 +2,7 @@
  * The company directory on the Team page (/team and the AI connector's `find_contact`): pure shaping and search, client-safe.
  * Nothing is stored here; every entry comes from a list the CRM already has (lib/directory-db.ts).
  */
+import { formatPhone } from '@/lib/format'
 import { phoneQuery } from '@/lib/phone-search'
 
 /** crew = a company's own crews; sub = subcontractors (which is which: lib/directory-db.ts). */
@@ -52,25 +53,7 @@ export function searchDirectory<T extends Pick<DirectoryEntry, 'name' | 'detail'
   })
 }
 
-/** Doing something right now (not just "has the app open" or offline): pinned under "Working now" and shown on the row. */
-export function isWorkingNow(status: { tier: string; alert: boolean } | undefined): boolean {
-  return !!status && (status.alert || ['on_job', 'on_break', 'appointment', 'knocking'].includes(status.tier))
-}
-
-export type DirectoryGroup<T> = { title: string | null; rows: T[] }
-
-/** A-Z by name. On the whole list: "Working now" first, then one group per first letter. Filtered or searched: one plain A-Z list. */
-export function directoryGroups<T extends { id: string; name: string }>(entries: readonly T[], opts: { sections: boolean; working: (entry: T) => boolean }): DirectoryGroup<T>[] {
-  const sorted = [...entries].sort((a, b) => a.name.localeCompare(b.name))
-  if (!opts.sections) return [{ title: null, rows: sorted }]
-  const now = sorted.filter(opts.working)
-  const groups: DirectoryGroup<T>[] = now.length ? [{ title: 'Working now', rows: now }] : []
-  for (const e of sorted) {
-    if (opts.working(e)) continue
-    const letter = /^[a-z]/i.test(e.name) ? e.name[0].toUpperCase() : '#'
-    const group = groups.find((g) => g.title === letter)
-    if (group) group.rows.push(e)
-    else groups.push({ title: letter, rows: [e] })
-  }
-  return groups
+/** A saved number with too few digits to dial is shown as typed and marked, never dressed up as a real one. */
+export function phoneLabel(phone: string): string {
+  return phone.replace(/\D/g, '').length < 10 ? `${formatPhone(phone)} (incomplete)` : formatPhone(phone)
 }

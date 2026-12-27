@@ -1,6 +1,6 @@
 'use client'
 
-import { Mail, Phone, UserRound } from 'lucide-react'
+import { ChevronRight, Mail, Phone, UserRound } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 
@@ -8,23 +8,24 @@ import { dialHref } from '@/components/team/ContactButtons'
 import { EntryAvatar } from '@/components/team/EntryAvatar'
 import { TEAM_TONE } from '@/components/team/TeamList'
 import { TeamProfilePanel } from '@/components/team/TeamProfilePanel'
-import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/field'
+import { ListCard, ListRow } from '@/components/ui/list'
 import { PageHeader } from '@/components/ui/page-header'
+import { Segmented } from '@/components/ui/segmented'
 import { useSidePanelUrl } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
+import { usePollBeat } from '@/hooks/useRealtimeUpdates'
 import { ACTION_COLORS } from '@/lib/action-colors'
 import { cn } from '@/lib/cn'
-import { DIRECTORY_KINDS, KIND_LABELS, directoryGroups, isWorkingNow, searchDirectory, type DirectoryEntry, type DirectoryKind } from '@/lib/directory'
+import { DIRECTORY_KINDS, KIND_LABELS, phoneLabel, searchDirectory, type DirectoryEntry } from '@/lib/directory'
 import type { Directory } from '@/lib/directory-db'
-import { formatPhoneDashed, mailtoHref } from '@/lib/format'
-import type { TeamStatus } from '@/lib/team-status'
+import { formatPhone, mailtoHref } from '@/lib/format'
+import type { TeamBoard } from '@/lib/team-board'
+import { sortTeam, type TeamStatus } from '@/lib/team-status'
 
-/** Status and hours per staff card id (`staff:<user id>`), already cut to what the viewer may see (lib/team-presence.ts). */
-export type CardStatus = Record<string, { status: TeamStatus; hours: string | null }>
-
-const ROUND = 'inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full'
+const ROUND = 'relative z-10 inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full'
 
 /** Desk computers can't dial: the number is shown, and a click copies it. */
 async function copyNumber(number: string) {
@@ -36,110 +37,242 @@ async function copyNumber(number: string) {
   }
 }
 
-/** One compact line per contact: the row opens the profile, the round button calls (email when there is no number). */
-function Row({ entry, live, active, onOpen, onAsk }: { entry: DirectoryEntry; live: CardStatus[string] | undefined; active: boolean; onOpen: () => void; onAsk: (id: string) => void }) {
+/** Plain text on a phone (the Call button dials); a click-to-copy button from a computer up. */
+function PhoneText({ name, phone }: { name: string; phone: string }) {
+  return (
+    <>
+      <span className="break-words text-ui-base font-medium tabular-nums text-ink lg:hidden">{phoneLabel(phone)}</span>
+      <button type="button" onClick={() => copyNumber(formatPhone(phone))} aria-label={`Copy ${name}'s number`} className="relative z-10 hidden min-h-tap items-center rounded-ui text-left text-ui-base font-medium tabular-nums text-ink hover:underline lg:inline-flex">
+        {phoneLabel(phone)}
+      </button>
+    </>
+  )
+}
+
+/** Call, or email when there is no number to dial, or "ask who holds it". */
+function Reach({ entry, onAsk }: { entry: DirectoryEntry; onAsk: (id: string) => void }) {
   const tel = dialHref(entry.phone)
   const mail = tel ? null : mailtoHref(entry.email)
-  const working = isWorkingNow(live?.status)
+  if (tel) {
+    return (
+      <a href={tel} aria-label={`Call ${entry.name}`} className={cn(ROUND, ACTION_COLORS.call)}>
+        <Phone aria-hidden className="h-5 w-5" />
+      </a>
+    )
+  }
+  if (mail) {
+    return (
+      <a href={mail} aria-label={`Email ${entry.name}`} className={cn(ROUND, ACTION_COLORS.email)}>
+        <Mail aria-hidden className="h-5 w-5" />
+      </a>
+    )
+  }
+  if (!entry.noteId) return null
+  // The number is another rep's: this opens their card.
   return (
-    <li aria-current={active ? 'true' : undefined} className={cn('flex min-h-[72px] items-center gap-2 border-b border-l-4 border-b-surface-line pr-2', active ? 'border-l-brand-700 bg-amber-50' : 'border-l-transparent bg-surface')}>
-      <button type="button" onClick={onOpen} data-card={entry.id} aria-haspopup="dialog" className="flex min-h-[72px] min-w-0 flex-1 items-center gap-3 py-1 pl-2 text-left">
-        <EntryAvatar entry={entry} online={live?.status.online ?? false} size="md" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-ui-lg font-semibold leading-6 text-ink">{entry.name}</span>
-          <span className="block truncate text-ui-sm leading-5 text-gray-700">{entry.detail}</span>
-          {working && live ? (
-            <span className={cn('block truncate text-ui-sm font-semibold leading-5', TEAM_TONE[live.status.tone])}>{live.status.text}</span>
-          ) : entry.note ? (
-            <span className="block truncate text-ui-sm leading-5 text-gray-700">{entry.note}</span>
-          ) : null}
-        </span>
-      </button>
-      {entry.phone ? (
-        <button type="button" onClick={() => copyNumber(formatPhoneDashed(entry.phone))} aria-label={`Copy ${entry.name}'s number`} className="hidden min-h-tap shrink-0 rounded-ui px-2 text-ui-base font-semibold text-ink hover:bg-surface-subtle lg:inline-flex lg:items-center">
-          {formatPhoneDashed(entry.phone)}
-        </button>
-      ) : null}
-      {tel ? (
-        <a href={tel} aria-label={`Call ${entry.name}`} className={cn(ROUND, ACTION_COLORS.call)}>
-          <Phone aria-hidden className="h-5 w-5" />
-        </a>
-      ) : mail ? (
-        <a href={mail} aria-label={`Email ${entry.name}`} className={cn(ROUND, ACTION_COLORS.email)}>
-          <Mail aria-hidden className="h-5 w-5" />
-        </a>
-      ) : entry.noteId ? (
-        // The number is another rep's: this opens their card.
-        <button type="button" onClick={() => onAsk(entry.noteId as string)} aria-label={entry.note ?? 'Ask for the number'} className={cn(ROUND, 'border border-gray-300 bg-white text-[#2c2c2a]')}>
-          <UserRound aria-hidden className="h-5 w-5" />
-        </button>
-      ) : null}
+    <button type="button" onClick={() => onAsk(entry.noteId as string)} aria-label={entry.note ?? 'Ask for the number'} className={cn(ROUND, 'border border-surface-line bg-surface text-ink')}>
+      <UserRound aria-hidden className="h-5 w-5" />
+    </button>
+  )
+}
+
+/**
+ * One staff member. The whole card opens the profile (a button laid under the content); call and copy sit above it.
+ * `live` arrives already cut to what the viewer may see; without it the card is name, role and phone.
+ */
+function StaffCard({ entry, live, next, active, onOpen, onAsk }: { entry: DirectoryEntry; live: TeamBoard['statuses'][string] | undefined; next: string | undefined; active: boolean; onOpen: () => void; onAsk: (id: string) => void }) {
+  const role = Array.from(new Set([entry.detail, entry.team].filter(Boolean))).join(' · ')
+  return (
+    <li aria-current={active ? 'true' : undefined} className="min-w-0">
+      <Card className={cn('relative flex h-full flex-col p-4 transition-colors hover:bg-inset sm:p-5', active && 'ring-2 ring-accent')}>
+        <button type="button" onClick={onOpen} data-card={entry.id} aria-haspopup="dialog" aria-label={[`${entry.name} ${role}`, live?.status.text].filter(Boolean).join(', ')} className="absolute inset-0 rounded-card" />
+        <div className="flex items-center gap-3">
+          <EntryAvatar entry={entry} online={false} size="md" />
+          <div className="min-w-0 flex-1">
+            <p className="break-words text-ui-lg font-semibold text-ink">{entry.name}</p>
+            <p className="break-words text-ui-sm text-ink-muted">{role}</p>
+          </div>
+          <ChevronRight aria-hidden className="h-5 w-5 shrink-0 text-ink-muted" strokeWidth={1.75} />
+        </div>
+        {live ? (
+          <p data-status className={cn('mt-3 flex items-start gap-2 text-ui-base font-semibold', TEAM_TONE[live.status.tone])}>
+            <span aria-hidden="true" className="mt-2 h-2 w-2 shrink-0 rounded-full bg-current" />
+            <span className="min-w-0 break-words">{live.status.text}</span>
+          </p>
+        ) : null}
+        {next ? <p className={cn('line-clamp-2 break-words text-ui-sm text-ink', live ? 'mt-1 pl-4' : 'mt-3')}>Next: {next}</p> : null}
+        <div className="mt-auto pt-3">
+          <div className="flex min-h-[60px] items-center justify-between gap-3 border-t border-surface-line pt-3">
+            <div className="flex min-w-0 flex-col items-start">
+              {entry.phone ? <PhoneText name={entry.name} phone={entry.phone} /> : <span className="text-ui-base text-ink-muted">No phone yet</span>}
+              {live?.hours && live.hours !== '—' ? <span className="text-ui-sm text-ink-muted">{live.hours} this week</span> : null}
+            </div>
+            <Reach entry={entry} onAsk={onAsk} />
+          </div>
+        </div>
+      </Card>
     </li>
   )
 }
 
-export default function TeamDirectory({ directory, statuses }: { directory: Directory; statuses: CardStatus }) {
+/** The three counts over the cards. "On a job" = working right now (clocked in, on break, at an appointment, knocking). */
+const BUCKETS: ReadonlyArray<{ label: string; dot: string; has: (s: TeamStatus) => boolean }> = [
+  { label: 'On a job', dot: 'text-green-800', has: (s) => ['on_job', 'on_break', 'appointment', 'knocking'].includes(s.tier) },
+  { label: 'Online', dot: 'text-blue-800', has: (s) => s.tier === 'online' || s.tier === 'active' },
+  { label: 'Off', dot: 'text-ink-muted', has: (s) => s.tier === 'offline' },
+]
+
+function Counts({ people }: { people: TeamStatus[] }) {
+  return (
+    <Card>
+      <dl aria-label="Right now" className="grid grid-cols-3 divide-x divide-surface-line">
+        {BUCKETS.map((b) => (
+          <div key={b.label} className="flex min-w-0 flex-col-reverse px-3 py-2 sm:px-5 sm:py-3">
+            <dt className="flex items-center gap-1.5 text-ui-sm text-ink">
+              <span aria-hidden="true" className={cn('h-2 w-2 shrink-0 rounded-full bg-current', b.dot)} />
+              <span className="whitespace-nowrap">{b.label}</span>
+            </dt>
+            <dd className="text-ui-xl font-semibold tabular-nums text-ink">{people.filter(b.has).length}</dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
+  )
+}
+
+/** One company contact: the row opens the profile, the round button calls. */
+function ContactRow({ entry, active, onOpen, onAsk }: { entry: DirectoryEntry; active: boolean; onOpen: () => void; onAsk: (id: string) => void }) {
+  return (
+    <ListRow
+      aria-current={active ? 'true' : undefined}
+      className={cn('relative !items-center', active && 'bg-accent-soft')}
+      leading={<EntryAvatar entry={entry} online={false} size="md" />}
+      title={
+        <button type="button" onClick={onOpen} data-card={entry.id} aria-haspopup="dialog" className="text-left after:absolute after:inset-0">
+          {entry.name}
+        </button>
+      }
+      value={
+        <span className="flex items-center gap-3">
+          {entry.phone ? <span className="hidden sm:inline"><PhoneText name={entry.name} phone={entry.phone} /></span> : null}
+          <Reach entry={entry} onAsk={onAsk} />
+        </span>
+      }
+    >
+      <span className="text-ink-muted">{entry.detail}</span>
+      {entry.note ? <span className="text-ink-muted">{entry.note}</span> : null}
+    </ListRow>
+  )
+}
+
+type Tab = 'staff' | 'contacts'
+const OFF: TeamStatus = { tier: 'offline', text: 'Offline', tone: 'muted', online: false, alert: false }
+
+/** The server's lines, re-read on the shared once-a-minute poll. A failed read keeps what is on screen. */
+function useLiveBoard(initial: TeamBoard): TeamBoard {
+  const [board, setBoard] = useState(initial)
+  const beat = usePollBeat()
+  const first = useRef<number | undefined>(undefined)
+  useEffect(() => setBoard(initial), [initial])
+  useEffect(() => {
+    if (beat === undefined) return
+    // The first beat arrives with the page: it already has that answer.
+    if (first.current === undefined) {
+      first.current = beat
+      return
+    }
+    let gone = false
+    fetch('/api/team/status', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b: TeamBoard | null) => {
+        if (!gone && b?.statuses) setBoard(b)
+      })
+      .catch(() => {})
+    return () => {
+      gone = true
+    }
+  }, [beat])
+  return board
+}
+
+export default function TeamDirectory({ directory, board }: { directory: Directory; board: TeamBoard }) {
   const [query, setQuery] = useState('')
-  const [kind, setKind] = useState<DirectoryKind | null>(null)
+  const [picked, setPicked] = useState<Tab>('staff')
   const panel = useSidePanelUrl()
-  const chips = useRef<HTMLDivElement>(null)
+  const { statuses, next } = useLiveBoard(board)
   const q = query.trim()
   const found = searchDirectory(directory.entries, query)
-  // No empty chips; during a search only lists with a match show, plus the one selected.
-  const kinds = DIRECTORY_KINDS.filter((k) => k === kind || found.some((e) => e.kind === k))
-  const shown = kind ? found.filter((e) => e.kind === kind) : found
-  // Counts follow the search, so no number on the screen is stale.
-  const count = q ? shown.length : directory.entries.length
-  const countLabel = q ? `${count} ${count === 1 ? 'match' : 'matches'}` : `${count} ${count === 1 ? 'contact' : 'contacts'}`
-  const groups = directoryGroups(shown, { sections: !kind && !q, working: (e) => isWorkingNow(statuses[e.id]?.status) })
-
-  useEffect(() => {
-    chips.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
-  }, [kind])
+  const staff = found.filter((e) => e.kind === 'staff')
+  const contacts = found.filter((e) => e.kind !== 'staff')
+  const hits: Record<Tab, number> = { staff: staff.length, contacts: contacts.length }
+  const other: Tab = picked === 'staff' ? 'contacts' : 'staff'
+  // A search finds anyone: with nothing on this tab, the tab with the match shows.
+  const tab = q && hits[picked] === 0 && hits[other] > 0 ? other : picked
+  // Nobody has a status when the company has team status off (lib/team-presence.ts).
+  const live = Object.keys(statuses).length > 0
+  // People who are on come first; without statuses, A-Z.
+  const cards = live
+    ? sortTeam(staff.map((entry) => ({ name: entry.name, entry, status: statuses[entry.id]?.status ?? OFF }))).map((c) => c.entry)
+    : [...staff].sort((a, b) => a.name.localeCompare(b.name))
+  const hasContacts = directory.entries.some((e) => e.kind !== 'staff')
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
-      <PageHeader title="Directory" className="pb-0" meta={<span className="text-gray-700">{countLabel}</span>} />
-      <div role="search">
-        <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, company or number" aria-label="Search name, company or number" className="w-full placeholder:!text-gray-600 sm:max-w-md" />
-      </div>
-      {kinds.length > 0 && new Set(directory.entries.map((e) => e.kind)).size > 1 ? (
-        <div className="relative">
-          <div ref={chips} className="flex gap-2 overflow-x-auto py-1 pr-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Show">
-            {([null, ...kinds] as Array<DirectoryKind | null>).map((k) => (
-              <Button key={k ?? 'all'} variant={kind === k ? 'primary' : 'secondary'} aria-pressed={kind === k} onClick={() => setKind(k)} className="min-h-tap shrink-0 rounded-full px-4 text-ui-base">
-                {k ? KIND_LABELS[k] : 'All'} {k ? found.filter((e) => e.kind === k).length : found.length}
-              </Button>
-            ))}
-          </div>
-          <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-surface-subtle to-transparent" />
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+      <PageHeader
+        title="Team directory"
+        subtitle={live ? 'Who’s on, what they’re doing, and how to reach them.' : 'Names, roles and numbers in one place.'}
+        back={{ href: '/today', label: 'Today' }}
+        className="pb-0"
+      />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        {hasContacts ? (
+          <Segmented<Tab>
+            label="Show"
+            value={tab}
+            items={[{ value: 'staff', label: `Staff ${hits.staff}` }, { value: 'contacts', label: `Contacts ${hits.contacts}` }]}
+            onChange={(t) => {
+              setPicked(t)
+              if (q && hits[t] === 0) setQuery('')
+            }}
+          />
+        ) : <span />}
+        <div role="search" className="sm:w-80">
+          <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name or number" aria-label="Search name, company or number" className="w-full placeholder:!text-gray-600" />
         </div>
-      ) : null}
+      </div>
+      {q ? <p role="status" className="text-ui-sm text-ink">{hits[tab]} {hits[tab] === 1 ? 'match' : 'matches'}</p> : null}
       {directory.failed.length > 0 ? (
         <p role="alert" className="rounded-ui border border-amber-300 bg-amber-50 p-3 text-ui-sm font-semibold text-amber-900">
           Could not load {directory.failed.map((k) => KIND_LABELS[k]).join(', ')}. Reload to try again.
         </p>
       ) : null}
-      {shown.length > 0 ? (
-        <div aria-label="People and companies" role="region" className="rounded-ui border border-surface-line bg-surface">
-          {groups.map((g) => (
-            <section key={g.title ?? 'list'} aria-label={g.title ?? undefined}>
-              {g.title ? <h2 className="sticky top-0 z-10 border-b border-surface-line bg-surface-subtle px-3 py-1 text-ui-sm font-bold text-ink">{g.title}</h2> : null}
-              <ul>
-                {g.rows.map((e) => (
-                  <Row key={e.id} entry={e} live={statuses[e.id]} active={panel.id === e.id} onOpen={() => panel.open(e.id)} onAsk={panel.open} />
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
+      {hits[tab] > 0 && tab === 'staff' ? (
+        <>
+          {live && !q ? <Counts people={staff.map((e) => statuses[e.id]?.status ?? OFF)} /> : null}
+          <ul aria-label="Staff" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4">
+            {cards.map((e) => (
+              <StaffCard key={e.id} entry={e} live={statuses[e.id]} next={next[e.id]} active={panel.id === e.id} onOpen={() => panel.open(e.id)} onAsk={panel.open} />
+            ))}
+          </ul>
+        </>
+      ) : hits[tab] > 0 ? (
+        DIRECTORY_KINDS.filter((k) => k !== 'staff' && contacts.some((e) => e.kind === k)).map((k) => (
+          <section key={k} aria-label={KIND_LABELS[k]} className="flex flex-col gap-2">
+            <h2 className="text-ui-section font-semibold text-ink">{KIND_LABELS[k]}</h2>
+            <ListCard>
+              {contacts.filter((e) => e.kind === k).sort((a, b) => a.name.localeCompare(b.name)).map((e) => (
+                <ContactRow key={e.id} entry={e} active={panel.id === e.id} onOpen={() => panel.open(e.id)} onAsk={panel.open} />
+              ))}
+            </ListCard>
+          </section>
+        ))
       ) : directory.entries.length === 0 ? (
         <EmptyState title="No one here yet" body="People, crews and suppliers appear here as they are added to the company." />
       ) : (
-        <EmptyState title="No match" className="[&_p+p]:text-gray-700" body={q ? `Nothing for “${q}”${kind ? ` in ${KIND_LABELS[kind]}` : ''}.` : 'Nothing in this list.'} />
+        <EmptyState title="No match" className="[&_p+p]:text-gray-700" body={q ? `Nothing for “${q}”.` : 'Nothing in this list.'} />
       )}
       {directory.customersLink && q.length >= 2 ? (
-        <Link href={`/customers?q=${encodeURIComponent(q)}`} className="inline-flex min-h-[48px] items-center justify-center rounded-ui border border-gray-300 bg-white px-4 text-base font-semibold text-[#2c2c2a]">
+        <Link href={`/customers?q=${encodeURIComponent(q)}`} className="inline-flex min-h-[48px] items-center justify-center rounded-ui border border-surface-line bg-surface px-4 text-ui-base font-semibold text-ink">
           Search customers for “{q}”
         </Link>
       ) : null}

@@ -4,6 +4,7 @@
  */
 import type { Directory } from '@/lib/directory-db'
 import type { TeamProfile } from '@/lib/team-profile'
+import type { TeamBoard } from '@/lib/team-board'
 import type { TeamStatus } from '@/lib/team-status'
 
 export const HARNESS_DIRECTORY: Directory = {
@@ -28,9 +29,9 @@ const status = (tier: TeamStatus['tier'], text: string, tone: TeamStatus['tone']
 const STATUS: Record<string, { status: TeamStatus; hours: string | null }> = {
   'staff:u1': { status: status('appointment', 'At appointment · 2:00 PM', 'blue', true), hours: '36.0 h' },
   'staff:u2': { status: status('knocking', 'Knocking · last door 4 min ago', 'green'), hours: '22.5 h' },
-  'staff:u3': { status: status('on_job', 'On job · since 7:02 AM', 'green', true), hours: '31.0 h' },
+  'staff:u3': { status: status('on_job', 'On job · Golden Lot 18 · since 7:00 AM', 'green', true), hours: '31.0 h' },
   'staff:u4': { status: status('on_job', 'On job · since 7:00 AM', 'green'), hours: '33.0 h' },
-  'staff:u5': { status: status('offline', 'Offline', 'muted'), hours: '38.0 h' },
+  'staff:u5': { status: status('offline', 'Last seen Mon 4:12 PM', 'muted'), hours: '38.0 h' },
 }
 
 /** A field role's page: everyone's contact and status, no hours, and only the lists a field role gets. */
@@ -38,7 +39,10 @@ export const HARNESS_FIELD_DIRECTORY: Directory = { customersLink: false, failed
 /** A setter also gets referral partners (their permission), with numbers another rep holds hidden. */
 export const HARNESS_SETTER_DIRECTORY: Directory = { customersLink: false, failed: [], entries: HARNESS_DIRECTORY.entries.filter((e) => e.kind !== 'supplier' && e.kind !== 'builder') }
 export const HARNESS_DIRECTORY_STATUSES = STATUS
+export const HARNESS_BOARD: TeamBoard = { statuses: STATUS, next: { 'staff:u1': '4:30 PM · Appointment · 1001 Lyerly Ridge Rd NW, Concord NC 28027', 'staff:u4': '1:00 PM · Job 26-0040 roof replacement · 418 Oak Hollow Dr' } }
 export const HARNESS_FIELD_STATUSES = Object.fromEntries(Object.entries(STATUS).map(([id, s]) => [id, { ...s, hours: null }]))
+/** A field role: status without hours, what is next without job names or addresses (their own excepted). */
+export const HARNESS_FIELD_BOARD: TeamBoard = { statuses: HARNESS_FIELD_STATUSES, next: { 'staff:u1': '4:30 PM · Appointment', 'staff:u4': '1:00 PM · Job' } }
 
 /** The crew's work today: its card and each member's card show the same rows (one query on the server). */
 const crewDay = (field: boolean): TeamProfile['schedule'] => [{ time: '7:00 AM', what: field ? 'Job' : 'Job 26-0040 roof replacement', where: field ? null : '418 Oak Hollow Dr, Kannapolis NC', href: field ? null : '/ops/jobs/j1' }]
@@ -68,4 +72,13 @@ export function harnessProfile(id: string, viewer: 'owner' | 'field' | 'self' = 
   out.activity = [{ label: 'Logged a call', at: 'Dec 22, 1:12 PM', href: '/opportunities/d1' }]
   out.admin = { editHref: '/admin/users?edit=u1', resetTwoStep: true, deactivate: true, payHref: '/admin/comp-plans' }
   return out
+}
+
+/** A company of `n` staff, for the size walk: one has a clock left running. `statusOff` = the company turned team status off. */
+export function harnessTeamOf(n: number, statusOff = false): { directory: Directory; board: TeamBoard } {
+  const base = HARNESS_DIRECTORY.entries.filter((e) => e.kind === 'staff')
+  const staff = Array.from({ length: n }, (_, i) => ({ ...base[i % base.length], id: `staff:n${i}`, name: i < base.length ? base[i].name : `${base[i % base.length].name.split(' ')[0]} ${String.fromCharCode(65 + (i % 26))}.` }))
+  const statuses = Object.fromEntries(staff.map((e, i) => [e.id, STATUS[`staff:u${(i % base.length) + 1}`]]))
+  if (n > 2) statuses['staff:n3'] = { status: { tier: 'on_job', text: 'Clocked in 14h — forgot to clock out?', tone: 'red', online: false, alert: true }, hours: '48.5 h' }
+  return { directory: { customersLink: true, failed: [], entries: [...staff, ...HARNESS_DIRECTORY.entries.filter((e) => e.kind !== 'staff')] }, board: { statuses: statusOff ? {} : statuses, next: {} } }
 }
