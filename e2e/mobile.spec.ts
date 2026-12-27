@@ -3820,7 +3820,8 @@ const spills = (page: Page, boxes: string) =>
         const r = e.getBoundingClientRect()
         if (r.width <= 1) return []
         const out = r.right > b.right + 1 || r.left < b.left - 1
-        const wide = e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' && !['INPUT', 'SELECT'].includes(e.tagName)
+        // A one-line fact cut with an ellipsis (the Month's bars) stays inside its card; the full words are in the card's title.
+        const wide = e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' && getComputedStyle(e).textOverflow !== 'ellipsis' && !['INPUT', 'SELECT'].includes(e.tagName)
         // A status word on two lines is cut in half ("Schedule / d"). Long names may break anywhere.
         const split = Array.from(e.matches('[data-status-word], [data-status-word] *') ? e.childNodes : []).flatMap((n) => {
           if (n.nodeType !== Node.TEXT_NODE) return []

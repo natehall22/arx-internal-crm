@@ -563,8 +563,8 @@ export const CLAMP = 'line-clamp-2 min-w-0 [overflow-wrap:anywhere]'
 
 /** One fact, one line: cut with an ellipsis, never split in the middle of a word. */
 const ONE_LINE = 'block min-w-0 truncate'
-/** A name or a service: up to two lines, broken between words only; a word longer than the line ends in an ellipsis. */
-const TWO_LINES = 'line-clamp-2 min-w-0 text-ellipsis [overflow-wrap:normal]'
+/** A name or a service: up to two lines, broken between words; inside a word only when that word alone is wider than the card. */
+const TWO_LINES = 'line-clamp-2 min-w-0 [overflow-wrap:break-word]'
 
 /**
  * A card's status, the same on every view: Saving… (spinner), the amber "Needs crew" chip, a check for Scheduled, else a dot and
