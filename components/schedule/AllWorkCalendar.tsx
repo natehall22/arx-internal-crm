@@ -164,15 +164,8 @@ export default function AllWorkCalendar() {
           canEdit ? (
             <Button asChild className="relative px-3" data-secondary>
               <Link href="/ops/schedule?view=week">
-                {/* By week the Show by picker is wider on the row, so a computer gets shorter words to keep one row. */}
-                {mode === 'week' ? (
-                  <span>+<span className="sm:max-[1399px]:sr-only"> Schedule</span><span className="sm:sr-only"> work</span></span>
-                ) : (
-                  <>
-                    <span aria-hidden="true" className="min-[1400px]:hidden sm:block max-sm:hidden">+</span>
-                    <span className="sm:max-[1399px]:sr-only">+ Schedule work</span>
-                  </>
-                )}
+                {/* The same words as the other views' button: "work" goes under 1400px, the verb never. */}
+                <span>+ Schedule<span className="sm:max-[1399px]:sr-only"> work</span></span>
               </Link>
             </Button>
           ) : null

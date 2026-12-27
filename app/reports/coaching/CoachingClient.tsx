@@ -1,6 +1,9 @@
 'use client'
 
 import { seriesColor } from '@/lib/color-code'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Input, Select } from '@/components/ui/field'
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import {
   LineChart,
@@ -49,10 +52,19 @@ const LOOKBACK_OPTIONS: { value: Lookback; label: string }[] = [
   { value: 'prev_quarter', label: 'Previous quarter' },
 ]
 
-function TrendArrow({ trend }: { trend: 'up' | 'down' | 'flat' }) {
-  if (trend === 'up') return <span className="text-green-500 font-bold text-lg">↑</span>
-  if (trend === 'down') return <span className="text-red-500 font-bold text-lg">↓</span>
-  return <span className="text-gray-600 font-bold text-lg">→</span>
+const TREND_WORD = { up: 'Up', down: 'Down', flat: 'Steady' } as const
+/** The trend in a word: an arrow on a card means "go", never "no change". */
+function Trend({ trend }: { trend: 'up' | 'down' | 'flat' }) {
+  return <span className="text-ui-sm font-semibold text-ink">{TREND_WORD[trend]}</span>
+}
+
+/** One color per measure, the chart's own, as a dot: the words and numbers stay black. */
+const MEASURE = { Sales: 2, Sits: 1, Sets: 0 } as const
+function Dot({ of }: { of: keyof typeof MEASURE }) {
+  return <span aria-hidden="true" className="mr-1.5 inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: seriesColor(MEASURE[of]) }} />
+}
+function Count({ of, value }: { of: keyof typeof MEASURE; value: number }) {
+  return <span className="whitespace-nowrap text-ink"><Dot of={of} />{of} <span className="font-bold tabular-nums">{value}</span></span>
 }
 
 function calcTargets(goals: CoachingGoals, commissionRate: number | null, liveClose: number, liveStick: number) {
@@ -372,16 +384,9 @@ export default function CoachingClient({
       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <div className="flex items-center gap-3">
           {(selectedMember || selectedRegionId) && (
-            <button
-              type="button"
-              onClick={() => {
-                if (selectedMember) setSelectedMember(null)
-                else setSelectedRegionId(null)
-              }}
-              className="text-sm text-brand-700 hover:text-brand-900 flex items-center gap-1"
-            >
-              ← Back
-            </button>
+            <Button variant="secondary" onClick={() => { if (selectedMember) setSelectedMember(null); else setSelectedRegionId(null) }}>
+              <span aria-hidden="true">←</span> Back
+            </Button>
           )}
           <div>
             <h1 className="look-h1 text-ui-title text-ink">
@@ -410,15 +415,11 @@ export default function CoachingClient({
             ) : null}
           </div>
         </div>
-        <select
-          value={lookback}
-          onChange={e => setLookback(e.target.value as Lookback)}
-          className="px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm"
-        >
+        <Select aria-label="Period" value={lookback} onChange={e => setLookback(e.target.value as Lookback)} className="w-auto">
           {LOOKBACK_OPTIONS.map(o => (
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
-        </select>
+        </Select>
       </div>
 
       {tabs}
@@ -429,7 +430,7 @@ export default function CoachingClient({
           {loading ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {[...Array(4)].map((_, i) => (
-                <div key={i} className="bg-white rounded-xl border border-gray-200 p-4 animate-pulse h-28" />
+                <Card key={i} className="h-28 animate-pulse" />
               ))}
             </div>
           ) : members.length === 0 ? (
@@ -437,33 +438,35 @@ export default function CoachingClient({
           ) : (
             <>
               {teamCombined && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedMember(teamCombined)}
-                  className="w-full mb-4 bg-gradient-to-r from-brand-50 to-white rounded-xl border-2 border-brand-200 p-4 sm:p-5 text-left hover:border-brand-600 hover:shadow-sm transition-all"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold uppercase tracking-wide text-brand-700 mb-1">
-                        {isRegionalManager ? 'Region total' : 'Team total'}
-                      </p>
-                      <p className="text-lg font-bold text-gray-900">
-                        {isRegionalManager && viewerRegion
-                          ? `${viewerRegion.name} — combined`
-                          : 'Everyone in scope — combined'}
-                      </p>
-                      <p className="text-sm text-gray-700 mt-1">
-                        Sets, sits, and sales summed across all reps below. Click for trend chart.
-                      </p>
+                <Card className="mb-4 border-2 border-brand-200 bg-gradient-to-r from-brand-50 to-white hover:border-brand-600">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMember(teamCombined)}
+                    className="block h-full w-full rounded-card p-4 text-left sm:p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold uppercase tracking-wide text-brand-700 mb-1">
+                          {isRegionalManager ? 'Region total' : 'Team total'}
+                        </p>
+                        <p className="text-lg font-bold text-gray-900">
+                          {isRegionalManager && viewerRegion
+                            ? `${viewerRegion.name} — combined`
+                            : 'Everyone in scope — combined'}
+                        </p>
+                        <p className="text-sm text-gray-700 mt-1">
+                          Sets, sits, and sales summed across all reps below. Click for trend chart.
+                        </p>
+                      </div>
+                      <Trend trend={teamCombined.trend} />
                     </div>
-                    <TrendArrow trend={teamCombined.trend} />
-                  </div>
-                  <div className="flex gap-6 mt-4 text-sm">
-                    <span><span className="text-gray-700">Sets </span><span className="font-bold text-orange-500">{teamCombined.totals.sets}</span></span>
-                    <span><span className="text-gray-700">Sits </span><span className="font-bold text-cyan-600">{teamCombined.totals.sits}</span></span>
-                    <span><span className="text-gray-700">Sales </span><span className="font-bold text-green-600">{teamCombined.totals.sales}</span></span>
-                  </div>
-                </button>
+                    <div className="flex flex-wrap gap-x-6 gap-y-1 mt-4 text-sm">
+                      <Count of="Sets" value={teamCombined.totals.sets} />
+                      <Count of="Sits" value={teamCombined.totals.sits} />
+                      <Count of="Sales" value={teamCombined.totals.sales} />
+                    </div>
+                  </button>
+                </Card>
               )}
 
               {showAdminRegionCards && (
@@ -471,57 +474,59 @@ export default function CoachingClient({
                   <p className="text-sm font-semibold text-gray-700 uppercase tracking-wide mb-2">By region</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {adminRegionSections.map(sec => (
-                      <button
-                        key={sec.key}
-                        type="button"
-                        onClick={() => setSelectedRegionId(sec.key)}
-                        className="bg-white rounded-xl border border-gray-200 p-4 text-left hover:border-amber-400 hover:shadow-sm transition-all"
-                      >
-                        <div className="flex items-start justify-between gap-2 mb-2">
-                          <p className="font-semibold text-gray-900 text-sm">{sec.displayName}</p>
-                          {sec.combined && <TrendArrow trend={sec.combined.trend} />}
-                        </div>
-                        {sec.combined && (
-                          <div className="flex gap-4 text-sm mb-2">
-                            <span><span className="text-gray-600">Sets </span><span className="font-semibold text-orange-500">{sec.combined.totals.sets}</span></span>
-                            <span><span className="text-gray-600">Sits </span><span className="font-semibold text-cyan-600">{sec.combined.totals.sits}</span></span>
-                            <span><span className="text-gray-600">Sales </span><span className="font-semibold text-green-600">{sec.combined.totals.sales}</span></span>
+                      <Card key={sec.key} className="hover:border-amber-400">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedRegionId(sec.key)}
+                          className="block h-full w-full rounded-card p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                        >
+                          <div className="flex items-start justify-between gap-2 mb-2">
+                            <p className="font-semibold text-gray-900 text-sm">{sec.displayName}</p>
+                            {sec.combined && <Trend trend={sec.combined.trend} />}
                           </div>
-                        )}
-                        <p className="text-sm text-amber-700 font-medium">View region →</p>
-                      </button>
+                          {sec.combined && (
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm mb-2">
+                              <Count of="Sets" value={sec.combined.totals.sets} />
+                              <Count of="Sits" value={sec.combined.totals.sits} />
+                              <Count of="Sales" value={sec.combined.totals.sales} />
+                            </div>
+                          )}
+                          <p className="text-sm text-amber-700 font-medium">View region →</p>
+                        </button>
+                      </Card>
                     ))}
                   </div>
                 </div>
               )}
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {members.map(member => (
-                <button
-                  key={member.id}
-                  type="button"
-                  onClick={() => setSelectedMember(member)}
-                  className="bg-white rounded-xl border border-gray-200 p-4 text-left hover:border-brand-200 hover:shadow-sm transition-all"
-                >
-                  <div className="flex items-start justify-between mb-2">
-                    <div className="w-9 h-9 bg-brand-100 rounded-full flex items-center justify-center">
-                      <span className="text-sm font-semibold text-brand-800">
-                        {member.name.charAt(0).toUpperCase()}
-                      </span>
+                <Card key={member.id} className="hover:border-brand-200">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMember(member)}
+                    className="block h-full w-full rounded-card p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                  >
+                    <div className="flex items-start justify-between mb-2">
+                      <div className="w-9 h-9 bg-brand-100 rounded-full flex items-center justify-center">
+                        <span className="text-sm font-semibold text-brand-800">
+                          {member.name.charAt(0).toUpperCase()}
+                        </span>
+                      </div>
+                      <Trend trend={member.trend} />
                     </div>
-                    <TrendArrow trend={member.trend} />
-                  </div>
-                  <p className="font-semibold text-gray-900 text-sm leading-tight">{member.name}</p>
-                  <p className="text-sm text-gray-600 capitalize mb-2">{member.role.replace(/_/g, ' ')}</p>
-                  {isAdmin && member.region_name && (
-                    <p className="text-sm text-gray-600 mb-1 truncate" title={member.region_name}>{member.region_name}</p>
-                  )}
-                  <div className="flex gap-3 text-sm">
-                    <span><span className="text-gray-600">Sets </span><span className="font-semibold text-orange-500">{member.totals.sets}</span></span>
-                    <span><span className="text-gray-600">Sits </span><span className="font-semibold text-cyan-600">{member.totals.sits}</span></span>
-                    <span><span className="text-gray-600">Sales </span><span className="font-semibold text-green-600">{member.totals.sales}</span></span>
-                  </div>
-                </button>
+                    <p className="font-semibold text-gray-900 text-sm leading-tight">{member.name}</p>
+                    <p className="text-sm text-gray-600 capitalize mb-2">{member.role.replace(/_/g, ' ')}</p>
+                    {isAdmin && member.region_name && (
+                      <p className="text-sm text-gray-600 mb-1 truncate" title={member.region_name}>{member.region_name}</p>
+                    )}
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+                      <Count of="Sets" value={member.totals.sets} />
+                      <Count of="Sits" value={member.totals.sits} />
+                      <Count of="Sales" value={member.totals.sales} />
+                    </div>
+                  </button>
+                </Card>
               ))}
             </div>
             </>
@@ -539,50 +544,53 @@ export default function CoachingClient({
           ) : (
             <>
               {regionDrillCombined && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedMember(regionDrillCombined)}
-                  className="w-full mb-4 bg-gradient-to-r from-amber-50 to-white rounded-xl border-2 border-amber-200 p-4 sm:p-5 text-left hover:border-amber-400 hover:shadow-sm transition-all"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold uppercase tracking-wide text-amber-700 mb-1">Region total</p>
-                      <p className="text-lg font-bold text-gray-900">{regionDrillCombined.name}</p>
-                      <p className="text-sm text-gray-700 mt-1">Summed across reps in this region. Click for trend chart.</p>
-                    </div>
-                    <TrendArrow trend={regionDrillCombined.trend} />
-                  </div>
-                  <div className="flex gap-6 mt-4 text-sm">
-                    <span><span className="text-gray-700">Sets </span><span className="font-bold text-orange-500">{regionDrillCombined.totals.sets}</span></span>
-                    <span><span className="text-gray-700">Sits </span><span className="font-bold text-cyan-600">{regionDrillCombined.totals.sits}</span></span>
-                    <span><span className="text-gray-700">Sales </span><span className="font-bold text-green-600">{regionDrillCombined.totals.sales}</span></span>
-                  </div>
-                </button>
-              )}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                {membersInRegionView.map(member => (
+                <Card className="mb-4 border-2 border-amber-200 bg-gradient-to-r from-amber-50 to-white hover:border-amber-400">
                   <button
-                    key={member.id}
                     type="button"
-                    onClick={() => setSelectedMember(member)}
-                    className="bg-white rounded-xl border border-gray-200 p-4 text-left hover:border-brand-200 hover:shadow-sm transition-all"
+                    onClick={() => setSelectedMember(regionDrillCombined)}
+                    className="block h-full w-full rounded-card p-4 text-left sm:p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                   >
-                    <div className="flex items-start justify-between mb-2">
-                      <div className="w-9 h-9 bg-brand-100 rounded-full flex items-center justify-center">
-                        <span className="text-sm font-semibold text-brand-800">
-                          {member.name.charAt(0).toUpperCase()}
-                        </span>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold uppercase tracking-wide text-amber-700 mb-1">Region total</p>
+                        <p className="text-lg font-bold text-gray-900">{regionDrillCombined.name}</p>
+                        <p className="text-sm text-gray-700 mt-1">Summed across reps in this region. Click for trend chart.</p>
                       </div>
-                      <TrendArrow trend={member.trend} />
+                      <Trend trend={regionDrillCombined.trend} />
                     </div>
-                    <p className="font-semibold text-gray-900 text-sm leading-tight">{member.name}</p>
-                    <p className="text-sm text-gray-600 capitalize mb-2">{member.role.replace(/_/g, ' ')}</p>
-                    <div className="flex gap-3 text-sm">
-                      <span><span className="text-gray-600">Sets </span><span className="font-semibold text-orange-500">{member.totals.sets}</span></span>
-                      <span><span className="text-gray-600">Sits </span><span className="font-semibold text-cyan-600">{member.totals.sits}</span></span>
-                      <span><span className="text-gray-600">Sales </span><span className="font-semibold text-green-600">{member.totals.sales}</span></span>
+                    <div className="flex flex-wrap gap-x-6 gap-y-1 mt-4 text-sm">
+                      <Count of="Sets" value={regionDrillCombined.totals.sets} />
+                      <Count of="Sits" value={regionDrillCombined.totals.sits} />
+                      <Count of="Sales" value={regionDrillCombined.totals.sales} />
                     </div>
                   </button>
+                </Card>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                {membersInRegionView.map(member => (
+                  <Card key={member.id} className="hover:border-brand-200">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMember(member)}
+                      className="block h-full w-full rounded-card p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                    >
+                      <div className="flex items-start justify-between mb-2">
+                        <div className="w-9 h-9 bg-brand-100 rounded-full flex items-center justify-center">
+                          <span className="text-sm font-semibold text-brand-800">
+                            {member.name.charAt(0).toUpperCase()}
+                          </span>
+                        </div>
+                        <Trend trend={member.trend} />
+                      </div>
+                      <p className="font-semibold text-gray-900 text-sm leading-tight">{member.name}</p>
+                      <p className="text-sm text-gray-600 capitalize mb-2">{member.role.replace(/_/g, ' ')}</p>
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+                        <Count of="Sets" value={member.totals.sets} />
+                        <Count of="Sits" value={member.totals.sits} />
+                        <Count of="Sales" value={member.totals.sales} />
+                      </div>
+                    </button>
+                  </Card>
                 ))}
               </div>
             </>
@@ -594,7 +602,7 @@ export default function CoachingClient({
       {(selectedMember || !isManager) && (
         <>
           {/* Line chart */}
-          <div className="bg-white rounded-xl border border-gray-200 p-4 sm:p-6 mb-6">
+          <Card className="mb-6 p-4 sm:p-6">
             <h2 className="text-sm font-semibold text-gray-700 mb-4">
               Performance Trend — {displayName}
             </h2>
@@ -603,27 +611,27 @@ export default function CoachingClient({
             ) : (
               <ResponsiveContainer width="100%" height={280}>
                 <LineChart data={memberForCalc?.buckets ?? []} margin={{ top: 4, right: 16, bottom: 0, left: -16 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                  <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
+                  <CartesianGrid strokeDasharray="3 3" className="[&_line]:stroke-surface-line" />
+                  <XAxis dataKey="label" tick={{ fontSize: 13, fill: 'rgb(var(--p-t-ink, 44 44 42))' }} />
+                  <YAxis tick={{ fontSize: 13, fill: 'rgb(var(--p-t-ink, 44 44 42))' }} allowDecimals={false} />
                   <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Legend wrapperStyle={{ fontSize: 13 }} formatter={(v) => <span className="text-ink">{v}</span>} />
                   <Line type="monotone" dataKey="sets" stroke={seriesColor(0)} strokeWidth={2} dot={{ r: 3 }} name="Sets" />
                   <Line type="monotone" dataKey="sits" stroke={seriesColor(1)} strokeWidth={2} dot={{ r: 3 }} name="Sits" />
                   <Line type="monotone" dataKey="sales" stroke={seriesColor(2)} strokeWidth={2} dot={{ r: 3 }} name="Sales" />
                 </LineChart>
               </ResponsiveContainer>
             )}
-          </div>
+          </Card>
 
           {/* Goal Calculator — individual reps only */}
           {isCoachingAggregateId(selectedMember?.id) ? (
-            <div className="bg-white rounded-xl border border-gray-200 p-4 sm:p-6 text-sm text-gray-600">
+            <Card className="p-4 text-sm sm:p-6">
               <p className="font-medium text-gray-800 mb-1">Goal calculator</p>
               <p>Income goals are tracked per person. Choose a team member from the grid above to view or edit their goals.</p>
-            </div>
+            </Card>
           ) : (
-          <div className="bg-white rounded-xl border border-gray-200 p-4 sm:p-6">
+          <Card className="p-4 sm:p-6">
             <h2 className="text-sm font-semibold text-gray-700 mb-4">Goal Calculator</h2>
 
             {!goalsLoaded ? (
@@ -636,24 +644,22 @@ export default function CoachingClient({
                   <div className="space-y-3">
                     <div>
                       <label className="block text-sm text-gray-600 mb-1">Annual income goal ($)</label>
-                      <input
+                      <Input
                         type="number"
                         value={goals.annual_income_goal ?? ''}
                         onChange={e => setGoals(g => ({ ...g, annual_income_goal: e.target.value ? Number(e.target.value) : null }))}
                         placeholder="e.g. 150000"
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
                       />
                     </div>
                     <div>
                       <label className="block text-sm text-gray-600 mb-1">
                         Avg deal / contract value ($)
                       </label>
-                      <input
+                      <Input
                         type="number"
                         value={goals.avg_deal_value ?? ''}
                         onChange={e => setGoals(g => ({ ...g, avg_deal_value: e.target.value ? Number(e.target.value) : null }))}
                         placeholder="e.g. 18500"
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
                       />
                     </div>
 
@@ -664,14 +670,14 @@ export default function CoachingClient({
                           <span className="text-brand-700 ml-1">(comp plan: {commissionRate}%)</span>
                         )}
                       </label>
-                      <input
+                      <Input
                         type="number"
                         min={0} max={100}
                         value={commissionRate ?? goals.commission_rate_override ?? ''}
                         readOnly={!!commissionRate}
                         onChange={e => !commissionRate && setGoals(g => ({ ...g, commission_rate_override: e.target.value ? Number(e.target.value) : null }))}
                         placeholder="e.g. 8"
-                        className={`w-full px-3 py-2 border border-gray-300 rounded-lg text-sm ${commissionRate ? 'bg-gray-50 text-gray-700 cursor-not-allowed' : ''}`}
+                        className={commissionRate ? 'bg-inset cursor-not-allowed' : undefined}
                       />
                       {(commissionRate || goals.commission_rate_override) && goals.avg_deal_value && (
                         <p className="text-sm text-gray-600 mt-1">
@@ -683,22 +689,20 @@ export default function CoachingClient({
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className="block text-sm text-gray-600 mb-1">Days worked/week</label>
-                        <input
+                        <Input
                           type="number"
                           min={1} max={7}
                           value={goals.working_days_per_week}
                           onChange={e => setGoals(g => ({ ...g, working_days_per_week: Number(e.target.value) }))}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
                         />
                       </div>
                       <div>
                         <label className="block text-sm text-gray-600 mb-1">Weeks worked/year</label>
-                        <input
+                        <Input
                           type="number"
                           min={1} max={52}
                           value={goals.working_weeks_per_year}
                           onChange={e => setGoals(g => ({ ...g, working_weeks_per_year: Number(e.target.value) }))}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
                         />
                       </div>
                     </div>
@@ -708,35 +712,29 @@ export default function CoachingClient({
                         <label className="block text-sm text-gray-600 mb-1">
                           Close rate % <span className="text-gray-600">(live: {liveClose}%)</span>
                         </label>
-                        <input
+                        <Input
                           type="number"
                           min={0} max={100}
                           value={goals.close_rate_override ?? liveClose}
                           onChange={e => setGoals(g => ({ ...g, close_rate_override: e.target.value ? Number(e.target.value) : null }))}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
                         />
                       </div>
                       <div>
                         <label className="block text-sm text-gray-600 mb-1">
                           Stick rate % <span className="text-gray-600">(live: {liveStick}%)</span>
                         </label>
-                        <input
+                        <Input
                           type="number"
                           min={0} max={100}
                           value={goals.stick_rate_override ?? liveStick}
                           onChange={e => setGoals(g => ({ ...g, stick_rate_override: e.target.value ? Number(e.target.value) : null }))}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
                         />
                       </div>
                     </div>
 
-                    <button
-                      onClick={saveGoals}
-                      disabled={savingGoals}
-                      className="w-full py-2 bg-brand-700 text-white rounded-lg text-sm font-medium hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-                    >
+                    <Button className="w-full" onClick={saveGoals} disabled={savingGoals}>
                       {goalsSaved ? 'Saved!' : savingGoals ? 'Saving…' : 'Save Goals'}
-                    </button>
+                    </Button>
                   </div>
                 </div>
 
@@ -759,7 +757,7 @@ export default function CoachingClient({
 
                       {/* Sales */}
                       <div className="grid grid-cols-4 gap-2 items-center py-2 border-b border-gray-50">
-                        <span className="text-sm font-medium text-green-600">Sales</span>
+                        <span className="text-sm font-medium text-ink"><Dot of="Sales" />Sales</span>
                         <span className="text-center text-sm font-semibold">{fmt(targets.salesPerMonth)}</span>
                         <span className="text-center text-sm">{fmt(targets.salesPerWeek, 1)}</span>
                         <div className="text-center">
@@ -769,7 +767,7 @@ export default function CoachingClient({
 
                       {/* Sits */}
                       <div className="grid grid-cols-4 gap-2 items-center py-2 border-b border-gray-50">
-                        <span className="text-sm font-medium text-cyan-600">Sits</span>
+                        <span className="text-sm font-medium text-ink"><Dot of="Sits" />Sits</span>
                         <span className="text-center text-sm font-semibold">{fmt(targets.sitsPerMonth)}</span>
                         <span className="text-center text-sm">{fmt(targets.sitsPerWeek, 1)}</span>
                         <div className="text-center">
@@ -779,7 +777,7 @@ export default function CoachingClient({
 
                       {/* Sets */}
                       <div className="grid grid-cols-4 gap-2 items-center py-2 border-b border-gray-50">
-                        <span className="text-sm font-medium text-orange-500">Sets</span>
+                        <span className="text-sm font-medium text-ink"><Dot of="Sets" />Sets</span>
                         <span className="text-center text-sm font-semibold">{fmt(targets.setsPerWeek ? Math.ceil(targets.setsPerWeek * 4.33) : null)}</span>
                         <span className="text-center text-sm">{fmt(targets.setsPerWeek)}</span>
                         <div className="text-center">
@@ -790,10 +788,10 @@ export default function CoachingClient({
                       {/* Sets per day */}
                       {targets.setsPerDay !== null && (
                         <div className="grid grid-cols-4 gap-2 items-center py-2">
-                          <span className="text-sm font-medium text-orange-400">Sets/day</span>
+                          <span className="text-sm font-medium text-ink"><Dot of="Sets" />Sets/day</span>
                           <span className="text-center text-sm text-gray-600">—</span>
                           <span className="text-center text-sm text-gray-600">—</span>
-                          <span className="text-center text-sm font-bold text-orange-500">{fmt(targets.setsPerDay, 1)}/day</span>
+                          <span className="text-center text-sm font-bold text-ink">{fmt(targets.setsPerDay, 1)}/day</span>
                         </div>
                       )}
 
@@ -807,7 +805,7 @@ export default function CoachingClient({
                 </div>
               </div>
             )}
-          </div>
+          </Card>
           )}
         </>
       )}

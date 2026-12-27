@@ -238,7 +238,8 @@ describe('month day dot', () => {
     const near = byDayOf([trade(), trade({ id: 't2', assigned_sub_id: 'c2', install_days: 0.5 })], [visit({ subId: 'c2', estimatedHours: 3 })]).get('2027-03-15') ?? []
     expect(dayTone(near, '2027-03-15', ['c1', 'c2'])).toMatchObject({ tone: 'fits', planned: 15, capacity: 16 })
     const over = byDayOf([trade()], [visit({ estimatedHours: 1 })]).get('2027-03-15') ?? []
-    expect(dayTone(over, '2027-03-15', ['c1', 'c2']).tone).toBe('over')
+    // One crew over while the day total is half full: the tone says so and counts the crews.
+    expect(dayTone(over, '2027-03-15', ['c1', 'c2'])).toMatchObject({ tone: 'over', crewsOver: 1 })
     expect(dayTone([], '2027-03-15', ['c1']).tone).toBe('empty')
     expect(dispatchCards).toBeDefined()
   })

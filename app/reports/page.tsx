@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { PageShell } from '@/components/ui/page-shell'
 import { PageHeader } from '@/components/ui/page-header'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Select } from '@/components/ui/field'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import Link from 'next/link'
@@ -25,7 +28,6 @@ import type { ReportTemplate } from '@/lib/reporting/templates'
 type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; overview?: { kpis: string[]; tiles: string[] } | null; /** Labor hours report (/reports/labor): time clock on, job board, not category-limited. */ labor?: boolean }
 
 const INK = 'rgb(var(--p-t-ink, 44 44 42))'
-const card: React.CSSProperties = { background: 'rgb(var(--p-b-white, 255 255 255))', color: INK, border: '1px solid rgb(var(--p-hex-border-d3d1c7, 211 209 199))', borderRadius: 12, padding: 16 }
 
 type KpiDef = { key: string; label: string; money?: boolean; spec: Omit<ReportSpec, 'date'> }
 const KPI_DEFS: KpiDef[] = [
@@ -78,13 +80,15 @@ function Tile({ template, preset, labelled = false }: { template: ReportTemplate
     note: rest.length > 0 ? rest.map((c) => `${plain(c.label)} ${usd(r[c.key])}`).join(' · ') : undefined,
   }))
   return (
-    <Link href={`/reports/explore?template=${encodeURIComponent(template.key)}&period=${preset}`} style={{ ...card, display: 'block', textDecoration: 'none' }}>
+    <Link href={`/reports/explore?template=${encodeURIComponent(template.key)}&period=${preset}`} className="block rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+      <Card className="h-full p-4">
       <strong>{template.title}</strong>
       {result && rows.length > 0 && <div className="mt-1"><ChartLegend series={series} /></div>}
       {result === undefined && <p>Loading…</p>}
       {result === null && <p>Not available for your role.</p>}
       {result && rows.length === 0 && <p>No {template.title.toLowerCase()} {periodText({ preset }).phrase}.</p>}
       <ReportBars stacked rows={bars} series={series} />
+      </Card>
     </Link>
   )
 }
@@ -149,12 +153,12 @@ function ReportsPageInner() {
           title="Reports"
           subtitle="Performance at a glance. Click any card for the full report, filters, CSV and email."
           actions={activeTab === 'overview' ? (
-            <select aria-label="Period" value={preset} onChange={(e) => setPreset(e.target.value as DatePreset)} className="min-h-[44px] rounded-lg border border-[#8a877d] bg-white px-3 py-2 text-base">
+            <Select aria-label="Period" value={preset} onChange={(e) => setPreset(e.target.value as DatePreset)} className="w-auto">
               <option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option>
               <option value="ytd">This year</option><option value="all">All time</option>
-            </select>
+            </Select>
           ) : undefined}
-          primary={<Link href="/reports/explore" className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white">All reports</Link>}
+          primary={<Button asChild><Link href="/reports/explore">All reports</Link></Button>}
         />
 
         <ReportsTabs active={activeTab} forecast={!!meta?.forecast} coaching={canSeeCoaching(meta?.role)} />
@@ -168,7 +172,8 @@ function ReportsPageInner() {
               <Link href="/reports/labor" className="mb-3 inline-flex min-h-[44px] items-center font-semibold underline" style={{ color: INK }}>Labor hours by job — crew hours, hours per pallet, by crew</Link>
             ) : null}
             <KpiTiles defs={shownKpis} preset={preset} />
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
+            {/* The last card of an uneven row takes the whole row: none is left on its own. */}
+            <div className="grid gap-3 md:grid-cols-2 md:max-xl:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-3 xl:[&>*:last-child:nth-child(3n+1)]:col-span-3">
               {tiles.map((t) => <Tile key={t.key} template={t} preset={preset} labelled={!!meta.overview} />)}
             </div>
           </>
@@ -265,7 +270,7 @@ function ForecastTab({ currentUser }: { currentUser: any }) {
   return (
     <div>
       {/* Period + Goal header */}
-      <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-6 mb-4">
+      <Card className="mb-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
           <div>
             <div className="flex items-center gap-3 mb-1">
@@ -365,7 +370,7 @@ function ForecastTab({ currentUser }: { currentUser: any }) {
             )}
           </>
         )}
-      </div>
+      </Card>
 
       {/* Pipelines: each header / row opens the exact records it counted */}
       {!loading && data && (
@@ -417,14 +422,14 @@ function PipelineCard({ title, total, totalClass, href, children }: { title: str
     </>
   )
   return (
-    <div className="bg-white rounded-ui shadow-sm border p-4 sm:p-5">
+    <Card className="p-4 sm:p-5">
       {href ? (
         <Link href={href} className="mb-3 flex min-h-[44px] items-center justify-between">{head}</Link>
       ) : (
         <div className="mb-3 flex items-center justify-between">{head}</div>
       )}
       {children}
-    </div>
+    </Card>
   )
 }
 

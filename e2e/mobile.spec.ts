@@ -838,14 +838,20 @@ const SCREENS: Screen[] = [
       { name: 'prize-form', run: async (p) => { await p.getByRole('tab', { name: 'Prizes' }).click(); await p.getByRole('button', { name: '+ New prize' }).click(); await p.waitForSelector('text=New prize >> visible=true') } },
       { name: 'points', run: async (p) => { await p.getByRole('tab', { name: 'Points' }).click(); await p.waitForSelector('text=Adjust points >> visible=true'); await p.getByLabel('Person').selectOption({ label: 'Riley Setter' }); await p.waitForSelector('text=440 free >> visible=true') } },
     ] },
-  { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh',
+  { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh >> visible=true',
     states: [
       // Opens on All; a multi-trade job shows each trade; the trade and status filters narrow, and the status choice is remembered.
       { name: 'trades-and-status', run: async (p) => {
-        const cards = p.locator('[data-testid=project-card]:visible')
+        const cards = p.locator('a[data-row-link]:visible')
         if ((await cards.count()) !== 4) throw new Error(`default is All: ${await cards.count()} cards`)
         const first = await cards.first().innerText()
         if (!first.includes('Roofing') || !first.includes('Gutters')) throw new Error(`both trades: ${first}`)
+        // The search knows the pill's own words, says when nothing matches, and "Show all projects" empties it.
+        const box = p.getByRole('searchbox', { name: 'Search projects' })
+        await box.fill('no such customer')
+        await p.getByText('No projects match').waitFor()
+        await p.getByRole('button', { name: 'Show all projects' }).click()
+        if ((await box.inputValue()) !== '' || (await cards.count()) !== 4) throw new Error('Show all projects should clear the search')
         await p.getByLabel('Trade').selectOption('gutters')
         if ((await cards.count()) !== 2) throw new Error(`gutters filter: ${await cards.count()}`)
         await p.getByRole('button', { name: /^Done/ }).click()

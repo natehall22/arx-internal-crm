@@ -12,7 +12,9 @@ function loadingFor(dir: string): 'staff' | 'spinner' | 'own' {
     const file = path.join(d, 'loading.tsx')
     if (existsSync(file)) {
       if (d === APP) return 'spinner'
-      return readFileSync(file, 'utf8').includes('page-loading') ? 'staff' : 'own'
+      const source = readFileSync(file, 'utf8')
+      if (source.includes("from '@/app/loading'")) return 'spinner'
+      return source.includes('page-loading') ? 'staff' : 'own'
     }
   }
 }
@@ -31,6 +33,11 @@ describe('loading screens by route', () => {
   it('the daily staff pages keep the menu while they load', () => {
     for (const route of ['/today', '/dashboard', '/ops', '/ops/schedule', '/projects', '/customers', '/settings', '/admin/users', '/proposals/builder', '/inside-sales', '/billing']) {
       expect([route, routes.find((r) => r.route === route)?.loading]).toEqual([route, 'staff'])
+    }
+  })
+  it('pages made to be printed load with the plain spinner', () => {
+    for (const route of ['/ops/jobs/[id]/measure/print', '/opportunities/[id]/measure/print', '/customers/[id]/statement', '/commissions/statement', '/admin/print-kit/appointment-cards']) {
+      expect([route, routes.find((r) => r.route === route)?.loading]).toEqual([route, 'spinner'])
     }
   })
   it('the root screen is a spinner with no brand, menu or words to see', () => {

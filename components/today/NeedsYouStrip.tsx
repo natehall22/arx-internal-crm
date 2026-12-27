@@ -104,7 +104,7 @@ function Row({ row, primary }: { row: NeedsYouRow; primary?: boolean }) {
         {row.detail || row.tag ? (
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm text-ink max-sm:flex-nowrap">
             {row.tag ? <Badge className={cn(TAG[row.tag].className, row.detail && 'max-sm:hidden')}>{TAG[row.tag].label}</Badge> : null}
-            {row.detail ? <span className="max-sm:truncate">{sayLate ? <span className="sm:hidden">Overdue · </span> : null}{row.detail}</span> : null}
+            {row.detail ? <span className="min-w-0">{sayLate ? <span className="sm:hidden">Overdue · </span> : null}{row.detail}</span> : null}
           </span>
         ) : null}
       </span>

@@ -161,6 +161,8 @@ export type ThemeVars = {
   /** The current page's left bar and fill in the sidebar. */
   navBar: string
   navActiveBg: string
+  /** How much of the accent washes the open phone tab. */
+  navTabTint: string
   /** Card outline (the border-box layer), its width and top width. */
   frame: string
   frameW: string
@@ -212,6 +214,7 @@ const VAR_NAMES: Record<keyof ThemeVars, string> = {
   topText: '--theme-top-text',
   navBar: '--theme-nav-bar',
   navActiveBg: '--theme-nav-active-bg',
+  navTabTint: '--theme-nav-tab-tint',
   frame: '--theme-frame',
   frameW: '--theme-frame-w',
   frameTop: '--theme-frame-top',
@@ -263,6 +266,7 @@ export const PLAIN_VARS: Readonly<ThemeVars> = Object.freeze({
   topText: '#ffffff',
   navBar: '#6a6119',
   navActiveBg: 'rgba(255, 255, 255, 0.16)',
+  navTabTint: '28%',
   frame: 'none',
   frameW: '1px',
   frameTop: '1px',
@@ -481,6 +485,7 @@ export function themeVars(look: CompanyLook): ThemeVars | null {
     topText: chip.text,
     navBar: accentChip.fill,
     navActiveBg: 'none',
+    navTabTint: '28%',
     frame: 'none',
     frameW: '2px',
     frameTop: '3px',
@@ -529,8 +534,11 @@ function withGradients(v: ThemeVars, header?: [string, string, string], side?: {
   const st = sideOk ? side!.to.toLowerCase() : v.primaryTo
   const bar = sideOk ? side!.bar.toLowerCase() : v.primary
   const navText = sideOk ? side!.text.toLowerCase() : v.onPrimary
+  // The open tab on a phone is washed with the accent: less of it (or none) where the menu's words would drop under 4.5:1.
+  const tint = [28, 18, 10].find((p) => [sf, st].every((s) => contrast(navText, mix(s, v.accent, p / 100)) >= MIN_CHIP_CONTRAST)) ?? 0
   return {
     ...v,
+    navTabTint: `${tint}%`,
     navActive: sideOk ? v.accentFillMid : navActive,
     navMuted: sideOk ? navText : navMuted,
     sideGradient: `linear-gradient(180deg, ${sf}, ${st})`,

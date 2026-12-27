@@ -42,9 +42,6 @@
   "app/api/coaching/trend/route.ts": {
     "timezone": 1
   },
-  "app/api/commissions/weekly/route.ts": {
-    "timezone": 2
-  },
   "app/api/cron/founder-contacts-digest/route.ts": {
     "timezone": 2
   },
@@ -98,9 +95,12 @@
     "brand": 3
   },
   "app/appointments/feedback/page.tsx": {
-    "timezone": 4
+    "timezone": 2
   },
   "app/dashboard/DashboardClient.tsx": {
+    "timezone": 1
+  },
+  "app/dev-harness/front-shots/page.tsx": {
     "timezone": 1
   },
   "app/leads/[id]/LeadView.tsx": {

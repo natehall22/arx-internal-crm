@@ -9,9 +9,11 @@ import { HEARTBEAT_MIN_INTERVAL_MS } from '@/lib/team-status'
  * minute while it stays visible. Nothing while the tab is hidden or the phone is locked. The server writes at most once a minute
  * whatever the client sends (lib/team-status-server.ts recordHeartbeat). Mounted by Nav (every CRM page renders it). Renders nothing.
  */
+// Outside the component: every page draws its own Nav, so a new page must not send again inside the same minute.
+let last = 0
+
 export default function Heartbeat() {
   useEffect(() => {
-    let last = 0
     const beat = () => {
       if (document.visibilityState !== 'visible') return
       const now = Date.now()
