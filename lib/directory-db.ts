@@ -162,12 +162,15 @@ async function loadPartners(admin: SupabaseClient, profile: Profile, authUserId:
   })
 }
 
+/** A subcontractor's own login gets no directory (and no Team page). */
+export const seesDirectory = (profile: { role: string; is_super_admin?: boolean | null }) => profile.role !== SUB_LOGIN_ROLE || isSuperAdmin(profile)
+
 /**
  * null = this sign-in gets no directory at all (a subcontractor's own login). `only` = one card's id: just that record is read
  * (the entries hold it or nothing). `viewer` = the caller's already-resolved thread viewer.
  */
 export async function loadDirectory(admin: SupabaseClient, profile: Profile, authUserId: string, opts: { viewer?: ThreadViewer; only?: string } = {}): Promise<Directory | null> {
-  if (profile.role === SUB_LOGIN_ROLE && !isSuperAdmin(profile)) return null
+  if (!seesDirectory(profile)) return null
   const [viewer, perms] = await Promise.all([opts.viewer ?? resolveThreadViewer(admin, profile), resolveEffectivePermissionNames(admin, authUserId, profile)])
   const field = viewer.fieldRoleLike === true || isFieldRole(viewer)
   const failed: DirectoryKind[] = []

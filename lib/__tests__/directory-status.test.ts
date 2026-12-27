@@ -4,7 +4,7 @@
  * from the one load (lib/team-presence.ts). Hours never reach a field role.
  */
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
-import { directoryGroups, isWorkingNow } from '@/lib/directory'
+import { phoneLabel } from '@/lib/directory'
 
 const ORG = 'org-a'
 const ME = '11111111-1111-4111-8111-111111111111'
@@ -22,6 +22,7 @@ jest.mock('@/lib/reporting/period-metrics', () => ({ fetchPeriodMetricRows: asyn
 
 import { cardStatuses, loadTeamPresence } from '@/lib/team-presence'
 import { loadTeamProfile } from '@/lib/team-profile'
+import { nextUp, scheduleOf } from '@/lib/team-schedule'
 
 const db = () =>
   createFakeDb({
@@ -73,11 +74,16 @@ it('field roles get no hours: the real rule', async () => {
   for (const role of ['setter', 'canvasser', 'call_center', 'field_tech', 'sales_rep']) expect(await canSeeTeamHours(db(), { id: ME, org_id: ORG, role }, true)).toBe(false)
 })
 
-it('working now first, then A-Z; a filtered list is one plain A-Z group', () => {
-  const rows = [{ id: '1', name: 'bo' }, { id: '2', name: 'Al' }, { id: '3', name: 'Cy' }]
-  const groups = directoryGroups(rows, { sections: true, working: (e) => e.id === '3' })
-  expect(groups.map((g) => [g.title, g.rows.map((r) => r.name)])).toEqual([['Working now', ['Cy']], ['A', ['Al']], ['B', ['bo']]])
-  expect(directoryGroups(rows, { sections: false, working: () => true })[0].rows.map((r) => r.name)).toEqual(['Al', 'bo', 'Cy'])
-  expect(isWorkingNow({ tier: 'offline', alert: false })).toBe(false)
-  expect(isWorkingNow({ tier: 'on_job', alert: false })).toBe(true)
+it('a number too short to dial is marked, a real one is formatted', () => {
+  expect(phoneLabel('222222222')).toBe('222222222 (incomplete)')
+  expect(phoneLabel('7045550101')).toBe('(704) 555-0101')
+})
+
+it('next today: the first thing still to start, from the same rows as the profile; names only for who may see places', () => {
+  const rows = { today: '2026-11-03', zone: 'America/New_York', appointments: [{ closer_user_id: ME, scheduled_for: '2026-11-03T18:30:00Z', address_text: '9 Elm' }], work: [{ assigned_sub_id: CREW, job_id: 'j1', title: 'Today job', address: '1 A St', scheduled_time_start: '07:00:00' }] }
+  const now = new Date('2026-11-03T17:00:00Z')
+  const mine = (showPlace: boolean) => nextUp(scheduleOf(rows, { userId: ME, crewIds: [CREW] }, { showPlace, linkJobs: false }), now, rows.zone, false)
+  expect(mine(true)).toBe('1:30 PM · Appointment · 9 Elm')
+  expect(mine(false)).toBe('1:30 PM · Appointment')
+  expect(nextUp(scheduleOf(rows, { userId: null, crewIds: [CREW] }, { showPlace: true, linkJobs: false }), now, rows.zone, false)).toBeNull()
 })
