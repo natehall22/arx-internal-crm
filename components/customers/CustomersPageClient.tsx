@@ -60,13 +60,13 @@ const baseColumns: ColumnDef<Customer, any>[] = [
       return (
         <span>
           <span className="flex flex-wrap items-center gap-2"><span className="line-clamp-2">{row.name || 'No name'}</span>{prospectMark(row)}</span>
-          <span className="block text-ui-sm font-normal text-ink">{contactOf(row) || 'No phone or email'}</span>
+          <span className="block min-w-[10rem] text-ui-sm font-normal text-ink [overflow-wrap:anywhere]">{contactOf(row) || 'No phone or email'}</span>
         </span>
       )
     },
     meta: { mobile: 'title', mobileCell: (c: Customer) => c.name || 'No name' },
   },
-  { accessorKey: 'address_text', header: 'Address', cell: (c) => <span className="block min-w-[20rem]"><AddressLines value={c.getValue() as string} /></span>, meta: { mobile: 'line', mobileCell: (c: Customer) => <span className="block whitespace-normal">{stripCountry(c.address_text ?? '') || (contactOf(c) ? <span className="flex flex-wrap gap-x-3">{c.phone ? <span>{formatPhone(c.phone)}</span> : null}{c.email ? <span className="break-all">{c.email}</span> : null}</span> : 'No address')}</span> } },
+  { accessorKey: 'address_text', header: 'Address', cell: (c) => <span className="block min-w-[7rem]"><AddressLines value={c.getValue() as string} /></span>, meta: { mobile: 'line', mobileCell: (c: Customer) => <span className="block whitespace-normal">{stripCountry(c.address_text ?? '') || (contactOf(c) ? <span className="flex flex-wrap gap-x-3">{c.phone ? <span>{formatPhone(c.phone)}</span> : null}{c.email ? <span className="break-all">{c.email}</span> : null}</span> : 'No address')}</span> } },
 ]
 // Filters with no dropdown of their own: the view picker and the tiles set them.
 const yes = [{ value: 'yes', label: 'Yes' }]
@@ -114,9 +114,10 @@ interface Props {
 
 // A prospect (never bought, no plan) is neither: '' shows a dash and matches no Plan filter.
 const planKindOf = (c: Customer) => (c.recurring ? 'recurring' : c.bought ? 'one_time' : '')
-const planKindColumn: ColumnDef<Customer, any> = { enableGlobalFilter: false, id: 'plan_kind', header: 'Plan', accessorFn: planKindOf, cell: (c) => <span className="whitespace-nowrap">{c.getValue() === 'recurring' ? 'Recurring' : c.getValue() === 'one_time' ? 'One-time' : '—'}</span>, meta: { mobile: 'pill', mobileCell: (c: Customer) => (c.recurring ? <span>Recurring</span> : null) } }
+const planKindColumn: ColumnDef<Customer, any> = { enableGlobalFilter: false, id: 'plan_kind', header: 'Plan', accessorFn: planKindOf, cell: (c) => <span className="whitespace-nowrap">{c.getValue() === 'recurring' ? 'Recurring' : c.getValue() === 'one_time' ? 'One-time' : '—'}</span>, meta: { desktop: 'wide', mobile: 'pill', mobileCell: (c: Customer) => (c.recurring ? <span>Recurring</span> : null) } }
+// Category and Plan fold under 1400px: all seven columns do not fit beside the menu (both stay filters).
 // Sorts by the ISO time (a customer with no logged contact sorts as the oldest); shows "Nov 12 · call by Jake".
-const lastContactColumn: ColumnDef<Customer, any> = { enableGlobalFilter: false, id: 'last_contact', header: 'Last contact', accessorFn: (c: Customer) => c.last_contact?.at ?? '', cell: (c) => <span className="whitespace-nowrap">{describeLastContact(c.row.original.last_contact)}</span>, meta: { mobile: 'hide' } }
+const lastContactColumn: ColumnDef<Customer, any> = { enableGlobalFilter: false, id: 'last_contact', header: 'Last contact', accessorFn: (c: Customer) => c.last_contact?.at ?? '', cell: (c) => <span className="block min-w-[7rem]">{describeLastContact(c.row.original.last_contact)}</span>, meta: { mobile: 'hide' } }
 // The amber pill, with the amount: rows carry a balance only for someone who may see invoice money.
 const owesColumn: ColumnDef<Customer, any> = { enableGlobalFilter: false, id: 'owes', header: 'Balance', accessorFn: (c: Customer) => c.owes_cents ?? 0, cell: (c) => (owes(c.row.original) ? <Badge className={`whitespace-nowrap ${alertClass('warning').pill}`}>Owes {owes(c.row.original)}</Badge> : '—'), meta: { mobile: 'pill', mobileCell: (c: Customer) => (owes(c) ? <Badge className={`whitespace-nowrap ${alertClass('warning').pill}`}>Owes {owes(c)}</Badge> : null) } }
 const planKindFilter: TableFilter<Customer> = { key: 'plan_kind', label: 'Plan', hidden: true, options: [{ value: 'recurring', label: 'Recurring' }, { value: 'one_time', label: 'One-time' }], accessor: planKindOf }
@@ -134,7 +135,7 @@ function withCategory(categories: Category[], customers: Customer[]) {
   return {
     columns: [
       ...baseColumns,
-      { enableGlobalFilter: false, id: 'category', header: 'Category', accessorFn: (c: Customer) => categoryLabel(c.category, categories) || 'Not set', meta: { mobile: 'pill', mobileCell: (c: Customer) => (c.category ? <span>{categoryLabel(c.category, categories)}</span> : null) } } as ColumnDef<Customer, any>,
+      { enableGlobalFilter: false, id: 'category', header: 'Category', accessorFn: (c: Customer) => categoryLabel(c.category, categories) || 'Not set', meta: { desktop: 'wide', mobile: 'pill', mobileCell: (c: Customer) => (c.category ? <span>{categoryLabel(c.category, categories)}</span> : null) } } as ColumnDef<Customer, any>,
     ],
     filters: [
       ...baseFilters,

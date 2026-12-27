@@ -31,18 +31,14 @@ export async function resolveThreadViewer(
   known?: Parameters<typeof resolveOpsAccess>[3]
 ): Promise<ThreadViewer> {
   const role = String(profile.role || '').toLowerCase().trim()
-  let customRoleName: string | null = null
-  let customRoleDisplayName: string | null = null
-  if (profile.custom_role_id) {
-    const { data: cr } = await admin.from('custom_roles').select('name, display_name').eq('id', profile.custom_role_id).maybeSingle()
-    customRoleName = cr?.name ?? null
-    customRoleDisplayName = cr?.display_name ?? null
-  }
-  const insideSales = isInsideSalesRoleLike({ role, customRoleName, customRoleDisplayName })
-  const [ops, pricingBarred] = await Promise.all([
+  const [customRole, ops, pricingBarred] = await Promise.all([
+    profile.custom_role_id ? admin.from('custom_roles').select('name, display_name').eq('id', profile.custom_role_id).maybeSingle() : null,
     resolveOpsAccess(admin, profile.id, { role: profile.role, custom_role_id: profile.custom_role_id ?? null }, known),
     resolveSalesDocAccessBarred(admin, profile.id, { role: profile.role, custom_role_id: profile.custom_role_id ?? null }, known),
   ])
+  const customRoleName: string | null = customRole?.data?.name ?? null
+  const customRoleDisplayName: string | null = customRole?.data?.display_name ?? null
+  const insideSales = isInsideSalesRoleLike({ role, customRoleName, customRoleDisplayName })
   const ownerLike = isOrgSuperuserRoleSlug(role) || isSuperAdmin(profile)
   const categoryScope = await resolveCategoryScope(admin, profile)
   return {

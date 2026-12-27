@@ -104,7 +104,7 @@ export default function CustomerInvoicesCard(props: { customerId: string; api?: 
               aria-label="Default PO number"
               defaultValue={defaultPo ?? ''}
               maxLength={60}
-              placeholder="Printed on new invoices"
+              placeholder="For new invoices"
               onBlur={(e) => void saveDefaultPo(e.target.value)}
               className="min-h-tap w-44 rounded-md border border-surface-line px-2 text-base text-ink"
             />

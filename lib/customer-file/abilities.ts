@@ -4,7 +4,7 @@ import { requireAuth } from '@/lib/auth'
 import { customerAccessFor } from '@/lib/customer-file/customer-access'
 import type { FileContext } from '@/lib/customer-file/load'
 import { maySendForms } from '@/lib/signing/access'
-import { createServiceClient } from '@/lib/supabase/service'
+import { fileDb } from '@/lib/customer-file/db'
 
 /**
  * What this person may do on this file, decided ONCE per request for every part of the page (header, quick actions, in-place
@@ -13,7 +13,7 @@ import { createServiceClient } from '@/lib/supabase/service'
  */
 export const loadFileAbilities = cache(async (ctx: FileContext) => {
   const { authUser, profile } = await requireAuth()
-  const canSendForm = await maySendForms(createServiceClient(), profile.org_id, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id })
+  const canSendForm = await maySendForms(fileDb(), profile.org_id, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id })
   const canEditCustomer = ctx.canEditCategory && customerAccessFor(ctx.viewer, true).edit
   return { canSendForm, canEditCustomer }
 })

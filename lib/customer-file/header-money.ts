@@ -12,16 +12,15 @@ import { loadFileMoney } from '@/lib/customer-file/overview'
 import { headerMoney, type HeaderMoney } from '@/lib/customer-file/records'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { loadOrgTimeZone } from '@/lib/org-time-zone'
-import { createServiceClient } from '@/lib/supabase/service'
+import { fileDb } from '@/lib/customer-file/db'
 import { isOwnRecordsOnly } from '@/lib/threads/visibility'
 import { ymdInZone } from '@/lib/timezone'
 
 export const loadFileMoneyOnce = cache(async (customerId: string, dealId: string) => {
   const ctx = await loadFile(customerId, dealId)
-  const admin = createServiceClient()
-  const orgProfile = await loadOrgProfile(admin, ctx.viewer.orgId)
+  const admin = fileDb()
+  const [orgProfile, extras, zone] = await Promise.all([loadOrgProfile(admin, ctx.viewer.orgId), loadHeaderExtrasOnce(admin, ctx.viewer, customerId).catch(() => null), loadOrgTimeZone(admin, ctx.viewer.orgId)])
   const serviceOn = !!orgProfile.features.servicePlans && seesServicePlanCards(ctx.viewer)
-  const [extras, zone] = await Promise.all([loadHeaderExtrasOnce(admin, ctx.viewer, customerId).catch(() => null), loadOrgTimeZone(admin, ctx.viewer.orgId)])
   // Invoices with no job (recurring / one-off service): for the same people the invoice card was shown to; its API still says who bills.
   const billing = serviceOn && !!extras?.access.read
   const read = await loadFileMoney(admin, ctx, { service: billing })
@@ -37,7 +36,7 @@ export const loadFileMoneyOnce = cache(async (customerId: string, dealId: string
 
 /** Service and builder companies show "Last contact" (roofing shows nothing new): undefined = not shown. */
 export const loadLastContactOnce = cache(async (customerId: string, orgId: string): Promise<LastContact | null | undefined> => {
-  const admin = createServiceClient()
+  const admin = fileDb()
   const orgProfile = await loadOrgProfile(admin, orgId)
   if (!orgProfile.features.servicePlans && !orgProfile.features.projectTools) return undefined
   const { authUser } = await requireAuth()
