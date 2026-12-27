@@ -610,7 +610,7 @@ function ForecastTab() {
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-600">
-                  <th className="px-4 py-2 max-sm:px-2">Metric</th>
+                  <th className="px-4 py-2 max-sm:sticky max-sm:left-0 max-sm:bg-gray-50 max-sm:px-2">Metric</th>
                   <th className="px-4 py-2 max-sm:px-2">Actual so far</th>
                   <th className="px-4 py-2 max-sm:px-2">Projected (end of range)</th>
                   <th className="px-4 py-2 max-sm:px-2">Goal</th>
@@ -645,7 +645,7 @@ function ForecastTab() {
               <table className="min-w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-600">
-                    <th className="px-4 py-2 max-sm:px-2">Metric</th>
+                    <th className="px-4 py-2 max-sm:sticky max-sm:left-0 max-sm:bg-gray-50 max-sm:px-2">Metric</th>
                     <th className="px-4 py-2 max-sm:px-2">This range</th>
                     <th className="px-4 py-2 max-sm:px-2">Compare range</th>
                     <th className="px-4 py-2 max-sm:px-2">Delta</th>

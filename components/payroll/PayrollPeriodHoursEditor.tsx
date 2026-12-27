@@ -83,7 +83,7 @@ export default function PayrollPeriodHoursEditor({
                 <td className="px-3 py-2 font-medium text-gray-900">{r.full_name}</td>
                 <td data-label="Role" className="px-3 py-2 text-gray-600">{r.role}</td>
                 <td data-label="Plan" className="px-3 py-2 text-gray-600">
-                  <span className="min-w-0">
+                  <span className="max-sm:min-w-0">
                     {r.plan_name || '—'}
                     {r.plan_type && (
                       <span className="block text-xs text-gray-600">{r.plan_type}</span>

@@ -244,7 +244,7 @@ export default function SchedulingPage() {
                         key={type.id}
                         className="flex items-center justify-between p-3 rounded-lg border border-gray-200 hover:border-gray-300 max-sm:gap-2 max-sm:break-words"
                       >
-                        <div className="flex items-center gap-3 max-sm:min-w-0 max-sm:flex-wrap max-sm:gap-y-1 max-sm:[&>div:nth-child(2)]:min-w-0 max-sm:[&>div:nth-child(2)]:flex-1">
+                        <div className="flex items-center gap-3 max-sm:min-w-0 max-sm:flex-wrap max-sm:gap-y-1 max-sm:[&>div:nth-child(2)]:min-w-0 max-sm:[&>div:nth-child(2)]:basis-24 max-sm:[&>div:nth-child(2)]:grow">
                           <div 
                             className="w-4 h-4 rounded-full max-sm:shrink-0" 
                             style={{ backgroundColor: type.color }}
@@ -302,7 +302,7 @@ export default function SchedulingPage() {
                         key={type.id}
                         className="flex items-center justify-between p-3 rounded-lg border border-gray-200 hover:border-gray-300 max-sm:gap-2 max-sm:break-words"
                       >
-                        <div className="flex items-center gap-3 max-sm:min-w-0 max-sm:flex-wrap max-sm:gap-y-1 max-sm:[&>div:nth-child(2)]:min-w-0 max-sm:[&>div:nth-child(2)]:flex-1">
+                        <div className="flex items-center gap-3 max-sm:min-w-0 max-sm:flex-wrap max-sm:gap-y-1 max-sm:[&>div:nth-child(2)]:min-w-0 max-sm:[&>div:nth-child(2)]:basis-24 max-sm:[&>div:nth-child(2)]:grow">
                           <div 
                             className="w-4 h-4 rounded-full max-sm:shrink-0" 
                             style={{ backgroundColor: type.color }}
@@ -358,7 +358,7 @@ export default function SchedulingPage() {
                         key={type.id}
                         className="flex items-center justify-between p-3 rounded-lg border border-gray-200 hover:border-gray-300 max-sm:gap-2 max-sm:break-words"
                       >
-                        <div className="flex items-center gap-3 max-sm:min-w-0 max-sm:flex-wrap max-sm:gap-y-1 max-sm:[&>div:nth-child(2)]:min-w-0 max-sm:[&>div:nth-child(2)]:flex-1">
+                        <div className="flex items-center gap-3 max-sm:min-w-0 max-sm:flex-wrap max-sm:gap-y-1 max-sm:[&>div:nth-child(2)]:min-w-0 max-sm:[&>div:nth-child(2)]:basis-24 max-sm:[&>div:nth-child(2)]:grow">
                           <div 
                             className="w-4 h-4 rounded-full max-sm:shrink-0" 
                             style={{ backgroundColor: type.color }}

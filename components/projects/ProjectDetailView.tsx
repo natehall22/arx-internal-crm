@@ -371,7 +371,7 @@ export default function ProjectDetailView({ project, productionJob, profile, sho
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white shadow rounded-lg p-6 max-sm:p-4 min-w-0">
+          <div className="bg-white shadow rounded-lg p-6 max-sm:p-4 max-sm:min-w-0">
             <h2 className="text-xl font-bold text-gray-900 mb-4">Activities</h2>
             <div className="space-y-4">
               {activities && activities.length > 0 ? (
@@ -397,7 +397,7 @@ export default function ProjectDetailView({ project, productionJob, profile, sho
             </div>
           </div>
 
-          <div className="bg-white shadow rounded-lg p-6 max-sm:p-4 min-w-0">
+          <div className="bg-white shadow rounded-lg p-6 max-sm:p-4 max-sm:min-w-0">
             <h2 className="text-xl font-bold text-gray-900 mb-4">Files & Photos</h2>
             <ProjectFileUpload projectId={project.id} />
             <div className="space-y-2 mt-4">
@@ -418,7 +418,7 @@ export default function ProjectDetailView({ project, productionJob, profile, sho
                             </svg>
                           )}
                         </div>
-                        <div className="min-w-0">
+                        <div className="max-sm:min-w-0">
                           <p className="text-sm font-medium text-gray-900 max-sm:break-all">{file.file_name}</p>
                           <p className="text-xs text-gray-700 capitalize">{file.tag}</p>
                         </div>

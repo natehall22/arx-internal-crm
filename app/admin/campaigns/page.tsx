@@ -488,7 +488,7 @@ export default function CampaignsPage() {
                           )}
                         </td>
                         <td data-label="Source" className="px-6 py-4">
-                          <span className="whitespace-nowrap">
+                          <span className="max-sm:whitespace-nowrap">
                             <span className="px-2 py-1 bg-gray-100 text-gray-700 text-xs rounded capitalize">
                               {campaign.source_type.replace('_', ' ')}
                             </span>
@@ -584,7 +584,7 @@ export default function CampaignsPage() {
                 {leadSources.map((source) => (
                   <div key={source.id} className="bg-white rounded-xl shadow-sm border p-6 max-sm:p-4 max-sm:break-words">
                     <div className="flex items-start justify-between max-sm:gap-2">
-                      <div className="min-w-0">
+                      <div className="max-sm:min-w-0">
                         <div className="flex items-center gap-3 max-sm:flex-wrap max-sm:gap-2">
                           <h3 className="font-semibold text-gray-900">{source.name}</h3>
                           <span className="px-2 py-1 bg-gray-100 text-gray-700 text-xs rounded capitalize">
@@ -606,7 +606,7 @@ export default function CampaignsPage() {
                         </div>
                       </div>
                       <div className="sm:hidden">
-                        <MoreMenu items={[
+                        <MoreMenu short="More" label={`More for ${source.name}`} items={[
                           { key: 'toggle', label: source.is_active ? 'Disable' : 'Enable', onSelect: () => void toggleSourceActive(source) },
                           { key: 'edit', label: 'Edit', onSelect: () => openSourceModal(source) },
                           { key: 'delete', label: 'Delete', onSelect: () => void deleteSource(source) },
@@ -639,7 +639,7 @@ export default function CampaignsPage() {
                       {/* Webhook URL */}
                       <div className="mt-4 p-3 bg-gray-50 rounded-lg">
                         <div className="flex items-center justify-between max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
-                          <div className="min-w-0">
+                          <div className="max-sm:min-w-0">
                             <p className="text-xs font-medium text-gray-700 uppercase mb-1">Webhook URL</p>
                             <code className="text-sm text-gray-700 break-all">
                               {typeof window !== 'undefined' && `${clientLinkBase()}/api/webhooks/leads?token=${source.webhook_token}`}

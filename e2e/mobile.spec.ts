@@ -321,6 +321,7 @@ const PHONE_STATES: Record<string, Screen['states']> = {
   presets: [{ name: 'new-preset', run: async (p) => { await p.getByRole('button', { name: 'New Preset' }).click(); await p.getByText('Leads', { exact: true }).click(); await p.waitForSelector('text=Permission 0 >> visible=true') } }],
   pricing: [{ name: 'add-type', run: async (p) => { await p.getByRole('button', { name: '+ Add Type' }).click(); await p.waitForSelector('text=or set price directly') } }],
   scheduling: [{ name: 'add-type', run: async (p) => { await p.getByRole('button', { name: 'Add Type' }).click(); await p.waitForSelector('text=Buffer after slot') } }],
+  'payroll-periods': [{ name: 'new-period', run: async (p) => { await p.getByRole('button', { name: 'New period' }).click(); await p.waitForSelector('text=Create period >> visible=true') } }],
   goals: [tab('goals-tab', 'Goals', 'text=Revenue target'), tab('forecast', 'Forecast', 'text=Conversion rates')],
 }
 const PHONE_SCREENS: Screen[] = ([
@@ -4303,13 +4304,52 @@ test('phone: Declined or expired leads the forms tiles', async ({ page }) => {
   expect(await firstTile(page)).toBe('Declined or expired')
 })
 
-test('phone: pay periods come before the form that makes a new one', async ({ page }) => {
+test('phone: a new pay period is made at the top, with its error and success beside the form', async ({ page }) => {
   await mockApi(page)
   await phoneApi(page)
+  let fail = true
+  await page.route('**/api/admin/payroll/periods', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    return route.fulfill(fail ? json({ error: 'Those dates overlap another period.' }, 400) : json({ ok: true }))
+  })
   await page.goto('/dev-harness/phone-payroll-periods')
   const period = page.locator('li >> visible=true').filter({ hasText: 'Week of October' }).first()
   await period.waitFor()
-  expect((await period.boundingBox())!.y).toBeLessThan((await page.getByRole('button', { name: 'Create period' }).boundingBox())!.y)
+  const open = page.getByRole('button', { name: 'New period' })
+  await expect(open).toBeInViewport()
+  expect((await open.boundingBox())!.y).toBeLessThan((await period.boundingBox())!.y)
+  await expect(page.getByRole('button', { name: 'Create period' })).toBeHidden()
+  await open.click()
+  await page.getByLabel('Label').fill('2026-W44')
+  await page.getByLabel('Cutoff (local → UTC)').fill('2026-11-01T23:59')
+  await page.getByLabel('Pay date').fill('2026-11-06')
+  await page.getByRole('button', { name: 'Create period' }).click()
+  const error = page.getByRole('alert').filter({ hasText: 'overlap' }).locator('visible=true')
+  await expect(error).toHaveCount(1)
+  await expect(error).toBeInViewport()
+  fail = false
+  await page.getByRole('button', { name: 'Create period' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Pay period created.' })).toBeInViewport()
+})
+
+// A name beside the "Inactive" chip once had no width of its own and broke mid-word.
+test('phone: appointment type names never split a word at 375px', async ({ page }) => {
+  await mockApi(page)
+  await phoneApi(page)
+  await page.setViewportSize({ width: 375, height: 667 })
+  await page.goto('/dev-harness/phone-scheduling')
+  await page.getByRole('heading', { name: 'Round-Robin Queues' }).waitFor()
+  const split = await page.locator('p.font-medium').evaluateAll((els) => els.flatMap((el) => {
+    const text = el.firstChild
+    if (!text || text.nodeType !== 3) return []
+    return Array.from((text.textContent || '').matchAll(/[^\s-]+-?/g)).filter((m) => {
+      const range = document.createRange()
+      range.setStart(text, m.index!)
+      range.setEnd(text, m.index! + m[0].length)
+      return range.getClientRects().length > 1
+    }).map((m) => m[0])
+  }))
+  expect(split).toEqual([])
 })
 
 test('phone: a seven-figure price does not push the pricing page sideways at 320px', async ({ page }) => {
