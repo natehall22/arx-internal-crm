@@ -35,7 +35,7 @@ import { loadDashboardShortcuts } from '@/lib/home-server'
 import { DashboardShortcuts } from '@/components/dashboard/DashboardShortcuts'
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
-import { toneClass, uiToneOf } from '@/lib/company-look'
+import { settingsOfRow, toneClass, uiToneOf } from '@/lib/company-look'
 
 export default async function DashboardPage({ searchParams }: { searchParams?: Record<string, string | string[] | undefined> }) {
   const { authUser, profile } = await requireAuth()
@@ -45,7 +45,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
   const { data: orgRow } = await createServiceClient().from('orgs').select('settings').eq('id', profile.org_id).single()
   const orgSettings = (orgRow as { settings?: unknown } | null)?.settings
   // The company's look (owner setting, lib/company-look.ts). Plain = the gray page and white cards as before.
-  const uiTone = uiToneOf(orgSettings)
+  const uiTone = uiToneOf(settingsOfRow(orgRow))
 
   // Role dashboards (lib/dashboard-roles.ts), once the owner turns them on: owners / admins, operations (with the job board) and
   // sales reps get their role's standard preset or their own layout. For them it replaces the per-person Ops view and the

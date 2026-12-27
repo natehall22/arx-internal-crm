@@ -17,7 +17,8 @@ import { jobInScope } from '@/lib/category-scope'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canEditCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { loadInspectionVisits } from '@/lib/customer-file/visit'
-import { buildStages, nextAction, visitDone, type StageStep } from '@/lib/customer-file/stage'
+import { readApprovedNoJob } from '@/lib/customer-file/approved-no-job'
+import { approvedNoJobNext, buildStages, nextAction, quoteStanding, saleIsByApproval, visitDone, type ApprovedNoJob, type StageStep } from '@/lib/customer-file/stage'
 import { dealRefsFor, getPinned, loadDeal, type ThreadMessage } from '@/lib/threads/get-thread'
 import { canOpenDeal } from '@/lib/threads/api'
 import { loadMaterialsNeed } from '@/lib/job-materials-need'
@@ -72,6 +73,8 @@ export type FileContext = {
   signedContract: boolean
   /** The sale is an approved quote and nothing was signed. */
   approvedQuoteOnly: boolean
+  /** Sold by approval and no job was made: what to open instead of a schedule that has nothing on it. */
+  approvedNoJob?: ApprovedNoJob | null
   /** Won deal with no job but an active recurring service plan on the customer (no step is current; shown as "Active plan"). */
   activePlan?: boolean
   proposalCount: number
@@ -115,6 +118,8 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
 
   const projectId = (projectRes.data as { id: string } | null)?.id ?? null
   let job: FileJob | null = null
+  // A job outside the person's categories is hidden below, but it exists.
+  let jobMade = false
   if (projectId) {
     const { data } = await admin
       .from('production_jobs')
@@ -125,6 +130,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
       .limit(1)
       .maybeSingle()
     job = (data as FileJob | null) ?? null
+    jobMade = !!job
     if (job) {
       const need = await loadMaterialsNeed(admin, viewer.orgId, [{ ...job, id: job.id } as unknown as { id: string } & Record<string, unknown>])
       job = { ...job, materials_step: jobHasMaterialsStep(need, job.id) }
@@ -134,7 +140,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   }
 
   const [proposals, contracts, orgProfile, outcomeRes, visits] = await Promise.all([
-    admin.from('proposals').select('id, status, accepted_at').eq('opportunity_id', dealId).eq('org_id', viewer.orgId).limit(500),
+    admin.from('proposals').select('id, status, accepted_at, total').eq('opportunity_id', dealId).eq('org_id', viewer.orgId).limit(500),
     admin.from('order_form_contracts').select('id, quote_approval_id, status, agreement_type, signing_steps, signing_finalized_at').eq('opportunity_id', dealId).eq('org_id', viewer.orgId).eq('status', 'completed').limit(200),
     loadOrgProfile(admin, viewer.orgId),
     admin.from('opportunities').select('inspection_outcome').eq('id', dealId).eq('org_id', viewer.orgId).maybeSingle(),
@@ -142,7 +148,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   ])
   // Closers: other reps' work on this customer, exists only (no query for anyone else).
   const otherWork = await otherWorkLinesOn(admin, ownScopeOfViewer(viewer), customerId, orgProfile.terms.job)
-  const proposalRows = (proposals.data ?? []) as Array<{ status: string | null; accepted_at?: string | null }>
+  const proposalRows = (proposals.data ?? []) as Array<{ id: string; status: string | null; accepted_at?: string | null; total?: number | null }>
   const proposalCount = proposalRows.length
   const acceptedProposalCount = proposalRows.filter((p) => p.status === 'accepted').length
   const declinedProposalCount = proposalRows.filter((p) => p.status === 'declined').length
@@ -158,12 +164,20 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     const { count } = await admin.from('service_plans').select('id', { count: 'exact', head: true }).eq('customer_id', customerId).eq('org_id', viewer.orgId).eq('status', 'active').is('one_off_key', null).or('one_off.is.null,one_off.eq.false')
     activePlan = (count ?? 0) > 0
   }
+  const byApproval = approvedQuoteOnly || (!signedContract && saleIsByApproval(orgProfile))
+  // An accepted quote with no completed approval reads "Approved", unless the office voided the approval. Asked only then.
+  let quote = quoteStanding(proposalRows, { cancelled, voidedApproval: false })
+  if (byApproval && !signedContract && quote === 'accepted') {
+    const { count, error } = await admin.from('order_form_contracts').select('id', { count: 'exact', head: true }).eq('opportunity_id', dealId).eq('org_id', viewer.orgId).eq('status', 'voided').not('quote_approval_id', 'is', null)
+    if (error || (count ?? 0) > 0) quote = quoteStanding(proposalRows, { cancelled, voidedApproval: true })
+  }
   const stages = buildStages({
     // The same answer the Sales tab's Deal card reads (visitDone): done once an outcome is logged or the deal is past it.
     inspectionSet: visitDone({ outcome: (outcomeRes.data as { inspection_outcome?: string | null } | null)?.inspection_outcome, hasProposal: proposalCount > 0, signed: signedContract, hasJob: !!job, appointmentCompleted: visits.completed }),
     hasProposal: proposalCount > 0,
     signed: signedContract,
-    byApproval: approvedQuoteOnly || (!signedContract && orgProfile.features.quoteApproval && orgProfile.id !== 'roofing'),
+    byApproval,
+    quote,
     recurring: activePlan,
     job: job
       ? {
@@ -177,6 +191,14 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   }, orgProfile.terms)
 
   const hasJob = !!job
+  // Approved (the quote, or its completed approval) with no job: there is nothing to schedule, so never point at scheduling.
+  // Display only: this creates no job and writes nothing.
+  let unbooked: ApprovedNoJob | null = null
+  if (saleIsByApproval(orgProfile) && !jobMade && dealRow.status !== 'lost' && (approvedQuoteOnly || (!signedContract && quote === 'accepted'))) {
+    const found = await readApprovedNoJob(admin, viewer.orgId, proposalRows, contractRows.flatMap((c) => (c.quote_approval_id ? [c.quote_approval_id] : [])))
+    unbooked = found && { ...found, barred: viewer.pricingBarred }
+  }
+  const stageNext = unbooked ? approvedNoJobNext(unbooked, orgProfile.terms) : nextAction(stages, cancelled, orgProfile.terms)
   // Never on a deal that has a job or was given up.
   const upload = job || dealRow.status === 'lost' ? null : await loadUpload(admin, viewer.orgId, dealId, { userId: profile.id, profile }, {
     unfinished: ((contracts.data ?? []) as unknown as Array<Parameters<typeof isUnfinishedUpload>[0]>).some(isUnfinishedUpload),
@@ -206,7 +228,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     stages,
     activePlan,
     hasAppointment: visits.booked,
-    next: job ? await jobFileNext(admin, viewer.orgId, job, nextAction(stages, cancelled, orgProfile.terms), canBill) : uploadNext(upload, nextAction(stages, cancelled, orgProfile.terms), `/c/${customerId}/d/${dealId}`),
+    next: job ? await jobFileNext(admin, viewer.orgId, job, stageNext, canBill) : uploadNext(upload, stageNext, `/c/${customerId}/d/${dealId}`),
     upload,
     tabs: tabsFor(viewer, { hasJob }),
     tabLabels: tabLabelsFor(orgProfile.terms),
@@ -217,6 +239,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     canViewJobBilling: canBill,
     signedContract,
     approvedQuoteOnly,
+    approvedNoJob: unbooked,
     proposalCount,
     acceptedProposalCount,
     declinedProposalCount,
