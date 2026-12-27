@@ -18,14 +18,12 @@ const STORAGE_KEY = 'arx-sub-portal-lang'
 
 export function SubPortalLanguageProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Language>('en')
-  const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
     const stored = localStorage.getItem(STORAGE_KEY) as Language | null
     if (stored === 'en' || stored === 'es') {
       setLangState(stored)
     }
-    setMounted(true)
   }, [])
 
   const setLang = (newLang: Language) => {
@@ -42,10 +40,7 @@ export function SubPortalLanguageProvider({ children }: { children: ReactNode })
     getPriorityLabel: (priority: string) => getPriorityLabel(priority, lang),
   }
 
-  if (!mounted) {
-    return <>{children}</>
-  }
-
+  // Always provide: the pages under it call the hook on their first draw (server and browser), which starts in English.
   return (
     <LanguageContext.Provider value={value}>
       {children}
@@ -68,7 +63,7 @@ export function LanguageToggle() {
     <div className="flex items-center gap-1 text-sm">
       <button
         onClick={() => setLang('en')}
-        className={`px-2 py-1 rounded ${
+        className={`px-2 py-1 rounded max-sm:min-h-tap max-sm:min-w-tap ${
           lang === 'en' 
             ? 'bg-gray-900 text-white font-medium' 
             : 'text-gray-600 hover:text-gray-900'
@@ -79,7 +74,7 @@ export function LanguageToggle() {
       <span className="text-gray-400">|</span>
       <button
         onClick={() => setLang('es')}
-        className={`px-2 py-1 rounded ${
+        className={`px-2 py-1 rounded max-sm:min-h-tap max-sm:min-w-tap ${
           lang === 'es' 
             ? 'bg-gray-900 text-white font-medium' 
             : 'text-gray-600 hover:text-gray-900'

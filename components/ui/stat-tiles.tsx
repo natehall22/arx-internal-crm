@@ -113,18 +113,21 @@ const hasLongValue = (tiles: StatTile[]) => tiles.some((t) => isAmount(t.value) 
  */
 function FilterTiles({ tiles, className, fill, phoneGrid }: { tiles: StatTile[]; className?: string; fill?: boolean; phoneGrid?: boolean }) {
   const long = hasLongValue(tiles)
+  // Under 1400px a tile can be 8rem, about 106px for its number: the row takes the size at which its longest amount fits.
+  const chars = amountChars(tiles)
+  const rowSize = chars ? { '--row-size': `${Math.min(28, Math.floor(106 / (chars * 0.62)))}px` } : {}
   return (
     <div data-testid="filter-tiles" className={cn('-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-3 pt-0.5 -mb-2.5 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:gap-3 lg:overflow-visible lg:px-0', phoneGrid && 'max-sm:mx-0 max-sm:mb-0 max-sm:grid max-sm:grid-cols-2 max-sm:overflow-visible max-sm:px-0 max-sm:pb-0 max-sm:[&>*]:min-w-0 max-sm:[&_button]:px-2.5 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', className)}>
       {tiles.map((t, i) => (
-        <div key={t.key ?? `${i}-${t.label}`} style={{ '--phone-order': t.phoneOrder ?? i } as React.CSSProperties} className={cn('look-stat look-plain home-card flex min-w-[7.5rem] shrink-0 grow snap-start max-lg:!shadow-none max-lg:[order:var(--phone-order)] lg:min-w-[8rem] lg:flex-1 lg:shrink', tiles.length < 4 && !fill && 'lg:max-w-[16rem]', t.extra && 'lg:min-w-0 lg:max-w-[36rem] lg:flex-[2.6]', t.selected && '!border-accent ring-2 ring-accent')}>
+        <div key={t.key ?? `${i}-${t.label}`} style={{ '--phone-order': t.phoneOrder ?? i, ...rowSize } as React.CSSProperties} className={cn('look-stat look-plain home-card flex min-w-[7.5rem] shrink-0 grow snap-start max-lg:!shadow-none max-lg:[order:var(--phone-order)] lg:min-w-[8rem] lg:flex-1 lg:shrink', tiles.length < 4 && !fill && 'lg:max-w-[16rem]', t.extra && 'lg:min-w-0 lg:max-w-[36rem] lg:flex-[2.6]', t.selected && '!border-accent ring-2 ring-accent')}>
           <TileControl tile={t} className={cn('relative flex min-h-tap min-w-0 flex-1 flex-col justify-start rounded-[inherit] px-3 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent motion-reduce:transition-none lg:min-h-28 lg:justify-start lg:p-4 lg:max-[1399px]:px-2.5', t.extra && 'lg:flex-none lg:pr-2', t.selected ? 'bg-accent-soft' : 'hover:bg-inset')}>
             {t.icon && !t.extra ? <span className="absolute right-3 top-3 hidden min-[1400px]:block [&>span]:h-8 [&>span]:w-8"><HomeIcon name={t.icon} /></span> : null}
             <span className={cn('home-label min-w-0 line-clamp-2 lg:max-[1399px]:tracking-tight', t.icon && !t.extra && 'min-[1400px]:pr-7')}>{t.shortLabel ? <><span className="lg:hidden">{t.shortLabel}</span><span className="max-lg:hidden">{t.label}</span></> : t.label}</span>
-            <span className={cn('home-value whitespace-nowrap', 'max-lg:!text-[1.25rem] max-lg:!leading-7', long && 'lg:max-2xl:!text-[1.375rem]', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])} style={t.tone === 'warn' ? { color: hueColor('amber') } : undefined}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</span>
+            <span className={cn('home-value whitespace-nowrap', 'max-lg:!text-[1.25rem] max-lg:!leading-7', long && 'min-[1400px]:max-2xl:!text-[1.375rem]', chars > 0 && 'lg:max-[1399px]:!text-[length:var(--row-size)]', (t.tone ?? 'neutral') !== 'neutral' && VALUE_TONE[t.tone!])} style={t.tone === 'warn' ? { color: hueColor('amber') } : undefined}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</span>
             <TileChange tile={t} />
             {t.hint || t.selected ? <span className={cn('w-full text-ui-sm lg:block', t.keepHint ? 'block break-words' : 'hidden truncate', t.selected ? 'font-semibold text-ink' : 'text-ink-muted')}>{t.selected && !t.keepHint ? 'Showing these' : t.hint}</span> : null}
           </TileControl>
-          {t.extra ? <div className="hidden min-w-0 flex-[2.8] items-end py-2 pr-3 lg:flex">{t.extra}</div> : null}
+          {t.extra ? <div className="hidden min-w-0 flex-[2.8] items-end py-2 pr-3 lg:flex lg:max-[1399px]:pr-1.5">{t.extra}</div> : null}
         </div>
       ))}
     </div>
