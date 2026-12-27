@@ -24,16 +24,15 @@ export default async function SisuAdminLayout({ children }: { children: ReactNod
   const incentivesOn = await isOrgFeatureOn(profile.org_id, 'incentives')
 
   return (
-    // Light page (2026-12-16, Sisu Phase 2). The older Sisu screens (accountability, setter ramp) still draw their own
-    // dark panel inside it until they are converted.
+    // Light page (2026-12-16, Sisu Phase 2). Setter Ramp still draws its own dark panel inside it until it is converted.
     <div className="min-h-screen bg-surface-subtle text-ink">
       <Nav />
-      <div className="mx-auto max-w-7xl px-4 py-8">
+      <div className="mx-auto max-w-7xl px-4 py-8 max-sm:py-3">
         <SettingsBackLink className="mb-3" />
 
-        <div className="mb-6">
+        <div className="mb-6 max-sm:mb-3">
           <h1 className="look-h1 text-ui-title text-ink">Sisu program</h1>
-          <p className="mt-2 max-w-2xl text-sm text-ink-muted">
+          <p className="mt-2 max-w-2xl text-sm text-ink-muted max-sm:hidden">
             Heats, contests, badges, setter ramp, and field marketer accountability.
           </p>
         </div>
@@ -42,7 +41,7 @@ export default async function SisuAdminLayout({ children }: { children: ReactNod
           <SisuHubNav showIncentives={incentivesOn} />
         </Suspense>
 
-        <div className="mt-6">{children}</div>
+        <div className="mt-6 max-sm:mt-3">{children}</div>
       </div>
     </div>
   )

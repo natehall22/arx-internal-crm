@@ -321,7 +321,7 @@ const PHONE_SCREENS: Screen[] = ([
   ['notifications', 'text=New inspection outcome'], ['settings', 'text=Team updates'], ['sub-jobs', 'text=26-0140'], ['sub-job', 'text=Special Instructions'], ['sub-work-orders', 'text=WO-26-1000'],
   ['work-order', 'text=Put On Hold'], ['work-order-new', 'text=Create Work Order'], ['project', 'text=Collection Progress'], ['payroll-periods', 'text=Week of October'], ['commissions-team', 'text=Bartholomew'], ['financing', 'text=Dealer fee %'],
   ['admin-subs', 'text=20 total'], ['admin-crews', 'text=10 crews'], ['admin-teams', 'text=Team 0'], ['admin-regions', 'text=Region 0'], ['admin-roles', 'text=Role 0'], ['money-access', 'text=Company financials'],
-  ['goals', 'text=By channel'], ['payroll-statements', 'text=Projected breakdown'], ['payroll-hours', 'text=Save All'],
+  ['goals', 'text=By channel'], ['payroll-statements', 'text=Projected breakdown'], ['payroll-hours', 'text=Save All'], ['accountability', 'text=Behind pace mid-week'],
 ] as const).map(([name, ready]) => ({ name: `phone-${name}`, path: `/dev-harness/phone-${name}`, ready: `${ready} >> visible=true`, mock: phoneApi, states: PHONE_STATES[name] }))
 
 const SCREENS: Screen[] = [

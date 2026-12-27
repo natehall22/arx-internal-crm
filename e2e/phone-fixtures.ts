@@ -103,7 +103,10 @@ const PHONE_HOURS = {
   rows: many(62, (i) => ({ user_id: `u${i}`, full_name: name(i), role: 'inside_sales', plan_name: 'Hourly plus sit and sale pay for inside sales', plan_type: 'hybrid', hourly_rate: 22.5, regular_hours: 40, overtime_hours: 6, hourly_earnings: 1102.5, notes: null })),
 }
 
+const PHONE_REPS = many(62, (i) => ({ user_id: `u${i}`, full_name: name(i), role: 'field_marketer', doors_knocked: [460, 250, 80][i % 3], inspections_set: [5, 3, 0][i % 3], doors_goal: i % 4 === 3 ? null : 500, inspections_goal: i % 4 === 3 ? null : 6, sales_goal: null, doors_pct: i % 4 === 3 ? null : [92, 50, 16][i % 3], inspections_pct: i % 4 === 3 ? null : [83, 50, 0][i % 3], on_pace_doors: i % 4 === 3 ? null : i % 3 === 0, on_pace_inspections: i % 4 === 3 ? null : i % 3 === 0 }))
+
 export const PHONE_API: Record<string, unknown> = {
+  '/api/admin/sisu/accountability': { accountability: PHONE_REPS, summary: { total_reps: 62, on_pace_doors: 16, on_pace_inspections: 16, reps_with_door_goal: 47, reps_with_insp_goal: 47, needs_attention: 31, close_to_goal: 16 } },
   '/api/commissions/statement': PHONE_STATEMENT,
   '/api/admin/payroll/p0/hours': PHONE_HOURS,
   '/api/admin/payroll/undefined/hours': PHONE_HOURS,
@@ -129,8 +132,4 @@ export const PHONE_API: Record<string, unknown> = {
   '/api/admin/data': { teams, regions: many(5, (i) => ({ id: `r${i}`, name: i % 2 ? 'Greater Charlotte and the Upstate' : `Region ${i}`, teams: teams.slice(0, 3) })) },
   '/api/admin/roles': { permissions: [], roles: many(8, (i) => ({ id: `ro${i}`, name: `role_${i}`, display_name: i % 2 ? 'Regional production and warranty coordinator' : `Role ${i}`, description: LONG_NOTE, is_system: i < 3, permissions: [], user_count: 12 })) },
   '/api/admin/money-access': { people: people.map((p, i) => ({ id: p.id, name: p.full_name, role: p.role, isOwner: i === 0, financials: { effective: i % 2 === 0, mode: 'default' }, moneyRecord: { effective: i % 3 === 0, mode: 'default' } })) },
-  '/api/admin/sisu/accountability': {
-    accountability: people.map((p, i) => ({ user_id: p.id, full_name: p.full_name, role: p.role, doors_knocked: 1240, inspections_set: 18, doors_goal: 1500, inspections_goal: 24, sales_goal: 8, doors_pct: 82, inspections_pct: 75, on_pace_doors: i % 2 === 0, on_pace_inspections: i % 3 === 0 })),
-    summary: { total_reps: 24, on_pace_doors: 12, on_pace_inspections: 8, reps_with_door_goal: 24, reps_with_insp_goal: 24, needs_attention: 7, close_to_goal: 5 },
-  },
 }

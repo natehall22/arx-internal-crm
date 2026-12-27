@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { StatTiles } from '@/components/ui/stat-tiles'
 import { getEasternPaceFactor } from '@/lib/eastern-datetime'
 
 type AccountabilityRow = {
@@ -73,23 +74,23 @@ function getDoorTone(value: number): GateTone {
   if (value >= 400) {
     return {
       label: 'On track',
-      className: 'text-emerald-200',
-      barClassName: 'bg-emerald-400',
+      className: 'text-green-800',
+      barClassName: 'bg-green-600',
     }
   }
 
   if (value >= 200) {
     return {
       label: 'Building',
-      className: 'text-amber-200',
-      barClassName: 'bg-amber-400',
+      className: 'text-amber-800',
+      barClassName: 'bg-amber-500',
     }
   }
 
   return {
     label: 'Behind',
-    className: 'text-red-200',
-    barClassName: 'bg-red-400',
+    className: 'text-red-800',
+    barClassName: 'bg-red-500',
   }
 }
 
@@ -97,23 +98,23 @@ function getInspectionTone(value: number): GateTone {
   if (value >= 4) {
     return {
       label: 'Hit',
-      className: 'text-emerald-200',
-      barClassName: 'bg-emerald-400',
+      className: 'text-green-800',
+      barClassName: 'bg-green-600',
     }
   }
 
   if (value >= 2) {
     return {
       label: 'Close',
-      className: 'text-amber-200',
-      barClassName: 'bg-amber-400',
+      className: 'text-amber-800',
+      barClassName: 'bg-amber-500',
     }
   }
 
   return {
     label: 'Behind',
-    className: 'text-red-200',
-    barClassName: 'bg-red-400',
+    className: 'text-red-800',
+    barClassName: 'bg-red-500',
   }
 }
 
@@ -236,14 +237,14 @@ function CoachingCalloutCard({
   lines: string[]
   accent: 'amber' | 'red'
 }) {
-  const borderClass = accent === 'amber' ? 'border-amber-500/40' : 'border-red-500/40'
-  const metricClass = accent === 'amber' ? 'text-amber-300' : 'text-red-300'
+  const borderClass = accent === 'amber' ? 'border-amber-300' : 'border-red-300'
+  const metricClass = accent === 'amber' ? 'text-amber-800' : 'text-red-800'
 
   return (
     <div
-      className={`inline-flex shrink-0 flex-col rounded-xl border bg-slate-900 px-3 py-2 ${borderClass}`}
+      className={`inline-flex shrink-0 flex-col rounded-card border bg-surface px-3 py-2 ${borderClass}`}
     >
-      <p className="whitespace-nowrap text-sm font-semibold text-white">{name}</p>
+      <p className="whitespace-nowrap text-sm font-semibold text-ink max-sm:max-w-[60vw] max-sm:whitespace-normal">{name}</p>
       {lines.map((line) => (
         <p key={line} className={`whitespace-nowrap text-xs font-medium ${metricClass}`}>
           {line}
@@ -263,7 +264,7 @@ function AtRiskCallouts({ rows }: { rows: AccountabilityRow[] }) {
     <div className="space-y-4">
       {pushThemRows.length > 0 && (
         <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-400">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-800">
             Push them over — one message closes this
           </p>
           <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
@@ -281,7 +282,7 @@ function AtRiskCallouts({ rows }: { rows: AccountabilityRow[] }) {
 
       {needsAttentionRows.length > 0 && (
         <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-red-400">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-red-800">
             Behind pace mid-week
           </p>
           <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
@@ -347,7 +348,7 @@ function GoalCell({
         onBlur={() => void save()}
         onKeyDown={(e) => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') setEditing(false) }}
         disabled={saving}
-        className="w-20 rounded border border-brand-600 bg-slate-900 px-2 py-1 text-xs text-white focus:outline-none"
+        className="w-20 rounded border border-brand-600 bg-surface px-2 py-1 text-xs text-ink focus:outline-none max-sm:min-h-tap max-sm:text-base"
       />
     )
   }
@@ -356,13 +357,13 @@ function GoalCell({
     <button
       type="button"
       onClick={() => { setDraft(value != null ? String(value) : ''); setEditing(true) }}
-      className="group flex items-center gap-1 text-xs text-slate-300 hover:text-white"
+      className="group flex items-center gap-1 text-xs text-ink hover:underline max-sm:min-h-tap max-sm:min-w-tap max-sm:text-sm"
       title="Click to set goal"
     >
-      <span className={value != null ? 'font-semibold' : 'text-slate-500 italic'}>
+      <span className={value != null ? 'font-semibold' : 'text-ink-muted italic'}>
         {value != null ? value : 'Set goal'}
       </span>
-      <svg className="h-3 w-3 opacity-0 group-hover:opacity-60 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <svg className="h-3 w-3 opacity-0 group-hover:opacity-60 transition-opacity max-sm:opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
       </svg>
     </button>
@@ -381,12 +382,12 @@ function GateBar({
   const width = Math.min(100, Math.round((value / target) * 100))
 
   return (
-    <div className="min-w-[150px]">
+    <div className="min-w-[150px] max-sm:min-w-0">
       <div className="mb-1 flex items-center justify-between gap-3 text-xs">
         <span className={`font-semibold ${tone.className}`}>{value}/{target}</span>
         <span className={tone.className}>{tone.label}</span>
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-slate-800">
+      <div className="h-2 overflow-hidden rounded-full bg-gray-200">
         <div
           className={`h-full rounded-full transition-all ${tone.barClassName}`}
           style={{ width: `${width}%` }}
@@ -415,7 +416,7 @@ function SortHeader({
     <button
       type="button"
       onClick={() => onSort(sortKey)}
-      className="inline-flex items-center gap-1 text-left text-xs font-semibold uppercase tracking-wide text-slate-400 transition hover:text-slate-100"
+      className="inline-flex items-center gap-1 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted transition hover:text-ink max-sm:min-h-tap max-sm:shrink-0 max-sm:rounded-full max-sm:border max-sm:border-surface-line max-sm:bg-surface max-sm:px-3"
     >
       <span>{label}</span>
       {active && <span className="text-brand-700">{direction === 'asc' ? '↑' : '↓'}</span>}
@@ -521,15 +522,15 @@ export default function AccountabilityClient() {
   }
 
   return (
-    <div className="space-y-6 text-slate-100">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="space-y-6 text-ink max-sm:space-y-3">
+      <div className="flex flex-col gap-4 max-sm:flex-row max-sm:items-center max-sm:justify-between max-sm:gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-ui-title text-white">Manager Accountability</h1>
-          <p className="mt-2 max-w-2xl text-sm text-slate-400">
+          <h2 className="text-ui-title text-ink">Manager Accountability</h2>
+          <p className="mt-2 max-w-2xl text-sm text-ink-muted max-sm:hidden">
             Current-week setter activity, door gates, and inspection gates.
           </p>
           {lastSyncedAt && (
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-ink-muted">
               Last synced: {formatLastSynced(lastSyncedAt)}
             </p>
           )}
@@ -539,7 +540,7 @@ export default function AccountabilityClient() {
             type="button"
             onClick={() => { void handleSyncNow() }}
             disabled={syncing}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:border-slate-500 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-lg border border-surface-line bg-surface px-3 py-2 text-xs font-semibold text-ink transition hover:bg-inset disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-h-tap max-sm:text-sm"
           >
             {syncing ? (
               <>
@@ -561,73 +562,65 @@ export default function AccountabilityClient() {
       </div>
 
       {error && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           {error}
         </div>
       )}
 
 
       {summary && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className={`rounded-xl border px-4 py-3 ${summary.needs_attention > 0 ? 'border-red-500/40 bg-red-500/10' : 'border-slate-800 bg-slate-900/70'}`}>
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Needs Attention</p>
-            <p className={`mt-1 text-2xl font-black ${summary.needs_attention > 0 ? 'text-red-300' : 'text-slate-300'}`}>{summary.needs_attention}</p>
-            <p className="text-xs text-slate-500">behind pace</p>
-          </div>
-          <div className={`rounded-xl border px-4 py-3 ${summary.close_to_goal > 0 ? 'border-amber-500/40 bg-amber-500/10' : 'border-slate-800 bg-slate-900/70'}`}>
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Close to Goal</p>
-            <p className={`mt-1 text-2xl font-black ${summary.close_to_goal > 0 ? 'text-amber-300' : 'text-slate-300'}`}>{summary.close_to_goal}</p>
-            <p className="text-xs text-slate-500">80–99% there — push them</p>
-          </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">On Pace (Doors)</p>
-            <p className="mt-1 text-2xl font-black text-emerald-300">{summary.on_pace_doors}<span className="text-sm font-normal text-slate-500">/{summary.reps_with_door_goal}</span></p>
-            <p className="text-xs text-slate-500">reps with goal set</p>
-          </div>
-        </div>
+        <StatTiles
+          phoneRow
+          className="sm:grid-cols-3"
+          tiles={[
+            { label: 'Needs Attention', value: summary.needs_attention, hint: 'behind pace', tone: summary.needs_attention > 0 ? 'bad' : 'neutral', phoneOrder: -1 },
+            { label: 'Close to Goal', value: summary.close_to_goal, hint: '80–99% there — push them', tone: summary.close_to_goal > 0 ? 'warn' : 'neutral' },
+            { label: 'On Pace (Doors)', value: `${summary.on_pace_doors}/${summary.reps_with_door_goal}`, hint: 'reps with goal set' },
+          ]}
+        />
       )}
 
       {!loading && !error && <AtRiskCallouts rows={sortedRows} />}
 
-      <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/70 shadow-2xl shadow-black/20">
+      <div className="overflow-hidden rounded-card border border-surface-line bg-surface shadow-card">
         <div className="overflow-x-auto">
-          <table className="min-w-[980px] w-full divide-y divide-slate-800">
-            <thead className="bg-slate-950/70">
-              <tr>
-                <th className="px-4 py-3 text-left">
+          <table className="min-w-[980px] w-full divide-y divide-surface-line max-sm:block max-sm:min-w-0">
+            <thead className="bg-inset max-sm:block">
+              <tr className="max-sm:flex max-sm:gap-2 max-sm:overflow-x-auto max-sm:px-3 max-sm:py-2">
+                <th className="px-4 py-3 text-left max-sm:shrink-0 max-sm:p-0">
                   <SortHeader label="Rep" sortKey="full_name" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
                 </th>
-                <th className="px-4 py-3 text-left">
+                <th className="px-4 py-3 text-left max-sm:shrink-0 max-sm:p-0">
                   <SortHeader label="Role" sortKey="role" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
                 </th>
-                <th className="px-4 py-3 text-left">
+                <th className="px-4 py-3 text-left max-sm:shrink-0 max-sm:p-0">
                   <SortHeader label="Field Doors This Week" sortKey="doors_knocked" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
                 </th>
-                <th className="px-4 py-3 text-left">
+                <th className="px-4 py-3 text-left max-sm:shrink-0 max-sm:p-0">
                   <SortHeader label="Inspections Set" sortKey="inspections_set" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">Door Goal</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted max-sm:hidden">Door Goal</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted max-sm:shrink-0 max-sm:p-0">
                   <SortHeader label="Door %" sortKey="doors_pct" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">Insp Goal</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted max-sm:hidden">Insp Goal</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted max-sm:shrink-0 max-sm:p-0">
                   <SortHeader label="Insp %" sortKey="inspections_pct" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800">
+            <tbody className="divide-y divide-surface-line max-sm:block">
               {loading ? (
                 [0, 1, 2, 3].map((item) => (
-                  <tr key={item}>
-                    <td colSpan={8} className="px-4 py-4">
-                      <div className="h-12 animate-pulse rounded-lg bg-slate-800/70" />
+                  <tr key={item} className="max-sm:block">
+                    <td colSpan={8} className="px-4 py-4 max-sm:block">
+                      <div className="h-12 animate-pulse rounded-lg bg-gray-200" />
                     </td>
                   </tr>
                 ))
               ) : sortedRows.length === 0 && !error ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-sm text-slate-400">
+                <tr className="max-sm:block">
+                  <td colSpan={8} className="px-4 py-10 text-center text-sm text-ink-muted max-sm:block">
                     No setter activity to show yet.
                   </td>
                 </tr>
@@ -637,23 +630,27 @@ export default function AccountabilityClient() {
                   const inspectionTone = getInspectionTone(row.inspections_set)
 
                   return (
-                    <tr key={row.user_id} className="align-middle transition hover:bg-slate-800/35">
-                      <td className="px-4 py-4 text-sm font-semibold text-white">
+                    <tr key={row.user_id} className="align-middle transition hover:bg-inset max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-4 max-sm:px-3 max-sm:py-2">
+                      <td className="px-4 py-4 text-sm font-semibold text-ink max-sm:col-span-2 max-sm:p-0">
                         {row.full_name ?? 'Unnamed rep'}
                       </td>
-                      <td className="px-4 py-4 text-sm text-slate-300">{displayRole(row.role)}</td>
-                      <td className="px-4 py-4 text-sm font-semibold text-white">{row.doors_knocked}</td>
-                      <td className="px-4 py-4 text-sm font-semibold text-white">{row.inspections_set}</td>
-                      <td className="px-4 py-4">
+                      <td className="px-4 py-4 text-sm text-ink max-sm:col-span-2 max-sm:p-0 max-sm:text-ink-muted">{displayRole(row.role)}</td>
+                      <td className="px-4 py-4 text-sm font-semibold text-ink max-sm:hidden">{row.doors_knocked}</td>
+                      <td className="px-4 py-4 text-sm font-semibold text-ink max-sm:hidden">{row.inspections_set}</td>
+                      <td className="px-4 py-4 max-sm:order-last max-sm:flex max-sm:items-center max-sm:gap-2 max-sm:p-0">
+                        <span className="text-sm text-ink-muted sm:hidden">Door goal</span>
                         <GoalCell userId={row.user_id} field="doors" value={row.doors_goal} onSaved={handleGoalSaved} />
                       </td>
-                      <td className="px-4 py-4">
+                      <td className="px-4 py-4 max-sm:col-span-2 max-sm:px-0 max-sm:py-1">
+                        <p className="text-xs text-ink-muted sm:hidden">Doors</p>
                         <GateBar value={row.doors_knocked} target={row.doors_goal ?? 400} tone={doorTone} />
                       </td>
-                      <td className="px-4 py-4">
+                      <td className="px-4 py-4 max-sm:order-last max-sm:flex max-sm:items-center max-sm:gap-2 max-sm:p-0">
+                        <span className="text-sm text-ink-muted sm:hidden">Insp goal</span>
                         <GoalCell userId={row.user_id} field="inspections" value={row.inspections_goal} onSaved={handleGoalSaved} />
                       </td>
-                      <td className="px-4 py-4">
+                      <td className="px-4 py-4 max-sm:col-span-2 max-sm:px-0 max-sm:py-1">
+                        <p className="text-xs text-ink-muted sm:hidden">Inspections</p>
                         <GateBar value={row.inspections_set} target={row.inspections_goal ?? 4} tone={inspectionTone} />
                       </td>
                     </tr>

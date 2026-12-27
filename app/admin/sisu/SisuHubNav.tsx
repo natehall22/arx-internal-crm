@@ -32,7 +32,7 @@ export default function SisuHubNav({ showIncentives = true }: { showIncentives?:
   return (
     <nav
       aria-label="Sisu program sections"
-      className="flex flex-wrap gap-1 rounded-xl border border-surface-line bg-white p-1"
+      className="flex flex-wrap gap-1 rounded-xl border border-surface-line bg-white p-1 max-sm:flex-nowrap max-sm:overflow-x-auto"
     >
       {visibleTabs.map((tab) => {
         const active = isTabActive(pathname, tab.href, searchTab)
@@ -40,7 +40,7 @@ export default function SisuHubNav({ showIncentives = true }: { showIncentives?:
           <Link
             key={tab.href}
             href={tab.href}
-            className={`look-chip ${active ? 'look-chip-on ' : ''}inline-flex min-h-[44px] items-center rounded-lg px-4 text-sm font-semibold transition ${
+            className={`look-chip ${active ? 'look-chip-on ' : ''}inline-flex min-h-[44px] items-center rounded-lg px-4 max-sm:shrink-0 text-sm font-semibold transition ${
               active ? 'bg-brand-700 text-white' : 'text-ink hover:bg-surface-subtle'
             }`}
           >

@@ -1,7 +1,7 @@
 'use client'
 
 /** Staff screens that had no phone check, with long data (e2e/phone-fixtures.ts). The harness page's default case draws these. */
-import type { ComponentProps, ReactNode } from 'react'
+import { Suspense, type ComponentProps, type ReactNode } from 'react'
 
 import GoalsClient from '@/app/admin/goals/GoalsClient'
 import CrewsPage from '@/app/admin/crews/page'
@@ -12,6 +12,7 @@ import PayrollPeriodsPage from '@/app/admin/payroll/periods/page'
 import PayrollStatementsPage from '@/app/admin/payroll/statements/page'
 import RegionsPage from '@/app/admin/regions/page'
 import RolesPage from '@/app/admin/roles/page'
+import SisuHubNav from '@/app/admin/sisu/SisuHubNav'
 import AccountabilityClient from '@/app/admin/sisu/accountability/AccountabilityClient'
 import SubContractorsPage from '@/app/admin/subs/page'
 import TeamsPage from '@/app/admin/teams/page'
@@ -99,7 +100,12 @@ export function phoneScreen(screen: string): ReactNode {
     case 'phone-money-access':
       return <div className="mx-auto max-w-3xl p-4"><MoneyAccessClient /></div>
     case 'phone-accountability':
-      return <div className="mx-auto max-w-6xl p-4"><AccountabilityClient /></div>
+      return (
+        <div className="min-h-screen bg-surface-subtle text-ink">
+          <Nav />
+          <div className="mx-auto max-w-7xl px-4 py-3"><Suspense><SisuHubNav /></Suspense><div className="mt-3"><AccountabilityClient /></div></div>
+        </div>
+      )
     default:
       return null
   }
