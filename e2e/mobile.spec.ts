@@ -390,21 +390,22 @@ const SCREENS: Screen[] = [
     ] },
   { name: 'needs-you', path: '/dev-harness/needs-you', ready: 'text=Needs you' },
   // Directory: compact rows with one Call button, one row of chips, and the profile panel (whole screen on a phone).
-  { name: 'team-page', path: '/dev-harness/team-page', ready: 'text=Peak Crew',
+  { name: 'team-page', path: '/dev-harness/team-page', ready: 'text=Amelia Duren',
     mock: async (p) => { await p.route('**/api/team/profile**', (route) => route.fulfill(json(harnessProfile(new URL(route.request().url()).searchParams.get('id') ?? '')))) },
     states: [
-      // Compact rows, so several contacts fit even on the smallest phone. Measured per row: the "What's new" banner loads when it loads.
-      { name: 'rows', run: async (p) => { for (const li of await p.locator('li:has(> [data-card])').all()) { const box = await li.boundingBox(); if (!box || box.height > 80) throw new Error(`a contact row must stay compact, got ${box?.height}`) } } },
-      { name: 'search', run: async (p) => { await p.getByRole('searchbox').fill('704-555-0104'); await p.waitForSelector('text=ABC Supply'); await p.getByRole('link', { name: 'Call ABC Supply' }).waitFor() } },
+      // Status readable on the card without opening anything; counts on top; one Call button.
+      { name: 'staff-cards', run: async (p) => { await p.getByText('On job · Golden Lot 18 · since 7:00 AM').waitFor(); await p.getByText('Next: 1:00 PM · Job 26-0040', { exact: false }).waitFor(); await p.getByRole('link', { name: 'Call Amelia Duren' }).waitFor() } },
+      // A search finds anyone: a supplier typed on the Staff view shows under Contacts.
+      { name: 'search', run: async (p) => { await p.getByRole('searchbox').fill('704-555-0104'); await p.getByRole('link', { name: 'Call ABC Supply' }).waitFor() } },
       { name: 'no-match', run: async (p) => { await p.getByRole('searchbox').fill('zzzz'); await p.waitForSelector('text=No match') } },
-      { name: 'chip-suppliers', run: async (p) => { await p.getByRole('searchbox').fill(''); await p.getByRole('button', { name: 'Suppliers 1', exact: true }).click(); await p.waitForSelector('text=ABC Supply') } },
-      { name: 'ask-for-number', run: async (p) => { await p.getByRole('searchbox').fill(''); await p.getByRole('button', { name: /^All \d+$/ }).click(); await p.getByRole('button', { name: 'Ask Amelia Duren for the number', exact: true }).click(); await p.waitForSelector('[role=dialog] >> h2:text("Amelia Duren")'); await p.locator('[role=dialog]').getByRole('button', { name: 'Close' }).click(); await p.locator('[role=dialog]').waitFor({ state: 'detached' }) } },
-      { name: 'profile', run: async (p) => { await p.getByRole('button', { name: /^All \d+$/ }).click(); await p.getByRole('button', { name: /Amelia Duren Sales Rep/ }).click(); await p.getByRole('button', { name: 'See all 7 deals' }).click(); await p.waitForSelector('[role=dialog] >> text=Frank Ruiz'); if (!p.url().includes('open=staff')) throw new Error('the panel must be in the address') } },
+      { name: 'contacts', run: async (p) => { await p.getByRole('searchbox').fill(''); await p.getByRole('button', { name: /^Contacts \d+$/ }).click(); await p.getByRole('heading', { name: 'Suppliers' }).waitFor(); if (await p.locator('[data-status]').count()) throw new Error('contacts have no status') } },
+      { name: 'ask-for-number', run: async (p) => { await p.getByRole('button', { name: /^Contacts \d+$/ }).click(); await p.getByRole('button', { name: 'Ask Amelia Duren for the number', exact: true }).click(); await p.waitForSelector('[role=dialog] >> h2:text("Amelia Duren")'); await p.locator('[role=dialog]').getByRole('button', { name: 'Close' }).click(); await p.locator('[role=dialog]').waitFor({ state: 'detached' }) } },
+      { name: 'profile', run: async (p) => { await p.getByRole('button', { name: /^Staff \d+$/ }).click(); await p.getByRole('button', { name: /Amelia Duren Sales Rep/ }).click(); await p.getByRole('button', { name: 'See all 7 deals' }).click(); await p.waitForSelector('[role=dialog] >> text=Frank Ruiz'); if (!p.url().includes('open=staff')) throw new Error('the panel must be in the address') } },
     ] },
-  { name: 'team-page-field', path: '/dev-harness/team-page-field', ready: 'text=Peak Crew',
+  { name: 'team-page-field', path: '/dev-harness/team-page-field', ready: 'text=Amelia Duren',
     mock: async (p) => { await p.route('**/api/team/profile**', (route) => route.fulfill(json(harnessProfile(new URL(route.request().url()).searchParams.get('id') ?? '', 'field')))) },
     states: [
-      { name: 'no-hours', run: async (p) => { await p.getByRole('button', { name: /Amelia Duren Sales Rep/ }).click(); await p.waitForSelector('[role=dialog] >> text=Today'); if (await p.getByText(/36\.0 h|Hours clocked|Open deals/).count()) throw new Error('a field role sees no hours or deals') } },
+      { name: 'no-hours', run: async (p) => { if (await p.getByText(/ this week$|Lyerly|Job 26-0040/).count()) throw new Error('a field role sees no hours, job names or addresses'); await p.getByRole('button', { name: /Amelia Duren Sales Rep/ }).click(); await p.waitForSelector('[role=dialog] >> text=Today'); if (await p.getByText(/36\.0 h|Hours clocked|Open deals/).count()) throw new Error('a field role sees no hours or deals') } },
     ] },
   { name: 'checkups', path: '/dev-harness/checkups', ready: 'text=6-month inspection',
     states: [

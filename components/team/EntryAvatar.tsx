@@ -7,5 +7,5 @@ import type { DirectoryEntry } from '@/lib/directory'
 export function EntryAvatar({ entry, online, size }: { entry: DirectoryEntry; online: boolean; size: 'md' | 'xl' }) {
   const company = entry.kind === 'supplier' || (entry.kind === 'builder' && entry.id.split(':').length === 2)
   const Icon = entry.kind === 'crew' || entry.kind === 'sub' ? Truck : company ? Building2 : null
-  return <Avatar name={entry.name} online={online} size={size} tintKey={entry.id} glyph={Icon ? <Icon aria-hidden className={size === 'xl' ? 'h-9 w-9' : 'h-5 w-5'} /> : undefined} />
+  return <Avatar name={entry.name} online={online} size={size} glyph={Icon ? <Icon aria-hidden className={size === 'xl' ? 'h-9 w-9' : 'h-5 w-5'} /> : undefined} />
 }

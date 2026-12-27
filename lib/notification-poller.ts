@@ -26,6 +26,8 @@ export interface PollState<Prompt, Result> {
   unreadCount: number
   appointmentPrompts: Prompt[]
   inspectionResults: Result[]
+  /** When the last poll was answered; a screen that keeps itself current re-reads on this beat. */
+  polledAt?: number
 }
 
 type Doc = Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>
@@ -148,7 +150,7 @@ export class NotificationPoller<Prompt = unknown, Result = unknown> {
       const { data } = res
       if (!data) throw new Error(`poll ${res.status}`)
       // A key the server left out (its read failed) keeps the last value.
-      const next: Partial<PollState<Prompt, Result>> = {}
+      const next: Partial<PollState<Prompt, Result>> = { polledAt: Date.now() }
       if (typeof data.unread_count === 'number') next.unreadCount = data.unread_count
       if (data.prompts) next.appointmentPrompts = data.prompts
       if (data.results) next.inspectionResults = data.results
