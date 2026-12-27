@@ -81,8 +81,8 @@ describe('role scoping', () => {
 function fakeAdmin(rows: Record<string, unknown>[]) {
   const calls: string[] = []
   const q: Record<string, any> = {}
-  for (const m of ['select', 'eq', 'in', 'gte', 'lte', 'gt', 'neq', 'ilike', 'order']) {
-    q[m] = (...a: unknown[]) => { calls.push(`${m}:${a[0]}${m === 'in' ? '=' + JSON.stringify(a[1]) : m === 'eq' ? '=' + a[1] : ''}`); return q }
+  for (const m of ['select', 'eq', 'is', 'or', 'in', 'gte', 'lte', 'gt', 'neq', 'ilike', 'order']) {
+    q[m] = (...a: unknown[]) => { calls.push(`${m}:${a[0]}${m === 'in' ? '=' + JSON.stringify(a[1]) : m === 'eq' || m === 'is' ? '=' + a[1] : ''}`); return q }
   }
   q.range = async (from: number) => ({ data: from === 0 ? rows : [], error: null })
   return { admin: { from: () => q } as any, calls }
@@ -132,6 +132,31 @@ describe('runReport', () => {
     expect(r.columns.map((c) => c.key)).not.toContain('cost_total')
     expect(r.columns.map((c) => c.key)).not.toContain('profit_before_commission')
     expect(Object.keys(r.rows[0])).not.toContain('cost_total')
+  })
+})
+
+describe('the "Not set" filter (eq with nothing)', () => {
+  const asked = async (dataset: string, column: string, value: unknown) => {
+    const parsed = parseSpec({ dataset, metric: { kind: 'count' }, filters: [{ column, op: 'eq', value }] })
+    if (!parsed.ok) throw new Error(parsed.error)
+    const { admin, calls } = fakeAdmin([])
+    await runReport(admin, ctx({ finance: true }), parsed.spec)
+    return calls.filter((c) => c.includes(column) && !c.startsWith('select'))
+  }
+
+  it('matches no value and blank text on a text column, as grouping counts them', async () => {
+    expect(await asked('jobs', 'category', '')).toEqual(['or:category.is.null,category.eq.""'])
+    expect(await asked('jobs', 'category', null)).toEqual(['or:category.is.null,category.eq.""'])
+  })
+
+  it('asks only for null where "" is not a possible value (database enum, yes / no)', async () => {
+    expect(await asked('sales', 'payment_method', '')).toEqual(['is:payment_method=null'])
+    expect(await asked('sales', 'is_self_generated', '')).toEqual(['is:is_self_generated=null'])
+  })
+
+  it('leaves a real value as it was', async () => {
+    expect(await asked('jobs', 'category', 'Residential')).toEqual(['eq:category=Residential'])
+    expect(await asked('sales', 'is_self_generated', 'false')).toEqual(['eq:is_self_generated=false'])
   })
 })
 

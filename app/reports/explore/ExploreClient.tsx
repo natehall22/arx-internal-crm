@@ -7,7 +7,7 @@ import { ChevronDown, Download, MoreHorizontal, Printer, SlidersHorizontal, X } 
 import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
 import { ReportColumns } from '@/components/reports/ReportColumns'
 import { ReportList, type ReportListGroup } from '@/components/reports/ReportList'
-import { PERIODS, compact, dayText, filterText, fmt, groupText, periodText, sentence, timeKeys } from '@/components/reports/format'
+import { PERIODS, compact, currentPeriodKey, dayText, filterText, fmt, fmtShort, groupText, periodDays, periodText, sentence, timeKeys } from '@/components/reports/format'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { MoreMenu, usePhone } from '@/components/ui/more-menu'
@@ -16,8 +16,9 @@ import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { cn } from '@/lib/cn'
 import { columnOf, type Dataset, type DatasetColumn } from '@/lib/reporting/catalog'
 import type { ReportResult } from '@/lib/reporting/run'
-import type { DatePreset, ReportSpec } from '@/lib/reporting/report-spec'
+import { dateBounds, type DatePreset, type ReportSpec } from '@/lib/reporting/report-spec'
 import type { ReportTemplate } from '@/lib/reporting/templates'
+import { ymdInZone } from '@/lib/timezone'
 
 const DATE_PRESETS: DatePreset[] = ['7d', '30d', '90d', 'ytd', 'all', 'custom']
 /** A long bar chart shows this many until "Show all": the table under it should not be a screen away. */
@@ -147,12 +148,15 @@ export default function ExploreClient() {
   const isTime = !!spec?.groupBy?.startsWith('@')
 
   const drillInto = (group: string) => {
-    if (!spec || !spec.groupBy) return
+    if (!spec || !spec.groupBy || group === 'No date') return
     setDrill(group)
+    // A month or week opens as those days; any other group as one more filter.
+    const bool = colOf(spec.groupBy)?.type === 'bool'
     const filters = isTime
       ? spec.filters
-      : [...spec.filters, { column: spec.groupBy, op: 'eq' as const, value: group === '(none)' ? '' : group === 'Yes' ? 'true' : group === 'No' ? 'false' : group }]
-    void run({ ...spec, mode: 'rows', filters, groupBy: null, sortBy: null, alsoSum: undefined, limit: 200 })
+      : [...spec.filters, { column: spec.groupBy, op: 'eq' as const, value: group === '(none)' ? '' : bool ? String(group === 'Yes') : group }]
+    const date = isTime ? { preset: 'custom' as const, ...periodDays(group, spec.groupBy as '@month' | '@week', dateBounds(spec.date)) } : spec.date
+    void run({ ...spec, mode: 'rows', date, filters, groupBy: null, sortBy: null, alsoSum: undefined, limit: 200 })
   }
 
   const download = async () => {
@@ -226,26 +230,41 @@ export default function ExploreClient() {
   const rows = ready && summaryShown && spec.groupBy === 'aging_bucket'
     ? [...ready.rows].sort((a, b) => ageRank(a.group) - ageRank(b.group))
     : ready?.rows ?? []
-  const label = (group: unknown) => groupText(group, spec.groupBy)
+  // The month or week still running says so (unless the report's own dates ended before today).
+  const running = isTime && !(spec.date.preset === 'custom' && spec.date.end && spec.date.end < ymdInZone(new Date(), 'UTC'))
+    ? currentPeriodKey(spec.groupBy as '@month' | '@week')
+    : null
+  const label = (group: unknown) => {
+    const text = groupText(group, spec.groupBy)
+    if (spec.groupBy === 'aging_bucket') return text.charAt(0).toUpperCase() + text.slice(1)
+    return group === running ? `${text} so far` : text
+  }
+  // "No date" is not a period: it stays in the table and the total, never on the time line or in "highest".
+  const dated = isTime ? rows.filter((r) => r.group !== 'No date') : rows
+  const undated = isTime ? rows.find((r) => r.group === 'No date') : undefined
 
   const tiles: StatTile[] = []
   if (ready && !empty) {
     if (!summaryShown) tiles.push({ key: 'records', money: true, label: 'Records', value: ready.matched.toLocaleString('en-US') })
     else if (valueCol) {
-      if (ready.summary) tiles.push({ key: 'total', money: true, label: spec.metric.kind === 'count' ? 'Total count' : sentence(ready.summary.label), value: fmt(ready.summary.value, valueCol.type) })
+      if (ready.summary) tiles.push({ key: 'total', money: true, label: spec.metric.kind === 'count' ? 'Total count' : sentence(ready.summary.label), value: fmtShort(ready.summary.value, valueCol.type) })
       // The other totals are the table's own columns added up, only when the table holds every group.
       if (!ready.truncated && ready.matched === ready.rows.length) {
         // Splits of a total ("Billed: jobs") stay in the table.
         for (const c of ready.columns.filter((x) => x.key.startsWith('sum_') && !x.label.includes(':')).slice(0, 2)) {
-          tiles.push({ key: c.key, money: true, label: sentence(c.label), value: fmt(ready.rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0), c.type) })
+          tiles.push({ key: c.key, money: true, label: sentence(c.label), value: fmtShort(ready.rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0), c.type) })
+        }
+        // How many records stand behind a total or a rate, when no second total already fills the row.
+        if (spec.metric.kind !== 'count' && ds && /s$|\(est\.\)$/.test(ds.label) && ready.columns.some((c) => c.key === 'rows') && !ready.columns.some((c) => c.key.startsWith('sum_'))) {
+          tiles.push({ key: 'n', money: true, label: `Number of ${ds.label.toLowerCase()}`, value: ready.rows.reduce((s, r) => s + (Number(r.rows) || 0), 0).toLocaleString('en-US') })
         }
       }
       // Ages are a scale, not a contest: no "highest" one.
-      if (spec.groupBy && spec.groupBy !== 'aging_bucket' && rows.length > 1) {
-        const by = [...rows].sort((a, b) => Number(b.value) - Number(a.value))
+      if (spec.groupBy && spec.groupBy !== 'aging_bucket' && dated.length > 1) {
+        const by = [...dated].sort((a, b) => Number(b.value) - Number(a.value))
         const rateType = spec.metric.kind === 'rate' ? 'percent' : valueCol.type
-        tiles.push({ key: 'top', money: true, label: isTime ? `Best ${groupName}` : `${ready.summary ? 'Top' : 'Highest'} ${groupName}`, value: fmt(by[0].value, rateType), hint: label(by[0].group) })
-        if (!ready.summary) tiles.push({ key: 'low', money: true, label: `Lowest ${groupName}`, value: fmt(by[by.length - 1].value, rateType), hint: label(by[by.length - 1].group) })
+        tiles.push({ key: 'top', money: true, label: `${!isTime && ready.summary ? 'Top' : 'Highest'} ${groupName}`, value: fmtShort(by[0].value, rateType), hint: label(by[0].group) })
+        if (!ready.summary) tiles.push({ key: 'low', money: true, label: `Lowest ${groupName}`, value: fmtShort(by[by.length - 1].value, rateType), hint: label(by[by.length - 1].group) })
       }
     }
   }
@@ -254,25 +273,37 @@ export default function ExploreClient() {
   const seriesName = (l: string) => sentence(l.replace(/^Total /, ''))
   const series = [{ label: seriesName(valueCol?.label ?? '') }, ...(extra ? [{ label: seriesName(extra.label) }] : [])]
   const bars: BarRow[] = summaryShown
-    ? rows.map((r) => ({
+    ? dated.map((r) => ({
         key: String(r.group),
         label: label(r.group),
         values: [Number(r.value) || 0, ...(extra ? [Number(r[extra.key]) || 0] : [])],
-        texts: [fmt(r.value, barType), ...(extra ? [fmt(r[extra.key], extra.type)] : [])],
+        texts: [fmtShort(r.value, barType), ...(extra ? [fmtShort(r[extra.key], extra.type)] : [])],
       }))
     : []
   // A month or week with nothing in it is a zero on the chart, not a gap closed up (totals and counts only; an average of nothing is not 0).
   const overTime = isTime && (spec.metric.kind === 'sum' || spec.metric.kind === 'count')
-    ? timeKeys(bars.map((b) => b.key), spec.groupBy as '@month' | '@week').map((k) => bars.find((b) => b.key === k) ?? { key: k, label: label(k), values: series.map(() => 0), texts: series.map((_, i) => fmt(0, i === 0 ? barType : extra?.type ?? barType)) })
+    ? timeKeys(bars.map((b) => b.key), spec.groupBy as '@month' | '@week').map((k) => bars.find((b) => b.key === k) ?? { key: k, label: label(k), values: series.map(() => 0), texts: series.map((_, i) => fmtShort(0, i === 0 ? barType : extra?.type ?? barType)) })
     : bars
-  const asColumns = isTime && overTime.length > 1 && overTime.length <= COLUMN_LIMIT
+  // Too many periods for columns: the latest ones, until "Show all" lists every one.
+  const long = isTime && overTime.length > COLUMN_LIMIT
+  const columns = long && !allBars ? overTime.slice(-BAR_LIMIT) : overTime
+  const asColumns = isTime && columns.length > 1 && columns.length <= COLUMN_LIMIT
+  // What has no date, said once in words (sums and counts only; an average of it would mislead).
+  const lost = undated && (spec.metric.kind === 'sum' || spec.metric.kind === 'count')
+    ? [undated.value, ...(extra ? [undated[extra.key]] : [])].map((v, i) => ({ n: Number(v) || 0, text: fmtShort(v, i === 0 ? barType : extra!.type), name: series[i].label })).filter((x) => x.n !== 0)
+    : []
+  const lostText = lost.length === 0 ? null
+    : series.length > 1 ? `${lost.map((x, i) => `${i === 0 ? x.name : x.name.toLowerCase()} ${x.text}`).join(' and ')} ${lost.length > 1 ? 'have' : 'has'} no date`
+    : `${lost[0].text} ${spec.metric.kind === 'count' && lost[0].n !== 1 ? 'have' : 'has'} no date`
   const showChart = summaryShown && chart && !!spec.groupBy && !empty && !!ready
 
   const chips: { key: string; text: string; remove: () => void }[] = [
     ...spec.filters.map((f, i) => ({ key: `${f.column}-${i}`, text: filterText(f, colOf(f.column)), remove: () => update({ filters: spec.filters.filter((_, j) => j !== i) }) })),
-    ...(drill ? [{ key: 'drill', text: isTime ? `Every record ${period.phrase === 'yet' ? '' : period.phrase}`.trim() : `${colOf(spec.groupBy!)?.label ?? 'Group'}: ${label(drill)}`, remove: () => update({}) }] : []),
+    ...(drill ? [{ key: 'drill', text: isTime ? `${spec.groupBy === '@week' ? 'Week of ' : ''}${label(drill)}` : `${colOf(spec.groupBy!)?.label ?? 'Group'}: ${label(drill)}`, remove: () => update({}) }] : []),
   ]
   const changed = picked.spec !== spec && JSON.stringify(picked.spec.filters) !== JSON.stringify(spec.filters)
+  // A ready-made report without one of its own filters is no longer what its description says.
+  const edited = !!picked.blurb && picked.spec.filters.some((f) => !spec.filters.includes(f))
 
   const show = spec.mode === 'rows' ? 'rows' : spec.metric.kind === 'count' ? 'count' : `${spec.metric.kind}:${'column' in spec.metric ? spec.metric.column : ''}`
   const showText = spec.mode === 'rows' ? 'Every record' : spec.metric.kind === 'count' ? 'How many' : `${spec.metric.kind === 'sum' ? 'Total' : spec.metric.kind === 'avg' ? 'Average' : '%'} ${colOf(spec.metric.column)?.label.toLowerCase() ?? ''}`
@@ -283,6 +314,8 @@ export default function ExploreClient() {
     { key: 'print', label: 'Print', onSelect: () => window.print() },
     { key: 'save', label: 'Save / email…', onSelect: () => void save() },
   ]
+
+  const opens = (group: unknown) => summaryShown && !!spec.groupBy && group !== 'No date'
 
   const table = ready && !empty ? (
     <div data-scroll className="max-h-[70vh] overflow-auto">
@@ -296,10 +329,13 @@ export default function ExploreClient() {
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={i} onClick={summaryShown && spec.groupBy ? () => drillInto(String(r.group)) : undefined} className={cn('group', summaryShown && spec.groupBy && 'cursor-pointer')}>
+            // The row takes the click; the button in its first cell is how a keyboard gets there (its click bubbles up).
+            <tr key={i} onClick={opens(r.group) ? () => drillInto(String(r.group)) : undefined} className={cn('group', opens(r.group) && 'cursor-pointer')}>
               {ready.columns.map((c, ci) => (
-                <td key={c.key} className={cn('h-11 border-0 border-b border-solid border-surface-line px-2.5 py-1.5', ci === 0 ? cn('sticky left-0 bg-surface font-medium', (isTime || String(r[c.key] ?? '').length <= 16) && 'whitespace-nowrap') : 'whitespace-nowrap', ci > 0 && numeric(c.type) && 'text-right tabular-nums', summaryShown && 'group-hover:bg-inset')}>
-                  {ci === 0 && summaryShown ? label(r[c.key]) : fmt(r[c.key], c.type)}
+                <td key={c.key} className={cn('h-11 border-0 border-b border-solid border-surface-line px-2.5 py-1.5', ci === 0 ? cn('sticky left-0 bg-surface font-medium', (isTime || String(r[c.key] ?? '').length <= 16) && 'whitespace-nowrap') : 'whitespace-nowrap', ci > 0 && numeric(c.type) && 'text-right tabular-nums', opens(r.group) && 'group-hover:bg-inset')}>
+                  {ci === 0 && opens(r.group) ? (
+                    <button type="button" className="min-h-[44px] w-full border-0 bg-transparent p-0 text-left font-medium text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">{label(r[c.key])}</button>
+                  ) : ci === 0 && summaryShown ? label(r[c.key]) : fmt(r[c.key], c.type)}
                 </td>
               ))}
             </tr>
@@ -333,9 +369,12 @@ export default function ExploreClient() {
 
           <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
             <div className="min-w-0 flex-1 basis-[16rem]">
-              <h1 className="look-h1 m-0 text-balance break-words text-ui-title text-ink">{picked.title}</h1>
+              <h1 className="look-h1 m-0 text-balance break-words text-ui-title text-ink">
+                {picked.title}
+                {edited ? <span className="ml-2 inline-block rounded-full border border-accent bg-accent-soft px-2.5 py-0.5 align-middle text-ui-sm font-semibold">Edited</span> : null}
+              </h1>
               <p className="m-0 text-ui-base font-semibold text-ink">{subtitle}</p>
-              {picked.blurb ? <Blurb key={picked.id} text={picked.blurb} /> : null}
+              {picked.blurb && !edited ? <Blurb key={picked.id} text={picked.blurb} /> : null}
               {chips.length > 0 ? <p className="m-0 hidden text-ui-sm print:block">Filters: {chips.map((c) => c.text).join('; ')}</p> : null}
             </div>
             <div className="hidden gap-2 sm:flex print:hidden">
@@ -394,18 +433,19 @@ export default function ExploreClient() {
 
           {empty && (
             <div className={cn(panel, 'p-5')}>
-              <h2 className="m-0 text-ui-lg font-semibold">No {ds?.label.toLowerCase() ?? 'records'} {period.phrase}{chips.length ? ' match these filters' : ''}</h2>
+              <h2 className="m-0 text-ui-lg font-semibold">No {ds?.label.toLowerCase() ?? 'records'} {drill && isTime ? `in ${spec.groupBy === '@week' ? 'the week of ' : ''}${label(drill)}` : period.phrase}{chips.length > (drill ? 1 : 0) ? ' match these filters' : ''}</h2>
               <p className="mb-0 mt-1 text-ui-base text-ink-muted">
-                {spec.date.preset === 'all' ? 'Numbers show here as soon as the first one is recorded.' : 'Try a longer period.'}
+                {drill ? 'Remove the last filter to go back.' : spec.date.preset === 'all' ? 'Numbers show here as soon as the first one is recorded.' : 'Try a longer period.'}
               </p>
-              <div className="mt-3 flex flex-wrap gap-2 print:hidden">
+              <div className={cn('mt-3 flex flex-wrap gap-2 print:hidden', drill && 'hidden')}>
                 {spec.date.preset !== 'all' && <Button onClick={() => update({ date: { preset: 'all' } })}>Show all time</Button>}
                 {chips.length > 0 && <Button variant="secondary" onClick={() => update({ filters: [] })}>Remove filters</Button>}
               </div>
             </div>
           )}
 
-          {tiles.length > 0 && <StatTiles compact tiles={tiles} className="max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 print:grid-cols-4" />}
+          {tiles.length > 0 && <StatTiles compact tiles={tiles} className={cn('max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', TILE_COLS[tiles.length] ?? 'print:grid-cols-4')} />}
+          {!empty && ready && lostText ? <p className="m-0 text-ui-sm font-semibold text-ink">{lostText}</p> : null}
           {ready?.truncated && <p className="m-0 text-ui-sm font-semibold text-amber-900">Showing the first rows only. Narrow the dates or filters to see everything.</p>}
 
           {summaryShown && !!spec.groupBy && !empty && ready && (
@@ -419,15 +459,19 @@ export default function ExploreClient() {
               </div>
               {showChart && (
                 <div className="px-3 pb-3 pt-2 sm:px-4">
-                  {bars.every((b) => b.values.every((v) => v === 0)) ? (
-                    <p className="m-0 py-4 text-ui-base">Nothing to draw: every {groupName} adds up to {fmt(0, barType)} {period.phrase === 'yet' ? 'so far' : period.phrase}.</p>
+                  {bars.length === 0 ? (
+                    <p className="m-0 py-4 text-ui-base">Nothing to draw: none of it has a date.</p>
+                  ) : bars.every((b) => b.values.every((v) => v === 0)) ? (
+                    <p className="m-0 py-4 text-ui-base">Nothing to draw: every {groupName} adds up to {fmtShort(0, barType)} {period.phrase === 'yet' ? 'so far' : period.phrase}.</p>
                   ) : asColumns ? (
-                    <ReportColumns rows={overTime} series={series} axis={(n) => (barType === 'percent' ? `${n}%` : compact(n, barType === 'money'))} short={(k) => shortPeriod(k, spec.groupBy)} />
+                    <ReportColumns rows={columns} series={series} onPick={drillInto} whole={spec.metric.kind === 'count'} axis={(n) => (barType === 'percent' ? `${n}%` : compact(n, barType === 'money'))} short={(k) => `${shortPeriod(k, spec.groupBy)}${k === running ? '\nso far' : ''}`} />
                   ) : (
-                    <>
-                      <ReportBars rows={bars} series={series} onPick={drillInto} limit={BAR_LIMIT} showAll={allBars} />
-                      {bars.length > BAR_LIMIT && <Button variant="secondary" className="mt-2 print:hidden" onClick={() => setAllBars((a) => !a)}>{allBars ? `Show first ${BAR_LIMIT}` : `Show all ${bars.length}`}</Button>}
-                    </>
+                    <ReportBars rows={isTime ? overTime : bars} series={series} onPick={drillInto} limit={isTime ? undefined : BAR_LIMIT} showAll={allBars} />
+                  )}
+                  {(long || (!isTime && bars.length > BAR_LIMIT)) && (
+                    <Button variant="secondary" className="mt-2 print:hidden" onClick={() => setAllBars((a) => !a)}>
+                      {allBars ? `Show ${isTime ? 'latest' : 'first'} ${BAR_LIMIT}` : `Show all ${isTime ? `${overTime.length} ${groupName}s` : bars.length}`}
+                    </Button>
                   )}
                 </div>
               )}
@@ -451,11 +495,15 @@ export default function ExploreClient() {
   )
 }
 
+/** The tiles fill their row, however many there are. */
+const TILE_COLS: Record<number, string> = { 1: 'sm:!grid-cols-1 print:!grid-cols-1', 2: 'sm:!grid-cols-2 print:!grid-cols-2', 3: 'sm:!grid-cols-3 print:!grid-cols-3' }
+
 const numeric = (type: string) => type === 'money' || type === 'number' || type === 'percent'
 
-/** "0-30 days" < "31-60 days" < … < "over 90 days" < "no sale date". */
+/** "not due yet" < "0-30 days" < "31-60 days" < … < "over 90 days" < "no sale date" and "paid". */
 function ageRank(v: unknown): number {
   const s = String(v)
+  if (s === 'not due yet') return -1
   if (s.startsWith('over')) return 1000
   const n = parseInt(s, 10)
   return Number.isNaN(n) ? 2000 : n

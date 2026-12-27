@@ -1,4 +1,5 @@
 /** How reports write their values on screen. Display only: the numbers, the CSV and the saved specs are untouched. */
+import { addDaysYmd, weekdayOfYmd, ymdInZone } from '@/lib/payroll-week-schedule'
 import type { DatasetColumn } from '@/lib/reporting/catalog'
 import type { DatePreset, ReportFilter, ReportSpec } from '@/lib/reporting/report-spec'
 
@@ -21,7 +22,8 @@ export function dayText(v: unknown): string {
 
 /** A column label in sentence case ("Total Sale amount" → "Total sale amount"); short all-capital words (ACV) stay. */
 export function sentence(label: string): string {
-  return label.split(' ').map((w, i) => (i === 0 || (w.length > 1 && w === w.toUpperCase()) ? w : w.toLowerCase())).join(' ')
+  // "Total Total cost" (a sum of a column already called a total) says it once.
+  return label.replace(/^Total total /i, 'Total ').split(' ').map((w, i) => (i === 0 || (w.length > 1 && w === w.toUpperCase()) ? w : w.toLowerCase())).join(' ')
 }
 
 export function periodText(date: ReportSpec['date']): { label: string; phrase: string } {
@@ -40,6 +42,28 @@ export function fmt(v: unknown, type: string): string {
   if (type === 'percent') return `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 1 })}%`
   if (typeof v === 'number') return v.toLocaleString('en-US', { maximumFractionDigits: 2 })
   return String(v)
+}
+
+/** Headline numbers (tiles, chart labels): whole dollars. The table keeps the cents. */
+export function fmtShort(v: unknown, type: string): string {
+  if (type !== 'money' || v === null || v === undefined) return fmt(v, type)
+  return Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
+}
+
+/** The month or week key that is still running (UTC days, the same buckets the runner groups by). */
+export function currentPeriodKey(groupBy: '@month' | '@week', now = new Date()): string {
+  const today = ymdInZone(now, 'UTC')
+  return groupBy === '@month' ? today.slice(0, 7) : addDaysYmd(today, -((weekdayOfYmd(today) + 6) % 7))
+}
+
+/** The first and last day of a month or week key, trimmed to the report's own period. */
+export function periodDays(key: string, groupBy: '@month' | '@week', bounds: { start: string | null; end: string | null }): { start: string; end: string } {
+  const start = groupBy === '@month' ? `${key}-01` : key
+  // 31 days past the 1st is always in the next month.
+  const end = addDaysYmd(groupBy === '@month' ? `${addDaysYmd(start, 31).slice(0, 7)}-01` : addDaysYmd(start, 7), -1)
+  const from = bounds.start?.slice(0, 10)
+  const to = bounds.end?.slice(0, 10)
+  return { start: from && from > start ? from : start, end: to && to < end ? to : end }
 }
 
 /** Short money / number for a chart's axis: $1.2M, $40K, 250. */

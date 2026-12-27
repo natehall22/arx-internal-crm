@@ -153,6 +153,9 @@ export function checkAccess(ctx: ReportContext, ds: Dataset, spec: ReportSpec): 
   }
 }
 
+/** View columns that are database enums: they can be empty (null) but never '', and comparing one with '' is a database error. */
+const ENUM_COLUMNS = new Set(['rpt_invoices.status', 'rpt_job_costs.source', 'rpt_leads.status', 'rpt_opportunities.status', 'rpt_sales.payment_method'])
+
 /** Columns the viewer may see in row listings. */
 export function visibleColumns(ctx: ReportContext, ds: Dataset): DatasetColumn[] {
   return ds.columns.filter((c) => !needsFinancials(ctx, c))
@@ -246,7 +249,9 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
       for (const f of spec.filters) {
         const col = columnOf(ds, f.column)!
         const v = f.value ?? ''
-        if (f.op === 'eq') q = col.type === 'bool' ? q.eq(f.column, String(v) === 'true') : q.eq(f.column, v)
+        // "is" nothing = the "Not set" group (groupKey above): no value, or blank text.
+        if (f.op === 'eq' && v === '') q = col.type === 'text' && !ENUM_COLUMNS.has(`${ds.view}.${f.column}`) ? q.or(`${f.column}.is.null,${f.column}.eq.""`) : q.is(f.column, null)
+        else if (f.op === 'eq') q = col.type === 'bool' ? q.eq(f.column, String(v) === 'true') : q.eq(f.column, v)
         else if (f.op === 'neq') q = q.neq(f.column, v)
         else if (f.op === 'gt') q = q.gt(f.column, v)
         else if (f.op === 'gte') q = q.gte(f.column, v)

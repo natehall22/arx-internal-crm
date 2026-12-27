@@ -10,7 +10,7 @@ import { Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { ReportsTabs } from '@/components/reports/ReportsTabs'
 import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
-import { groupText, periodText } from '@/components/reports/format'
+import { currentPeriodKey, groupText, periodText } from '@/components/reports/format'
 import { canSeeCoaching, reportsTabFromParam } from '@/lib/reports-tabs'
 import { forecastRowHref } from '@/lib/forecast-row-keys'
 import type { ReportResult } from '@/lib/reporting/run'
@@ -59,7 +59,9 @@ function Tile({ template, preset, labelled = false }: { template: ReportTemplate
   }, [template, preset])
   // Six rows fit a card: for months and weeks the latest six, otherwise the first six as the report sorts them.
   const groupBy = template.spec.groupBy
-  const rows = groupBy?.startsWith('@') ? (result?.rows ?? []).slice(-6) : (result?.rows ?? []).slice(0, 6)
+  // "No date" is not a month: it never stands in as the latest one.
+  const running = groupBy?.startsWith('@') ? currentPeriodKey(groupBy as '@month' | '@week') : null
+  const rows = groupBy?.startsWith('@') ? (result?.rows ?? []).filter((r) => r.group !== 'No date').slice(-6) : (result?.rows ?? []).slice(0, 6)
   // Extra totals beside the main one (billed AND collected, jobs / service): the first is a second bar on the same scale,
   // the rest are a line of numbers under it. Captions come from the result's own column labels.
   const extras = (result?.columns ?? []).filter((c) => c.key.startsWith('sum_'))
@@ -70,7 +72,7 @@ function Tile({ template, preset, labelled = false }: { template: ReportTemplate
   const series = [{ label: plain(result?.columns[1]?.label ?? '') }, ...(extra ? [{ label: plain(extra.label) }] : [])]
   const bars: BarRow[] = rows.map((r) => ({
     key: String(r.group),
-    label: groupText(r.group, groupBy),
+    label: `${groupText(r.group, groupBy)}${r.group === running ? ' so far' : ''}`,
     values: [Number(r.value) || 0, ...(extra ? [Number(r[extra.key]) || 0] : [])],
     texts: [labelled && extra ? `${series[0].label} ${usd(r.value)}` : main(r.value), ...(extra ? [`${labelled ? `${series[1].label} ` : ''}${usd(r[extra.key])}`] : [])],
     note: rest.length > 0 ? rest.map((c) => `${plain(c.label)} ${usd(r[c.key])}`).join(' · ') : undefined,

@@ -6,27 +6,38 @@ import { cn } from '@/lib/cn'
 import { NEGATIVE_COLOR, barColor, type BarRow, type BarSeries } from '@/components/reports/ReportBars'
 
 /** A clean step for about four gridlines: 1, 2, 2.5 or 5 times a power of ten. */
-export function niceStep(range: number): number {
+export function niceStep(range: number, whole = false): number {
   const raw = (range || 1) / 4
-  const pow = Math.pow(10, Math.floor(Math.log10(raw)))
-  return ([1, 2, 2.5, 5, 10].find((m) => m * pow >= raw) ?? 10) * pow
+  const pow = Math.pow(10, Math.max(whole ? 0 : -9, Math.floor(Math.log10(raw))))
+  return ([1, 2, 2.5, 5, 10].find((m) => m * pow >= raw && (!whole || Number.isInteger(m * pow))) ?? 10) * pow
 }
 
 /**
  * Change over time: one column (or a pair) per month or week, read left to right. The line above the chart reads out the column
- * pointed at or tapped (the latest one until then); every number is also in the table under the chart.
+ * pointed at, tapped or tabbed to (the latest one until then). A click on the column being read out (or "See records") opens it.
  */
-export function ReportColumns({ rows, series, axis, short }: { rows: BarRow[]; series: BarSeries[]; axis: (n: number) => string; short: (key: string) => string }) {
+export function ReportColumns({ rows, series, axis, short, onPick, whole = false }: {
+  rows: BarRow[]
+  series: BarSeries[]
+  axis: (n: number) => string
+  /** The label under a column; a "\n" makes a second line. */
+  short: (key: string) => string
+  onPick?: (key: string) => void
+  /** Counts: the axis steps are whole numbers. */
+  whole?: boolean
+}) {
   const [at, setAt] = useState<string | null>(null)
   const all = rows.flatMap((r) => r.values)
-  const step = niceStep(Math.max(0, ...all) - Math.min(0, ...all))
+  const step = niceStep(Math.max(0, ...all) - Math.min(0, ...all), whole)
   const top = Math.ceil(Math.max(0, ...all) / step) * step
   const bottom = Math.floor(Math.min(0, ...all) / step) * step
   const span = top - bottom || step
   const ticks = Array.from({ length: Math.round(span / step) + 1 }, (_, i) => bottom + i * step)
   const pos = (v: number) => ((v - bottom) / span) * 100
   const shown = rows.find((r) => r.key === at) ?? rows[rows.length - 1]
-  const every = rows.length > 8 ? Math.ceil(rows.length / 6) : 1
+  // Week labels ("Nov 16") are wider than months: fewer of them, so a small phone does not run them together.
+  const every = rows.length > 8 ? Math.ceil(rows.length / (short(rows[0].key).length > 4 ? 4 : 6)) : 1
+  const tall = rows.some((r) => short(r.key).includes('\n'))
   return (
     <div>
       <p className="m-0 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-ui-base text-ink print:hidden" aria-live="polite">
@@ -36,17 +47,24 @@ export function ReportColumns({ rows, series, axis, short }: { rows: BarRow[]; s
             {series.length > 1 ? <><span aria-hidden="true" className="h-3 w-3 rounded-[3px]" style={{ background: barColor(i) }} />{series[i].label}</> : null} {t}
           </span>
         ))}
+        {onPick ? <button type="button" onClick={() => onPick(shown.key)} className="ml-auto min-h-[44px] border-0 bg-transparent px-0 text-ui-sm font-semibold text-ink underline">See records</button> : null}
       </p>
       <div className="mt-3 flex gap-2">
         <div aria-hidden="true" className="relative h-48 w-12 shrink-0 text-right text-xs tabular-nums text-ink-muted sm:h-60">
           {ticks.map((t) => <span key={t} className="absolute right-0 translate-y-1/2 whitespace-nowrap" style={{ bottom: `${pos(t)}%` }}>{axis(t)}</span>)}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="relative h-48 sm:h-60" role="img" aria-label={`Column chart, ${rows.length} periods. The same numbers are in the table below.`}>
+          <div className="relative h-48 sm:h-60" role="group" aria-label={`Column chart, ${rows.length} periods. The same numbers are in the table below.`}>
             {ticks.map((t) => <span key={t} className={cn('absolute inset-x-0 h-px', t === 0 ? 'bg-gray-400' : 'bg-surface-line')} style={{ bottom: `${pos(t)}%` }} />)}
             <div className="absolute inset-0 flex">
               {rows.map((r) => (
-                <div key={r.key} onPointerEnter={() => setAt(r.key)} onClick={() => setAt(r.key)} title={`${r.label}: ${r.texts.join(', ')}`} className={cn('flex min-w-0 flex-1 justify-center gap-0.5 rounded px-px', at === r.key && 'bg-inset/60')}>
+                <button
+                  key={r.key} type="button" title={`${r.label}: ${r.texts.join(', ')}`} aria-label={`${r.label}: ${r.texts.join(', ')}`}
+                  // A finger has no hover: the first tap reads the column out, the second (or "See records") opens it.
+                  onPointerEnter={(e) => { if (e.pointerType === 'mouse') setAt(r.key) }} onKeyUp={() => setAt(r.key)}
+                  onClick={() => (at === r.key && onPick ? onPick(r.key) : setAt(r.key))}
+                  className={cn('flex h-full min-w-0 flex-1 items-stretch justify-center gap-0.5 rounded border-0 px-px py-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', at === r.key ? 'bg-inset/60' : 'bg-transparent')}
+                >
                   {r.values.map((v, i) => (
                     <span key={i} className="relative block h-full w-full max-w-[24px]">
                       {v !== 0 ? (
@@ -54,14 +72,14 @@ export function ReportColumns({ rows, series, axis, short }: { rows: BarRow[]; s
                       ) : null}
                     </span>
                   ))}
-                </div>
+                </button>
               ))}
             </div>
           </div>
           <div aria-hidden="true" className="mt-1.5 flex text-xs text-ink-muted">
             {rows.map((r, i) => (
-              <span key={r.key} className="relative h-4 min-w-0 flex-1">
-                {(rows.length - 1 - i) % every === 0 ? <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap">{short(r.key)}</span> : null}
+              <span key={r.key} className={cn('relative min-w-0 flex-1', tall ? 'h-8' : 'h-4')}>
+                {(rows.length - 1 - i) % every === 0 ? <span className="absolute left-1/2 -translate-x-1/2 whitespace-pre text-center">{short(r.key)}</span> : null}
               </span>
             ))}
           </div>
