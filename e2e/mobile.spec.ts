@@ -838,7 +838,7 @@ const SCREENS: Screen[] = [
       { name: 'prize-form', run: async (p) => { await p.getByRole('tab', { name: 'Prizes' }).click(); await p.getByRole('button', { name: '+ New prize' }).click(); await p.waitForSelector('text=New prize >> visible=true') } },
       { name: 'points', run: async (p) => { await p.getByRole('tab', { name: 'Points' }).click(); await p.waitForSelector('text=Adjust points >> visible=true'); await p.getByLabel('Person').selectOption({ label: 'Riley Setter' }); await p.waitForSelector('text=440 free >> visible=true') } },
     ] },
-  { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh',
+  { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh >> visible=true',
     states: [
       // Opens on All; a multi-trade job shows each trade; the trade and status filters narrow, and the status choice is remembered.
       { name: 'trades-and-status', run: async (p) => {
