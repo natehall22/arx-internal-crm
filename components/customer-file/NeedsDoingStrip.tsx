@@ -7,6 +7,7 @@ import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canSeeInvoiceMoney, loadRecordNeeds } from '@/lib/needs-doing'
 import { isFieldRole } from '@/lib/threads/visibility'
 import type { FileContext } from '@/lib/customer-file/load'
+import { saleIsByApproval } from '@/lib/customer-file/stage'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -24,7 +25,7 @@ export default async function NeedsDoingStrip({ ctx }: { ctx: FileContext }) {
   const { items, failed } = await loadRecordNeeds(
     admin,
     ctx.viewer.orgId,
-    { id: ctx.profile.id, fieldRole: isFieldRole(ctx.viewer), money, reminders: orgProfile.features.reminders, quote: { word: orgProfile.terms.proposal, byApproval: orgProfile.features.quoteApproval && orgProfile.id !== 'roofing' && orgProfile.id !== 'home_builder' } },
+    { id: ctx.profile.id, fieldRole: isFieldRole(ctx.viewer), money, reminders: orgProfile.features.reminders, quote: { word: orgProfile.terms.proposal, byApproval: saleIsByApproval(orgProfile) } },
     { customerId: ctx.customer.id, dealId: ctx.deal.id, jobId: ctx.job?.id ?? null }
   )
   const shown = items.slice(0, SHOWN)

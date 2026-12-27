@@ -28,7 +28,7 @@ import { generateContractPdf } from '@/lib/contracts/generatePdf'
 import { agreementNameWhere, agreementTitle, agreementTitleInLabel, DEFAULT_AGREEMENT_NAME, noticeOfCancellation, APPROVED_QUOTE_NAME } from '@/lib/contracts/terms'
 import { brandDocument, resolveOrgBrand } from '@/lib/org-brand'
 import { cleanAgreementName, clientOrgProfile, coerceClientOrgProfile, resolveOrgProfile, t } from '@/lib/org-profile'
-import { buildStages, nextAction } from '@/lib/customer-file/stage'
+import { buildStages, nextAction, quoteStanding, saleIsByApproval } from '@/lib/customer-file/stage'
 import { buildJobStages } from '@/lib/portal/job-stages'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { resolveProposalContent } from '@/lib/proposal-content'
@@ -239,18 +239,44 @@ describe('an approved quote is never called signed', () => {
     const deal = (byApproval?: boolean) => buildStages({ inspectionSet: true, hasProposal: true, signed: false, job: null, byApproval })
     expect(deal(true)[3].label).toBe('Approval')
     expect(nextAction(deal(true), false)?.label).toBe('Get it approved')
-    const waiting = buildStages({ inspectionSet: true, hasProposal: true, signed: false, job: null, byApproval: true, quoteGiven: true })
+    const waiting = buildStages({ inspectionSet: true, hasProposal: true, signed: false, job: null, byApproval: true, quote: 'waiting' })
     expect(waiting[3]).toMatchObject({ label: 'Awaiting approval', state: 'current' })
     expect(nextAction(waiting, false)?.label).toBe('Get it approved')
-    const approved = buildStages({ inspectionSet: true, hasProposal: true, signed: true, job: null, byApproval: true, quoteGiven: true })
+    const approved = buildStages({ inspectionSet: true, hasProposal: true, signed: true, job: null, byApproval: true, quote: 'waiting' })
     expect(approved[3]).toMatchObject({ label: 'Approved', state: 'done' })
     // A signature company is untouched by a given quote.
-    expect(buildStages({ inspectionSet: true, hasProposal: true, signed: false, job: null, quoteGiven: true })[3].label).toBe('Signed')
+    expect(buildStages({ inspectionSet: true, hasProposal: true, signed: false, job: null, quote: 'accepted' })[3]).toMatchObject({ label: 'Signed', state: 'current' })
     expect(deal()[3].label).toBe('Signed')
     expect(nextAction(deal(), false)?.label).toBe('Get it signed')
     const job = { status: 'sold', materialsKey: 'none' as const, hasScheduledTrade: false, paidInFull: false }
     expect(buildJobStages({ ...job, approvedQuote: true })[0].label).toBe('Approved')
     expect(buildJobStages(job)[0].label).toBe('Signed')
+  })
+  it('the approval step goes by where the quotes stand', () => {
+    const q = (status: string, accepted_at: string | null = null) => ({ status, accepted_at })
+    const of = (rows: ReturnType<typeof q>[], o: Partial<{ cancelled: boolean; voidedApproval: boolean }> = {}) => quoteStanding(rows, { cancelled: false, voidedApproval: false, ...o })
+    expect(of([q('sent')])).toBe('waiting')
+    expect(of([q('draft')])).toBeNull()
+    expect(of([])).toBeNull()
+    expect(of([q('accepted')])).toBe('accepted')
+    expect(of([q('sent', '2026-12-01')])).toBe('accepted')
+    expect(of([q('accepted')], { voidedApproval: true })).toBeNull()
+    expect(of([q('accepted'), q('sent')], { voidedApproval: true })).toBe('waiting')
+    expect(of([q('sent')], { cancelled: true })).toBeNull()
+    expect(of([q('accepted')], { cancelled: true })).toBeNull()
+    expect(of([q('declined'), q('declined')])).toBe('declined')
+
+    const at = (quote: ReturnType<typeof quoteStanding>) => buildStages({ inspectionSet: true, hasProposal: true, signed: false, job: null, byApproval: true, quote })
+    expect(at('accepted')[3]).toMatchObject({ label: 'Approved', state: 'done' })
+    expect(nextAction(at('accepted'), false)?.label).not.toBe('Get it approved')
+    expect(at(null)[3]).toMatchObject({ label: 'Approval', state: 'current' })
+    expect(at('declined')[3].label).toBe('Approval')
+    expect(nextAction(at('declined'), false)).toEqual({ label: 'Build a new proposal', tab: 'sales' })
+  })
+  it('one rule for who sells by approval (the stepper and Needs doing)', () => {
+    expect(saleIsByApproval({ id: 'home_builder', features: { quoteApproval: true } })).toBe(true)
+    expect(saleIsByApproval({ id: 'roofing', features: { quoteApproval: true } })).toBe(false)
+    expect(saleIsByApproval({ id: 'lawn_landscape', features: {} })).toBe(false)
   })
   it('the AI tools list it apart from signed agreements', async () => {
     const row = (id: string, quote_approval_id: string | null) => ({ id, opportunity_id: 'd1', agreement_type: 'installation', status: 'completed', customer_signed_at: '2026-12-10T12:00:00Z', customer_print_name: 'Pat', customer_email: null, rep_name: null, project_cost: 5, pdf_url: null, pdf_storage_path: null, created_at: null, quote_approval_id })

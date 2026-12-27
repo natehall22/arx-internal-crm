@@ -695,20 +695,25 @@ export function parseCustomerButtonPatch(body: unknown): { set: Record<string, s
 export const DEFAULT_LOOK_PRESET: LookPreset = 'pearl_sage'
 
 /**
- * A known stored preset wins (a stored `plain` stays Plain). A settings object with no `look`, or a `look` holding only the
- * customer button color, has chosen nothing = DEFAULT_LOOK_PRESET. No settings object (signed out, failed read) and unknown
- * or broken values read as Plain.
+ * A known stored preset wins (a stored `plain` stays Plain). A settings object with no `look`, `look: null`, or a `look`
+ * holding only the customer button color has chosen nothing = DEFAULT_LOOK_PRESET. No settings object (signed out, failed
+ * read) and unknown or broken values read as Plain. A row read with NULL settings is passed through `settingsOfRow`.
  */
 export function readCompanyLook(settings: unknown): CompanyLook {
   const read = !!settings && typeof settings === 'object' && !Array.isArray(settings)
   const raw = read ? (settings as Record<string, unknown>)[LOOK_SETTINGS_KEY] : undefined
   const isLook = !!raw && typeof raw === 'object' && !Array.isArray(raw)
   const l = isLook ? (raw as Record<string, unknown>) : {}
-  const unchosen = read && (raw === undefined || (isLook && !('preset' in l)))
+  const unchosen = read && (raw == null || (isLook && !('preset' in l)))
   const preset = unchosen ? DEFAULT_LOOK_PRESET : (LOOK_PRESETS as readonly string[]).includes(String(l.preset)) ? (l.preset as LookPreset) : 'plain'
   const out: CompanyLook = { preset }
   for (const k of ['primary', 'accent', 'card'] as const) if (isHexColor(l[k])) out[k] = (l[k] as string).toLowerCase()
   return out
+}
+
+/** An `orgs` row's settings for the look readers: a row that was read with NULL settings has chosen nothing ({}); no row = null. */
+export function settingsOfRow(row: unknown): unknown {
+  return row ? ((row as { settings?: unknown }).settings ?? {}) : null
 }
 
 export function uiToneOf(settings: unknown): UiTone {

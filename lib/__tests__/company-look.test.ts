@@ -16,6 +16,7 @@ import {
   readCustomerButton,
   parseLookPatch,
   readCompanyLook,
+  settingsOfRow,
   readableFill,
   readableSurface,
   themeVar,
@@ -30,7 +31,10 @@ const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 
 describe('company look: one setting, Pearl & Sage when none is chosen', () => {
   it('settings read with no look chosen = Pearl & Sage', () => {
-    for (const s of [{}, { daily_welcome_enabled: false }, { look: {} }, { look: { customerButton: '#1a2b3c' } }]) {
+    // A row read with NULL settings, `look: null`, and the same company after a later save all read the same.
+    expect(readCompanyLook(settingsOfRow({ settings: null }))).toEqual({ preset: 'pearl_sage' })
+    expect(readCompanyLook(settingsOfRow(null))).toEqual({ preset: 'plain' })
+    for (const s of [{}, { look: null }, { daily_welcome_enabled: false }, { look: {} }, { look: { customerButton: '#1a2b3c' } }]) {
       expect(readCompanyLook(s)).toEqual({ preset: 'pearl_sage' })
       expect(uiToneOf(s)).toBe('themed')
       expect(mobileLook(s).preset).toBe('pearl_sage')
@@ -38,7 +42,7 @@ describe('company look: one setting, Pearl & Sage when none is chosen', () => {
   })
 
   it('no settings at all (signed out, failed read), a stored Plain, an unknown preset or a broken value = Plain: no variables, original classes', () => {
-    for (const s of [undefined, null, 'x', [], { look: null }, { look: 'cream_gold' }, { look: { preset: 'plain' } }, { look: { preset: 'disco' } }]) {
+    for (const s of [undefined, null, 'x', [], { look: 'cream_gold' }, { look: { preset: 'plain' } }, { look: { preset: 'disco' } }]) {
       expect(readCompanyLook(s)).toEqual({ preset: 'plain' })
       expect(uiToneOf(s)).toBe('plain')
     }
