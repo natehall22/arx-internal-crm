@@ -330,7 +330,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
           ) : null}
           {actions || contact ? (
             <div className="flex flex-wrap gap-2">
-              {actions ? <div className="flex min-w-0 grow gap-2 [&>*:first-child]:grow">{actions}</div> : null}
+              {actions ? <div className="flex min-w-0 grow gap-2 [&>*:first-child]:grow [&>button]:px-2">{actions}</div> : null}
               {contact}
             </div>
           ) : null}
