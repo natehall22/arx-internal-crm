@@ -5,8 +5,9 @@ import { createFakeDb } from '@/lib/test-helpers/fake-db'
 const J1 = '11111111-1111-4111-8111-111111111111'
 let db: ReturnType<typeof createFakeDb>
 /** Reads of the job before the save return just the selected columns. */
-const client = () => ({ ...db.client, from: (table: string) => {
-  const q = db.client.from(table) as unknown as Record<string, (...a: unknown[]) => unknown>
+type Loose = Record<string, (...a: unknown[]) => unknown>
+const client = () => ({ ...(db.client as unknown as Loose), from: (table: string) => {
+  const q = (db.client as unknown as Loose).from(table) as Loose
   if (table !== 'production_jobs') return q
   const select = q.select.bind(q)
   q.select = (cols?: unknown) => {

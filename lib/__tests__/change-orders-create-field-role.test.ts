@@ -67,8 +67,9 @@ describe('a form that may not see what was paid', () => {
     await send({ updatedRemaining: 12 })
     expect(createRemoteChangeOrder.mock.calls[0][1]).toMatchObject({ updatedRemaining: 12 })
     expect((await send({ paymentMethod: 'insurance' })).status).toBe(400)
-    const from = db.client.from.bind(db.client)
-    jest.spyOn(db.client, 'from').mockImplementation(((t: string) => { if (t === 'job_payments') throw new Error('down'); return from(t) }) as never)
+    const client = db.client as unknown as { from: (t: string) => unknown }
+    const from = client.from.bind(client)
+    jest.spyOn(client, 'from').mockImplementation((t: string) => { if (t === 'job_payments') throw new Error('down'); return from(t) })
     const quiet = jest.spyOn(console, 'error').mockImplementation(() => undefined)
     expect((await send({})).status).toBe(503)
     quiet.mockRestore()
