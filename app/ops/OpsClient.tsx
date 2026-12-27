@@ -189,7 +189,7 @@ export default function OpsClient({
 
   const loadData = useCallback(async () => {
     const response = await fetch(catchUpOn ? '/api/ops/jobs?catch_up=1' : '/api/ops/jobs')
-    if (!response.ok) return
+    if (!response.ok) return false
     const { jobs: jobsData, catch_up_failed: refreshFailed, payments_failed: moneyFailed } = await response.json()
     setPaymentsFailed(moneyFailed === true)
     if (catchUpOn) setCatchUpFailed(refreshFailed === true)
@@ -229,6 +229,7 @@ export default function OpsClient({
       const before = new Map(prev.map((j) => [j.id, j]))
       return transformedJobs.map((j: OpsBoardJob) => ({ ...(before.get(j.id) ?? {}), ...j }) as OpsBoardJob)
     })
+    return true
   }, [catchUpOn])
 
   const canViewProfitability = canViewJobFinancialsProp && canViewCompanyTotals
@@ -479,7 +480,7 @@ export default function OpsClient({
         canViewBilling={canViewJobBilling}
         checklists={checklists}
       />
-      {scheduling ? <LotScheduleLauncher target={scheduling} onClose={() => setScheduling(null)} onSaved={() => { setScheduling(null); void loadData() }} /> : null}
+      {scheduling ? <LotScheduleLauncher target={scheduling} onClose={() => setScheduling(null)} onSaved={() => { setScheduling(null); void loadData().catch(() => false).then((ok) => { if (!ok) toast('Booked. Refresh to see it.') }) }} /> : null}
 
         <PageHeader
           title={terms.jobs}

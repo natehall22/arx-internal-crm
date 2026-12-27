@@ -14,7 +14,7 @@ import { alertClass, statusClass, type StatusKey } from '@/lib/color-code'
 
 import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { groupColumnByDevelopment } from '@/lib/development-board'
-import { formatDate, formatDateDue, formatDateShort, formatPrice } from '@/lib/format'
+import { formatDate, formatDateDue, formatDateShort, formatPrice, telHref } from '@/lib/format'
 import { stateOf, townOf } from '@/lib/dispatch-week'
 import { outstandingCents } from '@/lib/job-collection'
 import { MoreMenu } from '@/components/ui/more-menu'
@@ -287,13 +287,13 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
   // Never an unseen target under a finger: only where there is a mouse to hover with.
   const schedule = group !== 'done' && job.scheduled_date ? (ctx.scheduleHref ?? '/ops/schedule') : null
   const scheduleLink = schedule ? <Link href={schedule} aria-label={`Open schedule for ${name}`} title="Open schedule" className={quick}><CalendarDays aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={1.75} /></Link> : null
-  const callHref = job.customer?.phone ? `tel:${job.customer.phone}` : null
+  const callHref = telHref(job.customer?.phone)
   const mapHref = job.address_text ? propertyMapHref({ lat: null, lng: null, address_text: job.address_text }) : null
   // Where there is no hover, the same links sit in the card's own menu. (A list row links the date instead.)
   const menuItems = group === 'done' ? [] : [
     ...(schedule ? [{ key: 'schedule', label: 'Open schedule', href: schedule }] : []),
     ...(callHref ? [{ key: 'call', label: 'Call', href: callHref }] : []),
-    ...(mapHref ? [{ key: 'map', label: 'Map', href: mapHref }] : []),
+    ...(mapHref ? [{ key: 'map', label: 'Map', href: mapHref, newTab: true }] : []),
   ]
   const touchMenu = menuItems.length ? (
     <span className="shrink-0 lg:[@media(pointer:fine)]:hidden">

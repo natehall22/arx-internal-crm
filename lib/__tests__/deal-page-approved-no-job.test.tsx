@@ -4,7 +4,8 @@
  * @jest-environment node
  */
 let mockRows: Record<string, unknown[]> = {}
-let mockBarred = false
+let mockRole = 'admin'
+let mockJobError = false
 let mockProfileId = 'lawn_landscape'
 jest.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
@@ -13,7 +14,7 @@ jest.mock('@/lib/supabase/service', () => ({
       const chain: unknown = new Proxy({}, {
         get(_t, key: string) {
           if (key === 'maybeSingle' || key === 'single') return async () => ({ data: rows[0] ?? null, error: null })
-          if (key === 'then') return (res: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null, count: rows.length }).then(res)
+          if (key === 'then') return (res: (v: unknown) => unknown) => Promise.resolve(table === 'production_jobs' && mockJobError ? { data: null, error: { message: 'down' } } : { data: rows, error: null, count: rows.length }).then(res)
           return () => chain
         },
       })
@@ -23,9 +24,8 @@ jest.mock('@/lib/supabase/service', () => ({
     storage: { from: () => ({ createSignedUrl: async () => ({ data: null, error: null }), list: async () => ({ data: [], error: null }) }) },
   }),
 }))
-jest.mock('@/lib/auth', () => ({ requireAuth: async () => ({ authUser: { id: 'u1' }, profile: { id: 'u1', org_id: 'o', role: 'admin', full_name: 'A' } }) }))
+jest.mock('@/lib/auth', () => ({ requireAuth: async () => ({ authUser: { id: 'u1' }, profile: { id: 'u1', org_id: 'o', role: mockRole, full_name: 'A' } }) }))
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn(), unstable_noStore: jest.fn(), unstable_cache: (f: unknown) => f }))
-jest.mock('@/lib/sales-doc-access', () => ({ ...jest.requireActual('@/lib/sales-doc-access'), resolveSalesDocAccessBarred: async () => mockBarred }))
 jest.mock('@/lib/org-profile', () => {
   const actual = jest.requireActual('@/lib/org-profile')
   return { ...actual, loadOrgProfile: async () => actual.resolveOrgProfile(mockProfileId === 'roofing' ? {} : { profile: { id: mockProfileId } }) }
@@ -42,10 +42,11 @@ function hrefs(node: unknown, out: string[] = []): string[] {
   }
   return out
 }
-const page = async () => hrefs(await OpportunityView({ params: { id: 'd1' }, searchParams: {} } as never))
+const page = async () => hrefs(await OpportunityView({ params: { id: 'd1' }, searchParams: {}, embedded: true } as never))
 
 beforeEach(() => {
-  mockBarred = false
+  mockRole = 'admin'
+  mockJobError = false
   mockProfileId = 'lawn_landscape'
   mockRows = {
     opportunities: [{ id: 'd1', org_id: 'o', status: 'won', address_text: '1 Oak St', inspection_outcome: 'x' }],
@@ -66,9 +67,16 @@ it('ARX: unchanged', async () => {
   mockProfileId = 'roofing'
   expect(await page()).toContain('/ops')
 })
-it('no pricing access: neither the board nor a button', async () => {
-  mockBarred = true
+it('a failed job read is not "no job": the old step stays', async () => {
+  mockJobError = true
+  const links = await page()
+  expect(links).toContain('/ops')
+})
+it.each(['lawn_landscape', 'roofing'])('inside sales on a won deal (%s): no link to the board or a quote', async (profileId) => {
+  mockRole = 'inside_sales'
+  mockRows.opportunities = [{ ...(mockRows.opportunities[0] as object), owner_user_id: 'u1' }]
+  mockProfileId = profileId
   const links = await page()
   expect(links).not.toContain('/ops')
-  expect(links.filter((h) => h === '/proposals/p1').length).toBeLessThanOrEqual(1) // the quote list row only
+  expect(links).not.toContain('/proposals/p1')
 })

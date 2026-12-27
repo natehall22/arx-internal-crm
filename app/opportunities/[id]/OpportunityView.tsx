@@ -14,7 +14,6 @@ import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import BackLink from '@/components/BackLink'
 import { readApprovedNoJob } from '@/lib/customer-file/approved-no-job'
 import { approvedNoJobStep, saleIsByApproval } from '@/lib/customer-file/stage'
-import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import Nav from '@/components/Nav'
 import { getOrgFeatures, isOrgFeatureOn } from '@/lib/org-features-server'
 import { sendFormHref } from '@/lib/signing/send-form-href'
@@ -644,7 +643,8 @@ export default async function OpportunityView({
 
   // Flow: Inspection → Close Appointment → Contract → Won/Lost
   if (opportunity.status === 'won') {
-    nextStep = { icon: '🎉', title: 'Deal Won!', body: 'Check the Job Board to track production progress.', bg: 'bg-green-50 border-green-200', titleColor: 'text-green-800', link: '/ops', linkLabel: 'Go to Job Board' }
+    // The job board refuses people who may not see sales documents: no link to it for them.
+    nextStep = { icon: '🎉', title: 'Deal Won!', bg: 'bg-green-50 border-green-200', titleColor: 'text-green-800', ...(isSalesDocBarredViewer ? { body: 'This deal is won.' } : { body: 'Check the Job Board to track production progress.', link: '/ops', linkLabel: 'Go to Job Board' }) }
   } else if (opportunity.status === 'lost') {
     nextStep = { icon: '📋', title: 'Marked as Lost', body: 'You can still follow up or reopen this opportunity if the customer comes back.', bg: 'bg-gray-50 border-gray-200', titleColor: 'text-gray-700' }
   } else if (!opportunityForInspectionUi.inspection_outcome) {
@@ -891,11 +891,12 @@ export default async function OpportunityView({
     : !orderFormContracts?.some((c: any) => c.status === 'voided' && c.quote_approval_id)
   if (nextStep?.link === '/ops' && saleIsByApproval(orgProfile) && approvalStands) {
     // Any job counts, a cancelled one too.
-    const { data: anyJob } = await supabase.from('production_jobs').select('id, project:projects!inner(opportunity_id)').eq('org_id', profile.org_id).eq('project.opportunity_id', params.id).limit(1)
-    const found = anyJob?.length ? null : await readApprovedNoJob(supabase, profile.org_id, proposals ?? [], completedContracts.flatMap((c: any) => (c.quote_approval_id ? [c.quote_approval_id] : [])))
+    const { data: anyJob, error: jobError } = await supabase.from('production_jobs').select('id, project:projects!inner(opportunity_id)').eq('org_id', profile.org_id).eq('project.opportunity_id', params.id).limit(1)
+    // A failed read is not "no job": the step stays as it was.
+    if (jobError) console.error('[deal-page] job read failed', jobError)
+    const found = jobError || anyJob?.length ? null : await readApprovedNoJob(supabase, profile.org_id, proposals ?? [], completedContracts.flatMap((c: any) => (c.quote_approval_id ? [c.quote_approval_id] : [])))
     if (found) {
-      const barred = await resolveSalesDocAccessBarred(supabase, profile.id, profile as { role: string; custom_role_id?: string | null })
-      const { title, body, href, label } = approvedNoJobStep({ ...found, barred }, propWord)
+      const { title, body, href, label } = approvedNoJobStep(found, propWord)
       nextStep = { icon: '✅', title, body, bg: 'bg-green-50 border-green-200', titleColor: 'text-green-800', link: href, linkLabel: label }
     }
   }
