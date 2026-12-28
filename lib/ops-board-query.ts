@@ -34,6 +34,7 @@ export const OPS_BOARD_JOB_COLUMNS = `
   cancelled_at,
   cancellation_reason,
   cancellation_notes,
+  payroll_sent_at,
   created_at,
   updated_at
 `

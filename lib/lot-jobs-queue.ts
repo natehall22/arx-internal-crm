@@ -7,8 +7,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { developmentKey } from '@/lib/properties'
 import { orgDb } from '@/lib/supabase/org-db'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 
-const CHUNK = 100
 const MAX_JOBS = 5000
 
 export type LotJobsToSchedule = { jobIds: Set<string>; byDevelopment: Array<{ name: string; count: number }> }
@@ -55,16 +55,13 @@ export async function loadLotsByProperty(admin: SupabaseClient, orgId: string, p
   const out = new Map<string, { community: string; lot: string | null; customerId: string | null }>()
   const db = orgDb(admin, orgId)
   const ids = Array.from(new Set(propertyIds.filter(Boolean)))
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const { data, error } = await db.from('properties').select('id, community, lot, customer_id').in('id', ids.slice(i, i + CHUNK)).not('community', 'is', null)
-    if (error) {
-      console.error('[lot-jobs] properties read failed', error)
-      return null
-    }
-    for (const p of (data ?? []) as Array<{ id: string; community: string; lot: string | null; customer_id: string | null }>) {
-      if (p.community?.trim()) out.set(p.id, { community: p.community.trim(), lot: p.lot?.trim() || null, customerId: p.customer_id ?? null })
-    }
-  }
+  type Lot = { id: string; community: string; lot: string | null; customer_id: string | null }
+  const rows = await selectIn<Lot>(ids, (chunk) => db.from('properties').select('id, community, lot, customer_id').in('id', chunk).not('community', 'is', null)).catch((error) => {
+    console.error('[lot-jobs] properties read failed', error)
+    return null
+  })
+  if (!rows) return null
+  for (const p of rows) if (p.community?.trim()) out.set(p.id, { community: p.community.trim(), lot: p.lot?.trim() || null, customerId: p.customer_id ?? null })
   return out
 }
 

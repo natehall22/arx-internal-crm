@@ -1,8 +1,3 @@
-import { hasFinancials } from '@/lib/financials-access'
-import { loadBoardPayments } from '@/lib/ops-board-money'
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
-import { enrichJobsWithDevelopment } from '@/lib/lot-jobs-queue'
-import { collectionInvoiceFields, jobRevenueDollars, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { NextResponse } from 'next/server'
 import { isUuid } from '@/lib/uuid'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -10,27 +5,15 @@ import { importProjectReviewNoteToJob } from '@/lib/project-review'
 import {
   redactProductionJobFinancialSummaryFields,
   resolveJobMoneyGates,
-  redactProductionJobsFinancialSummaryRows,
   resolveOpsAccess,
 } from '@/lib/ops-access'
 import { requireAuthApi } from '@/lib/auth'
-import { opsBoardJobsSelectEmbedded } from '@/lib/ops-board-query'
-import { enrichOpsJobsWithPayrollSentAt } from '@/lib/ops-payroll-enrich'
+import { loadOpsBoardJobs } from '@/lib/ops-board-load'
 import { projectHiddenFrom } from '@/lib/category-scope'
-import { enrichJobsWithCategory } from '@/lib/categories-db'
-import { enrichJobsWithTrades } from '@/lib/job-trades-db'
-import { enrichJobsWithCostLedger } from '@/lib/job-cost-ledger'
-import { enrichJobsWithMaterialsNeed } from '@/lib/job-materials-need'
 import { newestContractFile } from '@/lib/contracts/contract-file'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
-import {
-  enrichOpsJobsWithMeasureSoldSquaresFallback,
-  enrichOpsJobsWithSoldSquares,
-} from '@/lib/ops-board-sold-squares'
 import { syncJobSaleAndCommissionBase } from '@/lib/job-commission-base'
 import { resolveProductionJobFinancials } from '@/lib/resolve-production-job-sale-from-project'
-import { attachBoardCatchUps } from '@/lib/job-catch-up-db'
-import { filterJobsForPerson } from '@/lib/closer-scope'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 
 function roundMoney(n: number): number {
@@ -301,8 +284,7 @@ export async function GET(request: Request) {
     const adminClient = createServiceClient()
     const { authUser, profile } = await requireAuthApi()
     const listAccess = await resolveOpsAccess(adminClient, authUser.id, profile)
-    const { canJobBoard, canViewJobFinancials } = listAccess
-    if (!canJobBoard) {
+    if (!listAccess.canJobBoard) {
       return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
 
@@ -315,66 +297,15 @@ export async function GET(request: Request) {
     const id = searchParams.get('id')
     if (id !== null && !isUuid(id)) return NextResponse.json({ error: 'Invalid job id' }, { status: 400 })
 
-    const read = () => {
-      let query = adminClient
-        .from('production_jobs')
-        .select(opsBoardJobsSelectEmbedded())
-        .eq('org_id', profile.org_id)
-        .order('created_at', { ascending: false })
-        .order('id')
-
-      if (id !== null) query = query.eq('id', id)
-      if (status && status !== 'all') query = query.eq('status', status)
-      if (crew_id) query = query.eq('assigned_crew_id', crew_id)
-      if (date_from) query = query.gte('scheduled_date', date_from)
-      if (date_to) query = query.lte('scheduled_date', date_to)
-      return query
-    }
-
-    // Every job, past the database's 1,000-row stop: the Jobs page adds them up.
-    let jobs: unknown[]
-    try {
-      jobs = await fetchSupabaseAllPages((from, to) => read().range(from, to))
-    } catch (error) {
-      console.error('Error fetching jobs:', error)
-      return NextResponse.json({ error: 'Failed to fetch jobs' }, { status: 500 })
-    }
-
-    // Limited to some work categories: jobs outside them are not on the board (no-op for everyone else).
-    const jobList = await filterJobsForPerson(adminClient, profile, jobs as unknown as Array<{ id: string; customer_id?: string | null } & Record<string, unknown>>)
-    await enrichOpsJobsWithPayrollSentAt(adminClient, profile.org_id, jobList)
-    await enrichOpsJobsWithSoldSquares(adminClient, profile.org_id, jobList)
-    await enrichOpsJobsWithMeasureSoldSquaresFallback(adminClient, profile.org_id, jobList)
-    await enrichJobsWithCategory(adminClient, profile.org_id, jobList)
-    await enrichJobsWithTrades(adminClient, profile.org_id, jobList)
-    await enrichJobsWithDevelopment(adminClient, profile.org_id, jobList)
-    // Which jobs have a materials step (a lawn job only when what it sold needs an order; roofing: all). Sets `needs_materials` only for such companies.
-    await enrichJobsWithMaterialsNeed(adminClient, profile.org_id, jobList)
-    if (canViewJobFinancials) await enrichJobsWithCostLedger(adminClient, profile.org_id, jobList)
-    // The board's refresh asks for catch-up (`?catch_up=1`); attached only when the org has it on. Other callers unchanged.
-    // `catch_up_failed` lets the board show the same "couldn't load" notice as the first render.
-    const catchUp = searchParams.get('catch_up') === '1' ? await attachBoardCatchUps(adminClient, profile.org_id, profile, jobList) : null
-    const jobIds = jobList.map((j) => j.id)
-    // Invoice sales tax owed on top of the sale amount (lib/job-invoice-tax.ts) — feeds the board's paid chip.
-    const invoiceTaxByJob = jobIds.length > 0 ? await loadJobInvoiceFacts(adminClient, jobIds) : new Map<string, JobInvoiceFacts>()
-    // null = the payments read failed: the money fields are left out so the page keeps what it had, and says so.
-    const payments = await loadBoardPayments(adminClient, jobIds)
-
-    const withPayments = jobList.map((j) => ({
-      ...j,
-      ...(payments ? { collected_cents: payments.collected[j.id] || 0 } : {}),
-      invoice_tax_cents: invoiceTaxByJob.get(j.id)?.taxCents ?? 0,
-      job_price: jobRevenueDollars(j.sale_amount as number | null, invoiceTaxByJob.get(j.id)),
-      tm_invoiced_cents: collectionInvoiceFields(invoiceTaxByJob.get(j.id)).timeAndMaterialsInvoicedCents, tm_pending: collectionInvoiceFields(invoiceTaxByJob.get(j.id)).timeAndMaterialsPending,
-    }))
-
-    const safeJobs = redactProductionJobsFinancialSummaryRows(
-      withPayments as Array<Record<string, unknown>>,
-      canViewJobFinancials,
-      // books stays true: the board's paid chip reads collected_cents (TODO: server-side paid flag, then gate on money:record).
-      { financials: hasFinancials(listAccess.permissions), books: true }
-    )
-    return NextResponse.json({ jobs: safeJobs, ...(catchUp?.failed ? { catch_up_failed: true } : {}), ...(payments ? {} : { payments_failed: true }) })
+    // `?catch_up=1`: the board's refresh; attached only when the company has it on. `catch_up_failed` / `payments_failed` let the board
+    // show the same notices as its first render (and keep the figures it had).
+    const board = await loadOpsBoardJobs(adminClient, profile, listAccess, {
+      catchUp: searchParams.get('catch_up') === '1',
+      order: 'newest',
+      only: { id, status: status === 'all' ? null : status, crewId: crew_id, dateFrom: date_from, dateTo: date_to },
+    })
+    if (board.loadFailed) return NextResponse.json({ error: 'Failed to fetch jobs' }, { status: 500 })
+    return NextResponse.json({ jobs: board.jobs, ...(board.catchUp?.failed ? { catch_up_failed: true } : {}), ...(board.paymentsFailed ? { payments_failed: true } : {}) })
 
   } catch (error) {
     console.error('Error in GET /api/ops/jobs:', error)

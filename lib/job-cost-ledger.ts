@@ -26,6 +26,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { roundMoney } from '@/lib/money'
 import { isMissingProjectToolsSchema } from '@/lib/project-tools/budget-db'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 
 /** Exact description of the system line mirrored from `production_jobs.dealer_fee_amount`. */
 export const DEALER_FEE_COST_LINE_DESCRIPTION = 'Lender / dealer fee'
@@ -211,9 +212,6 @@ function vendorNameOf(v: unknown): string | null {
   return typeof name === 'string' && name.trim() ? name.trim() : null
 }
 
-const LEDGER_CHUNK = 200
-const LEDGER_PAGE = 1000
-
 /**
  * The one server-side read of `job_cost_lines`. Live lines only (status `active`, not soft
  * deleted), org-scoped. Every requested job id gets an entry, so callers never branch on
@@ -231,48 +229,39 @@ export async function loadJobCostLedger(
   const linesByJob = new Map<string, JobCostLedgerLine[]>()
   for (const id of ids) linesByJob.set(id, [])
 
-  for (let i = 0; i < ids.length; i += LEDGER_CHUNK) {
-    const chunk = ids.slice(i, i + LEDGER_CHUNK)
-    const rows: Array<Record<string, unknown>> = []
-    // Page explicitly: PostgREST caps a response at 1,000 rows and truncates silently, which
-    // would read as missing costs (inflated profit) on a big date range.
-    for (let from = 0; ; from += LEDGER_PAGE) {
-      const { data, error } = await client
-        .from('job_cost_lines')
-        .select(opts.withCostCodes ? `${JOB_COST_LEDGER_COLUMNS}, cost_code` : JOB_COST_LEDGER_COLUMNS)
-        .eq('org_id', orgId)
-        .eq('status', 'active')
-        .is('deleted_at', null)
-        .in('job_id', chunk)
-        .order('created_at', { ascending: false })
-        .order('id', { ascending: true })
-        .range(from, from + LEDGER_PAGE - 1)
-      if (error) throw error
-      const page = (data || []) as Array<Record<string, unknown>>
-      rows.push(...page)
-      if (page.length < LEDGER_PAGE) break
+  // Paged: PostgREST caps a response at 1,000 rows and truncates silently, which would read as missing costs (inflated profit).
+  const rows = await selectIn<Record<string, unknown>>(ids, (chunk, from, to) =>
+    client
+      .from('job_cost_lines')
+      .select(opts.withCostCodes ? `${JOB_COST_LEDGER_COLUMNS}, cost_code` : JOB_COST_LEDGER_COLUMNS)
+      .eq('org_id', orgId)
+      .eq('status', 'active')
+      .is('deleted_at', null)
+      .in('job_id', chunk)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, to)
+  )
+  for (const raw of rows) {
+    const line: JobCostLedgerLine = {
+      id: String(raw.id),
+      job_id: String(raw.job_id),
+      description: String(raw.description ?? ''),
+      amount: toMoney(raw.amount),
+      cost_type: String(raw.cost_type ?? 'other'),
+      approved: raw.approved !== false,
+      deduct_from_commission_base: raw.deduct_from_commission_base !== false,
+      source_product_order_id: (raw.source_product_order_id as string | null) ?? null,
+      source: (JOB_COST_LINE_SOURCES as readonly string[]).includes(String(raw.source))
+        ? (raw.source as JobCostLineSource)
+        : null,
+      vendor_id: (raw.vendor_id as string | null) ?? null,
+      vendor_name: vendorNameOf(raw.vendor),
+      ...(opts.withCostCodes ? { cost_code: typeof raw.cost_code === 'string' && raw.cost_code ? raw.cost_code : null } : {}),
+      created_at: String(raw.created_at ?? ''),
+      updated_at: String(raw.updated_at ?? raw.created_at ?? ''),
     }
-    for (const raw of rows) {
-      const line: JobCostLedgerLine = {
-        id: String(raw.id),
-        job_id: String(raw.job_id),
-        description: String(raw.description ?? ''),
-        amount: toMoney(raw.amount),
-        cost_type: String(raw.cost_type ?? 'other'),
-        approved: raw.approved !== false,
-        deduct_from_commission_base: raw.deduct_from_commission_base !== false,
-        source_product_order_id: (raw.source_product_order_id as string | null) ?? null,
-        source: (JOB_COST_LINE_SOURCES as readonly string[]).includes(String(raw.source))
-          ? (raw.source as JobCostLineSource)
-          : null,
-        vendor_id: (raw.vendor_id as string | null) ?? null,
-        vendor_name: vendorNameOf(raw.vendor),
-        ...(opts.withCostCodes ? { cost_code: typeof raw.cost_code === 'string' && raw.cost_code ? raw.cost_code : null } : {}),
-        created_at: String(raw.created_at ?? ''),
-        updated_at: String(raw.updated_at ?? raw.created_at ?? ''),
-      }
-      linesByJob.get(line.job_id)?.push(line)
-    }
+    linesByJob.get(line.job_id)?.push(line)
   }
 
   const ledger: JobCostLedger = new Map()

@@ -20,7 +20,9 @@ import { categoryScopeOf, filterJobsToScope } from '@/lib/category-scope'
 import { isCloserScoped } from '@/lib/deal-scope'
 import { chunks } from '@/lib/id-chunks'
 import { loadOrgTrades, tradeLabel, type OrgTrade } from '@/lib/org-trades'
+import { mapLimit } from '@/lib/map-limit'
 import { isMissingColumn } from '@/lib/supabase/errors'
+import { IN_AT_ONCE, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
 import { dealRefsFor } from '@/lib/threads/get-thread'
 import { isOwnRecordsOnly, ownsDeal, type DealRef, type ThreadViewer } from '@/lib/threads/visibility'
@@ -52,12 +54,8 @@ type JobFacts = JobRow & { facts: JobOwnerFacts; dealId: string | null }
 async function factsForJobs(admin: SupabaseClient, orgId: string, jobs: JobRow[]): Promise<JobFacts[]> {
   const db = orgDb(admin, orgId)
   const projectIds = Array.from(new Set(jobs.map((j) => j.project_id).filter((x): x is string => !!x)))
-  const projects = new Map<string, { owner_user_id: string | null; opportunity_id: string | null }>()
-  for (const part of chunks(projectIds)) {
-    const { data, error } = await db.from('projects').select('id, owner_user_id, opportunity_id').in('id', part)
-    if (error) throw new Error(`own-records: projects: ${error.message}`)
-    for (const p of (data ?? []) as Array<{ id: string; owner_user_id: string | null; opportunity_id: string | null }>) projects.set(p.id, p)
-  }
+  const projectRows = await selectIn<{ id: string; owner_user_id: string | null; opportunity_id: string | null }>(projectIds, (part) => db.from('projects').select('id, owner_user_id, opportunity_id').in('id', part))
+  const projects = new Map(projectRows.map((p) => [p.id, p]))
   const dealIds = Array.from(new Set(Array.from(projects.values()).map((p) => p.opportunity_id).filter((x): x is string => !!x)))
   const refs = await dealRefsMap(admin, orgId, dealIds)
   return jobs.map((j) => {
@@ -69,20 +67,16 @@ async function factsForJobs(admin: SupabaseClient, orgId: string, jobs: JobRow[]
 
 async function dealRefsMap(admin: SupabaseClient, orgId: string, dealIds: string[]): Promise<Map<string, NonNullable<DealRef>>> {
   const out = new Map<string, NonNullable<DealRef>>()
-  for (const part of chunks(dealIds)) (await dealRefsFor(admin, orgId, part)).forEach((v, k) => out.set(k, v))
+  for (const refs of await mapLimit(chunks(dealIds), IN_AT_ONCE, (part) => dealRefsFor(admin, orgId, part))) refs.forEach((v, k) => out.set(k, v))
   return out
 }
 
 const JOB_COLS = 'id, customer_id, project_id, salesperson_id, job_type, status'
 
 async function readJobs(admin: SupabaseClient, orgId: string, col: 'id' | 'customer_id', ids: string[]): Promise<JobRow[]> {
-  const out: JobRow[] = []
-  for (const part of chunks(Array.from(new Set(ids.filter(Boolean))))) {
-    const { data, error } = await orgDb(admin, orgId).from('production_jobs').select(JOB_COLS).in(col, part).limit(5000)
-    if (error) throw new Error(`own-records: jobs: ${error.message}`)
-    out.push(...((data ?? []) as JobRow[]))
-  }
-  return out
+  return selectIn<JobRow>(Array.from(new Set(ids.filter(Boolean))), (part, from, to) =>
+    orgDb(admin, orgId).from('production_jobs').select(JOB_COLS).in(col, part).order('id').range(from, to)
+  )
 }
 
 /** Which of these jobs are the person's own. Not scoped = all of them, no query. A failed read = none. */

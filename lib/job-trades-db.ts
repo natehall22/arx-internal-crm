@@ -9,6 +9,7 @@ import { jobStatusWord, recordJobChanges } from '@/lib/job-changes'
 import { resolveJobProposalId } from '@/lib/job-sold-scope'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { orgDb } from '@/lib/supabase/org-db'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import {
   JOB_TRADE_COLUMNS,
   deriveJobSchedule,
@@ -38,23 +39,25 @@ async function loadCrewTradesByJob(
 ): Promise<Map<string, JobTradeCrew[]>> {
   const ids = Array.from(new Set(jobIds.filter(Boolean)))
   const byJob = new Map<string, JobTradeCrew[]>()
-  for (let i = 0; i < ids.length; i += 100) {
-    // One row per trade per job (plus removed ones): 100 jobs stay well under the API's 1,000-row page.
-    const { data, error } = await admin
+  type Sub = { company_name: string | null }
+  type CrewRow = { job_id: string; trade: Trade; status: string; scheduled_date?: string | null; install_days?: number | string | null; assigned_sub?: Sub | Sub[] | null }
+  const rows = await selectIn<CrewRow>(ids, (chunk, from, to) =>
+    admin
       .from('work_orders')
       .select('job_id, trade, status, scheduled_date, install_days, assigned_sub:sub_contractors!work_orders_assigned_sub_id_fkey(company_name)')
       .eq('org_id', orgId)
       .eq('work_order_type', 'install')
-      .in('job_id', ids.slice(i, i + 100))
+      .in('job_id', chunk)
       .not('trade', 'is', null)
-    if (error) throw new Error(error.message)
-    type Sub = { company_name: string | null }
-    for (const row of (data ?? []) as unknown as { job_id: string; trade: Trade; status: string; scheduled_date?: string | null; install_days?: number | string | null; assigned_sub?: Sub | Sub[] | null }[]) {
-      const list = byJob.get(row.job_id) ?? []
-      const sub = Array.isArray(row.assigned_sub) ? row.assigned_sub[0] : row.assigned_sub
-      list.push({ trade: row.trade, status: row.status, date: row.scheduled_date ?? null, days: row.install_days ?? null, crew: sub?.company_name ?? null })
-      byJob.set(row.job_id, list)
-    }
+      .order('created_at')
+      .order('id')
+      .range(from, to)
+  )
+  for (const row of rows) {
+    const list = byJob.get(row.job_id) ?? []
+    const sub = Array.isArray(row.assigned_sub) ? row.assigned_sub[0] : row.assigned_sub
+    list.push({ trade: row.trade, status: row.status, date: row.scheduled_date ?? null, days: row.install_days ?? null, crew: sub?.company_name ?? null })
+    byJob.set(row.job_id, list)
   }
   return byJob
 }
@@ -85,59 +88,50 @@ async function loadSignedTradesByJob(
   type Job = { id: string; linked_proposal_id: string | null; accepted_proposal_id: string | null; project: { opportunity_id: string | null } | { opportunity_id: string | null }[] | null }
   const db = orgDb(admin, orgId)
   const out = new Map<string, Trade[]>()
-  for (let i = 0; i < jobIds.length; i += 100) {
-    const jobsRes = await db
-      .from('production_jobs')
-      .select('id, linked_proposal_id, accepted_proposal_id, project:projects(opportunity_id)')
-      .in('id', jobIds.slice(i, i + 100))
-      .in('status', ['complete', 'collected'])
-    if (jobsRes.error) throw new Error(jobsRes.error.message)
-    const jobs = ((jobsRes.data ?? []) as unknown as Job[]).map((j) => ({
-      id: j.id,
-      proposalId: j.linked_proposal_id || j.accepted_proposal_id,
-      opportunityId: (Array.isArray(j.project) ? j.project[0] : j.project)?.opportunity_id ?? null,
-    }))
+  const jobs = (await selectIn<Job>(jobIds, (chunk) =>
+    db.from('production_jobs').select('id, linked_proposal_id, accepted_proposal_id, project:projects(opportunity_id)').in('id', chunk).in('status', ['complete', 'collected'])
+  )).map((j) => ({
+    id: j.id,
+    proposalId: j.linked_proposal_id || j.accepted_proposal_id,
+    opportunityId: (Array.isArray(j.project) ? j.project[0] : j.project)?.opportunity_id ?? null,
+  }))
+  const contractsBy = async (column: 'proposal_id' | 'opportunity_id', values: Array<string | null>) => {
+    const by = new Map<string, SignedScopeRow[]>()
+    const rows = await selectIn<SignedScopeRow>(Array.from(new Set(values.filter((v): v is string => !!v))), (chunk, from, to) =>
+      db.from('order_form_contracts').select(SIGNED_SCOPE_COLUMNS).in(column, chunk).eq('status', 'completed').in('agreement_type', [...SALE_AGREEMENT_TYPES]).order('id').range(from, to)
+    )
+    for (const r of rows) by.set(r[column] as string, [...(by.get(r[column] as string) ?? []), r])
+    return by
+  }
+  const [byProposal, byOpportunity] = await Promise.all([contractsBy('proposal_id', jobs.map((j) => j.proposalId)), contractsBy('opportunity_id', jobs.map((j) => j.opportunityId))])
+  const signed = jobs.map((job) => {
+    const mine = job.proposalId ? byProposal.get(job.proposalId) ?? [] : []
+    return { id: job.id, contracts: mine.length > 0 ? mine : job.opportunityId ? byOpportunity.get(job.opportunityId) ?? [] : [] }
+  })
 
-    const contracts: SignedScopeRow[] = []
-    for (const column of ['proposal_id', 'opportunity_id'] as const) {
-      const values = Array.from(new Set(jobs.map((j) => (column === 'proposal_id' ? j.proposalId : j.opportunityId)).filter((v): v is string => !!v)))
-      if (values.length === 0) continue
-      const res = await db
-        .from('order_form_contracts')
-        .select(SIGNED_SCOPE_COLUMNS)
-        .in(column, values)
-        .eq('status', 'completed')
-        .in('agreement_type', [...SALE_AGREEMENT_TYPES])
-      if (res.error) throw new Error(res.error.message)
-      contracts.push(...((res.data ?? []) as unknown as SignedScopeRow[]))
-    }
+  type Line = { proposal_id: string; name: string | null; category: string | null }
+  const linesByProposal = new Map<string, Line[]>()
+  const lines = await selectIn<Line>(Array.from(new Set(signed.flatMap((j) => j.contracts.map((c) => c.proposal_id)).filter((v): v is string => !!v))), (chunk, from, to) =>
+    // org-scope-ok: the quote ids come from agreements read company-scoped just above
+    admin.from('proposal_line_items').select('proposal_id, name, category').in('proposal_id', chunk).order('id').range(from, to)
+  )
+  for (const line of lines) {
+    const list = linesByProposal.get(line.proposal_id)
+    if (list) list.push(line)
+    else linesByProposal.set(line.proposal_id, [line])
+  }
 
-    const linesByProposal = new Map<string, { name: string | null; category: string | null }[]>()
-    const proposalIds = Array.from(new Set(contracts.map((c) => c.proposal_id).filter((v): v is string => !!v)))
-    // 20 quotes at a time keeps their lines under the API's 1,000-row page.
-    for (let p = 0; p < proposalIds.length; p += 20) {
-      // org-scope-ok: the quote ids come from agreements read company-scoped just above
-      const res = await admin.from('proposal_line_items').select('proposal_id, name, category').in('proposal_id', proposalIds.slice(p, p + 20))
-      if (res.error) throw new Error(res.error.message)
-      for (const line of (res.data ?? []) as { proposal_id: string; name: string | null; category: string | null }[]) {
-        linesByProposal.set(line.proposal_id, [...(linesByProposal.get(line.proposal_id) ?? []), line])
-      }
-    }
-
-    for (const job of jobs) {
-      const byProposal = contracts.filter((c) => job.proposalId && c.proposal_id === job.proposalId)
-      const mine = byProposal.length > 0 ? byProposal : contracts.filter((c) => job.opportunityId && c.opportunity_id === job.opportunityId)
-      const items = mine.flatMap((c) => [
-        { name: c.scope_gutters ? 'Gutters' : null }, // roofing-ok: the signed form's ticked box, fed to the trade detector, never shown
-        { name: c.scope_siding ? 'Siding' : null }, // roofing-ok: same, never shown
-        { name: c.scope_other },
-        { name: c.scope_of_work },
-        { name: c.additional_products },
-        ...(c.proposal_id ? linesByProposal.get(c.proposal_id) ?? [] : []),
-      ])
-      const found = detectTradesFromLineItems(items, orgTrades)
-      if (found.length > 0) out.set(job.id, found)
-    }
+  for (const job of signed) {
+    const items = job.contracts.flatMap((c) => [
+      { name: c.scope_gutters ? 'Gutters' : null }, // roofing-ok: the signed form's ticked box, fed to the trade detector, never shown
+      { name: c.scope_siding ? 'Siding' : null }, // roofing-ok: same, never shown
+      { name: c.scope_other },
+      { name: c.scope_of_work },
+      { name: c.additional_products },
+      ...(c.proposal_id ? linesByProposal.get(c.proposal_id) ?? [] : []),
+    ])
+    const found = detectTradesFromLineItems(items, orgTrades)
+    if (found.length > 0) out.set(job.id, found)
   }
   return out
 }

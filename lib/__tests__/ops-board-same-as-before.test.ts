@@ -77,7 +77,8 @@ describe('Jobs: same rows as before', () => {
         for (const query of ['', '?catch_up=1', '?status=complete', '?date_from=2026-12-20&date_to=2027-01-05']) {
           mockTables = boardTables()
           const r = await refreshJobs(query)
-          const strip = (j: Row) => { const c = { ...j }; for (const k of NEW_ON_REFRESH) delete c[k]; return c }
+          // The customer of a job with none of its own (from its project, else its lead) used to be filled in by the browser after a refresh.
+          const strip = (j: Row) => { const c: Row = { ...j, ...(j.customer_id ? {} : { customer: null }) }; for (const k of NEW_ON_REFRESH) delete c[k]; return c }
           check(`${org} ${who} refresh ${query}`, typeof r === 'string' ? r : { ...r.body, jobs: r.jobs.map((j) => line(strip(j))) })
           if (!RECORD && query === '?catch_up=1' && typeof r !== 'string' && typeof page !== 'string') {
             // One loader now: the refresh sends exactly what the page drew, so nothing changes on screen when it lands.

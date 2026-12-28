@@ -25,7 +25,7 @@ import {
   type JobCatchUpResult,
 } from '@/lib/job-catch-up'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
-import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import { effectiveOrigin } from '@/lib/threads/get-thread'
 import { visibleActivities } from '@/lib/threads/legacy-feed'
 import { looksLikePricing, type Audience } from '@/lib/threads/visibility'
@@ -164,11 +164,11 @@ export async function loadJobCatchUps(
     loadDataHealthWithRows(admin, orgId, { jobIds: jobIdsFound, includeAppointments: false, now }),
     selectIn<{ id: string; opportunity_id: string | null }>(projectIds, (chunk) => admin.from('projects').select('id, opportunity_id').eq('org_id', orgId).in('id', chunk)),
     // Materials orders only: a general purchase order to a vendor is not "the materials step" (kind column; missing = all materials).
-    selectIn<{ job_id: string; status: string; last_sent_at: string | null; received_at: string | null; kind?: string | null }>(jobIdsFound, (chunk) =>
-      admin.from('supplier_orders').select('*').eq('org_id', orgId).in('job_id', chunk)
+    selectIn<{ job_id: string; status: string; last_sent_at: string | null; received_at: string | null; kind?: string | null }>(jobIdsFound, (chunk, from, to) =>
+      admin.from('supplier_orders').select('*').eq('org_id', orgId).in('job_id', chunk).order('created_at').order('id').range(from, to)
     ).then((rows) => rows.filter((r) => (r.kind ?? 'materials') === 'materials')),
-    selectIn<{ job_id: string; created_at: string | null }>(jobIdsFound, (chunk) =>
-      admin.from('photos').select('job_id, created_at').eq('org_id', orgId).is('deleted_at', null).gte('created_at', sinceIso).in('job_id', chunk)
+    selectIn<{ job_id: string; created_at: string | null }>(jobIdsFound, (chunk, from, to) =>
+      admin.from('photos').select('job_id, created_at').eq('org_id', orgId).is('deleted_at', null).gte('created_at', sinceIso).in('job_id', chunk).order('id').range(from, to)
     ),
     selectIn<{ id: string; full_name: string | null }>(ownerIds, (chunk) => admin.from('users').select('id, full_name').eq('org_id', orgId).in('id', chunk)),
     loadOrgTrades(admin, orgId),
@@ -181,24 +181,18 @@ export async function loadJobCatchUps(
 
   const oppByProject = new Map(projects.map((p) => [p.id, p.opportunity_id]))
   const dealIds = Array.from(new Set(Array.from(oppByProject.values()).filter((v): v is string => !!v)))
-  const rawActivities: ActivityRow[] = []
-  for (let i = 0; i < dealIds.length; i += 200) {
-    const chunk = dealIds.slice(i, i + 200)
-    rawActivities.push(
-      ...(await fetchSupabaseAllPages<ActivityRow>((from, to) =>
-        admin
-          .from('activities')
-          .select('id, opportunity_id, user_id, type, body, created_at, audience, restricted_pricing, origin, deleted_at, users(full_name)')
-          .eq('org_id', orgId)
-          .in('opportunity_id', chunk)
-          .is('deleted_at', null)
-          .gte('created_at', sinceIso)
-          .order('created_at', { ascending: false })
-          .order('id', { ascending: false })
-          .range(from, to)
-      ))
-    )
-  }
+  const rawActivities = await selectIn<ActivityRow>(dealIds, (chunk, from, to) =>
+    admin
+      .from('activities')
+      .select('id, opportunity_id, user_id, type, body, created_at, audience, restricted_pricing, origin, deleted_at, users(full_name)')
+      .eq('org_id', orgId)
+      .in('opportunity_id', chunk)
+      .is('deleted_at', null)
+      .gte('created_at', sinceIso)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to)
+  )
   // The thread's own rule for who reads what. Sales talk stays out of catch-up (ops sees it only behind "Sales history").
   // Private notes never appear in a catch-up summary (it is a status line, and may be read aloud or forwarded).
   const visible = (await visibleActivities(admin, viewer, rawActivities)).filter((r) => r.audience !== 'sales' && r.audience !== 'private')
