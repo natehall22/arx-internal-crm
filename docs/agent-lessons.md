@@ -24,6 +24,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · A shortfall is not all loss: a lender pays net of its fee (already a cost), and no payments entered means unknown, not $0 collected. Before booking a difference as a loss, list what else explains it.
+- 2026-12-28 · A forced "paid in full" answers "is anything owed", not "did the money come in": profit read the signed amount on jobs closed with a balance. A new way to stop chasing money needs a check of every profit reader. A figure worked out from payments must read ALL of them (paged) and fail loudly, or a missing page looks like a loss.
 - 2026-12-28 · Two loaders for one screen (page and refresh) drift: record every row per role from the old code first, then merge them against that recording. An `.or(id.in.(…))` list is a long `.in()` too; grep for both.
 - 2026-12-27 · Never save today's date to mean "now". Test every saved address by opening it the next day.
 - 2026-12-27 · When a screen starts choosing its own opening date, list every link into it (bells, ?open=, reload, Back) and make each one name its day.

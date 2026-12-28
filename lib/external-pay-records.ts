@@ -8,6 +8,8 @@
  *   is written FIRST; if the payment write then fails the audit row is removed (the `unsettleJob` pattern).
  * - A double tap / retry is one row: the caller sends an idempotency key, backed by a partial unique index; a repeat answers the
  *   row already saved.
+ * - "No commission was paid on this job" (`setNoCommission`) is the other answer an owner can record on a settled-outside job: it is
+ *   the job's settled-outside reason, which the profit reader takes as $0. Audited the same way and can be taken back.
  * - Void, never delete (a DB trigger refuses deletes and every other edit).
  * - NOT CRM payroll: nothing here touches pay weeks, pay lines or PAY_LINE_SOURCES. Profit reads it through
  *   lib/job-commission-actual.ts (kind 'commission' only).
@@ -15,7 +17,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
 
-import { loadCrmPaidCents } from '@/lib/job-commission-actual'
+import { loadCrmPaidCents, loadOutsideCommissionCents } from '@/lib/job-commission-actual'
+import { isNoCommissionReason, NO_COMMISSION_REASON } from '@/lib/job-commission-actual-shared'
 import { ymdInZone } from '@/lib/payroll-week-schedule'
 import { isSuperAdmin, type SuperAdminProfile } from '@/lib/super-admin'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -82,12 +85,12 @@ async function companyTimeZone(admin: SupabaseClient, orgId: string): Promise<st
 
 async function loadJob(admin: SupabaseClient, orgId: string, jobId: string) {
   if (!UUID.test(jobId)) return null
-  const { data } = await orgDb(admin, orgId).from('production_jobs').select('id, job_number').eq('id', jobId).maybeSingle()
-  return (data as { id: string; job_number: string | null } | null) ?? null
+  const { data } = await orgDb(admin, orgId).from('production_jobs').select('id, job_number, payroll_settled_externally_at, settled_externally_reason').eq('id', jobId).maybeSingle()
+  return (data as { id: string; job_number: string | null; payroll_settled_externally_at: string | null; settled_externally_reason: string | null } | null) ?? null
 }
 
 /** The job's outside payments (voided ones included, newest first). Owners only. */
-export async function listExternalPayments(admin: SupabaseClient, actor: ExternalPayActor, jobId: string): Promise<ExternalPayResult<{ records: ExternalPayRecord[]; ready: boolean; crmPaidCents: number }>> {
+export async function listExternalPayments(admin: SupabaseClient, actor: ExternalPayActor, jobId: string): Promise<ExternalPayResult<{ records: ExternalPayRecord[]; ready: boolean; crmPaidCents: number; settledReason: string | null; noCommission: boolean }>> {
   if (!mayManageExternalPay(actor)) return fail(403, 'Only an owner can see this.')
   const job = await loadJob(admin, actor.org_id, jobId)
   if (!job) return fail(404, 'Job not found')
@@ -101,11 +104,15 @@ export async function listExternalPayments(admin: SupabaseClient, actor: Externa
   const crm = await loadCrmPaidCents(admin, actor.org_id, [job.id])
   if (crm.failed) return fail(500, 'Could not load what the CRM already paid on this job.')
   const crmPaidCents = crm.paid.get(job.id) ?? 0
+  // "No commission was paid" is not shown once commission is on the job: the money wins, on this card as in profit.
+  const saysNone = !!job.payroll_settled_externally_at && isNoCommissionReason(job.settled_externally_reason)
+  const paidAnyway = crm.paid.has(job.id) || ((data ?? []) as ExternalPayRecord[]).some((r) => r.kind === 'commission' && !r.voided_at)
+  const decision = { settledReason: saysNone && paidAnyway ? null : job.settled_externally_reason ?? null, noCommission: saysNone && !paidAnyway }
   if (error) {
-    if (isMissingTable(error)) return { ok: true, value: { records: [], ready: false, crmPaidCents } }
+    if (isMissingTable(error)) return { ok: true, value: { records: [], ready: false, crmPaidCents, ...decision } }
     return fail(500, 'Could not load the payments.')
   }
-  return { ok: true, value: { records: ((data ?? []) as ExternalPayRecord[]).map((r) => ({ ...r, amount: Number(r.amount) })), ready: true, crmPaidCents } }
+  return { ok: true, value: { records: ((data ?? []) as ExternalPayRecord[]).map((r) => ({ ...r, amount: Number(r.amount) })), ready: true, crmPaidCents, ...decision } }
 }
 
 export type AddExternalPaymentInput = {
@@ -219,6 +226,49 @@ export async function voidExternalPayment(admin: SupabaseClient, actor: External
   return { ok: true, value: { record: { ...(data as ExternalPayRecord), amount: Number((data as ExternalPayRecord).amount) } } }
 }
 
+/**
+ * Record (or take back) the owner's decision that NO commission was paid on a job settled outside the CRM. It is written as the job's
+ * settled-outside reason, the one thing the profit reader looks at (`isNoCommissionReason`); the job stays settled, so payroll does not
+ * change either way. Refused when commission is already recorded on the job or the CRM paid it. Taking it back puts the reason that was
+ * there before back (from the audit row). A repeat changes nothing.
+ */
+export async function setNoCommission(admin: SupabaseClient, actor: ExternalPayActor, input: { jobId: string; noCommission: boolean }): Promise<ExternalPayResult<{ settledReason: string | null; noCommission: boolean }>> {
+  if (!mayManageExternalPay(actor)) return fail(403, 'Only an owner can do this.')
+  const orgId = actor.org_id
+  const job = await loadJob(admin, orgId, input.jobId)
+  if (!job) return fail(404, 'Job not found')
+  if (!job.payroll_settled_externally_at) return fail(409, 'This job is not marked as settled outside the CRM.')
+  const before = job.settled_externally_reason ?? null
+  if (isNoCommissionReason(before) === input.noCommission) return { ok: true, value: { settledReason: before, noCommission: input.noCommission } }
+
+  let after: string | null = NO_COMMISSION_REASON
+  if (input.noCommission) {
+    const [crm, outside] = await Promise.all([loadCrmPaidCents(admin, orgId, [job.id]), loadOutsideCommissionCents(admin, orgId, [job.id])])
+    if (crm.failed || outside.error) return fail(503, 'Could not check what was already paid on this job. Nothing was saved; try again.')
+    if (crm.paid.has(job.id)) return fail(409, `The CRM already paid $${(crm.paid.get(job.id)! / 100).toFixed(2)} in commission on this job.`)
+    if (outside.cents.has(job.id)) return fail(409, `$${(outside.cents.get(job.id)! / 100).toFixed(2)} in commission paid outside the CRM is recorded on this job. Void it first.`)
+  } else {
+    const { data, error } = await orgDb(admin, orgId).from('payroll_override_audit').select('before_value, after_value').eq('job_id', job.id).eq('override_type', 'settle_externally').order('created_at', { ascending: false }).limit(1).maybeSingle()
+    if (error) return fail(500, 'Could not read what was there before. Nothing changed.')
+    const last = data as { before_value: { settled_externally_reason?: string | null } | null; after_value: { settled_externally_reason?: string | null } | null } | null
+    // Set some other way (a data fix): nothing to put back, the card says "Commission was paid outside the CRM."
+    after = last?.after_value?.settled_externally_reason === before ? last?.before_value?.settled_externally_reason ?? null : null
+    if (isNoCommissionReason(after)) after = null
+  }
+
+  const audit = await writeAudit(admin, orgId, actor.id, job.id, 'settle_externally', input.noCommission ? NO_COMMISSION_REASON : `Taken back: ${before}`, { settled_externally_reason: before }, { settled_externally_reason: after })
+  if (!audit.ok) return audit
+  // Conditional on the reason read above and on the job still being settled: a change in between (two tabs, Unsettle) wins.
+  const update = orgDb(admin, orgId).from('production_jobs').update({ settled_externally_reason: after }).eq('id', job.id).not('payroll_settled_externally_at', 'is', null)
+  const { data: saved, error } = await (before === null ? update.is('settled_externally_reason', null) : update.eq('settled_externally_reason', before)).select('id').maybeSingle()
+  if (error || !saved) {
+    await removeAudit(admin, orgId, audit.value)
+    if (error) console.error('setNoCommission update failed', error)
+    return error ? fail(500, 'Could not save. Nothing changed.') : fail(409, 'Someone already changed this job. Reload the page.')
+  }
+  return { ok: true, value: { settledReason: after, noCommission: input.noCommission } }
+}
+
 /** The company's people an owner can pick as the payee (active first; deactivated people were paid too, so they stay). */
 export async function loadExternalPayPeople(admin: SupabaseClient, orgId: string): Promise<Array<{ id: string; name: string; active: boolean }>> {
   const { data } = await orgDb(admin, orgId).from('users').select('id, full_name, active').order('full_name', { ascending: true })
@@ -244,7 +294,7 @@ function sameSubmit(r: ExternalPayRecord, jobId: string, userId: string, cents: 
   return { ok: true, value: { record: r, repeated: true } }
 }
 
-async function writeAudit(admin: SupabaseClient, orgId: string, actorId: string, jobId: string, type: 'external_payment_add' | 'external_payment_void', reason: string, before: unknown, after: unknown): Promise<ExternalPayResult<string>> {
+async function writeAudit(admin: SupabaseClient, orgId: string, actorId: string, jobId: string, type: 'external_payment_add' | 'external_payment_void' | 'settle_externally', reason: string, before: unknown, after: unknown): Promise<ExternalPayResult<string>> {
   const { data, error } = await orgDb(admin, orgId)
     .from('payroll_override_audit')
     .insert({ override_type: type, job_id: jobId, actor_user_id: actorId, reason, before_value: before, after_value: after })

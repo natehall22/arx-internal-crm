@@ -1,4 +1,5 @@
-import { evaluateJobCollection, sumCollectedCents } from '@/lib/job-collection'
+import { evaluateJobCollection } from '@/lib/job-collection'
+import { loadClosedShort, type ClosedShortJob } from '@/lib/job-collection-db'
 import { collectionInvoiceFields, jobRevenueDollars, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { redirect } from 'next/navigation'
 import Nav from '@/components/Nav'
@@ -9,6 +10,7 @@ import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { CANCELLED_JOB_STATUS, paymentStatusChip } from '@/lib/job-status'
+import { loadBoardPayments } from '@/lib/ops-board-money'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { jobGroup, WORK_GROUPS } from '@/lib/ops-groups'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
@@ -51,12 +53,6 @@ type JobRow = {
     customers?: { name: string | null } | null
     leads?: { homeowner_name: string | null; source: string | null } | null
   } | null
-}
-
-type PaymentLine = {
-  job_id: string
-  amount_cents: number | null
-  funding_status?: string | null
 }
 
 function moneyValue(value: number | string | null | undefined): number {
@@ -151,15 +147,15 @@ export default async function AdminJobProfitTrackerPage({
   // Commission = what payroll paid, or computes for the job (lib/job-commission-actual.ts) — never a percentage typed here.
   let commissions = new Map<string, JobCommission>()
   let commissionError = false
+  // Money given up on jobs an owner closed short (lib/job-collection.ts): off profit, never off the contract column.
+  let closedShort = new Map<string, ClosedShortJob>()
 
   if (jobIds.length > 0) {
-    const [loadedLedger, { data: payments }, loadedInvoiceTax, loadedCommissions] = await Promise.all([
+    const [loadedLedger, payments, loadedInvoiceTax, loadedClosedShort, loadedCommissions] = await Promise.all([
       loadJobCostLedger(supabase, profile.org_id, jobIds),
-      supabase
-        .from('job_payments')
-        .select('job_id, amount_cents, funding_status')
-        .in('job_id', jobIds),
+      loadBoardPayments(supabase, jobIds),
       loadJobInvoiceFacts(supabase, jobIds),
+      loadClosedShort(supabase, profile.org_id, jobIds),
       loadJobCommissions(supabase, profile.org_id, jobIds, new Date(), new Set(jobs.filter((j) => j.status === CANCELLED_JOB_STATUS).map((j) => j.id))).catch((e) => {
         // Payroll could not price the unpaid jobs: said out loud below, never shown as $0.
         commissionError = true
@@ -168,15 +164,13 @@ export default async function AdminJobProfitTrackerPage({
       }),
     ])
     ledger = loadedLedger
+    closedShort = loadedClosedShort
     commissions = loadedCommissions
     invoiceTaxByJob = loadedInvoiceTax
 
-    for (const payment of (payments || []) as PaymentLine[]) {
-      collectedCentsByJob.set(
-        payment.job_id,
-        (collectedCentsByJob.get(payment.job_id) || 0) + sumCollectedCents([payment])
-      )
-    }
+    // A failed read is an error, never jobs shown as unpaid.
+    if (!payments) throw new Error('Failed to load job profit tracker: could not read payments')
+    for (const [jobId, cents] of Object.entries(payments.collected)) collectedCentsByJob.set(jobId, cents)
   }
 
   const rows = jobs.map((job, index) => {
@@ -198,11 +192,6 @@ export default async function AdminJobProfitTrackerPage({
     // "Lender / dealer fee" cost line, so older financed jobs overstated profit.
     const directCost = jobDirectCost(costs, financeCost)
     const commission = commissions.get(job.id) ?? null
-    // No costs entered (or no price yet) = no profit to show; unfinished work shows profit so far (lib/job-cost-state.ts).
-    const costState = jobCostState({ status: job.status, costs: costs.total, price: saleAmount })
-    const profit = !hasProfit(costState) ? null : jobProfitCents({ saleCents: Math.round(saleAmount * 100), directCostCents: Math.round(directCost * 100), commissionCents: commission?.cents ?? null })
-    const grossProfit = profit ? profit.profitCents / 100 : null
-    const grossProfitPercent = profit?.percent ?? null
     const collected = (collectedCentsByJob.get(job.id) || 0) / 100
     // The one paid-in-full rule (lib/job-collection.ts): sale amount + invoice tax, or — billed by the hour — what was
     // invoiced (tax included), and never paid while hours are still being billed.
@@ -213,6 +202,13 @@ export default async function AdminJobProfitTrackerPage({
       allowCloseWithBalance: job.allow_close_with_balance,
       closeBalanceBy: job.close_balance_by,
     })
+    const short = closedShort.get(job.id)
+    const notCollected = short?.cents ?? 0
+    // No costs entered (or no price yet) = no profit to show; unfinished work shows profit so far (lib/job-cost-state.ts).
+    const costState = jobCostState({ status: job.status, costs: costs.total, price: saleAmount })
+    const profit = !hasProfit(costState) ? null : jobProfitCents({ saleCents: Math.round(saleAmount * 100), directCostCents: Math.round(directCost * 100), commissionCents: commission?.cents ?? null, notCollectedCents: notCollected })
+    const grossProfit = profit ? profit.profitCents / 100 : null
+    const grossProfitPercent = profit?.percent ?? null
     const balance = Math.max(0, collection.remainingCents / 100)
     const customerName = customerNameFor(job)
     const trackerStatus =
@@ -266,6 +262,8 @@ export default async function AdminJobProfitTrackerPage({
       commissionNote: commission ? COMMISSION_SOURCE_LABEL[commission.source] : null,
       commissionUnrecorded: commission?.source === 'unrecorded',
       costState,
+      notCollected: notCollected / 100,
+      noPayments: short?.noPayments ?? false,
       grossProfit,
       grossProfitPercent,
       collected,
@@ -326,6 +324,8 @@ export default async function AdminJobProfitTrackerPage({
             commissionNote: r.commissionNote,
             commissionUnrecorded: r.commissionUnrecorded,
             costState: r.costState,
+            notCollected: r.notCollected,
+            noPayments: r.noPayments,
             grossProfit: r.grossProfit,
             grossPercent: r.grossProfitPercent,
             notes: r.job.internal_notes ?? null,

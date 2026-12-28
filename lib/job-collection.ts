@@ -34,10 +34,15 @@
  * Client-safe: used by the job page, the ops board, payroll eligibility and the API guard.
  */
 
+import { undoKey } from '@/lib/job-payment-undo-rules'
+
 /** $0.05 — rounding on lender/insurance checks shouldn't block a job from closing. */
 export const PAID_IN_FULL_TOLERANCE_CENTS = 5
 
 export type CollectionPayment = {
+  /** With `idempotency_key`: how an undone payment and its reversal are matched (`moneyWasRecorded`). */
+  id?: string | null
+  idempotency_key?: string | null
   amount_cents: number | null | undefined
   funding_status?: string | null
 }
@@ -61,6 +66,8 @@ export type JobCollectionInput = {
 export type JobCollection = {
   requiredCents: number
   collectedCents: number
+  /** A cleared payment or refund is on the job (undone ones aside, `moneyWasRecorded`); a net of $0 after a refund is still recorded money. */
+  moneyRecorded: boolean
   /** required − collected; negative when overpaid. */
   remainingCents: number
   /** Payments cover the sale amount within the tolerance. */
@@ -87,6 +94,16 @@ export function sumCollectedCents(payments: CollectionPayment[]): number {
   }, 0)
 }
 
+/**
+ * Did any money really move on this job? A payment entered by mistake and undone (its row and the `undo:<id>` reversal) never did, nor did
+ * one that has not cleared. A payment that was refunded did: the job took it and gave it back.
+ */
+export function moneyWasRecorded(payments: readonly CollectionPayment[]): boolean {
+  const keys = new Set(payments.map((p) => p.idempotency_key).filter(Boolean))
+  const undone = new Set(payments.filter((p) => p.id && keys.has(undoKey(p.id))).map((p) => undoKey(p.id!)))
+  return payments.some((p) => p.funding_status !== 'pending' && Number(p.amount_cents) !== 0 && !(p.id && undone.has(undoKey(p.id))) && !(p.idempotency_key && undone.has(p.idempotency_key)))
+}
+
 export function evaluateJobCollection(input: JobCollectionInput): JobCollection {
   const sale = Number(input.saleAmount)
   const saleCents = Number.isFinite(sale) ? Math.round(sale * 100) : 0
@@ -107,6 +124,7 @@ export function evaluateJobCollection(input: JobCollectionInput): JobCollection 
   return {
     requiredCents,
     collectedCents,
+    moneyRecorded: input.payments != null ? moneyWasRecorded(input.payments) : collectedCents !== 0,
     remainingCents,
     paidByPayments,
     forcedPaidInFull,
@@ -120,6 +138,35 @@ export function evaluateJobCollection(input: JobCollectionInput): JobCollection 
 
 /** Still to collect, by the rule's own answer: nothing once paid in full (forced included), never negative. */
 export const outstandingCents = (c: Pick<JobCollection, 'paidInFull' | 'remainingCents'>): number => (c.paidInFull ? 0 : Math.max(0, c.remainingCents))
+
+type Shortfall = Pick<JobCollection, 'remainingCents' | 'moneyRecorded'>
+
+/**
+ * What closing a job short costs (cents): the shortfall beyond the job's lender fee. A lender pays the contract less its fee, and the fee
+ * (`production_jobs.dealer_fee_amount`) is already a cost of the job, so that part is never counted twice; payments do not say whether they
+ * are net or gross. With no money recorded at all (`moneyWasRecorded`) the loss is unknown, not the whole price: 0 (`closedWithNoPayments` says so on screen).
+ */
+export function shortfallLossCents(c: Shortfall, dealerFee: number | string | null | undefined): number {
+  if (!c.moneyRecorded) return 0
+  const over = c.remainingCents - Math.max(0, Math.round((Number(dealerFee) || 0) * 100))
+  return over > PAID_IN_FULL_TOLERANCE_CENTS ? over : 0
+}
+
+type ClosedJob = Shortfall & Pick<JobCollection, 'forcedPaidInFull' | 'missingSaleAmount'>
+/** A Collected job an owner closed with a balance. Not an open or Complete job, nor a legacy flag with no owner on it. */
+const closedShort = (status: string | null | undefined, c: ClosedJob): boolean =>
+  status === 'collected' && c.forcedPaidInFull && !c.missingSaleAmount && c.remainingCents > PAID_IN_FULL_TOLERANCE_CENTS
+
+/**
+ * Money GIVEN UP on a job (cents, 2026-12-28): what had to be collected (signed amount plus invoice tax) less what came in and less the
+ * lender's fee, only on a Collected job an owner closed short. It is a loss: every profit figure takes it off; the contract, sold totals,
+ * commission, payroll and what is owed never do. Worked out from today's payments, so one that arrives later shrinks it by itself.
+ * Many jobs at once: `loadClosedShort` / `loadNotCollectedCents` (lib/job-collection-db.ts).
+ */
+export const notCollectedCents = (status: string | null | undefined, c: ClosedJob, dealerFee: number | string | null | undefined): number => (closedShort(status, c) ? shortfallLossCents(c, dealerFee) : 0)
+
+/** Closed short with no money recorded at all: what came in is unknown, so nothing comes off profit and the screen says "No payments recorded". */
+export const closedWithNoPayments = (status: string | null | undefined, c: ClosedJob): boolean => closedShort(status, c) && !c.moneyRecorded
 
 /** Columns a caller must select from production_jobs to evaluate collection. */
 export const JOB_COLLECTION_COLUMNS = 'sale_amount, allow_close_with_balance, close_balance_by'
