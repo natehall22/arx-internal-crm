@@ -466,7 +466,10 @@ describe('no commission was paid: the owner\'s recorded decision is $0, not unkn
 
   test.each([
     ['No commission: job lost money', { cents: 0, source: 'paid' }],
-    ['NO COMMISSION paid', { cents: 0, source: 'paid' }],
+    ['No commission - owner decision (Nathan), 2026-11-06', { cents: 0, source: 'paid' }],
+    ['no commission was paid on this job', { cents: 0, source: 'paid' }],
+    ['No commission recorded yet', { cents: null, source: 'unrecorded' }],
+    ['No commission was paid on this job yet, check with Evan', { cents: null, source: 'unrecorded' }],
     ['paid outside CRM before cutover', { cents: null, source: 'unrecorded' }],
     ['Paid by check. No commission left to pay', { cents: null, source: 'unrecorded' }],
     [null, { cents: null, source: 'unrecorded' }],
@@ -476,9 +479,9 @@ describe('no commission was paid: the owner\'s recorded decision is $0, not unkn
   })
 
   test('recorded outside commission and CRM pay still win; the words on a job that is not settled mean nothing', async () => {
-    expect(await commission(settledAs('No commission', { external_pay_records: [pay({ amount: 100 })] }))).toEqual({ cents: 10_000, source: 'paid' })
-    expect(await commission(settledAs('No commission', { payroll_payout_lines: [{ org_id: ORG, job_id: JOB, net_amount: 200 }] }))).toEqual({ cents: 20_000, source: 'paid' })
-    const open = settledAs('No commission')
+    expect(await commission(settledAs('No commission: none', { external_pay_records: [pay({ amount: 100 })] }))).toEqual({ cents: 10_000, source: 'paid' })
+    expect(await commission(settledAs('No commission: none', { payroll_payout_lines: [{ org_id: ORG, job_id: JOB, net_amount: 200 }] }))).toEqual({ cents: 20_000, source: 'paid' })
+    const open = settledAs('No commission: none')
     ;(open.tables.production_jobs as Row[])[0].payroll_settled_externally_at = null
     mockPlan.mockResolvedValue({ jobs: [{ job: { id: JOB }, rows: [{ net_amount: 300 }] }], waiting: [] })
     expect(await commission(open)).toEqual({ cents: 30_000, source: 'planned' })
@@ -498,6 +501,18 @@ describe('no commission was paid: the owner\'s recorded decision is $0, not unkn
     expect(job()).toMatchObject({ settled_externally_reason: 'paid outside CRM before cutover', payroll_settled_externally_at: '2026-12-03T00:40:10Z' })
     expect(await commission(db)).toEqual({ cents: null, source: 'unrecorded' })
     expect(db.tables.payroll_override_audit).toHaveLength(2)
+  })
+
+  test('once commission is on the job the card stops saying none was paid; voiding it brings the decision back', async () => {
+    const said = 'No commission was paid on this job'
+    const db = settledAs(said)
+    const card = async () => { const r = await listExternalPayments(db.client as never, OWNER, JOB); return r.ok ? [r.value.settledReason, r.value.noCommission] : r }
+    expect(await card()).toEqual([said, true])
+    const add = await addExternalPayment(db.client as never, OWNER, { jobId: JOB, userId: EVAN, amount: '50', paidOn: '2026-12-02', kind: 'commission', idempotencyKey: 'late' }, NOW)
+    expect(add.ok).toBe(true)
+    expect(await card()).toEqual([null, false])
+    if (add.ok) await voidExternalPayment(db.client as never, OWNER, { recordId: add.value.record.id, jobId: JOB, reason: 'wrong job' })
+    expect(await card()).toEqual([said, true])
   })
 
   test('refused and nothing written: not an owner, another company, not settled, commission recorded, the CRM paid it', async () => {

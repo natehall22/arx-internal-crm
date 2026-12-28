@@ -104,8 +104,10 @@ export async function listExternalPayments(admin: SupabaseClient, actor: Externa
   const crm = await loadCrmPaidCents(admin, actor.org_id, [job.id])
   if (crm.failed) return fail(500, 'Could not load what the CRM already paid on this job.')
   const crmPaidCents = crm.paid.get(job.id) ?? 0
-  const settledReason = job.settled_externally_reason ?? null
-  const decision = { settledReason, noCommission: !!job.payroll_settled_externally_at && isNoCommissionReason(settledReason) }
+  // "No commission was paid" is not shown once commission is on the job: the money wins, on this card as in profit.
+  const saysNone = !!job.payroll_settled_externally_at && isNoCommissionReason(job.settled_externally_reason)
+  const paidAnyway = crm.paid.has(job.id) || ((data ?? []) as ExternalPayRecord[]).some((r) => r.kind === 'commission' && !r.voided_at)
+  const decision = { settledReason: saysNone && paidAnyway ? null : job.settled_externally_reason ?? null, noCommission: saysNone && !paidAnyway }
   if (error) {
     if (isMissingTable(error)) return { ok: true, value: { records: [], ready: false, crmPaidCents, ...decision } }
     return fail(500, 'Could not load the payments.')

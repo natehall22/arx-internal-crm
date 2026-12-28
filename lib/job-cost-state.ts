@@ -47,11 +47,11 @@ export const profitLabel = (s: JobCostState): string => (s === 'running' ? 'Prof
 
 const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 
-export type CostCoverage = { jobs: number; noCosts: number; noCostsSold: number; /** Lender fees on jobs with no other cost: they are in the cost total. */ noCostsFees: number; noPrice: number; noPriceSpent: number; running: number; /** Cancelled jobs money was spent on; never part of `jobs`. */ cancelled: number; cancelledSpent: number; /** Jobs an owner closed short, and the money given up on them (dollars): already off profit. */ short: number; notCollected: number }
+export type CostCoverage = { jobs: number; noCosts: number; noCostsSold: number; /** Lender fees on jobs with no other cost: they are in the cost total. */ noCostsFees: number; noPrice: number; noPriceSpent: number; running: number; /** Cancelled jobs money was spent on; never part of `jobs`. */ cancelled: number; cancelledSpent: number; /** Jobs an owner closed short, and the money given up on them (dollars): already off profit. */ short: number; notCollected: number; /** Closed short with no payments recorded: what was lost is unknown, nothing is off profit. */ noPayments: number }
 
 /** Counts a set of jobs by the rule above. `costs` includes the lender fee (`fee`), like every cost total. */
-export function costCoverage(jobs: Iterable<{ state: JobCostState; price: number; costs: number; fee?: number; notCollected?: number }>): CostCoverage {
-  const t: CostCoverage = { jobs: 0, noCosts: 0, noCostsSold: 0, noCostsFees: 0, noPrice: 0, noPriceSpent: 0, running: 0, cancelled: 0, cancelledSpent: 0, short: 0, notCollected: 0 }
+export function costCoverage(jobs: Iterable<{ state: JobCostState; price: number; costs: number; fee?: number; notCollected?: number; noPayments?: boolean }>): CostCoverage {
+  const t: CostCoverage = { jobs: 0, noCosts: 0, noCostsSold: 0, noCostsFees: 0, noPrice: 0, noPriceSpent: 0, running: 0, cancelled: 0, cancelledSpent: 0, short: 0, notCollected: 0, noPayments: 0 }
   for (const j of Array.from(jobs)) {
     if (j.state === 'cancelled') {
       if (cents(j.costs) !== 0) { t.cancelled += 1; t.cancelledSpent += j.costs }
@@ -62,6 +62,7 @@ export function costCoverage(jobs: Iterable<{ state: JobCostState; price: number
     if (j.state === 'no_price') { t.noPrice += 1; t.noPriceSpent += j.costs }
     if (j.state === 'running') t.running += 1
     if (j.state === 'finished' && j.notCollected) { t.short += 1; t.notCollected += j.notCollected }
+    if (j.state === 'finished' && j.noPayments) t.noPayments += 1
   }
   return t
 }
@@ -87,5 +88,5 @@ export function coverageText(t: CostCoverage, leftOut?: CostCoverage): string {
   const left = t.noCosts + t.noPrice
   const first = out.length ? `${jobs}, ${out.join(', ')}. ${left === 1 ? 'That job is' : 'Those jobs are'} left out of profit and margin.` : `${jobs}, all with costs entered.`
   const fees = cents(t.noCostsFees) !== 0 ? ` Costs include ${usd(t.noCostsFees)} of lender fees on jobs without costs yet.` : ''
-  return `${first}${fees}${t.running > 0 ? ` ${t.running.toLocaleString('en-US')} still running: that is profit so far, not final.` : ''}${notCollectedText(t)}${gone}`
+  return `${first}${fees}${t.running > 0 ? ` ${t.running.toLocaleString('en-US')} still running: that is profit so far, not final.` : ''}${notCollectedText(t)}${t.noPayments > 0 ? ` ${t.noPayments.toLocaleString('en-US')} closed with a balance and no payments recorded, so profit still counts the whole price.` : ''}${gone}`
 }

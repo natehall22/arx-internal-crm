@@ -3,6 +3,7 @@
 import { useRoofingWord } from '@/hooks/useOrgFeatures'
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
+import { shortfallLossCents } from '@/lib/job-collection'
 import { formatCurrency } from '@/lib/job-payments'
 
 interface CompleteJobModalProps {
@@ -14,6 +15,9 @@ interface CompleteJobModalProps {
   variant?: 'complete' | 'collect'
   /** collect only: viewer is a super admin (owner). Only they may close a job with a balance. */
   canForce?: boolean
+  /** collect only: what has come in, and the lender's fee, so the sheet can say what closing short does to profit. */
+  collectedCents?: number
+  dealerFee?: number | null
 }
 
 export default function CompleteJobModal({
@@ -23,11 +27,14 @@ export default function CompleteJobModal({
   onConfirm,
   variant = 'complete',
   canForce = false,
+  collectedCents = 0,
+  dealerFee = null,
 }: CompleteJobModalProps) {
   const rw = useRoofingWord()
   const isCollect = variant === 'collect'
   // Closing with a balance is an owner decision and must say why (lib/job-collection.ts).
   const blocked = isCollect && !canForce
+  const lossCents = shortfallLossCents({ remainingCents, collectedCents }, dealerFee)
   const [mounted, setMounted] = useState(false)
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
@@ -89,6 +96,11 @@ export default function CompleteJobModal({
                 Closing this job counts it as paid in full for payroll even though the payments don&apos;t add up. The
                 unpaid amount stays on the job, and your name, the time and your reason are saved.
               </p>
+              {lossCents > 0 ? (
+                <p className="mb-4 text-sm font-semibold text-ink">{formatCurrency(lossCents)} will count as not collected and come off this job&apos;s profit.</p>
+              ) : collectedCents <= 0 ? (
+                <p className="mb-4 text-sm font-semibold text-ink">No payments are recorded on this job, so its profit will still count the whole price. Record what came in first.</p>
+              ) : null}
               <div className="mb-6">
                 <label className="block text-sm font-medium mb-1" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                   Reason <span className="font-normal">(required)</span>

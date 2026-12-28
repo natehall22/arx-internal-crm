@@ -36,6 +36,8 @@ export type ProfitRow = {
   costState?: JobCostState
   /** Money given up on a job an owner closed short, dollars (lib/job-collection.ts notCollectedCents): already off grossProfit, never off saleAmount. */
   notCollected?: number
+  /** Closed short with no payments recorded: what was lost is unknown, so nothing is off grossProfit. */
+  noPayments?: boolean
   grossProfit: number | null
   grossPercent: number | null
   notes: string | null

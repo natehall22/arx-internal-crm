@@ -17,7 +17,7 @@ import {
   type GoalCoverage,
 } from '@/lib/goals-forecast'
 import { loadJobCommissions } from '@/lib/job-commission-actual'
-import { loadNotCollectedCents } from '@/lib/job-collection-db'
+import { loadClosedShort } from '@/lib/job-collection-db'
 import { summarizeJobEconomics, type JobEconomicsRow } from '@/lib/goals-job-economics'
 import { loadJobCostLedger, type JobCostSummary } from '@/lib/job-cost-ledger'
 import {
@@ -386,7 +386,9 @@ export async function buildScorecardPayload(
       console.error('goals economics: commissions failed', e)
     }
   }
-  const economics = summarizeJobEconomics(jobs, costsByJob, commissionByJob, await loadNotCollectedCents(supabase, orgId, jobIds))
+  // Sold here is the signed price: a job billed by its invoices is not in it, so neither is what it failed to collect.
+  const notCollected = new Map(Array.from(await loadClosedShort(supabase, orgId, jobIds)).filter(([, j]) => !j.byInvoice).map(([id, j]) => [id, j.cents]))
+  const economics = summarizeJobEconomics(jobs, costsByJob, commissionByJob, notCollected)
 
   const leadIds = new Set<string>()
   for (const set of sets) if (set.lead_id) leadIds.add(set.lead_id)

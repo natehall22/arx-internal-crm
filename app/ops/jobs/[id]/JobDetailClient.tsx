@@ -680,6 +680,8 @@ export default function JobDetailClient({
   const [jobPrice, setJobPrice] = useState<number | null>(null)
   /** Money given up on this job once an owner closed it short (lib/job-collection.ts notCollectedCents), read with the price. */
   const [notCollected, setNotCollected] = useState(0)
+  /** Closed short with nothing recorded: the loss is unknown, so none is counted and the card says so. */
+  const [noPayments, setNoPayments] = useState(false)
   const [paymentSummary, setPaymentSummary] = useState<JobPaymentSummary | null>(null)
   // On a job closed short a payment that arrives later shrinks the loss, so the figures are read again when it does.
   const closedShortCollected = job.status === 'collected' && job.close_balance_by ? paymentSummary?.collected_cents : undefined
@@ -690,7 +692,7 @@ export default function JobDetailClient({
     let cancelled = false
     fetch(`/api/ops/jobs/${initialJob.id}/commission`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (!cancelled) { setJobCommission(d?.commission ?? null); setJobPrice(typeof d?.price === 'number' ? d.price : null); setNotCollected(Number(d?.notCollectedCents) || 0) } })
+      .then((d) => { if (!cancelled) { setJobCommission(d?.commission ?? null); setJobPrice(typeof d?.price === 'number' ? d.price : null); setNotCollected(Number(d?.notCollectedCents) || 0); setNoPayments(d?.noPayments === true) } })
       .catch(() => { if (!cancelled) { setJobCommission(null); setJobPrice(null) } })
     return () => { cancelled = true }
   }, [initialJob.id, canViewProfitability, canViewReportFinancials, job.sale_amount, job.status, job.close_balance_by, closedShortCollected, commissionVersion])
@@ -2397,10 +2399,10 @@ export default function JobDetailClient({
                     </div>
                   )}
                   {/* Closed short by an owner: the contract stays as signed, the rest comes off the profit below. */}
-                  {notCollected > 0 && (
+                  {(notCollected > 0 || noPayments) && (
                     <div className="flex justify-between gap-4">
                       <span className="text-gray-900">Not collected</span>
-                      <span className="font-medium text-gray-900 tabular-nums">{formatCents(notCollected)}</span>
+                      <span className="font-medium text-gray-900 tabular-nums">{noPayments ? 'No payments recorded' : formatCents(notCollected)}</span>
                     </div>
                   )}
                   {(loanInfoLabel || job.financing_program_id) && (
@@ -2618,6 +2620,8 @@ export default function JobDetailClient({
           jobId={job.id}
           remainingCents={unpaidContractCents}
           canForce={isSuperAdmin}
+          collectedCents={recordedCollectedCents}
+          dealerFee={job.dealer_fee_amount}
           onClose={() => setShowCollectModal(false)}
           onConfirm={handleCollectShortConfirm}
         />

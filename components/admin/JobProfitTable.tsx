@@ -51,6 +51,7 @@ function buildColumns(canApprove: boolean): ColumnDef<ProfitRow, any>[] {
         {formatMoney(Number(c.getValue()) || 0)}
         {c.row.original.billedSoFar ? <span className="block text-ui-sm text-ink">billed so far</span> : null}
         {c.row.original.notCollected ? <span className="block whitespace-nowrap text-ui-sm text-ink">Not collected {formatMoney(c.row.original.notCollected)}</span> : null}
+        {c.row.original.noPayments ? <span className="block whitespace-nowrap text-ui-sm text-ink">No payments recorded</span> : null}
       </span>
     ),
     meta: R,

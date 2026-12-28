@@ -11,7 +11,7 @@
  * Pay made OUTSIDE the CRM (`external_pay_records`, kind 'commission', not voided; lib/external-pay-records.ts) is part of what
  * was paid: it is added to the job's figure whatever its source. A job marked paid outside the CRM
  * (`production_jobs.payroll_settled_externally_at`) is never planned: with outside payments recorded it is 'paid' (their sum,
- * plus any CRM pay lines); with none, a reason that starts with "No commission" is the owner's decision that it was $0 ('paid', 0),
+ * plus any CRM pay lines); with none, a "no commission" reason (`isNoCommissionReason`) is the owner's decision that it was $0 ('paid', 0),
  * and any other is 'unrecorded' (cents null: the amount is unknown, so no profit figure).
  * Outside pay is NOT CRM payroll: pay weeks, pay stubs and PAY_LINE_SOURCES never read it.
  *

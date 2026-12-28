@@ -5,7 +5,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { evaluateJobCollection, JOB_COLLECTION_COLUMNS, notCollectedCents, type JobCollection } from '@/lib/job-collection'
+import { closedWithNoPayments, evaluateJobCollection, JOB_COLLECTION_COLUMNS, notCollectedCents, type JobCollection } from '@/lib/job-collection'
 import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { orgDb } from '@/lib/supabase/org-db'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
@@ -44,22 +44,31 @@ export async function jobCollections(admin: SupabaseClient, orgId: string, jobId
   return out
 }
 
+/** `cents` = money given up (`notCollectedCents`). `noPayments` = closed with nothing recorded: unknown, `cents` 0. `byInvoice` = billed by its invoices, not a contract. */
+export type ClosedShortJob = { cents: number; noPayments: boolean; byInvoice: boolean }
+
 /**
- * Money given up (`notCollectedCents`), in cents, for the jobs an owner closed short; every other job is absent (= 0). `jobIds` left out =
- * the whole company. Few jobs are ever closed short, so those are found first and only they are worked out. A failed read throws: a profit
- * that quietly forgets a loss is a wrong profit.
+ * The jobs an owner closed short that lost money or have no payments recorded; every other job is absent. `jobIds` left out = the whole
+ * company. Few jobs are ever closed short, so those are found first and only they are worked out. A failed read throws: a profit that
+ * quietly forgets a loss is a wrong profit.
  */
-export async function loadNotCollectedCents(admin: SupabaseClient, orgId: string, jobIds?: readonly string[]): Promise<Map<string, number>> {
-  const out = new Map<string, number>()
+export async function loadClosedShort(admin: SupabaseClient, orgId: string, jobIds?: readonly string[]): Promise<Map<string, ClosedShortJob>> {
+  const out = new Map<string, ClosedShortJob>()
   if (jobIds && jobIds.length === 0) return out
-  const closed = await fetchSupabaseAllPages<{ id: string }>((from, to) =>
-    orgDb(admin, orgId).from('production_jobs').select('id').eq('status', 'collected').eq('allow_close_with_balance', true).order('id').range(from, to)
+  const closed = await fetchSupabaseAllPages<{ id: string; dealer_fee_amount: number | string | null }>((from, to) =>
+    orgDb(admin, orgId).from('production_jobs').select('id, dealer_fee_amount').eq('status', 'collected').eq('allow_close_with_balance', true).order('id').range(from, to)
   )
   const asked = jobIds ? new Set(jobIds) : null
-  const ids = closed.map((j) => j.id).filter((id) => !asked || asked.has(id))
-  for (const [id, c] of Array.from(await jobCollections(admin, orgId, ids))) {
-    const cents = notCollectedCents('collected', c)
-    if (cents > 0) out.set(id, cents)
+  const fees = new Map(closed.filter((j) => !asked || asked.has(j.id)).map((j) => [j.id, j.dealer_fee_amount]))
+  for (const [id, c] of Array.from(await jobCollections(admin, orgId, Array.from(fees.keys())))) {
+    const cents = notCollectedCents('collected', c, fees.get(id))
+    const noPayments = closedWithNoPayments('collected', c)
+    if (cents > 0 || noPayments) out.set(id, { cents, noPayments, byInvoice: c.timeAndMaterials })
   }
   return out
+}
+
+/** Only the money given up, in cents per job. */
+export async function loadNotCollectedCents(admin: SupabaseClient, orgId: string, jobIds?: readonly string[]): Promise<Map<string, number>> {
+  return new Map(Array.from(await loadClosedShort(admin, orgId, jobIds)).filter(([, j]) => j.cents > 0).map(([id, j]) => [id, j.cents]))
 }

@@ -9,8 +9,14 @@ export type JobCommission = { cents: number; source: 'paid' | 'planned' | 'estim
 
 /** The words the owner's "No commission was paid on this job" stores as the settled-outside reason (lib/external-pay-records.ts). */
 export const NO_COMMISSION_REASON = 'No commission was paid on this job'
-/** A settled-outside reason that STARTS with "No commission" is the owner's recorded decision that commission was $0 (any case). */
-export const isNoCommissionReason = (reason: string | null | undefined): boolean => (reason ?? '').trim().toLowerCase().startsWith('no commission')
+/**
+ * The owner's recorded decision that commission was $0 (any case): the button's exact sentence, or a reason that starts "No commission -" /
+ * "No commission:" (how data fixes write it). Anything looser ("No commission recorded yet") is not a decision.
+ */
+export const isNoCommissionReason = (reason: string | null | undefined): boolean => {
+  const text = (reason ?? '').trim()
+  return text.toLowerCase() === NO_COMMISSION_REASON.toLowerCase() || /^no commission\s*[-\u2013\u2014:]/i.test(text)
+}
 
 /**
  * Pure: gross profit in cents: contract minus every direct cost (dealer fee included once) minus commission minus money given up on a job

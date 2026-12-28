@@ -1,4 +1,4 @@
-import { evaluateJobCollection, notCollectedCents } from '@/lib/job-collection'
+import { closedWithNoPayments, evaluateJobCollection, notCollectedCents } from '@/lib/job-collection'
 import { collectionInvoiceFields, jobRevenueDollars, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { redirect } from 'next/navigation'
 import Nav from '@/components/Nav'
@@ -198,7 +198,7 @@ export default async function AdminJobProfitTrackerPage({
       closeBalanceBy: job.close_balance_by,
     })
     // An owner closed it short: the rest of the contract is a loss, off profit (never off the contract column).
-    const notCollected = notCollectedCents(job.status, collection)
+    const notCollected = notCollectedCents(job.status, collection, job.dealer_fee_amount)
     // No costs entered (or no price yet) = no profit to show; unfinished work shows profit so far (lib/job-cost-state.ts).
     const costState = jobCostState({ status: job.status, costs: costs.total, price: saleAmount })
     const profit = !hasProfit(costState) ? null : jobProfitCents({ saleCents: Math.round(saleAmount * 100), directCostCents: Math.round(directCost * 100), commissionCents: commission?.cents ?? null, notCollectedCents: notCollected })
@@ -258,6 +258,7 @@ export default async function AdminJobProfitTrackerPage({
       commissionUnrecorded: commission?.source === 'unrecorded',
       costState,
       notCollected: notCollected / 100,
+      noPayments: closedWithNoPayments(job.status, collection),
       grossProfit,
       grossProfitPercent,
       collected,
@@ -319,6 +320,7 @@ export default async function AdminJobProfitTrackerPage({
             commissionUnrecorded: r.commissionUnrecorded,
             costState: r.costState,
             notCollected: r.notCollected,
+            noPayments: r.noPayments,
             grossProfit: r.grossProfit,
             grossPercent: r.grossProfitPercent,
             notes: r.job.internal_notes ?? null,
