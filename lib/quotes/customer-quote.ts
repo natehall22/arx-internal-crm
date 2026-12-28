@@ -7,11 +7,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadOrgFeatures } from '@/lib/org-features'
+import { loadApproval } from '@/lib/quotes/approve'
 import { resolvePublicQuoteLink, type QuoteLinkRow } from '@/lib/quotes/links'
-import { loadQuoteContext, type QuoteContext } from '@/lib/quotes/load'
+import { loadQuoteContext, quoteBeingUpdated, type QuoteContext } from '@/lib/quotes/load'
 import { customerQuotePagesOn, softWashOnlyQuotes } from '@/lib/soft-wash'
 
-export async function openCustomerQuote(admin: SupabaseClient, token: unknown): Promise<{ link: QuoteLinkRow; ctx: QuoteContext } | null> {
+export async function openCustomerQuote(admin: SupabaseClient, token: unknown): Promise<{ link: QuoteLinkRow; ctx: QuoteContext; /** Nothing to charge and not approved: show and answer nothing but "being updated". */ updating: boolean } | null> {
   const link = await resolvePublicQuoteLink(admin, token)
   if (!link) return null
   const features = await loadOrgFeatures(admin, link.org_id)
@@ -19,5 +20,6 @@ export async function openCustomerQuote(admin: SupabaseClient, token: unknown): 
   const ctx = await loadQuoteContext(admin, link.org_id, link.proposal_id)
   if (!ctx) return null
   if (softWashOnlyQuotes(features) && !ctx.softWash) return null
-  return { link, ctx }
+  const updating = quoteBeingUpdated(ctx) && !(await loadApproval(admin, link.org_id, ctx.proposal.id))
+  return { link, ctx, updating }
 }

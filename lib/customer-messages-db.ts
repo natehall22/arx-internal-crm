@@ -102,6 +102,7 @@ import { CLAIM_STAGES, homeownerClaimWords, type ClaimMessageStage } from '@/lib
 import type { InsuranceStage } from '@/lib/types/database'
 import { orgTimeZone } from '@/lib/timezone'
 import { listUnsignedProposals, type Queue as TodayQueue } from '@/lib/today'
+import { isQuoteBeingUpdated } from '@/lib/quotes/load'
 
 const ROW_COLS =
   'id, org_id, message_key, kind, channel, status, customer_id, to_address, refs, send_after, expires_at, attempts, claimed_at, sent_at, skip_reason, last_error, created_at'
@@ -817,6 +818,8 @@ async function buildQuoteFollowUp(ctx: SendContext, row: MessageRow): Promise<Bu
   if (dueStep(daysBetweenYmd(ymdInZone(new Date(p.sent_at), ctx.timeZone), ctx.today), ctx.settings.quoteFollowUpDays) !== row.refs.step) {
     return { send: false, status: 'skipped', reason: 'too_late' }
   }
+  // Nothing to charge right now: hold (not cancel). Priced again inside the step's window it goes out; past it, it lapses as too late.
+  if (!(Number(p.total) > 0) && (await isQuoteBeingUpdated(ctx.admin, ctx.orgId, p.id))) return { defer: true, untilMs: ctx.now.getTime() + 6 * 3_600_000, reason: 'quote_being_updated' }
   let customerId: string | null = null
   if (p.opportunity_id) {
     const { data: opp } = await orgDb(ctx.admin, ctx.orgId).from('opportunities').select('customer_id').eq('id', p.opportunity_id).maybeSingle()

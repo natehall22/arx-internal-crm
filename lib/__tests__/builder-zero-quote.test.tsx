@@ -66,7 +66,7 @@ it('an empty quote: Items is not done, the bar has no price, and saving asks onc
   failNext = true
   tap('Save draft')
   d = await dialog()
-  fireEvent.click(d.getByRole('button', { name: 'Save quote' }))
+  fireEvent.click(d.getByRole('button', { name: 'Save draft' }))
   await waitFor(() => expect(saves).toHaveLength(1))
   await waitFor(() => expect((screen.getByRole('button', { name: 'Save draft' }) as HTMLButtonElement).disabled).toBe(false))
   tap('Save draft')
@@ -129,7 +129,7 @@ it('scratch pad: the question comes before the customer sheet, and only there', 
   fireEvent.click(await screen.findByTestId('scratch-save'))
   const d = await dialog()
   expect(screen.queryByText('fast start')).toBeNull()
-  fireEvent.click(d.getByRole('button', { name: 'Save quote' }))
+  fireEvent.click(d.getByRole('button', { name: 'Save draft' }))
   await screen.findByText('fast start')
   expect(saves).toHaveLength(0)
 })
@@ -165,4 +165,32 @@ it('"Not complete" goes to the items with the cursor in the add row, and a price
   tap('Review Quote')
   expect(screen.getByRole('button', { name: 'Save quote' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: /Not complete/ })).toBeNull()
+})
+
+it('a $0 "draft" whose customer holds a live link is never called a draft', async () => {
+  search = 'proposal_id=p1'
+  data = { ...base, opportunity: null, existingProposal: { liveLink: true,
+    proposal: { id: 'p1', status: 'draft', customer_name: 'Pat Lee', customer_phone: '704', customer_address: '1 Main St', total: 0 },
+    lineItems: [{ id: 'l1', category: 'Other', name: 'Work', unit: 'each', quantity: 1, unit_price: 0, line_total: 0, is_adder: false }],
+  } }
+  await open()
+  tap(/^Step 3, Review/)
+  expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull()
+  tap('Save quote')
+  expect((await dialog()).getByRole('button', { name: 'Save quote' })).toBeTruthy()
+})
+
+it('some lines priced and others not: a quiet note beside Save that does not block', async () => {
+  search = 'proposal_id=p1'
+  const line = (id: string, unit_price: number) => ({ id, category: 'Other', name: `Work ${id}`, unit: 'each', quantity: 1, unit_price, line_total: unit_price, is_adder: false })
+  data = { ...base, opportunity: null, existingProposal: {
+    proposal: { id: 'p1', status: 'draft', customer_name: 'Pat Lee', customer_phone: '704', customer_address: '1 Main St', total: 100 },
+    lineItems: [line('a', 100), line('b', 0), line('c', 0)],
+  } }
+  await open()
+  tap(/^Step 3, Review/)
+  expect(screen.getByText('2 lines have no price')).toBeTruthy()
+  tap('Save quote')
+  await waitFor(() => expect(saves).toHaveLength(1))
+  expect(screen.queryByRole('alertdialog')).toBeNull()
 })

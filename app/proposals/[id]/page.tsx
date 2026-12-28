@@ -21,7 +21,7 @@ import type { ProposalPdfSnapshot } from '@/lib/proposal-snapshots'
 import type { ProposalPdfContent } from '@/lib/proposal-content'
 import SatelliteImageEditor from '@/components/SatelliteImageEditor'
 import { userCanDeleteProposal } from '@/lib/proposal-delete-access'
-import { isCountedLine } from '@/lib/quotes/pricing'
+import { isCountedLine, nothingToCharge } from '@/lib/quotes/pricing'
 import PriceApprovalCard from '@/components/quotes/PriceApprovalCard'
 import QuoteLinkCard, { MARK_SENT_LABEL } from '@/components/quotes/QuoteLinkCard'
 import { useOrgBrandNames, useOrgFeatures, useOrgProfile, useOrgTimeZone } from '@/hooks/useOrgFeatures'
@@ -109,6 +109,7 @@ interface LineItem {
   line_total: number
   is_adder: boolean
   show_to_customer?: boolean  // Whether this item should be shown on customer-facing proposal
+  service_plan_template_id?: string | null
 }
 
 export default function ProposalDetailPage() {
@@ -342,6 +343,8 @@ export default function ProposalDetailPage() {
         },
         inspectionNotes: inspectionNotes.length > 0 ? inspectionNotes : undefined,
         ...(pricing.financing ? { financing: pricing.financing } : {}),
+        // Added only then, so every priced quote's record hashes as before.
+        ...(nothingToCharge(Math.round(pricing.quotedTotal * 100), lineItems.filter((li) => li.service_plan_template_id && isCountedLine(li as { is_optional?: boolean | null; optional_default_on?: boolean | null })).reduce((n, li) => n + Math.round(Number(li.unit_price) * 100), 0)) ? { unpriced: true } : {}),
       }
       return { v: 1, theme, data: pdfDataV2 as unknown as Record<string, unknown> }
     }

@@ -84,7 +84,8 @@ describe('Customer File Sales tab: the builder link goes through the same rule',
     expect(sales).toMatch(/const builderUrl = mayQuote\(ctx\.tabs, ctx\.viewer\) \? quoteBuilderHref\(/)
     // Every builder link is conditional on builderUrl (the step card and the header button).
     expect(sales).toContain('...(builderUrl ? { href: builderUrl')
-    expect(sales).toContain('{builderUrl ? <Link href={builderUrl}')
+    expect(sales).toContain('{!builderUrl ? null : ctx.newWork ? (')
+    expect(sales).toContain(') : <Link href={builderUrl}')
   })
   it('the rule it calls refuses each field role and keeps owner / admin / sales', async () => {
     const { resolveThreadViewer } = await import('@/lib/threads/viewer')

@@ -366,7 +366,7 @@ function ProposalBuilder() {
   /** Sales tax switched off (e.g. prices already include it): the builder says nothing about tax. Not set up (null) = the original typed rate. */
   const chargesTax = salesTax?.enabled !== false
   /** The quote as it was loaded: its stored tax rows and total, and whether the customer was sent it. */
-  const [savedQuote, setSavedQuote] = useState<{ taxLines: TaxLine[] | null; total: number; sent: boolean; taxRate: number } | null>(null)
+  const [savedQuote, setSavedQuote] = useState<{ taxLines: TaxLine[] | null; total: number; sent: boolean; liveLink: boolean; taxRate: number } | null>(null)
   const [pricebookItems, setPricebookItems] = useState<PricebookItem[]>([])
   /** The company's price lists and the one this quote uses (a dropdown only when there is more than one). */
   const [priceLists, setPriceLists] = useState<Array<{ id: string; name: string; is_default: boolean }>>([])
@@ -509,7 +509,7 @@ function ProposalBuilder() {
         toast('This customer is no longer tax exempt — the company’s sales tax rates were added. Check them before saving.')
       }
       setTaxRateIds(initialTax.ids)
-      setSavedQuote(data.existingProposal ? { taxLines: savedTaxLines, total: Number(data.existingProposal.proposal?.total) || 0, sent: quoteWasSent(data.existingProposal.proposal), taxRate: Number(data.existingProposal.proposal?.tax_rate) || 0 } : null)
+      setSavedQuote(data.existingProposal ? { taxLines: savedTaxLines, total: Number(data.existingProposal.proposal?.total) || 0, sent: quoteWasSent(data.existingProposal.proposal), liveLink: data.existingProposal.liveLink === true, taxRate: Number(data.existingProposal.proposal?.tax_rate) || 0 } : null)
       setPricebookItems(data.pricebookItems || [])
       setAdders(data.adders || [])
       setPriceLists(data.priceLists || [])
@@ -1472,9 +1472,11 @@ function ProposalBuilder() {
   /** A $0 quote is asked about once: a yes holds until the quote has a price again (a failed save or the scratch pad's sheet never asks twice). */
   const zeroQuoteOk = useRef(false)
   const isZeroQuote = () => nothingToCharge(toCents(calculateTotals().total), recurringLines.filter(isCountedLine).reduce((n, l) => n + toCents(l.unit_price), 0))
+  /** Never "draft" once the customer has it: sent, opened, or holding a link that still opens. */
+  const zeroSaveLabel = () => (savedQuote?.sent || savedQuote?.liveLink ? `Save ${pwLower}` : 'Save draft')
   const saysZeroIsFine = async () => {
     if (!isZeroQuote()) { zeroQuoteOk.current = false; return true }
-    if (!zeroQuoteOk.current) zeroQuoteOk.current = await confirmDialog({ title: `This ${pwLower} is $0. Save it anyway?`, ...(hasUntickedPricedOption([...lineItems, ...recurringLines]) ? { description: TICK_AN_OPTION } : {}), confirmLabel: `Save ${pwLower}` })
+    if (!zeroQuoteOk.current) zeroQuoteOk.current = await confirmDialog({ title: `This ${pwLower} is $0. Save it anyway?`, ...(hasUntickedPricedOption([...lineItems, ...recurringLines]) ? { description: TICK_AN_OPTION } : {}), confirmLabel: zeroSaveLabel() })
     return zeroQuoteOk.current
   }
 
@@ -1869,8 +1871,15 @@ function ProposalBuilder() {
     flushSync(() => setStep(onBase ? 4 : 5)) // drawn at once, so the focus is still inside the tap and a phone opens its keyboard
     const unpriced = Array.from(document.querySelectorAll<HTMLInputElement>('input[data-rate]')).find((i) => !(Number(i.value) > 0))
     const box = unpriced ?? document.querySelector<HTMLInputElement>('[data-testid="typed-line"] input[aria-label="Line name"]')
-    box?.focus({ preventScroll: true })
-    box?.scrollIntoView?.({ block: 'center' })
+    // No box to type into (nothing unpriced and no typed lines): the step's heading, never the top of the page.
+    const target = box ?? document.querySelector<HTMLElement>('[data-step-heading]')
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block: 'center' })
+  }
+  /** Some lines priced and others at $0: said quietly beside Save, never blocking. */
+  const unpricedNote = () => {
+    const n = [...lineItems, ...recurringLines].filter((l) => !Number(l.unit_price)).length
+    return n === 0 ? undefined : n === 1 ? '1 line has no price' : `${n} lines have no price`
   }
   const stepButtons: { hint?: string; bad?: boolean; /** The hint is a way to the fix. */ go?: () => void; buttons: ReactNode } =
     step === 1
@@ -1901,7 +1910,7 @@ function ProposalBuilder() {
                   }
               : {
                   // A quote with no price can still be saved (it asks first): say beside Save why it is not complete.
-                  hint: saving ? 'Saving, one moment…' : !isZeroQuote() ? undefined
+                  hint: saving ? 'Saving, one moment…' : !isZeroQuote() ? unpricedNote()
                     : hasUntickedPricedOption([...lineItems, ...recurringLines]) ? TICK_AN_OPTION
                     : lineItems.length + recurringLines.length === 0 ? 'Not complete: add an item with a price.' : 'Not complete: nothing has a price yet.',
                   go: !saving && isZeroQuote() && !hasUntickedPricedOption([...lineItems, ...recurringLines]) ? goAddPrice : undefined,
@@ -1909,7 +1918,7 @@ function ProposalBuilder() {
                     <>
                       {backTo(5)}
                       {/* Saving never sends: the quote page it opens has the link to email and Mark as presented or sent. */}
-                      <button type="button" onClick={() => void saveProposal()} disabled={saving} className={goldBtn}>{saving ? 'Saving...' : isZeroQuote() && !savedQuote?.sent ? 'Save draft' : `Save ${pwLower}`}</button>
+                      <button type="button" onClick={() => void saveProposal()} disabled={saving} className={goldBtn}>{saving ? 'Saving...' : isZeroQuote() ? zeroSaveLabel() : `Save ${pwLower}`}</button>
                     </>
                   ),
                 }
@@ -2527,7 +2536,7 @@ function ProposalBuilder() {
         {step === 4 && (
           <div className="flex flex-col gap-3">
             <div className="look-card rounded-card border border-surface-line bg-surface text-ink shadow-card p-4 sm:p-5">
-              <h2 className="mb-2 text-ui-section font-semibold text-ink">Project Items</h2>
+              <h2 data-step-heading tabIndex={-1} className="mb-2 text-ui-section font-semibold text-ink">Project Items</h2>
 
               {/* Admin/Ops view - can see and edit line items */}
               {['admin', 'operations'].includes(userRole) ? (
@@ -2574,7 +2583,7 @@ function ProposalBuilder() {
         {step === 5 && (
           <div className="flex flex-col gap-3">
             <Card className="p-4 sm:p-5">
-              <h2 className={cn('mb-2 text-ui-section font-semibold text-ink', simple && 'max-sm:sr-only')}>{simple ? 'Items' : rw('Add-Ons & Upgrades', `${t(orgProfile, 'addOns')} & Upgrades`)}</h2>
+              <h2 data-step-heading tabIndex={-1} className={cn('mb-2 text-ui-section font-semibold text-ink', simple && 'max-sm:sr-only')}>{simple ? 'Items' : rw('Add-Ons & Upgrades', `${t(orgProfile, 'addOns')} & Upgrades`)}</h2>
               {!simple && <p className="mb-2 text-ui-sm text-ink">{orgFeatures.quoteApproval ? `The customer’s online ${pwLower} names each of these, and they can check the optional ones.` : `${rw('Add-ons', t(orgProfile, 'addOns'))} will not be itemized for the customer: they see one total.`}</p>}
 
               {listMoved && (

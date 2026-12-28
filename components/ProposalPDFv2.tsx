@@ -87,6 +87,8 @@ export interface ProposalPDFData {
     scope_of_work?: string
     created_at: string
   }
+  /** Nothing to charge when this PDF was made: it says so on the cover and beside the price. Absent otherwise. */
+  unpriced?: boolean
   lineItems: Array<{
     id: string
     category: string
@@ -862,6 +864,7 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
         <View style={styles.coverPage}>
           {/* Header with Logo */}
           <View style={styles.coverHeader}>
+            {data.unpriced ? <Text style={{ fontSize: 16, fontFamily: 'Helvetica-Bold', textAlign: 'center', marginBottom: 12 }}>Draft, not priced</Text> : null}
             {company?.logo_url ? (
               <Image src={company.logo_url} style={styles.coverLogo} />
             ) : (
@@ -1205,6 +1208,8 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
             <Text style={styles.sectionTitle}>Your Investment</Text>
             <Text style={styles.sectionSubtitle}>Project pricing</Text>
           </View>
+
+          {data.unpriced ? <Text style={{ fontSize: 16, fontFamily: 'Helvetica-Bold', textAlign: 'center', marginBottom: 12 }}>Draft, not priced</Text> : null}
 
           {/* Pricing Card */}
           <View style={styles.pricingCard}>

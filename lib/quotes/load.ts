@@ -21,7 +21,7 @@ import { loadOrgFeatures } from '@/lib/org-features'
 import { isSoftWashKey, readSoftWashSettings } from '@/lib/soft-wash'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { showsLinePrices } from '@/lib/proposal-content'
-import { quoteTaxRows } from '@/lib/quotes/customer-wording'
+import { quoteOpenState, quoteTaxRows } from '@/lib/quotes/customer-wording'
 import { loadTemplates } from '@/lib/service-plans-db'
 import { ymdInZone } from '@/lib/service-plans'
 import { isRecurringLine, recurringFacts, recurringKey, templateOfferedOnQuote, type RecurringFacts, type RecurringTemplateFacts } from '@/lib/quotes/recurring'
@@ -292,6 +292,21 @@ export function zeroQuoteProblem(ctx: QuoteContext): string | null {
   if (!nothingToCharge(priceForSelection(ctx, ids).totalCents, chosen.reduce((n, c) => n + c.info.facts.firstSeasonCents, 0))) return null
   if (chosen.length === 0) return hasUntickedPricedOption(ctx.lines.filter((l) => !isRecurringLine(l) || recurringLineSellable(ctx, l))) ? TICK_AN_OPTION : 'Add at least one item with a price.'
   return 'The recurring service on this quote has nothing to bill from its start date (no visits or months). Check its price and start date.'
+}
+
+/**
+ * A quote still open for signing that has nothing to charge: its customer is shown "being updated" (no lines, prices or approve)
+ * and follow-ups hold, whatever its status says. The link stays alive; pricing the quote brings it back. An approval (which the
+ * caller checks) wins over this.
+ */
+export function quoteBeingUpdated(ctx: QuoteContext): boolean {
+  return quoteOpenState(ctx.proposal) === 'open' && zeroQuoteProblem(ctx) !== null
+}
+
+/** `quoteBeingUpdated` by id, for readers that hold only the row (portal, follow-ups). A quote that cannot be loaded is held too. */
+export async function isQuoteBeingUpdated(admin: SupabaseClient, orgId: string, proposalId: string): Promise<boolean> {
+  const ctx = await loadQuoteContext(admin, orgId, proposalId)
+  return !ctx || quoteBeingUpdated(ctx)
 }
 
 /** The server's own key (never sent anywhere). Without one, a random key per process: links ask for another look, nothing leaks. */

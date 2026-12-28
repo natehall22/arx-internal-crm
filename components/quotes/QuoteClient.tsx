@@ -11,7 +11,7 @@ import { quantityWithUnit } from '@/lib/price-list'
 import { PhotoBanner } from '@/components/ui/photo-banner'
 import SignaturePad from '@/components/contracts/SignaturePad'
 import { priceQuote } from '@/lib/quotes/pricing'
-import { quoteAgreeLabel, quoteDueText, quoteTaxRows, usd } from '@/lib/quotes/customer-wording'
+import { QUOTE_BEING_UPDATED, quoteAgreeLabel, quoteDueText, quoteTaxRows, usd } from '@/lib/quotes/customer-wording'
 import type { CustomerPrice, QuoteView } from '@/lib/quotes/load'
 import { DOOR_SALE_CANCEL_STATEMENT } from '@/lib/contracts/terms'
 import { readRepStep, clearRepStep, type RepStep } from '@/lib/soft-wash-rep-step'
@@ -45,7 +45,7 @@ const PRICE_TIMEOUT_MS = 10_000
  * Approve. After approval: a receipt and a Pay deposit button (the existing Stripe pay page). Phone first, black text,
  * 44px+ tap targets, inputs 16px+.
  */
-export default function QuoteClient({ token, view }: { token: string; view: QuoteView | null }) {
+export default function QuoteClient({ token, view, updating: beingUpdated }: { token: string; view: QuoteView | null; /** The quote has nothing to charge right now (decided on the server): the company only, no quote. */ updating?: QuoteView['company'] }) {
   const [picked, setPicked] = useState<Set<string>>(() => new Set([...(view?.options.filter((o) => o.defaultOn).map((o) => o.id) ?? []), ...(view?.recurring.filter((r) => r.optional && r.defaultOn).map((r) => r.id) ?? [])]))
   const [name, setName] = useState(view?.drawnSignature ? view.customerName : '')
   const [signature, setSignature] = useState<string | null>(null)
@@ -154,6 +154,14 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
       ...need(agree, 'agree', 'check the box', 'Please check the box to agree'),
     ]
   )
+  if (beingUpdated) {
+    return (
+      <Shell company={beingUpdated}>
+        <h1 className="text-xl font-semibold text-[#2c2c2a]">{QUOTE_BEING_UPDATED}</h1>
+        <CustomerContact phone={beingUpdated.phone} email={null} className="mt-4 !justify-start" />
+      </Shell>
+    )
+  }
   if (!view || !price) return <Shell><h1 className="text-xl font-semibold text-[#2c2c2a]">This link isn’t active</h1><p className="mt-2 text-base text-[#2c2c2a]">Please contact the company that sent it for a new link.</p></Shell>
 
   const due = quoteDueText({ hasOneTime: view.hasOneTime, totalCents: price.totalCents, deposit: { mode: view.depositMode, percent: view.depositPercent, fixedCents: view.depositFixedCents } })

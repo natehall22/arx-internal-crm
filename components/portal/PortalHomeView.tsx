@@ -2,12 +2,13 @@
 
 import { useState } from 'react'
 
-import { CUSTOMER_LINK, CUSTOMER_PRIMARY } from '@/components/customer/ui'
+import { CustomerContact, CUSTOMER_LINK, CUSTOMER_PRIMARY } from '@/components/customer/ui'
 import { CardControls, MessageBox, PayButton, TextsToggle } from '@/components/portal/PortalActions'
 import { dayLabel, money, monthDay, shortDate } from '@/components/portal/format'
 import JobProgressCard from '@/components/portal/JobProgressCard'
 import { PhotoBanner } from '@/components/ui/photo-banner'
 import PortalShell, { Panel, type PortalCompany } from '@/components/portal/PortalShell'
+import { QUOTE_BEING_UPDATED } from '@/lib/quotes/customer-wording'
 import type { PortalHome } from '@/lib/portal/data'
 
 /** Opens a pending quote: the portal makes a fresh quote link (the stored one is hashed) and goes there. */
@@ -97,8 +98,17 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
             {home.quotes.map((q) => (
               <li key={q.id} className="py-3">
                 <p className="text-lg font-semibold">{q.title}{q.number ? ` · ${q.number}` : ''}</p>
-                <p className="text-base">{q.address ? `${q.address} · ` : ''}{q.totalCents > 0 ? `${money(q.totalCents)} · ` : ''}Waiting for your approval</p>
-                <OpenQuote id={q.id} />
+                {q.updating ? (
+                  <>
+                    <p className="text-base">{q.address ? `${q.address} · ` : ''}{QUOTE_BEING_UPDATED}</p>
+                    <CustomerContact phone={company.phone} email={null} className="mt-2 !justify-start" />
+                  </>
+                ) : (
+                  <>
+                    <p className="text-base">{q.address ? `${q.address} · ` : ''}{q.totalCents > 0 ? `${money(q.totalCents)} · ` : ''}Waiting for your approval</p>
+                    <OpenQuote id={q.id} />
+                  </>
+                )}
               </li>
             ))}
           </ul>

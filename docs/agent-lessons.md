@@ -420,3 +420,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-27: the header linked to a section tab the viewer (or a deal with no job) does not have, so the tap said "not found". Check: every link to a tab is gated on `ctx.tabs`, and is tested for a viewer without it.
 - 2026-12-27 A wide screen with the menu on has 15rem less room: a table with fixed min-width columns cut its last ones at 1200. Measure new tables and composers at 1024, 1200, 1440 with the real menu.
 - 2026-12-27: a view's `sale - coalesce(cost, 0)` made every job with no costs pure profit, and two screens each patched it their own way. Check: put a record with a missing input through every total, and expect it counted in words, not summed.
+- 2026-12-27: 'Draft' is a status, not proof the customer can't see it. Before calling something a draft, check for a live link.

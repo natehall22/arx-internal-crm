@@ -462,6 +462,15 @@ describe('quote follow-ups', () => {
     const { listUnsignedProposals } = await import('@/lib/today')
     expect(await listUnsignedProposals(admin(db), ORG)).toHaveLength(1)
   })
+  it('a quote with nothing to charge right now is held, not cancelled, and goes out once priced', async () => {
+    const db = seed({ proposals: [quote({ total: 0 })], opportunities: [{ id: 'o1', org_id: ORG, status: 'open', customer_id: 'c1' }] })
+    await runCustomerMessagesForOrg(admin(db), ORG, MORNING)
+    expect(sends).toHaveLength(0)
+    expect(rows(db)).toEqual([expect.objectContaining({ status: 'queued', last_error: 'quote_being_updated' })])
+    ;(db.tables.proposals[0] as Record<string, unknown>).total = 450
+    await runCustomerMessagesForOrg(admin(db), ORG, new Date(MORNING.getTime() + 24 * 3_600_000))
+    expect(sends).toHaveLength(1)
+  })
   it('a quote sent 60 days ago when the switch is turned on gets nothing', async () => {
     const db = seed({ proposals: [quote({ sent_at: '2026-09-10T15:00:00Z' })], opportunities: [{ id: 'o1', org_id: ORG, status: 'open', customer_id: 'c1' }] })
     await runCustomerMessagesForOrg(admin(db), ORG, MORNING)

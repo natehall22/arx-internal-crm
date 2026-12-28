@@ -118,7 +118,7 @@ export async function GET(request: NextRequest) {
     const measurementId = searchParams.get('measurement_id')
     const proposalIdParam = searchParams.get('proposal_id')
 
-    let existingProposal: { proposal: Record<string, unknown>; lineItems: Record<string, unknown>[] } | null = null
+    let existingProposal: { proposal: Record<string, unknown>; lineItems: Record<string, unknown>[]; /** The customer holds a link that still opens. */ liveLink?: boolean } | null = null
     let proposalOpportunityId: string | null = null
 
     if (proposalIdParam) {
@@ -149,6 +149,12 @@ export async function GET(request: NextRequest) {
     if (proposalIdParam && (await proposalHiddenFrom(adminClient, profile, proposalIdParam))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     // A quote opened by its own id was just checked (a closer's own quote may sit on another's deal); any other deal is checked itself.
     if (opportunityIdParam && opportunityIdParam !== proposalOpportunityId && (await dealHiddenFrom(adminClient, profile, opportunityIdParam))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+
+    // 'Draft' is a status, not proof the customer can't see it: a link that still opens means they already have it.
+    if (existingProposal) {
+      const { data: links } = await adminClient.from('quote_links').select('id').eq('org_id', profile.org_id).eq('proposal_id', proposalIdParam as string).is('revoked_at', null).gt('expires_at', new Date().toISOString()).limit(1)
+      existingProposal.liveLink = (links ?? []).length > 0
+    }
 
     // Which price list: the quote's own, else the deal's lot's development list, else the customer's, else the default
     // (lib/price-list.ts). A company with one list (roofing) is offered every item, exactly as before.

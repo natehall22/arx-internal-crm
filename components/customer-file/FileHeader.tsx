@@ -13,6 +13,7 @@ import RecordHeader from '@/components/record/RecordHeader'
 import Stepper from '@/components/customer-file/Stepper'
 import UnpinButton from '@/components/customer-file/UnpinButton'
 import BuilderActions from '@/components/customer-file/BuilderActions'
+import CreateAddOnOpportunityButton from '@/components/customers/CreateAddOnOpportunityButton'
 import { categoryLabel } from '@/lib/categories'
 import type { BuilderState } from '@/lib/builder-customer'
 import { quoteHrefFor } from '@/lib/customer-file/quote-href'
@@ -101,7 +102,9 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
             ) : null}
             {/* With the main actions, not in the corner: a phone's corner has room for More only. */}
             {quoteHref && !leads && !quoteIsNext ? (
-              <Button asChild variant="secondary" size="sm"><Link href={quoteHref}>New {ctx.proposalWord.toLowerCase()}</Link></Button>
+              ctx.newWork ? (
+                ctx.newWork.mayStart ? <CreateAddOnOpportunityButton customerId={customer.id} customerName={customer.name} inline quoteLabel={`New ${ctx.proposalWord.toLowerCase()} for more work`} /> : null
+              ) : <Button asChild variant="secondary" size="sm"><Link href={quoteHref}>New {ctx.proposalWord.toLowerCase()}</Link></Button>
             ) : null}
           </div>
           {lastContact !== undefined ? <p className="text-ui-sm font-semibold text-ink">Last contact: {describeLastContact(lastContact)}</p> : null}
