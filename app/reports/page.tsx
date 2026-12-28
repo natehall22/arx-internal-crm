@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Select } from '@/components/ui/field'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
-import { useOrgFeatures } from '@/hooks/useOrgFeatures'
+import { useOrgBrandNames, useOrgFeatures } from '@/hooks/useOrgFeatures'
+import type { ExportSheet } from '@/lib/xlsx-export'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -159,6 +160,8 @@ function ReportsPageInner() {
   const requestedTab = reportsTabFromParam(useSearchParams()?.get('tab'))
   const [preset, setPreset] = useState<DatePreset>('30d')
   const [forecastPeriod, setForecastPeriod] = useState<ForecastPeriod>('quarter')
+  /** The forecast on screen as a sheet; null until it has loaded. */
+  const [forecastSheet, setForecastSheet] = useState<(() => ExportSheet) | null>(null)
 
   const load = useCallback(async () => {
     const res = await fetch('/api/reports/run')
@@ -202,12 +205,13 @@ function ReportsPageInner() {
                 <option value="ytd">This year</option><option value="all">All time</option>
               </Select>
             )}
+            exports={activeTab === 'forecast' && forecastSheet ? { canExport: !!meta?.canExport, sheet: forecastSheet } : undefined}
           />
         </div>
 
         {error && <p style={{ color: 'rgb(var(--p-hex-text-a32d2d, 163 45 45))' }}>{error}</p>}
         {!meta && !error && <p>Loading…</p>}
-        {meta?.forecast && activeTab === 'forecast' && <ForecastTab currentUser={{ role: meta.role }} period={forecastPeriod} />}
+        {meta?.forecast && activeTab === 'forecast' && <ForecastTab currentUser={{ role: meta.role }} period={forecastPeriod} onSheet={setForecastSheet} />}
         {meta && activeTab === 'overview' && (
           <>
             <KpiTiles defs={shownKpis} preset={preset} reports={new Set(meta.templates.map((t) => t.key))} />
@@ -263,8 +267,9 @@ type ForecastData = {
   avgDealBasis: string
 }
 
-function ForecastTab({ currentUser, period }: { currentUser: any; period: ForecastPeriod }) {
+function ForecastTab({ currentUser, period, onSheet }: { currentUser: any; period: ForecastPeriod; /** What the Export menu writes: the figures on screen. */ onSheet: (sheet: (() => ExportSheet) | null) => void }) {
   const insuranceOn = useOrgFeatures().insurance
+  const company = useOrgBrandNames().name
   const [data, setData] = useState<ForecastData | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -310,6 +315,18 @@ function ForecastTab({ currentUser, period }: { currentUser: any; period: Foreca
       setSavingGoal(false)
     }
   }
+
+  useEffect(() => {
+    if (loading || !data) return onSheet(null)
+    const lines = (pipeline: string, rows: (ForecastDealRow | ForecastData['insurancePipeline'][number])[]) => rows.map((r) => [pipeline, r.stage, r.count, r.expectedRevenue, 'lockedRevenue' in r ? shareWords(r.probability, r.lockedRevenue > 0) : shareWords(r.probability, false, r.locked)])
+    onSheet(() => () => ({
+      file: `forecast-${data.periodLabel}`, title: `${data.periodLabel} Forecast`, company, dates: data.periodLabel,
+      columns: [{ label: 'Pipeline' }, { label: 'Stage' }, { label: 'Count', type: 'number' }, { label: 'In the forecast', type: 'money' }, { label: 'How it counts' }],
+      rows: [...lines('Retail', data.retailPipeline), ...(insuranceOn ? lines('Insurance', data.insurancePipeline) : []), ...(data.commercialOn ? lines('Commercial', data.commercialPipeline) : [])], // roofing-ok: gated by the insurance switch
+      notes: [`Total forecast: ${usd(data.totalForecast)}. Locked (confirmed): ${usd(data.totalLocked)}.${data.periodGoal ? ` Goal: ${usd(data.periodGoal)}.` : ''}`, data.commercialOn ? 'Commercial is not in the total forecast.' : null],
+    }))
+    return () => onSheet(null)
+  }, [data, loading, insuranceOn, company, onSheet])
 
   const goal = data?.periodGoal || null
   const forecast = data?.totalForecast || 0
@@ -425,7 +442,7 @@ function ForecastTab({ currentUser, period }: { currentUser: any; period: Foreca
                 ) : (
                   <div className="space-y-2">
                     {data.insurancePipeline.map((row) => (
-                      <RowLink key={row.rowKey} href={forecastRowHref(row.rowKey, period)} label={row.stage} count={row.count} locked={row.lockedRevenue > 0} amount={row.expectedRevenue} share={row.probability >= 100 ? 'Counts in full' : row.lockedRevenue > 0 ? `Money received counts in full, the rest ${row.probability}% likely` : `Counts as ${row.probability}% likely`} />
+                      <RowLink key={row.rowKey} href={forecastRowHref(row.rowKey, period)} label={row.stage} count={row.count} locked={row.lockedRevenue > 0} amount={row.expectedRevenue} share={shareWords(row.probability, row.lockedRevenue > 0)} />
                     ))}
                   </div>
                 )}
@@ -449,6 +466,12 @@ function ForecastTab({ currentUser, period }: { currentUser: any; period: Foreca
       )}
     </div>
   )
+}
+
+/** How much of a row the total counts, in words. Signed work is added whole (lib/forecast-rows.ts dealStepMoney). */
+function shareWords(probability: number, received: boolean, signed?: boolean): string {
+  if (signed || probability >= 100) return 'Counts in full'
+  return received ? `Money received counts in full, the rest ${probability}% likely` : `Counts as ${probability}% likely`
 }
 
 function PipelineCard({ title, total, totalClass, href, children }: { title: string; total: number; totalClass: string; href?: string; children: React.ReactNode }) {
@@ -489,9 +512,8 @@ function RowLink({ href, label, count, locked, amount, share }: { href: string; 
 function DealRows({ rows, period }: { rows: ForecastDealRow[]; period: ForecastPeriod }) {
   return (
     <div className="space-y-2">
-      {/* Signed work is added at its whole amount (lib/forecast-rows.ts dealStepMoney), not at a percent. */}
       {rows.map((row) => (
-        <RowLink key={row.rowKey} href={forecastRowHref(row.rowKey, period)} label={row.stage} count={row.count} locked={row.locked} amount={row.expectedRevenue} share={row.locked ? 'Counts in full' : `Counts as ${row.probability}% likely`} />
+        <RowLink key={row.rowKey} href={forecastRowHref(row.rowKey, period)} label={row.stage} count={row.count} locked={row.locked} amount={row.expectedRevenue} share={shareWords(row.probability, false, row.locked)} />
       ))}
     </div>
   )

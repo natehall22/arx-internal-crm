@@ -10,6 +10,8 @@ import { StatTiles } from '@/components/ui/stat-tiles'
 import { Card } from '@/components/ui/card'
 import { Input, Select } from '@/components/ui/field'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
+import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
+import type { ExportSheet } from '@/lib/xlsx-export'
 import {
   LineChart,
   Line,
@@ -241,6 +243,7 @@ export default function CoachingClient({
   isManager,
   tabs = null,
   canReports = false,
+  canExport = false,
 }: {
   currentUserId: string
   currentUserName: string
@@ -250,7 +253,10 @@ export default function CoachingClient({
   tabs?: React.ReactNode
   /** May open Reports: the All reports button, as on /reports. */
   canReports?: boolean
+  /** reports:export, as the report files ask. */
+  canExport?: boolean
 }) {
+  const company = useOrgBrandNames().name
   const [lookback, setLookback] = useState<Lookback>('3mo')
   const [members, setMembers] = useState<MemberTrend[]>([])
   const [viewerRegion, setViewerRegion] = useState<{ id: string; name: string } | null>(null)
@@ -457,6 +463,24 @@ export default function CoachingClient({
 
   const under = (m: MemberTrend) => [m.role.replace(/_/g, ' '), isAdmin && !selectedRegionId ? m.region_name : null].filter(Boolean).join(' · ')
   const drilled = !!(selectedMember || selectedRegionId)
+  // What the Export menu writes: one person's periods when a person is open, else the ranked reps on screen.
+  const exportSheet = loading || trendError ? undefined : (): ExportSheet => {
+    const dates = LOOKBACK_OPTIONS.find((o) => o.value === lookback)?.label
+    const rate = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null)
+    const counts = (t: CoachingSeries['totals']) => [t.sets, t.sits, t.sales, sitRate(t.sits, t.booked), rate(t.sales, t.sits)]
+    const measures: ExportSheet['columns'] = [{ label: 'Sets', type: 'number' }, { label: 'Sits', type: 'number' }, { label: 'Sales', type: 'number' }, { label: 'Sit rate', type: 'percent' }, { label: 'Close rate of sits', type: 'percent' }]
+    const one = selectedMember ?? (isManager ? null : members[0])
+    if (one) return { file: `coaching-${one.name}`, title: `Team Coaching: ${one.name}`, company, dates, columns: [{ label: 'Period' }, ...measures], rows: one.buckets.map((b) => [b.label, ...counts(b)]), totals: ['Total', ...counts(one.totals)] }
+    const reps = [...(selectedRegionId ? membersInRegionView : members)].sort(byRank)
+    const all = selectedRegionId ? regionDrillCombined : teamCombined
+    return {
+      file: 'team-coaching', title: selectedRegionId ? `Team Coaching: ${regionDrillTitle || 'Region'}` : 'Team Coaching', company, dates,
+      columns: [{ label: 'Rep' }, ...measures, { label: 'Trend' }],
+      rows: reps.map((m) => [m.name, ...counts(m.totals), TREND_WORD[m.trend]]),
+      // Each inspection, sit and sale once, however many people are credited: not the rows added up.
+      totals: all ? ['Team', ...counts(all.totals), TREND_WORD[all.trend]] : null,
+    }
+  }
 
   return (
     <PageShell>
@@ -484,6 +508,7 @@ export default function CoachingClient({
             ))}
           </Select>
         }
+        exports={exportSheet ? { canExport, sheet: exportSheet } : undefined}
       />
 
       {trendError && !loading ? (

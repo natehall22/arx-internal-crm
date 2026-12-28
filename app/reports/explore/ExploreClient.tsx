@@ -10,6 +10,7 @@ import { ReportHeader } from '@/components/reports/ReportHeader'
 import { ReportList, type ReportListGroup } from '@/components/reports/ReportList'
 import { PERIODS, codeText, compact, currentPeriodKey, dayText, filterText, fmt, fmtShort, groupText, periodDays, periodText, reportClock, sentence, shortPeriod, againstEarlier, timeKeys, type Previous } from '@/components/reports/format'
 import { Button } from '@/components/ui/button'
+import { saveFile } from '@/components/ui/export-menu'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/field'
 import { usePhone } from '@/components/ui/more-menu'
@@ -314,16 +315,12 @@ export default function ExploreClient() {
   const overCap = onScreen?.mode === 'rows' && result && result.matched > MAX_ROWS_RETURNED ? `${MAX_ROWS_RETURNED.toLocaleString('en-US')} of ${result.matched.toLocaleString('en-US')} rows` : null
   const onScreenName = () => (drilled ? `${screenTitle()}: ${drillName()}` : screenTitle())
 
-  const download = async () => {
+  const download = async (format: 'csv' | 'xlsx') => {
     if (!onScreen) return
-    const r = await fetch('/api/reports/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: onScreen, format: 'csv' }) })
+    const name = onScreenName() || 'report'
+    const r = await fetch('/api/reports/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec: onScreen, format, ...(format === 'xlsx' ? { title: name } : {}) }) })
     if (!r.ok) return setError((await r.json().catch(() => ({}))).error || 'Could not export')
-    const url = URL.createObjectURL(await r.blob())
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${(onScreenName() || 'report').replace(/[/\\:]+/g, ' ')}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
+    saveFile(`${name.replace(/[/\\:]+/g, ' ')}.${format}`, await r.blob(), '')
     if (overCap) setNotice(`Downloaded. The file has only the first ${overCap}.`)
   }
 
@@ -538,12 +535,6 @@ export default function ExploreClient() {
   const showText = spec.mode === 'rows' ? 'Every record' : spec.metric.kind === 'count' ? 'How many' : `${spec.metric.kind === 'sum' ? 'Total' : spec.metric.kind === 'avg' ? 'Average' : '%'} ${colOf(spec.metric.column)?.label.toLowerCase() ?? ''}`
   // An opened month names its own dates; an opened person or group says which period (it is all that prints of it).
   const subtitle = drill ? [`${drillName()} records`, isTime ? null : period.label].filter(Boolean).join(' · ') : [period.label, topN ?? showText.trim(), groupName ? `by ${groupName}` : null].filter(Boolean).join(' · ')
-
-  const actions = [
-    ...(meta.canExport ? [{ key: 'csv', label: 'Download CSV', onSelect: () => void download() }] : []),
-    { key: 'print', label: 'Print', onSelect: () => window.print() },
-    { key: 'save', label: 'Save / email…', onSelect: () => setSaving({ name: onScreenName(), email: '' }) },
-  ]
 
   const opens = (group: unknown) => summaryShown && !!spec.groupBy && group !== 'No date'
 
@@ -779,7 +770,12 @@ export default function ExploreClient() {
                 : edited && !drill ? <Button variant="ghost" onClick={reset}>{reshaped ? 'Reset report' : 'Reset filters'}</Button>
                 : null
             }
-            exports={actions}
+            exports={{
+              canExport: meta.canExport,
+              excel: () => void download('xlsx'),
+              csv: () => void download('csv'),
+              email: () => setSaving({ name: onScreenName(), email: '' }),
+            }}
           />
 
           {error && <p role="alert" className="m-0 text-ui-base font-semibold text-danger">{error}</p>}
@@ -811,9 +807,9 @@ export default function ExploreClient() {
           {ready?.truncated && !topN && (
             <p className="m-0 text-ui-sm font-semibold text-amber-900">
               {summaryShown || ready.matched <= ready.rows.length ? 'Showing the first rows only. Narrow the dates or filters to see everything.'
-                : overCap && meta.canExport ? `Showing ${ready.rows.length.toLocaleString('en-US')} of ${ready.matched.toLocaleString('en-US')} rows. CSV and email carry only the first ${MAX_ROWS_RETURNED.toLocaleString('en-US')}: narrow the dates to get them all.`
+                : overCap && meta.canExport ? `Showing ${ready.rows.length.toLocaleString('en-US')} of ${ready.matched.toLocaleString('en-US')} rows. Excel, CSV and email carry only the first ${MAX_ROWS_RETURNED.toLocaleString('en-US')}: narrow the dates to get them all.`
                 : `Showing ${ready.rows.length.toLocaleString('en-US')} of ${ready.matched.toLocaleString('en-US')} rows.`}
-              {!summaryShown && ready.matched > ready.rows.length && !overCap && meta.canExport ? <span className="print:hidden"> Download CSV has them all.</span> : null}
+              {!summaryShown && ready.matched > ready.rows.length && !overCap && meta.canExport ? <span className="print:hidden"> Export has them all.</span> : null}
             </p>
           )}
 

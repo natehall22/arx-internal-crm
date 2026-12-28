@@ -579,14 +579,21 @@ function topCrew(cells: readonly JobLaborSummary['cells'][number][]): string | n
 
 /** CSV of the report rows (money columns only when present). */
 export function laborReportCsv(r: LaborReport, withMoney: boolean): string {
-  const head = ['Job', 'Address', 'Development', 'Builder', 'Crew', 'Crew size', 'Crew hours', 'On-site hours', 'Est. hours', 'Over (+) / under (-) hours', `Units (${r.unitLabel})`, 'Units from', 'Hours per unit', 'Work types', 'People', 'Checks']
-  if (withMoney) head.push('Crew labor cost', 'Revenue', 'Profit before commission per crew hour')
-  const cell = (v: string | number | null | undefined) => excelCsvCell(v)
-  const lines = [head.map(cell).join(',')]
-  for (const x of r.rows) {
+  const { columns, rows } = laborReportTable(r, withMoney)
+  return [columns.map((c) => c.label), ...rows].map((row) => row.map((v) => excelCsvCell(v)).join(',')).join('\n') + '\n'
+}
+
+/** The one list of the labor report's file columns and rows: the CSV and the Excel sheet are both made from it. */
+export function laborReportTable(r: LaborReport, withMoney: boolean): { columns: { label: string; type: 'text' | 'number' | 'money' }[]; rows: Array<Array<string | number | null | undefined>> } {
+  const text = (label: string) => ({ label, type: 'text' as const })
+  const num = (label: string) => ({ label, type: 'number' as const })
+  const money = (label: string) => ({ label, type: 'money' as const })
+  const columns = [text('Job'), text('Address'), text('Development'), text('Builder'), text('Crew'), num('Crew size'), num('Crew hours'), num('On-site hours'), num('Est. hours'), num('Over (+) / under (-) hours'), num(`Units (${r.unitLabel})`), text('Units from'), num('Hours per unit'), text('Work types'), text('People'), text('Checks')]
+  if (withMoney) columns.push(money('Crew labor cost'), money('Revenue'), money('Profit before commission per crew hour'))
+  const rows = r.rows.map((x) => {
     const row: Array<string | number | null | undefined> = [x.jobNumber, x.address, x.development, x.builder, x.crew, x.crewSize, x.crewHours, x.onSiteHours, x.estHours, x.overHours, x.units, x.unitSource === 'used' ? 'Actual' : x.unitSource === 'sold' ? 'Scope' : '', x.hoursPerUnit, x.workTypes, x.people, (x.flags ?? []).join('; ')]
     if (withMoney) row.push(x.laborCost, x.revenue, x.profitPerCrewHour)
-    lines.push(row.map(cell).join(','))
-  }
-  return lines.join('\n') + '\n'
+    return row
+  })
+  return { columns, rows }
 }

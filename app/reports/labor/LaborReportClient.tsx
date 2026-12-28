@@ -15,7 +15,7 @@ const field = 'min-h-[44px] w-full rounded-ui border border-surface-line bg-whit
 const h = (n: number | null | undefined) => (n == null ? '—' : `${n} h`)
 const usd = (n: number | null | undefined) => (n == null ? '—' : n.toLocaleString('en-US', { style: 'currency', currency: 'USD' }))
 
-function query(f: Filters, csv = false): string {
+function query(f: Filters, format?: 'csv' | 'xlsx'): string {
   const q = new URLSearchParams({ from: f.from, to: f.to })
   if (f.crew) q.set('crew', f.crew)
   if (f.lead) q.set('lead', f.lead)
@@ -24,7 +24,7 @@ function query(f: Filters, csv = false): string {
   if (f.workType) q.set('workType', f.workType)
   if (f.unit) q.set('unit', f.unit)
   if (f.actualOnly) q.set('actualOnly', '1')
-  if (csv) q.set('format', 'csv')
+  if (format) q.set('format', format)
   return q.toString()
 }
 
@@ -87,10 +87,7 @@ export default function LaborReportClient({ defaultFrom, defaultTo }: { defaultF
           </div>
         }
         chips={chips}
-        exports={[
-          { key: 'csv', label: 'Download CSV', href: `/api/reports/labor?${query(applied, true)}` },
-          { key: 'print', label: 'Print', onSelect: () => window.print() },
-        ]}
+        exports={{ excel: `/api/reports/labor?${query(applied, 'xlsx')}`, csv: `/api/reports/labor?${query(applied, 'csv')}` }}
         filters={{
           count: chips.length,
           done: 'Show',

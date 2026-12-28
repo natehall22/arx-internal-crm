@@ -3,8 +3,8 @@
 import * as React from 'react'
 import { X } from 'lucide-react'
 
+import { ExportMenu, type ExportMenuProps } from '@/components/ui/export-menu'
 import { FilterBar, type FilterCollapse } from '@/components/ui/filter-bar'
-import { MoreMenu, type MoreMenuItem } from '@/components/ui/more-menu'
 import { PageHeader } from '@/components/ui/page-header'
 import { cn } from '@/lib/cn'
 
@@ -15,7 +15,7 @@ export type ReportChip = { key: string; text: string; remove: () => void }
  * under it), one Export menu. The page puts its totals, chart and records after it. A page with no filters or nothing to
  * export simply leaves them out.
  */
-export function ReportHeader({ title, line, back, aside, tabs, crumbs, dates, wideDates = false, filters, chips = [], chipActions, exports = [] }: {
+export function ReportHeader({ title, line, back, aside, tabs, crumbs, dates, wideDates = false, filters, chips = [], chipActions, exports }: {
   title: React.ReactNode
   /** One short line under the title. */
   line?: React.ReactNode
@@ -31,9 +31,10 @@ export function ReportHeader({ title, line, back, aside, tabs, crumbs, dates, wi
   filters?: Omit<FilterCollapse, 'always' | 'inline'> & { children: React.ReactNode }
   chips?: ReportChip[]
   chipActions?: React.ReactNode
-  exports?: MoreMenuItem[]
+  /** The one Export menu; left out on a page with nothing to take away. */
+  exports?: ExportMenuProps
 }) {
-  const toolbar = dates || filters || exports.length > 0
+  const toolbar = dates || filters || exports
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {crumbs?.length ? (
@@ -55,7 +56,7 @@ export function ReportHeader({ title, line, back, aside, tabs, crumbs, dates, wi
         <div data-report-toolbar className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-2 print:hidden sm:flex sm:flex-wrap">
           <div className={cn('min-w-0', wideDates && 'col-span-3')}>{dates}</div>
           {filters ? <FilterBar collapse={{ ...filters, always: true }}>{filters.children}</FilterBar> : null}
-          {exports.length > 0 ? <div className="justify-self-end"><MoreMenu items={exports} label="Export" /></div> : null}
+          {exports ? <div className="justify-self-end"><ExportMenu {...exports} /></div> : null}
         </div>
       ) : null}
       {chips.length > 0 || chipActions ? (
