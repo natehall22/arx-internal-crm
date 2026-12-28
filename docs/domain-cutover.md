@@ -3,7 +3,7 @@
 Old address: `arx-internal-crm.vercel.app`. New: `arxhome.arxcapitol.com` (the company address; the bare `arxcapitol.com` is refused once `APP_BASE_DOMAIN` is set), later `<company>.arxcapitol.com` per company.
 
 **Addresses (Nathan, 2026-11-12):** ARX Roofing is `arxhome.arxcapitol.com` (`orgs.subdomain = 'arxhome'`). `arx.arxcapitol.com` is reserved for managing CRM customers (migration 202611230090 + `RESERVED_SUBDOMAINS`).
-The old address keeps **serving** (no redirect) for the whole overlap.
+The old address keeps **serving** for the whole overlap. Since 2026-12-28 its sign-in page and most staff pages redirect to the company's address (below).
 
 ## What the code does now (branch `feat/app-domain-cutover`)
 - Every link (customer, staff email, crew invite, OAuth callback, copied links) comes from ONE helper, `getAppUrl(org?)` in
@@ -16,12 +16,13 @@ The old address keeps **serving** (no redirect) for the whole overlap.
 - `/canvass` on any address that is not `NEXT_PUBLIC_APP_URL`'s host (not localhost, not a Vercel preview) shows
   "We've moved": it sends the knock queue (localStorage), job photos (`arx-job-photos`) and report photos
   (`arx-report-pending`) saved on that phone — they belong to the old address and can't be read from the new one — and
-  only when the count is zero shows "Tap to continue at arxcapitol.com" (same path). It never redirects by itself.
+  only when the count is zero shows "Tap to continue at arxcapitol.com" (same path). `/canvass` never redirects by itself.
   "Continue anyway" appears (naming what stays behind on the old address) when the only things left cannot be sent
   from there — knocks the server refused with a permanent 4xx (kept, marked "needs attention"), or photo storage that
   can't be read — or after 3 tries online. Crew links on the Crews list, the signing page's download link and morning
   email links degrade (no link / relative link) instead of failing when the address is missing.
-- Nothing redirects: `/api/*`, `/r`, `/crew`, signing pages, everything keeps working on the old address.
+- `/api/*`, `/r`, `/crew`, signing pages and every other customer page never redirect: they keep working on the old address.
+  Staff pages do ("Staff pages redirect from the old address" below).
 - Logout clears the real session cookie (single and chunked) and redirects relatively, so it stays on whichever host it
   was opened on. Sessions are per host: **everyone signs in once on the new address.**
 - iOS reads its server from build setting `CRM_BASE_URL` (Info.plist `CRMBaseURL`), currently the old address.
@@ -35,7 +36,7 @@ set the bare domain is refused (no company), and links built from it would die. 
 | # | Where | Change | Keep old during overlap? |
 |---|---|---|---|
 | 1 | GitHub repo variables | `WEATHER_SWATHS_INGEST_URL` = `https://arxhome.arxcapitol.com/api/cron/weather-swaths-ingest`, `LIDAR_INGEST_URL` = `https://arxhome.arxcapitol.com/api/cron/lidar-ingest`. **Check both are set before merging** — the weather worker no longer has a default. | n/a |
-| 2 | Vercel → Domains | Add `arxcapitol.com` (and `www` → apex). Later `*.arxcapitol.com` (wildcard needs Vercel nameservers). Leave `arx-internal-crm.vercel.app` attached with **no redirect**. | yes |
+| 2 | Vercel → Domains | Add `arxcapitol.com` (and `www` → apex). Later `*.arxcapitol.com` (wildcard needs Vercel nameservers). Leave `arx-internal-crm.vercel.app` attached with **no redirect in Vercel** (the app itself redirects staff pages; a Vercel-level one would break `/canvass`, `/api/*` and the iPhone app). | yes |
 | 3 | Vercel → Settings → Environment Variables | `NEXT_PUBLIC_APP_URL=https://arxhome.arxcapitol.com` for Production **and** Preview (no value = links fail loudly there). Redeploy: NEXT_PUBLIC values are baked in at build. Keep "Automatically expose System Environment Variables" ON (the hand-off skips previews via `NEXT_PUBLIC_VERCEL_ENV`). | n/a |
 | 4 | Vercel env | `GOOGLE_REDIRECT_URI` = `https://arxhome.arxcapitol.com/api/auth/google/callback`, or delete it (it is then derived from the app address). | n/a |
 | 5 | Google Cloud → OAuth client | Add redirect URI `https://arxhome.arxcapitol.com/api/auth/google/callback` (keep the old one). OAuth consent screen → Authorized domains: add `arxcapitol.com`; update home/privacy links. Stored refresh tokens keep working. | yes |
@@ -66,15 +67,33 @@ At least **60 days**, and until all of these are true:
 - 30 days past the last crew day of any invite created before step 4 (crew links in old invites point at the old host).
 - No external caller still posts to the old host (webhooks, GitHub workflows — check function logs).
 
-## When redirects (308) may start — separate change, not built
-- **Page routes first** (`/dashboard`, `/leads`, …): 308 to the same path on the new host. Exclude `/canvass` until the
-  first condition above holds.
+## Staff pages redirect from the old address (built 2026-12-28, Nathan)
+`lib/old-address.ts` decides, `middleware.ts` answers a **307, no-store** to the same path and query. "Old address" is
+`handoffTarget` (`lib/host-handoff.ts`), the one definition the "We've moved" notice uses: never localhost, a preview, a company
+address, the configured address itself, or with `NEXT_PUBLIC_APP_URL` missing, malformed or on the bare product domain.
+- **Moves:** `/login` and staff pages, only when a person opens the page (GET/HEAD navigation; no data fetch, prefetch, frame,
+  server action or file). Moving around inside an already open old tab does not move it; the next full page load does.
+- **Stays:** `/api/*`, everything in `lib/public-paths.ts` except `/login`, and `KEPT_ON_OLD_ADDRESS` in `lib/old-address.ts`
+  (each with its reason): the door-knocking app, pages that keep unsent work on the device, the proposal page the iPhone app
+  opens, AI app sign-in and approve links, secret links, support. `/login?next=<a page that stays>` stays too. A query that may
+  hold a secret (`token`, `code`, …) stays. A support session is never redirected.
+- **A new page that keeps unsent work on the device must be added to that list** (`lib/__tests__/old-address.test.ts` fails otherwise).
+- **Whose address:** signed out → `NEXT_PUBLIC_APP_URL`. Signed in → the person's own company address, looked up only at that
+  moment (Supabase checks the session first). No web name, or the lookup fails → the old address serves them as before.
+- **Signed out and from another company:** they land on the configured company's sign-in, which refuses them with the same
+  words as a wrong password. They need their own company's address. Nothing names their company.
+- **Left behind:** clock taps made with no signal on Today or the dashboard (company time clock on) wait on the phone at the old
+  address and Today no longer opens there. They send when the same person opens a job page (`/ops/jobs/<id>`) on the old address.
+- **Off switch:** Vercel env `OLD_ADDRESS_REDIRECT=off`, then redeploy.
+- Cookies do not follow a redirect to another host: anyone redirected signs in once on the new address.
+
+## Later redirects: not built
+- **`/canvass`** and the other kept pages: only once the first condition above holds.
 - **GET customer links** (`/r/…`, `/crew/…`, `/contracts/sign/…`, `/change-orders/sign/…`, `/api/files/signed/…`): may 308
   once the overlap ends — customers' old emails keep working through the redirect. Keep the old domain attached forever
   for this; never let it lapse.
 - **`/api/*` last, or never**: a 308 on a POST drops the `Authorization` header in many clients when the host changes
   (Python `requests`, some mobile stacks), and old iOS builds call it directly. Only after every API caller is on the new host.
-- Cookies do not follow a redirect to another host: anyone redirected signs in again.
 
 ## Before setting `APP_BASE_DOMAIN` (company addresses on)
 - **Every active company needs a web name first** (`orgs.subdomain`; ARX e.g. `arx`). Apply migrations 202611100070 and

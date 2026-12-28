@@ -34,7 +34,7 @@ export default async function CanvassAppLayout({
 }: {
   children: React.ReactNode
 }) {
-  const { profile, authUser } = await requireAuth()
+  const { profile, authUser } = await requireAuth({ next: '/canvass' })
   // Company switched door knocking off (Settings → Features): the whole canvass app is gone.
   await requireOrgFeaturePage(profile.org_id, 'canvassing')
   const admin = createServiceClient()

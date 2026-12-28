@@ -5,6 +5,7 @@
  * `arx-report-pending`) belong to the ORIGIN they were saved on. A rep sent straight to the new address would leave
  * unsent knocks and photos behind on the old one, where nothing would ever open them again. So on an old address /canvass
  * sends everything first and only then offers the link to the new address. It never redirects on its own.
+ * Other staff pages on an old address are redirected (lib/old-address.ts), using this same `handoffTarget`.
  *
  * Pure parts only (tested in lib/__tests__/host-handoff.test.ts); the screen is MovedHostNotice in the canvass app.
  */
@@ -41,8 +42,12 @@ export function handoffTarget(input: {
   if (here.host.toLowerCase() === appHost.toLowerCase()) return null
   // A stale NEXT_PUBLIC_APP_URL must never pull people off a real address onto the old hosting one.
   if (appHost.toLowerCase().split(':')[0].endsWith(HOSTING_SUFFIX)) return null
+  const base = input.baseDomain === undefined ? appBaseDomain() : input.baseDomain
+  // The bare product domain (or a name under it that is no company) signs nobody in: never send anyone there.
+  const appKind = classifyHost(appHost, base).kind
+  if (appKind === 'apex' || appKind === 'invalid') return null
   // A company address (or the product domain itself) is a real address, never an "old" one.
-  const kind = classifyHost(here.hostname, input.baseDomain === undefined ? appBaseDomain() : input.baseDomain).kind
+  const kind = classifyHost(here.hostname, base).kind
   if (kind === 'company' || kind === 'apex' || kind === 'invalid') return null
   return `${appOrigin}${here.pathname}${here.search}`
 }

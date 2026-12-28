@@ -44,10 +44,10 @@ export default function TwoStepPanel({ mode, next = '/today' }: { mode: 'gate' |
   const load = useCallback(async () => {
     const res = await fetch('/api/auth/mfa', { cache: 'no-store' }).catch(() => null)
     if (!res) return setLoadError('No connection. Try again.')
-    if (res.status === 401) return void (window.location.href = '/login')
+    if (res.status === 401) return void (window.location.href = `/login?next=${encodeURIComponent(next)}`)
     if (!res.ok) return setLoadError(res.status === 403 ? 'Not available here.' : 'Could not load. Try again.')
     setStatus((await res.json()) as Status)
-  }, [])
+  }, [next])
   useEffect(() => {
     void load()
   }, [load])

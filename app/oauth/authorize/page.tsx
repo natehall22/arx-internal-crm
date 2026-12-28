@@ -31,7 +31,7 @@ function Notice({ title, body }: { title: string; body: string }) {
 }
 
 /**
- * The page an AI app sends a person to. Public on purpose (the login redirect cannot carry a query string): signed out →
+ * The page an AI app sends a person to. Public on purpose (its request must not sit in the sign-in address): signed out →
  * the request is signed into a short ticket and the person goes to sign in, then comes back through /oauth/resume.
  */
 export default async function AuthorizePage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {

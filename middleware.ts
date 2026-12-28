@@ -1,6 +1,8 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { isPublicPath } from '@/lib/public-paths'
+import { oldAddressMove } from '@/lib/old-address'
 import { devHarnessAllowed } from '@/lib/dev-harness'
+import { safeNextPath } from '@/lib/safe-next-path'
 import {
   COMPANY_CODE_HEADER,
   COMPANY_LOOKUP_UNAVAILABLE,
@@ -75,8 +77,20 @@ export async function middleware(request: NextRequest) {
     return pass()
   }
 
+  // A staff page (or /login) opened on an old app address: it continues on the company's address (lib/old-address.ts).
+  // Null for everything else, on every other address, and inside a support session.
+  const moved = support
+    ? null
+    : oldAddressMove({
+        method: request.method,
+        headers: request.headers,
+        host: request.headers.get('host') ?? request.nextUrl.host,
+        pathname,
+        search: request.nextUrl.search,
+      })
+
   // Public paths - no auth required
-  if (isPublicPath(pathname)) {
+  if (!moved && isPublicPath(pathname)) {
     return pass()
   }
 
@@ -91,10 +105,7 @@ export async function middleware(request: NextRequest) {
 
   // If no session cookie found, redirect to login
   if (!sessionData?.access_token) {
-    const loginUrl = new URL(request.url)
-    loginUrl.pathname = '/login'
-    loginUrl.searchParams.set('next', pathname)
-    return NextResponse.redirect(loginUrl)
+    return moved ? temporaryRedirect(moved.signedOut) : NextResponse.redirect(loginUrlFor(request))
   }
 
   // If the access token is expired or about to expire, silently refresh it
@@ -102,7 +113,8 @@ export async function middleware(request: NextRequest) {
   if (isExpiringSoon(sessionData.expires_at) && sessionData.refresh_token) {
     const refreshed = await refreshSupabaseSession(sessionData.refresh_token)
     if (refreshed) {
-      const res = pass()
+      const to = await moved?.signedIn(refreshed.access_token)
+      const res = to ? temporaryRedirect(to) : pass()
       writeSessionCookies(
         res,
         request.cookies.getAll().map((c) => c.name),
@@ -117,14 +129,33 @@ export async function middleware(request: NextRequest) {
   }
 
   if (isExpired(sessionData.expires_at)) {
-    const loginUrl = new URL(request.url)
-    loginUrl.pathname = '/login'
-    loginUrl.searchParams.set('next', pathname)
-    return NextResponse.redirect(loginUrl)
+    return moved ? temporaryRedirect(moved.signedOut) : NextResponse.redirect(loginUrlFor(request))
   }
+
+  const to = await moved?.signedIn(sessionData.access_token)
+  if (to) return temporaryRedirect(to)
 
   // User has a valid session cookie - let them through
   return pass()
+}
+
+/** Never cached, so it can be switched off at any time. */
+function temporaryRedirect(to: string): NextResponse {
+  return NextResponse.redirect(to, { status: 307, headers: { 'cache-control': 'no-store' } })
+}
+
+/** Sign-in, then back to this page with its query (an emailed link to one day or one tab opens that day or tab). */
+function loginUrlFor(request: NextRequest): URL {
+  const url = new URL(request.url)
+  const query = new URLSearchParams(request.nextUrl.search)
+  query.delete('_rsc')
+  const page = request.nextUrl.pathname
+  const search = query.toString()
+  const full = search ? `${page}?${search}` : page
+  url.pathname = '/login'
+  url.search = ''
+  url.searchParams.set('next', safeNextPath(full, page)) // too long to carry = the page alone
+  return url
 }
 
 const NOT_FOUND_HTML =

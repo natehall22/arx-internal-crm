@@ -43,6 +43,8 @@ Sisu 444 bonus retired 2026-12-02; tables left.
 
 ## Canvassing App Details
 
+- **Old app address (2026-12-28):** `/canvass`, `/sisu` and `/login?next=/canvass…` never redirect there (unsent knocks live on that address). Every way out of canvass to sign-in must carry `next=/canvass…`, or the rep lands on the new address. Rules: `docs/domain-cutover.md`.
+
 - Google Maps with pin clustering; reps drop pins on houses
 
 - Dispositions: `not_home`, `bad_roof`, `renter`, `go_back`, `hot_lead`, `not_interested`

@@ -52,7 +52,7 @@ export default function CanvassStatsPage() {
     try {
       const res = await fetch(`/api/canvass/my-pins?since=${encodeURIComponent(weekStart.toISOString())}`, { cache: 'no-store' })
       if (res.status === 401) {
-        window.location.href = '/login?redirect=/canvass/stats'
+        window.location.href = '/login?next=/canvass/stats'
         return
       }
       const body = (await res.json().catch(() => ({}))) as { fullName?: string | null; pins?: typeof weekLeads }
