@@ -1,6 +1,7 @@
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { signPhotoPreviews } from '@/lib/files/photo-preview-db'
 import { loadJobPhotosRequired } from '@/lib/job-photos-db'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { crewPhotosShared } from '@/lib/portal/sharing'
@@ -35,7 +36,7 @@ export async function GET(
 
     const { data: photos, error } = await supabase
       .from('photos')
-      .select('id, photo_tag, filename, created_at, uploaded_by, work_order_id')
+      .select('id, photo_tag, filename, created_at, uploaded_by, work_order_id, storage_path')
       .eq('org_id', profile.org_id)
       .eq('job_id', jobId)
       .is('deleted_at', null)
@@ -67,8 +68,11 @@ export async function GET(
       )
     }
 
-    const photosWithUploaderNames = photoRows.map((photo) => ({
+    // Grids show the small preview; one signing call for the whole list. No preview = null = the grid loads the full photo.
+    const previews = await signPhotoPreviews(supabase, profile.org_id, photoRows.map((photo) => photo.storage_path))
+    const photosWithUploaderNames = photoRows.map(({ storage_path, ...photo }) => ({
       ...photo,
+      preview_url: (storage_path && previews.get(storage_path)) || null,
       uploaded_by_name: photo.uploaded_by ? uploaderNameById[photo.uploaded_by] || null : null,
     }))
 

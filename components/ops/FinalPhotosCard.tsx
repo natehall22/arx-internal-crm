@@ -3,6 +3,7 @@
 import { Camera, Check } from 'lucide-react'
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import PhotoLightbox from '@/components/PhotoLightbox'
+import PhotoThumb from '@/components/PhotoThumb'
 import { jobPhotoDownloadUrl, jobPhotoOriginalUrl } from '@/lib/ops-job-photo-url'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { multipartFilenameForUpload } from '@/lib/files/storage'
@@ -21,6 +22,7 @@ interface FinalPhoto {
   shared_with_customer?: boolean
   /** An insurance job's photo with a separate original file (claim evidence). */
   has_original?: boolean
+  preview_url?: string | null
 }
 
 interface FinalPhotosCardProps {
@@ -310,12 +312,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
                 }}
                 className="relative aspect-square bg-gray-100 rounded-lg overflow-hidden group min-h-[80px] w-full text-left ring-offset-2 focus:outline-none focus:ring-2 focus:ring-brand-600"
               >
-                <img
-                  src={jobPhotoDownloadUrl(jobId, photo.id)}
-                  alt={photo.filename}
-                  className="w-full h-full object-cover pointer-events-none"
-                  loading="lazy"
-                />
+                <PhotoThumb preview={photo.preview_url} full={jobPhotoDownloadUrl(jobId, photo.id)} alt={photo.filename} className="w-full h-full object-cover pointer-events-none" />
                 <div className="absolute inset-x-0 bottom-0 pointer-events-none">
                   <span className="block w-full px-1.5 py-1 bg-black/70 text-white text-sm truncate">
                     {lightboxEntries[i]?.caption}

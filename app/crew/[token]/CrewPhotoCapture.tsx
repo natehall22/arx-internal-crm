@@ -6,6 +6,7 @@ import { useRef, useState } from 'react'
 import { Camera } from 'lucide-react'
 
 import { uploadToSignedUrl } from '@/lib/supabase/client'
+import { uploadPhotoPreview } from '@/lib/photo-preview-upload'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
 import { REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG } from '@/lib/final-photo-tags'
 import type { DocumentBrand } from '@/lib/org-brand'
@@ -110,6 +111,7 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
           contentType: body.type || 'image/jpeg',
         })
       if (error) throw new Error('Upload failed — check signal and try again')
+      await uploadPhotoPreview(String(reg.bucket), reg.preview, body)
       await postJson(`/api/crew/${token}/photos/finalize`, {
         photoId: reg.photoId,
         photo_tag: tag,

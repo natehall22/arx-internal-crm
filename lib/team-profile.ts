@@ -11,6 +11,7 @@ import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import type { DirectoryEntry } from '@/lib/directory'
 import { loadDirectory } from '@/lib/directory-db'
+import { signPhotoPreviews } from '@/lib/files/photo-preview-db'
 import { signStoredDocument } from '@/lib/files/stored-document'
 import { REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG } from '@/lib/final-photo-tags'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
@@ -42,7 +43,7 @@ export type TeamProfile = {
   numbers: { doors: number; sits: number; sales: number } | null
   deals: { count: number; rows: Array<{ label: string; href: string }> } | null
   activity: Array<{ label: string; at: string; href: string | null }> | null
-  crew: { members: Array<{ name: string; status: TeamStatus | null; hours: string | null }>; photos: string[] | null } | null
+  crew: { members: Array<{ name: string; status: TeamStatus | null; hours: string | null }>; photos: string[] | null; thumbs?: Array<string | null> } | null
   admin: { editHref: string | null; resetTwoStep: boolean; deactivate: boolean; payHref: string | null } | null
   /** Your own card. */
   mine: { phone: string } | null
@@ -150,6 +151,8 @@ export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: str
         )
         // Job and visit photos are private files with no generic link: short-lived signed links, for photos already read company-scoped.
         const links = await Promise.all(photos.map((p) => signStoredDocument(admin, orgId, p.storage_path as string, 60 * 10)))
+        const previews = await signPhotoPreviews(admin, orgId, photos.map((p) => p.storage_path as string), 60 * 10)
+        out.crew!.thumbs = photos.flatMap((p, i) => (links[i] ? [previews.get(p.storage_path as string) ?? null] : []))
         return links.filter((l): l is string => !!l)
       })
     }

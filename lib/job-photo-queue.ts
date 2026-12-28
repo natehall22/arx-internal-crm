@@ -36,7 +36,7 @@ export type QueuedPhoto = {
   /** The original reached its slot (so a retry of the display copy does not send it again). */
   originalUploaded?: boolean
   /** Result of `register`, kept so a retry resumes the same photo instead of making a second one. */
-  reg?: { photoId: string; storagePath: string; bucket: string; signedUploadToken: string; original?: { storagePath: string; signedUploadToken: string } | null } | null
+  reg?: { photoId: string; storagePath: string; bucket: string; signedUploadToken: string; original?: { storagePath: string; signedUploadToken: string } | null; preview?: { storagePath: string; signedUploadToken: string } | null } | null
   blob: Blob
 }
 
@@ -48,10 +48,12 @@ export interface PhotoQueueStore {
 }
 
 export type UploadSteps = {
-  register(jobId: string, filename: string, opts?: { withOriginal?: boolean; originalFilename?: string | null }): Promise<{ photoId: string; storagePath: string; bucket: string; signedUploadToken: string; original?: { storagePath: string; signedUploadToken: string } | null }>
+  register(jobId: string, filename: string, opts?: { withOriginal?: boolean; originalFilename?: string | null }): Promise<{ photoId: string; storagePath: string; bucket: string; signedUploadToken: string; original?: { storagePath: string; signedUploadToken: string } | null; preview?: { storagePath: string; signedUploadToken: string } | null }>
   upload(reg: { storagePath: string; bucket: string; signedUploadToken: string }, blob: Blob, mime: string | null): Promise<void>
   /** Claim evidence: the original file into its own slot (same bucket). */
   uploadOriginal?(reg: { bucket: string; original?: { storagePath: string; signedUploadToken: string } | null }, blob: Blob, mime: string | null): Promise<void>
+  /** The small list picture, after the photo itself (best effort; lib/photo-preview-upload.ts). */
+  uploadPreview?(reg: { bucket: string; preview?: { storagePath: string; signedUploadToken: string } | null }, photo: Blob): Promise<void>
   finalize(jobId: string, body: { photoId: string; photo_tag: string | null; mime_type: string | null; file_size: number; work_order_id: string | null; original?: boolean; original_is_display?: boolean }): Promise<unknown>
 }
 
@@ -137,6 +139,7 @@ export async function flushPhotoQueue(
           item = { ...item, originalUploaded: true }
         }
         await steps.upload(reg, item.blob, item.mime)
+        await steps.uploadPreview?.(reg, item.blob)?.catch(() => undefined) // a preview problem never holds the photo back
       } catch (error) {
         if (!isOfflineError(error)) { await store.update(item.id, { reg: null, originalUploaded: false }); item = { ...item, originalUploaded: false } } // the upload slots may be spent: start fresh ones next time
         throw error
