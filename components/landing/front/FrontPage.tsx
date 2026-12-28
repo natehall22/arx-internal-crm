@@ -1,5 +1,5 @@
 /**
- * The front page: the product is built into it (a dark panel with a drawing per trade), and a five-way trade switch rewrites every
+ * The front page: the product is built into it (a dark panel with a picture per trade, then its real screens), and a five-way trade switch rewrites every
  * sample on the page. The switch is radio buttons and CSS only (front.module.css), so it works from the keyboard, never moves on
  * its own and needs no JavaScript.
  */
@@ -11,13 +11,11 @@ import { balance, CUSTOM_WORK, money, paidToDate, pastDue, SETUP, TRADES, type L
 import { serif } from './fonts'
 import Motion from './Motion'
 import PhoneBar from './PhoneBar'
-import Board, { type BoardColumn } from './Board'
 import BookLink from './BookLink'
 import HeroArt from './HeroArt'
 import Record from './Record'
 import RouteCard from './RouteCard'
-import RowArt from './RowArt'
-import Screens from './Screens'
+import Screens, { Schedule } from './Screens'
 import Showing from './Showing'
 import s from './front.module.css'
 
@@ -76,9 +74,6 @@ const asks = (t: Trade) => [
     record: { title: 'Note to add', lines: [['Customer', t.customer], ['Note', 'Call first.'], ['Saved', 'Not yet: waiting for you', 'wait']] as Line[] },
   },
 ]
-
-/** The Day view's columns. */
-const boardOf = (t: Trade): BoardColumn[] => t.board.map(([name, cards]) => ({ name, cards: cards.map(([time, who, what, hours]) => ({ time, who, what, hours })) }))
 
 export default function FrontPage() {
   return (
@@ -162,13 +157,15 @@ export default function FrontPage() {
               <div className={s.head}>
                 <h2>Give it a {t.column ?? t.worker} and a day.</h2>
                 <p>One column for each {t.column ?? t.worker}. Each {t.column ?? t.worker} gets their day on a phone.</p>
-                {/* NOTE: this picture draws today's Day view (components/schedule/DispatchDay); redraw it when the new Schedule ships. */}
               </div>
-              <p className={s.date}>Tuesday, Mar 16</p>
-              <Board columns={boardOf(t)} unassigned={{ who: t.waiting[0], what: t.waiting[1], hours: t.waiting[2] }} />
+              <Schedule t={t} />
             </div>
           )}
         </ByTrade>
+        <div className={`${s.wide} ${s.midBook}`}>
+          <p>See it with one of your own jobs.</p>
+          {BOOK}
+        </div>
       </section>
 
       <section className={s.asking}>
@@ -184,18 +181,15 @@ export default function FrontPage() {
       <section id="features" className={s.features}>
         <span id="why" className={s.anchor} />
         <div className={s.wide}>
-          <h2 data-rise="">Three people. Each sees their part.</h2>
+          <h2 data-rise="">Everyone sees their part.</h2>
           <ByTrade>{(t) => <Screens t={t} />}</ByTrade>
           <ByTrade>
             {(t) => (
               <ul className={s.rows}>
                 {t.rows.map((r) => (
                   <li key={r.name} data-rise="">
-                    <RowArt name={r.name} price={money(t.price)} />
-                    <div>
-                      <h3>{r.name}</h3>
-                      <p>{r.line}</p>
-                    </div>
+                    <h3>{r.name}</h3>
+                    <p>{r.line}</p>
                   </li>
                 ))}
               </ul>
