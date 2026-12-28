@@ -429,3 +429,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-27: A folded row must say exactly which records it holds, and its total, the heading and what it opens must agree at 3, 8 and 12.
 - 2026-12-27 · Never parse a display label. If code needs the development, pass the development. (A label's word order changed and "by builder" grouping made one group per lot.)
 - 2026-12-28: When a folded count becomes a visible list, read it: duplicates and contradictions the count hid now show.
+- 2026-12-28 · Measure every link's box on a 390px screen; a link inside a sentence is 17px tall. Actions go in the button row, not in the text.

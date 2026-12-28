@@ -3,7 +3,7 @@
 import { GET as BOARD } from '@/app/api/ops/install-schedule/route'
 import { GET as VISITS } from '@/app/api/ops/visits/route'
 import { ensureJobTrades } from '@/lib/job-trades-db'
-import { ensureServiceVisits } from '@/lib/service-plans-db'
+import { ensureServiceVisits, loadVisitsPage } from '@/lib/service-plans-db'
 import { loadSchedule } from '@/lib/schedule-load'
 import { workByDay } from '@/lib/weather-work'
 
@@ -70,6 +70,15 @@ it('the schedule page is unchanged: it still creates the trade crews and tops up
   expect(urls.some((u) => u.includes('readOnly'))).toBe(false)
   expect(ensureJobTrades).toHaveBeenCalledTimes(1)
   expect(ensureServiceVisits).toHaveBeenCalledTimes(1)
+})
+
+it('a customer’s phone is read only by the schedule screens, and sent only for a visit still to do', async () => {
+  await loadSchedule('2026-12-24', '2026-12-30', true, { readOnly: true })
+  expect((loadVisitsPage as jest.Mock).mock.calls[0][2]).toMatchObject({ customerPhone: false })
+  ;(loadVisitsPage as jest.Mock).mockResolvedValueOnce({ visits: [{ id: 'a', status: 'scheduled', customerPhone: '555-0100' }, { id: 'b', status: 'completed', customerPhone: '555-0101' }], total: 2, hasMore: false })
+  const body = await (await VISITS(new Request('http://x.test/api/ops/visits?from=2026-12-24&to=2026-12-30'))).json()
+  expect((loadVisitsPage as jest.Mock).mock.calls[1][2]).toMatchObject({ customerPhone: true })
+  expect(body.visits.map((v: { customerPhone: string | null }) => v.customerPhone)).toEqual(['555-0100', null])
 })
 
 it('a dated job with no trade crew yet counts on its day, so the card never says "Open day" over it', async () => {

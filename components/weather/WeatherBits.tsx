@@ -46,8 +46,9 @@ export function WarningLine({ top }: { top: ReturnType<typeof topWarning> }) {
 }
 
 /** One day header's weather on the Week schedule: sky, high / low and one pill for the worst problem. With a problem the whole of it
- * is one tap that rings the day's jobs, so the pill sits right under the temperatures. */
-export function DayWeather({ outlook, className }: { outlook: DayOutlook | undefined; className?: string }) {
+ * is one tap that rings the day's jobs, so the pill sits right under the temperatures. `stack` (a narrow weekend column) writes the
+ * high over the low, so two columns side by side never read as one run of numbers. */
+export function DayWeather({ outlook, className, stack = false }: { outlook: DayOutlook | undefined; className?: string; stack?: boolean }) {
   if (!outlook?.forecast) return null
   const { forecast } = outlook
   const worst = outlook.warnings[0]
@@ -56,7 +57,14 @@ export function DayWeather({ outlook, className }: { outlook: DayOutlook | undef
   const facts = (
     <>
       <Sky icon={forecast.icon} className="h-4 w-4" />
-      <span className="whitespace-nowrap tabular-nums">{temps(forecast)}</span>
+      {stack ? (
+        <span className="flex basis-full flex-col items-center leading-tight tabular-nums">
+          {forecast.high === null ? null : <span>{forecast.high}°</span>}
+          {forecast.low === null ? null : <span className="font-normal">{forecast.low}°</span>}
+        </span>
+      ) : (
+        <span className="whitespace-nowrap tabular-nums">{temps(forecast)}</span>
+      )}
     </>
   )
   if (!worst) return <span data-testid="day-weather" className={box}>{facts}</span>

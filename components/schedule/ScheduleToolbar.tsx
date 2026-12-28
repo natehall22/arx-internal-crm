@@ -31,7 +31,7 @@ export function ScheduleShell({ children, ...shell }: Shell & { children: React.
  */
 export function ScheduleWorkButton({ count, canEdit, onOpen }: { count: number; canEdit: boolean; onOpen: () => void }) {
   return (
-    <Button className={`relative px-3 max-sm:w-24 max-sm:whitespace-normal max-sm:px-0 max-sm:py-1 max-sm:leading-4 ${canEdit ? '' : 'lg:hidden'}`} variant={canEdit ? 'primary' : 'secondary'} onClick={onOpen}>
+    <Button className={`relative px-3 max-sm:w-24 max-[359px]:w-[88px] max-sm:whitespace-normal max-sm:px-0 max-sm:py-1 max-sm:leading-4 ${canEdit ? '' : 'lg:hidden'}`} variant={canEdit ? 'primary' : 'secondary'} onClick={onOpen}>
       <span className="sched-num lg:hidden">Not assigned ({count})</span>
       {canEdit ? <span className="hidden lg:inline">+ Schedule<span className="max-[1399px]:sr-only"> work</span></span> : null}
     </Button>
@@ -53,6 +53,17 @@ export function RangeLabel({ from, to }: { from: string; to: string }) {
         shortDay(to)
       )}
       <span className="hidden min-[1400px]:inline">, {to.slice(0, 4)}</span>
+    </>
+  )
+}
+
+/** "Tue, Nov 10"; the smallest phones leave the weekday off, so it never wraps between the arrows. */
+export function DayLabel({ text }: { text: string }) {
+  const [weekday, ...rest] = text.split(', ')
+  return (
+    <>
+      <span className="max-[359px]:hidden">{weekday}, </span>
+      {rest.join(', ')}
     </>
   )
 }
@@ -160,7 +171,7 @@ export function ScheduleToolbar({ dates, range, filters, actions }: { dates: Sch
         <Button variant="secondary" size="icon" className="max-sm:order-[-2]" aria-label={`Previous ${dates.unit}`} onClick={dates.onPrev}>‹</Button>
         <Button variant="secondary" data-secondary className="px-3" onClick={dates.onToday} aria-current={dates.current ? 'date' : undefined}>Today</Button>
         <Button variant="secondary" size="icon" aria-label={`Next ${dates.unit}`} onClick={dates.onNext}>›</Button>
-        <h2 className="sched-num min-w-0 text-ui-base font-semibold text-ink max-sm:order-[-1] max-sm:basis-0 max-sm:grow max-sm:text-center max-sm:leading-tight sm:whitespace-nowrap sm:pl-1.5 min-[1400px]:text-ui-section">{dates.label}</h2>
+        <h2 className="sched-num min-w-0 text-ui-base font-semibold text-ink max-sm:order-[-1] max-sm:basis-0 max-sm:grow max-sm:text-center max-sm:leading-tight max-[359px]:text-ui-sm sm:whitespace-nowrap sm:pl-1.5 min-[1400px]:text-ui-section">{dates.label}</h2>
       </div>
       {/* Pushes what follows to the right edge; on a phone, ends the second row before the ⋯ row. */}
       <span aria-hidden="true" className="grow max-sm:hidden" />

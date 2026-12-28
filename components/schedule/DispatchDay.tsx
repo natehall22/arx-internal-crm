@@ -43,7 +43,7 @@ import {
   TrayTab,
   isWeekend,
 } from '@/components/schedule/schedule-kit'
-import { ScheduleToolbar, ScheduleWorkButton } from '@/components/schedule/ScheduleToolbar'
+import { ScheduleToolbar, ScheduleWorkButton, DayLabel } from '@/components/schedule/ScheduleToolbar'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
@@ -291,7 +291,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   return (
     <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3 text-ink max-sm:pb-56">
       <ScheduleToolbar
-        dates={{ unit: 'day', label: formatDateWeekday(day), onPrev: () => go(addDaysYmd(day, -1)), onNext: () => go(addDaysYmd(day, 1)), onToday: () => go(today), current: day === today }}
+        dates={{ unit: 'day', label: <DayLabel text={formatDateWeekday(day)} />, onPrev: () => go(addDaysYmd(day, -1)), onNext: () => go(addDaysYmd(day, 1)), onToday: () => go(today), current: day === today }}
         actions={shown ? <ScheduleWorkButton count={tray.length} canEdit={canEdit} onOpen={() => dock.reveal(() => setTrayOpen(true))} /> : null}
       />
       {summary ? <p className="sched-num text-ui-sm font-semibold text-ink">{[holiday, summary].filter(Boolean).join(' · ')}</p> : null}
@@ -314,12 +314,12 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
           {/* Columns wrap to a new row, so no crew ever sits off screen or under the tray. */}
           <div className="min-w-0 flex-1 pb-2">
-            {/* A computer: with few crews the columns grow into the free width (to 280px); never under 160px. The count leaves out
+            {/* A computer: with few crews the columns grow into the free width (to 280px); never under 200px (a tablet's 160px). The count leaves out
                 the empty "No crew yet", so it joins after them without moving anything under the pointer. */}
             <div
               data-day-columns
-              style={{ '--day-col': `clamp(160px, calc((100% - ${(shownCols - 1) * 12}px) / ${shownCols} - 1px), 280px)` } as React.CSSProperties}
-              className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(160px,1fr))] lg:grid-cols-[repeat(auto-fill,minmax(var(--day-col),1fr))]"
+              style={{ '--day-col': `clamp(200px, calc((100% - ${(shownCols - 1) * 12}px) / ${shownCols} - 1px), 280px)` } as React.CSSProperties}
+              className="grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(160px,1fr))] lg:grid-cols-[repeat(auto-fill,minmax(var(--day-col),1fr))]"
             >
               {/* An empty "No crew yet" takes no room; while a card is held it joins at the END, so nothing under the pointer moves. */}
               {[...columns.filter((c) => c.id !== UNASSIGNED || c.cards.length > 0), ...(held ? columns.filter((c) => c.id === UNASSIGNED && c.cards.length === 0) : [])].map((col) => {
@@ -360,11 +360,12 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                     <h2 className="flex flex-wrap items-center gap-2 break-words text-ui-section font-semibold text-ink">
                       {lane ? <NoCrewIcon /> : null}
                       <span title={col.name} className={CLAMP}>{col.name}</span>
-                      {hints?.best === col.id ? <span /* ui-ok: best tag while dragging */ className="rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best</span> : null}
+                      {hints?.best === col.id ? <span /* ui-ok: best tag while dragging */ className="absolute -top-2.5 right-2 z-10 rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best</span> : null}
                     </h2>
                     {lane ? <p className="text-ui-sm text-ink">Has a day, needs a crew</p> : null}
-                    {hint && !good(hint) && !isTarget && hint.text ? <p className={`text-ui-sm font-semibold ${previewTone(hint) === 'warn' ? 'text-amber-900' : 'text-danger'}`}>{hint.text}</p> : null}
                     <FleetDownChip names={fleetDown[col.id]} />
+                    {/* What a held card would do is written over the hours, never as a new line: the row below must not move. */}
+                    <div className="relative min-h-6">
                     <div className={lane ? 'hidden' : ''}>
                       <p className="flex flex-wrap justify-between gap-x-2 text-ui-sm font-semibold">
                         <span className="text-ink">{load.label}</span>
@@ -374,7 +375,9 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                         <div className={`h-2 rounded-full ${CAPACITY_FILL[capacityTone(load.planned, dayHours)]}`} style={{ width: `${load.pct}%` }} />
                       </div>
                     </div>
-                    {isTarget ? <p role="status" className={`rounded-ui px-2 py-1 text-center text-ui-sm font-bold ${PREVIEW_CHIP[previewTone(target.preview)]}`}>{target.preview.text}</p> : null}
+                    {hint && !good(hint) && !isTarget && hint.text ? <p className={`absolute inset-x-0 top-0 min-h-full rounded-ui bg-surface px-1 text-ui-sm font-semibold ${previewTone(hint) === 'warn' ? 'text-amber-900' : 'text-danger'}`}>{hint.text}</p> : null}
+                    {isTarget ? <p role="status" className={`absolute inset-x-0 top-0 min-h-full rounded-ui px-2 py-1 text-center text-ui-sm font-bold ${PREVIEW_CHIP[previewTone(target.preview)]}`}>{target.preview.text}</p> : null}
+                    </div>
                     {col.cards.map(cardView)}
                     {col.cards.length === 0 ? <p className="rounded-ui border-2 border-dashed border-surface-line p-4 text-center text-ui-sm text-ink">{holiday ? 'Holiday' : isWeekend(day) ? 'Weekend' : 'Open'}</p> : null}
                   </section>

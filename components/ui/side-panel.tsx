@@ -11,6 +11,7 @@ import { ChevronRight, Maximize2, X } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 
 import { Button, buttonVariants } from '@/components/ui/button'
+import { propertyMapHref } from '@/lib/properties'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { createPanelGuard, panelUrl, parsePanelState, type PanelGuard, type PanelState } from '@/lib/side-panel'
@@ -329,6 +330,22 @@ export function PanelFact({ label, children, empty, action, onSelect, href }: { 
         <ChevronRight aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
       </span>
     </Link>
+  )
+}
+
+/** A record's address, with the map one tap away (a phone opens its maps app, which gives directions). The saved pin wins over the words. */
+export function AddressFact({ address, lat, lng }: { address: string | null | undefined; lat?: number | null; lng?: number | null }) {
+  return (
+    <PanelFact label="Address" empty={!address}>
+      {address ? (
+        <span className="flex items-center justify-between gap-3">
+          <span className="min-w-0 break-words">{address}</span>
+          <a href={propertyMapHref({ lat: lat ?? null, lng: lng ?? null, address_text: address })} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'secondary', size: 'sm', className: 'min-w-tap shrink-0' })}>Map</a>
+        </span>
+      ) : (
+        'No address'
+      )}
+    </PanelFact>
   )
 }
 

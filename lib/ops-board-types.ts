@@ -15,6 +15,9 @@ export interface OpsBoardJob {
   trades?: { slug: string; label: string }[]
   address_text: string
   property_id?: string | null
+  /** The job's saved pin, for its Map button. */
+  lat?: number | null
+  lng?: number | null
   /** Set when the job's property is a lot in a builder's development (lib/lot-jobs-queue.ts enrichJobsWithDevelopment). */
   development?: { name: string; key: string; lot: string | null; /** The property's owner (builder) — what /ops/developments filters by. */ customerId?: string | null } | null
   sale_amount: number | null

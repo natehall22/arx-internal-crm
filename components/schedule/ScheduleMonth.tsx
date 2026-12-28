@@ -276,7 +276,8 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
       {shown ? (
         <>
           <div ref={setFrame} className="flex items-start gap-4">
-            <div className="sched-panel min-w-0 flex-1 overflow-hidden border border-surface-line bg-surface">
+            {/* The smallest phones let the month reach the edges, so each of its seven days is still a 44px tap. */}
+            <div className="sched-panel min-w-0 flex-1 overflow-hidden border border-surface-line bg-surface max-[359px]:-mx-2.5">
               <div className="grid grid-cols-7 border-b border-surface-line">
                 {weeks[0].map((d) => (
                   <div key={d} className="py-2 text-center text-ui-sm font-semibold uppercase tracking-wider text-ink">{weekdayShort(d)}</div>
