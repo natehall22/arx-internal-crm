@@ -1,28 +1,49 @@
 /** @jest-environment node */
 /**
  * scripts/phone-affected.mjs picks the phone tests an ordinary branch must run. Wrong in the unsafe direction = a broken screen reaches
- * the ship run only; these tests pin the safe direction (doubt -> bigger set) and that the smoke set and the table parsing do not rot.
+ * the ship run only; these tests pin that a branch never runs the whole suite or an empty grep, and that the smoke set and parsing do not rot.
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 const ROOT = process.cwd()
 const SCRIPT = path.join(ROOT, 'scripts/phone-affected.mjs')
 
-function planFor(files: string[]): { kind: string; screens: string[]; grep: string; tests: number; reason: string } {
-  const code = `import { plan } from ${JSON.stringify(SCRIPT)}; process.stdout.write(JSON.stringify(plan(process.cwd(), JSON.parse(process.env.F))))`
-  return JSON.parse(execFileSync('node', ['--input-type=module', '-e', code], { cwd: ROOT, env: { ...process.env, F: JSON.stringify(files) }, encoding: 'utf8' }))
+type Plan = { kind: string; screens: string[]; grep: string; tests: number; reason: string }
+
+/** `before` = base-commit text per file, for the diff-aware picks. */
+function planFor(files: string[], before: Record<string, string> = {}): Plan {
+  const code = `import { plan } from ${JSON.stringify(SCRIPT)}; import { readFileSync } from 'node:fs'; const { files, before } = JSON.parse(readFileSync(0, 'utf8')); process.stdout.write(JSON.stringify(plan(process.cwd(), files, undefined, (f) => before[f] ?? null)))`
+  return JSON.parse(execFileSync('node', ['--input-type=module', '-e', code], { cwd: ROOT, input: JSON.stringify({ files, before }), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }))
 }
+const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+const CAP = 40
 
 describe('phone-affected plan', () => {
-  it('shared UI, config, the suite and the harness itself run everything', () => {
-    for (const f of ['components/ui/button.tsx', 'app/globals.css', 'tailwind.config.ts', 'playwright.config.ts', 'e2e/mobile.spec.ts', 'e2e/fixtures.ts', 'app/dev-harness/[screen]/page.tsx', 'package.json', '.github/workflows/ci.yml', 'middleware.ts', 'scripts/phone-affected.mjs']) {
-      expect({ f, kind: planFor([f]).kind }).toEqual({ f, kind: 'full' })
+  it('no change runs the whole suite on a branch: capped, never an empty grep', () => {
+    for (const f of ['components/ui/button.tsx', 'components/Nav.tsx', 'app/globals.css', 'package.json', 'e2e/mobile.spec.ts', 'e2e/fixtures.ts', 'app/dev-harness/[screen]/page.tsx', 'lib/company-host.ts', '.github/workflows/ci.yml']) {
+      const p = planFor([f])
+      expect({ f, ok: ['selected', 'smoke'].includes(p.kind) && p.tests <= CAP && p.grep !== '' }).toEqual({ f, ok: true })
     }
   })
-  it('anything the app shell / middleware imports runs everything', () => {
-    expect(planFor(['lib/company-host.ts']).kind).toBe('full')
+  it('a changed spec picks only the edited test', () => {
+    const spec = 'e2e/front-page.spec.ts'
+    const title = /^test\('([^'\\$]+)'/m.exec(read(spec))![1]
+    const p = planFor([spec], { [spec]: read(spec).replace(`test('${title}'`, "test('old title'") })
+    expect(p.tests).toBe(1)
+  })
+  it('a changed spec with no edited test (a helper changed) picks its tests, capped', () => {
+    expect(planFor(['e2e/mobile.spec.ts'], { 'e2e/mobile.spec.ts': read('e2e/mobile.spec.ts') }).tests).toBe(CAP)
+  })
+  it('a changed harness case picks that screen only', () => {
+    const page = 'app/dev-harness/[screen]/page.tsx'
+    const old = read(page).replace("    case 'all-invoices':", "    case 'all-invoices': // was")
+    expect(old).not.toBe(read(page))
+    const p = planFor([page], { [page]: old })
+    expect(p.screens).toEqual(['all-invoices'])
+    expect(p.tests).toBeGreaterThan(0)
   })
   it('a component selects exactly the screens that render it, and their tests', () => {
     const p = planFor(['components/billing/AllInvoices.tsx'])
@@ -40,17 +61,20 @@ describe('phone-affected plan', () => {
     expect(p.kind).toBe('smoke')
     expect(p.tests).toBe(3)
   })
-  it('files the spec code itself imports, and public assets, run everything', () => {
-    for (const f of ['lib/reporting/templates.ts', 'scripts/roofing-terms.cjs', 'public/logo.png']) expect({ f, kind: planFor([f]).kind }).toEqual({ f, kind: 'full' })
+  it('a wide change is cut to the cap, the same way every time, and a narrow file alongside keeps its tests', () => {
+    const wide = planFor(['components/Nav.tsx'])
+    expect(wide.tests).toBe(CAP)
+    expect(wide.reason).toMatch(/of \d+ matching tests/)
+    expect(planFor(['components/Nav.tsx']).grep).toBe(wide.grep)
+    expect(planFor(['components/Nav.tsx', 'components/billing/AllInvoices.tsx']).grep).toContain('all\\-invoices')
   })
-  it('a selection over the cap runs the full suite, not a slow dev-server job', () => {
-    const cap: number = JSON.parse(execFileSync('node', ['--input-type=module', '-e', `import { MAX_AFFECTED_UNITS as n } from ${JSON.stringify(SCRIPT)}; process.stdout.write(String(n))`], { encoding: 'utf8' }))
-    expect(cap).toBeGreaterThan(10)
-    // Nav is on dozens of screens: far past the cap, so it must be the full suite (never a "selected" list longer than the cap).
-    const p = planFor(['components/Nav.tsx'])
-    expect(p.kind).toBe('full')
-    expect(p.reason).toMatch(/over \d+|every screen|shared UI/)
-    expect(planFor(['components/customer-file/FileHeader.tsx']).tests).toBeLessThanOrEqual(cap)
+  it('a broken plan falls back to smoke with a warning', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-plan-'))
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+    const broken = execFileSync('node', [SCRIPT, '--files', 'a.ts', '--json'], { cwd: dir, env: { ...process.env, GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' }, encoding: 'utf8' })
+    expect(broken).toContain('::warning title=Phone plan::plan failed')
+    expect(JSON.parse(broken.slice(broken.indexOf('{')))).toMatchObject({ kind: 'smoke', mode: 'affected', tests: 3 })
+    fs.rmSync(dir, { recursive: true, force: true })
   })
   it('no changed files is smoke, never an empty grep', () => {
     const p = planFor([])

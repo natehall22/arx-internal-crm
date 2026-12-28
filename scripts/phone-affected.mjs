@@ -1,53 +1,29 @@
 #!/usr/bin/env node
 // Which phone-suite (Playwright) tests does this branch need?  node scripts/phone-affected.mjs [--base <sha>] [--files a b ...] [--json]
 //
-// Used by .github/workflows/ci.yml ("phone plan") on ORDINARY branches. Ship branches (ship/*), a manual run and any change to shared UI
-// run the whole sharded suite instead; main only ever takes a commit with the whole suite green (scripts/ship-check.sh).
+// Used by .github/workflows/ci.yml ("phone plan") on ORDINARY branches. They never run the whole suite: ship/* branches and manual full
+// runs do (the workflow decides that without this script), and main only takes a commit with the whole suite green (scripts/ship-check.sh).
 //
 // How a changed file is mapped (no hand-kept list, so it cannot rot):
 //   1. The harness page (app/dev-harness/[screen]/page.tsx) is one switch: `case 'name': return <Component ... />`. For each case the
 //      script collects the components it names (through local helpers too), then every file those components import, transitively.
 //   2. e2e/*.spec.ts: every test is tied to the harness screens it opens (`/dev-harness/<screen>` in its body, or its row of the
 //      SCREENS / LAWN_CRAWL tables) and to a title pattern for `playwright --grep`.
-//   3. A changed file inside a screen's import closure selects that screen's tests.
-// Result kind:  full (shared UI / config / harness / e2e itself, or a file the harness uses that no screen claims)
-//               selected (the matching tests)   smoke (nothing maps: docs, API routes, migrations, tests, scripts ...)
-// Every doubt resolves to "full" or to a bigger selection, never to a smaller one.
+//   3. Picked, at most MAX_AFFECTED_UNITS, in this order: edited tests of a changed spec (all of its tests if no test text changed), tests of
+//      harness cases that changed, tests of screens that use a changed file (files used by the fewest screens first); ties in suite order.
+// Result kind:  selected (those tests + smoke)   smoke (nothing maps: docs, API routes, migrations, config ... or the plan failed)
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HARNESS_PAGE = 'app/dev-harness/[screen]/page.tsx'
-// Roots whose imports touch EVERY screen (server shell, middleware): a change anywhere under them is a full run.
-const ALWAYS_ROOTS = ['middleware.ts', 'app/layout.tsx', 'app/dev-harness/layout.tsx']
 
-/** Changed paths that can restyle or break every screen, or change how the suite runs. */
-export const FULL_TRIGGERS = [
-  /^components\/ui\//,
-  /^components\/(Nav|NavGroups)\.tsx$/,
-  /^app\/globals\.css$/,
-  /^app\/layout\.tsx$/,
-  /^tailwind\.config\./,
-  /^postcss\.config\./,
-  /^playwright\.config\./,
-  /^e2e\//,
-  /^app\/dev-harness\//,
-  /^lib\/dev-harness\.ts$/,
-  /^middleware\.ts$/,
-  /^next\.config\./,
-  /^tsconfig.*\.json$/,
-  /^package(-lock)?\.json$/,
-  /^\.github\//,
-  /^public\//,
-  /^scripts\/(phone-affected|ship-check|ci-)/,
-]
-
-/** Always-on tests when nothing maps: the app shell loads and the nav renders. Each must match a real test title (jest checks). */
+/** Always-on tests: the app shell loads and the nav renders. Each must match a real test title (jest checks). */
 export const SMOKE_TITLES = ['desktop sidebar', "What's new shows no Needs-you box", 'nav shows the company name as text when it has no logo, never ARX']
 
-/** Above this many selected test units (about 3 phone runs and 1-3 variants each; measured locally on next dev: about 3.5 s per test case, 2 workers)
- *  the affected job would take as long as the full sharded run (about 9 min), so run the full suite instead. 40 units is roughly 7 min. */
+/** Most test units (about 3 phone runs and 1-3 variants each; measured locally on next dev: about 3.5 s per test case, 2 workers) a branch
+ *  runs, roughly 7 min. */
 export const MAX_AFFECTED_UNITS = 40
 
 const EXTS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.css']
@@ -138,9 +114,8 @@ export function localDeclarations(text) {
   return out
 }
 
-/** screen name -> set of repo files its case (and the local helpers it calls) imports directly. */
-export function screenDirectFiles(root, pageFile = HARNESS_PAGE) {
-  const text = readFileSync(join(root, pageFile), 'utf8')
+/** screen name -> { files its case (and the local helpers it calls) imports directly, source: that case + helper text }. */
+export function screenCases(root, text, pageFile = HARNESS_PAGE) {
   const names = importedNames(root, pageFile, text)
   const locals = localDeclarations(text)
   const sw = text.indexOf('switch (params.screen)')
@@ -158,18 +133,19 @@ export function screenDirectFiles(root, pageFile = HARNESS_PAGE) {
     if (block.trim() === '') return // fall-through label: shares the next block
     const files = new Set()
     const seenLocal = new Set()
+    let source = block.trim()
     const visit = (src) => {
       for (const id of src.match(IDENT) ?? []) {
         const f = names.get(id)
         if (f) files.add(f)
-        if (locals.has(id) && !seenLocal.has(id) && id !== 'Harness') { seenLocal.add(id); visit(locals.get(id)) }
+        if (locals.has(id) && !seenLocal.has(id) && id !== 'Harness') { seenLocal.add(id); source += locals.get(id).trimEnd(); visit(locals.get(id)) }
       }
     }
     visit(block)
-    for (const s of pending) result.set(s, files)
+    for (const s of pending) result.set(s, { files, source })
     pending = []
   })
-  return { screens: result, pageFiles: new Set([...names.values()]) }
+  return result
 }
 
 // ---------- spec files: test -> screens + title pattern ----------
@@ -183,7 +159,7 @@ function staticTitle(src) {
   return (cut >= 0 ? t.slice(0, cut) : t).replace(/\\(['"`])/g, '$1')
 }
 
-/** Every test unit in the spec texts: { file, title (static text for --grep), screens: Set }. Loops over SCREENS / LAWN_CRAWL expand per row. */
+/** Every test unit in the spec texts: { file, title (static text for --grep), screens: Set, text }. Loops over SCREENS / LAWN_CRAWL expand per row. */
 export function parseSpecs(specTexts) {
   const units = []
   for (const [file, text] of Object.entries(specTexts)) {
@@ -193,24 +169,24 @@ export function parseSpecs(specTexts) {
       if (i < 0) return []
       const rest = text.slice(i)
       const end = rest.search(/^(?:for|test|const (?!${tableName}))\b/m)
-      return [...rest.slice(0, end > 0 ? end : rest.length).matchAll(/\{\s*name:\s*'([^']+)',\s*path:\s*'\/dev-harness\/([\w-]+)/g)].map((m) => ({ name: m[1], screen: m[2] }))
+      return [...rest.slice(0, end > 0 ? end : rest.length).matchAll(/\{\s*name:\s*'([^']+)',\s*path:\s*'\/dev-harness\/([\w-]+).*/g)].map((m) => ({ name: m[1], screen: m[2], row: m[0] }))
     }
     const screens = rows('SCREENS')
     const lawn = rows('LAWN_CRAWL')
     const blocks = text.split(/^(?=(?:test|test\.describe|for|const|let|function|async function|type)\b)/m)
     for (const block of blocks) {
       if (/^for \(const screen of SCREENS\)/.test(block)) {
-        for (const r of screens) units.push({ file, title: `${r.name} / `, screens: new Set([r.screen]) })
+        for (const r of screens) units.push({ file, title: `${r.name} / `, screens: new Set([r.screen]), text: r.row + block.trimEnd() })
         continue
       }
       if (/^for \(const screen of LAWN_CRAWL\)/.test(block)) {
-        for (const r of lawn) units.push({ file, title: `lawn crawl / ${r.name} `, screens: new Set([r.screen]) })
+        for (const r of lawn) units.push({ file, title: `lawn crawl / ${r.name} `, screens: new Set([r.screen]), text: r.row + block.trimEnd() })
         continue
       }
       const title = /^(?:test|test\.describe)\b/.test(block) ? staticTitle(block) : (block.match(/^for \([^)]*\) \{\s*\n\s*(test\([^\n]*)/) ? staticTitle(block.match(/^for \([^)]*\) \{\s*\n\s*(test\([^\n]*)/)[1]) : null)
       if (!title) continue
       const seen = new Set([...block.matchAll(/\/dev-harness\/([\w-]+)/g)].map((m) => m[1]))
-      units.push({ file, title, screens: seen })
+      units.push({ file, title, screens: seen, text: block.trimEnd() })
     }
   }
   return units
@@ -229,41 +205,48 @@ export function grepFor(titles) {
 
 // ---------- the plan ----------
 
-export function plan(root, changed, specTexts = readSpecs(root)) {
+const smokePlan = (reason, changed, screens = []) => ({ kind: 'smoke', reason, screens, grep: grepFor(SMOKE_TITLES), tests: SMOKE_TITLES.length, changed })
+
+/** `before(file)` = that file's text at the base commit, or null. */
+export function plan(root, changed, specTexts = readSpecs(root), before = () => null) {
   const files = changed.filter(Boolean)
-  const fullBy = (why) => ({ kind: 'full', reason: why, screens: [], grep: '', tests: 0, changed: files.length })
-  if (files.length === 0) return { kind: 'smoke', reason: 'no changed files', screens: [], grep: grepFor(SMOKE_TITLES), tests: SMOKE_TITLES.length, changed: 0 }
-  const trig = files.find((f) => FULL_TRIGGERS.some((re) => re.test(f)))
-  if (trig) return fullBy(`shared UI / config / suite file changed: ${trig}`)
-
-  const cache = new Map()
-  // Whatever the spec files themselves import or require (lib/reporting/templates, scripts/roofing-terms.cjs, ...) shapes every test too.
-  const specFiles = Object.keys(specTexts)
-  const always = closure(root, [...ALWAYS_ROOTS, ...specFiles].filter((f) => existsSync(join(root, f))), cache)
-  const hit = files.find((f) => always.has(f))
-  if (hit) return fullBy(`${hit} is used by the app shell, middleware or the spec files themselves (every screen)`)
-
-  const { screens, pageFiles } = screenDirectFiles(root)
-  const pageClosure = closure(root, pageFiles, cache)
-  const screenClosure = new Map()
-  for (const [s, direct] of screens) screenClosure.set(s, closure(root, direct, cache))
-
-  const picked = new Set()
-  for (const f of files) {
-    let claimed = false
-    for (const [s, set] of screenClosure) if (set.has(f)) { picked.add(s); claimed = true }
-    if (!claimed && pageClosure.has(f)) return fullBy(`${f} is used by the harness page but by no single screen`)
-  }
+  if (files.length === 0) return smokePlan('no changed files', 0)
   const units = parseSpecs(specTexts)
-  const chosen = units.filter((u) => [...u.screens].some((s) => picked.has(s)))
-  if (picked.size > 0 && chosen.length === 0) {
-    return { kind: 'smoke', reason: `touches screens (${[...picked].join(', ')}) that no test opens; smoke only`, screens: [...picked].sort(), grep: grepFor(SMOKE_TITLES), tests: SMOKE_TITLES.length, changed: files.length }
+  const rank = new Map() // unit -> lowest wins
+  const add = (u, r) => { if (!(rank.get(u) <= r)) rank.set(u, r) }
+
+  for (const f of files.filter((f) => f in specTexts)) {
+    const old = before(f)
+    const was = new Set(old === null ? [] : parseSpecs({ [f]: old }).map((u) => u.text))
+    const mine = units.filter((u) => u.file === f)
+    const edited = mine.filter((u) => !was.has(u.text))
+    for (const u of edited.length ? edited : mine) add(u, 0)
   }
-  if (chosen.length === 0) return { kind: 'smoke', reason: 'no changed file is rendered by a phone screen', screens: [], grep: grepFor(SMOKE_TITLES), tests: SMOKE_TITLES.length, changed: files.length }
-  if (chosen.length > MAX_AFFECTED_UNITS) return fullBy(`${chosen.length} tests selected (over ${MAX_AFFECTED_UNITS}); the sharded full suite is faster`)
+
+  const screens = screenCases(root, readFileSync(join(root, HARNESS_PAGE), 'utf8'))
+  const picked = new Set()
+  const pick = (names, tier) => {
+    for (const s of names) picked.add(s)
+    for (const u of units) if (names.some((s) => u.screens.has(s))) add(u, tier * 10_000 + names.length)
+  }
+  const oldPage = files.includes(HARNESS_PAGE) ? before(HARNESS_PAGE) : null
+  if (oldPage !== null) {
+    const was = screenCases(root, oldPage)
+    pick([...screens.keys()].filter((s) => was.get(s)?.source !== screens.get(s).source), 1)
+  }
+  const cache = new Map()
+  const screenClosure = [...screens].map(([s, c]) => [s, closure(root, c.files, cache)])
+  for (const f of files) pick(screenClosure.filter(([, set]) => set.has(f)).map(([s]) => s), 2)
+
+  if (rank.size === 0) {
+    const why = picked.size ? `touches screens (${[...picked].join(', ')}) that no test opens` : 'no changed file maps to a phone test'
+    return smokePlan(`${why}; smoke only`, files.length, [...picked].sort())
+  }
+  const matched = units.filter((u) => rank.has(u)).sort((a, b) => rank.get(a) - rank.get(b))
+  const chosen = matched.slice(0, MAX_AFFECTED_UNITS)
   return {
     kind: 'selected',
-    reason: `${picked.size} screen(s) use the changed files`,
+    reason: matched.length > chosen.length ? `${chosen.length} of ${matched.length} matching tests (cap ${MAX_AFFECTED_UNITS})` : `${chosen.length} matching tests`,
     screens: [...picked].sort(),
     grep: grepFor([...chosen.map((u) => u.title), ...SMOKE_TITLES]),
     tests: chosen.length,
@@ -277,11 +260,6 @@ function git(args, root) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 }
 
-function changedFiles(root, base) {
-  const b = base ?? git(['merge-base', 'origin/main', 'HEAD'], root)
-  return git(['diff', '--name-only', '--no-renames', `${b}...HEAD`], root).split('\n').filter(Boolean)
-}
-
 function main() {
   const argv = process.argv.slice(2)
   const root = git(['rev-parse', '--show-toplevel'], process.cwd())
@@ -289,17 +267,24 @@ function main() {
   const bi = argv.indexOf('--base')
   let result
   try {
-    const files = fi >= 0 ? argv.slice(fi + 1).filter((a) => !a.startsWith('--')) : changedFiles(root, bi >= 0 ? argv[bi + 1] : undefined)
-    result = plan(root, files)
+    let base = bi >= 0 ? argv[bi + 1] : undefined
+    let files
+    if (fi >= 0) files = argv.slice(fi + 1).filter((a) => !a.startsWith('--'))
+    else {
+      base ??= git(['merge-base', 'origin/main', 'HEAD'], root)
+      files = git(['diff', '--name-only', '--no-renames', `${base}...HEAD`], root).split('\n').filter(Boolean)
+    }
+    const before = (f) => { try { return base ? git(['show', `${base}:${f}`], root) : null } catch { return null } }
+    result = plan(root, files, readSpecs(root), before)
   } catch (e) {
-    // Fails toward the bigger suite: a broken plan must never mean fewer tests.
-    result = { kind: 'full', reason: `plan failed (${String(e.message).split('\n')[0]}); running everything`, screens: [], grep: '', tests: 0, changed: 0 }
+    // Smoke, never an empty grep (that would run the whole suite on `next dev`). The full suite still runs on the ship branch.
+    result = smokePlan(`plan failed (${String(e.message).split('\n')[0]}); smoke only`, 0)
+    console.log(`::warning title=Phone plan::${result.reason}`)
   }
-  const mode = result.kind === 'full' ? 'full' : 'affected'
-  if (argv.includes('--json')) process.stdout.write(JSON.stringify({ ...result, mode }, null, 2) + '\n')
+  if (argv.includes('--json')) process.stdout.write(JSON.stringify({ ...result, mode: 'affected' }, null, 2) + '\n')
   else console.log(`phone plan: ${result.kind} - ${result.reason}${result.tests ? ` (${result.tests} tests x 3 phones)` : ''}${result.screens.length ? `\n  screens: ${result.screens.join(', ')}` : ''}`)
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `mode=${mode}\nkind=${result.kind}\ngrep=${result.grep}\n`)
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Phone plan: ${result.kind}\n${result.reason}\n\n${result.screens.length ? `Screens: ${result.screens.join(', ')}\n\n` : ''}${result.kind === 'full' ? 'The whole sharded phone suite runs.\n' : 'Only the matching phone tests run on this branch. Main still needs the FULL suite green on the exact commit: push it as ship/<name> (scripts/ship-check.sh).\n'}`)
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `mode=affected\nkind=${result.kind}\ngrep=${result.grep}\n`)
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Phone plan: ${result.kind}\n${result.reason}\n\n${result.screens.length ? `Screens: ${result.screens.join(', ')}\n\n` : ''}Only these phone tests run on this branch; the full suite runs on the ship branch. Main needs it green on the exact commit: push it as ship/<name> (scripts/ship-check.sh).\n`)
   return 0
 }
 
