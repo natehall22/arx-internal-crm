@@ -14,7 +14,7 @@ const SHOWN = 8
  * The one list: quotes, agreements, jobs and invoices as matching rows. The CARD's width picks the layout (the app menu
  * takes 240px of a computer screen): from 44rem a table-like line with its button, below that two lines and the whole row opens it.
  */
-export default function RecordsCard({ rows, zone, add, empty, onOpenInvoice, actions }: { rows: FileRecord[]; zone: string; /** "New quote", when it is not already the next step. */ add?: { href: string; label: string } | null; empty: string; /** An invoice row opens in the invoice window. */ onOpenInvoice?: (id: string) => void; /** A row's own buttons (Mark paid, Email), for the rows that have them. */ actions?: (r: FileRecord) => React.ReactNode }) {
+export default function RecordsCard({ rows, zone, empty, onOpenInvoice, actions }: { rows: FileRecord[]; zone: string; empty: string; /** An invoice row opens in the invoice window. */ onOpenInvoice?: (id: string) => void; /** A row's own buttons (Mark paid, Email), for the rows that have them. */ actions?: (r: FileRecord) => React.ReactNode }) {
   const day = (v: string | null) => (v ? formatDate(v.length > 10 ? ymdInZone(new Date(v), zone) : v) : '')
   const row = (r: FileRecord) => {
     const label = `${r.action}: ${r.type} ${r.number}`
@@ -45,7 +45,6 @@ export default function RecordsCard({ rows, zone, add, empty, onOpenInvoice, act
     <Card role="region" aria-label="Records" data-testid="file-records" className="overflow-hidden [container-type:inline-size]">
       <div className="flex min-h-tap items-center justify-between gap-3 px-4 py-2">
         <CardTitle>Records{rows.length ? ` (${rows.length})` : ''}</CardTitle>
-        {add ? <Button asChild variant="secondary" size="sm"><Link href={add.href}>{add.label}</Link></Button> : null}
       </div>
       {rows.length === 0 ? (
         <p className="border-t border-surface-line px-4 py-3 text-ui-base text-ink">{empty}</p>

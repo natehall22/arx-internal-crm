@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useCallback, useRef } from 'react'
 
 import ContactActions, { type ContactActionsHandle } from '@/components/customer/ContactActions'
@@ -7,6 +8,7 @@ import EditCustomerButton, { type EditCustomerHandle } from '@/components/custom
 import DeleteOpportunityButton, { type DeleteOpportunityHandle } from '@/components/DeleteOpportunityButton'
 import { useSendForm } from '@/components/signing/SendFormButton'
 import { useQuickAction } from '@/lib/customer-file/quick-events'
+import { Button } from '@/components/ui/button'
 import { MoreMenu, type MoreMenuItem } from '@/components/ui/more-menu'
 
 /**
@@ -31,6 +33,7 @@ export default function FileActions({
   extraItems = [],
   phoneAdds = [],
   deleteDeal = false,
+  newQuote = null,
 }: {
   customer: { id: string; name: string | null; phone: string | null; email: string | null; address_text: string | null }
   deal: { id: string; address_text: string | null; lead_id: string | null }
@@ -41,6 +44,8 @@ export default function FileActions({
   /** "+ Add property" / "New deal" listed here on a phone (their buttons are hidden there). */
   phoneAdds?: Array<'add-property' | 'new-deal'>
   deleteDeal?: boolean
+  /** Start another quote, beside More (only for people who may quote, and never when the next step already is that). */
+  newQuote?: { href: string; label: string } | null
 }) {
   const edit = useRef<EditCustomerHandle>(null)
   const remove = useRef<DeleteOpportunityHandle>(null)
@@ -52,6 +57,7 @@ export default function FileActions({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {newQuote ? <Button asChild variant="secondary" size="sm"><Link href={newQuote.href}>{newQuote.label}</Link></Button> : null}
       <MoreMenu items={items} />
       {canEditCustomer ? <EditCustomerButton ref={edit} hideTrigger customer={customer} deal={deal} /> : null}
       {canSendForm ? form.dialog : null}

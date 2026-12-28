@@ -115,12 +115,11 @@ export default function AddLineRow<T extends AddLineItem>({ items, typed = true,
       if (e.key === 'Enter') qtyRef.current?.focus()
     } else if (e.key === 'Tab') setList('closed')
   }
-  const label = 'sm:[&>label]:sr-only'
   return (
     <form ref={rowRef} data-testid="typed-line" onSubmit={(e) => { e.preventDefault(); add() }} className="border-t border-surface-line pt-2.5">
       {fromList ? <div className="mb-1.5 flex items-center justify-between gap-2 sm:hidden"><p aria-hidden="true" className="text-ui-sm font-semibold text-ink">Add a line</p><Button type="button" variant="secondary" onClick={fromList}>Pick from price list</Button></div> : null}
       <div className={cn('grid grid-cols-3 items-end gap-2', LINE_COLUMNS)}>
-        <Field label="Add a line" className={cn('col-span-3 sm:col-span-1', label, fromList && '[&>label]:sr-only')}>
+        <Field label="Add a line" className={cn('col-span-3 sm:col-span-1', fromList && 'max-sm:[&>label]:sr-only')}>
           {(f) => (
             <div className="relative">
               <Input
@@ -147,13 +146,13 @@ export default function AddLineRow<T extends AddLineItem>({ items, typed = true,
             </div>
           )}
         </Field>
-        <Field label="Qty" className={label}>
+        <Field label="Qty">
           {(f) => <Input ref={qtyRef} {...f} type="number" inputMode="decimal" min="0" step="any" aria-label="Line quantity" className={NUMBER_BOX} placeholder={auto ? 'Auto' : undefined} value={qty} onFocus={(e) => e.target.select()} onChange={(e) => { const v = e.target.value; setLine((l) => ({ ...l, qty: v })); setTouched((t) => ({ ...t, qty: 'typed' })) }} />}
         </Field>
-        <Field label="Unit" className={label}>
+        <Field label="Unit">
           {(f) => <Input {...f} aria-label="Line unit" className="px-1.5" readOnly={!typed} value={unit} onChange={(e) => over({ unit: e.target.value })} />}
         </Field>
-        <Field label="Rate" className={label}>
+        <Field label="Rate">
           {(f) => <Input {...f} type="number" inputMode="decimal" min="0" step="0.01" aria-label="Line price" placeholder="0.00" className={NUMBER_BOX} readOnly={!typed} value={price} onChange={(e) => over({ price: e.target.value })} />}
         </Field>
         <Button type="submit" variant="secondary" disabled={!ready && !which} aria-label="Add line" className="col-span-3 w-full sm:col-span-2">Add line</Button>

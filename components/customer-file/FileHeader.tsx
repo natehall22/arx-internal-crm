@@ -36,7 +36,9 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
   const canPin = ctx.viewer.ownerLike || ctx.viewer.jobEdit || ctx.viewer.managerLike
   // A builder's deal with no pipeline of its own: the lots path replaces the homeowner stepper and next step (its quote is a one-off, under More). A deal that has its own pipeline keeps all of it.
   const leads = builderLeads(ctx, builder)
-  const quoteHref = leads ? quoteHrefFor(ctx) : null
+  const quoteHref = quoteHrefFor(ctx)
+  // A quote is offered once: as the next step when it is that, else as the header's "New quote".
+  const quoteIsNext = !!(ctx.next || ctx.nextLater) && (stages.find((s) => s.state === 'current')?.key === 'proposal' || stages.some((s) => s.declined))
   const base = `/c/${customer.id}/d/${deal.id}`
   const maps = deal.address_text || customer.address_text
   // A button per deal reads by its job; past three they fold into one picker.
@@ -118,7 +120,8 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
           deal={{ id: deal.id, address_text: deal.address_text, lead_id: deal.lead_id }}
           canEditCustomer={canEditCustomer}
           canSendForm={canSendForSignature}
-          extraItems={[...(quoteHref ? [{ key: 'start-quote', label: `Start ${ctx.proposalWord.toLowerCase()}`, href: quoteHref }] : []), ...moreLinks]}
+          newQuote={quoteHref && !leads && !quoteIsNext ? { href: quoteHref, label: `New ${ctx.proposalWord.toLowerCase()}` } : null}
+          extraItems={[...(quoteHref && leads ? [{ key: 'start-quote', label: `Start ${ctx.proposalWord.toLowerCase()}`, href: quoteHref }] : []), ...moreLinks]}
           phoneAdds={phoneAdds}
           deleteDeal={deleteDeal}
         />

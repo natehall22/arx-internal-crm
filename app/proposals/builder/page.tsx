@@ -4,6 +4,7 @@ import { useLeaveWarning } from '@/hooks/useLeaveWarning'
 import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { categoryLabel } from '@/lib/categories'
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Check, ChevronDown } from 'lucide-react'
 import { formatDate, formatMoney, formatItemPrice, formatUnitPrice } from '@/lib/format'
@@ -1263,7 +1264,6 @@ function ProposalBuilder() {
       description: item.description,
       unit: isPercent || item.unit === 'percent' ? 'percent' : shortUnit(item.unit),
       rate: isPercent || item.unit === 'percent' ? `${item.unit_price}%` : formatUnitPrice(item.unit_price),
-      rateWords: isPercent || item.unit === 'percent' ? `${item.unit_price}% of project total` : `${formatUnitPrice(item.unit_price)} ${perUnitPhrase(item.unit)}`,
       amount: formatMoney(amount),
       option: item.is_optional ? (item.optional_default_on ? 'in' : 'out') : null,
       qtyText: isAuto ? 'Added automatically' : '',
@@ -1863,7 +1863,16 @@ function ProposalBuilder() {
       <span className="max-sm:sr-only">Back</span>
     </button>
   )
-  const stepButtons: { hint?: string; bad?: boolean; buttons: ReactNode } =
+  /** "Not complete" on Review: to the step that holds the items, with the cursor on what is missing (a typed line's empty rate, else the add row). */
+  const goAddPrice = () => {
+    const onBase = !simple && ['admin', 'operations'].includes(userRole) && pricebookItems.length > 0
+    flushSync(() => setStep(onBase ? 4 : 5)) // drawn at once, so the focus is still inside the tap and a phone opens its keyboard
+    const unpriced = Array.from(document.querySelectorAll<HTMLInputElement>('input[data-rate]')).find((i) => !(Number(i.value) > 0))
+    const box = unpriced ?? document.querySelector<HTMLInputElement>('[data-testid="typed-line"] input[aria-label="Line name"]')
+    box?.focus({ preventScroll: true })
+    box?.scrollIntoView?.({ block: 'center' })
+  }
+  const stepButtons: { hint?: string; bad?: boolean; /** The hint is a way to the fix. */ go?: () => void; buttons: ReactNode } =
     step === 1
       ? {
           hint: missingCustomer.length ? `Add ${missingCustomer.join(', ')} to continue.` : undefined,
@@ -1895,11 +1904,12 @@ function ProposalBuilder() {
                   hint: saving ? 'Saving, one moment…' : !isZeroQuote() ? undefined
                     : hasUntickedPricedOption([...lineItems, ...recurringLines]) ? TICK_AN_OPTION
                     : lineItems.length + recurringLines.length === 0 ? 'Not complete: add an item with a price.' : 'Not complete: nothing has a price yet.',
+                  go: !saving && isZeroQuote() && !hasUntickedPricedOption([...lineItems, ...recurringLines]) ? goAddPrice : undefined,
                   buttons: (
                     <>
                       {backTo(5)}
                       {/* Saving never sends: the quote page it opens has the link to email and Mark as presented or sent. */}
-                      <button type="button" onClick={() => void saveProposal()} disabled={saving} className={goldBtn}>{saving ? 'Saving...' : `Save ${pwLower}`}</button>
+                      <button type="button" onClick={() => void saveProposal()} disabled={saving} className={goldBtn}>{saving ? 'Saving...' : isZeroQuote() && !savedQuote?.sent ? 'Save draft' : `Save ${pwLower}`}</button>
                     </>
                   ),
                 }
@@ -1962,7 +1972,9 @@ function ProposalBuilder() {
   const stepAt = steps.findIndex((s) => s.num === step)
   const stepBar = (
     <div ref={barRef} onClickCapture={() => { touchedPage.current = true }} className="mx-auto flex w-full max-w-7xl flex-col gap-1" data-testid="builder-bar">
-      {stepButtons.hint ? (
+      {stepButtons.hint && stepButtons.go ? (
+        <button type="button" onClick={stepButtons.go} className="min-h-tap self-end text-right text-sm font-semibold text-ink underline underline-offset-2">{stepButtons.hint}</button>
+      ) : stepButtons.hint ? (
         <p className={`text-right text-sm font-medium ${stepButtons.bad ? 'text-red-700' : 'text-ink'}`} data-testid={stepButtons.bad ? 'recurring-price-block' : undefined} role={saving ? 'status' : undefined}>{stepButtons.hint}</p>
       ) : null}
       <div className="flex items-center justify-end gap-2 sm:gap-3">

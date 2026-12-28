@@ -57,7 +57,7 @@ export default function FileSample({ kind }: { kind: FileSampleKind }) {
               </section>
             ) : null}
             <QuickActionBox remindTarget={{ customerId: ctx.customer.id }} canSendForm canNote />
-            <FileRecords customerId={ctx.customer.id} billing={!!s.billing} rows={rows} zone={DEFAULT_TIMEZONE} add={s.newQuote ? { href: '/proposals/builder?opportunity_id=d2', label: `New ${s.words.quote.toLowerCase()}` } : null} empty="Nothing on file yet.">
+            <FileRecords customerId={ctx.customer.id} billing={!!s.billing} rows={rows} zone={DEFAULT_TIMEZONE} empty="Nothing on file yet.">
               <div className="lg:hidden"><DesktopOnly below><ThreadPanel customerId="c1" dealId="d2" variant="latest" pinnedAbove canSeeMoney={s.see.money} /></DesktopOnly></div>
             </FileRecords>
             <SectionToggle base={base} tab="sales" title="Sales" summary={`${s.words.quote}s and agreements`} open={false} openSet={[]} />

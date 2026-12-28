@@ -74,7 +74,7 @@ const back = () => fireEvent.click(screen.getAllByRole('button', { name: /^←?B
 const go = () => tap(/^Continue/)
 const chipNamed = (label: string) => fireEvent.click(screen.getByText(label, { selector: 'button span' }))
 const saveDraft = async (): Promise<Line[]> => {
-  tap(/^Save (proposal|quote|bid)$/)
+  tap(/^Save (proposal|quote|bid|draft)$/)
   await waitFor(() => expect(saves).toHaveLength(1))
   return saves[0].lineItems
 }
