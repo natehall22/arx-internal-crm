@@ -24,6 +24,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-27 · Never save today's date to mean "now". Test every saved address by opening it the next day.
+- 2026-12-27 · When a screen starts choosing its own opening date, list every link into it (bells, ?open=, reload, Back) and make each one name its day.
 - 2026-12-27 · A phone fix written without max-sm: changes the computer too. Strip the max-sm: classes from the diff and explain whatever is left.
 - 2026-12-27 · The phone suite had one role's view and short data per page, so the owner's long list ran off the screen unseen. Every screen's phone case uses the owner's view with long names and 60+ rows (`app/dev-harness/[screen]/phone-screens.tsx`); a `-mx-4` swiping row must match the page's own side padding, and an `sr-only` span inside a swiping row needs a positioned parent or it widens the page.
 - 2026-12-27 · A screen harness that leaves out the app menu measures every width 240px too wide (the Customer File pictures passed while Records broke to one letter per line at 1024). Render the real `<Nav />` in harness screens and check 1024, 1200, 1280, 1440, 390 and 320; switch layouts on the card's width, not the window's.

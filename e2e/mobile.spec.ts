@@ -1326,7 +1326,7 @@ const SCREENS: Screen[] = [
     ] },
   { name: 'visits-board', path: '/dev-harness/visits-board', ready: 'text=Gate code 4421. Dog in back yard. >> nth=0', mock: async (p) => {
     await p.route(/\/api\/ops\/visits(\?.*)?$/, (route) => route.fulfill(json(HARNESS_VISITS)))
-    await p.route('**/api/ops/visits/stats', (route) => route.fulfill(json({ stats: { week: 12, weekPrev: 10, done: 4, donePrev: 5, skipped: 1, skippedPrev: 0, noCrew: 2 }, week: { weekStart: '2026-11-15', today: '2026-11-17' } })))
+    await p.route('**/api/ops/visits/stats*', (route) => route.fulfill(json({ stats: { week: 12, weekPrev: 10, done: 4, donePrev: 5, skipped: 1, skippedPrev: 0, noCrew: 2 }, week: { weekStart: new URL(route.request().url()).searchParams.get('from'), today: '2026-11-17' } })))
     await p.route('**/api/ops/visits/*/photos', (route) => route.fulfill(json({ photos: [{ id: 'ph1', filename: 'front.jpg', created_at: '2026-11-10T15:00:00Z' }] })))
     await p.route(/\/api\/service-plans$/, (route) => route.fulfill(json({ ...HARNESS_SERVICE_PLANS, properties: [] })))
     await p.route('**/api/ops/subs/*/crew-day-link', (route) => route.fulfill(json({ path: '/crew/day/tok123' })))

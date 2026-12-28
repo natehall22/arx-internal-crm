@@ -307,7 +307,7 @@ export async function runEndOfDayNudgeForOrg(admin: SupabaseClient, org: Nightly
       type: 'eod_open_work',
       title,
       body,
-      link_url: what.visits.length ? '/ops/schedule?view=visits' : what.crew.length || what.notDone.length ? '/ops/schedule?view=week' : '/admin/time',
+      link_url: what.visits.length ? `/ops/schedule?view=visits&day=${today}` : what.crew.length || what.notDone.length ? `/ops/schedule?view=week&day=${today}` : '/admin/time',
       data: { day: today },
     })
     if (error) {

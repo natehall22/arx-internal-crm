@@ -165,14 +165,15 @@ export type DayTone = 'fits' | 'over' | 'empty'
  * hold; near = 80% or more of all crews' hours; fits otherwise; empty = nothing on the day. Work with no crew counts toward
  * the day's total, not toward a crew.
  */
-export function dayTone(cards: readonly DispatchCard[], day: string, crewIds: readonly string[], dayHours = DEFAULT_CREW_DAY_HOURS): { tone: DayTone; planned: number; capacity: number; spare: number; /** Of `planned`, the hours with a day and no crew. */ crewless: number; /** Crews over their own crew day. */ crewsOver: number } {
+export function dayTone(cards: readonly DispatchCard[], day: string, crewIds: readonly string[], dayHours = DEFAULT_CREW_DAY_HOURS): { tone: DayTone; planned: number; capacity: number; spare: number; /** Of `planned`, the hours with a day and no crew. */ crewless: number; /** Crews over their own crew day. */ crewsOver: number; /** Items nobody set hours for: in no hours figure, never counted as room. */ unknown: number } {
   const capacity = crewIds.length * dayHours
   const crewsOver = crewIds.filter((id) => cellLoad(cards.filter((c) => c.column === id), day, dayHours).over > 0).length
   const planned = cards.reduce((a, c) => a + (hoursOnDay(c, day, dayHours) ?? 0), 0)
   const spare = Math.max(0, capacity - planned)
   const crewless = cards.filter((c) => c.column === UNASSIGNED).reduce((a, c) => a + (hoursOnDay(c, day, dayHours) ?? 0), 0)
   const tone: DayTone = cards.length === 0 ? 'empty' : crewsOver ? 'over' : capacityTone(planned, capacity)
-  return { tone, planned, capacity, spare, crewless, crewsOver }
+  const unknown = cards.filter((c) => hoursOnDay(c, day, dayHours) === null).length
+  return { tone, planned, capacity, spare, crewless, crewsOver, unknown }
 }
 
 export type DropTarget = {

@@ -3,11 +3,12 @@ import { weekStartOf } from '@/lib/dispatch-week'
 import { addDaysYmd } from '@/lib/service-plans'
 
 /**
- * The Visits board ticker. The company's Sunday-to-Saturday week, as calendar DAYS (a visit sits on a day, so no clock or DST is
- * involved once the days are known). One predicate set serves the counts (server) and the board's tap-through focus (client):
- *  - scheduled this week = not cancelled, any day this week, against last week
- *  - done / skipped      = this week so far (through today), against the same days last week
- *  - no crew yet         = still to do in the next 7 days (the board's default window) with no crew and no person on it
+ * The Visits board ticker. Every number is about the WEEK ON SCREEN (the board's seven days, which start on the company's week start),
+ * as calendar DAYS (a visit sits on a day, so no clock or DST is involved once the days are known). One predicate set serves the counts
+ * (server) and the board's tap-through focus (client):
+ *  - scheduled  = not cancelled, any day of the week shown, against the week before it
+ *  - done / skipped = that week through today, against the same days of the week before (a finished week: all of it)
+ *  - no crew yet    = that week's visits still to do with no crew and no person on them
  */
 export type VisitLite = { status: string; scheduledDate: string; subId: string | null; userId: string | null }
 
@@ -52,7 +53,6 @@ export function computeVisitStats(rows: readonly VisitLite[], w: VisitWeek): Vis
   const prevEnd = addDaysYmd(w.weekStart, -1)
   const soFarEnd = w.today < weekEnd ? w.today : weekEnd
   const prevSoFarEnd = addDaysYmd(soFarEnd, -7)
-  const ahead = addDaysYmd(w.today, 6)
   const within = (d: string, a: string, b: string) => d >= a && d <= b
   const s: VisitStats = { week: 0, weekPrev: 0, done: 0, donePrev: 0, skipped: 0, skippedPrev: 0, noCrew: 0 }
   for (const r of rows) {
@@ -69,21 +69,26 @@ export function computeVisitStats(rows: readonly VisitLite[], w: VisitWeek): Vis
       if (within(d, w.weekStart, soFarEnd)) s.skipped++
       else if (within(d, prevStart, prevSoFarEnd)) s.skippedPrev++
     }
-    if (visitMatchesFocus(r, 'nocrew') && within(d, w.today, ahead)) s.noCrew++
+    if (visitMatchesFocus(r, 'nocrew') && within(d, w.weekStart, weekEnd)) s.noCrew++
   }
   return s
 }
 
-/** `week` = { weekStart, today } days for the tap-through links. `stats` null = could not load: dashes. */
-export function visitTiles(stats: VisitStats | null, week: VisitWeek, base = '/ops/schedule'): StatTile[] {
-  const vs = 'vs last week'
-  // "So far" numbers are set against the same days of last week, and say so.
-  const sameDays = 'vs same days last week'
-  const weekHref = (focus: VisitFocus, from: string) => `${base}?view=visits&from=${from}&focus=${focus}`
+/** `week` = the shown week's first day and the company's today. `stats` null = could not load: dashes, or while `loading`, that word. */
+export function visitTiles(stats: VisitStats | null, week: VisitWeek, { base = '/ops/schedule', loading = false }: { base?: string; loading?: boolean } = {}): StatTile[] {
+  const current = week.today >= week.weekStart && week.today <= addDaysYmd(week.weekStart, 6)
+  const ahead = week.weekStart > week.today
+  const vs = current ? 'vs last week' : 'vs week before'
+  // "So far" numbers are set against the same days of the week before, and say so. A week still to come has nothing to compare.
+  const sameDays = current ? 'vs same days last week' : vs
+  const soFar = current ? ' so far' : ''
+  const href = (focus: VisitFocus) => `${base}?view=visits&from=${week.weekStart}&focus=${focus}`
+  const past = (now: number | undefined, previous: number | undefined, lowerIsBetter?: boolean) => (ahead ? undefined : { current: now ?? null, previous, vs: sameDays, lowerIsBetter })
+  const shown = (n: number | undefined) => (stats ? n ?? 0 : loading ? 'Loading' : null)
   return [
-    { key: 'week', label: 'Visits this week', value: stats ? stats.week : null, compare: { current: stats ? stats.week : null, previous: stats?.weekPrev, vs }, href: weekHref('week', week.weekStart) },
-    { key: 'done', label: 'Done so far', value: stats ? stats.done : null, compare: { current: stats ? stats.done : null, previous: stats?.donePrev, vs: sameDays }, href: weekHref('done', week.weekStart) },
-    { key: 'skipped', label: 'Skipped so far', value: stats ? stats.skipped : null, compare: { current: stats ? stats.skipped : null, previous: stats?.skippedPrev, vs: sameDays, lowerIsBetter: true }, href: weekHref('skipped', week.weekStart) },
-    { key: 'nocrew', label: 'No crew yet', value: stats ? stats.noCrew : null, hint: 'next 7 days', tone: stats && stats.noCrew > 0 ? 'warn' : undefined, href: weekHref('nocrew', week.today) },
+    { key: 'week', label: current ? 'Visits this week' : 'Visits that week', value: shown(stats?.week), compare: { current: stats ? stats.week : null, previous: stats?.weekPrev, vs }, href: href('week') },
+    { key: 'done', label: `Done${soFar}`, value: shown(stats?.done), compare: past(stats?.done, stats?.donePrev), href: href('done') },
+    { key: 'skipped', label: `Skipped${soFar}`, value: shown(stats?.skipped), compare: past(stats?.skipped, stats?.skippedPrev, true), href: href('skipped') },
+    { key: 'nocrew', label: 'No crew yet', value: shown(stats?.noCrew), hint: current ? 'this week' : 'that week', tone: stats && stats.noCrew > 0 ? 'warn' : undefined, href: href('nocrew') },
   ]
 }

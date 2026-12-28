@@ -286,7 +286,9 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
     </Link>
   )
   const owner = group === 'done' ? null : <OwnerChip job={job} owners={ctx.owners} inTable={layout === 'row'} />
-  const schedule = group !== 'done' && job.scheduled_date ? (ctx.scheduleHref ?? '/ops/schedule') : null
+  // The link names the job's day, so the schedule opens on it.
+  const board = ctx.scheduleHref ?? '/ops/schedule'
+  const schedule = group !== 'done' && job.scheduled_date ? `${board}${board.includes('?') ? '&' : '?'}day=${job.scheduled_date.slice(0, 10)}` : null
   const callHref = group === 'done' ? null : telHref(job.customer?.phone)
   const mapHref = group !== 'done' && job.address_text ? propertyMapHref({ lat: null, lng: null, address_text: job.address_text }) : null
   // Call and Map are always on the card, in their own room beside the next step: never behind a hover or a menu.

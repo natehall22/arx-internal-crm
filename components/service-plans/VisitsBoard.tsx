@@ -2,6 +2,10 @@
 
 import { nameWithServices } from '@/lib/service-packages'
 import * as React from 'react'
+import { useSearchParams } from 'next/navigation'
+
+import { replaceAddress } from '@/components/ui/side-panel'
+import { comingWeekStart, isWeeksLastDay, linkNamesItsPlace, weekSearch, ymdParam } from '@/lib/schedule-opening'
 import Link from 'next/link'
 
 import { Badge, Button, Card, CardContent, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea, toast } from '@/components/ui'
@@ -34,7 +38,7 @@ import { useLeaveWarning } from '@/hooks/useLeaveWarning'
 import { MoreMenu } from '@/components/ui/more-menu'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { StatTiles } from '@/components/ui/stat-tiles'
-import { inFocusList, visitTiles, type VisitFocus, type VisitStats, type VisitWeek } from '@/lib/visit-tiles'
+import { inFocusList, visitTiles, type VisitFocus, type VisitStats, visitFocusFromParam, visitsOpenFrom } from '@/lib/visit-tiles'
 
 type Crew = { id: string; name: string; hasPhoneLink: boolean; phone: string | null }
 type Load = { today: string; from: string; to: string; visits: VisitView[]; total: number; hasMore: boolean; canEdit: boolean; /** Emergency can be set (migration 202612220210 applied); windows always. */ emergencyReady?: boolean; crews: Crew[]; orgTrades?: OrgTradeOption[]; incentiveMarks?: Record<string, { review: boolean; callback: boolean }> }
@@ -73,35 +77,55 @@ function mapHref(v: Pick<VisitView, 'lat' | 'lng' | 'address'>): string {
  * inspection needs green / yellow / red), skip with a reason, move one visit, change its crew, or move a whole day (or
  * days) at once — the rain / hurricane button. Crew phone links are made here too. Data: /api/ops/visits.
  */
-const focusLabels = (visits: string): Record<VisitFocus, string> => ({ week: `${visits} this week`, done: 'Done so far', skipped: 'Skipped so far', nocrew: 'No crew yet' })
+/** `current` = the week on screen holds today; another week is never called "this week" or "so far". */
+const focusLabels = (visits: string, current: boolean): Record<VisitFocus, string> => ({ week: `${visits} ${current ? 'this' : 'that'} week`, done: current ? 'Done so far' : 'Done', skipped: current ? 'Skipped so far' : 'Skipped', nocrew: 'No crew yet' })
 
 /**
  * `initialFrom`: the first day of the week to open (the page gives the company's week start, as Week uses). `initialFocus`: a
  * ticker tile's list (?focus=). `linked`: a link named the week or the list, so remembered filters are not applied over it.
  */
-export default function VisitsBoard({ initialFrom = null, initialFocus = null, linked = false, weekStartDay, dayHours = DEFAULT_CREW_DAY_HOURS }: { initialFrom?: string | null; initialFocus?: VisitFocus | null; linked?: boolean; /** The company's week start: "Today" returns to that week. */ weekStartDay?: number; /** The company's crew day, for the Move sheet's room. */ dayHours?: number } = {}) {
+export default function VisitsBoard({ initialFrom = null, initialFocus = null, linked = false, weekStartDay, dayHours = DEFAULT_CREW_DAY_HOURS, today: companyToday }: { initialFrom?: string | null; initialFocus?: VisitFocus | null; linked?: boolean; /** The company's week start: "Today" returns to that week. */ weekStartDay?: number; /** The company's crew day, for the Move sheet's room. */ dayHours?: number; /** The company's day: given, the board may open on the coming week as Week does. */ today?: string } = {}) {
   // Company words (lawn: "Service visit" / "Service"; everyone else: "Visit" / "Visits").
   const { visit: visitWord, visits: visitsWord } = useOrgProfile().terms
-  const FOCUS_LABEL = focusLabels(visitsWord)
-  const [from, setFrom] = React.useState<string | null>(initialFrom)
+  // The address outlives the server's props (Back re-shows them as first sent), so a week named there wins.
+  const params = useSearchParams()
+  const [from, setFrom] = React.useState<string | null>(() => {
+    if (!companyToday || weekStartDay === undefined) return initialFrom
+    const named = ymdParam(params?.get('week')) ?? ymdParam(params?.get('from')) ?? ymdParam(params?.get('day'))
+    // Nothing named is the current week, whatever the server's props said when this address was another one.
+    return named ? visitsOpenFrom(named, visitFocusFromParam(params?.get('focus')), companyToday, weekStartDay) : weekStartOf(companyToday, weekStartDay)
+  })
   const [focus, setFocus] = React.useState<VisitFocus | null>(initialFocus)
-  // The ticker: the company's week, counted on the server over the very rows this board lists (null = could not load: dashes).
-  const [ticker, setTicker] = React.useState<{ stats: VisitStats; week: VisitWeek } | null>(null)
-  const [tickerDone, setTickerDone] = React.useState(false)
-  React.useEffect(() => {
-    let live = true
-    fetch('/api/ops/visits/stats', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => { if (live && j?.stats && j?.week) setTicker({ stats: j.stats, week: j.week }) })
-      .catch(() => null)
-      .finally(() => { if (live) setTickerDone(true) })
-    return () => { live = false }
-  }, [])
+  // Only on opening, by Week's rule and with Week's read (lib/schedule-opening.ts), so the two agree on the week's last day.
+  const opening = React.useRef(Boolean(companyToday && weekStartDay !== undefined && !linked && !linkNamesItsPlace(params) && isWeeksLastDay(companyToday, weekStartDay)))
+  const fromRef = React.useRef(from)
+  fromRef.current = from
+  /** A week picked by hand is written to the address, so reload and Back come back to it. */
+  const goTo = React.useCallback((next: string) => {
+    opening.current = false
+    setFrom(next)
+    if (!companyToday || weekStartDay === undefined) return
+    const q = weekSearch(window.location.search, next, companyToday, weekStartDay)
+    replaceAddress(q ? `${window.location.pathname}?${q}` : window.location.pathname)
+  }, [companyToday, weekStartDay])
   const [crew, setCrew] = React.useState('')
   const [filters, setFilters] = React.useState<ScheduleFilters>(EMPTY_FILTERS)
   const [data, setData] = React.useState<Load | null>(null)
   const dataRef = React.useRef<Load | null>(null)
   dataRef.current = data
+  // The ticker: the week on screen, counted on the server over the very rows this board lists (stats null = could not load:
+  // dashes). Read again when the list is (another week, or after a save), so the numbers never describe a week that is not shown.
+  const [ticker, setTicker] = React.useState<{ from: string; stats: VisitStats | null } | null>(null)
+  React.useEffect(() => {
+    if (!data) return
+    let live = true
+    const show = (stats: VisitStats | null) => { if (live) setTicker({ from: data.from, stats }) }
+    fetch(`/api/ops/visits/stats?from=${data.from}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => show(j?.stats ?? null))
+      .catch(() => show(null))
+    return () => { live = false }
+  }, [data])
   const [failed, setFailed] = React.useState(false)
   const [sheet, setSheet] = React.useState<Sheet | null>(null)
   const [busy, setBusy] = React.useState(false)
@@ -118,8 +142,22 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
   const [arranged, setArranged] = React.useState<Record<string, string[]>>({})
   const [routeNote, setRouteNote] = React.useState<Record<string, string>>({})
   const dragId = React.useRef<string | null>(null)
-  // A phone opens the week on today (a tile's link shows its own list from the top).
-  const showDay = usePhoneDay(data ? data.today : null, linked)
+  // A phone opens on the day a link names, else on today (a tile's list shows from the top).
+  const linkDay = ymdParam(params?.get('day'))
+  const showDay = usePhoneDay(data ? linkDay ?? data.today : null, linked && !linkDay)
+  // A day link tapped while the board is already up: its week and day, with nothing filtered that could hide what it points at.
+  const seenDay = React.useRef(linkDay)
+  React.useEffect(() => {
+    if (linkDay === seenDay.current) return
+    seenDay.current = linkDay
+    if (!linkDay || weekStartDay === undefined) return
+    opening.current = false
+    setCrew('')
+    setFilters(EMPTY_FILTERS)
+    setFocus(null)
+    setFrom(weekStartOf(linkDay, weekStartDay))
+    showDay(linkDay)
+  }, [linkDay, weekStartDay, showDay])
   useLeaveWarning(Object.keys(arranged).length > 0)
   // "Reorder · <crew>" tapped on a day: once that crew's list is in, bring the day to the top so the first arrows are on screen.
   const reorderDay = React.useRef<string | null>(null)
@@ -136,6 +174,15 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
   })
 
   const load = React.useCallback(async (more = false) => {
+    if (opening.current && from && companyToday && weekStartDay !== undefined) {
+      const week = await loadSchedule(from, addDaysYmd(from, 6), true, { readOnly: true }).catch(() => null)
+      // Someone changed the week while this was read: theirs stands.
+      if (fromRef.current !== from || !opening.current) return
+      opening.current = false
+      const next = week && from === weekStartOf(companyToday, weekStartDay) ? comingWeekStart(companyToday, weekStartDay, week, dayHours) : null
+      // The page's own choice is not written down: tomorrow it chooses again.
+      if (next) return setFrom(next)
+    }
     const q = new URLSearchParams()
     if (from) {
       q.set('from', from)
@@ -149,7 +196,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
     const next = (await res.json()) as Load
     // "Load more" appends the next page; anything else (refresh after a save, filters) starts over.
     setData((prev) => (more && prev ? { ...next, visits: [...prev.visits, ...next.visits.filter((v) => !prev.visits.some((p) => p.id === v.id))] } : next))
-  }, [from, crew])
+  }, [from, crew, companyToday, weekStartDay, dayHours])
   React.useEffect(() => {
     void load()
   }, [load])
@@ -271,16 +318,17 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
     // Nothing to arrange on screen: no order is left behind to ask about.
     if (Object.keys(arranged).length) setArranged({})
     // The toolbar stays put while the week loads (and if it can't): the other views stay one tap away.
-    const step = (n: number) => from && setFrom(addDaysYmd(from, n))
+    const step = (n: number) => from && goTo(addDaysYmd(from, n))
     return (
       <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3">
-        <ScheduleToolbar dates={{ unit: 'week', label: from ? <RangeLabel from={from} to={addDaysYmd(from, 6)} /> : '', onPrev: () => step(-7), onNext: () => step(7), onToday: () => setFrom(initialFrom) }} />
+        <ScheduleToolbar dates={{ unit: 'week', label: from ? <RangeLabel from={from} to={addDaysYmd(from, 6)} /> : '', onPrev: () => step(-7), onNext: () => step(7), onToday: () => (companyToday && weekStartDay !== undefined ? goTo(weekStartOf(companyToday, weekStartDay)) : setFrom(initialFrom)) }} />
         <p className="text-ui-base text-ink">{failed ? `${visitsWord} couldn’t load. Refresh to try again.` : `Loading ${visitsWord.toLowerCase()}…`}</p>
       </div>
     )
   }
   const d = data
   const days = Array.from({ length: 7 }, (_, i) => addDaysYmd(d.from, i))
+  const FOCUS_LABEL = focusLabels(visitsWord, days.includes(d.today))
   // The shared filter bar narrows the visits loaded for this week (crew stays the server-side dropdown: it also drives Print sheet).
   const rows = d.visits.map((v) => ({
     v,
@@ -331,7 +379,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
   return (
     <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3">
       <ScheduleToolbar
-        dates={{ unit: 'week', label: <RangeLabel from={d.from} to={addDaysYmd(d.from, 6)} />, onPrev: () => setFrom(addDaysYmd(d.from, -7)), onNext: () => setFrom(addDaysYmd(d.from, 7)), onToday: () => { setFrom(weekStartDay === undefined ? null : weekStartOf(d.today, weekStartDay)); showDay(d.today) }, current: days.includes(d.today) }}
+        dates={{ unit: 'week', label: <RangeLabel from={d.from} to={addDaysYmd(d.from, 6)} />, onPrev: () => goTo(addDaysYmd(d.from, -7)), onNext: () => goTo(addDaysYmd(d.from, 7)), onToday: () => { if (weekStartDay === undefined) setFrom(null); else goTo(weekStartOf(d.today, weekStartDay)); showDay(d.today) }, current: days.includes(d.today) }}
         filters={
           <ScheduleFilterBar
             // The crew is read by the server (it also drives Print sheet and the stop order), so it brings its own picker and chip.
@@ -389,7 +437,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
       <div className="flex w-full flex-col gap-3">
       <section aria-label="Visits at a glance">
         {/* Phone: one row that swipes, so the first visit starts near the top. */}
-        <StatTiles compact tiles={visitTiles(ticker?.stats ?? null, ticker?.week ?? { weekStart: d.from, today: d.today })} className={`max-sm:relative max-sm:-mx-4 max-sm:flex max-sm:overflow-x-auto max-sm:px-4 max-sm:[&>*]:w-40 max-sm:[&>*]:shrink-0 ${tickerDone ? '' : 'opacity-60'}`} />
+        <StatTiles compact tiles={visitTiles(ticker?.from === d.from ? ticker.stats : null, { weekStart: d.from, today: d.today }, { loading: ticker?.from !== d.from })} className={`max-sm:relative max-sm:-mx-4 max-sm:flex max-sm:overflow-x-auto max-sm:px-4 max-sm:[&>*]:w-40 max-sm:[&>*]:shrink-0 ${ticker?.from === d.from ? '' : 'opacity-60'}`} />
       </section>
       {focus ? (
         <p className="flex flex-wrap items-center gap-2 text-ui-base font-semibold text-ink">

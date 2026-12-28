@@ -727,7 +727,7 @@ export function ScheduleCard({
       <div className={`flex min-w-0 items-start gap-1.5 ${compact ? 'px-2 py-1' : 'px-1.5 py-2'}`}>
         {grip && canDrag ? <span aria-hidden="true" title="Drag onto a day" className="-ml-1 mt-0.5 shrink-0 select-none text-ui-base font-bold leading-5 tracking-[-0.2em] text-ink">⋮⋮</span> : null}
         {onSelect ? <input type="checkbox" aria-label={`Pick ${card.where}`} checked={Boolean(selected)} onChange={onSelect} className="mt-0.5 h-4 w-4 shrink-0 accent-brand-700" /> : null}
-        <a href={card.jobId ? `/ops/jobs/${card.jobId}` : '/ops/schedule?view=visits'} draggable={false} onClick={onOpen} className="min-w-0 flex-1 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
+        <a href={card.jobId ? `/ops/jobs/${card.jobId}` : `/ops/schedule?view=visits${card.start ? `&day=${card.start}` : ''}`} draggable={false} onClick={onOpen} className="min-w-0 flex-1 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
           {compact ? (
             // Month: who it is for, then the crew (and anything to act on); the trade is the colored edge, the rest is in the panel.
             <>
@@ -1321,10 +1321,13 @@ export function NotAssignedTray({
 
 /**
  * Whether Not assigned is open beside the calendar, remembered per person (`table_views`, like the last filter). Until they
- * choose: folded on a small laptop, where it would push days off screen.
+ * choose: open when there is room (`fits`, from a board that measures itself), else folded on a small laptop, where it would
+ * push days off screen.
  */
-export function useTrayDock() {
-  const [open, setOpen] = React.useState(() => !(typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px) and (max-width: 1359px)').matches))
+export function useTrayDock(fits?: boolean) {
+  const [small] = React.useState(() => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(min-width: 1024px) and (max-width: 1359px)').matches))
+  const [choice, setChoice] = React.useState<boolean | null>(null)
+  const open = choice ?? fits ?? !small
   const chosen = React.useRef(false)
   React.useEffect(() => {
     let alive = true
@@ -1332,7 +1335,7 @@ export function useTrayDock() {
       .list()
       .then((views) => {
         const saved = views.find((v) => v.name === LAST_FILTER_VIEW)?.state?.filters?.open
-        if (alive && !chosen.current && saved) setOpen(saved === '1')
+        if (alive && !chosen.current && saved) setChoice(saved === '1')
       })
       .catch(() => undefined)
     return () => {
@@ -1341,7 +1344,7 @@ export function useTrayDock() {
   }, [])
   const set = React.useCallback((next: boolean) => {
     chosen.current = true
-    setOpen(next)
+    setChoice(next)
     void apiViewStore('sched_tray')
       .save(LAST_FILTER_VIEW, { sorting: [], search: '', filters: { open: next ? '1' : '0' } })
       .catch(() => undefined)
