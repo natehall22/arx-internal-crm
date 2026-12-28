@@ -90,7 +90,7 @@ describe('Profit by division', () => {
     expect(by['Lawn care']).toMatchObject({ value: 1000, sum_cost: 500, sum_profit: 500, ratio_margin: 50 })
     expect(by['No division']).toMatchObject({ value: 0, sum_cost: 50, sum_profit: -50, ratio_margin: null })
     expect(by['Soft wash'].ratio_margin).toBe(100)
-    expect(res.columns.map((c) => c.label)).toEqual(['Division', 'Total Revenue', 'Total Cost', 'Total Profit', 'Total Hours with no pay rate', 'Margin %', 'Rows'])
+    expect(res.columns.map((c) => c.label)).toEqual(['Division', 'Total Revenue', 'Total Cost', 'Total Profit before commission', 'Total Hours with no pay rate', 'Margin %', 'Rows'])
     expect(res.columns.find((c) => c.key === 'ratio_margin')!.type).toBe('percent')
     expect(res.rows.map((r) => r.group)).toEqual(['Lawn care', 'Soft wash', 'No division'])
   })

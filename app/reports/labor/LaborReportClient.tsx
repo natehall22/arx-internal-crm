@@ -3,7 +3,9 @@
 import Link from 'next/link'
 import * as React from 'react'
 
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, PageHeader, StatTiles } from '@/components/ui'
+import { ReportHeader, type ReportChip } from '@/components/reports/ReportHeader'
+
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, StatTiles } from '@/components/ui'
 import type { LaborReport } from '@/lib/job-labor-db'
 
 type Loaded = LaborReport & { withMoney: boolean }
@@ -13,7 +15,7 @@ const field = 'min-h-[44px] w-full rounded-ui border border-surface-line bg-whit
 const h = (n: number | null | undefined) => (n == null ? '—' : `${n} h`)
 const usd = (n: number | null | undefined) => (n == null ? '—' : n.toLocaleString('en-US', { style: 'currency', currency: 'USD' }))
 
-function query(f: Filters, csv = false): string {
+function query(f: Filters, format?: 'csv' | 'xlsx'): string {
   const q = new URLSearchParams({ from: f.from, to: f.to })
   if (f.crew) q.set('crew', f.crew)
   if (f.lead) q.set('lead', f.lead)
@@ -22,77 +24,118 @@ function query(f: Filters, csv = false): string {
   if (f.workType) q.set('workType', f.workType)
   if (f.unit) q.set('unit', f.unit)
   if (f.actualOnly) q.set('actualOnly', '1')
-  if (csv) q.set('format', 'csv')
+  if (format) q.set('format', format)
   return q.toString()
 }
 
 /** Labor hours report: per job (who, crew hours, est vs actual, hours per pallet) and the averages across jobs, per crew. */
 export default function LaborReportClient({ defaultFrom, defaultTo }: { defaultFrom: string; defaultTo: string }) {
   const [f, setF] = React.useState<Filters>({ from: defaultFrom, to: defaultTo, crew: '', lead: '', development: '', builder: '', workType: '', unit: 'pallet', actualOnly: false })
+  /** What the figures on screen were asked with: the chips and the CSV follow it. */
+  const [applied, setApplied] = React.useState(f)
   const [data, setData] = React.useState<Loaded | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const [loading, setLoading] = React.useState(false)
+  /** The filter lists, kept when a later read fails so a chosen filter still has its name. */
+  const [options, setOptions] = React.useState<Loaded['options'] | null>(null)
+  /** Chips rerun at once, so an older, slower reply is dropped. */
+  const latest = React.useRef(0)
   const set = (k: keyof Filters) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setF((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? (e.target as HTMLInputElement).checked : e.target.value }))
 
   const run = React.useCallback(async (filters: Filters) => {
+    const mine = ++latest.current
     setLoading(true)
     setError(null)
-    const res = await fetch(`/api/reports/labor?${query(filters)}`, { cache: 'no-store' })
-    const d = await res.json().catch(() => ({}))
+    setApplied(filters)
+    const res = await fetch(`/api/reports/labor?${query(filters)}`, { cache: 'no-store' }).catch(() => null)
+    const d = res ? await res.json().catch(() => ({})) : {}
+    if (mine !== latest.current) return
     setLoading(false)
-    if (!res.ok) return setError((d as { error?: string }).error ?? 'Couldn’t load the report.')
+    // Never the last filters' rows under these ones.
+    if (!res?.ok) { setData(null); return setError((d as { error?: string }).error ?? 'Couldn’t load the report.') }
     setData(d as Loaded)
+    setOptions((d as Loaded).options)
   }, [])
   React.useEffect(() => {
     void run(f)
-    // first load only; later runs are the Show button
+    // first load only; later runs are Show, or closing the filters
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const a = data?.average
   const unit = data?.unitLabel ?? 'pallet'
+
+  const change = (next: Filters) => { setF(next); void run(next) }
+  const apply = () => { if (query(f) !== query(applied)) void run(f) }
+  const named = (list: { id: string; name: string }[] | undefined, id: string) => list?.find((x) => x.id === id)?.name ?? id
+  const chips: ReportChip[] = [
+    { key: 'workType' as const, text: applied.workType ? options?.workTypes.find((w) => w.slug === applied.workType)?.label ?? applied.workType : '' },
+    { key: 'crew' as const, text: applied.crew ? `Crew: ${named(options?.crews, applied.crew)}` : '' },
+    { key: 'lead' as const, text: applied.lead ? `Crew lead: ${named(options?.leads, applied.lead)}` : '' },
+    { key: 'development' as const, text: applied.development },
+    { key: 'builder' as const, text: applied.builder ? named(options?.builders, applied.builder) : '' },
+  ].filter((c) => c.text).map((c) => ({ ...c, remove: () => change({ ...applied, [c.key]: '' }) }))
+  if (applied.actualOnly && applied.unit === 'pallet') chips.push({ key: 'actualOnly', text: 'Pallets entered only', remove: () => change({ ...applied, actualOnly: false }) })
+  const datesChanged = f.from !== applied.from || f.to !== applied.to
+
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 text-ink">
-      <PageHeader title="Labor hours" subtitle="Crew hours by job from the Start job / Stop job taps, and the average hours per pallet or item" back={{ href: '/reports', label: 'Reports' }} />
-
-      <Card>
-        <CardContent className="grid grid-cols-1 gap-3 pt-4 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="block text-ui-sm font-medium">From<input type="date" className={field} value={f.from} onChange={set('from')} /></label>
-          <label className="block text-ui-sm font-medium">To<input type="date" className={field} value={f.to} onChange={set('to')} /></label>
+      <style>{'@media print { [data-report-toolbar] { display: none } .labor-table { display: block !important } .labor-cards { display: none !important } }'}</style>
+      <ReportHeader
+        title="Labor hours"
+        back={{ href: '/reports', label: 'Reports' }}
+        line="Crew hours by job, and hours per pallet or item."
+        wideDates
+        dates={
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="block min-w-0 flex-1 text-ui-sm font-medium sm:w-44 sm:flex-none">From<input type="date" className={field} value={f.from} onChange={set('from')} /></label>
+            <label className="block min-w-0 flex-1 text-ui-sm font-medium sm:w-44 sm:flex-none">To<input type="date" className={field} value={f.to} onChange={set('to')} /></label>
+            {datesChanged || loading ? <Button onClick={() => void run(f)} disabled={loading}>{loading ? 'Loading…' : 'Show'}</Button> : null}
+          </div>
+        }
+        chips={chips}
+        exports={{ excel: `/api/reports/labor?${query(applied, 'xlsx')}`, csv: `/api/reports/labor?${query(applied, 'csv')}` }}
+        filters={{
+          count: chips.length,
+          done: 'Show',
+          onDone: apply,
+          onClear: () => change({ ...f, workType: '', crew: '', lead: '', development: '', builder: '', actualOnly: false }),
+          children: (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="block text-ui-sm font-medium">Work type
             <select className={field} value={f.workType} onChange={set('workType')}>
               <option value="">All work types</option>
-              {(data?.options.workTypes ?? []).map((w) => <option key={w.slug} value={w.slug}>{w.label}</option>)}
+              {(options?.workTypes ?? []).map((w) => <option key={w.slug} value={w.slug}>{w.label}</option>)}
             </select>
           </label>
           <label className="block text-ui-sm font-medium">Average per
             <select className={field} value={f.unit} onChange={set('unit')}>
-              {(data?.options.units ?? [{ id: 'pallet', label: 'Pallets' }]).map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
+              {(options?.units ?? [{ id: 'pallet', label: 'Pallets' }]).map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
             </select>
           </label>
           <label className="block text-ui-sm font-medium">Crew
             <select className={field} value={f.crew} onChange={set('crew')}>
               <option value="">All crews</option>
-              {(data?.options.crews ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {(options?.crews ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </label>
           <label className="block text-ui-sm font-medium">Crew lead
             <select className={field} value={f.lead} onChange={set('lead')}>
               <option value="">All crew leads</option>
-              {(data?.options.leads ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {(options?.leads ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </label>
           <label className="block text-ui-sm font-medium">Development
             <select className={field} value={f.development} onChange={set('development')}>
               <option value="">All developments</option>
-              {(data?.options.developments ?? []).map((d) => <option key={d} value={d}>{d}</option>)}
+              {(options?.developments ?? []).map((d) => <option key={d} value={d}>{d}</option>)}
             </select>
           </label>
           <label className="block text-ui-sm font-medium">Builder
             <select className={field} value={f.builder} onChange={set('builder')}>
               <option value="">All builders</option>
-              {(data?.options.builders ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {(options?.builders ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </label>
           {f.unit === 'pallet' ? (
@@ -101,12 +144,10 @@ export default function LaborReportClient({ defaultFrom, defaultTo }: { defaultF
               Only jobs where the crew entered pallets used
             </label>
           ) : null}
-          <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4">
-            <Button onClick={() => void run(f)} disabled={loading}>{loading ? 'Loading…' : 'Show'}</Button>
-            <a className="inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 font-medium text-ink" href={`/api/reports/labor?${query(f, true)}`}>Download CSV</a>
-          </div>
-        </CardContent>
-      </Card>
+            </div>
+          ),
+        }}
+      />
 
       {error ? <p className="mt-4 font-medium text-red-800">{error}</p> : null}
 
@@ -139,7 +180,7 @@ export default function LaborReportClient({ defaultFrom, defaultTo }: { defaultF
 
           {data.byWorkType.length ? (
             <Card>
-              <CardHeader><div><CardTitle>By work type</CardTitle><CardDescription>Your company’s trades — pick one above to see only its hours</CardDescription></div></CardHeader>
+              <CardHeader><div><CardTitle>By work type</CardTitle><CardDescription>Your company’s trades — pick one in Filters to see only its hours</CardDescription></div></CardHeader>
               <CardContent>
                 <p>{data.byWorkType.map((w) => `${w.label}: ${w.crewHours} h on ${w.jobs} job${w.jobs === 1 ? '' : 's'}`).join(' · ')}</p>
               </CardContent>
@@ -150,7 +191,7 @@ export default function LaborReportClient({ defaultFrom, defaultTo }: { defaultF
           {!data.ready ? <p>The time clock isn’t set up yet.</p> : data.rows.length === 0 ? <p>No job time in this range.</p> : null}
 
           {/* Phones: one card per job */}
-          <div className="space-y-3 sm:hidden">
+          <div className="labor-cards space-y-3 sm:hidden">
             {data.rows.map((r) => (
               <Card key={r.jobId}>
                 <CardContent className="space-y-1 pt-4">
@@ -161,14 +202,14 @@ export default function LaborReportClient({ defaultFrom, defaultTo }: { defaultF
                   <p>{r.units != null ? `${r.units} ${unit}s (${r.unitSource === 'used' ? 'actual' : 'scope'}) · ${h(r.hoursPerUnit)} per ${unit}` : `No ${unit}s`}</p>
                   <p className="break-words">{r.people}</p>
                   {r.flags?.length ? <p className="font-semibold text-amber-900" data-testid="labor-flags">{r.flags.join(' · ')}</p> : null}
-                  {data.withMoney ? <p>Labor {usd(r.laborCost)} · {usd(r.profitPerCrewHour)} profit / crew hour</p> : null}
+                  {data.withMoney ? <p>Labor {usd(r.laborCost)} · {usd(r.profitPerCrewHour)} profit before commission / crew hour</p> : null}
                 </CardContent>
               </Card>
             ))}
           </div>
 
           {/* Tablet and up: a table that scrolls inside its own box */}
-          <div className="hidden overflow-x-auto sm:block">
+          <div className="labor-table hidden overflow-x-auto sm:block">
             <table className="min-w-full border-collapse bg-white text-left text-ui-sm text-ink">
               <thead>
                 <tr className="border-b border-surface-line">
@@ -182,7 +223,7 @@ export default function LaborReportClient({ defaultFrom, defaultTo }: { defaultF
                   <th className="p-2 text-right">{unit}s</th>
                   <th className="p-2 text-right">h / {unit}</th>
                   {data.withMoney ? <th className="p-2 text-right">Labor $</th> : null}
-                  {data.withMoney ? <th className="p-2 text-right">Profit / crew h</th> : null}
+                  {data.withMoney ? <th className="p-2 text-right">Profit before commission / crew h</th> : null}
                 </tr>
               </thead>
               <tbody>

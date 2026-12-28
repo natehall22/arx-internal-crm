@@ -142,6 +142,9 @@ import ContractModal from '@/components/contracts/ContractModal'
 import ExploreClient from '@/app/reports/explore/ExploreClient'
 import WeatherCard from '@/components/weather/WeatherCard'
 import ReportsPage from '@/app/reports/page'
+import LaborReportClient from '@/app/reports/labor/LaborReportClient'
+import CoachingClient from '@/app/reports/coaching/CoachingClient'
+import { ReportsTabs } from '@/components/reports/ReportsTabs'
 import PayWeekClient from '@/components/payroll/PayWeekClient'
 import MyPayClient from '@/components/payroll/MyPayClient'
 import DefaultPlansCard from '@/components/admin/DefaultPlansCard'
@@ -1136,6 +1139,10 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'reports-explore':
       // As app/reports/explore/page.tsx renders it: ?nav=1 puts the real menu beside it.
       return searchParams?.nav === '1' ? <><Nav /><ExploreClient /></> : <ExploreClient />
+    case 'reports-labor':
+      return <LaborReportClient defaultFrom="2026-09-29" defaultTo="2026-12-28" />
+    case 'reports-coaching':
+      return <CoachingClient currentUserId="u1" currentUserName="Jordan Reyes" currentUserRole="admin" isManager canReports canExport tabs={<ReportsTabs active="coaching" overview forecast coaching />} />
     case 'job-sheets':
       return <JobSheetsEditor initialSheet={HARNESS_RUN_SHEET as never} canEdit scope={null} coverage={{} as never} showOrder={false} />
     case 'bonuses':
