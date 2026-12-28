@@ -257,16 +257,17 @@
 .page .moving h3 { font-size: 25px; }
 .page .moving p { margin-top: 6px; font-size: 17px; color: #3d3d3d; }
 
-/* Pricing: black, two full-width rows. */
+/* Pricing: black, one full-width row per plan. */
 .pricing { background: #0a0a0a; color: #fff; padding: 52px 20px 56px; scroll-margin-top: 112px; }
 .priceIn { max-width: 1176px; margin: 0 auto; }
 .priceIn h2 { margin-bottom: 24px; }
 .priceRow { display: grid; gap: 8px; align-items: center; border-top: 1px solid #3a3a36; padding: 24px 0; }
 .page .figure { font-family: var(--front-serif), Georgia, serif; font-size: clamp(72px, 25vw, 96px); line-height: 1; letter-spacing: -0.02em; }
 .page .per { font-size: 20px; }
-.page .setup { margin-top: 10px; }
-.setup li { padding: 6px 0; color: #c9c6c0; }
-.setup b { color: #fff; }
+.page .everyone { margin: -8px 0 28px; font-size: 20px; color: #e2bf73; }
+.page .plan { font-size: 30px; color: #fff; }
+.page .covers { margin-top: 12px; max-width: 32em; color: #d6d3cd; }
+.page .fee { margin-top: 10px; font-weight: 600; color: #fff; }
 .page .customWork { border-top: 1px solid #3a3a36; padding: 24px 0; font-size: 20px; }
 .priceBook { border-top: 1px solid #3a3a36; padding-top: 28px; }
 /* The close: words on the left, the brand's curve on the right as one thin line. */

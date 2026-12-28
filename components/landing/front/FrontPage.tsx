@@ -7,7 +7,7 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { PRODUCT_NAME } from '@/lib/product'
 import AskBox from './AskBox'
-import { balance, CUSTOM_WORK, money, MOVING, paidToDate, pastDue, SETUP, TRADES, type Line, type Trade } from './copy'
+import { balance, CUSTOM_WORK, EVERYONE, money, MOVING, paidToDate, pastDue, PLANS, TRADES, type Line, type Trade } from './copy'
 import { serif } from './fonts'
 import Motion from './Motion'
 import PhoneBar from './PhoneBar'
@@ -221,21 +221,18 @@ export default function FrontPage() {
       <section id="pricing" className={s.pricing}>
         <div className={s.priceIn} data-rise="">
           <h2>Pricing</h2>
-          <div className={s.priceRow}>
-            <p className={s.figure}>$35</p>
-            <p className={s.per}>per person, per month</p>
-          </div>
-          <div className={s.priceRow}>
-            <p className={s.figure}>$1,200</p>
-            <div>
-              <p className={s.per}>one-time startup fee. It covers:</p>
-              <ul className={s.setup}>
-                {SETUP.map((x) => (
-                  <li key={x.title}><b>{x.title}.</b> {x.body}</li>
-                ))}
-              </ul>
+          <p className={s.everyone}>{EVERYONE}</p>
+          {PLANS.map((x) => (
+            <div key={x.name} className={s.priceRow}>
+              <p className={s.figure}>{x.price}</p>
+              <div>
+                <h3 className={s.plan}>{x.name}</h3>
+                <p className={s.per}>per month</p>
+                <p className={s.covers}>{x.body}</p>
+                {x.setup ? <p className={s.fee}>{x.setup}</p> : null}
+              </div>
             </div>
-          </div>
+          ))}
           <p className={s.customWork}>{CUSTOM_WORK}</p>
           <div className={s.priceBook}>{BOOK}</div>
         </div>

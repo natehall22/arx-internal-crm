@@ -329,12 +329,17 @@ export const TRADES: Trade[] = [
   },
 ]
 
-/** What the one-time startup covers. */
-export const SETUP = [
-  { title: 'Custom setup', body: 'Your team, paperwork and handoffs, set up before day one.' },
-  { title: 'Business coaching', body: 'If you want it: costs, sales habits and cleaner operations.' },
+/**
+ * The prices (Nathan, 2026-12-28): a flat price per company, unlimited people on every plan; the features are the difference.
+ * What each plan includes must match lib/plan-presets.ts, which is what a new company is really given.
+ */
+export const PLANS = [
+  { name: 'Essentials', price: '$199', body: 'Customers, quotes, online signing, scheduling, crew photos, invoices, online payments, repeat service plans and a page for your customers.', setup: 'No setup fee.' },
+  { name: 'Growth', price: '$399', body: 'Everything in Essentials, plus payroll and commissions, a time clock, job costs and profit, purchase orders, equipment and full reports.', setup: '$750 one-time setup, or $1,500 if we move your data over for you.' },
+  { name: 'Door-to-door', price: '+$299', body: 'Add it to either plan if you knock doors: a map for your reps, follow-ups on every door, and sales contests.', setup: '' },
 ] as const
-/** Development is not part of the startup fee. */
+export const EVERYONE = 'One price for the whole company. Unlimited people on every plan.'
+/** Development is not part of any setup fee. */
 export const CUSTOM_WORK = 'Need something we don’t have? We quote it separately, before any work.'
 /** Moving from another system: only what the import tools and the team really do (docs/jobber-import.md, docs/signed-documents-import.md, docs/support-access.md). */
 export const MOVING = [
