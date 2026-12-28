@@ -41,7 +41,7 @@ import { canEditCheckupSettings } from '@/lib/checkups-settings'
 import { INDUSTRY_PROFILES } from '@/lib/industry-profiles'
 import { loadJobCatchUpSettings } from '@/lib/job-catch-up-db'
 import { canEditJobCatchUpSettings } from '@/lib/job-catch-up-settings'
-import { loadOrgEntitlements, resolveOrgEntitlements } from '@/lib/org-features'
+import { loadOrgEntitlements } from '@/lib/org-features'
 import { agreementNameWhere } from '@/lib/contracts/terms'
 import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import { builtInContractsAvailable, type ResolvedOrgProfile } from '@/lib/org-profile'
@@ -78,9 +78,9 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
       },
       {
         anchor: 'features',
-        // The plan (set by the platform owner): features it leaves out show as "Not in your plan". A read error = nothing entitled.
+        // The plan (set by the platform owner): features it leaves out show as "Not in your plan". A read error (null) = the card says to try again.
         render: async ({ admin, profile, orgProfile }) => (
-          <OrgFeaturesCard initial={orgProfile.features} entitled={await loadOrgEntitlements(admin, profile.org_id).catch(() => resolveOrgEntitlements({}))} />
+          <OrgFeaturesCard initial={orgProfile.features} entitled={await loadOrgEntitlements(admin, profile.org_id).catch(() => null)} />
         ),
       },
       {

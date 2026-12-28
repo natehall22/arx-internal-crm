@@ -375,6 +375,23 @@ describe('settle (idempotent)', () => {
     expect(db.tables.payroll_periods).toHaveLength(0)
   })
 
+  it('payroll taken out of the plan after weeks were approved here: no cash offered, placed or promised', async () => {
+    const { companyUsesCrmPayroll } = await import('@/lib/sisu-contests-db')
+    const { heatCashOnPayroll } = await import('@/lib/sisu-heats')
+    const { rewardWords } = await import('@/lib/sisu-contest-rules')
+    const db = world()
+    expect(await companyUsesCrmPayroll(db.client, ORG, NOW)).toBe(true)
+    db.tables.orgs[0] = { ...db.tables.orgs[0], plan_entitlements: { incentives: true, payroll: false } }
+    expect(await companyUsesCrmPayroll(db.client, ORG, NOW)).toBe(false)
+    expect(await heatCashOnPayroll(db.client, ORG, [{ reward_type: 'cash' }])).toBe(false)
+    const body = { name: 'Cash blitz', format: 'blitz', metric: 'doors', starts_at: '2026-12-16T16:00', ends_at: '2026-12-16T19:00', rewards: [{ place: 1, cash: 50 }] }
+    expect(await createContest(db.client, ORG, actor(OWNER, 'owner'), body, new Date('2026-12-16T15:00:00Z'))).toMatchObject({ ok: false, status: 400 })
+    await settleEndedContests(db.client, ORG, NOW) // made while payroll was on: settles, the cash waits, nobody is told it is on its way
+    expect(db.tables.payroll_bonus_lines).toHaveLength(0)
+    expect(JSON.stringify(db.tables.notifications ?? [])).not.toMatch(/payroll approval/)
+    expect(rewardWords({ cashCents: 5000, points: 10 }, { showCash: true, payrollOff: true })).toBe('Cash: ask the office · 10 points')
+  })
+
   it('cash lines are deduped by source_key (a retry adds nothing)', async () => {
     const db = world()
     const entrants = [{ id: 'e-1', contest_id: C1, user_id: R1, team_manager_id: null, value: 7, rank: 1, passed_alert_at: null, place: 1, points_awarded: 100, cash_amount: 50, prize: null, prize_status: null, counted_sale_ids: null, sale_cancelled_at: null }]

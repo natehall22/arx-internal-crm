@@ -3,7 +3,7 @@
 // role saw on Today must be in that role's standard Dashboard (role dashboards) and in the card dashboard's starting list, for
 // every industry profile — with the SAME money gate (the catalog's audience and money fields are unchanged; a card a viewer may
 // not see is still cut by cardsForViewer).
-import { dashboardCardByKey, foldEmptyCards, loneHalves, resolveDashboard, splitPlainNumbers, type CardData } from '@/lib/dashboard-cards'
+import { cardFeatureOff, dashboardCardByKey, foldEmptyCards, loneHalves, resolveDashboard, splitPlainNumbers, type CardData } from '@/lib/dashboard-cards'
 import { presetCardKeys, DASHBOARD_ROLES } from '@/lib/dashboard-roles'
 import { earlierTodayCards, todayPreset, withDashboardExtras } from '@/lib/today-cards'
 import { resolveOrgProfile } from '@/lib/org-profile'
@@ -22,7 +22,7 @@ describe.each(PROFILES)('%s', (id) => {
     const today = new Set([...todayPreset(role, ownerTiles), ...earlierTodayCards(role, ownerTiles)])
     const missing = Array.from(today).filter((k) => !STAYS_ON_TODAY.has(k) && !dash.has(k) && !(SAME_NUMBER[k] && dash.has(SAME_NUMBER[k])))
     // A card whose feature is off for this profile is not drawn on Today either.
-    expect(missing.filter((k) => { const c = dashboardCardByKey(k); return !c?.requires || profile.features[c.requires] !== false })).toEqual([])
+    expect(missing.filter((k) => { const c = dashboardCardByKey(k); return !c || !cardFeatureOff(c, profile.features) })).toEqual([])
   })
   it('the card dashboard (role dashboards off) draws the owner and office Today numbers, saved before the move or not', () => {
     const start = resolveDashboard({}, profile.dashboard.cards)
@@ -33,7 +33,7 @@ describe.each(PROFILES)('%s', (id) => {
       const keys = new Set(list.cards.map((c) => c.key))
       for (const role of ['owner', 'ops'] as const) for (const k of [...todayPreset(role, ownerTiles), ...earlierTodayCards(role, ownerTiles)]) {
         const c = dashboardCardByKey(k)
-        if (STAYS_ON_TODAY.has(k) || (c?.requires && profile.features[c.requires] === false)) continue
+        if (STAYS_ON_TODAY.has(k) || (c && cardFeatureOff(c, profile.features))) continue
         expect(keys.has(k) || keys.has(said[k])).toBe(true)
       }
     }

@@ -36,8 +36,8 @@ async function requireIncentivesAdmin(): Promise<AdminContext | NextResponse> {
 
 /** What this company may pick on a heat now: soft wash sales (switch on) and the prize reward, once migration 202612210100 is in. */
 async function heatOptionsContext(admin: ReturnType<typeof createServiceClient>, orgId: string): Promise<HeatOptionsContext> {
-  const [softWash, extrasReady] = await Promise.all([isOrgFeatureOn(orgId, 'softWash'), heatExtrasReady(admin, orgId)])
-  return { softWash, extrasReady }
+  const [softWash, extrasReady, payroll] = await Promise.all([isOrgFeatureOn(orgId, 'softWash'), heatExtrasReady(admin, orgId), isOrgFeatureOn(orgId, 'payroll')])
+  return { softWash, extrasReady, payrollOff: !payroll }
 }
 
 /** The DB refused a heat value (an enum the migration adds): a plain sentence, never the raw database error. */
@@ -128,7 +128,7 @@ export async function GET(req: NextRequest) {
     // What this person may set (the form hides what the route would refuse).
     heatOptions: {
       metrics: heatMetricsFor(options),
-      rewardTypes: heatRewardTypesFor({ canSetMoney: authResult.canSetMoney, extrasReady: options.extrasReady }),
+      rewardTypes: heatRewardTypesFor({ canSetMoney: authResult.canSetMoney, extrasReady: options.extrasReady, payrollOff: options.payrollOff }),
       canSetMoneyReward: authResult.canSetMoney,
       prizeItems: ((storeRes.data ?? []) as Array<{ id: string; name: string }>).map((i) => ({ id: i.id, name: i.name })),
     },

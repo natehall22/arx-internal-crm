@@ -664,7 +664,7 @@ export default function JobDetailClient({
   // This job's materials step: the company switch AND (for a company that is not roofing) what was sold. A company with a switch on
   // that is not roofing has `needs_materials` set on every job; roofing never does, so its answer is the switch alone, as before.
   const materialsStep = orgFeatures.materialOrdering && job.needs_materials !== false
-  const orderViaPurchaseOrder = job.needs_materials !== undefined
+  const orderViaPurchaseOrder = orgFeatures.jobCosts && job.needs_materials !== undefined
   /** The company's words (industry profile; server-resolved by JobView so the first paint is right). */
   const clientProfile = useOrgProfile(serverOrgProfile)
   /** Roofing wording, the same rule and words as the side panel's Quick links (`JobQuickLinks`). */
@@ -694,14 +694,14 @@ export default function JobDetailClient({
   /** Bumped when an owner adds or voids a payment made outside the CRM, so the commission figure is read again. */
   const [commissionVersion, setCommissionVersion] = useState(0)
   useEffect(() => {
-    if (!canViewProfitability || !canViewReportFinancials) return
+    if (!canViewProfitability || !canViewReportFinancials || !(orgFeatures.payroll || orgFeatures.jobCosts)) return
     let cancelled = false
     fetch(`/api/ops/jobs/${initialJob.id}/commission`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => { if (!cancelled) { setJobCommission(d?.commission ?? null); setJobPrice(typeof d?.price === 'number' ? d.price : null); setNotCollected(Number(d?.notCollectedCents) || 0); setNoPayments(d?.noPayments === true) } })
       .catch(() => { if (!cancelled) { setJobCommission(null); setJobPrice(null) } })
     return () => { cancelled = true }
-  }, [initialJob.id, canViewProfitability, canViewReportFinancials, job.sale_amount, job.status, job.close_balance_by, closedShortCollected, commissionVersion])
+  }, [initialJob.id, canViewProfitability, canViewReportFinancials, orgFeatures.payroll, orgFeatures.jobCosts, job.sale_amount, job.status, job.close_balance_by, closedShortCollected, commissionVersion])
   /** Bumped when either card changes the ledger so the other card reloads. */
   const [ledgerVersion, setLedgerVersion] = useState(0)
   const bumpLedgerVersion = useCallback(() => setLedgerVersion((v) => v + 1), [])
@@ -2048,7 +2048,7 @@ export default function JobDetailClient({
         {/* The catch-up box sits at the top, right under the header. */}
         {catchUp && <JobCatchUpBox catchUp={catchUp} canSetOwner={canEditJobs} />}
 
-        {job.payroll_settled_externally_at ? (
+        {orgFeatures.payroll && job.payroll_settled_externally_at ? (
           <SettledExternallyCard jobId={job.id} settledAt={job.payroll_settled_externally_at} reason={job.settled_externally_reason ?? null} canUnsettle={isSuperAdmin} canManagePayments={isSuperAdmin} onPaymentsChanged={() => setCommissionVersion((v) => v + 1)} />
         ) : null}
 
@@ -2070,14 +2070,14 @@ export default function JobDetailClient({
                 jobLabel={`${job.job_number} • ${job.customer?.name || job.address_text}`}
                 onTradesChange={handleTradesChange}
                 onLoadFailed={handleTradesFailed}
-                canAddCost={canViewJobBilling}
+                canAddCost={canViewJobBilling && orgFeatures.jobCosts}
                 canSeeAmounts={canViewProfitability}
                 onCostAdded={bumpLedgerVersion}
                 recordCrew={job.assigned_sub?.company_name ?? null}
                 footer={<JobRunSheetRow jobId={job.id} canEdit={canEditJobs} />}
               />
             </div>
-            {orgFeatures.timeTracking && (
+            {orgFeatures.timeTracking && orgFeatures.jobCosts && (
               <div data-job-tab="crews" className={onTab('crews')}>
                 <JobLaborCard jobId={job.id} />
               </div>
@@ -2168,7 +2168,7 @@ export default function JobDetailClient({
                 <div className="mb-3 rounded-xl border bg-white p-3 shadow-sm" data-testid="materials-not-needed">
                   <p className="text-sm font-medium text-[#2c2c2a]">Materials</p>
                   <p className="text-base font-semibold text-[#2c2c2a]">Nothing sold on this job needs ordering</p>
-                  <p className="mt-1 text-sm text-[#2c2c2a]">If you do order something for it, add a purchase order below and the job picks up its materials step.</p>
+                  {orgFeatures.jobCosts && <p className="mt-1 text-sm text-[#2c2c2a]">If you do order something for it, add a purchase order below and the job picks up its materials step.</p>}
                 </div>
               )}
               {materialsStep && (
@@ -2204,8 +2204,8 @@ export default function JobDetailClient({
                 />
               ) : null}
               {/* The computed roofing order list (and its supplier cards) exists only for a company priced by the roof. */}
-              {roofMaterials && <SupplierOrdersCard jobId={job.id} onRoofWork={setLiveRoofWork} onState={setMaterialsState} onChanged={() => void reloadJob()} />}
-              <PurchaseOrdersCard jobId={job.id} onChanged={() => void reloadJob()} />
+              {roofMaterials && orgFeatures.jobCosts && <SupplierOrdersCard jobId={job.id} onRoofWork={setLiveRoofWork} onState={setMaterialsState} onChanged={() => void reloadJob()} />}
+              {orgFeatures.jobCosts && <PurchaseOrdersCard jobId={job.id} onChanged={() => void reloadJob()} />}
             </div>
             <div data-job-tab="materials" className={onTab('materials')}>
               {/* Sold Scope + Job Packet - What was sold (from accepted proposal) */}
@@ -2271,6 +2271,8 @@ export default function JobDetailClient({
                 />
               </div>
             )}
+            {/* Costs, purchase orders and profit are one part of the plan (jobCosts); payments and invoices above are not. */}
+            {orgFeatures.jobCosts && <>
             <div data-job-tab="money" id="job-costs-ledger" className={onTab('money')} data-fix="completed_no_costs">
               <span id="job-files-workspace-section" data-job-tab="money" className="block scroll-mt-20" />
               {jobMaterialsCard}
@@ -2291,6 +2293,7 @@ export default function JobDetailClient({
                 ledgerElsewhere
               />
             </div>
+            </>}
             {changeOrdersSection && (
               <div data-job-tab="money" className={onTab('money')}>
               <ChangeOrdersSection
@@ -2326,7 +2329,7 @@ export default function JobDetailClient({
                         <Info aria-hidden="true" className="h-4 w-4 text-gray-900" strokeWidth={1.75} />
                       </summary>
                       <p className="text-sm text-gray-900">
-                        Total contract minus the commission payroll pays on it, every job cost (Materials tab and Photos &amp; files are one list), and any lender dealer fee — admin &amp; owner only.
+                        {!orgFeatures.jobCosts ? 'The contract, the financing and any lender dealer fee — admin & owner only.' : <>Total contract minus the commission payroll pays on it, every job cost (Materials tab and Photos &amp; files are one list), and any lender dealer fee — admin &amp; owner only.</>}
                       </p>
                     </details>
                   </div>
@@ -2452,14 +2455,14 @@ export default function JobDetailClient({
                     </span>
                   </div>
                   {/* Billed by the hour, or extra lot work on top: the figure the profit below is worked from. */}
-                  {jobPrice !== null && toCents(jobPrice) !== saleAmountCents && (
+                  {orgFeatures.jobCosts && jobPrice !== null && toCents(jobPrice) !== saleAmountCents && (
                     <div className="flex justify-between gap-4">
                       <span className="text-gray-900">Price used for profit</span>
                       <span className="font-medium text-gray-900 tabular-nums">{formatCents(toCents(jobPrice))}</span>
                     </div>
                   )}
                   {/* Closed short by an owner: the contract stays as signed, the rest comes off the profit below. */}
-                  {(notCollected > 0 || noPayments) && (
+                  {orgFeatures.jobCosts && (notCollected > 0 || noPayments) && (
                     <div className="flex justify-between gap-4">
                       <span className="text-gray-900">Not collected</span>
                       <span className="font-medium text-gray-900 tabular-nums">{noPayments ? 'No payments recorded' : formatCents(notCollected)}</span>
@@ -2489,12 +2492,13 @@ export default function JobDetailClient({
                       </span>
                     </div>
                   )}
-                  <div className="flex justify-between gap-4">
+                  {(orgFeatures.payroll || orgFeatures.jobCosts) && <div className="flex justify-between gap-4">
                     <span className="text-gray-900">Commission{jobCommission ? ` (${COMMISSION_SOURCE_LABEL[jobCommission.source]})` : ''}</span>
                     <span className="font-medium text-gray-900 tabular-nums">
                       {commissionCents != null ? formatCents(commissionCents) : jobCommission === undefined ? '…' : '—'}
                     </span>
-                  </div>
+                  </div>}
+                  {orgFeatures.jobCosts && <>
                   <div className="flex justify-between gap-4">
                     <span className="text-gray-900">Labor</span>
                     <span className="font-medium text-gray-900 tabular-nums">
@@ -2532,6 +2536,7 @@ export default function JobDetailClient({
                       {profit ? `${profitPercent}%` : '—'}
                     </span>
                   </div>
+                  </>}
                 </div>
               </div>
             )}

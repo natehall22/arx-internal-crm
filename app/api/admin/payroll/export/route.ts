@@ -23,6 +23,7 @@ import {
 import type { CompPlanForCalc } from '@/lib/calculate-commission-from-plan'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import {
   buildAdditiveParticipantsForJob,
   loadDerivedCommissionContext,
@@ -52,6 +53,8 @@ export async function GET(request: NextRequest) {
     if (!(await payrollAdminAllowed(profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return planOff
 
     const { searchParams } = new URL(request.url)
     const from = searchParams.get('from')

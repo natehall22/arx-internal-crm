@@ -39,6 +39,7 @@ import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { evaluateJobCollection, sumCollectedCents } from '@/lib/job-collection'
 import { jobHasMaterialsStep, type MaterialsNeed } from '@/lib/job-materials-state'
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
+import { loadOrgFeatures, type OrgFeatures } from '@/lib/org-features'
 
 /** Base-vs-sale tolerance, same $0.05. */
 export const MONEY_TOLERANCE = 0.05
@@ -925,6 +926,30 @@ export function needsYouAudience(
   return canJobBoard && OPS_ROLES.has(role) ? 'ops' : 'none'
 }
 
+/** Problems only a person working on that part of the app can fix: not shown while the company does not have it. */
+const COST_CODES: ReadonlySet<HealthProblemCode> = new Set<HealthProblemCode>(['completed_no_costs'])
+const PAY_CODES: ReadonlySet<HealthProblemCode> = new Set<HealthProblemCode>(['missing_commission_base', 'commission_base_mismatch'])
+
+/**
+ * What a company sees of the check, by its features: no "enter the costs" without job costs, nothing about pay plans, commission
+ * amounts or held pay without payroll. For SHOWING only: the check itself and payroll's gate (`isJobPayable`) never read it. Pure;
+ * everything on = the same report object.
+ */
+export function healthForFeatures(report: DataHealthReport, features: Pick<OrgFeatures, 'payroll' | 'jobCosts'>): DataHealthReport {
+  if (features.payroll && features.jobCosts) return report
+  const jobs = report.jobs
+    .map((j) => ({
+      ...j,
+      problems: j.problems
+        .filter((p) => (features.jobCosts || !COST_CODES.has(p.code)) && (features.payroll || !PAY_CODES.has(p.code)))
+        .map((p) => (features.payroll ? p : { ...p, blocksPay: false })),
+    }))
+    .filter((j) => j.problems.length > 0)
+  const payPlans = features.payroll ? report.payPlans : []
+  const endedPlans = features.payroll ? report.endedPlans : []
+  return { ...report, jobs, payPlans, endedPlans, count: jobs.length + report.appointments.length + (payPlans?.length ?? 0) + (endedPlans?.length ? 1 : 0) }
+}
+
 /**
  * Shapes a full report for who is looking. Pure. 'none' yields null: the caller must not render the box or send the section.
  * 'ops' keeps only OPS_VISIBLE_CODES, drops "holds pay" (a money fact) and pay plans.
@@ -950,7 +975,10 @@ export function needsYouForEmailRecipient(
 }
 
 /** Seam so the role matrix can be tested through the real API route without a database. */
-export const dataHealthDeps = { load: (admin: SupabaseClient, orgId: string): Promise<DataHealthReport> => loadDataHealth(admin, orgId) }
+export const dataHealthDeps = {
+  load: (admin: SupabaseClient, orgId: string): Promise<DataHealthReport> => loadDataHealth(admin, orgId),
+  features: (admin: SupabaseClient, orgId: string): Promise<Pick<OrgFeatures, 'payroll' | 'jobCosts'>> => loadOrgFeatures(admin, orgId),
+}
 
 /**
  * The only way to LOAD "Needs you" for a person: decides the audience first and does not even run the check for 'none'
@@ -964,5 +992,6 @@ export async function loadNeedsYouForViewer(
 ): Promise<{ audience: NeedsYouAudience; report: DataHealthReport | null }> {
   const audience = needsYouAudience(viewer, canJobBoard)
   if (audience === 'none') return { audience, report: null }
-  return { audience, report: shapeNeedsYou(await dataHealthDeps.load(admin, orgId), audience) }
+  const [report, features] = await Promise.all([dataHealthDeps.load(admin, orgId), dataHealthDeps.features(admin, orgId)])
+  return { audience, report: shapeNeedsYou(healthForFeatures(report, features), audience) }
 }

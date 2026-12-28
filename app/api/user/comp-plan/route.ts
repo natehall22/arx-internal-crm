@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { getActiveSessionUser } from '@/lib/supabase/active-session'
 import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavailable-response'
 import { createClient } from '@supabase/supabase-js'
@@ -87,6 +88,8 @@ export async function GET(request: NextRequest) {
     if (!profile?.org_id) {
       return NextResponse.json({ error: 'User profile not found' }, { status: 404 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return planOff
 
     // The pay calculator (components/PayCalculator.tsx): the signed-in person's own plan and rates as payroll resolves them today.
     // Nothing in the request can name another person.

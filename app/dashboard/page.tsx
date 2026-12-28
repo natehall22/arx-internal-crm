@@ -27,7 +27,7 @@ import RoleDashboard from '@/components/dashboard/RoleDashboard'
 import type { ReactNode } from 'react'
 import { readDashboardRoleSettings, roleFrameShowsCommission } from '@/lib/dashboard-roles'
 import { loadPendingPrompts } from '@/lib/dashboard-prompts'
-import { AUDIENCE_LABELS, CLASSIC_SECTIONS, applyDashboardWords, cardsOfferedTo, cardsForViewer, dashboardCardByKey, dashboardIsEmpty, resolveDashboard, sayDashboardWords, type ClassicSection } from '@/lib/dashboard-cards'
+import { AUDIENCE_LABELS, CLASSIC_SECTIONS, applyDashboardWords, cardFeatureOff, cardsOfferedTo, cardsForViewer, dashboardCardByKey, dashboardIsEmpty, resolveDashboard, sayDashboardWords, type ClassicSection } from '@/lib/dashboard-cards'
 import { detectOffSeason, loadDashboardCardData, loadRoleDashboard, onOpsView, resolveDashboardViewer, resolvePageFilters } from '@/lib/dashboard-cards-server'
 import { anyCardTakesFilters, hasActiveFilters } from '@/lib/dashboard-filters'
 import { withDashboardExtras } from '@/lib/today-cards'
@@ -78,7 +78,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
       ])
       const roleCards = applyDashboardWords(role.cards, words)
       // The commission widget stays for everyone who had it on the classic dashboard, and only them (roleFrameShowsCommission).
-      const frame = { pendingPrompts: rolePrompts, badgeCount: roleBadges ?? 0, role: profile.role, incentives: roleFeatures.incentives, commission: roleFrameShowsCommission(profile) }
+      const frame = { pendingPrompts: rolePrompts, badgeCount: roleBadges ?? 0, role: profile.role, incentives: roleFeatures.incentives, commission: roleFeatures.payroll && roleFrameShowsCommission(profile) }
       const render = (classicNode: ReactNode) => (
         <div className={`min-h-screen ${toneClass(uiTone, 'page', 'bg-gray-50')}`}>
           {/* Focus mode: no menu, only the cards (a wall screen or a meeting). */}
@@ -171,8 +171,10 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
     )
   }
   // A saved classic list only switches sections off; nothing saved = every section (the same props as before).
-  const classicSections: ClassicSection[] | undefined = dashboard.custom
-    ? CLASSIC_SECTIONS.filter((section) => dashboard.cards.some((c) => c.key === `classic-${section}`))
+  // A section of a feature the company does not have (My pay without payroll) is never drawn.
+  const sectionOff = (section: ClassicSection) => cardFeatureOff(dashboardCardByKey(`classic-${section}`)!, orgProfile.features)
+  const classicSections: ClassicSection[] | undefined = dashboard.custom || CLASSIC_SECTIONS.some(sectionOff)
+    ? CLASSIC_SECTIONS.filter((section) => !sectionOff(section) && (!dashboard.custom || dashboard.cards.some((c) => c.key === `classic-${section}`)))
     : undefined
 
   const isAdmin = isOrgSuperuserRoleSlug(profile.role)

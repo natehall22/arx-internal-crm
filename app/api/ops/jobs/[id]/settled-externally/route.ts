@@ -7,6 +7,7 @@ import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { unsettleJob } from '@/lib/job-settlement'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -23,6 +24,8 @@ export async function DELETE(request: Request, { params }: { params: { id: strin
   if (!isSuperAdmin(profile as { is_super_admin?: boolean | null; active?: boolean | null })) {
     return NextResponse.json({ error: 'Only an owner can do this.' }, { status: 403 })
   }
+  const off = await orgFeatureOffResponse(profile.org_id, 'payroll')
+  if (off) return off
   if (!/^[0-9a-f-]{36}$/i.test(params.id)) return NextResponse.json({ error: 'Bad request' }, { status: 400 })
   if (!(request.headers.get('content-type') ?? '').includes('application/json')) return NextResponse.json({ error: 'Bad request' }, { status: 415 })
   const body = (await request.json().catch(() => ({}))) as { reason?: unknown }

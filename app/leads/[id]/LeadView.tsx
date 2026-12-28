@@ -1085,9 +1085,9 @@ export default async function LeadView({
                       </option>
                     ))}
                   </select>
-                  <p className="mt-1 text-ui-sm text-ink-muted">
-                    Synced to payroll as opportunity owner.
-                  </p>
+                  {orgProfile.features.payroll && (
+                    <p className="mt-1 text-ui-sm text-ink-muted">Synced to payroll as opportunity owner.</p>
+                  )}
                 </div>
                 <div>
                   <label className="text-ui-sm font-medium text-ink">{`${t(orgProfile, 'inspection')} scheduled for (ET)`}</label>

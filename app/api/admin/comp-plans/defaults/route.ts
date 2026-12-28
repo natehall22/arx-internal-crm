@@ -11,6 +11,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
 import { loadPayPlanGaps } from '@/lib/comp-plan-defaults-db'
 import { compPlanRoleLabel, isKnownCompPlanRole } from '@/lib/comp-plan-roles'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -22,6 +23,8 @@ async function authorize(requireOwner: boolean) {
     const { profile } = await requireAuthApi()
     const ok = requireOwner ? isOwnerProfile(profile) : (await payrollAdminAllowed(profile)) || isOwnerProfile(profile)
     if (!ok) return { error: NextResponse.json({ error: requireOwner ? 'Only owners can set default pay plans' : 'Forbidden' }, { status: 403 }) }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return { error: planOff }
     return { profile, admin: createServiceClient() }
   } catch {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }

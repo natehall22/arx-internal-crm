@@ -12,6 +12,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { addExternalPayment, listExternalPayments, loadExternalPayPeople, type ExternalPayActor } from '@/lib/external-pay-records'
 import { crossSiteWrite } from '@/lib/online-payments/access'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -24,6 +25,8 @@ async function caller(jobId: string): Promise<{ actor: ExternalPayActor } | { er
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
   }
   if (await jobHiddenFrom(createServiceClient(), profile, jobId)) return { error: NextResponse.json({ error: 'Job not found' }, { status: 404 }) }
+  const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+  if (planOff) return { error: planOff }
   return { actor: profile as unknown as ExternalPayActor }
 }
 

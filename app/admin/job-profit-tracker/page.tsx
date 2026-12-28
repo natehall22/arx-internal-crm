@@ -22,6 +22,7 @@ import { tickerMonthDays } from '@/lib/ticker-windows'
 import { hasProfit, jobCostState } from '@/lib/job-cost-state'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger, type JobCostLedger } from '@/lib/job-cost-ledger'
 import { COMMISSION_SOURCE_LABEL, jobProfitCents, loadJobCommissions, type JobCommission } from '@/lib/job-commission-actual'
+import { requireOrgFeaturePage } from '@/lib/org-features-server'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -93,6 +94,7 @@ export default async function AdminJobProfitTrackerPage({
   if (!mayOpenJobProfit(profile, permissions)) {
     redirect('/dashboard')
   }
+  await requireOrgFeaturePage(profile.org_id, 'jobCosts')
 
   const supabase = createServiceClient()
   // The company's name heads an exported file.
