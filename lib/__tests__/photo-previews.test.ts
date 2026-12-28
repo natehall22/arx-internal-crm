@@ -12,7 +12,7 @@ const mockUpload = jest.fn()
 jest.mock('@/lib/supabase/client', () => ({ uploadToSignedUrl: (...a: unknown[]) => mockUpload(...a) }))
 
 import { PREVIEW_MAX_BYTES, photoPreviewPath } from '@/lib/files/photo-preview'
-import { signPhotoPreviews } from '@/lib/files/photo-preview-db'
+import { countOrphanPreviews, signPhotoPreviews } from '@/lib/files/photo-preview-db'
 import { finalizeJobPhotoUpload, registerJobPhotoUpload, registerVisitPhotoUpload } from '@/lib/job-photo-upload'
 import { enqueuePhotos, flushPhotoQueue, memoryPhotoStore, type UploadSteps } from '@/lib/job-photo-queue'
 import { makePhotoPreview } from '@/lib/photo-shrink'
@@ -204,5 +204,16 @@ describe('signing a list', () => {
     const admin = { storage: { from: () => ({ createSignedUrls: async () => { throw new Error('down') } }) } } as never
     jest.spyOn(console, 'error').mockImplementation(() => {})
     expect((await signPhotoPreviews(admin, 'o', ['o/jobs/j/photos/a.jpg'])).size).toBe(0)
+  })
+})
+
+describe('public upload limits', () => {
+  it('a preview with no photo behind it is counted; one beside its photo is not', async () => {
+    const { admin } = fakeAdmin({ [MAIN]: main, [PREVIEW]: { size: 1, mimetype: 'image/jpeg' }, 'o/jobs/j/photo-previews/x_a.jpg.jpg': { size: 1, mimetype: 'image/jpeg' } })
+    expect(await countOrphanPreviews(admin, 'o/jobs/j/photos', [`${PID}_a.jpg`])).toBe(1)
+  })
+  it('a listing error is "could not check", not zero', async () => {
+    const admin = { storage: { from: () => ({ list: async () => ({ data: null, error: { message: 'x' } }) }) } } as never
+    expect(await countOrphanPreviews(admin, 'o/jobs/j/photos', [])).toBeNull()
   })
 })

@@ -17,9 +17,14 @@ export const PREVIEW_MAX_BYTES = 200_000
 
 const PHOTO_PATH = /^([^/]+\/(?:jobs|visits)\/[^/]+)\/photos\/([^/]+)$/
 
+const PREVIEW_FOLDER = 'photo-previews'
+
+/** The previews folder beside a `.../photos` folder. */
+export const photoPreviewFolder = (photoFolder: string) => photoFolder.replace(/photos$/, PREVIEW_FOLDER)
+
 /** The preview's path for a stored photo, or null when the path is not a job / visit photo's (then there is no preview). */
 export function photoPreviewPath(storagePath: string | null | undefined): string | null {
   if (typeof storagePath !== 'string' || storagePath.split('/').some((part) => part === '..' || part === '.')) return null
   const m = PHOTO_PATH.exec(storagePath)
-  return m ? `${m[1]}/photo-previews/${m[2]}.jpg` : null
+  return m ? `${m[1]}/${PREVIEW_FOLDER}/${m[2]}.jpg` : null
 }

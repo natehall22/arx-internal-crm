@@ -5,7 +5,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { PREVIEW_MAX_BYTES, photoPreviewPath } from '@/lib/files/photo-preview'
+import { PREVIEW_MAX_BYTES, photoPreviewFolder, photoPreviewPath } from '@/lib/files/photo-preview'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { pathInOrg } from '@/lib/files/storage-path-guard'
@@ -33,6 +33,17 @@ export async function removePhotoPreview(admin: SupabaseClient, storagePath: str
   } catch (error) {
     console.error('[photo-preview] remove failed', error)
   }
+}
+
+/**
+ * Previews with no photo behind them, for the public crew links' upload limits: a preview slot must not be a way to store
+ * files the limits on `photos/` never count. `photoNames` = the objects in `photoFolder`. Null = couldn't check (refuse).
+ */
+export async function countOrphanPreviews(admin: SupabaseClient, photoFolder: string, photoNames: string[]): Promise<number | null> {
+  const { data, error } = await admin.storage.from(FILES_BUCKET).list(photoPreviewFolder(photoFolder), { limit: 1000 })
+  if (error) return null
+  const photos = new Set(photoNames.map((name) => `${name}.jpg`))
+  return (data ?? []).filter((o) => !photos.has(o.name)).length
 }
 
 /** At finalize: keep the preview only if it really is a small JPEG (the browser's claim is not trusted). */

@@ -23,7 +23,7 @@ test('photo grid: previews in the list, full photo on tap, never a broken pictur
     await imgs.nth(i).scrollIntoViewIfNeeded()
     await expect.poll(() => imgs.nth(i).evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true)
   }
-  expect([...new Set(full)].sort()).toEqual(['ph0', 'ph1'])
+  expect(Array.from(new Set(full)).sort()).toEqual(['ph0', 'ph1'])
   await imgs.nth(30).click()
   await expect.poll(() => full.includes('ph30')).toBe(true)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)

@@ -455,3 +455,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28: A Print button that prepares the page does not cover the browser's own Print. Prepare on `beforeprint`, and test both paths by counting rows in the PDF.
 - 2026-12-28: A 44px link made with negative margins covers the text around it. Check what a click on the neighbouring text hits.
 - 2026-12-28: Help text that quotes another screen's column names goes stale when that screen is renamed. Search for the old words when renaming.
+- 2026-12-28 · A second upload slot (preview, original) on a public link is uncounted storage if the limits only list the main folder: count its strays too, and check every limit reader when adding a slot.
