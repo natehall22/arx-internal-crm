@@ -24,6 +24,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · A one-time address flag (?from=...) must be removed from the address after use, or a reload or bookmark replays it.
+- 2026-12-28 · "When no page was asked for": middleware stamps `?next=` on every signed-out visit, including the home page the company address opens. Test the redirect from the address a person really types, not only the sign-in form's input.
 - 2026-12-28 · Turning part of the app into a switch: saved plans have no answer for the new key. Decide what "missing" means per key and prove it with the real companies' saved rows, or everyone loses it on deploy.
 - 2026-12-28 · A gate that counts as off on a failed read breaks every test (and hides data) where the company row cannot be read; test the route with the part off, on, and with no plan.
 - 2026-12-28 · A shortfall is not all loss: a lender pays net of its fee (already a cost), and no payments entered means unknown, not $0 collected. Before booking a difference as a loss, list what else explains it.
