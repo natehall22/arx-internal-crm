@@ -72,8 +72,12 @@ export type Trade = {
   /** A job still waiting for a day: Not assigned in the Schedule picture (pictures.ts). */
   waiting: [string, string, number]
   rows: Row[]
-  /** Today's work as the AI connector can tell it: a visit has its crew (list_visits), a job its number (list_schedule); neither has a time. */
+  /**
+   * Today as the AI connector can tell it, and nothing more: a visit has its crew (list_visits), a job its number (list_schedule),
+   * neither has a time. A home in progress keeps its first crew's date there, so the builder asks what needs doing (what_needs_doing).
+   */
   todayAsk: string
+  todayTitle?: string
   todayAnswer: string
   /** The records behind the two answers: today's work, and who is past due. */
   today: Line[]
@@ -265,9 +269,10 @@ export const TRADES: Trade[] = [
       ['Site work partner', [['7:00 AM', 'Lot 10', 'Footings', 6], ['2:00 PM', 'Lot 17', 'Staking', 2]]],
     ],
     rows: [{ name: 'Bids approved online', line: 'The buyer opens a link and approves it.' }, portalRow],
-    todayAsk: 'What is on the schedule today?',
-    todayAnswer: 'Three homes on Orchard Run: Lot 12, Lot 8 and Lot 11.',
-    today: [['Lot 12, Orchard Run', '26-0025'], ['Lot 8, Orchard Run', '26-0018'], ['Lot 11, Orchard Run', '26-0022']],
+    todayAsk: 'What needs me today?',
+    todayTitle: 'Needs you',
+    todayAnswer: 'Two overdue invoices, a bid to follow up, and a date for Bell.',
+    today: [['Ortiz: invoice overdue', '$18,400', 'wait'], ['Hale: invoice overdue', '$6,200', 'wait'], ['Walsh: bid', 'Sent 4 days ago'], ['Bell: drywall', 'Needs a date', 'wait']],
     due: [['Ortiz', '$18,400', 'wait'], ['Hale', '$6,200', 'wait']],
   },
   {
