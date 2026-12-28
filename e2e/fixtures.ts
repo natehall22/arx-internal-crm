@@ -281,16 +281,16 @@ export const HARNESS_CHART_PROGRESS: import('../lib/dashboard-cards').ChartData 
   sub: 'Open jobs by stage, as on the Jobs board. Tap a stage to see its jobs.', center: { value: 27, text: 'open jobs' },
   empty: 'No open or finished jobs yet.',
   segments: [
-    { id: 'to_schedule', label: 'To schedule', count: 6, color: statusColor('sold'), rows: drillJobs('s', 6, 'no date yet'), more: 0, allHref: '/ops' },
-    { id: 'scheduled', label: 'Scheduled', count: 9, color: statusColor('scheduled'), rows: drillJobs('c', 9, 'scheduled Dec 29'), more: 0, allHref: '/ops' },
-    { id: 'in_progress', label: 'In progress', count: 4, color: statusColor('in_progress'), rows: drillJobs('p', 4, 'scheduled Dec 22'), more: 0, allHref: '/ops' },
-    { id: 'to_collect', label: 'To collect', count: 8, color: statusColor('done'), rows: drillJobs('t', 8, 'finished Dec 15'), more: 0, allHref: '/ops' },
+    { id: 'to_schedule', label: 'To schedule', count: 6, color: statusColor('sold'), rows: drillJobs('s', 6, 'To schedule · no date yet'), more: 0, allHref: '/ops' },
+    { id: 'scheduled', label: 'Scheduled', count: 9, color: statusColor('scheduled'), rows: drillJobs('c', 9, 'Scheduled Dec 29'), more: 0, allHref: '/ops' },
+    { id: 'in_progress', label: 'In progress', count: 4, color: statusColor('in_progress'), rows: drillJobs('p', 4, 'In progress · scheduled Dec 22'), more: 0, allHref: '/ops' },
+    { id: 'to_collect', label: 'To collect', count: 8, color: statusColor('done'), rows: drillJobs('t', 8, 'To collect · finished Dec 15'), more: 0, allHref: '/ops' },
   ],
   finished: { id: 'finished', label: 'Finished this month', count: 11, rows: drillJobs('f', 11, 'finished Dec 18'), more: 0, allHref: '/ops' },
 }
 export const HARNESS_CHART_DIVISIONS: import('../lib/dashboard-cards').ChartData = {
   kind: 'chart', chart: 'distribution', key: 'work-distribution', label: 'Work distribution', failed: false, total: 33, selected: null,
-  sub: 'Open jobs, plus jobs finished this month, by division. Tap one to see its work.', center: { value: 33, text: 'jobs' },
+  sub: 'Open jobs, plus jobs finished this month, by division. Tap one to see its work.', center: { value: 33, text: '22 jobs · 11 visits' },
   empty: 'No work in these dates yet.',
   segments: [
     { id: 'roofing', label: 'Roofing', count: 21, rows: drillJobs('r', 21, 'Scheduled · scheduled Dec 29'), more: 0 },

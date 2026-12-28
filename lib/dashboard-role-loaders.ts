@@ -898,10 +898,14 @@ const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep
 const shortDay = (ymd: string | null | undefined) => (ymd && /^\d{4}-\d{2}-\d{2}/.test(ymd) ? `${MONTH_ABBR[Number(ymd.slice(5, 7)) - 1]} ${Number(ymd.slice(8, 10))}` : null)
 
 /** A job as one row of a pop-up list: the address first (what people know a job by), then its number, stage and date. */
-export function jobDrillRow(j: JobLite, timeZone: string): DrillRow {
+/** `stage` = the Jobs board's word for where the job sits; without it the job's own status is named. */
+export function jobDrillRow(j: JobLite, timeZone: string, stage?: string): DrillRow {
   const done = DONE_JOB_STATUSES.includes(j.status)
   const when = done ? (j.completed_at ? `finished ${shortDay(ymdInZone(new Date(j.completed_at), timeZone))}` : 'finished') : j.scheduled_date ? `scheduled ${shortDay(j.scheduled_date)}` : 'no date yet'
-  const detail = [j.job_number ? `#${j.job_number}` : null, done ? null : jobStatusConfig(j.status).label, when].filter(Boolean).join(' · ')
+  const word = stage ?? (done ? null : jobStatusConfig(j.status).label)
+  // "Scheduled · scheduled Dec 30" says it once.
+  const said = word && when.startsWith(`${word.toLowerCase()} `) ? [`${word} ${when.slice(word.length + 1)}`] : [word, when]
+  const detail = [j.job_number ? `#${j.job_number}` : null, ...said].filter(Boolean).join(' · ')
   return { id: `job:${j.id}`, title: j.address_text?.trim() || (j.job_number ? `#${j.job_number}` : 'No address'), detail, href: `/ops/jobs/${j.id}` }
 }
 
@@ -950,7 +954,7 @@ async function productionProgress(ctx: RoleCtx, card: DashboardCard, board: JobL
   const sortDone = (a: JobLite, b: JobLite) => (b.completed_at ?? '').localeCompare(a.completed_at ?? '')
   const segments = OPEN_GROUP_KEYS.map((key) => {
     const jobs = board.filter((j) => stageOf.get(j.id) === key).sort(key === 'to_collect' ? sortDone : sortOpen)
-    return segment(key, STAGE_WORDS[key], statusColor(STAGE_STATUS[key]), jobs.map((j) => jobDrillRow(j, ctx.win.timeZone)), allHref)
+    return segment(key, STAGE_WORDS[key], statusColor(STAGE_STATUS[key]), jobs.map((j) => jobDrillRow(j, ctx.win.timeZone, STAGE_WORDS[key])), allHref)
   })
   const total = segments.reduce((t, s) => t + s.count, 0)
   const when = finishedWhen(inPlay, ctx.filters?.span)
@@ -994,7 +998,7 @@ async function workDistribution(ctx: RoleCtx, card: DashboardCard, inPlay: JobsI
     kind: 'chart', chart: 'distribution', key: card.key, label: card.label, group: card.group, failed: false, total, segments,
     selected: ctx.filters?.division?.slug ?? null,
     sub: inPlay.ownDates || !ctx.filters?.span ? 'Open jobs and this month’s finished work, by division.' : `Open jobs and finished work in ${ctx.filters.span.label}, by division.`,
-    center: { value: total, text: ctx.features?.servicePlans === true ? 'jobs and visits' : total === 1 ? 'job' : 'jobs' },
+    center: { value: total, text: ctx.features?.servicePlans === true ? `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} · ${total - jobs.length} ${total - jobs.length === 1 ? 'visit' : 'visits'}` : total === 1 ? 'job' : 'jobs' },
     empty: 'No work in these dates yet.',
   }
 }

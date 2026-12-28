@@ -54,7 +54,7 @@ function Donut({ segments, total, text, selected, onPick }: { segments: ChartSeg
   const arcs = donutArcs(segments.map((s) => s.count), C)
   return (
     <div className="relative mx-auto aspect-square w-full max-w-[160px] shrink-0">
-      <svg viewBox="0 0 150 150" className="h-full w-full -rotate-90" role="img" aria-label={`${total} ${text}: ${segments.filter((s) => s.count > 0).map((s) => `${s.label} ${s.count}`).join(', ')}`}>
+      <svg viewBox="0 0 150 150" className="h-full w-full -rotate-90" role="img" aria-label={`${total}, ${text}: ${segments.filter((s) => s.count > 0).map((s) => `${s.label} ${s.count}`).join(', ')}`}>
         <circle cx="75" cy="75" r={R} fill="none" strokeWidth={DONUT_STROKE} style={{ stroke: TRACK_COLOR }} />
         {arcs.map((a) => (
           <circle
@@ -183,7 +183,7 @@ export default function ChartCard({ chart }: { chart: ChartData }) {
   }
 
   return (
-    <Card role="region" className="self-start p-4 sm:col-span-2 sm:p-5" data-card={chart.key} aria-label={chart.label}>
+    <Card role="region" className="flex flex-col p-4 sm:col-span-2 sm:p-5" data-card={chart.key} aria-label={chart.label}>
       <div className="mb-3">
         <h2 className="text-ui-lg font-semibold text-ink">{chart.label}</h2>
         <p className="mt-0.5 text-ui-sm text-ink">{chart.sub}</p>
@@ -196,7 +196,7 @@ export default function ChartCard({ chart }: { chart: ChartData }) {
       ) : chart.chart === 'progress' ? (
         <Progress chart={chart} onPick={setOpen} />
       ) : (
-        <div className="grid grid-cols-1 items-center gap-4 min-[420px]:grid-cols-[minmax(125px,0.8fr)_minmax(0,1fr)] sm:gap-5">
+        <div className="my-auto grid grid-cols-1 items-center gap-4 min-[420px]:grid-cols-[minmax(125px,0.8fr)_minmax(0,1fr)] sm:gap-5">
           <Donut segments={chart.segments} total={chart.total} text={chart.center.text} selected={chart.selected} onPick={(id) => { const s = chart.segments.find((x) => x.id === id); if (s && s.count > 0) setOpen(id) }} />
           <Legend chart={chart} onPick={setOpen} />
         </div>
