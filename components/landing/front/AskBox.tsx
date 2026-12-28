@@ -19,23 +19,20 @@ export default function AskBox({ asks }: { asks: Ask[] }) {
   useEffect(() => {
     const el = box.current
     if (!el || !('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    // Not on screen yet (or its trade is not the one showing): hold it back now, so it never shows, blanks and plays again.
+    const r = el.getBoundingClientRect()
+    if (!r.width || r.top > window.innerHeight) setPlay('wait')
     const io = new IntersectionObserver((entries) => {
-      for (const e of entries) {
-        // a trade that is not showing has no size: its box waits for its own turn
-        if (!e.boundingClientRect.width) continue
-        if (e.isIntersecting) {
-          setPlay('go')
-          return io.disconnect()
-        }
-        if (e.boundingClientRect.top > 0) setPlay('wait')
-      }
+      if (!entries.some((e) => e.isIntersecting)) return
+      setPlay('go')
+      io.disconnect()
     }, { threshold: 0.35 })
     io.observe(el)
     return () => io.disconnect()
   }, [])
   const { q, a, record } = asks[i]
   return (
-    <div className={s.ask} ref={box}>
+    <div className={s.ask}>
       <div className={s.askSide}>
         <p className={s.askLabel} data-needs-js>Tap a question</p>
         <div className={s.askList} data-needs-js>
@@ -44,7 +41,7 @@ export default function AskBox({ asks }: { asks: Ask[] }) {
           ))}
         </div>
       </div>
-      <div className={s.focal} aria-live="polite">
+      <div className={s.focal} aria-live="polite" ref={box}>
         {/* keyed: each answer plays from its start */}
         <div key={i} data-play={play}>
           <p className={s.question}>{q}</p>

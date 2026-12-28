@@ -24,8 +24,7 @@ export default function RouteCard({ t }: { t: Trade }) {
       {c.urgent ? (
         <div className={s.urgentCall}>
           <p><EmergencyBadge /> <b>Arrive {c.urgent.arrive}</b></p>
-          <p><b>{c.urgent.who}</b></p>
-          <p>{c.urgent.address} · {c.urgent.tech}</p>
+          <p><span><b>{c.urgent.who}</b> · {c.urgent.tech}</span></p>
         </div>
       ) : null}
       <CrewRows rows={c.rows.map(([time, where, work, crew, pill], i) => ({ id: String(i), time, where, crew: crew || work, trade: crew ? work : '', pill, href: null }))} total={c.rows.length + Math.max(0, (c.total ?? shown) - shown)} empty="" />

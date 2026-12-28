@@ -18,7 +18,7 @@ export type Route = {
   title: string
   sub: string
   /** An urgent call, first and marked Emergency. */
-  urgent?: { who: string; address: string; arrive: string; tech: string }
+  urgent?: { who: string; arrive: string; tech: string }
   rows: DayRow[]
   /** How many are on the schedule in all (more than listed = "N more on the schedule"). */
   total?: number
@@ -49,7 +49,6 @@ export type Trade = {
   quote: string
   signed: 'Approved' | 'Signed'
   done: string
-  nextStep: string
   /** What this company calls the people it sends out. */
   worker: 'crew' | 'tech'
   /** What a column of the schedule is, when it is not the worker (a builder schedules trades). */
@@ -70,11 +69,13 @@ export type Trade = {
   history?: Step[]
   /** Tuesday's Day view: a column per crew or tech, each card time, who, what, hours. The sample booking is the first card. */
   board: [string, [string, string, string, number][]][]
-  /** A job still waiting for a day, in the Not assigned box. */
+  /** A job still waiting for a day: Not assigned in the Schedule picture (pictures.ts). */
   waiting: [string, string, number]
   rows: Row[]
+  /** Today's work as the AI connector can tell it: a visit has its crew (list_visits), a job its number (list_schedule); neither has a time. */
+  todayAsk: string
   todayAnswer: string
-  /** The records behind the two answers: who is out today, and who is past due. */
+  /** The records behind the two answers: today's work, and who is past due. */
   today: Line[]
   due: [string, string, 'wait'][]
 }
@@ -111,7 +112,6 @@ export const TRADES: Trade[] = [
     quote: 'Quote',
     signed: 'Approved',
     done: 'Done',
-    nextStep: 'Schedule the work',
     worker: 'crew',
     work: 'Beds and mulch',
     agreed: 'Mar 8',
@@ -130,8 +130,9 @@ export const TRADES: Trade[] = [
       ['Crew C', [['10:00 AM', 'Kim', 'Cleanup', 3], ['1:00 PM', 'Hunt', 'Aeration', 2]]],
     ],
     rows: [onlineQuotes, clockRow, portalRow],
-    todayAnswer: 'Crew A is at Dunn, Crew B is on Fern Street, and Crew C starts at Vega at 1:00.',
-    today: [['Crew A · Dunn', 'On site', 'good'], ['Crew B · Fern Street', 'On site', 'good'], ['Crew C · Vega', '1:00 PM']],
+    todayAsk: 'Who is working where today?',
+    todayAnswer: 'Crew A has Dunn, Crew B has four stops, and Crew C has Vega.',
+    today: [['Dunn', 'Crew A'], ['Larkspur, Fern, Cole and Birch', 'Crew B'], ['Vega', 'Crew C']],
     due: [['Ortiz', '$1,150', 'wait'], ['Hale', '$420', 'wait']],
   },
   {
@@ -151,7 +152,6 @@ export const TRADES: Trade[] = [
     quote: 'Quote',
     signed: 'Approved',
     done: 'Done',
-    nextStep: 'Schedule the service',
     worker: 'crew',
     work: 'House wash',
     agreed: 'Mar 8',
@@ -170,8 +170,9 @@ export const TRADES: Trade[] = [
       ['Crew C', [['9:00 AM', 'Kim', 'Soft wash', 3], ['1:00 PM', 'Hunt', 'Gutters', 2]]],
     ],
     rows: [onlineQuotes, { name: 'Door knocking map', line: 'A pin for every door your reps visit.' }],
-    todayAnswer: 'Crew A is at Dunn, Crew B is on Orchard Street, and Crew C starts at Vega at 1:00.',
-    today: [['Crew A · Dunn', 'On site', 'good'], ['Crew B · Orchard Street', 'On site', 'good'], ['Crew C · Vega', '1:00 PM']],
+    todayAsk: 'Who is working where today?',
+    todayAnswer: 'Crew A has Dunn, Crew B has Orchard Street and Harbor Court, and Crew C has Vega.',
+    today: [['Dunn', 'Crew A'], ['15 Orchard Street', 'Crew B'], ['92 Harbor Court', 'Crew B'], ['Vega', 'Crew C']],
     due: [['Ortiz', '$385', 'wait'], ['Hale', '$210', 'wait']],
   },
   {
@@ -191,7 +192,6 @@ export const TRADES: Trade[] = [
     quote: 'Quote',
     signed: 'Approved',
     done: 'Done',
-    nextStep: 'Schedule the work',
     worker: 'tech',
     work: 'Water heater',
     agreed: 'Mar 8',
@@ -199,8 +199,9 @@ export const TRADES: Trade[] = [
     route: {
       title: 'Today’s calls',
       sub: 'Thursday, Mar 11 · arrival windows',
-      urgent: { who: 'Lopez · water heater leak', address: '31 Juniper Street', arrive: '8:00 – 10:00 AM', tech: 'Tech B' },
+      urgent: { who: 'Lopez · water heater leak', arrive: '8:00 – 10:00 AM', tech: 'Tech B' },
       rows: [['10–12', 'Dunn', 'No cooling', 'Tech A', 'scheduled'], ['1–3 PM', 'Vega', 'Breaker trips', 'Tech C', 'scheduled']],
+      total: 4,
     },
     stops: [{ label: 'Emergency · Lopez', phone: true }, { label: 'Dunn 10–12', up: true }, { label: 'Vega 1–3', up: true }, { label: 'Hunt 3–5', up: true }],
     picture: 'A burst water heater lit up at one house while the three other calls around town wait in the dark, all joined by a gold line',
@@ -214,8 +215,9 @@ export const TRADES: Trade[] = [
       clockRow,
       portalRow,
     ],
-    todayAnswer: 'Tech B is at the Lopez emergency from 8 to 10 and has Hunt 3–5, Tech A is due at Dunn from 10, and Tech C is at\u00a0Vega\u00a01\u2060–\u20603.',
-    today: [['Tech B · Lopez', 'On site', 'urgent'], ['Tech A · Dunn', '10 to 12'], ['Tech C · Vega', '1 to 3 PM'], ['Tech B · Hunt', '3 to 5 PM']],
+    todayAsk: 'Who is working where today?',
+    todayAnswer: 'Tech B has Lopez and Hunt, Tech A has Dunn, and Tech C has Vega.',
+    today: [['Lopez', 'Tech B'], ['Dunn', 'Tech A'], ['Vega', 'Tech C'], ['Hunt', 'Tech B']],
     due: [['Ortiz', '$890', 'wait'], ['Hale', '$240', 'wait']],
   },
   {
@@ -235,7 +237,6 @@ export const TRADES: Trade[] = [
     quote: 'Bid',
     signed: 'Signed',
     done: 'Built',
-    nextStep: 'Schedule the build',
     worker: 'crew',
     column: 'trade',
     work: 'New home',
@@ -264,8 +265,9 @@ export const TRADES: Trade[] = [
       ['Site work partner', [['7:00 AM', 'Lot 10', 'Footings', 6], ['2:00 PM', 'Lot 17', 'Staking', 2]]],
     ],
     rows: [{ name: 'Bids approved online', line: 'The buyer opens a link and approves it.' }, portalRow],
-    todayAnswer: 'Framing is on Lot 12, finishes are on Lot 8, and they start on Lot 11 at 1:00.',
-    today: [['Framing · Lot 12', 'On site', 'good'], ['Finishes · Lot 8', 'On site', 'good'], ['Finishes · Lot 11', '1:00 PM']],
+    todayAsk: 'What is on the schedule today?',
+    todayAnswer: 'Three homes on Orchard Run: Lot 12, Lot 8 and Lot 11.',
+    today: [['Lot 12, Orchard Run', '26-0025'], ['Lot 8, Orchard Run', '26-0018'], ['Lot 11, Orchard Run', '26-0022']],
     due: [['Ortiz', '$18,400', 'wait'], ['Hale', '$6,200', 'wait']],
   },
   {
@@ -285,7 +287,6 @@ export const TRADES: Trade[] = [
     quote: 'Proposal',
     signed: 'Signed',
     done: 'Installed',
-    nextStep: 'Schedule the install',
     worker: 'crew',
     work: 'New roof',
     agreed: 'Mar 8',
@@ -315,8 +316,9 @@ export const TRADES: Trade[] = [
       { name: 'Door knocking map', line: 'A pin for every door your reps visit.' },
       { name: 'Insurance claims', line: 'When there is a claim, its stage and adjuster stay on the job.' }, // roofing-ok: insurance work, one line of the roofing sample
     ],
-    todayAnswer: 'Crew A is at 63 Mill Pond Road, Crew B is at Vega, and Crew C starts at Kim at 1:00.',
-    today: [['Crew A · Mill Pond Road', 'On site', 'good'], ['Crew B · Vega', 'On site', 'good'], ['Crew C · Kim', '1:00 PM']],
+    todayAsk: 'What is on the schedule today?',
+    todayAnswer: 'Three jobs: 63 Mill Pond Road, Vega and Kim.',
+    today: [['63 Mill Pond Road', '27-0029'], ['Vega', '27-0033'], ['Kim', '27-0035']],
     due: [['Ortiz', '$2,150', 'wait'], ['Hale', '$640', 'wait']],
   },
 ]
