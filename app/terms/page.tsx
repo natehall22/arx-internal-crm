@@ -1,8 +1,20 @@
+import type { Metadata } from 'next'
+import { headers } from 'next/headers'
+import LegalPage from '@/components/landing/legal/LegalPage'
+import { TERMS } from '@/components/landing/legal/words'
 import { loadLoginCompany } from '@/lib/company-login'
+import { showsNewFrontPage } from '@/lib/front-page'
+import { PRODUCT_NAME } from '@/lib/product'
 
 export const dynamic = 'force-dynamic'
 
+/** Nothing changes until the new front page is switched on, and then only on the product's own address (lib/front-page.ts). */
+export function generateMetadata(): Metadata {
+  return showsNewFrontPage(headers()) ? { title: `${TERMS.title}: ${PRODUCT_NAME}` } : {}
+}
+
 export default async function TermsOfService() {
+  if (showsNewFrontPage(headers())) return <LegalPage page={TERMS} />
   // The original company's wording only on an unfenced legacy address; otherwise this address's own company.
   const login = await loadLoginCompany()
   if (login.state !== 'legacy') {

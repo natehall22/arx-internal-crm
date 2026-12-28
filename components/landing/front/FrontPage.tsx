@@ -20,7 +20,7 @@ import Showing from './Showing'
 import s from './front.module.css'
 
 /** The logo as drawn (public/brand/capitol), white on the dark bar and black once the bar turns white. Never retyped. */
-function Logo() {
+export function Logo() {
   return (
     <Link href="/" className={s.mark}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
