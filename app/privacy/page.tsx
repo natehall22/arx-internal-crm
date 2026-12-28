@@ -1,8 +1,21 @@
-import { loadLoginCompany } from '@/lib/company-login'
+import type { Metadata } from 'next'
+import { headers } from 'next/headers'
+import LegalPage from '@/components/landing/legal/LegalPage'
+import { PRIVACY } from '@/components/landing/legal/words'
+import { loadLoginCompany, productPageIcons } from '@/lib/company-login'
+import { showsNewFrontPage } from '@/lib/front-page'
+import { PRODUCT_NAME } from '@/lib/product'
 
 export const dynamic = 'force-dynamic'
 
+/** Nothing changes until the new front page is switched on, and then only on the product's own address (lib/front-page.ts). */
+export async function generateMetadata(): Promise<Metadata> {
+  if (!showsNewFrontPage(headers())) return {}
+  return { title: `${PRIVACY.title}: ${PRODUCT_NAME}`, ...(await productPageIcons()) }
+}
+
 export default async function PrivacyPolicy() {
+  if (showsNewFrontPage(headers())) return <LegalPage page={PRIVACY} />
   // The original company's wording only on an unfenced legacy address; otherwise this address's own company.
   const login = await loadLoginCompany()
   if (login.state !== 'legacy') {

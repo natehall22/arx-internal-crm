@@ -1,5 +1,6 @@
-/** One customer's record, the whole job on it: its steps joined by one gold line. Same sample job as the rest of the page. */
-import { balance, money, paidToDate, type Step, type Trade, type TradeId } from './copy'
+/** One customer's record, the whole job on it: what was quoted and paid, and its steps joined by one gold line. Same sample job as the rest of the page. */
+import { balance, money, paidToDate, type Step, type Trade } from './copy'
+import QuoteLines from './QuoteLines'
 import s from './front.module.css'
 
 /** A signature, drawn: the sample customer's, not anyone's. */
@@ -8,17 +9,6 @@ const Signature = () => (
     <path d="M6 34C14 8 24 4 22 20S16 40 28 26S40 10 42 24S46 34 56 22c6-7 9-4 8 3s6 7 12-1c5-7 10-9 8 0s5 9 14-1s14-8 9 2s9 7 20-5c6-6 10-4 6 4s8 6 30-8" />
   </svg>
 )
-
-/**
- * The picture beside the record is that customer's own job: one property, one house. None for the service trades: the only
- * water heater drawn is another customer's leak.
- */
-const PHOTO: Partial<Record<TradeId, string>> = {
-  lawn: '/brand/record/lawn.webp',
-  cleaning: '/brand/hero/cleaning-full-900x700.webp',
-  builder: '/brand/record/builder.webp',
-  roofing: '/brand/hero/roofing-full-900x700.webp',
-}
 
 /** The usual record: call, quote, yes, work day, paid. */
 function usual(t: Trade): Step[] {
@@ -50,12 +40,14 @@ export default function Record({ t }: { t: Trade }) {
       </header>
       <div className={s.recordBody}>
         <aside className={s.recordSide}>
-          {PHOTO[t.id] ? (
-            <div className={s.photo}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={PHOTO[t.id]} width={900} height={700} loading="lazy" alt="" />
-            </div>
-          ) : null}
+          <QuoteLines title={t.scope.title} see={open ? 'the payments' : `the ${t.quote.toLowerCase()}`}>
+            {t.scope.lines.map(([what, amount, price]) => (
+              <li key={what}>
+                <p><b>{what}</b>{amount === '1' ? null : <span>{amount}</span>}</p>
+                <p>{money(price)}</p>
+              </li>
+            ))}
+          </QuoteLines>
           <dl>
             <div><dt>Total</dt><dd>{money(t.price)}</dd></div>
             {open ? (
