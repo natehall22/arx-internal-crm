@@ -85,8 +85,8 @@ function buildColumns(canApprove: boolean): ColumnDef<ProfitRow, any>[] {
         <span className="block min-w-[11rem] max-w-[22rem] break-words">
           <span className="block font-semibold">{r.customerName || r.jobNumber}</span>
           <span className="block text-ui-sm text-ink">
-            {/* One tap to the job; the rest of the row opens its details. The margins keep a 44px link from making the row taller. */}
-            <Link href={`/ops/jobs/${r.id}`} aria-label={`Open job ${r.jobNumber}`} className="-my-3 inline-flex min-h-tap items-center whitespace-nowrap font-semibold underline underline-offset-2">{r.jobNumber}</Link>
+            {/* One tap to the job; the rest of the row opens its details. The margins keep a 44px link from making the row taller; with a mouse the link is only its own words, so a click on the name opens the details. */}
+            <Link href={`/ops/jobs/${r.id}`} aria-label={`Open job ${r.jobNumber}`} className="-my-3 inline-flex min-h-tap items-center [@media(pointer:fine)]:my-0 [@media(pointer:fine)]:min-h-0 whitespace-nowrap font-semibold underline underline-offset-2">{r.jobNumber}</Link>
             {r.address ? ` · ${r.address}` : ''}
           </span>
         </span>
@@ -461,7 +461,7 @@ export default function JobProfitTable({
         <summary className="flex min-h-tap cursor-pointer items-center text-ui-sm font-semibold">How this is counted</summary>
         <div className="flex max-w-3xl flex-col gap-2 pb-3 text-ui-sm">
           <p>Read-only. Commission is what payroll paid, or will pay, on each job; costs come from the job cost list.</p>
-          <p>Profit before commission is the contract, less expenses, finance costs and money not collected. It is the same figure Reports shows for these jobs (Profit plus Profit so far). Profit after commission also takes off commission, and margin after commission is that profit as a share of those jobs&apos; contracts.</p>
+          <p>Profit before commission is the contract, less expenses, finance costs and money not collected. It is the same figure Reports shows for these jobs (Profit before commission, plus the same so far on running jobs). Profit after commission also takes off commission, and margin after commission is that profit as a share of those jobs&apos; contracts.</p>
           <p>A job with no costs entered yet has no profit, so it is left out of both profits and the margin{ticker.listed.noCosts > 0 ? ` (now ${ticker.listed.noCosts} of ${ticker.listed.count}, ${formatMoney(ticker.listed.noCostsSold)} sold)` : ''}. So is a job with costs and no price yet.</p>
           <p>A job with no commission recorded because payroll has not priced it (no sale price or nobody credited) is left out of commission and of profit after commission.</p>
           <p>

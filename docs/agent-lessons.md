@@ -452,3 +452,6 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28 · A sentence in an export ("X is not in the total") is a claim about the maths: check it against the code that adds the total, and test it.
 - 2026-12-28 · Moving a figure to a headline tile re-opens its definition: check it against the one rule (balance owed = `outstandingCents`, so written-off money is out).
 - 2026-12-28 · Controls that rerun at once (chips) need a request counter, and a failed read clears the old rows.
+- 2026-12-28: A Print button that prepares the page does not cover the browser's own Print. Prepare on `beforeprint`, and test both paths by counting rows in the PDF.
+- 2026-12-28: A 44px link made with negative margins covers the text around it. Check what a click on the neighbouring text hits.
+- 2026-12-28: Help text that quotes another screen's column names goes stale when that screen is renamed. Search for the old words when renaming.
