@@ -241,7 +241,7 @@ export async function runCrewIncentives(admin: SupabaseClient, orgId: string, op
     selectIn<{ work_order_id: string; photo_tag: string | null }>(ids, (c, from, to) => db.from('photos').select('work_order_id, photo_tag').in('work_order_id', c).is('deleted_at', null).order('id').range(from, to)),
     // "Several lots" entries carrying one of these visits too (readOnStops); de-duplicated below (one entry can match two chunks).
     mapLimit(chunks(ids, STOP_IDS_PER_READ), IN_AT_ONCE, (c) =>
-      fetchSupabaseAllPages<Row>((from, to) => readOnStops<Row[]>('work_order_id', c, (f) => { const q = db.from('time_entries').select(TIME_ENTRY_COLUMNS).eq('kind', 'work'); return (f ? q.or(f) : q.in('work_order_id', c)).is('removed_at', null).order('id').range(from, to) }))
+      fetchSupabaseAllPages<Row>((from, to) => readOnStops<Row[]>('work_order_id', c, (f) => { const q = db.from('time_entries').select(TIME_ENTRY_COLUMNS).eq('kind', 'work'); return (f ? q.or(f) : q.in('work_order_id', c)).is('removed_at', null).order('id').range(from, to) }) as Promise<{ data: Row[] | null; error: { message: string } | null }>)
     ).then((parts) => parts.flat()),
     selectIn<{ sub_id: string; user_id: string; created_at?: string | null }>(subIds, (c, from, to) => db.from('crew_members').select('sub_id, user_id, created_at').in('sub_id', c).order('id').range(from, to)),
     settings.weeklyTarget.on && settings.weeklyTarget.basis === 'dollars'
