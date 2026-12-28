@@ -11,8 +11,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** Branch-only helpers of ci.yml that route / pre-check the phone suite. They never prove anything for main (the FULL suite's own required checks do),
- *  so a red or flaky one on a sha whose full suite is green must not block it. */
-export const ADVISORY_CHECKS = ['phone plan', 'phone affected']
+ *  so a red or flaky one on a sha whose full suite is green must not block it. "iPhone app build" (ios-build.yml) says nothing about the
+ *  website main deploys, and GitHub's Mac machines are often not available. */
+export const ADVISORY_CHECKS = ['phone plan', 'phone affected', 'iPhone app build']
 
 /** A skipped job, or the literal unexpanded name of a skipped matrix job (`phone suite ${{ matrix.shard }}/4`), is not a verdict. */
 const isLiteralName = (name) => String(name).includes('${{')
