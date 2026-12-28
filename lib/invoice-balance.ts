@@ -106,3 +106,25 @@ export async function loadInvoiceOwed(admin: SupabaseClient, orgId: string, invo
 export async function invoiceOwed(admin: SupabaseClient, orgId: string, invoice: OwedInvoiceRow): Promise<InvoiceOwed> {
   return (await loadInvoiceOwed(admin, orgId, [invoice])).get(invoice.id) ?? { paidCents: 0, balanceCents: 0 }
 }
+
+/**
+ * What Add Payment starts with: the job's unpaid invoice due soonest (the header's), with what it still owes by the rule
+ * above. Null = none waiting, or it could not be read (the form then starts blank).
+ */
+export async function loadInvoiceDue(admin: SupabaseClient, orgId: string, jobId: string): Promise<{ cents: number; kind: string | null } | null> {
+  try {
+    const { data, error } = await orgDb(admin, orgId).from('job_invoices').select('*').eq('job_id', jobId).in('status', ['sent', 'partially_paid'])
+    if (error) throw new Error(error.message)
+    const rows = ((data ?? []) as Array<OwedInvoiceRow & { invoice_kind?: string | null; due_at?: string | null; created_at: string }>).slice().sort(oldestDueFirst)
+    if (rows.length === 0) return null
+    const owed = await loadInvoiceOwed(admin, orgId, rows)
+    for (const row of rows) {
+      const cents = owed.get(row.id)?.balanceCents ?? 0
+      if (cents > 0) return { cents, kind: row.invoice_kind ?? null }
+    }
+    return null
+  } catch (e) {
+    console.error('[invoice due] not read', jobId, e instanceof Error ? e.message : e)
+    return null
+  }
+}

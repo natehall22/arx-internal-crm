@@ -16,13 +16,24 @@ export function afterPhotosOn(setting: boolean | null | undefined, profileId: st
   return typeof setting === 'boolean' ? setting : profileId === AFTER_PHOTOS_DEFAULT_PROFILE
 }
 
+/** The trades whose finished work is a house from four sides. Yard, clean-up and land work has no front, back, left and right. */
+export const WALK_AROUND_TRADES: readonly string[] = ['roofing', 'siding', 'gutters', 'windows']
+
 /**
  * "Finished jobs": must a crew's part of a job have the four walk-around photos to be done? The company's switch
  * (`orgs.settings.afterPhotos.jobs`) when set, else the industry profile's default (every profile but service trades: yes).
+ * Asked about one crew (`trade`), the default is also "no" for a company that is not roofing when the trade is not one
+ * photographed from four sides (`WALK_AROUND_TRADES`). Roofing companies are unchanged.
  */
-export function jobPhotosRequired(setting: boolean | null | undefined, profileId: string | null | undefined): boolean {
+export function jobPhotosRequired(setting: boolean | null | undefined, profileId: string | null | undefined, trade?: string | null): boolean {
   if (typeof setting === 'boolean') return setting
-  return !(isIndustryProfileId(profileId) && INDUSTRY_PROFILES[profileId].jobPhotos === 'optional')
+  if (isIndustryProfileId(profileId) && INDUSTRY_PROFILES[profileId].jobPhotos === 'optional') return false
+  return trade && asksByTrade(profileId) ? WALK_AROUND_TRADES.includes(trade) : true
+}
+
+/** A stored industry profile that is not roofing (no profile = roofing). */
+export function asksByTrade(profileId: string | null | undefined): boolean {
+  return isIndustryProfileId(profileId) && profileId !== 'roofing'
 }
 
 /** `orgs.settings.afterPhotos` = `{ lot, visits }` (booleans; absent = the company default). Saved by Settings → Jobs & plans, owners and admins. */

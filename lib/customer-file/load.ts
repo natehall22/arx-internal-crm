@@ -22,7 +22,7 @@ import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canEditCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { loadInspectionVisits } from '@/lib/customer-file/visit'
 import { readApprovedNoJob } from '@/lib/customer-file/approved-no-job'
-import { approvedNoJobNext, buildStages, dealTakesNoMoreQuotes, nextAction, quoteStanding, quotesToFollowUp, saleIsByApproval, visitDone, type ApprovedNoJob, type StageStep } from '@/lib/customer-file/stage'
+import { approvedNoJobNext, buildStages, dealTakesNoMoreQuotes, nextAction, quoteStanding, quotesToFollowUp, saleIsByApproval, visitDone, visitSkipped, type ApprovedNoJob, type StageStep } from '@/lib/customer-file/stage'
 import { dealRefOf, dealRefsFor, getPinned, loadDeal, type ThreadMessage } from '@/lib/threads/get-thread'
 import { canOpenDeal } from '@/lib/threads/api'
 import { loadMaterialsNeed } from '@/lib/job-materials-need'
@@ -230,6 +230,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   const stages = buildStages({
     // The same answer the Sales tab's Deal card reads (visitDone): done once an outcome is logged or the deal is past it.
     inspectionSet: visitDone({ outcome: allDeals.find((d) => d.id === dealId)?.inspection_outcome, hasProposal: proposalCount > 0, signed: signedContract, hasJob: !!job, appointmentCompleted: visits.completed }),
+    inspectionSkipped: visitSkipped({ outcome: allDeals.find((d) => d.id === dealId)?.inspection_outcome, hasProposal: proposalCount > 0, signed: signedContract, hasJob: !!job, appointmentCompleted: visits.completed, appointmentBooked: visits.booked }),
     hasProposal: proposalCount > 0,
     signed: signedContract,
     byApproval,
@@ -265,6 +266,9 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     const at = (q: (typeof waiting)[number]) => Date.parse(sends.get(q.id) || q.sent_at || q.created_at || '') || 0
     stageNext = { ...stageNext, href: `/proposals/${[...waiting].sort((a, b) => at(b) - at(a))[0].id}` }
   }
+  // With a job, the step's own button runs in the job section (schedule dialog / Mark Job Complete).
+  const openStep = steps.find((s) => s.state === 'current')?.key
+  if (job && stageNext && (openStep === 'scheduled' || openStep === 'installed')) stageNext = { ...stageNext, act: openStep === 'scheduled' ? 'schedule' : 'complete' }
   const prefs = (profile as { ui_prefs?: Record<string, unknown> | null }).ui_prefs ?? null
   const jobNext = job ? jobFileNext(admin, orgId, job, stageNext, canBill) : null
   const waits = !!job && jobNextNeedsReads(job.status, stageNext)

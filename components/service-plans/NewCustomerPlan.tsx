@@ -20,6 +20,8 @@ import { newLeadGaps } from '@/lib/pipeline-leads'
 import { PlanFields, bodyFrom, formFromTemplate, planFormReady, type PlanEditorOptions, type PlanFormValues } from '@/components/service-plans/PlanForm'
 
 type Who = { name: string; phone: string; email: string; address_line1: string; city: string; state: string; zip: string; access_notes: string }
+/** The sheet's button bar: flush with the sheet's bottom edge. */
+const FOOTER = 'sticky bottom-0 bg-surface pt-2 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5'
 const EMPTY: Who = { name: '', phone: '', email: '', address_line1: '', city: '', state: '', zip: '', access_notes: '' }
 
 /**
@@ -199,12 +201,13 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', className, hid
       {open && (form || startAll) ? (
         <Dialog open onOpenChange={(o) => !o && !saving && busy === null && setOpen(false)}>
           <DialogContent
-            className="scroll-pb-40"
+            // No padding under the sticky button bar, which would leave it floating with fields showing below; the bar pads itself.
+            className="scroll-pb-40 pb-0 sm:pb-0"
             title={isBuilder ? 'New builder' : startAll && quotePkg ? `Quote: ${packageTitle(quotePkg)}` : startAll ? 'New customer' : 'New customer + plan'}
             description={isBuilder ? 'Saves the builder as a customer. Then add its lots.' : startAll && quoteTemplate ? 'Who and where. Then start the quote with this package on it.' : startAll ? 'Who and where. Then save a lead, start a quote or start a plan.' : 'Who, where, and which plan. Visits go on the calendar right away.'}
           >
             <form
-              className="flex flex-col gap-3 pb-2"
+              className="flex flex-col gap-3"
               onSubmit={(e) => {
                 e.preventDefault()
                 // Enter in a field must not start a plan while the person is still choosing how to finish.
@@ -257,7 +260,7 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', className, hid
                 </fieldset>
               ) : null}
               {isBuilder ? (
-                <DialogFooter className="sticky bottom-0 flex-col bg-surface pt-2 sm:flex-row">
+                <DialogFooter className={cn(FOOTER, 'flex-col sm:flex-row')}>
                   <Button type="button" variant="secondary" className="min-h-tap" disabled={busy !== null} onClick={() => setOpen(false)}>
                     Cancel
                   </Button>
@@ -265,20 +268,20 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', className, hid
                     <p className="text-ui-sm font-semibold text-ink" data-testid="builder-office-only">Only the office can add a builder. Ask an owner or admin.</p>
                   ) : (
                     <Button type="button" className="min-h-tap" loading={busy === 'builder'} disabled={busy !== null || !who.name.trim()} onClick={() => void saveBuilder()}>
-                      Save builder
+                      {busy === 'builder' ? 'Saving...' : 'Save builder'}
                     </Button>
                   )}
                 </DialogFooter>
               ) : startAll && phase === 'who' ? (
-                <DialogFooter className="sticky bottom-0 flex-col bg-surface pt-2 sm:flex-row">
+                <DialogFooter className={cn(FOOTER, 'flex-col sm:flex-row')}>
                   <Button type="button" variant="secondary" className="min-h-tap" disabled={busy !== null} onClick={() => setOpen(false)}>
                     Cancel
                   </Button>
                   <Button type="button" variant="secondary" className="min-h-tap" loading={busy === 'lead'} disabled={busy !== null || !who.name.trim()} onClick={() => void saveAsLead()}>
-                    Save as lead
+                    {busy === 'lead' ? 'Saving...' : 'Save as lead'}
                   </Button>
                   <Button type="button" variant={quoteTemplate ? 'primary' : 'secondary'} className="min-h-tap" loading={busy === 'quote'} disabled={busy !== null || !who.name.trim() || !who.address_line1.trim()} onClick={() => void startQuote()}>
-                    Start a quote
+                    {busy === 'quote' ? 'Saving...' : 'Start a quote'}
                   </Button>
                   {/* Quoting a package: the plan path is hidden (a package is sold by its quote). */}
                   {d && form && !quoteTemplate ? (
@@ -297,12 +300,12 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', className, hid
                     plan={null}
                     onTemplate={(t) => setForm({ ...formFromTemplate(t, d), start_date: form.start_date, default_sub_id: form.default_sub_id })}
                   />
-                  <DialogFooter className="sticky bottom-0 bg-surface pt-2">
+                  <DialogFooter className={FOOTER}>
                     <Button type="button" variant="secondary" disabled={saving} onClick={() => (startAll ? setPhase('who') : setOpen(false))}>
                       {startAll ? 'Back' : 'Cancel'}
                     </Button>
                     <Button type="submit" loading={saving} disabled={!who.name.trim() || !who.address_line1.trim() || !planFormReady(form, false)}>
-                      Start plan
+                      {saving ? 'Saving...' : 'Start plan'}
                     </Button>
                   </DialogFooter>
                 </>
