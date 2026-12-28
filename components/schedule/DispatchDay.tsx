@@ -158,6 +158,8 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
 
   // The same day total as the Month's bar (`dayTone`): everything on the day, work with no crew included.
   const total = dayTone(cards, day, (shown?.crews ?? []).map((c) => c.id), dayHours)
+  /** Columns on screen at rest (an empty "No crew yet" takes none): what the computer's column width is shared by. */
+  const shownCols = Math.max(1, columns.filter((c) => c.id !== UNASSIGNED || c.cards.length > 0).length)
   const summary = shown ? `${cards.length} on this day · ${tray.length} not assigned · ${total.planned} of ${total.capacity} crew-hours planned${total.crewless ? ` (${total.crewless}h needs crew)` : ''}` : ''
 
   const allCards = [...cards, ...tray.map((t) => t.card)]
@@ -310,9 +312,15 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
       {shown && shown.crews.length === 0 ? <p className="rounded-ui border border-surface-line bg-surface p-3 text-ui-sm text-ink">No crews yet. Add them under Settings, Crews &amp; subcontractors.</p> : null}
       {shown ? (
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
-          {/* A computer: one row of crews that shares the width (180–280px each), then scrolls sideways. A tablet wraps them. */}
-          <div className="min-w-0 flex-1 pb-2 lg:overflow-x-auto lg:p-0.5 lg:pb-2">
-            <div data-day-columns className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] lg:grid-flow-col lg:grid-cols-none lg:auto-cols-[minmax(180px,280px)]">
+          {/* Columns wrap to a new row, so no crew ever sits off screen or under the tray. */}
+          <div className="min-w-0 flex-1 pb-2">
+            {/* A computer: with few crews the columns grow into the free width (to 280px); never under 160px. The count leaves out
+                the empty "No crew yet", so it joins after them without moving anything under the pointer. */}
+            <div
+              data-day-columns
+              style={{ '--day-col': `clamp(160px, calc((100% - ${(shownCols - 1) * 12}px) / ${shownCols} - 1px), 280px)` } as React.CSSProperties}
+              className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(160px,1fr))] lg:grid-cols-[repeat(auto-fill,minmax(var(--day-col),1fr))]"
+            >
               {/* An empty "No crew yet" takes no room; while a card is held it joins at the END, so nothing under the pointer moves. */}
               {[...columns.filter((c) => c.id !== UNASSIGNED || c.cards.length > 0), ...(held ? columns.filter((c) => c.id === UNASSIGNED && c.cards.length === 0) : [])].map((col) => {
                 const lane = col.id === UNASSIGNED
@@ -347,7 +355,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                       setTarget(null)
                       if (h && preview?.ok && h.cards.every((c) => c.column === UNASSIGNED || canMoveTo(c, col.id, shown.crews))) void moves.move(h.cards.map((card) => ({ card, target: { fromDay: card.start ? day : null, day, crew: lane ? null : col.id } })))
                     }}
-                    className={`relative flex min-w-0 flex-col gap-2 rounded-ui border border-surface-line bg-surface-subtle p-3 ${glow}`}
+                    className={`relative flex min-w-0 flex-col gap-2 rounded-ui border border-surface-line bg-surface-subtle p-3 lg:max-w-[280px] ${glow}`}
                   >
                     <h2 className="flex flex-wrap items-center gap-2 break-words text-ui-section font-semibold text-ink">
                       {lane ? <NoCrewIcon /> : null}
