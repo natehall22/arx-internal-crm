@@ -156,6 +156,6 @@ function answerWithSession(session: GoTrueSession, bearer: boolean, body: Record
   } catch {
     names = []
   }
-  writeSessionCookies(res, names, { ...session, user: session.user }, secure)
+  writeSessionCookies(res, names, session, secure)
   return res
 }
