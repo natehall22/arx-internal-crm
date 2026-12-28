@@ -15,7 +15,7 @@
 import { listCap } from '@/lib/list-cap'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import { LEADS_WAITING_WINDOW_DAYS, readLeadIntakeSettings } from '@/lib/lead-intake'
 import { CANVASS_DOOR_SOURCES } from '@/lib/canvass-lead-attribution'
 import { resolveCompanyRecipient } from '@/lib/company-recipient'
@@ -66,26 +66,24 @@ type ActivityRow = { lead_id: string | null; opportunity_id: string | null; user
  * Which of these leads has been worked by a PERSON: any activity written by a user after the lead was created — a note, a
  * status change, a call, text or email — on the lead itself, or on its opportunity once one exists. Automations (no
  * author / origin 'system') and the customer's own portal or text messages (no user) do not count. Reads in chunks of
- * IN_CHUNK ids and pages each chunk, so a big batch neither overflows the URL nor stops at the 1,000-row default.
+ * IN_CHUNK ids and pages each chunk (selectIn), so a big batch neither overflows the URL nor stops at the 1,000-row default.
  * Throws on a failed read — never "nobody touched it".
  */
 async function leadsTouchedByAPerson(admin: SupabaseClient, orgId: string, leads: Array<{ id: string; created_at: string }>): Promise<Set<string>> {
   const createdAt = new Map(leads.map((l) => [l.id, new Date(l.created_at).getTime()]))
   const ids = leads.map((l) => l.id)
   const COLS = 'lead_id, opportunity_id, user_id, origin, audience, created_at'
-  const paged = <T,>(run: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>) =>
-    fetchSupabaseAllPages<T>(run).then((data) => ({ data, error: null }))
 
-  const opps = await selectIn<{ id: string; lead_id: string }>(ids, (chunk) =>
-    paged((from, to) => admin.from('opportunities').select('id, lead_id').eq('org_id', orgId).in('lead_id', chunk).order('id').range(from, to))
+  const opps = await selectIn<{ id: string; lead_id: string }>(ids, (chunk, from, to) =>
+    admin.from('opportunities').select('id, lead_id').eq('org_id', orgId).in('lead_id', chunk).order('id').range(from, to)
   )
   const leadOfOpp = new Map(opps.map((o) => [o.id, o.lead_id]))
 
-  const byLead = await selectIn<ActivityRow>(ids, (chunk) =>
-    paged((from, to) => admin.from('activities').select(COLS).eq('org_id', orgId).in('lead_id', chunk).is('deleted_at', null).order('id').range(from, to))
+  const byLead = await selectIn<ActivityRow>(ids, (chunk, from, to) =>
+    admin.from('activities').select(COLS).eq('org_id', orgId).in('lead_id', chunk).is('deleted_at', null).order('id').range(from, to)
   )
-  const byOpp = await selectIn<ActivityRow>(Array.from(leadOfOpp.keys()), (chunk) =>
-    paged((from, to) => admin.from('activities').select(COLS).eq('org_id', orgId).in('opportunity_id', chunk).is('deleted_at', null).order('id').range(from, to))
+  const byOpp = await selectIn<ActivityRow>(Array.from(leadOfOpp.keys()), (chunk, from, to) =>
+    admin.from('activities').select(COLS).eq('org_id', orgId).in('opportunity_id', chunk).is('deleted_at', null).order('id').range(from, to)
   )
 
   const touched = new Set<string>()

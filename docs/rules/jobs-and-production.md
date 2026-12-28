@@ -219,6 +219,9 @@ Migration `202612220020_job_checklist.sql` (additive, NOT applied): `production_
 - **Crew links close when the work is done (2026-12-22, Nathan).** A finished or cancelled trade, visit or job closes its no-login links and the sub portal (company grace, default 2 hours): full rule and door list in `access-and-permissions.md` → "Crew and sub links close when the work is done".
 
 ## Jobs page /ops (2026-12-23, Nathan: computer first, Evan's look)
+
+- **One loader (2026-12-28).** `loadOpsBoardJobs` (`lib/ops-board-load.ts`) is the only place the board's jobs are read: the page, its refresh and the schedule's side panel (`GET /api/ops/jobs`) all call it, so a new card field goes there once. It drops rows the person may not see before any other read, reads the rest side by side, and takes money fields off last. `lib/__tests__/ops-board-same-as-before.test.ts` holds every row per role; re-record it only for a change meant to alter a row.
+- **Not solved: the size.** At 5,000 jobs the refresh is about 13 MB, over the host's answer limit (about 4.5 MB, reached near 1,800 jobs). "Recently done" depends on the last payment and close-out, so it cannot be a date filter on the job alone.
 - One page, two views and a link: **Board** (a column per stage, `components/ui/board.tsx`), **List** (a table from 1280px, divided rows below), **Calendar** = the existing `/ops/schedule?view=month` (never a second calendar). Board / List is remembered in the cookie `ops_view_<user id>`.
 - The tiles ARE the stage filter (the old stage tabs are deleted): To schedule, Scheduled (with the week bars), In progress, Stuck, To collect. A tile with nothing to count is left out. The week bars and the "Any date" menu set one filter (`whenBucket`, `lib/ops-groups.ts`).
 - One card / row component (`WorkRow`), one status per job. Column totals, the To collect dollars and "$x left" need `reports:financials`; job prices follow the rule the board already had.

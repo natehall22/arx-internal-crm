@@ -9,7 +9,7 @@ import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { fetchEffectiveSitOpportunitiesInPeriod } from '@/lib/dashboard-sit-metrics'
 import { getCustomDateRange } from '@/lib/date-ranges'
 import { EASTERN_TZ, getEasternMonthKey } from '@/lib/eastern-datetime'
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 
 // Pure per-job pay math lives in lib/commission-payroll.ts (no database import) so the pay calculator runs the same functions.
 export { poolKey, resolveAdditiveParticipantAmount, scaleCommissionsToPool, type AdditiveParticipantAmount } from '@/lib/commission-payroll'
@@ -161,18 +161,19 @@ export async function loadProducerCommissionOverrides(
   jobIds: string[]
 ): Promise<Map<string, ProducerCommissionOverride>> {
   const out = new Map<string, ProducerCommissionOverride>()
-  if (jobIds.length === 0) return out
+  type OverrideRow = { job_id: string; user_id: string; role: string; override_amount: number | string | null; override_percent: number | string | null }
+  const rows = await selectIn<OverrideRow>(jobIds, (chunk, from, to) =>
+    supabase
+      .from('deal_commission_roles')
+      .select('job_id, user_id, role, override_amount, override_percent')
+      .eq('org_id', orgId)
+      .in('job_id', chunk)
+      .in('role', PRODUCER_OVERRIDE_STORAGE_ROLES as readonly string[])
+      .order('id')
+      .range(from, to)
+  )
 
-  const { data, error } = await supabase
-    .from('deal_commission_roles')
-    .select('job_id, user_id, role, override_amount, override_percent')
-    .eq('org_id', orgId)
-    .in('job_id', jobIds)
-    .in('role', PRODUCER_OVERRIDE_STORAGE_ROLES as readonly string[])
-
-  if (error) throw error
-
-  for (const row of data || []) {
+  for (const row of rows) {
     const override: ProducerCommissionOverride = {
       jobId: row.job_id as string,
       userId: row.user_id as string,

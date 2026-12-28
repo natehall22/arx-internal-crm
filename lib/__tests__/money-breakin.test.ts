@@ -211,7 +211,7 @@ describe('money break-in: sentinel money never reaches a role without the gate',
 })
 
 describe('money break-in: the shared job money redactor (job page, PATCH/POST ops jobs, board)', () => {
-  const job = { id: 'j', sale_amount: 16325, labor_cost: SENT.labor, material_cost: SENT.material, job_costs: { x: 1 }, job_price: 16325, dealer_fee_amount: 10, dealer_fee_percent: SENT.dealerFeePct, commission_comp_base: SENT.commissionBase, commission_pre_tax_subtotal: 1, ntp_commission_percent: 3, commission_hold_status: 'released', commission_change_due_at: 'x', commission_change_wait: 'x', financed_contract_total: SENT.financed, financing_rate: 9, financing_term_months: 120, collected_cents: 1357924600 }
+  const job = { id: 'j', sale_amount: 16325, labor_cost: SENT.labor, material_cost: SENT.material, job_costs: { x: 1 }, job_price: 16325, dealer_fee_amount: 10, dealer_fee_percent: SENT.dealerFeePct, commission_comp_base: SENT.commissionBase, commission_pre_tax_subtotal: 1, ntp_commission_percent: 3, commission_hold_status: 'released', commission_change_due_at: 'x', commission_change_wait: 'x', financed_contract_total: SENT.financed, financing_rate: 9, financing_term_months: 120, collected_cents: 1357924600, last_payment_at: '2026-12-01T15:00:00Z' }
 
   test.each([
     ['nothing', { costs: false, financials: false, books: false }],
@@ -225,6 +225,8 @@ describe('money break-in: the shared job money redactor (job page, PATCH/POST op
     for (const k of JOB_COST_COLUMNS) expect(k in out).toBe(g.costs)
     for (const k of JOB_FINANCIALS_COLUMNS) expect(k in out).toBe(g.financials)
     for (const k of JOB_BOOKS_COLUMNS) expect(k in out).toBe(g.books)
+    // When the customer last paid is payment information too.
+    expect('last_payment_at' in out).toBe(g.books)
     // The sale amount stays (listed exception: the job board sees it).
     expect(out.sale_amount).toBe(16325)
   })

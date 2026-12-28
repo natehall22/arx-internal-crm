@@ -116,7 +116,7 @@ export const JOB_FINANCIALS_COLUMNS = [
   'financing_rate',
   'financing_term_months',
 ] as const
-export const JOB_BOOKS_COLUMNS = ['collected_cents'] as const
+export const JOB_BOOKS_COLUMNS = ['collected_cents', 'last_payment_at'] as const
 
 export type JobMoneyGates = {
   /** `jobs:financials:view` (resolveOpsAccess.canViewJobFinancials). */
@@ -144,15 +144,6 @@ export function redactProductionJobFinancialSummaryFields<T extends Record<strin
     if (!more.books) drop(JOB_BOOKS_COLUMNS)
   }
   return out as T
-}
-
-export function redactProductionJobsFinancialSummaryRows(
-  jobs: Array<Record<string, unknown>>,
-  canViewJobFinancials: boolean,
-  more?: { financials: boolean; books: boolean }
-): Array<Record<string, unknown>> {
-  if (canViewJobFinancials && !more) return jobs
-  return jobs.map((j) => redactProductionJobFinancialSummaryFields({ ...j }, canViewJobFinancials, more))
 }
 
 /** The one place a job reader turns "who is asking" into the three money gates (financials / books come from the permission resolver, so the OFF switch counts). */

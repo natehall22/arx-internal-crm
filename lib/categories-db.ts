@@ -19,6 +19,7 @@ import {
 import { recordJobChanges } from '@/lib/job-changes'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { isMissingColumn } from '@/lib/supabase/errors'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 
 export const CATEGORIES_NOT_READY = 'Categories turn on once the database update for them is applied.'
 
@@ -114,19 +115,15 @@ export async function setLeadCategory(admin: SupabaseClient, orgId: string, lead
   return { ok: true, category: choice.slug }
 }
 
-const CHUNK = 400
-
 /** `customers.category` for these customers. Empty (never an error) when the column is not there yet. */
 export async function loadCustomerCategories(admin: SupabaseClient, orgId: string, customerIds: readonly string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   const ids = Array.from(new Set(customerIds.filter(Boolean)))
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const { data, error } = await admin.from('customers').select('id, category').eq('org_id', orgId).in('id', ids.slice(i, i + CHUNK))
-    if (error) {
-      if (!isMissingColumn(error, 'category')) console.error('[categories] customer read failed', error)
-      return out
-    }
-    for (const r of (data ?? []) as { id: string; category: string | null }[]) if (r.category) out.set(r.id, r.category)
+  try {
+    const rows = await selectIn<{ id: string; category: string | null }>(ids, (chunk) => admin.from('customers').select('id, category').eq('org_id', orgId).in('id', chunk))
+    for (const r of rows) if (r.category) out.set(r.id, r.category)
+  } catch (error) {
+    if (!isMissingColumn(error as { code?: string; message?: string }, 'category')) console.error('[categories] customer read failed', error)
   }
   return out
 }
@@ -136,15 +133,14 @@ export async function loadCustomerCategories(admin: SupabaseClient, orgId: strin
  * A separate read on purpose: the board's own select must never fail because a column is missing.
  */
 export async function enrichJobsWithCategory(admin: SupabaseClient, orgId: string, rows: Array<{ id: string; customer_id?: string | null } & Record<string, unknown>>): Promise<void> {
-  const own = new Map<string, string>()
-  for (let i = 0; i < rows.length; i += CHUNK) {
-    const { data, error } = await admin.from('production_jobs').select('id, category').eq('org_id', orgId).in('id', rows.slice(i, i + CHUNK).map((r) => r.id))
-    if (error) {
+  const [jobs, byCustomer] = await Promise.all([
+    selectIn<{ id: string; category: string | null }>(rows.map((r) => r.id), (chunk) => admin.from('production_jobs').select('id, category').eq('org_id', orgId).in('id', chunk)).catch((error) => {
       if (!isMissingColumn(error, 'category')) console.error('[categories] job read failed', error)
-      return
-    }
-    for (const r of (data ?? []) as { id: string; category: string | null }[]) if (r.category) own.set(r.id, r.category)
-  }
-  const byCustomer = await loadCustomerCategories(admin, orgId, rows.map((r) => r.customer_id ?? ''))
+      return null
+    }),
+    loadCustomerCategories(admin, orgId, rows.map((r) => r.customer_id ?? '')),
+  ])
+  if (!jobs) return
+  const own = new Map(jobs.map((r) => [r.id, r.category]))
   for (const r of rows) r.effective_category = effectiveCategory(own.get(r.id), r.customer_id ? byCustomer.get(r.customer_id) : null).slug
 }
