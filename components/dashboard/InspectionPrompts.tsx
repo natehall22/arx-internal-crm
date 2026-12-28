@@ -1,11 +1,16 @@
 'use client'
 
 import { useEffect, useState, type ReactNode } from 'react'
+import { useRouter } from 'next/navigation'
 
 import InspectionStatusCard from '@/components/InspectionStatusCard'
 import { refreshNotifications } from '@/hooks/useRealtimeUpdates'
-import type { CloseScheduleConfirm } from '@/components/appointments/CloseScheduleModal'
 import { isPromptEscalated } from '@/lib/inspection-feedback-prompt'
+import { bookVisitHref, feedbackHref, outcomeSpot } from '@/lib/appointment-outcome'
+
+/** A close visit has its own cards: the pop-up here is the inspection form, so it is never drawn for one. */
+const isCloseVisit = (p: any) => p?.scheduled_appointments?.appointment_type === 'close' && outcomeSpot(p.scheduled_appointments)?.log === true
+const firstForm = (prompts: any[]) => prompts.find((p) => !isCloseVisit(p)) ?? null
 
 /**
  * The inspection-outcome prompts (the pop-up and the "Status Updates Needed" reminder), moved verbatim out of the classic
@@ -14,13 +19,12 @@ import { isPromptEscalated } from '@/lib/inspection-feedback-prompt'
  */
 export function useInspectionPrompts(pendingPrompts: any[]): { modal: ReactNode; reminder: ReactNode; count: number } {
   const [promptQueue, setPromptQueue] = useState<any[]>(pendingPrompts)
-  const [activePrompt, setActivePrompt] = useState<any>(
-    pendingPrompts.length > 0 ? pendingPrompts[0] : null
-  )
+  const router = useRouter()
+  const [activePrompt, setActivePrompt] = useState<any>(() => firstForm(pendingPrompts))
 
   useEffect(() => {
     setPromptQueue(pendingPrompts)
-    setActivePrompt(pendingPrompts.length > 0 ? pendingPrompts[0] : null)
+    setActivePrompt(firstForm(pendingPrompts))
   }, [pendingPrompts])
 
   const handleStatusComplete = async (data: {
@@ -30,7 +34,6 @@ export function useInspectionPrompts(pendingPrompts: any[]): { modal: ReactNode;
     scheduleFollowUp?: boolean
     followUpDate?: string
     requiresCloseSchedule?: boolean
-    closeSchedule?: CloseScheduleConfirm | null
     insuranceCallAt?: string
     handoffContext?: Record<string, string>
   }) => {
@@ -65,37 +68,11 @@ export function useInspectionPrompts(pendingPrompts: any[]): { modal: ReactNode;
         throw new Error(errorData.error || 'Failed to save status')
       }
 
-      // Moving to Close: book the close slot (team RR or individual closer) after outcome is saved
-      if (
-        data.requiresCloseSchedule &&
-        data.closeSchedule &&
-        appointmentId
-      ) {
-        const body: Record<string, unknown> = {
-          original_appointment_id: appointmentId,
-          scheduled_for: data.closeSchedule.scheduledLocal,
-          notes: data.notes || 'Close appointment scheduled from dashboard inspection feedback',
-          use_round_robin: data.closeSchedule.useRoundRobin,
-        }
-        if (data.closeSchedule.useRoundRobin && data.closeSchedule.teamId) {
-          body.team_id = data.closeSchedule.teamId
-        }
-        if (!data.closeSchedule.useRoundRobin && data.closeSchedule.closerUserId) {
-          body.closer_user_id = data.closeSchedule.closerUserId
-        }
-
-        const scheduleRes = await fetch('/api/inspections/schedule-close', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        })
-
-        if (!scheduleRes.ok) {
-          const errData = await scheduleRes.json().catch(() => ({}))
-          throw new Error(
-            typeof errData.error === 'string' ? errData.error : 'Failed to schedule close appointment'
-          )
-        }
+      // Moving to close: the answer is saved, so on to the scheduler (the same one the visit cards open).
+      const saved = await res.json().catch(() => ({}))
+      if (data.requiresCloseSchedule && saved.opportunity_id) {
+        router.push(bookVisitHref(saved.opportunity_id, appointmentId))
+        return
       }
 
       refreshNotifications()
@@ -103,7 +80,7 @@ export function useInspectionPrompts(pendingPrompts: any[]): { modal: ReactNode;
       const remainingPrompts = promptQueue.filter((p) => p.id !== completedPromptId)
       setPromptQueue(remainingPrompts)
       setTimeout(() => {
-        setActivePrompt(remainingPrompts.length > 0 ? remainingPrompts[0] : null)
+        setActivePrompt(firstForm(remainingPrompts))
       }, 700)
     } catch (error) {
       console.error('Failed to submit status:', error)
@@ -148,7 +125,7 @@ export function useInspectionPrompts(pendingPrompts: any[]): { modal: ReactNode;
 
       const remainingPrompts = promptQueue.filter((p) => p.id !== activePrompt.id)
       setPromptQueue(remainingPrompts)
-      setActivePrompt(remainingPrompts.length > 0 ? remainingPrompts[0] : null)
+      setActivePrompt(firstForm(remainingPrompts))
     } catch (error) {
       console.error('Failed to snooze inspection prompt:', error)
       throw error
@@ -183,7 +160,7 @@ export function useInspectionPrompts(pendingPrompts: any[]): { modal: ReactNode;
           You have {promptQueue.length} appointment{promptQueue.length > 1 ? 's' : ''} waiting for status updates.
         </p>
         <button
-          onClick={() => setActivePrompt(promptQueue[0])}
+          onClick={() => (isCloseVisit(promptQueue[0]) ? router.push(feedbackHref(promptQueue[0].scheduled_appointments)) : setActivePrompt(promptQueue[0]))}
           className="w-full py-2 bg-amber-600 text-white font-medium rounded-lg hover:bg-amber-700 transition-colors"
         >
           Update Now

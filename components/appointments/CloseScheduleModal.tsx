@@ -40,6 +40,10 @@ type Props = {
    * the kind the submitting endpoint uses, or the picker offers slots booking rejects.
    */
   slotKind?: 'inspection' | 'close' | 'follow_up' | 'insurance_follow_up'
+  /** Who is picked when it opens (the person who ran the last visit). Ignored when they are not in the list. */
+  initialCloserId?: string | null
+  /** The booking is on its way: the button waits. */
+  busy?: boolean
 }
 
 export default function CloseScheduleModal({
@@ -54,8 +58,10 @@ export default function CloseScheduleModal({
   summaryHint,
   showAvailableCloserCounts = false,
   slotKind = 'inspection',
+  initialCloserId = null,
+  busy = false,
 }: Props) {
-  const [selectedCloser, setSelectedCloser] = useState('')
+  const [selectedCloser, setSelectedCloser] = useState(() => (initialCloserId && users.some((u) => u.id === initialCloserId) ? initialCloserId : ''))
   const [selectedDate, setSelectedDate] = useState('')
   const [selectedTime, setSelectedTime] = useState('')
   const [timeSlots, setTimeSlots] = useState<TimeSlot[]>([])
@@ -348,11 +354,11 @@ export default function CloseScheduleModal({
           </button>
           <button
             type="button"
-            disabled={!selectedTime || !selectedCloser}
+            disabled={!selectedTime || !selectedCloser || busy}
             onClick={handleConfirm}
             className="flex-1 py-3 rounded-xl font-semibold bg-brand-700 text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed hover:bg-brand-800"
           >
-            Use this slot
+            {busy ? 'Booking…' : 'Use this slot'}
           </button>
         </div>
       </div>

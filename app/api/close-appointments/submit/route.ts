@@ -4,10 +4,18 @@ import { companyLookupUnavailableResponse } from '@/lib/supabase/company-unavail
 import { mapScheduledAppointmentWriteError } from '@/lib/scheduled-appointment-errors'
 import { NextRequest, NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
+import { fromZonedTime } from 'date-fns-tz'
+import { orgTimeZone } from '@/lib/timezone'
+import { saveCloseAnswer } from '@/lib/close-visit'
+import { visitCreditForDeal } from '@/lib/lead-credit-sync'
+import { appointmentStatusForOutcome, normalizeInspectionOutcomeId } from '@/lib/inspection-outcomes'
+import { materializeSaleFromInspectionOutcome } from '@/lib/opportunity-sale-pipeline'
 import {
+  closeOutcomeNeedsVisit,
   getCloseOutcomeAction,
   getCloseOutcomeInsideSalesHandoff,
   getValidCloseOutcomeIdsFromSettings,
+  resolveCloseOutcomeLabel,
   type CloseOutcomeConfigRow,
 } from '@/lib/close-outcomes'
 import {
@@ -99,7 +107,7 @@ export async function POST(request: NextRequest) {
     const closeAppointmentId = body.close_appointment_id as string | undefined
     const scheduledAppointmentId = body.scheduled_appointment_id as string | undefined
     const outcome = body.outcome as string
-    const notes = (body.notes as string | undefined) || null
+    const notes = (body.notes as string | undefined)?.trim() || null
     const follow_up_date = body.follow_up_date as string | undefined
 
     if (!opportunityId || !outcome) {
@@ -108,7 +116,7 @@ export async function POST(request: NextRequest) {
 
     const { data: orgForOutcomes } = await admin
       .from('orgs')
-      .select('settings')
+      .select('settings, timezone')
       .eq('id', profile.org_id)
       .single()
 
@@ -127,11 +135,17 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    if (outcomeNorm === 'insurance_follow_up' && follow_up_date) {
-      const parsed = new Date(follow_up_date)
-      if (Number.isNaN(parsed.getTime())) {
-        return NextResponse.json({ error: 'Invalid follow_up_date' }, { status: 400 })
-      }
+    // Typed as local wall time ("2026-12-30T10:00"): it is the company's clock, never the server's.
+    const followUpDateTime = follow_up_date
+      ? /(Z|[+-]\d{2}:?\d{2})$/.test(follow_up_date) ? new Date(follow_up_date) : fromZonedTime(follow_up_date, orgTimeZone(orgForOutcomes?.timezone))
+      : null
+    if (outcomeNorm === 'insurance_follow_up' && (!followUpDateTime || Number.isNaN(followUpDateTime.getTime()))) {
+      return NextResponse.json({ error: 'Invalid follow_up_date' }, { status: 400 })
+    }
+
+    // Checked before anything is saved: a refused form leaves nothing behind.
+    if (Boolean(body.knockback_reason) !== Boolean(body.knockback_follow_up_months)) {
+      return NextResponse.json({ error: 'Knockback requires both a reason and follow-up months (2, 4, or 6)' }, { status: 400 })
     }
 
     if (!closeAppointmentId && !scheduledAppointmentId) {
@@ -158,99 +172,32 @@ export async function POST(request: NextRequest) {
 
     const now = new Date().toISOString()
 
-    let targetCloseId: string | null = null
-
+    // The calendar visit behind the answer: named by the caller, or by the close row.
+    let visitId = scheduledAppointmentId ?? null
     if (closeAppointmentId) {
-      const { data: existing, error: exErr } = await admin
-        .from('close_appointments')
-        .select('id, scheduled_appointment_id')
-        .eq('id', closeAppointmentId)
-        .eq('opportunity_id', opportunityId)
-        .eq('org_id', profile.org_id)
-        .maybeSingle()
+      const { data: row } = await admin.from('close_appointments').select('scheduled_appointment_id').eq('id', closeAppointmentId).eq('opportunity_id', opportunityId).eq('org_id', profile.org_id).maybeSingle()
+      visitId = row?.scheduled_appointment_id ?? null
+    }
+    const { data: visit, error: visitError } = visitId
+      ? await admin.from('scheduled_appointments').select('id, scheduled_for, appointment_type, closer_user_id, canvasser_user_id').eq('id', visitId).eq('opportunity_id', opportunityId).eq('org_id', profile.org_id).maybeSingle()
+      : { data: null, error: null }
+    if (visitError || (!closeAppointmentId && !visit)) {
+      return NextResponse.json({ error: 'Scheduled appointment not found' }, { status: 404 })
+    }
 
-      if (exErr || !existing) {
-        return NextResponse.json({ error: 'Close appointment not found' }, { status: 404 })
-      }
+    const saved = await saveCloseAnswer(admin, { orgId: profile.org_id, opportunityId, closeId: closeAppointmentId, visit, outcome, notes, submittedBy: user.id, at: now })
+    if ('error' in saved) {
+      console.error('close answer not saved', saved.error)
+      return NextResponse.json({ error: saved.error }, { status: saved.status })
+    }
 
-      // The row records which calendar time the outcome is for, so a later move asks for a new one (lib/data-health.ts).
-      const linked = existing.scheduled_appointment_id
-        ? (await admin.from('scheduled_appointments').select('scheduled_for').eq('id', existing.scheduled_appointment_id).eq('org_id', profile.org_id).maybeSingle()).data
-        : null
-
-      const { error: upErr } = await admin
-        .from('close_appointments')
-        .update({
-          outcome,
-          notes,
-          submitted_by: user.id,
-          outcome_submitted_at: now,
-          ...(linked?.scheduled_for ? { scheduled_for: linked.scheduled_for } : {}),
-        })
-        .eq('id', closeAppointmentId)
-
-      if (upErr) {
-        console.error('close_appointments update', upErr)
-        return NextResponse.json({ error: upErr.message }, { status: 500 })
-      }
-      targetCloseId = closeAppointmentId
-    } else if (scheduledAppointmentId) {
-      const { data: sa, error: saErr } = await admin
-        .from('scheduled_appointments')
-        .select('id, scheduled_for, org_id, opportunity_id')
-        .eq('id', scheduledAppointmentId)
-        .eq('opportunity_id', opportunityId)
-        .eq('org_id', profile.org_id)
-        .maybeSingle()
-
-      if (saErr || !sa) {
-        return NextResponse.json({ error: 'Scheduled appointment not found' }, { status: 404 })
-      }
-
-      const { data: existingCa } = await admin
-        .from('close_appointments')
-        .select('id')
-        .eq('scheduled_appointment_id', scheduledAppointmentId)
-        .eq('org_id', profile.org_id)
-        .maybeSingle()
-
-      if (existingCa?.id) {
-        const { error: upErr } = await admin
-          .from('close_appointments')
-          .update({
-            outcome,
-            notes,
-            submitted_by: user.id,
-            outcome_submitted_at: now,
-            scheduled_for: sa.scheduled_for,
-          })
-          .eq('id', existingCa.id)
-
-        if (upErr) {
-          return NextResponse.json({ error: upErr.message }, { status: 500 })
-        }
-        targetCloseId = existingCa.id
-      } else {
-        const { data: inserted, error: insErr } = await admin
-          .from('close_appointments')
-          .insert({
-            org_id: profile.org_id,
-            opportunity_id: opportunityId,
-            scheduled_appointment_id: scheduledAppointmentId,
-            scheduled_for: sa.scheduled_for,
-            outcome,
-            notes,
-            submitted_by: user.id,
-            outcome_submitted_at: now,
-          })
-          .select('id')
-          .single()
-
-        if (insErr || !inserted) {
-          console.error('close_appointments insert', insErr)
-          return NextResponse.json({ error: insErr?.message || 'Failed to save' }, { status: 500 })
-        }
-        targetCloseId = inserted.id
+    // The answer is in: the pop-up stops asking for this visit (or its overdue lock would never let go), and the visit is closed the
+    // way the visit form closes one. Only a close visit's status: an adjuster meeting marked completed pays the person who booked it.
+    if (visit) {
+      await admin.from('pending_status_prompts').update({ completed: true }).eq('appointment_id', visit.id).eq('org_id', profile.org_id)
+      if (visit.appointment_type === 'close') {
+        const status = normalizeInspectionOutcomeId(outcome) === 'rescheduled' ? 'cancelled' : appointmentStatusForOutcome(closeOutcomeRows, outcome)
+        await admin.from('scheduled_appointments').update({ status }).eq('id', visit.id).eq('org_id', profile.org_id)
       }
     }
 
@@ -267,14 +214,6 @@ export async function POST(request: NextRequest) {
       : null
     const validKnockbackReasons = ['credit_fail', 'not_ready', 'price_objection']
     const validKnockbackMonths = [2, 4, 6]
-    const hasPartialKnockback =
-      Boolean(knockbackReason) !== Boolean(knockbackMonths)
-    if (hasPartialKnockback) {
-      return NextResponse.json(
-        { error: 'Knockback requires both a reason and follow-up months (2, 4, or 6)' },
-        { status: 400 }
-      )
-    }
     const isOnInsurancePipeline =
       String(opportunity.pipeline_stage || '').startsWith('rep_working_insurance') ||
       String(opportunity.pipeline_stage || '').startsWith('inside_sales_insurance')
@@ -311,26 +250,55 @@ export async function POST(request: NextRequest) {
       oppUpdate.job_source = 'insurance'
     }
 
+    const { data: lead } = opportunity.lead_id
+      ? await admin.from('leads').select('id, homeowner_name, phone, email, address_text, customer_id, owner_user_id').eq('id', opportunity.lead_id).eq('org_id', profile.org_id).maybeSingle()
+      : { data: null }
+    // Who ran this visit goes on an open deal, as with every other logged visit; a sold deal, or credit set by hand, stays.
+    if (visit?.appointment_type === 'close') {
+      try {
+        Object.assign(oppUpdate, await visitCreditForDeal(admin, { orgId: profile.org_id, opportunityId, visit, leadSetterId: lead?.owner_user_id }))
+      } catch (e) {
+        console.error('Sale credit left as it is (could not be read):', e instanceof Error ? e.message : e)
+      }
+    }
+
     if (Object.keys(oppUpdate).length > 0) {
       await admin.from('opportunities').update(oppUpdate).eq('id', opportunityId).eq('org_id', profile.org_id)
     }
 
-    await admin.from('activities').insert({
-      org_id: profile.org_id,
-      opportunity_id: opportunityId,
-      lead_id: opportunity.lead_id,
-      user_id: profile.id,
-      type: 'status_change',
-      body: `Close appointment feedback: ${outcome.replace(/_/g, ' ')}${notes ? ` — ${notes}` : ''}`,
-    })
+    // Once per answer: the same answer sent again (a double tap, a retry) saves nothing new and tells nobody twice.
+    if (!saved.repeat) {
+      const label = resolveCloseOutcomeLabel(outcome, closeOutcomeRows)
+      await admin.from('activities').insert({
+        org_id: profile.org_id,
+        opportunity_id: opportunityId,
+        lead_id: opportunity.lead_id,
+        user_id: profile.id,
+        type: 'status_change',
+        body: `Close appointment feedback: ${label}${notes ? ` — ${notes}` : ''}`,
+      })
+      // Sold: the deal gets its project, as when a visit is answered "Sale". The job itself waits for the signed agreement.
+      if (closesAsSold) {
+        await materializeSaleFromInspectionOutcome(admin, profile.org_id, user.id, { outcome: 'sale', opportunityId, leadId: opportunity.lead_id, lead })
+      }
+      // The setter hears how it went, as after the inspection. No notes: they were written about the customer, not to the setter.
+      const setterId = visit?.canvasser_user_id || lead?.owner_user_id
+      if (setterId && setterId !== user.id) {
+        const customer = lead?.homeowner_name || 'Customer'
+        await admin.from('notifications').insert({
+          org_id: profile.org_id,
+          recipient_user_id: setterId,
+          actor_user_id: user.id,
+          type: 'inspection_outcome',
+          title: `Close visit: ${label} - ${customer}`,
+          body: `Customer: ${customer}\nClose visit: ${label}`,
+          data: { appointment_id: visit?.id ?? null, opportunity_id: opportunityId, lead_id: opportunity.lead_id, outcome: label },
+        })
+      }
+    }
 
-    if (outcomeNorm === 'insurance_follow_up' && follow_up_date) {
-      const { data: leadRow } = await admin
-        .from('leads')
-        .select('id, address_text, homeowner_name, owner_user_id')
-        .eq('id', opportunity.lead_id)
-        .maybeSingle()
-
+    if (outcomeNorm === 'insurance_follow_up' && followUpDateTime) {
+      const leadRow = lead
       const { data: orgRow } = await admin
         .from('orgs')
         .select('default_scheduling_gap_minutes, inspection_feedback_buffer_minutes')
@@ -350,7 +318,9 @@ export async function POST(request: NextRequest) {
         30
       )
 
-      const followUpDateTime = new Date(follow_up_date)
+      // The same time booked again (a retry after a lost answer) is the visit already on the calendar.
+      const { data: booked } = await admin.from('scheduled_appointments').select('id').eq('org_id', profile.org_id).eq('opportunity_id', opportunityId).eq('appointment_type', 'insurance_follow_up').eq('scheduled_for', followUpDateTime.toISOString()).eq('status', 'scheduled').limit(1)
+      if (booked?.length) return NextResponse.json({ success: true, close_appointment_id: saved.id, needs_visit: false })
 
       const { data: followUpAppointment, error: fuErr } = await admin
         .from('scheduled_appointments')
@@ -439,7 +409,7 @@ export async function POST(request: NextRequest) {
     revalidatePath(`/opportunities/${opportunityId}`)
     revalidatePath('/opportunities')
 
-    return NextResponse.json({ success: true, close_appointment_id: targetCloseId })
+    return NextResponse.json({ success: true, close_appointment_id: saved.id, needs_visit: closeOutcomeNeedsVisit(closeOutcomeRows, outcome) })
   } catch (e) {
     console.error('POST /api/close-appointments/submit', e)
     return NextResponse.json(

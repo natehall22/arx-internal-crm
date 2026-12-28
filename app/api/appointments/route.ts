@@ -8,6 +8,8 @@ import { getAccessTokenFromApiRequest } from '@/lib/supabase-api-request-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
+import { orgDb } from '@/lib/supabase/org-db'
+import { resolveCloseOutcomeLabel, type CloseOutcomeConfigRow } from '@/lib/close-outcomes'
 
 export const dynamic = 'force-dynamic'
 
@@ -138,6 +140,20 @@ export async function GET(request: NextRequest) {
           feedbackMap[update.appointment_id] = update
         }
       })
+    }
+
+    // A close visit's answer is on its close row.
+    const closeIds = (appointments ?? []).filter((a) => a.appointment_type === 'close' && !feedbackMap[a.id]).map((a) => a.id)
+    if (closeIds.length > 0) {
+      const db = orgDb(adminClient, profile.org_id)
+      const [{ data: answers, error: answersError }, { data: org }] = await Promise.all([
+        db.from('close_appointments').select('scheduled_appointment_id, outcome, notes, outcome_submitted_at').in('scheduled_appointment_id', closeIds).not('outcome', 'is', null),
+        adminClient.from('orgs').select('close_outcomes:settings->close_outcomes').eq('id', profile.org_id).maybeSingle(),
+      ])
+      if (answersError) throw new Error(`close answers: ${answersError.message}`)
+      for (const a of answers ?? []) {
+        feedbackMap[a.scheduled_appointment_id] = { outcome: resolveCloseOutcomeLabel(a.outcome, (org as { close_outcomes?: CloseOutcomeConfigRow[] } | null)?.close_outcomes), notes: a.notes, setter_feedback: null, completed_at: a.outcome_submitted_at }
+      }
     }
 
     // Add user info and feedback to appointments

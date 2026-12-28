@@ -196,6 +196,12 @@ export function getCloseOutcomeAction(
   return fallbackCloseAction({ id: outcomeId || '', label: outcomeId || '' })
 }
 
+/** The answer means someone goes back: the scheduler opens after it. By id, or by the built-in label on a company's own id. */
+export function closeOutcomeNeedsVisit(rows: CloseOutcomeConfigRow[] | null | undefined, outcomeId: string | null | undefined): boolean {
+  const keys = [normalizeInspectionOutcomeId(outcomeId), closeOutcomeLabelKey(getCloseOutcomeConfig(rows, outcomeId)?.label).replace(/ /g, '_')]
+  return keys.some((k) => k === 'needs_another_visit' || k === 'rescheduled')
+}
+
 export function getCloseOutcomeInsideSalesHandoff(
   rows: CloseOutcomeConfigRow[] | null | undefined,
   outcomeId: string | null | undefined

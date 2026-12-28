@@ -33,6 +33,7 @@ import { leadOwnerLabel } from '@/lib/lead-owner-display'
 import { ensureLeadHasMapPinOrThrow } from '@/lib/lead-map-pin'
 import { CREDIT_KEPT_NOTE, creditChange, syncLeadCredit, syncLeadVisits } from '@/lib/lead-credit-sync'
 import { pickValidEmail, sendSetterEmail } from '@/lib/setter-email'
+import { feedbackHref } from '@/lib/appointment-outcome'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
 import LeadWorkflowInspectionScheduler from '@/components/leads/LeadWorkflowInspectionScheduler'
 import {
@@ -201,7 +202,7 @@ export default async function LeadView({
   // Fetch scheduled appointments for this lead to check if inspection was scheduled
   const { data: appointments } = await supabase
     .from('scheduled_appointments')
-    .select('id, scheduled_for, status, closer_user_id, appointment_type')
+    .select('id, scheduled_for, status, closer_user_id, appointment_type, opportunity_id')
     .eq('lead_id', params.id)
     .order('scheduled_for', { ascending: false })
 
@@ -688,16 +689,14 @@ export default async function LeadView({
   ].filter((field): field is string => Boolean(field))
 
   const hasUpdates = Boolean(inspectionUpdates && inspectionUpdates.length > 0)
-  const { active: activeInspectionSlot, bookedFor, waitingOnOutcome, logId } = leadVisitState(appointments, lead, hasUpdates)
+  const { active: activeInspectionSlot, bookedFor, waitingOnOutcome, logVisit } = leadVisitState(appointments, lead, hasUpdates)
   const hasActiveInspectionSlot = Boolean(activeInspectionSlot)
   const stepName = t(orgProfile, 'inspection')
   const stepWord = stepName.toLowerCase()
   const outcome = effectiveInspection?.inspection_outcome ?? null
   const outcomeText = outcome ? effectiveInspectionOutcomeConfig?.label || outcome.replace(/_/g, ' ') : null
   const due = bookedFor ? new Date(bookedFor).getTime() <= Date.now() : false
-  const feedbackHref = logId
-    ? `/appointments/feedback?id=${logId}&lead_id=${params.id}`
-    : `/appointments/feedback?lead_id=${params.id}`
+  const logHref = logVisit ? feedbackHref({ ...logVisit, lead_id: params.id }) : `/appointments/feedback?lead_id=${params.id}`
   const email = lead.email && !isPlaceholderEmail(lead.email) ? lead.email : null
   const serviceRequested = (lead as { service_requested?: string | null }).service_requested ?? null
   const salesperson = orgProfile.features.canvassing ? 'Closer' : 'Salesperson'
@@ -732,7 +731,7 @@ export default async function LeadView({
   } else if (waitingOnOutcome) {
     nextText = bookedFor ? `${stepName} ${due ? 'was' : 'is'} booked for ${bookedText(bookedFor)}.` : `Log what you found at the ${stepWord}.`
     next = (
-      <Link href={feedbackHref} className={buttonVariants({ variant: due || !bookedFor ? 'primary' : 'secondary', className: 'w-full sm:w-auto' })}>{`Log the ${stepWord}`}</Link>
+      <Link href={logHref} className={buttonVariants({ variant: due || !bookedFor ? 'primary' : 'secondary', className: 'w-full sm:w-auto' })}>{`Log the ${stepWord}`}</Link>
     )
   } else if (hasActiveInspectionSlot) {
     nextText = bookedFor ? `${stepName} is booked for ${bookedText(bookedFor)}.` : `${stepName} is booked.`

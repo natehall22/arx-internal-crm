@@ -57,12 +57,26 @@ export async function GET() {
       return NextResponse.json({ error: 'Could not load inspection feedback. Try again.' }, { status: 500 })
     }
 
+    // Close visits are answered on their own rows; the list shows both.
+    const { data: closeAnswers, error: closeError } = await supabase
+      .from('close_appointments')
+      .select('id, scheduled_appointment_id, opportunity_id, outcome, notes, completed_at:outcome_submitted_at, closer:users!close_appointments_submitted_by_fkey(full_name), opportunity:opportunities(lead:leads(homeowner_name, address_text)), visit:scheduled_appointments!close_appointments_scheduled_appointment_id_fkey(setter:users!scheduled_appointments_canvasser_user_id_fkey(full_name))')
+      .eq('org_id', profile.org_id)
+      .gte('outcome_submitted_at', sevenDaysAgo.toISOString())
+      .order('outcome_submitted_at', { ascending: false })
+      .limit(50)
+    if (closeError) console.error('Error fetching close answers:', closeError)
+    const all = [
+      ...(completed ?? []),
+      ...((closeAnswers ?? []) as any[]).map(({ opportunity, visit, ...a }) => ({ ...a, setter_feedback: null, lead: opportunity?.lead ?? null, setter: visit?.setter ?? null })),
+    ].sort((a, b) => Date.parse(b.completed_at) - Date.parse(a.completed_at))
+
     const nowMs = Date.now()
     const duePending = (pending || []).filter((prompt) => isPromptDue(prompt, nowMs))
 
     return NextResponse.json({
       pending: duePending,
-      completed: completed || [],
+      completed: all,
     })
   } catch (error: any) {
     console.error('Inspection feedback error:', error)

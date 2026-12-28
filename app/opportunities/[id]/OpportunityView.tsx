@@ -8,6 +8,8 @@ import { requireAuth } from '@/lib/auth'
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
 import { dealInspectionState, missingInspectionBasics } from '@/lib/deal-inspection-schedule'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
+import { bookVisitHref } from '@/lib/appointment-outcome'
+import { unbookedNextVisit } from '@/lib/close-visit'
 import { formatDateTimeInTimezone, orgTimeZone, timeZoneLabel, ymdInZone } from '@/lib/timezone'
 import { createServiceClient } from '@/lib/supabase/service'
 import { dealInViewerScope, pageNeedsDealScopeCheck } from '@/lib/deal-scope'
@@ -487,6 +489,11 @@ export default async function OpportunityView({
     }
   }
 
+  // The last visit was answered "going back" and nothing is booked: the deal says so until it is.
+  const unbooked = ['won', 'lost'].includes(opportunity.status) || orderFormContracts?.some((c: any) => c.status !== 'voided')
+    ? null
+    : await unbookedNextVisit(supabase, { orgId: profile.org_id, opportunityId: params.id, inspectionOutcome: opportunityForInspectionUi.inspection_outcome, closeOutcomes: orgSettings?.settings?.close_outcomes })
+
   const closeOutcomeDisplayLabel =
     closeOutcome
       ? resolveCloseOutcomeLabel(
@@ -690,6 +697,17 @@ export default async function OpportunityView({
           rescheduleHref={booked ? `/appointments?reschedule=${booked.slot.id}` : null}
         />
       ),
+    }
+  } else if (unbooked && !insideSalesCallability?.callableNow) {
+    nextStep = {
+      icon: '📅',
+      title: 'Next visit not booked yet',
+      body: 'The last visit ended with a plan to go back. Pick who goes and a time.',
+      bg: 'bg-amber-50 border-amber-200',
+      titleColor: 'text-amber-900',
+      link: bookVisitHref(params.id, unbooked.visitId),
+      linkLabel: 'Book the visit',
+      ...(!isSalesDocBarredViewer && !proposals?.length ? { secondaryLink: proposalBuilderUrl, secondaryLabel: `Build ${propWord}` } : {}),
     }
   } else if (
     opportunityForInspectionUi.inspection_outcome === 'not_home' &&
