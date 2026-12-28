@@ -187,3 +187,17 @@ describe('profit on the board is the report’s own rule (lib/job-cost-state.ts)
     expect(header(c)).not.toMatch(/Profit|Costs/)
   })
 })
+
+describe('the cost gaps in the header', () => {
+  it('a count shows only its jobs, with a way back', () => {
+    const costs = (total: number) => ({ job_costs: { materials: total, labor: 0, permit: 0, other: 0, total } })
+    const c = board([mk('a', costs(0)), mk('b', costs(400))])
+    const shown = () => Array.from(c.querySelectorAll('[data-job-id]')).map((e) => e.getAttribute('data-job-id'))
+    expect(shown().sort()).toEqual(['a', 'b'])
+    fireEvent.click(c.querySelector('[data-testid="money-line"] button[aria-pressed]')!)
+    expect(shown()).toEqual(['a'])
+    fireEvent.click(c.querySelector('[data-testid="cost-filter"] button')!)
+    expect(c.querySelector('[data-testid="cost-filter"]')).toBeNull()
+    expect(shown().sort()).toEqual(['a', 'b'])
+  })
+})

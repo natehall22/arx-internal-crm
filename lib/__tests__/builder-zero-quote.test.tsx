@@ -153,18 +153,18 @@ it('an existing quote keeps its stored color on screen and when saved again', as
 it('"Not complete" goes to the items with the cursor in the add row, and a price turns "Save draft" into "Save quote"', async () => {
   await open()
   tap('Continue'); tap('Review Quote')
-  tap('Not complete: add an item with a price.')
+  tap('Price missing: add an item')
   expect(screen.getByRole('button', { name: 'Step 2, Items, current' })).toBeTruthy()
   expect(document.activeElement).toBe(screen.getByLabelText('Line name'))
   fireEvent.change(screen.getByLabelText('Line name'), { target: { value: 'Mulch' } })
   fireEvent.change(screen.getByLabelText('Line price'), { target: { value: '0' } })
   tap('Add line'); tap('Review Quote')
-  tap('Not complete: nothing has a price yet.')
+  tap('Price missing: enter a price')
   expect(document.activeElement).toBe(screen.getByLabelText('Rate of Mulch'))
   fireEvent.change(screen.getByLabelText('Rate of Mulch'), { target: { value: '120' } })
   tap('Review Quote')
   expect(screen.getByRole('button', { name: 'Save quote' })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: /Not complete/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: /Price missing/ })).toBeNull()
 })
 
 it('a $0 "draft" whose customer holds a live link is never called a draft', async () => {

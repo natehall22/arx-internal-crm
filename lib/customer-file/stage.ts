@@ -131,6 +131,8 @@ export type StageStep = {
   state: 'done' | 'current' | 'todo'
   /** Set on the sale step when the sale is a quote approval (the label changes with where it stands). */
   byApproval?: boolean
+  /** Set on the current sale step when a quote is out with the customer: the next step is to follow up on it. */
+  sent?: boolean
   /** Every quote was declined: the thing to do is a new one, not an approval. */
   declined?: boolean
 }
@@ -162,10 +164,11 @@ export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): Stag
   return defs.map(([key, label, tab], idx) => {
     const state: StageStep['state'] = done[idx] ? 'done' : idx === firstOpen ? 'current' : 'todo'
     // Never "Approved" before it is: a quote-approval company's sale step is named by where it stands.
-    if (key !== 'signed' || !i.byApproval) return { key, label, tab, state }
+    const out = key === 'signed' && state === 'current' && i.quote === 'waiting' ? { sent: true } : {}
+    if (key !== 'signed' || !i.byApproval) return { key, label, tab, state, ...out }
     // A plan sold on the spot has no quote to approve.
     const approval = sold && i.quote !== 'accepted' ? 'Plan active' : state === 'done' ? 'Approved' : state === 'current' && i.quote === 'waiting' ? 'Awaiting approval' : 'Approval'
-    return { key, label: approval, tab, state, byApproval: true, ...(state !== 'done' && i.quote === 'declined' ? { declined: true } : {}) }
+    return { key, label: approval, tab, state, byApproval: true, ...out, ...(state !== 'done' && i.quote === 'declined' ? { declined: true } : {}) }
   })
 }
 
@@ -178,7 +181,7 @@ export function nextAction(steps: StageStep[], cancelled: boolean, terms: StageT
     lead: `Set the ${terms.inspection.toLowerCase()}`,
     inspection: `Do the ${terms.inspection.toLowerCase()}`,
     proposal: `Build the ${terms.proposal.toLowerCase()}`,
-    signed: cur.declined ? `Build a new ${terms.proposal.toLowerCase()}` : cur.byApproval ? 'Get it approved' : 'Get it signed',
+    signed: cur.declined ? `Build a new ${terms.proposal.toLowerCase()}` : cur.sent ? `Follow up on ${terms.proposal.toLowerCase()}` : cur.byApproval ? 'Get it approved' : 'Get it signed',
     scheduled: `Schedule the ${terms.install.toLowerCase()}`,
     installed: `Mark ${terms.installed.toLowerCase()}`,
     paid: 'Collect payment',

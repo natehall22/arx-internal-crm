@@ -28,7 +28,7 @@ import SalesTaxPicker from '@/components/proposals/SalesTaxPicker'
 import { useGutterStart } from '@/components/proposals/useGutterStart'
 import QuoteMarginPanel from '@/components/proposals/QuoteMarginPanel'
 import QuickPricing from '@/components/proposals/QuickPricing'
-import QuoteLines, { NUMBER_BOX, type QuoteLineRow } from '@/components/proposals/QuoteLines'
+import QuoteLines, { priceText, NUMBER_BOX, type QuoteLineRow } from '@/components/proposals/QuoteLines'
 import AddLineRow from '@/components/proposals/AddLineRow'
 import DraftNumber from '@/components/proposals/DraftNumber'
 import QuotePreview from '@/components/proposals/QuotePreview'
@@ -1307,7 +1307,7 @@ function ProposalBuilder() {
       switches: lineSwitches(item),
       differs: [taxShown && item.taxable === false ? 'Not taxed' : '', item.is_optional ? 'Optional' : ''].filter(Boolean),
       rateBox: typedRate ? {
-        value: rateDrafts[item.id] ?? String(item.unit_price),
+        value: rateDrafts[item.id] ?? priceText(Number(item.unit_price) || 0),
         onChange: (raw) => {
           setRateDrafts((prev) => ({ ...prev, [item.id]: raw }))
           const n = parseDraftFloat(raw)
@@ -1912,7 +1912,7 @@ function ProposalBuilder() {
                   // A quote with no price can still be saved (it asks first): say beside Save why it is not complete.
                   hint: saving ? 'Saving, one moment…' : !isZeroQuote() ? unpricedNote()
                     : hasUntickedPricedOption([...lineItems, ...recurringLines]) ? TICK_AN_OPTION
-                    : lineItems.length + recurringLines.length === 0 ? 'Not complete: add an item with a price.' : 'Not complete: nothing has a price yet.',
+                    : lineItems.length + recurringLines.length === 0 ? 'Price missing: add an item' : 'Price missing: enter a price',
                   go: !saving && isZeroQuote() && !hasUntickedPricedOption([...lineItems, ...recurringLines]) ? goAddPrice : undefined,
                   buttons: (
                     <>
@@ -1982,7 +1982,7 @@ function ProposalBuilder() {
   const stepBar = (
     <div ref={barRef} onClickCapture={() => { touchedPage.current = true }} className="mx-auto flex w-full max-w-7xl flex-col gap-1" data-testid="builder-bar">
       {stepButtons.hint && stepButtons.go ? (
-        <button type="button" onClick={stepButtons.go} className="min-h-tap self-end text-right text-sm font-semibold text-ink underline underline-offset-2">{stepButtons.hint}</button>
+        <button type="button" onClick={stepButtons.go} className="min-h-tap self-end text-right text-[15px] font-semibold text-amber-800 underline underline-offset-2">{stepButtons.hint}</button>
       ) : stepButtons.hint ? (
         <p className={`text-right text-sm font-medium ${stepButtons.bad ? 'text-red-700' : 'text-ink'}`} data-testid={stepButtons.bad ? 'recurring-price-block' : undefined} role={saving ? 'status' : undefined}>{stepButtons.hint}</p>
       ) : null}

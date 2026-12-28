@@ -1,3 +1,5 @@
+import { mayQuote } from '@/lib/customer-file/quote-href'
+import { WAITING_QUOTE_STATUSES } from '@/lib/proposal-tiles'
 import { cache } from 'react'
 import { jobFileNext, jobNextNeedsReads, loadUpload, uploadNext, type Next, type Upload } from '@/lib/customer-file/job-next'
 import { pickDefaultDealRow } from '@/lib/customer-file/default-deal'
@@ -252,7 +254,12 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     const found = await readApprovedNoJob(admin, orgId, proposalRows, contractRows.flatMap((c) => (c.quote_approval_id ? [c.quote_approval_id] : [])))
     unbooked = found && { ...found, barred: viewer.pricingBarred }
   }
-  const stageNext = unbooked ? approvedNoJobNext(unbooked, orgProfile.terms) : nextAction(stages, cancelled, orgProfile.terms)
+  let stageNext: Next = unbooked ? approvedNoJobNext(unbooked, orgProfile.terms) : nextAction(stages, cancelled, orgProfile.terms)
+  // "Follow up" opens the quote that is out (send it again, see whether it was opened), for someone who may open quotes.
+  if (stageNext && !unbooked && stages.some((s) => s.sent) && mayQuote(tabsFor(viewer, { hasJob }), viewer)) {
+    const [newest] = (listQuotes.filter((q) => (!q.opportunity_id || q.opportunity_id === dealId) && (WAITING_QUOTE_STATUSES as readonly string[]).includes(q.status ?? '')) as Array<{ id: string; sent_at?: string | null; created_at?: string | null }>).sort((a, b) => String(b.sent_at || b.created_at).localeCompare(String(a.sent_at || a.created_at)))
+    if (newest) stageNext = { ...stageNext, href: `/proposals/${newest.id}` }
+  }
   const prefs = (profile as { ui_prefs?: Record<string, unknown> | null }).ui_prefs ?? null
   const jobNext = job ? jobFileNext(admin, orgId, job, stageNext, canBill) : null
   const waits = !!job && jobNextNeedsReads(job.status, stageNext)

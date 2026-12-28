@@ -241,7 +241,7 @@ describe('an approved quote is never called signed', () => {
     expect(nextAction(deal(true), false)?.label).toBe('Get it approved')
     const waiting = buildStages({ inspectionSet: true, hasProposal: true, signed: false, job: null, byApproval: true, quote: 'waiting' })
     expect(waiting[3]).toMatchObject({ label: 'Awaiting approval', state: 'current' })
-    expect(nextAction(waiting, false)?.label).toBe('Get it approved')
+    expect(nextAction(waiting, false)?.label).toBe('Follow up on proposal')
     const approved = buildStages({ inspectionSet: true, hasProposal: true, signed: true, job: null, byApproval: true, quote: 'waiting' })
     expect(approved[3]).toMatchObject({ label: 'Approved', state: 'done' })
     // A signature company is untouched by a given quote.

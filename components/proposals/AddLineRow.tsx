@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 
 import { Button } from '@/components/ui/button'
 import { Field, Input } from '@/components/ui/field'
-import { LINE_COLUMNS, NUMBER_BOX } from '@/components/proposals/QuoteLines'
+import { NUMBER_BOX, priceText } from '@/components/proposals/QuoteLines'
 import { cn } from '@/lib/cn'
 
 export type AddLineItem = { id: string; name: string; unit: string; unit_price: number; description?: string | null }
@@ -118,8 +118,9 @@ export default function AddLineRow<T extends AddLineItem>({ items, typed = true,
   return (
     <form ref={rowRef} data-testid="typed-line" onSubmit={(e) => { e.preventDefault(); add() }} className="border-t border-surface-line pt-2.5">
       {fromList ? <div className="mb-1.5 flex items-center justify-between gap-2 sm:hidden"><p aria-hidden="true" className="text-ui-sm font-semibold text-ink">Add a line</p><Button type="button" variant="secondary" onClick={fromList}>Pick from price list</Button></div> : null}
-      <div className={cn('grid grid-cols-3 items-end gap-2', LINE_COLUMNS)}>
-        <Field label="Add a line" className={cn('col-span-3 sm:col-span-1', fromList && 'max-sm:[&>label]:sr-only')}>
+      {/* The name keeps at least 260px on a computer; when the card is too narrow for that, the numbers wrap under it. */}
+      <div className="grid grid-cols-3 items-end gap-2 sm:flex sm:flex-wrap">
+        <Field label="Add a line" className={cn('col-span-3 sm:min-w-[260px] sm:flex-1', fromList && 'max-sm:[&>label]:sr-only')}>
           {(f) => (
             <div className="relative">
               <Input
@@ -146,16 +147,16 @@ export default function AddLineRow<T extends AddLineItem>({ items, typed = true,
             </div>
           )}
         </Field>
-        <Field label="Qty">
+        <Field label="Qty" className="sm:w-[4.5rem]">
           {(f) => <Input ref={qtyRef} {...f} type="number" inputMode="decimal" min="0" step="any" aria-label="Line quantity" className={NUMBER_BOX} placeholder={auto ? 'Auto' : undefined} value={qty} onFocus={(e) => e.target.select()} onChange={(e) => { const v = e.target.value; setLine((l) => ({ ...l, qty: v })); setTouched((t) => ({ ...t, qty: 'typed' })) }} />}
         </Field>
-        <Field label="Unit">
+        <Field label="Unit" className="sm:w-[4rem]">
           {(f) => <Input {...f} aria-label="Line unit" className="px-1.5" readOnly={!typed} value={unit} onChange={(e) => over({ unit: e.target.value })} />}
         </Field>
-        <Field label="Rate">
-          {(f) => <Input {...f} type="number" inputMode="decimal" min="0" step="0.01" aria-label="Line price" placeholder="0.00" className={NUMBER_BOX} readOnly={!typed} value={price} onChange={(e) => over({ price: e.target.value })} />}
+        <Field label={unit === 'percent' ? 'Percent' : 'Unit price'} className="sm:w-[6rem]">
+          {(f) => <Input {...f} type="number" inputMode="decimal" min="0" step="0.01" aria-label="Line price" className={NUMBER_BOX} readOnly={!typed} value={match && price !== '' ? priceText(Number(price)) : price} onChange={(e) => over({ price: e.target.value })} />}
         </Field>
-        <Button type="submit" variant="secondary" disabled={!ready && !which} aria-label="Add line" className="col-span-3 w-full sm:col-span-2">Add line</Button>
+        <Button type="submit" variant="secondary" disabled={!ready && !which} aria-label="Add line" className="col-span-3 w-full sm:w-28">Add line</Button>
       </div>
       <div className="mt-1 flex min-h-tap flex-wrap items-center gap-x-4 sm:min-h-8">
         {children}

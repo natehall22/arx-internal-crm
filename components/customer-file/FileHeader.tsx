@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { Suspense } from 'react'
-import { ChevronRight, ExternalLink, MapPin, TriangleAlert } from 'lucide-react'
+import { ChevronRight, ExternalLink, MapPin, TriangleAlert, Plus } from 'lucide-react'
 
 import { TradeChip as TradeDotChip } from '@/components/ui/trade-chip'
 import FileActions, { FileContactButtons } from '@/components/customer-file/FileActions'
@@ -100,13 +100,17 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
                 <a href={`https://maps.google.com/?q=${encodeURIComponent(maps)}`} target="_blank" rel="noopener noreferrer" aria-label="Directions"><MapPin aria-hidden="true" className="h-4 w-4 sm:mr-1" strokeWidth={1.75} /><span className="sr-only sm:not-sr-only">Directions</span></a>
               </Button>
             ) : null}
-            {/* With the main actions, not in the corner: a phone's corner has room for More only. */}
-            {quoteHref && !leads && !quoteIsNext ? (
-              ctx.newWork ? (
-                ctx.newWork.mayStart ? <CreateAddOnOpportunityButton customerId={customer.id} customerName={customer.name} inline quoteLabel={`New ${ctx.proposalWord.toLowerCase()} for more work`} /> : null
-              ) : <Button asChild variant="secondary" size="sm"><Link href={quoteHref}>New {ctx.proposalWord.toLowerCase()}</Link></Button>
-            ) : null}
           </div>
+          {/* The sales action, apart from the ways to reach them; the one gold button stays the next step. */}
+          {quoteHref && !leads && !quoteIsNext && (!ctx.newWork || ctx.newWork.mayStart) ? (
+            <div className="flex" data-testid="sales-action">
+              {ctx.newWork ? (
+                <CreateAddOnOpportunityButton customerId={customer.id} customerName={customer.name} inline quoteLabel={`New ${ctx.proposalWord.toLowerCase()} for more work`} />
+              ) : (
+                <Button asChild variant="secondary" className="border-2 border-ink text-base font-semibold"><Link href={quoteHref}><Plus aria-hidden="true" className="mr-1 h-4 w-4" strokeWidth={2} />New {ctx.proposalWord.toLowerCase()}</Link></Button>
+              )}
+            </div>
+          ) : null}
           {lastContact !== undefined ? <p className="text-ui-sm font-semibold text-ink">Last contact: {describeLastContact(lastContact)}</p> : null}
           {deals.length > 1 && (
             <nav aria-label="Deals" className="flex max-w-full flex-wrap gap-2">

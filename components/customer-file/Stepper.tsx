@@ -45,7 +45,7 @@ export default function Stepper({ ctx, base }: { ctx: FileContext; base: string 
           const day = s.key === 'scheduled' && s.state === 'done' && ctx.job?.scheduled_date ? ` ${formatDateShort(ctx.job.scheduled_date)}` : ''
           // A step not done yet is never "Now" (nothing may be scheduled): the current one says it is next.
           const name = current && !waiting ? `Next: ${s.label}` : `${s.label}${day}`
-          const cls = `flex min-h-tap w-full flex-col items-center gap-1 rounded-ui px-0.5 py-1 text-center text-ui-sm leading-tight text-ink ${current ? 'font-bold' : s.state === 'done' ? 'font-medium' : 'text-ink-muted'}`
+          const cls = `flex min-h-tap w-full flex-col items-center gap-1 rounded-ui px-0.5 py-1 text-center text-ui-sm leading-tight text-ink ${current ? 'font-bold' : 'font-medium'}`
           const text = <>{mark}<span className="max-w-full break-words">{name}</span></>
           return (
             <li key={s.key} aria-current={current ? 'step' : undefined} className="relative flex min-w-0 flex-1 basis-0 justify-center">

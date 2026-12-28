@@ -44,8 +44,8 @@ const BUTTON = buttonVariants({ variant: 'secondary' })
 /** Collecting money is the one gold button: solid on the job that needs it most, a quiet outline (gold on hover) on the rest. */
 const MONEY_BUTTON = buttonVariants()
 const MONEY_QUIET = cn(BUTTON, 'hover:!border-accent hover:!bg-accent-soft')
-/** The small icon button: 36px with a mouse; 44px wherever the pointer is a finger (phones and tablets). */
-const ICON_BUTTON = cn(buttonVariants({ variant: 'secondary', size: 'icon' }), 'shrink-0 px-0 [@media(pointer:fine)]:min-h-9 [@media(pointer:fine)]:min-w-9 [@media(pointer:fine)]:py-0')
+/** The small icon button (Call, Map, certificate): 44px for a finger and a mouse alike. */
+const ICON_BUTTON = cn(buttonVariants({ variant: 'secondary', size: 'icon' }), 'h-11 w-11 shrink-0 px-0')
 
 export type WorkOwners = {
   /** Active office / production people, for the owner picker and the initials. */
@@ -257,7 +257,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
   const money = due && (!job.sale_amount || (job.collected_cents ?? 0) > 0) ? due : 0
   const price = job.sale_amount || money ? (
     <span className="min-w-0 whitespace-nowrap tabular-nums leading-4">
-      {job.sale_amount ? <span className="block text-ui-base font-semibold">{formatPrice(job.sale_amount)}</span> : null}
+      {job.sale_amount ? <span className="block text-[1.0625rem] font-semibold leading-6">{formatPrice(job.sale_amount)}</span> : null}
       {money > 0 ? <span className="block text-ui-sm">{formatPrice(money / 100)} left</span> : null}
     </span>
   ) : null
@@ -304,12 +304,12 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
 
   if (layout === 'card') {
     return (
-      <li {...shared} className="look-card ui-settle group/job flex min-w-0 cursor-pointer flex-col gap-1 rounded-card border border-surface-line bg-surface p-3 text-ink shadow-card transition hover:border-accent hover:shadow-md motion-safe:hover:-translate-y-0.5">
-        <div className="min-w-0 text-ui-sm">
+      <li {...shared} className="look-card ui-settle group/job flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-card border border-surface-line bg-surface p-3 text-ink shadow-card transition hover:border-accent hover:shadow-md motion-safe:hover:-translate-y-0.5">
+        <div className="flex min-w-0 flex-col gap-1.5 text-ui-sm">
           {title}
           <p>{number}</p>
           {first ? (
-            <p className="flex min-w-0 items-start gap-1.5" title={job.trades!.map((t) => t.label).join(', ')} data-job-trade>
+            <p className="flex min-w-0 items-start gap-1.5 text-[15px] leading-5" title={job.trades!.map((t) => t.label).join(', ')} data-job-trade>
               <span className="flex h-[1lh] shrink-0 items-center"><TradeDot slug={first.slug} list={ctx.tradeList} /></span>
               <span className="min-w-0 break-words">{first.label}{rest.length ? <span className="font-semibold"> <span aria-hidden="true">+{rest.length}</span><span className="sr-only">{rest.map((t) => t.label).join(', ')}</span></span> : null}</span>
             </p>
@@ -326,7 +326,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
         {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} className="lg:truncate" /> : null}
         {costGap ? <p className="text-ui-sm text-ink" data-cost-gap>{costGap}</p> : null}
         {/* Price, owner and the button sit at the bottom, so cards side by side line up. */}
-        <div className="mt-auto flex flex-col gap-1">
+        <div className="mt-auto flex flex-col gap-1.5">
           {price || owner ? (
             <div className="flex min-w-0 flex-wrap items-center gap-x-1">
               {price}
