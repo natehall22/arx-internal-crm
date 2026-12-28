@@ -649,7 +649,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     }
     case 'force-paid':
       return open ? (
-        <CompleteJobModal variant="collect" jobId="job-1" remainingCents={123456} canForce onClose={() => setOpen(false)} onConfirm={() => setOpen(false)} />
+        <CompleteJobModal variant="collect" jobId="job-1" remainingCents={123456} moneyRecorded canForce onClose={() => setOpen(false)} onConfirm={() => setOpen(false)} />
       ) : <p>closed</p>
     case 'contract-upload':
       return <div className="mx-auto max-w-3xl p-4"><ContractUpload opportunityId="opp-1" defaultPrice={16325.5} today="2026-12-26" /></div>

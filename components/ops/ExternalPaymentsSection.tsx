@@ -18,7 +18,7 @@ const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? 
  * CRM on this job, "Add a payment" and Void. Commission payments here are what the profit screens count as paid.
  * `onChanged` runs after a save so the page re-reads the job's commission; the sheet closes first (never refresh under a result).
  */
-export default function ExternalPaymentsSection({ jobId, onChanged, onOutsideCommission }: { jobId: string; onChanged?: () => void; /** Live outside commission in cents, each time the list loads (the Unsettle sheet warns on it). */ onOutsideCommission?: (cents: number) => void }) {
+export default function ExternalPaymentsSection({ jobId, onChanged, onOutsideCommission, onSettledReason }: { jobId: string; onChanged?: () => void; /** The job's settled-outside reason as it is now, each time the list loads. */ onSettledReason?: (reason: string | null) => void; /** Live outside commission in cents, each time the list loads (the Unsettle sheet warns on it). */ onOutsideCommission?: (cents: number) => void }) {
   const [records, setRecords] = useState<PayRecord[] | null>(null)
   const [people, setPeople] = useState<Person[]>([])
   const [ready, setReady] = useState(true)
@@ -26,6 +26,8 @@ export default function ExternalPaymentsSection({ jobId, onChanged, onOutsideCom
   const [loadError, setLoadError] = useState('')
   const [adding, setAdding] = useState(false)
   const [voiding, setVoiding] = useState<PayRecord | null>(null)
+  const [noCommission, setNoCommission] = useState(false)
+  const [asking, setAsking] = useState(false)
 
   const load = useCallback(async () => {
     setLoadError('')
@@ -37,12 +39,14 @@ export default function ExternalPaymentsSection({ jobId, onChanged, onOutsideCom
       setPeople(j.people ?? [])
       setReady(j.ready !== false)
       setCrmPaidCents(Number(j.crmPaidCents) || 0)
+      setNoCommission(j.noCommission === true)
+      if (j.settledReason !== undefined) onSettledReason?.(j.settledReason)
       const recs = (j.records ?? []) as PayRecord[]
       onOutsideCommission?.(recs.filter((r) => !r.voided_at && r.kind === 'commission').reduce((t, r) => t + Math.round(r.amount * 100), 0))
     } catch (e) {
       setLoadError((e as Error).message)
     }
-  }, [jobId, onOutsideCommission])
+  }, [jobId, onOutsideCommission, onSettledReason])
 
   useEffect(() => { void load() }, [load])
 
@@ -75,6 +79,8 @@ export default function ExternalPaymentsSection({ jobId, onChanged, onOutsideCom
       ) : records.length === 0 ? (
         crmPaidCents > 0 ? (
           <p className="mt-2 text-sm text-ink">The CRM already paid <span className="whitespace-nowrap font-semibold tabular-nums">{formatMoney(crmPaidCents / 100)}</span> on this job. Record a payment here only for money paid on top of that.</p>
+        ) : noCommission ? (
+          <p className="mt-2 text-sm text-ink">None recorded. This job&apos;s profit counts $0 commission.</p>
         ) : (
           <p className="mt-2 text-sm text-ink">None recorded. Until they are, this job&apos;s profit has no commission figure.</p>
         )
@@ -102,9 +108,54 @@ export default function ExternalPaymentsSection({ jobId, onChanged, onOutsideCom
         </>
       )}
 
+      {/* The other answer: nobody was paid. Offered only while no commission is recorded or paid; it can always be taken back. */}
+      {records != null && !loadError && (noCommission || (totalCommission === 0 && !live.some((r) => r.kind === 'commission') && crmPaidCents === 0)) ? (
+        <Button type="button" variant="ghost" size="sm" className="mt-1 min-h-tap whitespace-normal text-left underline underline-offset-2" onClick={() => setAsking(true)}>{noCommission ? 'Take back “No commission was paid”' : 'No commission was paid on this job'}</Button>
+      ) : null}
+
+      {asking ? <NoCommissionSheet jobId={jobId} takeBack={noCommission} onClose={(didSave) => { setAsking(false); if (didSave) saved() }} /> : null}
       {adding ? <AddPaymentSheet jobId={jobId} people={people} crmPaidCents={crmPaidCents} onClose={(didSave) => { setAdding(false); if (didSave) saved() }} /> : null}
       {voiding ? <VoidPaymentSheet jobId={jobId} record={voiding} name={nameOf(voiding)} onClose={(didSave) => { setVoiding(null); if (didSave) saved() }} /> : null}
     </section>
+  )
+}
+
+function NoCommissionSheet({ jobId, takeBack, onClose }: { jobId: string; takeBack: boolean; onClose: (saved: boolean) => void }) {
+  const busyRef = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const submit = async () => {
+    if (busyRef.current) return
+    busyRef.current = true
+    setBusy(true)
+    setError('')
+    try {
+      const r = await fetch(`/api/ops/jobs/${jobId}/external-payments/no-commission`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ noCommission: !takeBack }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(j?.error || 'Could not save')
+      onClose(true)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o && !busyRef.current) onClose(false) }}>
+      <DialogContent
+        title={takeBack ? 'Take this back?' : 'No commission was paid?'}
+        description={takeBack ? 'This job goes back to “commission not recorded”, so it has no profit figure until a payment is recorded.' : 'This job’s profit will count $0 commission. Nothing changes in payroll, and you can take it back.'}
+      >
+        {error ? <p role="alert" className="text-sm text-red-800">{error}</p> : null}
+        <DialogFooter>
+          <Button type="button" variant="secondary" onClick={() => onClose(false)} disabled={busy}>Cancel</Button>
+          <Button type="button" onClick={submit} loading={busy}>{takeBack ? 'Take it back' : 'Yes, none was paid'}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

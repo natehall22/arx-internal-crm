@@ -70,6 +70,7 @@ import ChangeOrdersSection from '@/components/change-orders/ChangeOrdersSection'
 import JobProjectTools from '@/components/project-tools/JobProjectTools'
 import PayrollAttributionEditor from '@/components/payroll/PayrollAttributionEditor'
 import { JobPaymentSummary } from '@/lib/types/job-payments'
+import { moneyWasRecorded } from '@/lib/job-collection'
 import { COST_STATE_LABEL, costsEntered, hasProfit, jobCostState, profitLabel } from '@/lib/job-cost-state'
 import { COMMISSION_SOURCE_LABEL, jobProfitCents, type JobCommission } from '@/lib/job-commission-actual-shared'
 import { computeFinancedContractTotal, netCommissionableFromJob } from '@/lib/financing'
@@ -681,6 +682,15 @@ export default function JobDetailClient({
   const [jobCommission, setJobCommission] = useState<JobCommission | null | undefined>(undefined)
   /** What the job sold for or has billed (lib/job-invoice-tax.ts jobRevenueDollars), read with the commission; null = not read yet. */
   const [jobPrice, setJobPrice] = useState<number | null>(null)
+  /** Money given up on this job once an owner closed it short (lib/job-collection.ts notCollectedCents), read with the price. */
+  const [notCollected, setNotCollected] = useState(0)
+  /** Closed short with nothing recorded: the loss is unknown, so none is counted and the card says so. */
+  const [noPayments, setNoPayments] = useState(false)
+  const [paymentSummary, setPaymentSummary] = useState<JobPaymentSummary | null>(null)
+  /** The last read of the payments failed: the close sheet must not read that as "none recorded". */
+  const [paymentsFailed, setPaymentsFailed] = useState(false)
+  // On a job closed short a payment that arrives later shrinks the loss, so the figures are read again when it does.
+  const closedShortCollected = job.status === 'collected' && job.close_balance_by ? paymentSummary?.collected_cents : undefined
   /** Bumped when an owner adds or voids a payment made outside the CRM, so the commission figure is read again. */
   const [commissionVersion, setCommissionVersion] = useState(0)
   useEffect(() => {
@@ -688,10 +698,10 @@ export default function JobDetailClient({
     let cancelled = false
     fetch(`/api/ops/jobs/${initialJob.id}/commission`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (!cancelled) { setJobCommission(d?.commission ?? null); setJobPrice(typeof d?.price === 'number' ? d.price : null) } })
+      .then((d) => { if (!cancelled) { setJobCommission(d?.commission ?? null); setJobPrice(typeof d?.price === 'number' ? d.price : null); setNotCollected(Number(d?.notCollectedCents) || 0); setNoPayments(d?.noPayments === true) } })
       .catch(() => { if (!cancelled) { setJobCommission(null); setJobPrice(null) } })
     return () => { cancelled = true }
-  }, [initialJob.id, canViewProfitability, canViewReportFinancials, job.sale_amount, commissionVersion])
+  }, [initialJob.id, canViewProfitability, canViewReportFinancials, job.sale_amount, job.status, job.close_balance_by, closedShortCollected, commissionVersion])
   /** Bumped when either card changes the ledger so the other card reloads. */
   const [ledgerVersion, setLedgerVersion] = useState(0)
   const bumpLedgerVersion = useCallback(() => setLedgerVersion((v) => v + 1), [])
@@ -715,7 +725,6 @@ export default function JobDetailClient({
   const [cancelVoidInvoices, setCancelVoidInvoices] = useState(true)
   const [showCompleteModal, setShowCompleteModal] = useState(false)
   const [showCollectModal, setShowCollectModal] = useState(false)
-  const [paymentSummary, setPaymentSummary] = useState<JobPaymentSummary | null>(null)
   const [paymentsRefreshKey, setPaymentsRefreshKey] = useState(0)
   const initialFinancialSourceProposalId = initialJob.linked_proposal_id || initialJob.accepted_proposal_id || ''
   const initialFinancialSourcePaymentMethod =
@@ -742,7 +751,6 @@ export default function JobDetailClient({
   /** The one materials answer (supplier orders first, stored status as the fallback). */
   const [tradesLoaded, setTradesLoaded] = useState(false)
   const [tradesFailed, setTradesFailed] = useState(false)
-  const [paymentsFailed, setPaymentsFailed] = useState(false)
   const [materialsState, setMaterialsState] = useState<MaterialsState>(() =>
     deriveMaterialsState({ stored: initialJob.materials_status })
   )
@@ -824,16 +832,16 @@ export default function JobDetailClient({
     }
 
     const loadPayments = async () => {
-      setPaymentsFailed(false)
       try {
         const response = await fetch(`/api/ops/jobs/${job.id}/payments`)
         if (response.ok) {
           const data = await response.json()
           setPaymentSummary(data)
-        } else setPaymentsFailed(true)
+        }
+        setPaymentsFailed(!response.ok)
       } catch (error) {
-        console.error('Error loading payments:', error)
         setPaymentsFailed(true)
+        console.error('Error loading payments:', error)
       }
     }
     loadPayments()
@@ -1520,7 +1528,7 @@ export default function JobDetailClient({
   const dealerFeeCost = job.dealer_fee_amount || 0
   const toCents = (value: number) => Math.round(value * 100)
   const formatCents = (valueInCents: number) =>
-    `$${(valueInCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    `${valueInCents < 0 ? '-' : ''}$${(Math.abs(valueInCents) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
   const saleAmountCents = toCents(saleAmount)
   const laborCostCents = toCents(laborCost)
@@ -1533,7 +1541,7 @@ export default function JobDetailClient({
   // A job with no costs entered has no profit to show, and unfinished work shows profit so far (lib/job-cost-state.ts).
   // The price is what was billed on an hourly job or a lot with extras; until it is read only "Costs not entered" can be said.
   const costState = costSummary && (jobPrice !== null || !costsEntered(costSummary.total)) ? jobCostState({ status: job.status, costs: costSummary.total, price: jobPrice }) : null
-  const profit = costState && hasProfit(costState) ? jobProfitCents({ saleCents: toCents(jobPrice ?? 0), directCostCents, commissionCents }) : null
+  const profit = costState && hasProfit(costState) ? jobProfitCents({ saleCents: toCents(jobPrice ?? 0), directCostCents, commissionCents, notCollectedCents: notCollected }) : null
   const profitCents = profit?.profitCents ?? 0
   const profitPercent = profit?.percent != null ? profit.percent.toFixed(1) : '0.0'
   const loanInfoParts = [
@@ -2450,6 +2458,13 @@ export default function JobDetailClient({
                       <span className="font-medium text-gray-900 tabular-nums">{formatCents(toCents(jobPrice))}</span>
                     </div>
                   )}
+                  {/* Closed short by an owner: the contract stays as signed, the rest comes off the profit below. */}
+                  {(notCollected > 0 || noPayments) && (
+                    <div className="flex justify-between gap-4">
+                      <span className="text-gray-900">Not collected</span>
+                      <span className="font-medium text-gray-900 tabular-nums">{noPayments ? 'No payments recorded' : formatCents(notCollected)}</span>
+                    </div>
+                  )}
                   {(loanInfoLabel || job.financing_program_id) && (
                     <div className="flex justify-between gap-4">
                       <span className="text-gray-900">Loan info</span>
@@ -2665,6 +2680,9 @@ export default function JobDetailClient({
           jobId={job.id}
           remainingCents={unpaidContractCents}
           canForce={isSuperAdmin}
+          payments={paymentsFailed ? 'failed' : paymentSummary ? 'ready' : 'loading'}
+          moneyRecorded={moneyWasRecorded(paymentSummary?.payments ?? [])}
+          dealerFee={job.dealer_fee_amount}
           onClose={() => setShowCollectModal(false)}
           onConfirm={handleCollectShortConfirm}
         />

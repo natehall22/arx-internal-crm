@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { useRoofingWord } from '@/hooks/useOrgFeatures'
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
+import { shortfallLossCents } from '@/lib/job-collection'
 import { formatCurrency } from '@/lib/job-payments'
 
 interface CompleteJobModalProps {
@@ -15,6 +16,10 @@ interface CompleteJobModalProps {
   variant?: 'complete' | 'collect'
   /** collect only: viewer is a super admin (owner). Only they may close a job with a balance. */
   canForce?: boolean
+  /** collect only: whether the job's payments have been read, whether any money was recorded, and the lender's fee, so the sheet can say what closing short does to profit. */
+  payments?: 'loading' | 'ready' | 'failed'
+  moneyRecorded?: boolean
+  dealerFee?: number | null
 }
 
 export default function CompleteJobModal({
@@ -24,11 +29,17 @@ export default function CompleteJobModal({
   onConfirm,
   variant = 'complete',
   canForce = false,
+  payments = 'ready',
+  moneyRecorded = false,
+  dealerFee = null,
 }: CompleteJobModalProps) {
   const rw = useRoofingWord()
   const isCollect = variant === 'collect'
   // Closing with a balance is an owner decision and must say why (lib/job-collection.ts).
   const blocked = isCollect && !canForce
+  const lossCents = shortfallLossCents({ remainingCents, moneyRecorded }, dealerFee)
+  // What closing costs is only known once the payments are in: wait for them.
+  const waiting = isCollect && !blocked && payments === 'loading'
   const [mounted, setMounted] = useState(false)
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
@@ -36,7 +47,7 @@ export default function CompleteJobModal({
   useEffect(() => setMounted(true), [])
 
   const handleConfirm = async () => {
-    if (blocked || (isCollect && !reason.trim())) return
+    if (blocked || waiting || (isCollect && !reason.trim())) return
     setSaving(true)
     await onConfirm(reason || undefined)
     setSaving(false)
@@ -90,6 +101,15 @@ export default function CompleteJobModal({
                 Closing this job counts it as paid in full for payroll even though the payments don&apos;t add up. The
                 unpaid amount stays on the job, and your name, the time and your reason are saved.
               </p>
+              {waiting ? (
+                <p className="mb-4 text-sm font-semibold text-ink">Checking the payments…</p>
+              ) : payments === 'failed' ? (
+                <p role="alert" className="mb-4 text-sm font-semibold text-ink">Could not load this job&apos;s payments, so what closing it does to profit is not shown. Reload the page to see it.</p>
+              ) : lossCents > 0 ? (
+                <p className="mb-4 text-sm font-semibold text-ink">{formatCurrency(lossCents)} will count as not collected and come off this job&apos;s profit.</p>
+              ) : !moneyRecorded ? (
+                <p className="mb-4 text-sm font-semibold text-ink">No payments are recorded on this job, so its profit will still count the whole price. Record what came in first.</p>
+              ) : null}
               <div className="mb-6">
                 <label className="block text-sm font-medium mb-1" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
                   Reason <span className="font-normal">(required)</span>
@@ -122,7 +142,7 @@ export default function CompleteJobModal({
             {blocked ? 'Close' : 'Cancel'}
           </button>
           {!blocked && (
-          <Button type="button" onClick={handleConfirm} disabled={saving || (isCollect && !reason.trim())} className="flex-1">
+          <Button type="button" onClick={handleConfirm} disabled={saving || waiting || (isCollect && !reason.trim())} className="flex-1">
             {saving
               ? variant === 'collect'
                 ? 'Saving…'

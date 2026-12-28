@@ -51,11 +51,14 @@ function jobCommissions(job: JobEconomicsRow, commissions: ReadonlyMap<string, {
 export function summarizeJobEconomics(
   jobs: JobEconomicsRow[],
   costsByJob: Map<string, JobCostSummary>,
-  commissionByJob: ReadonlyMap<string, { cents: number | null } | null> = new Map()
+  commissionByJob: ReadonlyMap<string, { cents: number | null } | null> = new Map(),
+  /** Money given up on jobs closed short, in cents (lib/job-collection-db.ts loadNotCollectedCents): off net profit only. */
+  notCollectedByJob: ReadonlyMap<string, number> = new Map()
 ): JobEconomicsSummary {
   let totalSale = 0
   let totalCosts = 0
   let totalCommissions = 0
+  let totalNotCollected = 0
   let jobsMissingCostData = 0
   let jobsMissingCommission = 0
 
@@ -77,13 +80,14 @@ export function summarizeJobEconomics(
     const commissions = jobCommissions(job, commissionByJob)
     totalSale += sale
     totalCosts += direct + commissions
+    totalNotCollected += (notCollectedByJob.get(job.id) ?? 0) / 100
   }
 
   return {
     totalSale: roundMoney(totalSale),
     totalCosts: roundMoney(totalCosts),
     totalCommissions: roundMoney(totalCommissions),
-    netProfit: roundMoney(totalSale - totalCosts),
+    netProfit: roundMoney(totalSale - totalCosts - totalNotCollected),
     jobsInMonth: jobs.length,
     jobsMissingCostData,
     jobsMissingCommission,

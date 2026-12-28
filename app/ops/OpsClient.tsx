@@ -62,6 +62,8 @@ interface OpsClientProps {
   jobOwners?: { people: Array<{ id: string; name: string }>; /** Named owners who are not in the picker (no longer active). */ others?: Array<{ id: string; name: string }>; defaultOwnerId: string | null }
   /** May change a job's owner (jobs:edit). */
   canEditJobs?: boolean
+  /** The Developments page opens for this person (property tools on, not limited to some categories). */
+  canOpenDevelopments?: boolean
   /** May edit customers (the PATCH /api/customers/[id] permission): the job panel offers "Add phone". */
   canEditCustomer?: boolean
   /** "Stuck after N days" per stage (orgs.settings.workBoardTargets); left out = the defaults. */
@@ -112,6 +114,7 @@ export default function OpsClient({
   viewerId = null,
   jobOwners = { people: [], others: [], defaultOwnerId: null },
   canEditJobs = false,
+  canOpenDevelopments = false,
   canEditCustomer = false,
   workBoardTargets = WORK_BOARD_TARGET_DEFAULTS,
   timeZone = 'UTC',
@@ -371,6 +374,7 @@ export default function OpsClient({
     paymentsFailed,
     scheduleHref: orgFeatures.servicePlans ? '/ops/schedule?view=board' : '/ops/schedule',
     words,
+    canOpenDevelopments,
     onOpen: panel.open,
   }
 

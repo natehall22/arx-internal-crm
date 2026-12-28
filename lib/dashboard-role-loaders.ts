@@ -49,6 +49,7 @@ import type { FilterSpan } from '@/lib/dashboard-filters'
 import { loadOrgTrades, orderedTrades, tradeLabel, MIXED_JOB_TYPE } from '@/lib/org-trades'
 import { jobCancellationReasonLabel } from '@/lib/job-status'
 import { collectionInvoiceFields, jobRevenueDollars, loadBilledByInvoice, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
+import { roundMoney } from '@/lib/money'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger } from '@/lib/job-cost-ledger'
 import type { OrgFeatures } from '@/lib/org-features'
 import { loadQuickBooksStuckQueue } from '@/lib/quickbooks/activity'
@@ -1110,6 +1111,7 @@ async function profitMonth(ctx: RoleCtx, card: DashboardCard): Promise<TileData>
   const noPrice = inState(COST_STATE_LABEL.no_price)
   const left = noCosts + noPrice
   const margin = n(row.ratio_margin)
+  const givenUp = jobs ? roundMoney((n(row.sum_job_price) ?? 0) - (n(row.sum_cost_total) ?? 0) - (n(row.value) ?? 0)) : 0
   const sub = [
     // Margin here = profit before commission ÷ sale price INCLUDING sales tax (rpt_jobs), not the division P&L margin (pre-tax,
     // KR-101); the card says so.
@@ -1128,6 +1130,8 @@ async function profitMonth(ctx: RoleCtx, card: DashboardCard): Promise<TileData>
     parts: [
       { key: 'sold', label: 'Price of finished jobs', value: jobs ? n(row.sum_job_price) : 0, display: 'money' },
       { key: 'cost', label: 'Job costs', value: jobs ? n(row.sum_cost_total) : 0, display: 'money' },
+      // Money given up on jobs closed short (already off the runner's profit): what is left between the three figures.
+      ...(givenUp > 0 ? [{ key: 'not-collected', label: 'Not collected', value: givenUp, display: 'money' as const }] : []),
     ],
   }
 }

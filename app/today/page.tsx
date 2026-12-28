@@ -23,6 +23,7 @@ import { loadCrewSubIds } from '@/lib/time-tracking-db'
 import { canSeeAllReminders } from '@/lib/reminders'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { formatInTimeZone } from 'date-fns-tz'
 import { readTodaySettings } from '@/lib/today-cards'
 import { TodaysCrews } from '@/components/today/TodaysCrews'
 import { OperationsPulse } from '@/components/today/OperationsPulse'
@@ -32,6 +33,7 @@ import { todayCardKeys } from '@/lib/today-cards'
 import { Button } from '@/components/ui/button'
 import { todayGreeting } from '@/lib/today-greeting'
 import { TodayTop } from '@/components/today/TodayTop'
+import { TwoStepReminder } from '@/components/today/TwoStepReminder'
 import { loadTodaysCrews } from '@/lib/today-crews'
 import { loadTodayViewer, loadTodayNeeds } from '@/lib/today-needs-server'
 import { foldRows, todayTeamBeside } from '@/lib/needs-you-strip'
@@ -40,7 +42,7 @@ import { loadHomeActions } from '@/lib/home-server'
 const FOOT_LINK = 'inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4'
 
 export default async function TodayPage() {
-  const { authUser, profile } = await requireAuth()
+  const { authUser, profile, mfa } = await requireAuth()
   const admin = createServiceClient()
   // Permissions, the company's industry profile and the Today kind: the one resolver (lib/needs-doing.ts), shared with the AI connector.
   const { viewer: { perms, orgProfile, kind }, failed: viewerFailed } = await loadTodayViewer(admin, authUser.id, profile)
@@ -123,6 +125,8 @@ export default async function TodayPage() {
 
   return (
     <PageShell>
+        {/* Two-step sign-in is due soon for this role and not set up yet: said here before the day it locks every page. */}
+        {mfa?.graceEndsAt ? <TwoStepReminder by={formatInTimeZone(new Date(mfa.graceEndsAt), await timeZonePromise, 'EEEE, MMMM d')} /> : null}
         <TodayTop
           eyebrow={hello.dateLabel}
           greeting={hello.greeting}

@@ -21,6 +21,7 @@ import { loadWorkBoardSettings } from '@/lib/work-board-settings'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { jobChecklistsReady } from '@/lib/job-checklist-db'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { categoryScopeOf } from '@/lib/category-scope'
 
 export default async function OpsPage() {
   const { authUser, profile } = await requireAuth()
@@ -36,6 +37,7 @@ export default async function OpsPage() {
 
   // Company-level reads that do not depend on the jobs start now, alongside the jobs (one wait at the end, not one each).
   const categoriesPromise = loadOrgCategories(admin, profile.org_id)
+  const projectToolsPromise = isOrgFeatureOn(profile.org_id, 'projectTools')
   const boardSettingsPromise = Promise.all([
     loadWorkBoardSettings(admin, profile.org_id),
     loadJobOwnerCandidates(admin, profile.org_id).catch(() => []),
@@ -80,6 +82,7 @@ export default async function OpsPage() {
       viewerId={profile.id}
       jobOwners={{ people: ownerPeople, others: ownerOthers, defaultOwnerId: workBoard.defaultOwnerId }}
       canEditJobs={ops.canEditJobs}
+      canOpenDevelopments={(await projectToolsPromise) && !categoryScopeOf(profile).limited}
       canEditCustomer={canEditCustomerRecordsFromPermissionNames(ops.permissions)}
       workBoardTargets={workBoard.targets}
       timeZone={timeZone}

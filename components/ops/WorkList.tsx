@@ -83,6 +83,8 @@ export type WorkListContext = {
   homeState?: string | null
   /** A search or chip filter is on: development cards open by themselves. */
   filtering?: boolean
+  /** The Developments page opens for this person: development cards link to it. */
+  canOpenDevelopments?: boolean
   /** Open a job in the side panel. Left out = rows go to the job page. */
   onOpen?: (jobId: string) => void
 }
@@ -411,7 +413,7 @@ function Rows({ jobs, group, ctx, layout, gridClass }: { jobs: OpsBoardJob[]; gr
     <div className={layout === 'card' ? 'space-y-3 lg:space-y-2' : 'divide-y divide-surface-line'}>
       {blocks.map((b) =>
         'kind' in b ? (
-          <DevelopmentGroupCard key={b.key} name={b.name} builder={b.builder} customerId={b.customerId} jobs={b.jobs} forceOpen={ctx.filtering} words={ctx.words} renderJob={(job) => card([job], job.id, '-mx-4 sm:-mx-5')} />
+          <DevelopmentGroupCard key={b.key} name={b.name} builder={b.builder} customerId={b.customerId} jobs={b.jobs} forceOpen={ctx.filtering} canOpenBoard={ctx.canOpenDevelopments} words={ctx.words} renderJob={(job) => card([job], job.id, '-mx-4 sm:-mx-5')} />
         ) : (
           card(b.jobs, b.key)
         )
