@@ -94,7 +94,7 @@ export default function TwoStepAdminCard() {
           <div className="flex flex-col gap-3">
             <p className={`text-[16px] ${INK}`}>
               {data.requireInApp
-                ? 'On: people who have not set up two-step sign-in cannot use the iPhone app until they do (on the website).'
+                ? 'On: people who have not set up two-step sign-in cannot use the iPhone app until they do. The app asks them to. Older versions of the app cannot, so have everyone update first.'
                 : 'Off: people who have not set up two-step sign-in can keep using the iPhone app. Anyone who has set it up must enter their code in the app too.'}
             </p>
             <Button

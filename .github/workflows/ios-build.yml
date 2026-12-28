@@ -1,0 +1,44 @@
+name: iPhone app build
+
+# Proves the iPhone app (ARX Sales/) compiles: a simulator build with no signing, plus the pure-rule checks in ARX Sales/LogicTests.
+# Runs only when the app or this file changes. NOT a required check (not in scripts/ci-required-checks.txt, and in ADVISORY_CHECKS of scripts/ci-verified.mjs); it never ships anything.
+# No secrets. Getting a build onto phones is still done in Xcode (docs/rules/company-context.md, iOS App).
+on:
+  push:
+    branches: ['**', '!main']
+    paths: ['ARX Sales/**', '.github/workflows/ios-build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: iPhone app build
+    # Intel: GitHub's arm64 Mac pool had no machine free for 45 minutes on 2026-12-28. macos-26 works too when it has one.
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode 26 on the machine (the project needs its Swift)
+        run: |
+          app=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Rule checks
+        run: |
+          xcodebuild -version
+          swiftc "ARX Sales/ARX Sales/TwoStepRule.swift" "ARX Sales/ARX Sales/OfflineQueueRule.swift" "ARX Sales/LogicTests/main.swift" -o "$RUNNER_TEMP/logic"
+          "$RUNNER_TEMP/logic"
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild build -project "ARX Sales/ARX Sales.xcodeproj" -scheme "ARX Sales" -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" \
+            -onlyUsePackageVersionsFromResolvedFile -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+            > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E "error:|warning: .*TwoStep|BUILD" "$RUNNER_TEMP/build.log" | sort -u | head -60; tail -30 "$RUNNER_TEMP/build.log"; exit 1; }
+          grep -E "ARX Sales/ARX Sales/.*warning:" "$RUNNER_TEMP/build.log" | sort -u | head -40 || true
+          grep "BUILD SUCCEEDED" "$RUNNER_TEMP/build.log"

@@ -147,6 +147,19 @@ describe('main ruleset', () => {
   })
 })
 
+describe('the iPhone app build never blocks main', () => {
+  it('red or cancelled is ignored; any other red extra check still blocks', () => {
+    const problems = (name: string, conclusion: string) => JSON.parse(node(`import { failingChecks } from ${JSON.stringify(SCRIPT)}
+      process.stdout.write(JSON.stringify(failingChecks([], JSON.parse(process.env.R), [])))`,
+    { R: JSON.stringify([{ id: 1, name, status: 'completed', conclusion, app: { slug: 'github-actions' } }]) }))
+    // The name in the workflow is the name the check reports under.
+    const job = /^    name: (.+)$/m.exec(read('.github/workflows/ios-build.yml'))![1]
+    for (const c of ['failure', 'cancelled', 'timed_out']) expect(problems(job, c)).toEqual([])
+    expect(problems('something new', 'failure')).toEqual(['something new: failure'])
+    expect(required).not.toContain(job)
+  })
+})
+
 describe('required list vs .github/workflows/ci.yml', () => {
   const ci = read('.github/workflows/ci.yml')
   const ADVISORY = ['phone plan', 'phone affected']

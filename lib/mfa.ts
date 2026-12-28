@@ -68,7 +68,7 @@ export function mfaDecision(input: { aal: 'aal1' | 'aal2'; enrolled: boolean; re
 }
 
 /**
- * `requireInApp`: "Require two-step set-up in the iPhone app" (default OFF until the app has a set-up screen). Off = a request with
+ * `requireInApp`: "Require two-step set-up in the iPhone app" (default OFF; app builds before 2026-12-28 have no set-up screen). Off = a request with
  * a Bearer token may DEFER set-up for a required person with no app. It never skips the code for someone who has an app.
  */
 export type MfaSettings = { graceDays: number; graceStartedAt: string | null; requireInApp: boolean }
