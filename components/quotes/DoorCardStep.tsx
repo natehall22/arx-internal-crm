@@ -93,5 +93,5 @@ export default function DoorCardStep({ token }: { token: string }) {
 }
 
 function Box({ children }: { children: React.ReactNode }) {
-  return <section aria-label="Save a card for payment" data-testid="door-card-step" className="mt-5 rounded-xl border border-[#211F1D] p-4">{children}</section>
+  return <section aria-label="Save a card for payment" data-testid="door-card-step" className="mt-5 rounded-card border border-[#211F1D] p-4">{children}</section>
 }
