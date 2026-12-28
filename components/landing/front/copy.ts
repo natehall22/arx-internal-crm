@@ -105,7 +105,7 @@ export const TRADES: Trade[] = [
     label: 'Lawn and landscape',
     who: 'CRM for lawn and landscape companies',
     headline: ['Every property.', 'Every visit.', 'On schedule.'],
-    say: 'Measure the yard, send the quote, and keep every mowing visit on the calendar.',
+    say: 'A missed mow loses a customer. Every visit stays on the calendar, crew and all.',
     customer: 'Mercer',
     asked: 'The front beds need new mulch.',
     number: 'Project 27-0018',
@@ -145,7 +145,7 @@ export const TRADES: Trade[] = [
     label: 'Exterior cleaning',
     who: 'CRM for exterior cleaning companies',
     headline: ['Every customer.', 'Every wash.', 'On repeat.'],
-    say: 'Quote the wash, book the crew, and let repeat visits schedule themselves.',
+    say: 'Don’t wait for them to call again. Book the next wash before you leave.',
     customer: 'Ellis',
     asked: 'Can you wash the house before April?',
     number: 'Job 27-0042',
@@ -163,7 +163,7 @@ export const TRADES: Trade[] = [
     waiting: ['Park', 'Driveway', 2],
     route: {
       title: 'Today’s jobs',
-      sub: 'Thursday, Mar 11',
+      sub: 'Thursday, Mar 11 · Harbor Court is back in June',
       rows: [['8:00 AM', 'Dunn', 'Driveway', 'Crew A', 'on_site'], ['9:00 AM', '15 Orchard Street', 'Windows', 'Crew B', 'on_site'], ['11:00 AM', '92 Harbor Court', 'House wash', 'Crew B', 'scheduled']],
       total: 4,
     },
@@ -185,7 +185,7 @@ export const TRADES: Trade[] = [
     label: 'Service trades',
     who: 'CRM for plumbing, HVAC and electrical companies',
     headline: ['Every call.', 'Every tech.', 'On time.'],
-    say: 'The emergency goes first. Every other call keeps its arrival window.',
+    say: 'One emergency can wreck the day. Flag it and keep every other arrival in view.',
     customer: 'Navarro',
     asked: 'Our water heater is 14 years old. We want to replace it.',
     number: 'Job 27-0114',
@@ -230,7 +230,7 @@ export const TRADES: Trade[] = [
     label: 'Home building',
     who: 'CRM for home builders',
     headline: ['Every lot.', 'Every trade.', 'On track.'],
-    say: 'The bid, the lot, the trades on site and every payment, in one place.',
+    say: 'One late trade holds up the whole lot. See every lot, trade and payment.',
     customer: 'Bell',
     asked: 'We have a lot and want to build.',
     number: 'Project 26-0031',
@@ -281,7 +281,7 @@ export const TRADES: Trade[] = [
     label: 'Roofing',
     who: 'CRM for roofing companies',
     headline: ['Every inspection.', 'Every roof.', 'In one file.'],
-    say: 'Measure the roof, send the proposal, book the crew, and keep it all on one job.',
+    say: 'A bad count eats the profit. Measured squares go straight into the proposal.',
     customer: 'Whitfield',
     asked: 'Our roof is 19 years old. Can you take a look?',
     number: 'Job 27-0031',
@@ -336,3 +336,10 @@ export const SETUP = [
 ] as const
 /** Development is not part of the startup fee. */
 export const CUSTOM_WORK = 'Need something we don’t have? We quote it separately, before any work.'
+/** Moving from another system: only what the import tools and the team really do (docs/jobber-import.md, docs/signed-documents-import.md, docs/support-access.md). */
+export const MOVING = [
+  { title: 'Your data', body: 'We help bring it over, or work with your IT team to get it done. From Jobber, that can include customers, properties, recurring work, your price list and past invoices.' },
+  { title: 'Your signed contracts', body: 'Already signed somewhere else? Bring the PDFs. They are filed under the matching customer.' },
+  { title: 'Setup and training', body: 'We set up your team, prices and paperwork, then show the office and the crews their own screens.' },
+  { title: 'Support', body: 'When you are stuck, we can look at it with you, in your account, once you allow it.' },
+] as const

@@ -47,7 +47,7 @@ export default function Screens({ t }: { t: Trade }) {
       <Person className={s.browser} title="The office" line="Who needs what today: the overdue invoice, the quote waiting, the job with no date.">
         <Screen wide={SCREENS.office[t.id]} phone={SCREENS.officePhone[t.id]} alt={`The office's Today screen: ${t.customer} needs a date, an overdue invoice, and today's schedule`} />
       </Person>
-      <div className={s.pair}>
+      <div className={s.pair} role="group" aria-label={`The ${worker}'s phone and the customer's phone`} tabIndex={0}>
         <Person title={`The ${worker}`} line="The next stop, with directions and one button to finish.">
           <Phone shot={SCREENS.crew[t.id]} alt={`The ${worker}'s day on a phone: the next stop with directions and one button to finish`} />
         </Person>

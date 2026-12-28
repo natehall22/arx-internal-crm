@@ -7,7 +7,7 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { PRODUCT_NAME } from '@/lib/product'
 import AskBox from './AskBox'
-import { balance, CUSTOM_WORK, money, paidToDate, pastDue, SETUP, TRADES, type Line, type Trade } from './copy'
+import { balance, CUSTOM_WORK, money, MOVING, paidToDate, pastDue, SETUP, TRADES, type Line, type Trade } from './copy'
 import { serif } from './fonts'
 import Motion from './Motion'
 import PhoneBar from './PhoneBar'
@@ -54,7 +54,6 @@ const ByTrade = ({ children }: { children: (t: Trade) => ReactNode }) => (
 
 /** Each question is one the connector can answer, with only what it returns: the schedule, the money-owed report, invoices, and adding a note. */
 const asks = (t: Trade) => [
-  { q: t.todayAsk, a: t.todayAnswer, record: { title: t.todayTitle ?? 'Today’s schedule · Thu, Mar 11', lines: t.today } },
   { q: 'Who is past due?', a: `${pastDue(t)}.`, record: { title: 'Money past due', lines: t.due as Line[] } },
   {
     q: `What has ${t.customer} paid?`,
@@ -68,6 +67,7 @@ const asks = (t: Trade) => [
       ] as Line[],
     },
   },
+  { q: t.todayAsk, a: t.todayAnswer, record: { title: t.todayTitle ?? 'Today’s schedule · Thu, Mar 11', lines: t.today } },
   {
     q: `Add a note for ${t.customer}: call first.`,
     a: 'Ready to add it. It is saved only when you tap Approve.',
@@ -80,13 +80,13 @@ export default function FrontPage() {
     <main className={`${s.page} ${serif.variable}`} data-light-only>
       <Motion />
       {/* Buttons that only work with JavaScript are not offered without it. */}
-      <noscript><style>{'[data-needs-js]{display:none!important}'}</style></noscript>
+      <noscript><style>{'[data-needs-js]{display:none!important}[data-lines]>*:not(button){display:block!important}'}</style></noscript>
       <header className={s.header} data-bar>
         <div className={s.headerIn}>
           <Logo />
           <nav aria-label="Main navigation">
-            <a href="#product">Product</a>
-            <a href="#features">What it does</a>
+            <a href="#product">How it works</a>
+            <a href="#features">Features</a>
             <a href="#pricing">Pricing</a>
           </nav>
           <div className={s.headerEnd}>
@@ -98,6 +98,19 @@ export default function FrontPage() {
       </header>
 
       <section className={s.open} data-opening>
+        <fieldset className={s.switch}>
+          <legend className={s.hidden}>Show this page for your kind of business</legend>
+          <span className={s.switchSay} aria-hidden="true">Choose your trade</span>
+          {TRADES.map((t, i) => (
+            <label key={t.id}>
+              <input type="radio" name="trade" id={`t-${t.id}`} defaultChecked={i === 0} />
+              <span>
+                <b>{t.label}</b>
+                {t.id === 'service' ? <small>Plumbing, HVAC, electric</small> : null}
+              </span>
+            </label>
+          ))}
+        </fieldset>
         <div className={s.words}>
           <div className={`${s.stack} ${s.eyebrow}`}>
             {TRADES.map((t) => <p key={t.id} data-card={t.id}>{t.who}</p>)}
@@ -113,7 +126,10 @@ export default function FrontPage() {
           <div className={s.stack}>
             {TRADES.map((t) => <p key={t.id} className={s.say} data-card={t.id}>{t.say}</p>)}
           </div>
-          <div className={s.book}>{BOOK}</div>
+          <div className={s.book}>
+            {BOOK}
+            <p>Bring us the job that slipped through.</p>
+          </div>
         </div>
         <div className={s.stage}>
           <div className={s.picture}>
@@ -123,19 +139,6 @@ export default function FrontPage() {
             {TRADES.map((t) => <div key={t.id} data-card={t.id}><RouteCard t={t} /></div>)}
           </div>
         </div>
-        <fieldset className={s.switch}>
-          <legend className={s.hidden}>Show this page for your kind of business</legend>
-          <span className={s.switchSay} aria-hidden="true">What do you do?</span>
-          {TRADES.map((t, i) => (
-            <label key={t.id}>
-              <input type="radio" name="trade" id={`t-${t.id}`} defaultChecked={i === 0} />
-              <span>
-                <b>{t.label}</b>
-                {t.id === 'service' ? <small>Plumbing, HVAC, electric</small> : null}
-              </span>
-            </label>
-          ))}
-        </fieldset>
       </section>
 
       <section id="product" className={s.product}>
@@ -168,16 +171,6 @@ export default function FrontPage() {
         </div>
       </section>
 
-      <section className={s.asking}>
-        <div className={s.wide} data-rise="">
-          <div className={s.askWords}>
-            <h2>Ask your business in plain words.</h2>
-            <p>Connect your own AI app, such as Claude or ChatGPT, once your company switches it on. It sees only what you are allowed to see, and nothing changes until you approve it.</p>
-          </div>
-          <ByTrade>{(t) => <AskBox asks={asks(t)} />}</ByTrade>
-        </div>
-      </section>
-
       <section id="features" className={s.features}>
         <span id="why" className={s.anchor} />
         <div className={s.wide}>
@@ -195,6 +188,30 @@ export default function FrontPage() {
               </ul>
             )}
           </ByTrade>
+        </div>
+      </section>
+
+      <section className={s.asking}>
+        <div className={s.wide} data-rise="">
+          <div className={s.askWords}>
+            <h2>Ask your business in plain words.</h2>
+            <p>Connect your own AI app, such as Claude or ChatGPT, once your company switches it on. It sees only what you are allowed to see, and nothing changes until you approve it.</p>
+          </div>
+          <ByTrade>{(t) => <AskBox asks={asks(t)} />}</ByTrade>
+        </div>
+      </section>
+
+      <section className={s.moving}>
+        <div className={s.wide} data-rise="">
+          <h2>We help you move in.</h2>
+          <ul>
+            {MOVING.map((m) => (
+              <li key={m.title}>
+                <h3>{m.title}</h3>
+                <p>{m.body}</p>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 
@@ -236,7 +253,7 @@ export default function FrontPage() {
       <footer className={s.footer}>
         <Logo />
         <div>
-          <a href="#product">Product</a>
+          <a href="#product">How it works</a>
           <a href="#pricing">Pricing</a>
           <Link href="/login">Sign in</Link>
           <Link href="/terms">Terms</Link>

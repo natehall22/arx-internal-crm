@@ -1,5 +1,6 @@
 /** One customer's record, the whole job on it: what was quoted and paid, and its steps joined by one gold line. Same sample job as the rest of the page. */
 import { balance, money, paidToDate, type Step, type Trade } from './copy'
+import QuoteLines from './QuoteLines'
 import s from './front.module.css'
 
 /** A signature, drawn: the sample customer's, not anyone's. */
@@ -39,15 +40,14 @@ export default function Record({ t }: { t: Trade }) {
       </header>
       <div className={s.recordBody}>
         <aside className={s.recordSide}>
-          <h4>{t.scope.title}</h4>
-          <ul className={s.scope}>
+          <QuoteLines title={t.scope.title} see={open ? 'the payments' : `the ${t.quote.toLowerCase()}`}>
             {t.scope.lines.map(([what, amount, price]) => (
               <li key={what}>
                 <p><b>{what}</b>{amount === '1' ? null : <span>{amount}</span>}</p>
                 <p>{money(price)}</p>
               </li>
             ))}
-          </ul>
+          </QuoteLines>
           <dl>
             <div><dt>Total</dt><dd>{money(t.price)}</dd></div>
             {open ? (

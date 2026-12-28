@@ -19,8 +19,10 @@ const MARKS: Partial<Record<TradeId, ReactNode>> = {
   roofing: (
     <>
       <path className={s.slope} d="M620 508L1146 384L1104 470L958 802L408 944Z" />
-      <Edge from={[440, 1078]} to={[985, 936]} at={[735, 1090]}>32 ft</Edge>
-      <Edge from={[190, 545]} to={[348, 985]} at={[196, 800]}>26 ft</Edge>
+      <g data-edges="">
+        <Edge from={[440, 1078]} to={[985, 936]} at={[735, 1090]}>32 ft</Edge>
+        <Edge from={[190, 545]} to={[348, 985]} at={[196, 800]}>26 ft</Edge>
+      </g>
       <text className={s.squares} x={868} y={634} textAnchor="middle">4.4 squares</text>
       <text x={858} y={712} textAnchor="middle">6/12 pitch</text>
       <text className={s.squares} x={500} y={1215} textAnchor="middle">Whole roof: 18 squares</text>
