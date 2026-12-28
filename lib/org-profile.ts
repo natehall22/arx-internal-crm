@@ -26,11 +26,13 @@ import {
   type Terms,
   type TodayProfile,
 } from '@/lib/industry-profiles'
-import { readOrgFeatureSettings, resolveOrgFeatures, type OrgFeatures } from '@/lib/org-features'
+import { loadFeatureSettings, readOrgFeatureSettings, resolveOrgFeatures, type OrgFeatures } from '@/lib/org-features'
 
 export const ORG_PROFILE_SETTINGS_KEY = 'profile'
 
 export type ResolvedOrgProfile = {
+  /** The plan could not be read: a feature that is off here may be on (never say the company does not have it). */
+  planUnread?: true
   id: IndustryProfileId
   label: string
   /** The current definition's version. */
@@ -228,17 +230,12 @@ export function t(profile: Pick<ResolvedOrgProfile, 'terms'> | null | undefined,
   return profile?.terms[key] ?? BASE_TERMS[key]
 }
 
-/** Load and resolve a company's profile. Never throws: a failed read logs and returns roofing defaults (features fail closed: every module off). */
+/** Load and resolve a company's profile through the one safe loader (`loadFeatureSettings`: one retry, then roofing defaults, else every module off). Never throws. */
 export async function loadOrgProfile(client: SupabaseClient, orgId: string | null | undefined): Promise<ResolvedOrgProfile> {
   if (!orgId) return defaultOrgProfile()
-  try {
-    const s = await readOrgFeatureSettings(client, orgId)
-    return resolveOrgProfile(s, s.entitlements)
-  } catch (e) {
-    // Fail closed on the plan: unreadable = no module entitled (profile words/nav stay the roofing defaults).
-    console.error('[PLAN] loadOrgProfile: profile/plan not readable, using defaults with every module OFF', orgId, e)
-    return resolveOrgProfile({}, {})
-  }
+  const { settings, entitlements, planRead } = await loadFeatureSettings(client, orgId)
+  const profile = resolveOrgProfile(settings ?? {}, entitlements)
+  return planRead ? profile : { ...profile, planUnread: true }
 }
 
 /** Like `loadOrgProfile`, but a failed read is reported (`ok: false`) so a caller that must fail closed can refuse. */

@@ -9,13 +9,13 @@ import { useEffect } from 'react'
 export default function Motion() {
   useEffect(() => {
     const bar = document.querySelector<HTMLElement>('[data-bar]')
-    const open = document.querySelector<HTMLElement>('[data-opening]')
+    const picker = document.querySelector<HTMLElement>('[data-opening] fieldset')
     // the bar follows the reader only once this runs: without JavaScript it stays at the top, where its white text is readable
     bar?.setAttribute('data-live', '')
     const onScroll = () => {
       bar?.toggleAttribute('data-solid', window.scrollY > 8)
-      // the opening (and its trade switch) has left the screen
-      bar?.toggleAttribute('data-past', !!open && window.scrollY > open.offsetHeight - 72)
+      // the trade switch has left the screen
+      bar?.toggleAttribute('data-past', !!picker && picker.getBoundingClientRect().bottom < 72)
     }
     onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })

@@ -482,10 +482,13 @@ export const ordinal = (n: number): string => {
   return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`
 }
 
+/** Said instead of a cash amount when payroll is off for the company: nobody there can approve cash, so no screen or message may promise it. */
+export const CASH_ASK_OFFICE = 'Cash: ask the office'
+
 /** The person's own reward in words ("$50 pending payroll approval · 100 points · Yeti cup"). Cash only for the person themself. */
-export function rewardWords(a: { cashCents?: number | null; points?: number | null; prize?: string | null }, opts: { showCash: boolean }): string {
+export function rewardWords(a: { cashCents?: number | null; points?: number | null; prize?: string | null }, opts: { showCash: boolean; payrollOff?: boolean }): string {
   const parts: string[] = []
-  if (opts.showCash && (a.cashCents ?? 0) > 0) parts.push(`$${((a.cashCents as number) / 100).toFixed(2).replace(/\.00$/, '')} pending payroll approval`)
+  if (opts.showCash && (a.cashCents ?? 0) > 0) parts.push(opts.payrollOff ? CASH_ASK_OFFICE : `$${((a.cashCents as number) / 100).toFixed(2).replace(/\.00$/, '')} pending payroll approval`)
   if ((a.points ?? 0) > 0) parts.push(`${a.points} points`)
   if (a.prize) parts.push(a.prize)
   return parts.join(' · ')

@@ -1,5 +1,5 @@
 /**
- * The front page: the product is built into it (a dark panel with a drawing per trade), and a five-way trade switch rewrites every
+ * The front page: the product is built into it (a dark panel with a picture per trade, then its real screens), and a five-way trade switch rewrites every
  * sample on the page. The switch is radio buttons and CSS only (front.module.css), so it works from the keyboard, never moves on
  * its own and needs no JavaScript.
  */
@@ -7,22 +7,20 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { PRODUCT_NAME } from '@/lib/product'
 import AskBox from './AskBox'
-import { balance, CUSTOM_WORK, money, paidToDate, pastDue, SETUP, TRADES, type Line, type Trade } from './copy'
+import { balance, CUSTOM_WORK, money, MOVING, paidToDate, pastDue, SETUP, TRADES, type Line, type Trade } from './copy'
 import { serif } from './fonts'
 import Motion from './Motion'
 import PhoneBar from './PhoneBar'
-import Board, { type BoardColumn } from './Board'
 import BookLink from './BookLink'
 import HeroArt from './HeroArt'
 import Record from './Record'
 import RouteCard from './RouteCard'
-import RowArt from './RowArt'
-import Screens from './Screens'
+import Screens, { Schedule } from './Screens'
 import Showing from './Showing'
 import s from './front.module.css'
 
 /** The logo as drawn (public/brand/capitol), white on the dark bar and black once the bar turns white. Never retyped. */
-function Logo() {
+export function Logo() {
   return (
     <Link href="/" className={s.mark}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -54,9 +52,8 @@ const ByTrade = ({ children }: { children: (t: Trade) => ReactNode }) => (
   </>
 )
 
-/** Each question is one the connector can answer: the schedule, the money-owed report, invoices, and adding a note. */
+/** Each question is one the connector can answer, with only what it returns: the schedule, the money-owed report, invoices, and adding a note. */
 const asks = (t: Trade) => [
-  { q: 'Who is working where today?', a: t.todayAnswer, record: { title: 'Today’s schedule · Thu, Mar 11', lines: t.today } },
   { q: 'Who is past due?', a: `${pastDue(t)}.`, record: { title: 'Money past due', lines: t.due as Line[] } },
   {
     q: `What has ${t.customer} paid?`,
@@ -70,6 +67,7 @@ const asks = (t: Trade) => [
       ] as Line[],
     },
   },
+  { q: t.todayAsk, a: t.todayAnswer, record: { title: t.todayTitle ?? 'Today’s schedule · Thu, Mar 11', lines: t.today } },
   {
     q: `Add a note for ${t.customer}: call first.`,
     a: 'Ready to add it. It is saved only when you tap Approve.',
@@ -77,21 +75,18 @@ const asks = (t: Trade) => [
   },
 ]
 
-/** The Day view's columns. */
-const boardOf = (t: Trade): BoardColumn[] => t.board.map(([name, cards]) => ({ name, cards: cards.map(([time, who, what, hours]) => ({ time, who, what, hours })) }))
-
 export default function FrontPage() {
   return (
     <main className={`${s.page} ${serif.variable}`} data-light-only>
       <Motion />
       {/* Buttons that only work with JavaScript are not offered without it. */}
-      <noscript><style>{'[data-needs-js]{display:none!important}'}</style></noscript>
+      <noscript><style>{'[data-needs-js]{display:none!important}[data-lines]>*:not(button){display:block!important}'}</style></noscript>
       <header className={s.header} data-bar>
         <div className={s.headerIn}>
           <Logo />
           <nav aria-label="Main navigation">
-            <a href="#product">Product</a>
-            <a href="#features">What it does</a>
+            <a href="#product">How it works</a>
+            <a href="#features">Features</a>
             <a href="#pricing">Pricing</a>
           </nav>
           <div className={s.headerEnd}>
@@ -103,6 +98,19 @@ export default function FrontPage() {
       </header>
 
       <section className={s.open} data-opening>
+        <fieldset className={s.switch}>
+          <legend className={s.hidden}>Show this page for your kind of business</legend>
+          <span className={s.switchSay} aria-hidden="true">Choose your trade</span>
+          {TRADES.map((t, i) => (
+            <label key={t.id}>
+              <input type="radio" name="trade" id={`t-${t.id}`} defaultChecked={i === 0} />
+              <span>
+                <b>{t.label}</b>
+                {t.id === 'service' ? <small>Plumbing, HVAC, electric</small> : null}
+              </span>
+            </label>
+          ))}
+        </fieldset>
         <div className={s.words}>
           <div className={`${s.stack} ${s.eyebrow}`}>
             {TRADES.map((t) => <p key={t.id} data-card={t.id}>{t.who}</p>)}
@@ -118,7 +126,10 @@ export default function FrontPage() {
           <div className={s.stack}>
             {TRADES.map((t) => <p key={t.id} className={s.say} data-card={t.id}>{t.say}</p>)}
           </div>
-          <div className={s.book}>{BOOK}</div>
+          <div className={s.book}>
+            {BOOK}
+            <p>Bring us the job that slipped through.</p>
+          </div>
         </div>
         <div className={s.stage}>
           <div className={s.picture}>
@@ -128,19 +139,6 @@ export default function FrontPage() {
             {TRADES.map((t) => <div key={t.id} data-card={t.id}><RouteCard t={t} /></div>)}
           </div>
         </div>
-        <fieldset className={s.switch}>
-          <legend className={s.hidden}>Show this page for your kind of business</legend>
-          <span className={s.switchSay} aria-hidden="true">What do you do?</span>
-          {TRADES.map((t, i) => (
-            <label key={t.id}>
-              <input type="radio" name="trade" id={`t-${t.id}`} defaultChecked={i === 0} />
-              <span>
-                <b>{t.label}</b>
-                {t.id === 'service' ? <small>Plumbing, HVAC, electric</small> : null}
-              </span>
-            </label>
-          ))}
-        </fieldset>
       </section>
 
       <section id="product" className={s.product}>
@@ -162,13 +160,38 @@ export default function FrontPage() {
               <div className={s.head}>
                 <h2>Give it a {t.column ?? t.worker} and a day.</h2>
                 <p>One column for each {t.column ?? t.worker}. Each {t.column ?? t.worker} gets their day on a phone.</p>
-                {/* NOTE: this picture draws today's Day view (components/schedule/DispatchDay); redraw it when the new Schedule ships. */}
               </div>
-              <p className={s.date}>Tuesday, Mar 16</p>
-              <Board columns={boardOf(t)} unassigned={{ who: t.waiting[0], what: t.waiting[1], hours: t.waiting[2] }} />
+              <Schedule t={t} />
             </div>
           )}
         </ByTrade>
+        <div className={`${s.wide} ${s.midBook}`}>
+          <div>
+            <p>Built by contractors who run on it every day.</p>
+            <p>Your customers and prices stay yours. We never sell them or market to them.</p>
+          </div>
+          {BOOK}
+        </div>
+      </section>
+
+      <section id="features" className={s.features}>
+        <span id="why" className={s.anchor} />
+        <div className={s.wide}>
+          <h2 data-rise="">Everyone sees their part.</h2>
+          <ByTrade>{(t) => <Screens t={t} />}</ByTrade>
+          <ByTrade>
+            {(t) => (
+              <ul className={s.rows}>
+                {t.rows.map((r) => (
+                  <li key={r.name} data-rise="">
+                    <h3>{r.name}</h3>
+                    <p>{r.line}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </ByTrade>
+        </div>
       </section>
 
       <section className={s.asking}>
@@ -181,26 +204,17 @@ export default function FrontPage() {
         </div>
       </section>
 
-      <section id="features" className={s.features}>
-        <span id="why" className={s.anchor} />
-        <div className={s.wide}>
-          <h2 data-rise="">Three people. Each sees their part.</h2>
-          <ByTrade>{(t) => <Screens t={t} />}</ByTrade>
-          <ByTrade>
-            {(t) => (
-              <ul className={s.rows}>
-                {t.rows.map((r) => (
-                  <li key={r.name} data-rise="">
-                    <RowArt name={r.name} price={money(t.price)} />
-                    <div>
-                      <h3>{r.name}</h3>
-                      <p>{r.line}</p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </ByTrade>
+      <section className={s.moving}>
+        <div className={s.wide} data-rise="">
+          <h2>We help you move in.</h2>
+          <ul>
+            {MOVING.map((m) => (
+              <li key={m.title}>
+                <h3>{m.title}</h3>
+                <p>{m.body}</p>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 
@@ -230,7 +244,6 @@ export default function FrontPage() {
       <section className={s.close}>
         <div className={s.closeIn} data-rise="">
           <div className={s.closeWords}>
-            <p className={s.built}>Built by contractors.</p>
             <h2>Bring us the job that slipped through.</h2>
             <p>In a walkthrough we follow it from the first call to the final invoice, and show you how {PRODUCT_NAME} would carry it.</p>
             {BOOK}
@@ -242,7 +255,7 @@ export default function FrontPage() {
       <footer className={s.footer}>
         <Logo />
         <div>
-          <a href="#product">Product</a>
+          <a href="#product">How it works</a>
           <a href="#pricing">Pricing</a>
           <Link href="/login">Sign in</Link>
           <Link href="/terms">Terms</Link>

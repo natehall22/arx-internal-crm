@@ -26,6 +26,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 - 2026-12-28 · A one-time address flag (?from=...) must be removed from the address after use, or a reload or bookmark replays it.
 - 2026-12-28 · "When no page was asked for": middleware stamps `?next=` on every signed-out visit, including the home page the company address opens. Test the redirect from the address a person really types, not only the sign-in form's input.
+- 2026-12-28 · Turning part of the app into a switch: saved plans have no answer for the new key. Decide what "missing" means per key and prove it with the real companies' saved rows, or everyone loses it on deploy.
+- 2026-12-28 · A gate that counts as off on a failed read breaks every test (and hides data) where the company row cannot be read; test the route with the part off, on, and with no plan.
 - 2026-12-28 · A shortfall is not all loss: a lender pays net of its fee (already a cost), and no payments entered means unknown, not $0 collected. Before booking a difference as a loss, list what else explains it.
 - 2026-12-28 · A forced "paid in full" answers "is anything owed", not "did the money come in": profit read the signed amount on jobs closed with a balance. A new way to stop chasing money needs a check of every profit reader. A figure worked out from payments must read ALL of them (paged) and fail loudly, or a missing page looks like a loss.
 - 2026-12-28 · Two loaders for one screen (page and refresh) drift: record every row per role from the old code first, then merge them against that recording. An `.or(id.in.(…))` list is a long `.in()` too; grep for both.
@@ -457,3 +459,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28: A Print button that prepares the page does not cover the browser's own Print. Prepare on `beforeprint`, and test both paths by counting rows in the PDF.
 - 2026-12-28: A 44px link made with negative margins covers the text around it. Check what a click on the neighbouring text hits.
 - 2026-12-28: Help text that quotes another screen's column names goes stale when that screen is renamed. Search for the old words when renaming.
+- 2026-12-28 · Two loaders of the same company row must share one retry and one fallback (`loadFeatureSettings`): one that failed closed on a single dropped read took payroll and reports away for a request. A part that is off because the plan could not be read says "try again", and a cron that skips a company for it ends as failed.

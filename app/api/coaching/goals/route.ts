@@ -4,12 +4,15 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { orgDb } from '@/lib/supabase/org-db'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { mayCoach } from '@/lib/coaching-access'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: NextRequest) {
   try {
     const { profile } = await requireAuthApi()
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'fullReports')
+    if (planOff) return planOff
     const supabase = createServiceClient()
 
     const userId = request.nextUrl.searchParams.get('userId') || profile.id
@@ -65,6 +68,8 @@ export async function GET(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   try {
     const { profile } = await requireAuthApi()
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'fullReports')
+    if (planOff) return planOff
     const supabase = createServiceClient()
 
     const body = await request.json()

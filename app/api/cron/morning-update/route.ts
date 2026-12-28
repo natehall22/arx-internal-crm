@@ -64,12 +64,14 @@ export async function GET(request: NextRequest) {
   const results: Array<{ org_id: string; sent: number; skipped: boolean; reason?: string }> = []
   let hadError = false
 
-  const canvassingOn = orgFeatureChecker('canvassing')
-  const servicePlansOn = orgFeatureChecker('servicePlans')
-  const timeTrackingOn = orgFeatureChecker('timeTracking')
-  const onlinePaymentsOn = orgFeatureChecker('onlinePayments')
-  const remindersOn = orgFeatureChecker('reminders')
-  const equipmentOn = orgFeatureChecker('equipment')
+  // Companies skipped only because their plan could not be read: this run ends as failed.
+  const planUnread = new Set<string>()
+  const canvassingOn = orgFeatureChecker('canvassing', planUnread)
+  const servicePlansOn = orgFeatureChecker('servicePlans', planUnread)
+  const payrollOn = orgFeatureChecker('payroll', planUnread)
+  const onlinePaymentsOn = orgFeatureChecker('onlinePayments', planUnread)
+  const remindersOn = orgFeatureChecker('reminders', planUnread)
+  const equipmentOn = orgFeatureChecker('equipment', planUnread)
   for (const org of orgRows || []) {
     const orgId = org.id
     // Each company's morning is its own: 5:30am in `orgs.timezone`, and the once-a-day claim is keyed to
@@ -85,6 +87,7 @@ export async function GET(request: NextRequest) {
     // Saved reports on a schedule go out with the morning update; independent of the blast switches.
     if (emailDay) {
       await sendScheduledReports(admin, orgId).catch((error) => {
+        hadError = true
         console.error(`[cron/morning-update] scheduled reports failed for org ${orgId}:`, error)
       })
     }
@@ -124,17 +127,16 @@ export async function GET(request: NextRequest) {
     })
     // A pay week that is ready (ended, nothing needs anyone) is offered to each owner as a one-tap Approve (new payroll path only;
     // nothing happens while PAYROLL_PAY_WEEK_ENABLED is off).
-    if (emailDay) {
+    if (emailDay && (await payrollOn(orgId))) {
       await notifyPayWeekReady(admin, orgId, now).catch((error) => {
         console.error(`[cron/morning-update] pay week ready notice failed for org ${orgId}:`, error)
       })
     }
     // Clocks left running overnight are stopped at the last tap and flagged before anyone's morning (time clock companies).
-    if (await timeTrackingOn(orgId)) {
-      await autoCloseForgotten(admin, orgId, { now }).catch((error) => {
-        console.error(`[cron/morning-update] time clock auto-close failed for org ${orgId}:`, error)
-      })
-    }
+    // Not behind the time clock switch: people may have been clocked in when it was turned off (no clock running = one empty read).
+    await autoCloseForgotten(admin, orgId, { now }).catch((error) => {
+      console.error(`[cron/morning-update] time clock auto-close failed for org ${orgId}:`, error)
+    })
     // Crew incentives (lawn_landscape companies that turned them on; any other company returns before reading a visit): bonus
     // lines proposed onto the open pay week, pending until an owner approves them. Idempotent. AFTER the forgotten-clock close
     // above, so a visit whose clock was left running is closed first (a visit with a clock still open is skipped).
@@ -198,8 +200,8 @@ export async function GET(request: NextRequest) {
 
   const sentTotal = results.reduce((sum, row) => sum + row.sent, 0)
   return NextResponse.json(
-    { orgs: results.length, sentTotal, results },
+    { orgs: results.length, sentTotal, results, ...(planUnread.size ? { planUnread: Array.from(planUnread) } : {}) },
     // Surface failures as a failed cron run in Vercel rather than a silent 200.
-    { status: hadError ? 500 : 200 }
+    { status: hadError || planUnread.size ? 500 : 200 }
   )
 }

@@ -12,6 +12,7 @@ import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { compPlanBodyChanged, COMP_PLAN_VERSION_FLOOR_DATE } from '@/lib/comp-plan-version'
 import { getEasternTodayIso } from '@/lib/eastern-datetime'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 /**
  * The client's fields for a company row, minus the ones only the server sets: `org_id` (would move the row to another
@@ -99,6 +100,9 @@ async function saveWeeklyMinimum(adminClient: ReturnType<typeof createServiceCli
   return NextResponse.json({ error: error.message }, { status: 400 })
 }
 
+/** The pay-plan records this route serves beside regions and teams: they belong to payroll. */
+const PAY_PLAN_RESOURCES = new Set(['comp_plans', 'comp_plan', 'user_comp_plan'])
+
 export async function GET(request: NextRequest) {
   try {
     const auth = await getAuthenticatedUser(request)
@@ -113,6 +117,8 @@ export async function GET(request: NextRequest) {
     if (!isAdmin && !(resource === 'comp_plans' && (await payrollAdminAllowed(profile)))) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
+    const planOff = PAY_PLAN_RESOURCES.has(String(resource)) ? await orgFeatureOffResponse(profile.org_id, 'payroll') : null
+    if (planOff) return planOff
 
     // Regions
     if (resource === 'regions') {
@@ -332,6 +338,8 @@ export async function POST(request: NextRequest) {
     if (!isAdmin && !(['comp_plan', 'user_comp_plan'].includes(resource) && (await payrollAdminAllowed(profile)))) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
+    const planOff = PAY_PLAN_RESOURCES.has(String(resource)) ? await orgFeatureOffResponse(profile.org_id, 'payroll') : null
+    if (planOff) return planOff
 
     // Create Region
     if (resource === 'region') {
@@ -546,6 +554,8 @@ export async function PATCH(request: NextRequest) {
     if (!isAdmin && !(resource === 'comp_plan' && (await payrollAdminAllowed(profile)))) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
+    const planOff = PAY_PLAN_RESOURCES.has(String(resource)) ? await orgFeatureOffResponse(profile.org_id, 'payroll') : null
+    if (planOff) return planOff
 
     // Update Region
     if (resource === 'region') {
@@ -921,6 +931,8 @@ export async function DELETE(request: NextRequest) {
     if (!isAdmin && !(['comp_plan', 'user_comp_plan'].includes(resource || '') && (await payrollAdminAllowed(profile)))) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
+    const planOff = PAY_PLAN_RESOURCES.has(String(resource)) ? await orgFeatureOffResponse(profile.org_id, 'payroll') : null
+    if (planOff) return planOff
 
     if (!id) {
       return NextResponse.json({ error: 'ID required' }, { status: 400 })

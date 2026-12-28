@@ -570,17 +570,20 @@ export async function loadSisuOwnerQueue(admin: SupabaseClient, orgId: string): 
     // Contest / heat cash only an owner may approve (line by line); a pending one also holds the old week lock.
     admin.from('payroll_bonus_lines').select('id', { count: 'exact', head: true }).eq('org_id', orgId).in('bonus_type', Array.from((await import('@/lib/payroll-admin-access')).OWNER_ONLY_BONUS_TYPES)).eq('status', 'pending_approval'),
   ])
+  // Cash is approved on the Bonuses screen, which needs payroll: with it off there is nothing the owner could do about these.
+  const payrollOn = await (await import('@/lib/org-features-server')).isOrgFeatureOn(orgId, 'payroll')
+  const cashWaiting = payrollOn ? review.cashWaiting : []
   const href = '/admin/sisu/contests'
   const items: QueueItem[] = [
     ...review.flags.map((f) => ({ id: `flag-${f.id}`, title: `${f.who}: a counted sale was cancelled`, detail: f.what, href, ref: f.who, note: 'Won before the cancel. Nothing clawed back.' })),
-    ...review.cashWaiting.map((c) => ({ id: `cash-${c.id}`, title: `Contest cash waiting for a pay week: ${c.contest}`, detail: 'Settled. The cash goes on payroll as soon as a week is open (checked every hour).', href, ref: c.contest, note: '' })),
+    ...cashWaiting.map((c) => ({ id: `cash-${c.id}`, title: `Contest cash waiting for a pay week: ${c.contest}`, detail: 'Settled. The cash goes on payroll as soon as a week is open (checked every hour).', href, ref: c.contest, note: '' })),
     ...review.prizes.map((p) => ({ id: `prize-${p.id}`, title: `Hand out: ${p.prize}`, detail: `${p.who} · ${p.contest}`, href, ref: p.who, note: 'Contest prize' })),
   ]
-  const cashCount = cashLines.error ? 0 : cashLines.count ?? 0
+  const cashCount = cashLines.error || !payrollOn ? 0 : cashLines.count ?? 0
   if (cashCount) items.unshift({ id: 'sisu-cash-lines', title: `${cashCount} contest / heat cash line${cashCount === 1 ? '' : 's'} waiting for your approval`, detail: 'Only an owner approves these. A pending one holds the week from being locked.', href: '/admin/bonuses', ref: 'Bonuses', note: '' })
   const requestCount = requests.error ? 0 : requests.count ?? 0
   if (requestCount) items.push({ id: 'sisu-requests', title: `${requestCount} prize request${requestCount === 1 ? '' : 's'} waiting`, detail: 'Prize store', href: '/sisu/store/manage', ref: 'Prize store', note: '' })
-  return { ...empty, count: cashCount + review.flags.length + review.cashWaiting.length + review.prizes.length + requestCount, items: items.slice(0, cut()) }
+  return { ...empty, count: cashCount + review.flags.length + cashWaiting.length + review.prizes.length + requestCount, items: items.slice(0, cut()) }
 }
 
 /**

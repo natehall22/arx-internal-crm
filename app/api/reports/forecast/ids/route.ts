@@ -5,6 +5,7 @@ import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { hasFinancials } from '@/lib/financials-access'
 import { FORECAST_PERIODS, forecastRowLabel, isForecastRowKey, isJobRowKey, loadForecastRows, rowListIds, type ForecastPeriod } from '@/lib/forecast-rows'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { canAccessReportsFromPermissionNames } from '@/lib/permissions'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -25,6 +26,8 @@ export async function GET(request: NextRequest) {
   }
   try {
     const { profile } = ctx
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'fullReports')
+    if (planOff) return planOff
     if (!seesEveryRecord(recordScopeOf(profile))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     const admin = createServiceClient()
     const perms = await resolveEffectivePermissionNames(admin, profile.id, profile)

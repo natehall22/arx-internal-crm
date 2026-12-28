@@ -1,0 +1,17 @@
+.page { min-height: 100vh; background: #fff; color: #1c1c1c; font-size: 17px; line-height: 1.6; }
+.page h1, .page h2 { font-family: var(--front-serif), Georgia, serif; font-weight: 400; letter-spacing: -0.018em; color: #141414; }
+.page h1 { font-size: clamp(38px, 6vw, 56px); line-height: 1.06; }
+.page h2 { margin-top: 38px; font-size: 26px; line-height: 1.2; }
+.page a:focus-visible { outline: 3px solid #141414; outline-offset: 2px; }
+.page .bar a:focus-visible { outline-color: #e2bf73; }
+.bar { background: #0a0a0a; }
+.bar a { display: flex; align-items: center; min-height: 68px; max-width: 760px; margin: 0 auto; padding: 0 20px; }
+.words { max-width: 760px; margin: 0 auto; padding: 44px 20px 56px; overflow-wrap: anywhere; }
+.words p { margin-top: 12px; }
+.words .date { margin-bottom: 26px; color: #3d3d3d; }
+.words ul { margin: 12px 0 0; padding-left: 22px; list-style: disc; }
+.words li { margin-top: 8px; }
+.words b { font-weight: 600; }
+.foot { display: flex; gap: 28px; max-width: 760px; margin: 0 auto; padding: 14px 20px 32px; border-top: 1px solid #dcdad5; }
+.foot a { display: inline-flex; align-items: center; min-height: 44px; color: #1c1c1c; font-size: 16px; }
+.foot a:hover { text-decoration: underline; text-underline-offset: 5px; }

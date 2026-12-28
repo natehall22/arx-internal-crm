@@ -4,6 +4,7 @@ import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { isManagerSpoEligibleRole } from '@/lib/manager-commission-roles'
 import { COMMISSION_ROLES } from '@/lib/comp-plan-defaults'
 import { loadMyPaySummary } from '@/lib/my-pay-summary'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { hasResolvableCompPlanForUserOnDate } from '@/lib/payroll-export'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -40,6 +41,8 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   if (!profile.org_id) return NextResponse.json({ error: 'User profile not found' }, { status: 404 })
+  const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+  if (planOff) return planOff
 
   try {
     const admin = createServiceClient()

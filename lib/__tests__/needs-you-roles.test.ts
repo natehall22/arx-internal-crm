@@ -116,6 +116,7 @@ describe('GET /api/needs-you — exactly what each role gets back', () => {
   })
   beforeEach(() => {
     mockLoad.mockReset().mockResolvedValue(FULL)
+    dataHealthDeps.features = async () => ({ payroll: true, jobCosts: true })
     dataHealthDeps.load = (...a: Parameters<typeof dataHealthDeps.load>) => mockLoad(...a)
     mockOps.mockReset()
     mockAuth.mockReset()

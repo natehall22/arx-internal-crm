@@ -42,7 +42,8 @@ export const saleCreditBody = (c: SaleCreditForm) => ({ closerUserId: c.closerUs
 const select = 'min-h-tap w-full rounded-ui border border-surface-line px-3 text-base text-ink disabled:bg-gray-200'
 
 export function SaleCreditFields({ state, disabled = false }: { state: ReturnType<typeof useSaleCredit>; disabled?: boolean }) {
-  const words = creditLaneWords(useOrgFeatures().canvassing)
+  const { canvassing, payroll } = useOrgFeatures()
+  const words = creditLaneWords(canvassing)
   const rw = useRoofingWord()
   const { credit, setCredit, users, people, loadedSetter } = state
   const off = disabled || !state.canChange
@@ -50,7 +51,7 @@ export function SaleCreditFields({ state, disabled = false }: { state: ReturnTyp
   const setterId = credit.isSelfGenerated ? '' : credit.setterUserId
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="font-semibold">Sale credit (what commission is paid on)</legend>
+      <legend className="font-semibold">{payroll ? 'Sale credit (what commission is paid on)' : 'Sale credit'}</legend>
       <select value={credit.closerUserId} disabled={off} onChange={(e) => setCredit({ ...credit, closerUserId: e.target.value })} aria-label={words.closer} className={select}>
         <option value="">{words.pickCloser}</option>
         {creditSelectOptions(users, credit.closerUserId, people).map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}

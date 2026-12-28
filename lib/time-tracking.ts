@@ -607,6 +607,9 @@ export type ClockAction = (typeof CLOCK_ACTIONS)[number]
 /** Actions that act on people: each names them (`userIds`), never "everyone". */
 export const PEOPLE_ACTIONS: readonly ClockAction[] = ['clock_in', 'clock_out', 'break_start', 'break_end', 'day_start', 'day_end']
 
+/** Actions that only FINISH something running. They still work when the company's clock was turned off with people on it. */
+export const FINISHING_ACTIONS: readonly ClockAction[] = ['clock_out', 'break_end', 'equipment_stop', 'finish_answer', 'day_end']
+
 export type ClockTap = {
   tapId: string
   action: ClockAction

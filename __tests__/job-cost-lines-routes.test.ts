@@ -5,6 +5,8 @@
  */
 jest.mock('@/lib/auth', () => ({ requireAuthApi: jest.fn() }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: jest.fn() }))
+// Every part of the plan on: what a plan refuses is plan-gates.test.ts.
+jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => true, orgFeatureOffResponse: async () => null }))
 jest.mock('@/lib/ops-access', () => ({ resolveOpsAccess: jest.fn() }))
 jest.mock('@/lib/finance-access', () => ({ callerCanAccessJobBilling: jest.fn() }))
 jest.mock('next/server', () => ({

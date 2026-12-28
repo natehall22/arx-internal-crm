@@ -1,7 +1,7 @@
 'use client'
 
 import { Button } from '@/components/ui/button'
-import { useRoofingWord } from '@/hooks/useOrgFeatures'
+import { useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { shortfallLossCents } from '@/lib/job-collection'
@@ -33,6 +33,7 @@ export default function CompleteJobModal({
   moneyRecorded = false,
   dealerFee = null,
 }: CompleteJobModalProps) {
+  const { payroll, jobCosts } = useOrgFeatures()
   const rw = useRoofingWord()
   const isCollect = variant === 'collect'
   // Closing with a balance is an owner decision and must say why (lib/job-collection.ts).
@@ -98,10 +99,10 @@ export default function CompleteJobModal({
           ) : (
             <>
               <p className="text-sm mb-4" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
-                Closing this job counts it as paid in full for payroll even though the payments don&apos;t add up. The
+                Closing this job counts it as paid in full{payroll ? ' for payroll' : ''} even though the payments don&apos;t add up. The
                 unpaid amount stays on the job, and your name, the time and your reason are saved.
               </p>
-              {waiting ? (
+              {!jobCosts ? null : waiting ? (
                 <p className="mb-4 text-sm font-semibold text-ink">Checking the payments…</p>
               ) : payments === 'failed' ? (
                 <p role="alert" className="mb-4 text-sm font-semibold text-ink">Could not load this job&apos;s payments, so what closing it does to profit is not shown. Reload the page to see it.</p>
@@ -128,8 +129,7 @@ export default function CompleteJobModal({
           )
         ) : (
           <p className="text-sm mb-6" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
-            Mark this job complete while money is still owed? It stays open for payments, and payroll won&apos;t pay it
-            until it is paid in full.
+            Mark this job complete while money is still owed? It stays open for payments{payroll ? ', and payroll won’t pay it until it is paid in full' : ''}.
           </p>
         )}
 

@@ -33,6 +33,7 @@ import { addDaysYmd, isYmd, ymdInZone } from '@/lib/service-plans'
 import { canBillService } from '@/lib/service-billing-access'
 import { loadVisitsPage, applyVisitAction } from '@/lib/service-plans-db'
 import { resolveServicePlanAccess } from '@/lib/service-plans-access'
+import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { orgDb } from '@/lib/supabase/org-db'
 import { developmentBoardHref } from '@/lib/development-board'
 import { lotJobsRefusal, lotsWithJobs, makeLotJobs, planLotJobs } from '@/lib/lot-jobs-make'
@@ -407,6 +408,7 @@ const costSchema = z.object({ job_id: z.string().regex(ID), description: plain(2
 
 export const addCostLine = writeTool({
   name: 'add_cost_line',
+  needsFeature: 'jobCosts',
   title: 'Add a cost to a job',
   description: 'Adds one cost (materials, labor, permit, ...) to a job\'s cost list in dollars. It is added as unapproved. For a return or refund set credit true. The lender fee cannot be added this way.',
   inputSchema: {
@@ -545,6 +547,7 @@ const poSchema = z.object({ job_id: z.string().regex(ID), vendor_id: z.string().
 
 async function poGate(ctx: ToolContext, a: z.infer<typeof poSchema>) {
   await notFieldRole(ctx)
+  if (!(await isOrgFeatureOn(ctx.orgId, 'jobCosts'))) throw new ToolError('denied', REFUSED, 'feature_off')
   const access = await resolvePoAccess(ctx.admin, ctx.userId, ctx.profile as never)
   if (!access.canEdit) throw new ToolError('denied', REFUSED, 'no_permission')
   const target = await loadPoTarget(ctx.admin, ctx.orgId, { jobId: a.job_id })
@@ -567,6 +570,7 @@ async function poGate(ctx: ToolContext, a: z.infer<typeof poSchema>) {
 
 export const draftPurchaseOrder = writeTool({
   name: 'draft_purchase_order',
+  needsFeature: 'jobCosts',
   title: 'Start a draft purchase order on a job',
   description: 'Starts a DRAFT purchase order to a vendor for a job (items, quantities, optional prices in dollars, optional delivery day). It is never sent; a person reviews and sends it in the app. Only for a vendor that has no order on that job yet.',
   inputSchema: {
