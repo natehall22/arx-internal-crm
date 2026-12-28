@@ -103,7 +103,8 @@ export function detectTradesFromLineItems(
     .filter((p): p is readonly [string, RegExp] => p[1] !== null)
   const found = new Set<Trade>()
   for (const item of items) {
-    const text = `${item.name ?? ''} ${item.category ?? ''}`
+    // "Clean up" typed as two words is the same job as "cleanup".
+    const text = `${item.name ?? ''} ${item.category ?? ''}`.replace(/\bclean[\s-]+up\b/gi, 'cleanup')
     for (const [slug, pattern] of patterns) {
       if (pattern.test(text)) found.add(slug)
     }
@@ -117,6 +118,16 @@ export function defaultPrimaryTrade(trades: readonly OrgTrade[] = DEFAULT_ORG_TR
 }
 
 const JOB_TYPE_SYNONYMS: Record<string, string> = { gutter: 'gutters', window: 'windows' }
+
+/**
+ * True when a new job's crews should come from what was sold alone: its `job_type` names none of this company's trades
+ * and the company does not roof, so the first trade in its list is only a guess ("Yard cleanup" is not lawn care).
+ */
+export function tradesComeFromQuote(jobType: string | null | undefined, sold: readonly Trade[], trades: readonly OrgTrade[]): boolean {
+  if (sold.length === 0 || activeTrades(trades).some((t) => t.slug === 'roofing')) return false
+  const t = String(jobType ?? '').toLowerCase().trim()
+  return !trades.some((x) => x.slug === (JOB_TYPE_SYNONYMS[t] ?? t))
+}
 
 /** The trade a job always has, from its `job_type`: that trade when the company has it, else the default primary. */
 export function primaryTradeForJobType(jobType: string | null | undefined, trades: readonly OrgTrade[] = DEFAULT_ORG_TRADES): Trade {

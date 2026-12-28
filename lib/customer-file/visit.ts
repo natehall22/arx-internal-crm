@@ -17,8 +17,3 @@ export async function loadInspectionVisits(admin: SupabaseClient, orgId: string,
   const statuses = ((data ?? []) as Array<{ status: string | null }>).map((r) => String(r.status ?? '').toLowerCase())
   return { completed: statuses.includes('completed'), booked: statuses.some((s) => !DEAD_VISIT.has(s)) }
 }
-
-/** The stepper's visit-done fact alone (the Sales tab's Deal card). Same read as {@link loadInspectionVisits}. */
-export async function loadInspectionCompleted(admin: SupabaseClient, orgId: string, dealId: string): Promise<boolean> {
-  return (await loadInspectionVisits(admin, orgId, dealId)).completed
-}

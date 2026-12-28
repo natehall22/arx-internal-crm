@@ -1,4 +1,5 @@
-import { loadInspectionCompleted, loadInspectionVisits } from '@/lib/customer-file/visit'
+import { buildStages, nextAction, visitSkipped } from '@/lib/customer-file/stage'
+import { loadInspectionVisits } from '@/lib/customer-file/visit'
 
 let result: { data: Array<{ status: string | null }> | null; error: unknown }
 jest.mock('@/lib/supabase/org-db', () => ({ orgDb: () => ({ from: () => ({ select: () => ({ eq: () => ({ limit: async () => result }) }) }) }) }))
@@ -13,6 +14,22 @@ describe('deal inspection visits', () => {
   it('a failed read says neither', async () => {
     result = { data: null, error: { message: 'x' } }
     expect(await loadInspectionVisits({} as never, 'o', 'd')).toEqual({ completed: false, booked: false })
-    expect(await loadInspectionCompleted({} as never, 'o', 'd')).toBe(false)
+  })
+})
+
+describe('a visit that never happened is not checked off', () => {
+  const past = { outcome: null, hasProposal: true, signed: false, hasJob: false }
+  it('is skipped only with no outcome and no live or completed appointment', () => {
+    expect(visitSkipped(past)).toBe(true)
+    expect(visitSkipped({ ...past, appointmentBooked: true })).toBe(false)
+    expect(visitSkipped({ ...past, appointmentCompleted: true })).toBe(false)
+    expect(visitSkipped({ ...past, outcome: 'damage_found' })).toBe(false)
+    expect(visitSkipped({ ...past, hasProposal: false })).toBe(false)
+  })
+  it('the step is passed and marked, and the next step is unchanged', () => {
+    const steps = buildStages({ inspectionSet: true, inspectionSkipped: true, hasProposal: true, signed: false, job: null })
+    expect(steps[1]).toMatchObject({ key: 'inspection', state: 'done', skipped: true })
+    expect(steps.filter((s) => s.skipped)).toHaveLength(1)
+    expect(nextAction(steps, false)?.label).toBe('Get it signed')
   })
 })

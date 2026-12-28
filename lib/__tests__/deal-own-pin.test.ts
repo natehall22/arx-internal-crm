@@ -141,3 +141,24 @@ describe('editing the deal\'s address', () => {
     expect(rows[0]).toMatchObject(OWN)
   })
 })
+
+describe('how exact a map match is (the quote’s automatic photo)', () => {
+  const answer = (result: Record<string, unknown>) => {
+    process.env.GOOGLE_MAPS_API_KEY = 'k'
+    global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ status: 'OK', results: [{ geometry: { location: { lat: 1, lng: 2 }, location_type: 'GEOMETRIC_CENTER' }, ...result }] }) })) as never
+  }
+  it('only the building itself is precise', async () => {
+    const { geocodeAddress } = await import('@/lib/lead-map-pin')
+    const precise = async () => (await geocodeAddress('1 Made Up St'))?.precise
+    answer({ types: ['street_address'] })
+    expect(await precise()).toBe(true)
+    answer({ types: ['premise'] })
+    expect(await precise()).toBe(true)
+    answer({ types: ['route'] })
+    expect(await precise()).toBe(false)
+    answer({ types: ['intersection'] })
+    expect(await precise()).toBe(false)
+    answer({ types: ['street_address'], partial_match: true })
+    expect(await precise()).toBe(false)
+  })
+})

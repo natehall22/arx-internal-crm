@@ -1,6 +1,7 @@
 'use client'
 
 import { OPEN_JOB_PART } from '@/components/customer-file/JobPartLinks'
+import { JOB_ACTION_EVENT, takeJobAction, type JobAction } from '@/lib/customer-file/quick-events'
 import { ChevronDown, Ellipsis, Info, ExternalLink, ChevronRight } from 'lucide-react'
 import ContactActions from '@/components/customer/ContactActions'
 import { Badge, StatusPill } from '@/components/ui/badge'
@@ -264,6 +265,8 @@ function renderWorkflowButton(
     opts: {
     saving: boolean
     goToCrews: () => void
+    /** "Schedule crews" opens the dialog itself. */
+    scheduleCrew?: () => void
     updateStatus: (newStatus: JobStatus, extraUpdates?: Record<string, unknown>) => void | Promise<void>
     markMaterialsOrdered: () => void | Promise<void>
     /** A company that is not roofing orders through a purchase order: the button opens the Materials tab instead of recording a tap. Left out = the one tap. */
@@ -275,7 +278,7 @@ function renderWorkflowButton(
   }
 ) {
   const pc = buttonVariants({ variant: isPrimary ? 'primary' : 'secondary' })
-  const { saving, goToCrews, updateStatus, markMaterialsOrdered, goToMaterials, handleCompleteClick, handleCollectedClick, markCollectedDisabled, markCollectedTitle } = opts
+  const { saving, goToCrews, scheduleCrew, updateStatus, markMaterialsOrdered, goToMaterials, handleCompleteClick, handleCollectedClick, markCollectedDisabled, markCollectedTitle } = opts
 
   switch (id) {
     case 'resume': {
@@ -288,7 +291,7 @@ function renderWorkflowButton(
     }
     case 'schedule':
       return (
-        <button key={id} type="button" onClick={goToCrews} className={pc}>
+        <button key={id} type="button" onClick={job.scheduled_date ? goToCrews : (scheduleCrew ?? goToCrews)} className={pc}>
           {job.scheduled_date ? 'Crews & schedule' : 'Schedule crews'}
         </button>
       )
@@ -1070,6 +1073,9 @@ export default function JobDetailClient({
     } catch (error) {
       console.error('Error reloading job:', error)
     }
+    // Inside the customer file the header (stage, steps, next step, owed) and the records list are drawn by the server:
+    // every change made down here re-reads them. Open sections and typed text stay.
+    if (embedded) router.refresh()
   }
 
   // A crew change can move the job's derived date/status — refresh the header.
@@ -1096,6 +1102,24 @@ export default function JobDetailClient({
       document.getElementById('job-trades')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     )
   }
+
+  /** Counts "open the schedule dialog" asks for the crews card (it opens it only when exactly one crew has no day). */
+  const [scheduleAsk, setScheduleAsk] = useState(0)
+  const scheduleCrew = () => {
+    goToCrews()
+    setScheduleAsk((n) => n + 1)
+  }
+  // The customer file header's next step (components/customer-file/JobActionLink.tsx): done here, by this page's own buttons.
+  const [headerAsk, setHeaderAsk] = useState<JobAction | null>(null)
+  useEffect(() => {
+    const take = () => {
+      const action = takeJobAction(initialJob.id)
+      if (action) setHeaderAsk(action)
+    }
+    take()
+    window.addEventListener(JOB_ACTION_EVENT, take)
+    return () => window.removeEventListener(JOB_ACTION_EVENT, take)
+  }, [initialJob.id])
 
   const updateStatus = async (newStatus: JobStatus, extraUpdates?: Record<string, any>) => {
     setSaving(true)
@@ -1188,15 +1212,16 @@ export default function JobDetailClient({
     setOpenTabs((prev) => Array.from(new Set<JobTab>([...prev, ...tabAttention.filter((t) => t !== 'notes'), first])))
   }, [job.status, materialsState.key, jobTrades, tradesLoaded, canViewJobBilling, paymentSummary, todayYmd, unpaidForTabs, jobTabs, materialsStep, tabAttention])
 
-  const handleCompleteClick = () => {
+  const handleCompleteClick = async () => {
     // Warn, don't block: crews finish out one at a time, and ops may know a
     // trade is done before its row says so. 'complete' starts payroll, so ask.
     const openTrades = jobTrades.filter((t) => t.status !== 'completed')
     if (
       openTrades.length > 0 &&
-      !window.confirm(
-        `${openTrades.map((t) => t.label).join(', ')} ${openTrades.length === 1 ? "isn't" : "aren't"} marked done.\n\nMark the whole job complete anyway?`
-      )
+      !(await confirmDialog({
+        title: `${openTrades.map((t) => t.label).join(', ')} ${openTrades.length === 1 ? "isn't" : "aren't"} marked done.\n\nMark the whole job complete anyway?`,
+        confirmLabel: 'Mark complete',
+      }))
     ) {
       return
     }
@@ -1206,6 +1231,15 @@ export default function JobDetailClient({
       updateStatus('complete')
     }
   }
+
+  // The header's ask waits for the crews and payments, so every check below sees what the page's own button would.
+  useEffect(() => {
+    if (!headerAsk || !tradesLoaded || (headerAsk === 'complete' && canViewJobBilling && !paymentSummary)) return
+    setHeaderAsk(null)
+    if (headerAsk === 'schedule') return scheduleCrew()
+    if (['sold', 'materials', 'scheduled', 'in_progress'].includes(job.status)) void handleCompleteClick()
+    else goToCrews()
+  }, [headerAsk, tradesLoaded, canViewJobBilling, paymentSummary]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Completing with money still owed is normal (insurance, final check). It is NOT a
   // paid-in-full override — that is owner-only, on the collect step below.
@@ -1535,6 +1569,7 @@ export default function JobDetailClient({
   const workflowOptions = {
     saving,
     goToCrews,
+    scheduleCrew,
     updateStatus,
     markMaterialsOrdered: () => setMaterialsOrdered(true),
     goToMaterials: orderViaPurchaseOrder ? goToMaterials : undefined,
@@ -2000,6 +2035,7 @@ export default function JobDetailClient({
             <JobSection tab="crews" aside={liveTrades.length > 1 || (liveTrades.length > 0 && doneTrades === liveTrades.length) ? `${doneTrades}/${liveTrades.length} done` : null} shown={jobTabs.includes('crews')} open={isOpen('crews')} summary={sectionSummary('crews')} needsAttention={tabAttention.includes('crews')} onToggle={toggleJobTab}>
             <div data-job-tab="crews" className={onTab('crews')}>
               <JobTradesCard
+              scheduleAsk={scheduleAsk}
                 data-fix="no_install_date install_past_due crew_past_due crew_not_done trade_done_no_photos"
                 jobId={job.id}
                 jobLabel={`${job.job_number} • ${job.customer?.name || job.address_text}`}

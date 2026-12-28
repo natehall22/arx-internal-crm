@@ -242,7 +242,7 @@ export async function completeTradeFromCrewPhotos(
   const [{ data: trade }, { data: photos }] = await Promise.all([
     admin
       .from('work_orders')
-      .select('id, status, assigned_sub_id')
+      .select('id, status, assigned_sub_id, trade')
       .eq('id', ctx.workOrderId)
       .eq('org_id', ctx.orgId)
       .eq('job_id', ctx.jobId)
@@ -257,8 +257,8 @@ export async function completeTradeFromCrewPhotos(
   ])
   if (!trade) return { completed: false }
   const tags = ((photos || []) as { photo_tag: string | null }[]).map((p) => p.photo_tag)
-  const { loadJobPhotosRequired } = await import('@/lib/job-photos-db')
-  const required = await loadJobPhotosRequired(admin, ctx.orgId)
+  const { loadJobPhotoRule } = await import('@/lib/job-photos-db')
+  const required = (await loadJobPhotoRule(admin, ctx.orgId, [ctx.jobId]))((trade as { trade?: string | null }).trade, ctx.jobId)
   if (!tradeDoneFromCrewPhotos(trade, tags, { required, crewSaidDone: ctx.crewSaidDone })) return { completed: false }
   // A crew never completes work while the job's checklist is open (lib/job-checklist.ts): the 4th photo and the stop Done both come here.
   // Loaded lazily (the checklist module stays out of every importer of this file). Unreadable = not completed (the phone retries).

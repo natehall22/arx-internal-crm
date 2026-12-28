@@ -71,6 +71,15 @@ describe('New customer sheet: Builder', () => {
     const urls = (global.fetch as jest.Mock).mock.calls.map((c) => c[0] as string)
     expect(urls.some((u) => u.startsWith('/api/leads'))).toBe(false)
   })
+  it('the tapped button says Saving... while it waits', async () => {
+    await openSheet()
+    fireEvent.click(screen.getByRole('radio', { name: 'Builder' }))
+    fireEvent.change(screen.getByLabelText('Customer name *'), { target: { value: 'D.R. Horton' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save builder' }))
+    expect(await screen.findByRole('button', { name: 'Saving...' })).toBeDisabled()
+    await waitFor(() => expect(release).not.toBeNull())
+    await act(async () => release!())
+  })
   it('a double tap sends one request and makes one customer', async () => {
     await openSheet()
     fireEvent.click(screen.getByRole('radio', { name: 'Builder' }))

@@ -37,7 +37,7 @@ export async function geocodeAddressToLatLng(address: string): Promise<LatLng | 
 }
 
 /** The geocoder's first match with what it matched on: `partial` = only part of the address was found; `state` is the 2-letter code. */
-export type GeocodeHit = LatLng & { partial: boolean; state: string | null; stateName: string | null; zip: string | null }
+export type GeocodeHit = LatLng & { partial: boolean; state: string | null; stateName: string | null; zip: string | null; /** The match is the building itself (not a street, a junction or a town). */ precise: boolean }
 
 export async function geocodeAddress(address: string, opts: { timeoutMs?: number } = {}): Promise<GeocodeHit | null> {
   const apiKey = googleMapsServerKey()
@@ -61,8 +61,9 @@ export async function geocodeAddress(address: string, opts: { timeoutMs?: number
     const data = (await response.json()) as {
       status?: string
       results?: Array<{
-        geometry?: { location?: { lat?: number; lng?: number } }
+        geometry?: { location?: { lat?: number; lng?: number }; location_type?: string }
         partial_match?: boolean
+        types?: string[]
         address_components?: Array<{ long_name?: string; short_name?: string; types?: string[] }>
       }>
       error_message?: string
@@ -84,6 +85,7 @@ export async function geocodeAddress(address: string, opts: { timeoutMs?: number
       lat: location.lat,
       lng: location.lng,
       partial: data.results?.[0]?.partial_match === true,
+      precise: data.results?.[0]?.partial_match !== true && (data.results?.[0]?.geometry?.location_type === 'ROOFTOP' || !!data.results?.[0]?.types?.some((t) => ['street_address', 'premise', 'subpremise'].includes(t))),
       state: state?.short_name ?? null,
       stateName: state?.long_name ?? null,
       zip: part('postal_code')?.short_name ?? null,

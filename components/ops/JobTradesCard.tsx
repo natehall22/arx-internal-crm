@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Ellipsis } from 'lucide-react'
 
 import AddCostSheet from '@/components/ops/AddCostSheet'
@@ -10,6 +10,9 @@ import { beforeYouText, type BeforeYouLine } from '@/lib/before-you'
 import { formatInstallDays, formatWallClock12h } from '@/lib/job-trades'
 import { tradeLabel, type OrgTradeOption, type Trade } from '@/lib/org-trades'
 import PhoneLink from '@/components/PhoneLink'
+import { Button } from '@/components/ui/button'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import MoveHistory from '@/components/schedule/MoveHistory'
 import RollButton, { type RollOutcome } from '@/components/schedule/RollButton'
 import type { RollReason } from '@/lib/work-order-rolls'
@@ -47,6 +50,8 @@ interface Props {
   jobLabel: string
   /** Job cancelled → read only. */
   readOnly?: boolean
+  /** Bumped by the page's and the file header's "Schedule the crew": open the dialog when exactly one crew has no day, else stay on the list. */
+  scheduleAsk?: number
   /** Called after any change, and with the loaded list, so the page can refresh job status. */
   onTradesChange?: (trades: JobTradeView[], changed: boolean) => void
   /** Shows "Add cost" on each crew row. Same rule as the cost-lines route: job board + billing access (the page's `canViewJobBilling`). */
@@ -79,7 +84,7 @@ function formatTradeDate(iso: string): string {
  * has its own day(s), sub, invite and photo link, and is marked done on its own
  * as it finishes. Replaces the single "who and when" card.
  */
-export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, canAddCost = false, canSeeAmounts = true, onCostAdded, recordCrew = null, footer, 'data-fix': dataFix }: Props) {
+export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, canAddCost = false, canSeeAmounts = true, onCostAdded, recordCrew = null, footer, 'data-fix': dataFix, scheduleAsk = 0 }: Props) {
   const [trades, setTrades] = useState<JobTradeView[]>([])
   const [canEdit, setCanEdit] = useState(false)
   const [rollEnabled, setRollEnabled] = useState(false)
@@ -93,6 +98,8 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
   const [orgTrades, setOrgTrades] = useState<OrgTradeOption[]>([])
   /** The crew row whose "Add cost" sheet is open. */
   const [costFor, setCostFor] = useState<JobTradeView | null>(null)
+  /** A lot's "say why" before it is marked done without its photos. */
+  const [why, setWhy] = useState<{ t: JobTradeView; message: string; checklistOverride: boolean; text: string } | null>(null)
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null)
 
   const load = useCallback(
@@ -141,6 +148,14 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
     })
   }
 
+  const askedRef = useRef(0)
+  useEffect(() => {
+    if (!scheduleAsk || askedRef.current === scheduleAsk || loading) return
+    askedRef.current = scheduleAsk
+    const unscheduled = trades.filter((t) => t.status !== 'completed' && !t.scheduled_date)
+    if (editable && unscheduled.length === 1) void openSchedule(unscheduled[0])
+  }, [scheduleAsk, loading]) // eslint-disable-line react-hooks/exhaustive-deps
+
   async function act(t: JobTradeView, action: 'complete' | 'reopen' | 'remove', override = false, reason?: string, checklistOverride = false) {
     setBusyId(t.id)
     setNotice(null)
@@ -153,16 +168,12 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
       const data = await res.json().catch(() => null)
       // A lot that needs its four after photos: the office says why before it is marked done anyway (kept in the job's history).
       if (res.status === 400 && action === 'complete' && data?.needsReason) {
-        const why = window.prompt(`${t.label}: ${data.error}`)
-        if (why && why.trim()) {
-          setBusyId(null)
-          return act(t, 'complete', true, why.trim(), checklistOverride)
-        }
+        setWhy({ t, message: String(data.error ?? ''), checklistOverride, text: '' })
         return
       }
       // The job's checklist is still open: the office may complete anyway (written to the job's history with who and when).
       if (res.status === 409 && action === 'complete' && typeof data?.checklistOpen === 'string') {
-        if (window.confirm(`Checklist not finished — complete anyway?\n\n${data.checklistOpen}`)) {
+        if (await confirmDialog({ title: 'Checklist not finished — complete anyway?', description: data.checklistOpen, confirmLabel: 'Complete anyway' })) {
           setBusyId(null)
           return act(t, 'complete', override, reason, true)
         }
@@ -170,7 +181,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
       }
       if (res.status === 409 && action === 'complete' && Array.isArray(data?.missingPhotoTags)) {
         const missing = (data.missingPhotoTags as string[]).map((tag) => finalPhotoTagLabel(tag)).join(', ')
-        if (window.confirm(`${t.label} is missing photos: ${missing}.\n\nMark it done anyway?`)) {
+        if (await confirmDialog({ title: `${t.label} is missing photos: ${missing}.\n\nMark it done anyway?`, confirmLabel: 'Mark done' })) {
           setBusyId(null)
           return act(t, 'complete', true, undefined, checklistOverride)
         }
@@ -196,11 +207,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
   }
 
   async function unschedule(t: JobTradeView) {
-    if (
-      !window.confirm(
-        `Take ${t.label} off the schedule?${t.sub ? `\n\n${t.sub.company_name} is sent a cancellation.` : ''}`
-      )
-    )
+    if (!(await confirmDialog({ title: `Take ${t.label} off the schedule?`, description: t.sub ? `${t.sub.company_name} is sent a cancellation.` : undefined, confirmLabel: 'Unschedule', destructive: true })))
       return
     setBusyId(t.id)
     setNotice(null)
@@ -222,7 +229,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
   }
 
   async function remove(t: JobTradeView) {
-    if (!window.confirm(`Remove ${t.label} from this job?`)) return
+    if (!(await confirmDialog({ title: `Remove ${t.label} from this job?`, confirmLabel: 'Remove', destructive: true }))) return
     await act(t, 'remove')
   }
 
@@ -252,7 +259,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
       await navigator.clipboard.writeText(url)
       setNotice({ tone: 'ok', text: 'Crew photo link copied.' })
     } catch {
-      window.prompt('Copy the crew photo link:', url)
+      setNotice({ tone: 'warn', text: `Couldn’t copy. The crew photo link: ${url}` })
     }
   }
 
@@ -463,7 +470,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
       {notice && (
         <p
           role="status"
-          className={`mt-3 rounded-lg px-3 py-2 text-sm ${
+          className={`mt-3 break-words rounded-lg px-3 py-2 text-sm ${
             notice.tone === 'ok'
               ? 'bg-emerald-50 text-emerald-900'
               : notice.tone === 'warn'
@@ -476,6 +483,27 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
       )}
 
       {footer}
+
+      {why && (
+        <Dialog open onOpenChange={(o) => !o && setWhy(null)}>
+          <DialogContent title={`Why is ${why.t.label} done without all four photos?`} description={why.message}>
+            <textarea aria-label="Reason" rows={3} value={why.text} onChange={(e) => setWhy({ ...why, text: e.target.value })} className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base text-ink" />
+            <DialogFooter>
+              <Button variant="secondary" onClick={() => setWhy(null)}>Cancel</Button>
+              <Button
+                disabled={!why.text.trim()}
+                onClick={() => {
+                  const w = why
+                  setWhy(null)
+                  void act(w.t, 'complete', true, w.text.trim(), w.checklistOverride)
+                }}
+              >
+                Mark done
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
 
       {scheduling && (
         <ScheduleJobModal

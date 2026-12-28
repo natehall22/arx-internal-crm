@@ -119,17 +119,22 @@ export async function POST(request: NextRequest) {
     // company keeps the person who typed it in, as before.
     const pickedByHand = typeof body.owner_user_id === 'string' && body.owner_user_id.trim() !== ''
     let ownerUserId: string = pickedByHand ? body.owner_user_id : user.id
-    if (await firstForeignRef(adminClient, profile.org_id, { owner_user_id: ['users', ownerUserId] })) {
+    // Three independent reads, asked together (the New customer sheet waits on this answer).
+    const [foreignOwner, serviceChoices, categories] = await Promise.all([
+      firstForeignRef(adminClient, profile.org_id, { owner_user_id: ['users', ownerUserId] }),
+      loadCompanyServiceChoices(adminClient, profile.org_id).catch(() => [] as string[]),
+      loadOrgCategories(adminClient, profile.org_id).catch(() => []),
+    ])
+    if (foreignOwner) {
       return NextResponse.json({ error: 'Owner not found' }, { status: 400 })
     }
     // Automatic routing is only for an office typing in a lead for someone else to work: never for field roles, and never for
     // a lead the typist found themself (door to door) or got from a referral. The typist keeps those. When the routing
     // matches nobody, the typist is the fallback too.
     // The structured service is stored only when it is one of the company's choices.
-    const serviceChoices = await loadCompanyServiceChoices(adminClient, profile.org_id).catch(() => [] as string[])
     const matchedService = matchServiceChoice(body.service_requested, serviceChoices)
     // The work category is stored only when it is one of the company's turned-on categories.
-    const matchedCategory = matchLeadCategory(await loadOrgCategories(adminClient, profile.org_id).catch(() => []), body.category)
+    const matchedCategory = matchLeadCategory(categories, body.category)
     const source = typeof body.source === 'string' ? body.source.trim().toLowerCase() : ''
     const keepsOwn = isSetterLikeRole(profile.role) || source === 'door_to_door' || source === 'referral'
     if (!pickedByHand && !keepsOwn) {

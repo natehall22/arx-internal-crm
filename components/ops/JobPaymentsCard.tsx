@@ -289,6 +289,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
           onClose={() => setShowModal(false)}
           onSave={handlePaymentAdded}
           options={summary?.payment_options}
+          owedCents={owedCents}
         />
       )}
     </div>

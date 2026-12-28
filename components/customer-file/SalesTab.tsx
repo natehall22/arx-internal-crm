@@ -24,9 +24,9 @@ import { loadHasSaleFlow } from '@/lib/signing/sale-flow'
 import { sendFormHref } from '@/lib/signing/send-form-href'
 import { workStepLink } from '@/lib/customer-file/next-step'
 import { loadFile } from '@/lib/customer-file/load'
-import { approvedNoJobStep, quoteSent, quoteWaits, saleIsByApproval, sentQuoteLine, visitDone } from '@/lib/customer-file/stage'
+import { approvedNoJobStep, quoteSent, quoteWaits, saleIsByApproval, sentQuoteLine, visitDone, visitSkipped } from '@/lib/customer-file/stage'
 import { lastLinkSends } from '@/lib/quotes/last-sent'
-import { loadInspectionCompleted } from '@/lib/customer-file/visit'
+import { loadInspectionVisits } from '@/lib/customer-file/visit'
 import { formatDate, formatMoney } from '@/lib/format'
 import { getOrgFeatures } from '@/lib/org-features-server'
 import { loadOrgProfile, outcomeLabel, pageHidden, t } from '@/lib/org-profile'
@@ -94,7 +94,10 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   // The quote builder link only for people who may quote (`mayQuote`: field roles refused first), through the one URL helper.
   const builderUrl = mayQuote(ctx.tabs, ctx.viewer) ? quoteBuilderHref({ opportunityId: dealId, customerName: ctx.customer.name, customerAddress: opp.address_text }) : null
   // Same answer as the progress stepper (visitDone): a deal with a quote, a signed contract or a job is past the visit.
-  const visited = visitDone({ outcome: opp.inspection_outcome, hasProposal: list.length > 0, signed: (contracts ?? []).some((c) => c.status === 'completed'), hasJob: !!ctx.job, appointmentCompleted: await loadInspectionCompleted(admin, orgId, dealId) })
+  const visits = await loadInspectionVisits(admin, orgId, dealId)
+  const visit = { outcome: opp.inspection_outcome, hasProposal: list.length > 0, signed: (contracts ?? []).some((c) => c.status === 'completed'), hasJob: !!ctx.job, appointmentCompleted: visits.completed }
+  const visited = visitDone(visit)
+  const skipped = visitSkipped({ ...visit, appointmentBooked: visits.booked })
   const [{ data: activeInspections }, { data: orgTz }, canSchedule] = await Promise.all([
     admin.from('scheduled_appointments').select('id, scheduled_for, status, appointment_type').eq('opportunity_id', dealId).eq('org_id', orgId).eq('appointment_type', 'inspection').in('status', ['scheduled', 'confirmed']),
     admin.from('orgs').select('timezone').eq('id', orgId).maybeSingle(),
@@ -146,7 +149,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
             {(lane.showSetter || setterId) && (<><dt className="text-ink-muted">Set by</dt><dd>{nameOf(setterId)}</dd></>)}
             {opp.project_type && opp.project_type !== 'roofing' && opp.project_type !== 'other' && (<><dt className="text-ink-muted">Type</dt><dd className="capitalize">{opp.project_type}</dd></>)}
             <dt className="text-ink-muted">{inspWord}</dt>
-            <dd>{opp.inspection_outcome ? outcomeLabel(orgProfile, opp.inspection_outcome, opp.inspection_outcome.replace(/_/g, ' ').replace(/^./, (c: string) => c.toUpperCase())) : visited ? 'Done' : 'Not done yet'}</dd>
+            <dd>{opp.inspection_outcome ? outcomeLabel(orgProfile, opp.inspection_outcome, opp.inspection_outcome.replace(/_/g, ' ').replace(/^./, (c: string) => c.toUpperCase())) : skipped ? 'None recorded' : visited ? 'Done' : 'Not done yet'}</dd>
           </dl>
           <div className="mt-3"><RemindButton target={{ customerId }} /></div>
           {showReferredBy && (
