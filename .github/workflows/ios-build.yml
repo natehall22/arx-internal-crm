@@ -19,8 +19,9 @@ concurrency:
 jobs:
   build:
     name: iPhone app build
-    runs-on: macos-15
-    timeout-minutes: 40
+    # Intel: GitHub's arm64 Mac pool had no machine free for 45 minutes on 2026-12-28. macos-26 works too when it has one.
+    runs-on: macos-15-intel
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Use the newest Xcode 26 on the machine (the project needs its Swift)
