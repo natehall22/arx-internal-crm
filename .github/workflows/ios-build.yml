@@ -19,10 +19,14 @@ concurrency:
 jobs:
   build:
     name: iPhone app build
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: Use the newest Xcode 26 on the machine (the project needs its Swift)
+        run: |
+          app=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
       - name: Rule checks
         run: |
           xcodebuild -version
