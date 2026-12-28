@@ -2191,7 +2191,7 @@ const SCREENS: Screen[] = [
     states: [{ name: 'row-open', run: async (p) => {
       const row = p.locator('li > button, button[aria-label^="Details for"]').filter({ visible: true }).nth(1)
       await row.click()
-      await expect(p.getByRole('link', { name: 'Open job' }).filter({ visible: true })).toBeVisible()
+      await expect(p.getByRole('link', { name: 'Open job', exact: true }).filter({ visible: true })).toBeVisible()
     } }] },
   { name: 'list-appointments', path: '/dev-harness/appointments', ready: 'text=Ashley Gaines >> visible=true',
     states: [{ name: 'ticker-and-one-picker', run: async (p) => {
