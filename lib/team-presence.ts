@@ -24,7 +24,7 @@ export async function loadTeamPresence(
   if (!readTodaySettings((data as { settings?: unknown } | null)?.settings).teamStatus) return null
   const timeOn = await isOrgFeatureOn(profile.org_id, 'timeTracking').catch(() => false)
   const withHours = await canSeeTeamHours(admin, { ...profile, id: authUserId }, timeOn)
-  const team = await loadTeamStatus(admin, profile.org_id, opts.now ?? new Date(), { hideWhere: !opts.places, withHours })
+  const team = await loadTeamStatus(admin, profile.org_id, opts.now ?? new Date(), { hideWhere: !opts.places, withHours, timeClock: timeOn })
   const people = opts.clockAlerts
     ? team.people
     : team.people.map((p) => (p.status.alert ? { ...p, status: { ...p.status, text: 'Clocked in', tone: 'green' as const, alert: false } } : p))

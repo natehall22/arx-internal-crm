@@ -161,6 +161,42 @@ export async function loadJobInvoiceFacts(
   return out
 }
 
+/** The jobs whose property is in a development (a builder's lot). A read that fails = none. */
+async function developmentJobs<J extends { property_id?: string | null }>(client: SupabaseClient, jobs: ReadonlyArray<J>): Promise<J[]> {
+  const propIds = Array.from(new Set(jobs.map((j) => j.property_id).filter((x): x is string => !!x)))
+  if (propIds.length === 0) return []
+  // org-scope-ok: property ids come from company-scoped jobs
+  const { data: props, error } = await client.from('properties').select('id, community').in('id', propIds)
+  if (error) return []
+  const inDevelopment = new Set(((props ?? []) as Array<{ id: string; community: string | null }>).filter((p) => (p.community ?? '').trim()).map((p) => p.id))
+  return jobs.filter((j) => j.property_id && inDevelopment.has(j.property_id))
+}
+
+/**
+ * Which of these jobs are billed by invoice (`timeAndMaterials` above: by the hour, or a lot with no contract price), for a
+ * caller that needs only that: no invoice, lot-line or clock read. `loadJobInvoiceFacts` is the read for amounts.
+ */
+export async function loadBilledByInvoice(client: SupabaseClient, jobIds: readonly string[]): Promise<Set<string>> {
+  const out = new Set<string>()
+  const ids = Array.from(new Set(jobIds.filter(Boolean)))
+  type Row = { id: string; billing_mode: string | null; property_id?: string | null; sale_amount?: number | null }
+  for (let i = 0; i < ids.length; i += 200) {
+    const chunk = ids.slice(i, i + 200)
+    // org-scope-ok: job ids were loaded company-scoped by the caller
+    let res: { data: unknown[] | null; error: { code?: string; message?: string } | null } = await client.from('production_jobs').select('id, billing_mode, property_id, sale_amount').in('id', chunk)
+    // org-scope-ok: same company-scoped job ids
+    if (res.error && missingColumn(res.error, 'property_id')) res = await client.from('production_jobs').select('id, billing_mode, sale_amount').in('id', chunk)
+    if (res.error) {
+      if (missingColumn(res.error, 'billing_mode')) return out
+      throw new Error(`billed by invoice: ${res.error.message}`)
+    }
+    const rows = (res.data ?? []) as Row[]
+    for (const j of rows) if (j.billing_mode === 'time_materials') out.add(j.id)
+    for (const j of await developmentJobs(client, rows.filter((r) => r.billing_mode !== 'time_materials' && r.property_id))) if (!(Number(j.sale_amount) > 0)) out.add(j.id)
+  }
+  return out
+}
+
 /**
  * The lot jobs among `jobs` (property has a community) with work lines or no contract price: `noPrice` (billed by invoices) and
  * `priced` (contract + extras), which still have un-invoiced lot work, and which invoices bill lot work.
@@ -168,13 +204,7 @@ export async function loadJobInvoiceFacts(
  */
 async function lotJobIds(client: SupabaseClient, jobs: ReadonlyArray<{ id: string; property_id?: string | null; sale_amount?: number | null }>): Promise<{ noPrice: string[]; priced: string[]; unbilled: Set<string>; lotInvoiceIds: Set<string> }> {
   const none = { noPrice: [] as string[], priced: [] as string[], unbilled: new Set<string>(), lotInvoiceIds: new Set<string>() }
-  const propIds = Array.from(new Set(jobs.map((j) => j.property_id).filter((x): x is string => !!x)))
-  if (propIds.length === 0) return none
-  // org-scope-ok: property ids come from company-scoped jobs
-  const { data: props, error } = await client.from('properties').select('id, community').in('id', propIds)
-  if (error) return none
-  const inDevelopment = new Set(((props ?? []) as Array<{ id: string; community: string | null }>).filter((p) => (p.community ?? '').trim()).map((p) => p.id))
-  const inDev = jobs.filter((j) => j.property_id && inDevelopment.has(j.property_id))
+  const inDev = await developmentJobs(client, jobs)
   if (inDev.length === 0) return none
   // org-scope-ok: lot job ids from the caller's company-scoped list
   const { data: lines, error: lineErr } = await client.from('lot_work_lines').select('job_id, invoice_id').in('job_id', inDev.map((j) => j.id)).is('removed_at', null)

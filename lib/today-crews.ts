@@ -63,6 +63,7 @@ export async function loadCrewWork(admin: SupabaseClient, orgId: string, feature
       id: c.id, jobId: job.id, start: c.scheduled_date, installDays: installDaysOrDefault(c.install_days), time: wallTime(c.scheduled_time_start), where: place(job),
       crewKey: c.assigned_sub_id, crew: c.assigned_sub_id ? subById.get(c.assigned_sub_id) ?? 'Crew' : 'No crew assigned',
       pill: crewPill({ woStatus: c.status, jobStatus: job.status, hasCrew: !!c.assigned_sub_id }), trade: c.trade ? tradeLabel(c.trade, trades) : null,
+      ...(job.status === 'on_hold' || c.status === 'on_hold' ? { paused: true } : {}),
     })
   }
   return {
@@ -156,7 +157,31 @@ export function crewDayView(items: CrewWorkItems, today: string): { rows: TodayC
   return { rows: sorted.slice(0, TODAYS_CREWS_CAP), total: sorted.length, counts }
 }
 
-export async function loadTodaysCrews(admin: SupabaseClient, orgId: string, features: Pick<OrgFeatures, 'servicePlans'>, now = new Date(), known: { timeZone?: string } = {}): Promise<{ rows: TodayCrewRow[]; total: number; counts: PulseCounts }> {
+/** How far ahead an empty day looks for the next one with work. */
+const NEXT_WORK_DAYS = 14
+
+export type NextWork = { day: string; line: string }
+
+/** "Next: Monday, 3 jobs": the first day after `today` with work on it (a weekday within the week, else the date); paused jobs are not work; null = none soon. Pure. */
+export function nextWork(items: CrewWorkItems, today: string): NextWork | null {
+  for (let i = 1; i <= NEXT_WORK_DAYS; i++) {
+    const day = addDaysYmd(today, i)
+    const jobs = new Set([...items.bookings.filter((b) => b.start === day && !b.paused).map((b) => b.jobId), ...items.jobs.filter((j) => j.day === day).map((j) => j.id)]).size
+    const visits = items.visits.filter((v) => v.day === day).length
+    if (!jobs && !visits) continue
+    const when = new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', i < 7 ? { weekday: 'long', timeZone: 'UTC' } : { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+    const count = (n: number, one: string) => (n ? `${n} ${n === 1 ? one : `${one}s`}` : null)
+    return { day, line: `Next: ${when}, ${[count(jobs, 'job'), count(visits, 'visit')].filter(Boolean).join(' and ')}` }
+  }
+  return null
+}
+
+export async function loadTodaysCrews(admin: SupabaseClient, orgId: string, features: Pick<OrgFeatures, 'servicePlans'>, now = new Date(), known: { timeZone?: string } = {}): Promise<{ rows: TodayCrewRow[]; total: number; counts: PulseCounts; /** Only on a day with nothing on it. */ next?: NextWork }> {
   const today = ymdInZone(now, known.timeZone ?? (await loadOrgTimeZone(admin, orgId)))
-  return crewDayView(await loadCrewWork(admin, orgId, features, { from: today, to: today }), today)
+  const view = crewDayView(await loadCrewWork(admin, orgId, features, { from: today, to: today }), today)
+  if (view.total > 0) return view
+  // The further read happens only on an empty day; if it fails the day still shows, without the line.
+  const next = await loadCrewWork(admin, orgId, features, { from: addDaysYmd(today, 1), to: addDaysYmd(today, NEXT_WORK_DAYS) }, { thinVisits: true })
+    .then((items) => nextWork(items, today), () => null)
+  return next ? { ...view, next } : view
 }

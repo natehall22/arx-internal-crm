@@ -16,7 +16,7 @@ const NOTE = 'All divisions · Its own dates'
 const scoreboard = { role: 'admin', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'roofing' } })), canvassing: true }
 const perf = (rows: Array<[string, number]> = []) => buildPerfView({ period: 'month', metric: 'sold', today: '2026-12-23', span: { start: '2026-12-01', end: '2026-12-31' }, daily: new Map(rows), goals: new Map() })
 const lb = { kind: 'leaderboard' as const, label: 'L', columns: [{ key: 'n', label: 'N', format: 'count' as const }], rows: [{ id: 'current', name: 'A', values: [1] }], empty: '', failed: false }
-const chart = { kind: 'chart' as const, key: 'production-progress', label: 'Progress', chart: 'progress' as const, sub: '', center: { value: 50, text: 'finished', share: 0.5 }, segments: [{ id: 'sold', label: 'Sold', count: 1, rows: [{ id: 'j', title: '1 Main', detail: '', href: '/ops/jobs/1' }], more: 0 }], total: 1, empty: '', failed: false }
+const chart = { kind: 'chart' as const, key: 'production-progress', label: 'Progress', chart: 'progress' as const, sub: '', center: { value: 1, text: 'open job' }, segments: [{ id: 'sold', label: 'Sold', count: 1, rows: [{ id: 'j', title: '1 Main', detail: '', href: '/ops/jobs/1' }], more: 0 }], total: 1, empty: '', failed: false }
 const tile = { kind: 'tile' as const, key: 'win-rate', label: 'Win', display: 'percent' as const, value: 4, goal: null }
 
 const KINDS: Array<[string, CardData]> = [
@@ -56,7 +56,7 @@ it('a filtered $0 is drawn as $0; unfiltered it says there is nothing yet', () =
   expect(on).toContain('$0')
   expect(on).not.toMatch(/Nothing yet|No sales yet/)
   cleanup()
-  expect(dash([zero, { ...tile, value: 5 }]).container.textContent).toContain('Nothing yet')
+  expect(dash([zero, { ...tile, value: 5 }]).container.textContent).toContain('1 number with nothing yet')
 })
 
 it('opening and closing a stage writes the URL without a router call', () => {

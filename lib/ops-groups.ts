@@ -1,3 +1,4 @@
+import type { StatusKey } from '@/lib/color-code'
 import { DEFAULT_WEEK_START_DAY, weekStartOf } from '@/lib/dispatch-week'
 import { effectiveOwnerId, jobNextStepGap } from '@/lib/job-catch-up'
 import { isJobToSchedule, jobHasNothingToCollect } from '@/lib/job-queue-rules'
@@ -23,6 +24,8 @@ export const WORK_GROUPS = [
 ] as const
 
 export type WorkGroupKey = (typeof WORK_GROUPS)[number]['key']
+/** The color each stage wears (lib/color-code.ts), on the board and on the dashboard's bar. */
+export const STAGE_STATUS: Record<WorkGroupKey, StatusKey> = { to_schedule: 'sold', scheduled: 'scheduled', in_progress: 'in_progress', to_collect: 'done', done: 'paid' }
 export const OPEN_GROUP_KEYS = ['to_schedule', 'scheduled', 'in_progress', 'to_collect'] as const
 
 type GroupJob = Pick<OpsBoardJob, 'status' | 'needs_materials' | 'scheduled_date' | 'assigned_crew' | 'assigned_sub' | 'catch_up' | 'started_at' | 'materials_status'> & Partial<BoardJobCollectionFields> & Pick<BoardJobCollectionFields, 'sale_amount'>

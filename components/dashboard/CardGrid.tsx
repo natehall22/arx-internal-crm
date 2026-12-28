@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 
 import ChartCard from '@/components/dashboard/ChartCard'
@@ -43,16 +43,22 @@ export function FilterNote({ note, className = '' }: { note?: string; className?
   return note ? <p className={`text-sm font-medium text-ink ${className}`} data-filter-note>{note}</p> : null
 }
 
-const nothingYet = (items: Array<{ key: string; label: string }>) => (
-  <><span className="font-semibold">Nothing yet: </span>{items.map((i) => i.label).join(', ')}.</>
-)
+/** The numbers with nothing in them yet: one closed line that opens to their names. */
+function NothingYet({ items, className }: { items: Array<{ key: string; label: string }>; className: string }) {
+  return (
+    <details className={className} data-empty-numbers>
+      <summary className="flex min-h-tap cursor-pointer items-center gap-2 font-semibold">{items.length} {items.length === 1 ? 'number' : 'numbers'} with nothing yet<ChevronDown aria-hidden="true" className="h-4 w-4 text-ink-muted" strokeWidth={2} /></summary>
+      <p className="pb-2">{items.map((i) => i.label).join(', ')}.</p>
+    </details>
+  )
+}
 
 /**
  * The numbers after the four on top: rows of ONE quiet card (label left, number right), each opening the list behind it. The ones
  * with nothing in them yet are said once, in one line, never a dash and a sentence each (Nathan 2026-12-23).
  */
 export function MoreNumbers({ numbers, empty }: { numbers: TileData[]; empty: Array<{ key: string; label: string }> }) {
-  if (numbers.length === 0) return empty.length ? <p className="mb-4 text-ui-base text-ink sm:mb-6" data-empty-numbers>{nothingYet(empty)}</p> : null
+  if (numbers.length === 0) return empty.length ? <NothingYet items={empty} className="mb-4 text-ui-base text-ink sm:mb-6" /> : null
   return (
     <Card role="region" className="mb-4 p-4 sm:mb-6 sm:p-5" aria-label="More numbers" data-more-numbers>
       <h2 className="text-ui-lg font-semibold text-ink">More numbers</h2>
@@ -74,7 +80,7 @@ export function MoreNumbers({ numbers, empty }: { numbers: TileData[]; empty: Ar
           return <li key={t.key} data-card={t.key}>{href ? <Link href={href} className={`${cls} hover:bg-inset`}>{row}</Link> : <div className={cls}>{row}</div>}</li>
         })}
       </ul>
-      {empty.length ? <p className="pt-3 text-ui-sm text-ink" data-empty-numbers>{nothingYet(empty)}</p> : null}
+      {empty.length ? <NothingYet items={empty} className="pt-1 text-ui-sm text-ink" /> : null}
     </Card>
   )
 }

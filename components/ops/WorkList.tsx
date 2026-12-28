@@ -27,10 +27,8 @@ import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { cn } from '@/lib/cn'
 import { effectiveOwnerId } from '@/lib/job-catch-up'
 import { boardJobCollection } from '@/lib/job-status'
-import { isPaidUp, isStuck, ownerInitials, rowAging, type WorkBoardTargets, type WorkClock, type WorkGroup, type WorkGroupKey } from '@/lib/ops-groups'
-
-/** Each stage's color (lib/color-code.ts). The word is always there too. */
-export const STAGE_STATUS: Record<WorkGroupKey, StatusKey> = { to_schedule: 'sold', scheduled: 'scheduled', in_progress: 'in_progress', to_collect: 'done', done: 'paid' }
+import { COST_STATE_LABEL, jobCostState } from '@/lib/job-cost-state'
+import { isPaidUp, isStuck, ownerInitials, rowAging, type WorkBoardTargets, type WorkClock, type WorkGroup, type WorkGroupKey, STAGE_STATUS } from '@/lib/ops-groups'
 
 /** Cards across the page when one stage has it to itself. */
 const CARD_GRID = 'sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
@@ -71,6 +69,8 @@ export type WorkListContext = {
   tradeList?: ReadonlyArray<{ slug: string; label: string }>
   /** May see company dollar totals (`reports:financials`): column totals. */
   showTotals?: boolean
+  /** May see job costs and profit (job financials): cards say "Costs not entered" / "No price yet". */
+  showCostGaps?: boolean
   /** The payments read failed: what is still owed shows as a dash. */
   paymentsFailed?: boolean
   /** Where "Open schedule" goes (the install Board for service-plan companies). */
@@ -272,6 +272,11 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       ) : null}
     </p>
   )
+  // A quiet note when a job has no profit to show because something was never entered (lib/job-cost-state.ts). A cost read that failed says nothing.
+  // Before work starts no costs are expected, so only a missing price is said (the stand-in 1 keeps the one rule asking about price).
+  const costsDue = group === 'in_progress' || group === 'to_collect'
+  const costState = ctx.showCostGaps && job.job_costs ? jobCostState({ status: job.status, costs: costsDue ? job.job_costs.total : job.job_costs.total || 1, price: job.job_price ?? job.sale_amount }) : null
+  const costGap = costState === 'no_costs' || costState === 'no_price' ? COST_STATE_LABEL[costState] : null
   const number = <span className="whitespace-nowrap text-ui-sm font-normal tabular-nums">{job.job_number}</span>
   const name = `${job.priority === 'urgent' ? 'Urgent · ' : ''}${job.customer?.name || '—'}`
   const title = (
@@ -300,17 +305,13 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       <li {...shared} className="look-card ui-settle group/job flex min-w-0 cursor-pointer flex-col gap-1 rounded-card border border-surface-line bg-surface p-3 text-ink shadow-card transition hover:border-accent hover:shadow-md motion-safe:hover:-translate-y-0.5">
         <div className="min-w-0 text-ui-sm">
           {title}
-          <p className="flex min-w-0 items-center gap-1.5">
-            {number}
-            {first ? (
-              <span className="flex min-w-0 items-center gap-1.5" title={job.trades!.map((t) => t.label).join(', ')}>
-                <span aria-hidden="true">·</span>
-                <TradeDot slug={first.slug} list={ctx.tradeList} />
-                <span className="truncate">{first.label}</span>
-                {rest.length ? <span className="shrink-0 font-semibold"><span aria-hidden="true">+{rest.length}</span><span className="sr-only">{rest.map((t) => t.label).join(', ')}</span></span> : null}
-              </span>
-            ) : null}
-          </p>
+          <p>{number}</p>
+          {first ? (
+            <p className="flex min-w-0 items-start gap-1.5" title={job.trades!.map((t) => t.label).join(', ')} data-job-trade>
+              <span className="flex h-[1lh] shrink-0 items-center"><TradeDot slug={first.slug} list={ctx.tradeList} /></span>
+              <span className="min-w-0 break-words">{first.label}{rest.length ? <span className="font-semibold"> <span aria-hidden="true">+{rest.length}</span><span className="sr-only">{rest.map((t) => t.label).join(', ')}</span></span> : null}</span>
+            </p>
+          ) : null}
           {address}
         </div>
         {status || date ? (
@@ -321,6 +322,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
           </div>
         ) : null}
         {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} className="lg:truncate" /> : null}
+        {costGap ? <p className="text-ui-sm text-ink" data-cost-gap>{costGap}</p> : null}
         {/* Price, owner and the button sit at the bottom, so cards side by side line up. */}
         <div className="mt-auto flex flex-col gap-1">
           {price || owner ? (

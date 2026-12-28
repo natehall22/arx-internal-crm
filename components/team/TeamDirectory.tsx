@@ -87,7 +87,7 @@ function StaffCard({ entry, live, next, active, onOpen, onAsk }: { entry: Direct
   const role = Array.from(new Set([entry.detail, entry.team].filter(Boolean))).join(' · ')
   return (
     <li aria-current={active ? 'true' : undefined} className="min-w-0">
-      <Card className={cn('relative flex h-full flex-col p-4 transition-colors hover:bg-inset sm:p-5', active && 'ring-2 ring-accent')}>
+      <Card className={cn('relative flex h-full flex-col p-4 transition-colors hover:bg-inset sm:p-5', active && '!bg-accent-soft outline outline-2 outline-accent')}>
         <button type="button" onClick={onOpen} data-card={entry.id} aria-haspopup="dialog" aria-label={[`${entry.name} ${role}`, live?.status.text].filter(Boolean).join(', ')} className="absolute inset-0 rounded-card" />
         <div className="flex items-start gap-3">
           <EntryAvatar entry={entry} online={false} size="md" />
@@ -203,6 +203,21 @@ export default function TeamDirectory({ directory, board }: { directory: Directo
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState<Tab>('staff')
   const panel = useSidePanelUrl()
+  // A wide screen makes room for the panel, so the cards re-flow: scroll so the person picked stays where they were on screen.
+  const place = useRef<{ id: string; top: number } | null>(null)
+  const cardTop = (id: string) => document.querySelector(`[data-card="${id}"]`)?.getBoundingClientRect().top
+  const holdPlace = (id: string | null) => {
+    const top = id ? cardTop(id) : undefined
+    place.current = id && top !== undefined ? { id, top } : null
+  }
+  const openProfile = (id: string) => { holdPlace(id); panel.open(id) }
+  const closeProfile = () => { holdPlace(panel.id); panel.close() }
+  useEffect(() => {
+    const held = place.current
+    place.current = null
+    const top = held ? cardTop(held.id) : undefined
+    if (held && top !== undefined && Math.abs(top - held.top) > 1) window.scrollBy(0, top - held.top)
+  }, [panel.id])
   const { statuses, next } = useLiveBoard(board)
   const q = query.trim()
   const found = searchDirectory(directory.entries, query)
@@ -214,10 +229,18 @@ export default function TeamDirectory({ directory, board }: { directory: Directo
   const tab = q && hits[picked] === 0 && hits[other] > 0 ? other : picked
   // Nobody has a status when the company has team status off (lib/team-presence.ts).
   const live = Object.keys(statuses).length > 0
-  // People who are on come first; without statuses, A-Z.
-  const cards = live
-    ? sortTeam(staff.map((entry) => ({ name: entry.name, entry, status: statuses[entry.id]?.status ?? OFF }))).map((c) => c.entry)
-    : [...staff].sort((a, b) => a.name.localeCompare(b.name))
+  // People who are on come first; without statuses, A-Z. Everyone is ordered, then the search picks from that order.
+  const everyone = directory.entries.filter((e) => e.kind === 'staff')
+  const sorted = live
+    ? sortTeam(everyone.map((entry) => ({ name: entry.name, entry, status: statuses[entry.id]?.status ?? OFF }))).map((c) => c.entry)
+    : [...everyone].sort((a, b) => a.name.localeCompare(b.name))
+  // While someone's profile is open the cards keep their places: the once-a-minute status read never moves them under you.
+  const held = useRef<string[]>([])
+  const at = new Map(panel.id ? held.current.map((id, i) => [id, i]) : [])
+  const order = at.size ? [...sorted].sort((a, b) => (at.get(a.id) ?? at.size) - (at.get(b.id) ?? at.size)) : sorted
+  held.current = order.map((c) => c.id)
+  const matched = new Set(staff.map((e) => e.id))
+  const cards = order.filter((e) => matched.has(e.id))
   const hasContacts = directory.entries.some((e) => e.kind !== 'staff')
 
   return (
@@ -255,7 +278,7 @@ export default function TeamDirectory({ directory, board }: { directory: Directo
           {live && !q ? <Counts people={staff.map((e) => statuses[e.id]?.status ?? OFF)} /> : null}
           <ul aria-label="Staff" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4">
             {cards.map((e) => (
-              <StaffCard key={e.id} entry={e} live={statuses[e.id]} next={next[e.id]} active={panel.id === e.id} onOpen={() => panel.open(e.id)} onAsk={panel.open} />
+              <StaffCard key={e.id} entry={e} live={statuses[e.id]} next={next[e.id]} active={panel.id === e.id} onOpen={() => openProfile(e.id)} onAsk={openProfile} />
             ))}
           </ul>
         </>
@@ -265,7 +288,7 @@ export default function TeamDirectory({ directory, board }: { directory: Directo
             <h2 className="text-ui-section font-semibold text-ink">{KIND_LABELS[k]}</h2>
             <ListCard>
               {contacts.filter((e) => e.kind === k).sort((a, b) => a.name.localeCompare(b.name)).map((e) => (
-                <ContactRow key={e.id} entry={e} active={panel.id === e.id} onOpen={() => panel.open(e.id)} onAsk={panel.open} />
+                <ContactRow key={e.id} entry={e} active={panel.id === e.id} onOpen={() => openProfile(e.id)} onAsk={openProfile} />
               ))}
             </ListCard>
           </section>
@@ -280,7 +303,7 @@ export default function TeamDirectory({ directory, board }: { directory: Directo
           Search customers for “{q}”
         </Link>
       ) : null}
-      <TeamProfilePanel id={panel.id} entry={directory.entries.find((e) => e.id === panel.id) ?? null} onClose={panel.close} onOpen={panel.open} guard={panel.guard} />
+      <TeamProfilePanel id={panel.id} entry={directory.entries.find((e) => e.id === panel.id) ?? null} onClose={closeProfile} onOpen={openProfile} guard={panel.guard} />
     </div>
   )
 }

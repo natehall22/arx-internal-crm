@@ -19,7 +19,7 @@ import { PAY_NOT_A_DOOR_SOURCES } from '@/lib/door-counts'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { financialsSwitchedOff } from '@/lib/financials-access'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
-import { HEARTBEAT_MIN_INTERVAL_MS, KNOCKING_WITHIN_MS, heartbeatDue, hoursLabel, mayViewTeamStatus, sortTeam, teamStatusFor, type TeamSignals, type TeamStatus } from '@/lib/team-status'
+import { HEARTBEAT_MIN_INTERVAL_MS, KNOCKING_WITHIN_MS, heartbeatDue, hoursLabel, isOnlineNow, mayViewTeamStatus, sortTeam, teamStatusFor, type TeamSignals, type TeamStatus } from '@/lib/team-status'
 import { clipIntervals, entryFromRow, entryStops, paidTime, totalSeconds, TIME_ENTRY_COLUMNS, type TimeEntry } from '@/lib/time-tracking'
 import { clockWeekCutoff, clockWeekPrevCutoff, isTimeTrackingNotReadyError, loadClockConfig, loadWhereLabels } from '@/lib/time-tracking-db'
 
@@ -41,7 +41,7 @@ async function loadPeople(admin: SupabaseClient, orgId: string): Promise<{ rows:
 }
 
 /** `hideWhere`: a viewer limited to some work categories sees no job / visit names (they are not split by category). */
-export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now = new Date(), opts: { hideWhere?: boolean; /** Hours this week (canSeeTeamHours). */ withHours?: boolean } = {}): Promise<TeamStatusLoad> {
+export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now = new Date(), opts: { hideWhere?: boolean; /** Hours this week (canSeeTeamHours). */ withHours?: boolean; /** false = no time clock (teamStatusFor). */ timeClock?: boolean } = {}): Promise<TeamStatusLoad> {
   const db = orgDb(admin, orgId)
   const config = await loadClockConfig(admin, orgId)
   const tz = config.timeZone
@@ -102,6 +102,14 @@ export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now =
     if (!lastKnock.has(k.user_id)) lastKnock.set(k.user_id, k.created_at)
   }
 
+  // "Not clocked in" is said only of someone who uses the clock (has ever clocked); asked only for the few with just the app open.
+  const appOpen = opts.timeClock === false || !clockReady ? [] : people.rows.filter((u) => isOnlineNow(u.last_seen_at, now) && !runningByUser.has(u.id))
+  const clockUsers = new Set((await Promise.all(appOpen.map(async (u) => {
+    const { data, error } = await db.from('time_entries').select('id').eq('user_id', u.id).is('removed_at', null).limit(1)
+    if (error) console.error('team status: clock history failed', error)
+    return data?.length ? u.id : null
+  }))).filter(Boolean))
+
   const list: TeamPerson[] = people.rows.map((u) => {
     const mine = byUser.get(u.id) ?? []
     const mineRunning = runningByUser.get(u.id) ?? []
@@ -119,7 +127,7 @@ export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now =
       userId: u.id,
       name: u.full_name || 'Unnamed',
       role: u.role ? getRoleDisplayName(u.role as UserRole) : '',
-      status: teamStatusFor(signals, now, tz, { alertHours: config.settings.autoCloseHours }),
+      status: teamStatusFor(signals, now, tz, { alertHours: config.settings.autoCloseHours, timeClock: clockUsers.has(u.id) }),
       hours: !opts.withHours ? null : clockReady ? hoursLabel(paid) : '—',
     }
   })

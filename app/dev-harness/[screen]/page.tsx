@@ -576,9 +576,11 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
     { userId: '1', name: 'James Carter', role: 'Field Tech', status: teamStatusFor({ clock: { startedAt: '2026-12-21T12:00:00Z', where: 'Golden Lot 18' } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '36h' },
     { userId: '2', name: 'Taylor Reed', role: 'Field Tech', status: teamStatusFor({ clock: { startedAt: '2026-12-21T13:00:00Z', where: 'Pafford Lot 12' } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '41h' },
     { userId: '4', name: 'Amelia Duren', role: 'Sales Rep', status: teamStatusFor({ appointment: { startsAt: '2026-12-21T18:30:00Z', label: null } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '' },
+    { userId: '5', name: 'Casey Morgan', role: 'Office', status: teamStatusFor({ lastSeenAt: '2026-12-21T18:58:00Z' }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '' },
+    ...['Jordan Rivera', 'Riley Brooks', 'Avery Quinn'].map((name, i) => ({ userId: `off-${i}`, name, role: 'Field Tech', status: teamStatusFor({ lastSeenAt: '2026-12-20T21:00:00Z' }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '' })),
   ]) : null
   const counts = opts.empty ? { on_site: 0, scheduled: 0, needs_crew: 0, done: 0 } : opts.clear ? { on_site: 1, scheduled: 0, needs_crew: 0, done: 3 } : { on_site: 2, scheduled: 1, needs_crew: 1, done: 0 }
-  const schedule = role === 'crew' ? null : lead ? <OperationsPulse data={{ kind: 'pulse', key: 'operations-pulse', label: 'Schedule', rows: crews, total: crews.length, counts }} />
+  const schedule = role === 'crew' ? null : lead ? <OperationsPulse data={{ kind: 'pulse', key: 'operations-pulse', label: 'Schedule', rows: crews, total: crews.length, counts, ...(opts.empty ? { next: { day: '2026-12-28', line: 'Next: Monday, 3 jobs' } } : {}) }} />
     : role === 'field'
     ? <TodaysCrews rows={[]} total={0} empty="Your stops are on the map." link={{ label: 'Open Canvass', href: '/canvass' }} />
     : role === 'sales' ? <TodaysCrews rows={appointments} total={2} empty="No more appointments today." />
@@ -1159,7 +1161,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'today-crew':
       return harnessToday('crew')
     case 'dashboard-home-empty':
-      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Evan" role="owner" showFilters divisions={HARNESS_DIVISIONS} cards={[...HARNESS_EMPTY_ROLE, { ...HARNESS_CHART_PROGRESS, total: 0, segments: [], center: { value: null, text: 'finished', share: null } }, { ...HARNESS_CHART_DIVISIONS, total: 0, segments: [] }]} layout={[...HARNESS_EMPTY_ROLE.map((c) => c.key), 'production-progress', 'work-distribution']} offered={[]} custom={false} userId="harness-user" scoreboard={{ role: 'admin', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'lawn_landscape' } })), canvassing: false }} /></div>
+      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Evan" role="owner" showFilters divisions={HARNESS_DIVISIONS} cards={[...HARNESS_EMPTY_ROLE, { ...HARNESS_CHART_PROGRESS, total: 0, segments: [], center: { value: 0, text: 'open jobs' }, finished: undefined }, { ...HARNESS_CHART_DIVISIONS, total: 0, segments: [] }]} layout={[...HARNESS_EMPTY_ROLE.map((c) => c.key), 'production-progress', 'work-distribution']} offered={[]} custom={false} userId="harness-user" scoreboard={{ role: 'admin', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'lawn_landscape' } })), canvassing: false }} /></div>
     case 'team-page':
       return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><TeamDirectory directory={HARNESS_DIRECTORY} board={HARNESS_BOARD} /></main></div>
     case 'team-page-forty':

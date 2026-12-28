@@ -27,10 +27,10 @@ import { MiniBars } from '@/components/ui/mini-bars'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { Select } from '@/components/ui/field'
 import { ListCard, ListRow } from '@/components/ui/list'
-import { STAGE_STATUS, WorkList, type WorkListContext } from '@/components/ops/WorkList'
+import { WorkList, type WorkListContext } from '@/components/ops/WorkList'
 import { EmptyStart } from '@/components/ui/empty-start'
 import { effectiveOwnerId } from '@/lib/job-catch-up'
-import { WORK_BOARD_TARGET_DEFAULTS, WORK_GROUPS, groupWorkJobs, isRecentDone, isStuck, jobGroup, whenBucket, whenLabels, WHEN_KEYS, workClock, type WhenKey, type WorkBoardTargets, type WorkGroupKey } from '@/lib/ops-groups'
+import { WORK_BOARD_TARGET_DEFAULTS, WORK_GROUPS, groupWorkJobs, isRecentDone, isStuck, jobGroup, whenBucket, whenLabels, WHEN_KEYS, workClock, type WhenKey, type WorkBoardTargets, type WorkGroupKey, STAGE_STATUS } from '@/lib/ops-groups'
 import { statusClass } from '@/lib/color-code'
 import { orderedCategories, type Category } from '@/lib/categories'
 import { FORECAST_PERIODS, forecastRowLabel, isForecastRowKey } from '@/lib/forecast-row-keys'
@@ -386,6 +386,7 @@ export default function OpsClient({
     onResume: (job) => void updateJobStatus(job.id, resumeStatusForJob(job)),
     tradeList: tradeList ?? jobTypeOptions.map((t) => ({ slug: t.value, label: t.label })),
     showTotals: canViewCompanyTotals,
+    showCostGaps: canViewJobFinancialsProp,
     paymentsFailed,
     scheduleHref: orgFeatures.servicePlans ? '/ops/schedule?view=board' : '/ops/schedule',
     words,

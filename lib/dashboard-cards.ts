@@ -226,7 +226,7 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   L({ key: 'operations-pulse', label: 'Operations pulse', description: 'Today’s work by status (in progress, scheduled, needs a crew, done) and each crew’s booking: time, place, trade, crew.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'list', todayOnly: true, todayPanel: true, loader: 'pulse', measure: 'today' }),
   // Charts (2026-12-23, Nathan, from Evan's "Live analytics cockpit"): the job board drawn as a ring and a donut, from the SAME job
   // rows as Jobs by stage (lib/job-status.ts column rule, cancelled never counted). Tap a status or a slice: the jobs behind it.
-  L({ key: 'production-progress', label: 'Production progress', description: 'Open jobs in each column of the job board, plus jobs finished in the dates picked (this month when none). The ring is the share finished. Tap a status to see its jobs.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'chart', loader: 'jobsBoard', measure: 'progress' }),
+  L({ key: 'production-progress', label: 'Production progress', description: 'Open jobs by stage, as on the job board, and jobs finished in the dates picked (this month when none). Tap a stage to see its jobs.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'chart', loader: 'jobsBoard', measure: 'progress' }),
   L({ key: 'work-distribution', label: 'Work distribution', description: 'Open jobs and jobs finished in the dates picked, by division (the company’s trades), plus service visits in those dates. Tap a division to see its work.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'chart', loader: 'jobsBoard', measure: 'divisions' }),
   L({ key: 'deals-by-stage', label: 'Deals by stage', description: 'Open deals with no quote yet and open deals with a quote that is not signed (the pipeline’s Leads and Opportunities tabs). A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'leaderboard', loader: 'deals', measure: 'stages' }),
 
@@ -485,14 +485,14 @@ export type WidgetData = { kind: 'widget'; key: string; label: string; widget: '
  */
 export type ClassicData = { kind: 'classic'; key: string; label: string; section: ClassicSection; group?: CardGroup; filterNote?: string }
 /** Operations pulse (Today): the donut's counts and Today's crews rows (capped; `total` is every row). */
-export type PulseData = { kind: 'pulse'; key: string; label: string; rows: TodayCrewRow[]; total: number; counts: PulseCounts; group?: CardGroup; filterNote?: string }
+export type PulseData = { kind: 'pulse'; key: string; label: string; rows: TodayCrewRow[]; total: number; counts: PulseCounts; /** An empty day: the next one with work (lib/today-crews.ts). */ next?: { day: string; line: string }; group?: CardGroup; filterNote?: string }
 /** One record behind a chart's status or slice (a job or a visit), linking to where it is worked on. */
 export type DrillRow = { id: string; title: string; detail: string; href: string | null }
 /** One status (progress) or division (distribution): its count, and the first records behind it (`more` = how many are not listed). */
 export type ChartSegment = { id: string; label: string; count: number; rows: DrillRow[]; more: number; /** Its color (lib/color-code.ts): the stage's status color or the trade's own. */ color?: string; /** Where every one of them is listed. */ allHref?: string }
 /**
- * A chart card (2026-12-23): 'progress' = the job board's columns as soft bars with the share finished in a ring; 'distribution' = a
- * donut of work by division with a legend. Every count is a count of rows the loader read; the ring's share is finished ÷ all.
+ * A chart card (2026-12-23): 'progress' = the open jobs as one stacked bar in the job board's stages, with the finished jobs as their
+ * own number; 'distribution' = a donut of work by division with a legend. Every count is a count of rows the loader read.
  */
 export type ChartData = {
   kind: 'chart'
@@ -501,9 +501,11 @@ export type ChartData = {
   chart: 'progress' | 'distribution'
   /** What the chart counts, in one line. */
   sub: string
-  /** The big number in the middle and its small label. `share` (0..1) = the ring's fill (progress only). */
-  center: { value: number | null; text: string; share?: number | null }
+  /** The big number (in the donut's middle) and its small label. */
+  center: { value: number | null; text: string }
   segments: ChartSegment[]
+  /** Progress only: the jobs finished in the dates, apart from the open stages (not part of `total`). */
+  finished?: ChartSegment
   total: number
   empty: string
   failed: boolean
@@ -570,7 +572,7 @@ export function dashboardIsEmpty(cards: readonly CardData[]): boolean {
     if (c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic' || c.kind === 'weather') return true
     if (c.kind === 'performance') return !!c.initial.series && !c.initial.truncated && c.initial.series.total === 0
     if (c.kind === 'pulse') return c.total === 0
-    if (c.kind === 'chart') return !c.failed && c.total === 0
+    if (c.kind === 'chart') return !c.failed && c.total === 0 && !c.finished?.count
     return !c.failed && c.count === 0 && c.rows.length === 0
   })
 }
@@ -596,7 +598,7 @@ export function applyDashboardWords(cards: CardData[], terms: { job: string; job
   return cards.map((c): CardData => {
     if (c.kind === 'tile') return { ...c, label: say(c.label), ...(c.sub !== undefined ? { sub: say(c.sub) } : {}), ...(c.unavailable !== undefined ? { unavailable: say(c.unavailable) } : {}) }
     if (c.kind === 'leaderboard') return { ...c, label: say(c.label), empty: say(c.empty), columns: c.columns.map((x) => ({ ...x, label: say(x.label) })) }
-    if (c.kind === 'chart') return { ...c, label: say(c.label), sub: say(c.sub), empty: say(c.empty), center: { ...c.center, text: say(c.center.text) }, segments: c.segments.map((x) => ({ ...x, label: say(x.label) })) }
+    if (c.kind === 'chart') return { ...c, label: say(c.label), sub: say(c.sub), empty: say(c.empty), center: { ...c.center, text: say(c.center.text) }, segments: c.segments.map((x) => ({ ...x, label: say(x.label) })), ...(c.finished ? { finished: { ...c.finished, label: say(c.finished.label) } } : {}) }
     if (c.kind === 'goal' || c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic' || c.kind === 'performance' || c.kind === 'pulse' || c.kind === 'weather') return { ...c, label: say(c.label) }
     return { ...c, label: say(c.label), empty: say(c.empty), sub: opt(c.sub) }
   })
@@ -643,7 +645,7 @@ export function foldEmptyCards(cards: readonly CardData[], filtering = false): {
   for (const c of cards) {
     const isEmpty =
       c.kind === 'tile' ? ((c.value === 0 && !c.previous) || (c.value === null && !!c.unavailable))
-      : c.kind === 'chart' ? !c.failed && c.total === 0
+      : c.kind === 'chart' ? !c.failed && c.total === 0 && !c.finished?.count
       : c.kind === 'leaderboard' ? !!c.bars && !c.failed && c.rows.length === 0
       : false
     if (isEmpty) empty.push({ key: c.key, label: c.label })
