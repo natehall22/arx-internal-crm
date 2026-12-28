@@ -8,7 +8,7 @@ import { existsSync, readdirSync } from 'fs'
 import { join } from 'path'
 
 import { NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
-import { isNewer, PRODUCT_UPDATES, tabHref, updatesOnTab, updateTabFrom } from '@/lib/product-updates'
+import { isNewer, PRODUCT_UPDATES, tabHref, updatesFor, updatesOnTab, updateTabFrom, type UpdatesViewer } from '@/lib/product-updates'
 import { loadProductUpdates } from '@/lib/product-updates-server'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
@@ -70,6 +70,16 @@ describe('who sees which update', () => {
     expect(ids).not.toContain('today-short')
     for (const id of MONEY) expect(ids).not.toContain(id)
     expect(await idsFor('field_tech')).not.toContain('crew-day-offline')
+  })
+
+  it('a crew lead never sees money news, even with a role that is not a field role', () => {
+    const viewer: UpdatesViewer = {
+      pages: new Set(['/reports', '/my-pay']), fieldRole: false, crewOnly: true, opensToday: false, leadsCrew: true,
+      canEditJobs: false, customerRecords: false, newQuote: false, reports: new Set(['profit-by-builder']), canExport: false,
+    }
+    expect(updatesFor(viewer).map((u) => u.id)).not.toContain('profit-by-builder')
+    expect(updatesFor(viewer).map((u) => u.id)).not.toContain('pay-at-a-glance')
+    expect(updatesFor({ ...viewer, crewOnly: false }).map((u) => u.id)).toContain('pay-at-a-glance')
   })
 })
 

@@ -22,11 +22,14 @@ export default function WhatsNewView({
   tab,
   older,
   announcement,
+  base,
 }: {
   updates: ProductUpdate[]
   tab: UpdateTab
   older: boolean
   announcement: { title: string; lines: string[] } | null
+  /** The address the tabs stay on (the phone-test harness has its own; the app leaves it out). */
+  base?: string
 }) {
   const onTab = updatesOnTab(updates, tab)
   const shown = older ? onTab : onTab.slice(0, FIRST_UPDATES)
@@ -38,7 +41,7 @@ export default function WhatsNewView({
         {UPDATE_TABS.map((t) => (
           <Link
             key={t.key}
-            href={tabHref(t.key)}
+            href={tabHref(t.key, false, base)}
             scroll={false}
             aria-current={tab === t.key ? 'page' : undefined}
             className={cn(
@@ -66,7 +69,8 @@ export default function WhatsNewView({
       ) : (
         shown.map((u, i) => (
           <Fragment key={u.id}>
-            {i > 0 && month(u) !== month(shown[i - 1]) ? <h2 className="mt-2 text-ui-section font-semibold text-ink">{month(u)}</h2> : null}
+            {/* Older updates sit under their month; the first of them is named even when the month has not changed. */}
+            {i > 0 && (i === FIRST_UPDATES || month(u) !== month(shown[i - 1])) ? <h2 className="mt-2 text-ui-section font-semibold text-ink">{month(u)}</h2> : null}
             <UpdateCard update={u} featured={i === 0} />
           </Fragment>
         ))
@@ -74,7 +78,7 @@ export default function WhatsNewView({
 
       {shown.length < onTab.length ? (
         <Button asChild variant="secondary" className="self-center">
-          <Link href={tabHref(tab, true)} scroll={false}>Show older</Link>
+          <Link href={tabHref(tab, true, base)} scroll={false}>Show older</Link>
         </Button>
       ) : null}
     </>
@@ -106,7 +110,7 @@ function UpdateCard({ update: u, featured }: { update: ProductUpdate; featured: 
         )}
       </article>
       <div className={cn('w-full min-w-0', featured ? '' : 'lg:max-w-md lg:justify-self-end')}>
-        <UpdatePicture picture={u.picture} />
+        <UpdatePicture picture={u.picture} large={featured} />
       </div>
     </Card>
   )

@@ -38,10 +38,12 @@ export async function loadUpdatesViewer(admin: SupabaseClient, userId: string, p
     pages: Array.from(pages), fullAccess: perms.fullAccess, permissionNames: perms.permissionNames,
     quoteWord: orgProfile.terms.proposal || 'Quote', visitWord: orgProfile.terms.visit, visitEdit: false, tasks: false,
   })
+  const crewOnly = opensMyDay({ ledCrews, canJobBoard: canAccessJobBoardFromPermissionNames(perms), kind })
   return {
     pages,
     fieldRole: isFieldRoleLike({ role: profile.role, customRoleName: perms.customRoleName, customRoleDisplayName: perms.customRoleDisplayName }),
-    opensToday: pages.has('/today') && !opensMyDay({ ledCrews, canJobBoard: canAccessJobBoardFromPermissionNames(perms), kind }),
+    opensToday: pages.has('/today') && !crewOnly,
+    crewOnly,
     leadsCrew: ledCrews > 0,
     canEditJobs: ops.canEditJobs,
     customerRecords: canAccessCustomerRecordsFromPermissionNames(perms),

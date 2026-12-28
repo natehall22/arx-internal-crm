@@ -15,6 +15,8 @@ export type UpdatesViewer = {
   fieldRole: boolean
   /** Today opens for them (a crew lead with no job board is sent to My day instead). */
   opensToday: boolean
+  /** A crew lead with no job board (their home is My day): never money, whatever their role is called. */
+  crewOnly: boolean
   /** Leads a crew (company has crew days). */
   leadsCrew: boolean
   canEditJobs: boolean
@@ -27,8 +29,8 @@ export type UpdatesViewer = {
 }
 
 export type UpdatePictureSpec =
-  | { art: 'chart'; title: string; bars: Array<{ label: string; size: number; value: string }> }
-  | { art: 'schedule'; title: string; jobs: Array<{ crew: string; label: string; from: number; days: number }> }
+  | { art: 'chart'; title: string; filters: string[]; downloads?: string[]; bars: Array<{ label: string; size: number; value: string }> }
+  | { art: 'schedule'; title: string; range: string; jobs: Array<{ crew: string; label: string; from: number; days: number }> }
   | { art: 'list'; title: string; rows: Array<{ label: string; note: string; tag?: string }> }
   | { art: 'quote'; title: string; lines: Array<{ label: string; amount: string }>; total: string }
   | { art: 'week'; title: string; days: Array<{ day: string; sky: 'sun' | 'cloud' | 'rain'; note: string }> }
@@ -48,11 +50,15 @@ export type ProductUpdate = {
   picture: UpdatePictureSpec
 }
 
+/** Setters and crew leads never see profit, pay or money news. */
+const seesMoney = (v: UpdatesViewer) => !v.fieldRole && !v.crewOnly
+
 export const KIND_LABEL: Record<UpdateKind, string> = { feature: 'New feature', improvement: 'Improvement' }
 
 const SCHEDULE_PICTURE: UpdatePictureSpec = {
   art: 'schedule',
   title: 'Schedule',
+  range: 'This week',
   jobs: [
     { crew: 'Crew 1', label: 'Job A', from: 0, days: 3 },
     { crew: 'Crew 2', label: 'Job B', from: 1, days: 3 },
@@ -70,14 +76,17 @@ export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
     sentence: 'Reports have a cleaner layout and download to Excel or CSV.',
     href: '/reports',
     linkLabel: 'Explore reports',
-    for: (v) => v.pages.has('/reports') && v.canExport,
+    for: (v) => !v.fieldRole && v.pages.has('/reports') && v.canExport,
+    // Job counts, not dollars: report access does not always include money.
     picture: {
       art: 'chart',
-      title: 'Reports',
+      title: 'Jobs finished',
+      filters: ['Last 90 days', 'All crews'],
+      downloads: ['Excel', 'CSV'],
       bars: [
-        { label: 'Month 1', size: 55, value: '22' },
-        { label: 'Month 2', size: 70, value: '28' },
-        { label: 'Month 3', size: 100, value: '40' },
+        { label: 'October', size: 55, value: '22' },
+        { label: 'November', size: 70, value: '28' },
+        { label: 'December', size: 100, value: '40' },
       ],
     },
   },
@@ -100,10 +109,11 @@ export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
     sentence: 'See profit by builder, then tap in to each development and job.',
     href: '/reports/explore?template=profit-by-builder',
     linkLabel: 'Explore reports',
-    for: (v) => !v.fieldRole && v.pages.has('/reports') && v.reports.has('profit-by-builder'),
+    for: (v) => seesMoney(v) && v.pages.has('/reports') && v.reports.has('profit-by-builder'),
     picture: {
       art: 'chart',
       title: 'Profit by builder',
+      filters: ['Last 90 days', 'All builders'],
       bars: [
         { label: 'Builder A', size: 100, value: '$62,400' },
         { label: 'Builder B', size: 58, value: '$36,100' },
@@ -157,7 +167,7 @@ export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
     sentence: 'My pay shows this check, what is still to come and your last check.',
     href: '/my-pay',
     linkLabel: 'Open My pay',
-    for: (v) => !v.fieldRole && v.pages.has('/my-pay'),
+    for: (v) => seesMoney(v) && v.pages.has('/my-pay'),
     picture: {
       art: 'list',
       title: 'My pay',
@@ -201,9 +211,9 @@ export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
       art: 'list',
       title: 'Today',
       rows: [
-        { label: 'Call back', note: 'Sample Person', tag: 'Today' },
-        { label: 'Pick a date', note: 'Job A' },
-        { label: 'Add a photo', note: 'Job B' },
+        { label: 'Call back', note: 'Sample Person', tag: 'Now' },
+        { label: 'Confirm a time', note: 'Alex Example', tag: 'Today' },
+        { label: 'Send a reply', note: 'Jamie Demo' },
       ],
     },
   },
@@ -286,9 +296,9 @@ export function updateTabFrom(value: unknown): UpdateTab {
   return value === 'features' || value === 'improvements' ? value : 'all'
 }
 
-export function tabHref(tab: UpdateTab, older = false): string {
+export function tabHref(tab: UpdateTab, older = false, base = '/whats-new'): string {
   const q = [tab === 'all' ? '' : `show=${tab}`, older ? 'older=1' : ''].filter(Boolean).join('&')
-  return q ? `/whats-new?${q}` : '/whats-new'
+  return q ? `${base}?${q}` : base
 }
 
 /** What this person sees, newest first (same day keeps the list's order). */

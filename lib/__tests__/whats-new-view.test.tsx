@@ -23,3 +23,9 @@ it('shows the company announcement on All updates, and says plainly when a tab i
   view({ updates: [], tab: 'features' })
   expect(screen.getByText('No new features to show yet.')).toBeTruthy()
 })
+
+it('Show older names the month the older updates belong to', () => {
+  view({ older: true })
+  expect(screen.getAllByTestId('update-card')).toHaveLength(PRODUCT_UPDATES.length)
+  expect(screen.getByRole('heading', { name: 'December 2026' })).toBeTruthy()
+})

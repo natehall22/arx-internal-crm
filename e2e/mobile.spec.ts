@@ -342,8 +342,8 @@ const SCREENS: Screen[] = [
   ...PHONE_SCREENS,
   { name: 'whats-new', path: '/dev-harness/whats-new', ready: 'text=From your company',
     states: [
-      { name: 'older', run: async (p) => { await p.getByRole('link', { name: 'Show older' }).click(); await p.waitForURL(/older=1/) } },
-      { name: 'features', run: async (p) => { await p.getByRole('link', { name: 'New features' }).click(); await p.waitForURL(/show=features/); await p.goBack(); await p.waitForURL((u) => !u.search.includes('show=')) } },
+      { name: 'older', run: async (p) => { await p.getByRole('link', { name: 'Show older' }).click(); await p.waitForURL(/dev-harness\/whats-new\?older=1/); await p.getByRole('heading', { name: 'December 2026' }).waitFor() } },
+      { name: 'features', run: async (p) => { await p.getByRole('link', { name: 'New features' }).click(); await p.waitForURL(/dev-harness\/whats-new\?show=features/); await p.goBack(); await p.waitForURL((u) => !u.search.includes('show=')); await p.waitForSelector('text=From your company') } },
     ] },
   { name: 'builders', path: '/dev-harness/builders', ready: 'text=Pafford Construction >> visible=true' },
   { name: 'builders-closer', path: '/dev-harness/builders-closer', ready: 'text=Pafford Construction >> visible=true' },

@@ -1,4 +1,4 @@
-import { Cloud, CloudRain, Sun } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Cloud, CloudRain, Download, Sun } from 'lucide-react'
 
 import type { UpdatePictureSpec } from '@/lib/product-updates'
 
@@ -10,34 +10,59 @@ const BLOCKS = ['bg-accent-soft', 'bg-blue-100', 'bg-green-100']
 const SKY = { sun: Sun, cloud: Cloud, rain: CloudRain }
 const GOLD = 'bg-[var(--theme-accent,#a8925a)]'
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
+const WEEK = 'grid grid-cols-[3.75rem_repeat(5,minmax(0,1fr))]'
 
-function Body({ p }: { p: UpdatePictureSpec }) {
+function Body({ p, large }: { p: UpdatePictureSpec; large: boolean }) {
   switch (p.art) {
     case 'chart':
       return (
-        <div className="grid grid-cols-3 gap-3 px-3 pb-3 pt-2">
-          {p.bars.map((b, i) => (
-            <div key={b.label} className="flex min-w-0 flex-col items-center gap-1">
-              <div className="flex h-28 w-full flex-col items-center justify-end gap-1 border-b border-surface-line">
-                <span className="font-bold tabular-nums">{b.value}</span>
-                <span className={`w-full max-w-16 rounded-t-ui ${i === 0 ? GOLD : 'bg-gray-500'}`} style={{ height: `${b.size * 0.75}%` }} /> {/* ui-ok: a drawn bar */}
+        <div className="p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {p.filters.map((f) => (
+              <span key={f} className="inline-flex items-center gap-1 rounded-ui border border-surface-line px-2 py-1">
+                {f} <ChevronDown className="h-3.5 w-3.5" />
+              </span>
+            ))}
+            {p.downloads ? (
+              <span className="ml-auto flex gap-2">
+                {p.downloads.map((d) => (
+                  <span key={d} className="inline-flex items-center gap-1 rounded-ui bg-accent-soft px-2 py-1 font-semibold">
+                    <Download className="h-3.5 w-3.5" /> {d}
+                  </span>
+                ))}
+              </span>
+            ) : null}
+          </div>
+          <div className="mt-3 grid grid-cols-3 gap-3">
+            {p.bars.map((b, i) => (
+              <div key={b.label} className="flex min-w-0 flex-col items-center gap-1">
+                <div className={`flex w-full flex-col items-center justify-end gap-1 border-b-2 border-surface-line ${large ? 'h-36 lg:h-48' : 'h-24'}`}>
+                  <span className="font-bold tabular-nums">{b.value}</span>
+                  <span className={`w-full max-w-20 rounded-t-ui ${b.size === Math.max(...p.bars.map((x) => x.size)) ? GOLD : 'bg-gray-500'}`} style={{ height: `${b.size * 0.78}%` }} /> {/* ui-ok: a drawn bar */}
+                </div>
+                <span className="max-w-full truncate">{b.label}</span>
               </div>
-              <span className="max-w-full truncate">{b.label}</span>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )
     case 'schedule':
       return (
         <div>
-          <div className="grid grid-cols-[3.5rem_repeat(5,minmax(0,1fr))] border-b border-surface-line py-1 text-center font-semibold">
-            <span />
-            {DAYS.map((d) => <span key={d}>{d}</span>)}
+          <div className="flex items-center justify-between gap-2 border-b border-surface-line px-3 py-2">
+            <ChevronLeft className="h-4 w-4" />
+            <span className="font-semibold">{p.range}</span>
+            <ChevronRight className="h-4 w-4" />
+          </div>
+          <div className={`${WEEK} border-b border-surface-line text-center font-semibold`}>
+            <span className="py-1.5 pl-2 text-left">Crew</span>
+            {DAYS.map((d) => <span key={d} className="border-l border-surface-line py-1.5">{d}</span>)}
           </div>
           {p.jobs.map((j, i) => (
-            <div key={j.crew} className="grid grid-cols-[3.5rem_repeat(5,minmax(0,1fr))] items-center border-b border-surface-line py-1.5 last:border-b-0">
-              <span className="truncate pl-2">{j.crew}</span>
-              <span className={`truncate rounded-ui px-2 py-1 ${BLOCKS[i % BLOCKS.length]}`} style={{ gridColumn: `${j.from + 2} / span ${j.days}` }}>{j.label}</span>
+            <div key={j.crew} className={`${WEEK} border-b border-surface-line last:border-b-0`}>
+              <span className="truncate py-2.5 pl-2" style={{ gridColumn: 1, gridRow: 1 }}>{j.crew}</span>
+              {DAYS.map((d, n) => <span key={d} className="border-l border-surface-line" style={{ gridColumn: n + 2, gridRow: 1 }} />)}
+              <span className={`z-10 mx-1 self-center truncate rounded-ui px-2 py-1 font-semibold ${BLOCKS[i % BLOCKS.length]}`} style={{ gridColumn: `${j.from + 2} / span ${j.days}`, gridRow: 1 }}>{j.label}</span>
             </div>
           ))}
         </div>
@@ -89,11 +114,11 @@ function Body({ p }: { p: UpdatePictureSpec }) {
   }
 }
 
-export default function UpdatePicture({ picture }: { picture: UpdatePictureSpec }) {
+export default function UpdatePicture({ picture, large = false }: { picture: UpdatePictureSpec; large?: boolean }) {
   return (
     <div aria-hidden="true" data-testid="update-picture" className="min-w-0 select-none overflow-hidden rounded-ui border border-surface-line bg-surface text-sm text-ink">
       <div className="border-b border-surface-line bg-inset px-3 py-2 text-sm font-bold">{picture.title}</div>
-      <Body p={picture} />
+      <Body p={picture} large={large} />
     </div>
   )
 }

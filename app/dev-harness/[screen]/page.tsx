@@ -1220,14 +1220,14 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       const setter = searchParams?.who === 'setter'
       const viewer: UpdatesViewer = {
         pages: new Set(setter ? ['/today', '/canvass', '/team'] : ['/today', '/canvass', '/team', '/ops/schedule', '/customers', '/my-pay', '/reports']),
-        fieldRole: setter, opensToday: true, leadsCrew: !setter, canEditJobs: !setter, customerRecords: !setter, newQuote: !setter,
+        fieldRole: setter, crewOnly: false, opensToday: true, leadsCrew: !setter, canEditJobs: !setter, customerRecords: !setter, newQuote: !setter,
         reports: new Set(setter ? [] : ['profit-by-builder']), canExport: !setter,
       }
       return (
         <>
           {harnessLook(searchParams)}
           <PageShell>
-            <WhatsNewView updates={updatesFor(viewer)} tab={updateTabFrom(searchParams?.show)} older={searchParams?.older === '1'}
+            <WhatsNewView base="/dev-harness/whats-new" updates={updatesFor(viewer)} tab={updateTabFrom(searchParams?.show)} older={searchParams?.older === '1'}
               announcement={{ title: 'Holiday hours for the week', lines: ['The office closes early on Thursday. Put your notes in before you leave.'] }} />
           </PageShell>
         </>
