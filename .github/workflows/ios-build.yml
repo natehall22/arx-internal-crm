@@ -1,7 +1,7 @@
 name: iPhone app build
 
 # Proves the iPhone app (ARX Sales/) compiles: a simulator build with no signing, plus the pure-rule checks in ARX Sales/LogicTests.
-# Runs only when the app or this file changes. NOT a required check (not in scripts/ci-required-checks.txt); it never ships anything.
+# Runs only when the app or this file changes. NOT a required check (not in scripts/ci-required-checks.txt, and in ADVISORY_CHECKS of scripts/ci-verified.mjs); it never ships anything.
 # No secrets. Getting a build onto phones is still done in Xcode (docs/rules/company-context.md, iOS App).
 on:
   push:
@@ -21,7 +21,7 @@ jobs:
     name: iPhone app build
     # Intel: GitHub's arm64 Mac pool had no machine free for 45 minutes on 2026-12-28. macos-26 works too when it has one.
     runs-on: macos-15-intel
-    timeout-minutes: 60
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Use the newest Xcode 26 on the machine (the project needs its Swift)
@@ -31,7 +31,7 @@ jobs:
       - name: Rule checks
         run: |
           xcodebuild -version
-          swiftc "ARX Sales/ARX Sales/TwoStepRule.swift" "ARX Sales/LogicTests/main.swift" -o "$RUNNER_TEMP/logic"
+          swiftc "ARX Sales/ARX Sales/TwoStepRule.swift" "ARX Sales/ARX Sales/OfflineQueueRule.swift" "ARX Sales/LogicTests/main.swift" -o "$RUNNER_TEMP/logic"
           "$RUNNER_TEMP/logic"
       - name: Build for the simulator
         run: |

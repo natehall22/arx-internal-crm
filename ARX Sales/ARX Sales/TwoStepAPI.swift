@@ -92,6 +92,10 @@ final class TwoStepFlow: ObservableObject {
     @Published private(set) var needsStore = false
     private(set) var backupCodes: [String] = []
 
+    /// A code was sent and the connection dropped before the answer, so it may have been right. If it was, the refresh token on this phone
+    /// is already used up, and refreshing with it could end the sign-in.
+    private var answerLost = false
+
     private var tokens: TwoStepAPI.Reply.Tokens? { didSet { needsStore = tokens != nil } }
 
     /// Runs one step; a second tap while it runs does nothing.
@@ -114,22 +118,30 @@ final class TwoStepFlow: ObservableObject {
     ///
     /// Passing a code makes Supabase replace the refresh token, and using the old one afterwards ends the sign-in. So no refresh may run
     /// across the check: wait for any question in the air, pause the SDK's timer, and refresh first when the token has under
-    /// 2.5 minutes left (the SDK refreshes by itself from 2 minutes down). From then on nothing has a reason to refresh.
+    /// 2.5 minutes left (the SDK refreshes by itself from 2 minutes down). From then on nothing has a reason to refresh. If the answer
+    /// is lost, the timer stays paused and the next code goes out with the same token, which is good for the rest of its hour.
     func verify(code: String, factorId: String? = nil) async throws {
         if tokens == nil {
             await SessionGate.shared.settle()
             await supabase.auth.stopAutoRefresh()
             do {
-                if let session = supabase.auth.currentSession, session.expiresAt - Date().timeIntervalSince1970 < 150 {
+                if let session = supabase.auth.currentSession, session.expiresAt - Date().timeIntervalSince1970 < (answerLost ? 30 : 150) {
                     _ = try await supabase.auth.refreshSession()
                 }
                 var body = ["action": "verify", "code": code]
                 if let factorId { body["factorId"] = factorId }
-                let reply = try await TwoStepAPI.post(body)
+                let reply: TwoStepAPI.Reply
+                do {
+                    reply = try await TwoStepAPI.post(body)
+                } catch let problem as TwoStepError {
+                    if problem.status == 0 || problem.status >= 500 { answerLost = true }
+                    throw problem
+                }
+                answerLost = false
                 backupCodes = reply.backupCodes ?? []
                 tokens = reply.session
             } catch {
-                await supabase.auth.startAutoRefresh()
+                if !answerLost { await supabase.auth.startAutoRefresh() }
                 if supabase.auth.currentSession == nil { throw TwoStepError(status: 401, message: "Please sign in again.") }
                 throw error
             }

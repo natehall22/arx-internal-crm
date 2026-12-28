@@ -35,14 +35,18 @@ nonisolated enum TwoStepRule {
     }
 
     /// The token's `aal` claim, read on the phone only to choose a screen (the server never takes the app's word for it).
-    static func isPassed(accessToken: String?) -> Bool {
+    static func isPassed(accessToken: String?) -> Bool { claims(accessToken)["aal"] as? String == "aal2" }
+
+    /// Whose token it is, as the lower-case id the server uses.
+    static func userId(accessToken: String?) -> String? { (claims(accessToken)["sub"] as? String)?.lowercased() }
+
+    private static func claims(_ accessToken: String?) -> [String: Any] {
         let parts = (accessToken ?? "").split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 3 else { return false }
+        guard parts.count == 3 else { return [:] }
         var payload = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
-        guard let data = Data(base64Encoded: payload),
-              let claims = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
-        return claims["aal"] as? String == "aal2"
+        guard let data = Data(base64Encoded: payload) else { return [:] }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
 
     /// Digits only, at most six ("123 456" pasted from an app works).

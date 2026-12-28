@@ -1,5 +1,5 @@
 // Checks the app's pure rules without Xcode or a simulator (run by .github/workflows/ios-build.yml):
-//   swiftc "ARX Sales/ARX Sales/TwoStepRule.swift" "ARX Sales/LogicTests/main.swift" -o /tmp/logic && /tmp/logic
+//   swiftc "ARX Sales/ARX Sales/TwoStepRule.swift" "ARX Sales/ARX Sales/OfflineQueueRule.swift" "ARX Sales/LogicTests/main.swift" -o /tmp/logic && /tmp/logic
 // This folder is outside the app target, so none of it ships.
 import Foundation
 
@@ -42,6 +42,27 @@ check("junk does not pass", !R.isPassed(accessToken: "junk") && !R.isPassed(acce
 check("pasted code with a space", R.cleanCode("123 456") == "123456")
 check("extra digits dropped", R.cleanCode("1234567") == "123456")
 check("letters dropped", R.cleanCode("12ab") == "12")
+
+check("token owner, lower case", R.userId(accessToken: token("{\"sub\":\"AB-1\"}")) == "ab-1")
+check("no owner in junk", R.userId(accessToken: "junk") == nil)
+
+// The offline queue. A door is only counted against once the sign-in is known to be fine.
+typealias Q = OfflineQueueRule
+for status in [401, 500, 503] {
+    check("\(status), code needed -> stop", Q.after(status: status, why: .need("challenge"), appOpen: false, attempts: 9) == .stop)
+    check("\(status), code needed, screen not switched yet -> stop", Q.after(status: status, why: .need("challenge"), appOpen: true, attempts: 9) == .stop)
+    check("\(status), set-up needed -> stop", Q.after(status: status, why: .need("enroll"), appOpen: true, attempts: 9) == .stop)
+    check("\(status), signed out -> stop", Q.after(status: status, why: .signedOut, appOpen: false, attempts: 9) == .stop)
+    check("\(status), no answer -> wait, not counted", Q.after(status: status, why: .noAnswer, appOpen: true, attempts: 99) == .wait)
+    check("\(status), sign-in fine but app closed -> stop", Q.after(status: status, why: .need("ok"), appOpen: false, attempts: 99) == .stop)
+    check("\(status) keeps a new door", Q.keepsNewDoor(status: status))
+}
+check("real 500 -> backs off", Q.after(status: 500, why: .need("ok"), appOpen: true, attempts: 1) == .retry(seconds: 2))
+check("real 500, 10th -> needs attention", Q.after(status: 500, why: .need("ok"), appOpen: true, attempts: 10) == .needsAttention)
+check("real 401, 2nd -> retry", Q.after(status: 401, why: .refused, appOpen: true, attempts: 2) == .retry(seconds: 2))
+check("real 401, 3rd -> needs attention", Q.after(status: 401, why: .refused, appOpen: true, attempts: 3) == .needsAttention)
+check("400 is the door's own problem", Q.after(status: 400, why: .need("ok"), appOpen: true, attempts: 1) == .needsAttention && !Q.keepsNewDoor(status: 400))
+check("backoff is capped", Q.afterNoSignal(attempts: 9) == .retry(seconds: 120))
 
 if failures > 0 {
     print("\(failures) failed")

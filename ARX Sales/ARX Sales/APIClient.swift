@@ -455,7 +455,10 @@ struct CanvassLeadDetail: Decodable, Identifiable {
 
 /// Plain data payload — freely passed between the main actor and `OfflineLeadQueue`
 /// (a background actor), so it opts out of the project's default MainActor isolation.
-nonisolated struct SaveLeadRequest: Codable {
+nonisolated struct SaveLeadRequest: Codable, Equatable {
+    /// Who knocked, set at the tap. The server refuses the door (409) if someone else is signed in (lib/canvass-door-owner.ts).
+    /// Missing on doors queued by older builds: those are in that person's own file and are sent as before.
+    var knocked_by_user_id: String?
     var lead_id: String?
     var client_lead_id: String?
     var lat: Double?
@@ -474,6 +477,7 @@ nonisolated struct SaveLeadRequest: Codable {
 
     /// Merge newer non-nil fields into this request (offline queue coalescing).
     mutating func merge(from newer: SaveLeadRequest) {
+        if let v = newer.knocked_by_user_id { knocked_by_user_id = v }
         if let v = newer.lead_id { lead_id = v }
         if let v = newer.client_lead_id { client_lead_id = v }
         if let v = newer.lat { lat = v }
@@ -767,6 +771,23 @@ enum OrgConfig {
 
 // MARK: - API Client
 
+/// The work's answer, or nil when it takes longer than `seconds`. The work itself is not stopped.
+@MainActor
+func firstAnswer<T>(within seconds: Double, _ work: @escaping @MainActor () async -> T) async -> T? {
+    final class Once { var done = false }
+    let once = Once()
+    return await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
+        Task { @MainActor in
+            let answer = await work()
+            if !once.done { once.done = true; continuation.resume(returning: answer) }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            if !once.done { once.done = true; continuation.resume(returning: nil) }
+        }
+    }
+}
+
 struct APIClient {
     /// The CRM's address, from the `CRM_BASE_URL` build setting (Info.plist key `CRMBaseURL`). No address is typed in
     /// code: change it per build configuration in the project's Build Settings. A missing or malformed value stops the
@@ -782,8 +803,11 @@ struct APIClient {
         return raw.hasSuffix("/") ? String(raw.dropLast()) : raw
     }()
 
-    static func bearerToken() async -> String? {
-        return try? await supabase.auth.session.accessToken
+    /// nil = not signed in, or an old token that could not be renewed within `seconds` (bad signal; the SDK alone would hold the
+    /// caller for minutes). The renewal goes on by itself and the next request gets its result.
+    static func bearerToken(within seconds: Double = 8) async -> String? {
+        let session = await firstAnswer(within: seconds) { try? await supabase.auth.session }
+        return session??.accessToken
     }
 
     /// The one place requests leave the app. A 401 is passed on as before, and SessionGate finds out whether it means "enter your code".
@@ -1099,11 +1123,14 @@ struct APIClient {
     private static var reverseGeocodeCache: [String: String] = [:]
 
     static func saveLeadDirect(_ payload: SaveLeadRequest) async throws -> SaveLeadResponse {
-        guard let token = await bearerToken() else { throw APIError.unauthenticated }
-        return try await saveLeadDirect(payload, accessToken: token)
+        // Short wait: a rep is standing at the door, and without a token the door goes to the queue.
+        guard let token = await bearerToken(within: 4) else { throw APIError.unauthenticated }
+        return try await saveLeadDirect(payload, accessToken: token, owner: payload.knocked_by_user_id)
     }
 
-    static func saveLeadDirect(_ payload: SaveLeadRequest, accessToken: String) async throws -> SaveLeadResponse {
+    /// Never sends one person's door with another person's sign-in.
+    static func saveLeadDirect(_ payload: SaveLeadRequest, accessToken: String, owner: String?) async throws -> SaveLeadResponse {
+        if let owner, TwoStepRule.userId(accessToken: accessToken) != owner { throw APIError.unauthenticated }
         let data = try await post(path: "/api/canvass/lead", body: payload, accessToken: accessToken)
         return try JSONDecoder().decode(SaveLeadResponse.self, from: data)
     }

@@ -33,7 +33,8 @@ final class SessionGate: ObservableObject {
     private static let recheckSeconds: TimeInterval = 60
 
     private var started = false
-    private var userId: String?
+    /// Who is signed in, or nil. Doors are tagged with it at the tap.
+    private(set) var userId: String?
     /// Bumped on every sign-in and sign-out; an answer for an older one is dropped.
     private var generation = 0
     private var askTask: Task<TwoStepAnswer, Never>?
@@ -76,6 +77,8 @@ final class SessionGate: ObservableObject {
         case .tokenRefreshed:
             if let session, phase == .main, Self.id(of: session) == userId {
                 await OfflineLeadQueueBridge.shared.configure(forUserId: userId)
+                // The queue stops when there is no usable token; this is one of the events that starts it again.
+                Task { await OfflineLeadQueueBridge.shared.flushNow() }
             }
         case .signedOut, .userDeleted:
             await sessionEnded()
@@ -103,17 +106,30 @@ final class SessionGate: ObservableObject {
                 await enter()
                 return
             }
-            let answer = await answerInTime()
+            if restored, !Self.hasApp(session) {
+                // Nearly every rep: no authenticator app, so no code. Open at once and check behind the screens.
+                await enter()
+                guard mine == generation else { return }
+                await showLate(await ask(), mine)
+                return
+            }
+            let answer = await firstAnswer(within: Self.checkSeconds) { await self.ask() }
             guard mine == generation else { return }
             await show(answer ?? .noAnswer)
             if answer == nil {
                 // Too slow to wait for: they are in (or on the code screen) by the phone's own rule. Correct it when the answer comes.
-                let late = await ask()
-                guard mine == generation else { return }
-                if case .need = late { await show(late) }
-                if late == .signedOut { await show(late) }
+                await showLate(await ask(), mine)
             }
         }
+    }
+
+    private func showLate(_ answer: TwoStepAnswer, _ mine: Int) async {
+        guard mine == generation, answer != .noAnswer, answer != .refused else { return }
+        await show(answer)
+    }
+
+    private static func hasApp(_ session: Session?) -> Bool {
+        session?.user.factors?.contains { $0.status == .verified } ?? false
     }
 
     private func enter() async {
@@ -129,6 +145,8 @@ final class SessionGate: ObservableObject {
         Task { await OfflineLeadQueueBridge.shared.flushNow() }
         // Push permission only after sign-in (never unexplained cold-launch prompt).
         PushManager.shared.requestAuthorizationAfterSignIn()
+        // Paused during a code check whose answer was lost (TwoStepFlow.verify).
+        await supabase.auth.startAutoRefresh()
     }
 
     /// Doors waiting in the offline queue stay in this person's file on the phone and are sent after their next sign-in.
@@ -148,8 +166,8 @@ final class SessionGate: ObservableObject {
 
     private func show(_ answer: TwoStepAnswer) async {
         let session = supabase.auth.currentSession
-        let hasApp = session?.user.factors?.contains { $0.status == .verified } ?? false
-        switch TwoStepRule.screen(answer: answer, passed: TwoStepRule.isPassed(accessToken: session?.accessToken), hasApp: hasApp) {
+        let passed = TwoStepRule.isPassed(accessToken: session?.accessToken)
+        switch TwoStepRule.screen(answer: answer, passed: passed, hasApp: Self.hasApp(session)) {
         case .main:
             if phase != .main { await enter() }
         case .code:
@@ -174,22 +192,6 @@ final class SessionGate: ObservableObject {
         return answer
     }
 
-    /// nil = no answer within `checkSeconds` (the question itself keeps running).
-    private func answerInTime() async -> TwoStepAnswer? {
-        final class Once { var done = false }
-        let once = Once()
-        return await withCheckedContinuation { (continuation: CheckedContinuation<TwoStepAnswer?, Never>) in
-            Task { @MainActor in
-                let answer = await self.ask()
-                if !once.done { once.done = true; continuation.resume(returning: answer) }
-            }
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: UInt64(Self.checkSeconds * 1_000_000_000))
-                if !once.done { once.done = true; continuation.resume(returning: nil) }
-            }
-        }
-    }
-
     /// Every request goes through `APIClient.send`, which reports a 401 here. Most routes answer a bare 401 with no reason, so ask
     /// the two-step route once: the person may have turned two-step on from a computer.
     func sawUnauthorized() {
@@ -203,7 +205,7 @@ final class SessionGate: ObservableObject {
         let mine = generation
         let answer = await ask()
         guard mine == generation else { return .signedOut }
-        lastRecheck = (Date(), answer)
+        if answer != .noAnswer { lastRecheck = (Date(), answer) }
         await show(answer)
         return answer
     }
@@ -212,6 +214,7 @@ final class SessionGate: ObservableObject {
         switch phase {
         case .main:
             if !TwoStepRule.isPassed(accessToken: supabase.auth.currentSession?.accessToken) { _ = await recheck() }
+            if isOpen { await OfflineLeadQueueBridge.shared.flushNow() }
         case .code:
             // An owner may have reset their two-step meanwhile. Coming back from the authenticator app must not disturb the screen.
             let mine = generation
@@ -267,11 +270,14 @@ final class SessionGate: ObservableObject {
         await enter()
     }
 
-    /// This phone only. The push token is removed first, while there is still a sign-in to remove it with.
+    /// This phone only. The push token is removed first, while there is still a sign-in to remove it with. Both steps can take a while
+    /// on bad signal, so each time check that nobody else has signed in since.
     func signOut(notice: String? = nil) async {
+        let mine = generation
         await PushManager.shared.unregisterOnSignOut()
+        guard mine == generation else { return }
         try? await supabase.auth.signOut(scope: .local)
-        if phase != .signedOut { await sessionEnded() }
-        if let notice { signInNotice = notice }
+        if mine == generation { await sessionEnded() }
+        if let notice, phase == .signedOut { signInNotice = notice }
     }
 }

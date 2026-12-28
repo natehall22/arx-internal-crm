@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import LocalAuthentication
+import Security
 import Supabase
 import SwiftUI
 import UIKit
@@ -22,7 +23,8 @@ final class AppLock: ObservableObject {
 
     /// Kept in the Keychain beside the sign-in, not in UserDefaults: the sign-in survives deleting and reinstalling the app, so the
     /// lock must too, or a reinstall would open the app without it.
-    private let store = KeychainLocalStorage(service: "app.lock")
+    private static let service = "app.lock"
+    private let store = KeychainLocalStorage(service: AppLock.service)
     private var userId: String?
     private var backgroundedAt: TimeInterval?
     /// One automatic prompt per lock or return to the app. After a cancel only "Try again" asks, so prompts can never loop.
@@ -70,8 +72,20 @@ final class AppLock: ObservableObject {
     /// `restored`: the app was opened with a stored sign-in (cold launch), rather than someone signing in just now.
     func signedIn(userId: String, restored: Bool) {
         self.userId = userId
-        isOn = (try? store.retrieve(key: userId)) != nil
+        isOn = Self.marked(userId: userId)
         if isOn, restored { lock() }
+    }
+
+    /// Only a clear "not there" means off. Any other Keychain answer counts as on: a read problem must not open a locked app.
+    /// Read here and not through `store`, whose errors cannot be told apart.
+    private static func marked(userId: String) -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: userId,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        return SecItemCopyMatching(query as CFDictionary, nil) != errSecItemNotFound
     }
 
     /// Every way a sign-in ends comes here.
@@ -80,7 +94,22 @@ final class AppLock: ObservableObject {
         userId = nil
         isOn = false
         isLocked = false
-        uncover()
+        uncoverWhenClear()
+    }
+
+    /// After a sign-out from the lock screen an open lead sheet is still closing: keep the cover until it is gone (2 seconds at most).
+    private func uncoverWhenClear() {
+        guard !covers.isEmpty else { return }
+        let ours = covers.values.map { ObjectIdentifier($0) }
+        Task {
+            for _ in 0..<20 {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+                let sheetOpen = windows.contains { !ours.contains(ObjectIdentifier($0)) && $0.rootViewController?.presentedViewController != nil }
+                if !sheetOpen { break }
+            }
+            if !isLocked { uncover() }
+        }
     }
 
     // MARK: - Turning it on and off

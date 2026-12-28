@@ -257,7 +257,7 @@ async function resolveAuthUncached(opts: { ignoreSupport?: boolean } = {}): Prom
     graceEndsAt = grace.endsAt
   }
   let need = mfaDecision({ aal, enrolled, required, graceOpen })
-  // "Require two-step set-up in the iPhone app" off (the default until the app has a set-up screen): a Bearer request may DEFER
+  // "Require two-step set-up in the iPhone app" off (the default): a Bearer request may DEFER
   // set-up ('enroll'). Never 'challenge': anyone who has an app enters its code in the iPhone app too, or a password alone would open the API.
   if (need === 'enroll' && isBearerRequest() && !(await mfaRequiredInApp(adminClient, row.org_id))) need = 'ok'
   const context: AuthContext = {

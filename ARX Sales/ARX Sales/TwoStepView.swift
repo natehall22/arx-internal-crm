@@ -27,8 +27,13 @@ enum TwoStepStyle {
 struct TwoStepPage<Content: View>: View {
     let title: String
     var showSignOut = true
+    /// A code check is running: "Sign out" waits for it.
+    var busy = false
+    /// The page shows a setup key or backup codes: cover it whenever the app is not in front (the app switcher keeps a picture).
+    var secret = false
     @ViewBuilder var content: () -> Content
     @State private var signingOut = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ScrollView {
@@ -44,7 +49,7 @@ struct TwoStepPage<Content: View>: View {
 
                 if showSignOut {
                     TwoStepLink("Sign out") {
-                        guard !signingOut else { return }
+                        guard !signingOut, !busy else { return }
                         signingOut = true
                         Task {
                             await SessionGate.shared.signOut()
@@ -60,6 +65,9 @@ struct TwoStepPage<Content: View>: View {
         }
         .foregroundColor(AppSettings.darkText)
         .background(TwoStepStyle.page.ignoresSafeArea())
+        .overlay {
+            if secret, scenePhase != .active { TwoStepStyle.page.ignoresSafeArea() }
+        }
         .environment(\.colorScheme, .light)
     }
 }
@@ -206,7 +214,7 @@ struct TwoStepCodeView: View {
     @State private var useBackup = false
 
     var body: some View {
-        TwoStepPage(title: useBackup ? "Use a backup code" : "Enter your code") {
+        TwoStepPage(title: useBackup ? "Use a backup code" : "Enter your code", busy: flow.busy) {
             if useBackup {
                 TwoStepText("Type one of the backup codes you saved. Your old phone will be removed and you will set up a new one.")
                 TextField("", text: $backupCode)
@@ -327,7 +335,7 @@ struct TwoStepSetUpView: View {
     }
 
     private var intro: some View {
-        TwoStepPage(title: "Two-step sign-in") {
+        TwoStepPage(title: "Two-step sign-in", busy: flow.busy) {
             TwoStepText(startNow
                 ? "Backup code used. Set up your new phone now. It takes about a minute."
                 : "Your role needs two-step sign-in. Set it up now to keep using the app. It takes about a minute.")
@@ -339,7 +347,7 @@ struct TwoStepSetUpView: View {
     }
 
     private func enterKey(_ key: Key) -> some View {
-        TwoStepPage(title: "Set up your authenticator app") {
+        TwoStepPage(title: "Set up your authenticator app", busy: flow.busy, secret: true) {
             TwoStepText("1. Add this account to your authenticator app.")
             if let link = key.link {
                 TwoStepButton(title: "Open in authenticator app") {
@@ -366,7 +374,7 @@ struct TwoStepSetUpView: View {
     }
 
     private var savedCodes: some View {
-        TwoStepPage(title: "Save your backup codes") {
+        TwoStepPage(title: "Save your backup codes", busy: flow.busy, secret: true) {
             if flow.backupCodes.isEmpty {
                 TwoStepText("Two-step sign-in is on, but your backup codes could not be made. On a computer, open My settings, then Two-step sign-in, and tap New backup codes.")
                 TwoStepButton(title: "Continue", busy: flow.busy, action: leave)
