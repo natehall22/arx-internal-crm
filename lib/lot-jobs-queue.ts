@@ -3,10 +3,10 @@
  * hundreds of lot jobs waiting for a crew date; listing them one by one would bury every other job, so they are summarized per
  * development ("Oak Ridge: 40 lots to schedule"). Server only; only called for companies with property tools on.
  */
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { developmentKey } from '@/lib/properties'
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
 
 const CHUNK = 100

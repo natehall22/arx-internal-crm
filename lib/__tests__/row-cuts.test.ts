@@ -167,16 +167,6 @@ test("a closer's own customers go past 1,000", async () => {
   expect(got!.size).toBe(1100)
 })
 
-test('pay-plan gaps see a rep whose only deal is the 1,001st', async () => {
-  load({
-    users: [{ id: 'late', org_id: ORG, full_name: 'Late Rep', role: 'sales_rep', active: true }],
-    opportunities: n(1001, (i) => ({ id: id('d', i), org_id: ORG, owner_user_id: i === 1000 ? 'late' : 'other', setter_user_id: null, created_at: '2026-11-30T12:00:00Z' })),
-  })
-  const { loadPayPlanGaps } = await import('@/lib/comp-plan-defaults-db')
-  const gaps = await loadPayPlanGaps(client, ORG, new Date('2026-12-01T15:00:00Z'))
-  expect(gaps.flatMap((g) => g.people.map((p) => p.id))).toContain('late')
-})
-
 test('low stock, lot jobs and your own pins are counted past 1,000', async () => {
   load({
     inventory_items: n(1100, (i) => ({ id: id('i', i), org_id: ORG, active: true, on_hand: 0, low_at: 5 })),

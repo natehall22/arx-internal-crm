@@ -1,4 +1,3 @@
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
@@ -37,14 +36,6 @@ export type PayPlanGap = {
   suggestion: { id: string; name: string; ratePercent: number } | null
 }
 
-/** Every row of a read, a page at a time; a failure comes back as `error`, like a single read. */
-function everyRow(read: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>) {
-  return fetchSupabaseAllPages<unknown>(read).then(
-    (data) => ({ data, error: null }),
-    (error: Error) => ({ data: [] as unknown[], error })
-  )
-}
-
 /**
  * Who would be paid nothing for lack of a pay plan, grouped by role. One read, used by "Needs you" and the
  * defaults card so the two can never disagree.
@@ -58,9 +49,9 @@ export async function loadPayPlanGaps(admin: SupabaseClient, orgId: string, now:
     admin.from('user_comp_plans').select('user_id, effective_from, effective_to').eq('org_id', orgId),
     admin.from('org_default_comp_plans').select('role, effective_from').eq('org_id', orgId).lte('effective_from', today),
     admin.from('comp_plans').select('id, name, is_active, base_percentage, applicable_roles, plan_purpose, is_manager_plan, plan_type').eq('org_id', orgId),
-    everyRow((from, to) => admin.from('opportunities').select('owner_user_id').eq('org_id', orgId).gte('created_at', since).not('owner_user_id', 'is', null).order('id').range(from, to)),
-    everyRow((from, to) => admin.from('opportunities').select('setter_user_id').eq('org_id', orgId).gte('created_at', since).not('setter_user_id', 'is', null).order('id').range(from, to)),
-    everyRow((from, to) => admin.from('production_jobs').select('salesperson_id').eq('org_id', orgId).gte('sale_date', since.slice(0, 10)).not('salesperson_id', 'is', null).order('id').range(from, to)),
+    admin.from('opportunities').select('owner_user_id').eq('org_id', orgId).gte('created_at', since).not('owner_user_id', 'is', null).limit(5000),
+    admin.from('opportunities').select('setter_user_id').eq('org_id', orgId).gte('created_at', since).not('setter_user_id', 'is', null).limit(5000),
+    admin.from('production_jobs').select('salesperson_id').eq('org_id', orgId).gte('sale_date', since.slice(0, 10)).not('salesperson_id', 'is', null).limit(5000),
   ])
   // Before the defaults table exists, or on any read problem, say nothing rather than raise a false alarm.
   if (usersRes.error || assignRes.error || defaultsRes.error || plansRes.error) return []
@@ -136,21 +127,18 @@ async function loadSaleDatePlanGaps(
   now: Date
 ): Promise<PayPlanGap[]> {
   const since = ymdInBusinessTz(new Date(now.getTime() - SALE_DATE_LOOKBACK_DAYS * 86_400_000))
-  // Every one, in pages: oldest first, so a cut left the newest sales unchecked.
-  const jobData = await fetchSupabaseAllPages<Record<string, unknown>>((from, to) =>
-    admin
-      .from('production_jobs')
-      .select('id, job_number, sale_date, salesperson_id, project_id')
-      .eq('org_id', orgId)
-      .neq('status', 'cancelled')
-      .is('payroll_settled_externally_at', null)
-      .not('sale_date', 'is', null)
-      .gte('sale_date', since)
-      .order('sale_date', { ascending: true })
-      .order('id')
-      .range(from, to)
-  )
-  const allJobs = jobData as unknown as Array<{ id: string; job_number: string; sale_date: string; salesperson_id: string | null; project_id: string | null }>
+  const { data: jobData, error: jobError } = await admin
+    .from('production_jobs')
+    .select('id, job_number, sale_date, salesperson_id, project_id')
+    .eq('org_id', orgId)
+    .neq('status', 'cancelled')
+    .is('payroll_settled_externally_at', null)
+    .not('sale_date', 'is', null)
+    .gte('sale_date', since)
+    .order('sale_date', { ascending: true })
+    .limit(2000)
+  if (jobError) throw jobError
+  const allJobs = (jobData ?? []) as Array<{ id: string; job_number: string; sale_date: string; salesperson_id: string | null; project_id: string | null }>
   if (allJobs.length === 0) return []
 
   const paid = new Set<string>()

@@ -24,7 +24,6 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
-- 2026-12-28 · `.limit(n)` above 1,000 still returns 1,000, so a "more than n" flag can never fire and totals stop short. Read with `fetchSupabaseAllPages` and a stable `.order`, then check every `.in()` the longer list feeds (chunk it, or it fails instead). Test with `createFakeDb(…, { maxRows: 1000 })` and 1,001+ rows.
 - 2026-12-27 · Never save today's date to mean "now". Test every saved address by opening it the next day.
 - 2026-12-27 · When a screen starts choosing its own opening date, list every link into it (bells, ?open=, reload, Back) and make each one name its day.
 - 2026-12-27 · A phone fix written without max-sm: changes the computer too. Strip the max-sm: classes from the diff and explain whatever is left.
@@ -429,3 +428,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-27: A formatted number in an input must select itself on focus; test money boxes with real taps and typing, never fireEvent.change.
 - 2026-12-27: A folded row must say exactly which records it holds, and its total, the heading and what it opens must agree at 3, 8 and 12.
 - 2026-12-27 · Never parse a display label. If code needs the development, pass the development. (A label's word order changed and "by builder" grouping made one group per lot.)
+- 2026-12-28 · `.limit(n)` above 1,000 still returns 1,000, so a "more than n" flag can never fire and totals stop short. Page the read with a stable `.order`, then check every `.in()` the longer list feeds (chunk it, or it fails instead). Test with `createFakeDb(…, { maxRows: 1000 })` and 1,001+ rows.

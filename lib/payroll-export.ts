@@ -1,4 +1,3 @@
-import { chunks as idChunks } from '@/lib/id-chunks'
 import { mapLimit } from '@/lib/map-limit'
 import { calculateCommissionFromPlanForSale, type CompPlanForCalc } from '@/lib/calculate-commission-from-plan'
 import { closingRatePct } from '@/lib/commission-payroll'
@@ -164,23 +163,16 @@ export async function loadProducerCommissionOverrides(
   const out = new Map<string, ProducerCommissionOverride>()
   if (jobIds.length === 0) return out
 
-  // Ids in chunks and each chunk paged: a year of unpaid jobs is past what one `.in()` URL or one response carries. Any failed
-  // chunk throws, as the single read did.
-  const data: Array<Record<string, any>> = []
-  for (const part of idChunks(jobIds)) {
-    data.push(...(await fetchSupabaseAllPages<Record<string, any>>((from, to) =>
-      supabase
-        .from('deal_commission_roles')
-        .select('job_id, user_id, role, override_amount, override_percent')
-        .eq('org_id', orgId)
-        .in('job_id', part)
-        .in('role', PRODUCER_OVERRIDE_STORAGE_ROLES as readonly string[])
-        .order('id')
-        .range(from, to)
-    )))
-  }
+  const { data, error } = await supabase
+    .from('deal_commission_roles')
+    .select('job_id, user_id, role, override_amount, override_percent')
+    .eq('org_id', orgId)
+    .in('job_id', jobIds)
+    .in('role', PRODUCER_OVERRIDE_STORAGE_ROLES as readonly string[])
 
-  for (const row of data) {
+  if (error) throw error
+
+  for (const row of data || []) {
     const override: ProducerCommissionOverride = {
       jobId: row.job_id as string,
       userId: row.user_id as string,
