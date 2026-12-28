@@ -441,7 +441,7 @@ export default function OpsClient({
         onClose={panel.close}
         guard={panel.guard}
         ownerName={panelOwnerId ? ([...people, ...(jobOwners.others ?? [])].find((p) => p.id === panelOwnerId)?.name ?? 'Former user') : null}
-        canViewCosts={canViewJobFinancialsProp}
+        canViewCosts={canViewJobFinancialsProp && orgFeatures.jobCosts}
         canViewBilling={canViewJobBilling}
         checklists={checklists}
       />

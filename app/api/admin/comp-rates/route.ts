@@ -28,6 +28,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { getEasternTodayIso } from '@/lib/eastern-datetime'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { cutoffYmdEt } from '@/lib/weekly-payroll/cutoff'
 
 export const dynamic = 'force-dynamic'
@@ -71,6 +72,8 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   if (!auth) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const planOff = await orgFeatureOffResponse(auth.profile.org_id, 'payroll')
+  if (planOff) return planOff
 
   try {
     const supabase = createServiceClient()
@@ -149,6 +152,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   if (!auth) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const planOff = await orgFeatureOffResponse(auth.profile.org_id, 'payroll')
+  if (planOff) return planOff
 
   try {
     const body = (await request.json().catch(() => ({}))) as {

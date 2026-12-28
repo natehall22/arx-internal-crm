@@ -89,8 +89,8 @@ export type DashboardCard = {
   money: 'financials' | 'books' | 'own' | null
   /** 'in' = a weekly-work card, hidden while the company is off-season; 'off' = shown only then. */
   season?: 'in' | 'off'
-  /** The company feature switch this card needs on (lib/org-features.ts). */
-  requires?: OrgFeature
+  /** The company feature switch (or switches, all of them) this card needs on (lib/org-features.ts). */
+  requires?: OrgFeature | readonly OrgFeature[]
   display: CardDisplay
   /** A number the owner can set a goal for (shown with the same progress bar as the classic "Progress vs goals"). */
   goal?: boolean
@@ -105,11 +105,19 @@ export type DashboardCard = {
   source: CardSource
 }
 
+/** Pure: a feature this card needs is off. An unknown map hides nothing. */
+export function cardFeatureOff(card: Pick<DashboardCard, 'requires'>, features: Pick<OrgFeatures, OrgFeature> | null | undefined): boolean {
+  if (!card.requires || !features) return false
+  const needs = (Array.isArray(card.requires) ? card.requires : [card.requires]) as readonly OrgFeature[]
+  return needs.some((f) => features[f] === false)
+}
+
 const base = (dataset: ReportSpec['dataset'], over: Partial<ReportSpec>): ReportSpec => ({
   dataset, mode: 'summary', groupBy: null, metric: { kind: 'count' }, date: { preset: '7d' }, filters: [], sortDesc: true, ...over,
 })
 
-const classic = (section: ClassicSection, label: string, description: string): DashboardCard => ({
+const classic = (section: ClassicSection, label: string, description: string, requires?: OrgFeature): DashboardCard => ({
+  ...(requires ? { requires } : {}),
   key: `classic-${section}`, label, description, group: 'Classic', audience: ['owner', 'sales', 'crew'], money: null, display: 'classic', source: { kind: 'classic', section },
 })
 
@@ -119,10 +127,10 @@ const L = ({ loader, measure, ...card }: LoaderCard): DashboardCard => ({ ...car
 export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   // ── Classic field-sales sections: today's dashboard, unchanged ────────────────────────────────────────────────
   classic('quick-stats', 'Quick stats', 'Doors, contacts, inspections, sits, sales, close % and efficiency, plus attached sales.'),
-  classic('pay', 'My pay', 'Your next check, what is still to come, My Comp Plan and the pay calculator.'),
-  classic('my-goals', 'My goals', 'Your personal goals.'),
+  classic('pay', 'My pay', 'Your next check, what is still to come, My Comp Plan and the pay calculator.', 'payroll'),
+  classic('my-goals', 'My goals', 'Your personal goals.', 'fullReports'),
   classic('team-scoreboard', 'Team scoreboard', 'Setter and closer stats for the team.'),
-  classic('progress', 'Progress vs goals', 'Doors, contacts, inspections and sales against the weekly goals in settings.'),
+  classic('progress', 'Progress vs goals', 'Doors, contacts, inspections and sales against the weekly goals in settings.', 'fullReports'),
   classic('account-overview', 'Account overview', 'Leads, opportunities and projects.'),
 
   // ── OWNER · Money ────────────────────────────────────────────────────────────────────────────────────────────
@@ -146,7 +154,7 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   // ── OWNER · Projects (grading and other project work) ────────────────────────────────────────────────────────
   L({ key: 'projects-backlog', label: 'Backlog', description: 'Sold jobs not started yet (sold, materials, scheduled) and their value. Cancelled jobs left out.', group: 'Projects', audience: ['owner'], money: 'financials', display: 'money', loader: 'projects', measure: 'backlog' }),
   L({ key: 'projects-active', label: 'Jobs in progress', description: 'Jobs started and not finished.', group: 'Projects', audience: ['owner', 'office'], money: null, display: 'count', loader: 'projects', measure: 'active' }),
-  L({ key: 'projects-cost-vs-estimate', label: 'Cost, hours and margin by job', description: 'Jobs in progress: budget vs actual cost (the cost ledger), estimated vs clocked hours, and margin.', group: 'Projects', audience: ['owner'], money: 'financials', requires: 'projectTools', display: 'leaderboard', loader: 'projects', measure: 'costVsEstimate' }),
+  L({ key: 'projects-cost-vs-estimate', label: 'Cost, hours and margin by job', description: 'Jobs in progress: budget vs actual cost (the cost ledger), estimated vs clocked hours, and margin.', group: 'Projects', audience: ['owner'], money: 'financials', requires: ['projectTools', 'jobCosts'], display: 'leaderboard', loader: 'projects', measure: 'costVsEstimate' }),
   L({ key: 'job-hours', label: 'Job hours vs estimate', description: 'Clocked hours on jobs that have estimated hours, against the estimate.', group: 'Projects', audience: ['owner', 'office'], money: null, requires: 'timeTracking', display: 'count', loader: 'jobHours', measure: 'jobs' }),
 
   // ── Work (owner, office, crew) ───────────────────────────────────────────────────────────────────────────────
@@ -165,7 +173,7 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   // ── SALES · My numbers ───────────────────────────────────────────────────────────────────────────────────────
   L({ key: 'my-quotes-out', label: 'Quotes waiting on a customer', description: 'Sent quotes still unsigned, oldest first, with the amount and how long they have waited. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: 'own', display: 'list', loader: 'sales', measure: 'quotesOut' }),
   L({ key: 'won-vs-lost', label: 'Won vs lost', description: 'Deals opened in the last 30 days: how many were won, lost and are still open. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'count', loader: 'sales', measure: 'wonLost' }),
-  L({ key: 'my-sales-goal', label: 'My weekly sales goal', description: 'Quotes you won this week against the weekly sales goal set for you in Dashboard settings.', group: 'Sales', audience: ['sales'], money: null, display: 'count', loader: 'sales', measure: 'goal' }),
+  L({ key: 'my-sales-goal', label: 'My weekly sales goal', description: 'Quotes you won this week against the weekly sales goal set for you in Dashboard settings.', group: 'Sales', audience: ['sales'], money: null, requires: 'fullReports', display: 'count', loader: 'sales', measure: 'goal' }),
   L({ key: 'quotes-sent-week', label: 'Quotes sent', description: 'Quotes sent to customers this week (counted from the day each was sent).', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'count', loader: 'sales', measure: 'quotesSent' }),
   { key: 'quotes-won-week', label: 'Quotes won', description: 'Quotes approved and signed this week.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'count', goal: true,
     source: { kind: 'report', read: 'total', range: 'week', spec: base('sales', { metric: { kind: 'count' } }) } },
@@ -209,8 +217,8 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
     source: { kind: 'report', read: 'total', range: 'month', spec: base('revenue', { metric: { kind: 'sum', column: 'billed' } }) } },
   { key: 'collected-month', label: 'Collected this month', description: 'Payments received this calendar month, refunds taken off (the Revenue report).', group: 'Money', audience: ['owner', 'billing'], money: 'books', display: 'money',
     source: { kind: 'report', read: 'total', range: 'month', spec: base('revenue', { metric: { kind: 'sum', column: 'collected' } }) } },
-  L({ key: 'monthly-goal', label: 'Monthly goal', description: 'Sold this month against the goal, in dollars, sales or both (the owner picks per role). Owners: the company goal from Settings → Goals, checked against the reps’ goals. Reps: their own goal.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'count', loader: 'goals', measure: 'month' }),
-  L({ key: 'profit-month', label: 'Profit and margin', description: 'Jobs finished this month: their price, job costs and profit before commission (the Jobs report); margin = profit ÷ sale price including sales tax. Jobs with no costs logged are left out and counted.', group: 'Money', audience: ['owner'], money: 'financials', display: 'money', loader: 'profit', measure: 'month' }),
+  L({ key: 'monthly-goal', label: 'Monthly goal', description: 'Sold this month against the goal, in dollars, sales or both (the owner picks per role). Owners: the company goal from Settings → Goals, checked against the reps’ goals. Reps: their own goal.', group: 'Sales', audience: ['owner', 'sales'], money: null, requires: 'fullReports', display: 'count', loader: 'goals', measure: 'month' }),
+  L({ key: 'profit-month', label: 'Profit and margin', description: 'Jobs finished this month: their price, job costs and profit before commission (the Jobs report); margin = profit ÷ sale price including sales tax. Jobs with no costs logged are left out and counted.', group: 'Money', audience: ['owner'], money: 'financials', requires: 'jobCosts', display: 'money', loader: 'profit', measure: 'month' }),
   L({ key: 'needs-you', label: 'Needs you today', description: 'The lists on Today with something in them, and how many: the same lists, counted.', group: 'Problems', audience: ['owner', 'office'], money: null, display: 'list', loader: 'needsYou', measure: 'today' }),
   L({ key: 'jobs-today', label: 'Jobs on the schedule today', description: 'Jobs on today’s schedule that are not finished or cancelled, including the second day of a crew booked over two days.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'count', loader: 'jobsBoard', measure: 'today' }),
   L({ key: 'jobs-done-week', label: 'Jobs finished this week', description: 'Jobs marked complete this week.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'count', goal: true, loader: 'jobsBoard', measure: 'doneWeek' }),
@@ -252,7 +260,7 @@ export const CLASSIC_CARD_KEYS: readonly string[] = DASHBOARD_CARDS.filter(isCla
 
 /** The cards a company may put on its dashboard: its features on, a real source, and the classic family only for the classic dashboard. */
 export function cardsOfferedTo(features: Pick<OrgFeatures, OrgFeature> | null | undefined, mode: 'classic' | 'cards'): DashboardCard[] {
-  return DASHBOARD_CARDS.filter((c) => isCompanyListCard(c) && (mode === 'classic') === isClassicCard(c) && (!c.requires || !features || features[c.requires] !== false))
+  return DASHBOARD_CARDS.filter((c) => isCompanyListCard(c) && (mode === 'classic') === isClassicCard(c) && !cardFeatureOff(c, features))
 }
 
 /** `orgs.settings.dashboardCards.movedIn`: this card list was saved after Today's numbers moved here (2026-12-23), so it is drawn exactly as saved. */
@@ -315,7 +323,7 @@ export function parseCardsInput(input: unknown, features: Pick<OrgFeatures, OrgF
     const card = BY_KEY.get(key)
     if (!card) return { ok: false, error: `Unknown card: ${key.slice(0, 40) || '(blank)'}` }
     if (!isCompanyListCard(card)) return { ok: false, error: `${card.label} is not a dashboard card` }
-    if (card.requires && features && features[card.requires] === false) return { ok: false, error: `${card.label} needs a feature your company has turned off` }
+    if (cardFeatureOff(card, features)) return { ok: false, error: `${card.label} needs a feature your company has turned off` }
     if (seen.has(key)) return { ok: false, error: `${card.label} is listed twice` }
     seen.add(key)
     let goal: number | null = null
@@ -352,7 +360,7 @@ export function cardsForViewer(list: readonly SavedCard[], viewer: DashboardView
   for (const s of list) {
     const card = BY_KEY.get(s.key)
     if (!card || !isDrawableCard(card)) continue
-    if (card.requires && features && features[card.requires] === false) continue
+    if (cardFeatureOff(card, features)) continue
     if (card.money === 'financials' && !viewer.financials) continue
     if (card.money === 'books' && !viewer.financials && !viewer.books) continue
     // Off-season is the owner's and the office's view of the company; a crew or salesperson's own-day cards never swap.

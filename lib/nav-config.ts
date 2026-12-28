@@ -151,15 +151,15 @@ export const NAV_SECTIONS: NavSection[] = [
     id: 'money',
     label: 'Money',
     children: [
-      { href: '/my-pay', label: 'My pay', show: (c) => c.permsReady && c.flags.payWeek && c.flags.earnsPay },
+      { href: '/my-pay', label: 'My pay', show: (c) => featureOn(c, 'payroll') && c.permsReady && c.flags.payWeek && c.flags.earnsPay },
       { href: '/billing', label: 'Billing', show: gated('money:record') },
-      { href: '/admin/payroll', label: 'Payroll', show: (c) => c.permsReady && c.flags.isPayrollAdmin },
+      { href: '/admin/payroll', label: 'Payroll', show: (c) => featureOn(c, 'payroll') && c.permsReady && c.flags.isPayrollAdmin },
       // Approve every bonus line (was the Sisu hub's Bonus Approval tab; pay, so it does not depend on the incentives switch).
       // Same who as before: payroll admins, plus regional bonus approvers (API narrows them to their own reports).
-      { href: '/admin/bonuses', label: 'Bonuses', show: (c) => c.permsReady && (c.flags.isPayrollAdmin || isRegionalBonusApproverRole(c.role)) },
+      { href: '/admin/bonuses', label: 'Bonuses', show: (c) => featureOn(c, 'payroll') && c.permsReady && (c.flags.isPayrollAdmin || isRegionalBonusApproverRole(c.role)) },
       // Default-OFF switch: shown only once the features have loaded and say on (never on a missing map).
       { href: '/admin/time', label: 'Time', show: (c) => c.permsReady && c.flags.isPayrollAdmin && c.features?.timeTracking === true },
-      { href: '/admin/job-profit-tracker', label: 'Job profit', show: (c) => c.permsReady && c.flags.jobProfit === true },
+      { href: '/admin/job-profit-tracker', label: 'Job profit', show: (c) => featureOn(c, 'jobCosts') && c.permsReady && c.flags.jobProfit === true },
       { href: '/pricebook', label: 'Pricebook', show: (c) => !c.flags.salesDocBarred && gated('pricebook:view', 'pricebook:edit')(c) },
     ],
   },

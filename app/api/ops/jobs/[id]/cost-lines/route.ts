@@ -15,6 +15,7 @@ import {
 } from '@/lib/job-cost-ledger'
 import { authorizeJobCost, parseCostInput } from '@/lib/job-cost-record'
 import { costTypeForCode, isCostCodeSlug } from '@/lib/cost-codes'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadCostCodes, PROJECT_TOOLS_NOT_READY } from '@/lib/project-tools/budget-db'
 
@@ -32,6 +33,8 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   try {
     const { authUser, profile } = await requireAuthApi()
     if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'jobCosts')
+    if (planOff) return planOff
     const supabase = createServiceClient()
 
     // The board to see the list at all; job financials to see the money.
@@ -124,6 +127,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   if (await jobHiddenFrom(createServiceClient(), ctx.profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
+  const planOff = await orgFeatureOffResponse(ctx.profile.org_id, 'jobCosts')
+  if (planOff) return planOff
   try {
     const { profile } = ctx
     const supabase = createServiceClient()

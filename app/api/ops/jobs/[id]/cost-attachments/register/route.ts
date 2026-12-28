@@ -4,6 +4,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET, buildCostAttachmentStoragePath, safeUploadFilename } from '@/lib/files/storage'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const runtime = 'nodejs'
 
@@ -13,6 +14,8 @@ export async function POST(
 ) {
   try {
     const { profile } = await requireAuthApi()
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'jobCosts')
+    if (planOff) return planOff
     if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     const supabase = createServiceClient()
     const jobId = params.id

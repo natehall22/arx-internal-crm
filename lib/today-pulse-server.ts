@@ -56,5 +56,6 @@ export async function loadPerformancePick(admin: SupabaseClient, profile: Profil
   const viewer = await resolveDashboardViewer(admin, profile)
   if (!viewer.financials || !(viewer.audiences.has('owner') || viewer.audiences.has('office'))) return null
   const [ctx, timeZone] = await Promise.all([buildReportContext(admin, profile as never), loadOrgTimeZone(admin, profile.org_id)])
+  if (pick.metric === 'profit' && ctx.features?.jobCosts === false) return null
   return loadPerfView(admin, { orgId: profile.org_id, ctx, win: dashboardWindow(now, timeZone), ...pick })
 }

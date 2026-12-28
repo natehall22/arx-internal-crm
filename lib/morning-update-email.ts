@@ -8,7 +8,7 @@ import {
   type MorningUpdateFocus,
 } from '@/lib/admin-email-blasts'
 import { fetchMorningUpdateMetrics, type MorningUpdateMetrics } from '@/lib/morning-update-metrics'
-import { loadDataHealth, needsYouForEmailRecipient, shapeNeedsYou, type DataHealthReport } from '@/lib/data-health'
+import { healthForFeatures, loadDataHealth, needsYouForEmailRecipient, shapeNeedsYou, type DataHealthReport } from '@/lib/data-health'
 import { loadCheckupSettings } from '@/lib/checkups'
 import { loadOpenShiftsQueue } from '@/lib/time-tracking-db'
 import { loadCommissionChangesWaitingQueue } from '@/lib/payroll-commission-change'
@@ -230,7 +230,8 @@ export async function loadMorningTodayQueues(
   ])
   // Commission changes waiting: money owed to people, owners must see it — whatever the hourly billing switch says now
   // (null when nothing waits, so a company that never billed by the hour sees no change).
-  const commissionWaiting = await loadCommissionChangesWaitingQueue(supabase, orgId).catch((error) => {
+  // Payroll not in the company's plan: there is no screen to answer it on; the change keeps waiting.
+  const commissionWaiting = !orgProfile.features.payroll ? null : await loadCommissionChangesWaitingQueue(supabase, orgId).catch((error) => {
     console.error('morning update: commission changes waiting failed', error)
     return null
   })
@@ -344,7 +345,8 @@ export function buildMorningUpdateHtml(
       : `Yesterday&apos;s activity (${escapeHtml(metrics.activityPeriodLabel)})`
 
   let lastWeekSection = ''
-  if (metrics.lastWeekVsGoals) {
+  // Goals belong to the full reports.
+  if (metrics.lastWeekVsGoals && options?.features?.fullReports !== false) {
     const w = metrics.lastWeekVsGoals
     const weekRows = [
       {
@@ -497,7 +499,7 @@ export async function sendMorningUpdateEmail(
   // The daily data-health check rides along. It must never stop the update going out.
   let needsYou: DataHealthReport | null = null
   try {
-    needsYou = await loadDataHealth(supabase, params.orgId)
+    needsYou = healthForFeatures(await loadDataHealth(supabase, params.orgId), features)
   } catch (error) {
     console.error('sendMorningUpdateEmail: data health failed', error)
   }

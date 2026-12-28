@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -40,6 +41,8 @@ export async function GET(request: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return planOff
 
     const isFullAdmin = (await payrollAdminAllowed(profile))
     const isRegionalApprover = isRegionalBonusApproverRole(profile.role)

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { buildPayrollStatement, redactStatementReasons } from '@/lib/payroll-statement'
 import { PAYROLL_ADMIN_ROLE_SET } from '@/lib/payroll-admin-access'
@@ -24,6 +25,8 @@ export async function GET(request: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return planOff
 
     const { searchParams } = new URL(request.url)
     const periodId = searchParams.get('period_id')

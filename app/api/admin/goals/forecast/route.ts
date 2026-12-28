@@ -3,6 +3,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { assertGoalsAdminAccess } from '@/lib/goals-admin-access'
 import { buildForecastPayload } from '@/lib/goals-scorecard'
 import { getForecastPresetRange, type ForecastPreset } from '@/lib/goals-period'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -35,6 +36,8 @@ export async function GET(request: NextRequest) {
     if (!assertGoalsAdminAccess(profile.role)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'fullReports')
+    if (planOff) return planOff
 
     const url = request.nextUrl
     const presetParam = url.searchParams.get('preset')

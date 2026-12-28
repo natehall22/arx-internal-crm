@@ -11,6 +11,7 @@ import { loadOrgTimeZone } from '@/lib/org-time-zone'
 import { canAccessReportsFromPermissionNames } from '@/lib/permissions'
 import { createServiceClient } from '@/lib/supabase/service'
 import { todayYmd } from '@/lib/timezone'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -22,6 +23,8 @@ const MAX_GOAL = 1_000_000_000
 export async function GET() {
   try {
     const { profile } = await requireAuthApi()
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'fullReports')
+    if (planOff) return planOff
     // Company-wide totals: not for a closer (own records only, whatever they were granted) or a person limited to some categories.
     if (!seesEveryRecord(recordScopeOf(profile))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     const supabase = createServiceClient()
@@ -45,6 +48,7 @@ export async function PATCH(request: NextRequest) {
     const { profile } = await requireAuthApi()
     const supabase = createServiceClient()
     if (!GOAL_ROLES.includes(profile.role) || !(await canSeeFinancials(supabase, profile))) {
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     // The company goal is a company-wide number, like the forecast it feeds: not for a person limited to some categories.

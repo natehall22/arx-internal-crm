@@ -79,6 +79,7 @@ export default function ContractModal({
   const [step, setStep] = useState(1)
   /** Insurance switched off for the company (Settings → Features): no contingency agreement, no insurance payment. */
   const insuranceOn = useOrgFeatures(orgFeatures).insurance
+  const payrollOn = useOrgFeatures(orgFeatures).payroll
   const laneWords = creditLaneWords(useOrgFeatures(orgFeatures).canvassing)
   const brandNames = useOrgBrandNames()
   const rw = useRoofingWord()
@@ -774,7 +775,7 @@ export default function ContractModal({
                   <div className="p-4 rounded-lg border border-gray-300 bg-white">
                     <h3 className="font-semibold mb-1" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>Sale credit</h3>
                     <p className="text-sm mb-3" style={{ color: 'rgb(var(--p-t-ink, 44 44 42))' }}>
-                      Check who gets credit for this sale. This is what commission is paid on.
+                      Check who gets credit for this sale.{payrollOn ? ' This is what commission is paid on.' : ''}
                       {creditLocked ? ' This sale is already signed, so only an owner can change it.' : ''}
                     </p>
                     {creditLoadError && (

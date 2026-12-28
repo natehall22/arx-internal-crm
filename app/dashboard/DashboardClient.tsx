@@ -512,10 +512,10 @@ export default function DashboardClient({
   embedded = false,
 }: DashboardClientProps) {
   const show = (section: ClassicSection) => sections.includes(section)
-  const payBeside = !embedded && !show('pay') && showsCommissionWidget(profile?.role)
   const wantsTeamStats = sections.includes('team-scoreboard')
   /** Company feature switches (Settings → Features), resolved on the server: hides Start Canvassing / badges when off. */
   const orgFeatures = useOrgFeatures(serverOrgFeatures)
+  const payBeside = orgFeatures.payroll && !embedded && !show('pay') && showsCommissionWidget(profile?.role)
   const orgProfile = useOrgProfile(serverOrgProfile)
   const rw = <T extends string>(roofing: T, other: T): T => roofingOr(orgProfile, roofing, other)
   const prompts = useInspectionPrompts(pendingPrompts)

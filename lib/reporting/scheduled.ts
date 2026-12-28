@@ -6,6 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getCrmEmailFrom } from '@/lib/crm-email-from'
+import { loadOrgFeaturesAndProfile } from '@/lib/org-features'
 import { ReportAccessError, buildReportContext, cutNote, resultToCsv, runReport, withBuilders } from '@/lib/reporting/run'
 import { parseSpec } from '@/lib/reporting/report-spec'
 
@@ -21,6 +22,12 @@ export async function sendScheduledReports(
   orgId: string,
   now = new Date()
 ): Promise<{ sent: number; failed: number }> {
+  // Saved and emailed reports are part of the full reports: kept, not sent, while the company does not have them.
+  const { features, entitled } = await loadOrgFeaturesAndProfile(admin, orgId)
+  if (!features.fullReports) {
+    if (!entitled) throw new Error('the plan could not be read, so scheduled reports were not sent')
+    return { sent: 0, failed: 0 }
+  }
   const { data: reports } = await admin
     .from('saved_reports')
     .select('id, name, spec, schedule, schedule_recipients, created_by, last_sent_at')
@@ -79,7 +86,8 @@ export async function sendScheduledReports(
           delivered += 1
         } catch (error) {
           // A person who may not see this report (e.g. it needs reports:financials) is skipped, not sent a reduced copy.
-          if (error instanceof ReportAccessError) continue
+          // 503 = the plan could not be read: not a "no", so it counts as a failure to try again.
+          if (error instanceof ReportAccessError && error.status !== 503) continue
           transientFailures += 1
           console.error('[scheduled-reports] send failed', r.id, person.id, error instanceof Error ? error.message : error)
         }

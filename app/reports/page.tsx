@@ -27,7 +27,7 @@ import type { ReportTemplate } from '@/lib/reporting/templates'
  * applies the company fence and the viewer's scope on the server. The old Overview ran ~25 queries
  * from the browser, which has no database session here and so showed zeros.
  */
-type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; timeZone?: string; weekStartDay?: number; overview?: { kpis: string[]; tiles: string[] } | null; /** Labor hours report (/reports/labor): time clock on, job board, not category-limited. */ labor?: boolean }
+type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** false = basic reports only. */ full?: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; timeZone?: string; weekStartDay?: number; overview?: { kpis: string[]; tiles: string[] } | null; /** Labor hours report (/reports/labor): time clock on, job board, not category-limited. */ labor?: boolean }
 
 const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
@@ -195,7 +195,7 @@ function ReportsPageInner() {
             title="Reports"
             line={activeTab === 'forecast' ? 'Where you are headed, and what it would take.' : 'Tap a number to see what is behind it.'}
             aside={<AllReportsButton />}
-            tabs={<ReportsTabs active={activeTab} forecast={!!meta?.forecast} coaching={canSeeCoaching(meta?.role)} />}
+            tabs={<ReportsTabs active={activeTab} forecast={!!meta?.forecast} coaching={meta?.full !== false && canSeeCoaching(meta?.role)} />}
             dates={activeTab === 'forecast' ? (
               <Select aria-label="Forecast period" value={forecastPeriod} onChange={(e) => setForecastPeriod(e.target.value as ForecastPeriod)} className="w-full sm:w-52">
                 <option value="month">This month</option><option value="quarter">This quarter</option><option value="year">This year</option>

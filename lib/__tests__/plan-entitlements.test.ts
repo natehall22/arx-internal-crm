@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import { join } from 'node:path'
 import { NextRequest } from 'next/server'
 
-import { featurePlatformOnly, loadOrgFeatures, ORG_FEATURE_KEYS, parseOrgFeaturesPatch, resolveOrgEntitlements, resolveOrgFeatures } from '@/lib/org-features'
+import { featureHadBefore, featurePlatformOnly, loadOrgFeatures, ORG_FEATURE_KEYS, parseOrgFeaturesPatch, resolveOrgEntitlements, resolveOrgFeatures } from '@/lib/org-features'
 import { parseCompanySeedInput, seedEntitlements } from '@/lib/company-seed'
 import { resolveOrgProfile } from '@/lib/org-profile'
 
@@ -111,7 +111,7 @@ describe('the reader', () => {
   it('a plan map with a key left out means not in the plan (a module added later is not granted by accident)', () => {
     const e = resolveOrgEntitlements({ canvassing: true })
     expect(e.canvassing).toBe(true)
-    expect(ORG_FEATURE_KEYS.filter((k) => k !== 'canvassing').every((k) => e[k] === false)).toBe(true)
+    expect(ORG_FEATURE_KEYS.filter((k) => k !== 'canvassing' && !featureHadBefore(k)).every((k) => e[k] === false)).toBe(true)
     expect(resolveOrgEntitlements({ canvassing: 'yes' }).canvassing).toBe(false)
   })
 

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { buildCommissionPayrollSnapshot } from '@/lib/commission-payroll'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 /** Payroll-facing commission pool for a job (JSON for exports / integrations). */
 export async function GET(
@@ -16,6 +17,8 @@ export async function GET(
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return planOff
     if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
 
     const adminClient = createServiceClient()

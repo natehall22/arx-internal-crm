@@ -21,13 +21,13 @@ function isTabActive(pathname: string, tab: string, searchTab: string | null): b
   return pathname === tab
 }
 
-export default function SisuHubNav({ showIncentives = true }: { showIncentives?: boolean }) {
+export default function SisuHubNav({ showIncentives = true, showPay = true }: { showIncentives?: boolean; /** Payroll is on: Setter Ramp is a pay tool. */ showPay?: boolean }) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const searchTab = searchParams.get('tab')
   // Setter Ramp is pay (weekly floor, commission rate): it stays when incentives are switched off. Bonus approval is
   // pay too and lives under Money → Bonuses (/admin/bonuses), not here.
-  const visibleTabs = TABS.filter((tab) => tab.href === '/admin/sisu/setter-ramp' || showIncentives)
+  const visibleTabs = TABS.filter((tab) => (tab.href === '/admin/sisu/setter-ramp' ? showPay : showIncentives))
 
   return (
     <nav

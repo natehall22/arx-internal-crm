@@ -17,7 +17,7 @@ jest.mock('next/navigation', () => ({
 }))
 jest.mock('@/lib/payroll-admin-api', () => ({ payrollAdminAllowed: async (p: { role: string }) => ['admin', 'owner', 'operations'].includes(p.role) }))
 jest.mock('@/lib/auth', () => ({ requireAuth: async () => ({ profile: { id: 'u1', org_id: 'org-1', role } }) }))
-jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }), getOrgFeatures: async () => ({ incentives: true, canvassing: true }) }))
+jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }), requireOrgFeaturePage: async () => undefined, getOrgFeatures: async () => ({ incentives: true, canvassing: true }) }))
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'UTC' }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
 jest.mock('@/components/Nav', () => ({ __esModule: true, default: () => <nav data-testid="nav" /> }))
@@ -57,9 +57,10 @@ describe('/admin/bonuses (Money → Bonuses): same access as the old Sisu tab', 
     role = r
     await expect(BonusesPage({})).rejects.toThrow('NEXT_REDIRECT:/dashboard')
   })
-  it('works with incentives OFF: no switch gates the page (the features only pick the words in the intro) and it is not under the Sisu layout', () => {
+  it('works with incentives OFF: only payroll itself gates the page (the other features only pick the words in the intro) and it is not under the Sisu layout', () => {
     const src = read('app/admin/bonuses/page.tsx').replace(/\/\*[\s\S]*?\*\//g, '') // code only, not the explaining comment
-    expect(src).not.toMatch(/isOrgFeatureOn|requireOrgFeaturePage|notFound|features\.incentives|features\.canvassing/)
+    expect(src.match(/requireOrgFeaturePage\([^)]*\)/g)).toEqual(["requireOrgFeaturePage(profile.org_id, 'payroll')"])
+    expect(src).not.toMatch(/isOrgFeatureOn|notFound|features\.incentives|features\.canvassing/)
     expect(src).not.toMatch(/admin\/sisu/)
     expect(read('app/admin/bonuses/BonusApprovalClient.tsx')).not.toMatch(/requireOrgFeaturePage|notFound|redirect/)
   })

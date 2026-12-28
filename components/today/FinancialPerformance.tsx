@@ -86,7 +86,7 @@ export function FinancialPerformance({ data }: { data: PerformanceData }) {
         <h2 className="text-ui-lg font-semibold text-ink">{data.label}</h2>
         <label className="sr-only" htmlFor="perf-metric">Measure</label>
         <select id="perf-metric" className="min-h-tap rounded-ui border border-surface-line bg-white px-3 text-ui-sm font-semibold text-ink" value={metric} onChange={(e) => choose(period, e.target.value as PerfMetric)}>
-          {PERF_METRICS.map((m) => <option key={m} value={m}>{PERF_METRIC_LABEL[m]}</option>)}
+          {PERF_METRICS.filter((m) => m !== 'profit' || !data.noProfit).map((m) => <option key={m} value={m}>{PERF_METRIC_LABEL[m]}</option>)}
         </select>
       </div>
       {data.filterNote ? <p className="text-ui-sm font-medium text-ink" data-filter-note>{data.filterNote}</p> : null}

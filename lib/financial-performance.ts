@@ -65,6 +65,8 @@ export type PerformanceData = {
   key: string
   label: string
   initial: PerfView
+  /** The company has no job costs, so gross profit is not one of the measures. */
+  noProfit?: true
   /** Where the monthly goal is typed in, for people who may change it (shown when there is no target). */
   setTargetHref?: string
   group?: CardGroup

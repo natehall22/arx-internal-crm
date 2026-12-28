@@ -6,6 +6,7 @@ import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { hasFinancials } from '@/lib/financials-access'
 import { loadForecastPage } from '@/lib/forecast-page'
 import { QUIET_ALL_KEY, forecastRowLabel, isForecastRowKey } from '@/lib/forecast-row-keys'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { canAccessReportsFromPermissionNames } from '@/lib/permissions'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -26,6 +27,8 @@ export async function GET(request: NextRequest) {
   }
   try {
     const { profile } = ctx
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'fullReports')
+    if (planOff) return planOff
     if (!seesEveryRecord(recordScopeOf(profile))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     const admin = createServiceClient()
     const perms = await resolveEffectivePermissionNames(admin, profile.id, profile)
