@@ -1,5 +1,5 @@
 import { collectionInvoiceFields, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
-import { evaluateJobCollection } from '@/lib/job-collection'
+import { evaluateJobCollection, type JobCollection } from '@/lib/job-collection'
 import { formatDateShort } from '@/lib/format'
 import { isOpenInvoiceStatus, oldestDueFirst } from '@/lib/invoice-lines'
 import { invoiceDaysOverdue } from '@/lib/payment-terms'
@@ -12,7 +12,7 @@ import { quoteSent } from '@/lib/customer-file/stage'
 export type QuoteRow = { id: string; opportunity_id: string | null; proposal_number?: string | null; title?: string | null; status: string | null; total?: number | string | null; created_at?: string | null; sent_at?: string | null }
 export type AgreementRow = { id: string; opportunity_id: string | null; status: string | null; quote_approval_id?: string | null; agreement_type?: string | null; created_at?: string | null; customer_signed_at?: string | null; pdf_url?: string | null }
 export type JobRow = { id: string; /** Null = no deal (a lot or builder job). */ opportunity_id: string | null; job_number: string | null; status: string; sale_amount: number | null; scheduled_date: string | null; created_at?: string | null; allow_close_with_balance?: boolean | null; close_balance_by?: string | null; billing_mode?: string | null; property_id?: string | null }
-export type InvoiceRow = { id: string; job_id: string | null; invoice_number: string | null; status: string | null; total_cents: number | null; created_at: string | null; due_at?: string | null; issued_at?: string | null; sent_at?: string | null }
+export type InvoiceRow = { id: string; job_id: string | null; invoice_number: string | null; status: string | null; total_cents: number | null; created_at: string | null; due_at?: string | null; issued_at?: string | null; sent_at?: string | null; sent_to_email?: string | null; /** What it still owes by Billing's rule (computeInvoiceOwed); unset = not computed. */ owed_cents?: number }
 export type PaymentRow = { job_id: string; amount_cents: number | null; funding_status: string | null }
 
 export type FileRecord = {
@@ -69,9 +69,9 @@ export function dueWords(dueAt: string | null | undefined, today: string): strin
   return late > 0 ? `${late} day${late === 1 ? '' : 's'} late` : `Due ${formatDateShort(dueAt.slice(0, 10))}`
 }
 
-/** Is money still to come on this invoice (the invoice's status, and a job that is not already paid in full)? */
+/** Is money still to come on this invoice (its status, a job not already paid in full, and Billing's owed figure not $0)? */
 export function invoiceUnpaid(v: InvoiceRow, paidJobs?: ReadonlySet<string>): boolean {
-  return isOpenInvoiceStatus(v.status) && !(v.job_id && paidJobs?.has(v.job_id))
+  return isOpenInvoiceStatus(v.status) && !(v.job_id && paidJobs?.has(v.job_id)) && v.owed_cents !== 0
 }
 
 /** A job's page: in its deal's file, or (a lot job, no deal) the job page itself. */
@@ -108,7 +108,9 @@ export function buildRecords(i: FileRecordsInput): FileRecord[] {
       const late = unpaid && invoiceDaysOverdue(v.due_at, i.today!, 1) > 0
       const words = unpaid ? dueWords(v.due_at, i.today!) : ''
       // Late: the pill says how late, so the date says when it went out (emailed; else the day it was issued).
-      const dated = !late ? { date: v.created_at, dateWord: 'Made', ...(words ? { due: words } : {}) } : { date: v.sent_at || v.issued_at || v.created_at, dateWord: v.sent_at ? 'Sent' : v.issued_at ? 'Issued' : 'Made', late: words, ...(v.status === 'partially_paid' ? { note: 'Partly paid' } : {}) }
+      // sent_at is stamped on every issue: only an address it went to means it was sent.
+      const sentAt = v.sent_to_email?.trim() ? v.sent_at : null
+      const dated = !late ? { date: v.created_at, dateWord: 'Made', ...(words ? { due: words } : {}) } : { date: sentAt || v.issued_at || v.created_at, dateWord: sentAt ? 'Sent' : v.issued_at ? 'Issued' : 'Made', late: words, ...(v.status === 'partially_paid' ? { note: 'Partly paid' } : {}) }
       out.push({ ...mine(v.job_id ? jobDeal.get(v.job_id) : null), key: `i:${v.id}`, invoiceId: v.id, ...dated, type: 'Invoice', number: v.invoice_number || '', status: { domain: 'invoice', value: issued && v.job_id && i.paidJobs?.has(v.job_id) ? 'paid' : v.status || 'draft' }, amount: v.total_cents == null ? null : v.total_cents / 100, href: `/invoices/${v.id}/print`, action: 'View', newTab: true })
     }
   }
@@ -119,10 +121,9 @@ export function buildRecords(i: FileRecordsInput): FileRecord[] {
 export type FileMoney = { totalCents: number; paidCents: number; owedCents: number; jobs: number; unpriced: number; paidJobs: Set<string>; /** Issued invoices with no job counted into the totals. */ invoices: number; /** Jobs with money still owed, in the list's order. */ owingJobIds: string[]; /** What a super admin closed jobs short of: neither paid nor owed. */ closedShortCents: number }
 
 /** Total / paid / owed across these jobs by THE paid-in-full rule. Cancelled jobs owe nothing and are left out. */
-export function moneyOf(jobs: JobRow[], payments: PaymentRow[], facts: ReadonlyMap<string, JobInvoiceFacts>): FileMoney {
+export function moneyOf(jobs: JobRow[], payments: PaymentRow[], facts: ReadonlyMap<string, JobInvoiceFacts>, /** Filled with each job's collection answer (cancelled ones too, as Billing reads them). */ collections?: Map<string, JobCollection>): FileMoney {
   const out: FileMoney = { totalCents: 0, paidCents: 0, owedCents: 0, jobs: 0, unpriced: 0, paidJobs: new Set(), invoices: 0, closedShortCents: 0, owingJobIds: [] }
   for (const j of jobs) {
-    if (j.status === 'cancelled') continue
     const c = evaluateJobCollection({
       ...collectionInvoiceFields(facts.get(j.id)),
       saleAmount: j.sale_amount,
@@ -130,6 +131,8 @@ export function moneyOf(jobs: JobRow[], payments: PaymentRow[], facts: ReadonlyM
       allowCloseWithBalance: j.allow_close_with_balance,
       closeBalanceBy: j.close_balance_by,
     })
+    collections?.set(j.id, c)
+    if (j.status === 'cancelled') continue
     out.paidCents += c.collectedCents
     if (c.missingSaleAmount) {
       out.unpriced += 1

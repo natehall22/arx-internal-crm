@@ -103,3 +103,19 @@ it('a failed refresh after booking says so', async () => {
   await act(async () => { fireEvent.click(Array.from(dialog.querySelectorAll('button')).find((b) => /^(Schedule|Save|Book)/.test(b.textContent!.trim()))!) })
   expect(toastSpy).toHaveBeenCalledWith('Booked. Refresh to see it.')
 })
+
+describe('a builder’s lot', () => {
+  const lot = { development: { name: 'Oak Ridge', key: 'oak ridge', lot: '12' } }
+  it('the schedule dialog is titled with the lot, not the builder', async () => {
+    trades = [trade('w1', null)]
+    board({}, lot)
+    await tapSchedule()
+    expect((await screen.findByRole('dialog')).textContent).toContain('Lot 12 · Oak Ridge')
+  })
+  it.each(['Lot 12', 'oak ridge'])('search finds it by "%s"', async (query) => {
+    render(<OpsClient initialJobs={[job(lot), job({ id: 'j2', job_number: '26-2', customer: { id: 'c2', name: 'Sam Other' } })] as never} orgId="o" canViewProfitability canViewCompanyTotals />)
+    await act(async () => { fireEvent.change(screen.getByPlaceholderText('Name or address'), { target: { value: query } }) })
+    expect(document.querySelector('[data-job-id="j1"]')).toBeTruthy()
+    expect(document.querySelector('[data-job-id="j2"]')).toBeNull()
+  })
+})

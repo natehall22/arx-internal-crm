@@ -3,6 +3,7 @@
 import { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import JobPanel from '@/components/ops/JobPanel'
+import { lotLabel } from '@/lib/properties'
 import LotScheduleLauncher, { type ScheduleTarget } from '@/components/ops/LotScheduleLauncher'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { CalendarDays, Eye, MoreHorizontal, X } from 'lucide-react'
@@ -93,7 +94,9 @@ function matchesActiveSearch(job: OpsBoardJob, query: string): boolean {
     job.job_number.toLowerCase().includes(search) ||
     job.address_text.toLowerCase().includes(search) ||
     !!(job.customer?.name && job.customer.name.toLowerCase().includes(search)) ||
-    (handoff ? handoff.toLowerCase().includes(search) : false)
+    (handoff ? handoff.toLowerCase().includes(search) : false) ||
+    // A builder's lot: "Lot 12" or the development's name.
+    !!(job.development && `${lotLabel({ community: job.development.name, lot: job.development.lot })}`.toLowerCase().includes(search))
   )
 }
 
@@ -330,7 +333,7 @@ export default function OpsClient({
   const [scheduling, setScheduling] = useState<ScheduleTarget | null>(null)
   const openJobCrews = useCallback(
     (job: OpsBoardJob) => {
-      if (canEditJobs) setScheduling({ jobId: job.id, lotName: job.customer?.name || job.job_number })
+      if (canEditJobs) setScheduling({ jobId: job.id, lotName: job.development ? `${lotLabel({ lot: job.development.lot }) ?? job.address_text} · ${job.development.name}` : job.customer?.name || job.job_number })
       else router.push(`/ops/jobs/${job.id}#job-trades`)
     },
     [router, canEditJobs]
