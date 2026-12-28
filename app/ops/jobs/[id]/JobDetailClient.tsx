@@ -80,7 +80,7 @@ import ChangeOrdersSection from '@/components/change-orders/ChangeOrdersSection'
 import JobProjectTools from '@/components/project-tools/JobProjectTools'
 import PayrollAttributionEditor from '@/components/payroll/PayrollAttributionEditor'
 import { JobPaymentSummary } from '@/lib/types/job-payments'
-import { moneyWasRecorded } from '@/lib/job-collection'
+import { moneyWasRecorded, shortfallLossCents } from '@/lib/job-collection'
 import { COST_STATE_LABEL, costsEntered, hasProfit, jobCostState, profitLabel } from '@/lib/job-cost-state'
 import { COMMISSION_SOURCE_LABEL, jobProfitCents, type JobCommission } from '@/lib/job-commission-actual-shared'
 import { computeFinancedContractTotal, netCommissionableFromJob } from '@/lib/financing'
@@ -1566,6 +1566,19 @@ export default function JobDetailClient({
     markCollectedTitle,
   }
   const openPayments = () => selectJobTab('money', 'payments-section')
+
+  // Closed short by an owner: the balance reads $0, so the money strip says where the difference went. The lender's fee is
+  // already a cost of the job, so "not collected" is what is short beyond it (the same rule as the file header and profit).
+  const closedShortLine = (() => {
+    if (!canViewJobBilling || !forcedPaidInFull || !paymentSummary) return null
+    const short = paymentSummary.remaining_cents
+    if (short <= PAID_IN_FULL_TOLERANCE_CENTS) return null
+    const moneyRecorded = moneyWasRecorded(paymentSummary.payments ?? [])
+    if (!moneyRecorded) return 'Closed with no payments recorded'
+    const lost = shortfallLossCents({ remainingCents: short, moneyRecorded }, job.dealer_fee_amount)
+    if (lost === 0) return `The ${formatCents(short)} difference is the lender’s fee`
+    return `Closed with ${formatCents(lost)} not collected${lost < short ? ` (plus ${formatCents(short - lost)} lender’s fee)` : ''}`
+  })()
   const leadButton =
     lead === null ? null
     : typeof lead === 'string' ? renderWorkflowButton(job, lead, true, workflowOptions)
@@ -1923,11 +1936,8 @@ export default function JobDetailClient({
               </PanelFact>
             </div>
           ) : null}
-          {/* Closed short by an owner: the balance reads $0, so the strip says where the difference went. */}
-          {canViewJobBilling && forcedPaidInFull && paymentSummary && paymentSummary.remaining_cents > PAID_IN_FULL_TOLERANCE_CENTS ? (
-            <p className="-mt-2 text-ui-base font-semibold text-ink max-md:order-4 max-md:mt-0" data-testid="job-closed-short">
-              {moneyWasRecorded(paymentSummary.payments ?? []) ? `Closed with ${formatCents(paymentSummary.remaining_cents)} not collected` : 'Closed with no payments recorded'}
-            </p>
+          {closedShortLine ? (
+            <p className="-mt-2 text-ui-base font-semibold text-ink max-md:order-4 max-md:mt-0" data-testid="job-closed-short">{closedShortLine}</p>
           ) : null}
         </Card>
 

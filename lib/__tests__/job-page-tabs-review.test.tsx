@@ -175,8 +175,14 @@ describe('M5, M6 and the phase line', () => {
 
   it('a job closed short says what was not collected', async () => {
     payments = () => summary(1562500, { paid_in_full: true })
-    render(page({ status: 'collected', allow_close_with_balance: true, close_balance_by: 'u1' }))
+    render(page({ status: 'collected', allow_close_with_balance: true, close_balance_by: 'u1', dealer_fee_amount: null }))
     expect((await screen.findByTestId('job-closed-short')).textContent).toBe('Closed with $700.00 not collected')
+  })
+
+  it.each([[700, 'The $700.00 difference is the lender’s fee'], [500, 'Closed with $200.00 not collected (plus $500.00 lender’s fee)']])('a lender fee of $%s is not called uncollected money', async (fee, words) => {
+    payments = () => summary(1562500, { paid_in_full: true })
+    render(page({ status: 'collected', allow_close_with_balance: true, close_balance_by: 'u1', dealer_fee_amount: fee }))
+    expect((await screen.findByTestId('job-closed-short')).textContent).toBe(words)
   })
 
   it('a job paid in the ordinary way says nothing', async () => {

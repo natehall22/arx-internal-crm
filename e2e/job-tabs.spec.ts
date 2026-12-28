@@ -73,7 +73,7 @@ for (const size of SIZES) {
 }
 
 /** Each money figure against its OWN box: a figure can spill out of its tile without the page scrolling sideways. */
-for (const width of [320, 375, 390]) {
+for (const width of [320, 375, 390, 640, 768, 1024, 1280]) {
   test(`seven-digit money stays inside its own box at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     await mockJobTabs(page, 'build')
