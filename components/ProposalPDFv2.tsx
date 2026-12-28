@@ -87,7 +87,7 @@ export interface ProposalPDFData {
     scope_of_work?: string
     created_at: string
   }
-  /** No line had a price when this PDF was made: it says so on the cover and beside the price. Absent otherwise. */
+  /** Nothing was priced when this PDF was made: it says so on the cover and beside the price. Absent otherwise. */
   unpriced?: boolean
   lineItems: Array<{
     id: string

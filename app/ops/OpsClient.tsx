@@ -278,6 +278,8 @@ export default function OpsClient({
       ),
     [searched, mineOnly, holdOnly, viewerId, jobOwners.defaultOwnerId]
   )
+  // The header's "Costs not entered" / "Costs but no price yet" counts, tapped: only those jobs on the board.
+  const [costFilter, setCostFilter] = useState<'no_costs' | 'no_price' | null>(null)
   // Every active filter. The header, the tiles and the chart count this; the columns and the list show it (less "Stuck", a tile).
   const filtered = useMemo(() => (when === 'all' ? undated : undated.filter((job) => whenBucket(job.scheduled_date, clock) === when)), [undated, when, clock])
   const chipped = useMemo(
@@ -285,27 +287,19 @@ export default function OpsClient({
     [filtered, stuckOnly, materialsOn, clock, workBoardTargets]
   )
 
-  // Done shows the last 30 days; a search reaches every closed job.
-  const searching = searchQuery.trim() !== '' || forecastIdSet !== null
-  const groups = useMemo(() => {
-    const all = groupWorkJobs(chipped, materialsOn, { clock, targets: workBoardTargets })
-    return all.map((g) => (g.key === 'done' && !searching ? { ...g, jobs: g.jobs.filter((j) => isRecentDone(j, clock)) } : g))
-  }, [chipped, materialsOn, clock, workBoardTargets, searching])
-  const doneOlder = useMemo(() => (searching ? 0 : groupWorkJobs(chipped, materialsOn).find((g) => g.key === 'done')!.jobs.filter((j) => !isRecentDone(j, clock)).length), [chipped, materialsOn, clock, searching])
-
   // The ONE classification (lib/ops-groups.ts): "open" = in an open column, for the header as for the board.
-  const tileGroups = useMemo(() => groupWorkJobs(filtered, materialsOn), [filtered, materialsOn])
-  const openJobs = useMemo(() => tileGroups.filter((g) => g.key !== 'done').flatMap((g) => g.jobs), [tileGroups])
+  const headerGroups = useMemo(() => groupWorkJobs(filtered, materialsOn), [filtered, materialsOn])
+  const openJobs = useMemo(() => headerGroups.filter((g) => g.key !== 'done').flatMap((g) => g.jobs), [headerGroups])
   const openSales = canViewCompanyTotals ? openJobs.reduce((sum, j) => sum + (j.sale_amount || 0), 0) : 0
   // Profit by the ONE rule for known costs (lib/job-cost-state.ts), the same figures as Profit by job in Reports: a job with no costs
   // (or no price) has no profit yet and is counted instead. A job whose costs could not be read is left out of both.
   const profitJobs = (canViewProfitability ? openJobs.filter((j) => j.job_costs) : []).map((j) => {
     const price = j.job_price ?? j.sale_amount ?? 0
-    return { state: jobCostState({ status: j.status, costs: j.job_costs!.total, price }), price, profit: price - jobDirectCost(j.job_costs, j.dealer_fee_amount) }
+    return { id: j.id, state: jobCostState({ status: j.status, costs: j.job_costs!.total, price }), price, profit: price - jobDirectCost(j.job_costs, j.dealer_fee_amount) }
   })
   // A money figure only when there is a number to show: nothing sold or nothing costed yet = nothing.
   const dollars = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`
-  const money: Array<{ label: string; value: string }> = []
+  const money: Array<{ label: string; value: string; gap?: 'no_costs' | 'no_price' }> = []
   if (canViewCompanyTotals && openSales) {
     money.push({ label: 'Pipeline value', value: dollars(openSales) })
   }
@@ -314,9 +308,23 @@ export default function OpsClient({
     if (known.length) money.push({ label, value: dollars(known.reduce((sum, j) => sum + j.profit, 0)) })
   }
   const withoutCosts = profitJobs.filter((j) => j.state === 'no_costs').length
-  if (withoutCosts) money.push({ label: 'Costs not entered', value: `${withoutCosts} ${withoutCosts === 1 ? words.job : words.jobs}` })
+  if (withoutCosts) money.push({ label: 'Costs not entered', gap: 'no_costs', value: `${withoutCosts} ${withoutCosts === 1 ? words.job : words.jobs}` })
   const withoutPrice = profitJobs.filter((j) => j.state === 'no_price').length
-  if (withoutPrice) money.push({ label: 'Costs but no price yet', value: `${withoutPrice} ${withoutPrice === 1 ? words.job : words.jobs}` })
+  if (withoutPrice) money.push({ label: 'Costs but no price yet', gap: 'no_price', value: `${withoutPrice} ${withoutPrice === 1 ? words.job : words.jobs}` })
+
+  const gapIds = costFilter ? new Set(profitJobs.filter((j) => j.state === costFilter).map((j) => j.id)) : null
+  const inGap = <T extends { id: string }>(list: T[]) => (gapIds ? list.filter((j) => gapIds.has(j.id)) : list)
+  const listed = inGap(chipped)
+  // The tiles count what the list can show, the cost filter included; the header's own figures and its two counts do not move.
+  const tileGroups = gapIds ? groupWorkJobs(inGap(filtered), materialsOn) : headerGroups
+
+  // Done shows the last 30 days; a search reaches every closed job.
+  const searching = searchQuery.trim() !== '' || forecastIdSet !== null
+  const groups = useMemo(() => {
+    const all = groupWorkJobs(listed, materialsOn, { clock, targets: workBoardTargets })
+    return all.map((g) => (g.key === 'done' && !searching ? { ...g, jobs: g.jobs.filter((j) => isRecentDone(j, clock)) } : g))
+  }, [listed, materialsOn, clock, workBoardTargets, searching])
+  const doneOlder = useMemo(() => (searching ? 0 : groupWorkJobs(listed, materialsOn).find((g) => g.key === 'done')!.jobs.filter((j) => !isRecentDone(j, clock)).length), [listed, materialsOn, clock, searching])
 
   // Schedule: with edit rights, the job's one unscheduled crew is booked right here; anything else happens on the job page.
   const [scheduling, setScheduling] = useState<ScheduleTarget | null>(null)
@@ -378,7 +386,7 @@ export default function OpsClient({
 
   const listCtx: WorkListContext = {
     homeState,
-    filtering: searching || mineOnly || holdOnly || stuckOnly || when !== 'all',
+    filtering: searching || costFilter !== null || mineOnly || holdOnly || stuckOnly || when !== 'all',
     clock,
     targets: workBoardTargets,
     owners: { people, others: jobOwners.others, defaultOwnerId: jobOwners.defaultOwnerId, canEdit: canEditJobs, onChange: (id, u) => void changeOwner(id, u) },
@@ -401,7 +409,7 @@ export default function OpsClient({
   }, [])
   const filterCount = [mineOnly, holdOnly, when !== 'all', filterType !== 'all', filterCategory !== 'all'].filter(Boolean).length
 
-  const filtering = filterCount > 0 || stuckOnly || stage !== null || searchQuery !== ''
+  const filtering = filterCount > 0 || costFilter !== null || stuckOnly || stage !== null || searchQuery !== ''
   // The tiles count every filter but each other, so tapping one never zeroes the rest.
   const inStage = (key: WorkGroupKey) => tileGroups.find((g) => g.key === key)!.jobs
   const pickStage = (key: WorkGroupKey) => () => { setStuckOnly(false); jump(stage === key ? null : key) }
@@ -412,7 +420,7 @@ export default function OpsClient({
   const labels = whenLabels(clock)
   // The bars are how you pick a week, so they always count every date (the big number follows the menu): picking one week never makes
   // the others read 0 or stop being buttons. Empty weeks at the end say nothing.
-  const weeks = groupWorkJobs(undated, materialsOn).find((g) => g.key === 'scheduled')!.jobs.map((j) => whenBucket(j.scheduled_date, clock))
+  const weeks = groupWorkJobs(inGap(undated), materialsOn).find((g) => g.key === 'scheduled')!.jobs.map((j) => whenBucket(j.scheduled_date, clock))
   const bars = WHEN_KEYS.slice(0, Math.max(...WHEN_KEYS.map((k, i) => (weeks.includes(k) || when === k ? i + 1 : 0))))
     .filter((k) => (k !== 'none' && k !== 'past') || weeks.includes(k))
     .map((k) => {
@@ -467,7 +475,7 @@ export default function OpsClient({
   const shownCount = groups.filter((g) => !stage || g.key === stage).reduce((n, g) => n + (g.key === 'done' && !stage && !doneOpen ? 0 : g.jobs.length), 0)
   const onlyInDone = searchQuery.trim() !== '' && !stage && groups.every((g) => g.key === 'done' || g.jobs.length === 0) && groups.some((g) => g.key === 'done' && g.jobs.length > 0)
   useEffect(() => { if (onlyInDone) setDoneOpen(true) }, [onlyInDone, searchQuery])
-  const clearFilters = () => { setStage(null); setWhen('all'); setMineOnly(false); setStuckOnly(false); setHoldOnly(false); setFilterType('all'); setFilterCategory('all') }
+  const clearFilters = () => { setCostFilter(null); setStage(null); setWhen('all'); setMineOnly(false); setStuckOnly(false); setHoldOnly(false); setFilterType('all'); setFilterCategory('all') }
   // A link like /ops?stage=to_collect jumps straight to that stage.
   const startStage = searchParams?.get('stage')
   useEffect(() => {
@@ -499,9 +507,13 @@ export default function OpsClient({
           meta={
             <>
               {!loadFailed && (openCount > 0 || money.length > 0) ? (
-                <p data-testid="money-line" className="flex flex-wrap gap-x-4 text-ui-base text-ink">
+                <p data-testid="money-line" className="flex flex-wrap items-center gap-x-4 text-ui-base text-ink">
                   <span>{openCount} open {openCount === 1 ? words.job : words.jobs}</span>
-                  {money.map((m) => <span key={m.label}>{m.label} <span className="font-semibold tabular-nums">{m.value}</span></span>)}
+                  {money.map((m) => (m.gap ? (
+                    <button key={m.label} type="button" aria-pressed={costFilter === m.gap} onClick={() => { setStuckOnly(false); jump(null); setCostFilter((v) => (v === m.gap ? null : m.gap!)) }} className="inline-flex min-h-tap items-center gap-1 rounded-ui text-left underline underline-offset-4">
+                      {m.label} <span className="font-semibold tabular-nums">{m.value}</span>
+                    </button>
+                  ) : <span key={m.label}>{m.label} <span className="font-semibold tabular-nums">{m.value}</span></span>))}
                 </p>
               ) : null}
               {paymentsFailed && !loadFailed ? <p role="status" className="text-amber-900">Payments couldn&apos;t load. Refresh to try again.</p> : null}
@@ -618,13 +630,19 @@ export default function OpsClient({
         </div>
         ) : null}
 
+        {costFilter ? (
+          <p className="flex flex-wrap items-center gap-2 text-ui-base text-ink" data-testid="cost-filter">
+            <span className="font-semibold">Only: {costFilter === 'no_costs' ? 'Costs not entered' : 'Costs but no price yet'}</span>
+            <Button variant="secondary" size="sm" onClick={() => setCostFilter(null)}>Show every {words.job}</Button>
+          </p>
+        ) : null}
         {linkedStage ? (
           <p className="flex flex-wrap items-center gap-2 text-ui-base text-ink">
             <span className={`inline-flex min-h-7 items-center rounded-full border px-3 font-medium ${statusClass(STAGE_STATUS[linkedStage.key]).pill}`}>Only {linkedStage.label}</span>
             <Button variant="secondary" size="sm" onClick={() => jump(null)}>Show every stage</Button>
           </p>
         ) : null}
-        {jobs.length > 0 ? <WorkList stuck={stuckTop} view={view} only={stage} groups={groups} onClearFilters={filterCount > 0 || searching || stuckOnly || stage ? () => { clearFilters(); setSearchQuery('') } : undefined} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={stage && stage !== 'done' ? 0 : doneOlder} /> : null}
+        {jobs.length > 0 ? <WorkList stuck={stuckTop} view={view} only={stage} groups={groups} onClearFilters={filterCount > 0 || costFilter || searching || stuckOnly || stage ? () => { clearFilters(); setSearchQuery('') } : undefined} ctx={listCtx} doneOpen={doneOpen} onDoneToggle={setDoneOpen} doneOlder={stage && stage !== 'done' ? 0 : doneOlder} /> : null}
 
         {cancelledJobs.length > 0 && (
           <details>

@@ -1,3 +1,5 @@
+import { mayQuote } from '@/lib/customer-file/quote-href'
+import { lastLinkSends } from '@/lib/quotes/last-sent'
 import { cache } from 'react'
 import { jobFileNext, jobNextNeedsReads, loadUpload, uploadNext, type Next, type Upload } from '@/lib/customer-file/job-next'
 import { pickDefaultDealRow } from '@/lib/customer-file/default-deal'
@@ -20,7 +22,7 @@ import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canEditCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { loadInspectionVisits } from '@/lib/customer-file/visit'
 import { readApprovedNoJob } from '@/lib/customer-file/approved-no-job'
-import { approvedNoJobNext, buildStages, dealTakesNoMoreQuotes, nextAction, quoteStanding, saleIsByApproval, visitDone, type ApprovedNoJob, type StageStep } from '@/lib/customer-file/stage'
+import { approvedNoJobNext, buildStages, dealTakesNoMoreQuotes, nextAction, quoteStanding, quotesToFollowUp, saleIsByApproval, visitDone, type ApprovedNoJob, type StageStep } from '@/lib/customer-file/stage'
 import { dealRefOf, dealRefsFor, getPinned, loadDeal, type ThreadMessage } from '@/lib/threads/get-thread'
 import { canOpenDeal } from '@/lib/threads/api'
 import { loadMaterialsNeed } from '@/lib/job-materials-need'
@@ -252,7 +254,17 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     const found = await readApprovedNoJob(admin, orgId, proposalRows, contractRows.flatMap((c) => (c.quote_approval_id ? [c.quote_approval_id] : [])))
     unbooked = found && { ...found, barred: viewer.pricingBarred }
   }
-  const stageNext = unbooked ? approvedNoJobNext(unbooked, orgProfile.terms) : nextAction(stages, cancelled, orgProfile.terms)
+  // "Follow up" only when the quote alone is out on an open deal: an agreement out for signature is still "Get it signed".
+  const waiting = quotesToFollowUp(listQuotes as Array<{ id: string; opportunity_id?: string | null; status: string | null; accepted_at?: string | null; sent_at?: string | null; created_at?: string | null }>, listAgreements as Array<{ opportunity_id?: string | null; status?: string | null; agreement_type?: string | null }>, { id: dealId, status: dealRow.status })
+  const followUp = waiting.length > 0 && stages.some((s) => s.sent)
+  const steps = followUp ? stages : stages.map(({ sent: _sent, ...s }) => s)
+  let stageNext: Next = unbooked ? approvedNoJobNext(unbooked, orgProfile.terms) : nextAction(steps, cancelled, orgProfile.terms)
+  // "Follow up" opens the quote that was sent last (send it again, see whether it was opened), for someone who may open quotes.
+  if (stageNext && !unbooked && followUp && mayQuote(tabsFor(viewer, { hasJob }), viewer)) {
+    const sends = waiting.length > 1 ? await lastLinkSends(admin, orgId, waiting.map((q) => q.id)) : new Map<string, string>()
+    const at = (q: (typeof waiting)[number]) => Date.parse(sends.get(q.id) || q.sent_at || q.created_at || '') || 0
+    stageNext = { ...stageNext, href: `/proposals/${[...waiting].sort((a, b) => at(b) - at(a))[0].id}` }
+  }
   const prefs = (profile as { ui_prefs?: Record<string, unknown> | null }).ui_prefs ?? null
   const jobNext = job ? jobFileNext(admin, orgId, job, stageNext, canBill) : null
   const waits = !!job && jobNextNeedsReads(job.status, stageNext)

@@ -3,6 +3,7 @@
  * "Draft" and "sent" say nothing about whether the customer can see a quote: a live link does. While a quote has nothing to charge,
  * the one door says so for every customer page, whatever the status; pricing it brings the same link back.
  */
+import { staffPdfUnpriced } from '@/lib/quotes/pricing'
 import { act, render, screen } from '@testing-library/react'
 
 import QuoteClient from '@/components/quotes/QuoteClient'
@@ -72,6 +73,11 @@ it.each([
   ['priced options with none ticked show, so the customer can choose', [line(90, { is_optional: true })], 0, null],
   ['a recurring line whose plan is off or unreadable keeps its page', [line(45, { unit: 'visit', service_plan_template_id: '11111111-1111-4111-8111-111111111111' })], 0, null],
   ['a saved total with no lines is a save half way, not unpriced', [], 500, 'saving'],
+  ['no lines and no total (a recurring-only quote half saved) is a save half way too', [], 0, 'saving'],
+  ['a small-order fee alone works out above $0, so it shows', [line(0, { line_total: 75 })], 75, null],
+  ['a rate too small to print shows by what it works out to', [line(0, { unit: 'sq_ft', quantity: 4000, line_total: 18 })], 18, null],
+  ['a saved total above $0 whose lines work out to nothing is a save half way', [line(0)], 75, 'saving'],
+  ['an unticked option with a rate too small to print is priced', [line(0, { unit: 'sq_ft', quantity: 4000, line_total: 18, is_optional: true })], 0, null],
 ])('%s', async (_row, lines, total, hold) => {
   expect((await openCustomerQuote(db('sent', lines, total), 't'))?.hold).toBe(hold)
 })
@@ -89,4 +95,14 @@ it('a half-saved quote reloads once by itself, then asks them to try again', () 
   render(<QuoteClient token="t" view={null} held={{ why: 'saving', company: company as never }} />)
   expect(screen.getByRole('status').textContent).toContain('try again')
   jest.useRealTimers()
+})
+
+it('the staff PDF says "Draft, not priced" only when the lines work out to nothing to show', () => {
+  const flag = (lines: Array<Record<string, unknown>>, total: number) => staffPdfUnpriced(lines as never, total)
+  expect(flag([line(0, { unit: 'sq_ft', quantity: 4000, line_total: 18 })], 18)).toBe(false)
+  expect(flag([line(0, { unit: 'sq_ft', quantity: 4000, line_total: 18, is_optional: true })], 0)).toBe(false)
+  expect(flag([line(0)], 0)).toBe(true)
+  expect(flag([line(0)], 75)).toBe(true)
+  expect(flag([], 500)).toBe(false)
+  expect(flag([], 0)).toBe(true)
 })

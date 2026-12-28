@@ -133,7 +133,7 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
         onClick={() => void start(null)}
         data-phone-more={phoneInMore ? 'new-deal' : undefined}
         disabled={creating}
-        className={quoteLabel ? buttonVariants({ variant: 'secondary', size: 'sm' }) : inline
+        className={quoteLabel ? buttonVariants({ variant: 'secondary', className: 'border-2 border-ink text-base font-semibold' }) : inline
           ? buttonVariants({ variant: 'secondary', className: phoneInMore ? 'min-h-tap max-sm:hidden' : 'min-h-tap' }) // beside a record's address: never a second solid button
           : 'inline-flex min-h-tap items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed text-sm font-medium'}
       >

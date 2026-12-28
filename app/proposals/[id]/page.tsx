@@ -21,7 +21,7 @@ import type { ProposalPdfSnapshot } from '@/lib/proposal-snapshots'
 import type { ProposalPdfContent } from '@/lib/proposal-content'
 import SatelliteImageEditor from '@/components/SatelliteImageEditor'
 import { userCanDeleteProposal } from '@/lib/proposal-delete-access'
-import { isCountedLine, nothingToShow } from '@/lib/quotes/pricing'
+import { isCountedLine, staffPdfUnpriced } from '@/lib/quotes/pricing'
 import PriceApprovalCard from '@/components/quotes/PriceApprovalCard'
 import QuoteLinkCard, { MARK_SENT_LABEL } from '@/components/quotes/QuoteLinkCard'
 import { useOrgBrandNames, useOrgFeatures, useOrgProfile, useOrgTimeZone } from '@/hooks/useOrgFeatures'
@@ -344,7 +344,7 @@ export default function ProposalDetailPage() {
         inspectionNotes: inspectionNotes.length > 0 ? inspectionNotes : undefined,
         ...(pricing.financing ? { financing: pricing.financing } : {}),
         // Added only then, so every priced quote's record hashes as before.
-        ...(nothingToShow(lineItems, Number(proposal.total) || 0) === 'unpriced' ? { unpriced: true } : {}),
+        ...(staffPdfUnpriced(lineItems, Number(proposal.total) || 0, proposal.discount_percent, proposal.discount_amount) ? { unpriced: true } : {}),
       }
       return { v: 1, theme, data: pdfDataV2 as unknown as Record<string, unknown> }
     }

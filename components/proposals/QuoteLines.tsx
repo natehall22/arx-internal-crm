@@ -12,6 +12,9 @@ export const LINE_COLUMNS = 'sm:grid-cols-[minmax(0,1fr)_4.5rem_3.25rem_5.75rem_
 /** Even digits on the right, no browser spinner over them. */
 export const NUMBER_BOX = 'px-2 text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none'
 
+/** A price in a box: a real 0 reads 0.00; a finer rate (0.004 a square foot) is never rounded away. */
+export const priceText = (n: number) => (Math.abs(n * 100 - Math.round(n * 100)) < 1e-7 ? n.toFixed(2) : String(n))
+
 export type QuoteLineRow = {
   id: string
   name: string
@@ -81,7 +84,7 @@ export default function QuoteLines({ rows, label }: { rows: readonly QuoteLineRo
                 <span className={cn(VALUE, 'break-words text-ui-sm')}>{r.unit}</span>
               </div>
               <div className={cn('min-w-0 max-sm:ml-auto max-sm:text-right', r.rateBox && 'max-sm:w-28')}>
-                <span className={cn(LABEL, 'sm:text-right')}>Rate</span>
+                <span className={cn(LABEL, 'whitespace-nowrap sm:text-right')}>{r.unit === 'percent' ? 'Percent' : 'Unit price'}</span>
                 {r.rateBox
                   ? <Input type="number" inputMode="decimal" min={0} step="0.01" data-rate aria-label={`Rate of ${r.name}`} value={r.rateBox.value} onChange={(e) => r.rateBox?.onChange(e.target.value)} onBlur={r.rateBox.onBlur} className={cn(NUMBER_BOX, 'px-1.5')} />
                   : <span className={cn(VALUE, 'justify-end whitespace-nowrap')}>{r.rate}</span>}

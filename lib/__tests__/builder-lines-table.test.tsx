@@ -18,6 +18,7 @@ jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { su
 
 import Builder from '@/app/proposals/builder/page'
 import { shownLineCents } from '@/lib/proposals/builder-total'
+import { priceText } from '@/components/proposals/QuoteLines'
 
 const item = (id: string, name: string, unit: string, unit_price: number, more = {}) => ({ id, name, category: 'Landscaping', unit, unit_price, is_adder: false, visibility: 'all', ...more })
 const base = {
@@ -53,7 +54,7 @@ it('three lines from the keyboard: a list name is that item at its price, anothe
   await open(); tap('Continue')
   expect(document.activeElement).toBe(screen.getByLabelText('Line name'))
   type('Line name', 'mulch INSTALL'); type('Line quantity', '8.5')
-  expect((screen.getByLabelText('Line price') as HTMLInputElement).value).toBe('85')
+  expect((screen.getByLabelText('Line price') as HTMLInputElement).value).toBe('85.00')
   enter()
   expect(document.activeElement).toBe(screen.getByLabelText('Line name'))
   expect(screen.queryByRole('dialog')).toBeNull()
@@ -318,5 +319,11 @@ describe('the preview follows the company’s own rules', () => {
     const card = screen.getByTestId('quote-preview').textContent!
     expect(card).not.toMatch(/Shingles|Subtotal|will only see/)
     expect(card).toContain('Total')
+  })
+})
+
+describe('a price in a box', () => {
+  it('reads as money, a real zero included, and a finer rate is never rounded away', () => {
+    expect([priceText(0), priceText(85), priceText(0.125)]).toEqual(['0.00', '85.00', '0.125'])
   })
 })
