@@ -160,6 +160,12 @@ async function openFilters(p: Page) {
   const button = p.getByRole('button', { name: /^Filters/ })
   if (await button.isVisible() && (await button.getAttribute('aria-expanded')) !== 'true') await button.click()
 }
+/** Money reports sit on top, so on a phone the Sales group is opened first. */
+async function openSalesByCloser(p: import('@playwright/test').Page) {
+  await p.getByRole('button', { name: /^Sales \d/ }).click()
+  await p.getByRole('button', { name: 'Sales by closer' }).click()
+}
+
 /** Pick a saved view the way a person does, then close the sheet with its "Show N …" button. */
 async function pickView(p: Page, label: string) {
   await openFilters(p)
@@ -1021,13 +1027,13 @@ const SCREENS: Screen[] = [
       } },
     ] },
   { name: 'reports-home', path: '/dev-harness/reports-home', ready: 'text=Inspections set' },
-  { name: 'reports-explore', path: '/dev-harness/reports-explore', ready: 'text=Sales by closer',
+  { name: 'reports-explore', path: '/dev-harness/reports-explore', ready: 'text=Find a report',
     states: [
-      { name: 'chart', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.waitForSelector('text=Nathan Hall') } },
-      { name: 'table', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.getByRole('button', { name: 'Hide chart' }).click(); await p.waitForSelector('table') } },
-      { name: 'drill', run: async (p) => { await p.getByRole('button', { name: 'Sales by closer' }).click(); await p.getByRole('button', { name: /^Nathan Hall/ }).first().click(); await p.getByRole('button', { name: /^Remove filter/ }).waitFor() } },
+      { name: 'chart', run: async (p) => { await openSalesByCloser(p); await p.waitForSelector('text=Nathan Hall') } },
+      { name: 'table', run: async (p) => { await openSalesByCloser(p); await p.getByRole('button', { name: 'Hide chart' }).click(); await p.waitForSelector('table') } },
+      { name: 'drill', run: async (p) => { await openSalesByCloser(p); await p.getByRole('button', { name: /^Nathan Hall/ }).first().click(); await p.getByRole('button', { name: /^Remove filter/ }).waitFor() } },
       { name: 'change-report', run: async (p) => {
-        await p.getByRole('button', { name: 'Sales by closer' }).click()
+        await openSalesByCloser(p)
         await p.getByRole('button', { name: 'Change report' }).click()
         await p.getByRole('dialog', { name: 'Change report' }).getByRole('button', { name: 'Sales by closer' }).waitFor()
       } },
@@ -3562,7 +3568,7 @@ test('reports explore / report first, removable filters, print shows only the re
 test('reports explore / Back closes the opened row, then the report', async ({ page }) => {
   await mockApi(page)
   await page.goto('/dev-harness/reports-explore')
-  await page.getByRole('button', { name: 'Sales by closer' }).click()
+  await openSalesByCloser(page)
   await page.getByRole('button', { name: /^Nathan Hall/ }).first().click()
   const chip = page.getByRole('button', { name: /^Remove filter/ })
   await expect(chip).toBeVisible()
