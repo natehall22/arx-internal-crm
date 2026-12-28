@@ -60,7 +60,7 @@ export default async function TodayPage({ searchParams }: { searchParams?: { fro
   const ledCrews = orgProfile.features.servicePlans ? await loadCrewSubIds(admin, profile.org_id, profile.id).then((c) => c.led.length).catch(() => 0) : 0
   if (opensMyDay({ ledCrews, canJobBoard: canAccessJobBoardFromPermissionNames(perms), kind })) redirect('/my-day')
   // Just signed in and there is a new feature for them: What's new first, once.
-  if (fromSignIn && !viewerFailed) {
+  if (fromSignIn && !viewerFailed && ledCrews === 0) {
     const seen = cookies().get(seenCookieName(profile.id))?.value
     if (await shouldLandOnWhatsNew(() => hasUnseenUpdate(admin, authUser.id, profile, seen, { landing: true, known: { perms, orgProfile, kind } }))) redirect(WHATS_NEW_LANDING_PATH)
   }

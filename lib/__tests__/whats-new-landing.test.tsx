@@ -174,6 +174,20 @@ describe('the sign-in form', () => {
   })
 })
 
+describe('a signed-out visit', () => {
+  it('to Today (the home page) asks for no page; any other page is still asked for', async () => {
+    const { middleware } = await import('@/middleware')
+    const next = async (path: string) => {
+      const res = await middleware(new NextRequest(`https://old-app.vercel.app${path}`, { headers: { host: 'old-app.vercel.app' } }))
+      const to = new URL(res.headers.get('location')!)
+      expect(to.pathname).toBe('/login')
+      return to.searchParams.get('next')
+    }
+    expect(await next('/today')).toBeNull()
+    expect(await next('/customers')).toBe('/customers')
+  })
+})
+
 describe('the seen cookie', () => {
   it('opening sets it from the server, per person, and then the dot is off', async () => {
     setup('admin')
