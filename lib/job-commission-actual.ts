@@ -11,7 +11,8 @@
  * Pay made OUTSIDE the CRM (`external_pay_records`, kind 'commission', not voided; lib/external-pay-records.ts) is part of what
  * was paid: it is added to the job's figure whatever its source. A job marked paid outside the CRM
  * (`production_jobs.payroll_settled_externally_at`) is never planned: with outside payments recorded it is 'paid' (their sum,
- * plus any CRM pay lines); with none it is 'unrecorded' (cents null: the amount is unknown, so no profit figure).
+ * plus any CRM pay lines); with none, a reason that starts with "No commission" is the owner's decision that it was $0 ('paid', 0),
+ * and any other is 'unrecorded' (cents null: the amount is unknown, so no profit figure).
  * Outside pay is NOT CRM payroll: pay weeks, pay stubs and PAY_LINE_SOURCES never read it.
  *
  * The commission base itself is lib/job-commission-base.ts (signed contract + change orders, sales tax out, the dealer fee
@@ -25,7 +26,7 @@ import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { randomUUID } from 'crypto'
 
-import type { JobCommission } from '@/lib/job-commission-actual-shared'
+import { isNoCommissionReason, type JobCommission } from '@/lib/job-commission-actual-shared'
 
 export { COMMISSION_SOURCE_LABEL, jobProfitCents, type JobCommission, type JobCommissionSource } from '@/lib/job-commission-actual-shared'
 
@@ -83,19 +84,19 @@ export async function loadJobCommissions(admin: SupabaseClient, orgId: string, j
   // 1b. Pay made outside the CRM, and which jobs were marked paid outside the CRM. A failed read is an error state, never a
   //     silent "nothing paid outside" (that would overstate profit). Before the migration the table is missing = none recorded.
   const [settledRead, externalRead] = await Promise.all([
-    admin.from('production_jobs').select('id, payroll_settled_externally_at').eq('org_id', orgId).in('id', jobIds),
+    admin.from('production_jobs').select('id, payroll_settled_externally_at, settled_externally_reason').eq('org_id', orgId).in('id', jobIds),
     loadOutsideCommissionCents(admin, orgId, jobIds),
   ])
   if (settledRead.error) throw new CommissionUnavailableError(`could not read which jobs were paid outside the CRM: ${settledRead.error.message}`)
   if (externalRead.error) throw new CommissionUnavailableError(`could not read pay made outside the CRM: ${externalRead.error.message}`)
-  const settled = new Set(((settledRead.data ?? []) as Array<{ id: string; payroll_settled_externally_at: string | null }>).filter((j) => j.payroll_settled_externally_at).map((j) => j.id))
+  const settled = new Map(((settledRead.data ?? []) as Array<{ id: string; payroll_settled_externally_at: string | null; settled_externally_reason?: string | null }>).filter((j) => j.payroll_settled_externally_at).map((j) => [j.id, j.settled_externally_reason]))
   const external = externalRead.cents
 
   for (const [jobId, cents] of Array.from(paid)) out.set(jobId, { cents: cents + (external.get(jobId) ?? 0), source: 'paid' })
   for (const jobId of jobIds) {
     if (out.has(jobId) || !settled.has(jobId)) continue
     const ext = external.get(jobId)
-    out.set(jobId, ext != null ? { cents: ext, source: 'paid' } : { cents: null, source: 'unrecorded' })
+    out.set(jobId, ext != null ? { cents: ext, source: 'paid' } : isNoCommissionReason(settled.get(jobId)) ? { cents: 0, source: 'paid' } : { cents: null, source: 'unrecorded' })
   }
   // Not planned (a cancelled job): only what was paid, outside the CRM included.
   for (const jobId of Array.from(paidOnlyJobIds)) {

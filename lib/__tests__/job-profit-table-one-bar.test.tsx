@@ -32,6 +32,13 @@ describe('Job profit: one bar, tiles that follow it', () => {
     expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull()
     for (const l of ['From', 'To', 'Job status', 'Source', 'Tracker status', 'Gross margin', 'Payment', 'Cost lines', 'Commission']) expect(screen.getAllByLabelText(l).length).toBeGreaterThan(0)
   })
+  it('a job closed short says what was not collected, beside a contract that does not move', () => {
+    render(<JobProfitTable rows={[row({ id: 'SHORT', saleAmount: 7700, notCollected: 700, grossProfit: -384.37, costState: 'finished' }), row({ id: 'AAA' })]} month={MONTH} />)
+    expect(screen.getAllByText('Not collected $700.00').length).toBeGreaterThan(0)
+    expect(within(tile('Contract')).getByText('$17,700.00')).toBeTruthy()
+    expect(within(tile('Gross profit')).getByText('$2,615.63')).toBeTruthy()
+    expect(within(tile('Gross profit')).getByText(/\$700\.00 not collected, taken off/)).toBeTruthy()
+  })
   it('a date or the search box changes the tiles at once (no Apply)', () => {
     render(<JobProfitTable rows={ROWS} month={MONTH} />)
     fireEvent.change(screen.getAllByLabelText('From')[0], { target: { value: '2026-10-01' } })

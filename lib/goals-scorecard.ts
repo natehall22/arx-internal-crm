@@ -17,6 +17,7 @@ import {
   type GoalCoverage,
 } from '@/lib/goals-forecast'
 import { loadJobCommissions } from '@/lib/job-commission-actual'
+import { loadNotCollectedCents } from '@/lib/job-collection-db'
 import { summarizeJobEconomics, type JobEconomicsRow } from '@/lib/goals-job-economics'
 import { loadJobCostLedger, type JobCostSummary } from '@/lib/job-cost-ledger'
 import {
@@ -385,7 +386,7 @@ export async function buildScorecardPayload(
       console.error('goals economics: commissions failed', e)
     }
   }
-  const economics = summarizeJobEconomics(jobs, costsByJob, commissionByJob)
+  const economics = summarizeJobEconomics(jobs, costsByJob, commissionByJob, await loadNotCollectedCents(supabase, orgId, jobIds))
 
   const leadIds = new Set<string>()
   for (const set of sets) if (set.lead_id) leadIds.add(set.lead_id)

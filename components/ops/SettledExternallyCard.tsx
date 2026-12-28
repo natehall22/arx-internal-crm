@@ -18,6 +18,8 @@ export default function SettledExternallyCard({ jobId, settledAt, reason, canUns
   const [error, setError] = useState('')
   // Live commission recorded as paid outside the CRM: unsettling is refused until it is voided (unsettleJob says so too).
   const [outsideCents, setOutsideCents] = useState(0)
+  // The reason as it is now: "No commission was paid on this job" can be recorded or taken back below.
+  const [liveReason, setLiveReason] = useState(reason)
   const onOutsideCommission = useCallback((cents: number) => setOutsideCents(cents), [])
 
   const submit = async () => {
@@ -39,7 +41,7 @@ export default function SettledExternallyCard({ jobId, settledAt, reason, canUns
     <div className="mb-4 rounded-xl border border-gray-300 bg-gray-50 p-4 text-[#2c2c2a]" role="note">
       <p className="text-sm font-semibold">Settled outside the CRM</p>
       <p className="text-sm">
-        {canUnsettle ? (reason || 'Commission was paid outside the CRM.') : 'Commission was paid outside the CRM.'} <span className="text-[#57574f]">(marked {settledAt.slice(0, 10)})</span> The CRM will not pay this job again and Needs you skips it. It still counts in sales and profit reports.
+        {canUnsettle ? (liveReason || 'Commission was paid outside the CRM.') : 'Commission was paid outside the CRM.'} <span className="text-[#57574f]">(marked {settledAt.slice(0, 10)})</span> The CRM will not pay this job again and Needs you skips it. It still counts in sales and profit reports.
       </p>
       {canUnsettle ? (
         open ? (
@@ -59,7 +61,7 @@ export default function SettledExternallyCard({ jobId, settledAt, reason, canUns
           <button type="button" onClick={() => setOpen(true)} className="mt-1 inline-flex min-h-[44px] items-center text-sm font-semibold underline underline-offset-2">Unsettle…</button>
         )
       ) : null}
-      {canManagePayments ? <ExternalPaymentsSection jobId={jobId} onChanged={onPaymentsChanged} onOutsideCommission={onOutsideCommission} /> : null}
+      {canManagePayments ? <ExternalPaymentsSection jobId={jobId} onChanged={onPaymentsChanged} onOutsideCommission={onOutsideCommission} onSettledReason={setLiveReason} /> : null}
     </div>
   )
 }

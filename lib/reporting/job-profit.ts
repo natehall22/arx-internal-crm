@@ -5,13 +5,17 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { COST_STATE_LABEL, costCoverage, coverageText, jobCostState, type JobCostState } from '@/lib/job-cost-state'
+import { loadNotCollectedCents } from '@/lib/job-collection-db'
+import { COST_STATE_LABEL, costCoverage, coverageText, jobCostState, notCollectedText, type JobCostState } from '@/lib/job-cost-state'
 import { jobRevenueDollars, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { roundMoney } from '@/lib/money'
 import { columnOf, type Dataset } from '@/lib/reporting/catalog'
 import type { ReportFilter } from '@/lib/reporting/report-spec'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { loadOrgTimeZone } from '@/lib/org-time-zone'
+import { orgDb } from '@/lib/supabase/org-db'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
+import { ymdInZone } from '@/lib/timezone'
 
 type Row = Record<string, unknown>
 
@@ -21,7 +25,8 @@ export const JOB_PROFIT_SOURCE = ['status', 'sale_amount', 'cost_total', 'dealer
 const num = (v: unknown) => Number(v) || 0
 const STATE = Symbol('cost state')
 const FEE = Symbol('lender fee')
-type Priced = Row & { [STATE]?: JobCostState; [FEE]?: number }
+const SHORT = Symbol('not collected')
+type Priced = Row & { [STATE]?: JobCostState; [FEE]?: number; [SHORT]?: number }
 const stateOf = (r: Row): JobCostState => (r as Priced)[STATE] ?? 'no_costs'
 
 /** Job ids from one company-scoped list; a table or column an unapplied migration adds means there are none. Any other failure throws. */
@@ -54,14 +59,16 @@ async function loadBilledFacts(admin: SupabaseClient, orgId: string, rows: reado
 
 /** Replaces the view's cost and profit with the honest ones, in place. */
 export async function applyJobProfit(admin: SupabaseClient, orgId: string, rows: Row[]): Promise<void> {
-  const facts = await loadBilledFacts(admin, orgId, rows)
+  // Money given up on a job an owner closed short comes off profit, never off the price (lib/job-collection.ts).
+  const [facts, givenUp] = await Promise.all([loadBilledFacts(admin, orgId, rows), rows.some((r) => r.status === 'collected') ? loadNotCollectedCents(admin, orgId) : new Map<string, number>()])
   for (const r of rows) {
     const cost = num(r.cost_total) // the cost list plus the lender fee
     const fee = num(r.dealer_fee)
     const price = r.status === 'cancelled' ? 0 : jobRevenueDollars(num(r.sale_amount), facts.get(String(r.job_id)))
     const state = jobCostState({ status: r.status as string, costs: roundMoney(cost - fee), price })
-    const profit = roundMoney(price - cost)
-    Object.assign(r, { [STATE]: state, [FEE]: fee })
+    const short = (givenUp.get(String(r.job_id)) ?? 0) / 100
+    const profit = roundMoney(price - cost - short)
+    Object.assign(r, { [STATE]: state, [FEE]: fee, [SHORT]: short })
     r.cost_state = COST_STATE_LABEL[state]
     r.job_price = price
     // The lender fee is money spent even when no other cost is in yet: it stays in the cost total.
@@ -75,7 +82,7 @@ export async function applyJobProfit(admin: SupabaseClient, orgId: string, rows:
 
 export const hasRunning = (rows: readonly Row[]): boolean => rows.some((r) => stateOf(r) === 'running')
 
-const counted = (rows: readonly Row[]) => rows.map((r) => ({ state: stateOf(r), price: num(r.job_price), costs: num(r.cost_total), fee: (r as Priced)[FEE] ?? 0 }))
+const counted = (rows: readonly Row[]) => rows.map((r) => ({ state: stateOf(r), price: num(r.job_price), costs: num(r.cost_total), fee: (r as Priced)[FEE] ?? 0, notCollected: (r as Priced)[SHORT] ?? 0 }))
 
 /** "12 jobs, 4 without costs yet ($18,000 sold)." `leftOut` = cancelled jobs the report's own filter took away. */
 export const jobProfitNote = (rows: readonly Row[], leftOut: readonly Row[] = []): string => coverageText(costCoverage(counted(rows)), costCoverage(counted(leftOut)))
@@ -86,8 +93,36 @@ export const leftOutOfProfit = (rows: readonly Row[]): { state: string; count: n
 
 export function divisionProfitNote(rows: readonly Row[]): string {
   const t = costCoverage(counted(rows))
-  if (t.noCosts === 0) return ''
-  return `${t.noCosts} of ${t.jobs} ${t.jobs === 1 ? 'job' : 'jobs'} sold in these dates ${t.noCosts === 1 ? 'has' : 'have'} no costs entered yet (${t.noCostsSold.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })} sold), so profit here reads high.`
+  const gone = notCollectedText(t)
+  if (t.noCosts === 0) return gone.trim()
+  return `${t.noCosts} of ${t.jobs} ${t.jobs === 1 ? 'job' : 'jobs'} sold in these dates ${t.noCosts === 1 ? 'has' : 'have'} no costs entered yet (${t.noCostsSold.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })} sold), so profit here reads high.${gone}`
+}
+
+/**
+ * Profit by division: its revenue is the whole signed price (rpt_division_pnl), so a job closed short needs a line that takes the rest
+ * back: "Not collected", a cost with no revenue, in the job's division, on the day its price was booked (the lender fee's rule in the view).
+ * Made here so the view needs no change. `start` / `end` = the report's own days; `keep` = its filters.
+ */
+export async function divisionNotCollectedRows(admin: SupabaseClient, orgId: string, start: string | null, end: string | null, keep: (row: Row) => boolean): Promise<Row[]> {
+  const givenUp = await loadNotCollectedCents(admin, orgId)
+  if (givenUp.size === 0) return []
+  const db = orgDb(admin, orgId)
+  const [jobs, trades, timeZone] = await Promise.all([
+    selectIn<{ id: string; sale_date: string | null; created_at: string; job_type: string | null }>(Array.from(givenUp.keys()), (chunk) => db.from('production_jobs').select('id, sale_date, created_at, job_type').in('id', chunk)),
+    fetchSupabaseAllPages<{ slug: string; label: string }>((from, to) => db.from('org_trades').select('slug, label').order('slug').range(from, to)),
+    loadOrgTimeZone(admin, orgId),
+  ])
+  const labels = new Map(trades.map((t) => [t.slug, t.label]))
+  return jobs.map((j): Row => {
+    const label = labels.get(j.job_type ?? '')
+    const division = label === undefined ? 'No division' : label === 'No division' ? 'No division (trade)' : label
+    const line = 'Not collected'
+    const amount = givenUp.get(j.id)! / 100
+    return {
+      pnl_id: `not_collected|${j.id}`, entry_date: j.sale_date ?? ymdInZone(new Date(j.created_at), timeZone), division, line, division_line: `${division} · ${line}`,
+      sort_key: `${label === undefined ? 1 : 0}|${division.toLowerCase()}|1|${line.toLowerCase()}`, revenue: 0, cost: amount, profit: -amount, uncosted_hours: 0,
+    }
+  }).filter((r) => (!start || String(r.entry_date) >= start.slice(0, 10)) && (!end || String(r.entry_date) <= end.slice(0, 10)) && keep(r))
 }
 
 /** A filter on a computed column, with the database's own meaning (a blank matches only "is not set"). */

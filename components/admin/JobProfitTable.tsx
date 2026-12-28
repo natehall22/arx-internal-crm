@@ -50,6 +50,7 @@ function buildColumns(canApprove: boolean): ColumnDef<ProfitRow, any>[] {
       <span>
         {formatMoney(Number(c.getValue()) || 0)}
         {c.row.original.billedSoFar ? <span className="block text-ui-sm text-ink">billed so far</span> : null}
+        {c.row.original.notCollected ? <span className="block whitespace-nowrap text-ui-sm text-ink">Not collected {formatMoney(c.row.original.notCollected)}</span> : null}
       </span>
     ),
     meta: R,
@@ -164,7 +165,7 @@ export default function JobProfitTable({
       )}
       {unrecorded > 0 && (
         <p className="mb-4 text-sm text-gray-900">
-          {unrecorded} {unrecorded === 1 ? 'job was' : 'jobs were'} paid outside the CRM with no amount recorded, so {unrecorded === 1 ? 'it is' : 'they are'} left out of commission and profit. An owner can record the payments on the job page.
+          {unrecorded} {unrecorded === 1 ? 'job was' : 'jobs were'} paid outside the CRM with no amount recorded, so {unrecorded === 1 ? 'it is' : 'they are'} left out of commission and profit. An owner can record the payments, or that no commission was paid, on the job page.
         </p>
       )}
       {ticker.listed.noCosts > 0 && (

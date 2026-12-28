@@ -34,6 +34,8 @@ export type ProfitRow = {
   commissionUnrecorded?: boolean
   /** Whether the costs are known and the work finished (lib/job-cost-state.ts); missing on older callers. */
   costState?: JobCostState
+  /** Money given up on a job an owner closed short, dollars (lib/job-collection.ts notCollectedCents): already off grossProfit, never off saleAmount. */
+  notCollected?: number
   grossProfit: number | null
   grossPercent: number | null
   notes: string | null
@@ -119,11 +121,11 @@ export function visibleProfitRows(all: ProfitRow[], chosen: Record<string, strin
   return applyTableFilters(all, filters, chosen).filter((r) => profitRowMatchesSearch(r, search))
 }
 
-export type ProfitTotals = { count: number; contract: number; finance: number; expenses: number; commission: number; gross: number; grossBase: number; unpriced: number; /** Of `unpriced`: paid outside the CRM, amount not recorded. */ unrecorded: number; margin: number | null; /** No costs entered yet: left out of gross profit and margin. */ noCosts: number; noCostsSold: number; /** Costs, but nothing sold or billed yet: left out too. */ noPrice: number; /** Of `gross`: from jobs still running. */ soFar: number }
+export type ProfitTotals = { count: number; contract: number; finance: number; expenses: number; commission: number; gross: number; grossBase: number; unpriced: number; /** Of `unpriced`: paid outside the CRM, amount not recorded. */ unrecorded: number; margin: number | null; /** No costs entered yet: left out of gross profit and margin. */ noCosts: number; noCostsSold: number; /** Costs, but nothing sold or billed yet: left out too. */ noPrice: number; /** Of `gross`: from jobs still running. */ soFar: number; /** Already off `gross`: money given up on jobs closed short. */ notCollected: number }
 
 /** The ONE sum behind a tile row. Gross profit and margin count only jobs payroll could price (a null gross is left out, never a $0). A cancelled job with nothing paid is left out of `unpriced`. */
 export function computeProfitTotals(rows: readonly ProfitRow[]): ProfitTotals {
-  const t = { count: rows.length, contract: 0, finance: 0, expenses: 0, commission: 0, gross: 0, grossBase: 0, unpriced: 0, unrecorded: 0, margin: null as number | null, noCosts: 0, noCostsSold: 0, noPrice: 0, soFar: 0 }
+  const t = { count: rows.length, contract: 0, finance: 0, expenses: 0, commission: 0, gross: 0, grossBase: 0, unpriced: 0, unrecorded: 0, margin: null as number | null, noCosts: 0, noCostsSold: 0, noPrice: 0, soFar: 0, notCollected: 0 }
   for (const r of rows) {
     t.contract += r.saleAmount
     t.finance += r.financeCost
@@ -136,6 +138,7 @@ export function computeProfitTotals(rows: readonly ProfitRow[]): ProfitTotals {
     if (r.grossProfit != null) {
       if (r.costState === 'running') t.soFar += r.grossProfit
       t.gross += r.grossProfit
+      t.notCollected += r.notCollected ?? 0
       t.grossBase += r.saleAmount
     }
   }
@@ -219,7 +222,7 @@ export function profitTiles(pair: ProfitTicker, chosen: Record<string, string>, 
     { key: 'contract', label: cc ? 'Call Center Contract' : 'Contract', value: usd(listed.contract), hint: join(`${listed.count} ${listed.count === 1 ? 'job' : 'jobs'} listed`, own(true, usd(period.contract))), compare: cmp(period.contract, previous?.contract) },
     { key: 'finance', label: 'Finance costs', value: usd(listed.finance), hint: own(true, usd(period.finance)), compare: cmp(period.finance, previous?.finance, true) },
     { key: 'expenses', label: 'Expenses', value: usd(listed.expenses), hint: own(true, usd(period.expenses)), compare: cmp(period.expenses, previous?.expenses, true) },
-    { key: 'gross', label: cc ? 'Call Center Gross Profit' : 'Gross profit', value: listed.grossBase === 0 && left > 0 ? null : usd(listed.gross), hint: join(listed.soFar !== 0 ? `${usd(listed.soFar)} of it so far, not final` : undefined, listed.noCosts > 0 ? `${listed.noCosts} without costs yet left out` : undefined, own(costed, usd(period.gross))), compare: costed ? cmpMoney(period.gross, previous?.gross) : undefined },
+    { key: 'gross', label: cc ? 'Call Center Gross Profit' : 'Gross profit', value: listed.grossBase === 0 && left > 0 ? null : usd(listed.gross), hint: join(listed.notCollected > 0 ? `${usd(listed.notCollected)} not collected, taken off` : undefined, listed.soFar !== 0 ? `${usd(listed.soFar)} of it so far, not final` : undefined, listed.noCosts > 0 ? `${listed.noCosts} without costs yet left out` : undefined, own(costed, usd(period.gross))), compare: costed ? cmpMoney(period.gross, previous?.gross) : undefined },
     { key: 'margin', label: 'Gross margin', value: listed.margin == null ? '—' : `${listed.margin.toFixed(1)}%`, hint: join(listed.unpriced > 0 ? 'priced jobs only' : undefined, own(costed && period.margin != null, period.margin == null ? '' : `${period.margin.toFixed(1)}%`)), trend, tone: listed.margin != null && listed.margin < 20 ? 'warn' : undefined, href: href({ margin: 'low' }) },
     { key: 'commission', label: 'Commission', value: usd(listed.commission), hint: join(listed.unpriced > 0 ? `${listed.unpriced} not priced yet` : undefined, own(priced, usd(period.commission))), compare: cmpMoney(period.commission, previous?.commission, true), href: listed.unpriced > 0 ? href({ priced: 'unpriced' }) : undefined },
   ]

@@ -121,5 +121,15 @@ export function evaluateJobCollection(input: JobCollectionInput): JobCollection 
 /** Still to collect, by the rule's own answer: nothing once paid in full (forced included), never negative. */
 export const outstandingCents = (c: Pick<JobCollection, 'paidInFull' | 'remainingCents'>): number => (c.paidInFull ? 0 : Math.max(0, c.remainingCents))
 
+/**
+ * Money GIVEN UP on a job (cents): what had to be collected (signed amount plus invoice tax) less what came in, only on a Collected job an
+ * owner closed short (`forcedPaidInFull`, 2026-12-28). It is a loss: every profit figure takes it off; the contract, sold totals,
+ * commission, payroll and what is owed never do. Zero for an open or Complete job, a legacy flag with no owner on it, a job moved back out
+ * of Collected, and a job whose payments cover it. Worked out from today's payments, so one that arrives later shrinks it by itself.
+ * Many jobs at once: `loadNotCollectedCents` (lib/job-collection-db.ts).
+ */
+export const notCollectedCents = (status: string | null | undefined, c: Pick<JobCollection, 'forcedPaidInFull' | 'missingSaleAmount' | 'remainingCents'>): number =>
+  status === 'collected' && c.forcedPaidInFull && !c.missingSaleAmount && c.remainingCents > PAID_IN_FULL_TOLERANCE_CENTS ? c.remainingCents : 0
+
 /** Columns a caller must select from production_jobs to evaluate collection. */
 export const JOB_COLLECTION_COLUMNS = 'sale_amount, allow_close_with_balance, close_balance_by'

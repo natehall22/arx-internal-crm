@@ -25,7 +25,7 @@ import { COST_STATE_LABEL } from '@/lib/job-cost-state'
 import { loadBuilderAccountIds } from '@/lib/builder-accounts'
 import { hasFinancials } from '@/lib/financials-access'
 import { JOB_PLACE_COLUMNS, JOB_PLACE_SOURCE, applyJobPlace } from '@/lib/reporting/job-place'
-import { JOB_PROFIT_SOURCE, applyJobProfit, divisionProfitNote, hasRunning, jobProfitNote, leftOutOfProfit, matchesComputed } from '@/lib/reporting/job-profit'
+import { JOB_PROFIT_SOURCE, applyJobProfit, divisionNotCollectedRows, divisionProfitNote, hasRunning, jobProfitNote, leftOutOfProfit, matchesComputed } from '@/lib/reporting/job-profit'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { isMissingColumn } from '@/lib/supabase/errors'
@@ -379,6 +379,9 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
     all.length = 0
     all.push(...kept)
   }
+
+  // The money given up on jobs closed short: its own cost line, like any other (lib/reporting/job-profit.ts).
+  if (ds.key === 'division_pnl') all.push(...(await divisionNotCollectedRows(admin, ctx.orgId, start, end, (r) => spec.filters.every((f) => matchesComputed(r, f, ds)))))
 
   const leftOut: Record<string, unknown>[] = []
   if (place.size) await applyJobPlace(admin, ctx.orgId, all, place)
