@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { isSisuAdminRole } from '@/lib/sisu-admin-access'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -46,6 +47,8 @@ async function assertAdmin(): Promise<AuthResult | NextResponse> {
   if (!profile.org_id) {
     return NextResponse.json({ error: 'No org found' }, { status: 400 })
   }
+  const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+  if (planOff) return planOff
 
   return { userId: profile.id, orgId: profile.org_id }
 }

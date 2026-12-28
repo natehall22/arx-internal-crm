@@ -66,7 +66,7 @@ export async function GET(request: NextRequest) {
 
   const canvassingOn = orgFeatureChecker('canvassing')
   const servicePlansOn = orgFeatureChecker('servicePlans')
-  const timeTrackingOn = orgFeatureChecker('timeTracking')
+  const payrollOn = orgFeatureChecker('payroll')
   const onlinePaymentsOn = orgFeatureChecker('onlinePayments')
   const remindersOn = orgFeatureChecker('reminders')
   const equipmentOn = orgFeatureChecker('equipment')
@@ -124,17 +124,16 @@ export async function GET(request: NextRequest) {
     })
     // A pay week that is ready (ended, nothing needs anyone) is offered to each owner as a one-tap Approve (new payroll path only;
     // nothing happens while PAYROLL_PAY_WEEK_ENABLED is off).
-    if (emailDay) {
+    if (emailDay && (await payrollOn(orgId))) {
       await notifyPayWeekReady(admin, orgId, now).catch((error) => {
         console.error(`[cron/morning-update] pay week ready notice failed for org ${orgId}:`, error)
       })
     }
     // Clocks left running overnight are stopped at the last tap and flagged before anyone's morning (time clock companies).
-    if (await timeTrackingOn(orgId)) {
-      await autoCloseForgotten(admin, orgId, { now }).catch((error) => {
-        console.error(`[cron/morning-update] time clock auto-close failed for org ${orgId}:`, error)
-      })
-    }
+    // Not behind the time clock switch: people may have been clocked in when it was turned off (no clock running = one empty read).
+    await autoCloseForgotten(admin, orgId, { now }).catch((error) => {
+      console.error(`[cron/morning-update] time clock auto-close failed for org ${orgId}:`, error)
+    })
     // Crew incentives (lawn_landscape companies that turned them on; any other company returns before reading a visit): bonus
     // lines proposed onto the open pay week, pending until an owner approves them. Idempotent. AFTER the forgotten-clock close
     // above, so a visit whose clock was left running is closed first (a visit with a clock still open is skipped).

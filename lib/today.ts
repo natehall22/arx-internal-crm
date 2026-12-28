@@ -571,7 +571,9 @@ export async function loadSisuOwnerQueue(admin: SupabaseClient, orgId: string): 
     ...review.cashWaiting.map((c) => ({ id: `cash-${c.id}`, title: `Contest cash waiting for a pay week: ${c.contest}`, detail: 'Settled. The cash goes on payroll as soon as a week is open (checked every hour).', href, ref: c.contest, note: '' })),
     ...review.prizes.map((p) => ({ id: `prize-${p.id}`, title: `Hand out: ${p.prize}`, detail: `${p.who} · ${p.contest}`, href, ref: p.who, note: 'Contest prize' })),
   ]
-  const cashCount = cashLines.error ? 0 : cashLines.count ?? 0
+  // Approved on the Bonuses screen, which needs payroll.
+  const payrollOn = await (await import('@/lib/org-features-server')).isOrgFeatureOn(orgId, 'payroll')
+  const cashCount = cashLines.error || !payrollOn ? 0 : cashLines.count ?? 0
   if (cashCount) items.unshift({ id: 'sisu-cash-lines', title: `${cashCount} contest / heat cash line${cashCount === 1 ? '' : 's'} waiting for your approval`, detail: 'Only an owner approves these. A pending one holds the week from being locked.', href: '/admin/bonuses', ref: 'Bonuses', note: '' })
   const requestCount = requests.error ? 0 : requests.count ?? 0
   if (requestCount) items.push({ id: 'sisu-requests', title: `${requestCount} prize request${requestCount === 1 ? '' : 's'} waiting`, detail: 'Prize store', href: '/sisu/store/manage', ref: 'Prize store', note: '' })

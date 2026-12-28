@@ -15,7 +15,8 @@
  * server-only column `orgs.plan_entitlements` (feature key → boolean; guard trigger, migration 202611270010; written only by
  * /api/support/plans). A feature is ON only if entitled AND the company's own switch (or profile default) is on. NULL column
  * = everything allowed (the original company and every existing company, no data change). A map with a key left out = not
- * entitled (a module added later is never granted by accident). Not entitled = OFF everywhere, exactly like a company
+ * entitled (a module added later is never granted by accident), EXCEPT the parts every company already had before they got a
+ * switch (`hadBefore`: payroll, job costs, full reports): a saved plan written before the switch existed keeps them. Not entitled = OFF everywhere, exactly like a company
  * switching it off; data is never deleted. Entitlements are NEVER read from `orgs.settings` (a company writes that), only
  * passed in by the loaders below from the column.
  *
@@ -181,12 +182,28 @@ export const ORG_FEATURE_DEFS = {
     defaultOn: false,
     requires: 'servicePlans',
   },
+  // The three below were part of the app for everyone until the plans (2026-12-28): `hadBefore` keeps them for a saved plan with no answer.
+  payroll: {
+    label: 'Payroll & commissions',
+    description: 'Pay weeks, commissions, bonuses, pay plans, My pay and pay emails. Off hides them; what people have earned keeps being recorded and is there when it is turned back on.',
+    hadBefore: true,
+  },
+  jobCosts: {
+    label: 'Job costs, profit & purchase orders',
+    description: 'What each job costs and makes, the Job profit page, purchase orders, vendor bills and supplier orders. Off hides them; costs already recorded are kept.',
+    hadBefore: true,
+  },
+  fullReports: {
+    label: 'Full reports & goals',
+    description: 'Every report, saved and emailed reports, the forecast, team coaching, labor hours and goals. Off leaves the basic reports: sales, leads, pipeline, appointments, money billed and collected, unpaid invoices and jobs.',
+    hadBefore: true,
+  },
   quoteApproval: {
     label: 'Online quote approval',
     description: 'Send customers a quote link: they check the optional items, watch the total and tax update, approve with their name, and pay a deposit by card. An approved quote becomes the signed sale.',
     defaultOn: false,
   },
-} as const satisfies Record<string, { label: string; description: string; defaultOn?: boolean; requires?: string; platformOnly?: boolean }>
+} as const satisfies Record<string, { label: string; description: string; defaultOn?: boolean; requires?: string; platformOnly?: boolean; hadBefore?: boolean }>
 
 export type OrgFeature = keyof typeof ORG_FEATURE_DEFS
 export type OrgFeatures = Record<OrgFeature, boolean>
@@ -215,6 +232,14 @@ export function featurePlatformOnly(k: OrgFeature): boolean {
   return (ORG_FEATURE_DEFS[k] as { platformOnly?: boolean }).platformOnly === true
 }
 
+/**
+ * A part of the app every company had before it became a switch: a saved plan that does not mention it still includes it (only an
+ * explicit answer takes it away). An EMPTY plan (`{}`: a company half made, or a plan that could not be read) includes nothing.
+ */
+export function featureHadBefore(k: OrgFeature): boolean {
+  return (ORG_FEATURE_DEFS[k] as { hadBefore?: boolean }).hadBefore === true
+}
+
 /** A feature's value when nothing is stored for it: ON unless its definition says `defaultOn: false`. */
 export function featureDefaultOn(k: OrgFeature): boolean {
   return (ORG_FEATURE_DEFS[k] as { defaultOn?: boolean }).defaultOn !== false
@@ -236,13 +261,15 @@ function asObject(v: unknown): Record<string, unknown> {
 
 /**
  * Pure: the plan. `raw` = the `orgs.plan_entitlements` value. NULL / missing / not an object = everything entitled.
- * An object = only the keys that are exactly `true` are entitled (a missing key or any other value is not).
+ * An object = only the keys that are exactly `true` are entitled (a missing key or any other value is not), plus a missing
+ * `featureHadBefore` key when the plan says anything at all.
  */
 export function resolveOrgEntitlements(raw: unknown): OrgFeatures {
   // NULL plan = every module allowed, EXCEPT the platform-only ones (featurePlatformOnly), which need an explicit `true`.
   if (raw === null || raw === undefined || typeof raw !== 'object' || Array.isArray(raw)) return Object.fromEntries(ORG_FEATURE_KEYS.map((k) => [k, !featurePlatformOnly(k)])) as OrgFeatures
   const o = raw as Record<string, unknown>
-  return Object.fromEntries(ORG_FEATURE_KEYS.map((k) => [k, o[k] === true])) as OrgFeatures
+  const saved = Object.keys(o).length > 0
+  return Object.fromEntries(ORG_FEATURE_KEYS.map((k) => [k, o[k] === true || (saved && featureHadBefore(k) && !(k in o))])) as OrgFeatures
 }
 
 /**
@@ -276,6 +303,12 @@ export function resolveOrgFeatures(stored: unknown, entitlements?: unknown): Org
     if (needs && !out[needs]) out[k] = false
   }
   return out
+}
+
+/** Pure: does the plan include this feature AND the one it needs (a map layer without door knocking is not usable)? */
+export function planIncludes(entitled: OrgFeatures, k: OrgFeature): boolean {
+  const needs = featureRequires(k)
+  return entitled[k] && (!needs || entitled[needs])
 }
 
 /** Pure: a feature map that came over the wire (or is missing) → a full map, missing keys at their default. */
@@ -340,7 +373,7 @@ export async function loadOrgEntitlements(client: SupabaseClient, orgId: string)
  * "no plan system yet" = plan NULL = everything allowed, so the original company keeps every module on deploy. This repo has no
  * `orgs.original_brand` marker, so there is no way to tell "the original company" from any other on a missing column.
  */
-export async function loadOrgFeaturesAndProfile(client: SupabaseClient, orgId: string | null | undefined): Promise<{ features: OrgFeatures; profileId: string | null }> {
+export async function loadOrgFeaturesAndProfile(client: SupabaseClient, orgId: string | null | undefined): Promise<{ features: OrgFeatures; profileId: string | null; /** The plan. Missing = it could not be read (never say "not in your plan" then). */ entitled?: OrgFeatures }> {
   if (!orgId) return { features: { ...DEFAULT_ORG_FEATURES }, profileId: null }
   try {
     let s
@@ -352,7 +385,7 @@ export async function loadOrgFeaturesAndProfile(client: SupabaseClient, orgId: s
       await new Promise((resolve) => setTimeout(resolve, 150))
       s = await readOrgFeatureSettings(client, orgId)
     }
-    return { features: resolveOrgFeatures(s, s.entitlements), profileId: storedProfileId(s) }
+    return { features: resolveOrgFeatures(s, s.entitlements), profileId: storedProfileId(s), entitled: resolveOrgEntitlements(s.entitlements) }
   } catch (e) {
     // FAIL CLOSED (after the one retry above): if the plan cannot be read we cannot know what the company is entitled to, so every plan-governed module is
     // treated as not entitled (a transient error must never hand out paid modules). A missing column is NOT an error here: it is
@@ -409,6 +442,8 @@ export const FEATURE_REPORT_DATASETS: Readonly<Partial<Record<OrgFeature, readon
   roofMeasure: ['instant_estimate_accuracy'],
   servicePlans: ['visits'],
   timeTracking: ['time'],
+  payroll: ['payroll_lines'],
+  jobCosts: ['job_costs', 'division_pnl'],
   quoteApproval: ['recurring_sales'],
   insurance: ['insurance_claims', 'insurance_stage_history'],
 }
@@ -419,6 +454,16 @@ export const FEATURE_REPORT_DATASETS: Readonly<Partial<Record<OrgFeature, readon
  */
 export const REPORT_DATASETS_NEEDING_ANY_FEATURE: Readonly<Record<string, readonly OrgFeature[]>> = {
   division_pnl: ['servicePlans', 'projectTools'],
+}
+
+/** Columns of a dataset everyone keeps that belong to one feature: hidden from the list, and refused in a report, when it is off. */
+export const FEATURE_REPORT_COLUMNS: Readonly<Partial<Record<OrgFeature, Readonly<Record<string, readonly string[]>>>>> = {
+  jobCosts: { jobs: ['cost_total', 'profit_before_commission', 'profit_so_far', 'cost_state', 'price_finished', 'no_costs'] },
+}
+
+/** Pure: is this column of a report hidden because its feature is off? */
+export function reportColumnHidden(datasetKey: string, column: string, features: OrgFeatures): boolean {
+  return ORG_FEATURE_KEYS.some((f) => !features[f] && (FEATURE_REPORT_COLUMNS[f]?.[datasetKey] ?? []).includes(column))
 }
 
 /** Pure: is this report dataset hidden because the company switched its feature off? */

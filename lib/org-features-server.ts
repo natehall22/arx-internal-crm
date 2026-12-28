@@ -1,21 +1,21 @@
 /**
  * Server-side gates for per-company feature switches. Reads ONLY through `loadOrgFeatures` (lib/org-features.ts).
- * - Pages / layouts: `requireOrgFeaturePage(orgId, feature)` → notFound() when the feature is off.
+ * - Pages / layouts: `requireOrgFeaturePage(orgId, feature)` → not in the plan: the "Not in your plan" page; switched off by the company: 404.
  * - API routes: `orgFeatureOffResponse(orgId, feature)` → a 403 NextResponse when off, else null.
  * - Crons that loop over many orgs: `orgFeatureChecker(feature)` → a memoized `(orgId) => Promise<boolean>`.
  */
 import { perRequest } from '@/lib/per-request'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { NextResponse } from 'next/server'
 
-import { loadOrgFeaturesAndProfile, ORG_FEATURE_DEFS, resolveOrgFeatures, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
+import { loadOrgFeaturesAndProfile, ORG_FEATURE_DEFS, planIncludes, resolveOrgFeatures, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 import { DEMO_LOCKED_FEATURES, isDemoOrg } from '@/lib/demo-org'
 import { noteFailedRead, watchReads } from '@/lib/read-watch'
 import { createServiceClient } from '@/lib/supabase/service'
 
 
 /** One read per org per server render (layout + page share it): the features and the stored profile id (null = unreadable). */
-export const getOrgFeatureState = perRequest(async (orgId: string | null | undefined): Promise<{ features: OrgFeatures; profileId: string | null; failed?: boolean }> => {
+export const getOrgFeatureState = perRequest(async (orgId: string | null | undefined): Promise<{ features: OrgFeatures; profileId: string | null; entitled?: OrgFeatures; failed?: boolean }> => {
   let client: ReturnType<typeof createServiceClient>
   try {
     client = createServiceClient()
@@ -42,15 +42,27 @@ export async function isOrgFeatureOn(orgId: string | null | undefined, feature: 
   return (await getOrgFeatures(orgId))[feature]
 }
 
-/** Server pages: 404 when the company has this feature turned off. */
-export async function requireOrgFeaturePage(orgId: string | null | undefined, feature: OrgFeature): Promise<void> {
-  if (!(await isOrgFeatureOn(orgId, feature))) notFound()
+/** The off feature is missing from the company's PLAN (not merely switched off by the owner). Unknown plan = false. */
+function notInPlan(state: { entitled?: OrgFeatures }, feature: OrgFeature): boolean {
+  return !!state.entitled && !planIncludes(state.entitled, feature)
 }
 
-/** API routes: a 403 response when the company has this feature turned off, else null. */
+/** Where a page of a feature the plan does not include sends people (app/not-in-plan). */
+export const notInPlanHref = (feature: OrgFeature) => `/not-in-plan?part=${feature}`
+
+/** Server pages: the "Not in your plan" page when the plan does not include it, 404 when the company turned it off. */
+export async function requireOrgFeaturePage(orgId: string | null | undefined, feature: OrgFeature): Promise<void> {
+  if (await isOrgFeatureOn(orgId, feature)) return
+  if (notInPlan(await getOrgFeatureState(orgId), feature)) redirect(notInPlanHref(feature))
+  notFound()
+}
+
+/** API routes: a 403 response when the company has this feature turned off (or its plan does not include it), else null. */
 export async function orgFeatureOffResponse(orgId: string | null | undefined, feature: OrgFeature): Promise<NextResponse | null> {
   if (await isOrgFeatureOn(orgId, feature)) return null
-  return NextResponse.json({ error: `${ORG_FEATURE_DEFS[feature].label} is turned off for this company`, code: 'feature_off' }, { status: 403 })
+  const { label } = ORG_FEATURE_DEFS[feature]
+  const error = notInPlan(await getOrgFeatureState(orgId), feature) ? `${label}: not in your company’s plan. Ask your company’s owner.` : `${label} is turned off for this company`
+  return NextResponse.json({ error, code: 'feature_off' }, { status: 403 })
 }
 
 /**

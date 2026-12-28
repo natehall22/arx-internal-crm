@@ -30,7 +30,7 @@ import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { DEFAULT_TIMEZONE, ymdInZone } from '@/lib/timezone'
-import { reportDatasetHidden, type OrgFeatures } from '@/lib/org-features'
+import { reportColumnHidden, reportDatasetHidden, type OrgFeatures } from '@/lib/org-features'
 import { loadOrgProfile } from '@/lib/org-profile'
 
 export type ReportContext = {
@@ -167,6 +167,7 @@ export function checkAccess(ctx: ReportContext, ds: Dataset, spec: ReportSpec): 
     spec.sortBy ?? null,
     ...spec.filters.map((f) => f.column),
   ].filter(Boolean) as string[]
+  if (ctx.features && used.some((k) => reportColumnHidden(ds.key, k, ctx.features!))) throw new ReportAccessError('That report uses job costs, which your company does not have turned on.')
   if (ctx.categoryScope?.limited && !columnOf(ds, 'category')) throw new ReportAccessError('That report cannot be split by work category yet, so it is hidden while your account is limited to some categories.')
   if (used.some((k) => needsFinancials(ctx, columnOf(ds, k)))) {
     throw new ReportAccessError('That report uses cost, margin or pay figures, which your role cannot see.')
@@ -192,7 +193,7 @@ const BUILDER_COLUMNS = ['development', 'lot', 'is_builder']
 
 /** Columns the viewer may see in row listings. */
 export function visibleColumns(ctx: ReportContext, ds: Dataset): DatasetColumn[] {
-  return ds.columns.filter((c) => !c.hidden && !needsFinancials(ctx, c) && (ctx.builders === true || !BUILDER_COLUMNS.includes(c.key)))
+  return ds.columns.filter((c) => !c.hidden && !needsFinancials(ctx, c) && !(ctx.features && reportColumnHidden(ds.key, c.key, ctx.features)) && (ctx.builders === true || !BUILDER_COLUMNS.includes(c.key)))
 }
 
 /**

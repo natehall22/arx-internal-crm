@@ -22,12 +22,14 @@ export function buildFinishSetupItems(facts: {
   servicePlansOn: boolean
   customers: number
   goals: number
+  /** The company has goals (the full reports). Left out = yes. */
+  goalsOn?: boolean
   users: number
   quotes: number
 }): FinishSetupItem[] {
   const items: FinishSetupItem[] = [
     { id: 'customer', label: 'Add your first customer', done: facts.customers > 0, href: '/customers' },
-    { id: 'goal', label: 'Set a monthly goal', done: facts.goals > 0, href: '/admin/goals' },
+    ...(facts.goalsOn === false ? [] : [{ id: 'goal' as const, label: 'Set a monthly goal', done: facts.goals > 0, href: '/admin/goals' }]),
     { id: 'team', label: 'Invite your team', done: facts.users > 1, href: '/admin/users' },
     { id: 'quote', label: 'Send your first quote', done: facts.quotes > 0, href: '/proposals/builder' },
     { id: 'logo', label: 'Upload your logo', done: facts.hasLogo, href: '/admin/settings' },
@@ -52,7 +54,7 @@ export function setupUnderWay(items: FinishSetupItem[]): boolean {
 export async function loadFinishSetup(
   admin: SupabaseClient,
   orgId: string,
-  opts: { servicePlansOn: boolean }
+  opts: { servicePlansOn: boolean; goalsOn?: boolean }
 ): Promise<FinishSetupItem[] | null> {
   const orgRes = await admin.from('orgs').select(`${ORG_BRAND_COLUMNS}, logo_url, settings`).eq('id', orgId).maybeSingle()
   if (orgRes.error || !orgRes.data) return null
@@ -86,6 +88,7 @@ export async function loadFinishSetup(
     servicePlansOn: opts.servicePlansOn,
     customers: customers ?? 1,
     goals: goals ?? 1,
+    goalsOn: opts.goalsOn,
     users: users ?? 2,
     quotes: quotes ?? 1,
   })

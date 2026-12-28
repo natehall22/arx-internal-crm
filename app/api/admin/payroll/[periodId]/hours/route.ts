@@ -7,6 +7,7 @@ import { loadActiveCompPlanForUser } from '@/lib/payroll-export'
 import { resolveHourlyRate } from '@/lib/payroll-hourly-rate'
 import { computeHourlyEarnings } from '@/lib/weekly-payroll/hourly-earnings'
 import type { CompPlanForCalc } from '@/lib/calculate-commission-from-plan'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { loadOrgTimeZone } from '@/lib/org-time-zone'
 import { cutoffYmd } from '@/lib/payroll-week-schedule'
@@ -46,6 +47,8 @@ export async function GET(
     if (!(await payrollAdminAllowed(profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return planOff
 
     const supabase = createServiceClient()
     const orgId = profile.org_id
@@ -164,6 +167,8 @@ export async function POST(
     if (!(await payrollAdminAllowed(profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return planOff
     // Hours go through Pay this week (and the time clock) once the pay-week path is on.
     const gone = oldPayrollWriteGone()
     if (gone) return gone

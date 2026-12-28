@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { verifyCronSecret } from '@/lib/cron-auth'
 import { loadCronOrgs } from '@/lib/cron-orgs'
+import { orgFeatureChecker } from '@/lib/org-features-server'
 import { isPayWeekEnabled } from '@/lib/payroll-flag'
 import { runAutoPayPreviews } from '@/lib/payroll-pay-preview-email'
 import { readPayPreviewSchedule } from '@/lib/payroll-pay-preview'
@@ -31,7 +32,10 @@ export async function GET(request: NextRequest) {
   }
   const ran: Array<{ orgId: string; sent?: number; failed?: number }> = []
   const failed: string[] = []
+  const payrollOn = orgFeatureChecker('payroll')
   for (const org of orgs.filter((o) => readPayPreviewSchedule(o.settings).auto)) {
+    // Payroll not in the plan, or switched off: no pay emails.
+    if (!(await payrollOn(org.id))) continue
     try {
       const r = await runAutoPayPreviews(admin, org, now)
       if (r.status === 'ran') ran.push({ orgId: org.id, sent: r.sent, failed: r.failed })

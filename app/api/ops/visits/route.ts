@@ -46,7 +46,8 @@ export async function GET(request: Request) {
     emergencyReady(ctx.admin, ctx.orgId),
   ])
   // Crew incentives (lawn_landscape companies that turned them on): the staff marks shown on each finished visit. Absent otherwise.
-  const incentivesOn = ctx.access.edit && (await loadCrewIncentivesState(ctx.admin, ctx.orgId)).active
+  const incentives = ctx.access.edit ? await loadCrewIncentivesState(ctx.admin, ctx.orgId) : null
+  const incentivesOn = !!incentives && incentives.active && incentives.payroll
   const incentiveMarks = incentivesOn
     ? await loadVisitMarks(ctx.admin, ctx.orgId, page.visits.filter((v) => v.status === 'completed').map((v) => v.id)).catch(() => ({}))
     : null

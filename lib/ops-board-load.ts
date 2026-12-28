@@ -14,6 +14,7 @@ import { loadBoardPayments } from '@/lib/ops-board-money'
 import { opsBoardJobsSelectEmbedded } from '@/lib/ops-board-query'
 import { enrichOpsJobsWithMeasureSoldSquaresFallback, enrichOpsJobsWithSoldSquares } from '@/lib/ops-board-sold-squares'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
+import { loadOrgFeatures } from '@/lib/org-features'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 
 /** Requests the whole Jobs page, or one refresh, may have out at a time (every client it reads with shares it: `capReads`). */
@@ -113,7 +114,8 @@ export async function loadOpsBoardJobs(
     enrichJobsWithDevelopment(admin, orgId, jobs),
     // `needs_materials`, only for companies where it depends on what was sold.
     enrichJobsWithMaterialsNeed(admin, orgId, jobs),
-    access.canViewJobFinancials ? enrichJobsWithCostLedger(admin, orgId, jobs) : null,
+    // Costs only for a company that has job costs: nothing about them reaches the board otherwise.
+    access.canViewJobFinancials ? loadOrgFeatures(admin, orgId).then((f) => (f.jobCosts ? enrichJobsWithCostLedger(admin, orgId, jobs) : null)) : null,
   ])
 
   // books stays true: the board's paid chip reads collected_cents (TODO: server-side paid flag, then gate it on money:record).

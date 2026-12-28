@@ -58,7 +58,7 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null }
           initialTab={jobTab}
           moneySlot={
             <div className="space-y-4 p-4">
-              {ctx.tabs.includes('money') ? <p className="text-ui-base text-ink">{ctx.job.payroll_sent_at ? `Sent to payroll ${formatDate(ctx.job.payroll_sent_at)}` : 'Not sent to payroll yet'}</p> : null}
+              {ctx.tabs.includes('money') && payrollOn ? <p className="text-ui-base text-ink">{ctx.job.payroll_sent_at ? `Sent to payroll ${formatDate(ctx.job.payroll_sent_at)}` : 'Not sent to payroll yet'}</p> : null}
               {ctx.canViewJobBilling ? <BatchInvoicesCard customerId={customerId} /> : null}
             </div>
           }
@@ -67,7 +67,7 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null }
       ) : notFound()
     case 'money':
       return ctx.job ? (
-        <MoneyCards jobId={ctx.job.id} customerId={customerId} saleAmount={ctx.job.sale_amount} jobSource={null} customerEmail={ctx.customer.email} canBill={ctx.canViewJobBilling} payrollSentAt={ctx.job.payroll_sent_at} />
+        <MoneyCards jobId={ctx.job.id} customerId={customerId} saleAmount={ctx.job.sale_amount} jobSource={null} customerEmail={ctx.customer.email} canBill={ctx.canViewJobBilling} payrollSentAt={payrollOn ? ctx.job.payroll_sent_at : undefined} />
       ) : notFound()
     case 'files':
       return <Files customerId={customerId} dealId={dealId} />

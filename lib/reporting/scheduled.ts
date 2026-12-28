@@ -6,6 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getCrmEmailFrom } from '@/lib/crm-email-from'
+import { loadOrgFeatures } from '@/lib/org-features'
 import { ReportAccessError, buildReportContext, cutNote, resultToCsv, runReport, withBuilders } from '@/lib/reporting/run'
 import { parseSpec } from '@/lib/reporting/report-spec'
 
@@ -21,6 +22,8 @@ export async function sendScheduledReports(
   orgId: string,
   now = new Date()
 ): Promise<{ sent: number; failed: number }> {
+  // Saved and emailed reports are part of the full reports: kept, not sent, while the company does not have them.
+  if (!(await loadOrgFeatures(admin, orgId)).fullReports) return { sent: 0, failed: 0 }
   const { data: reports } = await admin
     .from('saved_reports')
     .select('id, name, spec, schedule, schedule_recipients, created_by, last_sent_at')

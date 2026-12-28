@@ -27,7 +27,7 @@ import type { ReportTemplate } from '@/lib/reporting/templates'
  * applies the company fence and the viewer's scope on the server. The old Overview ran ~25 queries
  * from the browser, which has no database session here and so showed zeros.
  */
-type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; timeZone?: string; weekStartDay?: number; overview?: { kpis: string[]; tiles: string[] } | null; /** Labor hours report (/reports/labor): time clock on, job board, not category-limited. */ labor?: boolean }
+type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** false = basic reports only. */ full?: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; timeZone?: string; weekStartDay?: number; overview?: { kpis: string[]; tiles: string[] } | null; /** Labor hours report (/reports/labor): time clock on, job board, not category-limited. */ labor?: boolean }
 
 const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
@@ -193,7 +193,7 @@ function ReportsPageInner() {
           primary={<AllReportsButton />}
         />
 
-        <ReportsTabs active={activeTab} forecast={!!meta?.forecast} coaching={canSeeCoaching(meta?.role)} />
+        <ReportsTabs active={activeTab} forecast={!!meta?.forecast} coaching={meta?.full !== false && canSeeCoaching(meta?.role)} />
 
         {error && <p style={{ color: 'rgb(var(--p-hex-text-a32d2d, 163 45 45))' }}>{error}</p>}
         {!meta && !error && <p>Loading…</p>}

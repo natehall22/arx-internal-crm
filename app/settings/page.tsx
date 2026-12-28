@@ -263,7 +263,7 @@ export default function SettingsPage() {
                         { key: 'appointment_reminder', label: 'Appointment reminders', desc: 'Before scheduled appointments' },
                         { key: 'commission_update', label: 'Commission updates', desc: 'When commissions are calculated or paid' },
                         { key: 'team_updates', label: 'Team updates', desc: 'News from your team' },
-                      ] as const).map((type) => ({
+                      ] as const).filter((type) => type.key !== 'commission_update' || payrollOn).map((type) => ({
                         ...type,
                         on: settings.notification_types[type.key],
                         set: (on: boolean) => setSettings(prev => ({ ...prev, notification_types: { ...prev.notification_types, [type.key]: on } })),

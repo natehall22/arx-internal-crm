@@ -90,7 +90,7 @@ export async function loadTodayQueues(
   // "may make a visit"; those two answers start first, outside the cap. Same loaders, same gates, same catches as when they ran one
   // after another; the order of the cards is set by `queuesAll` below, never by which read finishes first.
   // Hourly billing: commission changes waiting to be paid (owners only — it is pay).
-  const commissionWaitingT = kind === 'owner' ? () => loadCommissionChangesWaitingQueue(admin, profile.org_id).catch((e) => { console.error('today: commission changes failed', e); return null }) : null
+  const commissionWaitingT = kind === 'owner' && orgProfile.features.payroll ? () => loadCommissionChangesWaitingQueue(admin, profile.org_id).catch((e) => { console.error('today: commission changes failed', e); return null }) : null
   // Customer emails switched on but the company's name / email / postal address is missing: nothing goes out (owners fix it).
   const messagesBlockedT = kind === 'owner' && orgProfile.features.customerMessages ? () => loadCustomerMessagesBlockedQueue(admin, profile.org_id).catch((e) => { console.error('today: customer messages check failed', e); return null }) : null
   // The one unpaid card (job and service invoices): ops / owners see it; amounts only for people who invoice (money:record) or see financials.
