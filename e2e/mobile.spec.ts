@@ -112,15 +112,11 @@ async function mockApi(page: Page) {
   })
 }
 
-/** Open a job-page section by its title (the one-scroll job page); a section that is already open is left alone. */
-async function openJobSection(p: Page, title: string) {
-  const header = p.getByRole('button', { name: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first()
-  // The page opens what needs somebody as its data arrives, so settle first, then make sure this one ends open.
-  await p.waitForTimeout(600)
-  for (let i = 0; i < 3 && (await header.getAttribute('aria-expanded')) !== 'true'; i++) {
-    await header.click()
-    await p.waitForTimeout(300)
-  }
+/** Open one of the job page's tabs by its key (the address words: crews = Production, notes = Activity). */
+async function openJobTab(p: Page, key: 'crews' | 'materials' | 'money' | 'files' | 'notes') {
+  const tab = p.locator(`#job-tab-${key}`)
+  await tab.click()
+  await expect(tab).toHaveAttribute('aria-selected', 'true')
 }
 
 /** The Schedule & Crews card: the "Add a trade" select and every control in it stay inside the card's right edge. */
@@ -962,18 +958,15 @@ const SCREENS: Screen[] = [
     ] },
   { name: 'job-page', path: '/dev-harness/job-page', ready: 'text=26-0042', mock: mockJob0037,
     states: [
-      // One scroll: every section is on the page; a section that needs nobody is closed until its header is tapped.
-      { name: 'trades-card-contained', run: async (p: Page) => { await expectTradesCardContained(p, async () => { await openJobSection(p, 'Schedule & crews') }, { addCost: true }) } },
-      ...([['materials', 'What’s needed'], ['money', 'Money'], ['files', 'Files']] as const).map(([name, title]) => ({
-        name: `section-${name}`,
-        run: async (p: Page) => { await openJobSection(p, title); await p.waitForTimeout(300) },
+      // Tabs: only the chosen one shows; a phone has all six on screen.
+      { name: 'trades-card-contained', run: async (p: Page) => { await expectTradesCardContained(p, async () => { await openJobTab(p, 'crews') }, { addCost: true }) } },
+      ...(['materials', 'money', 'files'] as const).map((key) => ({
+        name: `section-${key}`,
+        run: async (p: Page) => { await openJobTab(p, key); await p.waitForTimeout(300) },
       })),
       { name: 'notes-bar', run: async (p: Page) => { const bar = p.getByTestId('job-phone-bar'); if ((await bar.count()) && (await bar.isVisible())) { await bar.getByRole('button', { name: 'Notes' }).click(); await p.waitForSelector('[data-testid=job-side-panel] >> visible=true') } } },
-      // History sits behind the header's "..." on a phone.
-      { name: 'history-open', run: async (p: Page) => { await p.getByTestId('job-phone-more-toggle').click(); await p.getByRole('button', { name: 'History', exact: true }).click(); await p.waitForSelector('text=Status: Sold → Scheduled')
-        // The menu it was opened from stays mounted under the dialog, never on top of it.
-        const onTop = await p.getByTestId('job-phone-more').evaluate((menu) => { const r = menu.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!top && menu.contains(top) })
-        if (onTop) throw new Error('The More menu covers the History dialog') } },
+      // History is on the Activity tab.
+      { name: 'history-open', run: async (p: Page) => { await openJobTab(p, 'notes'); await p.waitForSelector('text=Status: Sold → Scheduled >> visible=true') } },
     ] },
   { name: 'insurance-claim', path: '/dev-harness/insurance-claim', ready: 'text=Depreciation package', mock: claimScreenMock,
     states: [
@@ -2238,11 +2231,21 @@ const SCREENS: Screen[] = [
   ...(['ops', 'owner'] as const).map((who): Screen => ({
     name: `job-v2-${who}`, path: `/dev-harness/job-v2-${who}`, ready: '[data-testid=job-next]', mock: mockJob0037,
     states: [
-      { name: 'materials', run: async (p) => { await openJobSection(p, 'What’s needed'); await p.waitForSelector('#materials-section') } },
-      { name: 'money', run: async (p) => { await openJobSection(p, 'Money'); await p.waitForSelector('#payments-section') } },
-      { name: 'files', run: async (p) => { await openJobSection(p, 'Files'); await p.waitForSelector('#job-files-section') } },
-      { name: 'trades-card-contained', run: async (p) => { await expectTradesCardContained(p, async () => { await openJobSection(p, 'Schedule & crews') }) } },
-      { name: 'run-sheet-email', run: async (p) => { await openJobSection(p, 'Schedule & crews'); await p.getByRole('button', { name: 'Email' }).click(); await p.waitForSelector('text=Send the run sheet to') } },
+      { name: 'materials', run: async (p) => { await openJobTab(p, 'materials'); await p.waitForSelector('#materials-section') } },
+      { name: 'money', run: async (p) => { await openJobTab(p, 'money'); await p.waitForSelector('#payments-section') } },
+      { name: 'files', run: async (p) => { await openJobTab(p, 'files'); await p.waitForSelector('#job-files-section') } },
+      { name: 'trades-card-contained', run: async (p) => { await expectTradesCardContained(p, async () => { await openJobTab(p, 'crews') }) } },
+      // The menu a dialog was opened from stays mounted under it, never on top of it.
+      ...(who === 'owner' ? [{ name: 'more-dialog', run: async (p: Page) => {
+        const toggle = p.getByTestId('job-phone-more-toggle')
+        if (!(await toggle.isVisible())) return
+        await toggle.click()
+        await p.getByTestId('job-phone-more').getByRole('button', { name: 'Cancel Job' }).click()
+        await p.waitForSelector('text=Cancel job 26-0037')
+        const onTop = await p.getByTestId('job-phone-more').evaluate((menu) => { const r = menu.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!top && menu.contains(top) })
+        if (onTop) throw new Error('The More menu covers the dialog')
+      } }] : []),
+      { name: 'run-sheet-email', run: async (p) => { await openJobTab(p, 'crews'); await p.getByRole('button', { name: 'Email' }).click(); await p.waitForSelector('text=Send the run sheet to') } },
     ],
   })),
   { name: 'catch-up-board', path: '/dev-harness/catch-up-board', ready: "text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true",

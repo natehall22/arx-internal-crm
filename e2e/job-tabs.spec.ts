@@ -1,0 +1,73 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+
+import { mockJobTabs } from './job-tabs-mocks'
+
+/**
+ * The job page's standard: a purchase order, an invoice, the signed contract, the crew assignment and job cost are each on
+ * screen at most TWO taps after opening the job, with no scrolling by the person, on a desktop and on a 390px phone.
+ */
+const SIZES = [{ name: 'desktop', width: 1363, height: 936 }, { name: 'phone-390', width: 390, height: 844 }]
+
+const tab = (p: Page, key: string) => p.locator(`#job-tab-${key}`)
+
+const WANTED: Array<{ name: string; taps: Array<(p: Page) => Locator>; there: (p: Page) => Locator }> = [
+  { name: 'purchase order', taps: [(p) => tab(p, 'materials')], there: (p) => p.getByText('ABC Supply · PO 26-0037-1').first() },
+  { name: 'invoice', taps: [(p) => tab(p, 'money'), (p) => p.getByTestId('job-jump').getByRole('button', { name: 'Invoices' })], there: (p) => p.getByText('INV-1001').first() },
+  { name: 'signed contract', taps: [(p) => tab(p, 'files')], there: (p) => p.getByTestId('job-related').getByRole('link', { name: /agreement/i }) },
+  { name: 'crew assignment', taps: [(p) => tab(p, 'crews')], there: (p) => p.locator('#job-trades').getByText('Sparky Roofing LLC').first() },
+  { name: 'job cost', taps: [(p) => tab(p, 'money'), (p) => p.getByTestId('job-jump').getByRole('button', { name: 'Job costs' })], there: (p) => p.locator('#job-costs-ledger') },
+]
+
+async function open(page: Page, query = '') {
+  await mockJobTabs(page, 'scheduled')
+  await page.goto(`/dev-harness/job-tabs?s=scheduled${query}`)
+  await expect(page.getByTestId('tile-purchaseOrders')).toContainText('waiting on delivery')
+}
+
+for (const size of SIZES) {
+  test.describe(`job page, ${size.name}`, () => {
+    test.use({ viewport: { width: size.width, height: size.height } })
+
+    for (const w of WANTED) {
+      test(`${w.name} within two taps`, async ({ page }) => {
+        await open(page)
+        // The first tap is on screen as the page opens.
+        await expect(w.taps[0](page)).toBeInViewport()
+        expect(w.taps.length).toBeLessThanOrEqual(2)
+        for (const t of w.taps) {
+          await expect(t(page)).toBeInViewport()
+          await t(page).click()
+        }
+        await expect(w.there(page)).toBeInViewport()
+      })
+    }
+
+    test('all six tabs show without scrolling sideways, and the tab is in the address for Back and refresh', async ({ page }) => {
+      await open(page)
+      await expect(page.getByRole('tablist', { name: 'Job sections' }).getByRole('tab')).toHaveCount(6)
+      for (const t of await page.getByRole('tablist', { name: 'Job sections' }).getByRole('tab').all()) await expect(t).toBeInViewport({ ratio: 1 })
+      await tab(page, 'money').click()
+      await expect(page).toHaveURL(/tab=money/)
+      await page.reload()
+      await expect(tab(page, 'money')).toHaveAttribute('aria-selected', 'true')
+      await tab(page, 'files').click()
+      await page.goBack()
+      await expect(tab(page, 'money')).toHaveAttribute('aria-selected', 'true')
+    })
+
+    test('an old anchor link opens its tab at that place', async ({ page }) => {
+      await mockJobTabs(page, 'scheduled')
+      await page.goto('/dev-harness/job-tabs?s=scheduled#payments-section')
+      await expect(tab(page, 'money')).toHaveAttribute('aria-selected', 'true')
+      await expect(page.locator('#payments-section')).toBeInViewport()
+    })
+
+    test('a person with no job-money access sees no money strip, tile or jump to it', async ({ page }) => {
+      await open(page, '&money=0')
+      await expect(page.getByTestId('job-money')).toHaveCount(0)
+      await expect(page.getByTestId('tile-invoices')).toHaveCount(0)
+      await tab(page, 'money').click()
+      await expect(page.getByTestId('job-jump').getByRole('button', { name: 'Invoices' })).toHaveCount(0)
+    })
+  })
+}

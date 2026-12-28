@@ -1,17 +1,24 @@
 'use client'
 
-import { OPEN_JOB_PART } from '@/components/customer-file/JobPartLinks'
 import { JOB_ACTION_EVENT, takeJobAction, type JobAction } from '@/lib/customer-file/quick-events'
+import { JobPanel, JobRow, JobTabBar, JumpRow, openRowsAround, useJobTabs } from '@/components/job/JobTabs'
+import { BuildOverview, NeedsList, RecentActivity, RecordTiles, type TileValue } from '@/components/job/JobOverview'
+import { ok, recentLines, useJobOverview, type ActivityLine, type Read } from '@/components/job/useJobOverview'
+import {
+  approvedChangeCents, changeOrderStatus, crewStatus, crewsThisWeek, invoiceStatus, jobNeeds, overviewTiles, phaseState,
+  purchaseOrderStatus, type OverviewTileKey,
+} from '@/lib/job-overview'
+import { crewLastDay } from '@/lib/job-trades'
 import { ChevronDown, Ellipsis, Info, ExternalLink, ChevronRight } from 'lucide-react'
 import ContactActions from '@/components/customer/ContactActions'
 import { Badge, StatusPill } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { PanelFact } from '@/components/ui/side-panel'
-import { formatDate, formatMoney } from '@/lib/format'
+import { formatDate, formatDateShort, formatDateTime, formatMoney } from '@/lib/format'
 import { TradeChip } from '@/components/ui/trade-chip'
 import { DEFAULT_ORG_TRADES, tradeLabel } from '@/lib/org-trades'
-import JobHistoryButton from '@/components/ops/JobHistoryButton'
+import JobHistoryList from '@/components/ops/JobHistoryList'
 import BackLink from '@/components/BackLink'
 import {
   JOB_STATUS_CONFIG,
@@ -37,13 +44,13 @@ import JobPaymentMethodBanner, { normalizeJobPaymentMethod } from '@/components/
 import JobCustomerRow from '@/components/job/JobCustomerRow'
 import RemindButton from '@/components/reminders/RemindButton'
 import JobCategory from '@/components/categories/JobCategory'
-import { JobSection, JobProgressNext, JobPhoneBar } from '@/components/job/JobSections'
+import { JobProgressNext, JobPhoneBar } from '@/components/job/JobSections'
 import JobRunSheetRow from '@/components/job/JobRunSheetRow'
 import JobQuickLinks from '@/components/job/JobQuickLinks'
 import { deriveMaterialsState, type MaterialsState } from '@/lib/job-materials-state'
 import { JobCatchUpBox, JobOwnerBanner } from '@/components/ops/JobCatchUp'
 import type { JobCatchUpResult } from '@/lib/job-catch-up'
-import { isJobTab, jobNextStep, jobTabForAnchor, pickDefaultJobTab, tabsNeedingAttention, type JobTab } from '@/lib/job-tabs'
+import { isJobTab, jobNextStep, JOB_TAB_LABELS, tabsNeedingAttention, type JobTab } from '@/lib/job-tabs'
 import JobReadyToPayBanner from '@/components/ops/JobReadyToPayBanner'
 import SettledExternallyCard from '@/components/ops/SettledExternallyCard'
 import AINoteSummary from '@/components/jobs/AINoteSummary'
@@ -417,6 +424,9 @@ interface JobDetailClientProps {
   notesSlot?: React.ReactNode
   moneySlot?: React.ReactNode
   filesSlot?: React.ReactNode
+  /** In the Customer File: what needs doing on this record (top of Overview) and the rest of the file (bottom of Overview). */
+  overviewSlot?: React.ReactNode
+  overviewEndSlot?: React.ReactNode
   /** The job's "Billing" (as sold / by the hour) card. Passed only to people with billing access; rendered in the Money tab / Financials area. */
   billingSlot?: React.ReactNode
   /** "Where this stands" (lib/job-catch-up.ts). Null/absent = the org has it off: nothing renders. */
@@ -645,6 +655,8 @@ export default function JobDetailClient({
   notesSlot,
   moneySlot,
   filesSlot,
+  overviewSlot,
+  overviewEndSlot,
   billingSlot = null,
   catchUp = null,
   detailsSlot = null,
@@ -739,15 +751,12 @@ export default function JobDetailClient({
   const registerOpenCostAttachmentShortcut = useCallback((openPicker: (() => void) | null) => {
     openCostAttachmentShortcutRef.current = openPicker
   }, [])
-  // The job page: the five tabs. Deep link wins, then the next thing that needs doing, then the last tab used.
-  // One scroll: every section is on the page. `openTabs` = which are expanded; one that needs somebody opens itself, a tap on a
-  // section header opens / closes it, and a shortcut or a #link opens its section.
-  const [openTabs, setOpenTabs] = useState<JobTab[]>(isJobTab(initialTab) && initialTab !== 'notes' ? [initialTab] : initialJob.status === 'cancelled' ? [] : ['crews'])
+  // The tabs (components/job/JobTabs.tsx): Overview first; a deep link, ?tab= or "Fix it" opens its own.
+  const jobRoute = useJobTabs(isJobTab(initialTab) ? initialTab : null)
+  const { tab: activeTab, select: selectJobTab, show: showJobTab } = jobRoute
+  const seen = (t: JobTab) => jobRoute.seen.includes(t)
   const isPhone = usePhoneWidth()
   const [phoneMore, setPhoneMore] = useState(false)
-  const isOpen = (t: JobTab) => openTabs.includes(t)
-  const [notesOpen, setNotesOpen] = useState(initialTab === 'notes')
-  const tabChosen = useRef(isJobTab(initialTab))
   /** The one materials answer (supplier orders first, stored status as the fallback). */
   const [tradesLoaded, setTradesLoaded] = useState(false)
   const [tradesFailed, setTradesFailed] = useState(false)
@@ -758,52 +767,24 @@ export default function JobDetailClient({
   useEffect(() => {
     setMaterialsState((prev) => (prev.source === 'recorded' ? deriveMaterialsState({ stored: job.materials_status }) : prev))
   }, [job.materials_status])
-  /** Open a section (no scrolling): a #link, which scrolls to its own element. Notes: the panel on the right / the phone sheet. */
   // On the customer file a booked job with materials still to order stands at the Materials step: it is not done yet.
   const materialsWaiting = embedded && materialsStep && job.status === 'scheduled' && (materialsState.key === 'not_ordered' || materialsState.key === 'partial')
-  const openSection = useCallback((tab: JobTab) => {
-    tabChosen.current = true
-    if (tab === 'notes') setNotesOpen(true)
-    else setOpenTabs((prev) => (prev.includes(tab) ? prev : [...prev, tab]))
-  }, [])
-  /** Open a section and bring it into view (a shortcut, the NEXT box). */
-  const selectJobTab = useCallback((tab: JobTab) => {
-    openSection(tab)
-    setTimeout(() => (tab === 'notes' ? document.querySelector('[data-testid="job-side-panel"]') : document.getElementById(`job-section-${tab}`))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
-  }, [openSection])
-  // The customer file's Money / Files chips (components/customer-file/JobPartLinks.tsx).
-  useEffect(() => {
-    const onPart = (e: Event) => selectJobTab((e as CustomEvent<JobTab>).detail)
-    window.addEventListener(OPEN_JOB_PART, onPart)
-    return () => window.removeEventListener(OPEN_JOB_PART, onPart)
-  }, [selectJobTab])
-  // Drawings: "Make a change order?" after a new revision opens the Money section and the existing change-order form.
+  // Drawings: "Make a change order?" after a new revision opens the Money tab and the existing change-order form.
   const [changeOrderOpenSignal, setChangeOrderOpenSignal] = useState(0)
   const openNewChangeOrder = useCallback(() => {
-    openSection('money')
+    selectJobTab('money', 'change-orders-section')
     setChangeOrderOpenSignal((n) => n + 1)
-  }, [openSection])
+  }, [selectJobTab])
   const [claimNext, setClaimNext] = useState<string | null>(null)
   const openFixSpot = useCallback((el: HTMLElement) => {
     const tab = el.closest('[data-job-tab]')?.getAttribute('data-job-tab')
-    if (tab) openSection(tab as JobTab)
-  }, [openSection])
-  const toggleJobTab = useCallback((tab: JobTab) => {
-    tabChosen.current = true
-    setOpenTabs((prev) => (prev.includes(tab) ? prev.filter((t) => t !== tab) : [...prev, tab]))
-  }, [])
-  const jobTabs = useMemo<JobTab[]>(
-    () => [
-      'crews',
-      'materials',
-      'money', // the cost ledger, insurance and cost attachments are on it for everyone; money cards self-gate
-      ...((!embedded || notesSlot ? ['notes'] : []) as JobTab[]),
-      'files',
-    ],
-    [embedded, notesSlot]
-  )
-  /** Visibility for a block: shown only on its tab. */
-  const onTab = (tab: JobTab): string | undefined => (isOpen(tab) ? undefined : 'hidden')
+    if (tab) showJobTab(tab as JobTab)
+    openRowsAround(el)
+  }, [showJobTab])
+  const materialsShown = materialsStep || roofMaterials
+  /** Short lines the Production rows show while closed, told by the cards themselves (no second read). */
+  const [rowNotes, setRowNotes] = useState<Record<string, string>>({})
+  const noteRow = useCallback((key: string, text: string) => setRowNotes((n) => (n[key] === text ? n : { ...n, [key]: text })), [])
 
   // Mention/tagging state
   const [orgUsers, setOrgUsers] = useState<OrgUser[]>([])
@@ -847,39 +828,7 @@ export default function JobDetailClient({
     loadPayments()
   }, [job.id, canViewJobBilling, paymentsRefreshKey])
 
-  // A deep link (#anchor) opens the tab that holds it (lib/job-tabs.ts JOB_ANCHOR_TABS, else the block containing the
-  // element) and scrolls to it. selectJobTab marks the tab as chosen, so the default-tab pick never moves the person off it.
-  useEffect(() => {
-    const applyHash = () => {
-      if (typeof window === 'undefined') return
-      const hash = window.location.hash
-      if (!hash) return
-      const id = hash.slice(1)
-      if (!id) return
-
-      const container = document.getElementById(id)?.closest('[data-job-tab]')?.getAttribute('data-job-tab') ?? null
-      const tab = jobTabForAnchor(hash, container)
-      if (tab) openSection(tab)
-
-      const scroll = () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      requestAnimationFrame(scroll)
-      setTimeout(scroll, 150)
-    }
-    applyHash()
-    window.addEventListener('hashchange', applyHash)
-    return () => window.removeEventListener('hashchange', applyHash)
-  }, [openSection])
-
-  const focusCompletionCertificateTools = useCallback(() => {
-    selectJobTab('files')
-    const scrollToCert = () =>
-      document.getElementById('completion-certificate-tools')?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-      })
-    requestAnimationFrame(scrollToCert)
-    setTimeout(scrollToCert, 220)
-  }, [])
+  const focusCompletionCertificateTools = useCallback(() => selectJobTab('files', 'completion-certificate-tools'), [selectJobTab])
 
   // Load job notes
   useEffect(() => {
@@ -1105,18 +1054,11 @@ export default function JobDetailClient({
 
   const handleTradesFailed = useCallback(() => setTradesFailed(true), [])
 
-  /** "Order materials" for a company that is not roofing: open the Materials tab, where "Order what was sold" starts the purchase order. */
-  const goToMaterials = () => {
-    selectJobTab('materials')
-    setTimeout(() => document.getElementById('materials-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100)
-  }
+  /** "Order materials" for a company that is not roofing: the Materials tab, where "Order what was sold" starts the purchase order. */
+  const goToMaterials = () => selectJobTab('materials', 'materials-section')
 
-  const goToCrews = () => {
-    selectJobTab('crews')
-    requestAnimationFrame(() =>
-      document.getElementById('job-trades')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    )
-  }
+
+  const goToCrews = () => selectJobTab('crews', 'job-trades')
 
   /** Counts "open the schedule dialog" asks for the crews card (it opens it only when exactly one crew has no day). */
   const [scheduleAsk, setScheduleAsk] = useState(0)
@@ -1188,44 +1130,22 @@ export default function JobDetailClient({
   /** Business-day string in the org's zone, for "has the crew's last day passed". */
   const todayYmd = useMemo(() => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), [])
   const unpaidForTabs = canViewJobBilling && paymentSummary ? unpaidContractCents : null
-  const tabAttention = useMemo(
-    () => tabsNeedingAttention({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, materialsStep }).filter((t) => jobTabs.includes(t)),
-    [job.status, materialsState.key, jobTrades, todayYmd, unpaidForTabs, jobTabs, materialsStep]
-  )
-  // The one NEXT box and what each closed section says about itself. Money is named only when this viewer may see money (unpaidForTabs is null otherwise).
-  const nextStep = useMemo(
-    () => jobNextStep({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, paidInFull: paymentSummary?.paid_in_full, materialsStep, allowed: jobTabs }),
-    [job.status, materialsState.key, jobTrades, todayYmd, unpaidForTabs, paymentSummary, materialsStep, jobTabs]
-  )
-  // The header tile and the closed Crews card name the same crew.
+  // The overview reads each record from its own card's route (components/job/useJobOverview.ts).
+  const overview = useJobOverview({ jobId: initialJob.id, active: activeTab === 'overview', billing: canViewJobBilling, costs: canViewProfitability, projectTools: !!orgFeatures.projectTools, threadDealId: embedded && notesSlot ? initialJob.opportunity_id ?? null : null })
+  // Left out only when this company has no materials step AND this person gets no purchase orders.
+  const jobTabs: JobTab[] = [
+    'overview',
+    'crews',
+    ...((materialsShown || overview.orders !== null ? ['materials'] : []) as JobTab[]),
+    'money', // the cost ledger, insurance and cost receipts are on it for everyone; money cards self-gate
+    'files',
+    ...((!embedded || notesSlot ? ['notes'] : []) as JobTab[]),
+  ]
+  const tabAttention = tabsNeedingAttention({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, materialsStep }).filter((t) => jobTabs.includes(t))
+  // The one NEXT box. Money is named only when this viewer may see money (unpaidForTabs is null otherwise).
+  const nextStep = jobNextStep({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, paidInFull: paymentSummary?.paid_in_full, materialsStep, allowed: jobTabs })
   const liveTrades = jobTrades.filter((t) => t.status !== 'cancelled')
   const doneTrades = liveTrades.filter((t) => t.status === 'completed').length
-  const crewNamed = job.assigned_sub?.company_name || (tradesLoaded ? 'Not assigned' : '—')
-  const sectionSummary = (tab: Exclude<JobTab, 'notes'>): string | null => {
-    if (tab === 'crews') {
-      const live = jobTrades.filter((t) => t.status !== 'cancelled')
-      if (live.length === 0) return crewNamed
-      const dates = live.map((t) => t.scheduled_date).filter((d): d is string => !!d).sort()
-      const when = dates[0] ? new Date(`${dates[0]}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'not scheduled'
-      return `${live.length} ${live.length === 1 ? 'crew' : 'crews'} · ${when}`
-    }
-    if (tab === 'materials') return materialsStep ? materialsState.label : null
-    if (tab === 'money') {
-      if (unpaidForTabs === null) return null
-      if (embedded && job.sale_amount) return `${formatMoney(job.sale_amount, { whole: true })} sold, ${formatMoney(unpaidForTabs / 100, { whole: true })} owed`
-      return unpaidForTabs > 0 ? `$${(unpaidForTabs / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} owed` : paymentSummary?.paid_in_full ? 'Paid in full' : 'Nothing owed right now'
-    }
-    return null
-  }
-  // Until the person opens or closes something (or arrives by a deep link), open what needs somebody, or the one next thing, as the data arrives.
-  useEffect(() => {
-    // Wait until the crews (and payments, when shown) have arrived, pick once, then never move the person on their own.
-    if (tabChosen.current || job.status === 'cancelled' || !tradesLoaded || (canViewJobBilling && !paymentSummary)) return
-    tabChosen.current = true
-    const first = pickDefaultJobTab({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, allowed: jobTabs.filter((t) => t !== 'notes'), lastTab: null, materialsStep })
-    // Only ADD: Crews is open from first paint (no jump), and a deep link's section stays open.
-    setOpenTabs((prev) => Array.from(new Set<JobTab>([...prev, ...tabAttention.filter((t) => t !== 'notes'), first])))
-  }, [job.status, materialsState.key, jobTrades, tradesLoaded, canViewJobBilling, paymentSummary, todayYmd, unpaidForTabs, jobTabs, materialsStep, tabAttention])
 
   const handleCompleteClick = async () => {
     // Warn, don't block: crews finish out one at a time, and ops may know a
@@ -1374,7 +1294,7 @@ export default function JobDetailClient({
       proposalId: job.linked_proposal_id || job.accepted_proposal_id || '',
     })
     setEditingFinancialSource(true)
-    selectJobTab('money')
+    selectJobTab('money', 'job-financials')
   }
 
   const saveFinancialSource = async () => {
@@ -1607,10 +1527,7 @@ export default function JobDetailClient({
     markCollectedDisabled,
     markCollectedTitle,
   }
-  const openPayments = () => {
-    selectJobTab('money')
-    setTimeout(() => document.getElementById('payments-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100)
-  }
+  const openPayments = () => selectJobTab('money', 'payments-section')
   const leadButton =
     lead === null ? null
     : typeof lead === 'string' ? renderWorkflowButton(job, lead, true, workflowOptions)
@@ -1660,18 +1577,12 @@ export default function JobDetailClient({
       )}
     </>
   )
-  const toggleNotes = () => {
-    if (notesOpen) setNotesOpen(false)
-    else selectJobTab('notes')
-  }
+  const openNotes = () => selectJobTab('notes')
 
   const handleAttachReceiptInvoiceShortcut = () => {
-    // Cost attachments live on the Money tab.
-    selectJobTab('money')
-    setTimeout(() => {
-      openCostAttachmentShortcutRef.current?.()
-      document.getElementById('job-files-workspace-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }, 100)
+    // Cost receipts live on the Money tab, where this button is.
+    selectJobTab('money', 'job-files-workspace-section')
+    setTimeout(() => openCostAttachmentShortcutRef.current?.(), 100)
   }
 
   const jobMaterialsCard = (
@@ -1688,6 +1599,41 @@ export default function JobDetailClient({
       onAttachReceiptInvoice={handleAttachReceiptInvoiceShortcut}
     />
   )
+
+  const shown = <T,>(r: Read<T>, to: (v: T) => TileValue): TileValue | undefined => (r === null ? undefined : r === undefined ? { count: null, status: 'Loading…' } : r === 'failed' ? { count: null, status: 'Couldn’t load' } : to(r))
+  const changeOrders = changeOrdersSection?.changeOrders ?? []
+  const crewTile = crewStatus(jobTrades, formatDateShort)
+  const agreementSigned = job.installation_agreement?.status === 'completed'
+  const tileValues: Partial<Record<OverviewTileKey, TileValue>> = {
+    purchaseOrders: shown(overview.orders, purchaseOrderStatus),
+    crews: tradesLoaded ? crewTile : { count: null, status: 'Loading…' },
+    invoices: canViewJobBilling ? shown(overview.invoices, (v) => invoiceStatus(v.invoices, v.owed)) : undefined,
+    changeOrders: changeOrdersSection ? changeOrderStatus(changeOrders) : undefined,
+    costs: canViewProfitability ? shown(overview.costs, (v) => ({ count: v.total === null ? v.lines : formatMoney(v.total, { whole: true }), status: v.lines === 0 ? 'None entered' : `${v.lines} ${v.lines === 1 ? 'line' : 'lines'}` })) : undefined,
+    documents: shown(overview.documents, (n) => ({ count: n, status: agreementSigned ? 'Agreement signed' : n === 0 ? 'None yet' : 'On file' })),
+    photos: shown(overview.photos, (n) => ({ count: n, status: n === 0 ? 'None yet' : 'On file' })),
+  }
+  const tiles = overviewTiles(clientProfile.id, Object.fromEntries(Object.entries(tileValues).map(([k, v]) => [k, !!v])))
+  const stages = ok(overview.stages) ? overview.stages : []
+  const invoicesOverdue = ok(overview.invoices)
+    ? overview.invoices.invoices.filter((i) => !['draft', 'void', 'paid'].includes(i.status) && !!i.due_at && i.due_at.slice(0, 10) < todayYmd && (overview.invoices as { owed: Record<string, number> }).owed[i.id] > 0).length
+    : 0
+  const needs = isCancelled ? [] : jobNeeds({
+    attention: tabAttention,
+    todayYmd,
+    orders: ok(overview.orders) ? overview.orders : null,
+    changeOrders,
+    invoicesOverdue,
+    permitWaiting: job.permit_required && job.permit_status !== 'approved' && job.status !== 'complete' && job.status !== 'collected',
+    materialsLabel: materialsState.label,
+    latePhases: job.status === 'complete' || job.status === 'collected' ? 0 : stages.filter((x) => phaseState(x, todayYmd) === 'late').length,
+  })
+  // A home under construction: only a job that has a schedule or a budget. A small job sees none of this.
+  const isBuild = stages.length > 0 || (ok(overview.budget) && overview.budget.totalBudget > 0)
+  const approved = isBuild && canViewJobBilling ? approvedChangeCents(changeOrders) : null
+  const signedChanges = changeOrders.filter((c) => c.status === 'completed').length
+  const noteLines: ActivityLine[] = jobNotes.map((n) => ({ id: `n-${n.id}`, at: n.created_at, who: n.user?.full_name || 'Unknown', text: n.note }))
+  const recent = recentLines(overview.history, embedded ? overview.thread : noteLines)
 
   const legacyNotes = (
             <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-6">
@@ -1819,7 +1765,6 @@ export default function JobDetailClient({
                         {isPhone ? <div className="flex flex-wrap items-center gap-2 px-3 pb-1">{methodAndTrade}</div> : null}
                         <div className="job-menu">
                         {measureLink}
-                        <JobHistoryButton jobId={job.id} />
                         {rowInMenu && job.customer ? (
                           <>
                             <ContactActions dealId={job.opportunity_id ?? null} phone={null} email={job.customer.email} surface="job" />
@@ -1855,7 +1800,6 @@ export default function JobDetailClient({
               <div className="flex flex-wrap items-center gap-2 max-md:hidden lg:justify-end">
                 {orgFeatures.reminders && <RemindButton target={taskTarget} />}
                 {measureLink}
-                <JobHistoryButton jobId={job.id} />
                 {overflowAllowed && (
                   <details className="relative">
                     <summary className={`${buttonVariants({ variant: 'secondary' })} cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden`}>
@@ -1899,6 +1843,7 @@ export default function JobDetailClient({
               status={materialsWaiting ? 'materials' : job.status === 'on_hold' ? resumeStatusForJob(job) : job.status}
               materialsStep={materialsStep}
               stages={lotStages}
+              hideStrip={embedded && !lotStages}
               next={isCancelled || embedded ? null : shownNext}
               action={
                 <>
@@ -1906,7 +1851,6 @@ export default function JobDetailClient({
                   {otherButtons}
                 </>
               }
-              onNotes={embedded ? undefined : toggleNotes}
               shortLabels={embedded}
             />
             {liveLotStage && !isCancelled && LOT_STAGE_LABELS[liveLotStage.stage] !== LOT_STAGE_LABELS[LOT_STAGE_STEPS[liveLotStage.index]] ? (
@@ -1926,37 +1870,20 @@ export default function JobDetailClient({
           />
           </div>
 
-          {/* Facts. Each opens the section that holds it. A read that has not come back shows a dash. */}
-          <div className={`grid grid-cols-2 gap-3 max-md:order-4 max-md:[&>*]:min-h-16 max-md:[&>*]:py-2 max-md:[&>*:nth-child(n+5)]:hidden [&_.panel-tile>div]:!text-ink ${isCancelled ? 'sm:grid-cols-4' : embedded ? '[&>*:nth-child(n+5)]:hidden' : 'sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] max-sm:[&>:last-child:nth-child(odd)]:col-span-2'}`}>
-            {isCancelled ? null : <PanelFact label="Crews" onSelect={goToCrews}>
-              {liveTrades.length === 0
-                ? crewNamed
-                : doneTrades === liveTrades.length
-                  ? `${doneTrades}/${liveTrades.length} done`
-                  : `${liveTrades.filter((t) => t.scheduled_date).length}/${liveTrades.length} scheduled`}
-            </PanelFact>}
-            {isCancelled || embedded ? null : <PanelFact label="Scheduled" onSelect={goToCrews}>{job.scheduled_date ? formatDate(job.scheduled_date) : 'Not scheduled'}</PanelFact>}
-            {materialsStep && !isCancelled ? (
-              <PanelFact label="Materials" onSelect={goToMaterials}>
-                {materialsState.label}
-                {materialsState.detail ? ` (${materialsState.detail})` : ''}
+          {/* The money, for the people who may see it. Each opens the payments. A read that has not come back shows a dash. */}
+          {canViewJobBilling ? (
+            <div data-testid="job-money" className="grid grid-cols-3 gap-2 max-md:order-4 sm:gap-3 max-sm:[&_.panel-tile]:px-2 lg:[&_.panel-tile]:py-1.5 lg:[&_.panel-tile]:flex-row lg:[&_.panel-tile]:items-center lg:[&_.panel-tile]:justify-between lg:[&_.panel-tile>div]:!mt-0 [&_.panel-tile>div]:!text-ink">
+              <PanelFact label="Contract" onSelect={openPayments}>
+                <span className="tabular-nums">{paymentSummary ? formatCents(paymentSummary.sale_amount_cents) : '—'}</span>
               </PanelFact>
-            ) : null}
-            {canViewJobBilling ? (
-              <PanelFact label="Balance owed" onSelect={openPayments}>
+              <PanelFact label="Collected" onSelect={openPayments}>
+                <span className="tabular-nums">{paymentSummary ? formatCents(paymentSummary.collected_cents) : '—'}</span>
+              </PanelFact>
+              <PanelFact label="Balance" onSelect={openPayments}>
                 <span className="tabular-nums">{paymentSummary ? formatCents(unpaidContractCents) : '—'}</span>
               </PanelFact>
-            ) : null}
-            {job.permit_required ? (
-              <PanelFact label="Permit" onSelect={goToCrews}>
-                {job.permit_status === 'approved' ? 'Approved' : job.permit_status === 'denied' ? 'Denied' : 'Waiting on approval'}
-              </PanelFact>
-            ) : null}
-          </div>
-          <div className="empty:hidden space-y-4 max-md:order-5">
-            {lotJob ? <LotJobCard jobId={job.id} info={lotJob} canEdit={canEditJobs} collapsed /> : null}
-            {agreementForms.map((v) => <AgreementFormLine key={v.quoteId} view={v} showQuote={agreementForms.length > 1} />)}
-          </div>
+            </div>
+          ) : null}
         </Card>
 
         {cancelDialogOpen && (
@@ -2045,24 +1972,30 @@ export default function JobDetailClient({
           </div>
         )}
 
-        {/* The catch-up box sits at the top, right under the header. */}
-        {catchUp && <JobCatchUpBox catchUp={catchUp} canSetOwner={canEditJobs} />}
+        <JobTabBar tabs={jobTabs} active={activeTab} attention={tabAttention} labels={materialsShown ? undefined : { materials: 'Purchase orders' }} onSelect={(t) => selectJobTab(t)} />
 
-        {job.payroll_settled_externally_at ? (
-          <SettledExternallyCard jobId={job.id} settledAt={job.payroll_settled_externally_at} reason={job.settled_externally_reason ?? null} canUnsettle={isSuperAdmin} canManagePayments={isSuperAdmin} onPaymentsChanged={() => setCommissionVersion((v) => v + 1)} />
-        ) : null}
-
-        {/* From lg: the job's sections on the left; its category, fields, documents and notes on the right. */}
-        <div className={embedded ? 'flex flex-col gap-4' : 'grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr] lg:gap-x-6 lg:gap-y-0'}>
-          <div className="flex min-w-0 flex-col gap-4 empty:hidden lg:col-start-2 lg:row-start-1 lg:pb-4">
-            {/* The company's own job fields (absent for a company without any). */}
+        <JobPanel tab="overview" active={activeTab === 'overview'} mounted={seen('overview')} plain>
+          {overviewSlot}
+          <NeedsList needs={needs} onGo={selectJobTab} />
+          {catchUp && <JobCatchUpBox catchUp={catchUp} canSetOwner={canEditJobs} />}
+          {lotJob ? <LotJobCard jobId={job.id} info={lotJob} canEdit={canEditJobs} collapsed /> : null}
+          {isBuild && !isCancelled ? (
+            <BuildOverview stages={stages} budget={overview.budget} crews={crewsThisWeek(liveTrades.map((x) => ({ ...x, name: x.sub?.company_name ?? x.label })), todayYmd, crewLastDay)} approved={approved !== null && signedChanges > 0 ? `${approved >= 0 ? '+' : '−'}${formatCents(Math.abs(approved))} (${signedChanges} signed)` : null} todayYmd={todayYmd} onGo={selectJobTab} />
+          ) : null}
+          <RecordTiles tiles={tiles} values={tileValues} onGo={selectJobTab} />
+          <RecentActivity lines={recent} format={formatDateTime} onAll={openNotes} />
+          {agreementForms.map((v) => <AgreementFormLine key={v.quoteId} view={v} showQuote={agreementForms.length > 1} />)}
+          {/* The company's own job fields and the time clock (absent for a company without any), then the job's category. */}
+          <div className="flex flex-col gap-4 empty:hidden [&_[data-testid=job-category]]:!mb-0">
             {detailsSlot}
-            {/* The job's category (defaults to its customer's). */}
             <JobCategory jobId={job.id} />
           </div>
-          <div className="flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-            <JobSection tab="crews" aside={liveTrades.length > 1 || (liveTrades.length > 0 && doneTrades === liveTrades.length) ? `${doneTrades}/${liveTrades.length} done` : null} shown={jobTabs.includes('crews')} open={isOpen('crews')} summary={sectionSummary('crews')} needsAttention={tabAttention.includes('crews')} onToggle={toggleJobTab}>
-            <div data-job-tab="crews" className={onTab('crews')}>
+          {overviewEndSlot}
+        </JobPanel>
+
+        {/* Production. The crews card is always on the page: the header's next step is worked out from it. */}
+        <JobPanel tab="crews" active={activeTab === 'crews'} mounted>
+            <div data-job-tab="crews">
               <JobTradesCard
               scheduleAsk={scheduleAsk}
                 data-fix="no_install_date install_past_due crew_past_due crew_not_done trade_done_no_photos"
@@ -2074,36 +2007,47 @@ export default function JobDetailClient({
                 canSeeAmounts={canViewProfitability}
                 onCostAdded={bumpLedgerVersion}
                 recordCrew={job.assigned_sub?.company_name ?? null}
-                footer={<JobRunSheetRow jobId={job.id} canEdit={canEditJobs} />}
               />
             </div>
-            {orgFeatures.timeTracking && (
-              <div data-job-tab="crews" className={onTab('crews')}>
-                <JobLaborCard jobId={job.id} />
+          {seen('crews') && (
+            <>
+              <JobRow tab="crews" title="Scope of work" summary={job.sold_scope?.line_items?.length ? `${job.sold_scope.line_items.length} sold ${job.sold_scope.line_items.length === 1 ? 'item' : 'items'}` : 'No sold items on file'}>
+                <SoldScopeCard
+                  scope={job.sold_scope ?? null}
+                  proposalMeta={job.sold_proposal_meta ?? null}
+                  jobId={job.id}
+                  orgId={job.org_id}
+                  showJobPacketButton={true}
+                  canSeePrices={canViewProfitability}
+                  onPickProposal={canEditFinancialSource && canViewProfitability && canViewReportFinancials ? openFinancialSourcePicker : undefined}
+                />
+              </JobRow>
+              <JobRow tab="crews" title="Job details from sales" summary={job.project_id ? undefined : 'No project linked'}>
+                <OperationsSnapshotCard
+                  project={job.project}
+                  headerAction={
+                    job.project_id ? (
+                      <Link href={`/projects/${job.project_id}`} className="inline-flex min-h-[44px] shrink-0 items-center text-sm font-medium text-brand-800 hover:text-brand-900">
+                        View project →
+                      </Link>
+                    ) : undefined
+                  }
+                />
+              </JobRow>
+              <div data-job-tab="crews">
+                <JobRunSheetRow jobId={job.id} canEdit={canEditJobs} />
               </div>
-            )}
-            <div data-job-tab="crews" className={onTab('crews')}>
-              <FinalPhotosCard jobId={job.id} trades={jobTrades} claimEvidence={job.job_source === 'insurance'} roofing={roofMaterials} roofWork={roofWork} />
-            </div>
-          {canShowCompletionCertificateBoardLink(job.status) && (
-            <div data-job-tab="crews" className={`${isOpen('crews') ? '' : 'hidden'} flex flex-wrap items-center gap-3 rounded-xl border bg-white p-3 shadow-sm`}>
-              <div className="min-w-0 flex-1 basis-48 max-sm:contents">
-                <p className="text-sm font-semibold text-[#2c2c2a] max-sm:flex-1">Finish up</p>
-                <p className="text-sm text-[#2c2c2a] max-sm:order-last max-sm:basis-full">Certificate of completion: make the PDF, email it to the customer.</p>
-              </div>
-              <button
-                type="button"
-                onClick={focusCompletionCertificateTools}
-                className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50"
-              >
-                Certificate tools
-              </button>
-            </div>
-          )}
-
+              {orgFeatures.timeTracking && (
+                <JobRow tab="crews" title="Labor" summary={rowNotes.labor}>
+                  <JobLaborCard jobId={job.id} onSummary={(x) => noteRow('labor', x)} />
+                </JobRow>
+              )}
+              <JobRow tab="crews" title="Work orders" summary={rowNotes.workOrders}>
+                <JobWorkOrdersCard jobId={job.id} projectId={job.project_id} onSummary={(x) => noteRow('workOrders', x)} />
+              </JobRow>
             {/* Permit — recorded with one tap at each real step (needs one → applied → approved).
                 Before this the status had no way to be set, so every job said "Not needed". */}
-            <div data-job-tab="crews" className={`flex flex-wrap items-center gap-x-3 gap-y-2 bg-white rounded-xl shadow-sm border p-4 ${!isOpen('crews') ? 'hidden' : ''}`} data-fix="permit_pending">
+            <div data-job-tab="crews" id="job-permit" className="flex scroll-mt-32 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-white p-4 shadow-sm lg:scroll-mt-20" data-fix="permit_pending">
               <h2 className="text-base sm:text-lg font-semibold text-gray-900 max-sm:flex-1">Permit</h2>
               <p className="min-w-0 flex-1 basis-40 text-sm text-[#2c2c2a] max-sm:order-last max-sm:flex-none max-sm:basis-full">
                 {!job.permit_required
@@ -2153,17 +2097,37 @@ export default function JobDetailClient({
                 </div>
               )}
             </div>
-            <div data-job-tab="crews" className={onTab('crews')}>
-              <JobWorkOrdersCard jobId={job.id} projectId={job.project_id} />
-            </div>
-            {orgFeatures.projectTools && (
-              <div data-job-tab="crews" className={onTab('crews')}>
-                <JobProjectTools part="crews" jobId={job.id} canEdit={canEditJobs} isOwner={isSuperAdmin} />
+              <JobRow tab="crews" title="Final photos" summary={rowNotes.photos}>
+                <FinalPhotosCard jobId={job.id} trades={jobTrades} claimEvidence={job.job_source === 'insurance'} roofing={roofMaterials} roofWork={roofWork} onSummary={(x) => noteRow('photos', x)} />
+              </JobRow>
+          {canShowCompletionCertificateBoardLink(job.status) && (
+            <div data-job-tab="crews" className="flex flex-wrap items-center gap-3 rounded-xl border bg-white p-3 shadow-sm">
+              <div className="min-w-0 flex-1 basis-48 max-sm:contents">
+                <p className="text-sm font-semibold text-[#2c2c2a] max-sm:flex-1">Finish up</p>
+                <p className="text-sm text-[#2c2c2a] max-sm:order-last max-sm:basis-full">Certificate of completion: make the PDF, email it to the customer.</p>
               </div>
-            )}
-            </JobSection>
-            <JobSection tab="materials" shown={jobTabs.includes('materials')} open={isOpen('materials')} summary={sectionSummary('materials')} needsAttention={tabAttention.includes('materials')} onToggle={toggleJobTab}>
-            <div data-job-tab="materials" id="materials-section" className={`job-group ${onTab('materials') ?? ''}`}>
+              <button
+                type="button"
+                onClick={focusCompletionCertificateTools}
+                className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50"
+              >
+                Certificate tools
+              </button>
+            </div>
+          )}
+
+              {orgFeatures.projectTools && (
+                <JobRow tab="crews" id="job-schedule" title="Schedule & daily log" summary={stages.length ? `${stages.filter((x) => x.doneAt).length} of ${stages.length} phases done` : undefined}>
+                  <JobProjectTools part="crews" jobId={job.id} canEdit={canEditJobs} isOwner={isSuperAdmin} />
+                </JobRow>
+              )}
+            </>
+          )}
+        </JobPanel>
+
+        {/* Materials & POs. The supplier orders card is always on the page for a company priced by the roof: the next step reads it. */}
+        <JobPanel tab="materials" active={activeTab === 'materials'} mounted={seen('materials') || roofMaterials}>
+            <div data-job-tab="materials" id="materials-section" className="job-group">
               {!materialsStep && orgFeatures.materialOrdering && (
                 <div className="mb-3 rounded-xl border bg-white p-3 shadow-sm" data-testid="materials-not-needed">
                   <p className="text-sm font-medium text-[#2c2c2a]">Materials</p>
@@ -2195,7 +2159,14 @@ export default function JobDetailClient({
                   )}
                 </div>
               )}
-              {job.sold_scope && roofMaterials ? (
+              {seen('materials') && (
+                <div data-job-tab="materials" id="purchase-orders-section" className="scroll-mt-32 lg:scroll-mt-20">
+                  <PurchaseOrdersCard jobId={job.id} onChanged={() => void reloadJob()} />
+                </div>
+              )}
+              {/* The computed roofing order list (and its supplier cards) exists only for a company priced by the roof. */}
+              {roofMaterials && <SupplierOrdersCard jobId={job.id} onRoofWork={setLiveRoofWork} onState={setMaterialsState} onChanged={() => void reloadJob()} />}
+              {seen('materials') && job.sold_scope && roofMaterials ? (
                 <MaterialsOrderCard
                   roofWork={roofWork}
                   scope={job.sold_scope}
@@ -2203,46 +2174,29 @@ export default function JobDetailClient({
                   coverageOverrides={materialsCoverageOverrides ?? null}
                 />
               ) : null}
-              {/* The computed roofing order list (and its supplier cards) exists only for a company priced by the roof. */}
-              {roofMaterials && <SupplierOrdersCard jobId={job.id} onRoofWork={setLiveRoofWork} onState={setMaterialsState} onChanged={() => void reloadJob()} />}
-              <PurchaseOrdersCard jobId={job.id} onChanged={() => void reloadJob()} />
             </div>
-            <div data-job-tab="materials" className={onTab('materials')}>
-              {/* Sold Scope + Job Packet - What was sold (from accepted proposal) */}
-              <SoldScopeCard
-                scope={job.sold_scope ?? null}
-                proposalMeta={job.sold_proposal_meta ?? null}
-                jobId={job.id}
-                orgId={job.org_id}
-                showJobPacketButton={true}
-                canSeePrices={canViewProfitability}
-                onPickProposal={canEditFinancialSource && canViewProfitability && canViewReportFinancials ? openFinancialSourcePicker : undefined}
-              />
+        </JobPanel>
+
+        <JobPanel tab="money" active={activeTab === 'money'} mounted={seen('money')}>
+            <div className="border-b border-surface-line px-4 py-2 print:hidden">
+              <JumpRow onGo={(a) => selectJobTab('money', a)} parts={[
+                ...(canViewJobBilling ? [{ label: 'Payments', anchor: 'payments-section' }, { label: 'Invoices', anchor: 'invoices-section' }] : []),
+                { label: 'Job costs', anchor: 'job-costs-ledger' },
+                ...(changeOrdersSection ? [{ label: 'Change orders', anchor: 'change-orders-section' }] : []),
+              ]} />
             </div>
-            <div data-job-tab="materials" className={onTab('materials')}>
-              <OperationsSnapshotCard
-                project={job.project}
-                headerAction={
-                  job.project_id ? (
-                    <Link
-                      href={`/projects/${job.project_id}`}
-                      className="inline-flex min-h-[44px] items-center text-sm font-medium text-brand-800 hover:text-brand-900 shrink-0"
-                    >
-                      View project →
-                    </Link>
-                  ) : undefined
-                }
-              />
-            </div>
-            </JobSection>
-            <JobSection tab="money" shown={jobTabs.includes('money')} open={isOpen('money')} summary={sectionSummary('money')} needsAttention={tabAttention.includes('money')} onToggle={toggleJobTab}>
+            {job.payroll_settled_externally_at ? (
+              <div data-job-tab="money">
+                <SettledExternallyCard jobId={job.id} settledAt={job.payroll_settled_externally_at} reason={job.settled_externally_reason ?? null} canUnsettle={isSuperAdmin} canManagePayments={isSuperAdmin} onPaymentsChanged={() => setCommissionVersion((v) => v + 1)} />
+              </div>
+            ) : null}
             {/* MONEY TAB */}
             {billingSlot ? (
-              <div data-job-tab="money" id="billing-setup-section" className={onTab('money')}>
+              <div data-job-tab="money" id="billing-setup-section">
                 {billingSlot}
               </div>
             ) : null}
-            <div data-job-tab="money" id="payments-section" className={`scroll-mt-20 ${!isOpen('money') ? 'hidden' : ''}`} data-fix="awaiting_payment collected_but_short">
+            <div data-job-tab="money" id="payments-section" className="scroll-mt-32 lg:scroll-mt-20" data-fix="awaiting_payment collected_but_short">
               {canViewJobBilling ? (
                 <JobPaymentsCard
                   jobId={job.id}
@@ -2261,7 +2215,7 @@ export default function JobDetailClient({
               )}
             </div>
             {canViewJobBilling && (
-              <div data-job-tab="money" id="invoices-section" className={onTab('money')} data-fix="invoice_overdue">
+              <div data-job-tab="money" id="invoices-section" data-fix="invoice_overdue">
                 <JobInvoicesCard
                   jobId={job.id}
                   saleAmount={job.sale_amount}
@@ -2271,11 +2225,11 @@ export default function JobDetailClient({
                 />
               </div>
             )}
-            <div data-job-tab="money" id="job-costs-ledger" className={onTab('money')} data-fix="completed_no_costs">
+            <div data-job-tab="money" id="job-costs-ledger" data-fix="completed_no_costs">
               <span id="job-files-workspace-section" data-job-tab="money" className="block scroll-mt-20" />
               {jobMaterialsCard}
             </div>
-            <div data-job-tab="money" className={`has-[#job-costs-section.hidden]:!hidden ${onTab('money') ?? ''}`}>
+            <div data-job-tab="money" className="has-[#job-costs-section.hidden]:!hidden">
               <JobFileWorkspaceCard
                 jobId={job.id}
                 userRole={userRole}
@@ -2292,7 +2246,7 @@ export default function JobDetailClient({
               />
             </div>
             {changeOrdersSection && (
-              <div data-job-tab="money" className={onTab('money')}>
+              <div data-job-tab="money" id="change-orders-section" className="scroll-mt-32 lg:scroll-mt-20">
               <ChangeOrdersSection
                 variant="ops"
                 projectId={changeOrdersSection.projectId}
@@ -2312,12 +2266,12 @@ export default function JobDetailClient({
               </div>
             )}
             {orgFeatures.projectTools && (
-              <div data-job-tab="money" className={onTab('money')}>
+              <div data-job-tab="money" id="job-budget" className="scroll-mt-32 lg:scroll-mt-20">
                 <JobProjectTools part="money" jobId={job.id} canEdit={canEditJobs} isOwner={isSuperAdmin} onLedgerMutated={bumpLedgerVersion} />
               </div>
             )}
             {canViewProfitability && canViewReportFinancials && (
-              <div data-job-tab="money" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${isOpen('money') ? '' : 'hidden'}`} data-fix="no_signed_contract missing_commission_base commission_base_mismatch sale_amount_mismatch no_deal_linked">
+              <div data-job-tab="money" id="job-financials" className="scroll-mt-32 rounded-xl border bg-white p-4 shadow-sm sm:p-6 lg:scroll-mt-20" data-fix="no_signed_contract missing_commission_base commission_base_mismatch sale_amount_mismatch no_deal_linked">
                 <div className="mb-4 flex items-start justify-between gap-3">
                   <div>
                     <details>
@@ -2536,7 +2490,7 @@ export default function JobDetailClient({
               </div>
             )}
             {job.payroll_attribution && (canViewJobBilling || canEditPayrollAttribution) && (
-              <div data-job-tab="money" id="payroll-attribution-section" className={`scroll-mt-20 ${!isOpen('money') ? 'hidden' : ''}`} data-fix="no_closer no_setter self_gen_setter_conflict">
+              <div data-job-tab="money" id="payroll-attribution-section" className="scroll-mt-32 lg:scroll-mt-20" data-fix="no_closer no_setter self_gen_setter_conflict">
                 <PayrollAttributionEditor
                   opportunityId={job.payroll_attribution.opportunity_id}
                   initial={job.payroll_attribution}
@@ -2548,7 +2502,7 @@ export default function JobDetailClient({
               </div>
             )}
             {orgFeatures.insurance && (
-            <div data-job-tab="money" className={`job-group ${onTab('money') ?? ''}`}>
+            <div data-job-tab="money" className="job-group">
             {/* An insurance job's claim is one line until opened: number, stage, next step. */}
             <ClaimFold folded={job.job_source === 'insurance'} line={[job.claim_number || 'No claim number', INSURANCE_STAGES.find((x) => x.value === job.insurance_stage)?.label ?? 'No stage yet', claimNext]}> {/* roofing-ok: insurance-gated */}
             <InsuranceCard job={job} onUpdate={(fields) => {
@@ -2563,10 +2517,19 @@ export default function JobDetailClient({
             </ClaimFold>
             </div>
             )}
-            {moneySlot && isOpen('money') ? moneySlot : null}
-            </JobSection>
-            <JobSection tab="files" shown={jobTabs.includes('files')} open={isOpen('files')} summary={sectionSummary('files')} needsAttention={tabAttention.includes('files')} onToggle={toggleJobTab}>
-            <div data-job-tab="files" id="job-files-section" className={onTab('files')}>
+            {moneySlot}
+        </JobPanel>
+
+        <JobPanel tab="files" active={activeTab === 'files'} mounted={seen('files')}>
+            {/* The signed agreement and reports first: the papers people come here for. */}
+            <div data-job-tab="files" id="job-related-section" className="scroll-mt-32 lg:scroll-mt-20">
+              <JobQuickLinks job={{ ...job, roof_work: roofWork }} orgProfile={serverOrgProfile}>
+                {job.salesperson && <p className="px-3 py-2 text-sm text-ink">Sold by: {job.salesperson.full_name}</p>}
+                {job.sale_date && <p className="px-3 py-2 text-sm text-ink">Sale date: {new Date(job.sale_date + 'T12:00:00').toLocaleDateString('en-US', { timeZone: 'America/New_York' })}</p>}
+              </JobQuickLinks>
+            </div>
+            {filesSlot}
+            <div data-job-tab="files" id="job-files-section" className="scroll-mt-32 lg:scroll-mt-20">
               <JobFileWorkspaceCard
                 jobId={job.id}
                 userRole={userRole}
@@ -2582,72 +2545,17 @@ export default function JobDetailClient({
                 onMakeChangeOrder={changeOrdersSection ? openNewChangeOrder : undefined}
               />
             </div>
-            <div data-job-tab="files" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${!isOpen('files') ? 'hidden' : ''}`}>
-              <h2 className="text-base sm:text-lg font-semibold text-gray-900 mb-4">Related</h2>
-              <div className="space-y-1">
-                {/* Sale agreement - from order_form_contracts */}
-                {job.installation_agreement && job.installation_agreement.status === 'completed' && (
-                  job.installation_agreement.pdf_url ? (
-                    <a
-                      href={filesDocHref(null, job.installation_agreement.pdf_url) ?? undefined}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-[44px] flex items-center gap-2 text-sm font-medium text-[#2c2c2a] underline underline-offset-2"
-                    >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                      </svg>
-                      View {agreementTitle(job.installation_agreement.agreement_type, job.installation_agreement.agreement_name)}
-                    </a>
-                  ) : (
-                    <div className="min-h-[44px] flex items-center gap-2 text-sm text-gray-700 mb-3">
-                      <svg className="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                      </svg>
-                      PDF generating...
-                    </div>
-                  )
-                )}
-                {/* The inspection report (it was on the old page's documents banner): here too, so the Customer File and phones reach it
-                    without the desktop side panel. */}
-                {job.roof_report?.pdf_generated_at && (
-                  <a
-                    href={`/api/inspection-reports/${job.roof_report.id}/pdf?redirect=1`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-h-[44px] flex items-center text-sm font-medium text-[#2c2c2a] underline underline-offset-2"
-                  >
-                    {rw('Roof report', 'Report')}
-                  </a>
-                )}
-                {/* "View Project →" lives on the Operations Snapshot header now — one link, not two.
-                    "View Accepted Proposal →" lives inside the Sold Scope card, which can point at a
-                    different proposal than job.accepted_proposal_id — one source of truth, not two.
-                    The Job Run Sheet link duplicated the Job documents banner at the top of the page. */}
-                {job.salesperson && (
-                  <p className="text-sm text-gray-900 py-2">
-                    Sold by: {job.salesperson.full_name}
-                  </p>
-                )}
-                {job.sale_date && (
-                  <p className="text-sm text-gray-900 py-2">
-                    Sale date: {new Date(job.sale_date + 'T12:00:00').toLocaleDateString('en-US', { timeZone: 'America/New_York' })}
-                  </p>
-                )}
-              </div>
-            </div>
-            {filesSlot && isOpen('files') ? filesSlot : null}
-            </JobSection>
+        </JobPanel>
+
+        <JobPanel tab="notes" active={activeTab === 'notes'} mounted={seen('notes')} plain>
+          <div data-job-tab="notes" data-testid="job-side-panel" className="flex flex-col gap-4">
+            {embedded ? notesSlot : legacyNotes}
+            <Card role="region" aria-label="History" className="p-4 text-ink">
+              <h2 className="mb-2 text-ui-section font-semibold">History</h2>
+              <JobHistoryList jobId={job.id} />
+            </Card>
           </div>
-          <aside data-job-tab="notes" className={`${notesOpen || embedded ? '' : 'hidden'} min-w-0 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-2 lg:block lg:self-start ${embedded ? 'lg:hidden' : ''}`} data-testid="job-side-panel">
-              {embedded ? notesSlot : (
-                <div className="space-y-3">
-                  <JobQuickLinks job={{ ...job, roof_work: roofWork }} orgProfile={serverOrgProfile} />
-                  {legacyNotes}
-                </div>
-              )}
-          </aside>
-        </div>
+        </JobPanel>
         {!embedded && <div className="h-28 md:hidden" aria-hidden="true" />}
         {!embedded && (
           <JobPhoneBar
@@ -2656,11 +2564,11 @@ export default function JobDetailClient({
             action={
               !isCancelled && shownNext.tab ? (
                 <Button type="button" variant="secondary" onClick={() => selectJobTab(shownNext.tab as JobTab)}>
-                  {`Open ${{ crews: 'crews', materials: 'materials', money: 'money', files: 'files', notes: 'notes' }[shownNext.tab]}`}
+                  {`Open ${shownNext.tab === 'materials' ? 'materials' : JOB_TAB_LABELS[shownNext.tab].toLowerCase()}`}
                 </Button>
               ) : null
             }
-            onNotes={toggleNotes}
+            onNotes={openNotes}
           />
         )}
       </div>

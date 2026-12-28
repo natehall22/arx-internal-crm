@@ -190,6 +190,7 @@ import QuickActionBox from '@/components/customer-file/QuickActionBox'
 import { PropertyCard } from '@/components/customer-file/SideCards'
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import FileSample from './FileSample'
+import JobTabsSample from './JobTabsSample'
 import { HARNESS_FILE_CTX, HARNESS_FILE_CTX_LAWN } from '@/e2e/fixtures'
 import { HARNESS_QUEUES } from '@/e2e/fixtures'
 import EmailBlastsPage from '@/app/admin/email-blasts/page'
@@ -1061,6 +1062,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
           />
         </div>
       )
+    case 'job-tabs':
+      return <>{harnessLook(searchParams)}<JobTabsSample q={searchParams ?? {}} /></>
     case 'job-page':
       return (
         <JobDetailClient

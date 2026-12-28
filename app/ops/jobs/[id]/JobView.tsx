@@ -48,6 +48,9 @@ interface PageProps {
   /** In the Customer File: what the file adds to the job's Money and Files parts (they exist once on that page). */
   moneySlot?: React.ReactNode
   filesSlot?: React.ReactNode
+  /** In the Customer File: what needs doing on this record, and the rest of the file, both on Overview. */
+  overviewSlot?: React.ReactNode
+  overviewEndSlot?: React.ReactNode
 }
 
 type FinancialSourceProposalOption = {
@@ -82,7 +85,7 @@ const jobSelectWithoutPaymentMethod = `
 `
 
 /** The job page body, shared by /ops/jobs/[id] and the Customer File's Job tab. */
-export default async function JobView({ params, embedded = false, initialTab = null, notesSlot, moneySlot, filesSlot }: PageProps) {
+export default async function JobView({ params, embedded = false, initialTab = null, notesSlot, moneySlot, filesSlot, overviewSlot, overviewEndSlot }: PageProps) {
   const { authUser, profile } = await requireAuth()
   const admin = createServiceClient()
   const opsAccess = await resolveOpsAccess(
@@ -205,7 +208,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
       const { data: coData } = await supabaseService
         .from('job_change_orders')
         .select(
-          'id, co_number, signed_at, updated_total, pdf_url, pdf_storage_path, status, signing_token, customer_signed_at'
+          'id, co_number, signed_at, original_amount, updated_total, pdf_url, pdf_storage_path, status, signing_token, customer_signed_at'
         )
         .eq('org_id', profile.org_id)
         .eq('project_id', jobRes.data.project_id)
@@ -610,6 +613,8 @@ export default async function JobView({ params, embedded = false, initialTab = n
       notesSlot={notesSlot}
       moneySlot={moneySlot}
       filesSlot={filesSlot}
+      overviewSlot={overviewSlot}
+      overviewEndSlot={overviewEndSlot}
       initialJob={transformedJob as any}
       paymentMethod={resolvedPaymentMethod}
       materialsCoverageOverrides={materialsCoverageOverrides}

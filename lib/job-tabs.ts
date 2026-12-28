@@ -1,23 +1,22 @@
 /**
- * The job page's five tabs and which one opens first. Pure.
- *   Crews · Materials · Money · Notes · Files
- * Default = the next thing that needs doing, else the tab this person used last, else Crews:
- *   1. materials not (fully) sent on a job that still needs them  -> Materials
- *   2. a crew's last day has passed and it is not done            -> Crews
- *   3. the job is finished and money is still owed                -> Money
+ * The job page's tabs: the ONE map of what each is called and which one holds every deep link. Pure.
+ *   Overview · Production · Materials & POs · Money · Files · Activity
+ * The keys are the addresses that already exist (/ops/jobs/<id>/crews, /c/…/job/materials, ?tab=): Production is `crews`,
+ * Activity is `notes`. Overview opens first; an address that names a tab, a spot (#anchor) or a "Fix it" key opens that one.
  */
 import { crewLastDay } from '@/lib/job-trades'
 import type { MaterialsStateKey } from '@/lib/job-materials-state'
 
-export const JOB_TABS = ['crews', 'materials', 'money', 'notes', 'files'] as const
+export const JOB_TABS = ['overview', 'crews', 'materials', 'money', 'files', 'notes'] as const
 export type JobTab = (typeof JOB_TABS)[number]
 
 export const JOB_TAB_LABELS: Record<JobTab, string> = {
-  crews: 'Crews',
-  materials: 'Materials',
+  overview: 'Overview',
+  crews: 'Production',
+  materials: 'Materials & POs',
   money: 'Money',
-  notes: 'Notes',
   files: 'Files',
+  notes: 'Activity',
 }
 
 export function isJobTab(v: unknown): v is JobTab {
@@ -32,16 +31,31 @@ export function isJobTab(v: unknown): v is JobTab {
  */
 export const JOB_ANCHOR_TABS: Record<string, JobTab> = {
   'job-trades': 'crews',
+  'job-permit': 'crews',
+  'job-schedule': 'crews',
   'materials-section': 'materials',
+  'purchase-orders-section': 'materials',
   'payments-section': 'money',
   'invoices-section': 'money',
+  'change-orders-section': 'money',
+  'job-budget': 'money',
+  'job-financials': 'money',
   'payroll-attribution-section': 'money',
   'billing-setup-section': 'money',
   'job-costs-ledger': 'money',
   'job-files-workspace-section': 'money', // the cost lines + receipts card (data health "Add costs")
   'job-costs-section': 'money',
   'job-files-section': 'files',
+  'job-related-section': 'files',
   'completion-certificate-tools': 'files',
+  // The addresses of the old one-page file and one-scroll job page.
+  'sec-job': 'overview',
+  'sec-money': 'money',
+  'sec-files': 'files',
+  'job-section-crews': 'crews',
+  'job-section-materials': 'materials',
+  'job-section-money': 'money',
+  'job-section-files': 'files',
 }
 
 /** The tab to open for a URL hash: the listed anchor, else the tab of the block that contains it (`containerTab`), else null. */
@@ -52,39 +66,62 @@ export function jobTabForAnchor(hash: string, containerTab?: string | null): Job
   return isJobTab(containerTab) ? containerTab : null
 }
 
-export type DefaultTabInput = {
+/** "Fix it" (`?fix=<key>`, lib/needs-fix.ts): the tab holding each key's `data-fix` spot. Header spots need no tab. */
+export const JOB_FIX_TABS: Record<string, JobTab> = {
+  no_install_date: 'crews',
+  install_past_due: 'crews',
+  crew_past_due: 'crews',
+  crew_not_done: 'crews',
+  trade_done_no_photos: 'crews',
+  permit_pending: 'crews',
+  materials_not_ordered: 'materials',
+  materials_to_order: 'materials',
+  awaiting_payment: 'money',
+  collected_but_short: 'money',
+  invoice_overdue: 'money',
+  completed_no_costs: 'money',
+  no_signed_contract: 'money',
+  missing_commission_base: 'money',
+  commission_base_mismatch: 'money',
+  sale_amount_mismatch: 'money',
+  no_deal_linked: 'money',
+  no_closer: 'money',
+  no_setter: 'money',
+  self_gen_setter_conflict: 'money',
+}
+
+/**
+ * The tab an address asks for: a "Fix it" key, else a #anchor, else `?tab=`, else null (the caller's own start).
+ * `claim:<id>` (insurance) is on Money.
+ */
+export function jobTabFromAddress(search: string, hash: string): JobTab | null {
+  const q = new URLSearchParams(search)
+  const fix = q.get('fix')
+  if (fix) {
+    if (fix.startsWith('claim:')) return 'money'
+    if (Object.prototype.hasOwnProperty.call(JOB_FIX_TABS, fix)) return JOB_FIX_TABS[fix]
+  }
+  const byHash = jobTabForAnchor(hash)
+  if (byHash) return byHash
+  const tab = q.get('tab')
+  return isJobTab(tab) ? tab : null
+}
+
+export type JobStateInput = {
   jobStatus: string
   materialsKey: MaterialsStateKey
   trades: Array<{ status: string; scheduled_date: string | null; install_days: number | string | null }>
   todayYmd: string
   /** Cents still owed (contract minus payments); null when unknown or the viewer cannot see money. */
   balanceOwedCents: number | null
-  /** Tabs this viewer may open (Money is hidden without job-money access). */
-  allowed: ReadonlyArray<JobTab>
-  lastTab?: string | null
-  /** false = no materials-ordering step: the Materials tab never asks for attention or opens by default. Left out = true. */
+  /** false = no materials-ordering step: the Materials tab never asks for attention. Left out = true. */
   materialsStep?: boolean
 }
 
 const NEEDS_MATERIALS = new Set(['sold', 'materials', 'scheduled', 'in_progress'])
 
-export function pickDefaultJobTab(i: DefaultTabInput): JobTab {
-  const ok = (t: JobTab) => i.allowed.includes(t)
-  if (i.materialsStep !== false && ok('materials') && NEEDS_MATERIALS.has(i.jobStatus) && (i.materialsKey === 'not_ordered' || i.materialsKey === 'partial')) return 'materials'
-  const live = i.trades.filter((t) => t.status !== 'cancelled')
-  const overdue = live.some((t) => {
-    const last = crewLastDay(t)
-    return t.status !== 'completed' && !!last && last < i.todayYmd
-  })
-  // A finished job's next step is the money (jobNextStep), even with a crew row nobody ticked off: the dot still says so.
-  if (ok('crews') && overdue && i.jobStatus !== 'cancelled' && i.jobStatus !== 'on_hold' && i.jobStatus !== 'complete') return 'crews'
-  if (ok('money') && i.jobStatus === 'complete' && (i.balanceOwedCents ?? 0) > 0) return 'money'
-  if (i.lastTab && isJobTab(i.lastTab) && ok(i.lastTab)) return i.lastTab
-  return ok('crews') ? 'crews' : i.allowed[0] ?? 'crews'
-}
-
 /** Which tabs show a "needs you" dot. */
-export function tabsNeedingAttention(i: Omit<DefaultTabInput, 'allowed' | 'lastTab'>): JobTab[] {
+export function tabsNeedingAttention(i: JobStateInput): JobTab[] {
   const out: JobTab[] = []
   if (i.materialsStep !== false && NEEDS_MATERIALS.has(i.jobStatus) && (i.materialsKey === 'not_ordered' || i.materialsKey === 'partial')) out.push('materials')
   if (i.trades.some((t) => t.status !== 'cancelled' && t.status !== 'completed' && (crewLastDay(t) ?? '9999') < i.todayYmd)) out.push('crews')
@@ -92,26 +129,15 @@ export function tabsNeedingAttention(i: Omit<DefaultTabInput, 'allowed' | 'lastT
   return out
 }
 
-/** The job page is one scroll of these sections; this is each one's place (a block sits at its section's base + its own number). */
-export const JOB_SECTION_BASE: Record<JobTab, number> = { crews: 100, materials: 200, money: 300, notes: 500, files: 400 }
-
-/** Section titles on the one-scroll job page (the words the owner chose; the tab names above stay for deep links). */
-export const JOB_SECTION_TITLES: Record<Exclude<JobTab, 'notes'>, string> = {
-  crews: 'Schedule & crews',
-  materials: 'What’s needed',
-  money: 'Money',
-  files: 'Files',
-}
-
-export type NextStepInput = Omit<DefaultTabInput, 'allowed' | 'lastTab'> & {
+export type NextStepInput = JobStateInput & {
   /** false = the paid-in-full rule says no, even with nothing owed yet (hours or lot work not billed, no price). Left out = unknown. */
   paidInFull?: boolean
-  /** Sections this viewer may open (Money is left out without job-money access). */
+  /** Tabs this viewer may open (Money is left out without job-money access). */
   allowed: ReadonlyArray<JobTab>
 }
 export type JobNext = { text: string; /** Fewer words for a phone header. */ short?: string; tab: JobTab | null; done: boolean }
 
-/** The ONE next thing on this job, in words, and the section that does it. Same rules as the default tab / attention dots above. */
+/** The ONE next thing on this job, in words, and the tab that does it. Same rules as the attention dots above. */
 export function jobNextStep(i: NextStepInput): JobNext {
   const ok = (t: JobTab) => i.allowed.includes(t)
   if (i.jobStatus === 'cancelled') return { text: 'This job was cancelled.', tab: null, done: true }

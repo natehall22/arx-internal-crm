@@ -25,7 +25,7 @@ import { HARNESS_JOB } from '@/e2e/fixtures'
 import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, visibleProfitRows } from '@/lib/job-profit-tiles'
 import { newLeadGaps } from '@/lib/pipeline-leads'
 import { clientOrgProfile, resolveOrgProfile } from '@/lib/org-profile'
-import { jobNextStep, pickDefaultJobTab, type NextStepInput } from '@/lib/job-tabs'
+import { jobNextStep, type NextStepInput } from '@/lib/job-tabs'
 import { mayOpenJobProfit } from '@/lib/job-profit-access'
 import { visibleNav } from '@/lib/nav-config'
 import { navContextFor } from '@/lib/nav-context'
@@ -165,7 +165,6 @@ describe('6. A finished job says what its button does', () => {
   const late: NextStepInput = { jobStatus: 'complete', materialsKey: 'received', trades: [{ status: 'scheduled', scheduled_date: '2026-10-01', install_days: 1 }], todayYmd: '2026-10-25', balanceOwedCents: 5000, allowed: ['crews', 'materials', 'money', 'notes', 'files'] }
   it('a crew row nobody ticked off does not talk over "Collect payment"', () => {
     expect(jobNextStep(late)).toMatchObject({ text: 'Collect the balance', tab: 'money' })
-    expect(pickDefaultJobTab({ ...late })).toBe('money')
   })
   it('without billing access the words name the button, "Mark as Collected", and claim nothing about money', () => {
     expect(jobNextStep({ ...late, balanceOwedCents: null, allowed: ['crews', 'materials'] }).text).toBe('Finished. Mark it collected once it is paid.')

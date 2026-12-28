@@ -32,7 +32,7 @@ import { HEALTH_RESULT_STYLE } from '@/lib/health-result'
 import { seesCompanyJobBoard } from '@/lib/threads/visibility'
 
 /** One tab's content. Each tab is its own route, so only the active one runs its queries. */
-export default async function TabBody({ customerId, dealId, tab, jobTab = null }: { customerId: string; dealId: string; tab: string; jobTab?: string | null }) {
+export default async function TabBody({ customerId, dealId, tab, jobTab = null, jobView }: { customerId: string; dealId: string; tab: string; jobTab?: string | null; /** What the file adds to the job's own tabs (tab="job"). */ jobView?: { overviewSlot: React.ReactNode; overviewEndSlot: React.ReactNode; notesSlot: React.ReactNode; money: React.ReactNode } }) {
   if (!isFileTab(tab)) notFound()
   const ctx = await loadFile(customerId, dealId)
   if (!ctx.tabs.includes(tab)) notFound()
@@ -56,8 +56,12 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null }
           params={{ id: ctx.job.id }}
           embedded
           initialTab={jobTab}
+          overviewSlot={jobView?.overviewSlot}
+          overviewEndSlot={jobView?.overviewEndSlot}
+          notesSlot={jobView?.notesSlot}
           moneySlot={
-            <div className="space-y-4 p-4">
+            <div className="space-y-4 p-4 empty:hidden">
+              {jobView?.money}
               {ctx.tabs.includes('money') ? <p className="text-ui-base text-ink">{ctx.job.payroll_sent_at ? `Sent to payroll ${formatDate(ctx.job.payroll_sent_at)}` : 'Not sent to payroll yet'}</p> : null}
               {ctx.canViewJobBilling ? <BatchInvoicesCard customerId={customerId} /> : null}
             </div>

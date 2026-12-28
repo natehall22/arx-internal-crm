@@ -64,9 +64,7 @@ interface Props {
   onCostAdded?: () => void
   /** The crew written on the job itself (older finished jobs have it without a crew row). The header's Crews tile reads the same. */
   recordCrew?: string | null
-  /** Shown at the bottom of the card (the job page's run sheet row). */
-  footer?: React.ReactNode
-  /** The "Fix it" keys this card answers: ringed around the crew rows and "Add a trade", not the footer. */
+  /** The "Fix it" keys this card answers: ringed around the crew rows and "Add a trade". */
   'data-fix'?: string
 }
 
@@ -86,7 +84,7 @@ function formatTradeDate(iso: string): string {
  * has its own day(s), sub, invite and photo link, and is marked done on its own
  * as it finishes. Replaces the single "who and when" card.
  */
-export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, onLoadFailed, canAddCost = false, canSeeAmounts = true, onCostAdded, recordCrew = null, footer, 'data-fix': dataFix, scheduleAsk = 0 }: Props) {
+export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, onLoadFailed, canAddCost = false, canSeeAmounts = true, onCostAdded, recordCrew = null, 'data-fix': dataFix, scheduleAsk = 0 }: Props) {
   const [trades, setTrades] = useState<JobTradeView[]>([])
   const [canEdit, setCanEdit] = useState(false)
   const [rollEnabled, setRollEnabled] = useState(false)
@@ -485,7 +483,6 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
         </p>
       )}
 
-      {footer}
 
       {why && (
         <Dialog open onOpenChange={(o) => !o && setWhy(null)}>

@@ -126,7 +126,7 @@ it.each(CASES.filter((c) => c.status !== 'cancelled').map((c) => [c.id, c] as co
 it.each(CASES.map((c) => [c.id, c] as const))('job page: %s', async (id, c) => {
   const props = { paymentMethod: 'cash', userRole: 'admin', canViewReportFinancials: true, canViewProfitability: true, canDeleteProductionJob: false, canCancelJob: true, canViewJobBilling: true, canEditPayrollAttribution: false, canEditFinancialSource: false, isSuperAdmin: false, financialSourceProposalOptions: [], changeOrdersSection: null }
   const job = { ...HARNESS_JOB_0037, id, status: c.status, sale_amount: c.sale, dealer_fee_amount: c.fee ?? 0 }
-  const { container } = render(<JobDetailClient canEditJobs initialJob={job as never} {...(props as any)} />)
+  const { container } = render(<JobDetailClient canEditJobs initialTab="money" initialJob={job as never} {...(props as any)} />)
   await act(async () => {})
   const label = c.status === 'in_progress' && typeof c.want === 'number' ? 'Profit so far' : 'Profit'
   const value = () => Array.from(container.querySelectorAll('span')).find((s) => s.textContent === label && s.nextElementSibling)?.nextElementSibling?.textContent

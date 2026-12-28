@@ -1,6 +1,6 @@
 /**
  * Every deep link into the job page (`/ops/jobs/<id>#anchor`, `jobHref(id, 'anchor')`) must open the tab that holds the
- * anchor. Since the five-tab page is the only job page, an anchor the page does not map lands on whatever tab the
+ * anchor. Since the tabbed page is the only job page, an anchor the page does not map lands on whatever tab the
  * default pick chose and scrolls to a hidden block (the #job-trades links from the board did exactly that).
  */
 import { readdirSync, readFileSync, statSync } from 'fs'
@@ -49,7 +49,7 @@ describe('job page deep links', () => {
     for (const [anchor, tab] of Object.entries(JOB_ANCHOR_TABS)) {
       const line = page.split('\n').find((l) => l.includes(`id="${anchor}"`))
       if (!line) continue // the id lives inside a card component; its wrapper block carries the tab
-      expect(`${anchor}: ${line.match(/data-job-tab="(\w+)"/)?.[1]}`).toBe(`${anchor}: ${tab}`)
+      expect(`${anchor}: ${line.match(/(?:data-job-tab| tab)="(\w+)"/)?.[1]}`).toBe(`${anchor}: ${tab}`)
     }
   })
 

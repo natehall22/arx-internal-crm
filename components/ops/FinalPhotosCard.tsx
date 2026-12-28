@@ -34,6 +34,8 @@ interface FinalPhotosCardProps {
   roofing: boolean
   /** The job has roof work (`loadJobRoofWork`): decides the list while the job has no crew rows. */
   roofWork: boolean
+  /** A short line for the row that holds this card while it is closed. */
+  onSummary?: (text: string) => void
 }
 
 /** Photos not tied to a crew (uploaded before trades existed, or by ops without picking one). */
@@ -44,7 +46,7 @@ const JOB_LEVEL = 'job'
  * their calendar invite; ops can add or fill gaps here. The 4 required angles
  * are required for each trade — the siding crew shows the siding.
  */
-export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, roofing, roofWork }: FinalPhotosCardProps) {
+export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, roofing, roofWork, onSummary }: FinalPhotosCardProps) {
   const [loading, setLoading] = useState(true)
   const [photos, setPhotos] = useState<FinalPhoto[]>([])
   const [required, setRequired] = useState(true)
@@ -103,6 +105,10 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
 
   // Every job photo stays visible here, as before; only the checklist counts final tags.
   const finalPhotos = photos
+  const told = loading ? null : finalPhotos.length === 0 ? 'None yet' : `${finalPhotos.length} ${finalPhotos.length === 1 ? 'photo' : 'photos'}`
+  useEffect(() => {
+    if (told) onSummary?.(told)
+  }, [told, onSummary])
 
   const lightboxEntries = useMemo(
     () =>
