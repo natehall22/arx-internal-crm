@@ -66,11 +66,12 @@ it('on a themed page: one logo per theme', () => {
 })
 
 it('no customer or crew surface can reach the product artwork: its users are this list and no other', () => {
-  // The last four are the product's own sales pages (bare product address only).
+  // From app/page.tsx on: the product's own public pages (bare product address only).
   const ALLOWED = [
     'lib/product.ts', 'lib/company-login.ts', 'components/ProductLogo.tsx', 'components/AuthShell.tsx', 'app/login/page.tsx',
     'app/reset-password/page.tsx', 'app/support/page.tsx',
     'app/page.tsx', 'app/trial/layout.tsx', 'components/landing/front/FrontPage.tsx', 'components/landing/front/WalkthroughForm.tsx',
+    'app/terms/page.tsx', 'app/privacy/page.tsx',
   ]
   const uses = /brand\/capitol|ProductLogo|PRODUCT_LOGO|PRODUCT_ICONS|productPageIcons/
   const walk = (dir: string): string[] =>
