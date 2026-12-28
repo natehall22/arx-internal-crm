@@ -11,7 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { formatMoney } from '@/lib/format'
 import { loadOnlinePayments, type OnlinePayments } from '@/lib/online-payments/accounts'
-import { cardExpired, loadCardOnFile, removeCardOnFile } from '@/lib/online-payments/cards'
+import { cardExpired, loadCardOnFile, removeThisCard } from '@/lib/online-payments/cards'
 import { doorCardScope, type DoorCardScope } from '@/lib/online-payments/door-card-mark'
 import { billsTax, readSalesTaxSettings } from '@/lib/sales-tax'
 import { SERVICE_STEP, SERVICE_VISIT_TYPE } from '@/lib/service-plans'
@@ -191,7 +191,7 @@ export async function removePaidDoorCard(admin: SupabaseClient, orgId: string, i
   const customerId = (inv as { customer_id: string | null } | null)?.customer_id
   const card = customerId ? await loadCardOnFile(admin, orgId, customerId) : null
   const scope = doorCardScope(card?.consent_text)
-  if (!customerId || !scope) return
+  if (!card || !scope) return
   const sale = await loadDoorSale(admin, orgId, scope.saleId)
-  if (sale?.visitId && (await onlyThisVisit(admin, invoiceId, sale.visitId))) await removeCardOnFile(admin, orgId, customerId, null)
+  if (sale?.visitId && (await onlyThisVisit(admin, invoiceId, sale.visitId))) await removeThisCard(admin, orgId, card, null)
 }

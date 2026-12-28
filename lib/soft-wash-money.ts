@@ -160,7 +160,7 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
     if (prior && prior.status !== 'draft') return { done: false, reason: 'already' }
   }
 
-  const billed = await billSoftWashVisit(admin, orgId, visitId, customerId, userId, now)
+  const billed = await billSoftWashVisit(admin, orgId, visitId, customerId, userId, now, 'done')
   // Crew unreadable: mark the share for an owner's decision only now, after billing ran, so a pick never races this Done's bill.
   if (share === 'unknown') await markShareUnknown(admin, orgId, visitId, now)
   return billed
@@ -181,7 +181,7 @@ async function saleStateOf(admin: SupabaseClient, orgId: string, visitId: string
  * Steps 2–3: the visit's invoice (the live one, else the auto draft) and the pay-link email. Run by whoever WON the share claim (the
  * Done that claimed it, or an owner's "Needs a share decision" pick that claimed it first), or by a Done whose crew was unreadable.
  */
-async function billSoftWashVisit(admin: SupabaseClient, orgId: string, visitId: string, customerId: string | null, userId: string | null, now: Date): Promise<SoftWashDoneResult> {
+async function billSoftWashVisit(admin: SupabaseClient, orgId: string, visitId: string, customerId: string | null, userId: string | null, now: Date, from: 'done' | 'pick'): Promise<SoftWashDoneResult> {
   const db = orgDb(admin, orgId)
   const billing = await import('@/lib/service-billing-db')
   // 2. The invoice: the one already on the visit (the owner's auto draft may have just made it), else make the draft now. Any failure
@@ -191,8 +191,9 @@ async function billSoftWashVisit(admin: SupabaseClient, orgId: string, visitId: 
     // Cancelled (a person ended its plan, or the deal was lost): never billed or charged by itself.
     const state = await saleStateOf(admin, orgId, visitId)
     if (state === 'cancelled') {
-      // The owner's auto draft may have just made one: a cancelled sale keeps no bill waiting to be sent.
-      await billing.voidDraftInvoiceForReopen(admin, orgId, visitId, 'Sale cancelled')
+      // The owner's auto draft may have just made one: a cancelled sale keeps no bill waiting to be sent. Only at Done: by the time an
+      // owner picks a share, the office may have edited that draft (a cancellation fee), so it stays.
+      if (from === 'done') await billing.voidDraftInvoiceForReopen(admin, orgId, visitId, 'Sale cancelled')
       await officeNote(admin, orgId, customerId, 'Soft wash marked done, but the sale was cancelled. Nothing was billed or charged. Check with the crew and the customer.')
       return { done: false, reason: 'cancelled' }
     }
@@ -416,7 +417,7 @@ export async function setSoftWashShare(
     const prior = await visitLiveInvoice(admin, orgId, visitId)
     if (!prior || prior.status === 'draft') {
       const { data: plan } = await db.from('service_plans').select('customer_id').eq('id', visit.service_plan_id).maybeSingle()
-      await billSoftWashVisit(admin, orgId, visitId, (plan as { customer_id?: string | null } | null)?.customer_id ?? null, userId, new Date())
+      await billSoftWashVisit(admin, orgId, visitId, (plan as { customer_id?: string | null } | null)?.customer_id ?? null, userId, new Date(), 'pick')
     }
   } catch (e) {
     console.error('[soft wash] billing after an owner share pick failed', { orgId, visitId, error: e })

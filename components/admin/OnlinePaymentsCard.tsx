@@ -149,7 +149,7 @@ export default function OnlinePaymentsCard({ initial = null }: { initial?: View 
                 />
                 <Toggle
                   label="Ask customers to save a card when they sign"
-                  hint={`For work sold at the door. The card is charged once, after the work is done, never at the door.${s.autopay ? '' : ' Works only while automatic payments are on.'}`}
+                  hint={`For work sold at the door. The card is charged once, after the work is done, never at the door. Cards already saved are still charged once.${s.autopay ? '' : ' Works only while automatic payments are on.'}`}
                   on={s.cardAtSigning === true}
                   busy={busy === 'save'}
                   onChange={(v) => void save({ cardAtSigning: v })}

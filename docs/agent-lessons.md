@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · "Take the paid card off" checked one card, then loaded "the current card" again and removed that, so a card saved in between was lost. Check then remove must act on the id that was checked, only while it is still live; test a save landing between the two.
 - 2026-12-28 · "Charge once" checked only the open balance, so a refund made the sale chargeable again. A one-time promise is used up by the first payment that EVER went through: test refund then send, and refund, void, reopen, Done.
 - 2026-12-28 · A helper that turned a failed read into "a person cancelled it" would have skipped real bills without a word. A read error and a missing history row are not evidence: throw on the first, ask a person on the second, and fail each read in turn in the tests.
 - 2026-12-28 · Ending a plan leaves that day's visit on the board, so a Done tapped by mistake billed and charged a cancelled door sale. For anything that charges by itself, list every way the sale can be cancelled and test the trigger firing after each one.

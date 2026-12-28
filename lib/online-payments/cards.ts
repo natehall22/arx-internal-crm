@@ -154,9 +154,20 @@ export async function setAutopayOff(admin: SupabaseClient, orgId: string, custom
 
 export async function removeCardOnFile(admin: SupabaseClient, orgId: string, customerId: string, by: string | null): Promise<boolean> {
   const current = await loadCardOnFile(admin, orgId, customerId)
-  if (!current) return false
-  await orgDb(admin, orgId).from('customer_payment_methods').update({ removed_at: new Date().toISOString(), removed_by: by, autopay: false }).eq('id', current.id)
-  await stripeRequest('POST', `/v1/payment_methods/${encodeURIComponent(current.payment_method_id)}/detach`, {}, { account: current.account_id }).catch((e) =>
+  return current ? removeThisCard(admin, orgId, current, by) : false
+}
+
+/** Remove exactly the card the caller looked at, only while it is still on file: a card saved since is never touched. False = already gone. */
+export async function removeThisCard(admin: SupabaseClient, orgId: string, card: Pick<CardOnFile, 'id' | 'payment_method_id' | 'account_id'>, by: string | null): Promise<boolean> {
+  const { data, error } = await orgDb(admin, orgId)
+    .from('customer_payment_methods')
+    .update({ removed_at: new Date().toISOString(), removed_by: by, autopay: false })
+    .eq('id', card.id)
+    .is('removed_at', null)
+    .select('id')
+  if (error) throw new Error(`remove card: ${error.message}`)
+  if (((data ?? []) as unknown[]).length === 0) return false
+  await stripeRequest('POST', `/v1/payment_methods/${encodeURIComponent(card.payment_method_id)}/detach`, {}, { account: card.account_id }).catch((e) =>
     console.error('removeCardOnFile: detach failed (removed in the CRM anyway)', e)
   )
   return true

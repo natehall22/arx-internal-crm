@@ -48,7 +48,7 @@ import { POST as payPOST } from '@/app/api/pay/[token]/route'
 import { recordCustomerInvoicePayment, voidInvoice } from '@/lib/invoices'
 import { chargeInvoiceAutopay, runAutopayRetries, sendCustomerInvoiceOnline } from '@/lib/online-payments/autopay'
 import { loadOnlinePayments } from '@/lib/online-payments/accounts'
-import { companyAsksForCard, loadDoorSale } from '@/lib/online-payments/door-card'
+import { companyAsksForCard, loadDoorSale, removePaidDoorCard } from '@/lib/online-payments/door-card'
 import { doorCardScope, withDoorCardMark } from '@/lib/online-payments/door-card-mark'
 import { createPaymentLink, hashLinkToken, resolvePaymentLink } from '@/lib/online-payments/links'
 import { loadPayPageView } from '@/lib/online-payments/public'
@@ -57,6 +57,7 @@ import { saveCardLinkFor } from '@/lib/quotes/recurring-plans'
 import { sendApprovalConfirmation } from '@/lib/quotes/send'
 import { SOFT_WASH_DEFAULT_TERMS, withSavedCardTerms } from '@/lib/soft-wash'
 import { applyVisitAction } from '@/lib/service-plans-db'
+import { setSoftWashShare } from '@/lib/soft-wash-money'
 import { FAKE_PAYMENT_RPC } from '@/lib/test-helpers/fake-payment-rpc'
 
 const soon = () => new Date(Date.now() + 3_600_000).toISOString()
@@ -348,11 +349,29 @@ describe('what cancelled means (every customer, setting on or off)', () => {
     await done()
     expect(billedAndCharged()).toEqual({ invoices: 1, charges: 1 })
   })
+  it.each([['auto_ended', 1], ['ended', 0]])('%s, then an ordinary "updated" row: the ending row still decides (charges: %i)', async (action, n) => {
+    ended(action)
+    db.tables.service_plan_changes.push({ plan_id: PLAN, org_id: ORG, action: 'updated', changed_at: '2027-01-05T15:00:00Z', changes: [{ field: 'notes' }] })
+    await done()
+    expect(billedAndCharged()).toEqual({ invoices: n, charges: n })
+  })
   it('ended, but no history row says who: not called cancelled; the office is asked to check', async () => {
     ended()
     await done()
     expect(billedAndCharged()).toEqual({ invoices: 0, charges: 0 })
     expect(db.tables.activities.map((a) => a.body)).toEqual([expect.stringMatching(/history does not say why.*Check this/)])
+  })
+  it('an owner’s later share pick on a cancelled sale leaves the draft the office may have edited', async () => {
+    ended('ended')
+    Object.assign(only('work_orders', VISIT), { status: 'completed', completed_at: DONE_AT.toISOString() })
+    db.tables.service_visit_charges[0].sub_share_unknown_at = DONE_AT.toISOString()
+    db.tables.job_invoices.push({ id: 'fee', org_id: ORG, customer_id: CUSTOMER, job_id: null, status: 'draft', total_cents: 5_000, tax_cents: 0 })
+    db.tables.job_invoice_items.push({ id: 'l1', invoice_id: 'fee', work_order_id: VISIT })
+    expect(await setSoftWashShare(admin(), ORG, VISIT, SUB, REP)).toMatchObject({ ok: true })
+    expect(only('job_invoices', 'fee').status).toBe('draft')
+    expect(charges()).toHaveLength(0)
+    expect(mockEmail).not.toHaveBeenCalled()
+    expect(db.tables.activities.map((a) => a.body)).toEqual([expect.stringContaining('the sale was cancelled')])
   })
   it('ended by a person, with the owner’s auto draft on: no $300 draft is left behind', async () => {
     ;(only('orgs', ORG).settings as Row).serviceBilling = { autoDraftOnDone: true }
@@ -388,6 +407,18 @@ describe('the company setting is off (the default)', () => {
     expect((await linkOf((await saveCardLinkFor(admin(), ORG, CUSTOMER, SALE))!)).sale_id).toBe(SALE)
     db.tables.customer_payment_methods.push(doorCard())
     expect(await saveCardLinkFor(admin(), ORG, CUSTOMER, SALE)).toBeNull() // already saved: no second ask
+  })
+  it('a card saved before it went off: the page still says it will be charged, and Done charges it once', async () => {
+    const url = (await post()).body.url as string
+    db.tables.customer_payment_methods.push(doorCard())
+    ;(only('orgs', ORG).settings as Row).onlinePayments = { cardAtSigning: false }
+    expect((await loadPayPageView(admin(), await linkOf(url)))!.state).toBe('card_saved')
+    await done()
+    expect(charges()).toHaveLength(1)
+    // Automatic payments off as well: nothing would charge it, so the page does not promise a charge.
+    seed({ payment_links: db.tables.payment_links, customer_payment_methods: [doorCard()] })
+    ;(only('orgs', ORG).settings as Row).onlinePayments = { cardAtSigning: false, autopay: false }
+    expect((await loadPayPageView(admin(), await linkOf(url)))!.state).toBe('unavailable')
   })
   it('the sell screen (iPhone app and web) hears nothing about cards; on = saveCard', async () => {
     seed({}, { off: true })
@@ -562,6 +593,28 @@ describe('saving, then Done', () => {
     await done()
     await recordCustomerInvoicePayment(admin(), ORG, String(db.tables.job_invoices[0].id), { amountCents: 30_000, paidAt: '2027-01-06', method: 'cash', note: null, createdBy: REP, sendReceipt: false } as never)
     expect(live()).toHaveLength(0)
+  })
+  it('a card for automatic payments saved while the paid door card is being taken off: the new card stays, here and at Stripe', async () => {
+    db.tables.customer_payment_methods.push(doorCard())
+    db.tables.job_invoices.push({ id: 'inv', org_id: ORG, customer_id: CUSTOMER, job_id: null, status: 'paid', total_cents: 30_000, tax_cents: 0 })
+    db.tables.job_invoice_items.push({ id: 'l1', invoice_id: 'inv', work_order_id: VISIT })
+    const real = (db.client as unknown as { from: (t: string) => unknown }).from.bind(db.client)
+    let raced = false
+    const racing = Object.assign(Object.create(db.client as object), {
+      from: (t: string) => {
+        // The lines are read after the card was checked and before it is removed: the customer saves another card right here.
+        if (t === 'job_invoice_items' && !raced) {
+          raced = true
+          db.tables.customer_payment_methods[0].removed_at = '2027-01-05T18:00:01Z'
+          db.tables.customer_payment_methods.push(card({ id: 'card2', payment_method_id: 'pm_new' }))
+        }
+        return real(t)
+      },
+    })
+    await removePaidDoorCard(racing as never, ORG, 'inv')
+    expect(raced).toBe(true)
+    expect(live()).toEqual([expect.objectContaining({ payment_method_id: 'pm_new', autopay: true })])
+    expect(calls).toHaveLength(0)
   })
   it('no email on file: the saved card is still charged once, and the office is told no invoice was sent', async () => {
     await saveOne()

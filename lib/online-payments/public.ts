@@ -65,11 +65,13 @@ export async function loadPayPageView(admin: SupabaseClient, link: PaymentLinkRo
     if (link.sale_id) {
       const sale = await loadDoorSale(admin, orgId, link.sale_id)
       if (!sale || sale.customerId !== link.customer_id) return null
+      // Saved comes before the company's setting: a card already saved is still charged after the setting goes off, so the page keeps saying so.
+      const saved = online.ready && online.settings.autopay && !!online.account && sale.state === 'open' && (await doorCardState(admin, orgId, sale, online.account.account_id)) !== 'ask'
       return {
         ...base,
         consentText: doorCardConsent(brand.name, sale),
         kind: 'save_card',
-        state: sale.state !== 'open' ? 'closed' : !doorCardsOn(online) ? 'unavailable' : (await doorCardState(admin, orgId, sale, online.account!.account_id)) === 'ask' ? 'save_card' : 'card_saved',
+        state: sale.state !== 'open' ? 'closed' : saved ? 'card_saved' : doorCardsOn(online) ? 'save_card' : 'unavailable',
         customerName: sale.customerName,
         invoice: null,
         canSaveCard: true,

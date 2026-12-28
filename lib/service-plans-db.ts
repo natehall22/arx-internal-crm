@@ -2121,11 +2121,13 @@ async function lastPlanActions(admin: SupabaseClient, orgId: string, planIds: st
 }
 
 /**
- * Who ended an ended plan. `unclear` = the history does not say (its row was never written): not proof that anybody cancelled.
- * Read errors throw.
+ * Who ended an ended plan: its newest `ended` / `auto_ended` history row; every other row is ignored. `unclear` = there is none (it was
+ * never written): not proof that anybody cancelled. Read errors throw.
  */
 export async function planEndedBy(admin: SupabaseClient, orgId: string, planId: string): Promise<'person' | 'sweep' | 'unclear'> {
-  const action = (await lastPlanActions(admin, orgId, [planId])).get(planId)
+  const { data, error } = await orgDb(admin, orgId).from('service_plan_changes').select('action, changed_at').eq('plan_id', planId).in('action', ['ended', 'auto_ended']).order('changed_at', { ascending: false }).limit(1)
+  if (error) throw new Error(`plan history: ${error.message}`)
+  const action = ((data ?? []) as Array<{ action: string }>)[0]?.action
   return action === 'ended' ? 'person' : action === 'auto_ended' ? 'sweep' : 'unclear'
 }
 
