@@ -1,3 +1,5 @@
+import { strFromU8, unzipSync } from 'fflate'
+
 import { parseCsv } from '@/lib/csv'
 import { sheetToCsv, sheetToXlsx, type ExportSheet } from '@/lib/xlsx-export'
 import { readXlsx } from '@/lib/test-helpers/xlsx-read'
@@ -50,3 +52,11 @@ describe('the one spreadsheet writer', () => {
     expect(csv).toContain(`'-2+3`)
   })
 })
+
+it('prints one page wide, and never names the tab "History", which Excel refuses', () => {
+  const x = readXlsx(sheetToXlsx({ ...sheet, title: 'History' }))
+  expect(x.xml).toContain('<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>')
+  expect(x.xml).toContain('fitToWidth="1" fitToHeight="0"')
+  expect(strFromU8(unzipSync(sheetToXlsx({ ...sheet, title: 'History' }))['xl/workbook.xml'])).toContain('name="History report"')
+})
+
