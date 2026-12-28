@@ -146,10 +146,10 @@ describe('routes shared with other parts: only the part that is off is refused',
   }
   const spec = (over: object) => ({ spec: { dataset: 'jobs', mode: 'summary', groupBy: null, metric: { kind: 'count' }, date: { preset: 'all' }, filters: [], ...over } })
 
-  it('reports: basic ones run on Essentials (screen and CSV alike), the rest are refused', async () => {
+  it('reports: basic ones run on Essentials (screen, CSV and Excel alike), the rest are refused', async () => {
     plan = await planFor('essentials', false)
     expect((await one('reports/run', 'POST', { body: spec({}) })).status).toBe(200)
-    for (const format of ['json', 'csv']) {
+    for (const format of ['json', 'csv', 'xlsx']) {
       expect((await one('reports/run', 'POST', { body: { ...spec({ dataset: 'referral_partners' }), format } })).status).toBe(403)
       expect((await one('reports/run', 'POST', { body: { ...spec({ metric: { kind: 'sum', column: 'cost_total' } }), format } })).status).toBe(403)
       expect((await one('reports/run', 'POST', { body: { template: 'payroll-by-person', format } })).status).toBe(403)
