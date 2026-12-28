@@ -5,7 +5,7 @@ import { readXlsx } from '@/lib/test-helpers/xlsx-read'
 const sheet: ExportSheet = {
   file: 'profit', title: 'Profit by job', company: 'Oak & Sons <Test>', dates: 'All time', filters: ['Status is not Cancelled'],
   columns: [{ label: 'Customer' }, { label: 'Profit', type: 'money' }, { label: 'Margin %', type: 'percent' }, { label: 'Sold on', type: 'date' }, { label: 'Jobs', type: 'number' }],
-  rows: [['=HYPERLINK("x")', -1250.5, -12.5, '2026-12-28', 3], ['+1 704 555 0101', 4000, 23.4, '2026-03-01T18:00:00Z', 1], ['@SUM(A1)', null, null, null, 0], ['-2+3', 0, 0, 'no date', 2]],
+  rows: [['=HYPERLINK("x")', -1250.5, -12.5, '2026-12-28', 3], ['+1 704 555 0101', 4000, 23.4, '2026-03-01 18:30', 1], ['@SUM(A1)', null, null, null, 0], ['-2+3', 0, 0, 'no date', 2]],
   totals: ['Total', 2749.5, null, null, 6],
   notes: ['1 job without costs.'],
 }
