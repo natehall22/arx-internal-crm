@@ -80,6 +80,14 @@ describe('starting a deal from a lead', () => {
     expect(rows[0]).toMatchObject({ address_text: LEAD.address_text, lat: LEAD.lat, lng: LEAD.lng })
     expect(geocoded).toEqual([])
   })
+  it('belongs to the lead\'s closer, never the owner who tapped New quote; with no closer, to the person who tapped', async () => {
+    let rows = seed(null, { closer_user_id: 'closer', owner_user_id: 'setter' })
+    await make()
+    expect(rows[0]).toMatchObject({ owner_user_id: 'closer', setter_user_id: 'setter' })
+    rows = seed(null, { closer_user_id: null })
+    await make()
+    expect(rows[0]).toMatchObject({ owner_user_id: 'u1' })
+  })
   it('an existing deal at another address never takes the lead\'s pin', async () => {
     let rows = seed({ ...OWN })
     expect(await make()).toMatchObject({ opportunity_id: 'd1', already_exists: true })

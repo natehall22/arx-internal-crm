@@ -110,7 +110,7 @@ export default async function TodayPage() {
   ) : stops.length === 0 ? (
     <TodaysCrews rows={[]} total={0} />
   ) : null
-  // Weather beside the week's work: owners and office who see the job board (the card's own routes check again and it loads after the page).
+  // Weather above the day's list: owners and office who see the job board (the card's own routes check again and it loads after the page).
   const seesWeather = (kind === 'owner' || kind === 'ops') && canAccessJobBoardFromPermissionNames(perms)
   const printTasks = orgProfile.features.reminders ? <Link prefetch={false} href={`/reminders/print?who=${canSeeAllReminders(profile) ? 'all' : 'mine'}`} className={FOOT_LINK} data-print-tasks>Print tasks</Link> : null
 
@@ -145,9 +145,9 @@ export default async function TodayPage() {
             {schedule}
             {(myDayHasClock ? stops.filter((c) => c.key !== 'my-day') : stops).length > 0 ? <CardGrid cards={myDayHasClock ? stops.filter((c) => c.key !== 'my-day') : stops} /> : null}
           </>}
-          weather={seesWeather ? <WeatherCard /> : null}
+          weather={seesWeather ? <WeatherCard visits={orgProfile.features.servicePlans === true} /> : null}
           team={team ? <TeamList people={team.people} limit={6} everyoneHref="/team" /> : null}
-          teamBeside={todayTeamBeside({ rows: foldRows(needs.rows, needs.groups).length, upcoming: needs.upcoming.length, scheduleRows, ranges: !!pulse, weather: seesWeather })}
+          teamBeside={todayTeamBeside({ rows: foldRows(needs.rows, needs.groups).length, upcoming: needs.upcoming.length, scheduleRows, ranges: !!pulse })}
         />
     </PageShell>
   )

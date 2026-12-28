@@ -1,6 +1,6 @@
 /** The one place a viewer + company become Settings gate flags — used by the hub (/admin) and every /admin/s/<page> page. */
 import { canManageCanvassTerritories } from '@/lib/canvass-territory-manager-roles'
-import { canSeeFinancials } from '@/lib/financials-access'
+import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { mayOpenJobProfit } from '@/lib/job-profit-access'
 import type { User } from '@/lib/types/database'
 import type { ResolvedOrgProfile } from '@/lib/org-profile'
@@ -14,9 +14,9 @@ import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 export async function settingsFlagsFor(admin: SupabaseClient, profile: User, orgProfile: ResolvedOrgProfile): Promise<SettingsFlags> {
   // A failed permission read says no (the saved-forms entry stays hidden).
   const canFormTemplates = await mayManageSavedForms(admin, { id: profile.id, role: profile.role, custom_role_id: (profile as { custom_role_id?: string | null }).custom_role_id }).catch(() => false)
-  const financials = await canSeeFinancials(admin, profile as never).catch(() => false)
+  const perms = await resolveEffectivePermissionNames(admin, profile.id, profile as never).catch(() => null)
   return {
-    canJobProfit: mayOpenJobProfit(profile as never, financials),
+    canJobProfit: !!perms && mayOpenJobProfit(profile, perms),
     features: orgProfile.features,
     terms: orgProfile.terms,
     profileId: orgProfile.id,

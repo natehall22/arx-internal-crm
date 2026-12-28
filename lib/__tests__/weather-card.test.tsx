@@ -98,6 +98,21 @@ it.each(['failed', 'no_address', 'bad_address'] as const)('%s: the title and why
   expect(screen.queryByText(/^Weather · /)).toBeNull()
 })
 
+it('takes its full height from the first paint, and a warning joins the title\'s row instead of adding one', async () => {
+  serve(200, answer({}))
+  schedule()
+  const { container } = render(<WeatherCard visits />)
+  const card = container.querySelector('[data-testid="weather-card"] > *')!
+  const [head, strip] = Array.from(card.children)
+  expect(screen.queryAllByTestId('weather-day')).toHaveLength(0)
+  expect(head.className).toContain('min-h-[38px]')
+  expect(strip.className).toContain('min-h-[76px]')
+  expect(strip.className).toContain('[@container(max-width:767px)]:min-h-[91px]')
+  expect(head).toContainElement(await screen.findByTestId('weather-warning'))
+  expect(strip).toContainElement(columns()[0])
+  expect(card.children).toHaveLength(2)
+})
+
 it('jobs never wait on the forecast', async () => {
   global.fetch = jest.fn((url: string) => (url.endsWith('company=1') ? Promise.resolve({ ok: true, status: 200, json: async () => answer({}) }) : new Promise(() => undefined))) as never
   schedule()
