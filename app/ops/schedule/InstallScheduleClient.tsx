@@ -537,7 +537,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                         {noticeChip}
                       </div>
                       {days.map((d) => (
-                        <div key={d} data-day-head className={`flex min-w-0 flex-col items-center gap-0.5 border-l border-surface-line py-2 ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''}`}>
+                        <div key={d} data-day-head className={`flex min-w-0 flex-col items-center gap-0.5 border-l border-surface-line pt-2 ${/* A strip under the dates for the Earlier / More days buttons, so they cover none. */ more.left || more.right ? 'pb-12' : 'pb-2'} ${isWeekend(d) || holidays[d] ? 'sched-cell-off' : ''}`}>
                           <span className="text-ui-sm font-semibold uppercase tracking-wider text-ink">{weekdayShort(d)}</span>
                           <span aria-current={d === today ? 'date' : undefined} className={`sched-num inline-flex h-8 min-w-8 items-center justify-center px-2 text-ui-lg font-bold ${d === today ? 'rounded-full bg-brand-200 text-brand-900' : 'text-ink'}`}>
                             {ymdFmt(d, { day: 'numeric' })}
