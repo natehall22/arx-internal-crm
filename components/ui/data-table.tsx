@@ -589,7 +589,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
           {/* Desktop / tablet: a real table */}
           {long && narrow === true ? null : <div className={cn('look-card hidden overflow-x-auto rounded-card border border-surface-line bg-surface shadow-card sm:block', stickyHeader && 'max-h-[75vh] overflow-y-auto print:max-h-none print:overflow-visible')}>
             <table className="w-full border-collapse text-ui-base text-ink">
-              <thead className={cn('border-b border-surface-line', stickyHeader && 'sticky top-0 z-20 bg-surface shadow-[0_1px_0_0_#d1d5db]')}>
+              <thead className={cn('border-b border-surface-line', stickyHeader && 'sticky top-0 z-20 bg-surface shadow-[0_1px_0_0_#d1d5db] print:static')}>
                 <tr>
                   {headers.map((h) => {
                     const m = meta(h.column)
