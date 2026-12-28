@@ -10,6 +10,8 @@ import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-
 import { orgDb } from '@/lib/supabase/org-db'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 
+type PaymentRow = { id: string; job_id: string; amount_cents: number; funding_status: string | null; idempotency_key: string | null }
+
 const ID_CHUNK = 200
 function chunks<T>(list: readonly T[], size = ID_CHUNK): T[][] {
   const out: T[][] = []
@@ -32,10 +34,10 @@ export async function jobCollections(admin: SupabaseClient, orgId: string, jobId
     const { data: jobs, error } = await orgDb(admin, orgId).from('production_jobs').select(`id, ${JOB_COLLECTION_COLUMNS}`).in('id', part)
     if (error) throw new Error(`billing: read jobs for the paid rule: ${error.message}`)
     // Every payment, past the database's 1,000-row stop: a short list would read as money never collected.
-    const pays = await selectIn<{ job_id: string; amount_cents: number; funding_status: string | null }>(part, (ids, from, to) =>
-      admin.from('job_payments').select('job_id, amount_cents, funding_status').in('job_id', ids).order('id').range(from, to) // org-scope-ok: job ids were just read company-scoped
+    const pays = await selectIn<PaymentRow>(part, (ids, from, to) =>
+      admin.from('job_payments').select('id, job_id, amount_cents, funding_status, idempotency_key').in('job_id', ids).order('id').range(from, to) // org-scope-ok: job ids were just read company-scoped
     ).catch((e) => { throw new Error(`billing: read job payments: ${(e as Error).message}`) })
-    const byJob = new Map<string, Array<{ amount_cents: number; funding_status: string | null }>>()
+    const byJob = new Map<string, PaymentRow[]>()
     for (const p of pays) byJob.set(p.job_id, [...(byJob.get(p.job_id) ?? []), p])
     for (const j of (jobs ?? []) as Array<{ id: string; sale_amount: number | null; allow_close_with_balance: boolean | null; close_balance_by: string | null }>) {
       out.set(j.id, evaluateJobCollection({ saleAmount: j.sale_amount, ...collectionInvoiceFields(facts.get(j.id)), payments: byJob.get(j.id) ?? [], allowCloseWithBalance: j.allow_close_with_balance, closeBalanceBy: j.close_balance_by }))

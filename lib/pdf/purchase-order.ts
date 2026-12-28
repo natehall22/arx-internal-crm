@@ -111,7 +111,10 @@ export function renderPurchaseOrderPDF(data: PurchaseOrderPdfData): { pdf: Buffe
   }
   y += 8
 
-  const colQty = PAGE_W - MARGIN - 180
+  // No price on any line (an order the supplier prices): no price columns and no "$0.00" total.
+  const priced = data.lines.some((l) => l.unitCostCents > 0)
+  const allPriced = data.lines.every((l) => l.unitCostCents > 0)
+  const colQty = PAGE_W - MARGIN - (priced ? 180 : 0)
   const colUnit = PAGE_W - MARGIN - 90
   const colTotal = PAGE_W - MARGIN
   const header = () => {
@@ -120,8 +123,10 @@ export function renderPurchaseOrderPDF(data: PurchaseOrderPdfData): { pdf: Buffe
     doc.setFontSize(8)
     doc.text('ITEM', MARGIN, y)
     doc.text('QTY', colQty, y, { align: 'right' })
-    doc.text('EACH', colUnit, y, { align: 'right' })
-    doc.text('TOTAL', colTotal, y, { align: 'right' })
+    if (priced) {
+      doc.text('EACH', colUnit, y, { align: 'right' })
+      doc.text('TOTAL', colTotal, y, { align: 'right' })
+    }
     y += 5
     doc.setDrawColor(ACCENT[0], ACCENT[1], ACCENT[2])
     doc.setLineWidth(1)
@@ -132,7 +137,13 @@ export function renderPurchaseOrderPDF(data: PurchaseOrderPdfData): { pdf: Buffe
 
   let total = 0
   for (const l of data.lines) {
-    const desc = doc.splitTextToSize(safe(l.description + (l.costCode ? `  [${l.costCode}]` : '')), colQty - MARGIN - 70) as string[]
+    const qty = safe(`${formatQuantity(l.quantity)}${l.unit ? ` ${l.unit}` : ''}`)
+    // Measured in the font it prints in: the header leaves 8pt behind, and a name measured small prints over the quantity.
+    doc.setFontSize(10)
+    doc.setFont('helvetica', 'normal')
+    const qtyWidth = doc.getTextWidth(qty)
+    doc.setFont('helvetica', 'bold')
+    const desc = doc.splitTextToSize(safe(l.description + (l.costCode ? `  [${l.costCode}]` : '')), colQty - MARGIN - Math.max(70, qtyWidth + 16)) as string[]
     const need = desc.length * 12 + 6
     if (y + need > FLOOR) {
       doc.addPage()
@@ -146,26 +157,30 @@ export function renderPurchaseOrderPDF(data: PurchaseOrderPdfData): { pdf: Buffe
     doc.setFontSize(10)
     desc.forEach((line, i) => doc.text(line, MARGIN, y + i * 12))
     doc.setFont('helvetica', 'normal')
-    doc.text(safe(`${formatQuantity(l.quantity)}${l.unit ? ` ${l.unit}` : ''}`), colQty, y, { align: 'right' })
-    doc.text(l.unitCostCents > 0 ? formatMoney(l.unitCostCents) : '-', colUnit, y, { align: 'right' })
-    doc.text(l.unitCostCents > 0 ? formatMoney(lineTotal) : '-', colTotal, y, { align: 'right' })
+    doc.text(qty, colQty, y, { align: 'right' })
+    if (priced) {
+      doc.text(l.unitCostCents > 0 ? formatMoney(l.unitCostCents) : '-', colUnit, y, { align: 'right' })
+      doc.text(l.unitCostCents > 0 ? formatMoney(lineTotal) : '-', colTotal, y, { align: 'right' })
+    }
     y += need
   }
 
-  if (y + 40 > FLOOR) {
-    doc.addPage()
-    y = 48
+  if (priced) {
+    if (y + 40 > FLOOR) {
+      doc.addPage()
+      y = 48
+    }
+    y += 4
+    doc.setDrawColor(INK[0], INK[1], INK[2])
+    doc.setLineWidth(0.5)
+    doc.line(colUnit - 60, y, PAGE_W - MARGIN, y)
+    y += 16
+    ink(INK)
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(12)
+    doc.text(allPriced ? 'TOTAL' : 'PRICED ITEMS', colUnit - 60, y)
+    doc.text(formatMoney(total), colTotal, y, { align: 'right' })
   }
-  y += 4
-  doc.setDrawColor(INK[0], INK[1], INK[2])
-  doc.setLineWidth(0.5)
-  doc.line(colUnit - 60, y, PAGE_W - MARGIN, y)
-  y += 16
-  ink(INK)
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(12)
-  doc.text('TOTAL', colUnit - 60, y)
-  doc.text(formatMoney(total), colTotal, y, { align: 'right' })
 
   // Page numbers (no filler footer; only when it runs long)
   const pages = doc.getNumberOfPages()
