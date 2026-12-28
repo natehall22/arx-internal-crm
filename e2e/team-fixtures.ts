@@ -39,7 +39,7 @@ export const HARNESS_FIELD_DIRECTORY: Directory = { customersLink: false, failed
 /** A setter also gets referral partners (their permission), with numbers another rep holds hidden. */
 export const HARNESS_SETTER_DIRECTORY: Directory = { customersLink: false, failed: [], entries: HARNESS_DIRECTORY.entries.filter((e) => e.kind !== 'supplier' && e.kind !== 'builder') }
 export const HARNESS_DIRECTORY_STATUSES = STATUS
-export const HARNESS_BOARD: TeamBoard = { statuses: STATUS, next: { 'staff:u1': '4:30 PM · Appointment · 1001 Lyerly Ridge Rd NW, Concord NC 28027', 'staff:u4': '1:00 PM · Job 26-0040 roof replacement · 418 Oak Hollow Dr' }, crewNext: ['staff:u4'], idle: ['staff:u2', 'staff:u3'] }
+export const HARNESS_BOARD: TeamBoard = { statuses: STATUS, next: { 'staff:u1': '4:30 PM · Appointment · 1001 Lyerly Ridge Rd NW, Concord NC 28027', 'staff:u4': '1:00 PM · Job 26-0040 roof replacement · 418 Oak Hollow Dr' }, crewNext: { 'staff:u4': 'job' }, idle: ['staff:u2', 'staff:u3'] }
 export const HARNESS_FIELD_STATUSES = Object.fromEntries(Object.entries(STATUS).map(([id, s]) => [id, { ...s, hours: null }]))
 /** A field role: status without hours, what is next without job names or addresses (their own excepted). */
 export const HARNESS_FIELD_BOARD: TeamBoard = { statuses: HARNESS_FIELD_STATUSES, next: { 'staff:u1': '4:30 PM · Appointment', 'staff:u4': '1:00 PM · Job' } }

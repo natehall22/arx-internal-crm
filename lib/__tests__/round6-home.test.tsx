@@ -31,5 +31,12 @@ it('names the board’s stage on a drill-down row, not the raw status', () => {
 it('marks next work that is the crew’s, not the person’s own', () => {
   const rows: TodayRows = { today: '2026-12-21', zone: 'America/New_York', appointments: [], work: [{ id: 'w1', assigned_sub_id: 's1', status: 'scheduled', scheduled_time_start: '13:00:00' }] }
   const items = scheduleOf(rows, { userId: 'u1', crewIds: ['s1'] }, { showPlace: true, linkJobs: false })
-  expect(nextItem(items, new Date('2026-12-21T12:00:00Z'), 'America/New_York', false)?.crew).toBe(true)
+  expect(nextItem(items, new Date('2026-12-21T12:00:00Z'), 'America/New_York', false)?.crew).toBe('job')
+  const visit: TodayRows = { ...rows, work: [{ ...rows.work[0], work_order_type: 'service_visit' }] }
+  expect(nextItem(scheduleOf(visit, { userId: 'u1', crewIds: ['s1'] }, { showPlace: true, linkJobs: false }), new Date('2026-12-21T12:00:00Z'), 'America/New_York', false)?.crew).toBe('visit')
+})
+
+it('says a held job is on hold', () => {
+  const job: JobLite = { id: 'j1', job_number: '26-0021', status: 'on_hold', job_type: null, address_text: '12 Oak St', scheduled_date: '2026-12-30', completed_at: null }
+  expect(jobDrillRow(job, 'America/New_York', 'Scheduled').detail).toBe('#26-0021 · Scheduled Dec 30 · On hold')
 })

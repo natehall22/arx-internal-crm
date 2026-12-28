@@ -17,7 +17,7 @@ import { isFieldRole, type ThreadViewer } from '@/lib/threads/visibility'
 import { orgTimeZone } from '@/lib/timezone'
 
 /** Keyed by staff card id (`staff:<user id>`). `failed` = something could not be read: a refresh must not replace the screen with it. */
-export type TeamBoard = { statuses: Record<string, { status: TeamStatus; hours: string | null }>; next: Record<string, string>; /** Cards whose next line is their crew's. */ crewNext?: string[]; /** Cards with nothing at all on today. */ idle?: string[]; failed?: boolean }
+export type TeamBoard = { statuses: Record<string, { status: TeamStatus; hours: string | null }>; next: Record<string, string>; /** Cards whose next line is their crew's, and which kind of work. */ crewNext?: Record<string, 'job' | 'visit'>; /** Cards with nothing at all on today. */ idle?: string[]; failed?: boolean }
 
 type Profile = ViewerProfile & { org_id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null }
 
@@ -40,7 +40,7 @@ export async function loadTeamBoard(admin: SupabaseClient, profile: Profile, aut
   }
   let cards = new Set<string>()
   const next: Record<string, string> = {}
-  const crewNext: string[] = []
+  const crewNext: Record<string, 'job' | 'visit'> = {}
   const idle: string[] = []
   try {
     const db = orgDb(admin, profile.org_id)
@@ -62,7 +62,8 @@ export async function loadTeamBoard(admin: SupabaseClient, profile: Profile, aut
       const busy = tier === 'on_job' || tier === 'on_break'
       const line = nextUp(items, now, zone, busy)
       if (line) next[`staff:${id}`] = line
-      if (line && nextItem(items, now, zone, busy)?.crew) crewNext.push(`staff:${id}`)
+      const crew = nextItem(items, now, zone, busy)?.crew
+      if (line && crew) crewNext[`staff:${id}`] = crew
       if (!items.length) idle.push(`staff:${id}`)
     }
   } catch (e) {

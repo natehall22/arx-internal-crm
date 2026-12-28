@@ -87,7 +87,7 @@ const keepTimes = (text: string) => text.replace(/ (?=[AP]M\b)/g, '\u00a0').repl
  * One staff member. The whole card opens the profile (a button laid under the content); call and copy sit above it.
  * `live` arrives already cut to what the viewer may see; without it the card is name, role and phone.
  */
-function StaffCard({ entry, live, next, crew, idle, active, onOpen, onAsk }: { entry: DirectoryEntry; live: TeamBoard['statuses'][string] | undefined; next: string | undefined; crew: boolean; idle: boolean; active: boolean; onOpen: () => void; onAsk: (id: string) => void }) {
+function StaffCard({ entry, live, next, crew, idle, active, onOpen, onAsk }: { entry: DirectoryEntry; live: TeamBoard['statuses'][string] | undefined; next: string | undefined; crew: 'job' | 'visit' | undefined; idle: boolean; active: boolean; onOpen: () => void; onAsk: (id: string) => void }) {
   const role = Array.from(new Set([entry.detail, entry.team].filter(Boolean))).join(' · ')
   return (
     <li aria-current={active ? 'true' : undefined} className="min-w-0">
@@ -107,7 +107,7 @@ function StaffCard({ entry, live, next, crew, idle, active, onOpen, onAsk }: { e
             <span className="min-w-0 break-words">{keepTimes(live.status.text)}</span>
           </p>
         ) : null}
-        {next ? <p className={cn('line-clamp-2 break-words text-ui-sm text-ink', live ? 'mt-1 pl-4' : 'mt-3')}>{crew ? 'Crew’s next visit' : 'Next'}: {keepTimes(next)}</p> : idle ? <p className={cn('text-ui-sm text-ink', live ? 'mt-1 pl-4' : 'mt-3')}>Nothing scheduled today</p> : null}
+        {next ? <p className={cn('line-clamp-2 break-words text-ui-sm text-ink', live ? 'mt-1 pl-4' : 'mt-3')}>{crew ? `Crew’s next ${crew}` : 'Next'}: {keepTimes(next)}</p> : idle && !(live && isWorking(live.status)) ? <p className={cn('text-ui-sm text-ink', live ? 'mt-1 pl-4' : 'mt-3')}>Nothing scheduled today</p> : null}
         <div className="mt-auto pt-3">
           <div className="flex min-h-[60px] items-center justify-between gap-3 border-t border-surface-line pt-3">
             <div className="flex min-w-0 flex-col items-start">
@@ -123,8 +123,9 @@ function StaffCard({ entry, live, next, crew, idle, active, onOpen, onAsk }: { e
 }
 
 /** The three counts over the cards. "Working" = working right now (clocked in, on break, at an appointment, knocking). */
+const isWorking = (s: TeamStatus) => ['on_job', 'on_break', 'appointment', 'knocking'].includes(s.tier)
 const BUCKETS: ReadonlyArray<{ label: string; dot: string; has: (s: TeamStatus) => boolean }> = [
-  { label: 'Working', dot: 'text-green-800', has: (s) => ['on_job', 'on_break', 'appointment', 'knocking'].includes(s.tier) },
+  { label: 'Working', dot: 'text-green-800', has: isWorking },
   { label: 'Active in the last hour', dot: 'text-blue-800', has: (s) => s.tier === 'online' || s.tier === 'active' },
   { label: 'No recent activity', dot: 'text-ink-muted', has: (s) => s.tier === 'offline' },
 ]
@@ -282,7 +283,7 @@ export default function TeamDirectory({ directory, board }: { directory: Directo
           {live && !q ? <Counts people={staff.map((e) => statuses[e.id]?.status ?? OFF)} /> : null}
           <ul aria-label="Staff" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4">
             {cards.map((e) => (
-              <StaffCard key={e.id} entry={e} live={statuses[e.id]} next={next[e.id]} crew={!!crewNext?.includes(e.id)} idle={!!idle?.includes(e.id)} active={panel.id === e.id} onOpen={() => openProfile(e.id)} onAsk={openProfile} />
+              <StaffCard key={e.id} entry={e} live={statuses[e.id]} next={next[e.id]} crew={crewNext?.[e.id]} idle={!!idle?.includes(e.id)} active={panel.id === e.id} onOpen={() => openProfile(e.id)} onAsk={openProfile} />
             ))}
           </ul>
         </>
