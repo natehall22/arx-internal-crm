@@ -269,7 +269,7 @@ function Summary({ tiles, ticker, chosen, capped, loaded }: { tiles: ProfitTile[
   // The smaller money. A phone shows the first of these only: the rest is said by the line of what is missing and under "How this is counted".
   const more = [
     listed.soFar !== 0 ? `${formatMoney(listed.soFar)} of profit is from jobs still running` : null,
-    listed.beforeOnly > 0 ? `Profit after commission leaves out ${listed.beforeOnly} ${listed.beforeOnly === 1 ? 'job' : 'jobs'} with no commission recorded` : null,
+    listed.beforeOnly > 0 ? `Profit after commission also leaves out ${listed.beforeOnly} ${listed.beforeOnly === 1 ? 'job that has' : 'jobs that have'} costs but no commission recorded` : null,
   ].filter(Boolean)
   return (
     <section aria-label="Job profit at a glance" className="look-card rounded-card border border-surface-line bg-surface px-4 py-2 text-ink shadow-card sm:px-6 sm:py-4">

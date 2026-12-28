@@ -83,7 +83,7 @@ it('both profits and the margin are in the one place, with why they differ', asy
   expect(within(figure('before')).getByText('Profit before commission')).toBeTruthy()
   expect([value('gross'), value('before'), value('margin')]).toEqual(['$11,000.00', '$22,000.00', '27.5%'])
   expect(summary().textContent).toContain('Commission $3,000 · Finance costs $0')
-  expect(summary().textContent).toContain('Profit after commission leaves out 2 jobs with no commission recorded')
+  expect(summary().textContent).toContain('Profit after commission also leaves out 2 jobs that have costs but no commission recorded')
 })
 
 it('one line says what is missing, and each part filters to exactly those jobs', async () => {
