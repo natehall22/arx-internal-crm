@@ -214,7 +214,10 @@ export default function AllWorkCalendar() {
                       <Link key={i.key} href={i.href} title={`${i.lot ? `${i.lot.lead} · ` : ''}${chipTitle(i)}${i.rolls > 0 ? ` (${rolledLabel(i.rolls)})` : ''}`} className="min-w-0 rounded-ui bg-surface-subtle px-1 text-ui-sm leading-5 text-ink hover:bg-surface-line" style={{ borderLeft: `4px solid ${color(i.trade)}` }}>
                         {/* Words, never a two-letter code: who and what, on up to two lines. */}
                         {i.lot ? (
-                          <LotLines lot={i.lot} underClass="block truncate" />
+                          <>
+                            <LotLines lot={i.lot} underClass="block truncate" />
+                            <span className="line-clamp-2 [overflow-wrap:break-word]">{i.title}</span>
+                          </>
                         ) : (
                           <span className="line-clamp-2 [overflow-wrap:break-word]">
                             <span className="font-bold">{i.customerName || chipTitle(i)}</span>
