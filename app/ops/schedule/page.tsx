@@ -93,7 +93,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
         ) : calendar && board ? (
           <ScheduleMonth {...board} visitsOn={visitsOn} />
         ) : board ? (
-          <InstallScheduleClient embedded {...board} visitsOn={visitsOn} weatherTap={searchParams?.fix === 'spot'} />
+          <InstallScheduleClient embedded {...board} initialDay={searchParams?.day ? board.initialDay : null} visitsOn={visitsOn} weatherTap={searchParams?.fix === 'spot'} />
         ) : null}
       </ScheduleShell>
     </PageShell>

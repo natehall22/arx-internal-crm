@@ -322,13 +322,19 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                       const holiday = holidays[d]
                       const off = Boolean(holiday) || isWeekend(d)
                       const dim = d.slice(0, 7) !== month || d < today
+                      // Visits nobody gave hours are said in words: a day of them never reads "0/56h" or "room left".
+                      const noHours = tone.unknown ? `${tone.unknown} ${tone.unknown === 1 ? 'visit' : 'visits'}, no hours set` : ''
+                      const hours = Math.round(tone.planned * 10) / 10
+                      const share = tone.capacity ? Math.min(100, Math.round((tone.planned / tone.capacity) * 100)) : 100
+                      /** Nothing but unset hours: no bar, no figure. */
+                      const unsized = Boolean(noHours) && !tone.planned
                       return (
                         <React.Fragment key={d}>
                           <div aria-hidden="true" className={`${i ? 'border-l' : ''} border-surface-line ${off ? 'sched-cell-off' : ''} ${glow} ${picked === d ? 'ring-2 ring-inset ring-ink' : ''}`} style={{ gridColumn: i + 1, gridRow: `1 / -1` }} />
                           <button
                             type="button"
                             onClick={() => pickDay(d)}
-                            aria-label={`${dayLabel(d)}: ${cards.length} item${cards.length === 1 ? '' : 's'}, ${DOT_WORD[tone.tone]}${holiday ? `, ${holiday}` : ''}${tone.crewsOver ? `, ${tone.crewsOver} ${tone.crewsOver === 1 ? 'crew' : 'crews'} over` : ''}`}
+                            aria-label={`${dayLabel(d)}: ${cards.length} item${cards.length === 1 ? '' : 's'}, ${noHours && tone.tone === 'fits' ? noHours : noHours ? `${DOT_WORD[tone.tone]}, ${noHours}` : DOT_WORD[tone.tone]}${holiday ? `, ${holiday}` : ''}${tone.crewsOver ? `, ${tone.crewsOver} ${tone.crewsOver === 1 ? 'crew' : 'crews'} over` : ''}`}
                             aria-pressed={picked === d}
                             data-day={d}
                             className={`relative flex min-h-tap scroll-mt-20 flex-col items-stretch px-1 pt-1 text-left max-lg:items-center lg:px-2 ${quiet ? '' : 'max-lg:min-h-[4.25rem]'} ${isTarget || hint ? 'z-30' : 'z-10'}`}
@@ -359,20 +365,23 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
                               {cards.length}
                             </span>
                           ) : null}
-                          {tone.tone !== 'empty' ? (
+                          {tone.tone !== 'empty' && !unsized ? (
                             // Phone: the same bar, thin, under the count.
                             <span aria-hidden="true" data-testid="phone-load" className="pointer-events-none relative z-10 mx-1 mb-0.5 block h-1 self-end overflow-hidden rounded-full bg-surface-line lg:hidden" style={{ gridColumn: i + 1, gridRow: 1 }}>
-                              <span className={`block h-1 rounded-full ${CAPACITY_FILL[capacityTone(tone.planned, tone.capacity)]}`} style={{ width: `${tone.capacity ? Math.min(100, Math.round((tone.planned / tone.capacity) * 100)) : 100}%` }} />
+                              <span className={`block h-1 rounded-full ${CAPACITY_FILL[capacityTone(tone.planned, tone.capacity)]}`} style={{ width: `${share}%` }} />
                             </span>
                           ) : null}
                           {tone.tone !== 'empty' ? (
                             // How full the day is, at the foot of the cell (never under the date, where it read as a second today marker).
-                            <span title={`${Math.round(tone.planned * 10) / 10} of ${tone.capacity}h planned`} className="relative z-10 mx-2 mb-1 hidden items-center gap-1 self-end lg:flex" style={{ gridColumn: i + 1, gridRow: '-2 / -1' }}>
-                              <span aria-hidden="true" className="block h-1 flex-1 overflow-hidden rounded-full bg-surface-line">
-                                <span className={`block h-1 rounded-full ${CAPACITY_FILL[capacityTone(tone.planned, tone.capacity)]}`} style={{ width: `${tone.capacity ? Math.min(100, Math.round((tone.planned / tone.capacity) * 100)) : 100}%` }} />
-                              </span>
+                            <span title={unsized ? noHours : noHours ? `${hours}h planned, plus ${noHours}` : `${hours} of ${tone.capacity}h planned`} className="relative z-10 mx-2 mb-1 hidden flex-wrap items-center gap-x-1 self-end lg:flex" style={{ gridColumn: i + 1, gridRow: '-2 / -1' }}>
+                              {unsized ? null : (
+                                <span aria-hidden="true" className="block h-1 min-w-4 flex-1 overflow-hidden rounded-full bg-surface-line">
+                                  <span className={`block h-1 rounded-full ${CAPACITY_FILL[capacityTone(tone.planned, tone.capacity)]}`} style={{ width: `${share}%` }} />
+                                </span>
+                              )}
                               {/* The bar is the day's total; one crew over its own day is said in words, not by turning a half-full bar red. */}
-                              {tone.crewsOver ? <span className="whitespace-nowrap text-ui-sm font-semibold text-danger">{tone.crewsOver} {tone.crewsOver === 1 ? 'crew' : 'crews'} over</span> : <span className="sched-num whitespace-nowrap text-ui-sm font-semibold text-ink">{Math.round(tone.planned * 10) / 10}/{tone.capacity}h</span>}
+                              {tone.crewsOver ? <span className="whitespace-nowrap text-ui-sm font-semibold text-danger">{tone.crewsOver} {tone.crewsOver === 1 ? 'crew' : 'crews'} over</span> : unsized ? null : <span className="sched-num whitespace-nowrap text-ui-sm font-semibold text-ink">{noHours ? `${hours}h` : `${hours}/${tone.capacity}h`}</span>}
+                              {noHours ? <span data-testid="no-hours" className="basis-full text-ui-sm font-semibold leading-tight text-ink">{noHours}</span> : null}
                             </span>
                           ) : null}
                           {hidden > 0 ? (

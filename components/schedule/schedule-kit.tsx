@@ -1321,10 +1321,13 @@ export function NotAssignedTray({
 
 /**
  * Whether Not assigned is open beside the calendar, remembered per person (`table_views`, like the last filter). Until they
- * choose: folded on a small laptop, where it would push days off screen.
+ * choose: open when there is room (`fits`, from a board that measures itself), else folded on a small laptop, where it would
+ * push days off screen.
  */
-export function useTrayDock() {
-  const [open, setOpen] = React.useState(() => !(typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px) and (max-width: 1359px)').matches))
+export function useTrayDock(fits?: boolean) {
+  const [small] = React.useState(() => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(min-width: 1024px) and (max-width: 1359px)').matches))
+  const [choice, setChoice] = React.useState<boolean | null>(null)
+  const open = choice ?? fits ?? !small
   const chosen = React.useRef(false)
   React.useEffect(() => {
     let alive = true
@@ -1332,7 +1335,7 @@ export function useTrayDock() {
       .list()
       .then((views) => {
         const saved = views.find((v) => v.name === LAST_FILTER_VIEW)?.state?.filters?.open
-        if (alive && !chosen.current && saved) setOpen(saved === '1')
+        if (alive && !chosen.current && saved) setChoice(saved === '1')
       })
       .catch(() => undefined)
     return () => {
@@ -1341,7 +1344,7 @@ export function useTrayDock() {
   }, [])
   const set = React.useCallback((next: boolean) => {
     chosen.current = true
-    setOpen(next)
+    setChoice(next)
     void apiViewStore('sched_tray')
       .save(LAST_FILTER_VIEW, { sorting: [], search: '', filters: { open: next ? '1' : '0' } })
       .catch(() => undefined)
