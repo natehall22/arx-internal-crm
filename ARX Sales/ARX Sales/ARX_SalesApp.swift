@@ -29,6 +29,8 @@ struct ARX_SalesApp: App {
                     TwoStepCodeView()
                 case .setUp(let mustFinish, let startNow):
                     TwoStepSetUpView(mustFinish: mustFinish, startNow: startNow)
+                case .offerLock:
+                    AppLockOfferView()
                 case .main:
                     ContentView()
                 }

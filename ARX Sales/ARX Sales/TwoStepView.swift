@@ -26,6 +26,7 @@ enum TwoStepStyle {
 /// Title, a card, and "Sign out" under it. Scrolls, so small phones and large text sizes work with the keyboard up.
 struct TwoStepPage<Content: View>: View {
     let title: String
+    var showSignOut = true
     @ViewBuilder var content: () -> Content
     @State private var signingOut = false
 
@@ -41,12 +42,14 @@ struct TwoStepPage<Content: View>: View {
                     .padding(18)
                     .themedCard()
 
-                TwoStepLink("Sign out") {
-                    guard !signingOut else { return }
-                    signingOut = true
-                    Task {
-                        await SessionGate.shared.signOut()
-                        signingOut = false
+                if showSignOut {
+                    TwoStepLink("Sign out") {
+                        guard !signingOut else { return }
+                        signingOut = true
+                        Task {
+                            await SessionGate.shared.signOut()
+                            signingOut = false
+                        }
                     }
                 }
             }

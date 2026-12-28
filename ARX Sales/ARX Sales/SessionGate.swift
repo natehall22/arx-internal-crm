@@ -15,6 +15,8 @@ final class SessionGate: ObservableObject {
         case code
         /// `mustFinish` false = "Not now" is offered (after a backup code, for someone whose company does not require set-up here).
         case setUp(mustFinish: Bool, startNow: Bool)
+        /// "Use Face ID to open the app?", asked once after a passed code.
+        case offerLock
         case main
     }
 
@@ -49,7 +51,7 @@ final class SessionGate: ObservableObject {
         // The stored session itself, not the SDK's first event: that event waits for a token refresh, which with bad signal takes
         // a minute and then reports "no session" to someone who is signed in.
         if let session = supabase.auth.currentSession {
-            begin(session)
+            begin(session, restored: true)
         } else {
             phase = .signedOut
         }
@@ -70,7 +72,7 @@ final class SessionGate: ObservableObject {
             guard let session else { return }
             // `setSession` after a passed code also sends .signedIn: the two-step screens decide when that person goes in.
             if Self.id(of: session) == userId, phase != .signedOut { return }
-            begin(session)
+            begin(session, restored: false)
         case .tokenRefreshed:
             if let session, phase == .main, Self.id(of: session) == userId {
                 await OfflineLeadQueueBridge.shared.configure(forUserId: userId)
@@ -84,7 +86,7 @@ final class SessionGate: ObservableObject {
 
     private static func id(of session: Session) -> String { session.user.id.uuidString.lowercased() }
 
-    private func begin(_ session: Session) {
+    private func begin(_ session: Session, restored: Bool) {
         generation += 1
         let mine = generation
         let id = Self.id(of: session)
@@ -93,6 +95,7 @@ final class SessionGate: ObservableObject {
         lastRecheck = nil
         signInNotice = nil
         AppTheme.shared.loadCached(userId: id)
+        AppLock.shared.signedIn(userId: id, restored: restored)
         phase = .checking
         Task {
             // A passed session is always fine on the server (`mfaDecision`), so there is nothing to ask or wait for.
@@ -134,6 +137,7 @@ final class SessionGate: ObservableObject {
         userId = nil
         askTask = nil
         phase = .signedOut
+        AppLock.shared.signedOut()
         await PushManager.shared.unregisterOnSignOut()
         SisuContestsModel.clearCaches()
         // Someone may have signed in while the push token was being removed.
@@ -214,7 +218,7 @@ final class SessionGate: ObservableObject {
             let answer = await ask()
             guard mine == generation, phase == .code, answer != .need("challenge"), answer != .noAnswer, answer != .refused else { return }
             await show(answer)
-        case .checking, .signedOut, .setUp:
+        case .checking, .signedOut, .setUp, .offerLock:
             break
         }
     }
@@ -228,6 +232,14 @@ final class SessionGate: ObservableObject {
 
     /// The code was right and the passed session is stored.
     func codePassed() async {
+        if AppLock.shared.shouldOffer {
+            phase = .offerLock
+        } else {
+            await enter()
+        }
+    }
+
+    func offerAnswered() async {
         await enter()
     }
 
@@ -256,9 +268,10 @@ final class SessionGate: ObservableObject {
     }
 
     /// This phone only. The push token is removed first, while there is still a sign-in to remove it with.
-    func signOut() async {
+    func signOut(notice: String? = nil) async {
         await PushManager.shared.unregisterOnSignOut()
         try? await supabase.auth.signOut(scope: .local)
         if phase != .signedOut { await sessionEnded() }
+        if let notice { signInNotice = notice }
     }
 }
