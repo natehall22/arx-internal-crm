@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · Two loaders for one screen (page and refresh) drift: record every row per role from the old code first, then merge them against that recording. An `.or(id.in.(…))` list is a long `.in()` too; grep for both.
 - 2026-12-27 · Never save today's date to mean "now". Test every saved address by opening it the next day.
 - 2026-12-27 · When a screen starts choosing its own opening date, list every link into it (bells, ?open=, reload, Back) and make each one name its day.
 - 2026-12-27 · A phone fix written without max-sm: changes the computer too. Strip the max-sm: classes from the diff and explain whatever is left.
