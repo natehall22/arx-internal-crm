@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Can this commit go to main?  bash scripts/ship-check.sh [<sha-or-ref>]   (default HEAD)
 # Exit 0 only when GitHub shows EVERY required check green on that exact sha, which includes the FULL phone suite ("phone build" and
-# "phone suite N/4" exist only on a full run: ship/* branch, manual run, or a shared-UI change), and no other check or status on it is red.
+# "phone suite N/4" exist only on a full run: ship/* branch or manual run), and no other check or status on it is red.
 # A run of the affected-only mode ("phone affected") reports under a different, non-required name, so it can never satisfy this.
 # .githooks/pre-push runs this same script (taken from origin/main) for every push to main, so the hook and this command cannot disagree.
 set -u

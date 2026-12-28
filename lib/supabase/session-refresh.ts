@@ -3,10 +3,15 @@ import type { NextResponse } from 'next/server'
 /**
  * Session refresh helpers — shared by middleware.ts and /api/auth/refresh.
  * Edge-runtime safe (fetch only, no Node APIs).
- * Cookie format must stay in sync with app/api/auth/login/route.ts
- * and lib/supabase/session-cookie.ts.
+ * writeSessionCookies is the ONE writer of the session cookie (sign-in, refresh, two-step, password change); the reader is
+ * lib/supabase/session-cookie.ts.
  */
 
+/**
+ * Most bytes of ENCODED value one cookie may hold. Browsers drop a cookie over 4,096 bytes without a word, and Safari counts the name
+ * and the attributes too (2026-12-28: turning on two-step sign-in grew the cookie to 4,102 and iPhones looped back to /login).
+ * Measured after encoding, because each quote and comma in the JSON travels as three bytes.
+ */
 const MAX_CHUNK_SIZE = 3500
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 7 // 7 days — matches login route
 
@@ -139,11 +144,29 @@ export async function revokeSupabaseSession(
   }
 }
 
+/** Cut a cookie value into pieces that each stay within MAX_CHUNK_SIZE once encoded (whole characters only). */
+function splitByEncodedSize(value: string): string[] {
+  const pieces: string[] = []
+  let piece = ''
+  let size = 0
+  for (const ch of Array.from(value)) {
+    const chSize = encodeURIComponent(ch).length
+    if (piece && size + chSize > MAX_CHUNK_SIZE) {
+      pieces.push(piece)
+      piece = ''
+      size = 0
+    }
+    piece += ch
+    size += chSize
+  }
+  pieces.push(piece)
+  return pieces
+}
+
 /**
- * Write the session onto a response as a single or chunked cookie
- * (same layout the login route produces), and expire any leftover
- * cookies from a previous single/chunked layout so parsing never
- * picks up stale chunks.
+ * Write the session onto a response as a single or chunked cookie, and expire any leftover cookies from a previous
+ * single/chunked layout so parsing never picks up stale ones. The Supabase `user` object is NOT stored: nothing reads it
+ * (every request asks the server who the person is) and it is what made the cookie outgrow the browser limit.
  */
 export function writeSessionCookies(
   res: NextResponse,
@@ -158,7 +181,6 @@ export function writeSessionCookies(
     expires_at: session.expires_at,
     expires_in: session.expires_in,
     token_type: session.token_type ?? 'bearer',
-    user: session.user,
   })
 
   const options = {
@@ -171,20 +193,12 @@ export function writeSessionCookies(
 
   const written = new Set<string>()
 
-  if (value.length <= MAX_CHUNK_SIZE) {
-    res.cookies.set(cookieName, value, options)
-    written.add(cookieName)
-  } else {
-    for (let i = 0; i * MAX_CHUNK_SIZE < value.length; i++) {
-      const chunkName = `${cookieName}.${i}`
-      res.cookies.set(
-        chunkName,
-        value.slice(i * MAX_CHUNK_SIZE, (i + 1) * MAX_CHUNK_SIZE),
-        options
-      )
-      written.add(chunkName)
-    }
-  }
+  const pieces = splitByEncodedSize(value)
+  pieces.forEach((piece, i) => {
+    const name = pieces.length === 1 ? cookieName : `${cookieName}.${i}`
+    res.cookies.set(name, piece, options)
+    written.add(name)
+  })
 
   for (const name of existingCookieNames) {
     if (

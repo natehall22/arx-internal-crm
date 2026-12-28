@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { safeNextPath } from '@/lib/safe-next-path'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
+import { writeSessionCookies } from '@/lib/supabase/session-refresh'
 import { waitForFailureTarget } from '@/lib/login-refusal-timing'
 import {
   KNOWN_DEVICE_COOKIE_PATH,
@@ -158,55 +159,8 @@ export async function POST(req: NextRequest) {
     res.cookies.set(device.name, device.value, { path: KNOWN_DEVICE_COOKIE_PATH, httpOnly: true, secure: req.url.startsWith('https'), sameSite: 'lax', maxAge: KNOWN_DEVICE_MAX_AGE_SECONDS })
   }
 
-  // Get project ref from URL for cookie name
-  const projectRef = new URL(supabaseUrl).hostname.split('.')[0]
-  const cookieName = `sb-${projectRef}-auth-token`
-
-  // Determine if we're on HTTPS
-  const isSecure = req.url.startsWith('https')
-
-  // Create the session cookie value
-  const cookieValue = JSON.stringify({
-    access_token: data.session.access_token,
-    refresh_token: data.session.refresh_token,
-    expires_at: data.session.expires_at,
-    expires_in: data.session.expires_in,
-    token_type: data.session.token_type,
-    user: data.session.user,
-  })
-
-  // Check if we need to chunk (cookies have ~4KB limit)
-  const maxChunkSize = 3500
-
-  if (cookieValue.length <= maxChunkSize) {
-    // Single cookie
-    res.cookies.set(cookieName, cookieValue, {
-      path: '/',
-      httpOnly: true,
-      secure: isSecure,
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 24 * 7, // 7 days
-    })
-    console.log('LOGIN: Set single cookie', cookieName, 'length:', cookieValue.length)
-  } else {
-    // Chunk the cookie
-    const chunks: string[] = []
-    for (let i = 0; i < cookieValue.length; i += maxChunkSize) {
-      chunks.push(cookieValue.slice(i, i + maxChunkSize))
-    }
-    
-    chunks.forEach((chunk, index) => {
-      const chunkName = `${cookieName}.${index}`
-      res.cookies.set(chunkName, chunk, {
-        path: '/',
-        httpOnly: true,
-        secure: isSecure,
-        sameSite: 'lax',
-        maxAge: 60 * 60 * 24 * 7,
-      })
-      console.log('LOGIN: Set chunk cookie', chunkName, 'length:', chunk.length)
-    })
-  }
+  // The one session-cookie writer: sized for iPhones, and clears whatever an earlier session left behind.
+  writeSessionCookies(res, req.cookies.getAll().map((c) => c.name), data.session, req.url.startsWith('https'))
 
   console.log('LOGIN success for user', data.session!.user.id, '- redirecting to', nextPath)
   return res

@@ -149,7 +149,7 @@ extension APIClient {
             req.httpBody = try JSONEncoder().encode(body)
         }
         req.timeoutInterval = 15
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await send(req)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         if http.statusCode < 400 { return data }
         let failure = try? JSONDecoder().decode(PartnerFailure.self, from: data)

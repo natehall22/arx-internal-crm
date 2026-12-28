@@ -565,7 +565,12 @@ struct ScheduleInspectionSheet: View {
                 errorMessage = msg
             }
         } catch APIError.unauthenticated {
-            errorMessage = "Not signed in. Please log in and try again."
+            // Also an old token with no signal to renew it: keep the knock, like any other failure here.
+            if usedCreateAndSchedule, let knockSave = createScheduleKnockSave {
+                await fallbackQueueKnockAfterScheduleFailure(save: knockSave, userMessage: "no connection")
+            } else {
+                errorMessage = "Could not reach the server with your sign-in. Check your signal and try again."
+            }
         } catch {
             if usedCreateAndSchedule, let knockSave = createScheduleKnockSave {
                 await fallbackQueueKnockAfterScheduleFailure(save: knockSave, userMessage: error.localizedDescription)

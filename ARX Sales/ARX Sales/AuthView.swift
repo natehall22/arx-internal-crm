@@ -7,6 +7,7 @@ struct AuthView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @FocusState private var focusedField: Field?
+    @ObservedObject private var gate = SessionGate.shared
 
     private enum Field { case email, password }
 
@@ -36,6 +37,14 @@ struct AuthView: View {
                 Spacer(minLength: 40)
 
                 VStack(spacing: 14) {
+                    if let notice = gate.signInNotice {
+                        Text(notice)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.primary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
                     fieldContainer {
                         TextField("Email", text: $email)
                             .keyboardType(.emailAddress)

@@ -3,9 +3,9 @@ name: CI
 # The same gates as scripts/gates.sh, run online on every push to any branch except main, so a branch is verified on the exact commit
 # before it is fast-forwarded to main (main's own push is not re-run: it is the sha the branch already proved). One job per gate, all in
 # parallel. The phone suite has two modes (docs/rules/process.md, "Fast CI"):
-#   FULL      (ship/* branches, a manual run, or a change to shared UI / config / the suite itself): production build, then the whole
+#   FULL      (ship/* branches or a manual run): production build, then the whole
 #             suite in 4 shards = the required checks "phone build" and "phone suite N/4". Only this mode can satisfy main.
-#   AFFECTED  (every other branch): only the tests whose screens use the changed files (scripts/phone-affected.mjs), on `next dev`,
+#   AFFECTED  (every other branch): a capped set of the tests the change touches (scripts/phone-affected.mjs), on `next dev`,
 #             in one advisory job "phone affected". It never reports under a required name, so it can never unlock main.
 # .githooks/pre-push lets a push to main through only when every check listed in scripts/ci-required-checks.txt is green on that exact
 # commit (scripts/ship-check.sh -> scripts/ci-verified.mjs). There is no other way in.
@@ -106,7 +106,7 @@ jobs:
           git status --porcelain
           test -z "$(git status --porcelain)"
 
-  # Decides the phone-suite mode. Not a required check: it only routes. (A failed plan fails closed to FULL inside the script.)
+  # Decides the phone-suite mode. Not a required check: it only routes. (A failed plan falls back to smoke inside the script.)
   phone-plan:
     name: phone plan
     runs-on: ubuntu-24.04
@@ -252,7 +252,7 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Affected phone tests
-        run: npx playwright test --workers=2 --grep "$PHONE_GREP"
+        run: npx playwright test --workers=2 --grep "${PHONE_GREP:?empty phone grep}"
       - name: Flaky tests (passed only on retry)
         if: always()
         run: node scripts/playwright-flaky.mjs test-results/report.json
