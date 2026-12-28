@@ -74,17 +74,70 @@ it.each(['?open=job-1', '?day=2026-12-27', '?at=wo%3Aw1', '?open=visit%3Av1&view
   expect(shownDay('2026-12-28')).toBeNull()
 })
 
-it('the week on screen is written to the address, and coming back to it opens that week', async () => {
-  const first = render(<InstallScheduleClient today={SUNDAY} weekStartDay={1} canEdit />)
-  await waitFor(() => expect(shownDay('2026-12-28')).toBeTruthy())
-  expect(window.location.search).toBe('?day=2026-12-28')
-  await act(async () => void fireEvent.click(screen.getAllByRole('button', { name: 'Today' })[0]))
-  expect(window.location.search).toBe('?day=2026-12-27')
-  first.unmount()
-  // Back: the server's props are as first sent (no day), the address is not.
-  render(<InstallScheduleClient today={SUNDAY} initialDay={null} weekStartDay={1} canEdit />)
-  await waitFor(() => expect(shownDay(SUNDAY)).toBeTruthy())
-  expect(shownDay('2026-12-28')).toBeNull()
+const MONDAY = '2026-12-28'
+const press = async (name: RegExp | string) => act(async () => void fireEvent.click(screen.getAllByRole('button', { name })[0]))
+
+describe('a saved address, opened the next day', () => {
+  const week = (today: string) => render(<InstallScheduleClient today={today} weekStartDay={1} canEdit />)
+
+  it('the page’s own choice writes nothing', async () => {
+    week(SUNDAY)
+    await waitFor(() => expect(shownDay(MONDAY)).toBeTruthy())
+    expect(window.location.search).toBe('')
+  })
+
+  it('Today on Sunday, opened Monday, is Monday’s week; reload on Sunday stays', async () => {
+    const first = week(SUNDAY)
+    await waitFor(() => expect(shownDay(MONDAY)).toBeTruthy())
+    await press('Today')
+    expect(window.location.search).toBe('?week=this')
+    first.unmount()
+    const again = week(SUNDAY)
+    await waitFor(() => expect(shownDay(SUNDAY)).toBeTruthy())
+    again.unmount()
+    week(MONDAY)
+    await waitFor(() => expect(shownDay(MONDAY)).toBeTruthy())
+    expect(shownDay(SUNDAY)).toBeNull()
+  })
+
+  it('the current week has no date; another week picked by hand is kept', async () => {
+    const first = week('2026-12-23')
+    await waitFor(() => expect(shownDay('2026-12-23')).toBeTruthy())
+    await press(/next week/i)
+    expect(window.location.search).toBe('?week=2026-12-28')
+    await press('Today')
+    expect(window.location.search).toBe('')
+    await press(/next week/i)
+    first.unmount()
+    week('2026-12-24')
+    await waitFor(() => expect(shownDay(MONDAY)).toBeTruthy())
+  })
+
+  it('the same day link tapped again after moving weeks goes back to that day', async () => {
+    at('?view=week&day=2026-12-23')
+    const board = week('2026-12-23')
+    await waitFor(() => expect(shownDay('2026-12-23')).toBeTruthy())
+    await press(/next week/i)
+    await waitFor(() => expect(shownDay(MONDAY)).toBeTruthy())
+    at('?view=week&day=2026-12-23')
+    await act(async () => void board.rerender(<InstallScheduleClient today="2026-12-23" weekStartDay={1} canEdit />))
+    await waitFor(() => expect(shownDay('2026-12-23')).toBeTruthy())
+  })
+
+  it('Visits: the same', async () => {
+    const visitsBoard = (today: string) => render(<VisitsBoard initialFrom="2026-12-21" weekStartDay={1} today={today} />)
+    const lastRead = () => reads.filter((u) => u.startsWith('/api/ops/visits?') && !u.includes('readOnly')).map((u) => new URL(u, 'http://x').searchParams.get('from')).pop()
+    at('?view=visits')
+    const first = visitsBoard(SUNDAY)
+    await waitFor(() => expect(lastRead()).toBe(MONDAY))
+    expect(window.location.search).toBe('?view=visits')
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Today' }).length).toBeGreaterThan(0))
+    await press('Today')
+    expect(window.location.search).toBe('?view=visits&week=this')
+    first.unmount()
+    visitsBoard(MONDAY)
+    await waitFor(() => expect(lastRead()).toBe(MONDAY))
+  })
 })
 
 const data = (over: Partial<ScheduleData>): ScheduleData => ({ start: '2026-12-21', end: SUNDAY, crews: [], scheduled: [], queue: [], visits: [], trades: [], rollEnabled: false, moreVisits: false, visitsFailed: false, holidays: {}, ...over })
@@ -95,7 +148,7 @@ it('never moves on when the read cannot show that nobody is working', () => {
   expect(comingWeekStart(SUNDAY, 1, data({ visitsFailed: true }))).toBeNull()
   expect(comingWeekStart('2026-12-26', 1, data({}))).toBeNull()
   expect(linkNamesItsPlace(new URLSearchParams('view=week'))).toBe(false)
-  expect(weekSearch('view=visits&focus=done&from=2026-12-21&at=x', '2026-12-28', SUNDAY)).toBe('view=visits&focus=done&from=2026-12-28')
+  expect(weekSearch('focus=done&from=2026-12-21&at=x', '2026-12-14', SUNDAY, 1)).toBe('focus=done&view=visits&week=2026-12-14')
 })
 
 describe('Visits opens by the same rule as Week', () => {
@@ -106,7 +159,7 @@ describe('Visits opens by the same rule as Week', () => {
     board()
     await waitFor(() => expect(reads).toContain('/api/ops/visits/stats?from=2026-12-28'))
     expect(listed()).toEqual(['2026-12-28'])
-    expect(window.location.search).toBe('?day=2026-12-28')
+    expect(window.location.search).toBe('')
   })
 
   it.each([

@@ -207,7 +207,8 @@ Seven days of forecast with the booked work: a short strip on Today (owners and 
 
 - Week and Visits open on the company's current week, on its own week start and time zone. On that week's last day with nobody working, both open on the coming week. The one rule is `lib/schedule-opening.ts`; neither screen has its own.
 - They never move on when a link points at a place (`day`, `from`, `focus`, `open`, `at`, or a weather tap), when visits could not load, or when the visit read was cut off (`moreVisits`). Today still goes to today.
-- The week on screen is written to the address (`weekSearch`), so reload and Back return to it.
+- A week the person picks by hand is written to the address (`weekSearch`, `week=`), so reload and Back return to it. No date is saved for the current week or for the week the page chose itself (`week=this` keeps the current week on its last day). `day` and `from` belong to links and are dropped on a hand move.
+- A `day` link scrolls a phone to that day, and saved filters do not apply to it.
 - Every link about particular work names its day (`&day=`). Only the plain Schedule, Week and Visits tabs and "open the schedule" buttons take the default.
 - Visits tiles count the week on screen (the company's week start), never a different "this week" or "next 7 days". While loading they say so.
 - Week: a working day is at least 140px (the week scrolls sideways under the pinned crew names; the names are not a drop target). Not assigned is judged open or folded when the board appears and on a window resize, never while in use; the person's own choice wins.

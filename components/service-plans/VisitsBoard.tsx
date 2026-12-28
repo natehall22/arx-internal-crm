@@ -5,7 +5,7 @@ import * as React from 'react'
 import { useSearchParams } from 'next/navigation'
 
 import { replaceAddress } from '@/components/ui/side-panel'
-import { comingWeekStart, isWeeksLastDay, linkNamesItsPlace, weekSearch } from '@/lib/schedule-opening'
+import { comingWeekStart, isWeeksLastDay, linkNamesItsPlace, weekSearch, ymdParam } from '@/lib/schedule-opening'
 import Link from 'next/link'
 
 import { Badge, Button, Card, CardContent, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea, toast } from '@/components/ui'
@@ -90,20 +90,24 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
   // The address outlives the server's props (Back re-shows them as first sent), so a week named there wins.
   const params = useSearchParams()
   const [from, setFrom] = React.useState<string | null>(() => {
-    const named = params?.get('from') ?? params?.get('day')
-    return named && companyToday && weekStartDay !== undefined ? visitsOpenFrom(named, visitFocusFromParam(params?.get('focus')), companyToday, weekStartDay) : initialFrom
+    if (!companyToday || weekStartDay === undefined) return initialFrom
+    const named = ymdParam(params?.get('week')) ?? ymdParam(params?.get('from')) ?? ymdParam(params?.get('day'))
+    // Nothing named is the current week, whatever the server's props said when this address was another one.
+    return named ? visitsOpenFrom(named, visitFocusFromParam(params?.get('focus')), companyToday, weekStartDay) : weekStartOf(companyToday, weekStartDay)
   })
   const [focus, setFocus] = React.useState<VisitFocus | null>(initialFocus)
   // Only on opening, by Week's rule and with Week's read (lib/schedule-opening.ts), so the two agree on the week's last day.
   const opening = React.useRef(Boolean(companyToday && weekStartDay !== undefined && !linked && !linkNamesItsPlace(params) && isWeeksLastDay(companyToday, weekStartDay)))
   const fromRef = React.useRef(from)
   fromRef.current = from
-  /** Every change of week is written to the address, so reload and Back come back to it. */
+  /** A week picked by hand is written to the address, so reload and Back come back to it. */
   const goTo = React.useCallback((next: string) => {
     opening.current = false
     setFrom(next)
-    if (companyToday) replaceAddress(`${window.location.pathname}?${weekSearch(window.location.search, next, companyToday)}`)
-  }, [companyToday])
+    if (!companyToday || weekStartDay === undefined) return
+    const q = weekSearch(window.location.search, next, companyToday, weekStartDay)
+    replaceAddress(q ? `${window.location.pathname}?${q}` : window.location.pathname)
+  }, [companyToday, weekStartDay])
   const [crew, setCrew] = React.useState('')
   const [filters, setFilters] = React.useState<ScheduleFilters>(EMPTY_FILTERS)
   const [data, setData] = React.useState<Load | null>(null)
@@ -138,8 +142,22 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
   const [arranged, setArranged] = React.useState<Record<string, string[]>>({})
   const [routeNote, setRouteNote] = React.useState<Record<string, string>>({})
   const dragId = React.useRef<string | null>(null)
-  // A phone opens the week on today (a tile's link shows its own list from the top).
-  const showDay = usePhoneDay(data ? data.today : null, linked)
+  // A phone opens on the day a link names, else on today (a tile's list shows from the top).
+  const linkDay = ymdParam(params?.get('day'))
+  const showDay = usePhoneDay(data ? linkDay ?? data.today : null, linked && !linkDay)
+  // A day link tapped while the board is already up: its week and day, with nothing filtered that could hide what it points at.
+  const seenDay = React.useRef(linkDay)
+  React.useEffect(() => {
+    if (linkDay === seenDay.current) return
+    seenDay.current = linkDay
+    if (!linkDay || weekStartDay === undefined) return
+    opening.current = false
+    setCrew('')
+    setFilters(EMPTY_FILTERS)
+    setFocus(null)
+    setFrom(weekStartOf(linkDay, weekStartDay))
+    showDay(linkDay)
+  }, [linkDay, weekStartDay, showDay])
   useLeaveWarning(Object.keys(arranged).length > 0)
   // "Reorder · <crew>" tapped on a day: once that crew's list is in, bring the day to the top so the first arrows are on screen.
   const reorderDay = React.useRef<string | null>(null)
@@ -162,7 +180,8 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
       if (fromRef.current !== from || !opening.current) return
       opening.current = false
       const next = week && from === weekStartOf(companyToday, weekStartDay) ? comingWeekStart(companyToday, weekStartDay, week, dayHours) : null
-      if (next) return goTo(next)
+      // The page's own choice is not written down: tomorrow it chooses again.
+      if (next) return setFrom(next)
     }
     const q = new URLSearchParams()
     if (from) {
@@ -177,7 +196,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
     const next = (await res.json()) as Load
     // "Load more" appends the next page; anything else (refresh after a save, filters) starts over.
     setData((prev) => (more && prev ? { ...next, visits: [...prev.visits, ...next.visits.filter((v) => !prev.visits.some((p) => p.id === v.id))] } : next))
-  }, [from, crew, companyToday, weekStartDay, dayHours, goTo])
+  }, [from, crew, companyToday, weekStartDay, dayHours])
   React.useEffect(() => {
     void load()
   }, [load])

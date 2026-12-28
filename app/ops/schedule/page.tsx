@@ -91,11 +91,12 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
         ) : all ? (
           <AllWorkCalendar />
         ) : visits ? (
-          <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}:${searchParams?.day ?? ''}`} today={visitsToday} initialFrom={visitsFrom} weekStartDay={visitsWeekStart} dayHours={visitsDayHours} linked={Boolean(searchParams?.from || searchParams?.focus)} initialFocus={visitFocusFromParam(searchParams?.focus)} />
+          <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}:${searchParams?.day ?? ''}`} today={visitsToday} initialFrom={visitsFrom} weekStartDay={visitsWeekStart} dayHours={visitsDayHours} linked={Boolean(searchParams?.from || searchParams?.focus || searchParams?.day)} initialFocus={visitFocusFromParam(searchParams?.focus)} />
         ) : calendar && board ? (
           <ScheduleMonth {...board} visitsOn={visitsOn} />
         ) : board ? (
-          <InstallScheduleClient key={searchParams?.day ?? ''} embedded {...board} initialDay={searchParams?.day ? board.initialDay : null} visitsOn={visitsOn} weatherTap={searchParams?.fix === 'spot'} />
+          // The board reads the day from the address itself: these props are as first sent, and the address moves.
+          <InstallScheduleClient embedded {...board} initialDay={null} visitsOn={visitsOn} weatherTap={searchParams?.fix === 'spot'} />
         ) : null}
       </ScheduleShell>
     </PageShell>

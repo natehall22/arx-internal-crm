@@ -8,7 +8,7 @@ import type { ScheduleData } from '@/lib/schedule-load'
 import { addDaysYmd } from '@/lib/service-plans'
 
 /** The parameters by which a link points at a place of its own: a day, a week, a list, an open record or a marked row. */
-const PLACE_PARAMS = ['day', 'from', 'focus', 'open', 'at'] as const
+const PLACE_PARAMS = ['day', 'week', 'from', 'focus', 'open', 'at'] as const
 
 export function linkNamesItsPlace(params: { get: (name: string) => string | null } | null | undefined): boolean {
   return Boolean(params && PLACE_PARAMS.some((p) => params.get(p)))
@@ -28,22 +28,27 @@ export function comingWeekStart(today: string, weekStartDay: number, data: Sched
   return working ? null : addDaysYmd(weekStartOf(today, weekStartDay), 7)
 }
 
+/** A YYYY-MM-DD parameter, or null. */
+export const ymdParam = (v: string | null | undefined): string | null => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T12:00:00Z`)) ? v : null)
+
+/** The day the address asks Week for: a week the person moved to (`week`, "this" = whichever is current), else a link's `day`. */
+export function addressedDay(params: { get: (name: string) => string | null } | null | undefined, today: string): string | null {
+  if (params?.get('week') === 'this') return today
+  return ymdParam(params?.get('week')) ?? ymdParam(params?.get('day'))
+}
+
 /**
- * The address of the week on screen, so that reload and Back return to it. The week holding today is named by today (a phone opens
- * there). A tile's list (`focus`) keeps naming its week with `from`.
+ * The address after the person moves to another week by hand, so that reload and Back return to it. An address is opened on later
+ * days, so it never saves a date to mean "now": the current week has none, or `week=this` on its last day (where an address with
+ * nothing would open the coming week). `day` and `from` belong to links, and are dropped: tapping the same link again is then a move.
  */
-export function weekSearch(search: string, start: string, today: string): string {
+export function weekSearch(search: string, start: string, today: string, weekStartDay: number): string {
   const q = new URLSearchParams(search)
-  if (q.get('focus')) {
-    q.set('from', start)
-    q.delete('day')
-  } else {
-    q.delete('from')
-    q.set('day', today >= start && today <= addDaysYmd(start, 6) ? today : start)
-  }
+  // A tile's address without a view is a Visits address; it stays one once its date is gone.
+  if ((q.get('from') || q.get('focus')) && !q.get('view')) q.set('view', 'visits')
   // A marked row belongs to the week it was on.
-  q.delete('at')
-  q.delete('fix')
-  q.delete('why')
+  for (const name of ['day', 'week', 'from', 'at', 'fix', 'why']) q.delete(name)
+  if (start !== weekStartOf(today, weekStartDay)) q.set('week', start)
+  else if (isWeeksLastDay(today, weekStartDay)) q.set('week', 'this')
   return q.toString()
 }

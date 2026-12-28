@@ -60,7 +60,7 @@ import { cardsByDay, cellLoad, dropPreview, trayCards, weekDays, weekRows, weekS
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { formatPhone } from '@/lib/format'
 import { calendarDaySpan } from '@/lib/job-trades'
-import { comingWeekStart, isWeeksLastDay, linkNamesItsPlace, weekSearch } from '@/lib/schedule-opening'
+import { addressedDay, comingWeekStart, isWeeksLastDay, linkNamesItsPlace, weekSearch, ymdParam } from '@/lib/schedule-opening'
 import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, type ScheduleFilters, type WorkStatus } from '@/lib/schedule-filters'
 import { addDaysYmd } from '@/lib/service-plans'
 import { weekWeather } from '@/lib/weather-work'
@@ -115,10 +115,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   const today = todayProp ?? browserToday()
   // The address outlives the server's props (Back re-shows them as first sent), so a day named there wins.
   const params = useSearchParams()
-  const [namedDay] = React.useState(() => {
-    const day = params?.get('day')
-    return day && /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(`${day}T12:00:00Z`)) ? day : initialDay
-  })
+  const [namedDay] = React.useState(() => addressedDay(params, today) ?? initialDay)
   const [start, setStart] = React.useState(() => weekStartOf(namedDay ?? today, weekStartDay))
   const days = React.useMemo(() => weekDays(start), [start])
   const [data, setData] = React.useState<ScheduleData | null>(null)
@@ -149,13 +146,14 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   const scroller = React.useRef<HTMLDivElement>(null)
   const reads = React.useRef(0)
   // Only on opening, and only when no link pointed anywhere: the week may move on by itself (lib/schedule-opening.ts).
-  const opening = React.useRef(!initialDay && !weatherTap && !linkNamesItsPlace(params) && isWeeksLastDay(today, weekStartDay))
-  /** Every change of week is written to the address, so reload and Back come back to it. */
+  const opening = React.useRef(!namedDay && !weatherTap && !linkNamesItsPlace(params) && isWeeksLastDay(today, weekStartDay))
+  /** A week picked by hand is written to the address, so reload and Back come back to it. */
   const goTo = React.useCallback((next: string) => {
     opening.current = false
     setStart(next)
-    replaceAddress(`${window.location.pathname}?${weekSearch(window.location.search, next, today)}`)
-  }, [today])
+    const q = weekSearch(window.location.search, next, today, weekStartDay)
+    replaceAddress(q ? `${window.location.pathname}?${q}` : window.location.pathname)
+  }, [today, weekStartDay])
   const panel = useSidePanelUrl()
   const { held, ref: heldRef, pick } = useHeld()
   const fleetDown = useFleetDown(fleetOn, today)
@@ -168,11 +166,12 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
       opening.current = false
       // The week's last day with nobody working (Sunday): what matters is the coming week, not a finished one.
       const next = start === weekStartOf(today, weekStartDay) ? comingWeekStart(today, weekStartDay, d, dayHours) : null
-      if (next) return goTo(next)
+      // The page's own choice is not written down: tomorrow it chooses again.
+      if (next) return setStart(next)
     }
     setData(d)
     setError(null)
-  }, [start, visitsOn, today, weekStartDay, dayHours, goTo])
+  }, [start, visitsOn, today, weekStartDay, dayHours])
 
   React.useEffect(() => {
     read().catch((e: Error) => setError(e.message))
@@ -292,6 +291,17 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   })
   // A phone's week is a list: it opens on today (or the day a link names). A weather tap points at its own jobs.
   const showDay = usePhoneDay(shown ? namedDay ?? today : null, weatherTap)
+  // A day link tapped while the board is already up. Moving by hand drops `day`, so the same link counts again.
+  const linkDay = ymdParam(params?.get('day'))
+  const seenDay = React.useRef(linkDay)
+  React.useEffect(() => {
+    if (linkDay === seenDay.current) return
+    seenDay.current = linkDay
+    if (!linkDay) return
+    opening.current = false
+    setStart(weekStartOf(linkDay, weekStartDay))
+    showDay(linkDay)
+  }, [linkDay, weekStartDay, showDay])
   overRef.current = ({ card, target: t, lengthDays }: MoveItem) => (days.includes(t.day) ? dropPreview(lengthDays ? { ...card, installDays: lengthDays } : card, t, cellCardsOn, shown?.crews ?? [], today, dayHours).over : 0)
   const openRecord = (card: DispatchCard) => panel.open(card.jobId ?? card.key)
   const openCard = (card: DispatchCard) =>
