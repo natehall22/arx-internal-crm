@@ -457,3 +457,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28: A Print button that prepares the page does not cover the browser's own Print. Prepare on `beforeprint`, and test both paths by counting rows in the PDF.
 - 2026-12-28: A 44px link made with negative margins covers the text around it. Check what a click on the neighbouring text hits.
 - 2026-12-28: Help text that quotes another screen's column names goes stale when that screen is renamed. Search for the old words when renaming.
+- 2026-12-28 · Two loaders of the same company row must share one retry and one fallback (`loadFeatureSettings`): one that failed closed on a single dropped read took payroll and reports away for a request. A part that is off because the plan could not be read says "try again", and a cron that skips a company for it ends as failed.

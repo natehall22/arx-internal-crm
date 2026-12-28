@@ -8,7 +8,7 @@ import { perRequest } from '@/lib/per-request'
 import { notFound, redirect } from 'next/navigation'
 import { NextResponse } from 'next/server'
 
-import { loadOrgFeaturesAndProfile, ORG_FEATURE_DEFS, planIncludes, resolveOrgFeatures, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
+import { loadOrgFeaturesAndProfile, ORG_FEATURE_DEFS, PLAN_UNREAD_MESSAGE, planIncludes, resolveOrgFeatures, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 import { DEMO_LOCKED_FEATURES, isDemoOrg } from '@/lib/demo-org'
 import { noteFailedRead, watchReads } from '@/lib/read-watch'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -53,29 +53,40 @@ export const notInPlanHref = (feature: OrgFeature) => `/not-in-plan?part=${featu
 /** Server pages: the "Not in your plan" page when the plan does not include it, 404 when the company turned it off. */
 export async function requireOrgFeaturePage(orgId: string | null | undefined, feature: OrgFeature): Promise<void> {
   if (await isOrgFeatureOn(orgId, feature)) return
-  if (notInPlan(await getOrgFeatureState(orgId), feature)) redirect(notInPlanHref(feature))
+  const state = await getOrgFeatureState(orgId)
+  // The plan could not be read: that page says "try again", never that the company does not have it.
+  if (notInPlan(state, feature) || (orgId && !state.entitled)) redirect(notInPlanHref(feature))
   notFound()
 }
 
-/** API routes: a 403 response when the company has this feature turned off (or its plan does not include it), else null. */
+/** API routes: a 503 when the plan could not be read; a 403 response when the company has this feature turned off (or its plan does not include it), else null. */
 export async function orgFeatureOffResponse(orgId: string | null | undefined, feature: OrgFeature): Promise<NextResponse | null> {
   if (await isOrgFeatureOn(orgId, feature)) return null
+  const state = await getOrgFeatureState(orgId)
+  // Off only because the plan could not be read: a "try again", never "your company does not have it".
+  if (orgId && !state.entitled) return NextResponse.json({ error: PLAN_UNREAD_MESSAGE, code: 'plan_unread' }, { status: 503 })
   const { label } = ORG_FEATURE_DEFS[feature]
-  const error = notInPlan(await getOrgFeatureState(orgId), feature) ? `${label}: not in your company’s plan. Ask your company’s owner.` : `${label} is turned off for this company`
+  const error = notInPlan(state, feature) ? `${label}: not in your company’s plan. Ask your company’s owner.` : `${label} is turned off for this company`
   return NextResponse.json({ error, code: 'feature_off' }, { status: 403 })
 }
 
 /**
  * For crons / batch jobs that walk rows from many orgs: one read per org for the life of the checker (React's
- * per-request cache does not apply outside a render).
+ * per-request cache does not apply outside a render). `unread` collects companies skipped only because their plan could not be
+ * read: the cron must end with an error for those (`{ status: unread.size ? 500 : 200 }`), never as if there was nothing to do.
  */
-export function orgFeatureChecker(feature: OrgFeature): (orgId: string | null | undefined) => Promise<boolean> {
+export function orgFeatureChecker(feature: OrgFeature, unread?: Set<string>): (orgId: string | null | undefined) => Promise<boolean> {
   const byOrg = new Map<string, Promise<boolean>>()
+  const check = async (orgId: string | null | undefined) => {
+    if (await isOrgFeatureOn(orgId, feature)) return true
+    if (unread && orgId && !(await getOrgFeatureState(orgId)).entitled) unread.add(orgId)
+    return false
+  }
   return (orgId) => {
     const key = orgId ?? ''
     let hit = byOrg.get(key)
     if (!hit) {
-      hit = isOrgFeatureOn(orgId, feature)
+      hit = check(orgId)
       byOrg.set(key, hit)
     }
     return hit

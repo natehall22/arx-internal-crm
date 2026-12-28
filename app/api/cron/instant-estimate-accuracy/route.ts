@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { orgFeatureChecker } from '@/lib/org-features-server'
 
 import { verifyCronSecret } from '@/lib/cron-auth'
 import { DEFAULT_ACCURACY_CHECK_LIMIT, runAccuracyChecks } from '@/lib/instant-estimate-accuracy'
@@ -29,7 +29,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'PUBLIC_ESTIMATE_ORG_ID not set' }, { status: 503 })
   }
 
-  if (!(await isOrgFeatureOn(orgId, 'roofMeasure'))) {
+  const planUnread = new Set<string>()
+  if (!(await orgFeatureChecker('roofMeasure', planUnread)(orgId))) {
+    if (planUnread.size) return NextResponse.json({ error: 'the plan could not be read' }, { status: 500 })
     return NextResponse.json({ skipped: true, reason: 'roof measuring is turned off for this company' })
   }
 

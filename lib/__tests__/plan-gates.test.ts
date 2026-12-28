@@ -53,10 +53,10 @@ const API: Record<'payroll' | 'jobCosts' | 'fullReports', string[]> = {
     ...['', '/accounting', '/accounting/recipients', '/adjustment', '/advance', '/approve', '/bonus', '/csv', '/dispute', '/email', '/export', '/hours', '/job-split', '/minimum', '/pay-sheet', '/pay-sheet-settings', '/people', '/previews', '/schedule'].map((x) => `admin/payroll/pay-week${x}`),
     'admin/comp-plan-overlays', 'admin/comp-plans/defaults', 'admin/comp-plans/preview', 'admin/comp-rates', 'admin/setter-ramp',
     'commissions/periods', 'commissions/statement', 'commissions/team-members', 'commissions/weekly', 'me/pay', 'me/pay/dispute', 'me/pay/sheet', 'payroll/approve-link', 'ops/jobs/[id]/commission-payroll',
-    'ops/jobs/[id]/external-payments', 'ops/jobs/[id]/external-payments/no-commission', 'ops/jobs/[id]/external-payments/[recordId]/void',
+    'ops/jobs/[id]/external-payments', 'ops/jobs/[id]/external-payments/no-commission', 'ops/jobs/[id]/external-payments/[recordId]/void', 'ops/jobs/[id]/settled-externally',
   ],
   jobCosts: [
-    'admin/suppliers', 'admin/suppliers/[id]/api', 'ops/jobs/[id]/cost-lines', 'ops/jobs/[id]/cost-lines/[costLineId]', 'ops/jobs/[id]/cost-attachments', 'ops/jobs/[id]/cost-attachments/register', 'ops/jobs/[id]/cost-attachments/finalize',
+    'admin/suppliers', 'admin/suppliers/[id]/api', 'ops/jobs/[id]/labor', 'ops/jobs/[id]/cost-lines', 'ops/jobs/[id]/cost-lines/[costLineId]', 'ops/jobs/[id]/cost-attachments', 'ops/jobs/[id]/cost-attachments/register', 'ops/jobs/[id]/cost-attachments/finalize',
     'ops/jobs/[id]/supplier-orders', 'ops/jobs/[id]/supplier-orders/preview', 'ops/jobs/[id]/supplier-orders/received', 'ops/jobs/[id]/supplier-orders/send',
     'ops/purchase-orders', 'ops/purchase-orders/items', 'ops/purchase-orders/[id]', 'ops/purchase-orders/[id]/acknowledge', 'ops/purchase-orders/[id]/bills', 'ops/purchase-orders/[id]/bills/[billId]', 'ops/purchase-orders/[id]/preview', 'ops/purchase-orders/[id]/receive', 'ops/purchase-orders/[id]/send',
   ],

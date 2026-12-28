@@ -32,7 +32,8 @@ export async function GET(request: NextRequest) {
   }
   const ran: Array<{ orgId: string; sent?: number; failed?: number }> = []
   const failed: string[] = []
-  const payrollOn = orgFeatureChecker('payroll')
+  const planUnread = new Set<string>()
+  const payrollOn = orgFeatureChecker('payroll', planUnread)
   for (const org of orgs.filter((o) => readPayPreviewSchedule(o.settings).auto)) {
     // Payroll not in the plan, or switched off: no pay emails.
     if (!(await payrollOn(org.id))) continue
@@ -45,5 +46,6 @@ export async function GET(request: NextRequest) {
       console.error('[cron/pay-previews] company failed', { orgId: org.id, e })
     }
   }
+  failed.push(...Array.from(planUnread)) // could not tell whether they have payroll: not sent, and the run says so
   return NextResponse.json({ ran, failed }, { status: failed.length ? 500 : 200 })
 }

@@ -367,45 +367,62 @@ export async function loadOrgEntitlements(client: SupabaseClient, orgId: string)
   return resolveOrgEntitlements((await readOrgFeatureSettings(client, orgId)).entitlements)
 }
 
+type StoredFeatureSettings = Omit<Awaited<ReturnType<typeof readOrgFeatureSettings>>, 'entitlements'>
+/** `planRead` false = the plan could not be read: a feature that is off may be on, so never tell anyone their company does not have it. */
+export type LoadedFeatureSettings = { settings: StoredFeatureSettings | null; entitlements: unknown; planRead: boolean }
+
 /**
- * Load an org's features. Never throws: a failed read is logged loudly and every module is OFF (fail closed: the plan could not
- * be checked), except for a roofing / no-profile company, which gets the normal defaults. Exception, by design: the plan column not existing yet (migration 202611270010 not applied; Postgres 42703) is
- * "no plan system yet" = plan NULL = everything allowed, so the original company keeps every module on deploy. This repo has no
- * `orgs.original_brand` marker, so there is no way to tell "the original company" from any other on a missing column.
+ * THE one safe load of a company's switches, profile and plan, for `loadOrgFeatures` below and `loadOrgProfile` (lib/org-profile.ts):
+ * one retry, then a roofing company (or one with no profile stored: the original company) keeps its normal defaults and any other
+ * company fails closed. Never throws. The plan column not existing yet (migration 202611270010 not applied) is "no plan system yet" =
+ * plan NULL = everything allowed, not a failure (`readOrgFeatureSettings` answers it).
  */
-export async function loadOrgFeaturesAndProfile(client: SupabaseClient, orgId: string | null | undefined): Promise<{ features: OrgFeatures; profileId: string | null; /** The plan. Missing = it could not be read (never say "not in your plan" then). */ entitled?: OrgFeatures }> {
-  if (!orgId) return { features: { ...DEFAULT_ORG_FEATURES }, profileId: null }
+export async function loadFeatureSettings(client: SupabaseClient, orgId: string): Promise<LoadedFeatureSettings> {
   try {
     let s
     try {
       s = await readOrgFeatureSettings(client, orgId)
     } catch (first) {
       // One quick retry: a transient read error (a dropped connection, a 503) must not switch every module off for the request.
-      console.error('[PLAN] loadOrgFeatures: read failed, retrying once', orgId, first)
+      console.error('[PLAN] features/plan read failed, retrying once', orgId, first)
       await new Promise((resolve) => setTimeout(resolve, 150))
       s = await readOrgFeatureSettings(client, orgId)
     }
-    return { features: resolveOrgFeatures(s, s.entitlements), profileId: storedProfileId(s), entitled: resolveOrgEntitlements(s.entitlements) }
+    const { entitlements, ...settings } = s
+    return { settings, entitlements, planRead: true }
   } catch (e) {
-    // FAIL CLOSED (after the one retry above): if the plan cannot be read we cannot know what the company is entitled to, so every plan-governed module is
-    // treated as not entitled (a transient error must never hand out paid modules). A missing column is NOT an error here: it is
-    // the pre-migration state and `readOrgFeatureSettings` already returns the plan as NULL (= today's behavior).
-    console.error('[PLAN] loadOrgFeatures: org features/plan not readable', orgId, e)
-    // A roofing company (or one with no profile stored: the original company) keeps its normal defaults, so insurance outcomes,
-    // canvassing and the Sit column do not vanish on a blip. Any other profile, or a profile that cannot be read either, fails closed.
+    // FAIL CLOSED (after the one retry above): if the plan cannot be read we cannot know what the company is entitled to, so every
+    // plan-governed module is treated as not entitled (a transient error must never hand out paid modules).
+    console.error('[PLAN] org features/plan not readable', orgId, e)
+    // A roofing company keeps its normal defaults, so insurance outcomes, canvassing and the Sit column do not vanish on a blip.
+    // Any other profile, or a profile that cannot be read either, fails closed.
     try {
       const res = await client.from('orgs').select('features:settings->features, profile:settings->profile').eq('id', orgId).maybeSingle()
       if (!res.error) {
         const row = (res.data ?? {}) as { features?: unknown; profile?: unknown }
         const stored = row.profile == null ? { features: row.features ?? {} } : { features: row.features ?? {}, profile: row.profile }
-        if (storedProfileId(stored) === 'roofing') return { features: resolveOrgFeatures(stored, null), profileId: 'roofing' }
+        if (storedProfileId(stored) === 'roofing') return { settings: stored, entitlements: null, planRead: false }
       }
     } catch {
       /* fall through to closed */
     }
-    return { features: resolveOrgFeatures({}, {}), profileId: null }
+    return { settings: null, entitlements: {}, planRead: false }
   }
 }
+
+/** Load an org's features (see `loadFeatureSettings`). `entitled` = the plan; missing = it could not be read (never say "not in your plan" then). */
+export async function loadOrgFeaturesAndProfile(client: SupabaseClient, orgId: string | null | undefined): Promise<{ features: OrgFeatures; profileId: string | null; entitled?: OrgFeatures }> {
+  if (!orgId) return { features: { ...DEFAULT_ORG_FEATURES }, profileId: null }
+  const { settings, entitlements, planRead } = await loadFeatureSettings(client, orgId)
+  return {
+    features: resolveOrgFeatures(settings ?? {}, entitlements),
+    profileId: settings ? storedProfileId(settings) : null,
+    ...(planRead ? { entitled: resolveOrgEntitlements(entitlements) } : {}),
+  }
+}
+
+/** Said when a part of the app is refused only because the plan could not be read. */
+export const PLAN_UNREAD_MESSAGE = 'We could not check what your company has turned on. Try again in a minute.'
 
 export async function loadOrgFeatures(client: SupabaseClient, orgId: string | null | undefined): Promise<OrgFeatures> {
   return (await loadOrgFeaturesAndProfile(client, orgId)).features

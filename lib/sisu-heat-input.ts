@@ -35,18 +35,19 @@ export function isHeatMetric(v: unknown): v is HeatMetric {
  * What a company may pick right now. `softWash`: the company's switch. `extrasReady`: migration 202612210100 is applied
  * (the DB enum takes 'soft_wash_sales' / 'prize'; probe `heatExtrasReady`). Before it the new options are hidden and refused.
  */
-export type HeatOptionsContext = { softWash: boolean; extrasReady: boolean }
+export type HeatOptionsContext = { softWash: boolean; extrasReady: boolean; /** Payroll is off for the company: cash (a payroll line) is not offered. */ payrollOff?: boolean }
 export function heatMetricsFor(c: HeatOptionsContext): HeatMetric[] {
   return HEAT_METRICS.filter((m) => m !== 'soft_wash_sales' || (c.softWash && c.extrasReady))
 }
 /** Reward types a person may pick: money only for owners / admins; a prize (no money) for anyone who makes heats, once the migration is in. */
-export function heatRewardTypesFor(c: { canSetMoney: boolean; extrasReady: boolean }): HeatRewardType[] {
-  return [...(c.canSetMoney ? (['cash', 'gift_card'] as const) : []), 'recognition', ...(c.extrasReady ? (['prize'] as const) : [])]
+export function heatRewardTypesFor(c: { canSetMoney: boolean; extrasReady: boolean; payrollOff?: boolean }): HeatRewardType[] {
+  return [...(c.canSetMoney && !c.payrollOff ? (['cash'] as const) : []), ...(c.canSetMoney ? (['gift_card'] as const) : []), 'recognition', ...(c.extrasReady ? (['prize'] as const) : [])]
 }
 
 const REWARD_TYPES: readonly HeatRewardType[] = ['cash', 'gift_card', 'recognition', 'prize']
 /** A heat prize's name (store item name or typed, e.g. "Company hat") lives in `reward_note`; the store's item name limit. */
 export const HEAT_PRIZE_NAME_MAX = 80
+export const HEAT_CASH_NEEDS_PAYROLL = 'Cash rewards go on payroll, and payroll is not on for this company. Pick another reward.'
 export const HEAT_EXTRAS_NOT_READY = 'Soft wash sales and prize rewards are waiting for a database update. Ask the owner to run it, then try again.'
 const STATUSES: readonly HeatStatus[] = ['draft', 'active', 'completed', 'cancelled']
 /** `users.role` enum values (a heat may be limited to some of them). */
@@ -199,6 +200,8 @@ export function cleanHeatInput(
     row.reward_amount = null
     result.reward_amount = null
   }
+  // A cash heat made while payroll was on can still be renamed or ended; new cash, or a new amount, cannot be promised.
+  if (opts.payrollOff && result.reward_type === 'cash' && (ctx.existing?.reward_type !== 'cash' || result.reward_amount !== ctx.existing.reward_amount)) return bad(HEAT_CASH_NEEDS_PAYROLL)
   if (result.reward_type === 'cash' && result.reward_amount == null) return bad('A cash heat needs an amount.')
   if (result.reward_type === 'prize') {
     // A prize is a thing, never money: no amount, and it needs a name (picked from the store or typed).

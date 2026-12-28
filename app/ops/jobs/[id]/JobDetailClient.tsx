@@ -2077,7 +2077,7 @@ export default function JobDetailClient({
                 footer={<JobRunSheetRow jobId={job.id} canEdit={canEditJobs} />}
               />
             </div>
-            {orgFeatures.timeTracking && (
+            {orgFeatures.timeTracking && orgFeatures.jobCosts && (
               <div data-job-tab="crews" className={onTab('crews')}>
                 <JobLaborCard jobId={job.id} />
               </div>

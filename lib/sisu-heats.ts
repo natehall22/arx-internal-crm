@@ -3,7 +3,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadOrgPeople, type OrgPerson } from '@/lib/dashboard-member-scope'
 import { formatReward } from '@/lib/incentive-metrics'
 import { fetchPeriodMetricRows, getContactDispositionIdSet, loadCountsSoftWash, saleOpportunityIds, summarizePeriodRows, withoutSoftWashSales, type PeriodStats } from '@/lib/reporting/period-metrics'
+import { loadOrgFeatures } from '@/lib/org-features'
 import { laneForPerson } from '@/lib/reporting/rankings'
+import { CASH_ASK_OFFICE } from '@/lib/sisu-contest-rules'
 import { isHeatMetric, type HeatMetric } from '@/lib/sisu-heat-input'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { Heat } from '@/lib/types/incentive'
@@ -180,8 +182,9 @@ export async function heatCashOnPayroll(admin: SupabaseClient, orgId: string, he
 }
 
 async function notifyQualified(admin: SupabaseClient, heat: HeatLite, userId: string) {
-  // Best effort — a failed notification never undoes the qualification. A cash amount is a win pending payroll.
-  const reward = heat.reward_type === 'cash' ? `${formatReward(heat)} pending payroll approval.` : `${formatReward(heat)}.`
+  // Best effort — a failed notification never undoes the qualification. A cash amount is a win pending payroll (never promised with payroll off).
+  const cashOff = heat.reward_type === 'cash' && !(await loadOrgFeatures(admin, heat.org_id)).payroll
+  const reward = cashOff ? `${CASH_ASK_OFFICE}.` : heat.reward_type === 'cash' ? `${formatReward(heat)} pending payroll approval.` : `${formatReward(heat)}.`
   await sendSisuNotice(admin, heat.org_id, userId, { type: 'sisu_heat_qualified', title: 'You hit it.', body: `You qualified for ${heat.name}. ${reward}` })
 }
 
@@ -321,13 +324,14 @@ export async function alertStartedHeats(admin: SupabaseClient, orgId: string, no
   const heats = (data ?? []) as HeatLite[]
   if (!heats.length) return 0
   const people = await loadOrgPeople(admin, orgId)
+  const payrollOff = !(await loadOrgFeatures(admin, orgId)).payroll
   let sent = 0
   for (const heat of heats) {
     const { data: flipped, error: flipError } = await db.from('spiff_programs').update({ start_alerted_at: nowIso }).eq('id', heat.id).is('start_alerted_at', null).select('id')
     if (flipError || !(flipped?.length ?? 0)) continue
     for (const p of people) {
       if (!heatEligible(heat, p) || laneForPerson(p) === null) continue
-      await sendSisuNotice(admin, orgId, p.id, { type: 'sisu_heat_started', title: `${heat.name} has started`, body: `${heat.name} is live. ${formatReward(heat)}.` })
+      await sendSisuNotice(admin, orgId, p.id, { type: 'sisu_heat_started', title: `${heat.name} has started`, body: `${heat.name} is live. ${heat.reward_type === 'cash' && payrollOff ? CASH_ASK_OFFICE : formatReward(heat)}.` })
       sent += 1
     }
   }

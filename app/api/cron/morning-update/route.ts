@@ -64,12 +64,14 @@ export async function GET(request: NextRequest) {
   const results: Array<{ org_id: string; sent: number; skipped: boolean; reason?: string }> = []
   let hadError = false
 
-  const canvassingOn = orgFeatureChecker('canvassing')
-  const servicePlansOn = orgFeatureChecker('servicePlans')
-  const payrollOn = orgFeatureChecker('payroll')
-  const onlinePaymentsOn = orgFeatureChecker('onlinePayments')
-  const remindersOn = orgFeatureChecker('reminders')
-  const equipmentOn = orgFeatureChecker('equipment')
+  // Companies skipped only because their plan could not be read: this run ends as failed.
+  const planUnread = new Set<string>()
+  const canvassingOn = orgFeatureChecker('canvassing', planUnread)
+  const servicePlansOn = orgFeatureChecker('servicePlans', planUnread)
+  const payrollOn = orgFeatureChecker('payroll', planUnread)
+  const onlinePaymentsOn = orgFeatureChecker('onlinePayments', planUnread)
+  const remindersOn = orgFeatureChecker('reminders', planUnread)
+  const equipmentOn = orgFeatureChecker('equipment', planUnread)
   for (const org of orgRows || []) {
     const orgId = org.id
     // Each company's morning is its own: 5:30am in `orgs.timezone`, and the once-a-day claim is keyed to
@@ -85,6 +87,7 @@ export async function GET(request: NextRequest) {
     // Saved reports on a schedule go out with the morning update; independent of the blast switches.
     if (emailDay) {
       await sendScheduledReports(admin, orgId).catch((error) => {
+        hadError = true
         console.error(`[cron/morning-update] scheduled reports failed for org ${orgId}:`, error)
       })
     }
@@ -197,8 +200,8 @@ export async function GET(request: NextRequest) {
 
   const sentTotal = results.reduce((sum, row) => sum + row.sent, 0)
   return NextResponse.json(
-    { orgs: results.length, sentTotal, results },
+    { orgs: results.length, sentTotal, results, ...(planUnread.size ? { planUnread: Array.from(planUnread) } : {}) },
     // Surface failures as a failed cron run in Vercel rather than a silent 200.
-    { status: hadError ? 500 : 200 }
+    { status: hadError || planUnread.size ? 500 : 200 }
   )
 }

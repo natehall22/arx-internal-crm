@@ -6,8 +6,8 @@ import { Card } from '@/components/ui/card'
 import { PageHeader } from '@/components/ui/page-header'
 import { PageShell } from '@/components/ui/page-shell'
 import { requireAuth } from '@/lib/auth'
-import { isOrgFeature, ORG_FEATURE_DEFS } from '@/lib/org-features'
-import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { isOrgFeature, ORG_FEATURE_DEFS, PLAN_UNREAD_MESSAGE, planIncludes } from '@/lib/org-features'
+import { getOrgFeatureState } from '@/lib/org-features-server'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -19,8 +19,17 @@ export default async function NotInPlanPage({ searchParams }: { searchParams?: {
   const { profile } = await requireAuth()
   const part = searchParams?.part
   if (!isOrgFeature(part)) redirect('/today')
-  // Back on since the link was made: nothing to say here.
-  if (await isOrgFeatureOn(profile.org_id, part)) redirect('/today')
+  const { features, entitled } = await getOrgFeatureState(profile.org_id)
+  // Back in the plan since the link was made (or only switched off by the company): nothing to say here.
+  if (features[part] || (entitled && planIncludes(entitled, part))) redirect('/today')
+  if (!entitled) {
+    return (
+      <PageShell width="form">
+        <PageHeader title="Try again" />
+        <Card className="p-4 sm:p-6"><p className="text-ui-base text-ink">{PLAN_UNREAD_MESSAGE}</p></Card>
+      </PageShell>
+    )
+  }
   const owner = isOwnerProfile(profile)
   let ask = 'your company’s owner'
   if (!owner) {

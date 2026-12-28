@@ -7,7 +7,7 @@ import { INDUSTRY_PROFILES, type IndustryProfileId } from '@/lib/industry-profil
 import { featureHadBefore, ORG_FEATURE_KEYS, reportColumnHidden, reportDatasetHidden, resolveOrgEntitlements, resolveOrgFeatures, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 import { currentPlan, DOOR_TO_DOOR_FEATURES, ESSENTIALS_FEATURES, GROWTH_FEATURES, OUTSIDE_PLANS, planChanges, planFeatures, planWarnings, TRADE_FEATURES, type PlanChoice } from '@/lib/plan-presets'
 import { seedEntitlements } from '@/lib/company-seed'
-import { applyPlanPreset } from '@/lib/support/plans'
+import { applyPlanPreset, setPlanEntitlement } from '@/lib/support/plans'
 
 const NEW_PARTS: OrgFeature[] = ['payroll', 'jobCosts', 'fullReports']
 const only = (on: readonly string[]) => Object.fromEntries(ORG_FEATURE_KEYS.map((k) => [k, on.includes(k)])) as OrgFeatures
@@ -145,6 +145,20 @@ describe('saving a plan', () => {
     expect(state.calls[0]).toEqual(['reminders', true])
     expect(state.calls.filter(([, on]) => !on).map(([k]) => k)).toEqual(expect.arrayContaining(NEW_PARTS))
     expect(currentPlan(resolveOrgEntitlements(state.plan), 'lawn_landscape')).toEqual(essentials)
+  })
+
+  it('a part the saved plan never named is written down as on before it is taken away, so the log says "was on"', async () => {
+    const { state, admin } = fakeAdmin(PRECISION_PLAN)
+    expect((await applyPlanPreset(admin, { orgId: 'o1', staffUserId: 's1', ...essentials, preview: preview(PRECISION_PLAN) })).ok).toBe(true)
+    for (const k of NEW_PARTS) expect(state.calls.filter(([f]) => f === k)).toEqual([[k, true], [k, false]])
+    expect(state.calls.filter(([f]) => f === 'timeTracking')).toEqual([['timeTracking', false]]) // named already: one row
+    // The single switch does the same; a plan that names it, or no saved plan at all, needs only the one row.
+    for (const [plan, rows] of [[PRECISION_PLAN, 2], [{ ...PRECISION_PLAN, payroll: true }, 1], [null, 1]] as const) {
+      const one = fakeAdmin(plan as Record<string, boolean> | null)
+      expect((await setPlanEntitlement(one.admin, { orgId: 'o1', staffUserId: 's1', feature: 'payroll', entitled: false })).ok).toBe(true)
+      expect(one.state.calls).toHaveLength(rows)
+      expect(one.state.plan?.payroll).toBe(false)
+    }
   })
 
   it('refuses when the plan is no longer the one previewed, and a bad request', async () => {

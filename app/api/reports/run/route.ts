@@ -13,7 +13,7 @@ import { getOrgBrand } from '@/lib/org-brand'
 import { earlierPeriod } from '@/lib/reporting/compare'
 import { reportSheet } from '@/lib/reporting/export-sheet'
 import { offeredDatasets, offeredTemplates, reportInPlan } from '@/lib/reporting/offered'
-import { ReportAccessError, buildReportContext, resultToCsv, runReport, visibleColumns, withBuilders } from '@/lib/reporting/run'
+import { ReportAccessError, buildReportContext, featureRefusal, resultToCsv, runReport, visibleColumns, withBuilders } from '@/lib/reporting/run'
 import { parseSpec } from '@/lib/reporting/report-spec'
 import { templateByKey } from '@/lib/reporting/templates'
 import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
@@ -43,7 +43,10 @@ export async function POST(request: NextRequest) {
   const file = body?.format === 'csv' || body?.format === 'xlsx'
   if (file && !ctx.canExport) return NextResponse.json({ error: 'Not authorized to export reports' }, { status: 403 })
 
-  if (!reportInPlan(ctx, parsed.spec)) return NextResponse.json({ error: 'That report is part of the full reports, which your company does not have.', code: 'feature_off' }, { status: 403 })
+  if (!reportInPlan(ctx, parsed.spec)) {
+    const refusal = featureRefusal(ctx, 'That report is part of the full reports, which your company does not have.')
+    return NextResponse.json({ error: refusal.message, code: ctx.planUnread ? 'plan_unread' : 'feature_off' }, { status: refusal.status })
+  }
 
   try {
     // Taken before the run, so a rolling earlier period can never reach into the days the report itself read.
