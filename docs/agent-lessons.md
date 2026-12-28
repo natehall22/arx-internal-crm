@@ -469,3 +469,5 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28 · A time limit covers the whole optional step (decode and upload), not just its network call.
 - 2026-12-28 · When two folder listings are compared, list both with the same limit.
 - 2026-12-28 · Two loaders of the same company row must share one retry and one fallback (`loadFeatureSettings`): one that failed closed on a single dropped read took payroll and reports away for a request. A part that is off because the plan could not be read says "try again", and a cron that skips a company for it ends as failed.
+- 2026-12-28: A "skip for the rest of the run" flag lives as long as the person's time on the screen, not one tap.
+- 2026-12-28: Before switching a public page on, read its prices against the owner's last decision; a page built earlier keeps the old ones.
