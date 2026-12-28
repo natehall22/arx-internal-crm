@@ -2,9 +2,10 @@ import { DATASETS } from '@/lib/reporting/catalog'
 import { earlierPeriod } from '@/lib/reporting/compare'
 import { dateBounds, type ReportSpec } from '@/lib/reporting/report-spec'
 
+const TZ = 'America/New_York'
 const spec = (over: Partial<ReportSpec> = {}): ReportSpec => ({ dataset: 'sales', mode: 'summary', groupBy: 'closer', metric: { kind: 'sum', column: 'amount' }, date: { preset: '30d' }, filters: [], ...over })
 const days = (date: ReportSpec['date'], now: string, over: Partial<ReportSpec> = {}) => {
-  const p = earlierPeriod(spec({ date, ...over }), new Date(now))
+  const p = earlierPeriod(spec({ date, ...over }), TZ, new Date(now))
   return p ? [p.from, p.to] : null
 }
 
@@ -14,7 +15,7 @@ it('a running month compares with the same days of the month before', () => {
 })
 
 const month = (start: string, end: string, now = '2027-06-15T12:00:00Z') => {
-  const p = earlierPeriod(spec({ date: { preset: 'custom', start, end } }), new Date(now))!
+  const p = earlierPeriod(spec({ date: { preset: 'custom', start, end } }), TZ, new Date(now))!
   return [p.from, p.to, p.name]
 }
 
@@ -46,16 +47,16 @@ it('quarters and years: whole against whole, running against the same days', () 
 
 it('rolling days take the same number of days before', () => {
   expect(days({ preset: '90d' }, '2026-12-31T23:00:00Z', { dataset: 'revenue', metric: { kind: 'sum', column: 'billed' } })).toEqual(['2026-07-03', '2026-10-01'])
-  const p = earlierPeriod(spec({ date: { preset: '90d' } }), new Date('2026-09-30T12:00:00Z'))!
-  expect(p.bounds).toEqual({ start: '2026-04-03T12:00:00.000Z', end: '2026-07-02T11:59:59.999Z' })
-  expect(earlierPeriod(spec({ date: { preset: '90d' } }), new Date('2026-12-31T12:00:00Z'))!.name).toBe('prior 90 days')
+  const p = earlierPeriod(spec({ date: { preset: '90d' } }), TZ, new Date('2026-09-30T12:00:00Z'))!
+  expect(p.bounds).toEqual({ start: '2026-04-02T04:00:00.000Z', end: '2026-07-02T03:59:59.999Z' })
+  expect(earlierPeriod(spec({ date: { preset: '90d' } }), TZ, new Date('2026-12-31T12:00:00Z'))!.name).toBe('prior 90 days')
 })
 
 it('year ends: this year so far against the same days of last year, leap day included', () => {
   expect(days({ preset: 'ytd' }, '2026-12-31T12:00:00Z')).toEqual(['2025-01-01', '2025-12-31'])
   expect(days({ preset: 'ytd' }, '2027-01-01T12:00:00Z')).toEqual(['2026-01-01', '2026-01-01'])
   expect(days({ preset: 'ytd' }, '2028-02-29T12:00:00Z')).toEqual(['2027-01-01', '2027-02-28'])
-  expect(days({ preset: '30d' }, '2027-01-10T12:00:00Z')).toEqual(['2026-11-11', '2026-12-11'])
+  expect(days({ preset: '30d' }, '2027-01-10T12:00:00Z')).toEqual(['2026-11-10', '2026-12-10'])
 })
 
 it('a running week compares with the same weekdays of last week', () => {
@@ -75,11 +76,11 @@ const DAY_VIEWS = ['jobs', 'payments', 'invoices', 'job_costs', 'payroll_lines',
 
 it('no day is in both periods, for any view and any period', () => {
   for (const dataset of Object.keys(DATASETS) as ReportSpec['dataset'][]) {
-    expect(!!DATASETS[dataset].dateColumnIsDay && !DAY_VIEWS.includes(dataset)).toBe(false)
+    expect([dataset, !!DATASETS[dataset].dateColumnIsDay]).toEqual([dataset, DAY_VIEWS.includes(dataset)])
     for (const now of [new Date('2026-12-27T12:00:00Z'), new Date('2027-03-15T00:00:00Z'), new Date('2028-02-29T23:59:00Z')]) {
       for (const date of [{ preset: '7d' }, { preset: '30d' }, { preset: '90d' }, { preset: 'ytd' }, { preset: 'custom', start: '2026-09-01', end: '2026-09-30' }] as ReportSpec['date'][]) {
-        const before = earlierPeriod(spec({ dataset, groupBy: null, metric: { kind: 'count' }, date }), now)!
-        const start = dateBounds(date, now).start!
+        const before = earlierPeriod(spec({ dataset, groupBy: null, metric: { kind: 'count' }, date }), TZ, now)!
+        const start = dateBounds(dataset, date, TZ, now).start!
         // A day-dated view compares whole days; a timestamped one compares instants.
         const cut = (v: string) => (DAY_VIEWS.includes(dataset) ? v.slice(0, 10) : new Date(v).toISOString())
         expect({ dataset, date, apart: cut(before.bounds.end) < cut(start) }).toEqual({ dataset, date, apart: true })

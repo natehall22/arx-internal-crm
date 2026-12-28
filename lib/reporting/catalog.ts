@@ -67,7 +67,7 @@ const c = (key: string, label: string, type: ColumnType = 'text', sensitive = fa
 export const DATASETS: Record<DatasetKey, Dataset> = {
   jobs: {
     idColumn: 'job_id', key: 'jobs', label: 'Jobs', description: 'Every sold job with its cost, money collected and profit before commission.',
-    view: 'rpt_jobs', dateColumn: 'sale_date', ownerColumn: 'salesperson_id',
+    view: 'rpt_jobs', dateColumn: 'sale_date', dateColumnIsDay: true, ownerColumn: 'salesperson_id',
     columns: [
       c('job_number', 'Job #'), c('status', 'Status'), c('job_type', 'Job type'), c('address', 'Address'),
       c('job_source', 'Lead source'), c('sale_date', 'Sale date', 'date'), c('completed_at', 'Completed', 'date'),
@@ -114,7 +114,7 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
   },
   payments: {
     idColumn: 'payment_id', key: 'payments', label: 'Payments', description: 'Money received on jobs.',
-    view: 'rpt_payments', dateColumn: 'paid_at', ownerColumn: null, financeOnly: true,
+    view: 'rpt_payments', dateColumn: 'paid_at', dateColumnIsDay: true, ownerColumn: null, financeOnly: true,
     columns: [
       c('job_number', 'Job #'), c('paid_at', 'Paid', 'date'), c('amount', 'Amount', 'money'), c('payment_type', 'Type'),
       c('method', 'Method'), c('funding_status', 'Funding'),
@@ -122,7 +122,7 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
   },
   invoices: {
     idColumn: 'invoice_id', key: 'invoices', label: 'Service invoices', description: 'Issued invoices for recurring and one-off service (not job invoices): billed, paid, owed, how late.',
-    view: 'rpt_invoices', dateColumn: 'invoice_date', ownerColumn: null, financeOnly: true,
+    view: 'rpt_invoices', dateColumn: 'invoice_date', dateColumnIsDay: true, ownerColumn: null, financeOnly: true,
     columns: [
       c('invoice_number', 'Invoice #'), c('customer', 'Customer'), c('property', 'Property'), c('status', 'Status'), c('invoice_date', 'Invoice date', 'date'),
       c('due_at', 'Due', 'date'), c('subtotal', 'Subtotal', 'money'), c('tax', 'Sales tax', 'money'), c('total', 'Total', 'money'), c('paid', 'Paid', 'money'),
@@ -191,7 +191,7 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
   },
   job_costs: {
     idColumn: 'cost_line_id', key: 'job_costs', label: 'Job costs', description: 'Every cost line on every job.',
-    view: 'rpt_job_costs', dateColumn: 'incurred_on', ownerColumn: null, financeOnly: true,
+    view: 'rpt_job_costs', dateColumn: 'incurred_on', dateColumnIsDay: true, ownerColumn: null, financeOnly: true,
     columns: [
       c('job_number', 'Job #'), c('description', 'Description'), c('cost_type', 'Cost type'), c('amount', 'Amount', 'money'),
       c('incurred_on', 'Date', 'date'), c('vendor', 'Vendor'), c('approved', 'Approved', 'bool'), c('source', 'Entered how'),
@@ -199,7 +199,7 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
   },
   payroll_lines: {
     idColumn: 'payout_line_id', key: 'payroll_lines', label: 'Payroll lines', description: 'What each person is paid on each job.',
-    view: 'rpt_payroll_lines', dateColumn: 'scheduled_pay_date', ownerColumn: null, financeOnly: true,
+    view: 'rpt_payroll_lines', dateColumn: 'scheduled_pay_date', dateColumnIsDay: true, ownerColumn: null, financeOnly: true,
     columns: [
       c('period_label', 'Pay period'), c('period_status', 'Period status'), c('scheduled_pay_date', 'Pay date', 'date'),
       c('person', 'Person'), c('participant_role', 'Role on the job'), c('job_number', 'Job #'),
@@ -263,6 +263,10 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
     ],
   },
 }
+
+/** Date columns that hold a plain calendar day in the views; every other date column is an instant, read in the company's time zone. */
+const DAY_COLUMNS = new Set(['sale_date', 'scheduled_date', 'paid_at', 'invoice_date', 'due_at', 'event_date', 'visit_date', 'work_date', 'entry_date', 'incurred_on', 'scheduled_pay_date', 'stage_entered_on', 'entered_on', 'left_on'])
+export const isDayColumn = (key: string): boolean => DAY_COLUMNS.has(key)
 
 export function columnOf(dataset: Dataset, key: string): DatasetColumn | undefined {
   return dataset.columns.find((col) => col.key === key)

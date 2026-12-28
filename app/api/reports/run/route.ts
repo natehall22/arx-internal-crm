@@ -15,6 +15,7 @@ import { ReportAccessError, buildReportContext, resultToCsv, runReport, visibleC
 import { parseSpec } from '@/lib/reporting/report-spec'
 import { templateByKey } from '@/lib/reporting/templates'
 import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
+import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -52,7 +53,7 @@ export async function POST(request: NextRequest) {
       })
     }
     // The comparison is extra: if it cannot be read, the report still answers, with no up-or-down line.
-    const earlier = body?.compare === true && !result.future ? earlierPeriod(parsed.spec, asOf) : null
+    const earlier = body?.compare === true && !result.future ? earlierPeriod(parsed.spec, ctx.timeZone ?? DEFAULT_TIMEZONE, asOf) : null
     const previous = earlier
       ? await runReport(admin, ctx, parsed.spec, { bounds: earlier.bounds }).then(
           (p) => ({
@@ -90,5 +91,5 @@ export async function GET() {
   const datasets = offeredDatasets(ctx).map((d) => ({ key: d.key, label: d.label, description: d.description, columns: visibleColumns(ctx, d) }))
   // Starter templates follow the company's industry profile (null = all); Explore still offers every allowed dataset.
   const templates = offeredTemplates(ctx)
-  return NextResponse.json({ templates, datasets, canExport: ctx.canExport, finance: ctx.finance, forecast: ctx.finance && companyWide, scope: ctx.scope, role: profile.role ?? null, overview: ctx.overview ?? null, labor: !!ctx.features?.timeTracking && canAccessJobBoardFromPermissionNames(perms) && companyWide })
+  return NextResponse.json({ templates, datasets, canExport: ctx.canExport, finance: ctx.finance, timeZone: ctx.timeZone, weekStartDay: ctx.weekStartDay, forecast: ctx.finance && companyWide, scope: ctx.scope, role: profile.role ?? null, overview: ctx.overview ?? null, labor: !!ctx.features?.timeTracking && canAccessJobBoardFromPermissionNames(perms) && companyWide })
 }

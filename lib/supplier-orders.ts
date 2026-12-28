@@ -62,7 +62,8 @@ import { renderJobMaterialOrderPDF } from '@/lib/pdf/job-material-order'
 import { composeSupplierOrderEmail, type ComposedSupplierEmail, type SupplierOrderSender } from '@/lib/supplier-order-email'
 import { loadOpenApprovals, loadSupplierApiSettings, type OpenApproval } from '@/lib/suppliers/abc/settings-db'
 import { connectorFor, supplierChannelProblem, type SupplierOrderTransmission, type SupplierOrderTransmitResult } from '@/lib/suppliers/send-order'
-import { DEFAULT_TIMEZONE } from '@/lib/timezone'
+import { addDaysYmd } from '@/lib/service-plans'
+import { DEFAULT_TIMEZONE, ymdInZone } from '@/lib/timezone'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { isSuperAdmin, type SuperAdminProfile } from '@/lib/super-admin'
@@ -480,17 +481,14 @@ function previewPoNumber(ctx: SupplierOrderContext, vendorId: string): string {
   return existing ? existing.poNumber : poNumber(ctx.jobNumber, nextPoLetter(usedLetters(ctx)))
 }
 
-/** Day before the earliest crew date when it's still ahead; otherwise the person picks. */
-export function defaultDeliveryDate(scheduledDate: string | null, today: Date): string | null {
+/** Day before the earliest crew date when it's still ahead; otherwise the person picks. `todayYmd` = the company's day, never the server's. */
+export function defaultDeliveryDate(scheduledDate: string | null, todayYmd: string): string | null {
   if (!scheduledDate || !/^\d{4}-\d{2}-\d{2}$/.test(scheduledDate)) return null
-  const [y, m, d] = scheduledDate.split('-').map(Number)
-  const dayBefore = new Date(Date.UTC(y, m - 1, d - 1))
-  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
-  if (dayBefore.getTime() < todayUtc) return null
-  return dayBefore.toISOString().slice(0, 10)
+  const dayBefore = addDaysYmd(scheduledDate, -1)
+  return dayBefore < todayYmd ? null : dayBefore
 }
 
-export function buildSupplierOrdersView(ctx: SupplierOrderContext, now: Date = new Date()): SupplierOrdersView {
+export function buildSupplierOrdersView(ctx: SupplierOrderContext, now: Date = new Date(), timeZone: string = DEFAULT_TIMEZONE): SupplierOrdersView {
   const sourcing = sourcingFor(ctx)
   const rollup = materialsOrderRollup({ sourcing, orders: ctx.orders, trades: ctx.trades, sends: ctx.sends })
   const orderByVendor = new Map(ctx.orders.map((o) => [o.vendorId, o]))
@@ -596,7 +594,7 @@ export function buildSupplierOrdersView(ctx: SupplierOrderContext, now: Date = n
         .filter((o) => o.status === 'sent')
         .flatMap((o) => (o.lastLines ?? []).map((l) => [l.key, supplierById.get(o.vendorId)?.name ?? 'the supplier'] as const))
     ),
-    defaultDeliveryDate: defaultDeliveryDate(ctx.scheduledDate, now),
+    defaultDeliveryDate: defaultDeliveryDate(ctx.scheduledDate, ymdInZone(now, timeZone)),
     defaultDeliveryAddress: ctx.address,
   }
 }

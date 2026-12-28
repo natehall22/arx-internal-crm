@@ -14,7 +14,7 @@ import { useSearchParams } from 'next/navigation'
 import { ReportsTabs } from '@/components/reports/ReportsTabs'
 import { AllReportsButton } from '@/components/reports/AllReportsButton'
 import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
-import { againstEarlier, codeText, currentPeriodKey, groupText, periodText, shortPeriod, timeKeys, type Previous } from '@/components/reports/format'
+import { againstEarlier, codeText, currentPeriodKey, groupText, periodText, reportClock, shortPeriod, timeKeys, type Previous, type ReportClock } from '@/components/reports/format'
 import { CardColumns } from '@/components/reports/ReportColumns'
 import { canSeeCoaching, reportsTabFromParam } from '@/lib/reports-tabs'
 import { forecastRowHref } from '@/lib/forecast-row-keys'
@@ -27,7 +27,7 @@ import type { ReportTemplate } from '@/lib/reporting/templates'
  * applies the company fence and the viewer's scope on the server. The old Overview ran ~25 queries
  * from the browser, which has no database session here and so showed zeros.
  */
-type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; overview?: { kpis: string[]; tiles: string[] } | null; /** Labor hours report (/reports/labor): time clock on, job board, not category-limited. */ labor?: boolean }
+type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; timeZone?: string; weekStartDay?: number; overview?: { kpis: string[]; tiles: string[] } | null; /** Labor hours report (/reports/labor): time clock on, job board, not category-limited. */ labor?: boolean }
 
 const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
@@ -57,7 +57,7 @@ const exploreHref = (template: string, preset: DatePreset) => `/reports/explore?
 const usd = (v: unknown) => Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 const plain = (label: string) => label.replace(/^Total /, '')
 
-function Tile({ template, preset, labelled = false }: { template: ReportTemplate; preset: DatePreset; labelled?: boolean }) {
+function Tile({ template, preset, clock, labelled = false }: { template: ReportTemplate; preset: DatePreset; clock: ReportClock; labelled?: boolean }) {
   const [result, setResult] = useState<ReportResult | null | undefined>(undefined)
   useEffect(() => {
     setResult(undefined)
@@ -66,7 +66,7 @@ function Tile({ template, preset, labelled = false }: { template: ReportTemplate
   // Six rows fit a card: for months and weeks the latest six, otherwise the first six as the report sorts them.
   const groupBy = template.spec.groupBy
   // "No date" is not a month: it never stands in as the latest one.
-  const running = groupBy?.startsWith('@') ? currentPeriodKey(groupBy as '@month' | '@week') : null
+  const running = groupBy?.startsWith('@') ? currentPeriodKey(groupBy as '@month' | '@week', clock) : null
   const overTime = !!groupBy?.startsWith('@')
   // Extra totals beside the main one (billed AND collected, jobs / service): the first is a second bar on the same scale,
   // the rest are a line of numbers under it. Captions come from the result's own column labels.
@@ -206,7 +206,7 @@ function ReportsPageInner() {
             <KpiTiles defs={shownKpis} preset={preset} reports={new Set(meta.templates.map((t) => t.key))} />
             {/* The last card of an uneven row takes the whole row: none is left on its own. */}
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 [&>*]:min-w-0 md:max-xl:[&>*:last-child:nth-child(odd)]:col-span-2 xl:grid-cols-3 xl:[&>*:last-child:nth-child(3n+1)]:col-span-3">
-              {tiles.map((t) => <Tile key={t.key} template={t} preset={preset} labelled={!!meta.overview} />)}
+              {tiles.map((t) => <Tile key={t.key} template={t} preset={preset} clock={reportClock(meta)} labelled={!!meta.overview} />)}
             </div>
           </>
         )}

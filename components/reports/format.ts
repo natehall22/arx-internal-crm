@@ -1,5 +1,8 @@
 /** How reports write their values on screen. Display only: the numbers, the CSV and the saved specs are untouched. */
-import { addDaysYmd, weekdayOfYmd, ymdInZone } from '@/lib/payroll-week-schedule'
+import { DEFAULT_SCHEDULE_WEEK_START } from '@/lib/crew-day'
+import { weekStartOf } from '@/lib/dispatch-week'
+import { addDaysYmd, ymdInZone } from '@/lib/payroll-week-schedule'
+import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { JOB_COST_TYPE_LABELS } from '@/lib/job-cost-ledger'
 import { materialsStatusLabel } from '@/lib/job-materials-state'
 import type { DatasetColumn } from '@/lib/reporting/catalog'
@@ -53,10 +56,14 @@ export function fmtShort(v: unknown, type: string): string {
   return Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 }
 
-/** The month or week key that is still running (UTC days, the same buckets the runner groups by). */
-export function currentPeriodKey(groupBy: '@month' | '@week', now = new Date()): string {
-  const today = ymdInZone(now, 'UTC')
-  return groupBy === '@month' ? today.slice(0, 7) : addDaysYmd(today, -((weekdayOfYmd(today) + 6) % 7))
+/** The company's calendar as the reports count by it (GET /api/reports/run sends it). */
+export type ReportClock = { timeZone: string; weekStartDay: number }
+export const reportClock = (m: { timeZone?: string; weekStartDay?: number } | null | undefined): ReportClock => ({ timeZone: m?.timeZone ?? DEFAULT_TIMEZONE, weekStartDay: m?.weekStartDay ?? DEFAULT_SCHEDULE_WEEK_START })
+
+/** The month or week key that is still running, in the company's days and weeks (the same buckets the runner groups by). */
+export function currentPeriodKey(groupBy: '@month' | '@week', clock: ReportClock, now = new Date()): string {
+  const today = ymdInZone(now, clock.timeZone)
+  return groupBy === '@month' ? today.slice(0, 7) : weekStartOf(today, clock.weekStartDay)
 }
 
 /** The first and last day of a month or week key, trimmed to the report's own period. */
@@ -64,8 +71,7 @@ export function periodDays(key: string, groupBy: '@month' | '@week', bounds: { s
   const start = groupBy === '@month' ? `${key}-01` : key
   // 31 days past the 1st is always in the next month.
   const end = addDaysYmd(groupBy === '@month' ? `${addDaysYmd(start, 31).slice(0, 7)}-01` : addDaysYmd(start, 7), -1)
-  const from = bounds.start?.slice(0, 10)
-  const to = bounds.end?.slice(0, 10)
+  const { start: from, end: to } = bounds
   return { start: from && from > start ? from : start, end: to && to < end ? to : end }
 }
 
@@ -141,8 +147,8 @@ export function filterText(f: ReportFilter, col: DatasetColumn | undefined, data
 }
 
 /** "Nov 1 to 26", with years only where they are not this one. */
-export function rangeText(from: string, to: string, now = new Date()): string {
-  const year = ymdInZone(now, 'UTC').slice(0, 4)
+export function rangeText(from: string, to: string, now = new Date(), timeZone = DEFAULT_TIMEZONE): string {
+  const year = ymdInZone(now, timeZone).slice(0, 4)
   const short = (d: string) => dayText(d).replace(/, \d{4}$/, '')
   const a = from.slice(0, 4)
   const b = to.slice(0, 4)

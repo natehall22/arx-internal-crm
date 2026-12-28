@@ -11,6 +11,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { isMaterialSource, lineHasOwnSupplier } from '@/lib/material-sourcing'
 import { createServiceClient } from '@/lib/supabase/service'
 import { buildSupplierOrdersView, contextLoadError, PRICEBOOK_UNAVAILABLE_MESSAGE, loadSupplierOrderContext, materialsStateForContext, resolveSupplierOrderAccess, setOrderLineSupplier, sourcingFor, vendorHasLiveOrder } from '@/lib/supplier-orders'
+import { loadOrgTimeZone } from '@/lib/org-time-zone'
 
 export const dynamic = 'force-dynamic'
 
@@ -39,7 +40,7 @@ export async function GET(_request: NextRequest, { params }: { params: { id: str
     }
     const { data: stored } = await auth.admin.from('production_jobs').select('materials_status').eq('id', params.id).eq('org_id', auth.profile.org_id).maybeSingle()
     return NextResponse.json({
-      ...buildSupplierOrdersView(loaded.ctx),
+      ...buildSupplierOrdersView(loaded.ctx, new Date(), await loadOrgTimeZone(auth.admin, auth.profile.org_id)),
       // The ONE materials answer (derived from the supplier orders; the stored status is only the fallback).
       materialsState: materialsStateForContext(loaded.ctx, (stored as { materials_status: string | null } | null)?.materials_status ?? null),
       canSend: auth.canSend,

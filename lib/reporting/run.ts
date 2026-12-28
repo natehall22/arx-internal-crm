@@ -12,10 +12,15 @@ import { categoryLabel } from '@/lib/categories'
 import { loadOrgCategories } from '@/lib/categories-db'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { DEFAULT_SCHEDULE_WEEK_START } from '@/lib/crew-day'
+import { loadCrewDaySettings } from '@/lib/crew-day-db'
+import { weekStartOf } from '@/lib/dispatch-week'
+import { loadOrgTimeZone } from '@/lib/org-time-zone'
+import { formatInTimeZone } from 'date-fns-tz'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canExportReportsFromPermissionNames, getReportScopeFromPermissionNames } from '@/lib/permissions'
-import { DATASETS, columnOf, type Dataset, type DatasetColumn } from '@/lib/reporting/catalog'
-import { MAX_ROWS_RETURNED, MAX_ROWS_SCANNED, dateBounds, type ReportSpec } from '@/lib/reporting/report-spec'
+import { DATASETS, columnOf, isDayColumn, type Dataset, type DatasetColumn } from '@/lib/reporting/catalog'
+import { MAX_ROWS_RETURNED, MAX_ROWS_SCANNED, dateBounds, instantBounds, type ReportSpec } from '@/lib/reporting/report-spec'
 import { COST_STATE_LABEL } from '@/lib/job-cost-state'
 import { loadBuilderAccountIds } from '@/lib/builder-accounts'
 import { hasFinancials } from '@/lib/financials-access'
@@ -24,7 +29,7 @@ import { JOB_PROFIT_SOURCE, applyJobProfit, divisionProfitNote, hasRunning, jobP
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { isMissingColumn } from '@/lib/supabase/errors'
-import { ymdInZone } from '@/lib/timezone'
+import { DEFAULT_TIMEZONE, ymdInZone } from '@/lib/timezone'
 import { reportDatasetHidden, type OrgFeatures } from '@/lib/org-features'
 import { loadOrgProfile } from '@/lib/org-profile'
 
@@ -49,6 +54,9 @@ export type ReportContext = {
   /** Report templates the company's industry profile offers (lib/org-profile.ts); null/missing = every template. */
   starterReports?: readonly string[] | null
   /** The company's Reports overview row and cards (lib/industry-profiles.ts); null/missing = the roofing overview. */
+  /** The company's time zone (`orgs.timezone`) and the day its week starts on (0 = Sunday; Settings, default Monday). Missing = the defaults. */
+  timeZone?: string
+  weekStartDay?: number
   /** The company has builder accounts (`withBuilders`): Profit by builder is offered and lists show development and lot. Missing = not asked. */
   builders?: boolean
   overview?: { kpis: readonly string[]; tiles: readonly string[] } | null
@@ -66,7 +74,7 @@ export async function buildReportContext(admin: SupabaseClient, profile: Viewer,
     console.error('[reports] whose rows', e)
     return [profile.id]
   })
-  const orgProfile = await loadOrgProfile(admin, profile.org_id)
+  const [orgProfile, timeZone, { weekStartDay }] = await Promise.all([loadOrgProfile(admin, profile.org_id), loadOrgTimeZone(admin, profile.org_id), loadCrewDaySettings(admin, profile.org_id)])
   const categoryScope = await resolveCategoryScope(admin, profile)
   let categoryLabels: Set<string> | undefined
   if (categoryScope.limited) {
@@ -76,6 +84,8 @@ export async function buildReportContext(admin: SupabaseClient, profile: Viewer,
   return {
     ...(categoryScope.limited ? { categoryScope, categoryLabels } : {}),
     ...(ownRecordsOnly ? { ownRecordsOnly } : {}),
+    timeZone,
+    weekStartDay,
     orgId: profile.org_id,
     userId: profile.id,
     scope,
@@ -204,13 +214,6 @@ function warnPendingMigration(ds: Dataset, missing: string[]) {
 /** "Total Sold"; a column already called a total says it once. */
 const totalLabel = (label: string) => (/^total /i.test(label) ? label : `Total ${label}`)
 
-function startOfWeek(iso: string): string {
-  const d = new Date(iso)
-  const day = (d.getUTCDay() + 6) % 7
-  d.setUTCDate(d.getUTCDate() - day)
-  return d.toISOString().slice(0, 10)
-}
-
 /** `@day` grouping (callers that pass `opts.day` only): a day-dated column as it is, a timestamp as the company's calendar day. */
 function dayKey(v: unknown, timeZone: string): string {
   if (!v) return 'No date'
@@ -218,13 +221,23 @@ function dayKey(v: unknown, timeZone: string): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ymdInZone(new Date(s), timeZone)
 }
 
-function groupKey(row: Record<string, unknown>, ds: Dataset, groupBy: string | null | undefined, day?: { timeZone: string; column?: string }): string {
+/** An instant as the company's own day and time, "2026-12-27 19:42" (screen, file and email alike); a plain day or blank as it is. */
+function companyTime(v: unknown, timeZone: string): string | null {
+  if (!v) return null
+  const s = String(v)
+  const d = new Date(s)
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(d.getTime()) ? s : formatInTimeZone(d, timeZone, 'yyyy-MM-dd HH:mm')
+}
+
+function groupKey(row: Record<string, unknown>, ds: Dataset, groupBy: string | null | undefined, clock: { timeZone: string; weekStartDay: number }, day?: { timeZone: string; column?: string }): string {
   if (!groupBy) return 'Total'
   if (groupBy === '@day' && day) return dayKey(row[day.column ?? ds.dateColumn], day.timeZone)
   if (groupBy === '@month' || groupBy === '@week') {
     const v = row[ds.dateColumn]
     if (!v) return 'No date'
-    return groupBy === '@month' ? String(v).slice(0, 7) : startOfWeek(String(v))
+    // The company's own calendar: an evening record is that evening's day, never the next one.
+    const ymd = dayKey(v, clock.timeZone)
+    return groupBy === '@month' ? ymd.slice(0, 7) : weekStartOf(ymd, clock.weekStartDay)
   }
   const v = row[groupBy]
   if (v === null || v === undefined || v === '') return '(none)'
@@ -309,7 +322,8 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   let select = Array.from(wanted).join(',')
   const pendingCols = ds.columns.filter((c) => c.pendingMigration && wanted.has(c.key) && !spec.filters.some((f) => f.column === c.key)).map((c) => c.key)
 
-  const { start, end } = opts.bounds ?? dateBounds(spec.date)
+  const clock = { timeZone: ctx.timeZone ?? DEFAULT_TIMEZONE, weekStartDay: ctx.weekStartDay ?? DEFAULT_SCHEDULE_WEEK_START }
+  const { start, end } = opts.bounds ?? dateBounds(ds.key, spec.date, clock.timeZone)
   const all: Record<string, unknown>[] = []
   let truncated = false
   const PAGE = 1000
@@ -321,7 +335,11 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
       if (end) q = q.lte(ds.dateColumn, end)
       for (const f of sqlFilters) {
         const col = columnOf(ds, f.column)!
-        const v = f.value ?? ''
+        // A calendar day typed for a column that holds an instant means that whole company day.
+        const dayOf = col.type === 'date' && !isDayColumn(f.column) && /^\d{4}-\d{2}-\d{2}$/.test(String(f.value ?? '')) ? String(f.value) : null
+        const edge = dayOf ? instantBounds(dayOf, clock.timeZone) : null
+        const v = edge ? (f.op === 'lte' || f.op === 'gt' ? edge.end : edge.start) : f.value ?? ''
+        if (edge && f.op === 'eq') { q = q.gte(f.column, edge.start).lte(f.column, edge.end); continue }
         // "is" nothing = the "Not set" group (groupKey above): no value, or blank text.
         if (f.op === 'eq' && v === '') q = col.type === 'text' && !ENUM_COLUMNS.has(`${ds.view}.${f.column}`) ? q.or(`${f.column}.is.null,${f.column}.eq.""`) : q.is(f.column, null)
         else if (f.op === 'eq') q = col.type === 'bool' ? q.eq(f.column, String(v) === 'true') : q.eq(f.column, v)
@@ -379,8 +397,8 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   const missing = profit ? leftOutOfProfit(all) : divisionMissing
   const note = { ...(text ? { note: text } : {}), ...(missing.length ? { missing } : {}) }
 
-  const today = ymdInZone(new Date(), 'UTC')
-  const future = all.some((r) => String(r[ds.dateColumn] ?? '').slice(0, 10) > today) ? { future: true as const } : {}
+  const today = ymdInZone(new Date(), clock.timeZone)
+  const future = all.some((r) => !!r[ds.dateColumn] && dayKey(r[ds.dateColumn], clock.timeZone) > today) ? { future: true as const } : {}
 
   if (spec.mode === 'rows') {
     const cols = visibleColumns(ctx, ds)
@@ -399,7 +417,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
     return {
       columns: cols.map((c) => ({ key: c.key, label: labelIn(spec, ds, c), type: c.type })),
       // `job_id` is no column (never in the file): it opens the job from its row.
-      rows: rows.slice(0, limit).map((r) => ({ ...Object.fromEntries(cols.map((c) => [c.key, (r[c.key] as string | number | boolean | null) ?? null])), ...(ds.key === 'jobs' ? { job_id: String(r.job_id) } : {}) })),
+      rows: rows.slice(0, limit).map((r) => ({ ...Object.fromEntries(cols.map((c) => [c.key, c.type === 'date' && !isDayColumn(c.key) ? companyTime(r[c.key], clock.timeZone) : (r[c.key] as string | number | boolean | null) ?? null])), ...(ds.key === 'jobs' ? { job_id: String(r.job_id) } : {}) })),
       matched: all.length, scanned: all.length, truncated: truncated || rows.length > limit, summary: null, ...note, ...future,
     }
   }
@@ -418,7 +436,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   for (const r of all) {
     const adj = isAdjustment(r)
     if (adj && spec.metric.kind === 'rate') continue
-    const k = groupKey(r, ds, spec.groupBy, opts.day)
+    const k = groupKey(r, ds, spec.groupBy, clock, opts.day)
     const g = groups.get(k) ?? { n: 0, known: 0, sum: 0, yes: 0, extra: alsoSum.map(() => 0), extraKnown: alsoSum.map(() => false), developments: new Set<string>(), ratio: ratios.flatMap(() => [0, 0]), order: null, customer: null, job: null, state: null }
     if (!adj) g.n += 1
     if (countDevelopments && typeof r.development === 'string') g.developments.add(r.development)

@@ -7,7 +7,7 @@ import { ChevronDown, Download, MoreHorizontal, Printer, SlidersHorizontal, X } 
 import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
 import { ReportColumns } from '@/components/reports/ReportColumns'
 import { ReportList, type ReportListGroup } from '@/components/reports/ReportList'
-import { PERIODS, codeText, compact, currentPeriodKey, dayText, filterText, fmt, fmtShort, groupText, periodDays, periodText, sentence, shortPeriod, againstEarlier, timeKeys, type Previous } from '@/components/reports/format'
+import { PERIODS, codeText, compact, currentPeriodKey, dayText, filterText, fmt, fmtShort, groupText, periodDays, periodText, reportClock, sentence, shortPeriod, againstEarlier, timeKeys, type Previous } from '@/components/reports/format'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/field'
@@ -18,7 +18,7 @@ import { cn } from '@/lib/cn'
 import { COST_STATE_LABEL } from '@/lib/job-cost-state'
 import { columnOf, type Dataset, type DatasetColumn } from '@/lib/reporting/catalog'
 import type { ReportResult } from '@/lib/reporting/run'
-import { MAX_ROWS_RETURNED, dateBounds, type DatePreset, type ReportSpec } from '@/lib/reporting/report-spec'
+import { MAX_ROWS_RETURNED, periodYmd, type DatePreset, type ReportSpec } from '@/lib/reporting/report-spec'
 import type { ReportTemplate } from '@/lib/reporting/templates'
 import { computeStatChange } from '@/lib/stat-change'
 import { ymdInZone } from '@/lib/timezone'
@@ -108,7 +108,8 @@ function Choice({ label, value, onChange, children, className }: { label: string
 }
 
 export default function ExploreClient() {
-  const [meta, setMeta] = useState<{ templates: ReportTemplate[]; datasets: DatasetInfo[]; canExport: boolean; finance: boolean } | null>(null)
+  const [meta, setMeta] = useState<{ templates: ReportTemplate[]; datasets: DatasetInfo[]; canExport: boolean; finance: boolean; timeZone?: string; weekStartDay?: number } | null>(null)
+  const clock = reportClock(meta)
   const [picked, setPicked] = useState<Picked | null>(null)
   const [spec, setSpec] = useState<ReportSpec | null>(null)
   const [chart, setChart] = useState(true)
@@ -280,7 +281,7 @@ export default function ExploreClient() {
     const filters = isTime
       ? spec.filters
       : [...spec.filters, { column: spec.groupBy, op: 'eq' as const, value: group === '(none)' ? '' : bool ? String(group === 'Yes') : group }]
-    const date = isTime ? { preset: 'custom' as const, ...periodDays(group, spec.groupBy as '@month' | '@week', dateBounds(spec.date)) } : spec.date
+    const date = isTime ? { preset: 'custom' as const, ...periodDays(group, spec.groupBy as '@month' | '@week', periodYmd(spec.date, clock.timeZone)) } : spec.date
     const opened: Drill = { group, spec: { ...spec, mode: 'rows', date, filters, groupBy: null, sortBy: null, limit: 200 } }
     // What is owed reads largest first.
     if (spec.groupBy === 'aging_bucket') Object.assign(opened.spec, { sortBy: 'balance_due', sortDesc: true })
@@ -388,8 +389,8 @@ export default function ExploreClient() {
     ? [...ready.rows].sort((a, b) => ageRank(a.group) - ageRank(b.group))
     : ready?.rows ?? []
   // The month or week still running says so (unless the report's own dates ended before today).
-  const running = isTime && !(spec.date.preset === 'custom' && spec.date.end && spec.date.end < ymdInZone(new Date(), 'UTC'))
-    ? currentPeriodKey(spec.groupBy as '@month' | '@week')
+  const running = isTime && !(spec.date.preset === 'custom' && spec.date.end && spec.date.end < ymdInZone(new Date(), clock.timeZone))
+    ? currentPeriodKey(spec.groupBy as '@month' | '@week', clock)
     : null
   const label = (group: unknown) => {
     if (spec.groupBy === 'development' && String(group) === '(none)') return 'Not in a development'
