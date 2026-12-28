@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · A width read in `useEffect` can land after the async flags: a phone mounted the computer's button, then swapped it, and read the data twice. Read the width in `useLayoutEffect` when a child with its own load depends on it.
 - 2026-12-28 · A header button that hands work to a page section ("ask it when it mounts") broke once the section was already mounted: it took the ask and the link then remounted the page. Test the hand-off through the real link and router, with the section both on screen and not.
 - 2026-12-28 · Deleting a default ("the page opens at the job section") breaks every link that relied on it (`tab: 'job'` with no part). List those links and make each name where it goes; a Next link to the page already open neither remounts nor fires popstate, so follow `useSearchParams`.
 - 2026-12-28 · Cards that now mount with their tab also stop their background work (offline photo and clock queues) and lose `getElementById` targets (a button scrolling to a card not yet drawn). Grep the lazy cards for hooks that run on mount and for every id lookup.
