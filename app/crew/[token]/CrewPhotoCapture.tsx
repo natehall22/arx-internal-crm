@@ -90,7 +90,10 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
     }
   }
 
-  async function uploadOne(file: File, tag: string, label: string, run = { previewsSlow: false }): Promise<boolean> {
+  // One flag for as long as this page is open: on a stalled signal the crew waits for a preview once, not once per photo.
+  const previewRun = useRef({ previewsSlow: false })
+  async function uploadOne(file: File, tag: string, label: string): Promise<boolean> {
+    const run = previewRun.current
     setUpload({ status: 'uploading', label })
     try {
       // Always a shrunk display copy (what every screen and the claim package use). Insurance job: the untouched original also goes up
@@ -143,9 +146,8 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
   async function onMorePhotos(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? [])
     e.target.value = ''
-    const run = { previewsSlow: false }
     for (let i = 0; i < files.length; i++) {
-      const ok = await uploadOne(files[i], 'other_final', `Photo ${i + 1} of ${files.length}`, run)
+      const ok = await uploadOne(files[i], 'other_final', `Photo ${i + 1} of ${files.length}`)
       if (!ok) return
     }
   }
