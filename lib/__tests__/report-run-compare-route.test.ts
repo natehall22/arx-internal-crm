@@ -13,6 +13,7 @@ jest.mock('@/lib/reporting/run', () => ({
   ReportAccessError: class extends Error {},
   buildReportContext: jest.fn(async () => ({ orgId: 'o1', canExport: true })),
   runReport: jest.fn(async (_a, _c, _s, opts) => ({ summary: { value: opts?.bounds ? 80 : 100 }, scanned: opts?.bounds ? 4 : 5, truncated: false, rows: [], columns: [] })),
+  withBuilders: jest.fn(async (_a, ctx) => ctx),
   resultToCsv: () => '',
   visibleColumns: () => [],
 }))

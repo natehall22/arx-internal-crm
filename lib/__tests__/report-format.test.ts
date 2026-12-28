@@ -1,6 +1,8 @@
 import { currentPeriodKey, filterText, fmtShort, groupText, periodDays, sentence, timeKeys } from '@/components/reports/format'
 import { templateByKey } from '@/lib/reporting/templates'
 
+const NY = { timeZone: 'America/New_York', weekStartDay: 1 }
+
 it('renames the sold-job balance without moving its id', () => {
   expect(templateByKey('ar-aging')?.title).toBe('Balance on sold jobs, by age')
 })
@@ -24,12 +26,12 @@ it('a month or week opens as its own days, trimmed to the report period', () => 
   expect(periodDays('2026-10', '@month', open)).toEqual({ start: '2026-10-01', end: '2026-10-31' })
   expect(periodDays('2026-12', '@month', open)).toEqual({ start: '2026-12-01', end: '2026-12-31' })
   expect(periodDays('2026-09-28', '@week', open)).toEqual({ start: '2026-09-28', end: '2026-10-04' })
-  expect(periodDays('2026-10', '@month', { start: '2026-10-09T12:00:00.000Z', end: '2026-10-20T23:59:59.999Z' })).toEqual({ start: '2026-10-09', end: '2026-10-20' })
+  expect(periodDays('2026-10', '@month', { start: '2026-10-09', end: '2026-10-20' })).toEqual({ start: '2026-10-09', end: '2026-10-20' })
 })
 
 it('knows the month and week still running, and drops cents from headline money only', () => {
-  expect(currentPeriodKey('@month', new Date('2026-12-26T10:00:00Z'))).toBe('2026-12')
-  expect(currentPeriodKey('@week', new Date('2026-12-27T10:00:00Z'))).toBe('2026-12-21')
+  expect(currentPeriodKey('@month', NY, new Date('2026-12-26T10:00:00Z'))).toBe('2026-12')
+  expect(currentPeriodKey('@week', NY, new Date('2026-12-27T10:00:00Z'))).toBe('2026-12-21')
   expect(fmtShort(323446.4, 'money')).toBe('$323,446')
   expect(fmtShort(2.5, 'number')).toBe('2.5')
 })

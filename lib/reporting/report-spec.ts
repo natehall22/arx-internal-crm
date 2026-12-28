@@ -1,5 +1,5 @@
 import { DATASETS, DATASET_KEYS, columnOf, type DatasetKey } from '@/lib/reporting/catalog'
-import { addDaysYmd } from '@/lib/service-plans'
+import { addDaysYmd, ymdInZone } from '@/lib/service-plans'
 import { zonedInstant } from '@/lib/timezone'
 
 export type DatePreset = '7d' | '30d' | '90d' | 'ytd' | 'all' | 'custom'
@@ -111,6 +111,11 @@ export function parseSpec(input: unknown): { ok: true; spec: ReportSpec } | { ok
   }
 }
 
+/** One company day as exact instants, right on both clock-change days (23 and 25 hours). */
+export function instantBounds(ymd: string, timeZone: string): { start: string; end: string } {
+  return { start: zonedInstant(ymd, '00:00', timeZone).toISOString(), end: new Date(zonedInstant(addDaysYmd(ymd, 1), '00:00', timeZone).getTime() - 1).toISOString() }
+}
+
 /**
  * Exact `runReport` bounds for the company's calendar days `from`..`to` (inclusive): days for a day-dated view, else instants
  * through the time-zone database (right on both clock-change days). The ONE zone-aware range rule: the dashboard's week / month
@@ -118,17 +123,27 @@ export function parseSpec(input: unknown): { ok: true; spec: ReportSpec } | { ok
  */
 export function zonedDayBounds(dataset: DatasetKey, from: string, to: string, timeZone: string): { start: string; end: string } {
   if (DATASETS[dataset].dateColumnIsDay) return { start: from, end: to }
-  return { start: zonedInstant(from, '00:00', timeZone).toISOString(), end: new Date(zonedInstant(addDaysYmd(to, 1), '00:00', timeZone).getTime() - 1).toISOString() }
+  return { start: instantBounds(from, timeZone).start, end: instantBounds(to, timeZone).end }
 }
 
-export function dateBounds(date: ReportSpec['date'], now = new Date()): { start: string | null; end: string | null } {
-  const day = (n: number) => new Date(now.getTime() - n * 86400000).toISOString()
+/**
+ * The company's calendar days a period covers (inclusive; null = open). "Last 30 days" = today and the 30 days before it, whole days,
+ * so a month or week opened from a chart holds exactly the records that were counted in it. Pure.
+ */
+export function periodYmd(date: ReportSpec['date'], timeZone: string, now = new Date()): { start: string | null; end: string | null } {
+  const today = ymdInZone(now, timeZone)
   switch (date.preset) {
-    case '7d': return { start: day(7), end: null }
-    case '30d': return { start: day(30), end: null }
-    case '90d': return { start: day(90), end: null }
-    case 'ytd': return { start: new Date(now.getFullYear(), 0, 1).toISOString(), end: null }
-    case 'custom': return { start: date.start ? `${date.start}T00:00:00.000Z` : null, end: date.end ? `${date.end}T23:59:59.999Z` : null }
+    case '7d': return { start: addDaysYmd(today, -7), end: null }
+    case '30d': return { start: addDaysYmd(today, -30), end: null }
+    case '90d': return { start: addDaysYmd(today, -90), end: null }
+    case 'ytd': return { start: `${today.slice(0, 4)}-01-01`, end: null }
+    case 'custom': return { start: date.start ?? null, end: date.end ?? null }
     default: return { start: null, end: null }
   }
+}
+
+/** What the runner filters the dataset's date column by: those days, as days for a day-dated view, else as exact company-zone instants. */
+export function dateBounds(dataset: DatasetKey, date: ReportSpec['date'], timeZone: string, now = new Date()): { start: string | null; end: string | null } {
+  const { start, end } = periodYmd(date, timeZone, now)
+  return { start: start && zonedDayBounds(dataset, start, start, timeZone).start, end: end && zonedDayBounds(dataset, end, end, timeZone).end }
 }

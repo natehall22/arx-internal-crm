@@ -34,13 +34,13 @@ function world() {
       { revenue_id: 'r5', org_id: 'org-b', event_date: '2026-03-10', service: 'Mowing', billed: 555, collected: 555 },
     ],
     rpt_jobs: [
-      { job_id: 'j1', org_id: 'org-a', sale_date: '2026-03-10T15:00:00.000Z', job_source: 'Google', job_type: 'roofing', status: 'sold', sale_amount: 1000 },
-      { job_id: 'j2', org_id: 'org-a', sale_date: '2026-03-11T15:00:00.000Z', job_source: 'google ads', job_type: 'roofing', status: 'sold', sale_amount: 500 },
-      { job_id: 'j3', org_id: 'org-a', sale_date: '2026-03-12T15:00:00.000Z', job_source: 'Google', job_type: 'roofing', status: 'cancelled', sale_amount: 300 },
-      // 11 pm on Mar 31 in New York (next UTC day): inside the range. 11:30 pm on Feb 28 (Mar 1 UTC): outside.
-      { job_id: 'j4', org_id: 'org-a', sale_date: '2026-04-01T03:00:00.000Z', job_source: 'Door knocking', job_type: 'gutters', status: 'sold', sale_amount: 200 },
-      { job_id: 'j5', org_id: 'org-a', sale_date: '2026-03-01T04:30:00.000Z', job_source: 'Door knocking', job_type: 'gutters', status: 'sold', sale_amount: 4000 },
-      { job_id: 'j6', org_id: 'org-b', sale_date: '2026-03-10T15:00:00.000Z', job_source: 'Google', job_type: 'roofing', status: 'sold', sale_amount: 777 },
+      { job_id: 'j1', org_id: 'org-a', sale_date: '2026-03-10', job_source: 'Google', job_type: 'roofing', status: 'sold', sale_amount: 1000 },
+      { job_id: 'j2', org_id: 'org-a', sale_date: '2026-03-11', job_source: 'google ads', job_type: 'roofing', status: 'sold', sale_amount: 500 },
+      { job_id: 'j3', org_id: 'org-a', sale_date: '2026-03-12', job_source: 'Google', job_type: 'roofing', status: 'cancelled', sale_amount: 300 },
+      // A sale date is a plain day: Mar 31 is inside the range, Feb 28 outside.
+      { job_id: 'j4', org_id: 'org-a', sale_date: '2026-03-31', job_source: 'Door knocking', job_type: 'gutters', status: 'sold', sale_amount: 200 },
+      { job_id: 'j5', org_id: 'org-a', sale_date: '2026-02-28', job_source: 'Door knocking', job_type: 'gutters', status: 'sold', sale_amount: 4000 },
+      { job_id: 'j6', org_id: 'org-b', sale_date: '2026-03-10', job_source: 'Google', job_type: 'roofing', status: 'sold', sale_amount: 777 },
     ],
     rpt_visits: [
       { visit_id: 'v1', org_id: 'org-a', visit_date: '2026-03-03', trade: 'Mowing', is_done: true },

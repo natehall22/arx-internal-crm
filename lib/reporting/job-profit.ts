@@ -80,6 +80,10 @@ const counted = (rows: readonly Row[]) => rows.map((r) => ({ state: stateOf(r), 
 /** "12 jobs, 4 without costs yet ($18,000 sold)." `leftOut` = cancelled jobs the report's own filter took away. */
 export const jobProfitNote = (rows: readonly Row[], leftOut: readonly Row[] = []): string => coverageText(costCoverage(counted(rows)), costCoverage(counted(leftOut)))
 
+/** How many jobs have no profit to show, by cost status (none = nothing left out). */
+export const leftOutOfProfit = (rows: readonly Row[]): { state: string; count: number }[] =>
+  (['no_costs', 'no_price'] as const).map((k) => ({ state: COST_STATE_LABEL[k], count: rows.filter((r) => stateOf(r) === k).length })).filter((m) => m.count > 0)
+
 export function divisionProfitNote(rows: readonly Row[]): string {
   const t = costCoverage(counted(rows))
   if (t.noCosts === 0) return ''
@@ -93,7 +97,9 @@ export function matchesComputed(row: Row, f: ReportFilter, ds: Dataset): boolean
   const blank = have === null || have === undefined || have === ''
   if (f.op === 'eq' && want === '') return blank
   if (blank) return false
-  const numeric = columnOf(ds, f.column)?.type !== 'text'
+  if (f.op === 'is_true' || f.op === 'is_false') return have === (f.op === 'is_true')
+  const type = columnOf(ds, f.column)?.type
+  const numeric = type !== 'text' && type !== 'bool'
   const a = numeric ? Number(have) : String(have)
   const b = numeric ? Number(want) : String(want)
   if (f.op === 'eq') return a === b

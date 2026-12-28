@@ -1,5 +1,5 @@
 /** The open report: a month with no date, opening a month, a "Not set" group and an edited ready-made report. */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 import ExploreClient from '@/app/reports/explore/ExploreClient'
 import { DATASETS } from '@/lib/reporting/catalog'
@@ -71,7 +71,7 @@ it('removing a filter a ready-made report is built on marks it edited and drops 
   expect(screen.queryByText('Edited')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /^Remove filter Status is not/ }))
   expect(await screen.findByText('Edited')).toBeTruthy()
-  expect(screen.queryByText(/Every builder and customer/)).toBeNull()
+  expect(screen.queryByText(/Your builder accounts/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }))
   await waitFor(() => expect(screen.queryByText('Edited')).toBeNull())
 })
@@ -228,6 +228,23 @@ describe('jobs with no costs entered', () => {
     records = { columns: [{ key: 'job_number', label: 'Job #', type: 'text' }, { key: 'cost_total', label: 'Total cost', type: 'money' }], rows: [{ job_number: '26-0001', cost_total: null, cost_state: 'Costs not entered', job_id: 'j1' }], matched: 1, scanned: 1, truncated: false, summary: null }
     await openReport('Costliest jobs')
     expect(screen.getByRole('link', { name: '26-0001' }).getAttribute('href')).toBe('/ops/jobs/j1')
-    expect(screen.getByText('Costs not entered')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Add costs' }).getAttribute('href')).toBe('/ops/jobs/j1#job-costs-ledger')
+  })
+  it('the count opens exactly those jobs, with the report’s own filters and dates', async () => {
+    serve({ ...answer, missing: [{ state: 'Costs not entered', count: 1 }] })
+    await openReport('Profit by job')
+    fireEvent.click(screen.getByRole('button', { name: 'See the 1 job without costs' }))
+    expect(await screen.findByRole('heading', { level: 1, name: /Jobs with no costs entered/ })).toBeTruthy()
+    const sent = (global.fetch as jest.Mock).mock.calls.filter((c) => c[1]?.method === 'POST').map((c) => JSON.parse(c[1].body).spec).filter((x) => x.mode === 'rows').pop()
+    expect(sent).toMatchObject({ dataset: 'jobs', date: { preset: '90d' }, filters: [{ column: 'status', op: 'neq', value: 'cancelled' }, { column: 'cost_state', op: 'eq', value: 'Costs not entered' }] })
+  })
+  it('a builder with lots opens to its developments, not straight to jobs', async () => {
+    serve({ ...answer, columns: [{ key: 'group', label: 'Builder', type: 'text' }, { key: 'value', label: 'Total Sold', type: 'money' }], rows: [{ group: 'Oak Homes', value: 100, developments: 2, rows: 3 }], matched: 1 })
+    await openReport('Profit by builder')
+    fireEvent.click(within(screen.getByRole('region', { name: 'Table' })).getByRole('button', { name: 'Oak Homes' }))
+    expect(await screen.findByRole('heading', { level: 1, name: /Profit by builder: Oak Homes/ })).toBeTruthy()
+    const sent = (global.fetch as jest.Mock).mock.calls.filter((c) => c[1]?.method === 'POST').map((c) => JSON.parse(c[1].body).spec).pop()
+    expect(sent).toMatchObject({ mode: 'summary', groupBy: 'development' })
+    expect(sent.filters).toContainEqual({ column: 'customer', op: 'eq', value: 'Oak Homes' })
   })
 })

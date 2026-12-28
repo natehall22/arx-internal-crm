@@ -67,7 +67,7 @@ const c = (key: string, label: string, type: ColumnType = 'text', sensitive = fa
 export const DATASETS: Record<DatasetKey, Dataset> = {
   jobs: {
     idColumn: 'job_id', key: 'jobs', label: 'Jobs', description: 'Every sold job with its cost, money collected and profit before commission.',
-    view: 'rpt_jobs', dateColumn: 'sale_date', ownerColumn: 'salesperson_id',
+    view: 'rpt_jobs', dateColumn: 'sale_date', dateColumnIsDay: true, ownerColumn: 'salesperson_id',
     columns: [
       c('job_number', 'Job #'), c('status', 'Status'), c('job_type', 'Job type'), c('address', 'Address'),
       c('job_source', 'Lead source'), c('sale_date', 'Sale date', 'date'), c('completed_at', 'Completed', 'date'),
@@ -79,7 +79,9 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
       c('dealer_fee', 'Lender fee', 'money', true), { ...c('cost_total', 'Total cost', 'money', true), computed: true },
       { ...c('profit_before_commission', 'Profit', 'money', true), computed: true }, { ...c('profit_so_far', 'Profit so far', 'money', true), computed: true },
       { ...c('cost_state', 'Cost status', 'text', true), computed: true }, c('category', 'Category'),
-      { ...c('customer', 'Customer / builder'), pendingMigration: '202612160130_rpt_jobs_customer' },
+      { ...c('customer', 'Customer'), pendingMigration: '202612160130_rpt_jobs_customer' },
+      // Not money: the Jobs board's own group, and the builder's lot (lib/reporting/job-place.ts).
+      { ...c('stage', 'Stage'), computed: true }, { ...c('development', 'Development'), computed: true }, { ...c('lot', 'Lot'), computed: true }, { ...c('is_builder', 'Builder account', 'bool'), computed: true },
       // What the job sold for plus what was billed on top (lot work) or by the hour: the profit tracker's revenue figure.
       { ...c('job_price', 'Sold', 'money', true), computed: true }, { ...c('price_finished', 'Sold, finished jobs', 'money', true), computed: true, hidden: true },
       { ...c('no_costs', 'Jobs without costs', 'number', true), computed: true, hidden: true },
@@ -112,7 +114,7 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
   },
   payments: {
     idColumn: 'payment_id', key: 'payments', label: 'Payments', description: 'Money received on jobs.',
-    view: 'rpt_payments', dateColumn: 'paid_at', ownerColumn: null, financeOnly: true,
+    view: 'rpt_payments', dateColumn: 'paid_at', dateColumnIsDay: true, ownerColumn: null, financeOnly: true,
     columns: [
       c('job_number', 'Job #'), c('paid_at', 'Paid', 'date'), c('amount', 'Amount', 'money'), c('payment_type', 'Type'),
       c('method', 'Method'), c('funding_status', 'Funding'),
@@ -120,7 +122,7 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
   },
   invoices: {
     idColumn: 'invoice_id', key: 'invoices', label: 'Service invoices', description: 'Issued invoices for recurring and one-off service (not job invoices): billed, paid, owed, how late.',
-    view: 'rpt_invoices', dateColumn: 'invoice_date', ownerColumn: null, financeOnly: true,
+    view: 'rpt_invoices', dateColumn: 'invoice_date', dateColumnIsDay: true, ownerColumn: null, financeOnly: true,
     columns: [
       c('invoice_number', 'Invoice #'), c('customer', 'Customer'), c('property', 'Property'), c('status', 'Status'), c('invoice_date', 'Invoice date', 'date'),
       c('due_at', 'Due', 'date'), c('subtotal', 'Subtotal', 'money'), c('tax', 'Sales tax', 'money'), c('total', 'Total', 'money'), c('paid', 'Paid', 'money'),
@@ -128,7 +130,7 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
     ],
   },
   revenue: {
-    idColumn: 'revenue_id', key: 'revenue', label: 'Revenue', description: 'Gross revenue: what was billed (job contracts and service invoices, sales tax shown on its own line) and what was collected (every payment, refunds taken off). A dollar is never counted twice.',
+    idColumn: 'revenue_id', key: 'revenue', label: 'Revenue', description: 'Gross revenue: what was billed (job contracts including sales tax charged in the price, and service invoices with their sales tax on its own line) and what was collected (every payment, refunds taken off). A dollar is never counted twice.',
     view: 'rpt_revenue', dateColumn: 'event_date', dateColumnIsDay: true, ownerColumn: null, financeOnly: true,
     columns: [
       c('event_date', 'Date', 'date'), c('work_type', 'Kind of work'), c('entry', 'Billed or collected'), c('service', 'Service'), c('trade', 'Trade'),
@@ -155,7 +157,7 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
   },
   division_pnl: {
     idColumn: 'pnl_id', key: 'division_pnl', label: 'Profit by division',
-    description: 'Revenue (billed, issued invoices and contracts, sales tax left out) and cost (live job cost lines by cost code, plus clocked crew time on visits with no job) for each division, which is the trade of the job or visit. Anything not tied to a trade is under No division. Clocked hours of people with no pay rate cost nothing and are counted in Hours with no pay rate. Crew time not on work (No division) is the hourly pay the time clock sent to payroll less the crew time costed to jobs and visits, dated the pay week\'s last day, so a pay week that crosses a quarter end puts it in the next quarter. A week with crew labor costed but no clock pay yet shows a negative Crew time not on work. Revenue is booked on the sale or invoice date and cost on the day it is spent.',
+    description: 'Revenue (billed: issued invoices without the sales tax added on them, and signed prices including sales tax charged in the price) and cost (live job cost lines by cost code, plus clocked crew time on visits with no job) for each division, which is the trade of the job or visit. Anything not tied to a trade is under No division. Clocked hours of people with no pay rate cost nothing and are counted in Hours with no pay rate. Crew time not on work (No division) is the hourly pay the time clock sent to payroll less the crew time costed to jobs and visits, dated the pay week\'s last day, so a pay week that crosses a quarter end puts it in the next quarter. A week with crew labor costed but no clock pay yet shows a negative Crew time not on work. Revenue is booked on the sale or invoice date and cost on the day it is spent.',
     view: 'rpt_division_pnl', dateColumn: 'entry_date', dateColumnIsDay: true, ownerColumn: null, financeOnly: true, groupSortColumn: 'sort_key',
     columns: [
       c('entry_date', 'Date', 'date'), c('division', 'Division'), c('line', 'Line (Revenue or cost code)'), c('division_line', 'Division and line'), c('sort_key', 'Sort order'),
@@ -189,7 +191,7 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
   },
   job_costs: {
     idColumn: 'cost_line_id', key: 'job_costs', label: 'Job costs', description: 'Every cost line on every job.',
-    view: 'rpt_job_costs', dateColumn: 'incurred_on', ownerColumn: null, financeOnly: true,
+    view: 'rpt_job_costs', dateColumn: 'incurred_on', dateColumnIsDay: true, ownerColumn: null, financeOnly: true,
     columns: [
       c('job_number', 'Job #'), c('description', 'Description'), c('cost_type', 'Cost type'), c('amount', 'Amount', 'money'),
       c('incurred_on', 'Date', 'date'), c('vendor', 'Vendor'), c('approved', 'Approved', 'bool'), c('source', 'Entered how'),
@@ -197,7 +199,7 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
   },
   payroll_lines: {
     idColumn: 'payout_line_id', key: 'payroll_lines', label: 'Payroll lines', description: 'What each person is paid on each job.',
-    view: 'rpt_payroll_lines', dateColumn: 'scheduled_pay_date', ownerColumn: null, financeOnly: true,
+    view: 'rpt_payroll_lines', dateColumn: 'scheduled_pay_date', dateColumnIsDay: true, ownerColumn: null, financeOnly: true,
     columns: [
       c('period_label', 'Pay period'), c('period_status', 'Period status'), c('scheduled_pay_date', 'Pay date', 'date'),
       c('person', 'Person'), c('participant_role', 'Role on the job'), c('job_number', 'Job #'),
@@ -261,6 +263,10 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
     ],
   },
 }
+
+/** Date columns that hold a plain calendar day in the views; every other date column is an instant, read in the company's time zone. */
+const DAY_COLUMNS = new Set(['sale_date', 'scheduled_date', 'paid_at', 'invoice_date', 'due_at', 'event_date', 'visit_date', 'work_date', 'entry_date', 'incurred_on', 'scheduled_pay_date', 'stage_entered_on', 'entered_on', 'left_on'])
+export const isDayColumn = (key: string): boolean => DAY_COLUMNS.has(key)
 
 export function columnOf(dataset: Dataset, key: string): DatasetColumn | undefined {
   return dataset.columns.find((col) => col.key === key)

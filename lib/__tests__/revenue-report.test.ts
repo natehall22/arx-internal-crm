@@ -73,7 +73,7 @@ describe('Revenue by month / Revenue by service templates', () => {
   })
 
   it('existing templates are untouched (ARX numbers cannot move): no existing spec gained alsoSum, and the old ones still read the same views', () => {
-    const NEW_LATER = new Set(['claims-by-stage', 'insurer-money-outstanding', 'days-in-claim-stage', 'supplements-requested-vs-approved', 'profit-by-builder', 'profit-by-job', 'profit-by-month']) // new, or (the profit ones, 2026-12-27) split into profit and profit so far
+    const NEW_LATER = new Set(['claims-by-stage', 'insurer-money-outstanding', 'days-in-claim-stage', 'supplements-requested-vs-approved', 'profit-by-builder', 'profit-by-customer', 'profit-by-job', 'profit-by-month']) // new, or (the profit ones, 2026-12-27) split into profit and profit so far
     const old = REPORT_TEMPLATES.filter((t) => !t.key.startsWith('revenue-') && !t.key.startsWith('profit-by-division') && !NEW_LATER.has(t.key))
     expect(old.length).toBeGreaterThanOrEqual(24)
     for (const t of old) expect(t.spec.alsoSum).toBeUndefined()
@@ -158,7 +158,11 @@ describe('lot-work report migration (202612010080): the TS paid/owed rule and th
     // 202612160130 re-creates rpt_jobs from the LIVE definition with one column appended (`customer`, Profit by builder); it must keep
     // every money expression this file pins, so the paid / owed rule below still describes the newest rpt_jobs.
     const APPEND_ONLY = '202612160130_rpt_jobs_customer.sql'
-    for (const f of later.filter((x) => x !== APPEND_ONLY)) expect(read(`supabase/migrations/${f}`)).not.toMatch(/view (public\.)?rpt_(jobs|revenue)\b/i)
+    // 202612280010 (company day, not applied) only swaps the server's CURRENT_DATE for the company's today in the same body.
+    const DAY_ONLY = '202612280010_rpt_company_day.sql'
+    const viewBody = (sql: string) => /CREATE OR REPLACE VIEW public\.rpt_jobs[\s\S]*?;/.exec(sql)![0]
+    expect(viewBody(read(`supabase/migrations/${DAY_ONLY}`)).replace(/\n +-- The company's own day[^\n]*\n[^\n]*org_today[^\n]*/, ';').replace(/t\.today/g, 'CURRENT_DATE')).toBe(viewBody(read(`supabase/migrations/${APPEND_ONLY}`)))
+    for (const f of later.filter((x) => x !== APPEND_ONLY && x !== DAY_ONLY)) expect(read(`supabase/migrations/${f}`)).not.toMatch(/view (public\.)?rpt_(jobs|revenue)\b/i)
     const appended = read(`supabase/migrations/${APPEND_ONLY}`)
     expect(appended).not.toMatch(/view (public\.)?rpt_revenue\b/i)
     for (const piece of ["billing_mode = 'time_materials'", 'lot_extra', 'issued_tax', "'Lender / dealer fee'", 'lot_work_lines l', 'l.removed_at IS NULL', "funding_status IS DISTINCT FROM 'pending'"]) expect(appended).toContain(piece)

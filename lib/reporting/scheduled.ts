@@ -6,7 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getCrmEmailFrom } from '@/lib/crm-email-from'
-import { ReportAccessError, buildReportContext, cutNote, resultToCsv, runReport } from '@/lib/reporting/run'
+import { ReportAccessError, buildReportContext, cutNote, resultToCsv, runReport, withBuilders } from '@/lib/reporting/run'
 import { parseSpec } from '@/lib/reporting/report-spec'
 
 function dueToday(schedule: string, now: Date): boolean {
@@ -66,7 +66,7 @@ export async function sendScheduledReports(
       let transientFailures = 0
       for (const person of staff as Array<{ id: string; org_id: string; role: string; is_super_admin: boolean | null; custom_role_id: string | null; team_id: string | null; region_id: string | null; email: string }>) {
         try {
-          const ctx = await buildReportContext(admin, person)
+          const ctx = await withBuilders(admin, await buildReportContext(admin, person))
           if (!ctx.canExport) continue
           const result = await runReport(admin, ctx, parsed.spec)
           await getMailTransport(orgId).sendMail({

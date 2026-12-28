@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canAccessReportsFromPermissionNames } from '@/lib/permissions'
 import { offeredTemplates } from '@/lib/reporting/offered'
-import { buildReportContext, ReportAccessError, runReport } from '@/lib/reporting/run'
+import { buildReportContext, ReportAccessError, runReport, withBuilders } from '@/lib/reporting/run'
 import { parseSpec } from '@/lib/reporting/report-spec'
 import { lineRecord } from '@/lib/ai-connector/record-cap'
 import { ToolError, type McpTool, type ToolContext } from '@/lib/ai-connector/tools/types'
@@ -11,7 +11,7 @@ import { ToolError, type McpTool, type ToolContext } from '@/lib/ai-connector/to
 async function reportContext(ctx: ToolContext) {
   const perms = await resolveEffectivePermissionNames(ctx.admin, ctx.userId, ctx.profile)
   if (!canAccessReportsFromPermissionNames(perms)) throw new ToolError('denied')
-  return buildReportContext(ctx.admin, ctx.profile)
+  return withBuilders(ctx.admin, await buildReportContext(ctx.admin, ctx.profile))
 }
 
 export const listReports: McpTool = {

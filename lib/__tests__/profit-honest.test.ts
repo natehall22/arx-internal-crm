@@ -1,12 +1,15 @@
 /** Costs nobody has entered are not zero: the one rule (lib/job-cost-state.ts) and every report figure made from it. */
+import { loadBuilderAccountIds } from '@/lib/builder-accounts'
+import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
+import { WORK_GROUPS, jobGroup } from '@/lib/ops-groups'
 import { INDUSTRY_PROFILES } from '@/lib/industry-profiles'
 import { jobCostState, costsEntered, COST_STATE_LABEL } from '@/lib/job-cost-state'
 import { computeProfitTotals, profitTicker, profitTiles, type ProfitRow } from '@/lib/job-profit-tiles'
-import { offeredDatasets, offeredTemplates } from '@/lib/reporting/offered'
+import { offeredTemplates } from '@/lib/reporting/offered'
 import { parseSpec, type ReportSpec } from '@/lib/reporting/report-spec'
-import { ReportAccessError, resultToCsv, runReport, visibleColumns, type ReportContext } from '@/lib/reporting/run'
+import { ReportAccessError, resultToCsv, runReport, visibleColumns, withBuilders, type ReportContext } from '@/lib/reporting/run'
 import { DATASETS } from '@/lib/reporting/catalog'
-import { templateByKey } from '@/lib/reporting/templates'
+import { REPORT_TEMPLATES, templateByKey } from '@/lib/reporting/templates'
 
 type Row = Record<string, unknown>
 /** Enough of PostgREST for the runner and the invoice facts loader: real filters, so a missing org fence would show. */
@@ -24,6 +27,7 @@ function db(tables: Record<string, Row[]>) {
       in: (k: string, v: unknown[]) => { preds.push((r) => v.includes(r[k])); return q },
       gte: (k: string, v: string) => { preds.push((r) => String(r[k]) >= v); return q },
       lte: (k: string, v: string) => { preds.push((r) => String(r[k]) <= v); return q },
+      not: (k: string) => { preds.push((r) => (r[k] ?? null) !== null); return q },
       gt: (k: string, v: number) => { preds.push((r) => Number(r[k]) > v); return q },
       range: async (a: number, b: number) => ({ data: get().slice(a, b + 1), error: null }),
       then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: get(), error: null }).then(ok),
@@ -113,9 +117,9 @@ describe('Profit by job', () => {
   })
 })
 
-describe('Profit by builder', () => {
+describe('Profit by customer', () => {
   it('jobs, sold, costs, profit, margin, still owed, without costs; margin on finished jobs only', async () => {
-    const r = await run('profit-by-builder')
+    const r = await run('profit-by-customer')
     const by = Object.fromEntries(r.rows.map((x) => [x.group, x]))
     expect(by['Oak Homes']).toMatchObject({ rows: 3, value: 22000, sum_cost_total: 7000, sum_profit_before_commission: 4000, sum_profit_so_far: 7000, sum_balance_due: 12000, sum_no_costs: 1, ratio_margin: 40 })
     expect(by['Sandhill Creek']).toMatchObject({ rows: 2, value: 12600, sum_cost_total: null, sum_profit_before_commission: null, sum_balance_due: 12600, sum_no_costs: 2, ratio_margin: null })
@@ -124,19 +128,23 @@ describe('Profit by builder', () => {
     expect(r.summary!.value).toBe(54600)
   })
   it('needs reports:financials, and a closer only ever gets their own jobs', async () => {
-    await expect(run('profit-by-builder', undefined, ctx({ finance: false }))).rejects.toBeInstanceOf(ReportAccessError)
-    await expect(run('profit-by-builder', undefined, ctx({ finance: false, scope: 'own', scopedUserIds: ['u1'] }))).rejects.toBeInstanceOf(ReportAccessError)
-    const own = await run('profit-by-builder', { rpt_jobs: [...JOBS, job('0008', 'Theirs', 'collected', 100, 10, { salesperson_id: 'u2' })] }, ctx({ scope: 'own', scopedUserIds: ['u1'], ownRecordsOnly: true }))
+    await expect(run('profit-by-customer', undefined, ctx({ finance: false }))).rejects.toBeInstanceOf(ReportAccessError)
+    await expect(run('profit-by-customer', undefined, ctx({ finance: false, scope: 'own', scopedUserIds: ['u1'] }))).rejects.toBeInstanceOf(ReportAccessError)
+    const own = await run('profit-by-customer', { rpt_jobs: [...JOBS, job('0008', 'Theirs', 'collected', 100, 10, { salesperson_id: 'u2' })] }, ctx({ scope: 'own', scopedUserIds: ['u1'], ownRecordsOnly: true }))
     expect(own.rows.map((x) => x.group)).not.toContain('Theirs')
     expect(visibleColumns(ctx({ finance: false, scope: 'own' }), DATASETS.jobs).map((c) => c.key)).not.toEqual(expect.arrayContaining(['cost_state']))
   })
-  it('is named for the company, and service companies are offered it', () => {
-    const t = (features: unknown, starterReports: readonly string[] | null = null) => offeredTemplates(ctx({ features: features as never, starterReports })).find((x) => x.key === 'profit-by-builder')
-    expect(t({ projectTools: true }, INDUSTRY_PROFILES.lawn_landscape.starterReports)).toMatchObject({ title: 'Profit by builder', group: 'Money' })
-    expect(t({ projectTools: false })!.title).toBe('Profit by customer')
-    expect(t({ projectTools: false })!.blurb).not.toMatch(/builder/i)
-    expect(offeredDatasets(ctx()).find((d) => d.key === 'jobs')!.columns.find((c) => c.key === 'customer')!.label).toBe('Customer')
-    expect(offeredTemplates(ctx({ finance: false })).map((x) => x.key)).not.toContain('profit-by-builder')
+  it('every company has Profit by customer; Profit by builder only one with builder accounts', () => {
+    const keys = (over: Partial<ReportContext>, starterReports: readonly string[] | null = null) => offeredTemplates(ctx({ starterReports, ...over })).map((x) => x.key)
+    expect(keys({ builders: true }, INDUSTRY_PROFILES.lawn_landscape.starterReports)).toEqual(expect.arrayContaining(['profit-by-builder', 'profit-by-customer']))
+    for (const over of [{}, { builders: false }]) {
+      expect(keys(over)).toContain('profit-by-customer')
+      expect(keys(over)).not.toContain('profit-by-builder')
+    }
+    expect(keys({ finance: false, builders: true })).not.toEqual(expect.arrayContaining(['profit-by-builder']))
+    // Development, lot and builder columns only where there are builders.
+    expect(visibleColumns(ctx(), DATASETS.jobs).map((c) => c.key)).not.toContain('development')
+    expect(visibleColumns(ctx({ builders: true }), DATASETS.jobs).map((c) => c.key)).toEqual(expect.arrayContaining(['development', 'lot', 'is_builder']))
   })
 })
 
@@ -158,7 +166,7 @@ describe('jobs billed outside a contract', () => {
     lot_work_lines: [{ org_id: 'o1', id: 'w1', job_id: 'l1', invoice_id: 'i2', removed_at: null }, { org_id: 'o1', id: 'w2', job_id: 'l2', invoice_id: 'i3', removed_at: null }],
   }
   it('price = what was billed (tax out), lot extras on top; costs with nothing billed are no loss, they are "no price yet"; a change order is in the sale amount', async () => {
-    const r = await run('profit-by-builder', tables)
+    const r = await run('profit-by-customer', tables)
     const by = Object.fromEntries(r.rows.map((x) => [x.group, [x.value, x.sum_profit_before_commission, x.sum_profit_so_far]]))
     expect(by).toEqual({ 'Hourly billed': [5000, 2734, null], 'Hourly unbilled': [0, null, null], 'Lot extras': [1250, 650, null], 'Lot no price': [800, 500, null], 'Change order': [11500, 4500, null] })
     expect(r.note).toContain('1 with costs but no price yet ($2,266 spent)')
@@ -177,6 +185,86 @@ it('Profit by division says when jobs in its dates have no costs yet', async () 
   const pnl = [{ org_id: 'o1', pnl_id: 'a', entry_date: '2026-11-10', division: 'Lawn', revenue: 100, cost: 0, profit: 100, sort_key: '1' }]
   expect((await run('profit-by-division', { rpt_jobs: JOBS, rpt_division_pnl: pnl })).note).toBe('4 of 6 jobs sold in these dates have no costs entered yet ($36,600 sold), so profit here reads high.')
   expect((await run('profit-by-division', { rpt_jobs: [JOBS[2]], rpt_division_pnl: pnl })).note).toBeUndefined()
+})
+
+describe('builder accounts and their lots', () => {
+  const cust = (id: string, name: string, category: string | null = null) => ({ org_id: 'o1', id, name, category })
+  const prop = (id: string, customer_id: string, community: string | null, lot: string | null = null) => ({ org_id: 'o1', id, customer_id, community, lot, active: true })
+  const tables = {
+    customers: [cust('c1', 'Sandhill Creek'), cust('c2', 'Oak Homes', 'new_build'), cust('c3', 'Pat Lee'), { ...cust('c9', 'Elsewhere', 'new_build'), org_id: 'o2' }],
+    // Two lots make Sandhill a builder with no category set; one typed subdivision does not make Pat Lee one.
+    properties: [prop('p1', 'c1', 'Legacy Oaks', '14'), prop('p2', 'c1', 'Misting Springs', '2'), prop('p3', 'c3', 'Legacy Oaks'), prop('p4', 'c2', null)],
+    production_jobs: [['0001', 'c1', 'p1'], ['0002', 'c1', 'p2'], ['0003', 'c2', 'p4'], ['0004', 'c2', null], ['0005', 'c2', null], ['0006', 'c2', null], ['0007', 'c3', 'p3']].map(([id, customer_id, property_id]) => ({ org_id: 'o1', id, customer_id, property_id })),
+    rpt_jobs: JOBS,
+  }
+  it('who is a builder account', async () => {
+    expect(Array.from(await loadBuilderAccountIds(db(tables).client, 'o1')).sort()).toEqual(['c1', 'c2'])
+    expect((await withBuilders(db(tables).client, ctx())).builders).toBe(true)
+    expect((await withBuilders(db({}).client, ctx())).builders).toBe(false)
+  })
+  it('lists builders only, and says how many developments each has', async () => {
+    const r = await run('profit-by-builder', tables)
+    expect(r.columns[0].label).toBe('Builder')
+    expect(r.rows.map((x) => [x.group, x.rows, x.developments])).toEqual([['Oak Homes', 3, 0], ['Sandhill Creek', 2, 2]])
+  })
+  it('a builder opens to developments, a development to its jobs with their lots', async () => {
+    const mine = { column: 'customer', op: 'eq', value: 'Sandhill Creek' } as const
+    const devs = await run({ ...templateByKey('profit-by-builder')!.spec, groupBy: 'development', filters: [mine] } as never, tables)
+    expect(devs.rows.map((x) => [x.group, x.value])).toEqual([['Misting Springs', 7400], ['Legacy Oaks', 5200]])
+    const jobs = await run({ mode: 'rows', filters: [mine, { column: 'development', op: 'eq', value: 'Legacy Oaks' }] }, tables, ctx({ builders: true }))
+    expect(jobs.rows).toEqual([expect.objectContaining({ job_id: '0001', development: 'Legacy Oaks', lot: '14', is_builder: true })])
+  })
+})
+
+it('the jobs without costs can be opened: the counts are exactly those jobs', async () => {
+  const r = await run('profit-by-customer')
+  expect(r.missing).toEqual([{ state: 'Costs not entered', count: 4 }])
+  const list = await run({ mode: 'rows', filters: [{ column: 'status', op: 'neq', value: 'cancelled' }, { column: 'cost_state', op: 'eq', value: 'Costs not entered' }] })
+  expect(list.rows.map((x) => x.job_id).sort()).toEqual(['0001', '0002', '0005', '0007'])
+})
+
+describe('Jobs by status counts by the Jobs board’s own groups', () => {
+  const extra = { scheduled_date: null, materials_status: 'not_ordered' }
+  const jobs = [
+    job('a', 'A', 'sold', 100, 0, extra), job('b', 'B', 'sold', 100, 0, { ...extra, scheduled_date: '2026-12-30' }), job('c', 'C', 'materials', 100, 0, { ...extra, scheduled_date: '2026-12-31' }),
+    job('d', 'D', 'scheduled', 100, 0, { ...extra, scheduled_date: '2026-12-28' }), job('e', 'E', 'in_progress', 100, 0, extra), job('f', 'F', 'complete', 100, 0, extra),
+    job('g', 'G', 'complete', 0, 0, extra), job('h', 'H', 'collected', 100, 0, extra), job('i', 'I', 'on_hold', 100, 0, extra), job('j', 'J', 'on_hold', 100, 0, { ...extra, scheduled_date: '2026-12-28' }), job('k', 'K', 'cancelled', 100, 0, extra),
+    job('t', 'T', 'complete', 0, 0, extra),
+  ]
+  const tables = { rpt_jobs: jobs, production_jobs: jobs.map((j) => ({ id: j.job_id, org_id: 'o1', started_at: j.job_id === 'i' ? '2026-12-01T12:00:00Z' : null, billing_mode: j.job_id === 't' ? 'time_materials' : null, sale_amount: j.sale_amount || null })), job_invoices: [{ id: 'x', job_id: 't', status: 'sent', total_cents: 5000, tax_cents: 0 }] }
+  it('a sold job with a date is Scheduled, a paused one is where it goes back to, and nothing is dropped', async () => {
+    const r = await run('jobs-by-status', tables, ctx({ finance: false }))
+    expect(Object.fromEntries(r.rows.map((x) => [x.group, x.value]))).toEqual({ 'Sold / To schedule': 1, Scheduled: 4, 'In progress': 2, 'To collect': 2, Done: 2, Cancelled: 1 })
+    const list = await run({ mode: 'rows', filters: [{ column: 'stage', op: 'eq', value: 'Scheduled' }] }, tables, ctx({ finance: false }))
+    expect(list.rows.map((x) => x.job_id).sort()).toEqual(['b', 'c', 'd', 'j'])
+  })
+  it('the same groups as the board, job by job', async () => {
+    const list = await run({ mode: 'rows' }, tables)
+    const facts = await loadJobInvoiceFacts(db(tables).client, ['g', 't'])
+    for (const j of tables.rpt_jobs) {
+      const own = tables.production_jobs.find((p) => p.id === j.job_id)!
+      const key = jobGroup({ ...j, sale_amount: own.sale_amount, started_at: own.started_at, tm_invoiced_cents: collectionInvoiceFields(facts.get(String(j.job_id))).timeAndMaterialsInvoicedCents } as never, true)
+      expect([j.job_id, list.rows.find((x) => x.job_id === j.job_id)!.stage]).toEqual([j.job_id, WORK_GROUPS.find((g) => g.key === key)?.label ?? 'Cancelled'])
+    }
+  })
+})
+
+it('Profit by division, team or region scope: the button counts exactly the jobs it opens', async () => {
+  const jobs = [...JOBS, job('0008', 'Team B', 'sold', 900, 0, { salesperson_id: 'u2' })]
+  const tables = { rpt_jobs: jobs, rpt_division_pnl: [{ org_id: 'o1', pnl_id: 'a', entry_date: '2026-11-10', division: 'Lawn', revenue: 100, cost: 0, profit: 100, sort_key: '1' }] }
+  for (const [scopedUserIds, n, words] of [[null, 5, ''], [['u2'], 1, ' 1 of them is in your team’s jobs.'], [['u1', 'u2'], 5, ''], [['u3'], 0, ' None of them are in your team’s jobs.']] as const) {
+    const c = ctx(scopedUserIds ? { scope: 'team', scopedUserIds: [...scopedUserIds] } : {})
+    const r = await run('profit-by-division', tables, c)
+    const opened = await run({ mode: 'rows', filters: [{ column: 'status', op: 'neq', value: 'cancelled' }, { column: 'cost_state', op: 'eq', value: 'Costs not entered' }] }, tables, c)
+    expect(r.missing?.[0]?.count ?? 0).toBe(n)
+    expect(opened.rows).toHaveLength(n)
+    expect(r.note).toBe(`5 of 7 jobs sold in these dates have no costs entered yet ($37,500 sold), so profit here reads high.${words}`)
+  }
+})
+
+it('no report says sales tax is left out of a signed price', () => {
+  for (const t of REPORT_TEMPLATES.filter((x) => x.key.startsWith('profit-by-'))) expect([t.key, t.blurb.includes('Includes sales tax charged in the price')]).toEqual([t.key, true])
+  for (const text of [...REPORT_TEMPLATES.map((t) => t.blurb), ...Object.values(DATASETS).map((d) => d.description)]) expect(text).not.toMatch(/no sales tax|sales tax left out/i)
 })
 
 describe('profit tracker tiles', () => {
