@@ -42,7 +42,7 @@ it('every report: the same rows, order and figures as the CSV', async () => {
     const percent = (cell: { s: number }) => cell.s === 4 || cell.s === 8
     const asCsv = (cell: { v: string | number | null; s: number } | undefined, raw: string) => {
       if (!cell || cell.v === null) return ''
-      if (cell.s === 5) return new Date(Date.UTC(1899, 11, 30) + Number(cell.v) * 86_400_000).toISOString().slice(0, 10) === raw.slice(0, 10) ? raw : String(cell.v)
+      if (cell.s === 5 || cell.s === 9) return new Date(Date.UTC(1899, 11, 30) + Number(cell.v) * 86_400_000).toISOString().slice(0, 10) === raw.slice(0, 10) ? raw : String(cell.v)
       if (typeof cell.v === 'number') { const n = percent(cell) ? cell.v * 100 : cell.v; return Math.abs(n - Number(raw)) < 1e-9 ? raw : String(n) }
       return cell.v === raw.replace(/^'/, '') ? raw : cell.v
     }
