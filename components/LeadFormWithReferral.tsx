@@ -94,6 +94,11 @@ export default function LeadFormWithReferral({
   const [bonusAmount, setBonusAmount] = useState(defaultBonusAmount.toString())
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
+  /** A lead with no name, or no way to reach it, never shows in Leads (view public.pipeline_leads): the form asks for both. */
+  const [errors, setErrors] = useState<{ name?: string; contact?: string }>({})
+  const nameRef = useRef<HTMLInputElement>(null)
+  const phoneRef = useRef<HTMLInputElement>(null)
+
   // Form state
   const [form, setForm] = useState({
     homeowner_name: '',
@@ -196,6 +201,16 @@ export default function LeadFormWithReferral({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+
+    const problems = {
+      ...(form.homeowner_name.trim() ? {} : { name: `Enter the ${effectiveNameLabel.toLowerCase()}.` }),
+      ...(form.phone.trim() || form.email.trim() ? {} : { contact: 'Add a phone number or an email.' }),
+    }
+    setErrors(problems)
+    if (problems.name || problems.contact) {
+      ;(problems.name ? nameRef : phoneRef).current?.focus()
+      return
+    }
 
     if (selectedSchedule) {
       const missingScheduleFields = [
@@ -307,6 +322,7 @@ export default function LeadFormWithReferral({
       address_text: '',
       notes: '',
     })
+    setErrors({})
     setSource('')
     setServiceRequested('')
     setCategory(null)
@@ -402,31 +418,42 @@ export default function LeadFormWithReferral({
     <form onSubmit={handleSubmit} className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
-          <label className="text-sm font-medium text-[#2c2c2a]">{effectiveNameLabel}</label>
+          <label htmlFor="lead-name" className="text-sm font-medium text-[#2c2c2a]">{effectiveNameLabel}</label>
           <input
+            id="lead-name"
+            ref={nameRef}
+            aria-invalid={errors.name ? true : undefined}
+            aria-describedby={errors.name ? 'lead-name-error' : undefined}
             value={form.homeowner_name}
-            onChange={(e) => setForm(prev => ({ ...prev, homeowner_name: e.target.value }))}
+            onChange={(e) => { setForm(prev => ({ ...prev, homeowner_name: e.target.value })); setErrors(prev => ({ ...prev, name: undefined })) }}
             className="mt-2 w-full min-h-[44px] rounded-md border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]"
             placeholder="Jane Smith"
           />
+          {errors.name ? <p id="lead-name-error" className="mt-1 text-sm font-semibold text-red-700">{errors.name}</p> : null}
         </div>
         <div>
-          <label className="text-sm font-medium text-[#2c2c2a]">Phone</label>
+          <label htmlFor="lead-phone" className="text-sm font-medium text-[#2c2c2a]">Phone</label>
           <input
+            id="lead-phone"
+            ref={phoneRef}
+            type="tel"
+            aria-invalid={errors.contact ? true : undefined}
+            aria-describedby={errors.contact ? 'lead-contact-error' : undefined}
             value={form.phone}
-            onChange={(e) => setForm(prev => ({ ...prev, phone: e.target.value }))}
+            onChange={(e) => { setForm(prev => ({ ...prev, phone: e.target.value })); setErrors(prev => ({ ...prev, contact: undefined })) }}
             className="mt-2 w-full min-h-[44px] rounded-md border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]"
             placeholder="(555) 555-5555"
           />
+          {errors.contact ? <p id="lead-contact-error" className="mt-1 text-sm font-semibold text-red-700">{errors.contact}</p> : null}
         </div>
         <div>
           <label className="text-sm font-medium text-[#2c2c2a]">Email</label>
           <input
             type="email"
             value={form.email}
-            onChange={(e) => setForm(prev => ({ ...prev, email: e.target.value }))}
+            onChange={(e) => { setForm(prev => ({ ...prev, email: e.target.value })); setErrors(prev => ({ ...prev, contact: undefined })) }}
             className="mt-2 w-full min-h-[44px] rounded-md border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]"
-            placeholder="homeowner@email.com"
+            placeholder="name@email.com"
           />
         </div>
         <div>

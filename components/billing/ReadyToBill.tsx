@@ -3,6 +3,7 @@
 import * as React from 'react'
 
 import { Badge, Button, Card, CardContent, Dialog, DialogContent, DialogFooter, toast } from '@/components/ui'
+import { BottomBar, ON_TAB_BAR } from '@/components/ui/bottom-bar'
 import { formatCurrency } from '@/lib/job-payments'
 import {
   draftInvoiceTotals,
@@ -256,13 +257,10 @@ export default function ReadyToBill() {
                 return (
                   <li key={d.key} className="border-b border-surface-line last:border-b-0">
                     <div className="flex items-center gap-3 px-4 py-2">
-                      <input
-                        type="checkbox"
-                        className="h-6 w-6 shrink-0"
-                        aria-label={`Bill ${c?.name ?? 'customer'}`}
-                        checked={!unticked.has(d.key)}
-                        onChange={() => toggle(d.key)}
-                      />
+                      {/* The label is the finger's target (44px); -mx keeps the box where it was. */}
+                      <label className="-mx-2.5 flex min-h-tap min-w-tap shrink-0 items-center justify-center">
+                        <input type="checkbox" className="h-6 w-6" aria-label={`Bill ${c?.name ?? 'customer'}`} checked={!unticked.has(d.key)} onChange={() => toggle(d.key)} />
+                      </label>
                       <button type="button" className="flex min-h-tap flex-1 items-center justify-between gap-2 text-left" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : d.key)}>
                         <span>
                           <span className="block text-ui-base font-semibold text-ink">{c?.name ?? 'Customer'}</span>
@@ -338,9 +336,10 @@ export default function ReadyToBill() {
         </button>
       ) : null}
 
+      {/* The shared bar: above the phone's bottom menu, right of the sidebar. */}
       {drafts.length > 0 ? (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-surface-line bg-surface px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 shadow-lg">
-          <div className="mx-auto flex max-w-3xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <BottomBar nav inlineAt="never" className={ON_TAB_BAR}>
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <label className="flex min-h-tap items-center gap-2 text-ui-base text-ink">
               <input type="checkbox" className="h-6 w-6" checked={send} onChange={(e) => setSend(e.target.checked)} />
               Email them to customers now
@@ -349,7 +348,7 @@ export default function ReadyToBill() {
               {progress ? `Billing ${progress.done} of ${progress.total}…` : `Bill ${chosen.length} · ${formatCurrency(chosenTotal)}`}
             </Button>
           </div>
-        </div>
+        </BottomBar>
       ) : null}
 
       {confirming ? (

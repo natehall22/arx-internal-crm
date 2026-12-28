@@ -14,7 +14,6 @@ import type { TickerMonthDays } from '@/lib/ticker-windows'
 export type ProfitRow = {
   id: string
   jobNumber: string
-  lastName: string
   customerName: string
   address: string | null
   saleDate: string | null
@@ -40,6 +39,9 @@ export type ProfitRow = {
   notes: string | null
   status: string
   unreviewed: boolean
+  /** What the Status column shows: the job's stage (lib/ops-groups.ts) and, beside it, what has been paid. `status` still filters and sorts. */
+  stage?: string
+  payment?: string | null
   /** The job's own status (production_jobs.status); blank on older callers. */
   jobStatus?: string
   /** The lead came from the call center. */

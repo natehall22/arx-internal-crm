@@ -19,7 +19,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import LeadReferralInfo from '@/components/LeadReferralInfo'
-import LeadMore from '@/components/leads/LeadMore'
+import LeadMore, { NewQuoteButton } from '@/components/leads/LeadMore'
 import LocationMap from '@/components/LocationMap'
 import LeadYardMeasure from '@/components/area-measure/LeadYardMeasure'
 import RecordGutters from '@/components/area-measure/RecordGutters'
@@ -48,7 +48,23 @@ import { reconcileStaleFormField } from '@/lib/stale-form-field'
 import { leadSourceEditOptions, leadSourceLabel } from '@/lib/lead-sources'
 import { formatPhone, isPlaceholderEmail } from '@/lib/format'
 import { mayReadLead } from '@/lib/contact-scope'
+import { tabsFor } from '@/lib/customer-file/access'
+import { mayQuote } from '@/lib/customer-file/quote-href'
+import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { dispositionLabel, loadOrgProfile, outcomeLabel, t } from '@/lib/org-profile'
+
+/** May this person start a quote? `mayQuote`, the Customer File's and the builder route's rule. A failed read = no button. */
+async function mayQuoteLead(admin: ReturnType<typeof createServiceClient>, profile: Awaited<ReturnType<typeof requireAuth>>['profile']): Promise<boolean> {
+  try {
+    const perms = await resolveEffectivePermissionNames(admin, profile.id, profile as never)
+    const viewer = await resolveThreadViewer(admin, profile as never, perms)
+    return mayQuote(tabsFor(viewer, { hasJob: false }), viewer)
+  } catch (e) {
+    console.error('lead page: quote access not readable', e)
+    return false
+  }
+}
 
 // Helper to convert UTC ISO string to datetime-local format in Eastern time
 function toEasternDatetimeLocal(isoString: string | null): string {
@@ -728,6 +744,9 @@ export default async function LeadView({
   // Nothing active on the books = a Book button stays on the page (quieter when something else is the next step).
   const extraBook = !hasActiveInspectionSlot && (Boolean(opportunity) || lead.status === 'lost' || waitingOnOutcome) && canScheduleInspection && missingInspectionBasics.length === 0
 
+  // Quoting without a visit: offered to exactly who may quote (the builder's own rule), so the button never lands on a refused page.
+  const canQuote = !opportunity && lead.status !== 'lost' && (await mayQuoteLead(supabase, profile))
+
   const card = 'p-4 sm:p-5'
   const cardTitle = 'text-ui-lg font-semibold text-ink'
   const summary = 'flex min-h-12 cursor-pointer select-none items-center gap-2 text-ui-base font-semibold text-ink'
@@ -760,7 +779,12 @@ export default async function LeadView({
       >
         <div className="flex flex-col gap-2 border-t border-surface-line pt-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-ui-base font-semibold text-ink">{nextText}</p>
-          {next || extraBook ? <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">{next}{extraBook ? booking(true) : null}</div> : null}
+          {next || extraBook || canQuote ? (
+            <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
+              {next}{extraBook ? booking(true) : null}
+              {canQuote ? <NewQuoteButton leadId={params.id} word={t(orgProfile, 'proposal')} customerName={lead.homeowner_name} customerAddress={lead.address_text} hasPlace={Boolean(lead.address_text?.trim() || (lead.lat && lead.lng))} /> : null}
+            </div>
+          ) : null}
         </div>
         <RecordFacts>
           {/* A booked visit is already in the sentence above: no second copy of its date. */}

@@ -120,6 +120,11 @@ describe('New customer sheet: residential is unchanged', () => {
     expect(screen.getByText('Street address *')).toBeInTheDocument()
     for (const n of ['Save as lead', 'Start a quote', 'Start a plan']) expect(screen.getByRole('button', { name: n })).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Customer name *'), { target: { value: 'Pat Lee' } })
+    // A name alone would save a lead that never shows in Leads: nothing is sent.
+    fireEvent.click(screen.getByRole('button', { name: 'Save as lead' }))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(push).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '704-555-0100' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save as lead' }))
     await waitFor(() => expect(push).toHaveBeenCalledWith('/leads/lead-1'))
     expect(customerCalls).toHaveLength(0)

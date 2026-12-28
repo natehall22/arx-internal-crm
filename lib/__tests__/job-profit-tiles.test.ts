@@ -13,7 +13,7 @@ import {
 import { tickerMonthDays } from '@/lib/ticker-windows'
 
 const row = (o: Partial<ProfitRow> & { id: string }): ProfitRow => ({
-  jobNumber: o.id, lastName: 'X', customerName: `Cust ${o.id}`, address: '1 Main St', saleDate: '2026-10-05', saleAmount: 10000, financeCost: 0,
+  jobNumber: o.id, customerName: `Cust ${o.id}`, address: '1 Main St', saleDate: '2026-10-05', saleAmount: 10000, financeCost: 0,
   commissionBase: 10000, materials: 0, labor: 0, misc: 0, totalExpenses: 6000, commission: 1000, commissionNote: null, grossProfit: 3000, grossPercent: 30,
   notes: null, status: 'Sold', unreviewed: false, jobStatus: 'sold', callCenter: false, ...o,
 })

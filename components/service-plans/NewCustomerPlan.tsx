@@ -134,6 +134,8 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', className, hid
   }
 
   async function saveAsLead() {
+    // With neither, the lead would not show in Leads (view public.pipeline_leads); same ask as the New Lead form.
+    if (!who.phone.trim() && !who.email.trim()) return void toast.error('Add a phone number or an email.')
     setBusy('lead')
     const lead = await createLead()
     setBusy(null)

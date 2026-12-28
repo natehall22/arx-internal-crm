@@ -329,7 +329,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
           <div className="flex min-w-0 items-center justify-between gap-2 text-ui-sm">
             {status ? <div className="flex min-w-0">{status}</div> : null}
             {/* The date itself opens the schedule, as in the list. */}
-            {date ? <span className={cn('shrink-0', status && 'ml-auto')}>{schedule ? <Link href={schedule} title="Open schedule" aria-label={`Open schedule for ${name}, ${formatDate(job.scheduled_date!)}`} className="inline-flex min-h-tap items-center rounded-ui underline underline-offset-4 [@media(pointer:fine)]:min-h-0">{date}</Link> : date}</span> : null}
+            {date ? <span className={cn('shrink-0', status && 'ml-auto')}>{schedule ? <Link href={schedule} title="Open schedule" aria-label={`Open schedule for ${name}, ${formatDate(job.scheduled_date!)}`} className="inline-flex min-h-tap min-w-tap items-center justify-end rounded-ui underline underline-offset-4 [@media(pointer:fine)]:min-h-0 [@media(pointer:fine)]:min-w-0">{date}</Link> : date}</span> : null}
           </div>
         ) : null}
         {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} className="lg:truncate" /> : null}
@@ -368,7 +368,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       <div className={cn('order-3 min-w-0 xl:order-none', !trades && 'hidden xl:block')}>{trades}</div>
       {/* In a table row the date itself opens the schedule: nothing is added to the row, and it works with a finger too. */}
       <div className={cn('order-3 xl:order-none', (!date || (group === 'to_schedule' && !job.scheduled_date)) && 'hidden xl:block')}>
-        {schedule ? <Link href={schedule} title="Open schedule" aria-label={`Open schedule for ${name}, ${formatDate(job.scheduled_date!)}`} className="inline-flex min-h-tap items-center rounded-ui hover:underline xl:[@media(pointer:fine)]:min-h-0">{date}</Link> : date}
+        {schedule ? <Link href={schedule} title="Open schedule" aria-label={`Open schedule for ${name}, ${formatDate(job.scheduled_date!)}`} className="inline-flex min-h-tap min-w-tap items-center rounded-ui hover:underline xl:[@media(pointer:fine)]:min-h-0 xl:[@media(pointer:fine)]:min-w-0">{date}</Link> : date}
       </div>
       <div className={cn('order-3 min-w-0 empty:hidden xl:order-none xl:empty:block', job.catch_up && 'basis-full xl:basis-auto')}>
         {status ? <div className="flex min-w-0">{status}</div> : null}

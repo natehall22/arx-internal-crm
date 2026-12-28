@@ -279,7 +279,7 @@ export default function ThreadPanel({ customerId, dealId, variant = 'inline', ca
         {(pinnedAbove ? data?.pinned.slice(3) : data?.pinned)?.map((p) => (
           <div key={`pin-${p.id}`} className="mb-2 rounded-ui border-l-4 border-amber-600 bg-amber-50 p-3 text-ui-sm text-ink">
             <span className="font-semibold">Pinned · </span>{renderBody(p.body)}
-            {data?.canPin && <button type="button" onClick={() => act(p.id, { action: 'unpin' })} className="ml-2 min-h-tap text-ui-sm font-semibold text-ink underline">Unpin</button>}
+            {data?.canPin && <button type="button" onClick={() => act(p.id, { action: 'unpin' })} className="ml-2 min-h-tap min-w-tap text-ui-sm font-semibold text-ink underline">Unpin</button>}
           </div>
         ))}
         {data && rows.length === 0 && <p className="text-ui-sm text-ink-muted">No notes yet. Be the first.</p>}

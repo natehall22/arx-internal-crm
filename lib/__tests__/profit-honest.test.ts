@@ -268,7 +268,7 @@ it('no report says sales tax is left out of a signed price', () => {
 })
 
 describe('profit tracker tiles', () => {
-  const row = (o: Partial<ProfitRow> & { id: string }): ProfitRow => ({ jobNumber: o.id, lastName: 'X', customerName: 'C', address: null, saleDate: '2026-10-05', saleAmount: 10000, financeCost: 0, commissionBase: 0, materials: 0, labor: 0, misc: 0, totalExpenses: 0, commission: 0, commissionNote: null, grossProfit: null, grossPercent: null, notes: null, status: 'Sold', unreviewed: false, jobStatus: 'sold', ...o })
+  const row = (o: Partial<ProfitRow> & { id: string }): ProfitRow => ({ jobNumber: o.id, customerName: 'C', address: null, saleDate: '2026-10-05', saleAmount: 10000, financeCost: 0, commissionBase: 0, materials: 0, labor: 0, misc: 0, totalExpenses: 0, commission: 0, commissionNote: null, grossProfit: null, grossPercent: null, notes: null, status: 'Sold', unreviewed: false, jobStatus: 'sold', ...o })
   it('counts jobs without costs, keeps them out of gross and margin, and says what is so far', () => {
     const rows = [row({ id: 'a', costState: 'finished', grossProfit: 3000 }), row({ id: 'b', costState: 'running', grossProfit: 5000 }), row({ id: 'c', costState: 'no_costs' })]
     expect(computeProfitTotals(rows)).toMatchObject({ gross: 8000, grossBase: 20000, margin: 40, noCosts: 1, noCostsSold: 10000, soFar: 5000 })

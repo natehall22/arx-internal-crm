@@ -96,7 +96,7 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
           <div className="flex flex-wrap items-center gap-2 [&>div:first-child]:contents" data-testid="contact-actions">
             <FileContactButtons customer={customer} dealId={deal.id} surface={job ? 'job' : 'overview'} />
             {maps ? (
-              <Button asChild variant="secondary" size="sm">
+              <Button asChild variant="secondary" size="sm" className="min-w-tap">
                 <a href={`https://maps.google.com/?q=${encodeURIComponent(maps)}`} target="_blank" rel="noopener noreferrer" aria-label="Directions"><MapPin aria-hidden="true" className="h-4 w-4 sm:mr-1" strokeWidth={1.75} /><span className="sr-only sm:not-sr-only">Directions</span></a>
               </Button>
             ) : null}
