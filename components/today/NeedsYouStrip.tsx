@@ -240,12 +240,9 @@ export function NeedsYouStrip({ list, quiet, footer, progressKey }: { list: Need
           </div>
         ) : null}
         <ul className="divide-y divide-surface-line">{shown.map((r, i) => <Row key={r.key} row={r} primary={i === 0} onOpen={'opens' in r && r.opens && !r.action ? () => open((r as { opens: { id: string } }).opens.id) : undefined} />)}</ul>
-        {all ? beyond.map((g) => {
-          const words = `${g.beyond} more ${g.noun}${g.href ? ` ${g.where}` : ''}`
-          return g.href
-            ? <Link key={g.id} href={g.href} className="flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">{words}</Link>
-            : <p key={g.id} className="pt-2 text-ui-sm text-ink">+ {words}</p>
-        }) : null}
+        {all ? beyond.map((g) => g.href
+          ? <Link key={g.id} href={g.href} className="flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">{g.more}</Link>
+          : <p key={g.id} className="pt-2 text-ui-sm text-ink">+ {g.more}</p>) : null}
         {all ? (
           <>
             {more.map((m) => <p key={m.group} className="pt-2 text-ui-sm text-ink">+ {m.count} more in {m.group}</p>)}
