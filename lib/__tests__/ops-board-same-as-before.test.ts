@@ -10,7 +10,7 @@ import { createHash } from 'crypto'
 import fs from 'fs'
 import path from 'path'
 
-import { boardTables, ORGS, PEOPLE, fakeDb, type Tables } from './fixtures/ops-board-company'
+import { boardTables, ORGS, PEOPLE, fakeDb, type Tables } from '@/lib/test-helpers/ops-board-company'
 
 const GOLDEN = path.join(__dirname, 'fixtures/ops-board-golden.json')
 const RECORD = process.env.RECORD_BOARD_GOLDEN === '1'

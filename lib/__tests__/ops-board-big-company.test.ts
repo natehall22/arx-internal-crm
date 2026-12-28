@@ -1,6 +1,6 @@
 /** @jest-environment node */
 /** A company past the database's 1,000-row stop: every job, price, payment and "still to bill" is whole, and no request carries a long list. */
-import { boardTables, fakeDb, ORGS, PEOPLE, type Tables } from './fixtures/ops-board-company'
+import { boardTables, fakeDb, ORGS, PEOPLE, type Tables } from '@/lib/test-helpers/ops-board-company'
 import { loadPayPlanGaps } from '@/lib/comp-plan-defaults-db'
 import { loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { loadOpsBoardJobs } from '@/lib/ops-board-load'
