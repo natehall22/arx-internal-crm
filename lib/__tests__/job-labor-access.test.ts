@@ -82,8 +82,8 @@ describe('shared helpers', () => {
     expect(excelCsvCell(null)).toBe('')
   })
   it('jobRevenueDollars: T&M = issued before tax; else contract + issued lot extras', () => {
-    expect(jobRevenueDollars('2400', NO_INVOICE_FACTS)).toBe(2400)
-    expect(jobRevenueDollars(null, { ...NO_INVOICE_FACTS, lotExtrasPreTaxCents: 15000 })).toBe(150)
-    expect(jobRevenueDollars(9999, { ...NO_INVOICE_FACTS, timeAndMaterials: true, issuedPreTaxCents: 50000 })).toBe(500)
+    expect(jobRevenueDollars('2400', NO_INVOICE_FACTS, 0)).toBe(2400)
+    expect(jobRevenueDollars(null, { ...NO_INVOICE_FACTS, lotExtrasPreTaxCents: 15000 }, 0)).toBe(150)
+    expect(jobRevenueDollars(9999, { ...NO_INVOICE_FACTS, timeAndMaterials: true, issuedPreTaxCents: 50000 }, 0)).toBe(500)
   })
 })
