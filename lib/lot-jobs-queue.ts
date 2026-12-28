@@ -10,6 +10,7 @@ import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
 
 const CHUNK = 100
+const MAX_JOBS = 5000
 
 export type LotJobsToSchedule = { jobIds: Set<string>; byDevelopment: Array<{ name: string; count: number }> }
 
@@ -17,17 +18,20 @@ export type LotJobsToSchedule = { jobIds: Set<string>; byDevelopment: Array<{ na
 export async function loadLotJobsToSchedule(admin: SupabaseClient, orgId: string): Promise<LotJobsToSchedule> {
   const none: LotJobsToSchedule = { jobIds: new Set(), byDevelopment: [] }
   const db = orgDb(admin, orgId)
+  // In pages up to MAX_JOBS: one read stops at 1,000 whatever `.limit` says, and the count per development stopped with it.
   const { data, error } = await fetchSupabaseAllPages<{ id: string; property_id: string }>((from, to) =>
-    db
-      .from('production_jobs')
-      .select('id, property_id')
-      .neq('status', 'cancelled')
-      .in('status', ['sold', 'materials'])
-      .is('scheduled_date', null)
-      .is('cancelled_at', null)
-      .not('property_id', 'is', null)
-      .order('id')
-      .range(from, to)
+    from >= MAX_JOBS
+      ? Promise.resolve({ data: [], error: null })
+      : db
+          .from('production_jobs')
+          .select('id, property_id')
+          .neq('status', 'cancelled')
+          .in('status', ['sold', 'materials'])
+          .is('scheduled_date', null)
+          .is('cancelled_at', null)
+          .not('property_id', 'is', null)
+          .order('id')
+          .range(from, Math.min(to, MAX_JOBS - 1))
   ).then((rows) => ({ data: rows, error: null }), (failure: Error) => ({ data: null, error: failure }))
   if (error) {
     console.error('[lot-jobs-queue] jobs read failed', error)
