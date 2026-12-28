@@ -227,20 +227,40 @@ export default function ThreadPanel({ customerId, dealId, variant = 'inline', ca
     : null
   // Nothing written yet: the panel is as small as what it holds, not a tall blank.
   const empty = !!data && data.messages.length === 0 && !data.pinned.length
+  // On the Customer File an empty card is one line until asked for; never when sales history is hidden or an older page is waiting.
+  const oneLine = empty && !data.hiddenSalesCount && !data.nextBefore && !opened && !highlightId && !prefill && (variant === 'inline' || variant === 'latest')
+  const section = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (opened) section.current?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')?.focus({ preventScroll: true })
+  }, [opened])
+  const viewMenu = (
+    <MoreMenu
+      label="View"
+      items={[
+        { key: 'scope', label: scope === 'deal' ? 'Show all deals' : 'Show this deal only', onSelect: () => setScope(scope === 'deal' ? 'customer' : 'deal') },
+        { key: 'updates', label: humanOnly ? 'Show updates' : 'Hide updates', onSelect: () => setHumanOnly(!humanOnly) },
+        ...(data?.seesSalesHistoryChip ? [{ key: 'sales', label: `${salesHistory ? 'Hide' : 'Show'} sales history${data.hiddenSalesCount && !salesHistory ? ` (${data.hiddenSalesCount})` : ''}`, onSelect: () => setSalesHistory(!salesHistory) }] : []),
+      ]}
+    />
+  )
+  if (oneLine) {
+    return (
+      <section aria-label="Notes" className="look-card flex items-center justify-between gap-3 rounded-card border border-surface-line bg-surface px-4 py-2 shadow-card">
+        <h2 className="look-card-title mr-auto text-ui-section font-semibold text-ink">Notes</h2>
+        {viewMenu}
+        {data.writable.length > 0
+          ? <button type="button" data-add-note onClick={() => setOpened(true)} className="min-h-tap rounded-ui border border-surface-line bg-surface px-3 text-ui-sm font-semibold text-ink hover:bg-inset">Add a note</button>
+          : <p className="flex min-h-tap items-center text-ui-sm text-ink-muted">No notes yet.</p>}
+      </section>
+    )
+  }
   return (
-    <section aria-label="Notes" className={variant === 'inline' ? `${empty ? '' : 'h-[44rem] '}look-card flex flex-col rounded-card border border-surface-line bg-surface shadow-card` : variant === 'sheet' ? 'flex min-h-0 flex-1 flex-col bg-surface' : 'look-card rounded-card border border-surface-line bg-surface shadow-card'}>
+    <section ref={section} aria-label="Notes" className={variant === 'inline' ? `${empty ? '' : 'h-[44rem] '}look-card flex flex-col rounded-card border border-surface-line bg-surface shadow-card` : variant === 'sheet' ? 'flex min-h-0 flex-1 flex-col bg-surface' : 'look-card rounded-card border border-surface-line bg-surface shadow-card'}>
       <header className="shrink-0 border-b border-surface-line p-3">
         <div className="flex items-center gap-2">
           {/* The sheet already has its "Notes" title. */}
           <h2 className={variant === 'sheet' ? 'sr-only' : 'look-card-title mr-auto text-ui-section font-semibold text-ink'}>Notes</h2>
-          <MoreMenu
-            label="View"
-            items={[
-              { key: 'scope', label: scope === 'deal' ? 'Show all deals' : 'Show this deal only', onSelect: () => setScope(scope === 'deal' ? 'customer' : 'deal') },
-              { key: 'updates', label: humanOnly ? 'Show updates' : 'Hide updates', onSelect: () => setHumanOnly(!humanOnly) },
-              ...(data?.seesSalesHistoryChip ? [{ key: 'sales', label: `${salesHistory ? 'Hide' : 'Show'} sales history${data.hiddenSalesCount && !salesHistory ? ` (${data.hiddenSalesCount})` : ''}`, onSelect: () => setSalesHistory(!salesHistory) }] : []),
-            ]}
-          />
+          {viewMenu}
         </div>
         {brief ? null : <Segmented
           label="Filter the timeline"

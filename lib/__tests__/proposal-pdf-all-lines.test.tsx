@@ -127,3 +127,11 @@ describe('proposal PDF note', () => {
     expect(html({ ...d, content })).toContain('This is a proposal, not a contract.')
   })
 })
+
+describe('a quote with nothing to charge', () => {
+  it('its PDF says "Draft, not priced"; every other PDF does not', () => {
+    const d = data({})
+    expect(html(d)).not.toContain('Draft, not priced')
+    expect(html({ ...d, unpriced: true })).toContain('Draft, not priced')
+  })
+})

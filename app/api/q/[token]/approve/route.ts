@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { orgAppUrl } from '@/lib/company-links'
 import { approveQuote } from '@/lib/quotes/approve'
 import { openCustomerQuote } from '@/lib/quotes/customer-quote'
+import { QUOTE_HOLD_WORDS } from '@/lib/quotes/customer-wording'
 import { clientIpFromRequest, consumePublicEstimateRateLimit } from '@/lib/public-estimate-rate-limit'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -22,6 +23,8 @@ export async function POST(request: Request, { params }: { params: { token: stri
     const opened = await openCustomerQuote(admin, params.token)
     if (!opened) return NextResponse.json({ error: 'This link is not active' }, { status: 404 })
     const { link } = opened
+    // `changed` reloads the open page, which then says the same.
+    if (opened.hold) return NextResponse.json({ error: QUOTE_HOLD_WORDS[opened.hold], changed: true }, { status: 409 })
     const perLink = consumePublicEstimateRateLimit({ key: `q-approve-link:${link.id}`, limit: 15, windowMs: 10 * 60_000 })
     if (!perLink.ok) return NextResponse.json({ error: 'Too many tries on this link. Please wait a few minutes.' }, { status: 429, headers: { 'Retry-After': String(perLink.retryAfterSec) } })
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>

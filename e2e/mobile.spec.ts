@@ -3222,7 +3222,7 @@ test('simple quote (lawn) / three steps, email optional, price list first', asyn
   expect((await review.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
   await expectNoSidewaysScroll(page)
   await review.click()
-  await page.getByRole('button', { name: 'Save quote' }).waitFor()
+  await page.getByRole('button', { name: 'Save draft' }).waitFor()
 })
 
 // The roofing flow is the same builder: its steps, its required email, its words.

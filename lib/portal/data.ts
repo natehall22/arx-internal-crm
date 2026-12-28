@@ -6,6 +6,7 @@
  *    commission, other customers never leave this file.
  *  - Output types are plain view shapes; the page and the JSON routes render only these.
  */
+import { isQuoteBeingUpdated } from '@/lib/quotes/load'
 import { signingTokenOf } from '@/lib/signing-tokens'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -36,7 +37,7 @@ export type PortalVisit = { id: string; date: string | null; service: string; ad
 export type PortalInvoice = { id: string; jobId: string | null; number: string; status: 'sent' | 'partially_paid' | 'paid'; totalCents: number; balanceCents: number; issuedAt: string | null; dueAt: string | null }
 export type PortalContract = { id: string; address: string; totalCents: number; state: 'to_sign' | 'link_expired' | 'signed'; signUrl: string | null; downloadUrl: string | null; date: string; /** An online quote approval: approved, never "signed". */ approvedQuote?: true }
 /** A quote the company sent and the customer has not approved yet (the link opens through a portal route that makes a fresh quote link). */
-export type PortalQuote = { id: string; number: string; title: string; address: string; totalCents: number; expiresAt: string; date: string }
+export type PortalQuote = { id: string; number: string; title: string; address: string; totalCents: number; expiresAt: string; date: string; /** Nothing to charge right now: no price and no approve button, only "being updated". */ updating?: true }
 export type PortalDocument = { id: string; title: string; kind: 'document' | 'photo'; date: string }
 /** A signed change order or a shared inspection report: opens through its own existing link. */
 export type PortalPaperwork = { id: string; title: string; href: string; date: string }
@@ -186,7 +187,9 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
       for (const x of props) {
         const l = links.find((k) => k.proposal_id === x.id)
         if (!l || approved.has(x.id)) continue
-        quotes.push({ id: x.id, number: x.proposal_number ?? '', title: x.title ?? 'Quote', address: x.customer_address ?? '', totalCents: money(x.total), expiresAt: l.expires_at, date: x.created_at })
+        // The same rule as the quote page; only a stored total of nothing needs the full look.
+        const updating = !(money(x.total) > 0) && (await isQuoteBeingUpdated(admin, orgId, x.id).catch(() => true))
+        quotes.push({ id: x.id, number: x.proposal_number ?? '', title: x.title ?? 'Quote', address: x.customer_address ?? '', totalCents: money(x.total), expiresAt: l.expires_at, date: x.created_at, ...(updating ? { updating: true as const } : {}) })
       }
     }
   }

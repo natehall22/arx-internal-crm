@@ -56,7 +56,7 @@ it('an empty quote: Items is not done, the bar has no price, and saving asks onc
   expect(screen.getByRole('button', { name: 'Step 1, Customer Info, done' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Step 2, Items, not done' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Step 3, Review, current' }).getAttribute('aria-current')).toBe('step')
-  tap('Save quote')
+  tap('Save draft')
   let d = await dialog()
   expect(d.getByText('This quote is $0. Save it anyway?')).toBeTruthy()
   fireEvent.click(d.getByRole('button', { name: 'Cancel' }))
@@ -64,12 +64,12 @@ it('an empty quote: Items is not done, the bar has no price, and saving asks onc
   expect(saves).toHaveLength(0)
   // A yes holds: the save that failed is tried again without asking.
   failNext = true
-  tap('Save quote')
+  tap('Save draft')
   d = await dialog()
-  fireEvent.click(d.getByRole('button', { name: 'Save quote' }))
+  fireEvent.click(d.getByRole('button', { name: 'Save draft' }))
   await waitFor(() => expect(saves).toHaveLength(1))
-  await waitFor(() => expect((screen.getByRole('button', { name: 'Save quote' }) as HTMLButtonElement).disabled).toBe(false))
-  tap('Save quote')
+  await waitFor(() => expect((screen.getByRole('button', { name: 'Save draft' }) as HTMLButtonElement).disabled).toBe(false))
+  tap('Save draft')
   await waitFor(() => expect(saves).toHaveLength(2))
   expect(screen.queryByRole('alertdialog')).toBeNull()
   expect(saves[1].proposal).toMatchObject({ total: 0, accent_color: '#0b5d3b' })
@@ -98,7 +98,7 @@ it.each(['recurring', 'one-time'])('only an unticked %s option: asks, and says t
     tap('Add line')
   }
   fireEvent.click(screen.getByLabelText('Optional'))
-  tap('Review Quote'); tap('Save quote')
+  tap('Review Quote'); tap('Save draft')
   const d = await dialog()
   expect(d.getByText('This quote is $0. Save it anyway?')).toBeTruthy()
   expect(d.getByText('Check at least one option to start with.')).toBeTruthy()
@@ -129,7 +129,7 @@ it('scratch pad: the question comes before the customer sheet, and only there', 
   fireEvent.click(await screen.findByTestId('scratch-save'))
   const d = await dialog()
   expect(screen.queryByText('fast start')).toBeNull()
-  fireEvent.click(d.getByRole('button', { name: 'Save quote' }))
+  fireEvent.click(d.getByRole('button', { name: 'Save draft' }))
   await screen.findByText('fast start')
   expect(saves).toHaveLength(0)
 })
@@ -148,4 +148,49 @@ it('an existing quote keeps its stored color on screen and when saved again', as
   tap('Save quote')
   await waitFor(() => expect(saves).toHaveLength(1))
   expect(saves[0].proposal.accent_color).toBe('#4f46e5')
+})
+
+it('"Not complete" goes to the items with the cursor in the add row, and a price turns "Save draft" into "Save quote"', async () => {
+  await open()
+  tap('Continue'); tap('Review Quote')
+  tap('Not complete: add an item with a price.')
+  expect(screen.getByRole('button', { name: 'Step 2, Items, current' })).toBeTruthy()
+  expect(document.activeElement).toBe(screen.getByLabelText('Line name'))
+  fireEvent.change(screen.getByLabelText('Line name'), { target: { value: 'Mulch' } })
+  fireEvent.change(screen.getByLabelText('Line price'), { target: { value: '0' } })
+  tap('Add line'); tap('Review Quote')
+  tap('Not complete: nothing has a price yet.')
+  expect(document.activeElement).toBe(screen.getByLabelText('Rate of Mulch'))
+  fireEvent.change(screen.getByLabelText('Rate of Mulch'), { target: { value: '120' } })
+  tap('Review Quote')
+  expect(screen.getByRole('button', { name: 'Save quote' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /Not complete/ })).toBeNull()
+})
+
+it('a $0 "draft" whose customer holds a live link is never called a draft', async () => {
+  search = 'proposal_id=p1'
+  data = { ...base, opportunity: null, existingProposal: { liveLink: true,
+    proposal: { id: 'p1', status: 'draft', customer_name: 'Pat Lee', customer_phone: '704', customer_address: '1 Main St', total: 0 },
+    lineItems: [{ id: 'l1', category: 'Other', name: 'Work', unit: 'each', quantity: 1, unit_price: 0, line_total: 0, is_adder: false }],
+  } }
+  await open()
+  tap(/^Step 3, Review/)
+  expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull()
+  tap('Save quote')
+  expect((await dialog()).getByRole('button', { name: 'Save quote' })).toBeTruthy()
+})
+
+it('some lines priced and others not: a quiet note beside Save that does not block', async () => {
+  search = 'proposal_id=p1'
+  const line = (id: string, unit_price: number) => ({ id, category: 'Other', name: `Work ${id}`, unit: 'each', quantity: 1, unit_price, line_total: unit_price, is_adder: false })
+  data = { ...base, opportunity: null, existingProposal: {
+    proposal: { id: 'p1', status: 'draft', customer_name: 'Pat Lee', customer_phone: '704', customer_address: '1 Main St', total: 100 },
+    lineItems: [line('a', 100), line('b', 0), line('c', 0)],
+  } }
+  await open()
+  tap(/^Step 3, Review/)
+  expect(screen.getByText('2 lines have no price')).toBeTruthy()
+  tap('Save quote')
+  await waitFor(() => expect(saves).toHaveLength(1))
+  expect(screen.queryByRole('alertdialog')).toBeNull()
 })

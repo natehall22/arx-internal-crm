@@ -11,9 +11,7 @@ import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import QuickActionBox from '@/components/customer-file/QuickActionBox'
 import WhenSeen from '@/components/customer-file/WhenSeen'
 import { Skeleton } from '@/components/ui'
-import { builderLeads } from '@/lib/customer-file/bar'
 import { loadBuilderState } from '@/lib/customer-file/builder-state'
-import { quoteHrefFor } from '@/lib/customer-file/quote-href'
 import { loadFileAbilities } from '@/lib/customer-file/abilities'
 import { contractsLiveInSales, isFileTab, type FileTab } from '@/lib/customer-file/access'
 import type { FileContext } from '@/lib/customer-file/load'
@@ -82,11 +80,6 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
     NeedsDoingStrip({ ctx }),
   ])
   const { extras, zone, today } = moneyRead
-  // A builder's deal with no pipeline yet: its quote is a one-off job and lives under the header's More, not in the quick actions.
-  const leads = builderLeads(ctx, builder)
-  // A quote is offered once: as the header's next step when it is that, else on the list.
-  const nextKey = ctx.stages.find((s) => s.state === 'current')?.key
-  const quoteHref = leads || ((ctx.next || ctx.nextLater) && (nextKey === 'proposal' || ctx.stages.some((s) => s.declined))) ? null : quoteHrefFor(ctx)
   const contractsInSales = contractsLiveInSales(ctx)
   const manyDeals = ctx.deals.length > 1
   const rows = buildRecords({
@@ -157,7 +150,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
         {inJob ? <FoldedHash base={base} /> : null}
         {needsDoing}
         <QuickActionBox remindTarget={ctx.job ? { jobId: ctx.job.id, customerId: ctx.customer.id } : { customerId: ctx.customer.id }} canSendForm={canSendForm} canNote={notes} />
-        <FileRecords customerId={customerId} billing={moneyRead.billing && seesFileMoney(ctx)} rows={rows} zone={zone} add={quoteHref ? { href: quoteHref, label: `New ${ctx.proposalWord.toLowerCase()}` } : null} empty="Nothing on file yet.">
+        <FileRecords customerId={customerId} billing={moneyRead.billing && seesFileMoney(ctx)} rows={rows} zone={zone} empty="Nothing on file yet.">
           {/* Phone: the newest notes right under the list (the bottom bar's Notes button writes one from anywhere). */}
           {notes ? (
             <div className="lg:hidden" data-job-tab="notes">

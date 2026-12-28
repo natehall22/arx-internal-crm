@@ -12,6 +12,7 @@ import ReferredByPicker from '@/components/referral-partners/ReferredByPicker'
 import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, StatusPill } from '@/components/ui'
 import { requireAuth } from '@/lib/auth'
+import CreateAddOnOpportunityButton from '@/components/customers/CreateAddOnOpportunityButton'
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
 import { dealInspectionState, missingInspectionBasics } from '@/lib/deal-inspection-schedule'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
@@ -188,7 +189,9 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
         <Card>
           <CardHeader>
             <CardTitle>{`${propWord}s`}</CardTitle>
-            {builderUrl ? <Link href={builderUrl} className={buttonVariants({ variant: 'secondary' })}>{`Build the ${lower(propWord)}`}</Link> : null}
+            {!builderUrl ? null : ctx.newWork ? (
+              ctx.newWork.mayStart ? <CreateAddOnOpportunityButton customerId={ctx.customer.id} customerName={ctx.customer.name} inline quoteLabel={`New ${lower(propWord)} for more work`} /> : null
+            ) : <Link href={builderUrl} className={buttonVariants({ variant: 'secondary' })}>{`Build the ${lower(propWord)}`}</Link>}
           </CardHeader>
           <CardContent>
             {list.length === 0 ? (

@@ -69,9 +69,25 @@ export function nothingToCharge(oneTimeCents: number, recurringCents: number): b
 /** What a $0 quote is told when it does have something to sell, but only as options nobody has ticked. */
 export const TICK_AN_OPTION = 'Check at least one option to start with.'
 
-/** Is there a priced option that starts unticked (one-time, or a recurring service)? A percent of nothing is not a price. */
-export function hasUntickedPricedOption(lines: ReadonlyArray<Pick<QuoteLine, 'is_optional' | 'optional_default_on' | 'service_plan_template_id' | 'unit' | 'quantity' | 'unit_price'>>): boolean {
-  return lines.some((l) => !isCountedLine(l) && Number(l.unit_price) > 0 && (!!l.service_plan_template_id || (l.unit !== 'percent' && Number(l.quantity) > 0)))
+type PricedLine = Pick<QuoteLine, 'service_plan_template_id' | 'unit' | 'quantity' | 'unit_price'>
+
+/** Does any line, optional and recurring ones too, carry a price the customer could pay? (A discount or a percent alone does not.) */
+export function hasPricedLine(lines: ReadonlyArray<PricedLine>): boolean {
+  return lines.some((l) => Number(l.unit_price) > 0 && (!!l.service_plan_template_id || (l.unit !== 'percent' && Number(l.quantity) > 0)))
+}
+
+/**
+ * May the customer SEE this quote's content (a different question from "may we send it", `zeroQuoteProblem`)? 'unpriced' = no line
+ * has a price. 'saving' = a saved total above $0 with no lines at all: a save is between removing the lines and writing them back.
+ */
+export function nothingToShow(lines: ReadonlyArray<PricedLine>, savedTotal: number): 'unpriced' | 'saving' | null {
+  if (hasPricedLine(lines)) return null
+  return lines.length === 0 && savedTotal > 0 ? 'saving' : 'unpriced'
+}
+
+/** A line with a price that is only an option nobody has ticked. */
+export function hasUntickedPricedOption(lines: ReadonlyArray<PricedLine & Pick<QuoteLine, 'is_optional' | 'optional_default_on'>>): boolean {
+  return hasPricedLine(lines.filter((l) => !isCountedLine(l)))
 }
 
 export type QuotePrice = {

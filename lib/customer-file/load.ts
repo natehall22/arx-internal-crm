@@ -20,7 +20,7 @@ import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canEditCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { loadInspectionVisits } from '@/lib/customer-file/visit'
 import { readApprovedNoJob } from '@/lib/customer-file/approved-no-job'
-import { approvedNoJobNext, buildStages, nextAction, quoteStanding, saleIsByApproval, visitDone, type ApprovedNoJob, type StageStep } from '@/lib/customer-file/stage'
+import { approvedNoJobNext, buildStages, dealTakesNoMoreQuotes, nextAction, quoteStanding, saleIsByApproval, visitDone, type ApprovedNoJob, type StageStep } from '@/lib/customer-file/stage'
 import { dealRefOf, dealRefsFor, getPinned, loadDeal, type ThreadMessage } from '@/lib/threads/get-thread'
 import { canOpenDeal } from '@/lib/threads/api'
 import { loadMaterialsNeed } from '@/lib/job-materials-need'
@@ -82,6 +82,8 @@ export type FileContext = {
   approvedQuoteOnly: boolean
   /** Sold by approval and no job was made: what to open instead of a schedule that has nothing on it. */
   approvedNoJob?: ApprovedNoJob | null
+  /** Set when this deal takes no more quotes (`dealTakesNoMoreQuotes`): "New quote" starts a new deal first, for who may make one. */
+  newWork?: { mayStart: boolean }
   /** Won deal with no job but an active recurring service plan on the customer (no step is current; shown as "Active plan"). */
   activePlan?: boolean
   proposalCount: number
@@ -281,6 +283,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     signedContract,
     approvedQuoteOnly,
     approvedNoJob: unbooked,
+    ...(dealTakesNoMoreQuotes(orgProfile, { approvedQuoteOnly, signed: signedContract, acceptedQuote: quote === 'accepted' }) ? { newWork: { mayStart: canEditCustomerRecordsFromPermissionNames(customerPerms) } } : {}),
     proposalCount,
     acceptedProposalCount,
     declinedProposalCount,

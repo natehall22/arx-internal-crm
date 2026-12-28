@@ -114,6 +114,8 @@ export type NeedsYouListInput = {
   waiting?: ReadonlyArray<{ id: string; priority: string; title: string; body: string; link_url: string | null; blind?: boolean; created_at?: string }>
   /** For "waiting 2 days". Left out = now. */
   now?: Date
+  /** The company's word for a quote, and whether its customers approve online. Left out = "quote waiting for a signature". */
+  quote?: { word: string; byApproval: boolean }
   signatures?: { items: ReadonlyArray<{ id: string; customer: string; form: string; sentOn: string; href: string }>; total: number }
 }
 
@@ -132,7 +134,6 @@ const PLAIN_JOB_PROBLEM: Partial<Record<FixKey, string>> = { awaiting_payment: '
 /** Everything else: how its sentence ends and what the button says. Unlisted queues use their title and "Open". */
 const QUEUE_WORDS: Record<string, [problem: string, action: string]> = {
   'contracts-to-finish': ['signed contract waiting for its price or credit', 'Finish sale'],
-  'unsigned-proposals': ['quote waiting for a signature', 'Open quote'],
   'leads-waiting': ['waiting for a call', 'Call'],
   'no-outcome': ['no outcome logged', 'Log outcome'],
   'outcomes-to-log': ['no outcome logged', 'Log outcome'],
@@ -200,6 +201,8 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
   }
 
   // A queue drawn under the schedule is not here: not as rows, not in "+ N more", not in the headline.
+  const quoteWord = (input.quote?.word || 'quote').toLowerCase()
+  const queueWords: typeof QUEUE_WORDS = { ...QUEUE_WORDS, 'unsigned-proposals': [`${quoteWord} ${input.quote?.byApproval ? 'awaiting approval' : 'waiting for a signature'}`, `Open ${quoteWord}`] }
   const needs = queuesToNeeds(input.queues.filter((q) => !input.inSchedule?.includes(q.id)))
   const upcoming: NeedsYouRow[] = []
   const fromQueue = (item: NeedsItem, later: boolean) => {
@@ -232,7 +235,7 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     const built: NeedsYouRow & { at: number } = q.reminderId
       // '/today' is the queue's stand-in for "about no record".
       ? { ...row, kind: 'people' as const, sentence: q.title, detail: q.detail, reminder: { id: q.reminderId, visit: q.visit }, ...(q.href && q.href !== '/today' ? { href: q.href } : {}) }
-      : { ...row, ...tagged, kind: needsYouKind(id), ...(q.phone ? { phone: q.phone } : {}), sentence: `${q.title}: ${q.open ? 'appointment not closed out' : QUEUE_WORDS[id]?.[0] || (item.group ?? '').toLowerCase()}`, detail: q.detail, ...(q.href ? { action: { label: q.open ? 'Open deal' : QUEUE_WORDS[id]?.[1] ?? 'Open', href: q.href } } : {}) }
+      : { ...row, ...tagged, kind: needsYouKind(id), ...(q.phone ? { phone: q.phone } : {}), sentence: `${q.title}: ${q.open ? 'appointment not closed out' : queueWords[id]?.[0] || (item.group ?? '').toLowerCase()}`, detail: q.detail, ...(q.href ? { action: { label: q.open ? 'Open deal' : queueWords[id]?.[1] ?? 'Open', href: q.href } } : {}) }
     if (later) upcoming.push(built)
     else rows.push(built)
   }

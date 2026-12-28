@@ -22,6 +22,8 @@ interface Props {
   inline?: boolean
   /** The Customer File header lists "New deal" in its More menu on a phone, so the button hides there. */
   phoneInMore?: boolean
+  /** One button that makes the deal the same way and opens the quote builder on it ("New quote for more work"). */
+  quoteLabel?: string
 }
 
 /**
@@ -29,7 +31,7 @@ interface Props {
  * Jobber import). "Quote a package" is the same deal + the quote builder opened with that package on it (`quoteBuilderHref`);
  * offered only when GET /api/quote-packages lists packages this person may quote (never for a roofing company).
  */
-export default function CreateAddOnOpportunityButton({ customerId, customerName = null, inline = false, phoneInMore = false }: Props) {
+export default function CreateAddOnOpportunityButton({ customerId, customerName = null, inline = false, phoneInMore = false, quoteLabel }: Props) {
   const router = useRouter()
   const [pickPackage, setPickPackage] = useState(false)
   const packages = useQuotePackages()
@@ -102,9 +104,9 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
         throw new Error(data.error || 'Could not create the deal.')
       }
 
-      if (data.opportunity_id && pkg) {
+      if (data.opportunity_id && (pkg || quoteLabel)) {
         navigated = true
-        router.push(quoteBuilderHref({ opportunityId: data.opportunity_id, customerName, customerAddress: typeof data.address_text === 'string' ? data.address_text : '', planTemplate: pkg }))
+        router.push(quoteBuilderHref({ opportunityId: data.opportunity_id, customerName, customerAddress: typeof data.address_text === 'string' ? data.address_text : '', ...(pkg ? { planTemplate: pkg } : {}) }))
         return
       }
       if (data.opportunity_id) {
@@ -131,14 +133,16 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
         onClick={() => void start(null)}
         data-phone-more={phoneInMore ? 'new-deal' : undefined}
         disabled={creating}
-        className={inline
+        className={quoteLabel ? buttonVariants({ variant: 'secondary', size: 'sm' }) : inline
           ? buttonVariants({ variant: 'secondary', className: phoneInMore ? 'min-h-tap max-sm:hidden' : 'min-h-tap' }) // beside a record's address: never a second solid button
           : 'inline-flex min-h-tap items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed text-sm font-medium'}
       >
-        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-        </svg>
-        {creating ? 'Creating...' : 'New deal'}
+        {quoteLabel ? null : (
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+          </svg>
+        )}
+        {creating ? 'Creating...' : quoteLabel ?? 'New deal'}
       </button>
   )
 
@@ -147,7 +151,7 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
       {/* The add-on button is always the first child, exactly the old markup, so it never moves when packages finish loading.
           No packages (roofing, or a person who may not quote) = nothing else; otherwise "Quote a package" appears BELOW it. */}
       {addOnButton}
-      {packages.length > 0 ? (
+      {packages.length > 0 && !quoteLabel ? (
         <Button type="button" variant="secondary" className="min-h-tap" disabled={creating} onClick={() => setPickPackage(true)}>
           Quote a package
         </Button>

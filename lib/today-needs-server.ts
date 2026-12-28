@@ -14,6 +14,7 @@ import { withEveryRow } from '@/lib/list-cap'
 import { loadTodayQueues, resolveTodayViewer } from '@/lib/needs-doing'
 import { loadFixCaps, loadJobNames } from '@/lib/needs-fix-server'
 import { rowType } from '@/lib/needs-target'
+import { saleIsByApproval } from '@/lib/customer-file/stage'
 import { buildNeedsYouList } from '@/lib/needs-you-strip'
 import { trackFailedReads, watchReads } from '@/lib/read-watch'
 import { loadWaitingForSignature } from '@/lib/signing/waiting'
@@ -92,7 +93,7 @@ export async function loadTodayNeeds(
     const caps = office ? await or(loadFixCaps(db, userId, profile as never), { edit: false, billing: false, canJobBoard: false }, 'permissions') : { edit: false, billing: false }
     const jobIds = [...(needsYou?.jobs.map((j) => j.jobId) ?? []), ...queues.flatMap((q) => q.items.flatMap((i) => (i.jobId ? [i.jobId] : i.href.startsWith('/ops/jobs/') ? [i.href.slice('/ops/jobs/'.length)] : [])))]
     const needs = buildNeedsYouList({
-      queues, health: needsYou, names: await loadJobNames(db, profile.org_id, jobIds), strip, caps, canOpenInvoices: canOpenBilling, canFixPayPlans: isOwnerProfile(profile), waiting, signatures,
+      queues, health: needsYou, quote: { word: orgProfile.terms.proposal, byApproval: saleIsByApproval(orgProfile) }, names: await loadJobNames(db, profile.org_id, jobIds), strip, caps, canOpenInvoices: canOpenBilling, canFixPayPlans: isOwnerProfile(profile), waiting, signatures,
       inSchedule: [...(queues.some((q) => q.id === 'today-appointments') ? ['today-appointments'] : []), ...(crews ? ['todays-visits'] : [])],
     })
     return { todayQueues, signatures, needs: { ...needs, partial: needs.partial || failed || watch.failed() || !!shared.viewerFailed } }

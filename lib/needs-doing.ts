@@ -227,7 +227,7 @@ export async function loadRecordNeeds(
         items.push({
           key: `proposal:${p.id}`,
           kind: 'proposal',
-          title: `${word} ${p.proposal_number ?? ''} waiting for ${viewer.quote?.byApproval ? 'approval' : 'a signature'}`.replace('  ', ' '),
+          title: `${word} ${p.proposal_number ?? ''} ${viewer.quote?.byApproval ? 'awaiting approval' : 'waiting for a signature'}`.replace('  ', ' '),
           detail: !sent.day ? (days === 0 ? 'Waiting since today' : `Waiting ${ago}`) : days === 0 && !sent.resent ? 'Sent today' : `${sent.resent ? 'First sent' : 'Sent'} ${formatDateShort(sent.day)}, ${ago} ago`,
           ref: p.proposal_number ? `${word} ${p.proposal_number}` : word,
           severity: days >= 3 ? 'late' : 'soon',

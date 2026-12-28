@@ -25,8 +25,10 @@ export default function NotesSheetButton({ customerId, dealId, canSeeMoney, surf
   const onNote = useCallback(() => {
     if (window.matchMedia('(min-width: 1024px)').matches) {
       const box = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')
-      box?.focus()
-      box?.scrollIntoView({ block: 'center' })
+      // An empty card is one line: its button opens the composer and puts the cursor in it.
+      if (!box) return document.querySelector<HTMLButtonElement>('[data-add-note]')?.click()
+      box.focus()
+      box.scrollIntoView({ block: 'center' })
     } else setOpen(true)
   }, [])
   useQuickAction('open_notes', onNote)

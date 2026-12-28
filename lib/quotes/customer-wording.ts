@@ -9,6 +9,10 @@ import { legacyTaxLabel, taxLineLabel } from '@/lib/sales-tax'
 
 export const usd = (cents: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100)
 
+/** What the customer is told while their quote is held (`quoteHold`, lib/quotes/load.ts). */
+export const QUOTE_BEING_UPDATED = 'This quote is being updated. We’ll let you know when it’s ready.'
+export const QUOTE_HOLD_WORDS = { unpriced: QUOTE_BEING_UPDATED, saving: 'One moment, this quote is being saved' } as const
+
 /** Is the quote still open for signing? (`/q` page and the rep-phone path.) Pure. */
 export function quoteOpenState(p: { expires_at?: string | null; status?: string | null }, now: number = Date.now()): 'open' | 'expired' | 'unavailable' {
   if (p.expires_at && Date.parse(p.expires_at) < now) return 'expired'

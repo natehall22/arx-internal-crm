@@ -14,7 +14,7 @@ const paid = (n: number, cents: number): PaymentRow => ({ job_id: `j${n}`, amoun
 const property = (n: number, o: Partial<Property> = {}): Property => ({ ...(HARNESS_PROPERTIES[0] as unknown as Property), id: `p${n}`, customer_id: 'c1', label: n === 1 ? 'Home' : 'Rental', address_text: '1423 Maple Ridge Dr, Concord NC', access_notes: 'Gate code 4471. Dog in the back yard.', notes: null, ...o })
 const doc = (n: number, name: string): CustomerDocument => ({ id: `doc${n}`, title: name, filename: name, category: 'misc', mime_type: 'application/pdf', file_size: 1000, property_id: null, shared_with_customer: false, import_source: null, created_at: '2026-10-01T12:00:00Z' })
 
-const base = { billing: false, see, words, people: { closer: 'Riley Ops', setter: 'Sam Setter' as string | null }, properties: [property(1)], docs: [doc(1, 'Insurance certificate.pdf'), doc(2, 'HOA approval.pdf')], quotes: [quote(1)], agreements: [agreement(1)], jobs: [job(1)], invoices: [invoice(1)], payments: [paid(1, 920000)], newQuote: true, needs: null as string | null, lastContact: undefined as undefined | null }
+const base = { billing: false, see, words, people: { closer: 'Riley Ops', setter: 'Sam Setter' as string | null }, properties: [property(1)], docs: [doc(1, 'Insurance certificate.pdf'), doc(2, 'HOA approval.pdf')], quotes: [quote(1)], agreements: [agreement(1)], jobs: [job(1)], invoices: [invoice(1)], payments: [paid(1, 920000)], needs: null as string | null, lastContact: undefined as undefined | null }
 const stagesAt = (key: string) => {
   const at = HARNESS_FILE_CTX.stages.findIndex((s) => s.key === key)
   return HARNESS_FILE_CTX.stages.map((s, i) => ({ ...s, state: i < at ? 'done' : i === at ? 'current' : 'todo' }))

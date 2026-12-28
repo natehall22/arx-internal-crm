@@ -423,3 +423,5 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-27 A wide screen with the menu on has 15rem less room: a table with fixed min-width columns cut its last ones at 1200. Measure new tables and composers at 1024, 1200, 1440 with the real menu.
 - 2026-12-27: a view's `sale - coalesce(cost, 0)` made every job with no costs pure profit, and two screens each patched it their own way. Check: put a record with a missing input through every total, and expect it counted in words, not summed.
 - 2026-12-27: When a card says "as on the board", test it with every filter the card has, not only with none.
+- 2026-12-27: 'Draft' is a status, not proof the customer can't see it. Before calling something a draft, check for a live link.
+- 2026-12-27: A check for "may we send this?" is not a check for "may the customer see this?". Give each its own rule.

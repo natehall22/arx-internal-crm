@@ -13,6 +13,7 @@ import RecordHeader from '@/components/record/RecordHeader'
 import Stepper from '@/components/customer-file/Stepper'
 import UnpinButton from '@/components/customer-file/UnpinButton'
 import BuilderActions from '@/components/customer-file/BuilderActions'
+import CreateAddOnOpportunityButton from '@/components/customers/CreateAddOnOpportunityButton'
 import { categoryLabel } from '@/lib/categories'
 import type { BuilderState } from '@/lib/builder-customer'
 import { quoteHrefFor } from '@/lib/customer-file/quote-href'
@@ -36,7 +37,9 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
   const canPin = ctx.viewer.ownerLike || ctx.viewer.jobEdit || ctx.viewer.managerLike
   // A builder's deal with no pipeline of its own: the lots path replaces the homeowner stepper and next step (its quote is a one-off, under More). A deal that has its own pipeline keeps all of it.
   const leads = builderLeads(ctx, builder)
-  const quoteHref = leads ? quoteHrefFor(ctx) : null
+  const quoteHref = quoteHrefFor(ctx)
+  // A quote is offered once: as the next step when it is that, else as the header's "New quote".
+  const quoteIsNext = !!(ctx.next || ctx.nextLater) && (stages.find((s) => s.state === 'current')?.key === 'proposal' || stages.some((s) => s.declined))
   const base = `/c/${customer.id}/d/${deal.id}`
   const maps = deal.address_text || customer.address_text
   // A button per deal reads by its job; past three they fold into one picker.
@@ -97,6 +100,12 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
                 <a href={`https://maps.google.com/?q=${encodeURIComponent(maps)}`} target="_blank" rel="noopener noreferrer" aria-label="Directions"><MapPin aria-hidden="true" className="h-4 w-4 sm:mr-1" strokeWidth={1.75} /><span className="sr-only sm:not-sr-only">Directions</span></a>
               </Button>
             ) : null}
+            {/* With the main actions, not in the corner: a phone's corner has room for More only. */}
+            {quoteHref && !leads && !quoteIsNext ? (
+              ctx.newWork ? (
+                ctx.newWork.mayStart ? <CreateAddOnOpportunityButton customerId={customer.id} customerName={customer.name} inline quoteLabel={`New ${ctx.proposalWord.toLowerCase()} for more work`} /> : null
+              ) : <Button asChild variant="secondary" size="sm"><Link href={quoteHref}>New {ctx.proposalWord.toLowerCase()}</Link></Button>
+            ) : null}
           </div>
           {lastContact !== undefined ? <p className="text-ui-sm font-semibold text-ink">Last contact: {describeLastContact(lastContact)}</p> : null}
           {deals.length > 1 && (
@@ -118,7 +127,7 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
           deal={{ id: deal.id, address_text: deal.address_text, lead_id: deal.lead_id }}
           canEditCustomer={canEditCustomer}
           canSendForm={canSendForSignature}
-          extraItems={[...(quoteHref ? [{ key: 'start-quote', label: `Start ${ctx.proposalWord.toLowerCase()}`, href: quoteHref }] : []), ...moreLinks]}
+          extraItems={[...(quoteHref && leads ? [{ key: 'start-quote', label: `Start ${ctx.proposalWord.toLowerCase()}`, href: quoteHref }] : []), ...moreLinks]}
           phoneAdds={phoneAdds}
           deleteDeal={deleteDeal}
         />

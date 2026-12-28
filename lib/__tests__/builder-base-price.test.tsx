@@ -74,7 +74,7 @@ const back = () => fireEvent.click(screen.getAllByRole('button', { name: /^←?B
 const go = () => tap(/^Continue/)
 const chipNamed = (label: string) => fireEvent.click(screen.getByText(label, { selector: 'button span' }))
 const saveDraft = async (): Promise<Line[]> => {
-  tap(/^Save (proposal|quote|bid)$/)
+  tap(/^Save (proposal|quote|bid|draft)$/)
   await waitFor(() => expect(saves).toHaveLength(1))
   return saves[0].lineItems
 }
@@ -221,7 +221,7 @@ describe('"No roof on this quote" is remembered', () => {
     tap(/^Review /)
     render(<ConfirmHost />)
     void saveDraft().catch(() => undefined)
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Save proposal' })) // nothing on it yet: $0 asks
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Save draft' })) // nothing on it yet: $0 asks
     await waitFor(() => expect(saves).toHaveLength(1))
     expect(saves[0].proposal).toMatchObject({ ...noSquares, title: 'Proposal' })
     expect(resolveContractTotalSquares(saves[0].proposal, saves[0].lineItems)).toBeNull()

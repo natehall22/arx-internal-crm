@@ -14,6 +14,14 @@ export function saleIsByApproval(profile: { id: string; features: { quoteApprova
   return !!profile.features.quoteApproval && profile.id !== 'roofing'
 }
 
+/**
+ * A quote on this deal could not be sold any more (it was approved, or signed where the sale is an approval), so "New quote"
+ * starts a new deal first. A company that signs contracts (roofing) keeps adding quotes to a signed deal.
+ */
+export function dealTakesNoMoreQuotes(profile: Parameters<typeof saleIsByApproval>[0], o: { approvedQuoteOnly: boolean; signed: boolean; acceptedQuote: boolean }): boolean {
+  return o.approvedQuoteOnly || (saleIsByApproval(profile) && (o.signed || o.acceptedQuote))
+}
+
 /** Where a deal's quotes stand, for the approval step's words. Display only: nothing is sold, billed or counted from this. */
 export type QuoteStanding = 'accepted' | 'waiting' | 'declined' | null
 

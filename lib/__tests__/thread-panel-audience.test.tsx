@@ -55,3 +55,38 @@ describe('notes composer audience follows the section only as a starting value',
     expect(aud().value).toBe('team')
   })
 })
+
+describe('an empty Notes card on the Customer File', () => {
+  const empty = { ...payload, messages: [], pinned: [], nextBefore: null, writable: ['team'] }
+  const serve = (over: Record<string, unknown> = {}) => { global.fetch = jest.fn(async (url: string) => ({ ok: true, status: 200, json: async () => (String(url).includes('/messages') ? { ...empty, hiddenSalesCount: 0, ...over } : { users: [] }) })) as never }
+
+  it('keeps the View menu on its one line', async () => {
+    serve()
+    render(<ThreadPanel customerId="c1" dealId="d2" variant="inline" />)
+    await screen.findByRole('button', { name: 'Add a note' })
+    expect(screen.getByRole('button', { name: /View/ })).toBeTruthy()
+  })
+
+  it.each([['sales history is hidden', { hiddenSalesCount: 3 }], ['there is an older page', { nextBefore: '2026-01-01T00:00:00Z' }]])('is not folded when %s', async (_why, over) => {
+    serve(over)
+    render(<ThreadPanel customerId="c1" dealId="d2" variant="inline" />)
+    expect(await screen.findByLabelText('Message')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Add a note' })).toBeNull()
+  })
+
+  it.each(['inline', 'latest'] as const)('%s: one line with "Add a note", which opens the composer with the cursor in it', async (variant) => {
+    serve()
+    render(<ThreadPanel customerId="c1" dealId="d2" variant={variant} />)
+    const add = await screen.findByRole('button', { name: 'Add a note' })
+    expect(screen.queryByLabelText('Message')).toBeNull()
+    fireEvent.click(add)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Message')))
+  })
+
+  it('the sheet (opened to write) is never folded to a line', async () => {
+    serve()
+    render(<ThreadPanel customerId="c1" dealId="d2" variant="sheet" />)
+    expect(await screen.findByLabelText('Message')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Add a note' })).toBeNull()
+  })
+})
