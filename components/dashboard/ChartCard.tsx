@@ -52,25 +52,30 @@ const DONUT_STROKE = 15
 
 function Donut({ segments, total, text, selected, onPick }: { segments: ChartSegment[]; total: number; text: string; selected?: string | null; onPick: (id: string) => void }) {
   const arcs = donutArcs(segments.map((s) => s.count), C)
+  // "41 jobs · 33 visits" does not fit inside the ring: it sits under it.
+  const split = text.includes(' · ')
   return (
-    <div className="relative mx-auto aspect-square w-full max-w-[160px] shrink-0">
-      <svg viewBox="0 0 150 150" className="h-full w-full -rotate-90" role="img" aria-label={`${total}, ${text}: ${segments.filter((s) => s.count > 0).map((s) => `${s.label} ${s.count}`).join(', ')}`}>
-        <circle cx="75" cy="75" r={R} fill="none" strokeWidth={DONUT_STROKE} style={{ stroke: TRACK_COLOR }} />
-        {arcs.map((a) => (
-          <circle
-            key={segments[a.index].id}
-            cx="75" cy="75" r={R} fill="none" strokeWidth={selected === segments[a.index].id ? DONUT_STROKE + 5 : DONUT_STROKE}
-            style={{ stroke: segmentColor(segments[a.index], a.index), cursor: 'pointer' }}
-            strokeDasharray={`${a.dash} ${C - a.dash}`} strokeDashoffset={a.offset}
-            onClick={() => onPick(segments[a.index].id)}
-            data-slice={segments[a.index].id}
-          />
-        ))}
-      </svg>
-      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-        <span className="text-ui-value tabular-nums text-ink"><CountTo value={total} /></span>
-        <span className="mt-1 max-w-[6.5rem] text-ui-sm leading-tight text-ink">{text}</span>
+    <div className="min-w-0">
+      <div className="relative mx-auto aspect-square w-full max-w-[160px] shrink-0">
+        <svg viewBox="0 0 150 150" className="h-full w-full -rotate-90" role="img" aria-label={`${total}, ${text}: ${segments.filter((s) => s.count > 0).map((s) => `${s.label} ${s.count}`).join(', ')}`}>
+          <circle cx="75" cy="75" r={R} fill="none" strokeWidth={DONUT_STROKE} style={{ stroke: TRACK_COLOR }} />
+          {arcs.map((a) => (
+            <circle
+              key={segments[a.index].id}
+              cx="75" cy="75" r={R} fill="none" strokeWidth={selected === segments[a.index].id ? DONUT_STROKE + 5 : DONUT_STROKE}
+              style={{ stroke: segmentColor(segments[a.index], a.index), cursor: 'pointer' }}
+              strokeDasharray={`${a.dash} ${C - a.dash}`} strokeDashoffset={a.offset}
+              onClick={() => onPick(segments[a.index].id)}
+              data-slice={segments[a.index].id}
+            />
+          ))}
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="text-ui-value tabular-nums text-ink"><CountTo value={total} /></span>
+          {split ? null : <span className="mt-1 max-w-[6.5rem] text-ui-sm leading-tight text-ink">{text}</span>}
+        </div>
       </div>
+      {split ? <p className="mt-2 text-center text-ui-sm text-ink" data-split>{text}</p> : null}
     </div>
   )
 }

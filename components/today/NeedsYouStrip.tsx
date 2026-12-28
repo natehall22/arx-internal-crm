@@ -115,7 +115,7 @@ function Row({ row, primary, onOpen }: { row: NeedsYouRow; primary?: boolean; /*
             {/* Above the row's own link, so these open and not the row. */}
             <button type="button" aria-expanded={others} onClick={() => setOthers((v) => !v)} className="relative z-10 flex min-h-tap items-center gap-1 self-start text-left text-ui-sm font-semibold text-ink underline underline-offset-4">
               and {row.others.length} other {row.others.length === 1 ? 'problem' : 'problems'}
-              <ChevronDown aria-hidden="true" className={cn('h-4 w-4 shrink-0', others && 'rotate-180')} />
+              <ChevronDown aria-hidden="true" className={cn('h-4 w-4 shrink-0 max-sm:hidden', others && 'rotate-180')} />
             </button>
             {others ? (
               <ul className="relative z-10">
