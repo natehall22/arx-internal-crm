@@ -142,7 +142,7 @@ export async function POST(request: NextRequest) {
 
     await transporter.sendMail({
       from: await getCrmEmailFrom(null),
-      to: 'nathan@arxroofing.com',
+      to: 'info@arxroofing.com',
       subject,
       html: htmlContent,
       replyTo: email.trim(),

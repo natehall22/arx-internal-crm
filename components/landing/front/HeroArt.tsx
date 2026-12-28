@@ -3,8 +3,8 @@
 /**
  * The opening's sculpted picture, one per trade (public/brand/hero: the base without the gold line, the line on its own, and the
  * finished picture, plus where its stops are). The line draws once when the page loads and when the trade changes; with reduced
- * motion it is simply there, and without JavaScript the finished picture shows. To swap a picture, copy the new files (same
- * names) over public/brand/hero. WebP only: signed-out visitors are not served .avif (lib/public-paths.ts).
+ * motion it is simply there, and without JavaScript the finished picture shows. Cleaning, service and roofing have their own
+ * regraded pictures (pictures.ts) and drawn marks on top (Marks). WebP only: signed-out visitors are not served .avif (lib/public-paths.ts).
  */
 import { useEffect, useState, type CSSProperties } from 'react'
 import builder from '@/public/brand/hero/builder-positions.json'
@@ -13,19 +13,20 @@ import lawn from '@/public/brand/hero/lawn-positions.json'
 import roofing from '@/public/brand/hero/roofing-positions.json'
 import service from '@/public/brand/hero/service-positions.json'
 import type { Stop, TradeId } from './copy'
+import Marks from './Marks'
+import { hero } from './pictures'
 import { useCheckedTrade } from './useCheckedTrade'
 import s from './front.module.css'
 
 const POSITIONS = { lawn, cleaning, service, builder, roofing }
 const WIDE = '(min-width: 960px)'
-const file = (id: TradeId, layer: 'full' | 'no-ribbon' | 'ribbon', size: '1920x1500' | '900x700') => `/brand/hero/${id}-${layer}-${size}.webp`
 
 function Picture({ id, layer, alt, first, className }: { id: TradeId; layer: 'full' | 'no-ribbon'; alt: string; first: boolean; className?: string }) {
   return (
     <picture className={className}>
-      <source media={WIDE} srcSet={file(id, layer, '1920x1500')} />
+      <source media={WIDE} srcSet={hero(id, layer, '1920x1500')} />
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={file(id, layer, '900x700')} width={900} height={700} alt={alt} loading={first ? 'eager' : 'lazy'} {...(first ? { fetchPriority: 'high' } : {})} />
+      <img src={hero(id, layer, '900x700')} width={900} height={700} alt={alt} loading={first ? 'eager' : 'lazy'} {...(first ? { fetchPriority: 'high' } : {})} />
     </picture>
   )
 }
@@ -56,7 +57,7 @@ function Ribbon({ id, wide }: { id: TradeId; wide: boolean }) {
         ))}
         <rect className={s.drawn} width={w} height={h} fill="#fff" />
       </mask>
-      <image href={file(id, 'ribbon', wide ? '1920x1500' : '900x700')} width={w} height={h} mask={`url(#${mask})`} />
+      <image href={hero(id, 'ribbon', wide ? '1920x1500' : '900x700')} width={w} height={h} mask={`url(#${mask})`} />
     </svg>
   )
 }
@@ -89,11 +90,12 @@ export default function HeroArt({ trades }: { trades: { id: TradeId; picture: st
               <Picture id={t.id} layer="full" alt="" first={false} className={s.finished} />
               <style>{`.${s.stops} i{opacity:1!important}`}</style>
             </noscript>
+            <Marks id={t.id} />
             {shown?.id === t.id ? <Ribbon key={t.id} id={t.id} wide={shown.wide} /> : null}
             {/* each number arrives with its coin: the list starts over whenever the line draws again */}
             <ol key={shown?.id === t.id ? 'drawing' : 'waiting'} className={s.stops} data-draw={shown?.id === t.id ? '' : undefined}>
               {t.stops.map((stop, i) => (
-                <li key={stop.label} style={at(i)} data-up={stop.up ? '' : undefined} data-phone={stop.phone ? '' : undefined}>
+                <li key={stop.label} style={at(i)} data-up={stop.up ? '' : undefined} data-phone={stop.phone ? '' : undefined} data-urgent={t.id === 'service' && i === 0 ? '' : undefined}>
                   {/* the service picture's first stop is sculpted as an exclamation mark */}
                   {t.id === 'service' && i === 0 ? null : <i aria-hidden="true">{i + 1}</i>}
                   <span>{stop.label}</span>
