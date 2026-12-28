@@ -10,6 +10,7 @@ import { join } from 'path'
 import { NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
 import { listMarker, PRODUCT_UPDATES, tabHref, unseenUpdates, updatesFor, updatesOnTab, updateTabFrom, type UpdatesViewer } from '@/lib/product-updates'
 import { loadProductUpdates } from '@/lib/product-updates-server'
+import { ORG_FEATURE_DEFS } from '@/lib/org-features'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 const ORG = 'org-1'
@@ -66,6 +67,25 @@ describe('who sees which update', () => {
     // An owner's OFF switch on financials takes the card away.
     expect(await idsFor('admin', ON, { ...builders, permission_denials: [{ user_id: 'u1', permission_name: 'reports:financials' }] })).not.toContain('profit-by-builder')
     expect(await idsFor('setter', ON, builders)).not.toContain('profit-by-builder')
+  })
+
+  it('a company without payroll or full reports sees neither My pay nor Profit by builder', async () => {
+    const before = process.env.PAYROLL_PAY_WEEK_ENABLED
+    process.env.PAYROLL_PAY_WEEK_ENABLED = 'true'
+    try {
+      const everything = Object.fromEntries(Object.keys(ORG_FEATURE_DEFS).map((k) => [k, true]))
+      const seen = async (role: string, plan: Record<string, boolean>) =>
+        (await idsFor(role, ON, { orgs: [{ id: ORG, settings: { features: ON }, plan_entitlements: plan }], customers: [{ id: 'c1', org_id: ORG, category: NEW_BUILD_CATEGORY }] }))
+          .filter((id) => MONEY.includes(id)).sort()
+      expect(await seen('sales_rep', everything)).toContain('pay-at-a-glance')
+      expect(await seen('admin', everything)).toContain('profit-by-builder')
+      const without = { ...everything, payroll: false, fullReports: false }
+      expect(await seen('sales_rep', without)).toEqual([])
+      expect(await seen('admin', without)).toEqual([])
+    } finally {
+      if (before === undefined) delete process.env.PAYROLL_PAY_WEEK_ENABLED
+      else process.env.PAYROLL_PAY_WEEK_ENABLED = before
+    }
   })
 
   it('a crew lead gets the crew day card, and is not sent to a Today they are redirected from', async () => {
