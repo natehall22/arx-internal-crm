@@ -15,7 +15,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 
 /** Send a form to sign. With a sale-making flow (built-in contracts, quote approval) quotes and contracts are sent from the quote; other companies send their own agreements here. Optional ?customerId=&opportunityId=&jobId=&name=&email= pre-fill the signer and file the signed copy on that customer. */
 export default async function NewSignaturePage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
-  const { authUser, profile } = await requireAuth()
+  const { authUser, profile } = await requireAuth({ next: '/signing/new' })
   if (await resolveSalesDocAccessBarred(createServiceClient(), authUser.id, profile)) redirect('/today')
   const clip = (v: string | undefined, n: number) => (v ? v.slice(0, n) : undefined)
   // A development agreement opens here with the builder as the signer (read from the builder's own record, in this company only).

@@ -13,7 +13,7 @@ import { loadAreaMeasureSettings } from '@/lib/area-measure-db'
 import ExteriorMeasureClient from './ExteriorMeasureClient'
 
 export default async function ExteriorMeasurePage({ params }: { params: { id: string } }) {
-  const { authUser, profile } = await requireAuth()
+  const { authUser, profile } = await requireAuth({ next: `/ops/jobs/${encodeURIComponent(params.id)}/measure` })
   // Roof & exterior measuring switched off (Settings → Features): 404.
   await requireOrgFeaturePage(profile.org_id, 'roofMeasure')
   const admin = createServiceClient()

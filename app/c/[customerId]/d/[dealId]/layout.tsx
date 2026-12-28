@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic'
 export default async function CustomerFileLayout({ children, params }: { children: React.ReactNode; params: { customerId: string; dealId: string } }) {
   const ctx = await loadFile(params.customerId, params.dealId)
   const admin = fileDb()
-  const { profile } = await requireAuth()
+  const { profile } = await requireAuth({ next: `/c/${encodeURIComponent(params.customerId)}/d/${encodeURIComponent(params.dealId)}` })
   // A builder (new-build category, property tools on) gets the lots path up front. Anyone else: null, with no extra read.
   // All independent: run them together. The slim header read (shared with the page's Property card), not the Overview's full one.
   const [{ canSendForm: canSendForSignature, canEditCustomer }, orgProfile, builder, extras, moneyRead, lastContact] = await Promise.all([

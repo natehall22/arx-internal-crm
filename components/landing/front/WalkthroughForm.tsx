@@ -55,7 +55,7 @@ export default function WalkthroughForm() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/brand/capitol/arx-capitol-logo-white.svg" width={680} height={101} alt={PRODUCT_NAME} />
         </Link>
-        <Link href="/login">Sign in</Link>
+        <a href="/login">Sign in</a>
       </header>
       <div className={s.body}>
         {state === 'sent' ? (

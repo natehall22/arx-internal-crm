@@ -113,7 +113,7 @@ export type FileContext = {
  * share it). Access is decided here: an unreadable deal is a 404, never a redirect that leaks it exists.
  */
 export const loadFile = cache(async (customerId: string, dealId: string): Promise<FileContext> => {
-  const { profile } = await requireAuth()
+  const { profile } = await requireAuth({ next: `/c/${encodeURIComponent(customerId)}/d/${encodeURIComponent(dealId)}` })
   const admin = fileDb()
   const viewer = await resolveThreadViewer(admin, profile)
   const orgId = viewer.orgId
@@ -313,7 +313,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
 
 /** The deal a customer's file should open on: the active one (job in flight), else the newest. */
 export async function pickDefaultDeal(customerId: string): Promise<string | null> {
-  const { profile } = await requireAuth()
+  const { profile } = await requireAuth({ next: `/c/${encodeURIComponent(customerId)}` })
   const admin = createServiceClient()
   const viewer = await resolveThreadViewer(admin, profile)
   const { data } = await admin

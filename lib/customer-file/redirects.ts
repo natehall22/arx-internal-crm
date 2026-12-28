@@ -109,7 +109,7 @@ export async function redirectProjectToFile(id: string) {
 
 /** /ops/jobs/[id] (the page itself; orders, sheets, measure and run-sheet stay) → Job tab. */
 export async function redirectJobToFile(id: string, search?: Record<string, string | string[] | undefined>) {
-  const { profile } = await requireAuth()
+  const { profile } = await requireAuth({ next: `/ops/jobs/${encodeURIComponent(id)}` })
   if (!fileRedirectsEnabledFor(profile.role)) return
   const admin = createServiceClient()
   const { data: job } = await admin.from('production_jobs').select('project_id').eq('id', id).eq('org_id', profile.org_id).maybeSingle()

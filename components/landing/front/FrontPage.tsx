@@ -95,7 +95,7 @@ export default function FrontPage() {
             <a href="#pricing">Pricing</a>
           </nav>
           <div className={s.headerEnd}>
-            <Link href="/login">Sign in</Link>
+            <a href="/login">Sign in</a>
             <BookLink className={`${s.button} ${s.headerBook}`} mark={false} />
           </div>
         </div>
@@ -244,7 +244,7 @@ export default function FrontPage() {
         <div>
           <a href="#product">Product</a>
           <a href="#pricing">Pricing</a>
-          <Link href="/login">Sign in</Link>
+          <a href="/login">Sign in</a>
           <Link href="/terms">Terms</Link>
           <Link href="/privacy">Privacy</Link>
         </div>

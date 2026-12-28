@@ -81,9 +81,13 @@ address, the configured address itself, or with `NEXT_PUBLIC_APP_URL` missing, m
 - **Whose address:** signed out → `NEXT_PUBLIC_APP_URL`. Signed in → the person's own company address, looked up only at that
   moment (Supabase checks the session first). No web name, or the lookup fails → the old address serves them as before.
 - **Signed out and from another company:** they land on the configured company's sign-in, which refuses them with the same
-  words as a wrong password. They need their own company's address. Nothing names their company.
+  words as a wrong password. They need their own company's address. Nothing names their
+  company. Each try counts as a failed sign-in (`lib/login-throttle.ts`), so ten in 15 minutes pause that account's sign-in from there.
 - **Left behind:** clock taps made with no signal on Today or the dashboard (company time clock on) wait on the phone at the old
-  address and Today no longer opens there. They send when the same person opens a job page (`/ops/jobs/<id>`) on the old address.
+  address and Today no longer opens there. They send when the same person opens a job page (`/ops/jobs/<id>`) or,
+  for a crew lead, My day (`/my-day`) on the old address.
+- **Signing out with something unsent** goes to `/login?next=<a page that sends it>` (`signInAfterSignOut`, `lib/sign-out.ts`), so the next
+  sign-in is on this address too.
 - **Off switch:** Vercel env `OLD_ADDRESS_REDIRECT=off`, then redeploy.
 - Cookies do not follow a redirect to another host: anyone redirected signs in once on the new address.
 

@@ -23,7 +23,7 @@ function fmt(value: number) {
 }
 
 export default async function ExteriorMeasurePrintPage({ params }: { params: { id: string } }) {
-  const { authUser, profile } = await requireAuth()
+  const { authUser, profile } = await requireAuth({ next: `/ops/jobs/${encodeURIComponent(params.id)}/measure/print` })
   const brand = await getOrgBrand(createServiceClient(), profile.org_id)
   // Roof & exterior measuring switched off (Settings → Features): 404.
   await requireOrgFeaturePage(profile.org_id, 'roofMeasure')

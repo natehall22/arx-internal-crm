@@ -33,7 +33,7 @@ export default async function CustomerFileIndex({ params }: { params: { customer
   const dealId = await pickDefaultDeal(params.customerId)
   if (dealId) redirect(`/c/${params.customerId}/d/${dealId}`)
 
-  const { profile } = await requireAuth()
+  const { profile } = await requireAuth({ next: `/c/${encodeURIComponent(params.customerId)}` })
   const admin = createServiceClient()
   const viewer = await resolveThreadViewer(admin, profile)
   const extras = await loadCustomerExtrasOnce(admin, viewer, params.customerId).catch(() => null)

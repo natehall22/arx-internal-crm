@@ -31,7 +31,7 @@ import type {
 } from '@/lib/incentive-metrics'
 
 export default async function IncentivesPage() {
-  const { profile } = await requireAuth()
+  const { profile } = await requireAuth({ next: '/sisu' })
   await requireOrgFeaturePage(profile.org_id, 'incentives')
   const supabase = createClient()
 

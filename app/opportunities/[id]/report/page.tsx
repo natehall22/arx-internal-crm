@@ -18,7 +18,7 @@ import ReportBuilder from '@/components/inspection-report/ReportBuilder'
 
 // Full-screen phone-first builder (no CRM nav chrome — the rep is on a roof).
 export default async function OpportunityReportPage({ params }: { params: { id: string } }) {
-  const { profile } = await requireAuth()
+  const { profile } = await requireAuth({ next: `/opportunities/${encodeURIComponent(params.id)}/report` })
   if (await dealHiddenFrom(createServiceClient(), profile, params.id)) notFound()
   if (!REPORT_EDIT_ROLES.has(profile.role)) {
     redirect(`/opportunities/${params.id}`)

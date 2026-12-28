@@ -11,7 +11,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import JobSheetsEditor from './JobSheetsEditor'
 
 export default async function JobSheetsPage({ params }: { params: { id: string } }) {
-  const { authUser, profile } = await requireAuth()
+  const { authUser, profile } = await requireAuth({ next: `/ops/jobs/${encodeURIComponent(params.id)}/sheets` })
   const admin = createServiceClient()
 
   const { canJobBoard, canEditJobs } = await resolveOpsAccess(admin, authUser.id, profile)

@@ -240,6 +240,18 @@ describe('every page in the app is decided on purpose', () => {
     expect(unused).toEqual([])
   })
 
+  test('a kept page sends a signed-out person back to itself (sign-in and two-step carry next)', () => {
+    const own = files.filter((f) => !isPublicPath(f.url) && !isMovingPage(f.url)).map((f) => f.file)
+    const helpers = ['app/(canvass-app)/layout.tsx', 'app/c/[customerId]/d/[dealId]/layout.tsx', 'app/ops/jobs/[id]/JobView.tsx'].map((f) => path.join(process.cwd(), f))
+    const bare = [...own, ...helpers].filter((f) => /requireAuth\(\)/.test(fs.readFileSync(f, 'utf8')))
+    expect(bare).toEqual([])
+    // The helpers those pages call first, before their own check.
+    const body = (file: string, start: string) => { const s = fs.readFileSync(path.join(process.cwd(), file), 'utf8'); return s.slice(s.indexOf(start)).slice(0, 400) }
+    for (const [file, start] of [['lib/customer-file/load.ts', 'export const loadFile = '], ['lib/customer-file/load.ts', 'export async function pickDefaultDeal('], ['lib/customer-file/redirects.ts', 'export async function redirectJobToFile(']]) {
+      expect(body(file, start)).toMatch(/requireAuth\(\{ next: /)
+    }
+  })
+
   test('a page that keeps unsent work on the device is kept (or listed here with the reason)', () => {
     // The device queues, and the only page files allowed to reach them and still move.
     const QUEUE = /useJobPhotoQueue|time-clock-queue|crew-photo-queue|job-photo-queue|inspection-report\/pending-store|useClock'/

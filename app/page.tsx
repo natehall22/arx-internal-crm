@@ -139,9 +139,9 @@ function TodaysPage() {
             <a href="#pricing" className="text-sm font-medium text-[#C9C2B4] transition hover:text-[#F6F1E7]">Pricing</a>
           </nav>
           <div className="flex items-center gap-2 sm:gap-5">
-            <Link href="/login" className="hidden text-sm font-medium text-[#C9C2B4] transition hover:text-[#F6F1E7] sm:inline">
+            <a href="/login" className="hidden text-sm font-medium text-[#C9C2B4] transition hover:text-[#F6F1E7] sm:inline">
               Sign in
-            </Link>
+            </a>
             <Link
               href="/trial"
               className="inline-flex items-center rounded-lg bg-[#E2BF73] px-4 py-2.5 text-sm font-semibold text-[#1A1917] transition hover:bg-[#EBCD8B]"
@@ -303,7 +303,7 @@ function TodaysPage() {
             <a href="#platform" className="transition hover:text-[#F6F1E7]">Platform</a>
             <a href="#why" className="transition hover:text-[#F6F1E7]">Why ARX</a>
             <a href="#pricing" className="transition hover:text-[#F6F1E7]">Pricing</a>
-            <Link href="/login" className="transition hover:text-[#F6F1E7]">Sign in</Link>
+            <a href="/login" className="transition hover:text-[#F6F1E7]">Sign in</a>
             <Link href="/terms" className="transition hover:text-[#F6F1E7]">Terms</Link>
           </div>
           <p className="text-sm text-[#8A8272]">© {new Date().getFullYear()} ARX</p>

@@ -11,7 +11,7 @@ import { isContestAdmin } from '@/lib/sisu-contest-rules'
 
 /** Owner / admin only; everyone else gets the rep store. The API checks again. */
 export default async function ManageStorePage() {
-  const { profile } = await requireAuth()
+  const { profile } = await requireAuth({ next: '/sisu/store/manage' })
   await requireOrgFeaturePage(profile.org_id, 'incentives')
   if (!isContestAdmin(profile)) redirect('/sisu/store')
   return (

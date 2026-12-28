@@ -20,7 +20,7 @@ import { createServiceClient } from '@/lib/supabase/service'
  * `?starter=<id>` opens a starter form's wording (filled with this company's own brand) to edit before saving.
  */
 export default async function NewTemplatePage({ searchParams }: { searchParams?: { starter?: string } }) {
-  const { authUser, profile } = await requireAuth()
+  const { authUser, profile } = await requireAuth({ next: '/signing/templates/new' })
   const admin = createServiceClient()
   if (!(await canManageTemplates(admin, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id }))) redirect('/signing')
   const starter = searchParams?.starter ? findStarter(searchParams.starter, (await loadOrgProfile(admin, profile.org_id)).id) : null

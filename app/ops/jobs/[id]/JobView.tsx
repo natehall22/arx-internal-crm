@@ -83,7 +83,7 @@ const jobSelectWithoutPaymentMethod = `
 
 /** The job page body, shared by /ops/jobs/[id] and the Customer File's Job tab. */
 export default async function JobView({ params, embedded = false, initialTab = null, notesSlot, moneySlot, filesSlot }: PageProps) {
-  const { authUser, profile } = await requireAuth()
+  const { authUser, profile } = await requireAuth({ next: `/ops/jobs/${encodeURIComponent(params.id)}` })
   const admin = createServiceClient()
   const opsAccess = await resolveOpsAccess(
     admin,

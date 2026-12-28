@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import { createClient } from '@supabase/supabase-js'
 import AuthShell, {
   authButtonClass,
@@ -22,7 +21,6 @@ async function endOldAccess(accessToken: string): Promise<{ signedInHere: boolea
 }
 
 export default function ResetPasswordForm({ company }: { company: AuthShellCompany | null }) {
-  const router = useRouter()
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [accessToken, setAccessToken] = useState<string | null>(null)
@@ -88,7 +86,7 @@ export default function ResetPasswordForm({ company }: { company: AuthShellCompa
       const ended = await endOldAccess(accessToken)
       setAccessLeft(!ended)
       setDone(true)
-      setTimeout(() => router.push(ended?.signedInHere ? '/today' : '/login'), ended ? 2500 : 9000)
+      setTimeout(() => window.location.assign(ended?.signedInHere ? '/today' : '/login'), ended ? 2500 : 9000) // a full page load: the sign-in page may be on another address (lib/old-address.ts)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Something went wrong.')
     } finally {

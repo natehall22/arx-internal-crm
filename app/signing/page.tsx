@@ -16,7 +16,7 @@ import { createServiceClient } from '@/lib/supabase/service'
  * the old menu entry: not barred from sales documents (field roles), and `contracts:view` / `contracts:send`.
  */
 export default async function SigningPage({ searchParams }: { searchParams?: { show?: string; open?: string } }) {
-  const { profile } = await requireAuth()
+  const { profile } = await requireAuth({ next: '/signing' })
   const admin = createServiceClient()
   if (!(await signingReadScope(admin, profile))) redirect('/today')
   return (
