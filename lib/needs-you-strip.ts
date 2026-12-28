@@ -389,12 +389,12 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
 }
 
 /**
- * Today on a computer: does "Team right now" go under the Needs you list (left) or under the schedule and weather (right)? Whichever leaves
+ * Today on a computer: does "Team right now" go under the Needs you list (left) or under the schedule (right)? Whichever leaves
  * the two columns ending closer together, from rough heights (px). Pure.
  */
-export function todayTeamBeside(args: { rows: number; upcoming: number; scheduleRows: number; ranges: boolean; /** "Weather and work" sits under the schedule. */ weather?: boolean }): boolean {
+export function todayTeamBeside(args: { rows: number; upcoming: number; scheduleRows: number; ranges: boolean }): boolean {
   const list = args.rows === 0 ? 150 + Math.min(args.upcoming, 3) * 70 : 110 + Math.min(args.rows, 5) * 80 + (args.rows > 5 ? 60 : 0)
-  const schedule = (args.ranges ? 280 : 90) + Math.max(args.scheduleRows, 1) * 64 + (args.weather ? 166 : 0)
+  const schedule = (args.ranges ? 280 : 90) + Math.max(args.scheduleRows, 1) * 64
   // Within 80px they end close enough together: the team goes under the list.
   return list <= schedule + 80
 }

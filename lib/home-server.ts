@@ -8,7 +8,6 @@ import { shortcutCounts, shortcutsFor, type HomeShortcut } from '@/lib/home-shor
 import type { CardData } from '@/lib/dashboard-cards'
 import { resolveTodayViewer } from '@/lib/needs-doing'
 import type { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
-import { hasFinancials } from '@/lib/financials-access'
 import { mayOpenJobProfit } from '@/lib/job-profit-access'
 import { quickCreateFor, type QuickCreateData } from '@/lib/home-actions'
 import { menuGroups, visibleNav, type MenuItem } from '@/lib/nav-config'
@@ -30,7 +29,7 @@ export async function loadHomeActions(
     role: profile.role, superAdmin: isSuperAdmin(profile as never), fullAccess: perms.fullAccess, permissionNames: perms.permissionNames, permsReady: true,
     customRoleName: perms.customRoleName, customRoleDisplayName: perms.customRoleDisplayName,
     features: orgProfile.features, profile: client, payWeek: isPayWeekEnabled(),
-    jobProfit: mayOpenJobProfit(profile as never, hasFinancials(perms)),
+    jobProfit: mayOpenJobProfit(profile as never, perms),
   })
   const nav = visibleNav(ctx)
   const items = menuGroups(nav, client.nav.order).flatMap((g) => g.items)

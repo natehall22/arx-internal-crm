@@ -28,13 +28,13 @@ export function temps(f: Pick<DayForecast, 'high' | 'low'> | null | undefined): 
  * and the words or the spoken name always say what is wrong. */
 export const WARN_TONE = (strong: boolean) => statusClass(strong ? 'attention' : 'waiting').pill.replace(' cc-warn', '')
 
-/** The one line on top of the card: only when something is wrong, the whole line a tap (a plain link, so the ring also works).
+/** The one line in the card's title row: only when something is wrong, the whole line a tap (a plain link, so the ring also works).
  * The tap is 44px; the tinted box drawn inside it is 36px, so the card stays short. */
 export function WarningLine({ top }: { top: ReturnType<typeof topWarning> }) {
   if (!top) return null
   const { warning, more, outlook } = top
   return (
-    <a href={dayHref(outlook)} data-testid="weather-warning" className="group -my-1 flex min-h-tap items-center focus-visible:outline-none">
+    <a href={dayHref(outlook)} data-testid="weather-warning" className="group -my-1 flex min-h-tap min-w-0 items-center focus-visible:outline-none [@container(max-width:479px)]:flex-1">
       <span className={cn('flex min-h-[36px] w-full items-center gap-1 rounded-[8px] border px-1.5 text-ui-sm font-semibold leading-tight group-focus-visible:ring-2 group-focus-visible:ring-accent', WARN_TONE(warning.strong))}>
         <TriangleAlert aria-hidden="true" className="h-4 w-4 shrink-0" />
         <span className="min-w-0 flex-1 break-words">{warning.line}</span>

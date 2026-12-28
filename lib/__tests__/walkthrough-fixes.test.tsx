@@ -91,11 +91,18 @@ describe('1. New Lead: a name, and a phone or an email', () => {
 
 describe('2. Job profit is offered to exactly who the page lets in', () => {
   const pages = (jobProfit?: boolean) => visibleNav(navContextFor({ role: 'operations', superAdmin: false, fullAccess: true, permissionNames: new Set(), permsReady: true, jobProfit })).sections.flatMap((s) => s.pages)
-  it('the page rule: payroll role, reports:financials, no category limit', () => {
-    expect(mayOpenJobProfit({ role: 'admin' }, true)).toBe(true)
-    expect(mayOpenJobProfit({ role: 'operations' }, false)).toBe(false)
-    expect(mayOpenJobProfit({ role: 'operations', category_limit: ['residential'] } as never, true)).toBe(false)
-    expect(mayOpenJobProfit({ role: 'sales_manager' }, true)).toBe(false)
+  const held = { fullAccess: false, permissionNames: new Set(['reports:financials']) }
+  const none = { fullAccess: false, permissionNames: new Set(['money:record', 'jobs:financials:view', 'reports:view_all']) }
+  it('the page rule: reports:financials and no category limit, whatever the role (accounting included)', () => {
+    expect(mayOpenJobProfit({ role: 'admin' }, { fullAccess: true, permissionNames: new Set() })).toBe(true)
+    expect(mayOpenJobProfit({ role: 'custom' }, held)).toBe(true)
+    expect(mayOpenJobProfit({ role: 'admin' }, { fullAccess: true, permissionNames: new Set(), denied: new Set(['reports:financials']) })).toBe(false)
+    expect(mayOpenJobProfit({ role: 'custom', category_limit: ['residential'] } as never, held)).toBe(false)
+    for (const role of ['operations', 'sales_manager', 'regional_manager', 'custom']) expect([role, mayOpenJobProfit({ role }, none)]).toEqual([role, false])
+  })
+  it('never a field role or a closer, even one who was given reports:financials', () => {
+    for (const role of ['setter', 'canvasser', 'inside_sales', 'call_center', 'field_tech', 'rep', 'sales_rep', 'closer']) expect([role, mayOpenJobProfit({ role }, held)]).toEqual([role, false])
+    expect(mayOpenJobProfit({ role: 'custom' }, { ...held, customRoleName: 'Field Technician' })).toBe(false)
   })
   it('the menu follows the server answer, never the role alone', () => {
     expect(pages()).not.toContain('/admin/job-profit-tracker')

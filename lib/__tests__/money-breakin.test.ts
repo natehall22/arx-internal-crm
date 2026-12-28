@@ -329,6 +329,14 @@ describe('money break-in: job profit tracker page', () => {
     }
     expect({ who: r.name, outcome }).toEqual({ who: r.name, outcome: r === CONTROL ? 'rendered' : 'redirected' })
   })
+
+  // Accounting (the Bookkeeper preset: base role custom, its own grants) opens it; a field role or a closer handed the same grant does not.
+  test.each([['custom', true], ['setter', false], ['inside_sales', false], ['field_tech', false], ['sales_rep', false]] as const)('%s holding reports:financials: opens = %s', async (role, opens) => {
+    fresh({ name: role, role }, (t) => { t.user_permissions = [{ user_id: 'u-me', permission: { name: 'reports:financials' } }] })
+    const page = (await import('@/app/admin/job-profit-tracker/page')).default({ searchParams: {} })
+    if (opens) await expect(page).resolves.toBeTruthy()
+    else await expect(page).rejects.toThrow('NEXT_REDIRECT')
+  })
 })
 
 describe('money break-in: pay made outside the CRM is owner only (external_pay_records)', () => {

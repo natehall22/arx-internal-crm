@@ -18,6 +18,7 @@ import TrackerPage from '@/app/admin/job-profit-tracker/page'
 import LeadView from '@/app/leads/[id]/LeadView'
 import { NewQuoteButton } from '@/components/leads/LeadMore'
 import JobProfitTable from '@/components/admin/JobProfitTable'
+import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 /** The first element of this component anywhere in the page's element tree. */
@@ -57,13 +58,24 @@ it('profit tracker: the stage is the job’s own, the payment is said beside it,
   expect(rows[0].customerName).toBe('Cedar Homes')
 })
 
+it('profit tracker for accounting: read-only, with no link back to Settings (which they cannot open)', async () => {
+  const open = async (role: string) => {
+    mockProfile = { id: 'me', org_id: 'o', role, custom_role_id: null, category_limit: null }
+    mockDb = createFakeDb({ orgs: [{ id: 'o', settings: {} }], production_jobs: [], permission_denials: [], user_permissions: [{ user_id: 'me', permission: { name: 'reports:financials' } }] })
+    const page = await TrackerPage({ searchParams: {} })
+    return [find(page, JobProfitTable).props.canApprove, !!find(page, SettingsBackLink)]
+  }
+  expect(await open('custom')).toEqual([false, false])
+  expect(await open('admin')).toEqual([true, true])
+})
+
 describe('lead page', () => {
-  const page = async (role: string, opportunities: Array<Record<string, unknown>> = [], closer: string | null = 'me') => {
-    mockProfile = { id: 'me', org_id: 'o', role, custom_role_id: null, category_limit: null, is_super_admin: false }
+  const page = async (role: string, opportunities: Array<Record<string, unknown>> = [], closer: string | null = 'me', superAdmin = false, status = 'new') => {
+    mockProfile = { id: 'me', org_id: 'o', role, custom_role_id: null, category_limit: null, is_super_admin: superAdmin }
     mockDb = createFakeDb({
       orgs: [{ id: 'o', settings: {} }],
       users: [{ id: 'me', org_id: 'o', role, full_name: 'Me', active: true }],
-      leads: [{ id: 'l', org_id: 'o', owner_user_id: 'me', closer_user_id: closer, status: 'new', source: 'referral', homeowner_name: 'Pat', phone: '1', address_text: '9 Oak' }],
+      leads: [{ id: 'l', org_id: 'o', owner_user_id: 'me', closer_user_id: closer, status, source: 'referral', homeowner_name: 'Pat', phone: '1', address_text: '9 Oak' }],
       opportunities,
       activities: [], files: [], inspection_status_updates: [], scheduled_appointments: [], custom_roles: [], role_permissions: [], user_permissions: [], permission_denials: [],
     }, { rpc: { my_lead_ids: (a: any) => a.p_ids } })
@@ -75,7 +87,15 @@ describe('lead page', () => {
   it('with no closer, only a sales person (the tap would make them the closer)', async () => {
     expect(await page('sales_rep', [], null)).not.toBeNull()
     expect(await page('sales_manager', [], null)).not.toBeNull()
-    for (const role of ['admin', 'owner', 'operations']) expect(await page(role, [], null)).toBeNull()
+    for (const role of ['admin', 'operations']) expect(await page(role, [], null)).toBeNull()
+  })
+  it('an owner sells: on every lead that can take a quote, whoever its closer is', async () => {
+    for (const closer of ['me', 'other', null]) {
+      expect(await page('admin', [], closer, true)).not.toBeNull()
+      expect(await page('owner', [], closer)).not.toBeNull()
+    }
+    expect(await page('admin', [], 'other', true, 'lost')).toBeNull()
+    expect(await page('admin', [{ id: 'd', org_id: 'o', lead_id: 'l', status: 'open' }], 'other', true)).toBeNull()
   })
   it('never for somebody else’s lead, to a setter, or once there is a deal', async () => {
     expect(await page('admin', [], 'other')).toBeNull()

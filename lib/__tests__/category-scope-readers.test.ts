@@ -394,7 +394,7 @@ describe('Review round 3 — builder PUT, change orders, projects PATCH, profit 
     const put = builder.slice(builder.indexOf('export async function PUT'))
     expect(put).toMatch(/proposalHiddenFrom\(adminClient, profile, proposal_id\)/)
     expect(read('app/admin/job-profit-tracker/page.tsx')).toMatch(/!mayOpenJobProfit\(profile[\s\S]*redirect/)
-    expect(read('lib/job-profit-access.ts')).toMatch(/!categoryScopeOf\(profile\)\.limited/)
+    expect(read('lib/job-profit-access.ts')).toMatch(/seesEveryRecord\(recordScopeOf\(profile\)\)/)
     expect(read('app/api/reports/forecast/route.ts').split('export async function PATCH')[1]).toMatch(/categoryScopeOf\(profile\)\.limited/)
     expect(read('app/api/inspection-reports/route.ts')).toMatch(/dealHiddenFrom/)
     expect(read('app/api/contracts/[id]/regenerate-pdf/route.ts')).toMatch(/dealHiddenFrom/)

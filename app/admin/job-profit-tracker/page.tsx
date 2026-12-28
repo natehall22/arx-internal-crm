@@ -5,7 +5,7 @@ import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import JobProfitTable from '@/components/admin/JobProfitTable'
 import { requireAuth } from '@/lib/auth'
-import { canSeeFinancials } from '@/lib/financials-access'
+import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { CANCELLED_JOB_STATUS, paymentStatusChip } from '@/lib/job-status'
@@ -14,6 +14,7 @@ import { jobGroup, WORK_GROUPS } from '@/lib/ops-groups'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { mayOpenJobProfit } from '@/lib/job-profit-access'
 import { profitStateFromParams } from '@/lib/job-profit-tiles'
+import { canOpenSettingsHub } from '@/lib/settings-registry'
 import { tickerMonthDays } from '@/lib/ticker-windows'
 import { hasProfit, jobCostState } from '@/lib/job-cost-state'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger, type JobCostLedger } from '@/lib/job-cost-ledger'
@@ -91,7 +92,7 @@ export default async function AdminJobProfitTrackerPage({
 }) {
   const { profile } = await requireAuth()
   // Profit, cost and commissions are company financials: the ONE rule the menu and Settings read too (lib/job-profit-access.ts).
-  if (!mayOpenJobProfit(profile, await canSeeFinancials(createServiceClient(), profile))) {
+  if (!mayOpenJobProfit(profile, await resolveEffectivePermissionNames(createServiceClient(), profile.id, profile))) {
     redirect('/dashboard')
   }
 
@@ -284,9 +285,12 @@ export default async function AdminJobProfitTrackerPage({
     <div className="min-h-screen bg-gray-50">
       <Nav />
       <main className="mx-auto max-w-[1600px] px-4 py-8 sm:px-6 lg:px-8">
-        <div className="mb-6">
-          <SettingsBackLink />
-        </div>
+        {/* Accounting comes here from the menu and cannot open Settings: no link back to it. */}
+        {canOpenSettingsHub(profile.role) ? (
+          <div className="mb-6">
+            <SettingsBackLink />
+          </div>
+        ) : null}
 
         <div className="mb-6">
           <h1 className="look-h1 text-ui-title text-ink">Job Profit Tracker</h1>
