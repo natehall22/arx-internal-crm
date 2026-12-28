@@ -19,7 +19,7 @@ function planFor(files: string[], before: Record<string, string> = {}): Plan {
   return JSON.parse(execFileSync('node', ['--input-type=module', '-e', code], { cwd: ROOT, input: JSON.stringify({ files, before }), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }))
 }
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
-const CAP = 40
+const CAP = 12
 
 describe('phone-affected plan', () => {
   it('no change runs the whole suite on a branch: capped, never an empty grep', () => {

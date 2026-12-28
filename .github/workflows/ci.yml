@@ -232,7 +232,7 @@ jobs:
     needs: phone-plan
     if: needs.phone-plan.outputs.mode == 'affected'
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 25
     env:
       NEXT_TELEMETRY_DISABLED: '1'
       TZ: America/New_York

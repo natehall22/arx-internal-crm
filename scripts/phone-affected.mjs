@@ -22,9 +22,9 @@ const HARNESS_PAGE = 'app/dev-harness/[screen]/page.tsx'
 /** Always-on tests: the app shell loads and the nav renders. Each must match a real test title (jest checks). */
 export const SMOKE_TITLES = ['desktop sidebar', "What's new shows no Needs-you box", 'nav shows the company name as text when it has no logo, never ARX']
 
-/** Most test units (about 3 phone runs and 1-3 variants each; measured locally on next dev: about 3.5 s per test case, 2 workers) a branch
- *  runs, roughly 7 min. */
-export const MAX_AFFECTED_UNITS = 40
+/** Most test units a branch runs. A unit is 1 to 24 test cases, so this was sized by the largest selection in a replay of 40 branches:
+ *  12 units = up to 129 cases; at about 3 s a case on GitHub (48 cases took 193 s, server start included) the job takes about 8 min. */
+export const MAX_AFFECTED_UNITS = 12
 
 const EXTS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.css']
 const SKIP_DIRS = new Set(['node_modules', '.next', '.git'])
