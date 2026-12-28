@@ -9,6 +9,10 @@
 
 SET LOCAL lock_timeout = '5s';
 
+-- The app reads the report views as service_role (security_invoker), so it must be allowed to run what they call. org_today was
+-- revoked from everyone when it was made (202611140010) and never granted: rpt_invoices already calls it, and rpt_jobs will.
+grant execute on function arx_private.org_today(uuid) to service_role;
+
 CREATE OR REPLACE VIEW public.rpt_jobs WITH (security_invoker = true) AS
  SELECT j.org_id,
     j.id AS job_id,
