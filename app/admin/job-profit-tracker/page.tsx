@@ -204,6 +204,8 @@ export default async function AdminJobProfitTrackerPage({
     const profit = !hasProfit(costState) ? null : jobProfitCents({ saleCents: Math.round(saleAmount * 100), directCostCents: Math.round(directCost * 100), commissionCents: commission?.cents ?? null, notCollectedCents: notCollected })
     const grossProfit = profit ? profit.profitCents / 100 : null
     const grossProfitPercent = profit?.percent ?? null
+    // The same sum with no commission: it equals Reports' profit for this job (lib/reporting/job-profit.ts), priced by payroll or not.
+    const before = !hasProfit(costState) ? null : jobProfitCents({ saleCents: Math.round(saleAmount * 100), directCostCents: Math.round(directCost * 100), commissionCents: 0, notCollectedCents: notCollected })
     const balance = Math.max(0, collection.remainingCents / 100)
     const customerName = customerNameFor(job)
     const trackerStatus =
@@ -261,6 +263,7 @@ export default async function AdminJobProfitTrackerPage({
       noPayments: closedWithNoPayments(job.status, collection),
       grossProfit,
       grossProfitPercent,
+      profitBeforeCommission: before ? before.profitCents / 100 : null,
       collected,
       balance,
       trackerStatus,
@@ -277,20 +280,13 @@ export default async function AdminJobProfitTrackerPage({
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <main className="mx-auto max-w-[1600px] px-4 py-8 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-[1600px] px-4 py-4 sm:px-6 sm:py-8 lg:px-8">
         {/* Accounting comes here from the menu and cannot open Settings: no link back to it. */}
         {canOpenSettingsHub(profile.role) ? (
-          <div className="mb-6">
+          <div className="mb-2 sm:mb-6">
             <SettingsBackLink />
           </div>
         ) : null}
-
-        <div className="mb-6">
-          <h1 className="look-h1 text-ui-title text-ink">Job Profit Tracker</h1>
-          <p className="mt-2 max-w-3xl text-sm text-gray-600">
-            Read-only. Commission is what payroll paid, or will pay, on each job; costs come from the job cost list.
-          </p>
-        </div>
 
         <JobProfitTable
           key={JSON.stringify(initial)}
@@ -323,6 +319,7 @@ export default async function AdminJobProfitTrackerPage({
             noPayments: r.noPayments,
             grossProfit: r.grossProfit,
             grossPercent: r.grossProfitPercent,
+            profitBeforeCommission: r.profitBeforeCommission,
             notes: r.job.internal_notes ?? null,
             status: r.trackerStatus,
             stage: r.stage,
