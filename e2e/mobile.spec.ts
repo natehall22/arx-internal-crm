@@ -115,8 +115,11 @@ async function mockApi(page: Page) {
 /** Open one of the job page's tabs by its key (the address words: crews = Production, notes = Activity). */
 async function openJobTab(p: Page, key: 'crews' | 'materials' | 'money' | 'files' | 'notes') {
   const tab = p.locator(`#job-tab-${key}`)
-  await tab.click()
-  await expect(tab).toHaveAttribute('aria-selected', 'true')
+  // The bar is in the server HTML, so on a cold dev server a tap can land before React is listening: tap until it takes.
+  await expect(async () => {
+    await tab.click()
+    await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 1000 })
+  }).toPass({ timeout: 15_000 })
 }
 
 /** The Schedule & Crews card: the "Add a trade" select and every control in it stay inside the card's right edge. */
@@ -2246,6 +2249,7 @@ const SCREENS: Screen[] = [
         if (onTop) throw new Error('The More menu covers the dialog')
       } }] : []),
       { name: 'run-sheet-email', run: async (p) => { await openJobTab(p, 'crews'); await p.getByRole('button', { name: 'Email' }).click(); await p.waitForSelector('text=Send the run sheet to') } },
+      { name: 'activity', run: async (p) => { await openJobTab(p, 'notes'); await p.waitForSelector('text=Status: Sold → Scheduled >> visible=true') } },
     ],
   })),
   { name: 'catch-up-board', path: '/dev-harness/catch-up-board', ready: "text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true",
@@ -3672,10 +3676,21 @@ for (const screen of LAWN_CRAWL) {
     await mockApi(page)
     await SCREENS.find((s) => s.name === screen.name)?.mock?.(page) // the screen's own fixtures, then the lawn company over them
     await asLawnCompany(page)
+    // A lawn company's job history and costs hold its own trades, not the roofing fixture's.
+    if (screen.name === 'job-page-lawn') await page.route('**/api/ops/jobs/*/history*', (route) => route.fulfill(json({ entries: [{ id: 'h1', source: 'status', at: '2026-11-23T21:12:00Z', by: 'Dana Whitfield', lines: ['Status: Sold → Scheduled'], note: null }], hasMore: false, startsAt: '2026-11-20T12:00:00Z' })))
+    if (screen.name === 'job-page-lawn') await page.route('**/cost-lines*', (route) => route.fulfill(json({ costLines: [{ id: 'c1', description: 'Sod and fertilizer', amount: 420, cost_type: 'material', approved: true }], summary: { total: 420, materials: 420, labor: 0, other: 0, lineCount: 1 } })))
     await page.goto(screen.path)
     await page.waitForSelector(screen.ready, { timeout: 30_000 })
     await page.waitForTimeout(400)
-    const text = await page.locator('body').innerText()
+    let text = await page.locator('body').innerText()
+    // innerText skips hidden tabs: the job page is read one tab at a time, so every section is still crawled.
+    if (screen.name === 'job-page-lawn') for (const key of ['crews', 'materials', 'money', 'files', 'notes'] as const) {
+      const tab = page.locator(`#job-tab-${key}`)
+      if (!(await tab.count())) continue
+      await openJobTab(page, key)
+      await page.waitForTimeout(600)
+      text += `\n${await page.locator('body').innerText()}`
+    }
     const hit = text.match(LAWN_FORBIDDEN)
     if (hit) throw new Error(`${screen.name} (lawn) shows "${hit[0]}" near: ${text.slice(Math.max(0, hit.index! - 40), hit.index! + 60).replace(/\s+/g, ' ')}`)
   })

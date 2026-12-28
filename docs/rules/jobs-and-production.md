@@ -32,7 +32,7 @@ Budget vs actual, selections & allowances, job schedule stages, daily log. Migra
 
 ## Job page v2
 
-- **Job page = the five-tab page, for everyone (cut over 2026-12-02, owner decision).** `JobDetailClient` renders ONE body: Crews · Materials · Money · Notes · Files (Notes = side panel on desktop). The old six-tab body, the `v2` prop, the per-person switch (`users.ui_prefs.jobPageV2` — stored values left in place, nothing reads them), `POST /api/admin/job-page-v2`, the owner's "Try the new job page" link and `JobDocumentsBanner` are deleted. The inspection report link is in the Files tab Related card (the desktop side panel's Quick links also has it). Materials status is ONE answer, `lib/job-materials-state.ts` (supplier orders first, stored `materials_status` as fallback and mirror). Parity: `docs/job-page-parity-2026-10.md`; guard `lib/__tests__/job-page-parity.test.ts`.
+- **Job page = the tabbed page (Nathan 2026-12-28, "it seems to scroll forever"), for everyone.** `JobDetailClient` renders ONE body under a sticky bar: Overview · Production · Materials & POs · Money · Files · Activity (keys `overview crews materials money files notes`; `lib/job-tabs.ts` is the one map of names, anchors and "Fix it" keys; `components/job/JobTabs.tsx` draws it). Only the chosen tab shows and its cards mount when first opened (the crews card and roofing supplier orders are always mounted: the header's next step reads them). The tab is in the address (`?tab=`). A customer file with a job opens its job; `?open=sales` / `/overview` keep the classic file page. Each function has one home; a new card goes on one tab, and a new anchor goes in `JOB_ANCHOR_TABS`. A purchase order, invoice, signed contract, crew and job cost stay within two taps (`e2e/job-tabs.spec.ts`). The Overview reads each record from its card's own route and never invents a figure. The inspection report link is in the Files tab Related card. Materials status is ONE answer, `lib/job-materials-state.ts` (supplier orders first, stored `materials_status` as fallback and mirror). Guard `lib/__tests__/job-page-parity.test.ts`.
 
 ## Job change history (2026-11-23)
 
@@ -42,7 +42,7 @@ Budget vs actual, selections & allowances, job schedule stages, daily log. Migra
 
 - **Money:** values are stored raw and filtered on read — `JOB_MONEY_FIELDS` lines show only when `resolveOpsAccess().canViewJobFinancials`; an entry left with nothing is dropped. A new money field must be added to that set.
 
-- **Read** `GET /api/ops/jobs/[id]/history?page=` (job board access; field roles 403; job loaded org-scoped first; newest first, 50 a page). UI `components/ops/JobHistoryButton.tsx` (shared Dialog = bottom sheet on a phone) in the job header actions, desktop and mobile; times via `formatDateTime` (company zone). Empty: "History starts <date>" (the company's first recorded change).
+- **Read** `GET /api/ops/jobs/[id]/history?page=` (job board access; field roles 403; job loaded org-scoped first; newest first, 50 a page). UI `components/ops/JobHistoryList.tsx` on the job page's Activity tab; times via `formatDateTime` (company zone). Empty: "History starts <date>" (the company's first recorded change).
 
 - Known gap: history of status changes made by materials-ordered / permit taps, and by jobs created or signed, is not recorded. Service-plan visits have their own History (`service_plan_changes`).
 

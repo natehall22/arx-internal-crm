@@ -239,5 +239,33 @@
   {
     "old": "history starts when it is applied, no backfill).",
     "reason": "Fact corrected 2026-12-27: the job history migration is applied, live since 2026-12-03 (docs/rules/jobs-and-production.md)."
+  },
+  {
+    "old": "- **Job page = the five-tab page, for everyone (cut over 2026-12-02, owner decision).** `JobDetailClient` renders ONE body:",
+    "reason": "Job page tabs (Nathan 2026-12-28, 'it seems to scroll forever'): the five-tab paragraph was replaced by the six-tab rule in docs/rules/jobs-and-production.md."
+  },
+  {
+    "old": "Crews · Materials · Money · Notes · Files (Notes = side panel on desktop).",
+    "reason": "Job page tabs (Nathan 2026-12-28, 'it seems to scroll forever'): the five-tab paragraph was replaced by the six-tab rule in docs/rules/jobs-and-production.md."
+  },
+  {
+    "old": "The old six-tab body, the `v2` prop, the per-person switch (`users.ui_prefs.jobPageV2` — stored values left in place, nothing reads them), `POST /api/admin/job-page-v2`, the owner's \"Try the new job page\" link and `JobDocumentsBanner` are deleted.",
+    "reason": "Job page tabs (Nathan 2026-12-28, 'it seems to scroll forever'): the five-tab paragraph was replaced by the six-tab rule in docs/rules/jobs-and-production.md."
+  },
+  {
+    "old": "The inspection report link is in the Files tab Related card (the desktop side panel's Quick links also has it).",
+    "reason": "Job page tabs (Nathan 2026-12-28, 'it seems to scroll forever'): the five-tab paragraph was replaced by the six-tab rule in docs/rules/jobs-and-production.md."
+  },
+  {
+    "old": "`docs/job-page-parity-2026-10.md`;",
+    "reason": "Job page tabs (Nathan 2026-12-28, 'it seems to scroll forever'): the five-tab paragraph was replaced by the six-tab rule in docs/rules/jobs-and-production.md."
+  },
+  {
+    "old": "guard `lib/__tests__/job-page-parity.test.ts`.",
+    "reason": "Job page tabs (Nathan 2026-12-28, 'it seems to scroll forever'): the five-tab paragraph was replaced by the six-tab rule in docs/rules/jobs-and-production.md."
+  },
+  {
+    "old": "UI `components/ops/JobHistoryButton.tsx` (shared Dialog = bottom sheet on a phone) in the job header actions, desktop and mobile;",
+    "reason": "Job page tabs (Nathan 2026-12-28, 'it seems to scroll forever'): the five-tab paragraph was replaced by the six-tab rule in docs/rules/jobs-and-production.md."
   }
 ]
