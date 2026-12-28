@@ -32,7 +32,7 @@ import { isOwnerProfile } from '@/lib/super-admin'
 import { loadEndedPlanPeople, loadPayPlanGaps, type EndedPlanPerson, type PayPlanGap } from '@/lib/comp-plan-defaults-db'
 import { appointmentOutcomeHref, outcomeSpot } from '@/lib/appointment-outcome'
 import { calendarDaySpan, crewLastDay } from '@/lib/job-trades'
-import { loadJobPhotosRequired } from '@/lib/job-photos-db'
+import { loadJobPhotoRule } from '@/lib/job-photos-db'
 import { loadOrgTrades, tradeLabel, type OrgTrade } from '@/lib/org-trades'
 import { REQUIRED_FINAL_PHOTO_TAGS, missingRequiredPhotoTags } from '@/lib/final-photo-tags'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
@@ -734,7 +734,7 @@ export async function loadDataHealthWithRows(
     new Set(projects.map((p) => p.opportunity_id).filter((v): v is string => Boolean(v)))
   )
   const [jobPhotos, donePhotos, deals] = await Promise.all([
-    loadJobPhotosRequired(admin, orgId),
+    loadJobPhotoRule(admin, orgId, Array.from(liveJobIds)),
     selectIn<{ work_order_id: string; photo_tag: string | null }>(doneTradeIds, (chunk, from, to) =>
       admin.from('photos').select('work_order_id, photo_tag').eq('org_id', orgId).is('deleted_at', null).in('photo_tag', [...REQUIRED_FINAL_PHOTO_TAGS]).in('work_order_id', chunk).order('id').range(from, to)
     ),
@@ -758,7 +758,7 @@ export async function loadDataHealthWithRows(
   const costCountByJob = new Map<string, number>()
   for (const line of costLines) costCountByJob.set(line.job_id, (costCountByJob.get(line.job_id) ?? 0) + 1)
   const tradesByJob = groupBy(
-    trades.map((t) => ({ ...t, photoTags: jobPhotos && t.status === 'completed' && liveJobIds.has(t.job_id) ? photoTagsByTrade.get(t.id) ?? [] : undefined })),
+    trades.map((t) => ({ ...t, photoTags: jobPhotos(t.trade, t.job_id) && t.status === 'completed' && liveJobIds.has(t.job_id) ? photoTagsByTrade.get(t.id) ?? [] : undefined })),
     (t) => t.job_id
   )
 

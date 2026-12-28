@@ -1,7 +1,7 @@
 /** @jest-environment node */
 /** "Finished jobs" photo rule: roofing four walk-around photos (unchanged), service trades none, the company's setting wins. */
 import { jobPhotosRequired, parseAfterPhotosPatch } from '@/lib/after-photos'
-import { loadJobPhotosRequired } from '@/lib/job-photos-db'
+import { loadJobPhotoRule, loadJobPhotosRequired } from '@/lib/job-photos-db'
 import { WORK_DONE_PHOTO_TAG, REQUIRED_FINAL_PHOTO_TAGS } from '@/lib/final-photo-tags'
 import { completeTradeFromCrewPhotos, tradeDoneFromCrewPhotos } from '@/lib/job-status-events'
 import { crewAddsLotItemsOn } from '@/lib/lot-work'
@@ -9,6 +9,7 @@ import { resolveOrgProfile } from '@/lib/org-profile'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 jest.mock('@/lib/job-checklist-db', () => ({ jobChecklistLock: async () => null }))
+jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => true }))
 
 const ORG = 'org1'
 const seed = (profile: string, jobs?: boolean, tags: readonly string[] = []) =>
@@ -55,5 +56,28 @@ describe('job completion photos', () => {
     expect(crewAddsLotItemsOn(null, 'roofing')).toBe(false)
     expect(resolveOrgProfile({ profile: { id: 'service_trades' } }).settingsHidden).not.toContain('/admin/financing-programs')
     expect(resolveOrgProfile({ profile: { id: 'lawn_landscape' } }).settingsHidden).toContain('/admin/financing-programs')
+  })
+})
+
+describe('per crew: four walk-around photos are exterior work (2026-12-28 walkthrough)', () => {
+  it('a yard company is not asked for them on clean-up or lawn crews; gutters and siding still are; roofing companies unchanged', () => {
+    for (const trade of ['clean_up', 'lawn_care']) expect([trade, jobPhotosRequired(null, 'lawn_landscape', trade)]).toEqual([trade, false])
+    for (const trade of ['roofing', 'siding', 'gutters', 'windows']) expect([trade, jobPhotosRequired(null, 'lawn_landscape', trade)]).toEqual([trade, true])
+    for (const profile of ['roofing', null]) expect([profile, jobPhotosRequired(null, profile, 'other')]).toEqual([profile, true])
+    expect(jobPhotosRequired(true, 'lawn_landscape', 'clean_up')).toBe(true)
+    expect(jobPhotosRequired(false, 'roofing', 'roofing')).toBe(false)
+  })
+
+  it('a clean-up crew link finishes on the crew\u2019s word; the owner\u2019s switch and a builder\u2019s lot still ask for all four', async () => {
+    const yard = seed('lawn_landscape')
+    yard.tables.work_orders[0].trade = 'clean_up'
+    expect((await complete(yard, true)).completed).toBe(true)
+    const on = seed('lawn_landscape', true)
+    on.tables.work_orders[0].trade = 'clean_up'
+    expect((await complete(on, true)).completed).toBe(false)
+    const lot = seed('lawn_landscape')
+    lot.tables.production_jobs.push({ id: 'j1', org_id: ORG, property_id: 'p1' })
+    lot.tables.properties = [{ id: 'p1', org_id: ORG, community: 'Oak Ridge', lot: '14' }]
+    expect((await loadJobPhotoRule(lot.client, ORG, ['j1']))('clean_up', 'j1')).toBe(true)
   })
 })

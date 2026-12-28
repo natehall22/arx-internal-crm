@@ -10,6 +10,7 @@ import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { buildJobPaymentSummary } from '@/lib/job-payments'
 import { recordJobPayment } from '@/lib/job-payment-record'
 import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
+import { loadInvoiceDue } from '@/lib/invoice-balance'
 
 // GET - Get all payments for a job with summary
 export async function GET(
@@ -62,6 +63,7 @@ export async function GET(
     )
 
     summary.payment_options = await loadPaymentOptions(adminClient, profile.org_id)
+    summary.invoice_due = await loadInvoiceDue(adminClient, profile.org_id, params.id)
     return NextResponse.json(summary)
 
   } catch (error) {

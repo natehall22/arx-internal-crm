@@ -101,7 +101,8 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">Payments</h2>
         <button
-          onClick={() => setShowModal(true)}
+          // Read again first: an invoice may have been made or paid since this card loaded.
+          onClick={() => void loadPayments().then(() => setShowModal(true))}
           disabled={!summary?.payment_options}
           className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink"
         >
@@ -289,6 +290,8 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
           onClose={() => setShowModal(false)}
           onSave={handlePaymentAdded}
           options={summary?.payment_options}
+          owedCents={owedCents}
+          invoiceDue={summary?.invoice_due}
         />
       )}
     </div>
