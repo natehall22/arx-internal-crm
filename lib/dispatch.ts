@@ -97,6 +97,8 @@ export type DispatchCard = {
   routePosition?: number
   /** A visit's trade slug (its crew must do it, as for a job). */
   trade?: string
+  /** A visit's customer phone (a job's is read by its own panel). */
+  phone?: string
 }
 
 export type ScheduledTradeRow = {
@@ -153,6 +155,7 @@ export type DayVisitRow = {
   lot?: string | null
   /** Gate / access notes, when the viewer may see them. */
   accessNotes?: string | null
+  customerPhone?: string | null
   subId: string | null
   subName: string | null
   userId: string | null
@@ -255,6 +258,7 @@ export function dispatchCards(input: {
       where: lotLabel(v.community ? v : null) || v.address || v.customerName || 'Visit',
       ...lotOf(v, v.customerName),
       ...(v.accessNotes ? { access: v.accessNotes } : {}),
+      ...(v.customerPhone ? { phone: v.customerPhone } : {}),
       what: [v.step !== 'service' && v.stepLabel ? v.stepLabel : null, v.planName].filter(Boolean).join(' · '),
       status: tone === 'done' ? 'Done' : tone === 'skipped' ? 'Skipped' : tone === 'waiting' ? 'Needs a crew' : 'Scheduled', tone,
       locked: tone === 'done' ? DONE : tone === 'skipped' ? SKIPPED : person ? PERSONS_VISIT : null,

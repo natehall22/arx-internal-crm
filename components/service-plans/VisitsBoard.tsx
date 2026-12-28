@@ -9,6 +9,7 @@ import { comingWeekStart, isWeeksLastDay, linkNamesItsPlace, weekSearch, ymdPara
 import Link from 'next/link'
 
 import { Badge, Button, Card, CardContent, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea, toast } from '@/components/ui'
+import { buttonVariants } from '@/components/ui/button'
 import { formatDateWeekday } from '@/lib/format'
 import { lotHeading, lotLabel } from '@/lib/properties'
 import { RESULT_TONE_CLASS, SERVICE_STEP, SKIP_REASONS, SKIP_REASON_LABELS, VISIT_STATUS_LABELS, addDaysYmd, type SkipReason, type VisitStatus } from '@/lib/service-plans'
@@ -18,6 +19,7 @@ import NewCustomerPlan from '@/components/service-plans/NewCustomerPlan'
 import OneOffVisit from '@/components/service-plans/OneOffVisit'
 import { uploadVisitPhotos } from '@/lib/visit-photo-upload'
 import VisitIncentiveMarks from '@/components/service-plans/VisitIncentiveMarks'
+import { CallButton } from '@/components/PhoneLink'
 import CrewDayNote from '@/components/service-plans/CrewDayNote'
 import VisitMachines from '@/components/service-plans/VisitMachines'
 import VisitTime from '@/components/service-plans/VisitTime'
@@ -593,12 +595,6 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                           {[v.step !== SERVICE_STEP ? `${v.stepLabel ?? 'Follow-on'} — ${v.planName}` : nameWithServices(v.planName, v.services), v.address, v.subName ?? v.userName ?? 'No crew'].filter(Boolean).join(' · ')}
                           {v.skipReason ? ` · ${SKIP_REASON_LABELS[v.skipReason as SkipReason] ?? v.skipReason}` : ''}
                           {v.photoCount ? ` · ${v.photoCount} photo${v.photoCount === 1 ? '' : 's'}` : ''}
-                          {v.address || v.lat != null ? (
-                            <>
-                              {' '}
-                              <a href={mapHref(v)} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-800 underline">Map</a>
-                            </>
-                          ) : null}
                         </p>
                         {v.accessNotes && v.status === 'scheduled' ? <p className="whitespace-pre-wrap break-words rounded-ui bg-brand-50 px-3 py-1 text-ui-sm text-brand-900"><span className="font-semibold">Access: </span>{v.accessNotes}</p> : null}
                         {v.notes ? <p className="break-words text-ui-sm text-ink">Note: {v.notes}</p> : null}
@@ -609,8 +605,14 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                           </p>
                         ) : null}
                         </div>
-                        {d.canEdit ? (
-                          <div className="flex flex-wrap gap-2 lg:shrink-0 lg:justify-end">
+                        {d.canEdit || v.customerPhone || v.address || v.lat != null ? (
+                          <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:justify-end">
+                            {/* Call and Map first, so the row a thumb lands on has everything for this stop. */}
+                            <CallButton value={v.customerPhone} name={v.customerName} />
+                            {v.address || v.lat != null ? (
+                              <a href={mapHref(v)} target="_blank" rel="noopener noreferrer" aria-label={`Map of ${v.address ?? v.customerName ?? 'this stop'}`} className={buttonVariants({ variant: 'secondary', size: 'sm', className: 'min-w-tap' })}>Map</a>
+                            ) : null}
+                            {!d.canEdit ? null : <>
                             {v.status === 'scheduled' ? (
                               // Due today (or overdue): one Done. Everything else is under More; overdue keeps its roll in sight.
                               <>
@@ -625,6 +627,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                             <Button size="sm" variant="ghost" className="underline" aria-expanded={open.has(v.id)} onClick={() => toggle(v.id)}>
                               {open.has(v.id) ? 'Less' : 'More'}
                             </Button>
+                            </>}
                           </div>
                         ) : null}
                         {d.canEdit && open.has(v.id) ? (

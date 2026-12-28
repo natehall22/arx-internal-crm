@@ -10,6 +10,7 @@
 import * as React from 'react'
 
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
+import PhoneLink from '@/components/PhoneLink'
 import JobPanel from '@/components/ops/JobPanel'
 import { EmergencyBadge } from '@/components/schedule/EmergencyBadge'
 import { LockableArticle, LockMark } from '@/components/schedule/LockedCard'
@@ -18,7 +19,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { PanelActions, PanelFact, SidePanel } from '@/components/ui/side-panel'
+import { AddressFact, PanelActions, PanelFact, SidePanel } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
 import { apiViewStore } from '@/components/ui/data-table'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
@@ -1486,7 +1487,8 @@ export function ScheduleVisitPanel({ open, card, crewName, onClose, guard, recor
           {card.emergency ? <EmergencyBadge className="self-start" /> : null}
           <PanelFact label="Arrival">{card.timeEnd ? cardTimeText(card) : card.needsTime ? 'Set a time (none yet, or a move cleared it)' : 'Any time'}</PanelFact>
           <PanelFact label="Work">{card.what}</PanelFact>
-          <PanelFact label="Address" empty={!card.address}>{card.address || 'No address'}</PanelFact>
+          {card.phone ? <PanelFact label="Phone"><PhoneLink value={card.phone} className="-my-2.5 inline-flex min-h-tap items-center underline" /></PanelFact> : null}
+          <AddressFact address={card.address} />
           {card.access ? <PanelFact label="Gate / access">{card.access}</PanelFact> : null}
           {edit ? <PanelActions>{edit}</PanelActions> : null}
         </div>

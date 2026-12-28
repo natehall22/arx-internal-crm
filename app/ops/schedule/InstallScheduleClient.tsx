@@ -554,7 +554,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                             {ymdFmt(d, { day: 'numeric' })}
                           </span>
                           {holidays[d] ? <span title={holidays[d]} className={`${CLAMP} w-fit max-w-[calc(100%-0.5rem)] text-ui-sm font-semibold text-ink`}>{holidays[d]}</span> : null}
-                          <DayWeather outlook={weather.get(d)} className="px-1" />
+                          <DayWeather outlook={weather.get(d)} className="px-1" stack={narrow.has(d)} />
                         </div>
                       ))}
                     </div>

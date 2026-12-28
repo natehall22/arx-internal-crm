@@ -1656,6 +1656,8 @@ export type VisitView = {
   trade: string
   customerId: string | null
   customerName: string | null
+  /** The customer's phone, only when the reader asked (the schedule and Visits screens) and only while the visit is still to do. */
+  customerPhone?: string | null
   propertyId: string | null
   address: string | null
   /** A builder's lot: its development and lot number. Both null for an ordinary property. */
@@ -1710,6 +1712,8 @@ export type VisitFilter = {
   customerId?: string
   ids?: string[]
   accessNotes: boolean
+  /** Read the customer's phone too (the Visits board and the schedule, for people who may see visits). */
+  customerPhone?: boolean
   /** `recordScopeOf(profile)`: a person limited to some work categories sees only visits of customers inside them, a closer only their own. Left out = everything. */
   scope?: CategoryScope
 }
@@ -1741,7 +1745,7 @@ async function selectInChunks<T>(
 export const VISIT_PAGE_SIZE = 300
 
 /** The ONE visit query shape (days, crew, person, plan, customer, ids): the Visits board's pages and the ticker's counts both build it. */
-function visitQuery(admin: SupabaseClient, orgId: string, opts: Omit<VisitFilter, 'accessNotes'>, cols: string, selectOpts?: { count: 'exact' }) {
+function visitQuery(admin: SupabaseClient, orgId: string, opts: Omit<VisitFilter, 'accessNotes' | 'customerPhone'>, cols: string, selectOpts?: { count: 'exact' }) {
   let q = orgDb(admin, orgId)
     .from('work_orders')
     .select(cols, selectOpts)
@@ -1799,7 +1803,7 @@ export async function loadVisitsPage(
   const offset = Math.max(opts.offset ?? 0, 0)
   // A fresh query per call: a builder is never reused across pages.
   const build = (cols: string, selectOpts?: { count: 'exact' }) => visitQuery(admin, orgId, opts, cols, selectOpts)
-  if (opts.scope && !seesEveryRecord(opts.scope)) return loadScopedVisitsPage(admin, orgId, () => build(VISIT_SCOPE_COLS), opts.scope, offset, limit, opts.accessNotes)
+  if (opts.scope && !seesEveryRecord(opts.scope)) return loadScopedVisitsPage(admin, orgId, () => build(VISIT_SCOPE_COLS), opts.scope, offset, limit, opts.accessNotes, opts.customerPhone)
   const { data, error, count } = await build(VISIT_COLS, { count: 'exact' })
     .order('scheduled_date')
     .order('id')
@@ -1811,7 +1815,7 @@ export async function loadVisitsPage(
   const rows = (data ?? []) as Array<Record<string, unknown>>
   const total = typeof count === 'number' ? count : offset + rows.length
   return {
-    visits: await viewsFor(admin, orgId, rows, opts.accessNotes),
+    visits: await viewsFor(admin, orgId, rows, opts.accessNotes, opts.customerPhone),
     total,
     hasMore: offset + rows.length < total,
   }
@@ -1828,7 +1832,8 @@ async function loadScopedVisitsPage(
   scope: CategoryScope,
   offset: number,
   limit: number,
-  accessNotes: boolean
+  accessNotes: boolean,
+  customerPhone = false
 ): Promise<{ visits: VisitView[]; total: number; hasMore: boolean }> {
   const keep: string[] = []
   const all: VisitScopeRow[] = []
@@ -1848,7 +1853,7 @@ async function loadScopedVisitsPage(
   const rows = pageIds.length
     ? (await selectInChunks<Record<string, unknown>>(admin, orgId, 'work_orders', VISIT_COLS, 'id', pageIds)).sort((a, b) => pageIds.indexOf(String(a.id)) - pageIds.indexOf(String(b.id)))
     : []
-  return { visits: await viewsFor(admin, orgId, rows, accessNotes), total: keep.length, hasMore: offset + rows.length < keep.length }
+  return { visits: await viewsFor(admin, orgId, rows, accessNotes, customerPhone), total: keep.length, hasMore: offset + rows.length < keep.length }
 }
 
 /** Every visit matching the filter, page by page (small windows: today's list, one crew's day). Never silently capped. */
@@ -1866,7 +1871,7 @@ export async function loadVisits(admin: SupabaseClient, orgId: string, opts: Vis
   return sortVisits(out)
 }
 
-async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record<string, unknown>>, accessNotes: boolean): Promise<VisitView[]> {
+async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record<string, unknown>>, accessNotes: boolean, customerPhone = false): Promise<VisitView[]> {
   if (rows.length === 0) return []
   const opts = { accessNotes }
   const ids = rows.map((r) => String(r.id))
@@ -1879,7 +1884,7 @@ async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record
       steps: unknown
       service_lines: unknown
     }>(admin, orgId, 'service_plans', 'id, name, route_position, steps, service_lines', 'id', uniq('service_plan_id')),
-    selectInChunks<{ id: string; name: string | null }>(admin, orgId, 'customers', 'id, name', 'id', uniq('customer_id')),
+    selectInChunks<{ id: string; name: string | null; phone?: string | null }>(admin, orgId, 'customers', customerPhone ? 'id, name, phone' : 'id, name', 'id', uniq('customer_id')),
     selectInChunks<{
       id: string
       address_text: string
@@ -1916,6 +1921,7 @@ async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record
     ).map((p) => [p.id, { ...p, steps: readSteps(p.steps), lines: readServiceLines(p.service_lines), included: includedBy.get(p.id) ?? [] }])
   )
   const custBy = new Map(((custs.data ?? []) as Array<{ id: string; name: string | null }>).map((c) => [c.id, c.name]))
+  const phoneBy = new Map(customerPhone ? custsData.map((c) => [c.id, c.phone ?? null]) : [])
   const propBy = new Map(
     (
       (props.data ?? []) as Array<{
@@ -1946,6 +1952,7 @@ async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record
       trade: String(r.trade ?? ''),
       customerId: (r.customer_id as string | null) ?? null,
       customerName: r.customer_id ? (custBy.get(String(r.customer_id)) ?? null) : null,
+      ...(customerPhone ? { customerPhone: r.customer_id ? (phoneBy.get(String(r.customer_id)) ?? null) : null } : {}),
       propertyId: (r.property_id as string | null) ?? null,
       address: prop?.address_text ?? (r.address as string | null) ?? null,
       community: (r.property_id ? lots?.get(String(r.property_id))?.community : null) ?? null,

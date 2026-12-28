@@ -11,7 +11,7 @@ import { JobCatchUpLine } from '@/components/ops/JobCatchUp'
 import PhoneLink from '@/components/PhoneLink'
 import { StatusPill } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { PanelActions, PanelCard, PanelFact, SidePanel } from '@/components/ui/side-panel'
+import { AddressFact, PanelActions, PanelCard, PanelFact, SidePanel } from '@/components/ui/side-panel'
 import { formatCents, formatDate, formatMoney } from '@/lib/format'
 import { jobCancellationReasonLabel } from '@/lib/job-status'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
@@ -99,7 +99,7 @@ function Overview({ job, ownerName, schedule, canEditJobs, canEditCustomer }: { 
         {job.development ? <PanelFact label="Development">{job.development.name}{job.development.lot ? ` · Lot ${job.development.lot}` : ''}</PanelFact> : null}
         {job.sale_amount ? <PanelFact label="Price">{formatMoney(job.sale_amount)}</PanelFact> : null}
       </div>
-      <PanelFact label="Address" empty={!job.address_text}>{job.address_text || 'No address'}</PanelFact>
+      <AddressFact address={job.address_text} />
       {job.status === 'cancelled' ? <p className="font-semibold">{jobCancellationReasonLabel(job.cancellation_reason)}{job.cancellation_notes ? `: ${job.cancellation_notes}` : ''}</p> : null}
       {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} /> : null}
       {scope ? (

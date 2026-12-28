@@ -35,10 +35,10 @@ export async function GET(request: Request) {
 
   const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0)
   // The horizon top-up runs on the first page only (a "Load more" never re-runs it).
-  // `?readOnly=1` (the weather card) creates nothing, and is not sent gate notes.
+  // `?readOnly=1` (the weather card) creates nothing, and is not sent gate notes or phone numbers.
   const readOnly = url.searchParams.get('readOnly') === '1'
   if (offset === 0 && !readOnly) await ensureServiceVisits(ctx.admin, ctx.orgId, { timeZone }).catch((e) => console.error('[visits] ensure failed', e))
-  const filter = crew === 'mine' ? { from, to, userId: ctx.userId, accessNotes: !readOnly, scope: recordScopeOf(ctx.profile) } : { from, to, subId: crew === 'none' ? null : crew || undefined, accessNotes: !readOnly, scope: recordScopeOf(ctx.profile) }
+  const filter = crew === 'mine' ? { from, to, userId: ctx.userId, accessNotes: !readOnly, customerPhone: !readOnly, scope: recordScopeOf(ctx.profile) } : { from, to, subId: crew === 'none' ? null : crew || undefined, accessNotes: !readOnly, customerPhone: !readOnly, scope: recordScopeOf(ctx.profile) }
   const [page, subs, linked, emergencyOn] = await Promise.all([
     loadVisitsPage(ctx.admin, ctx.orgId, { ...filter, offset }),
     orgDb(ctx.admin, ctx.orgId).from('sub_contractors').select('id, company_name, phone').eq('active', true).order('company_name'),
@@ -55,8 +55,8 @@ export async function GET(request: Request) {
     today,
     from,
     to,
-    // Gate notes only for visits still to do.
-    visits: page.visits.map((v) => (v.status === 'scheduled' ? v : { ...v, accessNotes: null })),
+    // Gate notes and the customer's phone only for visits still to do.
+    visits: page.visits.map((v) => (v.status === 'scheduled' ? v : { ...v, accessNotes: null, customerPhone: null })),
     total: page.total,
     hasMore: page.hasMore,
     offset,
