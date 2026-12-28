@@ -291,21 +291,15 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
     : null
 
   const scopedCountsPromise = teamMemberIdsPromise.then(async (teamMemberIds) => {
-    let projectsQuery = supabase
-      .from('projects')
-      .select('status, created_at, owner_user_id')
-      .eq('org_id', profile.org_id)
-
     // Closers see their own projects only in Account Overview — not the whole team's project count.
     const projectOwnerScopeIds =
       !isAdmin && isRepLikeCustomerRecordRole(profile.role) ? [profile.id] : teamMemberIds
 
-    if (!isAdmin) {
-      if (projectOwnerScopeIds.length > 1) {
-        projectsQuery = projectsQuery.in('owner_user_id', projectOwnerScopeIds)
-      } else {
-        projectsQuery = projectsQuery.eq('owner_user_id', profile.id)
-      }
+    // Counted by the database, not by reading the rows: a read stops at 1,000 and the card said 1,000.
+    const projectCount = () => {
+      const q = supabase.from('projects').select('id', { count: 'exact', head: true }).eq('org_id', profile.org_id)
+      if (isAdmin) return q
+      return projectOwnerScopeIds.length > 1 ? q.in('owner_user_id', projectOwnerScopeIds) : q.eq('owner_user_id', profile.id)
     }
 
     // Fetch all-time counts for Account Overview section
@@ -373,14 +367,15 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
       }
     }
 
-    const [{ data: projects }, { count: totalLeadsCount }, { count: newLeadsCount }, { count: totalOppsCount }, { count: openOppsCount }] = await Promise.all([
-      projectsQuery,
+    const [{ count: totalProjectsCount }, { count: activeProjectsCount }, { count: totalLeadsCount }, { count: newLeadsCount }, { count: totalOppsCount }, { count: openOppsCount }] = await Promise.all([
+      projectCount(),
+      projectCount().in('status', ['open', 'in_progress']),
       adminLeadCount ? adminLeadCount() : allTimeLeadsQuery,
       adminLeadCount ? adminLeadCount('new') : newLeadsQuery,
       allTimeOppsQuery,
       openOppsQuery,
     ])
-    return { projects, totalLeadsCount, newLeadsCount, totalOppsCount, openOppsCount }
+    return { totalProjectsCount, activeProjectsCount, totalLeadsCount, newLeadsCount, totalOppsCount, openOppsCount }
   })
 
   const [
@@ -390,7 +385,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
     { count: badgeCount },
     periodRows,
     prevPeriodRows,
-    { projects, totalLeadsCount, newLeadsCount, totalOppsCount, openOppsCount },
+    { totalProjectsCount, activeProjectsCount, totalLeadsCount, newLeadsCount, totalOppsCount, openOppsCount },
     // Inside a role dashboard the prompts are already read (RoleFrame draws them; the embedded classic dashboard does not): read once.
     pendingPrompts,
     orgFeatures,
@@ -486,8 +481,8 @@ export default async function DashboardPage({ searchParams }: { searchParams?: R
     newLeads: newLeadsCount || 0,
     totalOpportunities: totalOppsCount || 0,
     openOpportunities: openOppsCount || 0,
-    totalProjects: projects?.length || 0,
-    activeProjects: projects?.filter(p => ['open', 'in_progress'].includes(p.status)).length || 0,
+    totalProjects: totalProjectsCount || 0,
+    activeProjects: activeProjectsCount || 0,
     // Weekly stats
     closeRate,
     efficiency,

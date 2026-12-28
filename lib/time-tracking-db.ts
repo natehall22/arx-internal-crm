@@ -11,6 +11,7 @@
  * Not atomic across rows: a move closes the old entry, then opens the new one. If the open fails the old one is
  * re-opened (compensation); the partial unique indexes stop a person ever having two open clocks.
  */
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { listCap } from '@/lib/list-cap'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -1444,14 +1445,18 @@ export async function loadTimeWeek(admin: SupabaseClient, orgId: string, ref: st
   }
   const { data: staffRows } = await orgDb(admin, orgId).from('users').select('id, full_name').eq('active', true).order('full_name').limit(1000)
   base.staff = ((staffRows ?? []) as Array<{ id: string; full_name: string | null }>).map((u) => ({ userId: u.id, name: u.full_name || 'Unnamed' }))
-  const { data, error } = await orgDb(admin, orgId)
-    .from('time_entries')
-    .select(TIME_ENTRY_COLUMNS)
-    .is('removed_at', null)
-    .gte('started_at', new Date(from - 86_400_000).toISOString())
-    .lte('started_at', new Date(to).toISOString())
-    .order('started_at', { ascending: true })
-    .limit(5000)
+  // In pages: 60 people's week is well past one read's 1,000 entries, and the hours on screen are summed from these.
+  const { data, error } = await fetchSupabaseAllPages<Record<string, unknown>>((a, b) =>
+    orgDb(admin, orgId)
+      .from('time_entries')
+      .select(TIME_ENTRY_COLUMNS)
+      .is('removed_at', null)
+      .gte('started_at', new Date(from - 86_400_000).toISOString())
+      .lte('started_at', new Date(to).toISOString())
+      .order('started_at', { ascending: true })
+      .order('id')
+      .range(a, b)
+  ).then((rows) => ({ data: rows, error: null }), (failure: { code?: string; message: string }) => ({ data: null, error: failure }))
   if (error) {
     if (isTimeTrackingNotReadyError(error)) return { ...base, ready: false }
     throw error

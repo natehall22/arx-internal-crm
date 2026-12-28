@@ -5,6 +5,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { chunks } from '@/lib/id-chunks'
+import { mapLimit } from '@/lib/map-limit'
 
 const CLOSER_ROLES = new Set(['rep', 'sales_rep', 'closer'])
 
@@ -119,14 +120,12 @@ export async function fetchScopedDeals<T = Record<string, unknown>>(
     }
   }
   if (scope.kind === 'ids') {
-    // The chunks are read at the same time; results are joined in chunk order (as before).
-    const parts = await Promise.all(
-      chunks(Array.from(scope.ids), CHUNK).map(async (chunk) => {
-        const part: T[] = []
-        const error = await run(() => build().in('id', chunk), part)
-        return { part, error }
-      })
-    )
+    // At most six chunks at a time (a manager's team can be 60 of them); results are joined in chunk order (as before).
+    const parts = await mapLimit(chunks(Array.from(scope.ids), CHUNK), 6, async (chunk) => {
+      const part: T[] = []
+      const error = await run(() => build().in('id', chunk), part)
+      return { part, error }
+    })
     const failed = parts.find((p) => p.error)
     if (failed) return { data: null, error: failed.error }
     return { data: parts.flatMap((p) => p.part), error: null }

@@ -14,8 +14,10 @@ let failFrom: number | null = null
 let pages: Array<{ org: unknown; from: number; columns: string }> = []
 const all = Array.from({ length: 2300 }, (_, i) => ({ id: `p${i}`, opportunity_id: i < 3 ? `deal-${i}` : null, status: 'sent' }))
 // deal-0 was won and deal-1 lost; deal-2 is still open.
+const DEALS: Record<string, { status: string; org_id: string }> = { 'deal-0': { status: 'won', org_id: 'org-1' }, 'deal-1': { status: 'lost', org_id: 'org-1' }, 'deal-2': { status: 'open', org_id: 'org-1' } }
 let dealReads: Array<{ org: unknown }> = []
 let dealsFail = false
+let noJoin = false
 
 function query(table: string) {
   const seen = { org: undefined as unknown, from: 0, columns: '' }
@@ -28,7 +30,12 @@ function query(table: string) {
           const result = dealsFail ? { data: null, error: { message: 'down' } } : { data: [{ id: 'deal-0' }, { id: 'deal-1' }], error: null }
           return (ok: (v: unknown) => unknown) => Promise.resolve(result).then(ok)
         }
-        const result = failFrom === seen.from ? { data: null, error: { message: 'down' } } : { data: all.slice(seen.from, to + 1), error: null }
+        const joins = seen.columns.includes('opportunities!')
+        const result = joins && noJoin
+          ? { data: null, error: { code: 'PGRST200', message: 'Could not find a relationship' } }
+          : failFrom === seen.from
+            ? { data: null, error: { message: 'down' } }
+            : { data: all.slice(seen.from, to + 1).map((p) => (joins ? { ...p, deal: p.opportunity_id ? DEALS[p.opportunity_id] : null } : { ...p })), error: null }
         return (ok: (v: unknown) => unknown) => Promise.resolve(result).then(ok)
       }
       if (prop === 'single') return async () => ({ data: { org_id: 'org-1', role: 'admin' }, error: null })
@@ -53,7 +60,7 @@ jest.mock('@/lib/financials-access', () => ({ canSeeFinancials: async () => fals
 const get = () => GET(new NextRequest('https://crm.example/api/proposals', { headers: { cookie: 'sb-x-auth-token=%7B%22access_token%22%3A%22t%22%7D' } }))
 
 beforeAll(() => { process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://x.supabase.co'; process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'k' })
-beforeEach(() => { failFrom = null; pages = []; dealReads = []; dealsFail = false })
+beforeEach(() => { failFrom = null; pages = []; dealReads = []; dealsFail = false; noJoin = false })
 
 test('reads past 1,000, every page company-only and only the list columns', async () => {
   const body = await (await get()).json()
@@ -73,14 +80,31 @@ test('a failed later page is an error, not a short list', async () => {
   expect(await res.json()).not.toHaveProperty('proposals')
 })
 
-test('a quote on a deal already won or lost is marked, so the list does not count it as waiting', async () => {
+test('a quote on a deal already won or lost is marked, from the deal that came with the quote (no second read)', async () => {
   const rows = (await (await get()).json()).proposals
   expect(rows.slice(0, 4).map((p: { deal_closed: boolean }) => p.deal_closed)).toEqual([true, true, false, false])
-  expect(dealReads).toEqual([expect.objectContaining({ org: 'org-1' })])
+  expect(dealReads).toEqual([])
+  expect(rows[0]).not.toHaveProperty('deal')
   expect(rows.filter(isWaiting)).toHaveLength(2298)
 })
 
+test("another company's deal status is never used", async () => {
+  DEALS['deal-0'].org_id = 'org-2'
+  const rows = (await (await get()).json()).proposals
+  DEALS['deal-0'].org_id = 'org-1'
+  expect(rows[0].deal_closed).toBe(false)
+})
+
+test('a database that cannot join them is asked for the deals on their own', async () => {
+  noJoin = true
+  const rows = (await (await get()).json()).proposals
+  expect(rows).toHaveLength(2300)
+  expect(rows.slice(0, 3).map((p: { deal_closed: boolean }) => p.deal_closed)).toEqual([true, true, false])
+  expect(dealReads).toEqual([expect.objectContaining({ org: 'org-1' })])
+})
+
 test('unreadable deals are an error, never a wrong count', async () => {
+  noJoin = true
   dealsFail = true
   expect((await get()).status).toBe(500)
 })

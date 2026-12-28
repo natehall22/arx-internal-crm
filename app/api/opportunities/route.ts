@@ -14,6 +14,9 @@ import { dealStage } from '@/lib/pipeline-stage'
 import { isInsideSalesScoped, loadQuotedDealIds, stageTabsFor, wonGoesToCustomers } from '@/lib/pipeline-stage-db'
 import { pipelineTabs } from '@/lib/pipeline-tabs'
 import { chunks as idChunks } from '@/lib/id-chunks'
+import { mapLimit } from '@/lib/map-limit'
+import { runTasksCapped } from '@/lib/capped-tasks'
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 
 export const dynamic = 'force-dynamic'
 
@@ -107,51 +110,59 @@ export async function GET(request: NextRequest) {
     
     if (fullData && enrichedOpportunities.length > 0) {
       // Get unique IDs for related lookups
-      const oppIdList = enrichedOpportunities.map((o: any) => o.id)
-      const leadIdList = enrichedOpportunities.map((o: any) => o.lead_id).filter(Boolean)
-      const customerIdList = enrichedOpportunities.map((o: any) => o.customer_id).filter(Boolean)
+      // Open deals go first in the queue of reads; the list itself keeps its order.
+      const closedRank = (o: any) => (o.status === 'won' || o.status === 'lost' ? 1 : 0)
+      const openFirst = [...enrichedOpportunities].sort((a: any, b: any) => closedRank(a) - closedRank(b))
+      const oppIdList: string[] = openFirst.map((o: any) => o.id)
+      const leadIdList: string[] = Array.from(new Set<string>(openFirst.map((o: any) => o.lead_id).filter(Boolean)))
+      const customerIdList: string[] = Array.from(new Set<string>(openFirst.map((o: any) => o.customer_id).filter(Boolean)))
 
-      // The related reads do not depend on each other: all at once, each id list in chunks of 100 (a list of every deal in one
-      // .in() is near the request size limit and comes back short past it). Rows of one key never span two chunks, so the
-      // per-chunk newest-first order still gives each deal / lead its latest inspection.
-      const inChunks = async (ids: string[], read: (chunk: string[]) => PromiseLike<{ data: any[] | null }>) =>
-        (await Promise.all(idChunks(ids).map((chunk) => read(chunk)))).flatMap((r) => r.data ?? [])
-      const [leads, customers, inspectionStatuses, leadOnlyStatuses] = await Promise.all([
+      // The related reads do not depend on each other. Each id list goes in chunks of 100 (a list of every deal in one .in() is
+      // near the request size limit and comes back short past it) and each chunk is paged; two reads of three chunks = at most six
+      // requests at once. Rows of one key never span two chunks, so the per-chunk newest-first order still gives each deal / lead
+      // its latest inspection. A chunk that fails adds nothing, as before.
+      const inChunks = async (ids: string[], read: (chunk: string[]) => { range: (from: number, to: number) => PromiseLike<{ data: unknown; error: any }> }) =>
+        (await mapLimit(idChunks(ids), 3, (chunk) => fetchSupabaseAllPages<any>((from, to) => read(chunk).range(from, to)).catch(() => [] as any[]))).flat()
+      const [leads, customers, inspectionStatuses, leadOnlyStatuses] = await runTasksCapped([
         // Leads first — closer_user_id is source of truth for assigned rep (calendar reassignment, etc.)
-        inChunks(leadIdList, (chunk) =>
+        () => inChunks(leadIdList, (chunk) =>
           adminClient
             // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
             .from('leads')
             .select('id, homeowner_name, phone, email, closer_user_id')
             .in('id', chunk)
+            .order('id')
         ),
-        inChunks(customerIdList, (chunk) =>
+        () => inChunks(customerIdList, (chunk) =>
           adminClient
             // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
             .from('customers')
             .select('id, name, phone, email')
             .in('id', chunk)
+            .order('id')
         ),
         // Latest inspection rows from inspection_status_updates (by opportunity, and by lead when opportunity_id was null)
-        inChunks(oppIdList, (chunk) =>
+        () => inChunks(oppIdList, (chunk) =>
           adminClient
             // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
             .from('inspection_status_updates')
             .select('opportunity_id, lead_id, outcome, notes, created_at')
             .in('opportunity_id', chunk)
             .order('created_at', { ascending: false })
+            .order('id')
         ),
         // Latest inspection per lead (any opportunity_id). Do NOT require opportunity_id IS NULL.
         // Otherwise rows linked to a stale/duplicate opportunity id never merge onto the current opportunity row.
-        inChunks(leadIdList, (chunk) =>
+        () => inChunks(leadIdList, (chunk) =>
           adminClient
             // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
             .from('inspection_status_updates')
             .select('lead_id, outcome, notes, created_at')
             .in('lead_id', chunk)
             .order('created_at', { ascending: false })
+            .order('id')
         ),
-      ])
+      ], 2)
 
       const leadMap: Record<string, any> = {}
       leads.forEach((l: any) => {

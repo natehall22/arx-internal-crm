@@ -10,6 +10,7 @@
  *      from the start date on (find-before-send), so no history before the start date is ever created.
  * Company-scoped throughout (orgDb + the company's own QuickBooks client).
  */
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { mergeOrgSettings } from '@/lib/org-settings'
@@ -90,8 +91,9 @@ export async function planBackfill(
   const qbPeople = qbCust.rows.filter((c) => c.Job !== true)
 
   // ---- what is already linked (these are never touched)
-  const { data: linkRows } = await db.from('qb_links').select('crm_table, crm_id, qb_type, qb_id').limit(50000)
-  const linked = (linkRows ?? []) as Array<{ crm_table: string; crm_id: string; qb_type: string; qb_id: string }>
+  // Every link, in pages: one read stops at 1,000, and a record left out of this list is offered to be linked again.
+  const linkRows = await fetchSupabaseAllPages<unknown>((from, to) => db.from('qb_links').select('crm_table, crm_id, qb_type, qb_id').order('crm_table').order('crm_id').order('qb_type').order('qb_id').range(from, to))
+  const linked = linkRows as Array<{ crm_table: string; crm_id: string; qb_type: string; qb_id: string }>
   const held = (type: string) => new Set(linked.filter((l) => l.qb_type === type).map((l) => l.qb_id))
   const linkedCrm = (table: string, type: string) => new Map(linked.filter((l) => l.crm_table === table && l.qb_type === type).map((l) => [l.crm_id, l.qb_id]))
   const custLinks = linkedCrm('customers', 'Customer')

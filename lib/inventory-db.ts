@@ -10,6 +10,7 @@
  *
  * Before migration 202612220080: readers `{ ready: false }`, writers 503, the Today count null.
  */
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createHash } from 'crypto'
 
@@ -87,9 +88,9 @@ export async function listInventory(admin: SupabaseClient, actor: StockActor): P
 
 /** Low-stock items (Today's "Needs you"). null = could not be read (or not applied yet). Two columns can't be compared in the API: counted here. */
 export async function countLowStock(admin: SupabaseClient, orgId: string): Promise<number | null> {
-  const { data, error } = await orgDb(admin, orgId).from('inventory_items').select('on_hand, low_at').eq('active', true).not('low_at', 'is', null).limit(5000)
-  if (error) return null
-  return ((data ?? []) as Array<{ on_hand: number | string; low_at: number | string | null }>).filter((r) => isLowStock({ onHand: Number(r.on_hand), lowAt: num(r.low_at) })).length
+  const data = await fetchSupabaseAllPages<unknown>((from, to) => orgDb(admin, orgId).from('inventory_items').select('on_hand, low_at').eq('active', true).not('low_at', 'is', null).order('id').range(from, to)).catch(() => null)
+  if (!data) return null
+  return (data as Array<{ on_hand: number | string; low_at: number | string | null }>).filter((r) => isLowStock({ onHand: Number(r.on_hand), lowAt: num(r.low_at) })).length
 }
 
 async function audit(admin: SupabaseClient, actor: StockActor, tool: string, ids: string[], detail: string) {

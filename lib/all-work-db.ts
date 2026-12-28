@@ -10,6 +10,7 @@
  *            under the assignee; unscheduled ones lead their day ("Tasks").
  * Reuses the existing loaders; it writes nothing and carries no money. The viewer's gates are decided by the caller.
  */
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { calendarDaySpan } from '@/lib/job-trades'
@@ -66,6 +67,14 @@ export type AllWork = {
 
 export const ALL_WORK_MAX_DAYS = 62
 
+/** Rows of one source up to CAP + 1 (the extra row says it was cut), read in pages: one read stops at 1,000. */
+function upToCap(read: (from: number, to: number) => PromiseLike<{ data: unknown; error: { code?: string; message: string } | null }>) {
+  return fetchSupabaseAllPages<unknown>((from, to) => (from > CAP ? Promise.resolve({ data: [], error: null }) : read(from, Math.min(to, CAP)))).then(
+    (data) => ({ data, error: null }),
+    (error: { code?: string; message: string }) => ({ data: null, error })
+  )
+}
+
 /** `canBill` = may use Ready to bill (canBillService): only then is a ready_to_bill status ever put in the payload. */
 /** `tasks`: the viewer's reminder reader (null = reminders off: no tasks). `seesAll` = canSeeAllReminders. */
 type Viewer = { visits: boolean; appointments: boolean; timeZone: string; scope?: CategoryScope; canBill?: boolean; tasks?: { viewerId: string; seesAll: boolean } | null }
@@ -85,7 +94,7 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
   // Tasks load beside the other sources (their own reader; a failure there is an empty list).
   const tasksP = viewer.tasks ? loadTasks(admin, orgId, from, to, viewer.tasks) : Promise.resolve({ items: [] as WorkItem[], capped: false })
   const [wos, visits, stages, appts, subs] = await Promise.all([
-    db
+    upToCap((a, b) => db
       .from('work_orders')
       .select('id, job_id, trade, status, assigned_sub_id, scheduled_date, scheduled_time_start, install_days, work_order_number')
       .eq('work_order_type', 'install')
@@ -95,9 +104,10 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
       .gte('scheduled_date', addDaysYmd(from, -1))
       .lte('scheduled_date', to)
       .order('scheduled_date')
-      .limit(CAP + 1),
+      .order('id')
+      .range(a, b)),
     viewer.visits ? loadVisitsPage(admin, orgId, { from, to, accessNotes: true, limit: VISIT_CAP, scope: viewer.scope }) : Promise.resolve({ visits: [] as Awaited<ReturnType<typeof loadVisitsPage>>['visits'], total: 0, hasMore: false }),
-    db.from('job_stages').select('id, job_id, name, trade, work_order_id, start_date, workdays, done_at').gte('start_date', addDaysYmd(from, -60)).lte('start_date', to).limit(CAP + 1),
+    upToCap((a, b) => db.from('job_stages').select('id, job_id, name, trade, work_order_id, start_date, workdays, done_at').gte('start_date', addDaysYmd(from, -60)).lte('start_date', to).order('start_date').order('id').range(a, b)),
     viewer.appointments ? loadAppointments(admin, orgId, from, to, viewer.timeZone, viewer.scope ?? UNLIMITED_SCOPE) : Promise.resolve({ items: [] as WorkItem[], capped: false }),
     db.from('sub_contractors').select('id, company_name'),
   ])
@@ -228,7 +238,7 @@ async function loadTasks(admin: SupabaseClient, orgId: string, from: string, to:
 }
 
 async function loadAppointments(admin: SupabaseClient, orgId: string, from: string, to: string, timeZone: string, scope: CategoryScope): Promise<{ items: WorkItem[]; capped: boolean }> {
-  const { data, error } = await orgDb(admin, orgId)
+  const { data, error } = await upToCap((a, b) => orgDb(admin, orgId)
     .from('scheduled_appointments')
     .select('id, lead_id, scheduled_for, status, appointment_type, closer_user_id, lead:leads(homeowner_name, address_text)')
     // Padded a day each side; the exact day is decided in the org time zone below.
@@ -236,7 +246,8 @@ async function loadAppointments(admin: SupabaseClient, orgId: string, from: stri
     .lte('scheduled_for', `${addDaysYmd(to, 2)}T00:00:00Z`)
     .neq('status', 'cancelled')
     .order('scheduled_for')
-    .limit(CAP + 1)
+    .order('id')
+    .range(a, b))
   if (error) {
     console.error('[all-work] appointments failed', error)
     return { items: [], capped: false }

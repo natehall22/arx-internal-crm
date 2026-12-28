@@ -3,6 +3,7 @@
  *   GET  — every announcement with who has / hasn't dismissed it (active users who can see it)
  *   POST — create or update one (validated by lib/announcements.ts)
  */
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
@@ -29,7 +30,9 @@ export async function GET() {
   const [annRes, usersRes, disRes] = await Promise.all([
     a.admin.from('announcements').select('id, slug, title, body, link_url, starts_at, ends_at, active').eq('org_id', orgId).order('starts_at', { ascending: false }).limit(50),
     a.admin.from('users').select('id, full_name, role, active').eq('org_id', orgId).eq('active', true),
-    a.admin.from('announcement_dismissals').select('announcement_id, user_id, dismissed_at').eq('org_id', orgId).limit(5000),
+    fetchSupabaseAllPages<{ announcement_id: string; user_id: string; dismissed_at: string }>((from, to) =>
+      a.admin.from('announcement_dismissals').select('announcement_id, user_id, dismissed_at').eq('org_id', orgId).order('announcement_id').order('user_id').range(from, to)
+    ).then((data) => ({ data, error: null }), (error: Error) => ({ data: null, error })),
   ])
   if (annRes.error || disRes.error || usersRes.error) return NextResponse.json({ error: 'Could not load announcements' }, { status: 500 })
   const dismissed = new Map<string, Map<string, string>>()

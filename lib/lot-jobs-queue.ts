@@ -3,13 +3,13 @@
  * hundreds of lot jobs waiting for a crew date; listing them one by one would bury every other job, so they are summarized per
  * development ("Oak Ridge: 40 lots to schedule"). Server only; only called for companies with property tools on.
  */
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { developmentKey } from '@/lib/properties'
 import { orgDb } from '@/lib/supabase/org-db'
 
 const CHUNK = 100
-const MAX_JOBS = 5000
 
 export type LotJobsToSchedule = { jobIds: Set<string>; byDevelopment: Array<{ name: string; count: number }> }
 
@@ -17,15 +17,18 @@ export type LotJobsToSchedule = { jobIds: Set<string>; byDevelopment: Array<{ na
 export async function loadLotJobsToSchedule(admin: SupabaseClient, orgId: string): Promise<LotJobsToSchedule> {
   const none: LotJobsToSchedule = { jobIds: new Set(), byDevelopment: [] }
   const db = orgDb(admin, orgId)
-  const { data, error } = await db
-    .from('production_jobs')
-    .select('id, property_id')
-    .neq('status', 'cancelled')
-    .in('status', ['sold', 'materials'])
-    .is('scheduled_date', null)
-    .is('cancelled_at', null)
-    .not('property_id', 'is', null)
-    .limit(MAX_JOBS)
+  const { data, error } = await fetchSupabaseAllPages<{ id: string; property_id: string }>((from, to) =>
+    db
+      .from('production_jobs')
+      .select('id, property_id')
+      .neq('status', 'cancelled')
+      .in('status', ['sold', 'materials'])
+      .is('scheduled_date', null)
+      .is('cancelled_at', null)
+      .not('property_id', 'is', null)
+      .order('id')
+      .range(from, to)
+  ).then((rows) => ({ data: rows, error: null }), (failure: Error) => ({ data: null, error: failure }))
   if (error) {
     console.error('[lot-jobs-queue] jobs read failed', error)
     return none

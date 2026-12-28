@@ -2,6 +2,7 @@ import { isThreadSchemaMissing, ThreadSchemaPendingError } from '@/lib/threads/s
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { dealInScope, type CategoryScope } from '@/lib/category-scope'
+import { chunks } from '@/lib/id-chunks'
 import { selectWithVisibleCol } from '@/lib/threads/private-columns'
 import { canReadMessage, canReadRowOnDeal, type Audience, type DealRef, type ThreadViewer } from '@/lib/threads/visibility'
 import { dealIdsForJobs, jobIdsForDeal, rowOnDeal } from '@/lib/threads/job-notes'
@@ -131,28 +132,31 @@ export async function dealRefsFor(admin: SupabaseClient, orgId: string, oppIds: 
   const out = new Map<string, NonNullable<DealRef>>()
   const ids = Array.from(new Set(oppIds)).filter(Boolean)
   if (ids.length === 0) return out
-  // The same people as the database's deal rule (public.deal_scope_ids / arx_private.opp_mine): owner, setter, assigned rep, the lead's
-  // closer and each appointment's closer; plus appointment canvassers. Assigned rep and lead closer count as the deal's closers.
-  const [opps, appts] = await Promise.all([
-    admin.from('opportunities').select('id, owner_user_id, setter_user_id, assigned_user_id, lead_id').eq('org_id', orgId).in('id', ids),
-    admin.from('scheduled_appointments').select('opportunity_id, closer_user_id, canvasser_user_id').eq('org_id', orgId).in('opportunity_id', ids),
-  ])
-  const oppRows = (opps.data ?? []) as Array<{ id: string; owner_user_id: string | null; setter_user_id: string | null; assigned_user_id?: string | null; lead_id?: string | null }>
-  const leadIds = Array.from(new Set(oppRows.map((o) => o.lead_id).filter((x): x is string => !!x)))
-  const leadCloser = new Map<string, string>()
-  if (leadIds.length) {
-    const { data: leads } = await admin.from('leads').select('id, closer_user_id').eq('org_id', orgId).in('id', leadIds)
-    for (const l of (leads ?? []) as Array<{ id: string; closer_user_id: string | null }>) if (l.closer_user_id) leadCloser.set(l.id, l.closer_user_id)
-  }
-  for (const o of oppRows) {
-    const closers = [o.assigned_user_id, o.lead_id ? leadCloser.get(o.lead_id) : null].filter((x): x is string => !!x)
-    out.set(o.id, { owner_user_id: o.owner_user_id, setter_user_id: o.setter_user_id, closer_user_ids: closers, extra_user_ids: [] })
-  }
-  for (const a of (appts.data ?? []) as Array<{ opportunity_id: string; closer_user_id: string | null; canvasser_user_id: string | null }>) {
-    const d = out.get(a.opportunity_id)
-    if (!d) continue
-    if (a.closer_user_id) d.closer_user_ids!.push(a.closer_user_id)
-    if (a.canvasser_user_id) d.extra_user_ids!.push(a.canvasser_user_id)
+  // In chunks: a long feed names more deals than one `.in()` can carry, and a failed lookup hides every restricted row.
+  for (const part of chunks(ids)) {
+    // The same people as the database's deal rule (public.deal_scope_ids / arx_private.opp_mine): owner, setter, assigned rep, the lead's
+    // closer and each appointment's closer; plus appointment canvassers. Assigned rep and lead closer count as the deal's closers.
+    const [opps, appts] = await Promise.all([
+      admin.from('opportunities').select('id, owner_user_id, setter_user_id, assigned_user_id, lead_id').eq('org_id', orgId).in('id', part),
+      admin.from('scheduled_appointments').select('opportunity_id, closer_user_id, canvasser_user_id').eq('org_id', orgId).in('opportunity_id', part),
+    ])
+    const oppRows = (opps.data ?? []) as Array<{ id: string; owner_user_id: string | null; setter_user_id: string | null; assigned_user_id?: string | null; lead_id?: string | null }>
+    const leadIds = Array.from(new Set(oppRows.map((o) => o.lead_id).filter((x): x is string => !!x)))
+    const leadCloser = new Map<string, string>()
+    if (leadIds.length) {
+      const { data: leads } = await admin.from('leads').select('id, closer_user_id').eq('org_id', orgId).in('id', leadIds)
+      for (const l of (leads ?? []) as Array<{ id: string; closer_user_id: string | null }>) if (l.closer_user_id) leadCloser.set(l.id, l.closer_user_id)
+    }
+    for (const o of oppRows) {
+      const closers = [o.assigned_user_id, o.lead_id ? leadCloser.get(o.lead_id) : null].filter((x): x is string => !!x)
+      out.set(o.id, { owner_user_id: o.owner_user_id, setter_user_id: o.setter_user_id, closer_user_ids: closers, extra_user_ids: [] })
+    }
+    for (const a of (appts.data ?? []) as Array<{ opportunity_id: string; closer_user_id: string | null; canvasser_user_id: string | null }>) {
+      const d = out.get(a.opportunity_id)
+      if (!d) continue
+      if (a.closer_user_id) d.closer_user_ids!.push(a.closer_user_id)
+      if (a.canvasser_user_id) d.extra_user_ids!.push(a.canvasser_user_id)
+    }
   }
   return out
 }

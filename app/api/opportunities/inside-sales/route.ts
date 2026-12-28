@@ -35,6 +35,9 @@ import {
 } from '@/lib/inside-sales-priority'
 import { createServiceClient } from '@/lib/supabase/service'
 import { chunks as idChunks } from '@/lib/id-chunks'
+import { mapLimit } from '@/lib/map-limit'
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { runTasksCapped } from '@/lib/capped-tasks'
 
 export const dynamic = 'force-dynamic'
 
@@ -136,15 +139,21 @@ async function fetchInsideSalesOpportunities(adminClient: ReturnType<typeof crea
 
   while (true) {
     const selectFields = [...BASE_OPPORTUNITY_SELECT_FIELDS, ...optionalFields].join(',\n        ')
-    const { data, error } = await adminClient
-      .from('opportunities')
-      .select(selectFields)
-      .eq('org_id', orgId)
-      .neq('status', 'won')
-      .neq('status', 'lost')
-      .order('created_at', { ascending: false })
-      // PostgREST default max rows (~1000) can omit queue items after sort; raise explicitly (bounded).
-      .limit(8000)
+    // Every open deal, a page at a time: one read stops at 1,000 whatever `.limit` says, and the oldest deals dropped.
+    const { data, error } = await fetchSupabaseAllPages<Record<string, unknown>>((from, to) =>
+      adminClient
+        .from('opportunities')
+        .select(selectFields)
+        .eq('org_id', orgId)
+        .neq('status', 'won')
+        .neq('status', 'lost')
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, to)
+    ).then(
+      (rows) => ({ data: rows, error: null }),
+      (failure: { code?: string; message: string }) => ({ data: null, error: failure })
+    )
 
     if (!error) return { data, error: null }
     lastError = error
@@ -252,45 +261,53 @@ export async function GET(request: NextRequest) {
     const leadIds = rawOpportunities.map((opportunity: any) => opportunity.lead_id).filter(Boolean)
     const customerIds = rawOpportunities.map((opportunity: any) => opportunity.customer_id).filter(Boolean)
 
-    // These five reads do not depend on each other: all at once, each id list in chunks of 100 (every open deal in one .in()
-    // is near the request size limit). Rows of one key never span two chunks, so newest-first order per chunk is enough.
-    const inChunks = async (ids: string[], read: (chunk: string[]) => PromiseLike<{ data: any[] | null; error: any }>) => {
-      const results = await Promise.all(idChunks(ids).map((chunk) => read(chunk)))
-      const error = results.find((r) => r.error)?.error ?? null
-      return { data: error ? null : results.flatMap((r) => r.data ?? []), error }
+    // These five reads do not depend on each other. Each id list goes in chunks of 100 (every open deal in one .in() is near the
+    // request size limit) and each chunk is paged; two reads of three chunks = at most six requests at once. Rows of one key
+    // never span two chunks, so newest-first order per chunk is enough.
+    const inChunks = async (ids: string[], read: (chunk: string[]) => { range: (from: number, to: number) => PromiseLike<{ data: unknown; error: any }> }) => {
+      try {
+        const parts = await mapLimit(idChunks(ids), 3, (chunk) => fetchSupabaseAllPages<any>((from, to) => read(chunk).range(from, to)))
+        return { data: parts.flat(), error: null }
+      } catch (error: any) {
+        return { data: null, error }
+      }
     }
-    const [leadsRes, customersRes, inspectionRes, leadStatusRes, closeRes] = await Promise.all([
-      inChunks(leadIds, (chunk) =>
+    const [leadsRes, customersRes, inspectionRes, leadStatusRes, closeRes] = await runTasksCapped([
+      () => inChunks(leadIds, (chunk) =>
         adminClient
           // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
           .from('leads')
           .select('id, homeowner_name, phone, closer_user_id')
           .in('id', chunk)
+          .order('id')
       ),
-      inChunks(customerIds, (chunk) =>
+      () => inChunks(customerIds, (chunk) =>
         adminClient
           // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
           .from('customers')
           .select('id, name, phone')
           .in('id', chunk)
+          .order('id')
       ),
-      inChunks(opportunityIds, (chunk) =>
+      () => inChunks(opportunityIds, (chunk) =>
         adminClient
           // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
           .from('inspection_status_updates')
           .select('opportunity_id, outcome, notes, created_at')
           .in('opportunity_id', chunk)
           .order('created_at', { ascending: false })
+          .order('id')
       ),
-      inChunks(leadIds, (chunk) =>
+      () => inChunks(leadIds, (chunk) =>
         adminClient
           // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
           .from('inspection_status_updates')
           .select('lead_id, outcome, notes, created_at')
           .in('lead_id', chunk)
           .order('created_at', { ascending: false })
+          .order('id')
       ),
-      inChunks(opportunityIds, (chunk) =>
+      () => inChunks(opportunityIds, (chunk) =>
         adminClient
           // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
           .from('close_appointments')
@@ -298,8 +315,9 @@ export async function GET(request: NextRequest) {
           .in('opportunity_id', chunk)
           .order('outcome_submitted_at', { ascending: false })
           .order('created_at', { ascending: false })
+          .order('id')
       ),
-    ])
+    ], 2)
 
     if (leadsRes.error) {
       console.error('Inside sales leads fetch error:', leadsRes.error)
@@ -429,14 +447,28 @@ export async function GET(request: NextRequest) {
       })(),
       (async () => {
         if (queuedOpportunityIds.length === 0) return
-        const { data: activitiesRaw } = await selectWithVisibleCol('id, opportunity_id, type, body, created_at, user_id, audience, restricted_pricing, visible_user_ids, deleted_at, users(full_name)', (cols) =>
-          adminClient
-            // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
-            .from('activities')
-            .select(cols)
-            .in('opportunity_id', queuedOpportunityIds)
-            .order('created_at', { ascending: false })
-        )
+        let failed = false
+        const parts = await mapLimit(idChunks(queuedOpportunityIds), 4, async (chunk) => {
+          const { data, error } = await selectWithVisibleCol('id, opportunity_id, type, body, created_at, user_id, audience, restricted_pricing, visible_user_ids, deleted_at, users(full_name)', (cols) =>
+            fetchSupabaseAllPages<any>((from, to) =>
+              adminClient
+                // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
+                .from('activities')
+                .select(cols)
+                .in('opportunity_id', chunk)
+                .order('created_at', { ascending: false })
+                .order('id')
+                .range(from, to)
+            ).then(
+              (rows) => ({ data: rows, error: null }),
+              (failure) => ({ data: null, error: failure })
+            )
+          )
+          if (error) failed = true
+          return (data ?? []) as any[]
+        })
+        // A failed read shows no activity at all, as before.
+        const activitiesRaw = failed ? null : parts.flat()
         // Same audience rules as the thread (this client skips RLS).
         const activities = await visibleActivities(adminClient, profile as any, activitiesRaw as any[] | null)
 
@@ -456,20 +488,27 @@ export async function GET(request: NextRequest) {
       })(),
       (async () => {
         if (queuedOpportunityIds.length === 0) return
-        const { data: syncRows, error: syncError } = await adminClient
-          .from('scheduled_appointments')
-          .select('opportunity_id, google_sync_failed_at, google_sync_error, scheduled_for')
-          .eq('org_id', profile.org_id)
-          .eq('appointment_type', ADJUSTER_MEETING_APPOINTMENT_TYPE)
-          .in('opportunity_id', queuedOpportunityIds)
-          .not('google_sync_failed_at', 'is', null)
-          .neq('status', 'cancelled')
-
-        if (syncError) {
-          console.warn('Inside sales queue: adjuster meeting sync state unavailable', syncError.message)
+        const syncRows: any[] = []
+        try {
+          for (const chunk of idChunks(queuedOpportunityIds)) {
+            syncRows.push(...(await fetchSupabaseAllPages<any>((from, to) =>
+              adminClient
+                .from('scheduled_appointments')
+                .select('opportunity_id, google_sync_failed_at, google_sync_error, scheduled_for')
+                .eq('org_id', profile.org_id)
+                .eq('appointment_type', ADJUSTER_MEETING_APPOINTMENT_TYPE)
+                .in('opportunity_id', chunk)
+                .not('google_sync_failed_at', 'is', null)
+                .neq('status', 'cancelled')
+                .order('id')
+                .range(from, to)
+            )))
+          }
+        } catch (syncError: any) {
+          console.warn('Inside sales queue: adjuster meeting sync state unavailable', syncError?.message)
           return
         }
-        for (const row of syncRows || []) {
+        for (const row of syncRows) {
           const oppId = row.opportunity_id as string | null
           if (!oppId) continue
           adjusterSyncByOpportunity.set(oppId, {

@@ -1,3 +1,4 @@
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { requireAuth } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -25,6 +26,16 @@ import { closerCustomerIds, ownScopeOfProfile } from '@/lib/closer-scope'
 import { chunks as idChunks } from '@/lib/id-chunks'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadMySuggestion } from '@/lib/gopher/suggestions'
+
+/** Every row of a "who bought" read (400 customers can have more than 1,000 projects); a failure is reported, not thrown. */
+async function everyRow(read: Parameters<typeof fetchSupabaseAllPages<{ customer_id: string | null }>>[0]) {
+  try {
+    return { rows: await fetchSupabaseAllPages<{ customer_id: string | null }>(read), failed: false }
+  } catch (e) {
+    console.error('customers: bought read failed', e)
+    return { rows: [] as Array<{ customer_id: string | null }>, failed: true }
+  }
+}
 
 export default async function CustomersPage({
   searchParams,
@@ -79,11 +90,11 @@ export default async function CustomersPage({
       const parts = await Promise.all(idChunks(customerIds).map(async (part) => {
         const [list, proj, won] = await Promise.all([
           applyCategoryScope(db.from('customers').select('id, name, phone, email, address_text, created_at').in('id', part), categoryScopeOf(profile)).order('created_at', { ascending: false }).limit(1000),
-          db.from('projects').select('customer_id').in('customer_id', part),
-          db.from('opportunities').select('customer_id').eq('status', 'won').in('customer_id', part),
+          everyRow((from, to) => db.from('projects').select('customer_id').in('customer_id', part).order('id').range(from, to)),
+          everyRow((from, to) => db.from('opportunities').select('customer_id').eq('status', 'won').in('customer_id', part).order('id').range(from, to)),
         ])
-        const bought = new Set([...(proj.data ?? []), ...(won.data ?? [])].map((r: { customer_id: string | null }) => r.customer_id))
-        return { failed: !!(list.error || proj.error || won.error), rows: ((list.data ?? []) as Array<{ id: string; created_at: string | null }>).map((c) => ({ ...c, bought: bought.has(c.id) })) }
+        const bought = new Set([...proj.rows, ...won.rows].map((r) => r.customer_id))
+        return { failed: !!list.error || proj.failed || won.failed, rows: ((list.data ?? []) as Array<{ id: string; created_at: string | null }>).map((c) => ({ ...c, bought: bought.has(c.id) })) }
       }))
       listFailed = parts.some((part) => part.failed)
       customers = parts.flatMap((part) => part.rows).sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
@@ -145,12 +156,12 @@ export default async function CustomersPage({
     // Every chunk at once (the same two reads per chunk as before; a set does not care which answers first).
     await Promise.all(chunks.map(async (chunk) => {
       const [proj, won] = await Promise.all([
-        supabase.from('projects').select('customer_id').eq('org_id', profile.org_id).in('customer_id', chunk),
-        supabase.from('opportunities').select('customer_id').eq('org_id', profile.org_id).eq('status', 'won').in('customer_id', chunk),
+        everyRow((from, to) => supabase.from('projects').select('customer_id').eq('org_id', profile.org_id).in('customer_id', chunk).order('id').range(from, to)),
+        everyRow((from, to) => supabase.from('opportunities').select('customer_id').eq('org_id', profile.org_id).eq('status', 'won').in('customer_id', chunk).order('id').range(from, to)),
       ])
       // Unknown who has bought = say the list failed, never show buyers as prospects.
-      if (proj.error || won.error) listFailed = true
-      for (const r of [...(proj.data ?? []), ...(won.data ?? [])]) if (r.customer_id) buyers.add(r.customer_id as string)
+      if (proj.failed || won.failed) listFailed = true
+      for (const r of [...proj.rows, ...won.rows]) if (r.customer_id) buyers.add(r.customer_id)
     }))
     customers = (data ?? []).map((c) => ({ ...c, bought: buyers.has(c.id as string) }))
   }
