@@ -32,7 +32,7 @@ import {
   type InspectionOutcomeConfigRow,
 } from '@/lib/inspection-outcomes'
 import { countsAsInspectionSet, INSPECTION_SET_APPOINTMENT_TYPE_OR } from '@/lib/inspection-set-metrics'
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { isChangeOrderSaleRow } from '@/lib/reporting/sale-rows'
 
@@ -94,8 +94,6 @@ export type ScorecardPayload = {
   goal: OrgMonthlyGoal | null
 }
 
-const FETCH_LIMIT = 1000
-
 function attainmentPct(value: number, goal: number | null): number | null {
   if (goal == null || goal <= 0) return null
   return Math.round((value / goal) * 1000) / 10
@@ -140,17 +138,19 @@ async function fetchInspectionSets(
   startIso: string,
   endIso: string
 ) {
-  const { data, error } = await supabase
-    .from('scheduled_appointments')
-    .select('id, lead_id, opportunity_id, scheduled_for, appointment_type, status')
-    .eq('org_id', orgId)
-    .or(INSPECTION_SET_APPOINTMENT_TYPE_OR)
-    .gte('scheduled_for', startIso)
-    .lt('scheduled_for', endIso)
-    .limit(FETCH_LIMIT)
+  const data = await fetchSupabaseAllPages<{ id: string; lead_id: string | null; opportunity_id: string | null; scheduled_for: string; appointment_type: string | null; status: string | null }>((from, to) =>
+    supabase
+      .from('scheduled_appointments')
+      .select('id, lead_id, opportunity_id, scheduled_for, appointment_type, status')
+      .eq('org_id', orgId)
+      .or(INSPECTION_SET_APPOINTMENT_TYPE_OR)
+      .gte('scheduled_for', startIso)
+      .lt('scheduled_for', endIso)
+      .order('id')
+      .range(from, to)
+  )
 
-  if (error) throw error
-  return (data || []).filter(countsAsInspectionSet)
+  return data.filter(countsAsInspectionSet)
 }
 
 async function fetchSignedContracts(
@@ -160,16 +160,33 @@ async function fetchSignedContracts(
   endIso: string
 ) {
   // `rpt_sales`, the ONE definition of a sale: signed installation / repair agreements plus door soft wash sales.
-  const { data, error } = await supabase
-    .from('rpt_sales')
-    .select('id:contract_id, opportunity_id, customer_signed_at:signed_at, project_cost:amount, agreement_type')
-    .eq('org_id', orgId)
-    .gte('signed_at', startIso)
-    .lt('signed_at', endIso)
-    .limit(FETCH_LIMIT)
+  return fetchSupabaseAllPages<{ id: string; opportunity_id: string | null; customer_signed_at: string; project_cost: number | string | null; agreement_type: string | null }>((from, to) =>
+    supabase
+      .from('rpt_sales')
+      .select('id:contract_id, opportunity_id, customer_signed_at:signed_at, project_cost:amount, agreement_type')
+      .eq('org_id', orgId)
+      .gte('signed_at', startIso)
+      .lt('signed_at', endIso)
+      .order('signed_at')
+      .order('contract_id')
+      .range(from, to)
+  )
+}
 
-  if (error) throw error
-  return data || []
+/** Payments on this company's jobs in a span: every job id (in pages), then their payments, 200 jobs to a request. */
+async function fetchJobPaymentRows<T>(supabase: SupabaseClient, orgId: string, columns: string, startDate: string, endDate: string): Promise<T[]> {
+  const jobs = await fetchSupabaseAllPages<{ id: string }>((from, to) => supabase.from('production_jobs').select('id').eq('org_id', orgId).order('id').range(from, to))
+  return selectIn<T>(jobs.map((j) => j.id), (ids, from, to) =>
+    supabase
+      // org-scope-ok: the job ids were read for this company just above
+      .from('job_payments')
+      .select(columns)
+      .in('job_id', ids)
+      .gte('paid_at', startDate)
+      .lte('paid_at', endDate)
+      .order('id')
+      .range(from, to)
+  )
 }
 
 async function fetchCollectedPayments(
@@ -178,42 +195,20 @@ async function fetchCollectedPayments(
   startDate: string,
   endDate: string
 ): Promise<number> {
-  const { data: jobs, error: jobsErr } = await supabase
-    .from('production_jobs')
-    .select('id')
-    .eq('org_id', orgId)
-    .limit(FETCH_LIMIT)
+  const payments = await fetchJobPaymentRows<{ amount_cents: number | null; paid_at: string; job_id: string; funding_status: string | null }>(supabase, orgId, 'amount_cents, paid_at, job_id, funding_status', startDate, endDate)
 
-  if (jobsErr) throw jobsErr
-  const jobIds = (jobs || []).map((j) => j.id)
-  if (jobIds.length === 0) return 0
-
-  const { data: payments, error } = await supabase
-    .from('job_payments')
-    .select('amount_cents, paid_at, job_id, funding_status')
-    .in('job_id', jobIds)
-    .gte('paid_at', startDate)
-    .lte('paid_at', endDate)
-    .limit(FETCH_LIMIT)
-
-  if (error) throw error
   // Pending payments are not money in hand (lib/job-collection.ts is the one rule).
-  return sumCollectedCents(payments || []) / 100
+  return sumCollectedCents(payments) / 100
 }
 
 async function fetchLeadMap(supabase: SupabaseClient, orgId: string, leadIds: string[]) {
   const map = new Map<string, { source: string | null; channel: string | null; canvass_disposition: string | null }>()
   if (leadIds.length === 0) return map
 
-  const { data, error } = await supabase
-    .from('leads')
-    .select('id, source, channel, canvass_disposition')
-    .eq('org_id', orgId)
-    .in('id', leadIds)
-    .limit(FETCH_LIMIT)
-
-  if (error) throw error
-  for (const row of data || []) {
+  const rows = await selectIn<{ id: string; source: string | null; channel: string | null; canvass_disposition: string | null }>(leadIds, (part) =>
+    supabase.from('leads').select('id, source, channel, canvass_disposition').eq('org_id', orgId).in('id', part)
+  )
+  for (const row of rows) {
     map.set(row.id, row)
   }
   return map
@@ -226,15 +221,8 @@ async function resolveLeadIdsFromOpportunities(
 ): Promise<Map<string, string | null>> {
   const map = new Map<string, string | null>()
   if (opportunityIds.length === 0) return map
-  const { data, error } = await supabase
-    .from('opportunities')
-    .select('id, lead_id')
-    .eq('org_id', orgId)
-    .in('id', opportunityIds)
-    .limit(FETCH_LIMIT)
-
-  if (error) throw error
-  for (const row of data || []) {
+  const rows = await selectIn<{ id: string; lead_id: string | null }>(opportunityIds, (part) => supabase.from('opportunities').select('id, lead_id').eq('org_id', orgId).in('id', part))
+  for (const row of rows) {
     map.set(row.id, row.lead_id)
   }
   return map
@@ -367,37 +355,17 @@ export async function buildScorecardPayload(
   const monthEndStr = monthEndDate.toLocaleDateString('en-CA', { timeZone: GOALS_TIMEZONE })
   const revenueCollected = await fetchCollectedPayments(supabase, orgId, monthStart, monthEndStr)
 
-  const { data: monthJobs, error: jobsErr } = await supabase
-    .from('production_jobs')
-    .select(
-      'id, sale_amount, sale_date, created_at, dealer_fee_amount, commission_comp_base, commission_pre_tax_subtotal'
-    )
-    .eq('org_id', orgId)
-    .neq('status', CANCELLED_JOB_STATUS)
-    .gte('sale_date', monthStart)
-    .lte('sale_date', monthEndStr)
-    .limit(FETCH_LIMIT)
+  const economicsJobs = () =>
+    supabase
+      .from('production_jobs')
+      .select('id, sale_amount, sale_date, created_at, dealer_fee_amount, commission_comp_base, commission_pre_tax_subtotal')
+      .eq('org_id', orgId)
+      .neq('status', CANCELLED_JOB_STATUS)
 
-  if (jobsErr) throw jobsErr
+  const monthJobs = await fetchSupabaseAllPages<JobEconomicsRow>((from, to) => economicsJobs().gte('sale_date', monthStart).lte('sale_date', monthEndStr).order('id').range(from, to))
+  const undatedJobs = await fetchSupabaseAllPages<JobEconomicsRow>((from, to) => economicsJobs().is('sale_date', null).gte('created_at', startIso).lt('created_at', endIso).order('id').range(from, to))
 
-  const fallbackJobsQuery = await supabase
-    .from('production_jobs')
-    .select(
-      'id, sale_amount, sale_date, created_at, dealer_fee_amount, commission_comp_base, commission_pre_tax_subtotal'
-    )
-    .eq('org_id', orgId)
-    .neq('status', CANCELLED_JOB_STATUS)
-    .is('sale_date', null)
-    .gte('created_at', startIso)
-    .lt('created_at', endIso)
-    .limit(FETCH_LIMIT)
-
-  if (fallbackJobsQuery.error) throw fallbackJobsQuery.error
-
-  const jobs = [
-    ...((monthJobs || []) as JobEconomicsRow[]),
-    ...((fallbackJobsQuery.data || []) as JobEconomicsRow[]),
-  ]
+  const jobs = [...monthJobs, ...undatedJobs]
 
   const jobIds = jobs.map((j) => j.id)
   const costsByJob = new Map<string, JobCostSummary>()
@@ -689,29 +657,11 @@ async function buildForecastHistory(
   historyEndDate.setUTCDate(historyEndDate.getUTCDate() - 1)
   const endDateStr = historyEndDate.toLocaleDateString('en-CA', { timeZone: GOALS_TIMEZONE })
 
-  const { data: jobs } = await supabase
-    .from('production_jobs')
-    .select('id')
-    .eq('org_id', orgId)
-    .limit(FETCH_LIMIT)
-
-  const jobIds = (jobs || []).map((j) => j.id)
-  let payments: { paidAt: string; amount: number }[] = []
-  if (jobIds.length > 0) {
-    const { data: paymentRows, error: payErr } = await supabase
-      .from('job_payments')
-      .select('paid_at, amount_cents, funding_status')
-      .in('job_id', jobIds)
-      .gte('paid_at', historyStartDate)
-      .lte('paid_at', endDateStr)
-      .limit(FETCH_LIMIT)
-
-    if (payErr) throw payErr
-    payments = (paymentRows || []).filter((p) => p.funding_status !== 'pending').map((p) => ({
-      paidAt: `${p.paid_at}T12:00:00.000Z`,
-      amount: (p.amount_cents || 0) / 100,
-    }))
-  }
+  const paymentRows = await fetchJobPaymentRows<{ paid_at: string; amount_cents: number | null; funding_status: string | null }>(supabase, orgId, 'paid_at, amount_cents, funding_status', historyStartDate, endDateStr)
+  const payments = paymentRows.filter((p) => p.funding_status !== 'pending').map((p) => ({
+    paidAt: `${p.paid_at}T12:00:00.000Z`,
+    amount: (p.amount_cents || 0) / 100,
+  }))
 
   return { doors, sets, sits, sales, changeOrders, payments }
 }
@@ -828,22 +778,24 @@ export async function buildForecastPayload(
   // Only the history fetch needs `sitOutcomeIdSet`; the rest are independent.
   const [history, knownFutureRes, primaryGoals, compareGoals] = await Promise.all([
     buildForecastHistory(supabase, orgId, historyStart, endIso, sitOutcomeIdSet),
-    supabase
-      .from('scheduled_appointments')
-      .select('scheduled_for, appointment_type, status')
-      .eq('org_id', orgId)
-      .or(INSPECTION_SET_APPOINTMENT_TYPE_OR)
-      .gte('scheduled_for', asOf.toISOString())
-      .lt('scheduled_for', endIso)
-      .limit(FETCH_LIMIT),
+    fetchSupabaseAllPages<{ scheduled_for: string; appointment_type: string | null; status: string | null }>((from, to) =>
+      supabase
+        .from('scheduled_appointments')
+        .select('scheduled_for, appointment_type, status')
+        .eq('org_id', orgId)
+        .or(INSPECTION_SET_APPOINTMENT_TYPE_OR)
+        .gte('scheduled_for', asOf.toISOString())
+        .lt('scheduled_for', endIso)
+        .order('id')
+        .range(from, to)
+    ),
     fetchGoalsForRange(supabase, orgId, params.start, params.end),
     hasCompare
       ? fetchGoalsForRange(supabase, orgId, params.compareStart!, params.compareEnd!)
       : Promise.resolve(null),
   ])
 
-  if (knownFutureRes.error) throw knownFutureRes.error
-  const knownFutureSets = (knownFutureRes.data || [])
+  const knownFutureSets = knownFutureRes
     .filter(countsAsInspectionSet)
     .map((r) => r.scheduled_for)
 

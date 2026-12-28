@@ -19,6 +19,7 @@ import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
 import { canRollTrade } from '@/lib/work-order-rolls'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { ymdInZone } from '@/lib/service-plans'
 import {
   enrichOpsJobsWithMeasureSoldSquaresFallback,
@@ -95,6 +96,14 @@ function customerName(row: BoardJobRow): string | null {
   return one?.name ?? null
 }
 
+/** Every row of a read, a page at a time (the repo's pager), in the `{ data, error }` shape this route checks. */
+function everyRow<T>(read: Parameters<typeof fetchSupabaseAllPages<T>>[0]) {
+  return fetchSupabaseAllPages<T>(read).then(
+    (data) => ({ data, error: null }),
+    (error: Error) => ({ data: null, error })
+  )
+}
+
 /**
  * GET /api/ops/install-schedule?start=YYYY-MM-DD&end=YYYY-MM-DD
  *
@@ -135,24 +144,33 @@ export async function GET(request: Request) {
   if (!readOnly) {
     // Trades are created lazily from each job's current assignment (see
     // ensureJobTrades) — do it for every job the board could show before reading.
-    const [{ data: openJobs }, { data: windowJobs }] = await Promise.all([
-      adminClient
-        .from('production_jobs')
-        .select('id')
-        .eq('org_id', orgId)
-        .in('status', OPEN_JOB_STATUSES)
-        .is('cancelled_at', null),
-      adminClient
-        .from('production_jobs')
-        .select('id')
-        .eq('org_id', orgId)
-        .gte('scheduled_date', lookbackStart)
-        .lte('scheduled_date', end),
+    // Paged: one read stops at 1,000 jobs. A failed read leaves those jobs for the next load, as before.
+    const [openJobs, windowJobs] = await Promise.all([
+      everyRow<{ id: string }>((from, to) =>
+        adminClient
+          .from('production_jobs')
+          .select('id')
+          .eq('org_id', orgId)
+          .in('status', OPEN_JOB_STATUSES)
+          .is('cancelled_at', null)
+          .order('id')
+          .range(from, to)
+      ),
+      everyRow<{ id: string }>((from, to) =>
+        adminClient
+          .from('production_jobs')
+          .select('id')
+          .eq('org_id', orgId)
+          .gte('scheduled_date', lookbackStart)
+          .lte('scheduled_date', end)
+          .order('id')
+          .range(from, to)
+      ),
     ])
     await ensureJobTrades(
       adminClient,
       orgId,
-      [...(openJobs || []), ...(windowJobs || [])].map((j: { id: string }) => j.id)
+      [...(openJobs.data || []), ...(windowJobs.data || [])].map((j) => j.id)
     )
   }
 
@@ -163,25 +181,35 @@ export async function GET(request: Request) {
       .eq('org_id', orgId)
       .eq('active', true)
       .order('company_name'),
-    adminClient
-      .from('work_orders')
-      .select(BOARD_TRADE_COLUMNS)
-      .eq('org_id', orgId)
-      .not('trade', 'is', null)
-      .not('job_id', 'is', null)
-      // Dated work with no crew yet is included too (a job scheduled before crews were picked): the Schedule shows it under Not
-      // assigned with its day, as the old production Calendar showed every scheduled job.
-      .neq('status', 'cancelled')
-      .gte('scheduled_date', lookbackStart)
-      .lte('scheduled_date', end),
-    adminClient
-      .from('work_orders')
-      .select(BOARD_TRADE_COLUMNS)
-      .eq('org_id', orgId)
-      .not('trade', 'is', null)
-      .not('job_id', 'is', null)
-      .eq('status', 'pending')
-      .is('scheduled_date', null),
+    everyRow<BoardTradeRow>((from, to) =>
+      adminClient
+        .from('work_orders')
+        .select(BOARD_TRADE_COLUMNS)
+        .eq('org_id', orgId)
+        .not('trade', 'is', null)
+        .not('job_id', 'is', null)
+        // Dated work with no crew yet is included too (a job scheduled before crews were picked): the Schedule shows it under Not
+        // assigned with its day, as the old production Calendar showed every scheduled job.
+        .neq('status', 'cancelled')
+        .gte('scheduled_date', lookbackStart)
+        .lte('scheduled_date', end)
+        .order('created_at')
+        .order('id')
+        .range(from, to)
+    ),
+    everyRow<BoardTradeRow>((from, to) =>
+      adminClient
+        .from('work_orders')
+        .select(BOARD_TRADE_COLUMNS)
+        .eq('org_id', orgId)
+        .not('trade', 'is', null)
+        .not('job_id', 'is', null)
+        .eq('status', 'pending')
+        .is('scheduled_date', null)
+        .order('created_at')
+        .order('id')
+        .range(from, to)
+    ),
   ])
 
   if (subsRes.error) {
@@ -193,31 +221,36 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Failed to load scheduled trades' }, { status: 500 })
   }
 
-  const scheduledTrades = ((scheduledRes.data || []) as BoardTradeRow[]).filter(
+  const scheduledTrades = (scheduledRes.data || []).filter(
     // The lookback only exists for 2-calendar-day crews.
     (t) => (t.scheduled_date as string) >= start || installDaysOrDefault(t.install_days) > 1
   )
-  const pendingTrades = (openTradesRes.data || []) as BoardTradeRow[]
+  const pendingTrades = openTradesRes.data || []
 
   // Looking only creates no trade crews, so a dated job that has no crew booking on its day still has to count (as on Today's own
   // list, lib/today-crews.ts). It reads as the trades it has, else the one the board would create for it.
   const orgTrades = await loadOrgTrades(adminClient, orgId)
   let undated: BoardTradeRow[] = []
   if (readOnly) {
-    const { data: dated, error: datedError } = await adminClient
-      .from('production_jobs')
-      .select('id, job_type, status, scheduled_date, install_days')
-      .eq('org_id', orgId)
-      .in('status', [...OPEN_JOB_STATUSES, ...DONE_JOB_STATUSES])
-      .is('cancelled_at', null)
-      .gte('scheduled_date', lookbackStart)
-      .lte('scheduled_date', end)
+    type Dated = { id: string; job_type: string | null; status: string; scheduled_date: string | null; install_days: number | string | null }
+    const { data: dated, error: datedError } = await everyRow<Dated>((from, to) =>
+      adminClient
+        .from('production_jobs')
+        .select('id, job_type, status, scheduled_date, install_days')
+        .eq('org_id', orgId)
+        .in('status', [...OPEN_JOB_STATUSES, ...DONE_JOB_STATUSES])
+        .is('cancelled_at', null)
+        .gte('scheduled_date', lookbackStart)
+        .lte('scheduled_date', end)
+        .order('created_at')
+        .order('id')
+        .range(from, to)
+    )
     if (datedError) {
       console.error('[install-schedule GET] dated jobs:', datedError)
       return NextResponse.json({ error: 'Failed to load scheduled trades' }, { status: 500 })
     }
-    type Dated = { id: string; job_type: string | null; status: string; scheduled_date: string | null; install_days: number | string | null }
-    const bare = ((dated || []) as Dated[]).filter(
+    const bare = (dated || []).filter(
       (j) =>
         j.scheduled_date &&
         (j.scheduled_date >= start || installDaysOrDefault(j.install_days) > 1) &&
@@ -240,14 +273,15 @@ export async function GET(request: Request) {
   }
 
   const jobIds = Array.from(new Set([...scheduledTrades, ...undated, ...pendingTrades].map((t) => t.job_id)))
-  const { data: jobsData, error: jobsError } = jobIds.length
-    ? await adminClient.from('production_jobs').select(BOARD_JOB_COLUMNS).eq('org_id', orgId).in('id', jobIds)
-    : { data: [], error: null }
-  if (jobsError) {
+  // In chunks: a long `.in()` URL fails, and one read stops at 1,000 rows.
+  let jobsData: unknown[]
+  try {
+    jobsData = await selectIn<unknown>(jobIds, (part) => adminClient.from('production_jobs').select(BOARD_JOB_COLUMNS).eq('org_id', orgId).in('id', part))
+  } catch (jobsError) {
     console.error('[install-schedule GET] jobs:', jobsError)
     return NextResponse.json({ error: 'Failed to load jobs' }, { status: 500 })
   }
-  const allJobs = (jobsData || []) as BoardJobRow[]
+  const allJobs = jobsData as unknown as BoardJobRow[]
   // THE job-list filter for a person (lib/closer-scope.ts): their work categories (a job's own category, else its customer's), then
   // the closers' own-records rule. A failed read shows nothing (fails closed), as the category check always did.
   const visibleIds = new Set(

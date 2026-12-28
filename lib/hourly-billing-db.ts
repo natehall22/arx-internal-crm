@@ -8,6 +8,7 @@
  * the hour gets an invoice without a job (the customer's), with every line carrying the visit (work_order_id), exactly
  * as Ready to bill does — so each refuses what the other billed.
  */
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { UNLIMITED_SCOPE, filterByCustomerScope, inScopeJobIds, seesEveryRecord, type CategoryScope } from '@/lib/category-scope'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -163,15 +164,26 @@ async function loadJobTargets(admin: SupabaseClient, orgId: string, items: Reado
   })
 }
 
+/** Every row of a read, a page at a time (one read stops at 1,000); a failure comes back as `error`, like a single read. */
+function everyRow(read: (from: number, to: number) => PromiseLike<{ data: unknown; error: { code?: string; message: string } | null }>) {
+  return fetchSupabaseAllPages<unknown>(read).then(
+    (data) => ({ data, error: null }),
+    (error: { code?: string; message: string }) => ({ data: null, error })
+  )
+}
+
 type PlanRow = { id: string; name: string | null; customer_id: string; property_id: string | null; price: number | string | null; previous_price: number | string | null; price_starts_on: string | null; taxable: boolean | null }
 
 async function loadVisitTargets(admin: SupabaseClient, orgId: string, fromYmd: string, onlyId?: string): Promise<HoursTarget[] | null> {
   const plans = new Map<string, PlanRow>()
-  const { data: planRows, error: planError } = await orgDb(admin, orgId)
-    .from('service_plans')
-    .select('id, name, customer_id, property_id, price, previous_price, price_starts_on, taxable')
-    .eq('billing_basis', 'per_hour')
-    .limit(2000)
+  const { data: planRows, error: planError } = await everyRow((from, to) =>
+    orgDb(admin, orgId)
+      .from('service_plans')
+      .select('id, name, customer_id, property_id, price, previous_price, price_starts_on, taxable')
+      .eq('billing_basis', 'per_hour')
+      .order('id')
+      .range(from, to)
+  )
   if (planError) {
     if (isMissingTable(planError)) return []
     throw new Error(`hourly billing: read plans: ${planError.message}`)
@@ -179,19 +191,19 @@ async function loadVisitTargets(admin: SupabaseClient, orgId: string, fromYmd: s
   for (const p of (planRows ?? []) as PlanRow[]) plans.set(p.id, p)
   if (plans.size === 0) return []
   const visits: Array<{ id: string; service_plan_id: string; customer_id: string | null; property_id: string | null; scheduled_date: string | null; status: string; visit_step: string | null }> = []
-  for (const ids of chunks(Array.from(plans.keys()))) {
-    let q = orgDb(admin, orgId)
-      .from('work_orders')
-      .select('id, service_plan_id, customer_id, property_id, scheduled_date, status, visit_step')
-      .eq('work_order_type', SERVICE_VISIT_TYPE)
-      .is('job_id', null)
-      .in('service_plan_id', ids)
-      .not('status', 'in', '(cancelled,skipped)')
-    q = onlyId ? q.eq('id', onlyId) : q.gte('scheduled_date', fromYmd)
-    const { data, error } = await q.limit(5000)
-    if (error) throw new Error(`hourly billing: read visits: ${error.message}`)
-    visits.push(...((data ?? []) as typeof visits))
-  }
+  // Weekly plans are far more than 1,000 visits: every page.
+  visits.push(
+    ...(await selectIn<(typeof visits)[number]>(Array.from(plans.keys()), (ids, from, to) => {
+      const q = orgDb(admin, orgId)
+        .from('work_orders')
+        .select('id, service_plan_id, customer_id, property_id, scheduled_date, status, visit_step')
+        .eq('work_order_type', SERVICE_VISIT_TYPE)
+        .is('job_id', null)
+        .in('service_plan_id', ids)
+        .not('status', 'in', '(cancelled,skipped)')
+      return (onlyId ? q.eq('id', onlyId) : q.gte('scheduled_date', fromYmd)).order('id').range(from, to)
+    }).catch((error: Error) => { throw new Error(`hourly billing: read visits: ${error.message}`) }))
+  )
   const live = visits.filter((v) => (v.visit_step || SERVICE_STEP) === SERVICE_STEP)
   const billed = await loadBilled(admin, orgId, live.map((v) => v.id), [])
   const addresses = await loadAddresses(admin, orgId, Array.from(new Set(live.map((v) => v.property_id ?? plans.get(v.service_plan_id)?.property_id ?? '').filter(Boolean))))
@@ -259,14 +271,16 @@ export type Approval = {
 }
 
 async function loadApprovals(admin: SupabaseClient, orgId: string, fromYmd: string, only?: TargetKey): Promise<Approval[] | null> {
-  let q = orgDb(admin, orgId)
-    .from('billed_time_days')
-    .select('id, production_job_id, work_order_id, work_date, source, edit_reason, billable_hours, lines, invoice_id, approved_at')
-    .eq('status', 'approved')
-  if (only?.startsWith('job:')) q = q.eq('production_job_id', only.slice(4))
-  else if (only?.startsWith('visit:')) q = q.eq('work_order_id', only.slice(6))
-  else q = q.gte('work_date', fromYmd)
-  const { data, error } = await q.order('work_date', { ascending: true }).limit(5000)
+  const { data, error } = await everyRow((from, to) => {
+    let q = orgDb(admin, orgId)
+      .from('billed_time_days')
+      .select('id, production_job_id, work_order_id, work_date, source, edit_reason, billable_hours, lines, invoice_id, approved_at')
+      .eq('status', 'approved')
+    if (only?.startsWith('job:')) q = q.eq('production_job_id', only.slice(4))
+    else if (only?.startsWith('visit:')) q = q.eq('work_order_id', only.slice(6))
+    else q = q.gte('work_date', fromYmd)
+    return q.order('work_date', { ascending: true }).order('id').range(from, to)
+  })
   if (error) {
     if (isHourlyBillingNotReady(error)) return null
     throw new Error(`hourly billing: read approvals: ${error.message}`)
@@ -457,15 +471,14 @@ export async function loadHoursToBill(admin: SupabaseClient, orgId: string, opts
 /** Approved billable hours per job, all time (the estimate's "billed so far"). */
 async function loadJobBilledHours(admin: SupabaseClient, orgId: string, jobIds: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>()
-  for (const part of chunks(jobIds)) {
-    const { data, error } = await orgDb(admin, orgId).from('billed_time_days').select('production_job_id, billable_hours').eq('status', 'approved').in('production_job_id', part).limit(20000)
-    if (error) {
-      if (isHourlyBillingNotReady(error)) return out
-      throw new Error(`hourly billing: read billed hours: ${error.message}`)
-    }
-    for (const r of (data ?? []) as Array<{ production_job_id: string; billable_hours: number | string }>)
-      out.set(r.production_job_id, Math.round(((out.get(r.production_job_id) ?? 0) + Number(r.billable_hours)) * 100) / 100)
+  let rows: Array<{ production_job_id: string; billable_hours: number | string }>
+  try {
+    rows = await selectIn<(typeof rows)[number]>(jobIds, (part, from, to) => orgDb(admin, orgId).from('billed_time_days').select('production_job_id, billable_hours').eq('status', 'approved').in('production_job_id', part).order('id').range(from, to))
+  } catch (error) {
+    if (isHourlyBillingNotReady(error as { code?: string; message: string })) return out
+    throw new Error(`hourly billing: read billed hours: ${(error as Error).message}`)
   }
+  for (const r of rows) out.set(r.production_job_id, Math.round(((out.get(r.production_job_id) ?? 0) + Number(r.billable_hours)) * 100) / 100)
   return out
 }
 

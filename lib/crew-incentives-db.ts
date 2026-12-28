@@ -9,6 +9,7 @@
  * Idempotent: every line has a unique `source_key` (rule + visit or crew-week + person); a rejected line keeps its key.
  * Never adds to a locked / approved / being-approved week: the line goes on the next open week.
  */
+import { fetchSupabaseAllPages, IN_AT_ONCE, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { createHash } from 'crypto'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -41,21 +42,12 @@ import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { orgDb } from '@/lib/supabase/org-db'
 import { TIME_ENTRY_COLUMNS, entryFromRow, entryStops } from '@/lib/time-tracking'
 import { readOnStops, STOP_IDS_PER_READ } from '@/lib/time-tracking-db'
+import { chunks } from '@/lib/id-chunks'
+import { mapLimit } from '@/lib/map-limit'
 
 type Row = Record<string, unknown>
 
 const LOOKBACK_DAYS = 28
-const CHUNK = 200
-
-async function inChunks<T>(ids: readonly string[], run: (chunk: string[]) => PromiseLike<{ data: unknown; error: { message?: string } | null }>, size = CHUNK): Promise<T[]> {
-  const out: T[] = []
-  for (let i = 0; i < ids.length; i += size) {
-    const { data, error } = await run(ids.slice(i, i + size) as string[])
-    if (error) throw new Error(error.message ?? 'read failed')
-    out.push(...((data ?? []) as T[]))
-  }
-  return out
-}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Gate + settings
@@ -134,7 +126,7 @@ export async function placeLines(admin: SupabaseClient, orgId: string, lines: re
   if (lines.length === 0) return res
   const db = orgDb(admin, orgId)
   const have = new Set(
-    (await inChunks<{ source_key: string }>(lines.map((l) => l.sourceKey), (chunk) => db.from('payroll_bonus_lines').select('source_key').in('source_key', chunk))).map((r) => r.source_key)
+    (await selectIn<{ source_key: string }>(lines.map((l) => l.sourceKey), (chunk, from, to) => db.from('payroll_bonus_lines').select('source_key').in('source_key', chunk).order('source_key').range(from, to))).map((r) => r.source_key)
   )
   const weeks = new Map<string, { id: string; cutoffAt: string } | null>()
   const room = new Map<string, number>()
@@ -233,35 +225,36 @@ export async function runCrewIncentives(admin: SupabaseClient, orgId: string, op
   const from = new Date(now.getTime() - LOOKBACK_DAYS * 86_400_000).toISOString()
 
   // Completed work in the window, plus older visits that got a mark in the window.
-  const { data: doneRows, error: doneErr } = await db.from('work_orders').select(WO_COLS).eq('status', 'completed').gte('completed_at', from).limit(2000)
-  if (doneErr) throw new Error(doneErr.message)
-  const { data: markRows, error: markErr } = await db.from('crew_visit_marks').select('work_order_id, kind, marked_at, proposed_at').gte('marked_at', from).limit(2000)
-  if (markErr) throw new Error(markErr.message)
+  // In pages: a busy month is more than one read's 1,000 visits, and a visit left out is a bonus not paid.
+  const doneRows = await fetchSupabaseAllPages<unknown>((a, b) => db.from('work_orders').select(WO_COLS).eq('status', 'completed').gte('completed_at', from).order('id').range(a, b))
+  const markRows = await fetchSupabaseAllPages<unknown>((a, b) => db.from('crew_visit_marks').select('work_order_id, kind, marked_at, proposed_at').gte('marked_at', from).order('marked_at').order('work_order_id').order('kind').range(a, b))
   const wos = new Map<string, WorkOrderRow>()
-  for (const r of (doneRows ?? []) as WorkOrderRow[]) wos.set(r.id, r)
-  const extraIds = Array.from(new Set(((markRows ?? []) as Row[]).map((m) => String(m.work_order_id)))).filter((id) => !wos.has(id))
-  for (const r of await inChunks<WorkOrderRow & { status: string }>(extraIds, (c) => db.from('work_orders').select(WO_COLS).in('id', c))) if (r.status === 'completed' && r.completed_at) wos.set(r.id, r)
+  for (const r of doneRows as WorkOrderRow[]) wos.set(r.id, r)
+  const extraIds = Array.from(new Set((markRows as Row[]).map((m) => String(m.work_order_id)))).filter((id) => !wos.has(id))
+  for (const r of await selectIn<WorkOrderRow & { status: string }>(extraIds, (c) => db.from('work_orders').select(WO_COLS).in('id', c))) if (r.status === 'completed' && r.completed_at) wos.set(r.id, r)
   const eligible = Array.from(wos.values()).filter((w) => w.completed_at && isCrewWorkVisit(w.visit_step))
   if (eligible.length === 0) return none
   const ids = eligible.map((w) => w.id)
   const subIds = Array.from(new Set(eligible.map((w) => w.assigned_sub_id).filter((x): x is string => !!x)))
 
   const [photos, work, roster, charges, marks] = await Promise.all([
-    inChunks<{ work_order_id: string; photo_tag: string | null }>(ids, (c) => db.from('photos').select('work_order_id, photo_tag').in('work_order_id', c).is('deleted_at', null)),
+    selectIn<{ work_order_id: string; photo_tag: string | null }>(ids, (c, from, to) => db.from('photos').select('work_order_id, photo_tag').in('work_order_id', c).is('deleted_at', null).order('id').range(from, to)),
     // "Several lots" entries carrying one of these visits too (readOnStops); de-duplicated below (one entry can match two chunks).
-    inChunks<Row>(ids, (c) => readOnStops<Row[]>('work_order_id', c, (f) => { const q = db.from('time_entries').select(TIME_ENTRY_COLUMNS).eq('kind', 'work'); return (f ? q.or(f) : q.in('work_order_id', c)).is('removed_at', null) }), STOP_IDS_PER_READ),
-    inChunks<{ sub_id: string; user_id: string; created_at?: string | null }>(subIds, (c) => db.from('crew_members').select('sub_id, user_id, created_at').in('sub_id', c)),
+    mapLimit(chunks(ids, STOP_IDS_PER_READ), IN_AT_ONCE, (c) =>
+      fetchSupabaseAllPages<Row>((from, to) => readOnStops<Row[]>('work_order_id', c, (f) => { const q = db.from('time_entries').select(TIME_ENTRY_COLUMNS).eq('kind', 'work'); return (f ? q.or(f) : q.in('work_order_id', c)).is('removed_at', null).order('id').range(from, to) }) as Promise<{ data: Row[] | null; error: { message: string } | null }>)
+    ).then((parts) => parts.flat()),
+    selectIn<{ sub_id: string; user_id: string; created_at?: string | null }>(subIds, (c, from, to) => db.from('crew_members').select('sub_id, user_id, created_at').in('sub_id', c).order('id').range(from, to)),
     settings.weeklyTarget.on && settings.weeklyTarget.basis === 'dollars'
-      ? inChunks<{ work_order_id: string; price: number | string | null }>(ids, (c) => db.from('service_visit_charges').select('work_order_id, price').in('work_order_id', c))
+      ? selectIn<{ work_order_id: string; price: number | string | null }>(ids, (c, from, to) => db.from('service_visit_charges').select('work_order_id, price').in('work_order_id', c).order('work_order_id').range(from, to))
       : Promise.resolve([] as Array<{ work_order_id: string; price: number | string | null }>),
-    inChunks<{ work_order_id: string; kind: string; marked_at: string; marked_by: string | null }>(ids, (c) => db.from('crew_visit_marks').select('work_order_id, kind, marked_at, marked_by').in('work_order_id', c)),
+    selectIn<{ work_order_id: string; kind: string; marked_at: string; marked_by: string | null }>(ids, (c, from, to) => db.from('crew_visit_marks').select('work_order_id, kind, marked_at, marked_by').in('work_order_id', c).order('id').range(from, to)),
   ])
   const workEntries = Array.from(new Map(work.map((r) => [String(r.id), entryFromRow(r)])).values())
 
   // People: only those still active get a line; names for "marked by".
   const personIds = Array.from(new Set([...workEntries.map((e) => e.userId), ...roster.map((r) => r.user_id), ...marks.map((m) => m.marked_by)].filter((x): x is string => !!x)))
   const people = new Map<string, { name: string; active: boolean }>()
-  for (const u of await inChunks<{ id: string; full_name: string | null; active: boolean | null }>(personIds, (c) => db.from('users').select('id, full_name, active').in('id', c))) people.set(u.id, { name: u.full_name || 'staff', active: u.active !== false })
+  for (const u of await selectIn<{ id: string; full_name: string | null; active: boolean | null }>(personIds, (c) => db.from('users').select('id, full_name, active').in('id', c))) people.set(u.id, { name: u.full_name || 'staff', active: u.active !== false })
   const isActive = (id: string) => people.get(id)?.active === true
 
   // Budget: the work order's own hours, else the job's when this is the job's only work order.
@@ -269,10 +262,10 @@ export async function runCrewIncentives(admin: SupabaseClient, orgId: string, op
   const jobHours = new Map<string, number>()
   const jobWoCount = new Map<string, number>()
   if (jobIds.length) {
-    for (const j of await inChunks<{ id: string; estimated_hours: number | string | null }>(jobIds, (c) => db.from('production_jobs').select('id, estimated_hours').in('id', c))) {
+    for (const j of await selectIn<{ id: string; estimated_hours: number | string | null }>(jobIds, (c) => db.from('production_jobs').select('id, estimated_hours').in('id', c))) {
       if (j.estimated_hours != null && Number(j.estimated_hours) > 0) jobHours.set(j.id, Number(j.estimated_hours))
     }
-    for (const w of await inChunks<{ job_id: string; status: string }>(jobIds, (c) => db.from('work_orders').select('job_id, status').in('job_id', c))) {
+    for (const w of await selectIn<{ job_id: string; status: string }>(jobIds, (c, from, to) => db.from('work_orders').select('job_id, status').in('job_id', c).order('id').range(from, to))) {
       if (w.status !== 'cancelled') jobWoCount.set(w.job_id, (jobWoCount.get(w.job_id) ?? 0) + 1)
     }
   }
@@ -336,7 +329,7 @@ export async function runCrewIncentives(admin: SupabaseClient, orgId: string, op
 
   const placed = await placeLines(admin, orgId, lines, sched, now)
   // A mark whose lines now exist can no longer be un-marked (the line is rejected on the Bonus approval screen instead).
-  const markedKeys = ((markRows ?? []) as Row[]).filter((m) => !m.proposed_at)
+  const markedKeys = (markRows as Row[]).filter((m) => !m.proposed_at)
   for (const m of markedKeys) {
     const rule = m.kind === 'review' ? 'review' : 'deduction'
     const mine = lines.filter((l) => l.sourceId === m.work_order_id && l.rule === rule)
@@ -399,7 +392,7 @@ export async function setVisitMark(admin: SupabaseClient, orgId: string, userId:
 /** Marks for a set of visits (the Visits board shows the buttons' state). */
 export async function loadVisitMarks(admin: SupabaseClient, orgId: string, workOrderIds: readonly string[]): Promise<Record<string, { review: boolean; callback: boolean }>> {
   const out: Record<string, { review: boolean; callback: boolean }> = {}
-  const rows = await inChunks<{ work_order_id: string; kind: string }>(workOrderIds, (c) => orgDb(admin, orgId).from('crew_visit_marks').select('work_order_id, kind').in('work_order_id', c))
+  const rows = await selectIn<{ work_order_id: string; kind: string }>(workOrderIds, (c, from, to) => orgDb(admin, orgId).from('crew_visit_marks').select('work_order_id, kind').in('work_order_id', c).order('id').range(from, to))
   for (const r of rows) {
     const cur = (out[r.work_order_id] ??= { review: false, callback: false })
     if (r.kind === 'review') cur.review = true
@@ -476,7 +469,7 @@ export async function loadScoreboard(admin: SupabaseClient, orgId: string, scope
     const counted = ((done ?? []) as Array<{ id: string; visit_step: string | null; completed_at: string | null }>).filter((d) => countsForWeeklyTarget(state.settings, d))
     let dollars = 0
     if (state.settings.weeklyTarget.basis === 'dollars' && counted.length) {
-      for (const c of await inChunks<{ price: number | string | null }>(counted.map((d) => d.id), (c) => db.from('service_visit_charges').select('price').in('work_order_id', c))) dollars += c.price == null ? 0 : Number(c.price)
+      for (const c of await selectIn<{ price: number | string | null }>(counted.map((d) => d.id), (c, from, to) => db.from('service_visit_charges').select('price').in('work_order_id', c).order('work_order_id').range(from, to))) dollars += c.price == null ? 0 : Number(c.price)
     }
     crews.push({
       subId,

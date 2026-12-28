@@ -1,3 +1,4 @@
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { NextResponse } from 'next/server'
 
 import { CompanyLookupUnavailableError, requireAuthApi } from '@/lib/auth'
@@ -32,15 +33,17 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'since must be a time within the last 8 days' }, { status: 400 })
   }
   try {
-    const { data, error } = await orgDb(createServiceClient(), profile.org_id)
-      .from('leads')
-      .select('canvass_disposition, created_at')
-      .eq('owner_user_id', profile.id)
-      .gte('created_at', since.toISOString())
-      .not('lat', 'is', null)
-      .limit(5000)
-    if (error) throw error
-    return NextResponse.json({ fullName: profile.full_name ?? null, pins: data ?? [] })
+    const data = await fetchSupabaseAllPages<unknown>((from, to) =>
+      orgDb(createServiceClient(), profile.org_id)
+        .from('leads')
+        .select('canvass_disposition, created_at')
+        .eq('owner_user_id', profile.id)
+        .gte('created_at', since.toISOString())
+        .not('lat', 'is', null)
+        .order('id')
+        .range(from, to)
+    )
+    return NextResponse.json({ fullName: profile.full_name ?? null, pins: data })
   } catch (e) {
     console.error('GET /api/canvass/my-pins', e)
     return NextResponse.json({ error: 'Could not load your pins' }, { status: 500 })

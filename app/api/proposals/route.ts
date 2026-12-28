@@ -10,6 +10,7 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { tickerWindows } from '@/lib/ticker-windows'
 import { closedDealIds } from '@/lib/today'
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 
 export const dynamic = 'force-dynamic'
 
@@ -100,12 +101,13 @@ export async function GET(request: NextRequest) {
 
     // Build query
     const seesAll = ['admin', 'regional_manager', 'sales_manager'].includes(profile.role)
+    const columns = 'id, proposal_number, customer_name, customer_address, title, status, total, created_at, sent_at, accepted_at, created_by, opportunity_id, users(full_name)'
     const build = () => {
       const query = adminClient
         .from('proposals')
         // Only what the list draws, searches and scopes by: a whole quote (scope, terms, signature) per row would pass the
         // host's response size limit. The quote's own page reads the rest.
-        .select('id, proposal_number, customer_name, customer_address, title, status, total, created_at, sent_at, accepted_at, created_by, opportunity_id, users(full_name)')
+        .select(columns)
         .eq('org_id', profile.org_id)
         .order('created_at', { ascending: false })
         .order('id')
@@ -113,17 +115,12 @@ export async function GET(request: NextRequest) {
       return seesAll ? query : query.eq('created_by', user.id)
     }
 
-    // Read in pages: the tiles count these rows, so the read must never stop quietly at 1,000.
-    const proposals: any[] = []
-    let proposalsError: unknown = null
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await build().range(from, from + 999)
-      if (error) { proposalsError = error; break }
-      proposals.push(...(data ?? []))
-      if ((data ?? []).length < 1000) break
-    }
-
-    if (proposalsError) {
+    // Read in pages: the tiles count these rows, so the read must never stop quietly at 1,000. The deals are read on their own:
+    // the live database has no foreign key from a quote to its deal, so they cannot be joined.
+    let proposals: any[]
+    try {
+      proposals = await fetchSupabaseAllPages<any>((from, to) => build().range(from, to))
+    } catch (proposalsError) {
       console.error('Proposals fetch error:', proposalsError)
       return NextResponse.json({ error: 'Failed to fetch proposals' }, { status: 500 })
     }

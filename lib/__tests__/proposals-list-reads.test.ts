@@ -80,6 +80,12 @@ test('a quote on a deal already won or lost is marked, so the list does not coun
   expect(rows.filter(isWaiting)).toHaveLength(2298)
 })
 
+// The live database has no foreign key from a quote to its deal: a join fails on every load.
+test('the quote read never joins to deals', async () => {
+  await get()
+  for (const p of pages) expect(p.columns).not.toContain('opportunities')
+})
+
 test('unreadable deals are an error, never a wrong count', async () => {
   dealsFail = true
   expect((await get()).status).toBe(500)
