@@ -32,7 +32,7 @@ import {
   type JobCancellationReason,
   type JobStatus,
 } from '@/lib/job-status'
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import Link from 'next/link'
@@ -232,7 +232,7 @@ type WorkflowBtnId = 'resume' | 'schedule' | 'materials' | 'startJob' | 'complet
 /** Below `md`: the header keeps its less-used tools in "…". Server render and first paint say false. */
 function usePhoneWidth(): boolean {
   const [phone, setPhone] = useState(false)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const q = window.matchMedia?.('(max-width: 767px)')
     if (!q) return
     const sync = () => setPhone(q.matches)
