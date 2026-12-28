@@ -27,6 +27,7 @@ export default function DevelopmentGroupCard({
   jobs,
   renderJob,
   forceOpen = false,
+  canOpenBoard = false,
   words,
 }: {
   /** The company's words for a job, lower case. */
@@ -38,6 +39,8 @@ export default function DevelopmentGroupCard({
   renderJob: (job: OpsBoardJob) => ReactNode
   /** A search or chip filter is active: show what matched without a tap. */
   forceOpen?: boolean
+  /** The Developments page opens for this person (company has the property tools, person not limited to some categories). */
+  canOpenBoard?: boolean
 }) {
   // Collapsed by default: one row until tapped. Nothing is remembered. It opens by itself (lots shown) while a search or chip
   // filter is active or when it holds a flagged job (overdue / urgent / stuck), so a match is never hidden behind a tap.
@@ -97,9 +100,11 @@ export default function DevelopmentGroupCard({
         <Button type="button" variant="secondary" onClick={() => setOpen(!open)} aria-expanded={open} className="flex-1 sm:flex-none">
           {open ? 'Hide lots' : 'Show lots'}
         </Button>
-        <Button asChild variant="ghost" className="flex-1 sm:flex-none">
-          <Link href={href}>Open development</Link>
-        </Button>
+        {canOpenBoard ? (
+          <Button asChild variant="ghost" className="flex-1 sm:flex-none">
+            <Link href={href}>Open development</Link>
+          </Button>
+        ) : null}
       </div>
       {open && <div className="mt-3 space-y-3">{jobs.map((j) => renderJob(j))}</div>}
         </>
