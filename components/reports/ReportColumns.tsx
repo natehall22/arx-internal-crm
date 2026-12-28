@@ -4,7 +4,7 @@ import { useState } from 'react'
 
 import { cn } from '@/lib/cn'
 import { compact } from '@/components/reports/format'
-import { NEGATIVE_COLOR, barColor, type BarRow, type BarSeries } from '@/components/reports/ReportBars'
+import { NEGATIVE_COLOR, ReportBars, barColor, type BarRow, type BarSeries } from '@/components/reports/ReportBars'
 
 /** A clean step for about four gridlines: 1, 2, 2.5 or 5 times a power of ten. */
 export function niceStep(range: number, whole = false): number {
@@ -102,6 +102,7 @@ export function CardColumns({ rows, series, short, money }: { rows: BarRow[]; se
   const top = Math.max(0, ...all)
   const bottom = Math.min(0, ...all)
   const span = top - bottom || 1
+  if (rows.length === 1) return <ReportBars stacked rows={rows} series={series} />
   return (
     <ul className="m-0 mt-2 flex list-none gap-1 p-0">
       {rows.map((r) => (

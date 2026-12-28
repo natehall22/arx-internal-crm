@@ -444,3 +444,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28 · A queue that stops early needs a named event that starts it again (sign-in, token refreshed, back in the foreground); list them where it stops.
 - 2026-12-28 · After any await in a sign-out, check that the same sign-in is still the current one before clearing state, or a slow sign-out ends the next person's session.
 - 2026-12-28 · A check that is "not required" still blocks main when it is red or cancelled, unless it is in `ADVISORY_CHECKS` (scripts/ci-verified.mjs).
+- 2026-12-28 · A measure switch never falls back to the other measure: with its data missing, draw nothing and say why; test every choice with its data missing.
+- 2026-12-28 · A sentence in an export ("X is not in the total") is a claim about the maths: check it against the code that adds the total, and test it.
+- 2026-12-28 · Moving a figure to a headline tile re-opens its definition: check it against the one rule (balance owed = `outstandingCents`, so written-off money is out).
+- 2026-12-28 · Controls that rerun at once (chips) need a request counter, and a failed read clears the old rows.

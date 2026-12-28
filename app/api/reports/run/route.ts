@@ -1,15 +1,17 @@
 /**
- * POST { template?: string, spec?: ReportSpec-ish, format?: 'json' | 'csv', compare?: true }
+ * POST { template?: string, spec?: ReportSpec-ish, format?: 'json' | 'csv' | 'xlsx', title?: string (the sheet's heading), compare?: true }
  * `compare` adds `previous`: the same report for the earlier period (lib/reporting/compare.ts), for "up or down".
  * Runs a report through lib/reporting/run.ts (org fence + role scope + finance-only fields).
- * CSV needs the reports:export permission.
+ * CSV and Excel need the reports:export permission.
  */
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canAccessJobBoardFromPermissionNames, canAccessReportsFromPermissionNames } from '@/lib/permissions'
+import { getOrgBrand } from '@/lib/org-brand'
 import { earlierPeriod } from '@/lib/reporting/compare'
+import { reportSheet } from '@/lib/reporting/export-sheet'
 import { offeredDatasets, offeredTemplates } from '@/lib/reporting/offered'
 import { ReportAccessError, buildReportContext, resultToCsv, runReport, visibleColumns, withBuilders } from '@/lib/reporting/run'
 import { parseSpec } from '@/lib/reporting/report-spec'
@@ -17,6 +19,7 @@ import { templateByKey } from '@/lib/reporting/templates'
 import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { createServiceClient } from '@/lib/supabase/service'
+import { sheetToXlsx, XLSX_MIME } from '@/lib/xlsx-export'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,17 +40,27 @@ export async function POST(request: NextRequest) {
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
 
   const ctx = await withBuilders(admin, await buildReportContext(admin, profile))
-  if (body?.format === 'csv' && !ctx.canExport) return NextResponse.json({ error: 'Not authorized to export reports' }, { status: 403 })
+  const file = body?.format === 'csv' || body?.format === 'xlsx'
+  if (file && !ctx.canExport) return NextResponse.json({ error: 'Not authorized to export reports' }, { status: 403 })
 
   try {
     // Taken before the run, so a rolling earlier period can never reach into the days the report itself read.
     const asOf = new Date()
     const result = await runReport(admin, ctx, parsed.spec)
+    const fileName = (tpl?.key ?? parsed.spec.dataset).replace(/[^a-z0-9_-]/gi, '')
+    if (body?.format === 'xlsx') {
+      // The same result the CSV is made from, so the same rows for the same person.
+      const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 200) : tpl?.title ?? fileName
+      const sheet = reportSheet(result, parsed.spec, { file: fileName, title, company: (await getOrgBrand(admin, profile.org_id as string)).name }, ctx.timeZone ?? DEFAULT_TIMEZONE)
+      return new NextResponse(sheetToXlsx(sheet) as unknown as BodyInit, {
+        headers: { 'Content-Type': XLSX_MIME, 'Content-Disposition': `attachment; filename="${fileName}.xlsx"`, 'Cache-Control': 'no-store' },
+      })
+    }
     if (body?.format === 'csv') {
       return new NextResponse(resultToCsv(result), {
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="${(tpl?.key ?? parsed.spec.dataset).replace(/[^a-z0-9_-]/gi, '')}.csv"`,
+          'Content-Disposition': `attachment; filename="${fileName}.csv"`,
           'Cache-Control': 'no-store',
         },
       })

@@ -4,12 +4,15 @@ import { seriesColor } from '@/lib/color-code'
 import { sitRate, type CoachingSeries } from '@/lib/coaching-trend'
 import { AllReportsButton } from '@/components/reports/AllReportsButton'
 import { Button } from '@/components/ui/button'
-import { PageHeader } from '@/components/ui/page-header'
+import { ReportHeader } from '@/components/reports/ReportHeader'
 import { PageShell } from '@/components/ui/page-shell'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { Card } from '@/components/ui/card'
 import { Input, Select } from '@/components/ui/field'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
+import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
+import { coachingPersonSheet, coachingTeamSheet, TREND_WORD } from '@/lib/reporting/screen-sheets'
+import type { ExportSheet } from '@/lib/xlsx-export'
 import {
   LineChart,
   Line,
@@ -52,7 +55,6 @@ const LOOKBACK_OPTIONS: { value: Lookback; label: string }[] = [
   { value: 'prev_quarter', label: 'Last quarter' },
 ]
 
-const TREND_WORD = { up: 'Up', down: 'Down', flat: 'Steady' } as const
 /** The trend in a word: an arrow on a card means "go", never "no change". */
 function Trend({ trend }: { trend: 'up' | 'down' | 'flat' }) {
   return <span className="text-ui-sm font-semibold text-ink">{TREND_WORD[trend]}</span>
@@ -129,7 +131,7 @@ function TeamTiles({ total, open, onOpen }: { total: MemberTrend; open: string; 
   const { sets, sits, sales } = total.totals
   return (
     <div>
-      <StatTiles compact tiles={[
+      <StatTiles compact big tiles={[
         { key: 'sets', label: 'Sets', value: sets },
         { key: 'sits', label: 'Sits', value: sits },
         { key: 'sales', label: 'Sales', value: sales },
@@ -241,6 +243,7 @@ export default function CoachingClient({
   isManager,
   tabs = null,
   canReports = false,
+  canExport = false,
 }: {
   currentUserId: string
   currentUserName: string
@@ -250,7 +253,10 @@ export default function CoachingClient({
   tabs?: React.ReactNode
   /** May open Reports: the All reports button, as on /reports. */
   canReports?: boolean
+  /** reports:export, as the report files ask. */
+  canExport?: boolean
 }) {
+  const company = useOrgBrandNames().name
   const [lookback, setLookback] = useState<Lookback>('3mo')
   const [members, setMembers] = useState<MemberTrend[]>([])
   const [viewerRegion, setViewerRegion] = useState<{ id: string; name: string } | null>(null)
@@ -457,6 +463,15 @@ export default function CoachingClient({
 
   const under = (m: MemberTrend) => [m.role.replace(/_/g, ' '), isAdmin && !selectedRegionId ? m.region_name : null].filter(Boolean).join(' · ')
   const drilled = !!(selectedMember || selectedRegionId)
+  // What the Export menu writes: one person's periods when a person is open, else the ranked reps on screen.
+  const exportSheet = loading || trendError ? undefined : (): ExportSheet => {
+    const head = { company, dates: LOOKBACK_OPTIONS.find((o) => o.value === lookback)?.label }
+    const one = selectedMember ?? (isManager ? null : members[0])
+    if (one) return coachingPersonSheet(one, head, sitRate)
+    const reps = [...(selectedRegionId ? membersInRegionView : members)].sort(byRank)
+    const all = selectedRegionId ? regionDrillCombined : teamCombined
+    return coachingTeamSheet(reps, all, { ...head, title: selectedRegionId ? `Team Coaching: ${regionDrillTitle || 'Region'}` : 'Team Coaching' }, sitRate)
+  }
 
   return (
     <PageShell>
@@ -465,30 +480,27 @@ export default function CoachingClient({
           <span aria-hidden="true">←</span> Back
         </Button>
       ) : null}
-      {/* The same frame and title as Reports; a person or region opened from the table is named. */}
-      <PageHeader
+      {/* The same top as every report page; a person or region opened from the table is named. */}
+      <ReportHeader
         title={selectedMember
           ? selectedMember.id === TEAM_COMBINED_ID ? 'Team (combined)' : selectedMember.name
           : selectedRegionId ? regionDrillTitle || 'Region' : 'Reports'}
-        subtitle={selectedMember
+        line={selectedMember
           ? selectedMember.id === TEAM_COMBINED_ID
             ? isRegionalManager && viewerRegion ? `Everyone in ${viewerRegion.name}, added together` : 'Everyone you coach, added together'
             : isCoachingAggregateId(selectedMember.id) ? 'This region, added together' : selectedMember.role.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
-          : selectedRegionId ? `${membersInRegionView.length} rep${membersInRegionView.length === 1 ? '' : 's'} in this region` : undefined}
-        // The list's period and button share the title's row on a phone; a person's name gets the full width.
-        inline={!drilled}
-        className={drilled ? undefined : '[&_h1]:whitespace-nowrap'}
-        actions={
-          <Select aria-label="Period" value={lookback} onChange={e => setLookback(e.target.value as Lookback)} className="w-auto max-[359px]:w-[7.5rem] max-[359px]:pl-2">
+          : selectedRegionId ? `${membersInRegionView.length} rep${membersInRegionView.length === 1 ? '' : 's'} in this region` : 'Sets, sits and sales, and who needs help.'}
+        aside={canReports && !drilled ? <AllReportsButton /> : undefined}
+        tabs={tabs}
+        dates={
+          <Select aria-label="Period" value={lookback} onChange={e => setLookback(e.target.value as Lookback)} className="w-full sm:w-52">
             {LOOKBACK_OPTIONS.map(o => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
           </Select>
         }
-        primary={canReports && !drilled ? <AllReportsButton /> : undefined}
+        exports={exportSheet ? { canExport, sheet: exportSheet } : undefined}
       />
-
-      {tabs}
 
       {trendError && !loading ? (
         <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
