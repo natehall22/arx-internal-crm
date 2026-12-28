@@ -431,3 +431,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-27 · Never parse a display label. If code needs the development, pass the development. (A label's word order changed and "by builder" grouping made one group per lot.)
 - 2026-12-28: When a folded count becomes a visible list, read it: duplicates and contradictions the count hid now show.
 - 2026-12-28 · Measure every link's box on a 390px screen; a link inside a sentence is 17px tall. Actions go in the button row, not in the text.
+- 2026-12-28 · `.limit(n)` above 1,000 still returns 1,000, so a "more than n" flag can never fire and totals stop short. Page the read with a stable `.order`, then check every `.in()` the longer list feeds (chunk it, or it fails instead). Test with `createFakeDb(…, { maxRows: 1000 })` and 1,001+ rows.

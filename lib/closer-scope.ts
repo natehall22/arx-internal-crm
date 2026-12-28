@@ -14,6 +14,7 @@
  * Anything else on a customer of theirs is "exists only" (`otherWorkOn`): a label and "another rep", never an id, amount, status or file.
  * Every read is company-scoped (orgDb). A failed read hides (fails closed).
  */
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { categoryScopeOf, filterJobsToScope } from '@/lib/category-scope'
@@ -219,12 +220,15 @@ async function candidateCustomerIds(admin: SupabaseClient, who: OwnScope): Promi
   const db = orgDb(admin, who.orgId)
   const me = who.userId
   if (!me) return []
+  // Each read in pages: one read stops at 1,000, and a busy closer's older customers dropped out of their own list.
+  const every = (read: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>) =>
+    fetchSupabaseAllPages<unknown>(read).then((data) => ({ data, error: null }), (error: Error) => ({ data: null, error }))
   const [opps, appts, jobs, projects, leads] = await Promise.all([
-    db.from('opportunities').select('customer_id').or(`owner_user_id.eq.${me},setter_user_id.eq.${me},assigned_user_id.eq.${me}`).not('customer_id', 'is', null).limit(5000),
-    db.from('scheduled_appointments').select('opportunity_id').or(`closer_user_id.eq.${me},canvasser_user_id.eq.${me}`).not('opportunity_id', 'is', null).limit(5000),
-    db.from('production_jobs').select('customer_id').eq('salesperson_id', me).not('customer_id', 'is', null).limit(5000),
-    db.from('projects').select('customer_id').eq('owner_user_id', me).not('customer_id', 'is', null).limit(5000),
-    db.from('leads').select('id').eq('closer_user_id', me).limit(5000),
+    every((a, b) => db.from('opportunities').select('customer_id').or(`owner_user_id.eq.${me},setter_user_id.eq.${me},assigned_user_id.eq.${me}`).not('customer_id', 'is', null).order('id').range(a, b)),
+    every((a, b) => db.from('scheduled_appointments').select('opportunity_id').or(`closer_user_id.eq.${me},canvasser_user_id.eq.${me}`).not('opportunity_id', 'is', null).order('id').range(a, b)),
+    every((a, b) => db.from('production_jobs').select('customer_id').eq('salesperson_id', me).not('customer_id', 'is', null).order('id').range(a, b)),
+    every((a, b) => db.from('projects').select('customer_id').eq('owner_user_id', me).not('customer_id', 'is', null).order('id').range(a, b)),
+    every((a, b) => db.from('leads').select('id').eq('closer_user_id', me).order('id').range(a, b)),
   ])
   for (const r of [opps, appts, jobs, projects, leads]) if (r.error) throw new Error(`own-records: candidates: ${r.error.message}`)
   const out = new Set<string>()

@@ -4,6 +4,7 @@
  *  - approved: the stored payout lines of the locked period
  * Both are composed by `composeWeek`, so the people list, the by-job view, the totals and the CSV cannot disagree.
  */
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { computePeriodUnitEarningsForUser, loadStoredUnitEarnings, type PeriodUnitEarningsResult, type UnitEarnings } from '@/lib/comp-plan-period-unit-earnings'
@@ -721,7 +722,9 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
           Promise.all([loadPayPlanGaps(admin, orgId, now), loadEndedPlanPeople(admin, orgId, now)]),
           loadOpenDisputes(admin, orgId),
           // First-time payees: nobody has ever been paid a commission line outside this period.
-          admin.from('payroll_payout_lines').select('user_id').eq('org_id', orgId).neq('payroll_period_id', period.id).in('user_id', userIdsOnWeek).limit(5000),
+          // In pages: years of lines are far more than 1,000, and a person left out reads as never paid before.
+          fetchSupabaseAllPages<{ user_id: string }>((from, to) => admin.from('payroll_payout_lines').select('user_id').eq('org_id', orgId).neq('payroll_period_id', period.id).in('user_id', userIdsOnWeek).order('id').range(from, to))
+            .then((data) => ({ data, error: null }), (error: Error) => ({ data: null, error })),
           loadPayrollStates(admin, orgId, userIdsOnWeek),
           // Recurring commission the daily run could not write yet (an approval was running, the pay week was off, no open week): the stored result of
           // that run, READ here — nothing is swept or written from a page load.

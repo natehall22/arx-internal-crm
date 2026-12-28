@@ -7,6 +7,7 @@
  * Money is decided HERE, on the server: a viewer without invoice-money access (or any field role) gets no `owes` / `money` at all, and
  * the unpaid reader is never called for them.
  */
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
@@ -179,10 +180,11 @@ async function liveJobsOf(admin: SupabaseClient, orgId: string, customerIds: str
   const cols = (withProperty: boolean) => `id, customer_id, project_id, job_number, status, cancelled_at, scheduled_date, started_at, completed_at, created_at${withProperty ? ', property_id' : ''}`
   const out: Array<DrillJob & { customer_id: string; cancelled_at: string | null }> = []
   for (const part of chunks(customerIds)) {
-    let { data, error } = await db.from('production_jobs').select(cols(true)).in('customer_id', part).limit(5000)
-    if (error && isMissingColumn(error, 'property_id')) ({ data, error } = await db.from('production_jobs').select(cols(false)).in('customer_id', part).limit(5000))
-    if (error) throw new Error(`builders: read jobs: ${error.message}`)
-    for (const r of (data ?? []) as Array<DrillJob & { customer_id: string; cancelled_at: string | null }>) out.push({ ...r, property_id: r.property_id ?? null })
+    const read = (withProperty: boolean) => fetchSupabaseAllPages<unknown>((from, to) => db.from('production_jobs').select(cols(withProperty)).in('customer_id', part).order('id').range(from, to))
+    const data = await read(true)
+      .catch((error) => { if (isMissingColumn(error, 'property_id')) return read(false); throw error })
+      .catch((error: Error) => { throw new Error(`builders: read jobs: ${error.message}`) })
+    for (const r of data as Array<DrillJob & { customer_id: string; cancelled_at: string | null }>) out.push({ ...r, property_id: r.property_id ?? null })
   }
   return out.filter((j) => !jobIsCancelled(j))
 }

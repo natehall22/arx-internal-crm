@@ -8,6 +8,7 @@ import { pipelineTabs } from '@/lib/pipeline-tabs'
 import { dealIsQuoted, usesPipelineTabs, type StageDeal } from '@/lib/pipeline-stage'
 import { orgDb } from '@/lib/supabase/org-db'
 import { chunks } from '@/lib/id-chunks'
+import { mapLimit } from '@/lib/map-limit'
 
 const PAGE = 1000
 const CHUNK = 100
@@ -15,9 +16,8 @@ const CHUNK = 100
 /** Which of these deals have a quote for their stage (`dealIsQuoted`, the one rule). Reads only; a read error throws (callers then show every record, as today). */
 export async function loadQuotedDealIds(admin: SupabaseClient, orgId: string, deals: ReadonlyArray<{ id: string; status?: string | null }>): Promise<Set<string>> {
   const quotes = new Map<string, string[]>()
-  // The chunks are read at the same time (one round trip, not one per 100 deals); each chunk still pages.
-  await Promise.all(
-    chunks(deals.map((d) => d.id), CHUNK).map(async (ids) => {
+  // Six chunks at a time (not one per 100 deals in turn, and not all at once); each chunk still pages.
+  await mapLimit(chunks(deals.map((d) => d.id), CHUNK), 6, async (ids) => {
       for (let from = 0; ; from += PAGE) {
         const { data, error } = await orgDb(admin, orgId)
           .from('proposals')
@@ -31,8 +31,7 @@ export async function loadQuotedDealIds(admin: SupabaseClient, orgId: string, de
         }
         if ((data ?? []).length < PAGE) break
       }
-    })
-  )
+  })
   return new Set(deals.filter((d) => dealIsQuoted(d.status, quotes.get(d.id) ?? [])).map((d) => d.id))
 }
 

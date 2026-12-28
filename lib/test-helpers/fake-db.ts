@@ -58,6 +58,8 @@ export function createFakeDb(
     onSelect?: (table: string, rows: Row[]) => void
     /** Ids for inserted rows that bring none (default `gen-1`, `gen-2`…). Code that validates uuids needs real-looking ones. */
     idFactory?: () => string
+    /** PostgREST's cap: no one response carries more rows than this, whatever `.limit()` or `.range()` asked. */
+    maxRows?: number
     /** Unique keys besides `id` (e.g. { customer_messages: [['org_id', 'message_key']] }): an insert hitting one fails 23505, as in Postgres. */
     unique?: Record<string, Array<string[] | { name: string; cols: string[] }>>
   } = {}
@@ -211,6 +213,7 @@ export function createFakeDb(
       const total = data.length
       if (range) data = data.slice(range[0], range[1] + 1)
       if (lim != null) data = data.slice(0, lim)
+      if (op === 'select' && opts.maxRows != null) data = data.slice(0, opts.maxRows)
       const shaped = op === 'select' ? data.map(embed) : data
       if (single) return { data: shaped[0] ?? null, error: null, count: total }
       return { data: head ? null : shaped, error: null, count: count ? total : null }

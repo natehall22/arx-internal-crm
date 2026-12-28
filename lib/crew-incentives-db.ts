@@ -9,6 +9,7 @@
  * Idempotent: every line has a unique `source_key` (rule + visit or crew-week + person); a rejected line keeps its key.
  * Never adds to a locked / approved / being-approved week: the line goes on the next open week.
  */
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { createHash } from 'crypto'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -233,13 +234,12 @@ export async function runCrewIncentives(admin: SupabaseClient, orgId: string, op
   const from = new Date(now.getTime() - LOOKBACK_DAYS * 86_400_000).toISOString()
 
   // Completed work in the window, plus older visits that got a mark in the window.
-  const { data: doneRows, error: doneErr } = await db.from('work_orders').select(WO_COLS).eq('status', 'completed').gte('completed_at', from).limit(2000)
-  if (doneErr) throw new Error(doneErr.message)
-  const { data: markRows, error: markErr } = await db.from('crew_visit_marks').select('work_order_id, kind, marked_at, proposed_at').gte('marked_at', from).limit(2000)
-  if (markErr) throw new Error(markErr.message)
+  // In pages: a busy month is more than one read's 1,000 visits, and a visit left out is a bonus not paid.
+  const doneRows = await fetchSupabaseAllPages<unknown>((a, b) => db.from('work_orders').select(WO_COLS).eq('status', 'completed').gte('completed_at', from).order('id').range(a, b))
+  const markRows = await fetchSupabaseAllPages<unknown>((a, b) => db.from('crew_visit_marks').select('work_order_id, kind, marked_at, proposed_at').gte('marked_at', from).order('marked_at').order('work_order_id').order('kind').range(a, b))
   const wos = new Map<string, WorkOrderRow>()
-  for (const r of (doneRows ?? []) as WorkOrderRow[]) wos.set(r.id, r)
-  const extraIds = Array.from(new Set(((markRows ?? []) as Row[]).map((m) => String(m.work_order_id)))).filter((id) => !wos.has(id))
+  for (const r of doneRows as WorkOrderRow[]) wos.set(r.id, r)
+  const extraIds = Array.from(new Set((markRows as Row[]).map((m) => String(m.work_order_id)))).filter((id) => !wos.has(id))
   for (const r of await inChunks<WorkOrderRow & { status: string }>(extraIds, (c) => db.from('work_orders').select(WO_COLS).in('id', c))) if (r.status === 'completed' && r.completed_at) wos.set(r.id, r)
   const eligible = Array.from(wos.values()).filter((w) => w.completed_at && isCrewWorkVisit(w.visit_step))
   if (eligible.length === 0) return none
@@ -336,7 +336,7 @@ export async function runCrewIncentives(admin: SupabaseClient, orgId: string, op
 
   const placed = await placeLines(admin, orgId, lines, sched, now)
   // A mark whose lines now exist can no longer be un-marked (the line is rejected on the Bonus approval screen instead).
-  const markedKeys = ((markRows ?? []) as Row[]).filter((m) => !m.proposed_at)
+  const markedKeys = (markRows as Row[]).filter((m) => !m.proposed_at)
   for (const m of markedKeys) {
     const rule = m.kind === 'review' ? 'review' : 'deduction'
     const mine = lines.filter((l) => l.sourceId === m.work_order_id && l.rule === rule)

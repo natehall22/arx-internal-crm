@@ -1,3 +1,4 @@
+import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { categoryScopeOf, recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
@@ -70,15 +71,21 @@ export async function GET(request: NextRequest) {
     const db = orgDb(supabase, profile.org_id)
 
     // ── Avg deal value from last 90 days of closed sales (company calendar days) ───────────────────────────────────
-    const { data: recentSales } = await db
-      .from('production_jobs')
-      .select('sale_amount')
-      .neq('status', CANCELLED_JOB_STATUS)
-      .not('sale_amount', 'is', null)
-      .gte('sale_date', addDaysYmd(todayYmd, -90))
-      .gt('sale_amount', 0)
+    // Read in pages: one read stops at 1,000 sales, and the count is printed beside the average.
+    type Sale = { sale_amount: number | null }
+    const recentSales = await fetchSupabaseAllPages<Sale>((from, to) =>
+      db
+        .from('production_jobs')
+        .select('sale_amount')
+        .neq('status', CANCELLED_JOB_STATUS)
+        .not('sale_amount', 'is', null)
+        .gte('sale_date', addDaysYmd(todayYmd, -90))
+        .gt('sale_amount', 0)
+        .order('id')
+        .range(from, to)
+    ).catch((e) => { console.error('forecast: recent sales failed', e); return [] as Sale[] })
 
-    const salesWithAmount = ((recentSales || []) as { sale_amount: number | null }[]).filter(j => j.sale_amount && j.sale_amount > 0)
+    const salesWithAmount = recentSales.filter(j => j.sale_amount && j.sale_amount > 0)
     let avgDealValue = 0
     let avgDealBasis = '0 sales'
 
@@ -87,12 +94,10 @@ export async function GET(request: NextRequest) {
       avgDealBasis = `${salesWithAmount.length} sales (last 90 days)`
     } else {
       // Fall back to all-time
-      const { data: allSales } = await db
-        .from('production_jobs')
-        .select('sale_amount')
-        .not('sale_amount', 'is', null)
-        .gt('sale_amount', 0)
-      const allWithAmount = ((allSales || []) as { sale_amount: number | null }[]).filter(j => j.sale_amount && j.sale_amount > 0)
+      const allSales = await fetchSupabaseAllPages<Sale>((from, to) =>
+        db.from('production_jobs').select('sale_amount').not('sale_amount', 'is', null).gt('sale_amount', 0).order('id').range(from, to)
+      ).catch((e) => { console.error('forecast: all-time sales failed', e); return [] as Sale[] })
+      const allWithAmount = allSales.filter(j => j.sale_amount && j.sale_amount > 0)
       if (allWithAmount.length > 0) {
         avgDealValue = allWithAmount.reduce((s, j) => s + (j.sale_amount || 0), 0) / allWithAmount.length
         avgDealBasis = `${allWithAmount.length} sales (all time)`
