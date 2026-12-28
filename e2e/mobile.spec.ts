@@ -2178,25 +2178,31 @@ const SCREENS: Screen[] = [
   { name: 'list-job-profit', path: '/dev-harness/job-profit', ready: 'text=Gaines >> visible=true',
     states: [{ name: 'low-margin', run: async (p) => { await pickView(p, 'Low margin (under 20%)'); await p.waitForSelector('text=Cox >> visible=true') } },
     { name: 'ticker-and-one-bar', run: async (p) => {
-      // Six tiles with a change line (this month vs the same days last month); ONE bar (dates, job status, source and the rest, no Apply button).
-      const tiles = p.locator('section[aria-label="Job profit at a glance"] > div > *')
-      if ((await tiles.count()) !== 6) throw new Error(`job profit ticker should have 6 tiles, found ${await tiles.count()}`)
-      await p.waitForSelector('[data-testid=ticker-change] >> visible=true')
+      // ONE summary with both profits, what is missing on one line, ONE bar (dates, views and the Filters button, no Apply).
+      const summary = p.locator('section[aria-label="Job profit at a glance"]')
+      for (const label of ['Contract', 'Expenses', 'Profit after commission', 'Profit before commission', 'Margin after commission']) await expect(summary.getByText(label, { exact: true })).toBeVisible()
       if (await p.getByRole('button', { name: 'Apply' }).count()) throw new Error('the old Apply button is back: filters apply live')
+      await expect(p.getByRole('button', { name: /no commission recorded/ })).toBeVisible()
       await openFilters(p)
-      for (const label of ['From', 'To', 'Job status', 'Source', 'Tracker status', 'Gross margin', 'Payment', 'Cost lines', 'Commission']) {
+      for (const label of ['From', 'To', 'Job status', 'Source', 'Tracker status', 'Margin after commission', 'Payment', 'Cost lines', 'Commission']) {
         if (!(await p.getByLabel(label, { exact: true }).first().isVisible())) throw new Error(`filter ${label} is missing from the bar`)
       }
-      const href = await p.locator('section[aria-label="Job profit at a glance"] a', { hasText: 'Commission' }).getAttribute('href')
-      if (!href || !href.includes('priced=unpriced')) throw new Error(`the Commission tile should open the unpriced jobs: ${href}`)
       // Cancelled jobs stay out until asked for by name; a filter applies live and the tiles follow the list.
       if (await p.getByText('Ortega').locator('visible=true').count()) throw new Error('a cancelled job shows in the default list')
       await p.getByLabel('Job status', { exact: true }).selectOption({ label: 'Cancelled' })
       await p.waitForSelector('text=Ortega >> visible=true')
       await p.getByLabel('Job status', { exact: true }).selectOption({ label: 'Job status: all (not cancelled)' })
+      await openFilters(p)
       await p.getByLabel('Source', { exact: true }).selectOption({ label: 'Call Center' })
       await p.waitForSelector('text=Cox >> visible=true')
       if (await p.getByText('Gaines').locator('visible=true').count()) throw new Error('the Call Center source filter should leave only call center jobs')
+    } }] },
+  // 45 jobs, two losses, one without costs and a long builder and lot name: no sideways scrolling, and a row opens in place.
+  { name: 'list-job-profit-long', path: '/dev-harness/job-profit?many=1', ready: 'text=Prestige Custom >> visible=true',
+    states: [{ name: 'row-open', run: async (p) => {
+      const row = p.locator('li > button, button[aria-label^="Details for"]').filter({ visible: true }).nth(1)
+      await row.click()
+      await expect(p.getByRole('link', { name: 'Open job', exact: true }).filter({ visible: true })).toBeVisible()
     } }] },
   { name: 'list-appointments', path: '/dev-harness/appointments', ready: 'text=Ashley Gaines >> visible=true',
     states: [{ name: 'ticker-and-one-picker', run: async (p) => {
