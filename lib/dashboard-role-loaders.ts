@@ -6,6 +6,7 @@
  * viewer's list never runs its loader.
  */
 import { SPARK_WEEKS, weeklySeries } from '@/lib/home-actions'
+import { jobGroup, OPEN_GROUP_KEYS, STAGE_STATUS } from '@/lib/ops-groups'
 import { categoryScopeOf, recordScopeOf } from '@/lib/category-scope'
 import { monthGoalsFromWeekly, readDashboardRoleSettings, type DashboardRoleSettings, type IncentiveGoalRow } from '@/lib/dashboard-roles'
 import { assertGoalsAdminAccess } from '@/lib/goals-admin-access'
@@ -43,7 +44,7 @@ import type { DashboardWindow } from '@/lib/dashboard-cards-server'
 import type { FilterSpan } from '@/lib/dashboard-filters'
 import { loadOrgTrades, orderedTrades, tradeLabel, MIXED_JOB_TYPE } from '@/lib/org-trades'
 import { jobCancellationReasonLabel } from '@/lib/job-status'
-import { jobRevenueDollars, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
+import { collectionInvoiceFields, jobRevenueDollars, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger } from '@/lib/job-cost-ledger'
 import type { OrgFeatures } from '@/lib/org-features'
 import { loadQuickBooksStuckQueue } from '@/lib/quickbooks/activity'
@@ -108,12 +109,17 @@ export type RoleCtx = {
   doneJobs?: () => Promise<JobLite[]>
 }
 
+type GroupJob = Parameters<typeof jobGroup>[0]
+
 /** A job as the chart cards and Jobs by stage need it. */
-export type JobLite = { id: string; job_number: string | null; status: string; job_type: string | null; address_text: string | null; scheduled_date: string | null; completed_at: string | null }
+export type JobLite = { id: string; job_number: string | null; status: string; job_type: string | null; address_text: string | null; scheduled_date: string | null; completed_at: string | null; started_at?: string | null; materials_status?: string | null; sale_amount?: number | null }
 /** Open jobs now (the board's open columns, cancelled and on hold never) and jobs finished in `days` (the page's dates, else this month). */
 export type JobsInPlay = { open: JobLite[]; done: JobLite[]; days: { from: string; to: string }; ownDates: boolean }
 const JOB_LITE_COLS = 'id, job_number, status, job_type, address_text, scheduled_date, completed_at'
 const OPEN_JOB_STATUSES = ['sold', 'materials', 'scheduled', 'in_progress']
+/** What the board's stages need on top (lib/ops-groups.ts): paused jobs, and finished ones still to collect. */
+const BOARD_JOB_STATUSES = [...OPEN_JOB_STATUSES, 'on_hold', 'complete']
+const BOARD_JOB_COLS = `${JOB_LITE_COLS}, started_at, materials_status, sale_amount`
 const DONE_JOB_STATUSES = ['complete', 'collected']
 
 /** The company days the finished jobs are counted over: the page's dates, else this calendar month. */
@@ -121,10 +127,10 @@ export function jobsDoneDays(win: DashboardWindow, span: FilterSpan | null): { f
   return span ? { from: span.from, to: span.to } : { from: win.monthStart, to: win.monthEnd }
 }
 
-/** Open jobs on the board (up to 20,000, like Jobs by stage always read). Throws on a read error (a card says "Couldn't load"). */
+/** Jobs on the board that are not closed out, in one read for every card that counts them (up to 20,000). Throws on a read error (a card says "Couldn't load"). */
 export async function loadOpenJobs(admin: SupabaseClient, orgId: string): Promise<JobLite[]> {
   const db = orgDb(admin, orgId)
-  return readAll<JobLite>((from, to) => db.from('production_jobs').select(JOB_LITE_COLS).in('status', OPEN_JOB_STATUSES).order('id').range(from, to), 20000)
+  return readAll<JobLite>((from, to) => db.from('production_jobs').select(BOARD_JOB_COLS).in('status', BOARD_JOB_STATUSES).order('id').range(from, to), 20000)
 }
 
 /** Jobs finished in the company days `span` covers (this month when none), as instants in the company's zone. */
@@ -855,14 +861,15 @@ async function jobsBoard(ctx: RoleCtx, card: DashboardCard, goal: number | null,
   }
   // Open jobs are read once per page (Jobs by stage, both charts); finished jobs only when a chart needs them.
   const span = ctx.filters?.span ?? null
-  const openRows = await (ctx.openJobs ?? (() => loadOpenJobs(ctx.admin, ctx.orgId)))()
+  const boardRows = await (ctx.openJobs ?? (() => loadOpenJobs(ctx.admin, ctx.orgId)))()
+  const openRows = boardRows.filter((j) => OPEN_JOB_STATUSES.includes(j.status))
   const doneRows = measure === 'progress' || measure === 'divisions' ? await (ctx.doneJobs ?? (() => loadDoneJobs(ctx.admin, ctx.orgId, ctx.win, span)))() : []
   const inPlay: JobsInPlay = { open: openRows, done: doneRows, days: jobsDoneDays(ctx.win, span), ownDates: !span }
   const materialsOn = ctx.features?.materialOrdering !== false
   if (measure === 'divisions') return workDistribution(ctx, card, inPlay)
   const inDivision = (j: JobLite) => !division || j.job_type === division
   const open = inPlay.open.filter(inDivision)
-  if (measure === 'progress') return productionProgress(ctx, card, open, inPlay.done.filter(inDivision), inPlay, materialsOn)
+  if (measure === 'progress') return productionProgress(ctx, card, boardRows.filter(inDivision), inPlay.done.filter(inDivision), inPlay, materialsOn)
   // stages: the board's open columns (the same column rule as the board, lib/job-status.ts), finished jobs left out.
   const columns = boardColumnStatuses(materialsOn).filter((s) => s !== 'complete')
   const counts = new Map<string, number>(columns.map((c) => [c, 0]))
@@ -897,33 +904,37 @@ function segment(id: string, label: string, color: string, rows: DrillRow[], all
 const finishedWhen = (inPlay: JobsInPlay, span: FilterSpan | null | undefined) => (inPlay.ownDates || !span ? 'this month' : `in ${span.label}`)
 
 /**
- * Production progress: open jobs in each board column now, and jobs finished in the dates (this month when none). The ring = the
- * share of those jobs that are finished (finished ÷ all): a count, never a guessed "percent done" per job.
+ * Production progress: the open jobs by stage, in the Jobs board's own groups (lib/ops-groups.ts, so Scheduled reads the same
+ * number there and here), and apart from them the jobs finished in the dates (this month when none). Counts only, never amounts.
  */
-function productionProgress(ctx: RoleCtx, card: DashboardCard, open: JobLite[], done: JobLite[], inPlay: JobsInPlay, materialsOn: boolean): ChartData {
-  const columns = boardColumnStatuses(materialsOn)
+async function productionProgress(ctx: RoleCtx, card: DashboardCard, board: JobLite[], done: JobLite[], inPlay: JobsInPlay, materialsOn: boolean): Promise<ChartData> {
   // "See them all" opens the board on the division picked here.
   const division = ctx.filters?.division?.slug ?? null
-  const byCol = new Map<string, JobLite[]>(columns.map((c) => [c, []]))
-  for (const j of open) {
-    const col = boardColumnForStatus(j.status, materialsOn)
-    if (col && col !== 'complete') byCol.get(col)?.push(j)
-  }
+  const allHref = division ? `/ops?trade=${division}` : '/ops'
+  // A finished job with no price is still owed money when it is billed by the hour: its invoices are read only for those.
+  const facts = await loadJobInvoiceFacts(ctx.admin, board.filter((j) => j.status === 'complete' && !(Number(j.sale_amount) > 0)).map((j) => j.id))
+  const stageOf = new Map(board.map((j) => [j.id, jobGroup({
+    status: j.status as GroupJob['status'], scheduled_date: j.scheduled_date, assigned_crew: null, assigned_sub: null, catch_up: null,
+    started_at: j.started_at ?? null, materials_status: (j.materials_status ?? null) as GroupJob['materials_status'], sale_amount: j.sale_amount ?? null,
+    tm_invoiced_cents: collectionInvoiceFields(facts.get(j.id)).timeAndMaterialsInvoicedCents,
+  }, materialsOn)]))
   const sortOpen = (a: JobLite, b: JobLite) => (a.scheduled_date ?? '9999').localeCompare(b.scheduled_date ?? '9999') || (a.job_number ?? '').localeCompare(b.job_number ?? '')
   const sortDone = (a: JobLite, b: JobLite) => (b.completed_at ?? '').localeCompare(a.completed_at ?? '')
-  const segments = columns.map((c) => {
-    const jobs = c === 'complete' ? [...done].sort(sortDone) : (byCol.get(c) ?? []).sort(sortOpen)
-    return segment(c, c === 'complete' ? 'Finished' : jobStatusConfig(c).label, statusColor(JOB_STATUS_KEY[c]), jobs.map((j) => jobDrillRow(j, ctx.win.timeZone)), division ? `/ops?trade=${division}` : '/ops')
+  const segments = OPEN_GROUP_KEYS.map((key) => {
+    const jobs = board.filter((j) => stageOf.get(j.id) === key).sort(key === 'to_collect' ? sortDone : sortOpen)
+    return segment(key, STAGE_WORDS[key], statusColor(STAGE_STATUS[key]), jobs.map((j) => jobDrillRow(j, ctx.win.timeZone)), allHref)
   })
   const total = segments.reduce((t, s) => t + s.count, 0)
-  const share = total > 0 ? done.length / total : null
+  const when = finishedWhen(inPlay, ctx.filters?.span)
+  const finished = segment('finished', `Finished ${when}`, statusColor(JOB_STATUS_KEY.complete), [...done].sort(sortDone).map((j) => jobDrillRow(j, ctx.win.timeZone)), allHref)
   return {
-    kind: 'chart', chart: 'progress', key: card.key, label: card.label, group: card.group, failed: false, total, segments,
-    sub: `Open jobs now, and jobs finished ${finishedWhen(inPlay, ctx.filters?.span)}. Tap a stage to see its jobs.`,
-    center: { value: share === null ? null : Math.round(share * 100), text: 'finished', share },
+    kind: 'chart', chart: 'progress', key: card.key, label: card.label, group: card.group, failed: false, total, segments, finished,
+    sub: 'Open jobs by stage, as on the Jobs board. Tap a stage to see its jobs.',
+    center: { value: total, text: total === 1 ? 'open job' : 'open jobs' },
     empty: division || ctx.filters?.span ? 'No jobs match these filters.' : 'No open or finished jobs yet. Jobs show here once a quote is signed.',
   }
 }
+const STAGE_WORDS: Record<(typeof OPEN_GROUP_KEYS)[number], string> = { to_schedule: 'To schedule', scheduled: 'Scheduled', in_progress: 'In progress', to_collect: 'To collect' }
 
 /**
  * Work distribution: open jobs, jobs finished in the dates and (service companies) visits in the dates, by division (the company's
@@ -1081,5 +1092,5 @@ async function financialPerformance(ctx: RoleCtx, card: DashboardCard): Promise<
  */
 async function operationsPulse(ctx: RoleCtx, card: DashboardCard): Promise<PulseData> {
   const r = await loadTodaysCrews(ctx.admin, ctx.orgId, { servicePlans: ctx.features?.servicePlans === true }, ctx.now, { timeZone: ctx.win.timeZone })
-  return { kind: 'pulse', key: card.key, label: card.label, rows: r.rows, total: r.total, counts: r.counts }
+  return { kind: 'pulse', key: card.key, label: card.label, rows: r.rows, total: r.total, counts: r.counts, ...(r.next ? { next: r.next } : {}) }
 }

@@ -39,11 +39,16 @@ export function CrewRows({ rows, total, empty }: { rows: TodayCrewRow[]; total: 
   )
 }
 
+/** An empty day's way forward: "Next: Monday, 3 jobs", opening the schedule. */
+export function NextWorkLink({ next }: { next?: string }) {
+  return next ? <Link href="/ops/schedule" className="inline-flex min-h-tap items-center text-ui-base font-semibold text-ink underline underline-offset-4" data-next-work>{next}</Link> : null
+}
+
 /**
  * Today's schedule: the viewer's own day. Owners and office see the crews, jobs and visits out today (lib/today-crews.ts); a rep
  * sees their appointments. Every row opens its record.
  */
-export function TodaysCrews({ rows, total, link, empty = 'Nothing on the schedule today.' }: { rows: TodayCrewRow[]; total: number; link?: { label: string; href: string } | null; empty?: string }) {
+export function TodaysCrews({ rows, total, link, next, empty = 'Nothing on the schedule today.' }: { rows: TodayCrewRow[]; total: number; link?: { label: string; href: string } | null; next?: string; empty?: string }) {
   return (
     <section aria-label="Today's schedule">
       <Card className="p-4 sm:p-5">
@@ -52,6 +57,7 @@ export function TodaysCrews({ rows, total, link, empty = 'Nothing on the schedul
         {link ? <Link href={link.href} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">{link.label}</Link> : null}
       </div>
       <CrewRows rows={rows} total={total} empty={empty} />
+      {rows.length === 0 ? <NextWorkLink next={next} /> : null}
       </Card>
     </section>
   )

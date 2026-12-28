@@ -41,7 +41,7 @@ async function loadPeople(admin: SupabaseClient, orgId: string): Promise<{ rows:
 }
 
 /** `hideWhere`: a viewer limited to some work categories sees no job / visit names (they are not split by category). */
-export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now = new Date(), opts: { hideWhere?: boolean; /** Hours this week (canSeeTeamHours). */ withHours?: boolean } = {}): Promise<TeamStatusLoad> {
+export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now = new Date(), opts: { hideWhere?: boolean; /** Hours this week (canSeeTeamHours). */ withHours?: boolean; /** false = no time clock (teamStatusFor). */ timeClock?: boolean } = {}): Promise<TeamStatusLoad> {
   const db = orgDb(admin, orgId)
   const config = await loadClockConfig(admin, orgId)
   const tz = config.timeZone
@@ -119,7 +119,7 @@ export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now =
       userId: u.id,
       name: u.full_name || 'Unnamed',
       role: u.role ? getRoleDisplayName(u.role as UserRole) : '',
-      status: teamStatusFor(signals, now, tz, { alertHours: config.settings.autoCloseHours }),
+      status: teamStatusFor(signals, now, tz, { alertHours: config.settings.autoCloseHours, timeClock: opts.timeClock }),
       hours: !opts.withHours ? null : clockReady ? hoursLabel(paid) : '—',
     }
   })

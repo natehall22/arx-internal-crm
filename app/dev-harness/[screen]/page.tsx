@@ -576,9 +576,11 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
     { userId: '1', name: 'James Carter', role: 'Field Tech', status: teamStatusFor({ clock: { startedAt: '2026-12-21T12:00:00Z', where: 'Golden Lot 18' } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '36h' },
     { userId: '2', name: 'Taylor Reed', role: 'Field Tech', status: teamStatusFor({ clock: { startedAt: '2026-12-21T13:00:00Z', where: 'Pafford Lot 12' } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '41h' },
     { userId: '4', name: 'Amelia Duren', role: 'Sales Rep', status: teamStatusFor({ appointment: { startsAt: '2026-12-21T18:30:00Z', label: null } }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '' },
+    { userId: '5', name: 'Casey Morgan', role: 'Office', status: teamStatusFor({ lastSeenAt: '2026-12-21T18:58:00Z' }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '' },
+    ...['Jordan Rivera', 'Riley Brooks', 'Avery Quinn'].map((name, i) => ({ userId: `off-${i}`, name, role: 'Field Tech', status: teamStatusFor({ lastSeenAt: '2026-12-20T21:00:00Z' }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '' })),
   ]) : null
   const counts = opts.empty ? { on_site: 0, scheduled: 0, needs_crew: 0, done: 0 } : opts.clear ? { on_site: 1, scheduled: 0, needs_crew: 0, done: 3 } : { on_site: 2, scheduled: 1, needs_crew: 1, done: 0 }
-  const schedule = role === 'crew' ? null : lead ? <OperationsPulse data={{ kind: 'pulse', key: 'operations-pulse', label: 'Schedule', rows: crews, total: crews.length, counts }} />
+  const schedule = role === 'crew' ? null : lead ? <OperationsPulse data={{ kind: 'pulse', key: 'operations-pulse', label: 'Schedule', rows: crews, total: crews.length, counts, ...(opts.empty ? { next: 'Next: Monday, 3 jobs' } : {}) }} />
     : role === 'field'
     ? <TodaysCrews rows={[]} total={0} empty="Your stops are on the map." link={{ label: 'Open Canvass', href: '/canvass' }} />
     : role === 'sales' ? <TodaysCrews rows={appointments} total={2} empty="No more appointments today." />

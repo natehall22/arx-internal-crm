@@ -14,9 +14,10 @@ describe('status precedence', () => {
     expect(teamStatusFor(all, now, NY)).toMatchObject({ tier: 'on_job', text: 'On job · Golden Lot 18 · since 7:00 AM', tone: 'green', online: true })
   })
   it('then the appointment, then knocking, then online, then active, then offline', () => {
-    expect(teamStatusFor({ ...all, clock: null }, now, NY)).toMatchObject({ tier: 'appointment', text: 'At appointment · 1:50 PM', tone: 'blue' })
+    expect(teamStatusFor({ ...all, clock: null }, now, NY)).toMatchObject({ tier: 'appointment', text: 'At appointment · 1:50 PM', tone: 'green' })
     expect(teamStatusFor({ ...all, clock: null, appointment: null }, now, NY)).toMatchObject({ tier: 'knocking', text: 'Knocking · last door 2 min ago' })
-    expect(teamStatusFor({ lastSeenAt: ago(3) }, now, NY)).toMatchObject({ tier: 'online', text: 'Online now', online: true })
+    expect(teamStatusFor({ lastSeenAt: ago(3) }, now, NY)).toMatchObject({ tier: 'online', text: 'App open, not clocked in', tone: 'blue', online: true })
+    expect(teamStatusFor({ lastSeenAt: ago(3) }, now, NY, { timeClock: false }).text).toBe('App open')
     expect(teamStatusFor({ lastSeenAt: ago(12) }, now, NY)).toMatchObject({ tier: 'active', text: 'Active 12 min ago', online: false })
     expect(teamStatusFor({ lastSeenAt: ago(60 * 3) }, now, NY)).toMatchObject({ tier: 'offline', text: 'Last seen today 11:00 AM' })
     expect(teamStatusFor({ lastSeenAt: null }, now, NY)).toMatchObject({ tier: 'offline', text: 'Offline' })

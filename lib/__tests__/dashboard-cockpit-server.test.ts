@@ -68,7 +68,7 @@ const ownerViewer = { userId: 'u1', audiences: new Set(['owner'] as const), fina
 const load = (keys: string[], filters: ActiveDashboardFilters | null, opts: { profile?: Record<string, unknown>; viewer?: typeof ownerViewer; feats?: typeof features } = {}) =>
   loadDashboardCardData(admin, { profile: (opts.profile ?? owner) as never, viewer: (opts.viewer ?? ownerViewer) as never, features: opts.feats ?? features, now: NOW, timeZone: 'America/New_York', filters, cards: keys.map((k) => ({ card: dashboardCardByKey(k)!, goal: null })) })
 const ROOFING: ActiveDashboardFilters = { division: { slug: 'roofing', label: 'Roofing' }, span: null }
-const job = (id: string, status: string, job_type: string | null, extra: Row = {}): Row => ({ id, job_number: `26-${id}`, status, job_type, address_text: `${id} Main St`, scheduled_date: '2026-12-28', completed_at: null, ...extra })
+const job = (id: string, status: string, job_type: string | null, extra: Row = {}): Row => ({ id, job_number: `26-${id}`, status, job_type, address_text: `${id} Main St`, scheduled_date: '2026-12-28', completed_at: null, sale_amount: 1000, ...extra })
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -135,14 +135,16 @@ describe('Division filter changes counts through the same loaders', () => {
 })
 
 describe('charts', () => {
-  it('Production progress: open by stage now, finished this month, ring = finished ÷ all; division narrows it', async () => {
+  it('Production progress: open jobs in the board\'s own stages, finished this month apart; division narrows it', async () => {
+    // A sold job with an install date is Scheduled (as on the board), a finished one still to collect stays open, a paused one sits where it resumes.
+    tables.production_jobs.push(job('8', 'sold', 'roofing', { scheduled_date: null }), job('9', 'on_hold', 'gutters', { scheduled_date: null, started_at: '2026-12-01T15:00:00Z' }))
     const [all] = (await load(['production-progress'], null)) as ChartData[]
-    expect(all.segments.map((s) => [s.id, s.count])).toEqual([['sold', 1], ['materials', 0], ['scheduled', 2], ['in_progress', 1], ['complete', 1]])
-    expect(all.total).toBe(5)
-    expect(all.center).toEqual({ value: 20, text: 'finished', share: 0.2 })
+    expect(all.segments.map((s) => [s.id, s.count])).toEqual([['to_schedule', 1], ['scheduled', 3], ['in_progress', 2], ['to_collect', 1]])
+    expect(all.total).toBe(7)
+    expect(all.finished).toMatchObject({ label: 'Finished this month', count: 1 })
     const [roof] = (await load(['production-progress'], ROOFING)) as ChartData[]
-    expect(roof.total).toBe(3)
-    expect(roof.center.value).toBe(33)
+    expect(roof.total).toBe(4)
+    expect(roof.finished?.count).toBe(1)
   })
   it('Work distribution: every active trade (0 included), "Several trades" for a mixed job, the picked division marked not filtered', async () => {
     const [d] = (await load(['work-distribution'], ROOFING)) as ChartData[]

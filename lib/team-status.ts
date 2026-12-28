@@ -6,7 +6,7 @@
  *   1. On job      — a running time-clock entry (work on a job / lot; a running day clock or break counts as clocked in)
  *   2. At appointment — a scheduled appointment of theirs that is happening now
  *   3. Knocking    — a door they logged in the last 15 minutes (bulk CSV imports never count)
- *   4. Online      — the app open on their screen: heartbeat under 5 minutes (only once `users.last_seen_at` exists)
+ *   4. Online      — the app open on their screen, NOT clocked in: heartbeat under 5 minutes (only once `users.last_seen_at` exists)
  *   5. Active X min ago — heartbeat under an hour
  *   6. Offline     — "Last seen <day time>" (company time zone), or just "Offline" when nothing is known
  * Clocked in longer than the company's auto-close hours (timeTracking.autoCloseHours, default 12) = red "Clocked in 11h — forgot to clock out?".
@@ -68,7 +68,7 @@ export function isOnlineNow(lastSeenAt: string | null | undefined, now: Date): b
 }
 
 /** One person's status from their signals, by the precedence above. Times in the company zone. Pure. */
-export function teamStatusFor(s: TeamSignals, now: Date, timeZone: string, opts: { /** The company's timeTracking.autoCloseHours. */ alertHours?: number } = {}): TeamStatus {
+export function teamStatusFor(s: TeamSignals, now: Date, timeZone: string, opts: { /** The company's timeTracking.autoCloseHours. */ alertHours?: number; /** false = the company has no time clock, so nothing is said about it. */ timeClock?: boolean } = {}): TeamStatus {
   const online = s.lastSeenAt !== undefined && isOnlineNow(s.lastSeenAt, now)
   if (s.clock) {
     const over = clockedInTooLong(s.clock.startedAt, now, opts.alertHours ?? DEFAULT_CLOCKED_IN_ALERT_HOURS)
@@ -78,14 +78,14 @@ export function teamStatusFor(s: TeamSignals, now: Date, timeZone: string, opts:
     return { tier: 'on_job', text: `${s.clock.where ? 'On job' : 'Clocked in'}${where} · since ${timeIn(s.clock.startedAt, timeZone)}`, tone: 'green', online, alert: false }
   }
   if (s.appointment) {
-    return { tier: 'appointment', text: `At appointment · ${timeIn(s.appointment.startsAt, timeZone)}${s.appointment.label ? ` · ${s.appointment.label}` : ''}`, tone: 'blue', online, alert: false }
+    return { tier: 'appointment', text: `At appointment · ${timeIn(s.appointment.startsAt, timeZone)}${s.appointment.label ? ` · ${s.appointment.label}` : ''}`, tone: 'green', online, alert: false }
   }
   if (s.lastKnockAt && now.getTime() - ms(s.lastKnockAt) <= KNOCKING_WITHIN_MS) {
     return { tier: 'knocking', text: `Knocking · last door ${minutes(now.getTime() - ms(s.lastKnockAt))} min ago`, tone: 'green', online, alert: false }
   }
   if (s.lastSeenAt !== undefined && s.lastSeenAt) {
     const age = now.getTime() - ms(s.lastSeenAt)
-    if (age < ONLINE_WITHIN_MS) return { tier: 'online', text: 'Online now', tone: 'green', online: true, alert: false }
+    if (age < ONLINE_WITHIN_MS) return { tier: 'online', text: opts.timeClock === false ? 'App open' : 'App open, not clocked in', tone: 'blue', online: true, alert: false }
     if (age < ACTIVE_WITHIN_MS) return { tier: 'active', text: `Active ${minutes(age)} min ago`, tone: 'muted', online: false, alert: false }
     return { tier: 'offline', text: `Last seen ${lastSeenLabel(s.lastSeenAt, now, timeZone)}`, tone: 'muted', online: false, alert: false }
   }

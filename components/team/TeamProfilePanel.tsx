@@ -131,7 +131,7 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col items-center gap-1 text-center">
-        <EntryAvatar entry={entry} online={data.presence?.online ?? false} size="xl" />
+        <EntryAvatar entry={entry} online={data.presence?.online ?? false} idle={data.presence?.tier === 'online'} size="xl" />
         <h2 className="break-words pt-1 text-2xl font-semibold text-ink">{entry.name}</h2>
         <p className="text-ui-base text-ink-muted">{heroLine(entry)}</p>
       </div>

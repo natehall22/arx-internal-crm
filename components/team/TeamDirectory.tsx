@@ -87,7 +87,7 @@ function StaffCard({ entry, live, next, active, onOpen, onAsk }: { entry: Direct
   const role = Array.from(new Set([entry.detail, entry.team].filter(Boolean))).join(' · ')
   return (
     <li aria-current={active ? 'true' : undefined} className="min-w-0">
-      <Card className={cn('relative flex h-full flex-col p-4 transition-colors hover:bg-inset sm:p-5', active && 'ring-2 ring-accent')}>
+      <Card className={cn('relative flex h-full flex-col p-4 transition-colors hover:bg-inset sm:p-5', active && '!bg-accent-soft outline outline-2 outline-accent')}>
         <button type="button" onClick={onOpen} data-card={entry.id} aria-haspopup="dialog" aria-label={[`${entry.name} ${role}`, live?.status.text].filter(Boolean).join(', ')} className="absolute inset-0 rounded-card" />
         <div className="flex items-start gap-3">
           <EntryAvatar entry={entry} online={false} size="md" />
@@ -215,9 +215,14 @@ export default function TeamDirectory({ directory, board }: { directory: Directo
   // Nobody has a status when the company has team status off (lib/team-presence.ts).
   const live = Object.keys(statuses).length > 0
   // People who are on come first; without statuses, A-Z.
-  const cards = live
+  const sorted = live
     ? sortTeam(staff.map((entry) => ({ name: entry.name, entry, status: statuses[entry.id]?.status ?? OFF }))).map((c) => c.entry)
     : [...staff].sort((a, b) => a.name.localeCompare(b.name))
+  // While someone's profile is open the cards keep their places: the once-a-minute status read never moves them under you.
+  const held = useRef<string[]>([])
+  const at = new Map(panel.id ? held.current.map((id, i) => [id, i]) : [])
+  const cards = at.size ? [...sorted].sort((a, b) => (at.get(a.id) ?? at.size) - (at.get(b.id) ?? at.size)) : sorted
+  held.current = cards.map((c) => c.id)
   const hasContacts = directory.entries.some((e) => e.kind !== 'staff')
 
   return (

@@ -71,7 +71,7 @@ export default async function TodayPage() {
     : Promise.resolve(null)
   // Who's where: owners and office, company setting on, never field roles (lib/team-status.ts). A failed read hides the card.
   const teamPromise = kind === 'owner' || kind === 'ops'
-    ? orgRowPromise.then(async (row) => ((await canViewTeamStatus(admin, profile as never, perms, row?.settings ?? null)) ? loadTeamStatus(admin, profile.org_id, new Date(), { hideWhere: categoryScopeOf(profile).limited }) : null)).catch((e) => { console.error('today: team status failed', e); return null })
+    ? orgRowPromise.then(async (row) => ((await canViewTeamStatus(admin, profile as never, perms, row?.settings ?? null)) ? loadTeamStatus(admin, profile.org_id, new Date(), { hideWhere: categoryScopeOf(profile).limited, timeClock: orgProfile.features.timeTracking }) : null)).catch((e) => { console.error('today: team status failed', e); return null })
     : Promise.resolve(null)
   // Quick create: the person's own menu (reads no business data).
   const homePromise = loadHomeActions(admin, { userId: authUser.id, profile, perms, orgProfile }).catch((e) => { console.error('today: quick create failed', e); return null })
@@ -100,9 +100,9 @@ export default async function TodayPage() {
 
   const canvassLink = { label: 'Open Canvass', href: '/canvass' } // roofing-ok: only drawn with the canvassing switch on (canvassOn)
   const schedule = pulse && crews ? (
-    <OperationsPulse data={{ kind: 'pulse', key: 'operations-pulse', label: 'Schedule', rows: crews.rows, total: crews.total, counts: crews.counts }} />
+    <OperationsPulse data={{ kind: 'pulse', key: 'operations-pulse', label: 'Schedule', rows: crews.rows, total: crews.total, counts: crews.counts, next: crews.next }} />
   ) : seesCrews ? (
-    <TodaysCrews rows={crews?.rows ?? []} total={crews?.total ?? 0} empty={crews ? undefined : 'The schedule couldn’t load. Open it to check.'} link={{ label: 'Open calendar', href: '/ops/schedule' }} />
+    <TodaysCrews rows={crews?.rows ?? []} total={crews?.total ?? 0} next={crews?.next} empty={crews ? undefined : 'The schedule couldn’t load. Open it to check.'} link={{ label: 'Open calendar', href: '/ops/schedule' }} />
   ) : kind === 'closer' ? (
     <TodaysCrews rows={(appointments?.items ?? []).map((a) => ({ id: a.id, time: a.detail, where: a.title, crew: orgProfile.terms.inspection, pill: 'scheduled' as const, href: a.href }))} total={appointments?.count ?? 0} empty="No more appointments today." />
   ) : canvassOn ? (

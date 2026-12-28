@@ -277,16 +277,16 @@ const offer = (key: string, label: string, description = '') => ({ key, label, d
 /** The cockpit charts (2026-12-23): the job board as a ring with stage bars, and work by division as a donut. Drill rows link to jobs. */
 const drillJobs = (prefix: string, n: number, detail: string) => Array.from({ length: n }, (_, i) => ({ id: `job:${prefix}${i}`, title: `${120 + i * 7} ${['Maple St', 'Briar Ln', 'Oak Ridge Dr', 'Kensington Ct', 'Poplar Tent Rd'][i % 5]}`, detail: `#26-${String(40 + i).padStart(4, '0')} · ${detail}`, href: `/ops/jobs/${prefix}${i}` }))
 export const HARNESS_CHART_PROGRESS: import('../lib/dashboard-cards').ChartData = {
-  kind: 'chart', chart: 'progress', key: 'production-progress', label: 'Production progress', failed: false, total: 33,
-  sub: 'Open jobs now, and jobs finished this month. Tap a stage to see its jobs.', center: { value: 33, text: 'finished', share: 11 / 33 },
+  kind: 'chart', chart: 'progress', key: 'production-progress', label: 'Production progress', failed: false, total: 27,
+  sub: 'Open jobs by stage, as on the Jobs board. Tap a stage to see its jobs.', center: { value: 27, text: 'open jobs' },
   empty: 'No open or finished jobs yet.',
   segments: [
-    { id: 'sold', label: 'Sold', count: 6, color: hueColor('gold'), rows: drillJobs('s', 6, 'no date yet'), more: 0, allHref: '/ops' },
-    { id: 'materials', label: 'Ordering materials', count: 3, color: statusColor('materials'), rows: drillJobs('m', 3, 'scheduled Jan 6'), more: 0, allHref: '/ops' },
-    { id: 'scheduled', label: 'Scheduled', count: 9, color: hueColor('blue'), rows: drillJobs('c', 9, 'scheduled Dec 29'), more: 0, allHref: '/ops' },
-    { id: 'in_progress', label: 'In Progress', count: 4, color: hueColor('teal'), rows: drillJobs('p', 4, 'scheduled Dec 22'), more: 0, allHref: '/ops' },
-    { id: 'complete', label: 'Finished', count: 11, color: hueColor('sage'), rows: drillJobs('f', 11, 'finished Dec 18'), more: 0, allHref: '/ops' },
+    { id: 'to_schedule', label: 'To schedule', count: 6, color: statusColor('sold'), rows: drillJobs('s', 6, 'no date yet'), more: 0, allHref: '/ops' },
+    { id: 'scheduled', label: 'Scheduled', count: 9, color: statusColor('scheduled'), rows: drillJobs('c', 9, 'scheduled Dec 29'), more: 0, allHref: '/ops' },
+    { id: 'in_progress', label: 'In progress', count: 4, color: statusColor('in_progress'), rows: drillJobs('p', 4, 'scheduled Dec 22'), more: 0, allHref: '/ops' },
+    { id: 'to_collect', label: 'To collect', count: 8, color: statusColor('done'), rows: drillJobs('t', 8, 'finished Dec 15'), more: 0, allHref: '/ops' },
   ],
+  finished: { id: 'finished', label: 'Finished this month', count: 11, rows: drillJobs('f', 11, 'finished Dec 18'), more: 0, allHref: '/ops' },
 }
 export const HARNESS_CHART_DIVISIONS: import('../lib/dashboard-cards').ChartData = {
   kind: 'chart', chart: 'distribution', key: 'work-distribution', label: 'Work distribution', failed: false, total: 33, selected: null,

@@ -4,7 +4,7 @@ import { statusColor, type StatusKey } from '@/lib/color-code'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 
-import { CrewRows } from '@/components/today/TodaysCrews'
+import { CrewRows, NextWorkLink } from '@/components/today/TodaysCrews'
 import { Card } from '@/components/ui/card'
 import { Segmented } from '@/components/ui/segmented'
 import { FillBar } from '@/components/ui/fill-bar'
@@ -124,6 +124,7 @@ export function OperationsPulse({ data }: { data: PulseData }) {
       {state === 'failed' && range !== 'today' ? <p className="py-3 text-ui-sm font-semibold text-danger">Couldn’t load this range. Try again.</p> : null}
       {state === 'loading' && !view ? <p className="py-3 text-ui-sm text-ink" aria-live="polite">Loading…</p> : null}
       {bare ? <p className="py-2 text-ui-sm text-ink">{range === 'today' ? 'Nothing on the schedule today.' : 'Nothing on the schedule in this range.'}</p> : null}
+      {bare && range === 'today' ? <NextWorkLink next={data.next} /> : null}
       {counts && total !== null && !bare ? (
         <div className="flex items-center gap-4 py-2">
           <div className="relative h-28 w-28 shrink-0">
