@@ -98,13 +98,13 @@ describe('totals and the ticker', () => {
     expect(t.period.count).toBe(0)
     expect(t.previous?.count).toBe(1)
   })
-  it('tiles: six, value = the list, costs down is good, Commission opens the unpriced jobs', () => {
+  it('tiles: one per figure, value = the list, costs down is good, Commission opens the unpriced jobs', () => {
     const tiles = profitTiles(profitTicker(ROWS, {}, '', MONTH, null), {})
-    expect(tiles.map((t) => t.label)).toEqual(['Contract', 'Finance costs', 'Expenses', 'Gross profit', 'Gross margin', 'Commission'])
+    expect(tiles.map((t) => t.label)).toEqual(['Contract', 'Finance costs', 'Expenses', 'Profit before commission', 'Profit after commission', 'Margin after commission', 'Commission'])
     expect(tiles[0].value).toBe('$58,000.00')
     expect(tiles[2].compare?.lowerIsBetter).toBe(true)
-    expect(tiles[5].href).toBe('/admin/job-profit-tracker?priced=unpriced')
-    expect(tiles[4].href).toBe('/admin/job-profit-tracker?margin=low')
+    expect(tiles[6].href).toBe('/admin/job-profit-tracker?priced=unpriced')
+    expect(tiles[5].href).toBe('/admin/job-profit-tracker?margin=low')
   })
   it('no previous number: no change on any tile', () => {
     const tiles = profitTiles(profitTicker(ROWS, { to: '2026-10-10' }, '', MONTH, null), { to: '2026-10-10' })
@@ -114,7 +114,7 @@ describe('totals and the ticker', () => {
     const chosen = { source: 'call_center', from: '2026-10-01', to: '2026-10-10', jstatus: 'open' }
     const tiles = profitTiles(profitTicker(ROWS, chosen, '', MONTH, null), chosen)
     expect(tiles[0].label).toBe('Call Center Contract')
-    expect(tiles[4].href).toBe('/admin/job-profit-tracker?from=2026-10-01&to=2026-10-10&status=open&source=call_center&margin=low')
+    expect(tiles[5].href).toBe('/admin/job-profit-tracker?from=2026-10-01&to=2026-10-10&status=open&source=call_center&margin=low')
   })
 
   it('no change line on profit, margin or commission when payroll could not price jobs, or the windows have different unpriced counts', () => {
@@ -150,7 +150,7 @@ describe('totals and the ticker', () => {
   })
   it('a tile tap keeps the whole bar: search, tracker, reconciled, cost lines, dates, job status, source', () => {
     const chosen = { from: '2026-10-01', jstatus: 'open', source: 'call_center', status: 'Sold', recon: 'open', costs: 'unreviewed' }
-    const href = profitTiles(profitTicker(ROWS, chosen, 'gaines', MONTH, null), chosen, 'gaines')[4].href!
+    const href = profitTiles(profitTicker(ROWS, chosen, 'gaines', MONTH, null), chosen, 'gaines')[5].href!
     const q = new URL(href, 'http://x').searchParams
     expect(Object.fromEntries(q)).toEqual({ from: '2026-10-01', status: 'open', source: 'call_center', tracker: 'Sold', recon: 'open', costs: 'unreviewed', q: 'gaines', margin: 'low' })
     // ...and opens the same bar.
