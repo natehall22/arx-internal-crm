@@ -59,28 +59,32 @@ async function markShareUnknown(admin: SupabaseClient, orgId: string, visitId: s
   if (error) console.error('[soft wash] could not flag the share for a decision', { orgId, visitId, error })
 }
 
-/** Was this plan made by a door soft wash sale (plan → its quote approval → the proposal's key)? Read errors throw. */
-export async function isSoftWashPlan(admin: SupabaseClient, orgId: string, planId: string): Promise<boolean> {
+/** The door soft wash sale (its signed quote) that made this plan (plan → its quote approval → the proposal's key), or null. Read errors throw. */
+async function softWashSaleOfPlan(admin: SupabaseClient, orgId: string, planId: string): Promise<string | null> {
   const db = orgDb(admin, orgId)
   const { data: plan, error } = await db.from('service_plans').select('quote_approval_id').eq('id', planId).maybeSingle()
   if (error) throw new Error(`soft wash: read plan: ${error.message}`)
   const approvalId = (plan as { quote_approval_id?: string | null } | null)?.quote_approval_id
-  if (!approvalId) return false
+  if (!approvalId) return null
   const { data: a, error: aErr } = await db.from('quote_approvals').select('proposal_id').eq('id', approvalId).maybeSingle()
   if (aErr) throw new Error(`soft wash: read approval: ${aErr.message}`)
   const proposalId = (a as { proposal_id?: string | null } | null)?.proposal_id
-  if (!proposalId) return false
+  if (!proposalId) return null
   const { data: p, error: pErr } = await db.from('proposals').select('estimate_source_key').eq('id', proposalId).maybeSingle()
   if (pErr) {
-    if (isMissing(pErr)) return false
+    if (isMissing(pErr)) return null
     throw new Error(`soft wash: read quote: ${pErr.message}`)
   }
-  return isSoftWashKey((p as { estimate_source_key?: unknown } | null)?.estimate_source_key)
+  return isSoftWashKey((p as { estimate_source_key?: unknown } | null)?.estimate_source_key) ? proposalId : null
+}
+
+export async function isSoftWashPlan(admin: SupabaseClient, orgId: string, planId: string): Promise<boolean> {
+  return (await softWashSaleOfPlan(admin, orgId, planId)) !== null
 }
 
 export type SoftWashDoneResult =
   | { done: true; invoiceId: string; emailed: true }
-  | { done: false; reason: 'off' | 'not_soft_wash' | 'not_done' | 'no_price' | 'not_ready' | 'already' | 'no_invoice' | 'no_email' | 'send_failed' }
+  | { done: false; reason: 'off' | 'not_soft_wash' | 'not_done' | 'no_price' | 'not_ready' | 'already' | 'no_invoice' | 'no_email' | 'send_failed' | 'cancelled' }
 
 /** A note for the office on the customer's file. No amount and nothing internal: the office reads it, it never leaves the building. */
 async function officeNote(admin: SupabaseClient, orgId: string, customerId: string | null, body: string): Promise<void> {
@@ -161,6 +165,16 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
   return billed
 }
 
+async function saleWasCancelled(admin: SupabaseClient, orgId: string, visitId: string): Promise<boolean> {
+  const { data, error } = await orgDb(admin, orgId).from('work_orders').select('service_plan_id').eq('id', visitId).maybeSingle()
+  if (error) throw new Error(`soft wash: read visit: ${error.message}`)
+  const planId = (data as { service_plan_id?: string | null } | null)?.service_plan_id
+  const saleId = planId ? await softWashSaleOfPlan(admin, orgId, planId) : null
+  if (!saleId) return false
+  const { loadDoorSale } = await import('@/lib/online-payments/door-card')
+  return (await loadDoorSale(admin, orgId, saleId))?.state === 'cancelled'
+}
+
 /**
  * Steps 2–3: the visit's invoice (the live one, else the auto draft) and the pay-link email. Run by whoever WON the share claim (the
  * Done that claimed it, or an owner's "Needs a share decision" pick that claimed it first), or by a Done whose crew was unreadable.
@@ -172,6 +186,11 @@ async function billSoftWashVisit(admin: SupabaseClient, orgId: string, visitId: 
   // here leaves an office note (never silent); the completion and the sub's share stand.
   let invoice: JobInvoice | null = null
   try {
+    // Cancelled (a person ended its plan, or the deal was lost): never billed or charged by itself.
+    if (await saleWasCancelled(admin, orgId, visitId)) {
+      await officeNote(admin, orgId, customerId, 'Soft wash marked done, but the sale was cancelled. Nothing was billed or charged. Check with the crew and the customer.')
+      return { done: false, reason: 'cancelled' }
+    }
     let live = await billing.visitLiveInvoice(admin, orgId, visitId)
     if (!live) {
       const made = await billing.autoDraftInvoiceForVisit(admin, orgId, visitId, userId, now, { evenIfOff: true })

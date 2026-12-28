@@ -14,6 +14,7 @@ import { getDocumentBrand } from '@/lib/org-brand'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadOnlinePayments, type OnlinePayments } from '@/lib/online-payments/accounts'
 import { cardLabel, loadCardOnFile } from '@/lib/online-payments/cards'
+import { doorCardConsent, doorCardPrice, doorCardState, doorCardWhen, loadDoorSale } from '@/lib/online-payments/door-card'
 import { invoiceCustomerId, payableCents } from '@/lib/online-payments/checkout'
 import { resolvePaymentLink, type PaymentLinkRow } from '@/lib/online-payments/links'
 import { autopayConsentText, MIN_PARTIAL_CENTS } from '@/lib/online-payments/settings'
@@ -32,6 +33,8 @@ export type PayPageView = {
   canSaveCard: boolean
   consentText: string
   cardOnFile: string | null
+  /** Saving a card for one door sale: what is charged and when. Never the card's brand or number (a rep may see this page). */
+  door?: { price: string; when: string; what: string; day: string | null } | null
 }
 
 /** The live link for this request, or null (bad token, expired, revoked, or the wrong company's address). */
@@ -59,6 +62,23 @@ export async function loadPayPageView(admin: SupabaseClient, link: PaymentLinkRo
 
   if (link.kind === 'save_card') {
     if (!link.customer_id) return null
+    if (link.sale_id) {
+      const sale = await loadDoorSale(admin, orgId, link.sale_id)
+      // Done, cancelled or moved to another customer: the page says the link is not active.
+      if (!sale || sale.state !== 'open' || sale.customerId !== link.customer_id) return null
+      const canSave = online.ready && online.settings.autopay && !!online.account
+      return {
+        ...base,
+        consentText: doorCardConsent(brand.name, sale),
+        kind: 'save_card',
+        state: !canSave ? 'unavailable' : (await doorCardState(admin, orgId, sale, online.account!.account_id)) === 'ask' ? 'save_card' : 'card_saved',
+        customerName: sale.customerName,
+        invoice: null,
+        canSaveCard: true,
+        cardOnFile: null,
+        door: { price: doorCardPrice(sale), when: doorCardWhen(sale), what: sale.what, day: sale.day },
+      }
+    }
     const { data: c } = await orgDb(admin, orgId).from('customers').select('name').eq('id', link.customer_id).maybeSingle()
     if (!c) return null
     const card = await loadCardOnFile(admin, orgId, link.customer_id)

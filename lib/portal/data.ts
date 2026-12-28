@@ -15,6 +15,7 @@ import { loadInvoiceOwed, type InvoiceOwed, type OwedInvoiceRow } from '@/lib/in
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { loadOnlinePayments } from '@/lib/online-payments/accounts'
 import { cardExpired, cardLabel, loadCardOnFile } from '@/lib/online-payments/cards'
+import { doorCardScope } from '@/lib/online-payments/door-card-mark'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { BILLING_BASIS_LABELS, planScheduleText, ymdInZone, type BillingBasis, type Season } from '@/lib/service-plans'
 import { loadPlanIncluded, loadPlanTermEnds } from '@/lib/service-plans-db'
@@ -44,7 +45,7 @@ export type PortalPaperwork = { id: string; title: string; href: string; date: s
 export type { PortalCheckup, PortalJob }
 export type PortalPlan = { id: string; name: string; address: string | null; status: 'active' | 'paused'; schedule: string; price: string | null; nextVisit: string | null; imageUrl: string | null; /** A package past its term: the day it went month to month (YYYY-MM-DD). */ monthToMonthSince: string | null }
 export type PortalMessage = { id: string; fromCustomer: boolean; body: string; date: string }
-export type PortalCard = { available: boolean; label: string | null; autopay: boolean; expired: boolean }
+export type PortalCard = { available: boolean; label: string | null; autopay: boolean; /** Saved for one door sale only. */ oneJob?: boolean; expired: boolean }
 
 export type PortalHome = {
   customerName: string
@@ -241,7 +242,7 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
   if (await isOrgFeatureOn(orgId, 'onlinePayments')) {
     const op = await loadOnlinePayments(admin, orgId)
     const c = await loadCardOnFile(admin, orgId, customerId)
-    card = { available: op.ready && op.settings.autopay, label: c ? cardLabel(c) : null, autopay: !!c?.autopay, expired: c ? cardExpired(c, new Date()) : false }
+    card = { available: op.ready && op.settings.autopay, label: c ? cardLabel(c) : null, autopay: !!c?.autopay, oneJob: doorCardScope(c?.consent_text) !== null, expired: c ? cardExpired(c, new Date()) : false }
   }
 
   // ---- jobs (progress, install days, balance), signed change orders, shared inspection reports, checkups ----

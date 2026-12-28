@@ -64,7 +64,7 @@ export async function sendApprovalConfirmation(admin: SupabaseClient, orgId: str
   const chosen = approval.snapshot.lines.filter((l) => l.chosen).map((l) => l.name)
   const recurring = (approval.snapshot.recurring ?? []).filter((r) => r.chosen)
   const firstVisit = plans.map((p) => p.firstVisit).filter((d): d is string => !!d).sort()[0] ?? null
-  const cardUrl = plans.length > 0 ? await saveCardLinkFor(admin, orgId, plans[0].customerId) : null
+  const cardUrl = plans.length > 0 ? await saveCardLinkFor(admin, orgId, plans[0].customerId, approval.snapshot.doorSaleCancel ? approval.proposal_id : undefined) : null
   const terms = Array.from(new Set(recurring.map((r) => r.termsLine)))
   const r = await send(admin, orgId, to, (c) => ({
     subject: `Approved: thank you, ${approval.typed_name.split(' ')[0]}`,
@@ -87,6 +87,7 @@ export async function sendApprovalConfirmation(admin: SupabaseClient, orgId: str
     button: copyUrl ? { label: 'Download your approved copy (PDF)', href: copyUrl } : pageUrl ? { label: 'Open your quote', href: pageUrl } : null,
     footnote: [
       copyUrl && pageUrl ? `You can also open your quote page: ${pageUrl}` : '',
+      cardUrl && approval.snapshot.doorSaleCancel ? `Optional: save a card and we charge it when the work is done. You see the amount first and enter the card yourself on a secure page: ${cardUrl}` :
       cardUrl ? `Optional: save a card so your service invoices are paid automatically. You enter it yourself on a secure page and can say no: ${cardUrl}` : '',
     ].filter(Boolean).join('\n\n') || undefined,
   }), attachments)

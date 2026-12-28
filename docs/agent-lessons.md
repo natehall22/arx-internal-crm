@@ -24,6 +24,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · Ending a plan leaves that day's visit on the board, so a Done tapped by mistake billed and charged a cancelled door sale. For anything that charges by itself, list every way the sale can be cancelled and test the trigger firing after each one.
+- 2026-12-28 · "Save a card" agreed to one $300 charge, but a saved card paid EVERY service invoice. When new words limit what a customer agrees to, store the limit with the consent and check it where the charge is made, not only on the page.
 - 2026-12-28 · A shortfall is not all loss: a lender pays net of its fee (already a cost), and no payments entered means unknown, not $0 collected. Before booking a difference as a loss, list what else explains it.
 - 2026-12-28 · A forced "paid in full" answers "is anything owed", not "did the money come in": profit read the signed amount on jobs closed with a balance. A new way to stop chasing money needs a check of every profit reader. A figure worked out from payments must read ALL of them (paged) and fail loudly, or a missing page looks like a loss.
 - 2026-12-28 · Two loaders for one screen (page and refresh) drift: record every row per role from the old code first, then merge them against that recording. An `.or(id.in.(…))` list is a long `.in()` too; grep for both.

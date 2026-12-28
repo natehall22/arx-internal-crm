@@ -2118,6 +2118,12 @@ async function oneOffMoveStates(admin: SupabaseClient, orgId: string, planIds: s
   return out
 }
 
+/** A one-off plan a person ended (not the nightly sweep). Unreadable history counts as a person: callers stop charging, never start. */
+export async function oneOffEndedByPerson(admin: SupabaseClient, orgId: string, planId: string): Promise<boolean> {
+  const s = (await oneOffMoveStates(admin, orgId, [planId])).get(planId)
+  return s?.kind === 'blocked' && s.status === 'ended'
+}
+
 export type VisitActResult = { ok: true } | { ok: false; status: 400 | 404 | 409 | 503; error: string }
 
 /**

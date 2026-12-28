@@ -85,6 +85,8 @@ are a pending decision (use Payroll → Fix a mistake meanwhile).
 - "Email" on a service invoice: with online payments on, a card on file is charged first (the email then says Paid);
   otherwise the email carries the pay link.
 - Who: owners (`isSuperAdmin`) connect and set; billing staff (`callerCanAccessJobBilling`) make links and manage cards.
+- A card saved at the door is for one sale and one amount (`docs/rules/money-and-invoicing.md` → Save a card at the door). The person who made the sale
+  may show or text that one link; nobody else outside billing makes links.
 
 ## Deposits
 

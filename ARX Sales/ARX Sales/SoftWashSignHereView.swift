@@ -15,6 +15,8 @@ struct SoftWashSignHereView: View {
     let soldName: String
     let soldEmail: String
     let soldPhone: String
+    /// Offer "Save a card for payment" once signed (the server's `saveCard`; older servers omit it: off).
+    let canSaveCard: Bool
     /// Called when the rep taps Done on the success screen (or Close before signing).
     let onFinished: (_ signed: Bool) -> Void
 
@@ -46,11 +48,12 @@ struct SoftWashSignHereView: View {
     @State private var error: String?
     @State private var signedEmail = ""
 
-    init(token: String, soldName: String, soldEmail: String, soldPhone: String, onFinished: @escaping (_ signed: Bool) -> Void) {
+    init(token: String, soldName: String, soldEmail: String, soldPhone: String, canSaveCard: Bool = false, onFinished: @escaping (_ signed: Bool) -> Void) {
         self.token = token
         self.soldName = soldName
         self.soldEmail = soldEmail
         self.soldPhone = soldPhone
+        self.canSaveCard = canSaveCard
         self.onFinished = onFinished
         _email = State(initialValue: soldEmail.trimmingCharacters(in: .whitespacesAndNewlines))
         _phone = State(initialValue: soldPhone.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -350,16 +353,21 @@ struct SoftWashSignHereView: View {
     // MARK: - Step 3
 
     private var doneBody: some View {
-        VStack(spacing: 18) {
-            Spacer()
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundColor(Color(hex: "#15803D"))
-            Text(signedEmail.isEmpty ? "Signed" : "Signed — a copy was emailed to \(signedEmail)")
-                .font(.title3.weight(.bold)).foregroundColor(ink).multilineTextAlignment(.center)
-            Text("Hand the phone back to your representative.").font(.body).foregroundColor(ink).multilineTextAlignment(.center)
-            Spacer()
-            bigButton("Done", fill: buttonFill) { onFinished(true) }
+        ScrollView {
+            VStack(spacing: 18) {
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundColor(Color(hex: "#15803D"))
+                Text(signedEmail.isEmpty ? "Signed" : "Signed — a copy was emailed to \(signedEmail)")
+                    .font(.title3.weight(.bold)).foregroundColor(ink).multilineTextAlignment(.center)
+                Text("Hand the phone back to your representative.").font(.body).foregroundColor(ink).multilineTextAlignment(.center)
+                if canSaveCard {
+                    SaveCardStep(token: token) { onFinished(true) }
+                } else {
+                    bigButton("Done", fill: buttonFill) { onFinished(true) }
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
-        .padding(24)
     }
 
     // MARK: - Actions

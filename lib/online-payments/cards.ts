@@ -6,6 +6,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { doorCardScope } from '@/lib/online-payments/door-card-mark'
 import { orgDb } from '@/lib/supabase/org-db'
 import { stripeRequest } from '@/lib/stripe/api'
 
@@ -19,11 +20,13 @@ export type CardOnFile = {
   last4: string | null
   exp_month: number | null
   exp_year: number | null
+  /** Pays every service invoice when it is sent. False for a card saved for one door sale (`doorCardScope(consent_text)`). */
   autopay: boolean
   consent_at: string | null
+  consent_text?: string | null
 }
 
-const CARD_COLS = 'id, customer_id, account_id, stripe_customer_id, payment_method_id, brand, last4, exp_month, exp_year, autopay, consent_at'
+const CARD_COLS = 'id, customer_id, account_id, stripe_customer_id, payment_method_id, brand, last4, exp_month, exp_year, autopay, consent_at, consent_text'
 
 /** Pure: "Visa •••• 4242". */
 export function cardLabel(c: { brand?: string | null; last4?: string | null } | null | undefined): string {
@@ -77,7 +80,8 @@ export async function ensureStripeCustomer(admin: SupabaseClient, orgId: string,
 /**
  * Save the card the customer just entered (from a save-card Checkout or a payment with "save this card"), with their
  * consent words. Replaces the customer's previous card (it is detached at Stripe, best effort). Idempotent: the same
- * payment method twice is one row.
+ * payment method twice is one row, also after it was removed or replaced (an old "card saved" page opened again changes nothing).
+ * Consent for one door sale (`doorCardScope`) saves it with autopay off, and never replaces a working automatic-payments card.
  */
 export async function saveCardOnFile(
   admin: SupabaseClient,
@@ -88,6 +92,10 @@ export async function saveCardOnFile(
   const db = orgDb(admin, orgId)
   const current = await loadCardOnFile(admin, orgId, p.customerId)
   if (current?.payment_method_id === p.paymentMethodId) return current
+  const { data: before } = await db.from('customer_payment_methods').select('id').eq('payment_method_id', p.paymentMethodId).limit(1)
+  if (((before ?? []) as unknown[]).length > 0) return current
+  const oneSale = doorCardScope(p.consentText) !== null
+  if (oneSale && current?.autopay && current.account_id === accountId && !cardExpired(current, new Date())) return current
   const pm = await stripeRequest('GET', `/v1/payment_methods/${encodeURIComponent(p.paymentMethodId)}`, {}, { account: accountId })
   const card = (pm.card ?? {}) as { brand?: string; last4?: string; exp_month?: number; exp_year?: number }
   if (current) {
@@ -107,7 +115,7 @@ export async function saveCardOnFile(
       last4: card.last4 ?? null,
       exp_month: card.exp_month ?? null,
       exp_year: card.exp_year ?? null,
-      autopay: true,
+      autopay: !oneSale,
       consent_at: new Date().toISOString(),
       consent_text: p.consentText.slice(0, 500),
     })

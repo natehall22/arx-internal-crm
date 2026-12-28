@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Badge, Button, toast } from '@/components/ui'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 
-type CardView = { available: boolean; featureOn: boolean; card: { label: string; autopay: boolean; expired: boolean; expires: string | null } | null }
+type CardView = { available: boolean; featureOn: boolean; card: { label: string; autopay: boolean; oneJob?: boolean; expired: boolean; expires: string | null } | null }
 
 /**
  * Customer File → Invoices → card on file (online payments). The office never types a card: it sends the customer a
@@ -62,7 +62,7 @@ export default function CardOnFile({ customerId }: { customerId: string }) {
     <div className="border-b border-surface-line px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-ui-base font-semibold text-ink">{c ? c.label : 'No card on file'}</span>
-        {c ? <Badge tone={c.expired ? 'danger' : c.autopay ? 'success' : 'neutral'}>{c.expired ? 'Expired' : c.autopay ? 'Automatic payments on' : 'Automatic payments off'}</Badge> : null}
+        {c ? <Badge tone={c.expired ? 'danger' : c.autopay ? 'success' : 'neutral'}>{c.expired ? 'Expired' : c.autopay ? 'Automatic payments on' : c.oneJob ? 'For one job only' : 'Automatic payments off'}</Badge> : null}
       </div>
       {view.available ? (
         <div className="mt-2 flex flex-wrap gap-2">

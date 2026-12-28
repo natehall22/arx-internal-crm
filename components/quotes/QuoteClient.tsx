@@ -10,6 +10,7 @@ import { customerPageVars } from '@/lib/company-look'
 import { quantityWithUnit } from '@/lib/price-list'
 import { PhotoBanner } from '@/components/ui/photo-banner'
 import SignaturePad from '@/components/contracts/SignaturePad'
+import DoorCardStep from '@/components/quotes/DoorCardStep'
 import { priceQuote } from '@/lib/quotes/pricing'
 import { QUOTE_HOLD_WORDS, quoteAgreeLabel, quoteDueText, quoteTaxRows, usd } from '@/lib/quotes/customer-wording'
 import type { CustomerPrice, QuoteView } from '@/lib/quotes/load'
@@ -69,6 +70,9 @@ export default function QuoteClient({ token, view, held }: { token: string; view
     if (new URLSearchParams(window.location.search).get('here') === '1') setRep(readRepStep(token))
   }, [view, token])
   const here = !!(rep && view?.inPerson)
+  // Just signed on the rep's phone: offer "Save a card for payment" (the route answers only the signed-in rep who made the sale).
+  const [signedHere, setSignedHere] = useState(false)
+  useEffect(() => setSignedHere(new URLSearchParams(window.location.search).get('here') === 'signed'), [])
 
   // Line prices off: the browser has no prices to add up, so the server says what each selection costs.
   const pickedKey = Array.from(picked).sort().join(',')
@@ -197,7 +201,7 @@ export default function QuoteClient({ token, view, held }: { token: string; view
     setDone(true)
     if (here) {
       clearRepStep(token)
-      window.location.replace(`/q/${token}`)
+      window.location.replace(`/q/${token}?here=signed`)
       return
     }
     window.location.reload()
@@ -303,6 +307,8 @@ export default function QuoteClient({ token, view, held }: { token: string; view
           {error ? <p role="alert" className="mt-2 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
         </div>
       ) : null}
+
+      {a && signedHere ? <DoorCardStep token={token} /> : null}
 
       {view.required.length > 0 ? (
         <section className="mt-6" aria-label="Included">
