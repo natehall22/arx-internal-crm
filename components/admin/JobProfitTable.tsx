@@ -2,16 +2,18 @@
 
 import Link from 'next/link'
 import * as React from 'react'
+import { flushSync } from 'react-dom'
 import type { ColumnDef } from '@tanstack/react-table'
 
 import { Button } from '@/components/ui/button'
 import { DataTable, type TableApi, type ViewState } from '@/components/ui/data-table'
+import { ExportMenu } from '@/components/ui/export-menu'
 import { Chip } from '@/components/ui/filter-bar'
 import { COST_STATE_LABEL } from '@/lib/job-cost-state'
 import { cn } from '@/lib/cn'
 import { formatMoney } from '@/lib/format'
 import { computeStatChange } from '@/lib/stat-change'
-import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, profitStatusText, profitTicker, profitTiles, visibleProfitRows, type ProfitRow, type ProfitTicker, type ProfitTile } from '@/lib/job-profit-tiles'
+import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, profitExportSheet, profitStatusText, profitTicker, profitTiles, visibleProfitRows, type ProfitRow, type ProfitTicker, type ProfitTile } from '@/lib/job-profit-tiles'
 import type { TickerMonthDays } from '@/lib/ticker-windows'
 
 export type { ProfitRow }
@@ -236,13 +238,21 @@ function Change({ tile }: { tile: ProfitTile }) {
   )
 }
 
+const datesText = (chosen: Record<string, string>) => (chosen.from && chosen.to ? `${day(chosen.from)} to ${day(chosen.to)}` : chosen.from ? `From ${day(chosen.from)}` : chosen.to ? `Up to ${day(chosen.to)}` : 'All dates')
+
+/** The filters and search that are on, in words, for the top of a file. */
+const filterWords = (chosen: Record<string, string>, search: string) => [
+  ...PROFIT_FILTERS.filter((f) => f.type !== 'date' && chosen[f.key]).map((f) => `${f.label}: ${f.options.find((o) => o.value === chosen[f.key])?.label ?? chosen[f.key]}`),
+  ...(search.trim() ? [`Search: ${search.trim()}`] : []),
+]
+
 /** The one summary: Contract, Expenses, both profits and the margin, then the smaller money in two lines. */
 function Summary({ tiles, ticker, chosen, capped, loaded }: { tiles: ProfitTile[]; ticker: ProfitTicker; chosen: Record<string, string>; capped: boolean; loaded: number }) {
   const by = (k: string) => tiles.find((t) => t.key === k)!
   const { listed } = ticker
   // Whole cents are noise on the small lines: "$4,480.00" reads "$4,480" (the big numbers keep theirs).
   const short = (v: unknown) => String(v).replace(/\.00$/, '')
-  const dates = chosen.from && chosen.to ? `${day(chosen.from)} to ${day(chosen.to)}` : chosen.from ? `From ${day(chosen.from)}` : chosen.to ? `Up to ${day(chosen.to)}` : 'All dates'
+  const dates = datesText(chosen)
   const figure = (k: string, className?: string, size = 'text-[1.25rem] leading-6 sm:text-[1.75rem] sm:leading-9') => {
     const t = by(k)
     const value = t.value === null ? '—' : String(t.value)
@@ -338,6 +348,8 @@ export default function JobProfitTable({
   capped = false,
   commissionError = false,
   canApprove = false,
+  canExport = false,
+  company = null,
   initialFilters,
   initialSearch = '',
 }: {
@@ -349,6 +361,9 @@ export default function JobProfitTable({
   commissionError?: boolean
   /** The viewer may approve cost lines (payroll admin): the unreviewed badge becomes a link to the job's Costs section. */
   canApprove?: boolean
+  /** reports:export, answered by the server: Excel and CSV. */
+  canExport?: boolean
+  company?: string | null
   initialFilters?: Record<string, string>
   initialSearch?: string
 }) {
@@ -362,12 +377,34 @@ export default function JobProfitTable({
   const cancelledUnpaid = React.useMemo(() => visibleProfitRows(rows, bar.chosen, bar.search).some((r) => r.jobStatus === 'cancelled' && r.commission == null), [rows, bar])
 
   const columns = React.useMemo(() => buildColumns(canApprove), [canApprove])
+  const list = React.useRef<{ rows: () => ProfitRow[]; showAll: () => void } | null>(null)
+  const sheet = () =>
+    profitExportSheet(list.current?.rows() ?? [], {
+      file: `Job profit ${month ? month.today : ''}`.trim(),
+      company,
+      dates: datesText(bar.chosen),
+      filters: filterWords(bar.chosen, bar.search),
+      notes: [
+        commissionError ? 'Payroll could not be reached: jobs not paid yet show no commission or profit after commission.' : null,
+        ticker.listed.beforeOnly > 0 ? `Profit after commission and margin leave out ${ticker.listed.beforeOnly} ${ticker.listed.beforeOnly === 1 ? 'job' : 'jobs'} with no commission recorded.` : null,
+        ticker.listed.noCosts > 0 ? `${ticker.listed.noCosts} ${ticker.listed.noCosts === 1 ? 'job has' : 'jobs have'} no costs entered and no profit.` : null,
+        capped ? `Only the newest ${rows.length} jobs are loaded.` : null,
+      ],
+    })
+  // A long list is drawn a window at a time: draw it all before the printer reads the page.
+  const print = () => {
+    flushSync(() => list.current?.showAll())
+    window.print()
+  }
 
   return (
     <div className="flex flex-col gap-3">
       {/* The page's header. Its buttons go on the right: they belong here because only here knows which jobs the filters show. */}
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="look-h1 text-ui-title text-ink">Job Profit Tracker</h1>
+        <div className="print:hidden">
+          <ExportMenu canExport={canExport} sheet={sheet} print={print} />
+        </div>
       </header>
 
       {commissionError && (
@@ -395,20 +432,21 @@ export default function JobProfitTable({
         keepFilterKeys={KEEP_ON_VIEW}
         noun={['job', 'jobs']}
         rowName={(r) => r.customerName || r.jobNumber}
+        listRef={list}
         expandRow={(r) => <Breakdown row={r} canApprove={canApprove} />}
         above={() => <Summary tiles={tiles} ticker={ticker} chosen={bar.chosen} capped={capped} loaded={rows.length} />}
         below={(api) => (
-          <>
+          <div className="flex flex-col gap-3 print:hidden">
             <div role="group" aria-label="Quick choices" className="flex flex-wrap gap-2">
               {QUICK.map((q) => <Chip key={q.label} on={api.selected(q.patch)} onClick={() => api.pick(q.patch)}>{q.label}</Chip>)}
             </div>
             <Missing totals={ticker.listed} api={api} commissionError={commissionError} />
-          </>
+          </div>
         )}
         empty={{ title: 'No jobs match', body: 'Change the dates or filters above.' }}
       />
 
-      <details className="look-card rounded-card border border-surface-line bg-surface px-4 text-ink">
+      <details className="look-card rounded-card border border-surface-line bg-surface px-4 text-ink print:hidden">
         <summary className="flex min-h-tap cursor-pointer items-center text-ui-sm font-semibold">How this is counted</summary>
         <div className="flex max-w-3xl flex-col gap-2 pb-3 text-ui-sm">
           <p>Read-only. Commission is what payroll paid, or will pay, on each job; costs come from the job cost list.</p>

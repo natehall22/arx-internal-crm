@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 
 import JobProfitTable from '@/components/admin/JobProfitTable'
 import { formatMoney } from '@/lib/format'
-import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, computeProfitTotals, profitExportRows, profitStateFromParams, PROFIT_EXPORT_COLUMNS, visibleProfitRows, type ProfitRow } from '@/lib/job-profit-tiles'
+import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, computeProfitTotals, profitExportSheet, profitStateFromParams, PROFIT_EXPORT_COLUMNS, visibleProfitRows, type ProfitRow } from '@/lib/job-profit-tiles'
 
 jest.mock('next/link', () => ({ __esModule: true, default: require('react').forwardRef(function L({ href, children, ...p }: any, ref: any) { return <a ref={ref} href={href} {...p}>{children}</a> }) }))
 
@@ -170,12 +170,44 @@ it('a phone number typed any way counts the same rows the list shows', () => {
   expect(computeProfitTotals(visibleProfitRows(ROWS, {}, '(704) 555 0101')).count).toBe(1)
 })
 
-it('the plain columns for a file are exactly the listed jobs, with the same money', () => {
-  const rows = profitExportRows(ROWS, { recon: 'open' }, '')
-  expect(rows.map((r) => r.jobNumber)).toEqual(visibleProfitRows(ROWS, { recon: 'open' }, '').map((r) => r.jobNumber))
-  expect(Object.keys(rows[0])).toEqual(PROFIT_EXPORT_COLUMNS.map((c) => c.key))
-  expect(rows.find((r) => r.jobNumber === 'LOSS')).toMatchObject({ customer: 'Cust LOSS', contract: 10000, expenses: 12000, commission: 1000, profitBefore: -2000, profitAfter: -3000, margin: -30 })
-  expect(rows.find((r) => r.jobNumber === 'NOCOST')).toMatchObject({ profitBefore: null, profitAfter: null, commission: null })
+const col = (label: string) => PROFIT_EXPORT_COLUMNS.findIndex((c) => c.label === label)
+const about = { file: 'f', dates: 'All dates', filters: [] }
+
+it('the file is the listed jobs, with the same money and totals that equal the summary', () => {
+  const listed = visibleProfitRows(ROWS, { recon: 'open' }, '')
+  const s = profitExportSheet(listed, about)
+  expect(s.rows.map((r) => r[col('Job number')])).toEqual(listed.map((r) => r.jobNumber))
+  const loss = s.rows.find((r) => r[col('Job number')] === 'LOSS')!
+  expect(['Customer', 'Contract', 'Expenses', 'Commission', 'Profit before commission', 'Profit after commission', 'Margin %'].map((l) => loss[col(l)])).toEqual(['Cust LOSS', 10000, 12000, 1000, -2000, -3000, -30])
+  expect(s.rows.find((r) => r[col('Job number')] === 'NOCOST')![col('Profit before commission')]).toBeNull()
+  const t = computeProfitTotals(listed)
+  expect(['Contract', 'Expenses', 'Commission', 'Profit before commission', 'Profit after commission'].map((l) => s.totals![col(l)])).toEqual([t.contract, t.expenses, t.commission, t.before, t.gross])
+})
+
+it('Export: Excel and CSV only for someone who may export; the file follows the sort and the filters on screen', async () => {
+  const made: string[] = []
+  URL.createObjectURL = jest.fn(() => 'blob:x')
+  URL.revokeObjectURL = jest.fn()
+  const Real = global.Blob
+  global.Blob = jest.fn((parts: unknown[]) => { made.push(String(parts[0])); return new Real(parts as BlobPart[]) }) as never
+  window.matchMedia = window.matchMedia ?? (((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never)
+  HTMLAnchorElement.prototype.click = jest.fn()
+  await draw({ canExport: true, initialFilters: { recon: 'open' } })
+  // Sort by margin: the file follows.
+  fireEvent.click(screen.getByRole('button', { name: 'Margin' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'CSV' })) })
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+  const onScreen = Array.from(document.querySelectorAll('tbody tr')).map((tr) => ROWS.find((r) => tr.textContent!.includes(`Cust ${r.id}`))!.id)
+  const inFile = made[0].split('\n').slice(1).map((l) => l.split(',')[1]).filter(Boolean)
+  expect(inFile).toEqual(onScreen)
+  global.Blob = Real
+  cleanup()
+  await draw({ canExport: false })
+  fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+  expect(screen.queryByRole('button', { name: 'Excel' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'CSV' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Print' })).toBeTruthy()
 })
 
 it('the meaning of the old paragraphs is under "How this is counted"', async () => {

@@ -17,6 +17,11 @@ jest.mock('next/server', () => ({ NextResponse: { json: (body: unknown, init?: {
 jest.mock('@/lib/auth', () => ({ requireAuth: async () => ({ profile: { id: 'u1', org_id: 'o1', role: 'admin' } }), requireAuthApi: async () => ({ profile: { id: 'u1', org_id: 'o1', role: 'admin' } }) }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockDb }))
 jest.mock('@/lib/financials-access', () => ({ ...jest.requireActual('@/lib/financials-access'), canSeeFinancials: async () => true }))
+const mockPerms: { current: unknown } = { current: null }
+jest.mock('@/lib/effective-permissions', () => {
+  const real = jest.requireActual('@/lib/effective-permissions')
+  return { ...real, resolveEffectivePermissionNames: async (...a: unknown[]) => mockPerms.current ?? real.resolveEffectivePermissionNames(...a) }
+})
 jest.mock('@/lib/category-scope', () => ({ ...jest.requireActual('@/lib/category-scope'), jobHiddenFrom: async () => false }))
 jest.mock('@/lib/cron-orgs', () => ({ ...jest.requireActual('@/lib/cron-orgs'), loadOrgTimeZone: async () => 'America/New_York' }))
 jest.mock('@/lib/job-commission-actual', () => ({
@@ -104,6 +109,20 @@ it('reports', async () => {
   const got = Object.fromEntries(r.rows.map((x) => [x.job_id, x.profit_before_commission ?? x.profit_so_far ?? x.cost_state]))
   expect(got).toEqual(Object.fromEntries(CASES.map((c) => [c.id, c.want])))
   for (const c of CASES) expect({ id: c.id, soFar: r.rows.find((x) => x.job_id === c.id)!.profit_so_far !== null }).toEqual({ id: c.id, soFar: typeof c.want === 'number' && c.status === 'in_progress' })
+})
+
+it('the tracker page offers a file only with reports:export', async () => {
+  mockTracker.mockClear()
+  render(await TrackerPage({ searchParams: {} }))
+  expect(mockTracker.mock.calls[0][0].canExport).toBe(true) // the admin role holds reports:export
+  mockPerms.current = { permissionNames: new Set(['reports:financials']), fullAccess: false }
+  try {
+    mockTracker.mockClear()
+    render(await TrackerPage({ searchParams: {} }))
+    expect(mockTracker.mock.calls[0][0].canExport).toBe(false)
+  } finally {
+    mockPerms.current = null
+  }
 })
 
 it('profit tracker', async () => {

@@ -7,6 +7,7 @@ import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import JobProfitTable from '@/components/admin/JobProfitTable'
 import { requireAuth } from '@/lib/auth'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { canExportReportsFromPermissionNames } from '@/lib/permissions'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { CANCELLED_JOB_STATUS, paymentStatusChip } from '@/lib/job-status'
@@ -87,12 +88,15 @@ export default async function AdminJobProfitTrackerPage({
   searchParams?: SearchParams
 }) {
   const { profile } = await requireAuth()
+  const permissions = await resolveEffectivePermissionNames(createServiceClient(), profile.id, profile)
   // Profit, cost and commissions are company financials: the ONE rule the menu and Settings read too (lib/job-profit-access.ts).
-  if (!mayOpenJobProfit(profile, await resolveEffectivePermissionNames(createServiceClient(), profile.id, profile))) {
+  if (!mayOpenJobProfit(profile, permissions)) {
     redirect('/dashboard')
   }
 
   const supabase = createServiceClient()
+  // The company's name heads an exported file.
+  const { data: org } = await supabase.from('orgs').select('name').eq('id', profile.org_id).maybeSingle()
   const initial = profitStateFromParams(searchParams)
 
   // Every job, cancelled ones included: the bar's Job status choice decides what shows (cancelled only when asked for by name).
@@ -299,6 +303,9 @@ export default async function AdminJobProfitTrackerPage({
           oldestLoaded={oldestLoaded}
           capped={capped}
           canApprove={isPayrollAdminRole(profile.role)}
+          // A file needs reports:export on top of the page's own rule above.
+          canExport={canExportReportsFromPermissionNames(permissions)}
+          company={(org as { name?: string | null } | null)?.name ?? null}
           commissionError={commissionError}
           initialFilters={initial.filters}
           initialSearch={initial.search}

@@ -4,6 +4,7 @@ import type { JobCostState } from '@/lib/job-cost-state'
 import { addDaysYmd, daysBetweenYmd } from '@/lib/service-plans'
 import type { TickerMonthDays } from '@/lib/ticker-windows'
 import { holdsPhone, phoneQuery } from '@/lib/phone-search'
+import type { ExportSheet, ExportValue } from '@/lib/xlsx-export'
 
 /**
  * Job profit tracker: the row, the filters, the totals and the ticker, in ONE place (client-safe, pure).
@@ -201,10 +202,7 @@ export function profitTicker(all: ProfitRow[], chosen: Record<string, string>, s
   return { listed, period: computeProfitTotals(base.filter((r) => inDays(r, win.cur))), previous: computeProfitTotals(base.filter((r) => inDays(r, win.prev))), vs: win.vs, monthOnly: win.monthOnly, commissionError }
 }
 
-/**
- * The listed jobs as plain columns, for a file or a printout: exactly the jobs the filters and search show, with the same numbers.
- * Blank (null) = not known, never 0.
- */
+/** The export's columns. Blank (null) = not known, never 0. */
 export const PROFIT_EXPORT_COLUMNS = [
   { key: 'customer', label: 'Customer', type: 'text' }, { key: 'jobNumber', label: 'Job number', type: 'text' }, { key: 'address', label: 'Address', type: 'text' },
   { key: 'saleDate', label: 'Sale date', type: 'date' }, { key: 'contract', label: 'Contract', type: 'money' }, { key: 'expenses', label: 'Expenses', type: 'money' },
@@ -212,14 +210,37 @@ export const PROFIT_EXPORT_COLUMNS = [
   { key: 'profitBefore', label: 'Profit before commission', type: 'money' }, { key: 'profitAfter', label: 'Profit after commission', type: 'money' },
   { key: 'margin', label: 'Margin %', type: 'percent' }, { key: 'status', label: 'Status', type: 'text' }, { key: 'payment', label: 'Payment', type: 'text' },
 ] as const
-export type ProfitExportRow = Record<(typeof PROFIT_EXPORT_COLUMNS)[number]['key'], string | number | null>
+type ProfitExportKey = (typeof PROFIT_EXPORT_COLUMNS)[number]['key']
 
-export function profitExportRows(all: ProfitRow[], chosen: Record<string, string>, search: string): ProfitExportRow[] {
-  return visibleProfitRows(all, chosen, search).map((r) => ({
+/**
+ * The one export (Excel and CSV, components/ui/export-menu.tsx). `listed` = the rows on screen, filtered and sorted; the totals row is
+ * the summary's own sum of those rows.
+ */
+export function profitExportSheet(listed: readonly ProfitRow[], about: { file: string; company?: string | null; dates: string; filters: string[]; notes?: Array<string | null> }): ExportSheet {
+  const t = computeProfitTotals(listed)
+  const rows = listed.map((r): Record<ProfitExportKey, ExportValue> => ({
     customer: r.customerName, jobNumber: r.jobNumber, address: r.address ?? '', saleDate: r.saleDate, contract: r.saleAmount, expenses: r.totalExpenses,
     commission: r.commission, financeCost: r.financeCost, notCollected: r.notCollected ?? 0, profitBefore: r.profitBeforeCommission ?? null, profitAfter: r.grossProfit,
     margin: r.grossPercent == null ? null : Math.round(r.grossPercent * 10) / 10, status: r.stage ?? r.status, payment: r.payment ?? null,
   }))
+  const cents = (n: number) => Math.round(n * 100) / 100
+  const totals: Partial<Record<ProfitExportKey, ExportValue>> = {
+    customer: `Total: ${t.count} ${t.count === 1 ? 'job' : 'jobs'}`, contract: cents(t.contract), expenses: cents(t.expenses), commission: cents(t.commission), financeCost: cents(t.finance),
+    notCollected: cents(t.notCollected), profitBefore: t.beforeJobs ? cents(t.before) : null, profitAfter: t.grossBase ? cents(t.gross) : null, margin: t.margin == null ? null : Math.round(t.margin * 10) / 10,
+  }
+  // The Not collected total is the summary's (what came off profit after commission): say so when a listed job's amount is outside it.
+  const outside = cents(listed.reduce((n, r) => n + (r.notCollected ?? 0), 0) - t.notCollected)
+  return {
+    file: about.file,
+    title: 'Job Profit Tracker',
+    company: about.company,
+    dates: about.dates,
+    filters: about.filters,
+    columns: PROFIT_EXPORT_COLUMNS.map((c) => ({ label: c.label, type: c.type })),
+    rows: rows.map((r) => PROFIT_EXPORT_COLUMNS.map((c) => r[c.key])),
+    totals: PROFIT_EXPORT_COLUMNS.map((c) => totals[c.key] ?? null),
+    notes: [...(about.notes ?? []), outside ? `The Not collected total leaves out ${usd(outside)} on jobs with no profit after commission.` : null],
+  }
 }
 
 const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })

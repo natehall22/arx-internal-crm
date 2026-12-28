@@ -252,6 +252,8 @@ type Props<T> = {
   filterChips?: boolean
   /** Drawn between the filter row and the list. */
   below?: (api: TableApi<T>) => React.ReactNode
+  /** For an export or a printout: the listed rows in the order shown, and a way to draw them all before printing. */
+  listRef?: React.MutableRefObject<{ rows: () => T[]; showAll: () => void } | null>
 }
 
 /**
@@ -263,7 +265,7 @@ export const ROW_LINK_TR = 'relative cursor-pointer text-ink focus-within:bg-sur
 export const ROW_LINK_A = 'font-semibold text-ink underline-offset-2 hover:underline after:absolute after:inset-0 after:content-[\'\'] focus-visible:outline-none'
 export const ROW_LINK_TD = '[&_a:not([data-row-link])]:relative [&_a:not([data-row-link])]:z-10 [&_button]:relative [&_button]:z-10 [&_input]:relative [&_input]:z-10 [&_select]:relative [&_select]:z-10 [&_textarea]:relative [&_textarea]:z-10 [&_label]:relative [&_label]:z-10 [&_[role=button]]:relative [&_[role=button]]:z-10'
 
-export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, onRowOpen, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, rowFix, initialFilters, onStateChange, keepFilterKeys, stickyHeader, above, universe, onShown, group, noun = ['result', 'results'], phoneRows, dense, sortHints, searchText, quietBar, expandRow, rowName, filterChips, below }: Props<T>) {
+export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, onRowOpen, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, rowFix, initialFilters, onStateChange, keepFilterKeys, stickyHeader, above, universe, onShown, group, noun = ['result', 'results'], phoneRows, dense, sortHints, searchText, quietBar, expandRow, rowName, filterChips, below, listRef }: Props<T>) {
   const [openRow, setOpenRow] = React.useState<string | null>(null)
   const toggleRow = (id: string) => setOpenRow((now) => (now === id ? null : id))
   // A click that was for a link, a button or a box inside the row, or that ends a text selection, is not a click on the row.
@@ -467,6 +469,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
   const [phoneLimit, setPhoneLimit] = React.useState(phoneRows ?? ROW_WINDOW)
   React.useEffect(() => { setLimit(ROW_WINDOW); setPhoneLimit(phoneRows ?? ROW_WINDOW) }, [asked, phoneRows])
   const long = !server && allRows.length > ROW_WINDOW
+  if (listRef) listRef.current = { rows: () => allRows.map((r) => r.original), showAll: () => setLimit(allRows.length) }
   const narrow = useNarrow()
   const rows = server ? allRows : windowOf(allRows, limit, rowFix ? (r) => rowFix(r.original) : undefined)
   const left = allRows.length - rows.length
@@ -521,7 +524,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
       {above ? above(api) : null}
       {/* Nothing to filter yet: the page's own buttons stay. */}
       {blank ? (controls ? <div className="flex flex-wrap items-center gap-2">{controls}</div> : null) : (
-      <FilterBar search={search} onSearch={setSearch} searchPlaceholder={searchPlaceholder} searchClassName={filterChips ? 'sm:max-w-[12rem]' : searchPlaceholder.length <= 24 ? 'sm:max-w-[15rem]' : undefined} actions={controls} collapse={!store && !(systemViews ?? []).length && visible.length === 0 ? undefined : { count: onCount, done: `Show ${shownCount.toLocaleString('en-US')} ${shownCount === 1 ? noun[0] : noun[1]}`, onClear: reset, inline: false }}>
+      <FilterBar className={filterChips ? 'print:hidden' : undefined} search={search} onSearch={setSearch} searchPlaceholder={searchPlaceholder} searchClassName={filterChips ? 'sm:max-w-[12rem]' : searchPlaceholder.length <= 24 ? 'sm:max-w-[15rem]' : undefined} actions={controls} collapse={!store && !(systemViews ?? []).length && visible.length === 0 ? undefined : { count: onCount, done: `Show ${shownCount.toLocaleString('en-US')} ${shownCount === 1 ? noun[0] : noun[1]}`, onClear: reset, inline: false }}>
         {store || (systemViews ?? []).length > 0 ? (
           <Select value={shownView} onChange={(e) => applyView(e.target.value)} aria-label="Saved views" className={cn('w-full', filterChips ? 'sm:w-48' : 'sm:w-auto')}>
             <option value="">All (default view)</option>
@@ -584,7 +587,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
       ) : (
         <>
           {/* Desktop / tablet: a real table */}
-          {long && narrow === true ? null : <div className={cn('look-card hidden overflow-x-auto rounded-card border border-surface-line bg-surface shadow-card sm:block', stickyHeader && 'max-h-[75vh] overflow-y-auto')}>
+          {long && narrow === true ? null : <div className={cn('look-card hidden overflow-x-auto rounded-card border border-surface-line bg-surface shadow-card sm:block', stickyHeader && 'max-h-[75vh] overflow-y-auto print:max-h-none print:overflow-visible')}>
             <table className="w-full border-collapse text-ui-base text-ink">
               <thead className={cn('border-b border-surface-line', stickyHeader && 'sticky top-0 z-20 bg-surface shadow-[0_1px_0_0_#d1d5db]')}>
                 <tr>

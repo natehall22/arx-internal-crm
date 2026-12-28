@@ -1409,7 +1409,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         <div className="min-h-screen bg-gray-50">
           <Nav />
           <main className="mx-auto max-w-[1600px] px-4 py-4 sm:px-6 sm:py-8 lg:px-8">
-            <JobProfitTable rows={HARNESS_PROFIT_MANY} month={month} canApprove />
+            <JobProfitTable rows={HARNESS_PROFIT_MANY} month={month} canApprove canExport company="Harness Co" />
           </main>
         </div>
       )
