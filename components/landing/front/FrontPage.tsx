@@ -54,7 +54,7 @@ const ByTrade = ({ children }: { children: (t: Trade) => ReactNode }) => (
 
 /** Each question is one the connector can answer, with only what it returns: the schedule, the money-owed report, invoices, and adding a note. */
 const asks = (t: Trade) => [
-  { q: t.todayAsk, a: t.todayAnswer, record: { title: `${t.todayTitle ?? 'Today’s schedule'} · Thu, Mar 11`, lines: t.today } },
+  { q: t.todayAsk, a: t.todayAnswer, record: { title: t.todayTitle ?? 'Today’s schedule · Thu, Mar 11', lines: t.today } },
   { q: 'Who is past due?', a: `${pastDue(t)}.`, record: { title: 'Money past due', lines: t.due as Line[] } },
   {
     q: `What has ${t.customer} paid?`,

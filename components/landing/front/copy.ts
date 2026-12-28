@@ -74,7 +74,8 @@ export type Trade = {
   rows: Row[]
   /**
    * Today as the AI connector can tell it, and nothing more: a visit has its crew (list_visits), a job its number (list_schedule),
-   * neither has a time. A home in progress keeps its first crew's date there, so the builder asks what needs doing (what_needs_doing).
+   * neither has a time. A home in progress keeps its first crew's date there, so the builder asks about one home instead: its trades and
+   * where each stands (get_job_summary). Only tools every company gets, never the paid add-on's.
    */
   todayAsk: string
   todayTitle?: string
@@ -269,10 +270,10 @@ export const TRADES: Trade[] = [
       ['Site work partner', [['7:00 AM', 'Lot 10', 'Footings', 6], ['2:00 PM', 'Lot 17', 'Staking', 2]]],
     ],
     rows: [{ name: 'Bids approved online', line: 'The buyer opens a link and approves it.' }, portalRow],
-    todayAsk: 'What needs me today?',
-    todayTitle: 'Needs you',
-    todayAnswer: 'Two overdue invoices, a bid to follow up, and a date for Bell.',
-    today: [['Ortiz: invoice overdue', '$18,400', 'wait'], ['Hale: invoice overdue', '$6,200', 'wait'], ['Walsh: bid', 'Sent 4 days ago'], ['Bell: drywall', 'Needs a date', 'wait']],
+    todayAsk: 'Where does the Bell home stand?',
+    todayTitle: 'Bell · Project 26-0031',
+    todayAnswer: 'Slab, framing and roof are done. Drywall still needs a date.',
+    today: [['Slab', 'Done', 'good'], ['Framing', 'Done', 'good'], ['Roof', 'Done', 'good'], ['Drywall', 'Not scheduled', 'wait']],
     due: [['Ortiz', '$18,400', 'wait'], ['Hale', '$6,200', 'wait']],
   },
   {

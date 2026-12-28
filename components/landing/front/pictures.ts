@@ -1,3 +1,4 @@
+/// <reference types="next/image-types/global" />
 /**
  * The page's own pictures, imported so each new one gets a new address (nobody keeps seeing an old one).
  * Heroes: the cleaning, service and roofing pictures, regraded from public/brand/hero (same frame, same gold line).
