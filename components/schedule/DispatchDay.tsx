@@ -43,7 +43,7 @@ import {
   TrayTab,
   isWeekend,
 } from '@/components/schedule/schedule-kit'
-import { ScheduleToolbar, ScheduleWorkButton } from '@/components/schedule/ScheduleToolbar'
+import { ScheduleToolbar, ScheduleWorkButton, DayLabel } from '@/components/schedule/ScheduleToolbar'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
@@ -291,7 +291,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
   return (
     <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3 text-ink max-sm:pb-56">
       <ScheduleToolbar
-        dates={{ unit: 'day', label: formatDateWeekday(day), onPrev: () => go(addDaysYmd(day, -1)), onNext: () => go(addDaysYmd(day, 1)), onToday: () => go(today), current: day === today }}
+        dates={{ unit: 'day', label: <DayLabel text={formatDateWeekday(day)} />, onPrev: () => go(addDaysYmd(day, -1)), onNext: () => go(addDaysYmd(day, 1)), onToday: () => go(today), current: day === today }}
         actions={shown ? <ScheduleWorkButton count={tray.length} canEdit={canEdit} onOpen={() => dock.reveal(() => setTrayOpen(true))} /> : null}
       />
       {summary ? <p className="sched-num text-ui-sm font-semibold text-ink">{[holiday, summary].filter(Boolean).join(' · ')}</p> : null}
