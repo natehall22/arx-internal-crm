@@ -27,7 +27,7 @@ export const HARNESS_DIRECTORY: Directory = {
 const status = (tier: TeamStatus['tier'], text: string, tone: TeamStatus['tone'], online = false): TeamStatus => ({ tier, text, tone, online, alert: false })
 
 const STATUS: Record<string, { status: TeamStatus; hours: string | null }> = {
-  'staff:u1': { status: status('appointment', 'At appointment · 2:00 PM', 'blue', true), hours: '36.0 h' },
+  'staff:u1': { status: status('appointment', 'At appointment · 2:00 PM', 'green', true), hours: '36.0 h' },
   'staff:u2': { status: status('knocking', 'Knocking · last door 4 min ago', 'green'), hours: '22.5 h' },
   'staff:u3': { status: status('on_job', 'On job · Golden Lot 18 · since 7:00 AM', 'green', true), hours: '31.0 h' },
   'staff:u4': { status: status('on_job', 'On job · since 7:00 AM', 'green'), hours: '33.0 h' },
