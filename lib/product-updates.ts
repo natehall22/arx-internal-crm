@@ -63,6 +63,25 @@ const SCHEDULE_PICTURE: UpdatePictureSpec = {
 /** Newest first; updates of one day show in this order. */
 export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
   {
+    id: 'reports-layout',
+    date: '2026-12-28',
+    kind: 'feature',
+    headline: 'Take any report with you.',
+    sentence: 'Reports have a cleaner layout and download to Excel or CSV.',
+    href: '/reports',
+    linkLabel: 'Explore reports',
+    for: (v) => v.pages.has('/reports') && v.canExport,
+    picture: {
+      art: 'chart',
+      title: 'Reports',
+      bars: [
+        { label: 'Month 1', size: 55, value: '22' },
+        { label: 'Month 2', size: 70, value: '28' },
+        { label: 'Month 3', size: 100, value: '40' },
+      ],
+    },
+  },
+  {
     id: 'schedule-clearer',
     date: '2026-12-28',
     kind: 'improvement',

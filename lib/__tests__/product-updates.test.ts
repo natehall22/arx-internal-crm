@@ -49,6 +49,11 @@ describe('who sees which update', () => {
     expect(await idsFor('sub')).toEqual([])
   })
 
+  it('the reports download card needs report access with export', async () => {
+    expect(await idsFor('admin')).toContain('reports-layout')
+    expect(await idsFor('setter')).not.toContain('reports-layout')
+  })
+
   it('Profit by builder needs builder accounts and company financials', async () => {
     const builders = { customers: [{ id: 'c1', org_id: ORG, category: NEW_BUILD_CATEGORY }] }
     expect(await idsFor('admin')).not.toContain('profit-by-builder')
