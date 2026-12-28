@@ -8,6 +8,7 @@ import {
   PAYMENT_METHOD_LABELS,
 } from '@/lib/types/job-payments'
 import { Button } from '@/components/ui/button'
+import { formatCents } from '@/lib/format'
 import { toast } from '@/components/ui/toast'
 import { paymentOptionsFor, paymentPayerLabel, paymentTypeLabel, type PaymentOptions } from '@/lib/payment-options'
 import { todayYmd } from '@/lib/timezone'
@@ -19,8 +20,10 @@ interface AddPaymentModalProps {
   onSave: () => void
   /** The company's choices from the payments API. Left out = the original (roofing) lists. */
   options?: PaymentOptions
-  /** What the job still owes: the amount starts as this, and can be changed. */
+  /** What the job still owes, offered by the "Use full balance" button when no invoice is waiting. */
   owedCents?: number
+  /** The invoice waiting to be paid: the amount and type start as it, and can be changed. */
+  invoiceDue?: { cents: number; kind: string | null } | null
 }
 
 const PAYMENT_METHODS: PaymentMethod[] = [
@@ -33,7 +36,14 @@ const PAYMENT_METHODS: PaymentMethod[] = [
   'other',
 ]
 
-export default function AddPaymentModal({ jobId, onClose, onSave, options, owedCents = 0 }: AddPaymentModalProps) {
+/** The type that pays this kind of invoice. Only a deposit invoice is ever a Deposit. */
+function invoicePaymentType(kind: string | null, types: PaymentType[], fallback: PaymentType): PaymentType {
+  if (kind === 'deposit') return 'deposit'
+  if (kind === 'final') return 'final'
+  return fallback !== 'deposit' ? fallback : types.includes('payment') ? 'payment' : 'other'
+}
+
+export default function AddPaymentModal({ jobId, onClose, onSave, options, owedCents = 0, invoiceDue = null }: AddPaymentModalProps) {
   const timeZone = useOrgTimeZone()
   // The choices come from ONE place per company (lib/payment-options.ts, resolved by the payments API); roofing keeps the old lists and default.
   const opts = options ?? paymentOptionsFor({ profileId: 'roofing', insuranceOn: true })
@@ -45,8 +55,8 @@ export default function AddPaymentModal({ jobId, onClose, onSave, options, owedC
   const [idempotencyKey] = useState(() => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`))
   const [formData, setFormData] = useState({
     paid_at: todayYmd(timeZone),
-    amount: owedCents > 0 ? (owedCents / 100).toFixed(2) : '',
-    payment_type: opts.defaultType as PaymentType,
+    amount: invoiceDue ? (invoiceDue.cents / 100).toFixed(2) : '',
+    payment_type: invoiceDue ? invoicePaymentType(invoiceDue.kind, typeChoices, opts.defaultType) : (opts.defaultType as PaymentType),
     method: 'check' as PaymentMethod,
     payer: 'homeowner' as PaymentPayer,
     note: '',
@@ -134,6 +144,16 @@ export default function AddPaymentModal({ jobId, onClose, onSave, options, owedC
               className="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-base text-ink"
               required
             />
+            {invoiceDue ? (
+              <p className="mt-1 text-sm text-ink">What the {invoiceDue.kind === 'deposit' ? 'deposit invoice' : 'invoice'} still owes.</p>
+            ) : owedCents > 0 ? (
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-ink">Full balance owed {formatCents(owedCents)}</p>
+                <Button type="button" variant="secondary" size="sm" onClick={() => setFormData((f) => ({ ...f, amount: (owedCents / 100).toFixed(2), payment_type: 'final' }))}>
+                  Use full balance
+                </Button>
+              </div>
+            ) : null}
           </div>
 
           <div>

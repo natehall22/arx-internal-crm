@@ -1,6 +1,5 @@
 # Agent lessons — read before building, append after
 
-- 2026-12-28 · Never `git stash`: the stash list is shared by every worktree, so one agent's pop takes another's changes. To test against old code, copy the file aside or make a temporary commit on your branch.
 Every builder and reviewer reads this first. When a review or a live check catches something a builder should
 have caught, add ONE line here (date, pattern, the check that would have caught it). Keep it short; merge duplicates.
 
@@ -23,10 +22,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - Roofing company (ARX) unchanged unless the feature is switched on? Snapshot diffs explained?
 - Kill every dev server / playwright web server you started (leftovers starve the build of memory).
 
-- 2026-12-28 · Never `git stash`: the stash list is shared by every worktree, so one agent's pop takes another's changes. To test against old code, copy the file aside or make a temporary commit on your branch.
 ## Lessons
 
-- 2026-12-28 · Never `git stash`: the stash list is shared by every worktree, so one agent's pop takes another's changes. To test against old code, copy the file aside or make a temporary commit on your branch.
 - 2026-12-28 · Two loaders for one screen (page and refresh) drift: record every row per role from the old code first, then merge them against that recording. An `.or(id.in.(…))` list is a long `.in()` too; grep for both.
 - 2026-12-27 · Never save today's date to mean "now". Test every saved address by opening it the next day.
 - 2026-12-27 · When a screen starts choosing its own opening date, list every link into it (bells, ?open=, reload, Back) and make each one name its day.

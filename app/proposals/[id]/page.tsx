@@ -136,8 +136,8 @@ export default function ProposalDetailPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [proposal, setProposal] = useState<Proposal | null>(null)
-  /** The map found the building itself, so the automatic satellite photo is of the right place. */
-  const [satelliteExact, setSatelliteExact] = useState(false)
+  /** The map clearly did not find a house at this address, so the automatic satellite photo would be of the wrong place. */
+  const [satelliteHidden, setSatelliteHidden] = useState(false)
   const [lineItems, setLineItems] = useState<LineItem[]>([])
   const [userRole, setUserRole] = useState<string>('')
   const [sending, setSending] = useState(false)
@@ -198,7 +198,7 @@ export default function ProposalDetailPage() {
 
       const data = await response.json()
       setProposal(data.proposal)
-      setSatelliteExact(data.satelliteExact === true)
+      setSatelliteHidden(data.satelliteHidden === true)
       setLineItems(data.lineItems || [])
       setCompany(data.company)
       setCompanyColor(data.quoteColor ?? null)
@@ -293,7 +293,7 @@ export default function ProposalDetailPage() {
       
       if (!propertyImageUrl) {
         // Generate satellite image URL as fallback
-        propertyImageUrl = satelliteExact && proposal.customer_address && process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+        propertyImageUrl = !satelliteHidden && proposal.customer_address && process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
           ? `https://maps.googleapis.com/maps/api/staticmap?center=${encodeURIComponent(proposal.customer_address)}&zoom=19&size=800x400&maptype=satellite`
           : undefined
       }
@@ -813,7 +813,7 @@ export default function ProposalDetailPage() {
                         // Fall back to satellite view if custom image fails
                         const target = e.target as HTMLImageElement
                         const googleMapsApiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || ''
-                        if (satelliteExact && googleMapsApiKey && proposal.customer_address) {
+                        if (!satelliteHidden && googleMapsApiKey && proposal.customer_address) {
                           target.src = `https://maps.googleapis.com/maps/api/staticmap?center=${encodeURIComponent(proposal.customer_address)}&zoom=19&size=800x400&maptype=satellite`
                         }
                       }}
@@ -822,7 +822,7 @@ export default function ProposalDetailPage() {
                       Custom Image
                     </div>
                   </>
-                ) : satelliteExact && proposal.customer_address ? (
+                ) : !satelliteHidden && proposal.customer_address ? (
                   <>
                     <img
                       src={`https://maps.googleapis.com/maps/api/staticmap?center=${encodeURIComponent(proposal.customer_address)}&zoom=19&size=800x400&maptype=satellite&key=${process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || ''}`}
@@ -841,7 +841,7 @@ export default function ProposalDetailPage() {
                     <svg className="w-12 h-12 text-gray-400 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                     </svg>
-                    <p className="text-gray-700 text-sm mb-2">{proposal.customer_address ? 'No automatic photo: the map could not match this address exactly' : 'No property image'}</p>
+                    <p className="text-gray-700 text-sm mb-2">{proposal.customer_address ? 'No automatic photo: the map did not find a house at this address' : 'No property image'}</p>
                   </div>
                 )}
               </div>

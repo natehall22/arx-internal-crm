@@ -741,6 +741,8 @@ export default function JobDetailClient({
   const tabChosen = useRef(isJobTab(initialTab))
   /** The one materials answer (supplier orders first, stored status as the fallback). */
   const [tradesLoaded, setTradesLoaded] = useState(false)
+  const [tradesFailed, setTradesFailed] = useState(false)
+  const [paymentsFailed, setPaymentsFailed] = useState(false)
   const [materialsState, setMaterialsState] = useState<MaterialsState>(() =>
     deriveMaterialsState({ stored: initialJob.materials_status })
   )
@@ -822,14 +824,16 @@ export default function JobDetailClient({
     }
 
     const loadPayments = async () => {
+      setPaymentsFailed(false)
       try {
         const response = await fetch(`/api/ops/jobs/${job.id}/payments`)
         if (response.ok) {
           const data = await response.json()
           setPaymentSummary(data)
-        }
+        } else setPaymentsFailed(true)
       } catch (error) {
         console.error('Error loading payments:', error)
+        setPaymentsFailed(true)
       }
     }
     loadPayments()
@@ -1084,11 +1088,14 @@ export default function JobDetailClient({
   const handleTradesChange = useCallback((trades: JobTradeView[], changed: boolean) => {
     setJobTrades(trades)
     setTradesLoaded(true)
+    setTradesFailed(false)
     if (changed) {
       void reloadJobRef.current()
       dispatchMaterialOrderUpdated(job.id) // the order lists follow the crews
     }
   }, [job.id])
+
+  const handleTradesFailed = useCallback(() => setTradesFailed(true), [])
 
   /** "Order materials" for a company that is not roofing: open the Materials tab, where "Order what was sold" starts the purchase order. */
   const goToMaterials = () => {
@@ -1228,18 +1235,32 @@ export default function JobDetailClient({
     if (unpaidContractCents > PAID_IN_FULL_TOLERANCE_CENTS) {
       setShowCompleteModal(true)
     } else {
-      updateStatus('complete')
+      await updateStatus('complete')
     }
   }
 
   // The header's ask waits for the crews and payments, so every check below sees what the page's own button would.
+  // One at a time: a second tap while the first is being answered or saved is dropped. A read that failed says so and
+  // drops the ask, so it never runs later on its own.
+  const headerBusy = useRef(false)
   useEffect(() => {
-    if (!headerAsk || !tradesLoaded || (headerAsk === 'complete' && canViewJobBilling && !paymentSummary)) return
+    if (!headerAsk) return
+    if (headerBusy.current) return setHeaderAsk(null)
+    const needsPayments = headerAsk === 'complete' && canViewJobBilling
+    if (tradesFailed || (needsPayments && paymentsFailed)) {
+      setHeaderAsk(null)
+      toast.error(`Could not load this job's ${tradesFailed ? 'crews' : 'payments'}. Reload the page and try again.`)
+      return
+    }
+    if (!tradesLoaded || (needsPayments && !paymentSummary)) return
     setHeaderAsk(null)
     if (headerAsk === 'schedule') return scheduleCrew()
-    if (['sold', 'materials', 'scheduled', 'in_progress'].includes(job.status)) void handleCompleteClick()
-    else goToCrews()
-  }, [headerAsk, tradesLoaded, canViewJobBilling, paymentSummary]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!['sold', 'materials', 'scheduled', 'in_progress'].includes(job.status)) return goToCrews()
+    headerBusy.current = true
+    void handleCompleteClick().finally(() => {
+      headerBusy.current = false
+    })
+  }, [headerAsk, tradesLoaded, tradesFailed, canViewJobBilling, paymentSummary, paymentsFailed]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Completing with money still owed is normal (insurance, final check). It is NOT a
   // paid-in-full override — that is owner-only, on the collect step below.
@@ -2040,6 +2061,7 @@ export default function JobDetailClient({
                 jobId={job.id}
                 jobLabel={`${job.job_number} • ${job.customer?.name || job.address_text}`}
                 onTradesChange={handleTradesChange}
+                onLoadFailed={handleTradesFailed}
                 canAddCost={canViewJobBilling}
                 canSeeAmounts={canViewProfitability}
                 onCostAdded={bumpLedgerVersion}

@@ -3,10 +3,11 @@
  * The Customer File header's gold button does the step (not just scrolls to it), and every change in the job below makes
  * the server-drawn header read again.
  */
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import JobDetailClient from '@/app/ops/jobs/[id]/JobDetailClient'
 import JobTradesCard from '@/components/ops/JobTradesCard'
+import JobActionLink from '@/components/customer-file/JobActionLink'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { HARNESS_JOB_0037, HARNESS_TRADES_0037 } from '@/e2e/fixtures'
 import { pickJobNext } from '@/lib/customer-file/job-next'
@@ -22,6 +23,8 @@ jest.mock('next/navigation', () => ({
   notFound: jest.fn(),
   redirect: jest.fn(),
 }))
+const toastError = jest.fn()
+jest.mock('@/components/ui/toast', () => ({ toast: Object.assign(jest.fn(), { error: (m: string) => toastError(m), success: jest.fn() }) }))
 jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: jest.fn(async () => true) }))
 jest.mock('@/components/ops/PurchaseOrdersCard', () => ({ __esModule: true, default: () => null }))
 jest.mock('@/lib/supabase/client', () => ({ createClientBrowser: () => ({}) }))
@@ -35,12 +38,13 @@ beforeAll(() => {
 })
 beforeEach(() => {
   refresh.mockClear()
+  toastError.mockClear()
   ;(confirmDialog as jest.Mock).mockClear()
   trades = HARNESS_TRADES_0037
   calls = []
   global.fetch = jest.fn(async (url: string, init?: { method?: string }) => {
     calls.push(`${init?.method ?? 'GET'} ${url}`)
-    const body = String(url).endsWith('/trades') ? trades : String(url) === '/api/ops/jobs/job-0037' && !init?.method ? { job: { ...HARNESS_JOB_0037, status: 'complete' } } : {}
+    const body = String(url).endsWith('/payments') ? { payments: [], collected_cents: 0, collected_dollars: 0, sale_amount_cents: 1632500, sale_amount_dollars: 16325, remaining_cents: 1632500, remaining_dollars: 16325, payment_count: 0, paid_in_full: false } : String(url).endsWith('/trades') ? trades : String(url) === '/api/ops/jobs/job-0037' && !init?.method ? { job: { ...HARNESS_JOB_0037, status: 'complete' } } : {}
     return { ok: true, status: 200, json: async () => body }
   }) as never
 })
@@ -97,5 +101,42 @@ describe('the header’s step button', () => {
     await waitFor(() => expect(confirmDialog).toHaveBeenCalledTimes(1))
     await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
     expect(calls.some((c) => c.startsWith('PATCH'))).toBe(false)
+  })
+
+  const page = (billing = false) => (
+    <JobDetailClient embedded initialJob={HARNESS_JOB_0037 as never} orgProfile={clientOrgProfile(resolveOrgProfile({}))} paymentMethod="finance" userRole="admin" canViewProfitability={false} canDeleteProductionJob={false} canViewJobBilling={billing} canEditPayrollAttribution={false} canEditFinancialSource={false} financialSourceProposalOptions={[]} changeOrdersSection={null} />
+  )
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+
+  it('a second tap while the first is being answered is dropped', async () => {
+    let answer: (v: boolean) => void = () => {}
+    ;(confirmDialog as jest.Mock).mockImplementationOnce(() => new Promise<boolean>((r) => { answer = r }))
+    askJobAction('job-0037', 'complete')
+    render(page())
+    await waitFor(() => expect(confirmDialog).toHaveBeenCalledTimes(1))
+    await act(async () => { askJobAction('job-0037', 'complete') })
+    await settle()
+    expect(confirmDialog).toHaveBeenCalledTimes(1)
+    await act(async () => { answer(false) })
+  })
+
+  it.each(['payments', 'trades'])('a tap when the %s read failed says so and never fires later', async (failed) => {
+    const ok = global.fetch as jest.Mock
+    global.fetch = jest.fn(async (url: string, init?: { method?: string }) => (String(url).endsWith(`/${failed}`) ? { ok: false, status: 500, json: async () => ({}) } : ok(url, init))) as never
+    jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    askJobAction('job-0037', 'complete')
+    render(page(true))
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining('Could not load')))
+    await settle()
+    expect(confirmDialog).not.toHaveBeenCalled()
+  })
+
+  it('a Ctrl or Cmd click only opens the link', () => {
+    render(<JobActionLink href="#" jobId="j9" action="complete">Go</JobActionLink>)
+    fireEvent.click(screen.getByText('Go'), { ctrlKey: true })
+    fireEvent.click(screen.getByText('Go'), { metaKey: true })
+    expect(takeJobAction('j9')).toBeNull()
+    fireEvent.click(screen.getByText('Go'))
+    expect(takeJobAction('j9')).toBe('complete')
   })
 })

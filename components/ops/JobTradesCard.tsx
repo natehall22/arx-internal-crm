@@ -54,6 +54,8 @@ interface Props {
   scheduleAsk?: number
   /** Called after any change, and with the loaded list, so the page can refresh job status. */
   onTradesChange?: (trades: JobTradeView[], changed: boolean) => void
+  /** The crews could not be read: the page stops waiting for them. */
+  onLoadFailed?: () => void
   /** Shows "Add cost" on each crew row. Same rule as the cost-lines route: job board + billing access (the page's `canViewJobBilling`). */
   canAddCost?: boolean
   /** Whether this viewer may see cost amounts (the page's `canViewProfitability`); without it the cost is saved with no amount, as everywhere else. */
@@ -84,7 +86,7 @@ function formatTradeDate(iso: string): string {
  * has its own day(s), sub, invite and photo link, and is marked done on its own
  * as it finishes. Replaces the single "who and when" card.
  */
-export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, canAddCost = false, canSeeAmounts = true, onCostAdded, recordCrew = null, footer, 'data-fix': dataFix, scheduleAsk = 0 }: Props) {
+export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, onLoadFailed, canAddCost = false, canSeeAmounts = true, onCostAdded, recordCrew = null, footer, 'data-fix': dataFix, scheduleAsk = 0 }: Props) {
   const [trades, setTrades] = useState<JobTradeView[]>([])
   const [canEdit, setCanEdit] = useState(false)
   const [rollEnabled, setRollEnabled] = useState(false)
@@ -121,11 +123,12 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
         onTradesChange?.(list, changed)
       } catch (e) {
         setLoadError(e instanceof Error ? e.message : 'Failed to load crews')
+        onLoadFailed?.()
       } finally {
         setLoading(false)
       }
     },
-    [jobId, onTradesChange]
+    [jobId, onTradesChange, onLoadFailed]
   )
 
   useEffect(() => {

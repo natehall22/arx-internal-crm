@@ -1,4 +1,4 @@
-import { geocodeAddress } from '@/lib/lead-map-pin'
+import { satellitePhotoHidden } from '@/lib/lead-map-pin'
 import { lockedQuoteError } from '@/lib/contracts/terms'
 import { readSalesTaxSettings, readStoredTaxLines } from '@/lib/sales-tax'
 import { NextRequest, NextResponse } from 'next/server'
@@ -149,6 +149,9 @@ export async function GET(
       profile.role
     )
 
+    // Asked now so it runs beside the reads below; short, so the page does not wait on the map.
+    const satelliteHidden = satellitePhotoHidden(proposal.customer_address, proposal.cover_image_url)
+
     // Get company info
     const { data: company } = await adminClient
       .from('orgs')
@@ -191,10 +194,6 @@ export async function GET(
     const signedSaleAgreement = agreements.find((a) => a.status === 'completed')
     const waitingAgreement = signedSaleAgreement ? null : agreements.find((a) => a.status === 'pending_customer')
 
-    // The automatic satellite photo is shown only when the map finds the building itself; a near match can be anywhere.
-    const address = String(proposal.customer_address ?? '')
-    const satelliteExact = !!address.trim() && (await geocodeAddress(address, { timeoutMs: 2500 }))?.precise === true
-
     const companyBrand = company ? resolveOrgBrand(company) : null
     const orgProfile = resolveOrgProfile(company?.settings)
     // The PDF's note is saved with the copy that goes out, so an unreadable switch is never guessed (one retry, then the page asks for a
@@ -211,7 +210,7 @@ export async function GET(
       // Sales tax switched off and none on this quote: no "Sales tax (exempt)" row on the page or PDF.
       proposal: readSalesTaxSettings(company?.settings)?.enabled === false && !readStoredTaxLines(proposalForClient.tax_lines)?.length ? { ...proposalForClient, tax_exempt: false } : proposalForClient,
       lineItems: lineItems || [],
-      satelliteExact,
+      satelliteHidden: await satelliteHidden,
       // Logo as a link through the public logo route (the browser PDF builder fetches it), never a `files` public URL.
       // `settings` is read only to find an older logo value; never send it to the browser.
       // orgs has no website column: the website comes from the org brand (lib/org-brand, settings.brand → default).
