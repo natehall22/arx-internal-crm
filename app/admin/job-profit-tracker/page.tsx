@@ -14,6 +14,7 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { profitStateFromParams } from '@/lib/job-profit-tiles'
 import { tickerMonthDays } from '@/lib/ticker-windows'
 import { hasProfit, jobCostState } from '@/lib/job-cost-state'
+import { loadContractTaxByJob } from '@/lib/job-contract-tax'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger, type JobCostLedger } from '@/lib/job-cost-ledger'
 import { COMMISSION_SOURCE_LABEL, jobProfitCents, loadJobCommissions, type JobCommission } from '@/lib/job-commission-actual'
 
@@ -154,9 +155,11 @@ export default async function AdminJobProfitTrackerPage({
   // Commission = what payroll paid, or computes for the job (lib/job-commission-actual.ts) — never a percentage typed here.
   let commissions = new Map<string, JobCommission>()
   let commissionError = false
+  let taxByJob = new Map<string, number>()
 
   if (jobIds.length > 0) {
-    const [loadedLedger, { data: payments }, loadedInvoiceTax, loadedCommissions] = await Promise.all([
+    const [loadedTax, loadedLedger, { data: payments }, loadedInvoiceTax, loadedCommissions] = await Promise.all([
+      loadContractTaxByJob(supabase, profile.org_id, jobIds),
       loadJobCostLedger(supabase, profile.org_id, jobIds),
       supabase
         .from('job_payments')
@@ -170,6 +173,7 @@ export default async function AdminJobProfitTrackerPage({
         return new Map<string, JobCommission>()
       }),
     ])
+    taxByJob = loadedTax
     ledger = loadedLedger
     commissions = loadedCommissions
     invoiceTaxByJob = loadedInvoiceTax
@@ -186,7 +190,9 @@ export default async function AdminJobProfitTrackerPage({
     const facts = invoiceTaxByJob.get(job.id)
     // A time & materials job's revenue is what it was invoiced (issued invoices, tax out), not its estimate.
     // A priced builder's lot also bills its lot-work invoices (before tax) on top of the contract (the same figure rpt_revenue bills).
-    const saleAmount = jobRevenueDollars(job.sale_amount, facts)
+    // The Contract column stays what the customer signed (tax included); profit and margin are worked from the price before sales tax.
+    const price = jobRevenueDollars(job.sale_amount, facts, taxByJob.get(job.id))
+    const saleAmount = jobRevenueDollars(job.sale_amount, facts, 0)
     const financeCost = moneyValue(job.dealer_fee_amount)
     // The commission base is the stored one (signed contract + change orders, sales tax out; the dealer fee is never deducted).
     const commissionBase = moneyValue(job.commission_comp_base)
@@ -202,8 +208,8 @@ export default async function AdminJobProfitTrackerPage({
     const directCost = jobDirectCost(costs, financeCost)
     const commission = commissions.get(job.id) ?? null
     // No costs entered (or no price yet) = no profit to show; unfinished work shows profit so far (lib/job-cost-state.ts).
-    const costState = jobCostState({ status: job.status, costs: costs.total, price: saleAmount })
-    const profit = !hasProfit(costState) ? null : jobProfitCents({ saleCents: Math.round(saleAmount * 100), directCostCents: Math.round(directCost * 100), commissionCents: commission?.cents ?? null })
+    const costState = jobCostState({ status: job.status, costs: costs.total, price })
+    const profit = !hasProfit(costState) ? null : jobProfitCents({ saleCents: Math.round(price * 100), directCostCents: Math.round(directCost * 100), commissionCents: commission?.cents ?? null })
     const grossProfit = profit ? profit.profitCents / 100 : null
     const grossProfitPercent = profit?.percent ?? null
     const collected = (collectedCentsByJob.get(job.id) || 0) / 100
@@ -235,6 +241,7 @@ export default async function AdminJobProfitTrackerPage({
       customerName,
       lastName: lastNameFor(customerName),
       saleAmount,
+      price,
       financeCost,
       commissionBase,
       materials,
@@ -290,6 +297,7 @@ export default async function AdminJobProfitTrackerPage({
             address: r.job.address_text,
             saleDate: r.job.sale_date,
             saleAmount: r.saleAmount,
+            price: r.price,
             billedSoFar: r.billedSoFar,
             financeCost: r.financeCost,
             commissionBase: r.commissionBase,

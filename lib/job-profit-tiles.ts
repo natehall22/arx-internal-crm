@@ -19,6 +19,8 @@ export type ProfitRow = {
   address: string | null
   saleDate: string | null
   saleAmount: number
+  /** The price before sales tax: what gross profit and margin are worked from (missing on older callers = saleAmount). */
+  price?: number
   /** Billed by the hour: saleAmount is what has been invoiced so far, not a contract. */
   billedSoFar?: boolean
   financeCost: number
@@ -128,7 +130,7 @@ export function computeProfitTotals(rows: readonly ProfitRow[]): ProfitTotals {
     if (r.grossProfit != null) {
       if (r.costState === 'running') t.soFar += r.grossProfit
       t.gross += r.grossProfit
-      t.grossBase += r.saleAmount
+      t.grossBase += r.price ?? r.saleAmount
     }
   }
   t.margin = t.grossBase > 0 ? (t.gross / t.grossBase) * 100 : null

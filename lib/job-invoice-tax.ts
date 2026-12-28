@@ -46,12 +46,14 @@ export const NO_INVOICE_FACTS: Readonly<JobInvoiceFacts> = Object.freeze({ taxCe
 
 /**
  * THE job revenue figure for profit (dollars): a time & materials job's issued invoices before tax; otherwise the contract
- * (`sale_amount`) plus a priced builder's issued lot-work invoices before tax. Read by the job profit tracker and the labor report. Pure.
+ * (`sale_amount`) less the sales tax inside it (`contractTax`, lib/job-contract-tax.ts), plus a priced builder's issued lot-work
+ * invoices before tax. Sales tax is never revenue: every profit and margin in the CRM is worked from this number. Pure.
  */
-export function jobRevenueDollars(saleAmount: number | string | null | undefined, facts: JobInvoiceFacts | null | undefined): number {
+export function jobRevenueDollars(saleAmount: number | string | null | undefined, facts: JobInvoiceFacts | null | undefined, contractTax: number | null | undefined): number {
   if (facts?.timeAndMaterials) return facts.issuedPreTaxCents / 100
   const sale = Number(saleAmount)
-  return (Number.isFinite(sale) ? sale : 0) + (facts?.lotExtrasPreTaxCents ?? 0) / 100
+  const signed = Number.isFinite(sale) ? Math.max(0, sale - (contractTax ?? 0)) : 0
+  return Math.round(signed * 100 + (facts?.lotExtrasPreTaxCents ?? 0)) / 100
 }
 
 const missingColumn = (error: { code?: string; message?: string }, column: string) =>

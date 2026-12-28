@@ -299,8 +299,8 @@ export default function OpsClient({
   const openSales = canViewCompanyTotals ? openJobs.reduce((sum, j) => sum + (j.sale_amount || 0), 0) : 0
   // Profit by the ONE rule for known costs (lib/job-cost-state.ts), the same figures as Profit by job in Reports: a job with no costs
   // (or no price) has no profit yet and is counted instead. A job whose costs could not be read is left out of both.
-  const profitJobs = (canViewProfitability ? openJobs.filter((j) => j.job_costs) : []).map((j) => {
-    const price = j.job_price ?? j.sale_amount ?? 0
+  const profitJobs = (canViewProfitability ? openJobs.filter((j) => j.job_costs && j.job_price != null) : []).map((j) => {
+    const price = j.job_price ?? 0
     return { state: jobCostState({ status: j.status, costs: j.job_costs!.total, price }), price, profit: price - jobDirectCost(j.job_costs, j.dealer_fee_amount) }
   })
   // A money figure only when there is a number to show: nothing sold or nothing costed yet = nothing.

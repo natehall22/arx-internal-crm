@@ -2388,7 +2388,7 @@ export default function JobDetailClient({
                   {/* Billed by the hour, or extra lot work on top: the figure the profit below is worked from. */}
                   {jobPrice !== null && toCents(jobPrice) !== saleAmountCents && (
                     <div className="flex justify-between gap-4">
-                      <span className="text-gray-900">Price used for profit</span>
+                      <span className="text-gray-900">Price before sales tax, used for profit</span>
                       <span className="font-medium text-gray-900 tabular-nums">{formatCents(toCents(jobPrice))}</span>
                     </div>
                   )}

@@ -51,7 +51,9 @@ function jobCommissions(job: JobEconomicsRow, commissions: ReadonlyMap<string, {
 export function summarizeJobEconomics(
   jobs: JobEconomicsRow[],
   costsByJob: Map<string, JobCostSummary>,
-  commissionByJob: ReadonlyMap<string, { cents: number | null } | null> = new Map()
+  commissionByJob: ReadonlyMap<string, { cents: number | null } | null> = new Map(),
+  /** Each job's price before sales tax (lib/job-invoice-tax.ts jobRevenueDollars); a job not in it uses its sale amount. */
+  priceByJob: ReadonlyMap<string, number> = new Map()
 ): JobEconomicsSummary {
   let totalSale = 0
   let totalCosts = 0
@@ -60,7 +62,7 @@ export function summarizeJobEconomics(
   let jobsMissingCommission = 0
 
   for (const job of jobs) {
-    const sale = money(job.sale_amount)
+    const sale = priceByJob.get(job.id) ?? money(job.sale_amount)
     const costs = costsByJob.get(job.id) ?? EMPTY_JOB_COST_SUMMARY
     // No costs entered = no profit yet (lib/job-cost-state.ts): left out of the totals and counted, never read as pure profit.
     const noCosts = !costsEntered(costs.total)

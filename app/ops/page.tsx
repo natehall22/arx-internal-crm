@@ -4,6 +4,7 @@ import { enrichJobsWithCategory, loadOrgCategories } from '@/lib/categories-db'
 import { loadBoardPayments } from '@/lib/ops-board-money'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { loadCrewDaySettings } from '@/lib/crew-day-db'
+import { loadContractTaxByJob } from '@/lib/job-contract-tax'
 import { collectionInvoiceFields, jobRevenueDollars, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { requireAuth } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
@@ -89,7 +90,9 @@ export default async function OpsPage() {
   // Each enricher writes its own fields on the jobs and reads only fields the jobs query loaded (ids, project, proposal links,
   // status, property, materials status), so they run side by side. The one exception, the measured-squares fallback, reads the
   // sold squares the first enricher writes, so those two stay in order inside one chain.
-  const [catchUp, invoiceTaxByJob, moneyGates, , , , tradeList, , , , payments] = await Promise.all([
+  const [taxByJob, catchUp, invoiceTaxByJob, moneyGates, , , , tradeList, , , , payments] = await Promise.all([
+    // Sales tax inside the signed price: profit leaves it out. Only for people who see the job's money; a failed read shows no profit (job_price null).
+    ops.canViewJobFinancials ? loadContractTaxByJob(admin, profile.org_id, jobIds).catch((e) => { console.error('[ops board] sales tax read failed', e); return null }) : Promise.resolve(null),
     // Off by default (org setting): when off this is one settings read and the board renders exactly as before.
     attachBoardCatchUps(admin, profile.org_id, profile, rawJobs),
     // Invoice sales tax owed on top of the sale amount (lib/job-invoice-tax.ts) — feeds the board's paid chip.
@@ -150,7 +153,7 @@ export default async function OpsPage() {
       collected_cents: payments?.collected[job.id] || 0,
       last_payment_at: payments?.lastPayment[job.id] ?? null,
       invoice_tax_cents: invoiceTaxByJob.get(job.id)?.taxCents ?? 0,
-      job_price: jobRevenueDollars(job.sale_amount, invoiceTaxByJob.get(job.id)),
+      job_price: taxByJob === null ? null : jobRevenueDollars(job.sale_amount, invoiceTaxByJob.get(job.id), taxByJob.get(job.id)),
       tm_invoiced_cents: collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsInvoicedCents, tm_pending: collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsPending,
       assigned_crew: Array.isArray(job.assigned_crew) ? job.assigned_crew[0] : job.assigned_crew,
       assigned_sub: Array.isArray(job.assigned_sub) ? job.assigned_sub[0] : job.assigned_sub,

@@ -13,6 +13,7 @@ import { excelCsvCell } from '@/lib/csv'
 import { finishedFast, START_FLAG_LABELS, type StartFlag } from '@/lib/crew-flow'
 import { costsEntered } from '@/lib/job-cost-state'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger } from '@/lib/job-cost-ledger'
+import { loadContractTaxByJob } from '@/lib/job-contract-tax'
 import { jobRevenueDollars, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import {
   averageHoursPerUnit,
@@ -224,11 +225,11 @@ export async function loadJobLaborView(admin: SupabaseClient, orgId: string, job
   const units = pal ? pal.used ?? (pal.sold > 0 ? pal.sold : null) : null
   let money: JobLaborView['money'] = null
   if (opts.withMoney) {
-    const [ledger, facts] = await Promise.all([loadJobCostLedger(admin, orgId, [jobId]), loadJobInvoiceFacts(admin, [jobId])])
+    const [ledger, facts, taxes] = await Promise.all([loadJobCostLedger(admin, orgId, [jobId]), loadJobInvoiceFacts(admin, [jobId]), loadContractTaxByJob(admin, orgId, [jobId])])
     const entry = ledger.get(jobId)
     const clockLines = (entry?.lines ?? []).filter((l) => l.source === 'time_entries')
     const directCost = jobDirectCost(ledgerSummaryFor(ledger, jobId), j.dealer_fee_amount)
-    const revenue = jobRevenueDollars(j.sale_amount, facts.get(jobId))
+    const revenue = jobRevenueDollars(j.sale_amount, facts.get(jobId), taxes.get(jobId))
     money = {
       laborCost: Math.round(clockLines.reduce((t, l) => t + Number(l.amount || 0), 0) * 100) / 100,
       unpricedNote: clockLines.some((l) => /not costed/i.test(l.description)),
@@ -454,7 +455,8 @@ export async function loadLaborReport(admin: SupabaseClient, orgId: string, f: L
   }
   let ledger: Awaited<ReturnType<typeof loadJobCostLedger>> | null = null
   let facts: Awaited<ReturnType<typeof loadJobInvoiceFacts>> | null = null
-  if (opts.withMoney && ids.length) [ledger, facts] = await Promise.all([loadJobCostLedger(admin, orgId, ids), loadJobInvoiceFacts(admin, ids)])
+  let taxes = new Map<string, number>()
+  if (opts.withMoney && ids.length) [ledger, facts, taxes] = await Promise.all([loadJobCostLedger(admin, orgId, ids), loadJobInvoiceFacts(admin, ids), loadContractTaxByJob(admin, orgId, ids)])
 
   const rows: LaborReportRow[] = []
   const unitJobs: Parameters<typeof averageHoursPerUnit>[0][number][] = []
@@ -517,7 +519,7 @@ export async function loadLaborReport(admin: SupabaseClient, orgId: string, f: L
     if (opts.withMoney && ledger && facts) {
       const clock = (ledger.get(j.id)?.lines ?? []).filter((l) => l.source === 'time_entries')
       const direct = jobDirectCost(ledgerSummaryFor(ledger, j.id), j.dealer_fee_amount)
-      const revenue = jobRevenueDollars(j.sale_amount, facts.get(j.id))
+      const revenue = jobRevenueDollars(j.sale_amount, facts.get(j.id), taxes.get(j.id))
       row.laborCost = Math.round(clock.reduce((t, l) => t + Number(l.amount || 0), 0) * 100) / 100
       row.revenue = revenue
       row.profitPerCrewHour = profitPerCrewHour(revenue > 0 && costsEntered(ledgerSummaryFor(ledger, j.id).total) ? revenue : null, direct, s.crewSeconds)

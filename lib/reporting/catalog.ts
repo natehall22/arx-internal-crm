@@ -82,8 +82,8 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
       { ...c('customer', 'Customer'), pendingMigration: '202612160130_rpt_jobs_customer' },
       // Not money: the Jobs board's own group, and the builder's lot (lib/reporting/job-place.ts).
       { ...c('stage', 'Stage'), computed: true }, { ...c('development', 'Development'), computed: true }, { ...c('lot', 'Lot'), computed: true }, { ...c('is_builder', 'Builder account', 'bool'), computed: true },
-      // What the job sold for plus what was billed on top (lot work) or by the hour: the profit tracker's revenue figure.
-      { ...c('job_price', 'Sold', 'money', true), computed: true }, { ...c('price_finished', 'Sold, finished jobs', 'money', true), computed: true, hidden: true },
+      // Before sales tax, as commission is: what the job sold for plus what was billed on top (lot work) or by the hour: the profit tracker's revenue figure.
+      { ...c('job_price', 'Sold before tax', 'money', true), computed: true }, { ...c('price_finished', 'Sold, finished jobs', 'money', true), computed: true, hidden: true },
       { ...c('no_costs', 'Jobs without costs', 'number', true), computed: true, hidden: true },
     ],
     // Margin = profit before commission / price, FINISHED jobs with costs only (the dashboard's Profit and margin card; blank, never 0, with none).

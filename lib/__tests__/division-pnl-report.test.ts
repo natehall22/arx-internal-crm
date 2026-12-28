@@ -123,9 +123,9 @@ describe('Profit by division', () => {
       ? { data: null, error: { code: '42703', message: 'column rpt_division_pnl.uncosted_hours does not exist' } }
       : { data: [row('Lawn care', 'Revenue', 100, 0), row('Lawn care', 'Labor', 0, 30)], error: null }
     const res = await runReport({ from: () => q } as any, ctx(), byDivision.spec)
-    // The third read is the note about jobs with no costs entered (rpt_jobs).
-    expect(selects).toHaveLength(3)
-    expect(selects[2]).toBe('job_id,status,sale_amount,cost_total,dealer_fee')
+    // Then what was billed (to take the sales tax inside signed prices off), and the note about jobs with no costs entered (rpt_jobs).
+    expect(selects).toHaveLength(4)
+    expect(selects[3]).toBe('job_id,status,sale_amount,cost_total,dealer_fee')
     expect(selects[1]).not.toContain('uncosted_hours')
     expect(res.rows[0]).toMatchObject({ group: 'Lawn care', value: 100, sum_cost: 30, sum_uncosted_hours: 0 })
   })

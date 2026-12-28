@@ -87,7 +87,7 @@ describe('Profit by job', () => {
   })
   it('the file says the same: blanks, the status and the same line', async () => {
     const csv = resultToCsv(await run('profit-by-job'))
-    expect(csv.split('\n')[0]).toBe('Job #,Customer,Total Profit,Total Profit so far,Total Sold,Total cost,Cost status,Jobs')
+    expect(csv.split('\n')[0]).toBe('Job #,Customer,Total Profit,Total Profit so far,Total Sold before tax,Total cost,Cost status,Jobs')
     expect(csv).toContain('26-0001,Sandhill Creek,,,5200,,Costs not entered,1')
     expect(csv).toContain('6 jobs, 4 without costs yet')
     expect(csv).not.toContain('Other Company')

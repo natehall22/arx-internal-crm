@@ -2,6 +2,7 @@ import { hasFinancials } from '@/lib/financials-access'
 import { loadBoardPayments } from '@/lib/ops-board-money'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { enrichJobsWithDevelopment } from '@/lib/lot-jobs-queue'
+import { loadContractTaxByJob } from '@/lib/job-contract-tax'
 import { collectionInvoiceFields, jobRevenueDollars, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { NextResponse } from 'next/server'
 import { isUuid } from '@/lib/uuid'
@@ -357,6 +358,7 @@ export async function GET(request: Request) {
     const jobIds = jobList.map((j) => j.id)
     // Invoice sales tax owed on top of the sale amount (lib/job-invoice-tax.ts) — feeds the board's paid chip.
     const invoiceTaxByJob = jobIds.length > 0 ? await loadJobInvoiceFacts(adminClient, jobIds) : new Map<string, JobInvoiceFacts>()
+    const taxByJob = canViewJobFinancials && jobIds.length > 0 ? await loadContractTaxByJob(adminClient, profile.org_id, jobIds).catch((e) => { console.error('[ops jobs] sales tax read failed', e); return null }) : null
     // null = the payments read failed: the money fields are left out so the page keeps what it had, and says so.
     const payments = await loadBoardPayments(adminClient, jobIds)
 
@@ -364,7 +366,7 @@ export async function GET(request: Request) {
       ...j,
       ...(payments ? { collected_cents: payments.collected[j.id] || 0 } : {}),
       invoice_tax_cents: invoiceTaxByJob.get(j.id)?.taxCents ?? 0,
-      job_price: jobRevenueDollars(j.sale_amount as number | null, invoiceTaxByJob.get(j.id)),
+      job_price: taxByJob === null ? null : jobRevenueDollars(j.sale_amount as number | null, invoiceTaxByJob.get(j.id), taxByJob.get(j.id)),
       tm_invoiced_cents: collectionInvoiceFields(invoiceTaxByJob.get(j.id)).timeAndMaterialsInvoicedCents, tm_pending: collectionInvoiceFields(invoiceTaxByJob.get(j.id)).timeAndMaterialsPending,
     }))
 

@@ -19,6 +19,7 @@ import { MAX_ROWS_RETURNED, MAX_ROWS_SCANNED, dateBounds, type ReportSpec } from
 import { COST_STATE_LABEL } from '@/lib/job-cost-state'
 import { loadBuilderAccountIds } from '@/lib/builder-accounts'
 import { hasFinancials } from '@/lib/financials-access'
+import { DIVISION_TAX_SOURCE, takeOutContractTax } from '@/lib/reporting/division-tax'
 import { JOB_PLACE_COLUMNS, JOB_PLACE_SOURCE, applyJobPlace } from '@/lib/reporting/job-place'
 import { JOB_PROFIT_SOURCE, applyJobProfit, divisionProfitNote, hasRunning, jobProfitNote, leftOutOfProfit, matchesComputed } from '@/lib/reporting/job-profit'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
@@ -298,6 +299,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   // "Not cancelled" is applied here too, so money spent on a cancelled job can be named instead of vanishing.
   const notCancelled = (f: ReportSpec['filters'][number]) => profit && f.column === 'status' && f.op === 'neq' && f.value === CANCELLED_JOB_STATUS
   const sqlFilters = spec.filters.filter((f) => !computed.includes(f.column) && !notCancelled(f))
+  if (ds.key === 'division_pnl') for (const k of DIVISION_TAX_SOURCE) wanted.add(k)
   // A column a newer migration adds (`pendingMigration`) may not be in the view yet: on that "missing column" error the page is
   // read again without it, and every row reads it as blank (sums count 0). Filters on it are not dropped (they fail as before).
   let select = Array.from(wanted).join(',')
@@ -357,6 +359,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   }
 
   const leftOut: Record<string, unknown>[] = []
+  if (ds.key === 'division_pnl') await takeOutContractTax(admin, ctx.orgId, all, start, end)
   if (place.size) await applyJobPlace(admin, ctx.orgId, all, place)
   if (profit) await applyJobProfit(admin, ctx.orgId, all)
   if (profit || place.size) {

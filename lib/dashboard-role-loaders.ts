@@ -43,6 +43,7 @@ import type { DashboardWindow } from '@/lib/dashboard-cards-server'
 import type { FilterSpan } from '@/lib/dashboard-filters'
 import { loadOrgTrades, orderedTrades, tradeLabel, MIXED_JOB_TYPE } from '@/lib/org-trades'
 import { jobCancellationReasonLabel } from '@/lib/job-status'
+import { loadContractTaxByJob } from '@/lib/job-contract-tax'
 import { jobRevenueDollars, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger } from '@/lib/job-cost-ledger'
 import type { OrgFeatures } from '@/lib/org-features'
@@ -384,7 +385,8 @@ async function projects(ctx: RoleCtx, card: DashboardCard, goal: number | null, 
     rows: [],
   }
   if (ids.length === 0) return lb
-  const [facts, ledger, budgetRes, seconds] = await Promise.all([
+  const [taxes, facts, ledger, budgetRes, seconds] = await Promise.all([
+    loadContractTaxByJob(ctx.admin, ctx.orgId, ids),
     loadJobInvoiceFacts(ctx.admin, ids),
     loadJobCostLedger(ctx.admin, ctx.orgId, ids),
     db.from('job_budget_lines').select('job_id, amount').in('job_id', ids),
@@ -397,7 +399,7 @@ async function projects(ctx: RoleCtx, card: DashboardCard, goal: number | null, 
     // No costs entered is "no cost recorded yet", never a $0 cost and a 100% margin (lib/job-cost-state.ts).
     const cost = !costsEntered(summary.total) ? null : jobDirectCost(summary, j.dealer_fee_amount)
     // Billed by the hour = what was invoiced; a lot = contract plus billed extras (the reports' own price).
-    const sale = jobRevenueDollars(j.sale_amount, facts.get(j.id))
+    const sale = jobRevenueDollars(j.sale_amount, facts.get(j.id), taxes.get(j.id))
     const margin = cost !== null && sale > 0 ? Math.round(((sale - cost) / sale) * 100) : null
     const secs = seconds ? seconds.get(j.id) ?? 0 : null
     return { id: j.id, name: `Job ${j.job_number ?? ''}${j.address_text ? ` · ${j.address_text}` : ''}`.trim(), values: [budget.has(j.id) ? budget.get(j.id)! : null, cost, num(j.estimated_hours), secs === null ? null : hours1(secs), margin] }
@@ -1038,9 +1040,8 @@ async function profitMonth(ctx: RoleCtx, card: DashboardCard): Promise<TileData>
   const left = noCosts + noPrice
   const margin = n(row.ratio_margin)
   const sub = [
-    // Margin here = profit before commission ÷ sale price INCLUDING sales tax (rpt_jobs), not the division P&L margin (pre-tax,
-    // KR-101); the card says so.
-    jobs ? `${margin === null ? '—' : `${Math.round(margin)}%`} margin (profit ÷ sale price incl. sales tax)` : null,
+    // Margin = profit before commission ÷ sale price, both before sales tax: the one rule for every profit (KR-101 closed).
+    jobs ? `${margin === null ? '—' : `${Math.round(margin)}%`} margin (profit ÷ sale price before sales tax)` : null,
     `${jobs} job${jobs === 1 ? '' : 's'} finished this month`,
     noCosts ? `${noCosts} with no costs entered left out` : null,
     noPrice ? `${noPrice} with costs but no price left out` : null,

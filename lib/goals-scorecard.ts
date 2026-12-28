@@ -18,6 +18,8 @@ import {
 } from '@/lib/goals-forecast'
 import { loadJobCommissions } from '@/lib/job-commission-actual'
 import { summarizeJobEconomics, type JobEconomicsRow } from '@/lib/goals-job-economics'
+import { loadContractTaxByJob } from '@/lib/job-contract-tax'
+import { jobRevenueDollars, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { loadJobCostLedger, type JobCostSummary } from '@/lib/job-cost-ledger'
 import {
   countInclusiveDays,
@@ -401,8 +403,10 @@ export async function buildScorecardPayload(
 
   const jobIds = jobs.map((j) => j.id)
   const costsByJob = new Map<string, JobCostSummary>()
+  const priceByJob = new Map<string, number>()
   if (jobIds.length > 0) {
-    const ledger = await loadJobCostLedger(supabase, orgId, jobIds)
+    const [ledger, facts, taxes] = await Promise.all([loadJobCostLedger(supabase, orgId, jobIds), loadJobInvoiceFacts(supabase, jobIds), loadContractTaxByJob(supabase, orgId, jobIds)])
+    for (const j of jobs) priceByJob.set(j.id, jobRevenueDollars(j.sale_amount, facts.get(j.id), taxes.get(j.id)))
     for (const [jobId, entry] of Array.from(ledger.entries())) costsByJob.set(jobId, entry.summary)
   }
 
@@ -417,7 +421,7 @@ export async function buildScorecardPayload(
       console.error('goals economics: commissions failed', e)
     }
   }
-  const economics = summarizeJobEconomics(jobs, costsByJob, commissionByJob)
+  const economics = summarizeJobEconomics(jobs, costsByJob, commissionByJob, priceByJob)
 
   const leadIds = new Set<string>()
   for (const set of sets) if (set.lead_id) leadIds.add(set.lead_id)

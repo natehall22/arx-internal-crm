@@ -6,6 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { COST_STATE_LABEL, costCoverage, coverageText, jobCostState, type JobCostState } from '@/lib/job-cost-state'
+import { loadContractTaxByJob } from '@/lib/job-contract-tax'
 import { jobRevenueDollars, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { roundMoney } from '@/lib/money'
 import { columnOf, type Dataset } from '@/lib/reporting/catalog'
@@ -54,11 +55,12 @@ async function loadBilledFacts(admin: SupabaseClient, orgId: string, rows: reado
 
 /** Replaces the view's cost and profit with the honest ones, in place. */
 export async function applyJobProfit(admin: SupabaseClient, orgId: string, rows: Row[]): Promise<void> {
-  const facts = await loadBilledFacts(admin, orgId, rows)
+  const priced = rows.filter((r) => r.status !== 'cancelled' && num(r.sale_amount) > 0).map((r) => String(r.job_id))
+  const [facts, taxes] = await Promise.all([loadBilledFacts(admin, orgId, rows), loadContractTaxByJob(admin, orgId, priced)])
   for (const r of rows) {
     const cost = num(r.cost_total) // the cost list plus the lender fee
     const fee = num(r.dealer_fee)
-    const price = r.status === 'cancelled' ? 0 : jobRevenueDollars(num(r.sale_amount), facts.get(String(r.job_id)))
+    const price = r.status === 'cancelled' ? 0 : jobRevenueDollars(num(r.sale_amount), facts.get(String(r.job_id)), taxes.get(String(r.job_id)))
     const state = jobCostState({ status: r.status as string, costs: roundMoney(cost - fee), price })
     const profit = roundMoney(price - cost)
     Object.assign(r, { [STATE]: state, [FEE]: fee })
