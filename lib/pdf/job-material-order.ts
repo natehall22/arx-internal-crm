@@ -284,15 +284,15 @@ export function renderJobMaterialOrderPDF(data: JobMaterialOrderData): { pdf: Bu
       setText(doc, INK)
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(10)
-      doc.text(safe(row.label), MARGIN, y)
-
       const qty = safe(row.qty || '-')
-      doc.text(qty, QTY_X, y, { align: 'right' })
-
-      // Reserve the right-hand column so a long detail never runs under the quantity.
+      // Reserve the right-hand column so a long name or detail never runs under the quantity.
       const qtyWidth = doc.getTextWidth(qty)
       const detailW = CONTENT_W - qtyWidth - 24
+      const [first = '', ...more] = doc.splitTextToSize(safe(row.label), detailW) as string[]
+      doc.text(first, MARGIN, y)
+      doc.text(qty, QTY_X, y, { align: 'right' })
       y += 12
+      drawLines(more, MARGIN, 12)
 
       const detailParts: string[] = []
       if (row.detail) detailParts.push(row.detail)
