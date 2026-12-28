@@ -319,7 +319,7 @@ function ForecastTab({ currentUser, period, onSheet }: { currentUser: any; perio
   useEffect(() => {
     if (loading || !data) return onSheet(null)
     const lines = (pipeline: string, rows: (ForecastDealRow | ForecastData['insurancePipeline'][number])[]) => rows.map((r) => [pipeline, r.stage, r.count, r.expectedRevenue, 'lockedRevenue' in r ? shareWords(r.probability, r.lockedRevenue > 0) : shareWords(r.probability, false, r.locked)])
-    onSheet(() => () => ({
+    onSheet(() => (): ExportSheet => ({
       file: `forecast-${data.periodLabel}`, title: `${data.periodLabel} Forecast`, company, dates: data.periodLabel,
       columns: [{ label: 'Pipeline' }, { label: 'Stage' }, { label: 'Count', type: 'number' }, { label: 'In the forecast', type: 'money' }, { label: 'How it counts' }],
       rows: [...lines('Retail', data.retailPipeline), ...(insuranceOn ? lines('Insurance', data.insurancePipeline) : []), ...(data.commercialOn ? lines('Commercial', data.commercialPipeline) : [])], // roofing-ok: gated by the insurance switch

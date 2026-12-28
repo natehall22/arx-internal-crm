@@ -590,7 +590,7 @@ export function laborReportTable(r: LaborReport, withMoney: boolean): { columns:
   const text = (label: string) => ({ label, type: 'text' as const })
   const num = (label: string) => ({ label, type: 'number' as const })
   const money = (label: string) => ({ label, type: 'money' as const })
-  const columns = [text('Job'), text('Address'), text('Development'), text('Builder'), text('Crew'), num('Crew size'), num('Crew hours'), num('On-site hours'), num('Est. hours'), num('Over (+) / under (-) hours'), num(`Units (${r.unitLabel})`), text('Units from'), num('Hours per unit'), text('Work types'), text('People'), text('Checks')]
+  const columns: { label: string; type: 'text' | 'number' | 'money' }[] = [text('Job'), text('Address'), text('Development'), text('Builder'), text('Crew'), num('Crew size'), num('Crew hours'), num('On-site hours'), num('Est. hours'), num('Over (+) / under (-) hours'), num(`Units (${r.unitLabel})`), text('Units from'), num('Hours per unit'), text('Work types'), text('People'), text('Checks')]
   if (withMoney) columns.push(money('Crew labor cost'), money('Revenue'), money('Profit before commission per crew hour'))
   const rows = r.rows.map((x) => {
     const row: Array<string | number | null | undefined> = [x.jobNumber, x.address, x.development, x.builder, x.crew, x.crewSize, x.crewHours, x.onSiteHours, x.estHours, x.overHours, x.units, x.unitSource === 'used' ? 'Actual' : x.unitSource === 'sold' ? 'Scope' : '', x.hoursPerUnit, x.workTypes, x.people, (x.flags ?? []).join('; ')]
