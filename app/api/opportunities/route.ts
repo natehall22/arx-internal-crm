@@ -123,6 +123,10 @@ export async function GET(request: NextRequest) {
       // chunks, so the per-chunk newest-first order still gives each deal / lead its latest inspection. A read that fails adds
       // nothing, as before.
       const capped = capReads(RELATED_READS_AT_ONCE)(adminClient)
+      const readFailed = (what: string) => (e: unknown): any[] => {
+        console.error(`[opportunities] could not read ${what}:`, e instanceof Error ? e.message : e)
+        return []
+      }
       const [leads, customers, inspectionStatuses, leadOnlyStatuses] = await Promise.all([
         // Leads first — closer_user_id is source of truth for assigned rep (calendar reassignment, etc.)
         selectIn<any>(leadIdList, (chunk, from, to) =>
@@ -133,7 +137,7 @@ export async function GET(request: NextRequest) {
             .in('id', chunk)
             .order('id')
             .range(from, to)
-        ).catch(() => [] as any[]),
+        ).catch(readFailed('leads')),
         selectIn<any>(customerIdList, (chunk, from, to) =>
           capped
             // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
@@ -142,7 +146,7 @@ export async function GET(request: NextRequest) {
             .in('id', chunk)
             .order('id')
             .range(from, to)
-        ).catch(() => [] as any[]),
+        ).catch(readFailed('customers')),
         // Latest inspection rows from inspection_status_updates (by opportunity, and by lead when opportunity_id was null)
         selectIn<any>(oppIdList, (chunk, from, to) =>
           capped
@@ -153,7 +157,7 @@ export async function GET(request: NextRequest) {
             .order('created_at', { ascending: false })
             .order('id')
             .range(from, to)
-        ).catch(() => [] as any[]),
+        ).catch(readFailed('inspections by deal')),
         // Latest inspection per lead (any opportunity_id). Do NOT require opportunity_id IS NULL.
         // Otherwise rows linked to a stale/duplicate opportunity id never merge onto the current opportunity row.
         selectIn<any>(leadIdList, (chunk, from, to) =>
@@ -165,7 +169,7 @@ export async function GET(request: NextRequest) {
             .order('created_at', { ascending: false })
             .order('id')
             .range(from, to)
-        ).catch(() => [] as any[]),
+        ).catch(readFailed('inspections by lead')),
       ])
 
       const leadMap: Record<string, any> = {}
