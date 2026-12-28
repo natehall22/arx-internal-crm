@@ -815,6 +815,7 @@ struct LeadSheetView: View {
 
     private func buildSavePayload(combinedNotes: String?) -> SaveLeadRequest {
         var payload = SaveLeadRequest()
+        payload.knocked_by_user_id = SessionGate.shared.userId
         if let pin, pin.isPending, !pin.isPendingEdit {
             payload.client_lead_id = pin.id
         } else {

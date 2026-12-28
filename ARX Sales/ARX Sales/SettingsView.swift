@@ -53,6 +53,8 @@ struct SettingsView: View {
                     }
                 }
 
+                AppLockSettingsSection()
+
                 Section("About") {
                     HStack {
                         Text("Version").foregroundColor(AppSettings.darkText)

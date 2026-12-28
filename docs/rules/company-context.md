@@ -85,6 +85,10 @@ Subcontractor model (no in-house crews). Based in the US, field reps canvass doo
 
 - **The app's colors follow the company look (2026-12-21, Nathan).** `GET /api/mobile/capabilities` returns `look: { preset, colors }` from `mobileLook()` in `lib/company-look.ts`, straight from `themeVars` (the one mapping; contrast-guarded) and read from the signed-in person's own company settings. Plain = `colors: null` = the app's old look exactly. The app (`AppTheme.swift`) never recomputes colors, caches the last look per user, and refreshes on launch and on foreground. Themed cards are forced to the light color scheme so text stays dark. Any new app screen draws cards with `.themedCard()` and tints with `AppTheme`, not `AppSettings.brandBlue`.
 
+- **Sign-in, two-step and Face ID (2026-12-28, Nathan).** `SessionGate.swift` decides every screen before the main tabs: sign in, two-step code, two-step set-up, then the app. New code that needs a signed-in person starts from there, never from a Supabase auth event. All server requests go through `APIClient.send`. Rules: `access-and-permissions.md` → Two-step sign-in.
+
+- **Does it compile?** `.github/workflows/ios-build.yml` builds the app for the simulator (no signing) on every branch push that touches `ARX Sales/**`, and runs the pure-rule checks in `ARX Sales/LogicTests`. Not a required check. Getting a build onto phones is still Xcode → Archive → TestFlight.
+
 ## Financial Model Inputs (Feb 2026 baseline)
 
 - Working days/month: 23
