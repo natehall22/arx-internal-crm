@@ -1161,7 +1161,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'today-crew':
       return harnessToday('crew')
     case 'dashboard-home-empty':
-      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Evan" role="owner" showFilters divisions={HARNESS_DIVISIONS} cards={[...HARNESS_EMPTY_ROLE, { ...HARNESS_CHART_PROGRESS, total: 0, segments: [], center: { value: null, text: 'finished', share: null } }, { ...HARNESS_CHART_DIVISIONS, total: 0, segments: [] }]} layout={[...HARNESS_EMPTY_ROLE.map((c) => c.key), 'production-progress', 'work-distribution']} offered={[]} custom={false} userId="harness-user" scoreboard={{ role: 'admin', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'lawn_landscape' } })), canvassing: false }} /></div>
+      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Evan" role="owner" showFilters divisions={HARNESS_DIVISIONS} cards={[...HARNESS_EMPTY_ROLE, { ...HARNESS_CHART_PROGRESS, total: 0, segments: [], center: { value: 0, text: 'open jobs' }, finished: undefined }, { ...HARNESS_CHART_DIVISIONS, total: 0, segments: [] }]} layout={[...HARNESS_EMPTY_ROLE.map((c) => c.key), 'production-progress', 'work-distribution']} offered={[]} custom={false} userId="harness-user" scoreboard={{ role: 'admin', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'lawn_landscape' } })), canvassing: false }} /></div>
     case 'team-page':
       return <div className="min-h-screen bg-surface-subtle"><Nav /><main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"><TeamDirectory directory={HARNESS_DIRECTORY} board={HARNESS_BOARD} /></main></div>
     case 'team-page-forty':

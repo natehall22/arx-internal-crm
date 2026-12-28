@@ -21,6 +21,6 @@ it('company setting off = no status for anyone', async () => {
 
 it('without places or alerts: job names are not read, the long clock reads "Clocked in"', async () => {
   const out = await loadTeamPresence(admin({}), me, 'u1', { places: false, clockAlerts: false })
-  expect(load.mock.calls[0][3]).toEqual({ hideWhere: true, withHours: true })
+  expect(load.mock.calls[0][3]).toEqual({ hideWhere: true, withHours: true, timeClock: true })
   expect(out!.byUser.get('u2')).toMatchObject({ text: 'Clocked in', alert: false })
 })
