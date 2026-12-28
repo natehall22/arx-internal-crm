@@ -7,8 +7,11 @@ export type DoorCardScope = { saleId: string; cents: number; taxed: boolean }
 
 const MARK = /^\[door-sale:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):(\d{1,9}):(tax|notax)\] /
 
+/** How the mark of one sale begins (ids are hex and dashes: nothing a LIKE pattern reads as a wildcard). */
+export const doorCardMarkStart = (saleId: string) => `[door-sale:${saleId}:`
+
 export function withDoorCardMark(s: { id: string; cents: number; taxed: boolean }, words: string): string {
-  return `[door-sale:${s.id}:${s.cents}:${s.taxed ? 'tax' : 'notax'}] ${words}`
+  return `${doorCardMarkStart(s.id)}${s.cents}:${s.taxed ? 'tax' : 'notax'}] ${words}`
 }
 
 /** What a stored card is limited to, or null (an ordinary card). */

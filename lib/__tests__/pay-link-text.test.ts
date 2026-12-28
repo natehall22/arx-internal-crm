@@ -22,10 +22,6 @@ jest.mock('@/lib/online-payments/links', () => ({ createPaymentLink: (...a: unkn
 jest.mock('@/lib/invoice-document', () => ({ ...jest.requireActual('@/lib/invoice-document'), loadInvoiceDocument: (...a: unknown[]) => mockDoc(...a) }))
 jest.mock('@/lib/invoices', () => ({ ...jest.requireActual('@/lib/invoices'), findOrgInvoice: (...a: unknown[]) => mockInvoice(...a) }))
 
-const mockSale = jest.fn()
-const mockCardState = jest.fn()
-jest.mock('@/lib/online-payments/door-card', () => ({ ...jest.requireActual('@/lib/online-payments/door-card'), loadDoorSale: () => mockSale(), doorCardState: () => mockCardState() }))
-
 import { sendPayLinkText } from '@/lib/customer-messages-db'
 import { payLinkTextMessage } from '@/lib/pay-link-text'
 import { resetTestSms, testSmsOutbox } from '@/lib/sms/test-provider'
@@ -144,35 +140,5 @@ describe('text pay link', () => {
     expect(await call(seed({ org_sms: [] }), NOON)).toMatchObject({ status: 'off', reason: 'not_ready' })
     expect(payLinkTextMessage({ status: 'blocked', reason: 'no_consent' })).toMatch(/OK to text/)
     expect(payLinkTextMessage({ status: 'blocked', reason: 'no_address' })).toMatch(/phone number/)
-  })
-})
-
-describe('text the save-a-card link of a door sale', () => {
-  const SALE = { id: 's1', customerId: 'c1', what: 'soft wash', cents: 30_000, taxed: false, state: 'open' }
-  const callSale = (db: Db) => sendPayLinkText(admin(db), ORG, { saleId: 's1', customerId: 'c1', createdBy: 'u1' }, NOON)
-  beforeEach(() => {
-    mockOnline.mockResolvedValue({ ready: true, settings: { autopay: true }, account: { account_id: 'acct_1' } } as never)
-    mockSale.mockReset().mockResolvedValue(SALE)
-    mockCardState.mockReset().mockResolvedValue('ask')
-  })
-  it('says what is charged and when; the link is for that sale and is not in the log; a double tap is one text', async () => {
-    const db = seed()
-    expect(await callSale(db)).toEqual({ status: 'sent' })
-    expect(await callSale(db)).toEqual({ status: 'sent' })
-    expect(testSmsOutbox()).toHaveLength(1)
-    expect(testSmsOutbox()[0].text).toContain('We charge $300 when your soft wash is done, nothing today: ')
-    expect(mockLink).toHaveBeenCalledWith(expect.anything(), ORG, { kind: 'save_card', customerId: 'c1', saleId: 's1' }, null, NOON)
-    expect(JSON.stringify(db.tables.customer_messages)).not.toContain('SECRETTOKEN')
-  })
-  it('no OK to text, a cancelled sale, a card already saved, or another customer: nothing sent, no link', async () => {
-    expect(await callSale(seed({ customer_sms_consent: [] }))).toEqual({ status: 'blocked', reason: 'no_consent' })
-    mockSale.mockResolvedValueOnce({ ...SALE, state: 'cancelled' })
-    expect((await callSale(seed())).status).toBe('blocked')
-    mockSale.mockResolvedValueOnce({ ...SALE, customerId: 'c2' })
-    expect((await callSale(seed())).status).toBe('blocked')
-    mockCardState.mockResolvedValueOnce('saved')
-    expect((await callSale(seed())).status).toBe('blocked')
-    expect(testSmsOutbox()).toHaveLength(0)
-    expect(mockLink).not.toHaveBeenCalled()
   })
 })

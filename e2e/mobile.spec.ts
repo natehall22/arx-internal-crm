@@ -2459,7 +2459,7 @@ const SCREENS: Screen[] = [
   { name: 'quote-page-approved', path: '/dev-harness/quote-page-approved', ready: 'text=Approved — thank you!' },
   { name: 'quote-page-softwash', path: '/dev-harness/quote-page-softwash', ready: 'text=Date of transaction: Monday, December 21, 2026' },
   { name: 'quote-page-softwash-signed', path: '/dev-harness/quote-page-softwash-signed?here=signed', ready: 'text=Save a card for payment',
-    mock: async (p) => { await p.route('**/api/canvass/door-card**', (r) => r.fulfill(json(r.request().method() === 'POST' ? { url: `https://crm.example.com/pay/${'a'.repeat(43)}-s${'0'.repeat(32)}` } : { state: 'ask', when: '$300 when your soft wash is done', canText: true }))) },
+    mock: async (p) => { await p.route('**/api/canvass/door-card**', (r) => r.fulfill(json(r.request().method() === 'POST' ? { url: `https://crm.example.com/pay/${'a'.repeat(43)}-s${'0'.repeat(32)}` } : { state: 'ask', when: '$300 when your soft wash is done' }))) },
     states: [{ name: 'qr', run: async (p) => { await p.getByRole('button', { name: 'Show QR code' }).click(); await p.waitForSelector('text=scans this with') } }] },
   { name: 'quote-page-softwash-here', path: '/dev-harness/quote-page-softwash-here?here=1', ready: 'text=Signing on our representative’s phone' },
   { name: 'price-approval-rep', path: '/dev-harness/price-approval', ready: 'text=Needs an owner or admin OK before it goes out', mock: async (p) => {

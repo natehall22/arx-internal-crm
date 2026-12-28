@@ -133,7 +133,8 @@ export async function saveCardLinkFor(admin: SupabaseClient, orgId: string, cust
     if (!op.ready || !op.settings.autopay) return null
     // A card saved for one door sale does not pay anything else, so the customer may still be offered automatic payments.
     const card = await loadCardOnFile(admin, orgId, customerId)
-    if (card && !doorCardScope(card.consent_text)) return null
+    const scope = doorCardScope(card?.consent_text)
+    if (card && (!scope || scope.saleId === saleId)) return null
     if (await tooManyLinks(admin, orgId, { customerId })) return null
     return (await createPaymentLink(admin, orgId, { kind: 'save_card', customerId, ...(saleId ? { saleId } : {}) }, null)).url
   } catch (e) {

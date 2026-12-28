@@ -2097,31 +2097,36 @@ async function oneOffMoveStates(admin: SupabaseClient, orgId: string, planIds: s
     const { data: plans } = await db.from('service_plans').select('id, one_off, status').in('id', slice)
     const list = (plans ?? []) as Array<{ id: string; one_off: boolean | null; status: string }>
     const ended = list.filter((p) => p.one_off && p.status === 'ended').map((p) => p.id)
-    const autoEnded = new Set<string>()
-    if (ended.length) {
-      const { data: ch } = await db.from('service_plan_changes').select('plan_id, action, changed_at, changes').in('plan_id', ended).order('changed_at', { ascending: false }).limit(2000)
-      const seen = new Set<string>()
-      for (const c of (ch ?? []) as Array<{ plan_id: string; action: string; changes?: FieldChange[] | null }>) {
-        // A visit's crew or arrival-time change says nothing about how the plan ended.
-        if (seen.has(c.plan_id) || VISIT_HISTORY_FIELDS.has(c.changes?.[0]?.field ?? '')) continue
-        seen.add(c.plan_id)
-        if (c.action === 'auto_ended') autoEnded.add(c.plan_id)
-      }
-    }
+    // Unreadable history = not known to be the sweep's: the move is refused, as before.
+    const last = ended.length ? await lastPlanActions(admin, orgId, ended).catch(() => new Map<string, string>()) : new Map<string, string>()
     for (const p of list) {
       if (!p.one_off) out.set(p.id, { kind: 'recurring' })
       else if (p.status === 'active') out.set(p.id, { kind: 'ok', status: p.status })
-      else if (p.status === 'ended' && autoEnded.has(p.id)) out.set(p.id, { kind: 'reactivate', status: p.status })
+      else if (p.status === 'ended' && last.get(p.id) === 'auto_ended') out.set(p.id, { kind: 'reactivate', status: p.status })
       else out.set(p.id, { kind: 'blocked', status: p.status })
     }
   }
   return out
 }
 
-/** A one-off plan a person ended (not the nightly sweep). Unreadable history counts as a person: callers stop charging, never start. */
-export async function oneOffEndedByPerson(admin: SupabaseClient, orgId: string, planId: string): Promise<boolean> {
-  const s = (await oneOffMoveStates(admin, orgId, [planId])).get(planId)
-  return s?.kind === 'blocked' && s.status === 'ended'
+/** Each plan's newest history action, skipping rows about a visit's crew or arrival time (they say nothing about how a plan ended). Read errors throw. */
+async function lastPlanActions(admin: SupabaseClient, orgId: string, planIds: string[]): Promise<Map<string, string>> {
+  const { data, error } = await orgDb(admin, orgId).from('service_plan_changes').select('plan_id, action, changed_at, changes').in('plan_id', planIds).order('changed_at', { ascending: false }).limit(2000)
+  if (error) throw new Error(`plan history: ${error.message}`)
+  const last = new Map<string, string>()
+  for (const c of (data ?? []) as Array<{ plan_id: string; action: string; changes?: FieldChange[] | null }>) {
+    if (!last.has(c.plan_id) && !VISIT_HISTORY_FIELDS.has(c.changes?.[0]?.field ?? '')) last.set(c.plan_id, c.action)
+  }
+  return last
+}
+
+/**
+ * Who ended an ended plan. `unclear` = the history does not say (its row was never written): not proof that anybody cancelled.
+ * Read errors throw.
+ */
+export async function planEndedBy(admin: SupabaseClient, orgId: string, planId: string): Promise<'person' | 'sweep' | 'unclear'> {
+  const action = (await lastPlanActions(admin, orgId, [planId])).get(planId)
+  return action === 'ended' ? 'person' : action === 'auto_ended' ? 'sweep' : 'unclear'
 }
 
 export type VisitActResult = { ok: true } | { ok: false; status: 400 | 404 | 409 | 503; error: string }

@@ -81,7 +81,8 @@ export async function ensureStripeCustomer(admin: SupabaseClient, orgId: string,
  * Save the card the customer just entered (from a save-card Checkout or a payment with "save this card"), with their
  * consent words. Replaces the customer's previous card (it is detached at Stripe, best effort). Idempotent: the same
  * payment method twice is one row, also after it was removed or replaced (an old "card saved" page opened again changes nothing).
- * Consent for one door sale (`doorCardScope`) saves it with autopay off, and never replaces a working automatic-payments card.
+ * Consent for one door sale (`doorCardScope`) saves it with autopay off, and never replaces a working automatic-payments card. Saved too late
+ * (the work is done or the sale cancelled by now): not kept, and the office is told when the work is done and still to be paid.
  */
 export async function saveCardOnFile(
   admin: SupabaseClient,
@@ -94,8 +95,21 @@ export async function saveCardOnFile(
   if (current?.payment_method_id === p.paymentMethodId) return current
   const { data: before } = await db.from('customer_payment_methods').select('id').eq('payment_method_id', p.paymentMethodId).limit(1)
   if (((before ?? []) as unknown[]).length > 0) return current
-  const oneSale = doorCardScope(p.consentText) !== null
-  if (oneSale && current?.autopay && current.account_id === accountId && !cardExpired(current, new Date())) return current
+  const scope = doorCardScope(p.consentText)
+  if (scope) {
+    const { loadDoorSale } = await import('@/lib/online-payments/door-card')
+    const sale = await loadDoorSale(admin, orgId, scope.saleId)
+    if (sale?.state !== 'open' || (current?.autopay && current.account_id === accountId && !cardExpired(current, new Date()))) {
+      await stripeRequest('POST', `/v1/payment_methods/${encodeURIComponent(p.paymentMethodId)}/detach`, {}, { account: accountId }).catch((e) => console.error('saveCardOnFile: detach unused card failed', e))
+      if (sale?.state === 'done') {
+        const body = `The customer saved a card for their ${sale.what} after it was marked done, so the card was not kept or charged. Check that the invoice gets paid from its pay link.`
+        // One note per card, however often Stripe and the page report it (client_id is unique).
+        const { error } = await db.from('activities').insert({ org_id: orgId, customer_id: p.customerId, user_id: null, type: 'status_change', body, client_id: `door-card-late:${p.paymentMethodId}` })
+        if (error && error.code !== '23505') console.error('saveCardOnFile: office note not saved', { orgId, error })
+      }
+      return current
+    }
+  }
   const pm = await stripeRequest('GET', `/v1/payment_methods/${encodeURIComponent(p.paymentMethodId)}`, {}, { account: accountId })
   const card = (pm.card ?? {}) as { brand?: string; last4?: string; exp_month?: number; exp_year?: number }
   if (current) {
@@ -115,7 +129,7 @@ export async function saveCardOnFile(
       last4: card.last4 ?? null,
       exp_month: card.exp_month ?? null,
       exp_year: card.exp_year ?? null,
-      autopay: !oneSale,
+      autopay: !scope,
       consent_at: new Date().toISOString(),
       consent_text: p.consentText.slice(0, 500),
     })

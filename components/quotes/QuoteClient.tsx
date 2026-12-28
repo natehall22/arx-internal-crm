@@ -192,7 +192,7 @@ export default function QuoteClient({ token, view, held }: { token: string; view
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(here ? { ...common, ...repBody(), action: 'sign', consent: { accepted: true, version: view!.inPerson!.disclosure.version }, code, photo } : { ...common, ...(view!.inPerson ? { consent: { accepted: consent, version: view!.inPerson.disclosure.version } } : {}) }),
     }).catch(() => null)
-    const data = res ? ((await res.json().catch(() => ({}))) as { error?: string; changed?: boolean }) : {}
+    const data = res ? ((await res.json().catch(() => ({}))) as { error?: string; changed?: boolean; saveCard?: boolean }) : {}
     if (!res || !res.ok) {
       setBusy(null)
       if (data.changed) return reloadChanged()
@@ -201,7 +201,7 @@ export default function QuoteClient({ token, view, held }: { token: string; view
     setDone(true)
     if (here) {
       clearRepStep(token)
-      window.location.replace(`/q/${token}?here=signed`)
+      window.location.replace(`/q/${token}${data.saveCard ? '?here=signed' : ''}`)
       return
     }
     window.location.reload()

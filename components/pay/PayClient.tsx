@@ -148,6 +148,14 @@ export default function PayClient({ token, view, returned }: { token: string; vi
 /** Saving a card for one door sale: what is charged and when, read before the button. Never shows the saved card. */
 function DoorCard({ view, door, contact, busy, error, onSave }: { view: PayPageView; door: NonNullable<PayPageView['door']>; contact: string; busy: boolean; error: string | null; onSave: () => void }) {
   if (view.state === 'unavailable') return <Unavailable contact={contact} />
+  if (view.state === 'closed') {
+    return (
+      <>
+        <h1 className="text-xl font-semibold text-[#2c2c2a]">{door.done ? `Your ${door.what} is done` : 'This link is no longer needed'}</h1>
+        <p className="mt-2 text-base text-[#2c2c2a]">{door.done ? 'A card can’t be saved here any more. If anything is still owed, please use the pay link we send you, or contact us.' : 'Nothing will be charged from this page.'}</p>
+      </>
+    )
+  }
   if (view.state === 'card_saved') return <Done title="Card saved" text={`We charge ${door.when}. Nothing is charged today.`} />
   return (
     <>

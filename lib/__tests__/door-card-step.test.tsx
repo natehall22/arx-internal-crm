@@ -9,7 +9,7 @@ type Answer = { status?: number; body?: unknown } | 'no signal'
 let answers: Answer[]
 const calls: string[] = []
 const settle = () => act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
-const tick = async () => { await act(async () => { jest.advanceTimersByTime(4000) }); await settle() }
+const tick = async () => { await act(async () => { jest.advanceTimersByTime(5000) }); await settle() }
 
 beforeEach(() => {
   jest.useFakeTimers()
@@ -23,7 +23,7 @@ beforeEach(() => {
 })
 afterEach(() => jest.useRealTimers())
 
-const ASK = { body: { state: 'ask', when: '$300 when your soft wash is done', canText: true } }
+const ASK = { body: { state: 'ask', when: '$300 when your soft wash is done' } }
 
 it('shows the code, then "Card saved", and stops asking', async () => {
   answers = [ASK, { body: { url: 'https://crm.example.com/pay/abc' } }, { body: { state: 'ask' } }, { body: { state: 'saved' } }]
@@ -45,9 +45,9 @@ it('no signal: says so, sends nothing later', async () => {
   answers = [ASK, 'no signal']
   render(<DoorCardStep token="t" />)
   await settle()
-  fireEvent.click(screen.getByRole('button', { name: 'Text the link' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Show QR code' }))
   await settle()
-  expect(screen.getByRole('alert')).toHaveTextContent('No signal. Nothing was sent.')
+  expect(screen.getByRole('alert')).toHaveTextContent('No signal.')
   await tick()
   expect(calls.filter((c) => c.startsWith('POST'))).toHaveLength(1)
 })

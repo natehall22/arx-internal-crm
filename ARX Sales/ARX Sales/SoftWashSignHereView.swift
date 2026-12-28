@@ -352,22 +352,34 @@ struct SoftWashSignHereView: View {
 
     // MARK: - Step 3
 
+    @ViewBuilder
     private var doneBody: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundColor(Color(hex: "#15803D"))
-                Text(signedEmail.isEmpty ? "Signed" : "Signed — a copy was emailed to \(signedEmail)")
-                    .font(.title3.weight(.bold)).foregroundColor(ink).multilineTextAlignment(.center)
-                Text("Hand the phone back to your representative.").font(.body).foregroundColor(ink).multilineTextAlignment(.center)
-                if canSaveCard {
+        if canSaveCard {
+            ScrollView {
+                VStack(spacing: 18) {
+                    signedWords
                     SaveCardStep(token: token) { onFinished(true) }
-                } else {
-                    bigButton("Done", fill: buttonFill) { onFinished(true) }
                 }
+                .padding(24)
+                .frame(maxWidth: .infinity)
+            }
+        } else {
+            VStack(spacing: 18) {
+                Spacer()
+                signedWords
+                Spacer()
+                bigButton("Done", fill: buttonFill) { onFinished(true) }
             }
             .padding(24)
-            .frame(maxWidth: .infinity)
         }
+    }
+
+    @ViewBuilder
+    private var signedWords: some View {
+        Image(systemName: "checkmark.circle.fill").font(.system(size: 72)).foregroundColor(Color(hex: "#15803D"))
+        Text(signedEmail.isEmpty ? "Signed" : "Signed — a copy was emailed to \(signedEmail)")
+            .font(.title3.weight(.bold)).foregroundColor(ink).multilineTextAlignment(.center)
+        Text("Hand the phone back to your representative.").font(.body).foregroundColor(ink).multilineTextAlignment(.center)
     }
 
     // MARK: - Actions

@@ -23,6 +23,7 @@ import { writeAudit } from '@/lib/ai-connector/audit'
 import { isMissingColumnError } from '@/lib/missing-column'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { isSoftWashKey, softWashShareCents } from '@/lib/soft-wash'
+import type { DoorSaleState } from '@/lib/online-payments/door-card'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { JobInvoice } from '@/lib/types/invoices'
 
@@ -83,8 +84,8 @@ export async function isSoftWashPlan(admin: SupabaseClient, orgId: string, planI
 }
 
 export type SoftWashDoneResult =
-  | { done: true; invoiceId: string; emailed: true }
-  | { done: false; reason: 'off' | 'not_soft_wash' | 'not_done' | 'no_price' | 'not_ready' | 'already' | 'no_invoice' | 'no_email' | 'send_failed' | 'cancelled' }
+  | { done: true; invoiceId: string; emailed: boolean }
+  | { done: false; reason: 'off' | 'not_soft_wash' | 'not_done' | 'no_price' | 'not_ready' | 'already' | 'no_invoice' | 'no_email' | 'send_failed' | 'cancelled' | 'unclear' }
 
 /** A note for the office on the customer's file. No amount and nothing internal: the office reads it, it never leaves the building. */
 async function officeNote(admin: SupabaseClient, orgId: string, customerId: string | null, body: string): Promise<void> {
@@ -165,14 +166,15 @@ export async function onSoftWashVisitDone(admin: SupabaseClient, orgId: string, 
   return billed
 }
 
-async function saleWasCancelled(admin: SupabaseClient, orgId: string, visitId: string): Promise<boolean> {
+/** The state of the door sale this visit belongs to, or null (no sale found). Read errors throw: nothing is billed on a guess. */
+async function saleStateOf(admin: SupabaseClient, orgId: string, visitId: string): Promise<DoorSaleState | null> {
   const { data, error } = await orgDb(admin, orgId).from('work_orders').select('service_plan_id').eq('id', visitId).maybeSingle()
   if (error) throw new Error(`soft wash: read visit: ${error.message}`)
   const planId = (data as { service_plan_id?: string | null } | null)?.service_plan_id
   const saleId = planId ? await softWashSaleOfPlan(admin, orgId, planId) : null
-  if (!saleId) return false
+  if (!saleId) return null
   const { loadDoorSale } = await import('@/lib/online-payments/door-card')
-  return (await loadDoorSale(admin, orgId, saleId))?.state === 'cancelled'
+  return (await loadDoorSale(admin, orgId, saleId))?.state ?? null
 }
 
 /**
@@ -187,9 +189,17 @@ async function billSoftWashVisit(admin: SupabaseClient, orgId: string, visitId: 
   let invoice: JobInvoice | null = null
   try {
     // Cancelled (a person ended its plan, or the deal was lost): never billed or charged by itself.
-    if (await saleWasCancelled(admin, orgId, visitId)) {
+    const state = await saleStateOf(admin, orgId, visitId)
+    if (state === 'cancelled') {
+      // The owner's auto draft may have just made one: a cancelled sale keeps no bill waiting to be sent.
+      await billing.voidDraftInvoiceForReopen(admin, orgId, visitId, 'Sale cancelled')
       await officeNote(admin, orgId, customerId, 'Soft wash marked done, but the sale was cancelled. Nothing was billed or charged. Check with the crew and the customer.')
       return { done: false, reason: 'cancelled' }
+    }
+    // Its plan reads ended and nothing says who ended it: not proof of a cancellation, so a person decides. Any draft stays.
+    if (state === 'unclear') {
+      await officeNote(admin, orgId, customerId, 'Soft wash done, but its plan was already ended and the history does not say why. Nothing was billed yet. Check this, then send the invoice if it is owed.')
+      return { done: false, reason: 'unclear' }
     }
     let live = await billing.visitLiveInvoice(admin, orgId, visitId)
     if (!live) {
@@ -217,6 +227,15 @@ async function billSoftWashVisit(admin: SupabaseClient, orgId: string, visitId: 
   const { isUsableCustomerEmail } = await import('@/lib/invoice-document')
   const email = String((cust as { email?: string | null } | null)?.email ?? '').trim()
   if (!email || !isUsableCustomerEmail(email)) {
+    // A card saved for this sale is still charged as agreed; only the receipt has nowhere to go.
+    if (customerId) {
+      const { chargeDoorCard } = await import('@/lib/online-payments/autopay')
+      const r = await chargeDoorCard(admin, orgId, invoice.id, customerId).catch((e) => (console.error('[soft wash] door card charge failed', { orgId, visitId, error: e }), { charged: false as const, reason: 'error' }))
+      if (r.charged && r.outcome !== 'failed') {
+        await officeNote(admin, orgId, customerId, 'Soft wash done and the saved card was charged. No customer email on file, so no invoice was sent.')
+        return { done: true, invoiceId: invoice.id, emailed: false }
+      }
+    }
     await officeNote(admin, orgId, customerId, 'Soft wash done. No customer email on file, so the pay link was not sent. Add an email and send the invoice.')
     return { done: false, reason: 'no_email' }
   }

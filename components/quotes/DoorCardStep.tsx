@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react'
 
-import { CUSTOMER_LINK, CUSTOMER_PRIMARY, CUSTOMER_SECONDARY } from '@/components/customer/ui'
+import { CUSTOMER_LINK, CUSTOMER_PRIMARY } from '@/components/customer/ui'
 import { QrCode } from '@/components/ui/QrCode'
 
 type State = 'off' | 'ask' | 'saved' | 'on_file' | 'closed'
-const CHECK_EVERY_MS = 4000
+const CHECK_EVERY_MS = 5000
 
 /**
  * "Save a card for payment", right after a door sale is signed on the rep's phone (web; the iPhone twin is SaveCardStep.swift). The
@@ -16,25 +16,22 @@ const CHECK_EVERY_MS = 4000
 export default function DoorCardStep({ token }: { token: string }) {
   const [state, setState] = useState<State>('off')
   const [when, setWhen] = useState('')
-  const [canText, setCanText] = useState(false)
   const [skipped, setSkipped] = useState(false)
-  const [busy, setBusy] = useState<'qr' | 'text' | null>(null)
+  const [busy, setBusy] = useState(false)
   const [url, setUrl] = useState<string | null>(null)
-  const [sent, setSent] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [cannotCheck, setCannotCheck] = useState(false)
 
   const read = useCallback(async (check: boolean): Promise<void> => {
     const res = await fetch(`/api/canvass/door-card?token=${encodeURIComponent(token)}${check ? '&check=1' : ''}`, { cache: 'no-store' }).catch(() => null)
-    if (!res || res.status >= 500 || (check && res.status === 401)) return setCannotCheck(true)
+    if (!res || res.status >= 500 || res.status === 429 || (check && res.status === 401)) return setCannotCheck(true)
     setCannotCheck(false)
-    if (!res.ok) return setState((s) => (s === 'saved' ? s : check ? 'closed' : 'off'))
-    const d = (await res.json().catch(() => null)) as { state?: State; when?: string; canText?: boolean } | null
+    if (!res.ok) return setState((s) => (s === 'saved' ? s : s === 'ask' ? 'closed' : 'off'))
+    const d = (await res.json().catch(() => null)) as { state?: State; when?: string } | null
     if (!d?.state) return
     // A saved card stays saved: an older check that lands late cannot bring the code back.
     setState((s) => (s === 'saved' ? s : (d.state as State)))
     if (d.when) setWhen(d.when)
-    if (d.canText !== undefined) setCanText(d.canText)
   }, [token])
 
   useEffect(() => void read(false), [read])
@@ -56,20 +53,19 @@ export default function DoorCardStep({ token }: { token: string }) {
     }
   }, [asking, read])
 
-  async function give(mode: 'qr' | 'text') {
+  async function showCode() {
     if (busy) return
-    setBusy(mode)
+    setBusy(true)
     setError(null)
-    const res = await fetch('/api/canvass/door-card', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, mode }) }).catch(() => null)
-    const d = res ? ((await res.json().catch(() => ({}))) as { url?: string; message?: string; error?: string }) : {}
-    setBusy(null)
-    if (!res) return setError('No signal. Nothing was sent. Check your signal and try again.')
+    const res = await fetch('/api/canvass/door-card', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) }).catch(() => null)
+    const d = res ? ((await res.json().catch(() => ({}))) as { url?: string; error?: string }) : {}
+    setBusy(false)
+    if (!res) return setError('No signal. Check your signal and try again.')
     if (!res.ok) {
       setError(d.error || 'That didn’t work. Try again.')
-      return void read(true)
+      return void read(false)
     }
     if (d.url) setUrl(d.url)
-    if (d.message) setSent(d.message)
   }
 
   if (skipped) return null
@@ -87,13 +83,8 @@ export default function DoorCardStep({ token }: { token: string }) {
           <p className="mt-2 text-base text-ink">The customer scans this with their phone’s camera.</p>
         </div>
       ) : (
-        <button type="button" onClick={() => void give('qr')} disabled={busy !== null} className={`${CUSTOMER_PRIMARY} mt-4 w-full`}>{busy === 'qr' ? 'Opening…' : 'Show QR code'}</button>
+        <button type="button" onClick={() => void showCode()} disabled={busy} className={`${CUSTOMER_PRIMARY} mt-4 w-full`}>{busy ? 'Opening…' : 'Show QR code'}</button>
       )}
-      {sent ? (
-        <p role="status" className="mt-3 text-base font-semibold text-ink">{sent}</p>
-      ) : canText ? (
-        <button type="button" onClick={() => void give('text')} disabled={busy !== null} className={`${CUSTOMER_SECONDARY} mt-3 w-full`}>{busy === 'text' ? 'Sending…' : 'Text the link'}</button>
-      ) : null}
       {error ? <p role="alert" className="mt-3 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
       {cannotCheck ? <p className="mt-3 text-base font-semibold text-ink">Can’t check right now if the card was saved. Check your signal.</p> : null}
       <button type="button" onClick={() => setSkipped(true)} className={`${CUSTOMER_LINK} mt-2`}>Skip</button>

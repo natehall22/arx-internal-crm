@@ -978,8 +978,6 @@ async function buildStaffReply(ctx: SendContext, row: MessageRow): Promise<Built
  * made only once the row is ours and lives only in the text — never in the send log.
  */
 async function buildPayLink(ctx: SendContext, row: MessageRow): Promise<Built> {
-  const saleId = str(row.refs.saleId)
-  if (saleId) return buildDoorCardLink(ctx, row, saleId)
   const invoiceId = str(row.refs.invoiceId)
   if (ctx.channel.channel !== 'sms' || !invoiceId) return { send: false, status: 'cancelled', reason: 'bad_refs' }
   const found = await findOrgInvoice(ctx.admin, invoiceId, ctx.orgId)
@@ -1012,36 +1010,6 @@ async function buildPayLink(ctx: SendContext, row: MessageRow): Promise<Built> {
       const first = (customer.name ?? '').trim().split(/\s+/)[0]
       const text = `${ctx.company.name}: ${first ? `Hi ${first}, ` : ''}here is your link to pay invoice ${invoice.invoice_number} (${amount}): ${prepared.payUrl ?? ''}`
       return { subject: 'Pay your invoice', html: '', text, sms: text }
-    },
-  }
-}
-
-/** "Save a card" for one door sale, texted by the rep who made it (lib/door-sale-card.ts). The same rules; the sale is re-checked now. */
-async function buildDoorCardLink(ctx: SendContext, row: MessageRow, saleId: string): Promise<Built> {
-  if (ctx.channel.channel !== 'sms') return { send: false, status: 'cancelled', reason: 'bad_refs' }
-  const { loadOnlinePayments } = await import('@/lib/online-payments/accounts')
-  const op = await loadOnlinePayments(ctx.admin, ctx.orgId)
-  if (!op.ready || !op.settings.autopay || !op.account) return { send: false, status: 'cancelled', reason: 'online_payments_not_ready' }
-  const { doorCardState, doorCardWhen, loadDoorSale } = await import('@/lib/online-payments/door-card')
-  const sale = await loadDoorSale(ctx.admin, ctx.orgId, saleId)
-  if (!sale || sale.state !== 'open' || sale.customerId !== row.customer_id) return { send: false, status: 'cancelled', reason: 'sale_closed' }
-  if ((await doorCardState(ctx.admin, ctx.orgId, sale, op.account.account_id, ctx.now)) !== 'ask') return { send: false, status: 'cancelled', reason: 'card_saved' }
-  const customer = await loadCustomer(ctx.admin, ctx.orgId, sale.customerId)
-  if (!customer) return { send: false, status: 'cancelled', reason: 'bad_refs' }
-  const to = ctx.channel.addressFor({ email: null, phone: customer.phone })
-  const refusal = await recipientRefusal(ctx, customer, to)
-  if (refusal) return { send: false, status: 'skipped', reason: refusal.reason, to }
-  return {
-    send: true,
-    customerId: customer.id,
-    to: to!,
-    prepare: async () => {
-      const { createPaymentLink } = await import('@/lib/online-payments/links')
-      return { payUrl: (await createPaymentLink(ctx.admin, ctx.orgId, { kind: 'save_card', customerId: customer.id, saleId }, null, ctx.now)).url }
-    },
-    render: (_links, prepared) => {
-      const text = `${ctx.company.name}: here is your link to save a card. We charge ${doorCardWhen(sale)}, nothing today: ${prepared.payUrl ?? ''}`
-      return { subject: 'Save a card', html: '', text, sms: text }
     },
   }
 }
@@ -1110,14 +1078,13 @@ export type PayLinkTextResult = {
  * quiet hours, the daily caps, the company number and idempotency are the same rules as every other text. Outside texting
  * hours it is NOT held for later (it expires in minutes): the caller shows a QR code / copy link instead. At most 3 per
  * invoice per hour. The link is made only when the text really goes out, and never stored.
- * With `saleId` instead of an invoice: the save-a-card link for that door sale (`buildDoorCardLink`), same rules and caps.
  */
-export async function sendPayLinkText(admin: SupabaseClient, orgId: string, o: ({ invoiceId: string } | { saleId: string }) & { customerId: string; createdBy: string | null }, now: Date = new Date()): Promise<PayLinkTextResult> {
+export async function sendPayLinkText(admin: SupabaseClient, orgId: string, o: { invoiceId: string; customerId: string; createdBy: string | null }, now: Date = new Date()): Promise<PayLinkTextResult> {
   try {
     const loaded = await loadSendContext(admin, orgId, now, { channel: 'sms', purpose: 'reply' })
     if (!loaded.ok) return { status: 'off', reason: loaded.reason === 'feature_off' ? 'texting_off' : 'not_ready' }
     const ctx = loaded.ctx
-    const prefix = `pay_link:sms:${'saleId' in o ? o.saleId : o.invoiceId}:`
+    const prefix = `pay_link:sms:${o.invoiceId}:`
     const { count } = await orgDb(admin, orgId)
       .from('customer_messages')
       .select('id', { count: 'exact', head: true })
@@ -1130,7 +1097,7 @@ export async function sendPayLinkText(admin: SupabaseClient, orgId: string, o: (
       channel: 'sms',
       key,
       customerId: o.customerId,
-      refs: 'saleId' in o ? { saleId: o.saleId } : { invoiceId: o.invoiceId },
+      refs: { invoiceId: o.invoiceId },
       sendAfter: now,
       expiresAt: new Date(now.getTime() + PAY_LINK_TEXT_EXPIRES_MINUTES * 60_000),
       createdBy: o.createdBy,

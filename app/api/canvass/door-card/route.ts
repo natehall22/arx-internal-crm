@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { doorCardStep, giveDoorCardLink } from '@/lib/door-sale-card'
+import { doorCardCheck, doorCardStep, giveDoorCardLink } from '@/lib/door-sale-card'
 import { crossSiteWrite } from '@/lib/online-payments/access'
 import { consumePublicEstimateRateLimit } from '@/lib/public-estimate-rate-limit'
 import type { SoftWashActor } from '@/lib/soft-wash-db'
@@ -22,15 +22,18 @@ async function rep(): Promise<SoftWashActor | NextResponse> {
 
 /**
  * "Save a card for payment" after a door sale is signed (iPhone app and the web canvass flow; rules: lib/door-sale-card.ts).
- *  GET  ?token=<the sale's signing link token>[&check=1] → { state, when?, canText? }; the open screen asks with check=1.
- *  POST { token, mode: 'qr' | 'text' } → { url } to show as a QR code, or { message } once the server texted the customer.
+ *  GET  ?token=<the sale's signing link token>[&check=1] → { state, when? }; the open screen asks with check=1 (saved yet?).
+ *  POST { token } → { url } to show as a QR code.
  */
 export async function GET(request: Request) {
   const who = await rep()
   if (who instanceof NextResponse) return who
+  // The screen asks every 5 seconds (12 a minute); two open tabs still fit.
+  const limited = consumePublicEstimateRateLimit({ key: `door-card-check:${who.id}`, limit: 40, windowMs: 60_000 })
+  if (!limited.ok) return answer(429, { error: 'Too many tries. Wait a minute.' })
   try {
     const q = new URL(request.url).searchParams
-    const r = await doorCardStep(createServiceClient(), who, q.get('token'), q.get('check') === '1')
+    const r = await (q.get('check') === '1' ? doorCardCheck : doorCardStep)(createServiceClient(), who, q.get('token'))
     return answer(r.status, r.body)
   } catch (e) {
     console.error('GET /api/canvass/door-card failed', e)
@@ -44,10 +47,9 @@ export async function POST(request: Request) {
   if (who instanceof NextResponse) return who
   const limited = consumePublicEstimateRateLimit({ key: `door-card:${who.id}`, limit: 40, windowMs: 10 * 60_000 })
   if (!limited.ok) return answer(429, { error: 'Too many tries. Wait a few minutes.' })
-  const body = ((await request.json().catch(() => null)) ?? {}) as { token?: unknown; mode?: unknown }
-  if (body.mode !== 'qr' && body.mode !== 'text') return answer(400, { error: 'Pick text or QR code' })
+  const body = ((await request.json().catch(() => null)) ?? {}) as { token?: unknown }
   try {
-    const r = await giveDoorCardLink(createServiceClient(), who, body.token, body.mode)
+    const r = await giveDoorCardLink(createServiceClient(), who, body.token)
     return answer(r.status, r.body)
   } catch (e) {
     console.error('POST /api/canvass/door-card failed', e)

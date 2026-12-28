@@ -38,12 +38,16 @@ jest.mock('@/lib/invoice-email', () => ({ ON_MASTER_INVOICE: 'x', sendCustomerIn
 
 import { GET, POST } from '@/app/api/canvass/door-card/route'
 import { POST as payPOST } from '@/app/api/pay/[token]/route'
-import { chargeInvoiceAutopay, runAutopayRetries } from '@/lib/online-payments/autopay'
+import { recordCustomerInvoicePayment } from '@/lib/invoices'
+import { chargeInvoiceAutopay, runAutopayRetries, sendCustomerInvoiceOnline } from '@/lib/online-payments/autopay'
 import { loadOnlinePayments } from '@/lib/online-payments/accounts'
+import { companyAsksForCard } from '@/lib/online-payments/door-card'
 import { doorCardScope, withDoorCardMark } from '@/lib/online-payments/door-card-mark'
 import { createPaymentLink, hashLinkToken, resolvePaymentLink } from '@/lib/online-payments/links'
 import { loadPayPageView } from '@/lib/online-payments/public'
 import { fulfillCheckoutSession } from '@/lib/online-payments/record'
+import { saveCardLinkFor } from '@/lib/quotes/recurring-plans'
+import { SOFT_WASH_DEFAULT_TERMS, withSavedCardTerms } from '@/lib/soft-wash'
 import { applyVisitAction } from '@/lib/service-plans-db'
 import { FAKE_PAYMENT_RPC } from '@/lib/test-helpers/fake-payment-rpc'
 
@@ -51,11 +55,11 @@ const soon = () => new Date(Date.now() + 3_600_000).toISOString()
 const card = (over: Row = {}): Row => ({ id: 'card1', org_id: ORG, customer_id: CUSTOMER, account_id: ACCT, stripe_customer_id: 'cus_1', payment_method_id: 'pm_old', brand: 'visa', last4: '4242', exp_month: 12, exp_year: 2049, autopay: true, consent_at: '2026-01-01', consent_text: 'I authorize Acme Lawn to charge this card for my service invoices', removed_at: null, ...over })
 const doorCard = (over: Row = {}): Row => card({ payment_method_id: 'pm_door', autopay: false, consent_text: withDoorCardMark({ id: SALE, cents: 30_000, taxed: false }, 'I authorize…'), ...over })
 
-function seed(over: Record<string, Row[]> = {}, o: { cents?: number; taxable?: boolean } = {}) {
+function seed(over: Record<string, Row[]> = {}, o: { cents?: number; taxable?: boolean; off?: boolean } = {}) {
   const cents = o.cents ?? 30_000
   db = createFakeDb(
     {
-      orgs: [{ id: ORG, name: 'Acme Lawn', timezone: 'America/New_York', settings: { softWash: { templateId: TEMPLATE } } }, { id: OTHER, name: 'Other', settings: { softWash: { templateId: TEMPLATE } } }],
+      orgs: [{ id: ORG, name: 'Acme Lawn', timezone: 'America/New_York', settings: { softWash: { templateId: TEMPLATE }, onlinePayments: { cardAtSigning: o.off ? undefined : true } } }, { id: OTHER, name: 'Other', settings: { softWash: { templateId: TEMPLATE } } }],
       payment_accounts: [{ id: 'pa1', org_id: ORG, account_id: ACCT, livemode: false, status: 'active', charges_enabled: true, payouts_enabled: true, details_submitted: true, disconnected_at: null, updated_at: '2026-01-01' }],
       customers: [{ id: CUSTOMER, org_id: ORG, name: 'Existing Person', email: 'pat@example.com', phone: '7045550100', tax_exempt: false }],
       properties: [{ id: 'p1', org_id: ORG, customer_id: CUSTOMER, address_text: '1 Oak St' }],
@@ -78,7 +82,7 @@ function seed(over: Record<string, Row[]> = {}, o: { cents?: number; taxable?: b
       ...over,
     },
     {
-      unique: { online_payments: [['invoice_id', 'attempt']] },
+      unique: { online_payments: [['invoice_id', 'attempt']], activities: [['client_id']] },
       relations: { job_invoice_items: { job_invoices: { table: 'job_invoices', fk: 'invoice_id' } }, job_invoices: { job_invoice_items: { table: 'job_invoice_items', fk: 'invoice_id', many: true }, production_jobs: { table: 'production_jobs', fk: 'job_id' } } },
       rpc: {
         ...FAKE_PAYMENT_RPC,
@@ -136,8 +140,8 @@ const get = async (token = TOKEN, q = '') => {
   const r = await GET(new Request(`https://acme.crm.test/api/canvass/door-card?token=${token}${q}`))
   return { status: r.status, body: await r.json() }
 }
-const post = async (mode: unknown = 'qr', token = TOKEN, headers: Record<string, string> = {}) => {
-  const r = await POST(new Request('https://acme.crm.test/api/canvass/door-card', { method: 'POST', body: JSON.stringify({ token, mode }), headers }))
+const post = async (token = TOKEN, headers: Record<string, string> = {}) => {
+  const r = await POST(new Request('https://acme.crm.test/api/canvass/door-card', { method: 'POST', body: JSON.stringify({ token }), headers }))
   return { status: r.status, body: await r.json() }
 }
 const admin = () => db.client as never
@@ -178,7 +182,7 @@ afterEach(() => jest.restoreAllMocks())
 describe('who may give the link', () => {
   it.each(['canvasser', 'setter', 'sales_rep'])('%s, for the sale they made: a link in their name and an audit row', async (role) => {
     as(REP, role)
-    expect(await get()).toEqual({ status: 200, body: { state: 'ask', when: '$300 when your soft wash is done', canText: false } })
+    expect(await get()).toEqual({ status: 200, body: { state: 'ask', when: '$300 when your soft wash is done' } })
     const r = await post()
     expect(r.status).toBe(200)
     expect(Object.keys(r.body)).toEqual(['url'])
@@ -190,15 +194,14 @@ describe('who may give the link', () => {
     expect((await get()).status).toBe(404)
     expect((await post()).status).toBe(404)
     as(REP)
-    for (const t of [OTHER_TOKEN, 'x'.repeat(43), 'nope']) expect((await post('qr', t)).status).toBe(404)
+    for (const t of [OTHER_TOKEN, 'x'.repeat(43), 'nope']) expect((await post(t)).status).toBe(404)
     db.tables.quote_links[0].expires_at = '2026-01-01T00:00:00Z'
     expect((await get()).status).toBe(404)
     expect((await post()).status).toBe(404)
     expect(db.tables.payment_links).toHaveLength(0)
   })
-  it('signed out 401, support session 403, crew 403, cross-site 403, unknown mode 400', async () => {
-    expect((await post('cash')).status).toBe(400)
-    expect((await post('qr', TOKEN, { origin: 'https://evil.test' })).status).toBe(403)
+  it('signed out 401, support session 403, crew 403, cross-site 403', async () => {
+    expect((await post(TOKEN, { origin: 'https://evil.test' })).status).toBe(403)
     as(REP, 'field_tech')
     expect((await get()).status).toBe(403)
     as(REP, 'admin', {}, { sessionId: 's1' })
@@ -215,7 +218,7 @@ describe('who may give the link', () => {
     onlineOn = false
     expect((await get()).body).toEqual({ state: 'off' })
     onlineOn = true
-    only('orgs', ORG).settings = { softWash: { templateId: TEMPLATE }, onlinePayments: { autopay: false } }
+    only('orgs', ORG).settings = { softWash: { templateId: TEMPLATE }, onlinePayments: { cardAtSigning: true, autopay: false } }
     expect((await get()).body).toEqual({ state: 'off' })
     seed({ payment_accounts: [] })
     expect((await get()).body).toEqual({ state: 'off' })
@@ -237,9 +240,20 @@ describe('who may give the link', () => {
     expect((await get()).body).toEqual({ state: 'on_file' })
     expect((await post()).status).toBe(409)
   })
+  it('the repeated check says only whether a card is saved, to the rep who sold it, and is rate limited', async () => {
+    expect((await get(TOKEN, '&check=1')).body).toEqual({ state: 'ask' })
+    db.tables.customer_payment_methods.push(doorCard())
+    expect((await get(TOKEN, '&check=1')).body).toEqual({ state: 'saved' })
+    expect((await get(OTHER_TOKEN, '&check=1')).status).toBe(404)
+    as(REP2)
+    expect((await get(TOKEN, '&check=1')).status).toBe(404)
+    let last = 200
+    for (let i = 0; i < 45 && last !== 429; i++) last = (await get(TOKEN, '&check=1')).status
+    expect(last).toBe(429)
+  })
   it('a sale cancelled or done is closed', async () => {
     only('work_orders', VISIT).status = 'skipped'
-    expect((await get(TOKEN, '&check=1')).body).toEqual({ state: 'closed' })
+    expect((await get()).body).toEqual({ state: 'closed' })
     seed()
     only('opportunities', DEAL).status = 'lost'
     expect((await post()).status).toBe(409)
@@ -270,15 +284,90 @@ describe('the customer’s page', () => {
     expect(v.door).toBeUndefined()
     expect(v.consentText).toContain('for my service invoices when they are sent')
   })
-  it('expired link, or a sale cancelled or done since: not active, and no Stripe page', async () => {
+  it('a sale cancelled or done since: says so, no Stripe page; an expired link is not active', async () => {
     const url = (await post()).body.url as string
     const token = url.split('/pay/')[1]
     only('work_orders', VISIT).status = 'cancelled'
-    expect(await loadPayPageView(admin(), await linkOf(url))).toBeNull()
+    expect(await loadPayPageView(admin(), await linkOf(url))).toMatchObject({ state: 'closed', door: { done: false } })
+    only('work_orders', VISIT).status = 'completed'
+    expect(await loadPayPageView(admin(), await linkOf(url))).toMatchObject({ state: 'closed', door: { done: true } })
     expect((await save(token)).status).toBe(409)
     db.tables.payment_links[0].expires_at = '2026-01-01T00:00:00Z'
     expect((await save(token)).status).toBe(404)
     expect(calls).toHaveLength(0)
+  })
+})
+
+describe('what cancelled means (every customer, setting on or off)', () => {
+  const billedAndCharged = () => ({ invoices: db.tables.job_invoices.filter((i) => i.status !== 'void').length, charges: charges().length })
+  const ended = (action?: string) => {
+    Object.assign(only('service_plans', PLAN), { status: 'ended', ended_at: '2027-01-05T13:00:00Z' })
+    if (action) db.tables.service_plan_changes.push({ plan_id: PLAN, org_id: ORG, action, changed_at: '2027-01-05T13:00:00Z', changes: [] })
+  }
+  beforeEach(() => { seed({ customer_payment_methods: [card()] }, { off: true }) })
+  it.each(['proposals', 'quote_approvals', 'service_plan_changes', 'opportunities'])('%s cannot be read: nothing billed or charged on a guess, and the office is told', async (table) => {
+    ended('auto_ended')
+    const client = db.client as unknown as { from: (t: string) => unknown }
+    const real = client.from.bind(client)
+    client.from = (t: string) => {
+      if (t !== table) return real(t)
+      const dead: unknown = new Proxy({}, { get: (_x, k) => (k === 'then' ? (ok: (v: unknown) => void) => ok({ data: null, error: { message: 'down' } }) : () => dead) })
+      return dead
+    }
+    await done()
+    client.from = real
+    expect(billedAndCharged()).toEqual({ invoices: 0, charges: 0 })
+    if (table === 'service_plan_changes' || table === 'opportunities') expect(db.tables.activities.map((a) => a.body)).toEqual([expect.stringContaining('could not be made automatically')])
+  })
+  it('the same setup, all readable: billed and charged once', async () => {
+    ended('auto_ended')
+    await done()
+    expect(billedAndCharged()).toEqual({ invoices: 1, charges: 1 })
+  })
+  it('ended, but no history row says who: not called cancelled; the office is asked to check', async () => {
+    ended()
+    await done()
+    expect(billedAndCharged()).toEqual({ invoices: 0, charges: 0 })
+    expect(db.tables.activities.map((a) => a.body)).toEqual([expect.stringMatching(/history does not say why.*Check this/)])
+  })
+  it('ended by a person, with the owner’s auto draft on: no $300 draft is left behind', async () => {
+    ;(only('orgs', ORG).settings as Row).serviceBilling = { autoDraftOnDone: true }
+    ended('ended')
+    await done()
+    expect(db.tables.job_invoices).toHaveLength(1)
+    expect(db.tables.job_invoices[0].status).toBe('void')
+    expect(charges()).toHaveLength(0)
+  })
+})
+
+describe('the company setting is off (the default)', () => {
+  it('no step, no link whatever the phone asks, and a link made earlier opens no Stripe page', async () => {
+    const url = (await post()).body.url as string
+    const token = url.split('/pay/')[1]
+    const link = db.tables.payment_links[0]
+    seed({ payment_links: [link] }, { off: true })
+    expect((await get()).body).toEqual({ state: 'off' })
+    const r = await post()
+    expect(r.status).toBe(409)
+    expect(r.body).not.toHaveProperty('url')
+    expect(db.tables.payment_links).toHaveLength(1)
+    expect((await loadPayPageView(admin(), await linkOf(url)))!.state).toBe('unavailable')
+    expect((await save(token)).status).toBe(503)
+    expect(calls).toHaveLength(0)
+  })
+  it('the approval email carries the ordinary automatic-payments link, as before; on = this sale’s own', async () => {
+    seed({}, { off: true })
+    expect(await companyAsksForCard(admin(), ORG)).toBe(false)
+    expect((await linkOf((await saveCardLinkFor(admin(), ORG, CUSTOMER))!)).sale_id).toBeNull()
+    seed()
+    expect(await companyAsksForCard(admin(), ORG)).toBe(true)
+    expect((await linkOf((await saveCardLinkFor(admin(), ORG, CUSTOMER, SALE))!)).sale_id).toBe(SALE)
+    db.tables.customer_payment_methods.push(doorCard())
+    expect(await saveCardLinkFor(admin(), ORG, CUSTOMER, SALE)).toBeNull() // already saved: no second ask
+  })
+  it('the agreement words are added only by the setting', () => {
+    expect(withSavedCardTerms(SOFT_WASH_DEFAULT_TERMS)).toContain('we email you a link to pay by card or bank, or charge the card you saved for it, once, after the work is done.')
+    expect(withSavedCardTerms('Our own words.')).toBe('Our own words. We may also charge the card you saved for it, once, after the work is done.')
   })
 })
 
@@ -311,6 +400,8 @@ describe('saving, then Done', () => {
     await runAutopayRetries(admin(), ORG, new Date('2027-02-01T12:00:00Z'))
     expect(charges()).toHaveLength(1)
     expect(db.tables.job_payments).toHaveLength(1)
+    expect(live()).toHaveLength(0) // paid: the card is off file, and off Stripe
+    expect(calls.some((c) => c.path === '/v1/payment_methods/pm_cs_1/detach')).toBe(true)
   })
   it('never before Done, even if the office sends an invoice for the visit', async () => {
     await saveOne()
@@ -364,6 +455,79 @@ describe('saving, then Done', () => {
     await runAutopayRetries(admin(), ORG, new Date('2039-01-09T12:00:00Z'))
     expect(charges()).toHaveLength(1) // the declined one
     expect(db.tables.job_payments).toHaveLength(0)
+  })
+  /** The card is back on file (as if taking it off had failed): the "once" rule alone must hold. */
+  const putCardBack = () => Object.assign(db.tables.customer_payment_methods[0], { removed_at: null, autopay: false })
+  it.each(['succeeded', 'needs_review', 'processing'])('paid by card (%s), refunded, then Email again: not charged again', async (status) => {
+    await saveOne()
+    await done()
+    const inv = db.tables.job_invoices[0]
+    Object.assign(db.tables.online_payments[0], { status, refunded_cents: 30_000, ...(status === 'processing' ? { succeeded_at: null } : {}) })
+    db.tables.invoice_payments.push({ id: 'back', invoice_id: inv.id, job_payment_id: 'r1', applied_cents: -30_000 })
+    inv.status = 'sent'
+    putCardBack()
+    const r = await sendCustomerInvoiceOnline(admin(), ORG, inv as never, 'pat@example.com', null)
+    expect(r.autopay).toMatchObject({ charged: false })
+    expect(charges()).toHaveLength(1)
+  })
+  it('refunded, invoice void, visit reopened, Done again: a new invoice, not charged; a failed attempt alone does not count', async () => {
+    await saveOne()
+    await done()
+    Object.assign(db.tables.job_invoices[0], { status: 'void' })
+    Object.assign(only('work_orders', VISIT), { status: 'scheduled', completed_at: null })
+    putCardBack()
+    expect((await done(new Date('2027-01-07T18:00:00Z'))).ok).toBe(true)
+    expect(db.tables.job_invoices).toHaveLength(2)
+    expect(db.tables.job_invoices[1].status).toBe('sent')
+    expect(charges()).toHaveLength(1)
+    // The same second invoice IS charged when the first attempt was only ever declined.
+    Object.assign(db.tables.online_payments[0], { status: 'failed', succeeded_at: null })
+    expect(await chargeInvoiceAutopay(admin(), await loadOnlinePayments(admin(), ORG), ORG, String(db.tables.job_invoices[1].id))).toMatchObject({ charged: true })
+  })
+  it('an attempt on an earlier invoice that Stripe never answered: the next invoice is not charged beside it', async () => {
+    await saveOne()
+    await done()
+    Object.assign(db.tables.online_payments[0], { status: 'open', succeeded_at: null })
+    Object.assign(db.tables.job_invoices[0], { status: 'void' })
+    Object.assign(only('work_orders', VISIT), { status: 'scheduled', completed_at: null })
+    putCardBack()
+    await done(new Date('2027-01-07T18:00:00Z'))
+    expect(charges()).toHaveLength(1)
+  })
+  it('paid another way (cash marked by the office): the card is taken off file', async () => {
+    await saveOne()
+    decline = true
+    await done()
+    await recordCustomerInvoicePayment(admin(), ORG, String(db.tables.job_invoices[0].id), { amountCents: 30_000, paidAt: '2027-01-06', method: 'cash', note: null, createdBy: REP, sendReceipt: false } as never)
+    expect(live()).toHaveLength(0)
+  })
+  it('no email on file: the saved card is still charged once, and the office is told no invoice was sent', async () => {
+    await saveOne()
+    only('customers', CUSTOMER).email = null
+    await done()
+    expect(charges()).toHaveLength(1)
+    expect(db.tables.job_invoices[0].status).toBe('paid')
+    expect(mockEmail).not.toHaveBeenCalled()
+    expect(db.tables.activities.map((a) => a.body)).toEqual([expect.stringContaining('the saved card was charged. No customer email')])
+  })
+  it('no email and a card on automatic payments: exactly as before, nothing is sent or charged', async () => {
+    db.tables.customer_payment_methods.push(card())
+    only('customers', CUSTOMER).email = null
+    await done()
+    expect(charges()).toHaveLength(0)
+    expect(db.tables.activities.map((a) => a.body)).toEqual([expect.stringContaining('the pay link was not sent')])
+  })
+  it('a card saved after Done is not kept; the office is told once', async () => {
+    const url = (await post()).body.url as string
+    await save(url.split('/pay/')[1]) // the Stripe page is open while the crew finishes
+    await done()
+    const acct = (await loadOnlinePayments(admin(), ORG)).account!
+    await fulfillCheckoutSession(admin(), acct, 'cs_1')
+    await fulfillCheckoutSession(admin(), acct, 'cs_1')
+    expect(live()).toHaveLength(0)
+    expect(charges()).toHaveLength(0)
+    expect(calls.some((c) => c.path === '/v1/payment_methods/pm_cs_1/detach')).toBe(true)
+    expect(db.tables.activities.filter((a) => String(a.body).includes('after it was marked done'))).toHaveLength(1)
   })
   it('is never used for other work, or for more than the customer agreed to', async () => {
     db.tables.customer_payment_methods.push(doorCard())

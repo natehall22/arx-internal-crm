@@ -10,15 +10,19 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { formatMoney } from '@/lib/format'
-import { cardExpired, loadCardOnFile } from '@/lib/online-payments/cards'
+import { loadOnlinePayments, type OnlinePayments } from '@/lib/online-payments/accounts'
+import { cardExpired, loadCardOnFile, removeCardOnFile } from '@/lib/online-payments/cards'
 import { doorCardScope, type DoorCardScope } from '@/lib/online-payments/door-card-mark'
 import { billsTax, readSalesTaxSettings } from '@/lib/sales-tax'
 import { SERVICE_STEP, SERVICE_VISIT_TYPE } from '@/lib/service-plans'
 import { isSoftWashKey } from '@/lib/soft-wash'
 import { orgDb } from '@/lib/supabase/org-db'
 
-/** `open` = signed, the work is still to do. `cancelled` = the plan was ended by a person, the visit skipped or taken off, or the deal lost. */
-export type DoorSaleState = 'open' | 'done' | 'cancelled'
+/**
+ * `open` = signed, the work is still to do. `cancelled` = the plan was ended by a person, the visit skipped or taken off, or the deal lost.
+ * `unclear` = the plan reads ended and its history does not say who ended it: a person must look.
+ */
+export type DoorSaleState = 'open' | 'done' | 'cancelled' | 'unclear'
 
 export type DoorSale = {
   /** The signed quote (`proposals.id`). */
@@ -37,6 +41,24 @@ export type DoorSale = {
   day: string | null
   visitId: string | null
   state: DoorSaleState
+}
+
+/**
+ * Does this company ask for a card after a door sale is signed? The owners' setting `cardAtSigning` (default OFF) plus everything a saved
+ * card needs. Off = no step, no link, no wording, and the server makes no door link.
+ */
+export function doorCardsOn(op: OnlinePayments): boolean {
+  return op.settings.cardAtSigning && op.settings.autopay && op.ready && !!op.account
+}
+
+/** The same, for a screen or wording that must never fail a sale: unreadable = off. */
+export async function companyAsksForCard(admin: SupabaseClient, orgId: string): Promise<boolean> {
+  try {
+    return doorCardsOn(await loadOnlinePayments(admin, orgId))
+  } catch (e) {
+    console.error('[door card] setting not readable: treated as off', { orgId, error: e })
+    return false
+  }
 }
 
 type Plan = { id: string; customer_id: string; status: string; taxable: boolean | null }
@@ -94,8 +116,9 @@ export async function loadDoorSale(admin: SupabaseClient, orgId: string, saleId:
 async function saleState(admin: SupabaseClient, orgId: string, plan: Plan, visit: Visit | null): Promise<DoorSaleState> {
   if (visit && (visit.status === 'skipped' || visit.status === 'cancelled')) return 'cancelled'
   if (plan.status === 'ended') {
-    const { oneOffEndedByPerson } = await import('@/lib/service-plans-db')
-    if (await oneOffEndedByPerson(admin, orgId, plan.id)) return 'cancelled'
+    const { planEndedBy } = await import('@/lib/service-plans-db')
+    const by = await planEndedBy(admin, orgId, plan.id)
+    if (by !== 'sweep') return by === 'person' ? 'cancelled' : 'unclear'
   }
   return visit?.status === 'completed' ? 'done' : 'open'
 }
@@ -126,19 +149,49 @@ export async function doorCardState(admin: SupabaseClient, orgId: string, sale: 
   return doorCardScope(card.consent_text)?.saleId === sale.id ? 'saved' : 'ask'
 }
 
-/** May a card saved for one door sale pay this invoice? Read errors throw (the caller then charges nothing). */
-export async function doorCardPays(admin: SupabaseClient, orgId: string, scope: DoorCardScope, invoiceId: string): Promise<boolean> {
+/**
+ * May a card saved for one door sale pay `amountCents` on this invoice? The amount is the one about to be sent to Stripe. Once a card
+ * payment for this visit has gone through, on any of its invoices, the promise ("once") is used up, refunded or not; one still under way,
+ * or without an answer from Stripe on another invoice, counts too. Read errors throw (the caller then charges nothing).
+ */
+export async function doorCardPays(admin: SupabaseClient, orgId: string, scope: DoorCardScope, invoiceId: string, amountCents: number): Promise<boolean> {
   const sale = await loadDoorSale(admin, orgId, scope.saleId)
   if (!sale?.visitId || sale.state !== 'done') return false
-  const { data: inv, error } = await orgDb(admin, orgId).from('job_invoices').select('customer_id, total_cents, tax_cents').eq('id', invoiceId).maybeSingle()
+  const db = orgDb(admin, orgId)
+  const { data: inv, error } = await db.from('job_invoices').select('customer_id, tax_cents').eq('id', invoiceId).maybeSingle()
   if (error) throw new Error(`door card: read invoice: ${error.message}`)
-  const i = inv as { customer_id: string | null; total_cents: number; tax_cents: number | null } | null
+  const i = inv as { customer_id: string | null; tax_cents: number | null } | null
   if (!i || i.customer_id !== sale.customerId) return false
   const tax = Number(i.tax_cents) || 0
-  if (i.total_cents - tax > scope.cents || (tax > 0 && !scope.taxed)) return false
-  // org-scope-ok: job_invoice_items has no org_id; the invoice was read in this company just above
-  const { data: items, error: itemsError } = await admin.from('job_invoice_items').select('work_order_id').eq('invoice_id', invoiceId)
-  if (itemsError) throw new Error(`door card: read invoice lines: ${itemsError.message}`)
-  const lines = (items ?? []) as Array<{ work_order_id: string | null }>
-  return lines.length > 0 && lines.every((l) => l.work_order_id === sale.visitId)
+  if ((tax > 0 && !scope.taxed) || amountCents > scope.cents + tax) return false
+  if (!(await onlyThisVisit(admin, invoiceId, sale.visitId))) return false
+  // org-scope-ok: job_invoice_items has no org_id; the visit was read in this company by loadDoorSale
+  const { data: billed, error: billedError } = await admin.from('job_invoice_items').select('invoice_id').eq('work_order_id', sale.visitId)
+  if (billedError) throw new Error(`door card: read the visit's invoices: ${billedError.message}`)
+  const invoiceIds = Array.from(new Set(((billed ?? []) as Array<{ invoice_id: string }>).map((b) => b.invoice_id)))
+  const { data: paid, error: paidError } = await db.from('online_payments').select('invoice_id, kind, status, succeeded_at').in('invoice_id', invoiceIds)
+  if (paidError) throw new Error(`door card: read payments: ${paidError.message}`)
+  return !((paid ?? []) as Array<{ invoice_id: string; kind: string; status: string; succeeded_at: string | null }>).some(
+    (p) => !!p.succeeded_at || ['succeeded', 'needs_review', 'processing'].includes(p.status) || (p.kind === 'autopay' && p.status === 'open' && p.invoice_id !== invoiceId)
+  )
+}
+
+/** Every line of the invoice is this visit. */
+async function onlyThisVisit(admin: SupabaseClient, invoiceId: string, visitId: string): Promise<boolean> {
+  // org-scope-ok: job_invoice_items has no org_id; callers read the invoice in this company first
+  const { data, error } = await admin.from('job_invoice_items').select('work_order_id').eq('invoice_id', invoiceId)
+  if (error) throw new Error(`door card: read invoice lines: ${error.message}`)
+  const lines = (data ?? []) as Array<{ work_order_id: string | null }>
+  return lines.length > 0 && lines.every((l) => l.work_order_id === visitId)
+}
+
+/** The sale's invoice was just paid in full, however it was paid: its card has done its job and is taken off file (and off Stripe). */
+export async function removePaidDoorCard(admin: SupabaseClient, orgId: string, invoiceId: string): Promise<void> {
+  const { data: inv } = await orgDb(admin, orgId).from('job_invoices').select('customer_id').eq('id', invoiceId).maybeSingle()
+  const customerId = (inv as { customer_id: string | null } | null)?.customer_id
+  const card = customerId ? await loadCardOnFile(admin, orgId, customerId) : null
+  const scope = doorCardScope(card?.consent_text)
+  if (!customerId || !scope) return
+  const sale = await loadDoorSale(admin, orgId, scope.saleId)
+  if (sale?.visitId && (await onlyThisVisit(admin, invoiceId, sale.visitId))) await removeCardOnFile(admin, orgId, customerId, null)
 }

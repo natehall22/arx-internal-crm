@@ -8,37 +8,31 @@ import UIKit
 private struct SaveCardAnswer: Decodable {
     let state: String
     let when: String?
-    let canText: Bool?
 }
 
 private struct SaveCardRequest: Encodable {
     let token: String
-    let mode: String
 }
 
 private struct SaveCardLink: Decodable {
-    let url: String?
-    let message: String?
+    let url: String
 }
 
 /// "Save a card for payment", after a door sale is signed on this phone (web twin: components/quotes/DoorCardStep.tsx). The customer
-/// scans the code or opens the texted link and saves the card on THEIR phone. While it is open it asks every few seconds whether a
+/// scans the code and saves the card on THEIR phone. While it is open it asks every few seconds whether a
 /// card was saved. Skip is always there: a sale never waits for a card.
 struct SaveCardStep: View {
     /// The sale's signing link token.
     let token: String
     let onDone: () -> Void
 
-    private enum Busy { case qr, text }
-    private static let checkEverySeconds: UInt64 = 4
+    private static let checkEverySeconds: UInt64 = 5
 
     @ObservedObject private var theme = AppTheme.shared
     @State private var screen: SaveCardRule.Screen = .checking
     @State private var when = ""
-    @State private var canText = false
     @State private var qr: UIImage?
-    @State private var busy: Busy?
-    @State private var textSent: String?
+    @State private var busy = false
     @State private var error: String?
     @State private var cannotCheck = false
 
@@ -81,12 +75,7 @@ struct SaveCardStep: View {
             CardQRCode(image: qr)
             words("The customer scans this with their phone’s camera.")
         } else {
-            button("Show QR code", busy: busy == .qr) { Task { await give(.qr) } }
-        }
-        if let textSent {
-            words(textSent, weight: .semibold)
-        } else if canText {
-            button("Text the link", busy: busy == .text) { Task { await give(.text) } }
+            button("Show QR code", busy: busy) { Task { await showCode() } }
         }
         if let error {
             Text(error).font(.body.weight(.semibold)).foregroundColor(Color(hex: "#B91C1C"))
@@ -111,31 +100,28 @@ struct SaveCardStep: View {
             .cornerRadius(14)
         }
         .buttonStyle(.plain)
-        .disabled(busy != nil)
+        .disabled(busy)
     }
 
     // MARK: - Actions
 
-    private func give(_ mode: Busy) async {
-        guard busy == nil else { return }
-        busy = mode
+    private func showCode() async {
+        guard !busy else { return }
+        busy = true
         error = nil
-        defer { busy = nil }
+        defer { busy = false }
         do {
-            let data = try await APIClient.post(path: "/api/canvass/door-card", body: SaveCardRequest(token: token, mode: mode == .qr ? "qr" : "text"), timeout: 30, surfaceServerError: true)
+            let data = try await APIClient.post(path: "/api/canvass/door-card", body: SaveCardRequest(token: token), timeout: 30, surfaceServerError: true)
             let link = try JSONDecoder().decode(SaveCardLink.self, from: data)
-            if let message = link.message { textSent = message }
-            if let url = link.url {
-                guard let image = CardQRCode.image(for: url) else { error = "Could not draw the QR code. Try again."; return }
-                qr = image
-            }
+            guard let image = CardQRCode.image(for: link.url) else { error = "Could not draw the QR code. Try again."; return }
+            qr = image
         } catch let problem {
             if Task.isCancelled { return }
             if case APIError.serverMessage(let said) = problem {
                 error = said
-                await check(first: false) // it may be saved or cancelled since
+                await check(first: true) // the full answer: it may be saved or cancelled since
             } else if problem is URLError {
-                error = "No signal. Nothing was sent. Check your signal and try again."
+                error = "No signal. Check your signal and try again."
             } else {
                 error = "That didn’t work. Try again."
             }
@@ -159,7 +145,6 @@ struct SaveCardStep: View {
             let answer = try JSONDecoder().decode(SaveCardAnswer.self, from: data)
             cannotCheck = false
             if let when = answer.when { self.when = when }
-            if let canText = answer.canText { self.canText = canText }
             screen = SaveCardRule.next(state: answer.state, now: screen)
         } catch let problem {
             if Task.isCancelled { return }

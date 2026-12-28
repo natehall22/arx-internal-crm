@@ -21,6 +21,7 @@ import { chunks } from '@/lib/id-chunks'
 import { resolveIsCrewFieldRole } from '@/lib/effective-permissions'
 import { softWashBookedCounts } from '@/lib/soft-wash-capacity'
 import { insertOpportunityRow } from '@/lib/new-deal'
+import { companyAsksForCard } from '@/lib/online-payments/door-card'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { createProposal } from '@/lib/proposals/create-proposal'
 import { createQuoteLink, reopenQuoteLink } from '@/lib/quotes/links'
@@ -36,6 +37,7 @@ import {
   softWashPriceRefusal,
   softWashReady,
   washDayLabel,
+  withSavedCardTerms,
   type SoftWashSaleInput,
   type SoftWashSettings,
 } from '@/lib/soft-wash'
@@ -235,7 +237,8 @@ export async function sellSoftWashAtPin(admin: SupabaseClient, actor: SoftWashAc
 
   // The agreement's terms (the customer reads them on the signing page and in the signed copy; no cancel-before-scheduled clause), and
   // the hold: the quote ends when its day stops being held, so a late signature can never take a day sold to someone else since.
-  const { error: tErr } = await db.from('proposals').update({ terms_conditions: s.terms, expires_at: holdEnd(now) }).eq('id', proposal.id)
+  const terms = (await companyAsksForCard(admin, orgId)) ? withSavedCardTerms(s.terms) : s.terms
+  const { error: tErr } = await db.from('proposals').update({ terms_conditions: terms, expires_at: holdEnd(now) }).eq('id', proposal.id)
   if (tErr) {
     console.error('[soft-wash] terms / hold not saved', tErr)
     return { ok: false, status: 503, error: 'Could not finish the sale. Tap Sell again.' }

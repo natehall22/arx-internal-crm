@@ -16,7 +16,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { isDirectAccount, StripeApiError, stripeKeyIsLive, stripeRequest, type StripeObject } from '@/lib/stripe/api'
 import type { OnlinePayments } from '@/lib/online-payments/accounts'
 import { ensureStripeCustomer } from '@/lib/online-payments/cards'
-import { doorCardConsent, doorCardState, loadDoorSale } from '@/lib/online-payments/door-card'
+import { doorCardConsent, doorCardsOn, doorCardState, loadDoorSale } from '@/lib/online-payments/door-card'
 import { withDoorCardMark } from '@/lib/online-payments/door-card-mark'
 import type { PaymentLinkRow } from '@/lib/online-payments/links'
 import { applicationFeeCents, autopayConsentText, chargeAmountCents } from '@/lib/online-payments/settings'
@@ -168,6 +168,7 @@ export async function createSaveCardCheckout(
   const accountId = op.account.account_id
   let consent = autopayConsentText(req.companyName)
   if (link.sale_id) {
+    if (!doorCardsOn(op)) return { ok: false, status: 503, error: 'Saving a card is not available right now. Please contact us.' }
     const sale = await loadDoorSale(admin, orgId, link.sale_id)
     if (!sale || sale.state !== 'open' || sale.customerId !== link.customer_id) return { ok: false, status: 409, error: 'This link is no longer needed. Nothing was saved or charged.' }
     if ((await doorCardState(admin, orgId, sale, accountId, now)) !== 'ask') return { ok: false, status: 409, error: 'A card is already saved. There is nothing more to do.' }
