@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react'
 
 import { LotLines, trayItems } from '@/components/schedule/schedule-kit'
 import { dispatchCards } from '@/lib/dispatch'
-import { lotHeading, shortDevelopment } from '@/lib/properties'
+import { lotHeading } from '@/lib/properties'
 import { computeStatChange } from '@/lib/stat-change'
 import { visitTiles } from '@/lib/visit-tiles'
 
@@ -62,10 +62,4 @@ describe('visit numbers against last week', () => {
     const tiles = visitTiles({ week: 10, weekPrev: 0, done: 2, donePrev: 1, skipped: 1, skippedPrev: 0, noCrew: 0 }, { weekStart: '2027-03-15', today: '2027-03-17' })
     expect(tiles.filter((t) => t.compare).map((t) => t.compare?.count)).toEqual([true, true, true])
   })
-})
-
-test('a narrow card uses the development\u2019s short name; a short name is never cut to one word', () => {
-  expect(shortDevelopment('The Reserve at Oak Ridge Townhomes')).toBe('Reserve at Oak Ridge')
-  expect(shortDevelopment('Golden Estates')).toBe('Golden Estates')
-  expect(lotHeading({ community: 'Oak Ridge Estates', lot: '7' }, 'DR Horton')).toEqual({ lead: 'Lot 7', under: 'Oak Ridge Estates · DR Horton', short: 'Oak Ridge · DR Horton' })
 })

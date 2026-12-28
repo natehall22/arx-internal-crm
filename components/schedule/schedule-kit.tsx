@@ -1488,7 +1488,7 @@ export function ScheduleVisitPanel({ open, card, crewName, onClose, guard, recor
           <PanelFact label="Arrival">{card.timeEnd ? cardTimeText(card) : card.needsTime ? 'Set a time (none yet, or a move cleared it)' : 'Any time'}</PanelFact>
           <PanelFact label="Work">{card.what}</PanelFact>
           {card.phone ? <PanelFact label="Phone"><PhoneLink value={card.phone} className="-my-2.5 inline-flex min-h-tap items-center underline" /></PanelFact> : null}
-          <AddressFact address={card.address} />
+          <AddressFact address={card.address} lat={card.lat} lng={card.lng} />
           {card.access ? <PanelFact label="Gate / access">{card.access}</PanelFact> : null}
           {edit ? <PanelActions>{edit}</PanelActions> : null}
         </div>

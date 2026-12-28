@@ -333,14 +333,14 @@ export function PanelFact({ label, children, empty, action, onSelect, href }: { 
   )
 }
 
-/** A record's address, with the map one tap away (a phone opens its maps app, which gives directions). */
-export function AddressFact({ address }: { address: string | null | undefined }) {
+/** A record's address, with the map one tap away (a phone opens its maps app, which gives directions). The saved pin wins over the words. */
+export function AddressFact({ address, lat, lng }: { address: string | null | undefined; lat?: number | null; lng?: number | null }) {
   return (
     <PanelFact label="Address" empty={!address}>
       {address ? (
         <span className="flex items-center justify-between gap-3">
           <span className="min-w-0 break-words">{address}</span>
-          <a href={propertyMapHref({ lat: null, lng: null, address_text: address })} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'secondary', size: 'sm', className: 'min-w-tap shrink-0' })}>Map</a>
+          <a href={propertyMapHref({ lat: lat ?? null, lng: lng ?? null, address_text: address })} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'secondary', size: 'sm', className: 'min-w-tap shrink-0' })}>Map</a>
         </span>
       ) : (
         'No address'

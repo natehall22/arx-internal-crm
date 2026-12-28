@@ -173,7 +173,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     const hours = c.hours === null ? (c.start ? 'No hours' : null) : `${c.hours}h`
     // The customer leads, the street under the name. A builder's lot leads with its number, then development and builder.
     const name = c.lot ? c.lot.lead : c.customerName || c.where
-    const under = c.lot ? c.lot.short ?? c.lot.under : c.where !== name ? c.where : null
+    const under = c.lot ? c.lot.under : c.where !== name ? c.where : null
     const said = c.lot ? c.where : name
     const span = c.kind === 'trade' && c.start ? calendarDaySpan(c.installDays) : 1
     const dayOf = span > 1 ? `Day ${Math.round((Date.parse(day) - Date.parse(c.start as string)) / 86_400_000) + 1} of ${span}` : null
@@ -319,7 +319,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
             <div
               data-day-columns
               style={{ '--day-col': `clamp(200px, calc((100% - ${(shownCols - 1) * 12}px) / ${shownCols} - 1px), 280px)` } as React.CSSProperties}
-              className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(160px,1fr))] lg:grid-cols-[repeat(auto-fill,minmax(var(--day-col),1fr))]"
+              className="grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(160px,1fr))] lg:grid-cols-[repeat(auto-fill,minmax(var(--day-col),1fr))]"
             >
               {/* An empty "No crew yet" takes no room; while a card is held it joins at the END, so nothing under the pointer moves. */}
               {[...columns.filter((c) => c.id !== UNASSIGNED || c.cards.length > 0), ...(held ? columns.filter((c) => c.id === UNASSIGNED && c.cards.length === 0) : [])].map((col) => {
@@ -360,11 +360,12 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                     <h2 className="flex flex-wrap items-center gap-2 break-words text-ui-section font-semibold text-ink">
                       {lane ? <NoCrewIcon /> : null}
                       <span title={col.name} className={CLAMP}>{col.name}</span>
-                      {hints?.best === col.id ? <span /* ui-ok: best tag while dragging */ className="rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best</span> : null}
+                      {hints?.best === col.id ? <span /* ui-ok: best tag while dragging */ className="absolute -top-2.5 right-2 z-10 rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best</span> : null}
                     </h2>
                     {lane ? <p className="text-ui-sm text-ink">Has a day, needs a crew</p> : null}
-                    {hint && !good(hint) && !isTarget && hint.text ? <p className={`text-ui-sm font-semibold ${previewTone(hint) === 'warn' ? 'text-amber-900' : 'text-danger'}`}>{hint.text}</p> : null}
                     <FleetDownChip names={fleetDown[col.id]} />
+                    {/* What a held card would do is written over the hours, never as a new line: the row below must not move. */}
+                    <div className="relative min-h-6">
                     <div className={lane ? 'hidden' : ''}>
                       <p className="flex flex-wrap justify-between gap-x-2 text-ui-sm font-semibold">
                         <span className="text-ink">{load.label}</span>
@@ -374,7 +375,9 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                         <div className={`h-2 rounded-full ${CAPACITY_FILL[capacityTone(load.planned, dayHours)]}`} style={{ width: `${load.pct}%` }} />
                       </div>
                     </div>
-                    {isTarget ? <p role="status" className={`rounded-ui px-2 py-1 text-center text-ui-sm font-bold ${PREVIEW_CHIP[previewTone(target.preview)]}`}>{target.preview.text}</p> : null}
+                    {hint && !good(hint) && !isTarget && hint.text ? <p className={`absolute inset-x-0 top-0 min-h-full rounded-ui bg-surface px-1 text-ui-sm font-semibold ${previewTone(hint) === 'warn' ? 'text-amber-900' : 'text-danger'}`}>{hint.text}</p> : null}
+                    {isTarget ? <p role="status" className={`absolute inset-x-0 top-0 min-h-full rounded-ui px-2 py-1 text-center text-ui-sm font-bold ${PREVIEW_CHIP[previewTone(target.preview)]}`}>{target.preview.text}</p> : null}
+                    </div>
                     {col.cards.map(cardView)}
                     {col.cards.length === 0 ? <p className="rounded-ui border-2 border-dashed border-surface-line p-4 text-center text-ui-sm text-ink">{holiday ? 'Holiday' : isWeekend(day) ? 'Weekend' : 'Open'}</p> : null}
                   </section>

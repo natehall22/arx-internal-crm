@@ -75,23 +75,14 @@ export function lotLabel(p: { community?: string | null; lot?: string | null } |
   return [lot, community].filter(Boolean).join(' · ') || null
 }
 
-export type LotHead = { /** "Lot 204" (the development when the lot has no number). Never cut off. */ lead: string; /** "Wakulla Station · DR Horton", smaller. */ under: string | null; /** `under` with the development's short name, for a narrow card; only when it differs. */ short?: string }
-
-/** "The Reserve at Oak Ridge Townhomes" → "Reserve at Oak Ridge". A filler word goes only while two words are left, so a name stays itself. */
-export function shortDevelopment(name: string): string {
-  const bare = name.trim().replace(/^the\s+(?=\S+\s)/i, '')
-  return bare.replace(/(\S+\s+\S+)\s+(subdivision|community|development|neighbou?rhood|townhomes|townhouses|estates)$/i, '$1')
-}
+export type LotHead = { /** "Lot 204" (the development when the lot has no number). Never cut off. */ lead: string; /** "Wakulla Station · DR Horton", smaller. */ under: string | null }
 
 /** How the Schedule heads a builder's lot: the lot number first and strongest, then the development and the builder. null = not a lot in a development (the card leads with the customer). */
 export function lotHeading(p: { community?: string | null; lot?: string | null } | null | undefined, builder?: string | null): LotHead | null {
   const community = p?.community?.trim()
   if (!community) return null
   const number = lotLabel({ lot: p?.lot })
-  const line = (name: string | null) => [name, builder?.trim()].filter(Boolean).join(' · ') || null
-  const under = line(number ? community : null)
-  const short = line(number ? shortDevelopment(community) : null)
-  return { lead: number ?? community, under, ...(short && short !== under ? { short } : {}) }
+  return { lead: number ?? community, under: [number ? community : null, builder?.trim()].filter(Boolean).join(' · ') || null }
 }
 
 /**

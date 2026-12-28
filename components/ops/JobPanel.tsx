@@ -99,7 +99,7 @@ function Overview({ job, ownerName, schedule, canEditJobs, canEditCustomer }: { 
         {job.development ? <PanelFact label="Development">{job.development.name}{job.development.lot ? ` · Lot ${job.development.lot}` : ''}</PanelFact> : null}
         {job.sale_amount ? <PanelFact label="Price">{formatMoney(job.sale_amount)}</PanelFact> : null}
       </div>
-      <AddressFact address={job.address_text} />
+      <AddressFact address={job.address_text} lat={job.lat} lng={job.lng} />
       {job.status === 'cancelled' ? <p className="font-semibold">{jobCancellationReasonLabel(job.cancellation_reason)}{job.cancellation_notes ? `: ${job.cancellation_notes}` : ''}</p> : null}
       {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} /> : null}
       {scope ? (
