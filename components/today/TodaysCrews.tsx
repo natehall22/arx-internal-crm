@@ -18,7 +18,8 @@ export function CrewRows({ rows, total, empty }: { rows: TodayCrewRow[]; total: 
           {rows.map((r) => {
             const body = (
               <>
-                <span className="whitespace-nowrap text-ui-sm font-semibold text-ink">{r.time ?? '—'}</span>
+                {/* A crew's visits are one line with many times, so it claims none. */}
+                <span className={cn('text-ui-sm text-ink', r.time && 'whitespace-nowrap font-semibold')}>{r.time ?? (r.id.startsWith('visits-') ? '' : 'Time not set')}</span>
                 <span className="min-w-0 break-words">
                   <span className="block font-semibold text-ink">{r.where}</span>
                   <span className="block text-ui-sm text-ink">{r.trade ? `${r.trade} · ${r.crew}` : r.crew}</span>

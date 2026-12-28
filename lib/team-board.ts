@@ -10,14 +10,14 @@ import { hasStaffCard, seesDirectory } from '@/lib/directory-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { teamAccessOf } from '@/lib/team-access'
 import { cardStatuses, loadTeamPresence } from '@/lib/team-presence'
-import { loadTodayRows, nextUp, scheduleOf } from '@/lib/team-schedule'
+import { loadTodayRows, nextItem, nextUp, scheduleOf } from '@/lib/team-schedule'
 import type { TeamStatus } from '@/lib/team-status'
 import { resolveThreadViewer, type ViewerProfile } from '@/lib/threads/viewer'
 import { isFieldRole, type ThreadViewer } from '@/lib/threads/visibility'
 import { orgTimeZone } from '@/lib/timezone'
 
 /** Keyed by staff card id (`staff:<user id>`). `failed` = something could not be read: a refresh must not replace the screen with it. */
-export type TeamBoard = { statuses: Record<string, { status: TeamStatus; hours: string | null }>; next: Record<string, string>; failed?: boolean }
+export type TeamBoard = { statuses: Record<string, { status: TeamStatus; hours: string | null }>; next: Record<string, string>; /** Cards whose next line is their crew's, and which kind of work. */ crewNext?: Record<string, 'job' | 'visit'>; /** Cards with nothing at all on today. */ idle?: string[]; failed?: boolean }
 
 type Profile = ViewerProfile & { org_id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null }
 
@@ -40,6 +40,8 @@ export async function loadTeamBoard(admin: SupabaseClient, profile: Profile, aut
   }
   let cards = new Set<string>()
   const next: Record<string, string> = {}
+  const crewNext: Record<string, 'job' | 'visit'> = {}
+  const idle: string[] = []
   try {
     const db = orgDb(admin, profile.org_id)
     const [org, users, members] = await Promise.all([
@@ -57,8 +59,12 @@ export async function loadTeamBoard(admin: SupabaseClient, profile: Profile, aut
     for (const id of userIds) {
       const items = scheduleOf(rows, { userId: id, crewIds: crewsOf.get(id) ?? [] }, { showPlace: id === profile.id || access.places, linkJobs: false })
       const tier = presence?.byUser.get(id)?.tier
-      const line = nextUp(items, now, zone, tier === 'on_job' || tier === 'on_break')
+      const busy = tier === 'on_job' || tier === 'on_break'
+      const line = nextUp(items, now, zone, busy)
       if (line) next[`staff:${id}`] = line
+      const crew = nextItem(items, now, zone, busy)?.crew
+      if (line && crew) crewNext[`staff:${id}`] = crew
+      if (!items.length) idle.push(`staff:${id}`)
     }
   } catch (e) {
     console.error('team: what is next failed', e)
@@ -66,5 +72,5 @@ export async function loadTeamBoard(admin: SupabaseClient, profile: Profile, aut
   }
   // Only people who have a card: no testers, no sub logins.
   const statuses = Object.fromEntries(Object.entries(cardStatuses(presence)).filter(([key]) => cards.has(key)))
-  return { statuses, next, ...(failed ? { failed } : {}) }
+  return { statuses, next, crewNext, idle, ...(failed ? { failed } : {}) }
 }

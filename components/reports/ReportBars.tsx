@@ -33,7 +33,7 @@ export function ChartLegend({ series }: { series: BarSeries[] }) {
   )
 }
 
-export function ReportBars({ rows, series, onPick, stacked = false, limit, showAll = false }: {
+export function ReportBars({ rows, series, onPick, stacked = false, limit, showAll = false, wideNames = false }: {
   rows: BarRow[]
   series: BarSeries[]
   onPick?: (key: string) => void
@@ -42,6 +42,8 @@ export function ReportBars({ rows, series, onPick, stacked = false, limit, showA
   /** Rows past this are left off the screen until `showAll` (they still print). */
   limit?: number
   showAll?: boolean
+  /** Long names (builders): a 240px name column. */
+  wideNames?: boolean
 }) {
   const all = rows.flatMap((r) => r.values)
   const max = Math.max(0, ...all)
@@ -53,7 +55,7 @@ export function ReportBars({ rows, series, onPick, stacked = false, limit, showA
     <div className="flex flex-col">
       {rows.map((r, at) => {
         const body = (
-          <span className={cn('grid w-full items-center gap-x-3 gap-y-1', stacked ? 'grid-cols-[minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_auto]')}>
+          <span className={cn('grid w-full items-center gap-x-3 gap-y-1', stacked ? 'grid-cols-[minmax(0,1fr)_auto]' : cn('grid-cols-[minmax(0,1fr)_auto]', wideNames ? 'sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto]' : 'sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_auto]'))}>
             <span className={cn('min-w-0 break-words text-ui-sm', r.alert ? 'font-bold text-red-800' : 'font-medium text-ink')}>{r.label}</span>
             <span className={cn('text-right text-ui-sm tabular-nums', r.alert ? 'font-bold text-red-800' : 'text-ink', stacked ? '' : 'sm:order-3 sm:min-w-[7rem]')}>
               {r.texts.map((t, i) => t === '' ? null : (

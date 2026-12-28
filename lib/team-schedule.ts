@@ -7,14 +7,15 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { hmLabel } from '@/lib/checkup-booking'
 import { FINISHED_JOB_STATUSES } from '@/lib/crew-access-window'
 import { tradeHoursOn } from '@/lib/dispatch'
-import { addDaysYmd } from '@/lib/service-plans'
+import { addDaysYmd, SERVICE_VISIT_TYPE } from '@/lib/service-plans'
 import { zonedDayBounds } from '@/lib/reporting/report-spec'
 import { orgDb } from '@/lib/supabase/org-db'
 import { ymdInZone } from '@/lib/timezone'
 
 export type ScheduleItem = { time: string; what: string; where: string | null; href: string | null }
 /** `sort` = the start as HH:mm in the company's zone; '99' = no time set. `open` = not started, done, skipped or held. */
-export type TimedItem = ScheduleItem & { sort: string; open: boolean }
+/** `crew` = theirs through a crew, not assigned to them by name, and what kind of work it is. */
+export type TimedItem = ScheduleItem & { sort: string; open: boolean; crew?: 'job' | 'visit' }
 
 /** Work orders still waiting to be started (not in progress, completed, skipped or on hold). */
 const WAITING_WORK = new Set(['pending', 'assigned', 'scheduled'])
@@ -32,7 +33,7 @@ export async function loadTodayRows(admin: SupabaseClient, orgId: string, zone: 
   const today = ymdInZone(now, zone)
   const day = zonedDayBounds('appointments', today, today, zone)
   // Started yesterday too: a crew booking can run two days (`tradeHoursOn` decides which days).
-  const workQuery = () => db.from('work_orders').select('id, job_id, title, work_order_number, address, scheduled_date, install_days, scheduled_time_start, status, assigned_user_id, assigned_sub_id').gte('scheduled_date', addDaysYmd(today, -1)).lte('scheduled_date', today).neq('status', 'cancelled').limit(500)
+  const workQuery = () => db.from('work_orders').select('id, job_id, title, work_order_number, address, scheduled_date, install_days, scheduled_time_start, status, assigned_user_id, assigned_sub_id, work_order_type').gte('scheduled_date', addDaysYmd(today, -1)).lte('scheduled_date', today).neq('status', 'cancelled').limit(500)
   const [appointments, mine, crews]: Row[][] = await Promise.all([
     ids.userIds.length
       ? db.from('scheduled_appointments').select('id, closer_user_id, scheduled_for, address_text, status').in('closer_user_id', ids.userIds).in('status', ['scheduled', 'completed']).gte('scheduled_for', day.start).lte('scheduled_for', day.end).order('scheduled_for').limit(500).then(rowsOf)
@@ -72,6 +73,7 @@ export function scheduleOf(rows: TodayRows, who: { userId: string | null; crewId
         what: see.showPlace ? String(w.title || w.work_order_number || 'Job') : 'Job',
         where: see.showPlace ? ((w.address as string | null) ?? null) : null,
         href: see.linkJobs && w.job_id ? `/ops/jobs/${w.job_id}` : null,
+        ...(who.userId !== null && w.assigned_user_id !== who.userId ? { crew: w.work_order_type === SERVICE_VISIT_TYPE ? ('visit' as const) : ('job' as const) } : {}),
       }
     })
   return [...appointments, ...work].sort((a, b) => a.sort.localeCompare(b.sort))
@@ -81,9 +83,12 @@ export function scheduleOf(rows: TodayRows, who: { userId: string | null; crewId
  * The "Next: …" line: the first item still to start. Never one that is done, skipped or under way. Work with no time set counts
  * only while the person is not already on a job or on a break from it (it may be the very work they are doing). Pure.
  */
-export function nextUp(items: readonly TimedItem[], now: Date, zone: string, busy: boolean): string | null {
+export function nextItem(items: readonly TimedItem[], now: Date, zone: string, busy: boolean): TimedItem | undefined {
   const at = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now)
-  const item = items.find((i) => i.open && (i.sort === '99' ? !busy : i.sort.slice(0, 5) > at))
-  if (!item) return null
-  return [item.time, item.what, item.where].filter(Boolean).join(' · ')
+  return items.find((i) => i.open && (i.sort === '99' ? !busy : i.sort.slice(0, 5) > at))
+}
+
+export function nextUp(items: readonly TimedItem[], now: Date, zone: string, busy: boolean): string | null {
+  const item = nextItem(items, now, zone, busy)
+  return item ? [item.time, item.what, item.where].filter(Boolean).join(' · ') : null
 }

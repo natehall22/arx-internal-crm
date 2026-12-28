@@ -1,6 +1,6 @@
 'use client'
 
-import { CheckCircle2, CircleDollarSign, Hammer, Users } from 'lucide-react'
+import { CheckCircle2, ChevronDown, CircleDollarSign, Hammer, Users } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
@@ -79,6 +79,7 @@ function useCleared(list: NeedsYouList, storageKey: string | undefined): number 
 }
 
 function Row({ row, primary, onOpen }: { row: NeedsYouRow; primary?: boolean; /** A folded line: tapping it opens the rows it stands for. */ onOpen?: () => void }) {
+  const [others, setOthers] = useState(false)
   const phone = dialHref(row.phone ?? null)
   const has = !!(row.action || row.planFix || row.reminder || row.waitingId || phone || onOpen)
   // One short button sits beside the text even on a phone; anything longer takes the line under it.
@@ -108,6 +109,20 @@ function Row({ row, primary, onOpen }: { row: NeedsYouRow; primary?: boolean; /*
             {row.tag ? <Badge className={cn(TAG[row.tag].className, row.detail && 'max-sm:hidden')}>{TAG[row.tag].label}</Badge> : null}
             {row.detail ? <span className="min-w-0">{sayLate ? <span className="sm:hidden">Overdue · </span> : null}{row.detail}</span> : null}
           </span>
+        ) : null}
+        {row.others ? (
+          <>
+            {/* Above the row's own link, so these open and not the row. */}
+            <button type="button" aria-expanded={others} onClick={() => setOthers((v) => !v)} className="relative z-10 flex min-h-tap items-center gap-1 self-start text-left text-ui-sm font-semibold text-ink underline underline-offset-4">
+              and {row.others.length} other {row.others.length === 1 ? 'problem' : 'problems'}
+              <ChevronDown aria-hidden="true" className={cn('h-4 w-4 shrink-0 max-sm:hidden', others && 'rotate-180')} />
+            </button>
+            {others ? (
+              <ul className="relative z-10">
+                {row.others.map((o) => <li key={o.href + o.label}><Link href={o.href} className="flex min-h-tap items-center text-ui-sm text-ink underline underline-offset-4"><span className="first-letter:uppercase">{o.label}</span></Link></li>)}
+              </ul>
+            ) : null}
+          </>
         ) : null}
       </span>
       {has ? (
@@ -231,7 +246,7 @@ export function NeedsYouStrip({ list, quiet, footer, progressKey }: { list: Need
   return (
     <section aria-label="Needs you" ref={card}>
       <Card className="p-4 sm:p-5">
-        <h2 className="text-ui-lg font-semibold text-ink">{total === 0 ? 'Nothing needs you now' : `${total} ${total === 1 ? 'thing needs' : 'things need'} you`}</h2>
+        <h2 className="text-ui-lg font-semibold text-ink">{total === 0 ? 'Nothing needs you now' : <><span className="text-ui-value tabular-nums">{total}</span> {total === 1 ? 'thing needs' : 'things need'} you</>}</h2>
         {total > 1 ? <p className="hidden text-ui-sm text-ink sm:block">Urgent things first.</p> : null}
         {progress}
         {chips ? (

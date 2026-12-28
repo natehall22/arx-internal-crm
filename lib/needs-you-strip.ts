@@ -79,6 +79,8 @@ export type NeedsYouRow = {
   key: string
   sentence: string
   detail?: string
+  /** The same record's other problems, listed in place under the row. */
+  others?: Array<{ label: string; href: string }>
   rank: NeedsYouRank
   action?: { label: string; href: string }
   /** A row with no button of its own still opens its record (a reminder's customer, job or lead). */
@@ -277,10 +279,14 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     issues.sort((a, b) => a.rank - b.rank || a.at - b.at)
     const first = issues[0]
     const who = names?.get(jobId) || (job.number ? `Job ${job.number}` : 'Job')
+    // Other problems in words the list does not already say: two checks can name one thing (queue and data health).
+    const said = new Set<string>([FIX_ISSUES[first.key].problem])
+    const others = issues.slice(1).filter((i) => !said.has(FIX_ISSUES[i.key].problem) && !!said.add(FIX_ISSUES[i.key].problem))
     rows.push({
       key: `job:${jobId}`,
       sentence: `${who}: ${FIX_ISSUES[first.key].problem}`,
-      detail: [first.note && shortMoneyLine(first.note), names?.get(jobId) && job.number ? `Job ${job.number}` : null, issues.length > 1 ? `and ${issues.length - 1} other ${plural(issues.length - 1, 'problem', 'problems')}` : null].filter(Boolean).join(' · ') || undefined,
+      detail: [first.note && shortMoneyLine(first.note), names?.get(jobId) && job.number ? `Job ${job.number}` : null].filter(Boolean).join(' · ') || undefined,
+      ...(others.length ? { others: others.map((i) => ({ label: [FIX_ISSUES[i.key].problem, i.note && shortMoneyLine(i.note)].filter(Boolean).join(' · '), href: jobFixHref(jobId, i.key) })) } : {}),
       rank: first.rank,
       kind: needsYouKind(first.key),
       // No tag that only repeats what the line already says.

@@ -124,7 +124,7 @@ export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: str
     const crewIds = crewCard ? [recordId] : Array.from(new Set(members.map((m) => String(m.sub_id))))
     const userId = person ? recordId : null
     const rows = await loadTodayRows(admin, orgId, zone, now, { userIds: userId ? [userId] : [], crewIds })
-    return scheduleOf(rows, { userId, crewIds }, { showPlace, linkJobs: access.crewWork }).map(({ sort: _sort, open: _open, ...rest }) => rest)
+    return scheduleOf(rows, { userId, crewIds }, { showPlace, linkJobs: access.crewWork }).map(({ sort: _sort, open: _open, crew: _crew, ...rest }) => rest)
   })
 
   if (crewCard) {

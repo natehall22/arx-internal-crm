@@ -152,6 +152,18 @@ describe('charts', () => {
     expect(roof.total).toBe(4)
     expect(roof.finished?.count).toBe(1)
   })
+  it('a finished, paid job in To collect says what the board says; unpaid says To collect', async () => {
+    tables.production_jobs = [job('20', 'complete', 'roofing', { sale_amount: 100 }), job('21', 'complete', 'roofing', { sale_amount: 100 })]
+    // The board's payment reads go through the admin client: the same fake tables.
+    const fake = (jest.requireMock('@/lib/supabase/org-db') as { orgDb: () => { from: unknown } }).orgDb()
+    Object.assign(admin as object, { from: fake.from })
+    tables.job_payments = [{ id: 'p1', org_id: tables.production_jobs[0].org_id, job_id: '20', amount_cents: 10000, payment_type: 'payment', status: 'cleared', paid_at: '2026-12-01' }]
+    const [p] = (await load(['production-progress'], null)) as ChartData[]
+    const rows = p.segments.find((s) => s.id === 'to_collect')!.rows
+    expect(rows.find((r) => r.id === 'job:20')!.detail).toContain('Paid — close out')
+    expect(rows.find((r) => r.id === 'job:21')!.detail).toContain('To collect')
+    delete (admin as { from?: unknown }).from
+  })
   it('Production progress with a division uses the board\'s trade rule: a roof-and-gutters job is under Gutters too', async () => {
     tradeFacts.set('4', { crews: [{ trade: 'roofing', status: 'scheduled' }, { trade: 'gutters', status: 'scheduled' }] })
     const gutters: ActiveDashboardFilters = { division: { slug: 'gutters', label: 'Gutters' }, span: null }

@@ -69,6 +69,7 @@ const PRINT_COLUMNS = 8
 /** A tile whose figure needs costs, or a price, that nobody has entered. */
 const NOTHING_YET = 'Nothing yet'
 /** Why a summary tile has no number, named for the figure it stands for. */
+const LEGAL_ENDING = /,?\s+(LLC|L\.L\.C\.|Inc\.?|Incorporated|Co\.|Corp\.?|Corporation|Ltd\.?)(?= ·|$)/i
 const emptyWords = (column: string, uncosted: boolean) => (/profit|margin/i.test(column) ? 'Profit unavailable' : uncosted || /cost/i.test(column) ? 'Costs not entered' : NOTHING_YET)
 
 const remember = (how: 'pushState' | 'replaceState', view: View | null) => window.history[how]({ arxReport: view }, '')
@@ -470,6 +471,7 @@ export default function ExploreClient() {
     const change = computeStatChange(Number(r.value) || 0, before, { words: true, lowerIsBetter, neutral: statusOnly })
     return change ? { text: change.text, good: change.good } : undefined
   }
+  const builderNames = groupName === 'builder'
   const barType = spec.metric.kind === 'rate' ? 'percent' : valueCol?.type ?? 'number'
   const seriesName = (l: string) => sentence(l.replace(/^Total /, ''))
   const series = [{ label: seriesName(valueCol?.label ?? '') }, ...extras.map((c) => ({ label: seriesName(c.label) }))]
@@ -477,7 +479,8 @@ export default function ExploreClient() {
     // A name with nothing known (no costs entered) is not in the ranking: the line above the chart and the table count it.
     ? dated.filter((r) => isTime || r.value !== null || extras.some((c) => r[c.key] !== null)).map((r) => ({
         key: String(r.group),
-        label: named(r),
+        // A builder's name without its legal ending, so it fits the chart; the table keeps it whole.
+        label: builderNames ? named(r).replace(LEGAL_ENDING, '') : named(r),
         alert: overdue(r.group),
         change: r.value === null ? undefined : changeFor(r),
         values: [Number(r.value) || 0, ...extras.map((c) => Number(r[c.key]) || 0)],
@@ -784,6 +787,7 @@ export default function ExploreClient() {
           )}
 
           {tiles.length > 0 && <StatTiles compact big tiles={tiles} className={cn(tiles[0].compare && tiles.length % 2 === 1 ? 'max-sm:[&>*:first-child]:col-span-2' : 'max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', TILE_COLS[tiles.length] ?? 'print:grid-cols-4')} />}
+          {!empty && ready?.columns.some((c) => /profit|margin/i.test(c.label)) ? <p className="m-0 text-ui-sm text-ink">Profit counts only the costs entered so far.</p> : null}
           {!empty && ready?.note ? <p className="m-0 text-ui-base font-semibold text-ink">{ready.note}</p> : null}
           {!empty && ready && missing.length > 0 ? (
             <div className="flex flex-wrap gap-2 print:hidden">
@@ -818,7 +822,7 @@ export default function ExploreClient() {
                   ) : asColumns ? (
                     <ReportColumns rows={columns} series={series} onPick={drillInto} whole={spec.metric.kind === 'count'} axis={(n) => (barType === 'percent' ? `${n}%` : compact(n, barType === 'money'))} short={(k) => `${shortPeriod(k, spec.groupBy)}${k === running ? (shortPeriod(k, spec.groupBy).includes('\n') ? ' so far' : '\nso far') : ''}`} />
                   ) : (
-                    <ReportBars rows={isTime ? overTime : bars} series={series} onPick={drillInto} limit={isTime ? undefined : BAR_LIMIT} showAll={allBars} />
+                    <ReportBars rows={isTime ? overTime : bars} series={series} onPick={drillInto} limit={isTime ? undefined : BAR_LIMIT} showAll={allBars} wideNames={builderNames} />
                   )}
                   {(long || (!isTime && bars.length > BAR_LIMIT)) && (
                     <Button variant="secondary" className="mt-2 print:hidden" onClick={() => setAllBars((a) => !a)}>

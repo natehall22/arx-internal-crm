@@ -425,7 +425,7 @@ const SCREENS: Screen[] = [
     mock: async (p) => { await p.route('**/api/team/profile**', (route) => route.fulfill(json(harnessProfile(new URL(route.request().url()).searchParams.get('id') ?? '')))) },
     states: [
       // Status readable on the card without opening anything; counts on top; one Call button.
-      { name: 'staff-cards', run: async (p) => { await p.getByText('On job · Golden Lot 18 · since 7:00 AM').waitFor(); await p.getByText('Next: 1:00 PM · Job 26-0040', { exact: false }).waitFor(); await p.getByRole('link', { name: 'Call Amelia Duren' }).waitFor() } },
+      { name: 'staff-cards', run: async (p) => { await p.getByText('On job · Golden Lot 18 · since 7:00 AM').waitFor(); await p.getByText('Crew’s next job: 1:00 PM · Job 26-0040', { exact: false }).waitFor(); await p.getByRole('link', { name: 'Call Amelia Duren' }).waitFor() } },
       // A search finds anyone: a supplier typed on the Staff view shows under Contacts.
       { name: 'search', run: async (p) => { await p.getByRole('searchbox').fill('704-555-0104'); await p.getByRole('link', { name: 'Call ABC Supply' }).waitFor() } },
       { name: 'no-match', run: async (p) => { await p.getByRole('searchbox').fill('zzzz'); await p.waitForSelector('text=No match') } },

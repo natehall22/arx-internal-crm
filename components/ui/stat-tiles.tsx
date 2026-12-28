@@ -186,7 +186,7 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
           </>
         )
         const body = home ? (
-          <div className={cn('look-stat look-plain home-card flex h-full flex-col sm:p-4', tight ? 'p-2' : 'p-3', t.href && 'home-card-link')} title={t.value === null ? 'Couldn’t load' : undefined}>
+          <div className={cn('look-stat look-plain home-card flex h-full flex-col sm:p-4', tight ? 'p-2' : 'p-3', t.href && 'home-card-link')} title={t.value === null ? t.empty?.text ?? 'Couldn’t load' : undefined}>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-start sm:justify-between">
               <p className="home-label min-w-0">{label}</p>
               {t.icon ? <HomeIcon name={t.icon} /> : null}
@@ -210,7 +210,7 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
             )}
           </div>
         ) : (
-          <div className={cn('look-stat', dense ? 'h-full rounded-card border border-surface-line bg-surface px-3 py-2' : big ? 'h-full min-h-24 rounded-card border border-surface-line bg-surface px-4 py-3' : 'h-full rounded-card border border-surface-line bg-surface p-4 shadow-card', t.href && 'hover:bg-inset')} style={big ? ({ '--ui-value-size': '2rem' } as React.CSSProperties) : undefined} title={t.value === null ? 'Couldn’t load' : undefined}>
+          <div className={cn('look-stat', dense ? 'h-full rounded-card border border-surface-line bg-surface px-3 py-2' : big ? 'h-full min-h-24 rounded-card border border-surface-line bg-surface px-4 py-3' : 'h-full rounded-card border border-surface-line bg-surface p-4 shadow-card', t.href && 'hover:bg-inset')} style={big ? ({ '--ui-value-size': '2rem' } as React.CSSProperties) : undefined} title={t.value === null ? t.empty?.text ?? 'Couldn’t load' : undefined}>
             <p className="look-stat-label text-ui-sm font-medium text-ink">{t.label}</p>
             {t.empty ? <p className={cn('mt-1 text-pretty font-medium text-ink', big ? 'text-ui-lg' : 'text-ui-base')}>{t.empty.text}</p> : fitted(<p className={cn(dense ? 'break-words text-ui-lg font-semibold tabular-nums' : cn('mt-1 text-ui-value tabular-nums', isAmount(t.value) ? 'whitespace-nowrap' : 'break-words'), VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>)}
             {changeLine}

@@ -52,25 +52,30 @@ const DONUT_STROKE = 15
 
 function Donut({ segments, total, text, selected, onPick }: { segments: ChartSegment[]; total: number; text: string; selected?: string | null; onPick: (id: string) => void }) {
   const arcs = donutArcs(segments.map((s) => s.count), C)
+  // "41 jobs · 33 visits" does not fit inside the ring: it sits under it.
+  const split = text.includes(' · ')
   return (
-    <div className="relative mx-auto aspect-square w-full max-w-[160px] shrink-0">
-      <svg viewBox="0 0 150 150" className="h-full w-full -rotate-90" role="img" aria-label={`${total} ${text}: ${segments.filter((s) => s.count > 0).map((s) => `${s.label} ${s.count}`).join(', ')}`}>
-        <circle cx="75" cy="75" r={R} fill="none" strokeWidth={DONUT_STROKE} style={{ stroke: TRACK_COLOR }} />
-        {arcs.map((a) => (
-          <circle
-            key={segments[a.index].id}
-            cx="75" cy="75" r={R} fill="none" strokeWidth={selected === segments[a.index].id ? DONUT_STROKE + 5 : DONUT_STROKE}
-            style={{ stroke: segmentColor(segments[a.index], a.index), cursor: 'pointer' }}
-            strokeDasharray={`${a.dash} ${C - a.dash}`} strokeDashoffset={a.offset}
-            onClick={() => onPick(segments[a.index].id)}
-            data-slice={segments[a.index].id}
-          />
-        ))}
-      </svg>
-      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-        <span className="text-ui-value tabular-nums text-ink"><CountTo value={total} /></span>
-        <span className="mt-1 max-w-[6.5rem] text-ui-sm leading-tight text-ink">{text}</span>
+    <div className="min-w-0">
+      <div className="relative mx-auto aspect-square w-full max-w-[160px] shrink-0">
+        <svg viewBox="0 0 150 150" className="h-full w-full -rotate-90" role="img" aria-label={`${total}, ${text}: ${segments.filter((s) => s.count > 0).map((s) => `${s.label} ${s.count}`).join(', ')}`}>
+          <circle cx="75" cy="75" r={R} fill="none" strokeWidth={DONUT_STROKE} style={{ stroke: TRACK_COLOR }} />
+          {arcs.map((a) => (
+            <circle
+              key={segments[a.index].id}
+              cx="75" cy="75" r={R} fill="none" strokeWidth={selected === segments[a.index].id ? DONUT_STROKE + 5 : DONUT_STROKE}
+              style={{ stroke: segmentColor(segments[a.index], a.index), cursor: 'pointer' }}
+              strokeDasharray={`${a.dash} ${C - a.dash}`} strokeDashoffset={a.offset}
+              onClick={() => onPick(segments[a.index].id)}
+              data-slice={segments[a.index].id}
+            />
+          ))}
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="text-ui-value tabular-nums text-ink"><CountTo value={total} /></span>
+          {split ? null : <span className="mt-1 max-w-[6.5rem] text-ui-sm leading-tight text-ink">{text}</span>}
+        </div>
       </div>
+      {split ? <p className="mt-2 text-center text-ui-sm text-ink" data-split>{text}</p> : null}
     </div>
   )
 }
@@ -183,7 +188,7 @@ export default function ChartCard({ chart }: { chart: ChartData }) {
   }
 
   return (
-    <Card role="region" className="self-start p-4 sm:col-span-2 sm:p-5" data-card={chart.key} aria-label={chart.label}>
+    <Card role="region" className="flex flex-col p-4 sm:col-span-2 sm:p-5" data-card={chart.key} aria-label={chart.label}>
       <div className="mb-3">
         <h2 className="text-ui-lg font-semibold text-ink">{chart.label}</h2>
         <p className="mt-0.5 text-ui-sm text-ink">{chart.sub}</p>
@@ -196,7 +201,7 @@ export default function ChartCard({ chart }: { chart: ChartData }) {
       ) : chart.chart === 'progress' ? (
         <Progress chart={chart} onPick={setOpen} />
       ) : (
-        <div className="grid grid-cols-1 items-center gap-4 min-[420px]:grid-cols-[minmax(125px,0.8fr)_minmax(0,1fr)] sm:gap-5">
+        <div className="my-auto grid grid-cols-1 items-center gap-4 min-[420px]:grid-cols-[minmax(125px,0.8fr)_minmax(0,1fr)] sm:gap-5">
           <Donut segments={chart.segments} total={chart.total} text={chart.center.text} selected={chart.selected} onPick={(id) => { const s = chart.segments.find((x) => x.id === id); if (s && s.count > 0) setOpen(id) }} />
           <Legend chart={chart} onPick={setOpen} />
         </div>
