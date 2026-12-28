@@ -69,11 +69,12 @@ export function nothingToCharge(oneTimeCents: number, recurringCents: number): b
 /** What a $0 quote is told when it does have something to sell, but only as options nobody has ticked. */
 export const TICK_AN_OPTION = 'Check at least one option to start with.'
 
-type PricedLine = Pick<QuoteLine, 'service_plan_template_id' | 'unit' | 'quantity' | 'unit_price'>
+type PricedLine = Pick<QuoteLine, 'service_plan_template_id' | 'unit' | 'quantity' | 'unit_price' | 'line_total'>
 
-/** Does any line, optional and recurring ones too, carry a price the customer could pay? (A discount or a percent alone does not.) */
+/** Does any line, optional and recurring ones too, carry a price the customer could pay? (A discount or a percent alone does not.)
+ * A line's own total counts too: a rate under half a cent is kept as 0 beside a total above it. */
 export function hasPricedLine(lines: ReadonlyArray<PricedLine>): boolean {
-  return lines.some((l) => Number(l.unit_price) > 0 && (!!l.service_plan_template_id || (l.unit !== 'percent' && Number(l.quantity) > 0)))
+  return lines.some((l) => (l.unit !== 'percent' && Number(l.line_total) > 0) || (Number(l.unit_price) > 0 && (!!l.service_plan_template_id || (l.unit !== 'percent' && Number(l.quantity) > 0))))
 }
 
 /**
@@ -82,11 +83,18 @@ export function hasPricedLine(lines: ReadonlyArray<PricedLine>): boolean {
  * $0, or no lines at all, is 'saving' (a save is between removing the lines and writing them back). Both $0: 'unpriced', unless
  * an option still carries a price for the customer to tick.
  */
-export function nothingToShow(lines: ReadonlyArray<PricedLine & Pick<QuoteLine, 'is_optional' | 'optional_default_on'>>, savedTotal: number, workedOutCents = 0): 'unpriced' | 'saving' | null {
+export function nothingToShow(lines: ReadonlyArray<PricedLine & Pick<QuoteLine, 'is_optional' | 'optional_default_on'>>, savedTotal: number, workedOutCents: number): 'unpriced' | 'saving' | null {
   if (lines.length === 0) return 'saving'
   if (workedOutCents > 0 || hasPricedLine(lines.filter((l) => !!l.service_plan_template_id || isCountedLine(l)))) return null
   if (savedTotal > 0) return 'saving'
   return hasPricedLine(lines) ? null : 'unpriced'
+}
+
+/** The staff PDF's "Draft, not priced": the same rule, with the price worked out from the lines that count. No lines but a saved total (old quotes) prints as before. */
+export function staffPdfUnpriced(lines: readonly QuoteLine[], savedTotal: number, discountPercent?: number | null, discountAmount?: number | null): boolean {
+  if (lines.length === 0) return !(savedTotal > 0)
+  const workedOut = priceQuote({ lines, selectedOptionalIds: defaultSelectedIds(lines), discountPercent, discountAmount, tax: { kind: 'legacy', percent: 0 } }).totalCents
+  return nothingToShow(lines, savedTotal, workedOut) !== null
 }
 
 /** A line with a price that is only an option nobody has ticked. */
