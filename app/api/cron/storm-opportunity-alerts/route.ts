@@ -165,7 +165,8 @@ export async function GET(request: NextRequest) {
     const insideSalesUsersByOrgId = new Map<string, any[]>()
     const matches: StormMatchResult[] = []
     // Companies with Storm alerts switched off (Settings → Features) get no alerts, notes or routing.
-    const stormAlertsOn = orgFeatureChecker('stormAlerts')
+    const planUnread = new Set<string>() // skipped only because the plan could not be read: the run ends as failed
+    const stormAlertsOn = orgFeatureChecker('stormAlerts', planUnread)
 
     for (const raw of rawOpportunities) {
       if (!(await stormAlertsOn(raw.org_id))) continue
@@ -431,7 +432,7 @@ export async function GET(request: NextRequest) {
     )
 
     return NextResponse.json({
-      ok: true,
+      ok: planUnread.size === 0,
       hailReports: hailReports.length,
       windReports: windReports.length,
       matches: matches.length,
@@ -440,7 +441,7 @@ export async function GET(request: NextRequest) {
       notedOnly,
       customers,
       skippedCloserMidDeal,
-    })
+    }, { status: planUnread.size ? 500 : 200 })
   } catch (err) {
     console.error('storm-opportunity-alerts: unexpected error', err)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

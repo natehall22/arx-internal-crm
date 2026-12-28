@@ -14,6 +14,8 @@
 
 // The money OFF switch read (payrollAdminAllowed) is not what this test is about; real code fails closed when it cannot be read.
 jest.mock('@/lib/financials-access', () => ({ ...jest.requireActual('@/lib/financials-access'), financialsSwitchedOff: async () => false }))
+// Every part of the plan on: what a plan refuses is plan-gates.test.ts.
+jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => true, orgFeatureOffResponse: async () => null }))
 jest.mock('@/lib/auth', () => ({
   requireAuthApi: jest.fn(),
 }))

@@ -146,7 +146,7 @@ interface BadgeFormState {
 
 // ─── defaults ────────────────────────────────────────────────────────────────
 
-function defaultHeatForm(timeZone: string, canSetMoney = true): HeatFormState {
+function defaultHeatForm(timeZone: string, rewardTypes: readonly HeatRewardType[] = ['cash']): HeatFormState {
   const today = todayYmd(timeZone)
   const oneWeek = addDaysYmd(todayYmd(timeZone), 7)
   return {
@@ -154,7 +154,7 @@ function defaultHeatForm(timeZone: string, canSetMoney = true): HeatFormState {
     description: '',
     trigger_metric: 'inspections_set',
     threshold: '',
-    reward_type: canSetMoney ? 'cash' : 'recognition',
+    reward_type: rewardTypes.includes('cash') ? 'cash' : 'recognition',
     reward_amount: '',
     reward_note: '',
     eligible_roles: [],
@@ -647,7 +647,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
 
   const openNewHeat = () => {
     setEditingHeat(null)
-    setHeatForm(defaultHeatForm(timeZone, canSetMoneyReward))
+    setHeatForm(defaultHeatForm(timeZone, heatOptions.rewardTypes))
     setHeatStep(1)
     setShowHeatModal(true)
   }

@@ -18,10 +18,12 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { placeLines, type PlaceableLine } from '@/lib/crew-incentives-db'
 import { loadOrgPeople, type OrgPerson } from '@/lib/dashboard-member-scope'
+import { loadOrgFeatures } from '@/lib/org-features'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { fetchPeriodMetricRows, loadCountsSoftWash, saleOpportunityIds, withoutSoftWashSales } from '@/lib/reporting/period-metrics'
 import { laneForPerson, rankReps, type RankMetric } from '@/lib/reporting/rankings'
 import {
+  CASH_ASK_OFFICE,
   CONTEST_FORMAT_LABELS,
   CONTEST_METRIC_LABELS,
   cleanContestInput,
@@ -139,8 +141,10 @@ const isUniqueViolation = (e: unknown) => (e as { code?: string } | null)?.code 
  * `locked` or `paid`; a `cancelled` week proves nothing). Open weeks don't count: placement paths create those themselves (review M3), so they
  * would prove nothing. Sisu cash (a pending payroll line) is offered only when this is true; otherwise contests use
  * points and prizes, and heat cash stays paid by hand. A read error is "no" (fail closed: no week is ever created).
+ * Also no when payroll is off or not in the plan, whatever was approved before: nobody could open the line to approve it.
  */
 export async function companyUsesCrmPayroll(admin: SupabaseClient, orgId: string, now = new Date()): Promise<boolean> {
+  if (!(await loadOrgFeatures(admin, orgId)).payroll) return false
   const since = new Date(now.getTime() - 120 * 86_400_000).toISOString()
   const { data, error } = await orgDb(admin, orgId).from('payroll_periods').select('id').in('status', ['locked', 'paid']).gte('cutoff_at', since).limit(1)
   return !error && (data?.length ?? 0) > 0
@@ -372,9 +376,9 @@ function phaseOf(c: Pick<ContestRow, 'status' | 'starts_at' | 'ends_at'>, now: D
   return 'ended'
 }
 
-export function rewardLabels(rewards: ReturnType<typeof readRewards>, showCash: boolean): Array<{ place: number; label: string }> {
+export function rewardLabels(rewards: ReturnType<typeof readRewards>, showCash: boolean, payrollOff = false): Array<{ place: number; label: string }> {
   return rewards
-    .map((r) => ({ place: r.place, label: [showCash && r.cash ? `$${r.cash}` : !showCash && r.cash ? 'Cash' : null, r.points ? `${r.points} points` : null, r.prize].filter(Boolean).join(' · ') }))
+    .map((r) => ({ place: r.place, label: [payrollOff && r.cash ? CASH_ASK_OFFICE : showCash && r.cash ? `$${r.cash}` : !showCash && r.cash ? 'Cash' : null, r.points ? `${r.points} points` : null, r.prize].filter(Boolean).join(' · ') }))
     .filter((r) => r.label)
 }
 
@@ -387,6 +391,7 @@ export async function loadContestBoard(admin: SupabaseClient, orgId: string, vie
   const [entrants, comp] = await Promise.all([loadEntrants(admin, orgId, [contest.id]), loadCompetitors(admin, orgId)])
   const phase = phaseOf(contest, now)
   const rewards = readRewards(contest.rewards)
+  const payrollOff = !(await loadOrgFeatures(admin, orgId)).payroll
   const admins = isContestAdmin(viewer)
   const mine = entrants.find((e) => e.user_id === viewer.id)
 
@@ -429,8 +434,8 @@ export async function loadContestBoard(admin: SupabaseClient, orgId: string, vie
     phase,
     rows,
     teams,
-    rewards: rewardLabels(rewards, admins),
-    myReward: mine && contest.placed_at && mine.place ? rewardWords({ cashCents: Math.round(Number(mine.cash_amount ?? 0) * 100), points: mine.points_awarded, prize: mine.prize }, { showCash: true }) || null : null,
+    rewards: rewardLabels(rewards, admins, payrollOff),
+    myReward: mine && contest.placed_at && mine.place ? rewardWords({ cashCents: Math.round(Number(mine.cash_amount ?? 0) * 100), points: mine.points_awarded, prize: mine.prize }, { showCash: true, payrollOff }) || null : null,
     // Season: the rank comes from season points (weekly places); the number shown is the season total.
     valueLabel: contest.format === 'season' ? `${CONTEST_METRIC_LABELS[contest.metric]} (season total)` : CONTEST_METRIC_LABELS[contest.metric],
     weeks: ((kids ?? []) as Array<Pick<ContestRow, 'id' | 'name' | 'starts_at' | 'ends_at' | 'status'>>).map((k) => ({ id: k.id, name: k.name, startsAt: k.starts_at, endsAt: k.ends_at, phase: phaseOf(k, now) })),
@@ -667,12 +672,13 @@ export async function settleContest(admin: SupabaseClient, contest: ContestRow, 
 async function notifyResults(admin: SupabaseClient, contest: ContestRow, entrants: EntrantRow[], deadline: number) {
   if (contest.parent_id) return // a season week: the season's own result is the message
   const db = orgDb(admin, contest.org_id)
+  const payrollOff = !(await loadOrgFeatures(admin, contest.org_id)).payroll
   for (const e of entrants) {
     if (e.result_notified_at) continue
     checkBudget(deadline)
     const { data: mine } = await db.from('sisu_contest_entrants').update({ result_notified_at: new Date().toISOString() }).eq('id', e.id).is('result_notified_at', null).select('id')
     if (!(mine?.length ?? 0)) continue
-    const reward = rewardWords({ cashCents: Math.round(Number(e.cash_amount ?? 0) * 100), points: e.points_awarded, prize: e.prize }, { showCash: true })
+    const reward = rewardWords({ cashCents: Math.round(Number(e.cash_amount ?? 0) * 100), points: e.points_awarded, prize: e.prize }, { showCash: true, payrollOff })
     const body = e.place
       ? `You placed ${ordinal(e.place)} in ${contest.name}.${reward ? ` ${reward}.` : ''}`
       : `${contest.name} is over. You finished ${ordinal(e.rank ?? entrants.length)}.`

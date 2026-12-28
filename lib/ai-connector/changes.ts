@@ -338,6 +338,8 @@ export function writeTool<S extends import('zod').ZodTypeAny>(def: {
   inputSchema: Record<string, unknown>
   schema: S
   destructive?: boolean
+  /** The part of the plan this tool belongs to (McpTool.needsFeature). */
+  needsFeature?: McpTool['needsFeature']
   write: WriteSpec<import('zod').infer<S>>
 }): McpTool & { write: WriteSpec<import('zod').infer<S>> } {
   const tool: McpTool & { write: WriteSpec<import('zod').infer<S>> } = {
@@ -348,6 +350,7 @@ export function writeTool<S extends import('zod').ZodTypeAny>(def: {
     schema: def.schema,
     readOnly: false,
     needsWrites: true,
+    ...(def.needsFeature ? { needsFeature: def.needsFeature } : {}),
     destructive: def.destructive === true,
     write: def.write,
     run: (ctx, args) => proposeChange(tool, ctx, args as never),

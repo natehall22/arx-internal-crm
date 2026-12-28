@@ -7,6 +7,7 @@ import { canAccessReportsFromPermissionNames } from '@/lib/permissions'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { canSeeFinancials, hasFinancials } from '@/lib/financials-access'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { orgDb } from '@/lib/supabase/org-db'
 import { addDaysYmd } from '@/lib/service-plans'
 import {
@@ -49,6 +50,8 @@ function dealPipeline(rows: ForecastRows, bucket: ForecastBucket, avgDealValue: 
 export async function GET(request: NextRequest) {
   try {
     const { profile } = await requireAuthApi()
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'fullReports')
+    if (planOff) return planOff
     // Company-wide totals: not for a closer (own records only, whatever they were granted) or a person limited to some categories.
     if (!seesEveryRecord(recordScopeOf(profile))) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -174,6 +177,8 @@ export async function GET(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   try {
     const { profile } = await requireAuthApi()
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'fullReports')
+    if (planOff) return planOff
     if (!['admin', 'owner', 'sales_manager', 'regional_manager'].includes(profile.role) || !(await canSeeFinancials(createServiceClient(), profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }

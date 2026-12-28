@@ -1147,7 +1147,7 @@ async function financialPerformance(ctx: RoleCtx, card: DashboardCard): Promise<
   const reportCtx = await (ctx.viewerReportCtx ?? ctx.reportCtx)()
   return loadFinancialPerformance(ctx.admin, {
     orgId: ctx.orgId, ctx: reportCtx, win: ctx.win, key: card.key, label: card.label,
-    ...(assertGoalsAdminAccess(ctx.profile.role) ? { setTargetHref: '/admin/goals' } : {}),
+    ...(assertGoalsAdminAccess(ctx.profile.role) && ctx.features?.fullReports !== false ? { setTargetHref: '/admin/goals' } : {}),
   })
 }
 

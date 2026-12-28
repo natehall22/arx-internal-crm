@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { INDUSTRY_PROFILES, type IndustryProfileId } from '@/lib/industry-profiles'
 import { featureRequires, ORG_FEATURE_DEFS, ORG_FEATURE_KEYS, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 
+import PlanPicker from './PlanPicker'
 import ProfileSwitch from './ProfileSwitch'
 
 export type PlanCompanyRow = { orgId: string; name: string; profileId: IndustryProfileId; profileLabel: string; entitlements: OrgFeatures; unrestricted: boolean; aiTraining: boolean }
@@ -73,6 +74,15 @@ export default function SupportPlans({ companies }: { companies: PlanCompanyRow[
             companyName={company.name}
             currentId={company.profileId}
             onApplied={(id) => setRows((all) => all.map((c) => (c.orgId === company.orgId ? { ...c, profileId: id, profileLabel: INDUSTRY_PROFILES[id].label } : c)))}
+          />
+          <PlanPicker
+            key={`plan-${company.orgId}`}
+            orgId={company.orgId}
+            companyName={company.name}
+            profileId={company.profileId}
+            entitlements={company.entitlements}
+            unrestricted={company.unrestricted}
+            onSaved={(entitlements) => setRows((all) => all.map((c) => (c.orgId === company.orgId ? { ...c, entitlements, unrestricted: false } : c)))}
           />
           {error ? <p role="alert" className="mb-2 text-[16px] font-semibold text-red-800">{error}</p> : null}
           <div className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-ui border border-gray-300 p-3">

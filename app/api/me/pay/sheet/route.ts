@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { canSeeMyPay } from '@/lib/my-pay'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { isPayWeekEnabled } from '@/lib/payroll-flag'
 import { renderPaySheets } from '@/lib/payroll-pay-sheet-server'
 import { isUuid, loadPayWeek } from '@/lib/payroll-pay-week'
@@ -19,6 +20,8 @@ export async function GET(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+  const planOff = await orgFeatureOffResponse(ctx.profile.org_id, 'payroll')
+  if (planOff) return planOff
   const periodId = request.nextUrl.searchParams.get('period')
   if (!isUuid(periodId)) return NextResponse.json({ error: 'Bad request' }, { status: 400 })
   try {

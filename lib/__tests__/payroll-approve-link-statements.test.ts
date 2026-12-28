@@ -10,6 +10,8 @@ jest.mock('@/lib/payroll-approve-link', () => ({
 }))
 jest.mock('@/lib/payroll-flag', () => ({ isPayWeekEnabled: () => true }))
 jest.mock('@/lib/payroll-pay-week', () => ({ loadPayWeek: async () => ({ totals: { amount: 1234.5, people: 3 } }) }))
+// Every part of the plan on: what a plan refuses is plan-gates.test.ts.
+jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => true, orgFeatureOffResponse: async () => null }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
 jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ profile: { id: 'owner1', org_id: 'org-a' } }) }))
 

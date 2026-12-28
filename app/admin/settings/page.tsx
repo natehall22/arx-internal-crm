@@ -368,6 +368,7 @@ export default function AdminSettingsPage() {
   const insuranceOn = useOrgFeatures().insurance
   /** Door-knocking wording (Sits, canvass dispositions) only exists when the company canvasses. */
   const canvassingOn = useOrgFeatures().canvassing
+  const payrollOn = useOrgFeatures().payroll
   const rw = useRoofingWord()
   /** The company's word for the visit before a sale: Inspection (roofing), Estimate (lawn), Site visit (builder). */
   const visitWord = profileWord(orgProfile, 'inspection')
@@ -600,12 +601,8 @@ export default function AdminSettingsPage() {
         { id: 'appointment-settings', label: 'Scheduling defaults' },
       ],
     },
-    {
-      title: 'FINANCIALS',
-      items: [
-        { id: 'commissions', label: 'Commissions' },
-      ],
-    },
+    // Links to pay plans: part of payroll.
+    ...(payrollOn ? [{ title: 'FINANCIALS', items: [{ id: 'commissions', label: 'Commissions' }] }] : []),
     {
       title: 'INTEGRATIONS',
       items: [
@@ -2560,7 +2557,7 @@ export default function AdminSettingsPage() {
           )}
 
           {/* Commissions */}
-          {activeSection === 'commissions' && (
+          {payrollOn && activeSection === 'commissions' && (
             <div className="max-w-2xl">
               <h1 className="look-h1 text-ui-title mb-6 text-ink">Commission Settings</h1>
               

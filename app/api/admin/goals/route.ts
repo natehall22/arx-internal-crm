@@ -3,6 +3,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { assertGoalsAdminAccess } from '@/lib/goals-admin-access'
 import { getOrgMonthlyGoal, upsertOrgMonthlyGoal } from '@/lib/goals-scorecard'
 import { normalizeGoalMonth } from '@/lib/goals-period'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -19,6 +20,8 @@ export async function GET(request: NextRequest) {
     if (!assertGoalsAdminAccess(profile.role)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'fullReports')
+    if (planOff) return planOff
 
     const month = request.nextUrl.searchParams.get('month')
     if (!month) {
@@ -49,6 +52,8 @@ export async function PUT(request: NextRequest) {
     if (!assertGoalsAdminAccess(profile.role)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'fullReports')
+    if (planOff) return planOff
 
     const body = await request.json().catch(() => null)
     if (!body || typeof body.month !== 'string') {

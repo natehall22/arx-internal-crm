@@ -4,6 +4,7 @@ import Nav from '@/components/Nav'
 import { requireAuth } from '@/lib/auth'
 import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { loadOrgFeatures } from '@/lib/org-features'
+import { requireOrgFeaturePage } from '@/lib/org-features-server'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadClockConfig } from '@/lib/time-tracking-db'
@@ -21,6 +22,7 @@ export default async function LaborReportPage() {
   const orgId = profile.org_id as string
   const [access, features] = await Promise.all([resolveOpsAccess(admin, authUser.id, profile), loadOrgFeatures(admin, orgId)])
   if (!access.canJobBoard || !features.timeTracking || !seesEveryRecord(recordScopeOf(profile))) redirect('/reports')
+  await requireOrgFeaturePage(orgId, 'fullReports')
   const { timeZone } = await loadClockConfig(admin, orgId)
   // The last 30 company days: today in the company zone, minus 29 calendar days (never now − 29 × 24 h, which slips a day around clock changes).
   const today = localYmd(Date.now(), timeZone)

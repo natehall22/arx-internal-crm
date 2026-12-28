@@ -7,6 +7,7 @@ import { isUserInManagerHierarchy } from '@/lib/payroll-statement-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isPeriodClaimedError, periodRefusalMessage } from '@/lib/payroll-periods'
 import { DEDUCTION_NEEDS_BONUSES_MESSAGE, isDeductionNeedsBonusesError } from '@/lib/crew-incentives'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,6 +38,8 @@ export async function PATCH(
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return planOff
 
     // Quick role check — must be payroll admin OR a regional approver role
     const isFullAdmin = (await payrollAdminAllowed(profile))

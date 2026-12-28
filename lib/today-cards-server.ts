@@ -145,6 +145,9 @@ export type NeedsYouStripCtx = {
   timeZone?: string
   /** Company switches for Equipment / Inventory (missing = off): the service-due and low-stock counts. */
   stock?: { equipment: boolean; inventory: boolean }
+  /** Company switches: false = no margin line / no pay approvals line (missing = on). */
+  jobCosts?: boolean
+  payroll?: boolean
 }
 
 /**
@@ -189,7 +192,7 @@ async function countBonusLinesWaiting(admin: SupabaseClient, orgId: string): Pro
 export async function loadNeedsYouStrip(admin: SupabaseClient, profile: Profile, ctx: NeedsYouStripCtx, now = new Date()): Promise<NeedsYouStripItem[]> {
   if (ctx.kind !== 'owner' && ctx.kind !== 'ops') return []
   const owner = ctx.kind === 'owner'
-  const mayApprovePay = owner && (isSuperAdmin(profile) || isPayrollAdminRole(profile.role))
+  const mayApprovePay = ctx.payroll !== false && owner && (isSuperAdmin(profile) || isPayrollAdminRole(profile.role))
   const companyWide = !ctx.categoryLimited
   // Equipment / Inventory: switch on AND the person manages them (field-role deny first, custom role names included). Company-wide
   // lists, so not for a category-limited person (like the other company-wide counts here).
@@ -197,7 +200,7 @@ export async function loadNeedsYouStrip(admin: SupabaseClient, profile: Profile,
   const manage = stockOn ? (await resolveStockActor(admin, profile).catch(() => null))?.manage === true : false
   const stockToday = manage ? await orgTodayYmd(admin, profile.org_id, now).catch(() => null) : null
   const [margin, bonuses, held, fleet, lowStock] = await Promise.all([
-    owner && ctx.financials && ctx.marginTarget !== null && companyWide ? countJobsUnderMarginTarget(admin, profile, ctx.marginTarget, now, { perms: ctx.perms, timeZone: ctx.timeZone }) : Promise.resolve(null),
+    ctx.jobCosts !== false && owner && ctx.financials && ctx.marginTarget !== null && companyWide ? countJobsUnderMarginTarget(admin, profile, ctx.marginTarget, now, { perms: ctx.perms, timeZone: ctx.timeZone }) : Promise.resolve(null),
     mayApprovePay && companyWide ? countBonusLinesWaiting(admin, profile.org_id).catch(() => null) : Promise.resolve(null),
     owner && companyWide ? listBlockedQuotes(admin, profile.org_id).then((r) => r.map((h) => `quote:${h.proposalId}`), () => null) : Promise.resolve(null),
     // Fleet: one read for both lines (equipment that needs someone, crews late on their rig check; never a push).

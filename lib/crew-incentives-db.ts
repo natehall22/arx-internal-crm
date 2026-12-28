@@ -53,21 +53,21 @@ const LOOKBACK_DAYS = 28
 // Gate + settings
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type CrewIncentivesState = { available: boolean; settings: CrewIncentiveSettings; active: boolean }
+export type CrewIncentivesState = { available: boolean; settings: CrewIncentiveSettings; active: boolean; /** Payroll is on for the company: people see and approve what is proposed. */ payroll: boolean }
 
 /**
  * available = the company's profile is lawn_landscape (the Settings card and routes exist); active = available AND the
  * company turned the switch on. A failed read is "not available" (fail closed: this proposes pay).
  */
 export async function loadCrewIncentivesState(admin: SupabaseClient, orgId: string): Promise<CrewIncentivesState> {
-  const off: CrewIncentivesState = { available: false, settings: readCrewIncentiveSettings(null), active: false }
+  const off: CrewIncentivesState = { available: false, settings: readCrewIncentiveSettings(null), active: false, payroll: false }
   try {
     const profile = await loadOrgProfile(admin, orgId)
     if (profile.id !== CREW_INCENTIVES_PROFILE) return off
     const { data, error } = await admin.from('orgs').select(`s:settings->${CREW_INCENTIVES_SETTINGS_KEY}`).eq('id', orgId).maybeSingle()
     if (error) throw error
     const settings = readCrewIncentiveSettings((data as { s?: unknown } | null)?.s)
-    return { available: true, settings, active: settings.enabled }
+    return { available: true, settings, active: settings.enabled, payroll: profile.features.payroll }
   } catch (e) {
     console.error('crew incentives: state not readable, treating as off', orgId, e)
     return off
@@ -428,7 +428,8 @@ export type Scoreboard = { weekEnding: string; crews: ScoreboardCrew[] }
  */
 export async function loadScoreboard(admin: SupabaseClient, orgId: string, scope: { subId: string } | { userId: string }, now = new Date()): Promise<Scoreboard | null> {
   const state = await loadCrewIncentivesState(admin, orgId)
-  if (!state.active) return null
+  // Bonuses are pay: no scoreboard without payroll (the nightly run keeps working the bonuses out).
+  if (!state.active || !state.payroll) return null
   const db = orgDb(admin, orgId)
   const sched = await loadPayWeekSchedule(admin, orgId)
   const cutoff = weekCutoffContaining(now, sched)

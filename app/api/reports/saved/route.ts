@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { canAccessReportsFromPermissionNames, canExportReportsFromPermissionNames, getReportScopeFromPermissionNames } from '@/lib/permissions'
 import { parseSpec } from '@/lib/reporting/report-spec'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -23,7 +24,7 @@ async function authorize() {
     const admin = createServiceClient()
     const perms = await resolveEffectivePermissionNames(admin, profile.id, profile)
     if (!canAccessReportsFromPermissionNames(perms)) return null
-    return { profile, admin, canExport: canExportReportsFromPermissionNames(perms) }
+    return { profile, admin, off: await orgFeatureOffResponse(profile.org_id, 'fullReports'), canExport: canExportReportsFromPermissionNames(perms) }
   } catch {
     return null
   }
@@ -32,6 +33,7 @@ async function authorize() {
 export async function GET(request: NextRequest) {
   const a = await authorize()
   if (!a) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (a.off) return a.off
   const dashboardOnly = request.nextUrl.searchParams.get('dashboard') === 'true'
   let query = a.admin
     .from('saved_reports')
@@ -49,6 +51,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const a = await authorize()
   if (!a) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (a.off) return a.off
   const b = (await request.json().catch(() => null)) as Record<string, any> | null
   const name = typeof b?.name === 'string' ? b.name.trim().slice(0, 120) : ''
   if (!name) return NextResponse.json({ error: 'Give the report a name' }, { status: 400 })
@@ -85,6 +88,7 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const a = await authorize()
   if (!a) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (a.off) return a.off
   const id = request.nextUrl.searchParams.get('id')
   if (!id) return NextResponse.json({ error: 'id is required' }, { status: 400 })
   const { error } = await a.admin.from('saved_reports').delete().eq('id', id).eq('org_id', a.profile.org_id).eq('created_by', a.profile.id)

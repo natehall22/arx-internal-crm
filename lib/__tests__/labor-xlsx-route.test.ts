@@ -7,6 +7,7 @@ import { parseCsv } from '@/lib/csv'
 import { readXlsx } from '@/lib/test-helpers/xlsx-read'
 
 let mockGate: unknown
+jest.mock('@/lib/org-features-server', () => ({ orgFeatureOffResponse: async () => null })) // full reports on; off is plan-gates.test.ts
 jest.mock('@/lib/job-labor-access', () => ({ laborGate: jest.fn(async () => mockGate) }))
 jest.mock('@/lib/org-brand', () => ({ getOrgBrand: jest.fn(async () => ({ name: 'Oak Services' })) }))
 jest.mock('@/lib/job-labor-db', () => ({

@@ -94,5 +94,5 @@ export async function loadFinancialPerformance(
   args: { orgId: string; ctx: ReportContext; win: DashboardWindow; key: string; label: string; setTargetHref?: string }
 ): Promise<PerformanceData> {
   const initial = await loadPerfView(admin, { ...args, ...PERF_DEFAULT })
-  return { kind: 'performance', key: args.key, label: args.label, initial, ...(args.setTargetHref ? { setTargetHref: args.setTargetHref } : {}) }
+  return { kind: 'performance', key: args.key, label: args.label, initial, ...(args.ctx.features?.jobCosts === false ? { noProfit: true as const } : {}), ...(args.setTargetHref ? { setTargetHref: args.setTargetHref } : {}) }
 }

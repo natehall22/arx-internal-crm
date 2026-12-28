@@ -13,7 +13,7 @@ import {
 } from '@/lib/industry-profiles'
 import { afterPhotosOn } from '@/lib/after-photos'
 import { LAND_UNITS, unitNeedsQuantity } from '@/lib/price-list'
-import { DEFAULT_ORG_FEATURES, ORG_FEATURE_KEYS, resolveOrgFeatures } from '@/lib/org-features'
+import { featureHadBefore, DEFAULT_ORG_FEATURES, ORG_FEATURE_KEYS, resolveOrgFeatures } from '@/lib/org-features'
 import { applyTodayProfile, clientOrgProfile, coerceClientOrgProfile, defaultOrgProfile, resolveOrgProfile, t } from '@/lib/org-profile'
 import { planProfileSwitch, profileTradeSeeds } from '@/lib/org-profile-server'
 import { NAV_SECTIONS, visibleNav, type NavContext } from '@/lib/nav-config'
@@ -108,7 +108,7 @@ describe('lawn & landscape profile (Precision Maintenance)', () => {
   it('roof / door-knocking / insurance / incentive features default off; service plans + time clock + hourly billing + customer messages on', () => {
     expect(lawn.id).toBe('lawn_landscape')
     expect(lawn.storedVersion).toBe(14)
-    for (const k of ORG_FEATURE_KEYS) expect([k, lawn.features[k]]).toEqual([k, k === 'servicePlans' || k === 'timeTracking' || k === 'hourlyBilling' || k === 'customerMessages' || k === 'customerPortal' || k === 'quoteApproval' || k === 'areaMeasure'])
+    for (const k of ORG_FEATURE_KEYS) expect([k, lawn.features[k]]).toEqual([k, k === 'servicePlans' || k === 'timeTracking' || k === 'hourlyBilling' || k === 'customerMessages' || k === 'customerPortal' || k === 'quoteApproval' || k === 'areaMeasure' || featureHadBefore(k)])
   })
 
   it('words, menu order and hidden pages', () => {
@@ -175,7 +175,7 @@ describe('service trades profile (plumbing, HVAC, electrical)', () => {
 
   it('switches: service modules on; door knocking, incentives, yard measuring, materials step and roof-only off', () => {
     const on = ['servicePlans', 'timeTracking', 'hourlyBilling', 'customerMessages', 'customerPortal', 'quoteApproval', 'reminders', 'equipment', 'inventory', 'onlinePayments']
-    for (const k of ORG_FEATURE_KEYS) expect([k, svc.features[k]]).toEqual([k, on.includes(k)])
+    for (const k of ORG_FEATURE_KEYS) expect([k, svc.features[k]]).toEqual([k, on.includes(k) || featureHadBefore(k)])
     // texting stays the company's own switch (needs a registered number)
     expect(resolveOrgProfile({ profile: { id: 'service_trades' }, features: { texting: true } }).features.texting).toBe(true)
   })
@@ -245,7 +245,7 @@ describe('switching profile', () => {
     const plan = planProfileSwitch({ features: {} }, [...DEFAULT_ORG_TRADES], 'lawn_landscape')
     expect(plan.from.id).toBe('roofing')
     // Roofing: every switch on except the default-off modules (service plans, time clock); lawn: the reverse.
-    expect(plan.features.map((f) => [f.key, f.now, f.after])).toEqual(ORG_FEATURE_KEYS.filter((k) => k !== 'onlinePayments' && k !== 'aiConnector' && k !== 'projectTools' && k !== 'masterInvoices' && k !== 'quickbooks' && k !== 'aiConnectorWrites' && k !== 'aiInsights' && k !== 'texting' && k !== 'reminders' && k !== 'equipment' && k !== 'inventory' && k !== 'softWash' && k !== 'gutterMeasure').map((k) => (k === 'servicePlans' || k === 'timeTracking' || k === 'hourlyBilling' || k === 'customerMessages' || k === 'customerPortal' || k === 'quoteApproval' || k === 'areaMeasure' ? [k, false, true] : [k, true, false])))
+    expect(plan.features.map((f) => [f.key, f.now, f.after])).toEqual(ORG_FEATURE_KEYS.filter((k) => k !== 'onlinePayments' && k !== 'aiConnector' && k !== 'projectTools' && k !== 'masterInvoices' && k !== 'quickbooks' && k !== 'aiConnectorWrites' && k !== 'aiInsights' && k !== 'texting' && k !== 'reminders' && k !== 'equipment' && k !== 'inventory' && k !== 'softWash' && k !== 'gutterMeasure' && !featureHadBefore(k)).map((k) => (k === 'servicePlans' || k === 'timeTracking' || k === 'hourlyBilling' || k === 'customerMessages' || k === 'customerPortal' || k === 'quoteApproval' || k === 'areaMeasure' ? [k, false, true] : [k, true, false])))
     expect(plan.trades).toEqual({
       add: ['Lawn care', 'Landscaping', 'Tractor / land work', 'Clean-up', 'Soft wash / pressure washing'],
       turnOn: [],

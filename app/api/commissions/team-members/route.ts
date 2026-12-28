@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { canUseManagerStatementView } from '@/lib/payroll-statement-access'
 
@@ -15,6 +16,8 @@ export async function GET() {
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return planOff
 
     if (!canUseManagerStatementView(profile.role)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })

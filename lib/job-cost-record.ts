@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { isDealerFeeCostLine, normalizeJobCostType, type JobCostType } from '@/lib/job-cost-ledger'
 import { resolveOpsAccess } from '@/lib/ops-access'
+import { isOrgFeatureOn } from '@/lib/org-features-server'
 
 type CostProfile = { id: string; org_id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null; category_limit?: unknown }
 
@@ -22,6 +23,8 @@ export async function authorizeJobCost(
 ): Promise<{ ok: true; job: CostJob } | { ok: false; status: 403 | 404; error: string }> {
   const { canJobBoard } = await resolveOpsAccess(admin, profile.id, profile as never)
   if (!canJobBoard || !(await callerCanAccessJobBilling(admin, profile as never))) return { ok: false, status: 403, error: 'Forbidden' }
+  // Not in the company's plan (or switched off): nobody types a cost, by screen or through an AI app.
+  if (!(await isOrgFeatureOn(profile.org_id, 'jobCosts'))) return { ok: false, status: 403, error: 'Job costs are turned off for this company' }
   const { data: job } = await admin.from('production_jobs').select('id, org_id, job_number, address_text').eq('id', jobId).eq('org_id', profile.org_id).single()
   if (!job) return { ok: false, status: 404, error: 'Job not found' }
   // A person limited to some work categories adds costs only to jobs inside them (no limit: no query).

@@ -7,7 +7,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { categoryScopeOf, jobHiddenFrom } from '@/lib/category-scope'
-import { loadDataHealth, needsYouAudience, shapeNeedsYou } from '@/lib/data-health'
+import { healthForFeatures, loadDataHealth, needsYouAudience, shapeNeedsYou } from '@/lib/data-health'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { invoiceDaysOverdue } from '@/lib/payment-terms'
 import { jobCollections } from '@/lib/job-collection-db'
@@ -16,6 +16,7 @@ import { jobHasMaterialsStep } from '@/lib/job-materials-state'
 import { AWAITING_PAYMENT_STATUS, isInstallPastDue, isJobAwaitingMaterials, isJobToSchedule, jobHasNothingToCollect } from '@/lib/job-queue-rules'
 import { canFix, isFixKey, type FixCaps, type FixKey, type JobFixState } from '@/lib/needs-fix'
 import { resolveOpsAccess } from '@/lib/ops-access'
+import { loadOrgFeatures } from '@/lib/org-features'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { withEveryRow } from '@/lib/list-cap'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
@@ -52,7 +53,7 @@ export async function loadJobFixState(admin: SupabaseClient, userId: string, pro
   const wants = (k: FixKey) => checked.includes(k)
   const today = await orgTodayYmd(admin, orgId, now)
   const [report, collection, materialsStep, unpaid, crewNotDone] = await Promise.all([
-    loadDataHealth(admin, orgId, { jobIds: [jobId], now }),
+    Promise.all([loadDataHealth(admin, orgId, { jobIds: [jobId], now }), loadOrgFeatures(admin, orgId)]).then(([r, f]) => healthForFeatures(r, f)),
     row.status === AWAITING_PAYMENT_STATUS && wants('awaiting_payment') ? jobCollections(admin, orgId, [jobId]).then((m) => m.get(jobId) ?? null) : null,
     isJobAwaitingMaterials(row) ? loadMaterialsPolicy(admin, orgId).then(async (policy) => policy === 'off' ? false : policy !== 'per_job' || jobHasMaterialsStep(await loadMaterialsNeed(admin, orgId, [row as never]), jobId)) : false,
     // A job with no customer on it: its own id stands in (it matches no customer), so only the job's invoices come back.

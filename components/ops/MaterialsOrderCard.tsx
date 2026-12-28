@@ -1,6 +1,6 @@
 'use client'
 
-import { useRoofingWord } from '@/hooks/useOrgFeatures'
+import { useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { buildCompanyMaterialOrder, materialOrderInput } from '@/lib/company-material-order'
@@ -99,6 +99,7 @@ export default function MaterialsOrderCard({
   // Per-line supplier picks for sold add-ons: read once the card is opened (the same plan the Supplier orders card shows).
   const [plan, setPlan] = useState<SupplierPlan | null>(null)
   const [pickingKey, setPickingKey] = useState<string | null>(null)
+  const supplierOrdersOn = useOrgFeatures().jobCosts
   const hasAddOns = items.some((i) => isAddOnLineKey(i.key))
   const loadPlan = useCallback(async () => {
     try {
@@ -116,7 +117,8 @@ export default function MaterialsOrderCard({
     }
   }, [jobId])
   useEffect(() => {
-    if (!expanded || !hasAddOns) return
+    // Who each line is ordered from is part of supplier orders (jobCosts).
+    if (!expanded || !hasAddOns || !supplierOrdersOn) return
     void loadPlan()
     // Any change on the list (a pick, Include / Exclude, a qty) reloads once, through the same shared request as the Supplier orders card.
     // The overrides reload too: a pick is saved on the line's override row and moves it out of "Confirm before ordering".
@@ -127,7 +129,7 @@ export default function MaterialsOrderCard({
     }
     window.addEventListener(MATERIAL_ORDER_UPDATED_EVENT, onUpdated)
     return () => window.removeEventListener(MATERIAL_ORDER_UPDATED_EVENT, onUpdated)
-  }, [expanded, hasAddOns, loadPlan, loadOverrides, jobId])
+  }, [expanded, hasAddOns, supplierOrdersOn, loadPlan, loadOverrides, jobId])
 
   /** value: '' = the line's default, 'v:<vendor id>' = that supplier, 's:<source>' = installer / customer / our stock. */
   const pickSupplier = async (itemKey: string, value: string) => {

@@ -10,6 +10,8 @@ const resolveAccess = jest.fn()
 const loadCtx = jest.fn()
 jest.mock('@/lib/auth', () => ({ requireAuthApi: (...a: unknown[]) => requireAuthApi(...a) }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => createServiceClient() }))
+// Every part of the plan on: what a plan refuses is plan-gates.test.ts.
+jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => true, orgFeatureOffResponse: async () => null }))
 jest.mock('@/lib/supplier-orders', () => ({
   ...jest.requireActual('@/lib/supplier-orders'),
   resolveSupplierOrderAccess: (...a: unknown[]) => resolveAccess(...a),

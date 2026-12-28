@@ -19,6 +19,7 @@ import {
   type ClassicSection,
   isDashboardCard,
   isClassicCard,
+  cardFeatureOff,
   dashboardCardByKey,
   parseCardsInput,
   cardsForViewer,
@@ -627,7 +628,7 @@ export async function loadMyDayCards(admin: SupabaseClient, profile: Profile, fe
   const viewer = await resolveDashboardViewer(admin, profile)
   if (!viewer.audiences.has('crew') || !viewer.ledSubIds?.length) return []
   const keys = ['my-day', 'my-visits-left', 'my-hours-today']
-  const cards = keys.map((k) => dashboardCardByKey(k)).filter((c): c is DashboardCard => !!c && !(c.requires && features[c.requires] === false)).map((card) => ({ card, goal: null }))
+  const cards = keys.map((k) => dashboardCardByKey(k)).filter((c): c is DashboardCard => !!c && !cardFeatureOff(c, features)).map((card) => ({ card, goal: null }))
   return loadDashboardCardData(admin, { profile, viewer: { ...viewer, financials: false, books: false }, cards, features })
 }
 
@@ -655,7 +656,7 @@ export function roleCardsAllowed(
   if (canSeeTeamScoreboard(profile)) allowed.add(SCOREBOARD_CARD_KEY)
   // A company on the classic dashboard keeps every classic section as a card (nothing is lost when role dashboards turn on). They
   // draw through the classic dashboard itself, which keeps its own rules for who sees what in each section.
-  if (opts.classicCompany) for (const k of CLASSIC_ROLE_KEYS) allowed.add(k)
+  if (opts.classicCompany) for (const k of CLASSIC_ROLE_KEYS) if (!cardFeatureOff(dashboardCardByKey(k)!, features)) allowed.add(k)
   return allowed
 }
 
@@ -722,12 +723,12 @@ const FIELD_WEEK = ['sits-week', 'sales-week', 'inspections-set-week']
  * the operations view. A number the classic quick stats already say for the same people is not added again. null = a card company,
  * whose own card list carries them (lib/today-cards.ts withDashboardExtras).
  */
-function standingLayout(who: RoleWho, profile: RoleProfile, orgSettings: unknown): { cards: string[]; sections: ClassicSection[]; opsView: boolean; ownNumbers: boolean } | null {
+function standingLayout(who: RoleWho, profile: RoleProfile, orgSettings: unknown, features: OrgFeatures | null): { cards: string[]; sections: ClassicSection[]; opsView: boolean; ownNumbers: boolean } | null {
   const opsView = who.presetOpts.opsView || (String(profile.role) === 'operations' && !isSuperAdmin(profile))
   const org = resolveOrgProfile(orgSettings)
   const resolved = resolveDashboard(orgSettings, org.dashboard.cards)
   if (!opsView && resolved.mode !== 'classic') return null
-  const sections = opsView ? [] : resolved.cards.flatMap((c) => { const s = dashboardCardByKey(c.key)?.source; return s?.kind === 'classic' ? [s.section] : [] })
+  const sections = opsView ? [] : resolved.cards.flatMap((c) => { const def = dashboardCardByKey(c.key); return def?.source.kind === 'classic' && !cardFeatureOff(def, features) ? [def.source.section] : [] })
   const sameNumbers = sections.includes('quick-stats') && (who.role === 'owner' || !(profile.team_id || profile.region_id))
   return { cards: dashboardExtras(who.role, orgSettings, org.today.ownerTiles, sameNumbers ? FIELD_WEEK : [], who.allowed), sections, opsView, ownNumbers: sections.includes('quick-stats') && !sameNumbers }
 }
@@ -753,7 +754,7 @@ export async function loadRoleDashboard(admin: SupabaseClient, profile: RoleProf
   const who = await roleViewer(admin, profile, orgSettings, features)
   if (!who) return null
   const { allowed } = who
-  const standing = settings.roleDashboards ? null : standingLayout(who, profile, orgSettings)
+  const standing = settings.roleDashboards ? null : standingLayout(who, profile, orgSettings, features)
   if (!settings.roleDashboards && !standing) return null
   const { cards: layout, custom } = standing ? { cards: standing.cards, custom: false } : personLayout(who, profile, orgSettings, features, allowed)
   const list = layout.map((k) => dashboardCardByKey(k)).filter((c): c is DashboardCard => !!c && !isClassicCard(c)).map((card) => ({ card, goal: null }))

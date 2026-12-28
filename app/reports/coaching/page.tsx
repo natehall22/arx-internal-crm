@@ -9,6 +9,7 @@ import { canAccessReportsFromPermissionNames, canExportReportsFromPermissionName
 import { hasFinancials } from '@/lib/financials-access'
 import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { isCoachingManager } from '@/lib/coaching-access'
+import { requireOrgFeaturePage } from '@/lib/org-features-server'
 import { COACHING_ROLES } from '@/lib/reports-tabs'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -20,6 +21,7 @@ export default async function CoachingPage() {
   if (!ALLOWED_ROLES.includes(profile.role)) {
     redirect('/dashboard')
   }
+  await requireOrgFeaturePage(profile.org_id, 'fullReports')
 
   const isManager = isCoachingManager(profile.role)
 

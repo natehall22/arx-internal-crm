@@ -60,7 +60,7 @@ export default async function TodayPage() {
   // My day (it bails with no reads for a company with neither service plans nor the time clock).
   const myDayPromise = loadMyDayCards(admin, profile, orgProfile.features).catch((e) => { console.error('today: my day failed', e); return [] as CardData[] })
   // A new company's owner gets a "Finish setup" checklist until every step is done (never the original company; hides itself).
-  const finishSetupPromise = isSuperAdmin(profile) ? loadFinishSetup(admin, profile.org_id, { servicePlansOn: orgProfile.features.servicePlans }).catch((e) => { console.error('today: finish setup failed', e); return null }) : Promise.resolve(null)
+  const finishSetupPromise = isSuperAdmin(profile) ? loadFinishSetup(admin, profile.org_id, { servicePlansOn: orgProfile.features.servicePlans, goalsOn: orgProfile.features.fullReports }).catch((e) => { console.error('today: finish setup failed', e); return null }) : Promise.resolve(null)
   // The company's settings (Today's cards per role, the margin target, team status on / off) and its time zone (greeting, dates).
   const orgRowPromise = Promise.resolve(admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()).then((r) => r.data as { settings?: unknown } | null, () => null)
   const orgSettingsPromise: Promise<unknown> = orgRowPromise.then((row) => row?.settings ?? null)

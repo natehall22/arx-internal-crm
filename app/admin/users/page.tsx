@@ -1252,7 +1252,7 @@ export default function UsersPage() {
                         </optgroup>
                       </select>
                       <p className="text-xs text-gray-700 mt-1">
-                        Select who this user reports to for commission overrides and team structure.
+                        Select who this user reports to for {orgFeatures.payroll ? 'commission overrides and ' : ''}team structure.
                       </p>
                     </div>
                   </div>
@@ -1687,7 +1687,7 @@ export default function UsersPage() {
                     </optgroup>
                   </select>
                   <p className="mt-1 text-xs text-gray-700">
-                    Set who this user reports to for commission overrides and team structure.
+                    Set who this user reports to for {orgFeatures.payroll ? 'commission overrides and ' : ''}team structure.
                   </p>
                 </div>
 
