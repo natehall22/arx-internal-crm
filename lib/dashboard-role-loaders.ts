@@ -1029,7 +1029,7 @@ async function workDistribution(ctx: RoleCtx, card: DashboardCard, inPlay: JobsI
     kind: 'chart', chart: 'distribution', key: card.key, label: card.label, group: card.group, failed: false, total, segments,
     selected: ctx.filters?.division?.slug ?? null,
     sub: `${inPlay.ownDates || !ctx.filters?.span ? 'Open jobs and this month’s finished work' : `Open jobs and finished work in ${ctx.filters.span.label}`}${ctx.features?.servicePlans === true ? ', with visits' : ''}, by division.`,
-    center: { value: total, text: ctx.features?.servicePlans === true ? `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} · ${total - jobs.length} ${total - jobs.length === 1 ? 'visit' : 'visits'}` : total === 1 ? 'job' : 'jobs' },
+    center: { value: total, text: ctx.features?.servicePlans === true ? [`${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'}`, total > jobs.length ? `${total - jobs.length} ${total - jobs.length === 1 ? 'visit' : 'visits'}` : ''].filter(Boolean).join(' · ') : total === 1 ? 'job' : 'jobs' },
     empty: 'No work in these dates yet.',
   }
 }

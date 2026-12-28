@@ -1,5 +1,5 @@
 import React from 'react'
-import { render } from '@testing-library/react'
+import { fireEvent, render } from '@testing-library/react'
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn(), push: jest.fn() }) }))
 
@@ -18,4 +18,15 @@ it('says Overdue on a phone only when the row does not already say it is late', 
   expect(show(row('b', 'Pat: invoice overdue', { detail: '$500' }))).not.toContain('Overdue · ')
   expect(show(row('c', 'Pat: invoice open', { detail: '5 days late' }))).not.toContain('Overdue · ')
   expect(show(row('d', 'Pat: needs a crew', { detail: 'Job 26-0045', tag: 'crew' }))).not.toContain('Overdue · ')
+})
+
+it('opening "other problems" lists them on their own line, with the icon and button kept at the top', () => {
+  const r = row('o', 'Pat: invoice overdue', { others: [{ href: '/ops/jobs/j1', label: 'needs a crew' }], action: { href: '/x', label: 'Open' } })
+  const { container } = render(<NeedsYouStrip list={{ rows: [r], upcoming: [], more: [], total: 1, hiddenOldAppointments: 0 } as never} />)
+  const li = container.querySelector('[data-needs-row="o"]')!
+  expect(li.className).not.toContain('items-start')
+  fireEvent.click(container.querySelector('button[aria-expanded="false"]')!)
+  expect(li.className).toContain('!items-start')
+  expect(li.lastElementChild!.tagName).toBe('UL')
+  expect(li.lastElementChild!.textContent).toBe('needs a crew')
 })

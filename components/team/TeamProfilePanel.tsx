@@ -174,7 +174,7 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
       ) : null}
 
       {data.schedule && !quiet ? (
-        <Section title="Today">
+        <Section title={data.scheduleIsCrews ? 'Crew’s schedule today' : 'Today'}>
           {data.schedule.length === 0 ? <Empty>Nothing scheduled today</Empty> : (
             <ul>
               {data.schedule.map((s, i) => {

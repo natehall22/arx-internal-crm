@@ -67,6 +67,7 @@ export async function loadFileMoney(admin: SupabaseClient, ctx: Pick<FileContext
     for (const r of open) r.owed_cents = owed.get(r.id)?.balanceCents
     for (const r of service) {
       const balance = isOpenInvoiceStatus(r.status) ? owed.get(r.id)?.balanceCents ?? 0 : 0
+      if (isOpenInvoiceStatus(r.status)) r.owed_cents = balance
       money.invoices += 1
       money.totalCents += r.total_cents
       money.owedCents += balance
