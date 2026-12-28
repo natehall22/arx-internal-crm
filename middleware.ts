@@ -129,7 +129,8 @@ function toSignIn(request: NextRequest): NextResponse {
   const loginUrl = new URL(request.url)
   loginUrl.pathname = '/login'
   const { pathname } = request.nextUrl
-  if (pathname !== '/today') loginUrl.searchParams.set('next', pathname)
+  if (pathname === '/today') loginUrl.searchParams.delete('next') // nor one typed onto it
+  else loginUrl.searchParams.set('next', pathname)
   return NextResponse.redirect(loginUrl)
 }
 

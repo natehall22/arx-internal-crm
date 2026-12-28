@@ -184,6 +184,7 @@ describe('a signed-out visit', () => {
       return to.searchParams.get('next')
     }
     expect(await next('/today')).toBeNull()
+    expect(await next('/today?next=/customers')).toBeNull()
     expect(await next('/customers')).toBe('/customers')
   })
 })

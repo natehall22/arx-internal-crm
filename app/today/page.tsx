@@ -22,6 +22,7 @@ import { opensCanvass, opensMyDay } from '@/lib/today'
 import { seenCookieName } from '@/lib/product-updates'
 import { hasUnseenUpdate } from '@/lib/product-updates-server'
 import { shouldLandOnWhatsNew, SIGN_IN_PARAM, SIGN_IN_PATH, WHATS_NEW_LANDING_PATH } from '@/lib/whats-new-landing'
+import ForgetSignInFlag from '@/components/whats-new/ForgetSignInFlag'
 import { loadCrewSubIds } from '@/lib/time-tracking-db'
 import { canSeeAllReminders } from '@/lib/reminders'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
@@ -135,6 +136,7 @@ export default async function TodayPage({ searchParams }: { searchParams?: { fro
 
   return (
     <PageShell>
+        {fromSignIn ? <ForgetSignInFlag /> : null}
         {/* Two-step sign-in is due soon for this role and not set up yet: said here before the day it locks every page. */}
         {mfa?.graceEndsAt ? <TwoStepReminder by={formatInTimeZone(new Date(mfa.graceEndsAt), await timeZonePromise, 'EEEE, MMMM d')} /> : null}
         <TodayTop
