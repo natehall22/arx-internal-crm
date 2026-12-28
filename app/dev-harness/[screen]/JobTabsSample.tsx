@@ -1,12 +1,17 @@
 'use client'
 
+import Link from 'next/link'
+
 import Nav from '@/components/Nav'
 import FileHeader from '@/components/customer-file/FileHeader'
 import JobDetailClient from '@/app/ops/jobs/[id]/JobDetailClient'
 import { HARNESS_FILE_CTX, HARNESS_JOB_0037 } from '@/e2e/fixtures'
 import { clientOrgProfile, resolveOrgProfile } from '@/lib/org-profile'
 
-/** The tabbed job page with one job in each state (?s=), on its own or inside the Customer File's header (?embed=1). */
+/**
+ * The tabbed job page with one job in each state (?s=), on its own or inside the Customer File's header (?embed=1).
+ * ?next=complete gives the header "Mark done" for this job; ?follow=1 adds a Next link to this same page on another tab.
+ */
 const STATES: Record<string, Record<string, unknown>> = {
   sold: { status: 'sold', materials_status: 'not_ordered', materials_ordered_at: null, scheduled_date: null, permit_required: true, permit_status: 'pending' },
   scheduled: {},
@@ -49,11 +54,19 @@ export default function JobTabsSample({ q }: { q: Record<string, string | undefi
       changeOrdersSection={{ projectId: 'p1', projectAddress: '12 Elm Street', customerName: 'Pat Customer', customerEmail: 'pat@example.test', originalContractAmount: job.sale_amount as number, originalContractDate: '2026-10-01', originalContractId: 'k1', paymentMethod: 'cash', amountCollected: 1632.5, jobId: job.id, repName: 'Dana', changeOrders: builder ? [changeOrder('co-1', 'completed', 1450000, 1488500), changeOrder('co-2', 'sent', 1488500, 1492000)] : [] }}
     />
   )
+  if (q.follow) {
+    return (
+      <>
+        <Link href={`/dev-harness/job-tabs?s=${s}&follow=1&tab=materials`}>Harness link to materials</Link>
+        {page}
+      </>
+    )
+  }
   if (!embedded) return page
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
-      <FileHeader ctx={{ ...HARNESS_FILE_CTX, pinned: [], job: { ...HARNESS_FILE_CTX.job, job_number: job.job_number, status: job.status } } as never} money={null} canSendForSignature canEditCustomer />
+      <FileHeader ctx={{ ...HARNESS_FILE_CTX, pinned: [], job: { ...HARNESS_FILE_CTX.job, id: job.id, job_number: job.job_number, status: job.status }, ...(q.next === 'complete' ? { next: { label: 'Mark done', tab: 'job', act: 'complete' } } : {}) } as never} money={null} canSendForSignature canEditCustomer />
       <div className="mx-auto max-w-7xl px-4 pb-28 pt-3 sm:pt-4 lg:pb-4">
         <main className="mx-auto max-w-5xl">{page}</main>
       </div>

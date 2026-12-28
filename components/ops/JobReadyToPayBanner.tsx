@@ -11,6 +11,8 @@ interface JobReadyToPayBannerProps {
   saleAmount: number | null
   canViewBilling: boolean
   onMarkJobComplete?: () => void
+  /** Opens the payments: they are on a tab that may not have been opened, so there is nothing to scroll to yet. */
+  onOpenPayments?: () => void
 }
 
 /**
@@ -23,6 +25,7 @@ export default function JobReadyToPayBanner({
   saleAmount,
   canViewBilling,
   onMarkJobComplete,
+  onOpenPayments,
 }: JobReadyToPayBannerProps) {
   if (!canViewBilling || !paymentSummary) return null
 
@@ -40,9 +43,6 @@ export default function JobReadyToPayBanner({
   /** Once the job is completed the pill and the Next line say it. Hidden once collected too. A cancelled job is never collected. */
   if (!fullyPaid || status === 'complete' || status === 'collected' || status === 'cancelled') return null
 
-  const scrollPayments = () => {
-    document.getElementById('payments-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }
   const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 
   return (
@@ -51,7 +51,7 @@ export default function JobReadyToPayBanner({
         <span className="font-semibold">Contract paid in full.</span>{' '}
         <span className="tabular-nums">Recorded {usd(paymentSummary.collected_dollars)} of {usd(paymentSummary.sale_amount_dollars)}.</span>
       </p>
-      <Button type="button" variant="secondary" onClick={scrollPayments}>Payments</Button>
+      <Button type="button" variant="secondary" onClick={onOpenPayments}>Payments</Button>
       {/* "Mark as collected" is the header's one button. A job not yet in progress has no other way to be marked done. */}
       {status !== 'in_progress' && status !== 'on_hold' && (
         <Button type="button" variant="secondary" onClick={() => onMarkJobComplete?.()}>Mark job complete</Button>

@@ -164,7 +164,13 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
             tab="job"
             jobTab={part}
             jobView={{
-              overviewSlot: needsDoing,
+              // Log call, Add note, Remind and Send a form: on the tab the file opens on.
+              overviewSlot: (
+                <>
+                  {needsDoing}
+                  <QuickActionBox remindTarget={{ jobId: ctx.job.id, customerId: ctx.customer.id }} canSendForm={canSendForm} canNote={notes} />
+                </>
+              ),
               overviewEndSlot: (
                 <div className="flex flex-col gap-3" data-testid="rest-of-file">
                   <nav aria-label="The rest of this file" className="look-card divide-y divide-surface-line rounded-card border border-surface-line bg-surface shadow-card empty:hidden">
@@ -191,12 +197,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
                   </details>
                 </div>
               ),
-              notesSlot: notes ? (
-                <div className="space-y-4">
-                  <QuickActionBox remindTarget={{ jobId: ctx.job.id, customerId: ctx.customer.id }} canSendForm={canSendForm} canNote />
-                  <ThreadPanel customerId={customerId} dealId={dealId} variant="page" pinnedAbove canSeeMoney={ctx.canViewJobBilling} surface={surface} />
-                </div>
-              ) : null,
+              notesSlot: notes ? <ThreadPanel customerId={customerId} dealId={dealId} variant="page" pinnedAbove canSeeMoney={ctx.canViewJobBilling} surface={surface} /> : null,
               // Money for all of this customer's work is its own figure; for one deal the page header already says it.
               money: moneyRead.title === 'Money' ? null : <MoneyCard money={moneyRead.money} failed={moneyRead.failed} title={moneyRead.title} />,
             }}

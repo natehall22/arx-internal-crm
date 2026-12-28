@@ -6,11 +6,12 @@
  * lives in the address (?tab=), so Back, refresh and a shared link land on it (lib/job-tabs.ts has the map).
  */
 import { ChevronRight } from 'lucide-react'
+import { useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { holdInView } from '@/lib/client/hold-in-view'
-import { JOB_TAB_LABELS, jobTabForAnchor, jobTabFromAddress, type JobTab } from '@/lib/job-tabs'
+import { JOB_TAB_LABELS, isJobTab, jobTabForAnchor, jobTabFromAddress, type JobTab } from '@/lib/job-tabs'
 
 const tabBarId = 'job-tabs'
 const panelId = (tab: JobTab) => `job-panel-${tab}`
@@ -85,13 +86,33 @@ export function useJobTabs(initialTab: JobTab | null) {
     }
   }, [show, goTo, initialTab])
 
+  // A Next link to this same page (the file header's next step) changes the address without remounting or firing popstate:
+  // follow its ?tab=. Only a change counts, so the arrival rules above (?fix=, #anchor) are not overridden.
+  const asked = useSearchParams()?.get('tab') ?? null
+  const askedBefore = useRef(asked)
+  useEffect(() => {
+    if (asked === askedBefore.current) return
+    askedBefore.current = asked
+    if (isJobTab(asked)) show(asked)
+  }, [asked, show])
+
   return { tab, seen, select, show }
 }
 
 export function JobTabBar({ tabs, active, attention, labels, onSelect }: { tabs: ReadonlyArray<JobTab>; active: JobTab; attention: ReadonlyArray<JobTab>; labels?: Partial<Record<JobTab, string>>; onSelect: (t: JobTab) => void }) {
+  // The arrow keys move along the tabs (one tab stop for the whole bar), as a tab list promises.
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const at = tabs.indexOf(active)
+    const to = e.key === 'ArrowRight' ? at + 1 : e.key === 'ArrowLeft' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null
+    if (to === null) return
+    e.preventDefault()
+    const next = tabs[(to + tabs.length) % tabs.length]
+    onSelect(next)
+    document.getElementById(`job-tab-${next}`)?.focus({ preventScroll: true })
+  }
   return (
-    <div id={tabBarId} data-testid="job-tabs" className="sticky top-0 z-30 -mx-1 bg-surface-subtle px-1 py-2 print:hidden">
-      <div role="tablist" aria-label="Job sections" className="look-card grid grid-cols-3 gap-1 rounded-box border border-surface-line bg-surface p-1 shadow-card lg:flex">
+    <div id={tabBarId} data-testid="job-tabs" className="sticky top-0 z-30 -mx-1 bg-surface-subtle px-1 py-2 max-lg:py-1 print:hidden">
+      <div role="tablist" aria-label="Job sections" onKeyDown={onKeyDown} className="look-card grid grid-cols-3 gap-1 rounded-box border border-surface-line bg-surface p-1 shadow-card max-lg:gap-0.5 max-lg:p-0 lg:flex">
         {tabs.map((t) => {
           const on = t === active
           return (
@@ -101,6 +122,7 @@ export function JobTabBar({ tabs, active, attention, labels, onSelect }: { tabs:
               role="tab"
               id={`job-tab-${t}`}
               aria-selected={on}
+              tabIndex={on ? 0 : -1}
               aria-controls={panelId(t)}
               onClick={() => onSelect(t)}
               className={`relative inline-flex min-h-tap min-w-0 items-center justify-center rounded-ui px-1 text-ui-sm leading-tight text-ink sm:px-3 sm:text-ui-base lg:flex-auto lg:whitespace-nowrap ${on ? 'bg-accent-soft font-semibold ring-1 ring-inset ring-accent' : 'font-medium hover:bg-inset'}`}

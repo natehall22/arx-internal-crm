@@ -24,6 +24,10 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · A header button that hands work to a page section ("ask it when it mounts") broke once the section was already mounted: it took the ask and the link then remounted the page. Test the hand-off through the real link and router, with the section both on screen and not.
+- 2026-12-28 · Deleting a default ("the page opens at the job section") breaks every link that relied on it (`tab: 'job'` with no part). List those links and make each name where it goes; a Next link to the page already open neither remounts nor fires popstate, so follow `useSearchParams`.
+- 2026-12-28 · Cards that now mount with their tab also stop their background work (offline photo and clock queues) and lose `getElementById` targets (a button scrolling to a card not yet drawn). Grep the lazy cards for hooks that run on mount and for every id lookup.
+- 2026-12-28 · No sideways page scroll does not mean figures fit: check each seven-digit figure against its own box at 320.
 - 2026-12-28 · A shortfall is not all loss: a lender pays net of its fee (already a cost), and no payments entered means unknown, not $0 collected. Before booking a difference as a loss, list what else explains it.
 - 2026-12-28 · A forced "paid in full" answers "is anything owed", not "did the money come in": profit read the signed amount on jobs closed with a balance. A new way to stop chasing money needs a check of every profit reader. A figure worked out from payments must read ALL of them (paged) and fail loudly, or a missing page looks like a loss.
 - 2026-12-28 · Two loaders for one screen (page and refresh) drift: record every row per role from the old code first, then merge them against that recording. An `.or(id.in.(…))` list is a long `.in()` too; grep for both.

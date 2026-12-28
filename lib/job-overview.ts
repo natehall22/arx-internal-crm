@@ -47,13 +47,17 @@ export type PoLite = { status: string; date?: string | null; dateKind?: string |
 /** Sent to the vendor and not here yet (lib/purchase-orders.ts statuses). */
 const PO_WAITING = new Set(['sent', 'acknowledged', 'partially_received'])
 
-export function purchaseOrderStatus(orders: PoLite[]): { count: number; status: string } {
+export function purchaseOrderStatus(orders: PoLite[]): { count: number | string; status: string } {
   const live = orders.filter((o) => o.status !== 'cancelled')
   if (live.length === 0) return { count: 0, status: 'None yet' }
   const waiting = live.filter((o) => PO_WAITING.has(o.status)).length
   const drafts = live.filter((o) => o.status === 'draft').length
-  return { count: live.length, status: waiting > 0 ? `${waiting} waiting on delivery` : drafts > 0 ? `${drafts} not sent` : 'All received' }
+  return { count: orders.length >= ROUTE_LIMITS.purchaseOrders ? `${live.length}+` : live.length, status: waiting > 0 ? `${waiting} waiting on delivery` : drafts > 0 ? `${drafts} not sent` : 'All received' }
 }
+
+/** The most rows the card's own route answers with (documents: current files; photos; purchase orders). At the limit the count may be cut. */
+export const ROUTE_LIMITS = { documents: 50, photos: 200, purchaseOrders: 200 } as const
+export const countAtLeast = (n: number, limit: number): number | string => (n >= limit ? `${limit}+` : n)
 
 export function crewStatus(trades: Array<{ status: string; scheduled_date: string | null }>, fmt: (ymd: string) => string): { count: number; status: string } {
   const live = trades.filter((t) => t.status !== 'cancelled')
@@ -137,14 +141,15 @@ export function jobNeeds(i: {
   orders: PoLite[] | null
   changeOrders: ChangeOrderLite[]
   invoicesOverdue: number
-  permitWaiting: boolean
+  /** The permit is still to be answered, or was refused; null = nothing to say. */
+  permit: 'waiting' | 'denied' | null
   /** Words for the materials line (the materials state's own label). */
   materialsLabel: string
   latePhases?: number
 }): Need[] {
   const out: Need[] = []
   if (i.attention.includes('crews')) out.push({ key: 'crew', text: 'A crew’s day has passed and it is not marked done', tab: 'crews', anchor: 'job-trades' })
-  if (i.latePhases) out.push({ key: 'phases', text: `${i.latePhases} ${i.latePhases === 1 ? 'phase is' : 'phases are'} past its planned end`, tab: 'crews', anchor: 'job-trades' })
+  if (i.latePhases) out.push({ key: 'phases', text: i.latePhases === 1 ? '1 phase is past its planned end' : `${i.latePhases} phases are past their planned end`, tab: 'crews', anchor: 'job-schedule' })
   if (i.attention.includes('materials')) out.push({ key: 'materials', text: `Materials: ${i.materialsLabel}`, tab: 'materials', anchor: 'materials-section' })
   const late = (i.orders ?? []).filter((o) => PO_WAITING.has(o.status) && o.dateKind === 'delivery' && !!o.date && o.date < i.todayYmd).length
   if (late > 0) out.push({ key: 'po-late', text: `${late} purchase ${late === 1 ? 'order is' : 'orders are'} past the delivery date`, tab: 'materials', anchor: 'purchase-orders-section' })
@@ -152,6 +157,6 @@ export function jobNeeds(i: {
   if (unsigned > 0) out.push({ key: 'co', text: `${unsigned} change ${unsigned === 1 ? 'order is' : 'orders are'} awaiting signature`, tab: 'money', anchor: 'change-orders-section' })
   if (i.invoicesOverdue > 0) out.push({ key: 'overdue', text: `${i.invoicesOverdue} ${i.invoicesOverdue === 1 ? 'invoice is' : 'invoices are'} overdue`, tab: 'money', anchor: 'invoices-section' })
   if (i.attention.includes('money')) out.push({ key: 'balance', text: 'The job is finished and money is still owed', tab: 'money', anchor: 'payments-section' })
-  if (i.permitWaiting) out.push({ key: 'permit', text: 'Permit is waiting on approval', tab: 'crews', anchor: 'job-permit' })
+  if (i.permit) out.push({ key: 'permit', text: i.permit === 'denied' ? 'Permit was denied' : 'Permit is waiting on approval', tab: 'crews', anchor: 'job-permit' })
   return out
 }

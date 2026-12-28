@@ -28,7 +28,7 @@ export async function mockJobTabs(page: Page, state: string) {
     if (u.endsWith('/invoices')) return json({ invoices: state === 'sold' ? [] : [{ id: 'inv1', invoice_number: 'INV-1001', status: state === 'paid' ? 'paid' : 'sent', kind: 'deposit', total_cents: 163250, due_at: '2027-01-15', created_at: '2026-10-02T12:00:00Z', lines: [] }], owed: { inv1: state === 'paid' ? 0 : 163250 } })
     if (u.endsWith('/documents')) return json({ documents: [{ id: 'd1', file_name: 'HOA approval.pdf', title: 'HOA approval', document_type: 'other', version: 1, status: 'active', category: 'misc', document_role: null, is_protected: false, created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-01T12:00:00Z' }] })
     if (u.endsWith('/photos')) return json({ photos: [] })
-    if (u.endsWith('/cost-lines')) return json({ costLines: [], summary: { total: 0, lineCount: 0 } })
+    if (u.endsWith('/cost-lines')) return json({ costLines: [], summary: state === 'build' ? { total: 1450000, lineCount: 12 } : { total: 0, lineCount: 0 } })
     if (u.endsWith('/history')) return json({ entries: [{ id: 'h1', at: '2026-10-09T15:00:00Z', by: 'Dana Whitfield', lines: ['Materials marked received'], note: null }, { id: 'h2', at: '2026-10-08T15:00:00Z', by: null, lines: ['Status: Sold to Scheduled'], note: null }], total: 2 })
     if (u.endsWith('/notes')) return json({ notes: [{ id: 'n1', note: 'Gate code is 4471. Park on the street.', is_internal: true, created_at: '2026-10-11T14:00:00Z', user: { full_name: 'Dana Whitfield' } }] })
     if (u.endsWith('/work-orders')) return json({ workOrders: [] })

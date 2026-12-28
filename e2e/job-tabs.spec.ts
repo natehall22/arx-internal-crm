@@ -71,3 +71,50 @@ for (const size of SIZES) {
     })
   })
 }
+
+/** Each money figure against its OWN box: a figure can spill out of its tile without the page scrolling sideways. */
+for (const width of [320, 375, 390]) {
+  test(`seven-digit money stays inside its own box at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await mockJobTabs(page, 'build')
+    await page.goto('/dev-harness/job-tabs?s=build')
+    await expect(page.getByTestId('job-money')).toContainText('$1,450,000.00')
+    await expect(page.getByTestId('tile-costs')).toContainText('$1,450,000')
+    const spilled = await page.evaluate(() => {
+      const figures = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="job-money"] .tabular-nums, [data-testid="tile-figure"]'))
+      return figures.flatMap((f) => {
+        const box = f.closest('button')!.getBoundingClientRect()
+        const r = f.getBoundingClientRect()
+        return r.left < box.left - 0.5 || r.right > box.right + 0.5 ? [`${f.textContent}: ${Math.round(r.right - box.right)}px`] : []
+      })
+    })
+    expect(spilled).toEqual([])
+  })
+}
+
+test('the file header’s Mark done with the job on screen opens the balance window and stays put', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await mockJobTabs(page, 'scheduled')
+  await page.goto('/dev-harness/job-tabs?s=scheduled&embed=1&next=complete')
+  await expect(page.getByTestId('tile-purchaseOrders')).toContainText('waiting on delivery')
+  await page.getByRole('link', { name: 'Mark done' }).click()
+  const confirm = page.getByRole('button', { name: 'Mark complete', exact: true })
+  await confirm.click()
+  await expect(page.getByRole('button', { name: 'Complete Anyway' })).toBeVisible()
+  await expect(page).toHaveURL(/dev-harness/)
+})
+
+test('a Next link to the same page switches the tab, again after another tab was chosen', async ({ page }) => {
+  await mockJobTabs(page, 'scheduled')
+  await page.goto('/dev-harness/job-tabs?s=scheduled&follow=1')
+  await expect(page.getByTestId('tile-purchaseOrders')).toContainText('waiting on delivery')
+  const link = page.getByRole('link', { name: 'Harness link to materials' })
+  for (const away of ['money', 'overview']) {
+    await link.click()
+    await expect(tab(page, 'materials')).toHaveAttribute('aria-selected', 'true')
+    await tab(page, away).click()
+    await expect(tab(page, away)).toHaveAttribute('aria-selected', 'true')
+  }
+  await link.click()
+  await expect(tab(page, 'materials')).toHaveAttribute('aria-selected', 'true')
+})

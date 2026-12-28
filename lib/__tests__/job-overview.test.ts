@@ -36,7 +36,7 @@ describe('job overview', () => {
     expect(crewsThisWeek([t('Mon', '2026-10-19'), t('Sun', '2026-10-25'), t('Next', '2026-10-26')], '2026-10-22', crewLastDay)).toEqual(['Mon', 'Sun'])
   })
   it('lists what needs somebody, and nothing when nothing does', () => {
-    const quiet = { attention: [], todayYmd: '2026-10-25', orders: null, changeOrders: [], invoicesOverdue: 0, permitWaiting: false, materialsLabel: '' }
+    const quiet = { attention: [], todayYmd: '2026-10-25', orders: null, changeOrders: [], invoicesOverdue: 0, permit: null, materialsLabel: '' }
     expect(jobNeeds(quiet)).toEqual([])
     expect(jobNeeds({ ...quiet, orders: [{ status: 'sent', date: '2026-10-01', dateKind: 'delivery' }], invoicesOverdue: 2 }).map((n) => n.key)).toEqual(['po-late', 'overdue'])
   })

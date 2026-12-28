@@ -52,7 +52,7 @@ beforeEach(() => {
 describe('the header’s step button', () => {
   it('knows which next step it can do itself', () => {
     const input = { jobStatus: 'sold', trades: [], materialsKey: null, materialsStep: false, balanceOwedCents: null, todayYmd: '2026-12-28', allowed: ['crews', 'money'] }
-    expect(pickJobNext({ status: 'sold' } as never, null, input as never)).toEqual({ label: 'Schedule the crew', tab: 'job', act: 'schedule' })
+    expect(pickJobNext({ status: 'sold' } as never, null, input as never)).toEqual({ label: 'Schedule the crew', tab: 'job', jobTab: 'crews', act: 'schedule' })
   })
 
   it('the ask is for one job and is taken once', () => {

@@ -42,9 +42,9 @@ export function RecordTiles({ tiles, values, onGo }: { tiles: OverviewTileKey[];
       {tiles.map((k) => (
         <li key={k} className="min-w-0">
           <button type="button" data-testid={`tile-${k}`} onClick={() => onGo(TILE_TARGETS[k].tab, TILE_TARGETS[k].anchor)} className={`${CARD} flex h-full min-h-[60px] w-full flex-col justify-center px-3 py-1.5 text-left hover:bg-inset`}>
-            <span className="flex items-baseline justify-between gap-2">
+            <span className="flex flex-wrap items-baseline justify-between gap-x-2">
               <span className="min-w-0 text-ui-sm font-medium">{TILE_LABELS[k]}</span>
-              <span className="shrink-0 text-ui-section font-semibold tabular-nums">{values[k]?.count ?? ' '}</span>
+              <span data-testid="tile-figure" className="ml-auto shrink-0 text-ui-section font-semibold tabular-nums">{values[k]?.count ?? ' '}</span>
             </span>
             <span className="break-words text-ui-sm">{values[k]?.status ?? ' '}</span>
           </button>

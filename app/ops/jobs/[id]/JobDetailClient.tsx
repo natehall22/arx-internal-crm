@@ -1,14 +1,17 @@
 'use client'
 
-import { JOB_ACTION_EVENT, takeJobAction, type JobAction } from '@/lib/customer-file/quick-events'
+import { JOB_ACTION_EVENT, takeJobAction, useQuickAction, type JobAction } from '@/lib/customer-file/quick-events'
 import { JobPanel, JobRow, JobTabBar, JumpRow, openRowsAround, useJobTabs } from '@/components/job/JobTabs'
 import { BuildOverview, NeedsList, RecentActivity, RecordTiles, type TileValue } from '@/components/job/JobOverview'
 import { ok, recentLines, useJobOverview, type ActivityLine, type Read } from '@/components/job/useJobOverview'
 import {
-  approvedChangeCents, changeOrderStatus, crewStatus, crewsThisWeek, invoiceStatus, jobNeeds, overviewTiles, phaseState,
+  approvedChangeCents, changeOrderStatus, countAtLeast, ROUTE_LIMITS, crewStatus, crewsThisWeek, invoiceStatus, jobNeeds, overviewTiles, phaseState,
   purchaseOrderStatus, type OverviewTileKey,
 } from '@/lib/job-overview'
 import { crewLastDay } from '@/lib/job-trades'
+import JobPagePhotoQueue from '@/components/job/JobPagePhotoQueue'
+import { holdInView } from '@/lib/client/hold-in-view'
+import { useTimeClockQueue } from '@/lib/time-clock-queue'
 import { ChevronDown, Ellipsis, Info, ExternalLink, ChevronRight } from 'lucide-react'
 import ContactActions from '@/components/customer/ContactActions'
 import { Badge, StatusPill } from '@/components/ui/badge'
@@ -1078,6 +1081,29 @@ export default function JobDetailClient({
     return () => window.removeEventListener(JOB_ACTION_EVENT, take)
   }, [initialJob.id])
 
+  // Clock taps waiting on this phone send while the job is open. The clock card mounts only with Overview, and the queue
+  // does nothing until something on the page loads it.
+  useEffect(() => { void useTimeClockQueue.getState().flush() }, [])
+
+  // "Add note" (Overview): on a computer the note box is on Activity. A phone opens the file header's Notes sheet instead.
+  useQuickAction('open_notes', useCallback(() => {
+    if (!window.matchMedia?.('(min-width: 1024px)').matches) return
+    selectJobTab('notes')
+    let done = false
+    const stop = holdInView(() => {
+      const box = document.querySelector<HTMLElement>('#job-panel-notes textarea[aria-label="Message"], #job-panel-notes [data-add-note]')
+      // A note box already drawn on a tab that is still hidden cannot take focus: wait for the tab to show.
+      if (!box || box.closest('#job-panel-notes.hidden')) return null
+      if (!done) {
+        done = true
+        if (box instanceof HTMLTextAreaElement) box.focus({ preventScroll: true })
+        else box.click()
+        window.setTimeout(() => stop(), 0)
+      }
+      return box
+    })
+  }, [selectJobTab]))
+
   const updateStatus = async (newStatus: JobStatus, extraUpdates?: Record<string, any>) => {
     setSaving(true)
 
@@ -1127,6 +1153,8 @@ export default function JobDetailClient({
     recordedCollectedCents,
   })
 
+  const couldNotLoad = (what: string) => toast.error(`Could not load this job's ${what}. Reload the page and try again.`)
+
   /** Business-day string in the org's zone, for "has the crew's last day passed". */
   const todayYmd = useMemo(() => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), [])
   const unpaidForTabs = canViewJobBilling && paymentSummary ? unpaidContractCents : null
@@ -1147,36 +1175,47 @@ export default function JobDetailClient({
   const liveTrades = jobTrades.filter((t) => t.status !== 'cancelled')
   const doneTrades = liveTrades.filter((t) => t.status === 'completed').length
 
-  /** `freshOwedCents`: what a read made just now says is owed (the header's button). A click event is not a figure. */
-  const handleCompleteClick = async (freshOwedCents?: unknown) => {
-    const owedCents = typeof freshOwedCents === 'number' ? freshOwedCents : unpaidContractCents
-    // Warn, don't block: crews finish out one at a time, and ops may know a
-    // trade is done before its row says so. 'complete' starts payroll, so ask.
-    const openTrades = jobTrades.filter((t) => t.status !== 'completed')
-    if (
-      openTrades.length > 0 &&
-      !(await confirmDialog({
-        title: `${openTrades.map((t) => t.label).join(', ')} ${openTrades.length === 1 ? "isn't" : "aren't"} marked done.\n\nMark the whole job complete anyway?`,
-        confirmLabel: 'Mark complete',
-      }))
-    ) {
-      return
-    }
-    if (owedCents > PAID_IN_FULL_TOLERANCE_CENTS) {
-      setShowCompleteModal(true)
-    } else {
-      await updateStatus('complete')
+  // Every "mark complete" (the header's button, the paid banner, the file header) comes through here. The payments are read
+  // again first: a figure from before an undone payment would skip the balance window. One at a time.
+  const completeBusy = useRef(false)
+  const handleCompleteClick = async () => {
+    if (completeBusy.current) return
+    completeBusy.current = true
+    try {
+      let owedCents = unpaidContractCents
+      if (canViewJobBilling) {
+        const response = await fetch(`/api/ops/jobs/${job.id}/payments`, { cache: 'no-store' }).catch(() => null)
+        const fresh = response?.ok ? ((await response.json().catch(() => null)) as JobPaymentSummary | null) : null
+        if (!fresh) return couldNotLoad('payments')
+        setPaymentSummary(fresh)
+        setPaymentsFailed(false)
+        owedCents = unpaidContractBalanceCents({ paymentSummary: fresh, contractSaleAmountCents, recordedCollectedCents })
+      }
+      // Warn, don't block: crews finish out one at a time, and ops may know a
+      // trade is done before its row says so. 'complete' starts payroll, so ask.
+      const openTrades = jobTrades.filter((t) => t.status !== 'completed')
+      if (
+        openTrades.length > 0 &&
+        !(await confirmDialog({
+          title: `${openTrades.map((t) => t.label).join(', ')} ${openTrades.length === 1 ? "isn't" : "aren't"} marked done.\n\nMark the whole job complete anyway?`,
+          confirmLabel: 'Mark complete',
+        }))
+      ) {
+        return
+      }
+      if (owedCents > PAID_IN_FULL_TOLERANCE_CENTS) {
+        setShowCompleteModal(true)
+      } else {
+        await updateStatus('complete')
+      }
+    } finally {
+      completeBusy.current = false
     }
   }
 
-  // The header's ask waits for the crews, then reads the payments again: a figure from before an undone payment would
-  // skip the balance window. One at a time: a second tap while the first is being answered or saved is dropped. A read
-  // that failed says so and drops the ask, so it never runs later on its own.
-  const headerBusy = useRef(false)
+  // The file header's ask waits for the crews. A read that failed says so and drops the ask, so it never runs later on its own.
   useEffect(() => {
     if (!headerAsk) return
-    if (headerBusy.current) return setHeaderAsk(null)
-    const couldNotLoad = (what: string) => toast.error(`Could not load this job's ${what}. Reload the page and try again.`)
     if (tradesFailed) {
       setHeaderAsk(null)
       couldNotLoad('crews')
@@ -1186,23 +1225,8 @@ export default function JobDetailClient({
     setHeaderAsk(null)
     if (headerAsk === 'schedule') return scheduleCrew()
     if (!['sold', 'materials', 'scheduled', 'in_progress'].includes(job.status)) return goToCrews()
-    headerBusy.current = true
-    const markDone = async () => {
-      let owedCents: number | undefined
-      if (canViewJobBilling) {
-        const response = await fetch(`/api/ops/jobs/${job.id}/payments`, { cache: 'no-store' }).catch(() => null)
-        const fresh = response?.ok ? ((await response.json().catch(() => null)) as JobPaymentSummary | null) : null
-        if (!fresh) return couldNotLoad('payments')
-        setPaymentSummary(fresh)
-        setPaymentsFailed(false)
-        owedCents = unpaidContractBalanceCents({ paymentSummary: fresh, contractSaleAmountCents, recordedCollectedCents })
-      }
-      await handleCompleteClick(owedCents)
-    }
-    void markDone().finally(() => {
-      headerBusy.current = false
-    })
-  }, [headerAsk, tradesLoaded, tradesFailed, canViewJobBilling]) // eslint-disable-line react-hooks/exhaustive-deps
+    void handleCompleteClick()
+  }, [headerAsk, tradesLoaded, tradesFailed]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Completing with money still owed is normal (insurance, final check). It is NOT a
   // paid-in-full override — that is owner-only, on the collect step below.
@@ -1624,8 +1648,8 @@ export default function JobDetailClient({
     invoices: canViewJobBilling ? shown(overview.invoices, (v) => invoiceStatus(v.invoices, v.owed)) : undefined,
     changeOrders: changeOrdersSection ? changeOrderStatus(changeOrders) : undefined,
     costs: canViewProfitability ? shown(overview.costs, (v) => ({ count: v.total === null ? v.lines : formatMoney(v.total, { whole: true }), status: v.lines === 0 ? 'None entered' : `${v.lines} ${v.lines === 1 ? 'line' : 'lines'}` })) : undefined,
-    documents: shown(overview.documents, (n) => ({ count: n, status: agreementSigned ? 'Agreement signed' : n === 0 ? 'None yet' : 'On file' })),
-    photos: shown(overview.photos, (n) => ({ count: n, status: n === 0 ? 'None yet' : 'On file' })),
+    documents: shown(overview.documents, (n) => ({ count: countAtLeast(n, ROUTE_LIMITS.documents), status: agreementSigned ? 'Agreement signed' : n === 0 ? 'None yet' : 'On file' })),
+    photos: shown(overview.photos, (n) => ({ count: countAtLeast(n, ROUTE_LIMITS.photos), status: n === 0 ? 'None yet' : 'On file' })),
   }
   const tiles = overviewTiles(clientProfile.id, Object.fromEntries(Object.entries(tileValues).map(([k, v]) => [k, !!v])))
   const stages = ok(overview.stages) ? overview.stages : []
@@ -1638,7 +1662,7 @@ export default function JobDetailClient({
     orders: ok(overview.orders) ? overview.orders : null,
     changeOrders,
     invoicesOverdue,
-    permitWaiting: job.permit_required && job.permit_status !== 'approved' && job.status !== 'complete' && job.status !== 'collected',
+    permit: !job.permit_required || job.permit_status === 'approved' || job.status === 'complete' || job.status === 'collected' ? null : job.permit_status === 'denied' ? 'denied' : 'waiting',
     materialsLabel: materialsState.label,
     latePhases: job.status === 'complete' || job.status === 'collected' ? 0 : stages.filter((x) => phaseState(x, todayYmd) === 'late').length,
   })
@@ -1881,12 +1905,13 @@ export default function JobDetailClient({
             saleAmount={job.sale_amount}
             canViewBilling={canViewJobBilling}
             onMarkJobComplete={handleCompleteClick}
+            onOpenPayments={openPayments}
           />
           </div>
 
           {/* The money, for the people who may see it. Each opens the payments. A read that has not come back shows a dash. */}
           {canViewJobBilling ? (
-            <div data-testid="job-money" className="grid grid-cols-3 gap-2 max-md:order-4 sm:gap-3 max-sm:[&_.panel-tile]:px-2 lg:[&_.panel-tile]:py-1.5 lg:[&_.panel-tile]:flex-row lg:[&_.panel-tile]:items-center lg:[&_.panel-tile]:justify-between lg:[&_.panel-tile>div]:!mt-0 [&_.panel-tile>div]:!text-ink">
+            <div data-testid="job-money" className="grid grid-cols-3 gap-2 max-md:order-4 sm:gap-3 max-sm:grid-cols-1 max-sm:gap-1 max-sm:[&_.panel-tile]:flex-row max-sm:[&_.panel-tile]:items-center max-sm:[&_.panel-tile]:justify-between max-sm:[&_.panel-tile>div]:!mt-0 lg:[&_.panel-tile]:py-1.5 lg:[&_.panel-tile]:flex-row lg:[&_.panel-tile]:items-center lg:[&_.panel-tile]:justify-between lg:[&_.panel-tile>div]:!mt-0 [&_.panel-tile>div]:!text-ink">
               <PanelFact label="Contract" onSelect={openPayments}>
                 <span className="tabular-nums">{paymentSummary ? formatCents(paymentSummary.sale_amount_cents) : '—'}</span>
               </PanelFact>
@@ -1897,6 +1922,12 @@ export default function JobDetailClient({
                 <span className="tabular-nums">{paymentSummary ? formatCents(unpaidContractCents) : '—'}</span>
               </PanelFact>
             </div>
+          ) : null}
+          {/* Closed short by an owner: the balance reads $0, so the strip says where the difference went. */}
+          {canViewJobBilling && forcedPaidInFull && paymentSummary && paymentSummary.remaining_cents > PAID_IN_FULL_TOLERANCE_CENTS ? (
+            <p className="-mt-2 text-ui-base font-semibold text-ink max-md:order-4 max-md:mt-0" data-testid="job-closed-short">
+              {moneyWasRecorded(paymentSummary.payments ?? []) ? `Closed with ${formatCents(paymentSummary.remaining_cents)} not collected` : 'Closed with no payments recorded'}
+            </p>
           ) : null}
         </Card>
 
@@ -1987,6 +2018,9 @@ export default function JobDetailClient({
         )}
 
         <JobTabBar tabs={jobTabs} active={activeTab} attention={tabAttention} labels={materialsShown ? undefined : { materials: 'Purchase orders' }} onSelect={(t) => selectJobTab(t)} />
+
+        {/* Outside the tabs: waiting photos send whichever tab is open. */}
+        <JobPagePhotoQueue jobId={job.id} show={activeTab === 'overview'} />
 
         <JobPanel tab="overview" active={activeTab === 'overview'} mounted={seen('overview')} plain>
           {overviewSlot}
@@ -2197,6 +2231,9 @@ export default function JobDetailClient({
                 ...(canViewJobBilling ? [{ label: 'Payments', anchor: 'payments-section' }, { label: 'Invoices', anchor: 'invoices-section' }] : []),
                 { label: 'Job costs', anchor: 'job-costs-ledger' },
                 ...(changeOrdersSection ? [{ label: 'Change orders', anchor: 'change-orders-section' }] : []),
+                ...(orgFeatures.projectTools ? [{ label: 'Budget', anchor: 'job-budget' }] : []),
+                ...(canViewProfitability && canViewReportFinancials ? [{ label: 'Financials', anchor: 'job-financials' }] : []),
+                ...(job.payroll_attribution && (canViewJobBilling || canEditPayrollAttribution) ? [{ label: 'Payroll attribution', anchor: 'payroll-attribution-section' }] : []),
               ]} />
             </div>
             {job.payroll_settled_externally_at ? (

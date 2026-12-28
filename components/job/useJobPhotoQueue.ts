@@ -29,6 +29,8 @@ const notMine = (p: QueuedPhoto) => !!p.owner && p.owner !== pageViewerId()
 /** One flush at a time per job across every card on the page, so two cards never upload the same photo twice. */
 const flushLocks = new Map<string, Promise<unknown>>()
 const UPLOADED_EVENT = 'arx-job-photos-uploaded'
+/** What waits on the phone changed: every instance on the page counts again. */
+const CHANGED_EVENT = 'arx-job-photos-queue'
 
 async function json(res: Response) {
   return res.json().catch(() => ({}))
@@ -88,13 +90,23 @@ export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled 
     setFailed({ count: bad.length, lastError: bad[0]?.lastError ?? null })
   }, [store, jobId])
 
+  const changed = useCallback(async () => {
+    await refresh()
+    window.dispatchEvent(new CustomEvent(CHANGED_EVENT, { detail: jobId }))
+  }, [refresh, jobId])
+  useEffect(() => {
+    const on = (e: Event) => { if ((e as CustomEvent).detail === jobId) void refresh() }
+    window.addEventListener(CHANGED_EVENT, on)
+    return () => window.removeEventListener(CHANGED_EVENT, on)
+  }, [jobId, refresh])
+
   const flush = useCallback(async () => {
     const prev = flushLocks.get(jobId) ?? Promise.resolve()
     const run = prev.catch(() => undefined).then(async () => {
       setFlushing(true)
       try {
         const r = await flushPhotoQueue(store, steps, { jobId, prepare: shrinkQueuedPhoto, skip: notMine })
-        await refresh()
+        await changed()
         if (r.uploaded > 0) window.dispatchEvent(new CustomEvent(UPLOADED_EVENT, { detail: jobId }))
         return r
       } finally {
@@ -103,7 +115,7 @@ export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled 
     })
     flushLocks.set(jobId, run)
     return run
-  }, [store, steps, jobId, refresh])
+  }, [store, steps, jobId, changed])
 
   // Any card's upload refreshes every card's list (one flushed photo may belong to a different card).
   useEffect(() => {
@@ -121,10 +133,10 @@ export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled 
       } catch {
         throw new Error('Could not save the photos on this phone (storage is full or blocked). Free some space and try again.')
       }
-      await refresh()
+      await changed()
       return flush()
     },
-    [store, jobId, flush, refresh, keepOriginal]
+    [store, jobId, flush, changed, keepOriginal]
   )
 
   /** Failed photos: try them again, or throw them away. */
@@ -134,8 +146,8 @@ export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled 
   }, [store, jobId, flush])
   const removeFailed = useCallback(async () => {
     for (const p of (await store.list(jobId)).filter((x) => x.attempts >= MAX_ATTEMPTS && !notMine(x))) await store.remove(p.id)
-    await refresh()
-  }, [store, jobId, refresh])
+    await changed()
+  }, [store, jobId, changed])
 
   useEffect(() => {
     if (!enabled) return

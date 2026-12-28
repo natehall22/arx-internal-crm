@@ -155,10 +155,10 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
               {ctx.nextLater && !leads ? (
                 // Still being worked out (materials, trades or payments): the rest of the header does not wait for it.
                 <Suspense fallback={<span aria-hidden="true" className="min-h-tap flex-1 lg:w-40 lg:flex-none" />}>
-                  <LaterStep later={ctx.nextLater} tabs={ctx.tabs} base={base} jobId={job?.id} logCall={!builder?.lots && bar.notes} />
+                  <LaterStep later={ctx.nextLater} tabs={ctx.tabs} base={base} hasJobSection={seesJobs && !!job} jobId={job?.id} logCall={!builder?.lots && bar.notes} />
                 </Suspense>
               ) : (
-                <NextStep next={bar.next} base={base} jobId={job?.id} logCall={!builder?.lots && bar.notes} />
+                <NextStep next={bar.next} base={base} hasJobSection={seesJobs && !!job} jobId={job?.id} logCall={!builder?.lots && bar.notes} />
               )}
               {builder?.lots ? (
                 // Beside the deal's own next step it is the second button (secondary). Sending an agreement is per development, on each row of the Developments card.
@@ -185,27 +185,29 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
 }
 
 /** The header's one next step; with none, Log call takes its place. */
-function NextStep({ next, base, jobId, logCall }: { next: FileContext['next']; base: string; jobId?: string; logCall: boolean }) {
+function NextStep({ next, base, hasJobSection, jobId, logCall }: { next: FileContext['next']; base: string; /** The job's tabbed page holds this file's job, money and files. */ hasJobSection: boolean; jobId?: string; logCall: boolean }) {
   if (!next) return logCall ? <LogCallButton /> : null
   if (next.waiting) return <p className="flex min-h-tap flex-1 items-center justify-center text-ui-base font-semibold text-ink lg:flex-none">{next.label}</p>
   const arrow = <ChevronRight aria-hidden="true" className="ml-1 h-4 w-4" strokeWidth={2} />
+  // Always names the job tab: the same page already showing another tab follows the address (components/job/JobTabs.tsx).
+  const to = next.tab === 'job' ? `${base}/job?tab=${next.jobTab ?? 'overview'}` : hasJobSection && (next.tab === 'money' || next.tab === 'files') ? `${base}/job?tab=${next.tab}` : `${base}/${next.tab}`
   return (
     <Button asChild className={next.href ? 'file-bar-quiet flex-1 text-base lg:flex-none' : 'flex-1 text-base lg:flex-none'}>
       {next.href ? (
         // A full page load: the highlight (FixSpotlight) reads the address on arrival, also when Sales is already the page.
         <a href={next.href}>{next.label}{arrow}</a>
       ) : next.act && jobId ? (
-        <JobActionLink href={`${base}/${next.tab}`} jobId={jobId} action={next.act}>{next.label}{arrow}</JobActionLink>
+        <JobActionLink href={to} jobId={jobId} action={next.act}>{next.label}{arrow}</JobActionLink>
       ) : (
-        <Link href={`${base}/${next.tab}`}>{next.label}{arrow}</Link>
+        <Link href={to}>{next.label}{arrow}</Link>
       )}
     </Button>
   )
 }
 
-async function LaterStep({ later, tabs, base, jobId, logCall }: { later: Promise<FileContext['next']>; tabs: FileContext['tabs']; base: string; jobId?: string; logCall: boolean }) {
+async function LaterStep({ later, tabs, base, hasJobSection, jobId, logCall }: { later: Promise<FileContext['next']>; tabs: FileContext['tabs']; base: string; hasJobSection: boolean; jobId?: string; logCall: boolean }) {
   const next = await later
-  return <NextStep next={next && tabs.includes(next.tab) ? next : null} base={base} jobId={jobId} logCall={logCall} />
+  return <NextStep next={next && tabs.includes(next.tab) ? next : null} base={base} hasJobSection={hasJobSection} jobId={jobId} logCall={logCall} />
 }
 
 const squash = (v: string) => v.trim().replace(/\s+/g, ' ').toLowerCase()
