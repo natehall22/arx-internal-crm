@@ -8,7 +8,7 @@ jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_
 const loadVisits = jest.fn(async (..._a: unknown[]): Promise<unknown[]> => [])
 jest.mock('@/lib/service-plans-db', () => ({ loadVisits: (...a: unknown[]) => loadVisits(...a) }))
 
-import { crewPill, loadTodaysCrews, nextWorkLine, wallTime } from '@/lib/today-crews'
+import { crewPill, loadTodaysCrews, nextWork, wallTime } from '@/lib/today-crews'
 
 describe('today’s crews', () => {
   it('pills and times', () => {
@@ -49,8 +49,10 @@ describe('today’s crews', () => {
     const booking = (start: string, jobId: string) => ({ id: `w-${jobId}-${start}`, jobId, start, installDays: 1, time: null, where: 'x', crewKey: null, crew: 'Crew', pill: 'scheduled' as const, trade: null })
     const job = (day: string, id: string) => ({ id, day, where: 'x', pill: 'needs_crew' as const })
     // 2026-12-19 is a Saturday. The booked job and its own row count once.
-    expect(nextWorkLine({ bookings: [booking('2026-12-21', 'j1')], jobs: [job('2026-12-21', 'j1'), job('2026-12-21', 'j2'), job('2026-12-21', 'j3')], visits: [] }, '2026-12-19')).toBe('Next: Monday, 3 jobs')
-    expect(nextWorkLine({ bookings: [booking('2026-12-28', 'j1')], jobs: [], visits: [] }, '2026-12-19')).toBe('Next: Mon, Dec 28, 1 job')
-    expect(nextWorkLine({ bookings: [], jobs: [], visits: [] }, '2026-12-19')).toBeNull()
+    expect(nextWork({ bookings: [booking('2026-12-21', 'j1')], jobs: [job('2026-12-21', 'j1'), job('2026-12-21', 'j2'), job('2026-12-21', 'j3')], visits: [] }, '2026-12-19')).toEqual({ day: '2026-12-21', line: 'Next: Monday, 3 jobs' })
+    expect(nextWork({ bookings: [booking('2026-12-28', 'j1')], jobs: [], visits: [] }, '2026-12-19')).toEqual({ day: '2026-12-28', line: 'Next: Mon, Dec 28, 1 job' })
+    // A paused job is not the next work.
+    expect(nextWork({ bookings: [{ ...booking('2026-12-21', 'j1'), paused: true }], jobs: [], visits: [] }, '2026-12-19')).toBeNull()
+    expect(nextWork({ bookings: [], jobs: [], visits: [] }, '2026-12-19')).toBeNull()
   })
 })

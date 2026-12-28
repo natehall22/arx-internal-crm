@@ -101,15 +101,19 @@ describe('Work board: no job is lost', () => {
     expect(money).toContain('$7,500')
   })
 
-  it('a card says when costs or a price were never entered, only to someone with job costs', () => {
-    const jobs = [mk('nocost', { status: 'scheduled', job_costs: { total: 0 } }), mk('noprice', { status: 'scheduled', sale_amount: null, job_costs: { total: 500 } }), mk('fine', { status: 'scheduled', job_costs: { total: 500 } }), mk('unread', { status: 'scheduled', job_costs: null })]
+  it('a card says when costs (from In progress on) or a price were never entered, only to someone with job costs', () => {
+    const jobs = [
+      mk('nocost', { status: 'in_progress', job_costs: { total: 0 } }), mk('done-nocost', { status: 'complete', completed_at: recent, job_costs: { total: 0 } }),
+      mk('early', { status: 'scheduled', scheduled_date: '2099-01-05', job_costs: { total: 0 } }), mk('early-noprice', { status: 'sold', sale_amount: null, job_costs: { total: 0 } }),
+      mk('noprice', { status: 'scheduled', sale_amount: null, job_costs: { total: 500 } }), mk('fine', { status: 'in_progress', job_costs: { total: 500 } }), mk('unread', { status: 'in_progress', job_costs: null }),
+    ]
     const notes = (canViewProfitability: boolean) => {
       const { container, unmount } = rtlRender(<OpsClient initialJobs={jobs as never} orgId="o" canViewProfitability={canViewProfitability} canViewCompanyTotals timeZone={TZ} />)
-      const out = Array.from(container.querySelectorAll('[data-cost-gap]')).map((e) => e.textContent).sort()
+      const out = Array.from(container.querySelectorAll('[data-cost-gap]')).map((e) => `${e.closest('[data-job-id]')!.getAttribute('data-job-id')}: ${e.textContent}`).sort()
       unmount()
       return out
     }
-    expect(notes(true)).toEqual(['Costs not entered', 'No price yet'])
+    expect(notes(true)).toEqual(['done-nocost: Costs not entered', 'early-noprice: No price yet', 'nocost: Costs not entered', 'noprice: No price yet'])
     expect(notes(false)).toEqual([])
   })
   it('tiles leave out what has nothing to say and filter the board', () => {

@@ -273,7 +273,9 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
     </p>
   )
   // A quiet note when a job has no profit to show because something was never entered (lib/job-cost-state.ts). A cost read that failed says nothing.
-  const costState = ctx.showCostGaps && job.job_costs ? jobCostState({ status: job.status, costs: job.job_costs.total, price: job.job_price ?? job.sale_amount }) : null
+  // Before work starts no costs are expected, so only a missing price is said (the stand-in 1 keeps the one rule asking about price).
+  const costsDue = group === 'in_progress' || group === 'to_collect'
+  const costState = ctx.showCostGaps && job.job_costs ? jobCostState({ status: job.status, costs: costsDue ? job.job_costs.total : job.job_costs.total || 1, price: job.job_price ?? job.sale_amount }) : null
   const costGap = costState === 'no_costs' || costState === 'no_price' ? COST_STATE_LABEL[costState] : null
   const number = <span className="whitespace-nowrap text-ui-sm font-normal tabular-nums">{job.job_number}</span>
   const name = `${job.priority === 'urgent' ? 'Urgent · ' : ''}${job.customer?.name || '—'}`

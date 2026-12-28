@@ -485,7 +485,7 @@ export type WidgetData = { kind: 'widget'; key: string; label: string; widget: '
  */
 export type ClassicData = { kind: 'classic'; key: string; label: string; section: ClassicSection; group?: CardGroup; filterNote?: string }
 /** Operations pulse (Today): the donut's counts and Today's crews rows (capped; `total` is every row). */
-export type PulseData = { kind: 'pulse'; key: string; label: string; rows: TodayCrewRow[]; total: number; counts: PulseCounts; /** An empty day: the next one with work (lib/today-crews.ts). */ next?: string; group?: CardGroup; filterNote?: string }
+export type PulseData = { kind: 'pulse'; key: string; label: string; rows: TodayCrewRow[]; total: number; counts: PulseCounts; /** An empty day: the next one with work (lib/today-crews.ts). */ next?: { day: string; line: string }; group?: CardGroup; filterNote?: string }
 /** One record behind a chart's status or slice (a job or a visit), linking to where it is worked on. */
 export type DrillRow = { id: string; title: string; detail: string; href: string | null }
 /** One status (progress) or division (distribution): its count, and the first records behind it (`more` = how many are not listed). */

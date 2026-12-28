@@ -40,7 +40,8 @@ jest.mock('@/lib/supabase/org-db', () => ({
       q.in = (c: string, v: unknown[]) => { rec.ops.push(`in:${c}`); rows = rows.filter((r) => v.includes(r[c])); return q }
       q.gte = (c: string, v: string) => { rows = rows.filter((r) => typeof r[c] === 'string' && (r[c] as string) >= v); return q }
       q.lte = (c: string, v: string) => { rows = rows.filter((r) => typeof r[c] === 'string' && (r[c] as string) <= v); return q }
-      for (const m of ['order', 'limit', 'neq', 'is', 'not', 'lt', 'or']) q[m] = () => q
+      for (const m of ['order', 'limit', 'neq', 'is', 'lt', 'or']) q[m] = () => q
+      q.not = (c: string, op: string, v: string) => { if (op === 'in') { const out = v.slice(1, -1).split(','); rows = rows.filter((r) => !out.includes(r[c] as string)) } return q }
       q.range = (a: number, b: number) => { rows = rows.slice(a, b + 1); return q }
       q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: head ? null : rows, error: null, count: rows.length }).then(ok)
       return q
@@ -60,6 +61,10 @@ import { DASHBOARD_CARDS, cardsForViewer, dashboardCardByKey, type ChartData, ty
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { zonedDayBounds } from '@/lib/reporting/report-spec'
 
+// The trade facts (crew rows, signed scope) the board filters by; a job not named here is just its own type.
+const tradeFacts = new Map<string, unknown>()
+jest.mock('@/lib/job-trades-db', () => ({ loadJobTradeFacts: jest.fn(async () => tradeFacts) }))
+
 const admin = {} as never
 const features = { ...resolveOrgProfile({ profile: { id: 'roofing', version: 6 } }).features, servicePlans: false }
 const NOW = new Date('2026-12-23T15:00:00Z')
@@ -76,6 +81,7 @@ beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k]
   reads.length = 0
   visitRows.length = 0
+  tradeFacts.clear()
   runReport.mockResolvedValue({ summary: { value: 3 }, rows: [], scanned: 3 })
   tables.production_jobs = [
     job('1', 'scheduled', 'roofing'), job('2', 'scheduled', 'gutters'), job('3', 'in_progress', 'roofing'), job('4', 'sold', 'mixed'),
@@ -146,6 +152,18 @@ describe('charts', () => {
     expect(roof.total).toBe(4)
     expect(roof.finished?.count).toBe(1)
   })
+  it('Production progress with a division uses the board\'s trade rule: a roof-and-gutters job is under Gutters too', async () => {
+    tradeFacts.set('4', { crews: [{ trade: 'roofing', status: 'scheduled' }, { trade: 'gutters', status: 'scheduled' }] })
+    const gutters: ActiveDashboardFilters = { division: { slug: 'gutters', label: 'Gutters' }, span: null }
+    const [p] = (await load(['production-progress'], gutters)) as ChartData[]
+    expect(p.segments.flatMap((s) => s.rows.map((r) => r.id)).sort()).toEqual(['job:2', 'job:4'])
+    expect((await load(['production-progress'], ROOFING) as ChartData[])[0].total).toBe(4)
+  })
+  it('a status the board does not know waits in To schedule', async () => {
+    tables.production_jobs.push(job('10', 'new_status', 'roofing'))
+    const [p] = (await load(['production-progress'], null)) as ChartData[]
+    expect(p.segments[0].rows.map((r) => r.id)).toEqual(['job:10'])
+  })
   it('Work distribution: every active trade (0 included), "Several trades" for a mixed job, the picked division marked not filtered', async () => {
     const [d] = (await load(['work-distribution'], ROOFING)) as ChartData[]
     expect(d.segments.map((s) => [s.label, s.count])).toEqual([['Roofing', 3], ['Gutters', 1], ['Several trades', 1]])
@@ -176,7 +194,8 @@ describe('charts', () => {
   })
   it('the job-board cards read the job board ONCE per page (stages, progress, distribution share it)', async () => {
     await load(['jobs-by-stage', 'production-progress', 'work-distribution'], ROOFING)
-    expect(reads.filter((r) => r.table === 'production_jobs')).toHaveLength(2) // open + finished, once each
+    expect(reads.filter((r) => r.table === 'production_jobs' && !r.ops.includes('in:id'))).toHaveLength(2) // open + finished, once each
+    expect(reads.filter((r) => r.table === 'production_jobs' && r.ops.includes('in:id'))).toHaveLength(1) // and, with a division picked, the sold scope for the trade rule
     reads.length = 0
     // Jobs by stage alone (Today, a dashboard without the charts) reads only the open jobs, as before.
     await load(['jobs-by-stage'], null)

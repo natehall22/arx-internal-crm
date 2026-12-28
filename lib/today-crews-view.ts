@@ -42,7 +42,7 @@ export function sortCrewRows(rows: TodayCrewRow[]): TodayCrewRow[] {
 /** The scheduled work in a span of company days, as read once by `loadCrewWork` (lib/today-crews.ts). Client-safe shape. */
 export type CrewWorkItems = {
   /** Crew bookings (trade work orders): first day + `install_days` (½ … 2; `tradeHoursOn` decides which days it covers). */
-  bookings: Array<{ id: string; jobId: string; start: string; installDays: number; time: string | null; where: string; crewKey: string | null; crew: string; pill: CrewPill; trade: string | null }>
+  bookings: Array<{ id: string; jobId: string; start: string; installDays: number; time: string | null; where: string; crewKey: string | null; crew: string; pill: CrewPill; trade: string | null; /** The job or crew row is on hold: not the next work. */ paused?: boolean }>
   /** Jobs on the schedule in the span (a job no booking covers reads as needing a crew). */
   jobs: Array<{ id: string; day: string; where: string; pill: CrewPill }>
   /** Service visits in the span; `hours` null = nobody set hours (never counted as zero). */

@@ -18,7 +18,10 @@ jest.mock('@/lib/supabase/org-db', () => ({
       q.then = (ok: (v: unknown) => unknown) => {
         if (missingSeen.on && (selected.includes('last_seen_at') || (update && 'last_seen_at' in (update as object)))) return Promise.resolve({ data: null, error: { code: '42703', message: 'column users.last_seen_at does not exist' } }).then(ok)
         if (update) { updates.push({ table, set: update, ops }); return Promise.resolve({ data: tables[`${table}:updated`] ?? [], error: null }).then(ok) }
-        return Promise.resolve({ data: tables[table] ?? [], error: errors[table] ?? null }).then(ok)
+        const user = ops.find((o) => o.startsWith('eq:["user_id"'))
+        const openOnly = ops.includes('is:["ended_at",null]')
+        const found = (tables[table] ?? []).filter((r) => (!user || (r as { user_id?: string }).user_id === JSON.parse(user.slice(3))[1]) && (!openOnly || !(r as { ended_at?: string | null }).ended_at))
+        return Promise.resolve({ data: found, error: errors[table] ?? null }).then(ok)
       }
       return q
     },
@@ -73,6 +76,14 @@ describe('loadTeamStatus', () => {
     // Without the Time page's access, no hours at all.
     expect((await loadTeamStatus({} as never, 'o1', now)).people[0].hours).toBeNull()
     expect(r.people[1].status).toMatchObject({ tier: 'online', online: true })
+  })
+  it('says "not clocked in" only of someone who has used the clock', async () => {
+    tables.users = people
+    tables.time_entries = []
+    const says = async () => (await loadTeamStatus({} as never, 'o1', now)).people.find((p) => p.userId === 'u2')!.status.text
+    expect(await says()).toBe('App open')
+    tables.time_entries = [{ id: 'old', user_id: 'u2', kind: 'shift', started_at: '2026-12-01T12:00:00Z', ended_at: '2026-12-01T20:00:00Z', source: 'lead_tap' }]
+    expect(await says()).toBe('App open, not clocked in')
   })
   it('hides job names for a category-limited viewer', async () => {
     tables.users = people

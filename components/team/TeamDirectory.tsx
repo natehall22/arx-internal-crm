@@ -229,15 +229,18 @@ export default function TeamDirectory({ directory, board }: { directory: Directo
   const tab = q && hits[picked] === 0 && hits[other] > 0 ? other : picked
   // Nobody has a status when the company has team status off (lib/team-presence.ts).
   const live = Object.keys(statuses).length > 0
-  // People who are on come first; without statuses, A-Z.
+  // People who are on come first; without statuses, A-Z. Everyone is ordered, then the search picks from that order.
+  const everyone = directory.entries.filter((e) => e.kind === 'staff')
   const sorted = live
-    ? sortTeam(staff.map((entry) => ({ name: entry.name, entry, status: statuses[entry.id]?.status ?? OFF }))).map((c) => c.entry)
-    : [...staff].sort((a, b) => a.name.localeCompare(b.name))
+    ? sortTeam(everyone.map((entry) => ({ name: entry.name, entry, status: statuses[entry.id]?.status ?? OFF }))).map((c) => c.entry)
+    : [...everyone].sort((a, b) => a.name.localeCompare(b.name))
   // While someone's profile is open the cards keep their places: the once-a-minute status read never moves them under you.
   const held = useRef<string[]>([])
   const at = new Map(panel.id ? held.current.map((id, i) => [id, i]) : [])
-  const cards = at.size ? [...sorted].sort((a, b) => (at.get(a.id) ?? at.size) - (at.get(b.id) ?? at.size)) : sorted
-  held.current = cards.map((c) => c.id)
+  const order = at.size ? [...sorted].sort((a, b) => (at.get(a.id) ?? at.size) - (at.get(b.id) ?? at.size)) : sorted
+  held.current = order.map((c) => c.id)
+  const matched = new Set(staff.map((e) => e.id))
+  const cards = order.filter((e) => matched.has(e.id))
   const hasContacts = directory.entries.some((e) => e.kind !== 'staff')
 
   return (
