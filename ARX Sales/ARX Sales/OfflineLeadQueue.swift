@@ -40,9 +40,9 @@ enum OfflineQueuePolicy {
                 return false
             }
         }
-        if case APIError.httpError(let code) = error {
-            return code >= 500
-        }
+        // Not signed in right now (no signal to refresh an old token, or two-step not passed yet): keep the door on the phone.
+        if case APIError.unauthenticated = error { return true }
+        if case APIError.httpError(let code) = error { return OfflineQueueRule.keepsNewDoor(status: code) }
         return false
     }
 }
@@ -77,11 +77,7 @@ actor OfflineLeadQueue {
         currentUserId = userId
         items = []
         guard let userId else { return }
-        let url = Self.appSupportDir.appendingPathComponent(Self.queueFileName(userId: userId))
-        if let data = try? Data(contentsOf: url),
-           let decoded = try? JSONDecoder().decode([QueuedLeadItem].self, from: data) {
-            items = decoded
-        }
+        items = Self.load(userId: userId)
     }
 
     func canEnqueue() -> Bool { currentUserId != nil }
@@ -90,32 +86,43 @@ actor OfflineLeadQueue {
 
     var pendingCount: Int { items.count }
 
+    /// Goes to the queue of the person who knocked it (`knocked_by_user_id`, set at the tap). If a sign-out landed in between, it is
+    /// written to that person's file and sent after their next sign-in.
     @discardableResult
     func enqueue(_ request: SaveLeadRequest) async -> Bool {
-        guard currentUserId != nil else { return false }
-        if let clientId = request.client_lead_id, !clientId.isEmpty,
-           let idx = items.firstIndex(where: { $0.request.client_lead_id == clientId }) {
-            var existing = items[idx]
-            existing.request.merge(from: request)
-            existing.needsAttention = false
-            existing.attemptCount = 0
-            items[idx] = existing
-        } else if let leadId = request.lead_id, !leadId.isEmpty,
-                  let idx = items.firstIndex(where: { $0.request.lead_id == leadId }) {
-            var existing = items[idx]
-            existing.request.merge(from: request)
-            existing.needsAttention = false
-            existing.attemptCount = 0
-            items[idx] = existing
-        } else {
-            items.append(QueuedLeadItem(request: request))
+        guard let owner = request.knocked_by_user_id ?? currentUserId else { return false }
+        guard owner == currentUserId else {
+            var theirs = Self.load(userId: owner)
+            Self.add(request, to: &theirs)
+            return Self.save(theirs, userId: owner)
         }
+        Self.add(request, to: &items)
         persist()
         await MainActor.run {
             OfflineLeadQueueBridge.shared.notifyChanged()
             OfflineLeadQueueBridge.shared.kickFlushIfOnline()
         }
         return true
+    }
+
+    /// One entry per door: a later save of the same door is merged into the one waiting.
+    private static func add(_ request: SaveLeadRequest, to items: inout [QueuedLeadItem]) {
+        let index: Int?
+        if let clientId = request.client_lead_id, !clientId.isEmpty,
+           let found = items.firstIndex(where: { $0.request.client_lead_id == clientId }) {
+            index = found
+        } else if let leadId = request.lead_id, !leadId.isEmpty {
+            index = items.firstIndex { $0.request.lead_id == leadId }
+        } else {
+            index = nil
+        }
+        guard let index else {
+            items.append(QueuedLeadItem(request: request))
+            return
+        }
+        items[index].request.merge(from: request)
+        items[index].needsAttention = false
+        items[index].attemptCount = 0
     }
 
     func remove(id: UUID) async {
@@ -138,73 +145,91 @@ actor OfflineLeadQueue {
         guard !isFlushing else { return }
         isFlushing = true
         let generation = flushGeneration
-        defer { isFlushing = false }
-
-        let maxBackoffAttempts = 10
+        defer {
+            isFlushing = false
+            // Someone signed in while this run was sleeping between tries, and their own flush was turned away: run it now.
+            if flushGeneration != generation, currentUserId != nil { Task { await self.flush() } }
+        }
 
         while let nextId = items.first(where: { !$0.needsAttention })?.id {
             guard currentUserId == ownerUserId, flushGeneration == generation else { return }
+            // On the code or sign-in screen nothing is sent and nothing is marked.
+            guard await SessionGate.shared.isOpen else { return }
+            guard let request = items.first(where: { $0.id == nextId })?.request else { continue }
+            guard let token = await APIClient.bearerToken() else { return }
+            guard currentUserId == ownerUserId, flushGeneration == generation else { return }
+
+            let next: OfflineQueueRule.Next
             do {
+                let saved = try await APIClient.saveLeadDirect(request, accessToken: token, owner: ownerUserId)
+                guard currentUserId == ownerUserId, flushGeneration == generation else { return }
                 guard let idx = items.firstIndex(where: { $0.id == nextId }) else { continue }
-                let request = items[idx].request
-                guard let token = await APIClient.bearerToken() else { return }
-                guard currentUserId == ownerUserId, flushGeneration == generation else { return }
-                _ = try await APIClient.saveLeadDirect(request, accessToken: token)
-                guard currentUserId == ownerUserId, flushGeneration == generation else { return }
-                guard let removeIdx = items.firstIndex(where: { $0.id == nextId }) else { continue }
-                items.remove(at: removeIdx)
+                if items[idx].request != request, let leadId = saved.lead_id, !leadId.isEmpty {
+                    // Edited while it was being sent: send the edit too, as a change to the lead just made (the server answers a
+                    // repeated client_lead_id with the first save and would drop the edit).
+                    items[idx].request.lead_id = leadId
+                } else {
+                    items.remove(at: idx)
+                }
                 persist()
                 await MainActor.run {
                     OfflineLeadQueueBridge.shared.notifyChanged()
                     OfflineLeadQueueBridge.shared.notifySyncSuccess()
                 }
+                continue
+            } catch APIError.unauthenticated {
+                // The token is another person's: this door waits for its own.
+                return
             } catch {
                 guard currentUserId == ownerUserId, flushGeneration == generation else { return }
-                guard let idx = items.firstIndex(where: { $0.id == nextId }) else { continue }
-                var item = items[idx]
-
-                // Transient auth — retry briefly; permanent 401 becomes needsAttention.
-                if case APIError.httpError(let code) = error, code == 401 {
-                    item.attemptCount += 1
-                    if item.attemptCount >= 3 { item.needsAttention = true }
-                    items[idx] = item
-                    persist()
-                    await MainActor.run { OfflineLeadQueueBridge.shared.notifyChanged() }
-                    if !item.needsAttention {
-                        try? await Task.sleep(nanoseconds: 2_000_000_000)
-                    }
-                    continue
+                let attempts = (items.first { $0.id == nextId }?.attemptCount ?? 0) + 1
+                if case APIError.httpError(let status) = error {
+                    // Before blaming the door, ask whether this sign-in is still good (the lead route answers 500 when it is not).
+                    let why: TwoStepAnswer = OfflineQueueRule.mayBeSignIn(status: status) ? await SessionGate.shared.recheck() : .need("ok")
+                    let open = await SessionGate.shared.isOpen
+                    next = OfflineQueueRule.after(status: status, why: why, appOpen: open, attempts: attempts)
+                } else {
+                    next = OfflineQueuePolicy.shouldQueue(error: error) ? OfflineQueueRule.afterNoSignal(attempts: attempts) : .needsAttention
                 }
+                guard currentUserId == ownerUserId, flushGeneration == generation else { return }
+            }
 
-                if !OfflineQueuePolicy.shouldQueue(error: error) {
-                    item.needsAttention = true
-                    items[idx] = item
-                    persist()
-                    await MainActor.run { OfflineLeadQueueBridge.shared.notifyChanged() }
-                    continue
-                }
-
-                item.attemptCount += 1
-                if item.attemptCount >= maxBackoffAttempts {
-                    item.needsAttention = true
-                }
-                items[idx] = item
-                persist()
-                await MainActor.run { OfflineLeadQueueBridge.shared.notifyChanged() }
-
-                if item.needsAttention { continue }
-
-                let backoffSec = min(pow(2.0, Double(item.attemptCount)), 120.0)
-                try? await Task.sleep(nanoseconds: UInt64(backoffSec * 1_000_000_000))
+            switch next {
+            case .stop:
+                return
+            case .wait:
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+            case .retry(let seconds):
+                await countAttempt(nextId, needsAttention: false)
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            case .needsAttention:
+                await countAttempt(nextId, needsAttention: true)
             }
         }
     }
 
+    private func countAttempt(_ id: UUID, needsAttention: Bool) async {
+        guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
+        items[idx].attemptCount += 1
+        items[idx].needsAttention = needsAttention
+        persist()
+        await MainActor.run { OfflineLeadQueueBridge.shared.notifyChanged() }
+    }
+
     private func persist() {
         guard let userId = currentUserId else { return }
-        let url = Self.appSupportDir.appendingPathComponent(Self.queueFileName(userId: userId))
-        guard let data = try? JSONEncoder().encode(items) else { return }
-        try? data.write(to: url, options: .atomic)
+        Self.save(items, userId: userId)
+    }
+
+    private static func load(userId: String) -> [QueuedLeadItem] {
+        guard let data = try? Data(contentsOf: appSupportDir.appendingPathComponent(queueFileName(userId: userId))) else { return [] }
+        return (try? JSONDecoder().decode([QueuedLeadItem].self, from: data)) ?? []
+    }
+
+    @discardableResult
+    private static func save(_ items: [QueuedLeadItem], userId: String) -> Bool {
+        guard let data = try? JSONEncoder().encode(items) else { return false }
+        return (try? data.write(to: appSupportDir.appendingPathComponent(queueFileName(userId: userId)), options: .atomic)) != nil
     }
 
     #if DEBUG
