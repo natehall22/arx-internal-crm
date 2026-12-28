@@ -258,7 +258,8 @@ describe('goals-forecast sales projection', () => {
     })
 
     expect(result.metrics.sales.projectedTotal).toBeGreaterThan(0)
-    expect(result.metrics.revenueSigned.projectedTotal).toBeGreaterThan(0)
+    // Sold dollars are the one projection of lib/sold-outlook.ts: in the last days of a range most past stretches brought in nothing.
+    expect(result.metrics.revenueSigned.projectedTotal).toBeGreaterThanOrEqual(result.metrics.revenueSigned.actual)
   })
 
   it('never projects a total below what already happened', () => {

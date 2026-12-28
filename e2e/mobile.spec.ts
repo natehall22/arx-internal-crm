@@ -3623,32 +3623,84 @@ async function mockForecastMeta(page: import('@playwright/test').Page) {
     return route.fulfill(json({ ...TEMPLATE_META(REPORT_TEMPLATES), finance: true, forecast: true, role: 'admin' }))
   })
 }
+const outlook = (label: string, over = {}) => ({ label, start: '2026-12-01', end: '2026-12-31', soFar: 48210, daysLeft: 11, likely: 71400, low: 52300, high: 104800, bestStretch: 118400, pacePerDay: 2100, paceDays: 90, rule: 'pace', widened: null, why: null, goal: { dollars: 90000, from: 'saved' }, workdays: 9, ...over })
+const FORECAST_NEXT = { month: '2027-01', label: 'January 2027', goal: { dollars: 90000, from: 'saved' }, workdays: 21, likely: 65100 }
+const FORECAST_MONTHS = [41200, 98400, 36100, 88700, 92500, 61200, 84100, 39800, 12400, 48210].map((sold, i) => ({ month: `2026-${String(i + 3).padStart(2, '0')}`, sold, sales: 4 + (i % 5), doors: 1240 - i * 90, sets: 60 - i * 4, sits: 30 - i * 2, quotes: 40 - i }))
 const FORECAST = {
-  period: 'quarter', periodLabel: 'Q4 2026', periodGoal: 100000, totalForecast: 292000, totalLocked: 60000, retailTotal: 292000, insuranceTotal: 0, commercialTotal: 0,
-  insuranceRowKey: 'insurance', commercialOn: true, commercialEmpty: true,
-  retailPipeline: [
-    { stage: 'Signed / active jobs', rowKey: 'retail_signed', count: 4, expectedRevenue: 60000, probability: 95, locked: true },
-    { stage: 'Contract sent', rowKey: 'retail_contract_sent', count: 2, expectedRevenue: 20000, probability: 65 },
+  shape: 'field', today: '2026-12-20', canSaveGoal: true, periods: { month: outlook('December 2026'), quarter: outlook('Q4 2026'), year: outlook('2026', { likely: null, low: null, high: null, why: 'too_far' }) }, next: FORECAST_NEXT, months: FORECAST_MONTHS,
+  steps: [
+    { key: 'doorToSet', rate: 0.031, sample: 1240, days: 90, before: { rate: 0.044, sample: 9800 }, best: { rate: 0.05, sample: 2100, label: 'Apr to Jun' }, move: 'down' },
+    { key: 'setToSit', rate: 0.58, sample: 96, days: 180, before: { rate: 0.55, sample: 210 }, best: { rate: 0.61, sample: 88, label: 'Jul to Sep' }, move: 'same' },
+    { key: 'sitToSale', rate: 0.2, sample: 60, days: 180, before: { rate: 0.21, sample: 110 }, best: { rate: 0.28, sample: 50, label: 'Apr to Jun' }, move: 'same' },
   ],
-  insurancePipeline: [], commercialPipeline: [], avgDealValue: 15000, avgDealBasis: '4 sales (all time)',
+  signDays: { now: { days: 14, sample: 16 }, before: { days: 6, sample: 20 } }, averageSale: { value: 15200, sales: 22, days: 180, before: { value: 12100, sales: 24 }, move: 'up', best: null },
+  pace: { sales: { now: 0.2, best: null }, doors: { now: 24, best: { perDay: 62, label: 'Apr to Jun' } }, sets: { now: 0.8, best: null }, sits: { now: 0.5, best: null } },
+  lookBack: { left: 12, months: 7, averageMiss: 21400, insideRange: 5 }, gaps: { noResult: 41, booked: 380, notInYet: 2, salesNoSit: 6, sales: 46 }, recurring: null,
+  deals: { live: [{ key: 'inspected', worth: 8100, chance: 0.12, like: 74, lastTouch: Date.parse('2026-12-18T15:00:00Z'), count: 6 }], quiet: [{ key: 'quiet_claim', worth: null, chance: null, like: 0, lastTouch: Date.parse('2026-09-25T15:00:00Z'), count: 38 }], saidNo: { key: 'said_no', worth: null, chance: null, like: 0, lastTouch: Date.parse('2026-12-19T15:00:00Z'), count: 3 } },
 }
-test('reports forecast / linked pipeline rows, commercial hint, real percent of goal', async ({ page }) => {
+const FORECAST_QUOTES = {
+  ...FORECAST, shape: 'quotes', steps: [{ key: 'quoteToSale', rate: null, sample: 4, days: null, before: null, best: null, move: null }], signDays: { now: null, before: null }, gaps: { noResult: 0, booked: 0, notInYet: 0, salesNoSit: 0, sales: 0 }, lookBack: null, months: FORECAST_MONTHS.slice(-2),
+  periods: { ...FORECAST.periods, month: outlook('December 2026', { soFar: 3190, likely: null, low: null, high: null, bestStretch: null, why: 'few_sales', goal: null }) }, next: { ...FORECAST_NEXT, goal: null, likely: null }, averageSale: { value: null, sales: 2, days: null, before: null, move: null, best: null },
+  pace: { sales: { now: 0.1, best: null }, quotes: { now: 0.1, best: null } }, recurring: { plans: 12, perMonth: 4100 }, deals: { live: [{ key: 'quoted', worth: null, chance: null, like: 0, lastTouch: Date.parse('2026-12-18T15:00:00Z'), count: 2 }], quiet: [], saidNo: null },
+}
+test('reports forecast / the four answers, trying a number, saving only the goal', async ({ page }) => {
   await mockApi(page)
   await mockForecastMeta(page)
-  await page.route('**/api/reports/forecast?**', (route) => route.fulfill(json(FORECAST)))
+  const saved: unknown[] = []
+  await page.route('**/api/reports/forecast', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fulfill(json(FORECAST))
+    saved.push(route.request().postDataJSON())
+    return route.fulfill(json({ ok: true, goals: { month: { dollars: 75000, from: 'month' }, quarter: { dollars: 255000, from: 'added_up' }, year: null, next: { dollars: 90000, from: 'saved' } } }))
+  })
+  let loads = 0
+  page.on('request', (r) => { if (r.method() === 'GET' && r.url().endsWith('/api/reports/forecast')) loads++ })
   await page.goto('/dev-harness/reports-home?tab=forecast')
-  await expect(page.getByText('292% of goal')).toBeVisible()
-  const row = page.getByRole('link', { name: /Contract sent/ })
-  await expect(row).toHaveAttribute('href', '/opportunities?forecast=retail_contract_sent&period=quarter')
-  expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44)
-  await expect(page.getByRole('link', { name: /Signed \/ active jobs/ })).toHaveAttribute('href', '/ops?forecast=retail_signed&period=quarter')
-  await expect(page.getByText('Mark customers Commercial to see them here.')).toBeVisible()
+  await expect(page.getByTestId('forecast-headline')).toHaveText("You're at $48,210 with 11 days left. Likely finish: about $71,000. $19,000 short of $90,000.")
+  await expect(page.getByText('the range was right 5 of 7 times', { exact: false })).toBeVisible()
+  await expect(page.getByTestId('forecast-changed')).toContainText('doors that set an inspection went down to 3.1% from 4.4%')
+  // On a phone the full rates sit behind one tap.
+  await expect(page.getByText('Falling, was 4.4%')).toBeHidden()
+  await page.getByRole('button', { name: 'Your rates, now and before' }).click()
+  await expect(page.getByText('Falling, was 4.4%')).toBeVisible()
+  const beforeSave = loads
+  const quiet = page.getByRole('link', { name: /Insurance agreement signed/ })
+  await expect(quiet).toHaveAttribute('href', '/opportunities?forecast=quiet_claim')
+  expect((await quiet.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  // Doors for $41,790 at 20%: one better rate halves them at once, and nothing is sent.
+  const doors = page.getByRole('row', { name: /Doors knocked/ })
+  await expect(doors).toContainText('765')
+  await page.getByLabel('Inspections that sign').fill('40%')
+  await expect(doors).toContainText('383')
+  expect(saved).toEqual([])
+  await page.getByLabel('Inspections that sign').fill('0')
+  await expect(page.getByText(/nothing gets through/)).toBeVisible()
+  await page.getByLabel('Inspections that sign').fill('400%')
+  await expect(doors).toContainText('153')
+  await page.getByLabel('Goal for December 2026').fill('75,000')
+  await expect(page.getByTestId('forecast-headline')).toContainText('$4,000 short of $75,000')
+  await page.getByRole('button', { name: 'Save goal' }).click()
+  await expect(page.getByText('Saved: $75,000 for December 2026.')).toBeVisible()
+  expect(saved).toEqual([{ month: '2026-12', goal: 75000 }])
+  expect(loads).toBe(beforeSave)
+  await expectNoSidewaysScroll(page)
+  await page.getByLabel('Forecast period').selectOption('year')
+  await expect(page.getByText(/Too far off to call/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save goal' })).toHaveCount(0)
+})
+test('reports forecast / a quoting company with little history: no doors, no guess', async ({ page }) => {
+  await mockApi(page)
+  await mockForecastMeta(page)
+  await page.route('**/api/reports/forecast', (route) => route.fulfill(json(FORECAST_QUOTES)))
+  await page.goto('/dev-harness/reports-home?tab=forecast')
+  await expect(page.getByText(/Not enough sales yet/)).toBeVisible()
+  await expect(page.getByText(/12 active recurring plans/)).toBeVisible()
+  await expect(page.locator('main')).not.toContainText(/door|inspection/i)
   await expectNoSidewaysScroll(page)
 })
 test('reports forecast / a failed answer shows a message, not a blank page', async ({ page }) => {
   await mockApi(page)
   await mockForecastMeta(page)
-  await page.route('**/api/reports/forecast?**', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'x' }) }))
+  await page.route('**/api/reports/forecast', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'x' }) }))
   await page.goto('/dev-harness/reports-home?tab=forecast')
   await expect(page.getByText("Couldn't load the forecast")).toBeVisible()
 })

@@ -32,9 +32,14 @@ import {
   getSitOutcomeNormalizedIdSet,
   type InspectionOutcomeConfigRow,
 } from '@/lib/inspection-outcomes'
+import { isRescheduledOutcomeId } from '@/lib/insurance-call-booking'
 import { countsAsInspectionSet, INSPECTION_SET_APPOINTMENT_TYPE_OR } from '@/lib/inspection-set-metrics'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
+import { goalDollars, goalFor, periodSpan, readSavedGoals, type SavedGoals } from '@/lib/revenue-goal'
+import type { SoldRow } from '@/lib/sold-outlook'
+import { loadOrgTimeZone } from '@/lib/org-time-zone'
+import { ymdInZone } from '@/lib/timezone'
 import { isChangeOrderSaleRow } from '@/lib/reporting/sale-rows'
 
 export type OrgMonthlyGoal = {
@@ -100,7 +105,7 @@ function attainmentPct(value: number, goal: number | null): number | null {
   return Math.round((value / goal) * 1000) / 10
 }
 
-async function loadSitOutcomeSet(
+export async function loadSitOutcomeSet(
   supabase: SupabaseClient,
   orgId: string
 ): Promise<Set<string>> {
@@ -154,7 +159,7 @@ async function fetchInspectionSets(
   return data.filter(countsAsInspectionSet)
 }
 
-async function fetchSignedContracts(
+export async function fetchSignedContracts(
   supabase: SupabaseClient,
   orgId: string,
   startIso: string,
@@ -172,6 +177,19 @@ async function fetchSignedContracts(
       .order('contract_id')
       .range(from, to)
   )
+}
+
+/** Two years of sold rows on the company's own calendar: the ONE history the likely finish rests on (Reports -> Forecast and Settings -> Goals). */
+export async function loadSoldRows(supabase: SupabaseClient, orgId: string, timeZone: string, now: Date): Promise<SoldRow[]> {
+  const rows = await fetchSignedContracts(supabase, orgId, new Date(now.getTime() - 730 * 86_400_000).toISOString(), now.toISOString())
+  return rows.map((r) => ({ day: ymdInZone(new Date(r.customer_signed_at), timeZone), amount: Number(r.project_cost || 0), sale: !isChangeOrderSaleRow(r) }))
+}
+
+/** The goals saved on the old Forecast page: read where a month has none of its own (lib/revenue-goal.ts), never written. */
+export async function loadSavedGoals(supabase: SupabaseClient, orgId: string): Promise<SavedGoals> {
+  const { data, error } = await supabase.from('orgs').select('settings').eq('id', orgId).single()
+  if (error) throw error
+  return readSavedGoals(data?.settings)
 }
 
 /** Payments on this company's jobs in a span: every job id (in pages), then their payments, 200 jobs to a request. */
@@ -434,6 +452,8 @@ export async function buildScorecardPayload(
     },
   ]
 
+  // The same sold goal Reports -> Forecast shows for the month: its own, else the older monthly number.
+  const soldGoal = goalDollars(goal?.revenue_target ?? null) ?? goalDollars((await loadSavedGoals(supabase, orgId)).month)
   const kpis: ScorecardKpi[] = [
     {
       key: 'doors',
@@ -471,8 +491,8 @@ export async function buildScorecardPayload(
       key: 'revenueSigned',
       label: 'Sold',
       value: revenueSigned,
-      goal: goal?.revenue_target != null ? Number(goal.revenue_target) : null,
-      attainmentPct: attainmentPct(revenueSigned, goal?.revenue_target != null ? Number(goal.revenue_target) : null),
+      goal: soldGoal,
+      attainmentPct: attainmentPct(revenueSigned, soldGoal),
       format: 'currency',
     },
     {
@@ -518,6 +538,9 @@ export async function buildScorecardPayload(
   }
 }
 
+/** Someone saved this month's goals after the form was opened. */
+export class GoalChangedError extends Error {}
+
 export async function upsertOrgMonthlyGoal(
   supabase: SupabaseClient,
   orgId: string,
@@ -530,16 +553,21 @@ export async function upsertOrgMonthlyGoal(
     sales_target?: number | null
     revenue_target?: number | null
     notes?: string | null
+    /** The row's `updated_at` when the form was opened (null = there was none). Left out = no check (a page opened before this existed). */
+    expected_updated_at?: string | null
   }
 ): Promise<OrgMonthlyGoal> {
   const { monthStart } = getEasternMonthRange(input.month)
 
-  const { data: existing } = await supabase
+  const { data: existing, error: readError } = await supabase
     .from('org_monthly_goals')
     .select('*')
     .eq('org_id', orgId)
     .eq('month', monthStart)
     .maybeSingle()
+  if (readError) throw readError
+  // Every target is written, so a form opened before someone else saved (this page or Reports -> Forecast) would undo their change.
+  if (input.expected_updated_at !== undefined && (existing?.updated_at ?? null) !== input.expected_updated_at) throw new GoalChangedError()
 
   const payload = {
     org_id: orgId,
@@ -571,12 +599,12 @@ export async function upsertOrgMonthlyGoal(
     changes.created = { old: null, new: payload }
   }
 
-  const { data: saved, error } = await supabase
-    .from('org_monthly_goals')
-    .upsert(payload, { onConflict: 'org_id,month' })
-    .select('*')
-    .single()
+  // Conditional: a save that landed between the read and here loses nothing.
+  const { data: saved, error } = existing
+    ? await supabase.from('org_monthly_goals').update(payload).eq('org_id', orgId).eq('id', existing.id).eq('updated_at', existing.updated_at).select('*').maybeSingle()
+    : await supabase.from('org_monthly_goals').insert(payload).select('*').single()
 
+  if (error?.code === '23505' || (!error && !saved)) throw new GoalChangedError()
   if (error) throw error
 
   if (Object.keys(changes).length > 0) {
@@ -593,12 +621,13 @@ export async function upsertOrgMonthlyGoal(
   return full
 }
 
-async function buildForecastHistory(
+export async function buildForecastHistory(
   supabase: SupabaseClient,
   orgId: string,
   historyStartIso: string,
   historyEndIso: string,
-  sitOutcomeIdSet: Set<string>
+  sitOutcomeIdSet: Set<string>,
+  opts: { payments?: boolean } = {}
 ): Promise<ForecastHistory> {
   const [doors, setRows, sitRows, contracts] = await Promise.all([
     fetchAllDoorTimes(supabase, orgId, historyStartIso, historyEndIso),
@@ -632,12 +661,46 @@ async function buildForecastHistory(
     fetchSignedContracts(supabase, orgId, historyStartIso, historyEndIso),
   ])
 
+  // What is known about each set: did a door bring it, and did anyone save what happened? Looked for everywhere a result can be
+  // saved: the visit's own update, the deal, and the lead (updates saved with no deal on them; a set with no deal: the lead's deals).
+  const setRowsCounted = setRows.filter(countsAsInspectionSet)
+  const ids = (list: (string | null)[]) => Array.from(new Set(list.filter((id): id is string => !!id)))
+  const setDeals = ids(setRowsCounted.map((r) => r.opportunity_id))
+  const setLeads = ids(setRowsCounted.filter((r) => !r.opportunity_id).map((r) => r.lead_id))
+  type DealBits = { id: string; lead_id: string | null; inspection_outcome: string | null }
+  type Update = { appointment_id: string | null; opportunity_id: string | null; lead_id: string | null; outcome: string | null }
+  const [dealsById, dealsByLead, updates] = await Promise.all([
+    selectIn<DealBits>(setDeals, (part) => supabase.from('opportunities').select('id, lead_id, inspection_outcome').eq('org_id', orgId).in('id', part)),
+    selectIn<DealBits>(setLeads, (part, from, to) => supabase.from('opportunities').select('id, lead_id, inspection_outcome').eq('org_id', orgId).in('lead_id', part).order('id').range(from, to)),
+    fetchSupabaseAllPages<Update>((from, to) => supabase.from('inspection_status_updates').select('id, appointment_id, opportunity_id, lead_id, outcome').eq('org_id', orgId).gte('created_at', historyStartIso).order('id').range(from, to)),
+  ])
+  // "Rescheduled" says the visit moved, not how it went.
+  const isResult = (outcome: string | null) => !!outcome?.trim() && !isRescheduledOutcomeId(outcome)
+  const results = updates.filter((u) => isResult(u.outcome))
+  const knownVisits = new Set(results.map((u) => u.appointment_id))
+  const knownDeals = new Set<string | null>([...sitRows.map((r) => r.id), ...dealsById.filter((o) => isResult(o.inspection_outcome)).map((o) => o.id), ...results.map((u) => u.opportunity_id)])
+  // An update tied to another deal of the same lead is about that deal, never this one.
+  const orphanLeads = new Set(results.filter((u) => !u.opportunity_id).map((u) => u.lead_id))
+  const knownLeads = new Set<string | null>([...sitRows.map((r) => r.lead_id), ...dealsByLead.filter((o) => isResult(o.inspection_outcome)).map((o) => o.lead_id), ...results.map((u) => u.lead_id)])
+  const leadOfDeal = new Map(dealsById.map((o) => [o.id, o.lead_id]))
+  const leadOf = (r: { opportunity_id: string | null; lead_id: string | null }) => r.lead_id ?? (r.opportunity_id ? leadOfDeal.get(r.opportunity_id) ?? null : null)
+  // A no-show is a result.
+  const resultSaved = (r: { id: string; opportunity_id: string | null; lead_id: string | null; status: string | null }) => {
+    if (r.status === 'no_show' || knownVisits.has(r.id)) return true
+    const lead = leadOf(r)
+    return r.opportunity_id ? knownDeals.has(r.opportunity_id) || (!!lead && orphanLeads.has(lead)) : !!lead && knownLeads.has(lead)
+  }
+  const leads = await fetchLeadMap(supabase, orgId, ids(setRowsCounted.map(leadOf)))
+  const fromDoor = (r: { opportunity_id: string | null; lead_id: string | null }) => { const lead = leads.get(leadOf(r) ?? ''); return !!lead && resolveLeadChannel(lead) === 'canvass' }
+
   // Conversion rates join on the pipeline record, so every stage has to carry its
   // opportunity/lead ids through — see computeSetToSitRate / computeSitToSaleRate.
-  const sets = setRows.filter(countsAsInspectionSet).map((row) => ({
+  const sets = setRowsCounted.map((row) => ({
     at: row.scheduled_for,
     opportunityId: row.opportunity_id,
     leadId: row.lead_id,
+    fromDoor: fromDoor(row),
+    ...(resultSaved(row) ? {} : { noResult: true }),
   }))
 
   const sits = sitRows.map((row) => ({
@@ -655,6 +718,7 @@ async function buildForecastHistory(
   const sales = contracts.filter((c) => !isChangeOrderSaleRow(c)).map(toHistory)
   const changeOrders = contracts.filter((c) => isChangeOrderSaleRow(c)).map(toHistory)
 
+  if (opts.payments === false) return { doors, sets, sits, sales, changeOrders, payments: [] }
   const historyStartDate = historyStartIso.slice(0, 10)
   const historyEndDate = new Date(historyEndIso)
   historyEndDate.setUTCDate(historyEndDate.getUTCDate() - 1)
@@ -667,6 +731,28 @@ async function buildForecastHistory(
   }))
 
   return { doors, sets, sits, sales, changeOrders, payments }
+}
+
+/**
+ * Save ONE number of a month's goal: the sold target, from Reports -> Forecast. Only that column is written, so the month's door,
+ * set, sit and sales targets and its notes stay as they are.
+ */
+export async function saveMonthlyRevenueGoal(supabase: SupabaseClient, orgId: string, userId: string, month: string, dollars: number): Promise<void> {
+  const { monthStart } = getEasternMonthRange(month)
+  const { data: before, error: readError } = await supabase.from('org_monthly_goals').select('revenue_target').eq('org_id', orgId).eq('month', monthStart).maybeSingle()
+  if (readError) throw readError
+  const { data: saved, error } = await supabase
+    .from('org_monthly_goals')
+    .upsert({ org_id: orgId, month: monthStart, revenue_target: dollars, updated_by: userId }, { onConflict: 'org_id,month' })
+    .select('id')
+    .single()
+  if (error) throw error
+  const old = before?.revenue_target ?? null
+  if (old !== null && Number(old) === dollars) return
+  const { error: auditError } = await supabase
+    .from('org_monthly_goal_audit')
+    .insert({ goal_id: saved.id, org_id: orgId, changed_by: userId, changes: { revenue_target: { old, new: dollars } } })
+  if (auditError) console.error('goal saved, its history line was not', auditError.message)
 }
 
 /**
@@ -705,17 +791,21 @@ async function fetchGoalsForRange(
   let prorated = false
   let anyTarget = false
 
-  const goalRows = await fetchMonthlyGoalRows(supabase, orgId, months)
+  const [goalRows, saved] = await Promise.all([fetchMonthlyGoalRows(supabase, orgId, months), loadSavedGoals(supabase, orgId)])
+  // The sold goal of a whole calendar quarter is the one Reports -> Forecast shows; a month with none of its own uses the older number.
+  const standing = goalDollars(saved.month)
+  const quarter = periodSpan('quarter', startDate)
+  const quarterGoal = quarter.start === startDate && quarter.end === endDate
+    ? goalFor('quarter', months, new Map(goalRows.flatMap((g) => { const v = goalDollars(g.revenue_target); return v === null ? [] : [[String(g.month).slice(0, 7), v] as const] })), saved)?.dollars ?? null
+    : null
 
   const goalByMonth = new Map<string, (typeof goalRows)[number]>()
   for (const row of goalRows || []) goalByMonth.set(String(row.month).slice(0, 7), row)
 
   for (const month of months) {
     const goal = goalByMonth.get(month)
-    if (!goal) {
-      monthsMissingGoal.push(month)
-      continue
-    }
+    if (!goal) monthsMissingGoal.push(month)
+    if (!goal && standing === null) continue
 
     const monthStartDate = `${month}-01`
     const monthEndDate = getEasternMonthEndDate(month)
@@ -729,11 +819,11 @@ async function fetchGoalsForRange(
     if (factor < 1) prorated = true
 
     for (const [key, target] of [
-      ['doors', goal.doors_target],
-      ['sets', goal.sets_target],
-      ['sits', goal.sits_target],
-      ['sales', goal.sales_target],
-      ['revenueSigned', goal.revenue_target],
+      ['doors', goal?.doors_target],
+      ['sets', goal?.sets_target],
+      ['sits', goal?.sits_target],
+      ['sales', goal?.sales_target],
+      ['revenueSigned', goalDollars(goal?.revenue_target ?? null) ?? standing],
     ] as const) {
       if (target == null) continue
       anyTarget = true
@@ -741,6 +831,7 @@ async function fetchGoalsForRange(
     }
   }
 
+  if (quarterGoal !== null) { totals.revenueSigned = quarterGoal; anyTarget = true }
   const goals: ForecastGoals = anyTarget
     ? {
         doors: totals.doors || null,
@@ -753,7 +844,7 @@ async function fetchGoalsForRange(
 
   return {
     goals,
-    coverage: { months, monthsMissingGoal, prorated },
+    coverage: { months, monthsMissingGoal, prorated, olderSoldGoal: goals.revenueSigned != null && (standing !== null || quarterGoal !== null) },
   }
 }
 
@@ -778,8 +869,9 @@ export async function buildForecastPayload(
 
   const historyStart = new Date(asOf.getTime() - 365 * 86_400_000).toISOString()
 
+  const zone = await loadOrgTimeZone(supabase, orgId)
   // Only the history fetch needs `sitOutcomeIdSet`; the rest are independent.
-  const [history, knownFutureRes, primaryGoals, compareGoals] = await Promise.all([
+  const [history, knownFutureRes, primaryGoals, compareGoals, soldRows] = await Promise.all([
     buildForecastHistory(supabase, orgId, historyStart, endIso, sitOutcomeIdSet),
     fetchSupabaseAllPages<{ scheduled_for: string; appointment_type: string | null; status: string | null }>((from, to) =>
       supabase
@@ -796,7 +888,9 @@ export async function buildForecastPayload(
     hasCompare
       ? fetchGoalsForRange(supabase, orgId, params.compareStart!, params.compareEnd!)
       : Promise.resolve(null),
+    loadSoldRows(supabase, orgId, zone, asOf),
   ])
+  const sold = { rows: soldRows, start: params.start, end: params.end, today: ymdInZone(asOf, zone) }
 
   const knownFutureSets = knownFutureRes
     .filter(countsAsInspectionSet)
@@ -814,6 +908,7 @@ export async function buildForecastPayload(
       knownFutureSets,
       primary: primaryGoals,
       compare: compareGoals,
+      sold,
     })
     return { forecast: compared.primary, compare: compared.compare, deltas: compared.deltas }
   }
@@ -826,6 +921,7 @@ export async function buildForecastPayload(
     knownFutureSets,
     goals: primaryGoals.goals,
     goalCoverage: primaryGoals.coverage,
+    sold,
   })
 
   return { forecast }
