@@ -84,14 +84,21 @@ export async function POST(
     }
 
     const leadId = params.id
-    if (!(await leadInScope(adminClient, profile.org_id, categoryScopeOf(profile), leadId))) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
-    if (await leadHiddenFromCloser(adminClient, profile, leadId)) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
-    const { data: lead, error: leadError } = await adminClient
-      .from('leads')
-      .select('*')
-      .eq('id', leadId)
-      .eq('org_id', profile.org_id)
-      .maybeSingle()
+    // Four independent reads, asked together; the answers are checked in the same order as before.
+    const [inScope, hidden, { data: lead, error: leadError }, { data: existingOpp }] = await Promise.all([
+      leadInScope(adminClient, profile.org_id, categoryScopeOf(profile), leadId),
+      leadHiddenFromCloser(adminClient, profile, leadId),
+      adminClient.from('leads').select('*').eq('id', leadId).eq('org_id', profile.org_id).maybeSingle(),
+      adminClient
+        .from('opportunities')
+        .select('id, address_text, lat, lng')
+        .eq('org_id', profile.org_id)
+        .eq('lead_id', leadId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ])
+    if (!inScope || hidden) return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
 
     if (leadError) {
       console.error('Create opportunity from lead — lead query error:', leadError)
@@ -104,15 +111,6 @@ export async function POST(
     if (!lead) {
       return NextResponse.json({ error: 'Lead not found' }, { status: 404 })
     }
-
-    const { data: existingOpp } = await adminClient
-      .from('opportunities')
-      .select('id, address_text, lat, lng')
-      .eq('org_id', profile.org_id)
-      .eq('lead_id', leadId)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
 
     if (existingOpp?.id && isAnotherHouse(existingOpp, lead)) {
       // The deal is at its own address: it keeps its own pin. One that has none, or holds the lead's, gets its address looked up.
@@ -180,21 +178,22 @@ export async function POST(
       )
     }
 
-    await adminClient
-      .from('scheduled_appointments')
-      .update({ opportunity_id: created.id })
-      .eq('org_id', profile.org_id)
-      .eq('lead_id', leadId)
-      .is('opportunity_id', null)
-
-    await adminClient.from('activities').insert({
-      org_id: profile.org_id,
-      lead_id: leadId,
-      opportunity_id: created.id,
-      user_id: profile.id,
-      type: 'status_change',
-      body: 'Opportunity created manually from lead',
-    })
+    await Promise.all([
+      adminClient
+        .from('scheduled_appointments')
+        .update({ opportunity_id: created.id })
+        .eq('org_id', profile.org_id)
+        .eq('lead_id', leadId)
+        .is('opportunity_id', null),
+      adminClient.from('activities').insert({
+        org_id: profile.org_id,
+        lead_id: leadId,
+        opportunity_id: created.id,
+        user_id: profile.id,
+        type: 'status_change',
+        body: 'Opportunity created manually from lead',
+      }),
+    ])
 
     revalidatePath(`/leads/${leadId}`)
     revalidatePath('/opportunities')

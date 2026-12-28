@@ -122,6 +122,8 @@ export function approvedNoJobNext(a: ApprovedNoJob, terms: StageTerms = BASE_TER
 /** The progress stepper in the file header (7 steps: payroll is not a step anyone works; "sent to payroll" shows in the Money section). Clicking a step jumps to the tab that owns it. */
 export type StageInput = {
   inspectionSet: boolean
+  /** `visitSkipped`: past the visit step with no visit on record. */
+  inspectionSkipped?: boolean
   hasProposal: boolean
   signed: boolean
   /** The sale step is an online quote approval, not a signature: the step reads "Approval", "Awaiting approval" or "Approved". Absent = "Signed", as always. */
@@ -150,6 +152,8 @@ export type StageStep = {
   sent?: boolean
   /** Every quote was declined: the thing to do is a new one, not an approval. */
   declined?: boolean
+  /** Passed (`state` is done, so it is never the next step) without it having happened: drawn unchecked. */
+  skipped?: boolean
 }
 
 export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): StageStep[] {
@@ -180,7 +184,8 @@ export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): Stag
     const state: StageStep['state'] = done[idx] ? 'done' : idx === firstOpen ? 'current' : 'todo'
     // Never "Approved" before it is: a quote-approval company's sale step is named by where it stands.
     const out = key === 'signed' && state === 'current' && i.quote === 'waiting' ? { sent: true } : {}
-    if (key !== 'signed' || !i.byApproval) return { key, label, tab, state, ...out }
+    const passed = key === 'inspection' && state === 'done' && i.inspectionSkipped ? { skipped: true } : {}
+    if (key !== 'signed' || !i.byApproval) return { key, label, tab, state, ...out, ...passed }
     // A plan sold on the spot has no quote to approve.
     const approval = sold && i.quote !== 'accepted' ? 'Plan active' : state === 'done' ? 'Approved' : state === 'current' && i.quote === 'waiting' ? 'Awaiting approval' : 'Approval'
     return { key, label: approval, tab, state, byApproval: true, ...out, ...(state !== 'done' && i.quote === 'declined' ? { declined: true } : {}) }
@@ -211,6 +216,11 @@ export function nextAction(steps: StageStep[], cancelled: boolean, terms: StageT
  */
 export function visitDone(i: { outcome: string | null | undefined; hasProposal: boolean; signed: boolean; hasJob: boolean; appointmentCompleted?: boolean }): boolean {
   return !!i.outcome || !!i.appointmentCompleted || i.hasProposal || i.signed || i.hasJob
+}
+
+/** `visitDone` only because the deal moved past it: no outcome, and no live or completed appointment was ever on it. */
+export function visitSkipped(i: Parameters<typeof visitDone>[0] & { appointmentBooked?: boolean }): boolean {
+  return visitDone(i) && !i.outcome && !i.appointmentCompleted && !i.appointmentBooked
 }
 
 /**

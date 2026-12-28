@@ -10,7 +10,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { formatCurrency } from '@/lib/job-payments'
 import { formatDate } from '@/lib/format'
 import { PAYMENT_TERMS, PAYMENT_TERMS_LABELS } from '@/lib/payment-terms'
-import { INVOICE_STATUS_LABELS, type InvoiceStatus } from '@/lib/types/invoices'
+import { invoiceStatusLabel, type InvoiceStatus } from '@/lib/types/invoices'
 
 const STATUS_TONE: Record<InvoiceStatus, 'neutral' | 'success' | 'warning' | 'info' | 'danger'> = {
   draft: 'neutral',
@@ -146,7 +146,7 @@ export default function CustomerInvoicesCard(props: { customerId: string; api?: 
                     </span>
                   </button>
                   <span className="flex items-center gap-2">
-                    <Badge tone={STATUS_TONE[inv.status]}>{INVOICE_STATUS_LABELS[inv.status]}</Badge>
+                    <Badge tone={STATUS_TONE[inv.status]}>{invoiceStatusLabel(inv.status, undefined, inv.sent_to_email)}</Badge>
                     <span className="text-ui-base font-semibold tabular-nums text-ink">{formatCurrency(canPay ? inv.balance_cents : inv.total_cents)}</span>
                   </span>
                 </div>

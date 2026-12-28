@@ -24,6 +24,7 @@ import {
   detectTradesFromLineItems,
   loadOrgTrades,
   primaryTradeForJobType,
+  tradesComeFromQuote,
   tradeLabel,
   activeTrades,
   sortTradeSlugs,
@@ -293,9 +294,15 @@ export async function ensureJobTrades(
     const primary = primaryTradeForJobType(job.job_type, orgTrades)
     const done = isDone(job)
 
+    const proposalId = proposalIdByJob.get(job.id)
+    const sold = !done && proposalId ? detectTradesFromLineItems(itemsByProposal.get(proposalId) ?? [], orgTrades) : []
+    // A new, never-booked job may take its crews from the quote alone. A booking on the job is adopted by the primary.
+    const booked = Boolean(job.scheduled_date || job.assigned_sub_id || job.install_google_event_id)
+    const fromQuote = !anyTradeByJob.has(job.id) && !booked && tradesComeFromQuote(job.job_type, sold, orgTrades)
+
     // A job with any trade at all already had its primary handled (ops may have
     // replaced it by hand) — only a job with NO trades gets the primary adopted.
-    if (!anyTradeByJob.has(job.id) && !haveAuto.has(primary)) {
+    if (!fromQuote && !anyTradeByJob.has(job.id) && !haveAuto.has(primary)) {
       const scheduled = Boolean(job.scheduled_date && job.assigned_sub_id)
       // Only a job that was actually put on the calendar contributes history.
       // A finished job that was never scheduled here would add an empty
@@ -317,12 +324,9 @@ export async function ensureJobTrades(
       }
     }
 
-    const proposalId = proposalIdByJob.get(job.id)
-    if (!done && proposalId) {
-      for (const trade of detectTradesFromLineItems(itemsByProposal.get(proposalId) ?? [], orgTrades)) {
-        if (trade === primary || haveAuto.has(trade)) continue
-        inserts.push({ ...baseTradeInsert(job, trade, 'auto', orgTrades), status: 'pending' })
-      }
+    for (const trade of sold) {
+      if ((trade === primary && !fromQuote) || haveAuto.has(trade)) continue
+      inserts.push({ ...baseTradeInsert(job, trade, 'auto', orgTrades), status: 'pending' })
     }
   }
 

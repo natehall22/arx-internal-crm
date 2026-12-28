@@ -1,5 +1,6 @@
 'use client'
 
+import { Button } from '@/components/ui/button'
 import { useRoofingWord } from '@/hooks/useOrgFeatures'
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
@@ -141,11 +142,7 @@ export default function CompleteJobModal({
             {blocked ? 'Close' : 'Cancel'}
           </button>
           {!blocked && (
-          <button
-            onClick={handleConfirm}
-            disabled={saving || waiting || (isCollect && !reason.trim())}
-            className="flex-1 min-h-[44px] px-4 py-2 bg-amber-600 text-white rounded-lg font-medium hover:bg-amber-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-          >
+          <Button type="button" onClick={handleConfirm} disabled={saving || waiting || (isCollect && !reason.trim())} className="flex-1">
             {saving
               ? variant === 'collect'
                 ? 'Saving…'
@@ -153,7 +150,7 @@ export default function CompleteJobModal({
               : variant === 'collect'
                 ? 'Close with balance'
                 : 'Complete Anyway'}
-          </button>
+          </Button>
           )}
         </div>
       </div>

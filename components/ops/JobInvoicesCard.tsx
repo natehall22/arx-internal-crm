@@ -232,14 +232,14 @@ export default function JobInvoicesCard({
                   ) : null}
                   <div className="text-sm text-gray-900">
                     {invoice.sent_at ? (
-                      <>Sent {new Date(invoice.sent_at).toLocaleDateString()}</>
+                      <>{invoice.sent_to_email ? 'Sent' : 'Issued'} {new Date(invoice.sent_at).toLocaleDateString()}</>
                     ) : (
                       <>Created {new Date(invoice.created_at).toLocaleDateString()}</>
                     )}
                   </div>
                 </div>
                 <span className={`px-2 py-1 text-sm font-medium rounded-full ${invoiceStatusColor(invoice.status, owedById[invoice.id])}`}>
-                  {invoiceStatusLabel(invoice.status, owedById[invoice.id])}
+                  {invoiceStatusLabel(invoice.status, owedById[invoice.id], invoice.sent_to_email)}
                 </span>
               </div>
 
@@ -258,7 +258,7 @@ export default function JobInvoicesCard({
               <div className="flex flex-wrap gap-2">
                 <button
                   onClick={() => setShowDetailModal(invoice.id)}
-                  className="text-sm px-2 py-1 border border-gray-300 rounded hover:bg-gray-100 text-gray-900"
+                  className="min-h-[44px] inline-flex items-center text-sm px-3 py-1 border border-gray-300 rounded hover:bg-gray-100 text-gray-900"
                 >
                   View Details
                 </button>
@@ -266,7 +266,7 @@ export default function JobInvoicesCard({
                 {invoice.status !== 'draft' && invoice.status !== 'void' && (
                   <button
                     onClick={() => handleViewPdf(invoice.id)}
-                    className="text-sm px-2 py-1 border border-gray-300 rounded hover:bg-gray-100 text-gray-900"
+                    className="min-h-[44px] inline-flex items-center text-sm px-3 py-1 border border-gray-300 rounded hover:bg-gray-100 text-gray-900"
                   >
                     View PDF
                   </button>
@@ -275,7 +275,7 @@ export default function JobInvoicesCard({
                 {invoice.status === 'draft' && !invoice.batch_id && (
                   <button
                     onClick={() => setShowSendModal(invoice.id)}
-                    className="text-sm px-2 py-1 bg-brand-700 text-white rounded hover:bg-brand-800"
+                    className="min-h-[44px] inline-flex items-center text-sm px-3 py-1 bg-brand-700 text-white rounded hover:bg-brand-800"
                   >
                     Email invoice
                   </button>
@@ -284,7 +284,7 @@ export default function JobInvoicesCard({
                 {['sent', 'partially_paid'].includes(invoice.status) && (
                   <button
                     onClick={() => setShowApplyModal(invoice.id)}
-                    className="text-sm px-2 py-1 bg-green-600 text-white rounded hover:bg-green-700"
+                    className="min-h-[44px] inline-flex items-center text-sm px-3 py-1 bg-green-600 text-white rounded hover:bg-green-700"
                   >
                     Record payment
                   </button>
@@ -293,7 +293,7 @@ export default function JobInvoicesCard({
                 {invoice.status !== 'void' && invoice.status !== 'paid' && (
                   <button
                     onClick={() => handleVoidInvoice(invoice.id)}
-                    className="text-sm px-2 py-1 text-red-600 border border-red-300 rounded hover:bg-red-50"
+                    className="min-h-[44px] inline-flex items-center text-sm px-3 py-1 text-red-600 border border-red-300 rounded hover:bg-red-50"
                   >
                     Void
                   </button>

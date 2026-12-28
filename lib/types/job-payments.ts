@@ -59,6 +59,8 @@ export interface JobPaymentSummary {
   tm_pending?: boolean | null
   payment_count: number
   /** The company's Add payment choices (lib/payment-options.ts); the GET handler fills it. */
+  /** The unpaid invoice due soonest, and what it still owes (the payments API). Null = no invoice is waiting. */
+  invoice_due?: { cents: number; kind: string | null } | null
   payment_options?: { profileId: string; types: PaymentType[]; payers: PaymentPayer[]; defaultType: PaymentType }
   /** lib/job-collection.ts: payments within $0.05 of the sale amount, or super-admin forced. */
   paid_in_full?: boolean

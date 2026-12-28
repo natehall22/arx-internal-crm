@@ -203,7 +203,7 @@ export default function InvoiceDetailModal({
             </h3>
             {invoice && (
               <span className={`inline-block mt-1 px-2 py-0.5 text-xs font-medium rounded-full ${invoiceStatusColor(invoice.status, invoice.balance_cents)}`}>
-                {invoiceStatusLabel(invoice.status, invoice.balance_cents)}
+                {invoiceStatusLabel(invoice.status, invoice.balance_cents, invoice.sent_to_email)}
               </span>
             )}
           </div>
@@ -227,7 +227,7 @@ export default function InvoiceDetailModal({
               </div>
               {invoice.sent_at && (
                 <div>
-                  <span className="text-gray-600">Sent:</span>{' '}
+                  <span className="text-gray-600">{invoice.sent_to_email ? 'Sent:' : 'Issued:'}</span>{' '}
                   <span className="text-gray-900 font-medium">{new Date(invoice.sent_at).toLocaleDateString()}</span>
                 </div>
               )}

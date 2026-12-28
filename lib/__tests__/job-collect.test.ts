@@ -47,7 +47,7 @@ const job = () => (mockDb.tables.production_jobs as Row[])[0]
 const history = () => mockDb.tables.production_job_changes as Row[]
 const pay = (amountCents: number, more: Partial<Parameters<typeof recordJobPayment>[1]> = {}) =>
   recordJobPayment(mockDb.client as never, { orgId: ORG, jobId: 'job1', paidAt: '2026-12-27', amountCents, paymentType: 'final', method: 'check', payer: 'homeowner', createdBy: 'u-office', ...more })
-const patch = (status: string) => PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify({ status }) }), { params: { id: 'job1' } })
+const patch = (status: string, more: Row = {}) => PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify({ status, ...more }) }), { params: { id: 'job1' } })
 const change = (old: string, next: string, at: string) => ({ id: at, org_id: ORG, job_id: 'job1', source: 'status', changed_at: at, changed_by: 'u-office', changes: [{ field: 'status', label: 'Status', old, new: next }] })
 
 test('the payment that covers a complete job collects it, with the history line and the project status; a repeat changes nothing', async () => {
@@ -123,9 +123,32 @@ test('marking an already-paid job Complete collects it; both steps are in the hi
 
 test('setting a collected job back to Complete by hand leaves it Complete', async () => {
   world({ status: 'collected' }, { job_payments: [{ id: 'p', job_id: 'job1', amount_cents: 10000, paid_at: '2026-12-01' }] })
-  const res = await patch('complete')
+  const res = await patch('complete', { reopen: true })
   expect((await res.json()).job.status).toBe('complete')
   expect(job().status).toBe('complete')
+})
+
+test('a second "Complete" (double tap, stale page) never takes a job out of Collected', async () => {
+  world({ status: 'in_progress' }, { job_payments: [{ id: 'p', job_id: 'job1', amount_cents: 10000, paid_at: '2026-12-01' }] })
+  await patch('complete')
+  expect(job().status).toBe('collected')
+  expect((await patch('complete')).status).toBe(409)
+  expect(job().status).toBe('collected')
+  expect(history()).toHaveLength(2)
+})
+
+test('a job collected between the read and the write stays collected', async () => {
+  world({ status: 'in_progress' })
+  const client = mockDb.client as unknown as { from: (t: string) => unknown }
+  const real = client.from.bind(client)
+  let reads = 0
+  const spy = jest.spyOn(client, 'from').mockImplementation((table: string) => {
+    if (table === 'production_jobs' && ++reads === 3) job().status = 'collected'
+    return real(table)
+  })
+  expect((await patch('complete')).status).toBe(409)
+  spy.mockRestore()
+  expect(job().status).toBe('collected')
 })
 
 test('an Undo landing at the same instant: the job is put back, and no history line reads as a person reopening it', async () => {

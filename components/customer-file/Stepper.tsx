@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { Check, Clock } from 'lucide-react'
+import { Check, Clock, Minus } from 'lucide-react'
 
 import { TAB_LABELS } from '@/lib/customer-file/access'
 import type { FileContext } from '@/lib/customer-file/load'
@@ -19,16 +19,18 @@ export default function Stepper({ ctx, base }: { ctx: FileContext; base: string 
   const allDone = stages.length > 0 && stages.every((s) => s.state === 'done')
   const n = idx >= 0 ? idx + 1 : allDone ? stages.length : 0
   const label = idx >= 0 ? stages[idx].label : 'Complete'
+  // The last step behind us that really happened (a skipped one is not said).
+  const behind = idx >= 0 ? stages.slice(0, idx).map((s) => !s.skipped).lastIndexOf(true) : -1
   // Waiting on the customer is where the file IS, not what comes next.
   const waitingNow = idx >= 0 && stages[idx].label === 'Awaiting approval'
   const after = waitingNow ? stages[idx + 1]?.label : undefined
   return (
     <div className="w-full">
       <div className="sm:hidden" role="group" aria-label="Progress">
-        <p className="text-ui-sm font-semibold text-ink">{cancelled ? 'Cancelled' : waitingNow ? `Step ${idx + 1} of ${stages.length}: ${label}${after ? `. Next: ${after}` : ''}` : n > 0 ? idx > 0 ? `Step ${idx} of ${stages.length}: ${stages[idx - 1].label}. Next: ${label}` : idx === 0 ? `Step 1 of ${stages.length}. Next: ${label}` : `Step ${n} of ${stages.length}: ${label}` : `${stages.length} steps`}</p>
+        <p className="text-ui-sm font-semibold text-ink">{cancelled ? 'Cancelled' : waitingNow ? `Step ${idx + 1} of ${stages.length}: ${label}${after ? `. Next: ${after}` : ''}` : n > 0 ? behind >= 0 ? `Step ${behind + 1} of ${stages.length}: ${stages[behind].label}. Next: ${label}` : idx === 0 ? `Step 1 of ${stages.length}. Next: ${label}` : `Step ${n} of ${stages.length}: ${label}` : `${stages.length} steps`}</p>
         <div className="mt-1 flex gap-1" aria-hidden="true">
           {stages.map((s) => (
-            <span key={s.key} className={`h-2 flex-1 rounded-full ${BAR[s.state]}`} />
+            <span key={s.key} className={`h-2 flex-1 rounded-full ${BAR[s.skipped ? 'todo' : s.state]}`} />
           ))}
         </div>
       </div>
@@ -39,12 +41,13 @@ export default function Stepper({ ctx, base }: { ctx: FileContext; base: string 
           const waiting = s.label === 'Awaiting approval'
           const current = s.state === 'current'
           const mark = waiting ? <span aria-hidden="true" className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-dashed border-amber-700 bg-amber-50"><Clock className="h-4 w-4 text-amber-800" strokeWidth={2} /></span> // ui-ok: a 24px waiting mark on the stage line, not a button
+            : s.skipped ? <span aria-hidden="true" className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-gray-500 bg-surface"><Minus className="h-3 w-3 text-ink" strokeWidth={3} /></span> // ui-ok: a 24px skipped mark on the stage line, not a button
             : s.state === 'done' ? <span aria-hidden="true" className="flex h-6 w-6 items-center justify-center rounded-full bg-green-700"><Check className="h-4 w-4 text-white" strokeWidth={3} /></span> // ui-ok: a 24px done mark on the stage line, not a button
             : <span aria-hidden="true" className={`h-6 w-6 rounded-full border-2 bg-surface ${current ? 'border-[6px] border-ink' : 'border-gray-500'}`} /> // ui-ok: a 24px mark, not a button
           // The install date rides on its own step (it was a box of its own).
           const day = s.key === 'scheduled' && s.state === 'done' && ctx.job?.scheduled_date ? ` ${formatDateShort(ctx.job.scheduled_date)}` : ''
           // A step not done yet is never "Now" (nothing may be scheduled): the current one says it is next.
-          const name = current && !waiting ? `Next: ${s.label}` : `${s.label}${day}`
+          const name = s.skipped ? `${s.label} skipped` : current && !waiting ? `Next: ${s.label}` : `${s.label}${day}`
           const cls = `flex min-h-tap w-full flex-col items-center gap-1 rounded-ui px-0.5 py-1 text-center text-ui-sm leading-tight text-ink ${current ? 'font-bold' : 'font-medium'}`
           const text = <>{mark}<span className="max-w-full break-words">{name}</span></>
           return (

@@ -21,6 +21,7 @@ export default function AfterPhotosSettingsCard() {
   const [loaded, setLoaded] = useState<Rules | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [byTrade, setByTrade] = useState(false)
   useEffect(() => {
     void fetch('/api/admin/after-photos', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
@@ -29,6 +30,7 @@ export default function AfterPhotosSettingsCard() {
         const r = { lot: (d as Rules).lot === true, visits: (d as Rules).visits === true, startAway: (d as Rules).startAway === true, jobs: (d as Rules).jobs === true }
         setS(r)
         setLoaded(r)
+        setByTrade((d as { jobsByTrade?: boolean }).jobsByTrade === true)
       })
   }, [])
   if (!s) return null
@@ -48,6 +50,7 @@ export default function AfterPhotosSettingsCard() {
         <input type="checkbox" className="h-6 w-6" checked={s.jobs} onChange={(e) => setS({ ...s, jobs: e.target.checked })} />
         <span className="font-semibold text-[#2c2c2a]">Finished jobs (each crew on a job)</span>
       </label>
+      {byTrade && s.jobs ? <p className="text-base text-[#2c2c2a]">As it is now, only crews working on a house’s exterior are asked on finished jobs (and every crew on a builder’s lot while Lot stops is on).</p> : null}
       <h3 className="mt-2 text-base font-bold text-[#2c2c2a]">Job starts</h3>
       <label className="flex min-h-[48px] items-center gap-3 text-base text-[#2c2c2a]">
         <input type="checkbox" className="h-6 w-6" checked={s.startAway} onChange={(e) => setS({ ...s, startAway: e.target.checked })} />

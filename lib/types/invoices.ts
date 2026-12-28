@@ -122,9 +122,12 @@ export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
  * The status words to show. A sent / partly paid invoice that owes $0 by THE balance rule (lib/invoice-balance.ts: its job is
  * paid in full, the money was recorded on the job) reads "Paid (job collected)", never "Sent" beside $0 owed.
  * `balanceCents` = that rule's owed figure; leave it out where it is not known.
+ * `emailedTo` = the invoice's sent_to_email: 'sent' is stamped on every issue, so with no address nothing was emailed.
+ * Words only; leave it out where the address was not read.
  */
-export function invoiceStatusLabel(status: InvoiceStatus, balanceCents?: number | null): string {
+export function invoiceStatusLabel(status: InvoiceStatus, balanceCents?: number | null, emailedTo?: string | null): string {
   if ((status === 'sent' || status === 'partially_paid') && balanceCents != null && balanceCents <= 0) return 'Paid (job collected)'
+  if (status === 'sent' && emailedTo !== undefined && !emailedTo?.trim()) return 'Ready, not emailed'
   return INVOICE_STATUS_LABELS[status] ?? status
 }
 
