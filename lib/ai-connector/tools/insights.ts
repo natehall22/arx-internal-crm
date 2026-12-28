@@ -266,7 +266,7 @@ export const revenueBySourceAndService: McpTool = {
       data: {
         range: { from, to, time_zone: tz },
         scope: rctx.scope === 'all' ? 'whole company' : `only rows this person's role covers (${rctx.scope}); company totals may be higher`,
-        revenue_by_service: { about: 'Revenue report: billed (job contracts on their sale day, service and hourly invoices on their issue day; sales tax is its own line) and collected (payments, refunds taken off).', ...byService },
+        revenue_by_service: { about: 'Revenue report: billed (job contracts on their sale day, service and hourly invoices on their issue day; sales tax added on an invoice is its own line; a job contract includes sales tax charged in its price) and collected (payments, refunds taken off).', ...byService },
         sold_jobs_by_lead_source: { about: 'Jobs report: sale amount of jobs sold in the range, cancelled left out. Service invoices and plan visits carry no lead source, so they are not in this split; this is sold, not billed.', ...jobsBySource },
         sold_jobs_by_type: { about: 'Jobs report: the same jobs, by job type.', ...jobsByType },
         visits_done_by_trade: visitsByTrade,

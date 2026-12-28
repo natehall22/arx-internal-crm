@@ -243,16 +243,22 @@ async function customersByJobNumber(admin: SupabaseClient, orgId: string, number
 }
 
 /** Profit by division counts dollars, not jobs, so it cannot leave a job out: it says how many jobs sold in its dates have no costs yet. */
-async function divisionNote(admin: SupabaseClient, orgId: string, start: string | null, end: string | null, missing: { state: string; count: number }[]): Promise<string> {
+async function divisionNote(admin: SupabaseClient, ctx: Pick<ReportContext, 'orgId' | 'scopedUserIds'>, start: string | null, end: string | null, missing: { state: string; count: number }[]): Promise<string> {
   const rows = await fetchSupabaseAllPages<Record<string, unknown>>((from, to) => {
-    let q = admin.from('rpt_jobs').select(['job_id', ...JOB_PROFIT_SOURCE].join(',')).eq('org_id', orgId)
+    let q = admin.from('rpt_jobs').select(['job_id', 'salesperson_id', ...JOB_PROFIT_SOURCE].join(',')).eq('org_id', ctx.orgId)
     if (start) q = q.gte('sale_date', start.slice(0, 10))
     if (end) q = q.lte('sale_date', end.slice(0, 10))
     return q.order('job_id').range(from, to) as never
   })
-  await applyJobProfit(admin, orgId, rows)
-  missing.push(...leftOutOfProfit(rows).filter((m) => m.state === COST_STATE_LABEL.no_costs))
-  return divisionProfitNote(rows)
+  await applyJobProfit(admin, ctx.orgId, rows)
+  // The totals here are the whole company's; the job list a team or region viewer opens holds their people's jobs only. The button
+  // counts exactly that list, and the sentence says when it is shorter.
+  const theirs = ctx.scopedUserIds ? rows.filter((r) => ctx.scopedUserIds!.includes(String(r.salesperson_id))) : rows
+  const open = leftOutOfProfit(theirs).filter((m) => m.state === COST_STATE_LABEL.no_costs)
+  missing.push(...open)
+  const all = leftOutOfProfit(rows).find((m) => m.state === COST_STATE_LABEL.no_costs)?.count ?? 0
+  const mine = open[0]?.count ?? 0
+  return `${divisionProfitNote(rows)}${mine < all ? ` ${mine === 0 ? 'None' : mine} of them ${mine === 1 ? 'is' : 'are'} in your team’s jobs.` : ''}`
 }
 
 /**
@@ -366,7 +372,7 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
     for (const r of kept) (live && (r.status === CANCELLED_JOB_STATUS || !r.status) ? leftOut : all).push(r)
   }
   const divisionMissing: { state: string; count: number }[] = []
-  const text = profit ? jobProfitNote(all, leftOut) : ds.key === 'division_pnl' ? await divisionNote(admin, ctx.orgId, start, end, divisionMissing).catch((e) => {
+  const text = profit ? jobProfitNote(all, leftOut) : ds.key === 'division_pnl' ? await divisionNote(admin, ctx, start, end, divisionMissing).catch((e) => {
     console.error('[reports] could not count jobs without costs', e)
     return 'Could not check which jobs have no costs entered yet; if any do, profit here reads high.'
   }) : ''

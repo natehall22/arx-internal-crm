@@ -125,7 +125,7 @@ describe('Profit by division', () => {
     const res = await runReport({ from: () => q } as any, ctx(), byDivision.spec)
     // The third read is the note about jobs with no costs entered (rpt_jobs).
     expect(selects).toHaveLength(3)
-    expect(selects[2]).toBe('job_id,status,sale_amount,cost_total,dealer_fee')
+    expect(selects[2]).toBe('job_id,salesperson_id,status,sale_amount,cost_total,dealer_fee')
     expect(selects[1]).not.toContain('uncosted_hours')
     expect(res.rows[0]).toMatchObject({ group: 'Lawn care', value: 100, sum_cost: 30, sum_uncosted_hours: 0 })
   })

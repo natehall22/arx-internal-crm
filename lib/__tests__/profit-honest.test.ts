@@ -9,7 +9,7 @@ import { offeredTemplates } from '@/lib/reporting/offered'
 import { parseSpec, type ReportSpec } from '@/lib/reporting/report-spec'
 import { ReportAccessError, resultToCsv, runReport, visibleColumns, withBuilders, type ReportContext } from '@/lib/reporting/run'
 import { DATASETS } from '@/lib/reporting/catalog'
-import { templateByKey } from '@/lib/reporting/templates'
+import { REPORT_TEMPLATES, templateByKey } from '@/lib/reporting/templates'
 
 type Row = Record<string, unknown>
 /** Enough of PostgREST for the runner and the invoice facts loader: real filters, so a missing org fence would show. */
@@ -247,6 +247,24 @@ describe('Jobs by status counts by the Jobs board’s own groups', () => {
       expect([j.job_id, list.rows.find((x) => x.job_id === j.job_id)!.stage]).toEqual([j.job_id, WORK_GROUPS.find((g) => g.key === key)?.label ?? 'Cancelled'])
     }
   })
+})
+
+it('Profit by division, team or region scope: the button counts exactly the jobs it opens', async () => {
+  const jobs = [...JOBS, job('0008', 'Team B', 'sold', 900, 0, { salesperson_id: 'u2' })]
+  const tables = { rpt_jobs: jobs, rpt_division_pnl: [{ org_id: 'o1', pnl_id: 'a', entry_date: '2026-11-10', division: 'Lawn', revenue: 100, cost: 0, profit: 100, sort_key: '1' }] }
+  for (const [scopedUserIds, n, words] of [[null, 5, ''], [['u2'], 1, ' 1 of them is in your team’s jobs.'], [['u1', 'u2'], 5, ''], [['u3'], 0, ' None of them are in your team’s jobs.']] as const) {
+    const c = ctx(scopedUserIds ? { scope: 'team', scopedUserIds: [...scopedUserIds] } : {})
+    const r = await run('profit-by-division', tables, c)
+    const opened = await run({ mode: 'rows', filters: [{ column: 'status', op: 'neq', value: 'cancelled' }, { column: 'cost_state', op: 'eq', value: 'Costs not entered' }] }, tables, c)
+    expect(r.missing?.[0]?.count ?? 0).toBe(n)
+    expect(opened.rows).toHaveLength(n)
+    expect(r.note).toBe(`5 of 7 jobs sold in these dates have no costs entered yet ($37,500 sold), so profit here reads high.${words}`)
+  }
+})
+
+it('no report says sales tax is left out of a signed price', () => {
+  for (const t of REPORT_TEMPLATES.filter((x) => x.key.startsWith('profit-by-'))) expect([t.key, t.blurb.includes('Includes sales tax charged in the price')]).toEqual([t.key, true])
+  for (const text of [...REPORT_TEMPLATES.map((t) => t.blurb), ...Object.values(DATASETS).map((d) => d.description)]) expect(text).not.toMatch(/no sales tax|sales tax left out/i)
 })
 
 describe('profit tracker tiles', () => {

@@ -130,7 +130,7 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
     ],
   },
   revenue: {
-    idColumn: 'revenue_id', key: 'revenue', label: 'Revenue', description: 'Gross revenue: what was billed (job contracts and service invoices, sales tax shown on its own line) and what was collected (every payment, refunds taken off). A dollar is never counted twice.',
+    idColumn: 'revenue_id', key: 'revenue', label: 'Revenue', description: 'Gross revenue: what was billed (job contracts including sales tax charged in the price, and service invoices with their sales tax on its own line) and what was collected (every payment, refunds taken off). A dollar is never counted twice.',
     view: 'rpt_revenue', dateColumn: 'event_date', dateColumnIsDay: true, ownerColumn: null, financeOnly: true,
     columns: [
       c('event_date', 'Date', 'date'), c('work_type', 'Kind of work'), c('entry', 'Billed or collected'), c('service', 'Service'), c('trade', 'Trade'),
@@ -157,7 +157,7 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
   },
   division_pnl: {
     idColumn: 'pnl_id', key: 'division_pnl', label: 'Profit by division',
-    description: 'Revenue (billed, issued invoices and contracts, sales tax left out) and cost (live job cost lines by cost code, plus clocked crew time on visits with no job) for each division, which is the trade of the job or visit. Anything not tied to a trade is under No division. Clocked hours of people with no pay rate cost nothing and are counted in Hours with no pay rate. Crew time not on work (No division) is the hourly pay the time clock sent to payroll less the crew time costed to jobs and visits, dated the pay week\'s last day, so a pay week that crosses a quarter end puts it in the next quarter. A week with crew labor costed but no clock pay yet shows a negative Crew time not on work. Revenue is booked on the sale or invoice date and cost on the day it is spent.',
+    description: 'Revenue (billed: issued invoices without the sales tax added on them, and signed prices including sales tax charged in the price) and cost (live job cost lines by cost code, plus clocked crew time on visits with no job) for each division, which is the trade of the job or visit. Anything not tied to a trade is under No division. Clocked hours of people with no pay rate cost nothing and are counted in Hours with no pay rate. Crew time not on work (No division) is the hourly pay the time clock sent to payroll less the crew time costed to jobs and visits, dated the pay week\'s last day, so a pay week that crosses a quarter end puts it in the next quarter. A week with crew labor costed but no clock pay yet shows a negative Crew time not on work. Revenue is booked on the sale or invoice date and cost on the day it is spent.',
     view: 'rpt_division_pnl', dateColumn: 'entry_date', dateColumnIsDay: true, ownerColumn: null, financeOnly: true, groupSortColumn: 'sort_key',
     columns: [
       c('entry_date', 'Date', 'date'), c('division', 'Division'), c('line', 'Line (Revenue or cost code)'), c('division_line', 'Division and line'), c('sort_key', 'Sort order'),
