@@ -148,6 +148,7 @@ struct SoftWashSellSheet: View {
                         soldName: name,
                         soldEmail: email,
                         soldPhone: phone,
+                        canSaveCard: setup.saveCard == true,
                         onFinished: { signed in
                             signedInPerson = signed
                             showSignHere = false

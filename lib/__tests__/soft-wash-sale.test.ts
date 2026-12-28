@@ -21,6 +21,8 @@ jest.mock('@/lib/effective-permissions', () => ({ resolveIsCrewFieldRole: async 
 jest.mock('@/lib/service-plans-db', () => ({ loadTemplate: async (_a: unknown, orgId: string, id: string) => (id === TEMPLATE && orgId === ORG_A ? { id: TEMPLATE, name: 'Siding soft wash', active: true } : null) }))
 const customerIdForLead = jest.fn(async () => 'cust-1')
 jest.mock('@/lib/customer-file/ensure-customer', () => ({ customerIdForLead: (...a: unknown[]) => (customerIdForLead as (...x: unknown[]) => unknown)(...a) }))
+let cardAtSigning = false
+jest.mock('@/lib/online-payments/accounts', () => ({ loadOnlinePayments: async () => ({ ready: true, account: { account_id: 'acct_1' }, settings: { autopay: true, cardAtSigning } }) }))
 let fake: ReturnType<typeof createFakeDb>
 jest.mock('@/lib/new-deal', () => ({
   insertOpportunityRow: async (_c: unknown, _o: string, row: Record<string, unknown>) => {
@@ -115,6 +117,18 @@ describe('door soft wash sale', () => {
     expect(String(audit.body)).not.toMatch(/\$/)
     // The customer typed at the door goes through the canvass deal's customer rule.
     expect(customerIdForLead).toHaveBeenCalledWith(fake.client, ORG_A, expect.objectContaining({ id: PIN_A, homeowner_name: 'Pat Doe', email: 'pat@example.com' }))
+  })
+
+  it('"Ask customers to save a card when they sign": off = the agreement word for word as set; on = one more way to pay', async () => {
+    await sell(canvasser)
+    const off = String(fake.tables.proposals[0].terms_conditions)
+    expect(off).toBe(readSoftWashSettings({ softWash }).terms)
+    expect(off).not.toMatch(/saved/)
+    seed()
+    cardAtSigning = true
+    await sell(canvasser)
+    cardAtSigning = false
+    expect(fake.tables.proposals[0].terms_conditions).toBe(off.replace('by card or bank', 'by card or bank, or charge the card you saved for it, once, after the work is done'))
   })
 
   it('double tap / retry with the same key: the same quote and the SAME link (never a second sale, never a new link)', async () => {

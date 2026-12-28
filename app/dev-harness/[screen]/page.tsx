@@ -1605,6 +1605,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <PayClient token="harness-pay-token-harness-pay-token-harness" view={{ ...HARNESS_PAY_VIEW, company: harnessFace(HARNESS_PAY_VIEW.company, searchParams?.look), state: 'paid' }} returned />
     case 'save-card-page':
       return <PayClient token="harness-pay-token-harness-pay-token-harness" view={{ ...HARNESS_PAY_VIEW, company: harnessFace(HARNESS_PAY_VIEW.company, searchParams?.look), kind: 'save_card', state: 'save_card', invoice: null, cardOnFile: 'Visa •••• 4242' }} returned={false} />
+    case 'save-card-door-page':
+      return <PayClient token="harness-pay-token-harness-pay-token-harness" view={{ ...HARNESS_PAY_VIEW, company: harnessFace(HARNESS_PAY_VIEW.company, searchParams?.look), kind: 'save_card', state: 'save_card', invoice: null, consentText: 'I authorize Precision Maintenance to charge this card once, $300 plus any sales tax when your soft wash is done (agreement P-26-0101). Nothing is charged today, and this card is not used for anything else.', door: { price: '$300 plus any sales tax', when: '$300 plus any sales tax when your soft wash is done', what: 'soft wash', day: '2027-01-05' } }} returned={false} />
     case 'quickbooks-settings':
       return <div className="mx-auto max-w-2xl p-4"><QuickBooksCard /></div>
     case 'quickbooks-mapping':
@@ -1627,6 +1629,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_SOFTWASH_VIEW, company: harnessFace(HARNESS_SOFTWASH_VIEW.company, searchParams?.look) }} />
     case 'quote-page-softwash-here':
       return <SoftWashHere look={searchParams?.look} />
+    case 'quote-page-softwash-signed':
+      return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_SOFTWASH_VIEW, company: harnessFace(HARNESS_SOFTWASH_VIEW.company, searchParams?.look), state: 'approved', approval: { typedName: 'Pat Doe', approvedAt: '2026-12-21T15:00:00.000Z', totalCents: 0, depositCents: 0, taxCents: 0, chosenNames: ['Soft wash'], depositState: 'none', canPayOnline: false, copyHref: null } }} />
     case 'quote-page-approved':
       return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_QUOTE_VIEW, company: harnessFace(HARNESS_QUOTE_VIEW.company, searchParams?.look), state: 'approved', approval: { typedName: 'Pat Doe', approvedAt: '2026-11-11T15:00:00.000Z', totalCents: 180000, depositCents: 45000, taxCents: 11800, chosenNames: ['Mulch refresh (6 yards)'], depositState: 'due', canPayOnline: true, copyHref: '/api/files/signed/contract/harness' } }} />
     case 'price-approval':

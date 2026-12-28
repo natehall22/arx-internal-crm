@@ -24,6 +24,7 @@ import { esignDisclosure } from '@/lib/signing/consent'
 import { checkInPerson, inPersonConsentFor, refuseStaffContact, sendInPersonCode } from '@/lib/signing/in-person'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { maskEmail, readInPersonInput, type InPersonInput } from '@/lib/signing/in-person-rules'
+import { companyAsksForCard } from '@/lib/online-payments/door-card'
 import { softWashGate, type SoftWashActor } from '@/lib/soft-wash-db'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -56,6 +57,11 @@ async function saveContact(admin: SupabaseClient, ctx: QuoteContext, input: InPe
   await orgDb(admin, p.org_id).from('proposals').update({ customer_email: input.customerEmail, ...(phoneChanged ? { customer_phone: input.customerPhone } : {}) }).eq('id', p.id).in('status', ['draft', 'sent', 'viewed'])
 }
 
+/** Signed: may this phone offer "Save a card for payment"? Nothing is added while the company's setting is off. */
+async function askForCard(admin: SupabaseClient, who: SoftWashActor): Promise<{ saveCard?: true }> {
+  return (await companyAsksForCard(admin, who.org_id)) ? { saveCard: true } : {}
+}
+
 export async function softWashInPerson(admin: SupabaseClient, who: SoftWashActor, body: Record<string, unknown>, req: { ip: string; userAgent: string | null; pageUrl: string | null }): Promise<InPersonAnswer> {
   const opened = await openForRep(admin, who, body.token)
   if ('status' in opened) return opened
@@ -85,7 +91,7 @@ export async function softWashInPerson(admin: SupabaseClient, who: SoftWashActor
   if (await loadApproval(admin, who.org_id, ctx.proposal.id)) {
     const again = await approveQuote(admin, link, { typedName: body.typedName, selectedIds: body.selectedIds, fingerprint: body.fingerprint, agreed: body.agreed, ip: req.ip, userAgent: req.userAgent, pageUrl: req.pageUrl, signature: body.signature })
     if (!again.ok) return { status: again.status, body: { error: again.error } }
-    return { status: 200, body: { ok: true, already: true, finalized: again.finalized } }
+    return { status: 200, body: { ok: true, already: true, finalized: again.finalized, ...(await askForCard(admin, who)) } }
   }
   const check = await checkInPerson(admin, { orgId: who.org_id, actor: { id: who.id, name }, input, subject, documentTitle: TITLE, ip: req.ip, userAgent: req.userAgent, link: dealLink })
   if (!check.ok) return { status: check.status, body: { error: check.error, code: check.code } }
@@ -104,7 +110,7 @@ export async function softWashInPerson(admin: SupabaseClient, who: SoftWashActor
   })
   if (!result.ok) return { status: result.status, body: { error: result.error, changed: result.changed === true } }
   // The certificate and the filing are made inside finalizeApproval, right after the PDF (lib/signing/in-person.ts `completeInPersonQuote`).
-  return { status: 200, body: { ok: true, already: result.already, finalized: result.finalized } }
+  return { status: 200, body: { ok: true, already: result.already, finalized: result.finalized, ...(await askForCard(admin, who)) } }
 }
 
 /**

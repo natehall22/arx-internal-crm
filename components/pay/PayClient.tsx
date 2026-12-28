@@ -65,7 +65,9 @@ export default function PayClient({ token, view, returned }: { token: string; vi
 
   return (
     <Shell logo={company.logoHref} name={company.name} color={company.color}>
-      {view.kind === 'save_card' ? (
+      {view.door ? (
+        <DoorCard view={view} door={view.door} contact={contact} busy={busy} error={error} onSave={() => void go()} />
+      ) : view.kind === 'save_card' ? (
         view.cardOnFile && returned ? (
           <Done title="Card saved" text={`${view.cardOnFile} will be charged automatically when an invoice is sent. Thank you!`} />
         ) : view.state === 'unavailable' ? (
@@ -140,6 +142,35 @@ export default function PayClient({ token, view, returned }: { token: string; vi
       )}
       <CustomerContact phone={company.phone} email={company.email} className="mt-6 border-t border-[#e5e3dc] pt-4" />
     </Shell>
+  )
+}
+
+/** Saving a card for one door sale: what is charged and when, read before the button. Never shows the saved card. */
+function DoorCard({ view, door, contact, busy, error, onSave }: { view: PayPageView; door: NonNullable<PayPageView['door']>; contact: string; busy: boolean; error: string | null; onSave: () => void }) {
+  if (view.state === 'unavailable') return <Unavailable contact={contact} />
+  if (view.state === 'closed') {
+    return door.done
+      ? <Done title={`Your ${door.what} is done`} text="A card can’t be saved here any more. If anything is still owed, please use the pay link we send you, or contact us." />
+      : <Done title="This link is no longer needed" text="Nothing will be charged from this page." />
+  }
+  if (view.state === 'card_saved') return <Done title="Card saved" text={`We charge ${door.when}. Nothing is charged today.`} />
+  return (
+    <>
+      <h1 className="text-xl font-semibold text-[#2c2c2a]">Save a card for your {door.what}</h1>
+      {view.customerName ? <p className="mt-1 text-base text-[#2c2c2a]">{view.customerName}</p> : null}
+      <div data-testid="door-card-terms" className="mt-4 border-y border-[#e5e3dc] py-4 text-[#2c2c2a]">
+        <p className="text-3xl font-semibold tabular-nums">{door.price}</p>
+        <p className="mt-1 text-lg font-semibold">Charged when your {door.what} is done</p>
+        {door.day ? <p className="mt-1 text-base">Planned for {shortDate(door.day)}</p> : null}
+        <p className="mt-1 text-base">Nothing is charged today.</p>
+      </div>
+      <p className="mt-4 text-base text-[#2c2c2a]">{view.consentText}</p>
+      {error ? <p role="alert" className="mt-3 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
+      <button type="button" onClick={onSave} disabled={busy} className={`${CUSTOMER_PRIMARY} mt-5 w-full`}>
+        {busy ? 'Opening…' : 'Agree and add card'}
+      </button>
+      <p className="mt-3 text-center text-base text-[#2c2c2a]">You enter the card on Stripe’s secure page. We never see the number.</p>
+    </>
   )
 }
 

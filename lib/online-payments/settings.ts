@@ -13,6 +13,8 @@ export type OnlinePaymentSettings = {
   bankPayments: boolean
   /** Customers can save a card and invoices without a job (service plans) charge it automatically on send. */
   autopay: boolean
+  /** After a door sale is signed, ask the customer to save a card for it (charged after the work, never at the door). Needs `autopay`. */
+  cardAtSigning: boolean
   /** After a failed automatic charge, try again this many days after each failure (max 3 retries). */
   retryDays: number[]
   /** The company's currency (ISO, lowercase). Every charge is made in it; a payment in anything else is never recorded. */
@@ -23,6 +25,7 @@ export const DEFAULT_ONLINE_PAYMENT_SETTINGS: Readonly<OnlinePaymentSettings> = 
   allowPartial: false,
   bankPayments: true,
   autopay: true,
+  cardAtSigning: false,
   retryDays: [3, 7],
   currency: 'usd',
 })
@@ -51,6 +54,7 @@ export function readOnlinePaymentSettings(stored: unknown): OnlinePaymentSetting
     allowPartial: typeof s.allowPartial === 'boolean' ? s.allowPartial : d.allowPartial,
     bankPayments: typeof s.bankPayments === 'boolean' ? s.bankPayments : d.bankPayments,
     autopay: typeof s.autopay === 'boolean' ? s.autopay : d.autopay,
+    cardAtSigning: s.cardAtSigning === true,
     retryDays: cleanRetryDays(s.retryDays) ?? [...d.retryDays],
     currency: typeof s.currency === 'string' && /^[a-z]{3}$/.test(s.currency) ? s.currency : d.currency,
   }
@@ -61,7 +65,7 @@ export function parseOnlinePaymentSettingsPatch(body: unknown): { set: Partial<O
   const p = obj(obj(body).settings)
   const set: Partial<OnlinePaymentSettings> = {}
   for (const [k, v] of Object.entries(p)) {
-    if (k === 'allowPartial' || k === 'bankPayments' || k === 'autopay') {
+    if (k === 'allowPartial' || k === 'bankPayments' || k === 'autopay' || k === 'cardAtSigning') {
       if (typeof v !== 'boolean') return { error: `${k} must be on or off` }
       set[k] = v
     } else if (k === 'retryDays') {

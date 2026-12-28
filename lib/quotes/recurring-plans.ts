@@ -13,6 +13,7 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { upsertCustomer } from '@/lib/customers'
 import { loadOnlinePayments } from '@/lib/online-payments/accounts'
 import { loadCardOnFile } from '@/lib/online-payments/cards'
+import { doorCardScope } from '@/lib/online-payments/door-card-mark'
 import { createPaymentLink, tooManyLinks } from '@/lib/online-payments/links'
 import { createServicePlan, findOrCreateProperty, loadServicePlan } from '@/lib/service-plans-db'
 import { addDaysYmd, oneVisitScheduleFields, planVisitDates, ymdInZone, type ServicePlan } from '@/lib/service-plans'
@@ -126,13 +127,16 @@ export async function ensureQuotePlans(
  * for the confirmation email — or null when automatic payments are not set up, a card is already saved, or no link can be made.
  * Nothing is charged or saved without the customer's own act.
  */
-export async function saveCardLinkFor(admin: SupabaseClient, orgId: string, customerId: string): Promise<string | null> {
+export async function saveCardLinkFor(admin: SupabaseClient, orgId: string, customerId: string, /** A door sale: the card is for that sale only. */ saleId?: string): Promise<string | null> {
   try {
     const op = await loadOnlinePayments(admin, orgId)
     if (!op.ready || !op.settings.autopay) return null
-    if (await loadCardOnFile(admin, orgId, customerId)) return null
+    // A card saved for one door sale does not pay anything else, so the customer may still be offered automatic payments.
+    const card = await loadCardOnFile(admin, orgId, customerId)
+    const scope = doorCardScope(card?.consent_text)
+    if (card && (!scope || scope.saleId === saleId)) return null
     if (await tooManyLinks(admin, orgId, { customerId })) return null
-    return (await createPaymentLink(admin, orgId, { kind: 'save_card', customerId }, null)).url
+    return (await createPaymentLink(admin, orgId, { kind: 'save_card', customerId, ...(saleId ? { saleId } : {}) }, null)).url
   } catch (e) {
     console.error('quote approval: save-card link not made', e)
     return null

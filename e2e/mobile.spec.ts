@@ -2414,6 +2414,7 @@ const SCREENS: Screen[] = [
     states: [{ name: 'message', run: async (p) => { await p.route('**/api/portal/messages', (r) => r.fulfill(json({ ok: true }))); await p.getByLabel('Write to us').fill('Can you come Thursday instead?'); await p.getByRole('button', { name: 'Send message' }).click(); await p.waitForSelector('text=Can you come Thursday instead?') } }] },
   { name: 'pay-page-paid', path: '/dev-harness/pay-page-paid', ready: 'text=Paid — thank you!' },
   { name: 'save-card-page', path: '/dev-harness/save-card-page', ready: 'text=Agree and add card' },
+  { name: 'save-card-door-page', path: '/dev-harness/save-card-door-page', ready: 'text=Charged when your soft wash is done' },
   { name: 'online-payments-settings', path: '/dev-harness/online-payments-settings', ready: 'text=Connected — taking payments', mock: async (p) => {
     await p.route('**/api/admin/online-payments', (route) => route.fulfill(json({ featureOn: true, configured: true, ready: true, testMode: true, settings: { allowPartial: false, bankPayments: true, autopay: true, retryDays: [3, 7] }, account: { status: 'active', chargesEnabled: true, payoutsEnabled: false, detailsSubmitted: true, livemode: false, accountId: 'acct_1' } })))
   } },
@@ -2463,6 +2464,9 @@ const SCREENS: Screen[] = [
   { name: 'quote-page-recurring-only', path: '/dev-harness/quote-page-recurring-only', ready: 'text=Nothing due today' },
   { name: 'quote-page-approved', path: '/dev-harness/quote-page-approved', ready: 'text=Approved — thank you!' },
   { name: 'quote-page-softwash', path: '/dev-harness/quote-page-softwash', ready: 'text=Date of transaction: Monday, December 21, 2026' },
+  { name: 'quote-page-softwash-signed', path: '/dev-harness/quote-page-softwash-signed?here=signed', ready: 'text=Save a card for payment',
+    mock: async (p) => { await p.route('**/api/canvass/door-card**', (r) => r.fulfill(json(r.request().method() === 'POST' ? { url: `https://crm.example.com/pay/${'a'.repeat(43)}-s${'0'.repeat(32)}` } : { state: 'ask', when: '$300 when your soft wash is done' }))) },
+    states: [{ name: 'qr', run: async (p) => { await p.getByRole('button', { name: 'Show QR code' }).click(); await p.waitForSelector('text=scans this with') } }] },
   { name: 'quote-page-softwash-here', path: '/dev-harness/quote-page-softwash-here?here=1', ready: 'text=Signing on our representative’s phone' },
   { name: 'price-approval-rep', path: '/dev-harness/price-approval', ready: 'text=Needs an owner or admin OK before it goes out', mock: async (p) => {
     await p.route('**/api/proposals/harness-proposal/price-approval', (route) => route.fulfill(json({ lockOn: true, fingerprint: 'fp1', timeZone: 'America/Chicago', state: 'needed', requestedAt: null, approvedAt: null, mayApprove: false, settings: { repBandPercent: 5 }, assessment: { listTotalCents: 200000, quotedNetCents: 170000, belowPercent: 15, typedCount: 0, exceedsRepLimit: true, changes: [{ name: 'Bermuda sod, 10 pallets with a rather long line name for a phone', listCents: 20000, priceCents: 17000, reason: 'Matching a competitor quote the customer showed us', belowPercent: 15 }] }, log: [{ id: 'l1', kind: 'override', lineName: 'Bermuda sod', listCents: 20000, newCents: 17000, belowPercent: 15, reason: 'Matching a competitor', at: '2026-12-02T15:00:00.000Z', byName: 'Riley Rep' }] })))

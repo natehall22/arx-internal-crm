@@ -58,6 +58,14 @@ export const SOFT_WASH_LAST_DAY_OFFSET = 41
 export const SOFT_WASH_DEFAULT_TERMS =
   'Payment is due after the wash. When the wash is done we email you a link to pay by card or bank. If the weather moves your wash day, we will contact you to pick a new one.'
 
+const TERMS_PAY_LINK = 'we email you a link to pay by card or bank'
+const TERMS_SAVED_CARD = 'charge the card you saved for it, once, after the work is done'
+
+/** Pure: the agreement's terms when the company asks for a card at signing (`doorCardsOn`). Never used while that is off. */
+export function withSavedCardTerms(terms: string): string {
+  return terms.includes(TERMS_PAY_LINK) ? terms.replace(TERMS_PAY_LINK, `${TERMS_PAY_LINK}, or ${TERMS_SAVED_CARD}`) : `${terms} We may also ${TERMS_SAVED_CARD}.`
+}
+
 export type SoftWashSettings = {
   /** The service plan template the quote line points at (per visit, allows a typed price). */
   templateId: string | null

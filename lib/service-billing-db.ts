@@ -432,7 +432,7 @@ export async function visitLiveInvoice(admin: SupabaseClient, orgId: string, vis
  * (finalizeAndSendInvoice) is conditional the same way, so whichever lands first wins and the other changes nothing.
  * Open pay links / in-flight online payments keep the refusal.
  */
-export async function voidDraftInvoiceForReopen(admin: SupabaseClient, orgId: string, visitId: string): Promise<boolean> {
+export async function voidDraftInvoiceForReopen(admin: SupabaseClient, orgId: string, visitId: string, reason = 'Visit reopened'): Promise<boolean> {
   const { data, error } = await admin
     .from('job_invoice_items')
     .select('invoice_id, job_invoices!inner(id, status, org_id, job_id, paid_outside_cents)')
@@ -461,7 +461,7 @@ export async function voidDraftInvoiceForReopen(admin: SupabaseClient, orgId: st
   try {
     // ONE conditional update (status must still be 'draft'); voidInvoice's own internals queue the QuickBooks void.
     const { voidInvoice } = await import('@/lib/invoices')
-    await voidInvoice(admin, inv.id, 'Visit reopened', { onlyIfStatus: 'draft' })
+    await voidInvoice(admin, inv.id, reason, { onlyIfStatus: 'draft' })
     return true
   } catch (e) {
     console.error('[billing] void draft for reopen failed', inv.id, e)
