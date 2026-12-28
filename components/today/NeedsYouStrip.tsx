@@ -121,7 +121,7 @@ function Row({ row, primary, onOpen }: { row: NeedsYouRow; primary?: boolean; /*
         ) : null}
       </span>
       {has ? (
-        <span className={cn('relative z-10 flex shrink-0 flex-wrap items-center gap-2', !beside && 'basis-full pl-10 max-[389px]:pl-0 sm:basis-auto sm:pl-0')}>
+        <span className={cn('relative z-10 flex shrink-0 flex-wrap items-center gap-2', !beside && 'basis-full pl-10 max-[389px]:pl-0 sm:basis-auto sm:pl-0', others && !beside && 'max-sm:order-1')}>
           {phone ? (
             <>
               <a href={phone} className={cn(CONTACT, ACTION_COLORS.call)}>Call</a>
@@ -136,7 +136,7 @@ function Row({ row, primary, onOpen }: { row: NeedsYouRow; primary?: boolean; /*
           {row.waitingId ? <WaitingButtons id={row.waitingId} /> : null}
         </span>
       ) : null}
-      {/* Its own line under everything, so the icon and the button stay up with the first line. */}
+      {/* Its own line, so the icon and the button stay up with the first line (a long phone button goes under the list). */}
       {others && row.others ? (
         <ul className="relative z-10 -mt-2 basis-full pl-10 max-[389px]:pl-0 sm:pl-[3.25rem]">
           {row.others.map((o) => <li key={o.href + o.label}><Link href={o.href} className="flex min-h-tap items-center text-ui-sm text-ink underline underline-offset-4"><span className="first-letter:uppercase">{o.label}</span></Link></li>)}

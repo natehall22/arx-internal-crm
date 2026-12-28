@@ -3,7 +3,6 @@ import type { LotHead } from '@/lib/properties'
 /** Long names on the board stop at two lines with an ellipsis (the full words go in a `title`). Never add `block`: it undoes the clamp. */
 export const CLAMP = 'line-clamp-2 min-w-0 [overflow-wrap:anywhere]'
 
-/** A builder's lot on any card: "Lot 204" first and strongest (never cut off), the development and builder smaller under it. */
 /** The development and the builder on their own lines, each wrapping in full. */
 export function LotUnder({ under, className = '' }: { under: string; className?: string }) {
   return (
@@ -15,6 +14,7 @@ export function LotUnder({ under, className = '' }: { under: string; className?:
   )
 }
 
+/** A builder's lot on any card: "Lot 204" first and strongest (never cut off), the development and builder smaller under it. */
 export function LotLines({ lot, leadClass = '', underClass = CLAMP, stacked = false }: { lot: LotHead; leadClass?: string; underClass?: string; /** Development and builder on separate lines, never cut (underClass then adds to them). */ stacked?: boolean }) {
   return (
     <>
