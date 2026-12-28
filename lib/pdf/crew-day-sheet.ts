@@ -1,12 +1,14 @@
 /**
  * "Today's sheet" (the truck sheet) PDF for one crew — the paper version of the crew phone page, for a clipboard. First page top:
  * the office's note for the crew, the day's load list (empty boxes), the day's bed materials and machines. Then, in stop order:
- * customer first name and address, gate / access notes, the office's notes, the services to do with empty boxes, what to load for
+ * customer first name (a builder account's full name) and address, gate / access notes, the office's notes, the services to do with empty boxes, what to load for
  * that stop, its beds and machines, and the amount to collect if the customer owes anything. NEVER a price per service, per load
  * line, a cost or a total: the data type has nowhere to put one. Drawing kit shared with the job run sheet
  * (lib/pdf/sheet-kit.ts); built by lib/crew-day-sheet.ts.
  */
 import { jsPDF } from 'jspdf'
+
+import type { LotHead } from '@/lib/properties'
 
 import { ACCENT, ACCENT_TINT, CONTENT_W, INK, MARGIN, MUTED, PAGE_H, PAGE_W, RULE, setDraw, setFill, setText, wrap } from '@/lib/pdf/sheet-kit'
 
@@ -15,8 +17,10 @@ export type SheetLoadLine = { label: string; amount: string }
 
 export type CrewSheetStop = {
   stop: number
-  /** Customer's first name only. */
+  /** Customer's first name only; a builder (business) account's full name ("DR Horton"). */
   firstName: string | null
+  /** A builder's lot: "Lot 204" leads the stop, the development under it. */
+  lot?: LotHead
   address: string | null
   what: string
   accessNotes: string | null
@@ -96,11 +100,30 @@ function capped(items: SheetLoadLine[], max: number): SheetLoadLine[] {
 
 const bedsText = (b: { mulchCuYd: number; strawBales: number }) => `${b.mulchCuYd} cu yd mulch  ·  ${b.strawBales} bale${b.strawBales === 1 ? '' : 's'} pine straw`
 
+type LotBlock = { lead: string[]; /** The work sits beside the lot number; else on its own line. */ beside: boolean; what: string[]; under: string[] }
+
+/** A lot stop's heading: the lot number whole, long development and builder names wrapped onto more lines. */
+function lotBlock(doc: jsPDF, lot: LotHead, what: string): LotBlock {
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(13)
+  const lead = wrap(doc, lot.lead, CONTENT_W - 62, 2)
+  const room = CONTENT_W - 68 - doc.getTextWidth(lead[0])
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(11)
+  const beside = lead.length === 1 && room >= doc.getTextWidth(`·  ${what}`)
+  return { lead, beside, what: beside ? [`·  ${what}`] : wrap(doc, what, CONTENT_W - 16, 2), under: lot.under ? wrap(doc, lot.under, CONTENT_W - 16, 3) : [] }
+}
+const lotExtraLines = (l: LotBlock) => l.lead.length - 1 + (l.beside ? 0 : l.what.length) + l.under.length
+
 /** Lines a stop block needs, so a block is never split across pages. */
-function measure(doc: jsPDF, v: CrewSheetStop): { access: string[]; notes: string[]; address: string[]; rows: number; loadRows: number; extra: string[]; height: number } {
+function measure(doc: jsPDF, v: CrewSheetStop): { lot: LotBlock | null; access: string[]; notes: string[]; address: string[]; rows: number; loadRows: number; extra: string[]; height: number } {
+  const lot = v.lot ? lotBlock(doc, v.lot, v.what) : null
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(9.5)
-  const address = wrap(doc, v.address ?? 'No address on file', CONTENT_W - 8, 2)
+  // A lot saved with no street is addressed "Lot 204, Wakulla Station": already the heading, so it prints once.
+  const squash = (t: string) => t.replace(/[\s,·]+/g, '').toLowerCase()
+  const repeats = v.lot && v.address && squash(`${v.lot.lead}${v.lot.under ?? ''}`).startsWith(squash(v.address))
+  const address = repeats ? [] : wrap(doc, v.address ?? 'No address on file', CONTENT_W - 8, 2)
   const access = v.accessNotes ? wrap(doc, v.accessNotes, CONTENT_W - 24, 4) : []
   const notes = v.notes ? wrap(doc, v.notes, CONTENT_W - 8, 5) : []
   const rows = Math.ceil(v.checklist.length / 2)
@@ -112,9 +135,9 @@ function measure(doc: jsPDF, v: CrewSheetStop): { access: string[]; notes: strin
   if (v.machines.length) extra.push(`Machines: ${v.machines.join(', ')}`)
   const extraLines = extra.flatMap((t) => wrap(doc, t, CONTENT_W - 16, 3))
   const height =
-    12 + 16 + address.length * LINE + 12 + (access.length ? access.length * 11.5 + 12 : 0) + (notes.length ? notes.length * 11.5 + 6 : 0) + (rows ? rows * 17 + 8 : 0) +
+    12 + 16 + (lot ? lotExtraLines(lot) * LINE : 0) + address.length * LINE + 12 + (access.length ? access.length * 11.5 + 12 : 0) + (notes.length ? notes.length * 11.5 + 6 : 0) + (rows ? rows * 17 + 8 : 0) +
     (loadRows ? 14 + loadRows * 17 + 6 : 0) + (extraLines.length ? extraLines.length * 12.5 + 8 : 0) + (v.collectCents ? 24 : 0) + 12
-  return { access, notes, address, rows, loadRows, extra: extraLines, height }
+  return { lot, access, notes, address, rows, loadRows, extra: extraLines, height }
 }
 
 /** Two columns of empty boxes with a label each (the load list, the day's and a stop's). Returns the height used. */
@@ -219,8 +242,23 @@ export function generateCrewDaySheetPDF(data: CrewDaySheetData): Buffer {
     doc.text(`STOP ${v.stop}`, MARGIN + 8, cy)
     setText(doc, INK)
     doc.setFontSize(13)
-    doc.text(wrap(doc, `${v.firstName ?? 'Customer'}  ·  ${v.what}`, CONTENT_W - 70, 1)[0], MARGIN + 52, cy)
-    cy += 15
+    if (m.lot) {
+      // Still 13 bold from the stop number: the lot first, then the work, then development and builder.
+      doc.text(m.lot.lead[0], MARGIN + 52, cy)
+      const after = MARGIN + 52 + doc.getTextWidth(m.lot.lead[0]) + 8
+      for (const line of m.lot.lead.slice(1)) doc.text(line, MARGIN + 52, (cy += LINE))
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(11)
+      if (m.lot.beside) doc.text(m.lot.what[0], after, cy)
+      cy += 15
+      for (const line of [...(m.lot.beside ? [] : m.lot.what), ...m.lot.under]) {
+        doc.text(line, MARGIN + 8, cy)
+        cy += LINE
+      }
+    } else {
+      doc.text(wrap(doc, `${v.firstName ?? 'Customer'}  ·  ${v.what}`, CONTENT_W - 70, 1)[0], MARGIN + 52, cy)
+      cy += 15
+    }
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(11)
     for (const line of m.address) {

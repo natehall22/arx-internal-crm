@@ -22,6 +22,7 @@ import { PanelActions, PanelFact, SidePanel } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
 import { apiViewStore } from '@/components/ui/data-table'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
+import type { LotHead } from '@/lib/properties'
 import { assignOutcomeMessage, busyDatesInRange, lockLabel, NEEDS_CREW, needsCrew as isNeedsCrew, UNASSIGNED, capacityTone, type CapacityTone, type DayVisitRow, type DispatchCard, type DispatchTone, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
 import {
   bestFit,
@@ -603,6 +604,26 @@ const ONE_LINE = 'block min-w-0 truncate'
 /** A name or a service: up to two lines, broken between words; inside a word only when that word alone is wider than the card. */
 const TWO_LINES = 'line-clamp-2 min-w-0 [overflow-wrap:break-word]'
 
+/** A builder's lot on any card: "Lot 204" first and strongest (never cut off), the development and builder smaller under it. */
+export function LotLines({ lot, leadClass = '', underClass = CLAMP }: { lot: LotHead; leadClass?: string; underClass?: string }) {
+  return (
+    <>
+      <span data-lot className={`block min-w-0 text-ui-base font-semibold leading-5 text-ink [overflow-wrap:break-word] ${leadClass}`}>{lot.lead}</span>
+      {lot.under ? <span className={`${underClass} text-ui-sm leading-5 text-ink`}>{lot.under}</span> : null}
+    </>
+  )
+}
+
+/** Gate / access notes, in full (a code is never cut off). */
+export function AccessLine({ text, className = '' }: { text: string; className?: string }) {
+  return (
+    <span data-access className={`mt-1 block whitespace-pre-wrap text-ui-sm leading-5 text-ink [overflow-wrap:anywhere] ${className}`}>
+      <span className="font-semibold">Access: </span>
+      {text}
+    </span>
+  )
+}
+
 /**
  * A card's status, the same on every view: Saving… (spinner), the amber "Needs crew" chip, a check for Scheduled, else a dot and
  * the word. Always dark ink.
@@ -722,7 +743,7 @@ export function ScheduleCard({
       aria-busy={saving || undefined}
       className={`sched-card group relative flex min-w-0 flex-col border-l-[3px] bg-surface text-ink ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''} ${selected ? 'ring-2 ring-brand-600' : ''} ${className}`}
       style={{ borderLeftColor: color, backgroundImage: `linear-gradient(${tint(color)}, ${tint(color)})`, ...style }}
-      title={[when ?? (!card.start ? 'Needs a day' : card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time'), title, card.what, crewName, lock ? lockLabel(lock) : null].filter(Boolean).join(' · ')}
+      title={[when ?? (!card.start ? 'Needs a day' : card.kind === 'trade' && card.installDays >= 1 ? 'All day' : 'Any time'), title, card.what, crewName, card.access ? `Access: ${card.access}` : null, lock ? lockLabel(lock) : null].filter(Boolean).join(' · ')}
     >
       <div className={`flex min-w-0 items-start gap-1.5 ${compact ? 'px-2 py-1' : 'px-1.5 py-2'}`}>
         {grip && canDrag ? <span aria-hidden="true" title="Drag onto a day" className="-ml-1 mt-0.5 shrink-0 select-none text-ui-base font-bold leading-5 tracking-[-0.2em] text-ink">⋮⋮</span> : null}
@@ -731,10 +752,17 @@ export function ScheduleCard({
           {compact ? (
             // Month: who it is for, then the crew (and anything to act on); the trade is the colored edge, the rest is in the panel.
             <>
-              <span className={`${ONE_LINE} text-ui-sm font-semibold leading-5 text-ink`}>
-                {time ? <span className="sched-num font-bold">{time} </span> : null}
-                {title}
-              </span>
+              {card.lot ? (
+                <>
+                  {time ? <span className={`${ONE_LINE} sched-num text-ui-sm font-bold leading-5 text-ink`}>{time}</span> : null}
+                  <LotLines lot={card.lot} underClass={ONE_LINE} />
+                </>
+              ) : (
+                <span className={`${ONE_LINE} text-ui-sm font-semibold leading-5 text-ink`}>
+                  {time ? <span className="sched-num font-bold">{time} </span> : null}
+                  {title}
+                </span>
+              )}
               {crewName || card.emergency || !usual || lock ? (
                 <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-ui-sm leading-5 text-ink">
                   {crewName ? <span className="min-w-0 max-w-full truncate">{crewName}</span> : null}
@@ -761,11 +789,17 @@ export function ScheduleCard({
               ) : null}
               {card.emergency ? <EmergencyBadge className="mt-1 self-start whitespace-nowrap px-1.5 before:hidden" /> : null}
               {/* A name may take two lines, broken between words; every other fact keeps to one. */}
-              <span className={`${TWO_LINES} text-ui-sm font-semibold leading-5 text-ink ${onMove ? '[@media(hover:none)]:pr-11' : ''}`}>{title}</span>
+              {card.lot ? (
+                <LotLines lot={card.lot} leadClass={onMove ? '[@media(hover:none)]:pr-11' : ''} underClass={TWO_LINES} />
+              ) : (
+                <span className={`${TWO_LINES} text-ui-sm font-semibold leading-5 text-ink ${onMove ? '[@media(hover:none)]:pr-11' : ''}`}>{title}</span>
+              )}
               {card.what.split(' · ').map((part, i) => (
                 <span key={i} className={`${TWO_LINES} text-ui-sm leading-5 text-ink`}>{part}</span>
               ))}
               {town && !title.includes(town) ? <span className={`${TWO_LINES} text-ui-sm leading-5 text-ink`}>{town}</span> : null}
+              {/* How to get in, on a phone's lists; a computer's grid has it on hover. */}
+              {card.access ? <AccessLine text={card.access} className="lg:hidden" /> : null}
               {!usual || icons ? (
                 <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-ui-sm leading-5 text-ink">
                   {usual ? null : <StatusMark card={card} saving={saving} />}
@@ -1077,8 +1111,9 @@ export function trayItems(trayCardsList: readonly DispatchCard[], queue: readonl
   const byId = new Map(queue.map((q) => [q.id, q]))
   return trayCardsList.map((card) => {
     const q = byId.get(card.id)
-    const lot = q?.lot_label ?? null
-    return { card, soldAt: q?.sold_at ?? null, trade: q?.trade ?? '', builder: lot ? q?.customer_name ?? null : null, development: lot ? lot.split(' · ')[0] : null }
+    // The development comes as its own field: never read it out of the lot's label.
+    const development = q?.community ?? null
+    return { card, soldAt: q?.sold_at ?? null, trade: q?.trade ?? '', builder: development ? q?.customer_name ?? null : null, development }
   })
 }
 
@@ -1320,6 +1355,33 @@ export function NotAssignedTray({
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
+ * Is there room for a board `needs` px wide with Not assigned open beside it? Put the ref on the row that holds both; the answer
+ * feeds `useTrayDock`. Judged when the board first appears and when the window is resized, never while it is in use (a new week
+ * or filter can change the width the days need, and the panel must not move under the person's hand). Week and Month.
+ */
+export function useTrayFits(needs: number): [(el: HTMLDivElement | null) => void, boolean | undefined] {
+  const [frame, setFrame] = React.useState<HTMLDivElement | null>(null)
+  const [roomy, setRoomy] = React.useState<boolean | undefined>(undefined)
+  const width = React.useRef(needs)
+  width.current = needs
+  const judged = React.useRef(false)
+  React.useEffect(() => {
+    if (!frame) return
+    const fit = () => {
+      // The panel's width (w-64, 2xl:w-80) and the gap beside it.
+      const tray = (window.matchMedia?.('(min-width: 1536px)').matches ? 320 : 256) + 16
+      if (!frame.clientWidth) return
+      judged.current = true
+      setRoomy(frame.clientWidth >= width.current + tray + 2)
+    }
+    if (!judged.current) fit()
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [frame])
+  return [setFrame, roomy]
+}
+
+/**
  * Whether Not assigned is open beside the calendar, remembered per person (`table_views`, like the last filter). Until they
  * choose: open when there is room (`fits`, from a board that measures itself), else folded on a small laptop, where it would
  * push days off screen.
@@ -1412,7 +1474,7 @@ export function ScheduleEdit({ cards, onEdit }: { cards: readonly DispatchCard[]
 
 export function ScheduleVisitPanel({ open, card, crewName, onClose, guard, recordKey, edit }: { open: boolean; card: DispatchCard | undefined; crewName: string; onClose: () => void; guard: React.ComponentProps<typeof SidePanel>['guard']; recordKey?: string; edit?: React.ReactNode }) {
   return (
-    <SidePanel open={open} onClose={onClose} guard={guard} recordKey={recordKey} title={card?.customerName || card?.where || 'Visit'} fullPageHref={`/ops/schedule?view=visits${card?.start ? `&from=${card.start}` : ''}`}>
+    <SidePanel open={open} onClose={onClose} guard={guard} recordKey={recordKey} title={(card?.lot ? card.where : card?.customerName || card?.where) || 'Visit'} fullPageHref={`/ops/schedule?view=visits${card?.start ? `&from=${card.start}` : ''}`}>
       {card ? (
         <div className="flex flex-col gap-3">
           <div className="panel-facts">
@@ -1425,6 +1487,7 @@ export function ScheduleVisitPanel({ open, card, crewName, onClose, guard, recor
           <PanelFact label="Arrival">{card.timeEnd ? cardTimeText(card) : card.needsTime ? 'Set a time (none yet, or a move cleared it)' : 'Any time'}</PanelFact>
           <PanelFact label="Work">{card.what}</PanelFact>
           <PanelFact label="Address" empty={!card.address}>{card.address || 'No address'}</PanelFact>
+          {card.access ? <PanelFact label="Gate / access">{card.access}</PanelFact> : null}
           {edit ? <PanelActions>{edit}</PanelActions> : null}
         </div>
       ) : (

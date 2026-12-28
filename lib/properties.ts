@@ -75,6 +75,16 @@ export function lotLabel(p: { community?: string | null; lot?: string | null } |
   return [lot, community].filter(Boolean).join(' · ') || null
 }
 
+export type LotHead = { /** "Lot 204" (the development when the lot has no number). Never cut off. */ lead: string; /** "Wakulla Station · DR Horton", smaller. */ under: string | null }
+
+/** How the Schedule heads a builder's lot: the lot number first and strongest, then the development and the builder. null = not a lot in a development (the card leads with the customer). */
+export function lotHeading(p: { community?: string | null; lot?: string | null } | null | undefined, builder?: string | null): LotHead | null {
+  const community = p?.community?.trim()
+  if (!community) return null
+  const number = lotLabel({ lot: p?.lot })
+  return { lead: number ?? community, under: [number ? community : null, builder?.trim()].filter(Boolean).join(' · ') || null }
+}
+
 /**
  * The heading lines of a property row. A lot with no street address is stored with the made-up address "Lot 1, Cherry Oaks":
  * that is the same thing as its "Lot 1 · Cherry Oaks" label, so it shows once. A lot with a real address (or a name) keeps both.

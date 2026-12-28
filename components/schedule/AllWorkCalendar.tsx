@@ -5,7 +5,7 @@ import Link from 'next/link'
 
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
 import { MonthLabel, RangeLabel, ScheduleToolbar, usePhoneDay, useScheduleShell } from '@/components/schedule/ScheduleToolbar'
-import { cardTimeText } from '@/components/schedule/schedule-kit'
+import { AccessLine, cardTimeText, LotLines } from '@/components/schedule/schedule-kit'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/field'
 import { formatDateWeekday } from '@/lib/format'
@@ -122,15 +122,17 @@ export default function AllWorkCalendar() {
     <Link
       key={i.key}
       href={i.href}
+      title={i.access ? `Access: ${i.access}` : undefined}
       className="flex min-h-tap flex-col justify-center rounded-ui border border-surface-line bg-surface px-2 py-1 text-ui-sm text-ink hover:bg-surface-subtle"
       style={{ borderLeft: `6px solid ${color(i.trade)}` }}
     >
       {/* Who it is for leads; then when and which crew; then the work. */}
-      <span className="font-bold">{i.customerName || i.title}</span>
+      {i.lot ? <LotLines lot={i.lot} /> : <span className="font-bold">{i.customerName || i.title}</span>}
       {i.time || (who && i.kind !== 'task' && i.kind !== 'appointment') ? (
         <span className="font-semibold">{[i.time ? cardTimeText({ time: i.time }) : null, who && i.kind !== 'task' && i.kind !== 'appointment' ? i.crewName ?? i.techName ?? 'No crew' : null].filter(Boolean).join(' · ')}</span>
       ) : null}
-      <span>{[i.customerName ? i.title : null, i.subtitle].filter(Boolean).join(' · ')}</span>
+      <span>{[i.customerName || i.lot ? i.title : null, i.subtitle].filter(Boolean).join(' · ')}</span>
+      {i.access ? <AccessLine text={i.access} className="lg:hidden" /> : null}
       {STATE_WORDS[i.status] ? <span className="font-semibold text-ink">{STATE_WORDS[i.status]}</span> : null}
       {i.rolls > 0 ? <span className="font-semibold text-[#7c2d12]">{rolledLabel(i.rolls)}</span> : null}
     </Link>
@@ -210,12 +212,19 @@ export default function AllWorkCalendar() {
                   </button>
                   <div className="hidden flex-col gap-0.5 lg:flex" data-month-chips>
                     {chips.map((i) => (
-                      <Link key={i.key} href={i.href} title={`${chipTitle(i)}${i.rolls > 0 ? ` (${rolledLabel(i.rolls)})` : ''}`} className="min-w-0 rounded-ui bg-surface-subtle px-1 text-ui-sm leading-5 text-ink hover:bg-surface-line" style={{ borderLeft: `4px solid ${color(i.trade)}` }}>
+                      <Link key={i.key} href={i.href} title={`${i.lot ? `${i.lot.lead} · ` : ''}${chipTitle(i)}${i.rolls > 0 ? ` (${rolledLabel(i.rolls)})` : ''}${i.access ? ` · Access: ${i.access}` : ''}`} className="min-w-0 rounded-ui bg-surface-subtle px-1 text-ui-sm leading-5 text-ink hover:bg-surface-line" style={{ borderLeft: `4px solid ${color(i.trade)}` }}>
                         {/* Words, never a two-letter code: who and what, on up to two lines. */}
-                        <span className="line-clamp-2 [overflow-wrap:break-word]">
-                          <span className="font-bold">{i.customerName || chipTitle(i)}</span>
-                          {i.customerName ? ` · ${i.title}` : ''}
-                        </span>
+                        {i.lot ? (
+                          <>
+                            <LotLines lot={i.lot} underClass="block truncate" />
+                            <span className="line-clamp-2 [overflow-wrap:break-word]">{i.title}</span>
+                          </>
+                        ) : (
+                          <span className="line-clamp-2 [overflow-wrap:break-word]">
+                            <span className="font-bold">{i.customerName || chipTitle(i)}</span>
+                            {i.customerName ? ` · ${i.title}` : ''}
+                          </span>
+                        )}
                         {i.time || i.crewName || i.techName ? <span className="block truncate">{[i.time ? cardTimeText({ time: i.time }) : null, i.crewName ?? i.techName].filter(Boolean).join(' · ')}</span> : null}
                       </Link>
                     ))}

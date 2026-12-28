@@ -20,6 +20,7 @@ import {
   MoveSheet,
   NoCrewIcon,
   NotAssignedTray,
+  AccessLine,
   StatusMark,
   CAPACITY_FILL,
   scheduleEditSlot,
@@ -157,6 +158,8 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
 
   // The same day total as the Month's bar (`dayTone`): everything on the day, work with no crew included.
   const total = dayTone(cards, day, (shown?.crews ?? []).map((c) => c.id), dayHours)
+  /** Columns on screen at rest (an empty "No crew yet" takes none): what the computer's column width is shared by. */
+  const shownCols = Math.max(1, columns.filter((c) => c.id !== UNASSIGNED || c.cards.length > 0).length)
   const summary = shown ? `${cards.length} on this day · ${tray.length} not assigned · ${total.planned} of ${total.capacity} crew-hours planned${total.crewless ? ` (${total.crewless}h needs crew)` : ''}` : ''
 
   const allCards = [...cards, ...tray.map((t) => t.card)]
@@ -168,8 +171,10 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     const targets = (shown?.crews ?? []).filter((x) => x.id !== c.column)
     const time = cardTimeText(c) ?? (c.needsTime ? 'Set a time' : c.start ? null : 'Not scheduled')
     const hours = c.hours === null ? (c.start ? 'No hours' : null) : `${c.hours}h`
-    // The customer leads; the lot or street sits under the name.
-    const name = c.customerName || c.where
+    // The customer leads, the street under the name. A builder's lot leads with its number, then development and builder.
+    const name = c.lot ? c.lot.lead : c.customerName || c.where
+    const under = c.lot ? c.lot.under : c.where !== name ? c.where : null
+    const said = c.lot ? c.where : name
     const span = c.kind === 'trade' && c.start ? calendarDaySpan(c.installDays) : 1
     const dayOf = span > 1 ? `Day ${Math.round((Date.parse(day) - Date.parse(c.start as string)) / 86_400_000) + 1} of ${span}` : null
     const top = [c.routePosition ? `Stop ${c.routePosition}` : null, time, dayOf].filter(Boolean).join(' · ')
@@ -203,11 +208,12 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
           {c.emergency ? <EmergencyBadge className="mt-1" /> : null}
           {/* The hours drop under the name before the name is ever cut. The ⋯ corner is only on the first line. */}
           <span className={`flex flex-wrap items-baseline justify-between gap-x-2 ${canPick && !top && !c.emergency ? 'pr-11' : ''}`}>
-            <span className="line-clamp-2 min-w-0 text-ui-base font-bold [overflow-wrap:break-word]">{name}</span>
+            <span data-lot={c.lot ? '' : undefined} className={`${c.lot ? '' : 'line-clamp-2'} min-w-0 text-ui-base font-semibold [overflow-wrap:break-word]`}>{name}</span>
             <span className="sched-num whitespace-nowrap text-ui-sm">{hours}</span>
           </span>
-          {c.where !== name ? <span className={`${CLAMP} text-ui-sm`}>{c.where}</span> : null}
+          {under ? <span className={`${CLAMP} text-ui-sm`}>{under}</span> : null}
           {c.what.split(' · ').map((part, i) => <span key={i} className={`${CLAMP} text-ui-sm`}>{part}</span>)}
+          {c.access ? <AccessLine text={c.access} /> : null}
         </Link>
         {/* The same status look as Week / Month, and like them only when it says something. */}
         {usual ? null : (
@@ -220,7 +226,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         {canEdit && c.locked && c.status !== 'Done' ? <p className="mt-1"><LockMark reason={c.locked} withText /></p> : null}
         {canPick ? (
           <>
-            <Button variant="ghost" size="icon" className="absolute right-0.5 top-0.5 text-ui-lg font-bold" aria-label={`Move ${name} to another crew`} title={`Move ${name} to another crew`} aria-expanded={picking === c.key} onClick={() => setPicking(picking === c.key ? null : c.key)}>
+            <Button variant="ghost" size="icon" className="absolute right-0.5 top-0.5 text-ui-lg font-bold" aria-label={`Move ${said} to another crew`} title={`Move ${said} to another crew`} aria-expanded={picking === c.key} onClick={() => setPicking(picking === c.key ? null : c.key)}>
               ⋯
             </Button>
             {picking === c.key ? (
@@ -308,7 +314,13 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
           {/* Columns wrap to a new row, so no crew ever sits off screen or under the tray. */}
           <div className="min-w-0 flex-1 pb-2">
-            <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(160px,1fr))]">
+            {/* A computer: with few crews the columns grow into the free width (to 280px); never under 160px. The count leaves out
+                the empty "No crew yet", so it joins after them without moving anything under the pointer. */}
+            <div
+              data-day-columns
+              style={{ '--day-col': `clamp(160px, calc((100% - ${(shownCols - 1) * 12}px) / ${shownCols} - 1px), 280px)` } as React.CSSProperties}
+              className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(160px,1fr))] lg:grid-cols-[repeat(auto-fill,minmax(var(--day-col),1fr))]"
+            >
               {/* An empty "No crew yet" takes no room; while a card is held it joins at the END, so nothing under the pointer moves. */}
               {[...columns.filter((c) => c.id !== UNASSIGNED || c.cards.length > 0), ...(held ? columns.filter((c) => c.id === UNASSIGNED && c.cards.length === 0) : [])].map((col) => {
                 const lane = col.id === UNASSIGNED
@@ -343,9 +355,9 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
                       setTarget(null)
                       if (h && preview?.ok && h.cards.every((c) => c.column === UNASSIGNED || canMoveTo(c, col.id, shown.crews))) void moves.move(h.cards.map((card) => ({ card, target: { fromDay: card.start ? day : null, day, crew: lane ? null : col.id } })))
                     }}
-                    className={`relative flex min-w-0 flex-col gap-2 rounded-ui border border-surface-line bg-surface-subtle p-3 ${glow}`}
+                    className={`relative flex min-w-0 flex-col gap-2 rounded-ui border border-surface-line bg-surface-subtle p-3 lg:max-w-[280px] ${glow}`}
                   >
-                    <h2 className="flex flex-wrap items-center gap-2 break-words text-ui-base font-bold text-ink">
+                    <h2 className="flex flex-wrap items-center gap-2 break-words text-ui-section font-semibold text-ink">
                       {lane ? <NoCrewIcon /> : null}
                       <span title={col.name} className={CLAMP}>{col.name}</span>
                       {hints?.best === col.id ? <span /* ui-ok: best tag while dragging */ className="rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best</span> : null}

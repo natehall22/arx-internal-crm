@@ -703,7 +703,7 @@ export const HARNESS_INSTALL_SCHEDULE = {
     { id: 's2', company_name: 'Sparky Gutters', services: ['gutters'], scheduling_email: null, phone: null },
   ],
   scheduled: [
-    { id: 'w1', job_id: 'j1', job_number: '26-0042', trade: 'roofing', customer_name: 'Bartholomew Featherstonehaugh-Smythe', address_text: '4400 Very Long Boulevard Name Suite 200, Mooresville NC 28117', scheduled_date: SCHEDULE_TEST_DAY, scheduled_time_start: null, install_days: 1, assigned_sub_id: 's1', status: 'scheduled', job_status: 'scheduled', total_squares: 28.5 },
+    { id: 'w1', job_id: 'j1', job_number: '26-0042', trade: 'roofing', customer_name: 'Bartholomew Featherstonehaugh-Smythe', address_text: '4400 Very Long Boulevard Name Suite 200, Mooresville NC 28117', scheduled_date: SCHEDULE_TEST_DAY, scheduled_time_start: null, install_days: 1, assigned_sub_id: 's1', status: 'scheduled', job_status: 'scheduled', total_squares: 28.5, access_notes: 'Gate code 4421. Dog in the back yard.' },
     { id: 'w2', job_id: 'j2', job_number: '26-0043', trade: 'gutters', customer_name: 'Ashley Gaines', address_text: '12 Elm Street, Concord NC 28025', scheduled_date: '2026-11-11', scheduled_time_start: '07:30', install_days: 2, assigned_sub_id: 's2', status: 'scheduled', job_status: 'scheduled', total_squares: null },
   ],
   unscheduled: [
@@ -1566,7 +1566,7 @@ export const HARNESS_ALL_WORK = {
   items: [
     workItem({ key: 'visit:v1', kind: 'visit', type: 'visit', date: '2026-11-10', title: 'Weekly mowing', trade: 'lawn', href: '/ops/schedule?view=visits' }),
     workItem({ key: 'visit:v2', kind: 'visit', type: 'visit', date: '2026-11-10', title: 'Biweekly mowing', trade: 'lawn', crewId: 'sub-2', crewName: 'Blue Team', customerName: 'Sam Roe', rolls: 2, statuses: ['scheduled', 'rolled'], href: '/ops/schedule?view=visits' }),
-    workItem({ key: 'wo:w1', kind: 'install', type: 'job', date: '2026-11-10', endDate: '2026-11-11', title: 'Grading · 26-0201', trade: 'grading', customerName: 'Builder Co', text: 'Grading 26-0201 Builder Co', href: '/ops/jobs/j1#job-trades' }),
+    workItem({ key: 'wo:w1', kind: 'install', type: 'job', date: '2026-11-10', endDate: '2026-11-11', title: 'Grading · 26-0201', trade: 'grading', customerName: 'Builder Co', lot: { lead: 'Lot 204', under: 'Wakulla Station · Builder Co' }, access: 'Gate code 4421. Use the side gate.', text: 'Grading 26-0201 Builder Co', href: '/ops/jobs/j1#job-trades' }),
     workItem({ key: 'visit:v3', kind: 'visit', type: 'visit', date: '2026-11-12', title: 'Final grade', trade: 'grading', status: 'completed', statuses: ['done', 'ready_to_bill'], href: '/ops/schedule?view=visits' }),
     workItem({ key: 'appt:a1', kind: 'appointment', type: 'appointment', date: '2026-11-12', time: '10:00', title: 'Inspection', trade: null, crewId: null, crewName: null, techId: 'u9', techName: 'Dana Closer', href: '/appointments?view=calendar' }),
   ],

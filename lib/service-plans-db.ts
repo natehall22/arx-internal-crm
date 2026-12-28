@@ -76,6 +76,7 @@ import { EMERGENCY_NOT_READY, NO_VISIT_TIME, asksForVisitTime, cleanVisitTime, s
 import { upsertCustomer } from '@/lib/customers'
 import { createProperty, loadCustomerProperties } from '@/lib/properties-db'
 import { cleanPropertyInput } from '@/lib/properties'
+import { loadLotsByProperty } from '@/lib/lot-jobs-queue'
 import { DEFAULT_TERM_MONTHS, pausePeriodsFromChanges, readIncludedServices, refreshCurrentIncluded, servicesDueOn, termEndDate, type IncludedService, type PausePeriod } from '@/lib/service-packages'
 import { readChecklist, readServiceLines, visitChecklist, type ChecklistItem } from '@/lib/visit-checklist'
 import { VISIT_SCOPE_COLS, filterVisitsToScope, seesEveryRecord, type CategoryScope, type VisitScopeRow } from '@/lib/category-scope'
@@ -1657,6 +1658,9 @@ export type VisitView = {
   customerName: string | null
   propertyId: string | null
   address: string | null
+  /** A builder's lot: its development and lot number. Both null for an ordinary property. */
+  community?: string | null
+  lot?: string | null
   lat: number | null
   lng: number | null
   /** Gate codes etc. `null` when the viewer may not see them. */
@@ -1867,7 +1871,7 @@ async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record
   const opts = { accessNotes }
   const ids = rows.map((r) => String(r.id))
   const uniq = (k: string) => Array.from(new Set(rows.map((r) => r[k]).filter((v): v is string => typeof v === 'string' && !!v)))
-  const [plansData, custsData, propsData, subsData, photosData, usersData, rollCounts, times] = await Promise.all([
+  const [plansData, custsData, propsData, subsData, photosData, usersData, rollCounts, times, lots] = await Promise.all([
     selectInChunks<{
       id: string
       name: string
@@ -1889,6 +1893,8 @@ async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record
     loadWorkOrderRollCounts(admin, orgId, ids),
     // Display only, never throws: a failed read = every visit "any time"; before the Emergency migration no visit is an emergency.
     loadVisitTimes(admin, orgId, ids),
+    // Which of these properties are a builder's lot (null = the read failed: the visit shows its address, as before).
+    loadLotsByProperty(admin, orgId, uniq('property_id')),
   ])
   const plans = { data: plansData }
   const includedBy = (await loadPlanIncluded(admin, orgId, uniq('service_plan_id')))?.lists ?? new Map<string, IncludedService[]>() // display only: a failed read shows no services; saves and "done" refuse (INCLUDED_UNREADABLE)
@@ -1942,6 +1948,8 @@ async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record
       customerName: r.customer_id ? (custBy.get(String(r.customer_id)) ?? null) : null,
       propertyId: (r.property_id as string | null) ?? null,
       address: prop?.address_text ?? (r.address as string | null) ?? null,
+      community: (r.property_id ? lots?.get(String(r.property_id))?.community : null) ?? null,
+      lot: (r.property_id ? lots?.get(String(r.property_id))?.lot : null) ?? null,
       lat: num(prop?.lat),
       lng: num(prop?.lng),
       accessNotes: opts.accessNotes ? (prop?.access_notes ?? null) : null,

@@ -3,7 +3,7 @@
  * crew's phone link and the staff Visits board — so the paper is the same either way. For ONE crew and day, in route order:
  *   - the office's note for the crew (crew_day_notes), then the day's LOAD LIST (what goes on the truck), the day's bed materials and
  *     the day's machines;
- *   - each stop still to do: visits (customer's first name only, never a phone or email; gate / access notes only as the crew page
+ *   - each stop still to do: visits (customer's first name only, a builder account's full name; never a phone or email; gate / access notes only as the crew page
  *     shows them) and the crew's project stops (install work orders: the job's sold items). Under each stop: what to load, the beds
  *     from the property's newest yard measure (est.), and the machines.
  * Never a price on a service or a load line. The one money line is what the customer owes, exactly as before (crew + staff with
@@ -12,9 +12,13 @@
 import { nameWithServices } from '@/lib/service-packages'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { isBuilderCustomer } from '@/lib/builder-customer'
+
 import { loadAreaMeasureSettings, loadAreaMeasurements } from '@/lib/area-measure-db'
 import { mulchCubicYards, pineStrawBales } from '@/lib/area-measure'
 import { loadCrewProjectStops } from '@/lib/crew-day-projects'
+import { loadLotsByProperty } from '@/lib/lot-jobs-queue'
+import { lotHeading } from '@/lib/properties'
 import type { CrewDaySheetData, CrewSheetStop, SheetLoadLine } from '@/lib/pdf/crew-day-sheet'
 import { formatDateWeekday } from '@/lib/format'
 import { buildJobSoldScope } from '@/lib/job-sold-scope'
@@ -36,6 +40,7 @@ type Draft = {
   position: number | null
   address: string | null
   propertyId: string | null
+  customerId: string | null
   stop: Omit<CrewSheetStop, 'stop' | 'load' | 'loadUnread' | 'beds' | 'machines'>
   sold: SoldLine[]
   loadUnread: boolean
@@ -95,6 +100,7 @@ async function jobStopDrafts(admin: SupabaseClient, orgId: string, subId: string
       position: wo?.stop_order ?? null,
       address: s.address,
       propertyId: wo?.property_id ?? null,
+      customerId: job?.customer_id ?? null,
       stop: {
         firstName: firstNameOf(job?.customer_id ? custBy.get(job.customer_id) : null),
         address: s.address,
@@ -110,6 +116,21 @@ async function jobStopDrafts(admin: SupabaseClient, orgId: string, subId: string
       workTexts: [s.tradeLabel, ...(sold?.lines ?? []).flatMap((l) => [l.name, l.category])],
     }
   })
+}
+
+/** Full names of the builder accounts among these customers (the ONE builder rule, lib/builder-customer). A failed read = none. */
+async function loadBuilderNames(admin: SupabaseClient, orgId: string, customerIds: Array<string | null>): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const ids = Array.from(new Set(customerIds.filter((x): x is string => !!x)))
+  if (!ids.length || !(await isOrgFeatureOn(orgId, 'projectTools'))) return out
+  const { data, error } = await orgDb(admin, orgId).from('customers').select('id, name, category').in('id', ids)
+  if (error) {
+    console.error('[truck-sheet] builder read failed', error)
+    return out
+  }
+  for (const c of (data ?? []) as Array<{ id: string; name: string | null; category: string | null }>)
+    if (c.name?.trim() && isBuilderCustomer({ category: c.category, projectTools: true })) out.set(c.id, c.name.trim())
+  return out
 }
 
 export async function buildCrewDaySheet(admin: SupabaseClient, orgId: string, o: { subId: string; crewName: string; day: string; /** Show what each customer owes (the crew always; staff only with money access). */ money: boolean }): Promise<CrewDaySheetData> {
@@ -151,6 +172,7 @@ export async function buildCrewDaySheet(admin: SupabaseClient, orgId: string, o:
       position: numberOf.get(v.id) ?? v.routePosition,
       address: v.address,
       propertyId: v.propertyId,
+      customerId: v.customerId,
       stop: {
         firstName: firstNameOf(v.customerName),
         address: v.address,
@@ -191,8 +213,19 @@ export async function buildCrewDaySheet(admin: SupabaseClient, orgId: string, o:
   const ordered = sortStops([...visitDrafts, ...jobNumbered])
   const names = await loadEquipmentNames(admin, orgId, ordered.flatMap((d) => d.machineIds))
   const perStopLoad = ordered.map((d) => combineLoad(d.sold))
+  // Builder lots head their stop with the lot number (a failed read = the address, as before).
+  // A builder is a business: its full name prints ("DR Horton", never "DR"); everyone else keeps a first name only.
+  const [lots, builderNames] = await Promise.all([
+    loadLotsByProperty(admin, orgId, ordered.map((d) => d.propertyId ?? '')),
+    loadBuilderNames(admin, orgId, ordered.map((d) => d.customerId)),
+  ])
   const stops: CrewSheetStop[] = ordered.map((d, i) => ({
     ...d.stop,
+    ...(() => {
+      const firstName = (d.customerId ? builderNames.get(d.customerId) : null) ?? d.stop.firstName
+      const lot = lotHeading(d.propertyId ? lots?.get(d.propertyId) : null, firstName)
+      return { firstName, ...(lot ? { lot } : {}) }
+    })(),
     stop: d.position ?? i + 1,
     load: toLines(perStopLoad[i]),
     loadUnread: d.loadUnread,

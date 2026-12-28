@@ -13,6 +13,8 @@ import { calendarDaySpan, installDaysOrDefault, parseInstallDays } from '@/lib/j
 import { loadOrgTrades, primaryTradeForJobType, sortTrades, tradeOptions, type Trade } from '@/lib/org-trades'
 import { ensureJobTrades } from '@/lib/job-trades-db'
 import { enrichJobsWithDevelopment } from '@/lib/lot-jobs-queue'
+import { lotLabel } from '@/lib/properties'
+import { loadAccessNotes } from '@/lib/properties-db'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
 import { canRollTrade } from '@/lib/work-order-rolls'
@@ -80,10 +82,11 @@ const DONE_JOB_STATUSES = ['complete', 'collected']
 /** Jobs whose crews still need scheduling. */
 const OPEN_JOB_STATUSES = ['sold', 'materials', 'scheduled', 'in_progress']
 
-/** "Golden · Lot 18" for a builder's lot (the Dispatch day view's card title), else null. */
-function lotLabel(row: BoardJobRow): string | null {
+/** A builder's lot: the development and lot number, and the one lot label built from them (lib/properties). All null = not a lot. */
+function lotFields(row: BoardJobRow): { lot_label: string | null; community: string | null; lot: string | null } {
   const d = row.development
-  return d ? [d.name, d.lot ? `Lot ${d.lot}` : null].filter(Boolean).join(' · ') : null
+  const p = d ? { community: d.name, lot: d.lot } : null
+  return { lot_label: lotLabel(p), community: p?.community ?? null, lot: p?.lot ?? null }
 }
 
 function customerName(row: BoardJobRow): string | null {
@@ -253,10 +256,15 @@ export async function GET(request: Request) {
   const jobs = allJobs.filter((j) => visibleIds.has(j.id))
 
   // Reuse the board's existing squares resolution instead of re-deriving it here.
-  await enrichOpsJobsWithSoldSquares(adminClient, orgId, jobs)
-  await enrichOpsJobsWithMeasureSoldSquaresFallback(adminClient, orgId, jobs)
-  await enrichJobsWithDevelopment(adminClient, orgId, jobs as unknown as Array<Record<string, unknown>>)
   const jobById = new Map(jobs.map((j) => [j.id, j]))
+  // Gate / access notes, so a card can say how to get in: only for work still to do, and not for a look-only read (the weather card).
+  const propertyOf = (j: unknown) => (j as { property_id?: string | null }).property_id
+  const [, , accessNotes] = await Promise.all([
+    enrichOpsJobsWithSoldSquares(adminClient, orgId, jobs).then(() => enrichOpsJobsWithMeasureSoldSquaresFallback(adminClient, orgId, jobs)),
+    enrichJobsWithDevelopment(adminClient, orgId, jobs as unknown as Array<Record<string, unknown>>),
+    readOnly ? new Map<string, string>() : loadAccessNotes(adminClient, orgId, jobs.filter((j) => !DONE_JOB_STATUSES.includes(j.status)).map(propertyOf)),
+  ])
+  const gateFor = (job: BoardJobRow, tradeStatus: string) => (tradeStatus === 'completed' || DONE_JOB_STATUSES.includes(job.status) ? null : accessNotes.get(propertyOf(job) ?? '') ?? null)
 
   // "Not ready — roll" (and its count) is for companies that run service plans; the Board is unchanged for the rest.
   const rollEnabled = await isOrgFeatureOn(orgId, 'servicePlans')
@@ -274,7 +282,8 @@ export async function GET(request: Request) {
         trade: t.trade,
         customer_name: customerName(job),
         address_text: job.address_text,
-        lot_label: lotLabel(job),
+        ...lotFields(job),
+        access_notes: gateFor(job, t.status),
         scheduled_date: t.scheduled_date,
         scheduled_time_start: t.scheduled_time_start,
         install_days: installDaysOrDefault(t.install_days),
@@ -300,7 +309,8 @@ export async function GET(request: Request) {
         trade: t.trade,
         customer_name: customerName(job),
         address_text: job.address_text,
-        lot_label: lotLabel(job),
+        ...lotFields(job),
+        access_notes: gateFor(job, t.status),
         job_status: job.status,
         total_squares: t.trade === 'roofing' ? job.sold_squares ?? null : null,
         sold_at: job.sale_date ?? job.created_at,

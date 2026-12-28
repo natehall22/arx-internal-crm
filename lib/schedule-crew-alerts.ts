@@ -16,6 +16,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { lotLabel } from '@/lib/properties'
 import { orgDb } from '@/lib/supabase/org-db'
 import { addDaysYmd, MY_DAY_TOKEN_PREFIX, weekdayOfYmd } from '@/lib/service-plans'
 
@@ -96,7 +97,8 @@ export async function labelOfWork(admin: SupabaseClient, orgId: string, workOrde
   if (propertyId) {
     const { data: p } = await db.from('properties').select('address_text, community, lot').eq('id', propertyId).maybeSingle()
     const prop = p as { address_text?: string | null; community?: string | null; lot?: string | null } | null
-    if (prop?.lot) return [prop.community, `Lot ${prop.lot}`].filter(Boolean).join(' · ')
+    // Lot first, the same words as the Schedule's cards ("Lot 18 · Golden").
+    if (prop?.lot) return lotLabel(prop) ?? 'A stop'
     address = prop?.address_text ?? address
   }
   return address ?? 'A stop'

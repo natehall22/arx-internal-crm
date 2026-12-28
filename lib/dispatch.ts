@@ -7,6 +7,7 @@
  * Days are the company's calendar days (bare YYYY-MM-DD), so the arithmetic here cannot be shifted by DST.
  */
 import { daysBetweenDateOnly } from '@/lib/schedule-window'
+import { lotHeading, lotLabel, type LotHead } from '@/lib/properties'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
 import { calendarDaySpan, installDaysOrDefault } from '@/lib/job-trades'
 import { addDaysYmd, isYmd, ymdInZone } from '@/lib/service-plans'
@@ -75,6 +76,10 @@ export type DispatchCard = {
   /** A still-to-do visit with no window that was moved / rolled, or an Emergency: the card says "Set a time". */
   needsTime?: boolean
   where: string
+  /** A builder's lot: "Lot 204" leads the card on every view, the development and builder under it. Absent = an ordinary job. */
+  lot?: LotHead
+  /** Gate / access notes of the property. */
+  access?: string
   what: string
   status: string
   tone: DispatchTone
@@ -102,6 +107,10 @@ export type ScheduledTradeRow = {
   customer_name: string | null
   address_text: string | null
   lot_label?: string | null
+  /** The development and lot number of a builder's lot. */
+  community?: string | null
+  lot?: string | null
+  access_notes?: string | null
   scheduled_date: string
   scheduled_time_start: string | null
   install_days: number
@@ -118,6 +127,10 @@ export type QueueTradeRow = {
   customer_name: string | null
   address_text: string | null
   lot_label?: string | null
+  /** The development and lot number of a builder's lot. */
+  community?: string | null
+  lot?: string | null
+  access_notes?: string | null
   job_status: string
   /** A length already on the trade (an estimate); absent = 1 day. */
   install_days?: number | null
@@ -135,6 +148,11 @@ export type DayVisitRow = {
   trade?: string
   customerName: string | null
   address: string | null
+  /** The development and lot number of a builder's lot. */
+  community?: string | null
+  lot?: string | null
+  /** Gate / access notes, when the viewer may see them. */
+  accessNotes?: string | null
   subId: string | null
   subName: string | null
   userId: string | null
@@ -174,6 +192,13 @@ export function needsCrew(card: Pick<DispatchCard, 'kind' | 'column' | 'start' |
   return card.kind === 'trade' && card.column === UNASSIGNED && Boolean(card.start) && card.tone !== 'done' && card.tone !== 'on_site'
 }
 
+const lotOf = (row: { community?: string | null; lot?: string | null }, builder: string | null): { lot?: LotHead } => {
+  const lot = lotHeading(row, builder)
+  return lot ? { lot } : {}
+}
+/** Lots sort by development, then lot number (as a builder walks them), not by the lot-first label. */
+const placeKey = (c: DispatchCard) => (c.lot ? [c.lot.under, c.lot.lead].filter(Boolean).join(' ') : c.where)
+
 export function dispatchCards(input: {
   day: string
   today: string
@@ -194,6 +219,8 @@ export function dispatchCards(input: {
       key: `wo:${t.id}`, id: t.id, kind: 'trade', column: t.assigned_sub_id ?? UNASSIGNED, columnName: null, jobId: t.job_id, hours,
       time: t.install_days === 0.5 && t.scheduled_time_start ? t.scheduled_time_start.slice(0, 5) : null,
       where: t.lot_label || t.address_text || t.customer_name || t.job_number,
+      ...lotOf(t, t.customer_name),
+      ...(t.access_notes ? { access: t.access_notes } : {}),
       what: [tradeLabel(t.trade), t.job_number].filter(Boolean).join(' · '),
       // ONE status rule for every view (Week, Month, Day, Not assigned): a dated trade with no crew is "Needs crew" (`needsCrew`).
       status: tone === 'done' ? 'Done' : tone === 'on_site' ? 'On site' : t.assigned_sub_id ? 'Scheduled' : NEEDS_CREW, tone,
@@ -206,6 +233,8 @@ export function dispatchCards(input: {
     out.push({
       key: `wo:${t.id}`, id: t.id, kind: 'trade', column: UNASSIGNED, columnName: null, jobId: t.job_id, hours: null, time: null,
       where: t.lot_label || t.address_text || t.customer_name || t.job_number,
+      ...lotOf(t, t.customer_name),
+      ...(t.access_notes ? { access: t.access_notes } : {}),
       what: [tradeLabel(t.trade), t.job_number].filter(Boolean).join(' · '),
       status: sentence(t.job_status), tone: 'waiting',
       locked: day < today ? PAST_DAY : null,
@@ -223,7 +252,9 @@ export function dispatchCards(input: {
       // "Set a time": a still-to-do visit with no window that was moved or rolled (a day change clears it), or an Emergency (a one-off's
       // plan moves with its visit, so `moved` alone misses it; an emergency with no time is exactly when one matters).
       ...((v.moved || (v.rolls ?? 0) > 0 || v.emergency) && !(v.arriveStart && v.arriveEnd) && v.status === 'scheduled' ? { needsTime: true } : {}),
-      where: v.address || v.customerName || 'Visit',
+      where: lotLabel(v.community ? v : null) || v.address || v.customerName || 'Visit',
+      ...lotOf(v, v.customerName),
+      ...(v.accessNotes ? { access: v.accessNotes } : {}),
       what: [v.step !== 'service' && v.stepLabel ? v.stepLabel : null, v.planName].filter(Boolean).join(' · '),
       status: tone === 'done' ? 'Done' : tone === 'skipped' ? 'Skipped' : tone === 'waiting' ? 'Needs a crew' : 'Scheduled', tone,
       locked: tone === 'done' ? DONE : tone === 'skipped' ? SKIPPED : person ? PERSONS_VISIT : null,
@@ -232,7 +263,7 @@ export function dispatchCards(input: {
     })
   }
   // The saved stop order first, as the crew's page and sheet number it; what has no number (job trades) follows, by time.
-  return out.sort((a, b) => (a.routePosition ?? 10_000) - (b.routePosition ?? 10_000) || (a.time ?? '99').localeCompare(b.time ?? '99') || a.where.localeCompare(b.where, undefined, { numeric: true }) || a.key.localeCompare(b.key))
+  return out.sort((a, b) => (a.routePosition ?? 10_000) - (b.routePosition ?? 10_000) || (a.time ?? '99').localeCompare(b.time ?? '99') || placeKey(a).localeCompare(placeKey(b), undefined, { numeric: true }) || a.key.localeCompare(b.key))
 }
 
 export type DispatchColumn = { id: string; name: string; droppable: boolean; cards: DispatchCard[] }

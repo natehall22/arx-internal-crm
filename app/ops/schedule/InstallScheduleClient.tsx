@@ -42,6 +42,7 @@ import {
   spareLabel,
   useCrewCalendars,
   useTrayDock,
+  useTrayFits,
   TrayTab,
   useHeld,
   useScheduleMoves,
@@ -250,26 +251,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   const columns = `${LABEL_W}px ${days.map((d) => (narrow.has(d) ? `${NARROW_W}px` : `minmax(${DAY_W}px, 1fr)`)).join(' ')}`
   const gridMin = LABEL_W + narrow.size * NARROW_W + (days.length - narrow.size) * DAY_W
   // Not assigned stays open only where the whole week still fits beside it (until the person says otherwise).
-  const [frame, setFrame] = React.useState<HTMLDivElement | null>(null)
-  const [roomy, setRoomy] = React.useState<boolean | undefined>(undefined)
-  // Judged when the board first appears and when the window is resized, never while it is in use (a new week or filter can
-  // change the width the days need, and the panel must not move under the person's hand).
-  const needs = React.useRef(gridMin)
-  needs.current = gridMin
-  const judged = React.useRef(false)
-  React.useEffect(() => {
-    if (!frame) return
-    const fit = () => {
-      // The panel's width (w-64, 2xl:w-80) and the gap beside it.
-      const tray = (window.matchMedia?.('(min-width: 1536px)').matches ? 320 : 256) + 16
-      if (!frame.clientWidth) return
-      judged.current = true
-      setRoomy(frame.clientWidth >= needs.current + tray + 2)
-    }
-    if (!judged.current) fit()
-    window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
-  }, [frame])
+  const [setFrame, roomy] = useTrayFits(gridMin)
   const dock = useTrayDock(roomy)
   // Days off screen are said, and one tap away.
   const headRef = React.useRef<HTMLDivElement>(null)

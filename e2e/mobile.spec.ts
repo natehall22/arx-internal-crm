@@ -766,10 +766,10 @@ const SCREENS: Screen[] = [
       if (xs.size !== 2) throw new Error(`pipeline tiles should sit in 2 columns, found ${xs.size}`)
     } }] },
   { name: 'ops-schedule', path: '/dev-harness/ops-schedule?today=' + SCHEDULE_TEST_DAY, ready: 'text=Not assigned', mock: async (p) => {
-      await p.route('**/api/ops/install-schedule/send-schedule', (route) => route.fulfill(json({ crews: [{ subId: 's1', name: 'Bartholomew Featherstonehaugh Exteriors', channel: 'email', to: 'bartholomew.featherstonehaugh@example.test', items: [{ id: 'w1', line: 'Moved: Golden · Lot 18, Tue 11/10 to Thu 11/12' }] }] })))
+      await p.route('**/api/ops/install-schedule/send-schedule', (route) => route.fulfill(json({ crews: [{ subId: 's1', name: 'Bartholomew Featherstonehaugh Exteriors', channel: 'email', to: 'bartholomew.featherstonehaugh@example.test', items: [{ id: 'w1', line: 'Moved: Lot 18 · Golden, Tue 11/10 to Thu 11/12' }] }] })))
     },
     states: [
-      { name: 'send-schedule', run: async (p) => { await openScheduleTools(p); await p.getByRole('button', { name: /^Send schedule/ }).click(); await p.waitForSelector('[role=dialog] >> text=Moved: Golden · Lot 18') } },
+      { name: 'send-schedule', run: async (p) => { await openScheduleTools(p); await p.getByRole('button', { name: /^Send schedule/ }).click(); await p.waitForSelector('[role=dialog] >> text=Moved: Lot 18 · Golden') } },
       // Filters sit behind one button; a filter that is on shows as a chip that takes it off again.
       { name: 'filters', run: async (p) => {
         await openScheduleTools(p)
@@ -1293,15 +1293,15 @@ const SCREENS: Screen[] = [
     await p.route('**/api/customers/*/service-plans', (route) => route.fulfill(json({ ...HARNESS_SERVICE_PLANS, plans: [] })))
   },
     states: [{ name: 'put-on-plan', run: async (p) => { await p.getByRole('button', { name: 'Put on a plan' }).click(); await p.waitForSelector('[role=dialog] >> text=Plan template') } }] },
-  { name: 'dispatch', path: '/dev-harness/dispatch', ready: 'text=Golden · Lot 18', mock: async (p) => {
-    const t = (id: string, sub: string, lot: string, days: number, status: string) => ({ id, job_id: `j-${id}`, job_number: `26-0${id.length}${lot.length}`, trade: 'grading', customer_name: 'DR Horton', address_text: '412 Very Long Oak Ridge Road Extension, Concord NC', lot_label: lot, scheduled_date: '2026-11-10', scheduled_time_start: days === 0.5 ? '07:00:00' : null, install_days: days, assigned_sub_id: sub, status })
+  { name: 'dispatch', path: '/dev-harness/dispatch', ready: 'text=Lot 18 >> nth=0', mock: async (p) => {
+    const t = (id: string, sub: string, lot: string, days: number, status: string) => ({ id, job_id: `j-${id}`, job_number: `26-0${id.length}${lot.length}`, trade: 'grading', customer_name: 'DR Horton', address_text: '412 Very Long Oak Ridge Road Extension, Concord NC', lot_label: lot.split(' · ').reverse().join(' · '), community: lot.split(' · ')[0], lot: lot.split('Lot ')[1], access_notes: id === 'a' ? 'Gate code 4421. Use the side gate.' : null, scheduled_date: '2026-11-10', scheduled_time_start: days === 0.5 ? '07:00:00' : null, install_days: days, assigned_sub_id: sub, status })
     await p.route('**/api/ops/install-schedule?*', (route) => route.fulfill(json({
       subs: [{ id: 's1', company_name: 'Site Crew A' }, { id: 's2', company_name: 'Landscape Crew A' }, { id: 's3', company_name: 'Landscape Crew B' }],
       scheduled: [t('a', 's1', 'Golden · Lot 18', 1, 'scheduled'), t('b', 's1', 'Golden · Lot 19', 0.5, 'scheduled'), t('c', 's2', 'Pafford · Lot 12', 0.5, 'in_progress')],
-      unscheduled: [{ id: 'q', job_id: 'j-q', job_number: '26-0022', trade: 'grading', customer_name: 'DR Horton', address_text: null, lot_label: 'Pafford · Lot 22', job_status: 'sold' }],
+      unscheduled: [{ id: 'q', job_id: 'j-q', job_number: '26-0022', trade: 'grading', customer_name: 'DR Horton', address_text: null, lot_label: 'Lot 22 · Pafford', community: 'Pafford', lot: '22', job_status: 'sold' }],
       orgTrades: [{ slug: 'grading', label: 'Grading' }],
     })))
-    await p.route('**/api/ops/visits?*', (route) => route.fulfill(json({ visits: [{ id: 'v1', workOrderNumber: 'V-101', planName: 'Final clean', stepLabel: null, step: 'service', status: 'completed', scheduledDate: '2026-11-10', customerName: 'DR Horton', address: 'DR Horton · Lot 42', subId: 's2', subName: 'Landscape Crew A', userId: null, userName: null, estimatedHours: 3 }] })))
+    await p.route('**/api/ops/visits?*', (route) => route.fulfill(json({ visits: [{ id: 'v1', workOrderNumber: 'V-101', planName: 'Final clean', stepLabel: null, step: 'service', status: 'completed', scheduledDate: '2026-11-10', customerName: 'DR Horton', address: '42 Golden Way', community: 'Golden', lot: '42', subId: 's2', subName: 'Landscape Crew A', userId: null, userName: null, estimatedHours: 3 }] })))
     await p.route('**/api/ops/jobs?id=*', (route) => route.fulfill(json({ jobs: [{ id: 'j-a', project_id: 'p', job_number: '26-0115', status: 'scheduled', job_type: 'grading', address_text: '412 Oak Ridge Rd', sale_amount: null, sale_date: null, scheduled_date: '2026-11-10', materials_status: 'pending', permit_status: 'none', priority: 'normal', customer: { id: 'c', name: 'DR Horton', phone: '7045550101' } }] })))
     await p.route('**/api/ops/install-schedule/availability*', (route) => route.fulfill(json({ subs: [] })))
     await p.route('**/api/ops/install-schedule/assign', (route) => route.fulfill(json({ calendar: 'synced', subNotified: true })))
