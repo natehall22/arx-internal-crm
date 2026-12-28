@@ -728,7 +728,7 @@ export default function ExploreClient() {
                 {reshaped ? <p className="m-0 text-ui-sm font-semibold text-ink-muted">Edited from {picked.title}</p> : null}
                 {/* The dates box and the chart's title already say this; paper has neither, so it prints. */}
                 <p className={cn('m-0 text-ui-base font-semibold text-ink', picked.blurb && !edited && !drill && 'hidden print:block')}>{subtitle}</p>
-                {picked.blurb && !edited ? <Blurb key={picked.id} text={picked.blurb} short={picked.short} /> : null}
+                {picked.blurb && !edited && !drill ? <Blurb key={picked.id} text={picked.blurb} short={picked.short} /> : null}
                 {chips.length > 0 ? <p className="m-0 hidden text-ui-sm print:block">Filters: {chips.map((c) => c.text).join('; ')}</p> : null}
               </>
             }

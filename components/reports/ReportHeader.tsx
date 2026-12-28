@@ -38,10 +38,10 @@ export function ReportHeader({ title, line, back, aside, tabs, crumbs, dates, wi
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {crumbs?.length ? (
-        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-x-2 text-ui-sm font-semibold text-ink print:hidden">
+        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-x-2 text-ui-sm font-semibold text-ink print:hidden">
           {crumbs.map((c) => (
             <React.Fragment key={c.label}>
-              <button type="button" onClick={c.onClick} className="min-h-[44px] max-w-full break-words border-0 bg-transparent p-0 text-left font-semibold text-ink underline">{c.label}</button>
+              <button type="button" onClick={c.onClick} className="min-h-[44px] min-w-0 truncate border-0 bg-transparent p-0 text-left font-semibold text-ink underline">{c.label}</button>
               <span aria-hidden="true">›</span>
             </React.Fragment>
           ))}
@@ -53,8 +53,8 @@ export function ReportHeader({ title, line, back, aside, tabs, crumbs, dates, wi
       </div>
       {tabs}
       {toolbar ? (
-        <div data-report-toolbar className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-2 print:hidden sm:flex sm:flex-wrap">
-          <div className={cn('min-w-0', wideDates && 'col-span-3')}>{dates}</div>
+        <div data-report-toolbar className={cn('items-end gap-2 print:hidden sm:flex sm:flex-wrap', wideDates ? 'flex flex-wrap' : 'grid grid-cols-[minmax(0,1fr)_auto_auto]')}>
+          <div className={cn('min-w-0', wideDates && 'basis-full sm:basis-auto')}>{dates}</div>
           {filters ? <FilterBar collapse={{ ...filters, always: true }}>{filters.children}</FilterBar> : null}
           {exports ? <div className="justify-self-end"><ExportMenu {...exports} /></div> : null}
         </div>
