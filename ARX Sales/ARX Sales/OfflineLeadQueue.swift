@@ -40,8 +40,10 @@ enum OfflineQueuePolicy {
                 return false
             }
         }
+        // Not signed in right now (no signal to refresh an old token, or two-step not passed yet): keep the door on the phone.
+        if case APIError.unauthenticated = error { return true }
         if case APIError.httpError(let code) = error {
-            return code >= 500
+            return code >= 500 || code == 401
         }
         return false
     }
@@ -144,6 +146,8 @@ actor OfflineLeadQueue {
 
         while let nextId = items.first(where: { !$0.needsAttention })?.id {
             guard currentUserId == ownerUserId, flushGeneration == generation else { return }
+            // On the code or sign-in screen nothing is sent and nothing is marked; SessionGate flushes again once they are in.
+            guard await SessionGate.shared.isOpen else { return }
             do {
                 guard let idx = items.firstIndex(where: { $0.id == nextId }) else { continue }
                 let request = items[idx].request
@@ -160,10 +164,18 @@ actor OfflineLeadQueue {
                 }
             } catch {
                 guard currentUserId == ownerUserId, flushGeneration == generation else { return }
+
+                // A 401 because of two-step or an ended sign-in is not the door's fault: leave it untouched for the next flush.
+                if case APIError.httpError(401) = error {
+                    let why = await SessionGate.shared.recheck()
+                    guard why == .need("ok") || why == .refused, await SessionGate.shared.isOpen else { return }
+                    guard currentUserId == ownerUserId, flushGeneration == generation else { return }
+                }
+
                 guard let idx = items.firstIndex(where: { $0.id == nextId }) else { continue }
                 var item = items[idx]
 
-                // Transient auth — retry briefly; permanent 401 becomes needsAttention.
+                // Any other 401 — retry briefly; permanent 401 becomes needsAttention.
                 if case APIError.httpError(let code) = error, code == 401 {
                     item.attemptCount += 1
                     if item.attemptCount >= 3 { item.needsAttention = true }

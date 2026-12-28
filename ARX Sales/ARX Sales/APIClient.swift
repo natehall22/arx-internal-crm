@@ -786,6 +786,13 @@ struct APIClient {
         return try? await supabase.auth.session.accessToken
     }
 
+    /// The one place requests leave the app. A 401 is passed on as before, and SessionGate finds out whether it means "enter your code".
+    static func send(_ req: URLRequest) async throws -> (Data, URLResponse) {
+        let (data, response) = try await URLSession.shared.data(for: req)
+        if (response as? HTTPURLResponse)?.statusCode == 401 { SessionGate.shared.sawUnauthorized() }
+        return (data, response)
+    }
+
     static func request(path: String, queryItems: [URLQueryItem] = []) async throws -> Data {
         guard let token = await bearerToken() else {
             throw APIError.unauthenticated
@@ -796,7 +803,7 @@ struct APIClient {
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.timeoutInterval = 15
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await send(req)
         guard let http = response as? HTTPURLResponse, http.statusCode < 400 else {
             throw APIError.httpError((response as? HTTPURLResponse)?.statusCode ?? 0)
         }
@@ -817,7 +824,7 @@ struct APIClient {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONEncoder().encode(body)
         req.timeoutInterval = timeout
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await send(req)
         guard let http = response as? HTTPURLResponse else {
             throw APIError.invalidResponse
         }
@@ -843,7 +850,7 @@ struct APIClient {
         req.httpMethod = "DELETE"
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.timeoutInterval = 20
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await send(req)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         if http.statusCode < 400 || http.statusCode == 404 { return }
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -872,7 +879,7 @@ struct APIClient {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONEncoder().encode(body)
         req.timeoutInterval = 25
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await send(req)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         if http.statusCode < 400 { return try JSONDecoder().decode(SoftWashSaleResponse.self, from: data) }
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -913,7 +920,7 @@ struct APIClient {
     }
 
     private static func sendInPerson(_ req: URLRequest) async throws -> Data {
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await send(req)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         if http.statusCode < 400 { return data }
         let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -934,7 +941,7 @@ struct APIClient {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONEncoder().encode(body)
         req.timeoutInterval = 15
-        let (_, response) = try await URLSession.shared.data(for: req)
+        let (_, response) = try await send(req)
         guard let http = response as? HTTPURLResponse, http.statusCode < 400 else {
             throw APIError.httpError((response as? HTTPURLResponse)?.statusCode ?? 0)
         }
@@ -1169,7 +1176,7 @@ struct APIClient {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONEncoder().encode(payload)
         req.timeoutInterval = 30
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await send(req)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         if http.statusCode == 409, (obj?["code"] as? String) == "needs_confirm" {
@@ -1695,7 +1702,7 @@ extension APIClient {
         req.httpBody = try JSONEncoder().encode(payload)
         req.timeoutInterval = 30 // scheduling involves calendar + email — allow more time
 
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await send(req)
         let http = response as? HTTPURLResponse
         let statusCode = http?.statusCode ?? 0
 
