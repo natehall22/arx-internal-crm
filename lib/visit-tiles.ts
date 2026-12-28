@@ -78,17 +78,18 @@ export function computeVisitStats(rows: readonly VisitLite[], w: VisitWeek): Vis
 export function visitTiles(stats: VisitStats | null, week: VisitWeek, { base = '/ops/schedule', loading = false }: { base?: string; loading?: boolean } = {}): StatTile[] {
   const current = week.today >= week.weekStart && week.today <= addDaysYmd(week.weekStart, 6)
   const ahead = week.weekStart > week.today
-  const vs = current ? 'vs last week' : 'vs week before'
+  // "10 more than last week": more visits is not better or worse, so the change is a count in plain ink.
+  const vs = current ? 'last week' : 'the week before'
   // "So far" numbers are set against the same days of the week before, and say so. A week still to come has nothing to compare.
-  const sameDays = current ? 'vs same days last week' : vs
+  const sameDays = current ? 'same days last week' : vs
   const soFar = current ? ' so far' : ''
   const href = (focus: VisitFocus) => `${base}?view=visits&from=${week.weekStart}&focus=${focus}`
-  const past = (now: number | undefined, previous: number | undefined, lowerIsBetter?: boolean) => (ahead ? undefined : { current: now ?? null, previous, vs: sameDays, lowerIsBetter })
+  const past = (now: number | undefined, previous: number | undefined) => (ahead ? undefined : { current: now ?? null, previous, vs: sameDays, count: true })
   const shown = (n: number | undefined) => (stats ? n ?? 0 : loading ? 'Loading' : null)
   return [
-    { key: 'week', label: current ? 'Visits this week' : 'Visits that week', value: shown(stats?.week), compare: { current: stats ? stats.week : null, previous: stats?.weekPrev, vs }, href: href('week') },
+    { key: 'week', label: current ? 'Visits this week' : 'Visits that week', value: shown(stats?.week), compare: { current: stats ? stats.week : null, previous: stats?.weekPrev, vs, count: true }, href: href('week') },
     { key: 'done', label: `Done${soFar}`, value: shown(stats?.done), compare: past(stats?.done, stats?.donePrev), href: href('done') },
-    { key: 'skipped', label: `Skipped${soFar}`, value: shown(stats?.skipped), compare: past(stats?.skipped, stats?.skippedPrev, true), href: href('skipped') },
+    { key: 'skipped', label: `Skipped${soFar}`, value: shown(stats?.skipped), compare: past(stats?.skipped, stats?.skippedPrev), href: href('skipped') },
     { key: 'nocrew', label: 'No crew yet', value: shown(stats?.noCrew), hint: current ? 'this week' : 'that week', tone: stats && stats.noCrew > 0 ? 'warn' : undefined, href: href('nocrew') },
   ]
 }

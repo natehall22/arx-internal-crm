@@ -213,3 +213,11 @@ Seven days of forecast with the booked work: a short strip on Today (owners and 
 - Visits tiles count the week on screen (the company's week start), never a different "this week" or "next 7 days". While loading they say so.
 - Week: a working day is at least 140px (the week scrolls sideways under the pinned crew names; the names are not a drop target). Not assigned is judged open or folded when the board appears and on a window resize, never while in use; the person's own choice wins.
 - A day of visits with no hours says "N visits, no hours set", never "0h of room left".
+
+## Builder lots, gate notes and visit counts on the Schedule (2026-12-27)
+
+- A builder's lot (a property with a development) is headed by its lot number on every view (Week, Month, Day, All work, Visits, Not assigned, the Move sheet, the printed truck sheet): "Lot 204" first and strongest (16 semibold, never clamped or cut), then development · builder (14). One rule, `lotHeading` (`lib/properties.ts`); cards read `card.lot`, never the label string. Ordinary jobs lead with the customer, as before.
+- The truck sheet heads a lot stop with the lot number and development; it still prints a customer's first name only, so a lot stop leaves the builder's name off.
+- Gate / access notes show on Schedule cards on a phone and on the Day view, in full (a computer's Week grid has them on hover). Only Schedule viewers get them (job board; field roles never reach it).
+- Visits tiles say the change as a count ("10 more than last week") in plain ink, never green or red (`compare.count`).
+- Month folds Not assigned by the same rule as Week (`useTrayFits`): open only where the seven days stay at least 140px.

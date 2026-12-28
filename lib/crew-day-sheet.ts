@@ -15,6 +15,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadAreaMeasureSettings, loadAreaMeasurements } from '@/lib/area-measure-db'
 import { mulchCubicYards, pineStrawBales } from '@/lib/area-measure'
 import { loadCrewProjectStops } from '@/lib/crew-day-projects'
+import { loadLotsByProperty } from '@/lib/lot-jobs-queue'
+import { lotHeading } from '@/lib/properties'
 import type { CrewDaySheetData, CrewSheetStop, SheetLoadLine } from '@/lib/pdf/crew-day-sheet'
 import { formatDateWeekday } from '@/lib/format'
 import { buildJobSoldScope } from '@/lib/job-sold-scope'
@@ -191,8 +193,15 @@ export async function buildCrewDaySheet(admin: SupabaseClient, orgId: string, o:
   const ordered = sortStops([...visitDrafts, ...jobNumbered])
   const names = await loadEquipmentNames(admin, orgId, ordered.flatMap((d) => d.machineIds))
   const perStopLoad = ordered.map((d) => combineLoad(d.sold))
+  // Builder lots head their stop with the lot number (a failed read = the address, as before). The builder's name stays off the
+  // sheet: it prints a customer's first name only.
+  const lots = await loadLotsByProperty(admin, orgId, ordered.map((d) => d.propertyId ?? ''))
   const stops: CrewSheetStop[] = ordered.map((d, i) => ({
     ...d.stop,
+    ...(() => {
+      const lot = lotHeading(d.propertyId ? lots?.get(d.propertyId) : null)
+      return lot ? { lot } : {}
+    })(),
     stop: d.position ?? i + 1,
     load: toLines(perStopLoad[i]),
     loadUnread: d.loadUnread,

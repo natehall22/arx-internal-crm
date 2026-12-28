@@ -26,6 +26,7 @@ import {
   bestForCard,
   useCrewCalendars,
   useTrayDock,
+  useTrayFits,
   TrayTab,
   colorOf,
   dayLabel,
@@ -68,6 +69,8 @@ export type ScheduleMonthProps = {
 
 /** Cards shown per day before "+N more". */
 const SHOWN_LANES = 3
+/** A month column is never thinner than a week's day (px) while Not assigned is open beside it. */
+const MONTH_DAY_W = 140
 const DOT_WORD: Record<DayTone, string> = { fits: 'room left', over: 'over', empty: 'nothing planned' }
 
 export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_WEEK_START, dayHours = DEFAULT_CREW_DAY_HOURS, visitsOn, canEdit, canViewCosts, canViewBilling, initialDay = null }: ScheduleMonthProps) {
@@ -103,7 +106,9 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
   const moves = useScheduleMoves({ crews: data?.crews ?? [], canEdit, onChanged: () => read().catch(() => undefined), onNotice: setNotices, trades: data?.trades, overOf: (item) => overRef.current(item), onChange: (card) => setSheet({ card, fromDay: card.start }), holidays: data?.holidays, bestOf: (card) => bestRef.current(card) })
   /** The crews' shared calendars: the drop's crew pick and the suggestion both skip a busy crew. */
   const calendars = useCrewCalendars(start, end, data?.start === start && data.end === end ? data : null)
-  const dock = useTrayDock()
+  // Not assigned folds where the seven days would be thinner than the week's (as in Week).
+  const [setFrame, roomy] = useTrayFits(7 * MONTH_DAY_W)
+  const dock = useTrayDock(roomy)
 
   const shown = data && data.start === start ? data : null
   const trades = React.useMemo(() => shown?.trades ?? [], [shown])
@@ -270,7 +275,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
       {shown?.moreVisits ? <p role="status" className="text-ui-sm font-semibold text-ink">Not every visit fits the month view. See the Visits tab for the full list.</p> : null}
       {shown ? (
         <>
-          <div className="flex items-start gap-4">
+          <div ref={setFrame} className="flex items-start gap-4">
             <div className="sched-panel min-w-0 flex-1 overflow-hidden border border-surface-line bg-surface">
               <div className="grid grid-cols-7 border-b border-surface-line">
                 {weeks[0].map((d) => (
@@ -441,7 +446,7 @@ export default function ScheduleMonth({ today, weekStartDay = DEFAULT_SCHEDULE_W
           </div>
           {picked ? (
             <section ref={agendaRef} aria-label={dayLabel(picked)} className="sched-panel flex flex-col gap-2 border border-surface-line bg-surface p-3">
-              <h3 className="flex items-center justify-between text-ui-base font-bold text-ink">
+              <h3 className="flex items-center justify-between gap-2 text-ui-section font-semibold text-ink">
                 <span>{dayLabel(picked)}{holidays[picked] ? <span className="text-ui-sm font-semibold"> · {holidays[picked]}</span> : null}</span>
                 <Link href={`/ops/schedule?view=day&day=${picked}`} className="inline-flex min-h-tap items-center rounded-ui px-2 text-ui-sm font-semibold text-ink hover:bg-surface-subtle">Open the day</Link>
               </h3>

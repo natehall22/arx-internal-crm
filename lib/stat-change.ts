@@ -7,6 +7,7 @@
  *  - percentage = (current - previous) / |previous| rounded to a whole number (so a negative previous still reads right)
  *  - `lowerIsBetter` (late invoices, cancellations) flips which direction is good; flat is neither
  *  - `neutral` (a count of Cancelled or Lost records): the direction, never good or bad
+ *  - `count` says how many more or fewer ("10 more than last week"), in words, neither good nor bad
  *  - `words` writes the direction out ("Up 12% vs Aug") for places that draw no arrow
  */
 export type StatChange = {
@@ -20,8 +21,13 @@ export type StatChange = {
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
 
-export function computeStatChange(current: number | null | undefined, previous: number | null | undefined, opts: { vs?: string; lowerIsBetter?: boolean; words?: boolean; neutral?: boolean } = {}): StatChange | null {
+export function computeStatChange(current: number | null | undefined, previous: number | null | undefined, opts: { vs?: string; lowerIsBetter?: boolean; words?: boolean; neutral?: boolean; /** "10 more than last week": the difference itself, never good or bad. `vs` is the period alone. */ count?: boolean } = {}): StatChange | null {
   if (!finite(current) || !finite(previous)) return null
+  if (opts.count) {
+    const by = current - previous
+    const text = by === 0 ? `Same as ${opts.vs}` : `${Math.abs(by)} ${by > 0 ? 'more' : 'fewer'} than ${opts.vs}`
+    return { dir: by === 0 ? 'flat' : by > 0 ? 'up' : 'down', pct: null, good: null, text }
+  }
   const vs = opts.vs ? ` ${opts.vs}` : ''
   const flat = `${opts.words ? 'No' : 'no'} change${vs}`
   const word = (dir: 'up' | 'down') => (opts.words ? (dir === 'up' ? 'Up ' : 'Down ') : '')

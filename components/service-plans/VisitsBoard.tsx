@@ -10,6 +10,7 @@ import Link from 'next/link'
 
 import { Badge, Button, Card, CardContent, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea, toast } from '@/components/ui'
 import { formatDateWeekday } from '@/lib/format'
+import { lotHeading, lotLabel } from '@/lib/properties'
 import { RESULT_TONE_CLASS, SERVICE_STEP, SKIP_REASONS, SKIP_REASON_LABELS, VISIT_STATUS_LABELS, addDaysYmd, type SkipReason, type VisitStatus } from '@/lib/service-plans'
 import type { ShiftPreview, VisitView } from '@/lib/service-plans-db'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
@@ -340,7 +341,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
     customerId: v.customerId,
     customerName: v.customerName,
     statuses: workStatuses({ status: v.status, dated: true, rolls: v.rolls }),
-    text: [v.planName, v.stepLabel, v.workOrderNumber, v.customerName, v.address, v.subName, v.userName].filter(Boolean).join(' '),
+    text: [v.planName, v.stepLabel, v.workOrderNumber, v.customerName, v.address, v.community, v.lot, v.subName, v.userName].filter(Boolean).join(' '),
   }))
   const shownVisits = filterWork(rows, filters).map((r) => r.v).filter((v) => inFocusList(v, focus, data.today))
   const orgTrades = d.orgTrades ?? []
@@ -556,14 +557,24 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                       <CardContent className="flex flex-col gap-1 px-3 py-2 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-3">
                         <div className="flex min-w-0 flex-col gap-1 lg:flex-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <p className="text-ui-base font-semibold text-ink">
-                            {unsavedNumber(v) !== null ? <span className="sched-num rounded-ui bg-amber-100 px-1 text-amber-900">{unsavedNumber(v)}.</span> : v.routePosition ? `${v.routePosition}.` : ''}{' '}
-                            {v.customerId ? (
+                          {(() => {
+                            // A builder's lot leads with its number; the development and builder sit under it.
+                            const lot = lotHeading(v)
+                            const who = v.customerId ? (
                               <Link href={`/c/${v.customerId}`} className="underline">{v.customerName ?? 'Customer'}</Link>
                             ) : (
                               v.customerName ?? ''
-                            )}
-                          </p>
+                            )
+                            return (
+                              <div className="min-w-0">
+                                <p className="text-ui-base font-semibold text-ink [overflow-wrap:break-word]">
+                                  {unsavedNumber(v) !== null ? <span className="sched-num rounded-ui bg-amber-100 px-1 text-amber-900">{unsavedNumber(v)}.</span> : v.routePosition ? `${v.routePosition}.` : ''}{' '}
+                                  {lot ? <span data-lot>{lot.lead}</span> : who}
+                                </p>
+                                {lot ? <p className="text-ui-sm text-ink [overflow-wrap:anywhere]">{lot.under}{lot.under && v.customerName ? ' · ' : ''}{who}</p> : null}
+                              </div>
+                            )
+                          })()}
                           {v.status === 'scheduled' ? null : <Badge tone={STATUS_TONE[v.status] ?? 'neutral'}>{VISIT_STATUS_LABELS[v.status as VisitStatus] ?? v.status}</Badge>}
                           {v.emergency ? <EmergencyBadge /> : null}
                           {visitWindowLabel(v) ? <Badge tone="info">Arrive {visitWindowLabel(v)}</Badge> : null}
@@ -573,8 +584,8 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                           {canArrange && orderKey && v.status === 'scheduled' ? (
                             <span className="ml-auto flex items-center gap-1">
                               <span aria-hidden="true" className="hidden cursor-grab select-none px-1 text-ui-lg text-ink sm:inline" title="Drag to change the order">⋮⋮</span>
-                              <Button size="sm" variant="secondary" className="min-w-tap" aria-label={`Move ${v.customerName ?? 'this stop'} up`} disabled={busy || todoOrdered[0]?.id === v.id} onClick={() => { const i = todoOrdered.findIndex((t) => t.id === v.id); arrange(orderKey, todoOrdered.map((t) => t.id), i, i - 1) }}>▲</Button>
-                              <Button size="sm" variant="secondary" className="min-w-tap" aria-label={`Move ${v.customerName ?? 'this stop'} down`} disabled={busy || todoOrdered[todoOrdered.length - 1]?.id === v.id} onClick={() => { const i = todoOrdered.findIndex((t) => t.id === v.id); arrange(orderKey, todoOrdered.map((t) => t.id), i, i + 1) }}>▼</Button>
+                              <Button size="sm" variant="secondary" className="min-w-tap" aria-label={`Move ${lotLabel(v.community ? v : null) ?? v.customerName ?? 'this stop'} up`} disabled={busy || todoOrdered[0]?.id === v.id} onClick={() => { const i = todoOrdered.findIndex((t) => t.id === v.id); arrange(orderKey, todoOrdered.map((t) => t.id), i, i - 1) }}>▲</Button>
+                              <Button size="sm" variant="secondary" className="min-w-tap" aria-label={`Move ${lotLabel(v.community ? v : null) ?? v.customerName ?? 'this stop'} down`} disabled={busy || todoOrdered[todoOrdered.length - 1]?.id === v.id} onClick={() => { const i = todoOrdered.findIndex((t) => t.id === v.id); arrange(orderKey, todoOrdered.map((t) => t.id), i, i + 1) }}>▼</Button>
                             </span>
                           ) : null}
                         </div>

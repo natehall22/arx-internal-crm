@@ -16,6 +16,9 @@ import { calendarDaySpan } from '@/lib/job-trades'
 import { isYmd, stageEnd } from '@/lib/job-schedule'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { loadOrgTimeZone } from '@/lib/org-time-zone'
+import { loadLotsByProperty } from '@/lib/lot-jobs-queue'
+import { loadAccessNotes } from '@/lib/properties-db'
+import { lotHeading, type LotHead } from '@/lib/properties'
 import { isMissingProjectToolsSchema } from '@/lib/project-tools/budget-db'
 import { addDaysYmd, daysBetweenYmd, SERVICE_STEP, SERVICE_VISIT_TYPE, ymdInZone } from '@/lib/service-plans'
 import { UNLIMITED_SCOPE, filterByLeadScope, inScopeJobIds, seesEveryRecord, type CategoryScope } from '@/lib/category-scope'
@@ -40,6 +43,10 @@ export type WorkItem = WorkFilterable & {
   time: string | null
   crewName: string | null
   techName: string | null
+  /** A builder's lot: "Lot 204" leads the card, the development and builder under it. */
+  lot?: LotHead
+  /** Gate / access notes of the property. */
+  access?: string
   status: string
   /** Where a tap goes (staff screens). */
   href: string
@@ -89,7 +96,7 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
       .lte('scheduled_date', to)
       .order('scheduled_date')
       .limit(CAP + 1),
-    viewer.visits ? loadVisitsPage(admin, orgId, { from, to, accessNotes: false, limit: VISIT_CAP, scope: viewer.scope }) : Promise.resolve({ visits: [] as Awaited<ReturnType<typeof loadVisitsPage>>['visits'], total: 0, hasMore: false }),
+    viewer.visits ? loadVisitsPage(admin, orgId, { from, to, accessNotes: true, limit: VISIT_CAP, scope: viewer.scope }) : Promise.resolve({ visits: [] as Awaited<ReturnType<typeof loadVisitsPage>>['visits'], total: 0, hasMore: false }),
     db.from('job_stages').select('id, job_id, name, trade, work_order_id, start_date, workdays, done_at').gte('start_date', addDaysYmd(from, -60)).lte('start_date', to).limit(CAP + 1),
     viewer.appointments ? loadAppointments(admin, orgId, from, to, viewer.timeZone, viewer.scope ?? UNLIMITED_SCOPE) : Promise.resolve({ items: [] as WorkItem[], capped: false }),
     db.from('sub_contractors').select('id, company_name'),
@@ -107,10 +114,10 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
 
   // Jobs behind the trade work orders and the stages (number, address, customer).
   const jobIds = Array.from(new Set([...woRows.map((w) => w.job_id), ...stageRows.map((s) => String(s.job_id))]))
-  const jobs = new Map<string, { id: string; job_number: string | null; address_text: string | null; cancelled_at: string | null; status: string | null; customer: { id: string; name: string | null } | null }>()
+  const jobs = new Map<string, { id: string; job_number: string | null; address_text: string | null; cancelled_at: string | null; status: string | null; property_id: string | null; customer: { id: string; name: string | null } | null }>()
   for (let i = 0; i < jobIds.length; i += 200) {
-    const { data } = await db.from('production_jobs').select('id, job_number, address_text, cancelled_at, status, customer:customers(id, name)').in('id', jobIds.slice(i, i + 200))
-    for (const j of (data ?? []) as unknown as Array<{ id: string; job_number: string | null; address_text: string | null; cancelled_at: string | null; status: string | null; customer: { id: string; name: string | null } | Array<{ id: string; name: string | null }> | null }>)
+    const { data } = await db.from('production_jobs').select('id, job_number, address_text, cancelled_at, status, property_id, customer:customers(id, name)').in('id', jobIds.slice(i, i + 200))
+    for (const j of (data ?? []) as unknown as Array<{ id: string; job_number: string | null; address_text: string | null; cancelled_at: string | null; status: string | null; property_id: string | null; customer: { id: string; name: string | null } | Array<{ id: string; name: string | null }> | null }>)
       jobs.set(j.id, { ...j, customer: Array.isArray(j.customer) ? (j.customer[0] ?? null) : j.customer })
   }
   // Jobs outside a limited person's categories drop out (job override, else the customer's).
@@ -123,6 +130,17 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
   }
 
   const rolls = await loadWorkOrderRollCounts(admin, orgId, woRows.map((w) => w.id))
+  // Builder lots behind the jobs (a failed read marks none: the card leads with the customer).
+  const jobLots = await loadLotsByProperty(admin, orgId, Array.from(jobs.values(), (j) => j.property_id ?? ''))
+  const gates = await loadAccessNotes(admin, orgId, Array.from(jobs.values(), (j) => j.property_id))
+  const gateOf = (propertyId: string | null | undefined) => {
+    const access = propertyId ? gates.get(propertyId) : undefined
+    return access ? { access } : {}
+  }
+  const lotOf = (propertyId: string | null | undefined, builder: string | null | undefined, lots = jobLots) => {
+    const lot = lotHeading(propertyId ? lots?.get(propertyId) : null, builder)
+    return lot ? { lot } : {}
+  }
 
   for (const w of woRows) {
     const j = live(w.job_id)
@@ -133,7 +151,7 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
       key: `wo:${w.id}`, kind: 'install', type: 'job', date: w.scheduled_date, endDate: end,
       title: `${tradeLabel(w.trade, orgTrades)} · ${j.job_number ?? ''}`.trim(), subtitle: j.address_text, time: w.scheduled_time_start ? w.scheduled_time_start.slice(0, 5) : null,
       trade: w.trade, crewId: w.assigned_sub_id, crewName: w.assigned_sub_id ? (subName.get(w.assigned_sub_id) ?? null) : null, techId: null, techName: null,
-      customerId: j.customer?.id ?? null, customerName: j.customer?.name ?? null, status: w.status, href: `/ops/jobs/${w.job_id}#job-trades`, rolls: rolls.get(w.id) ?? 0,
+      customerId: j.customer?.id ?? null, customerName: j.customer?.name ?? null, ...lotOf(j.property_id, j.customer?.name), ...gateOf(j.property_id), status: w.status, href: `/ops/jobs/${w.job_id}#job-trades`, rolls: rolls.get(w.id) ?? 0,
       statuses: workStatuses({ status: w.status, dated: true, rolls: rolls.get(w.id) ?? 0, billed: null }),
       text: [j.job_number, j.customer?.name, j.address_text, tradeLabel(w.trade, orgTrades), w.assigned_sub_id ? subName.get(w.assigned_sub_id) : ''].filter(Boolean).join(' '),
     })
@@ -149,7 +167,7 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
     const trade = (s.trade as string | null) ?? null
     items.push({
       key: `stage:${s.id}`, kind: 'stage', type: 'job', date: start, endDate: end, title: `${String(s.name)} · ${j.job_number ?? ''}`.trim(), subtitle: j.address_text, time: null,
-      trade, crewId: null, crewName: null, techId: null, techName: null, customerId: j.customer?.id ?? null, customerName: j.customer?.name ?? null,
+      trade, crewId: null, crewName: null, techId: null, techName: null, customerId: j.customer?.id ?? null, customerName: j.customer?.name ?? null, ...lotOf(j.property_id, j.customer?.name), ...gateOf(j.property_id),
       status: 'planned', href: `/ops/jobs/${j.id}`, rolls: 0, statuses: workStatuses({ status: 'planned', dated: true }),
       text: [String(s.name), j.job_number, j.customer?.name, j.address_text, trade ? tradeLabel(trade, orgTrades) : ''].filter(Boolean).join(' '),
     })
@@ -164,7 +182,6 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
     // Units that WAIT under the screen's default (by month, this month not included) are not ready yet: those visits read just "done".
     if (rtb && rtb.ready) readyVisits = new Set(rtb.units.filter((u) => !unitWaits(u, 'month', rtb.currentMonth, false)).flatMap((u) => u.visits.map((x) => x.visitId)))
   }
-  const community = await loadCommunities(admin, orgId, visits.visits.map((v) => v.propertyId))
   if (visits.hasMore) capped.push('visits')
   for (const v of visits.visits) {
     if (v.status === 'cancelled') continue
@@ -173,9 +190,9 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
     items.push({
       key: `visit:${v.id}`, kind: 'visit', type: 'visit', date: v.scheduledDate, endDate: v.scheduledDate, title: what, subtitle: v.address, time: null,
       trade, crewId: v.subId, crewName: v.subName, techId: v.userId, techName: v.userName, customerId: v.customerId, customerName: v.customerName,
-      community: v.propertyId ? (community.get(v.propertyId) ?? null) : null, status: v.status, href: `/ops/schedule?view=visits&from=${v.scheduledDate}`, rolls: v.rolls,
+      ...(v.accessNotes ? { access: v.accessNotes } : {}), community: v.community ?? null, ...(lotHeading(v, v.customerName) ? { lot: lotHeading(v, v.customerName)! } : {}), status: v.status, href: `/ops/schedule?view=visits&from=${v.scheduledDate}`, rolls: v.rolls,
       statuses: workStatuses({ status: v.status, dated: true, rolls: v.rolls, billed: v.status === 'completed' && readyVisits ? !readyVisits.has(v.id) : null }),
-      text: [what, v.workOrderNumber, v.customerName, v.address, v.subName, v.userName, v.propertyId ? community.get(v.propertyId) : ''].filter(Boolean).join(' '),
+      text: [what, v.workOrderNumber, v.customerName, v.address, v.subName, v.userName, v.community, v.lot].filter(Boolean).join(' '),
     })
   }
 
@@ -203,18 +220,6 @@ async function loadTasks(admin: SupabaseClient, orgId: string, from: string, to:
     text: [r.body, r.assigneeName, 'task'].filter(Boolean).join(' '),
   }))
   return { items, capped: rows.length > CAP }
-}
-
-/** properties.community (the development / subdivision) — absent until that column exists; then no development filter. */
-async function loadCommunities(admin: SupabaseClient, orgId: string, propertyIds: Array<string | null>): Promise<Map<string, string>> {
-  const out = new Map<string, string>()
-  const ids = Array.from(new Set(propertyIds.filter((x): x is string => !!x)))
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data, error } = await orgDb(admin, orgId).from('properties').select('id, community').in('id', ids.slice(i, i + 200))
-    if (error) return out
-    for (const r of (data ?? []) as Array<{ id: string; community: string | null }>) if (r.community?.trim()) out.set(r.id, r.community.trim())
-  }
-  return out
 }
 
 async function loadAppointments(admin: SupabaseClient, orgId: string, from: string, to: string, timeZone: string, scope: CategoryScope): Promise<{ items: WorkItem[]; capped: boolean }> {

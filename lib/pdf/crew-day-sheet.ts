@@ -8,6 +8,8 @@
  */
 import { jsPDF } from 'jspdf'
 
+import type { LotHead } from '@/lib/properties'
+
 import { ACCENT, ACCENT_TINT, CONTENT_W, INK, MARGIN, MUTED, PAGE_H, PAGE_W, RULE, setDraw, setFill, setText, wrap } from '@/lib/pdf/sheet-kit'
 
 /** One thing to load: its name and how much ("Pine straw", "12"). Never a price. */
@@ -17,6 +19,8 @@ export type CrewSheetStop = {
   stop: number
   /** Customer's first name only. */
   firstName: string | null
+  /** A builder's lot: "Lot 204" leads the stop, the development under it. */
+  lot?: LotHead
   address: string | null
   what: string
   accessNotes: string | null
@@ -100,7 +104,10 @@ const bedsText = (b: { mulchCuYd: number; strawBales: number }) => `${b.mulchCuY
 function measure(doc: jsPDF, v: CrewSheetStop): { access: string[]; notes: string[]; address: string[]; rows: number; loadRows: number; extra: string[]; height: number } {
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(9.5)
-  const address = wrap(doc, v.address ?? 'No address on file', CONTENT_W - 8, 2)
+  // A lot saved with no street is addressed "Lot 204, Wakulla Station": already the heading, so it prints once.
+  const squash = (t: string) => t.replace(/[\s,·]+/g, '').toLowerCase()
+  const repeats = v.lot && v.address && squash(v.address) === squash(`${v.lot.lead}${v.lot.under ?? ''}`)
+  const address = repeats ? [] : wrap(doc, v.address ?? 'No address on file', CONTENT_W - 8, 2)
   const access = v.accessNotes ? wrap(doc, v.accessNotes, CONTENT_W - 24, 4) : []
   const notes = v.notes ? wrap(doc, v.notes, CONTENT_W - 8, 5) : []
   const rows = Math.ceil(v.checklist.length / 2)
@@ -112,7 +119,7 @@ function measure(doc: jsPDF, v: CrewSheetStop): { access: string[]; notes: strin
   if (v.machines.length) extra.push(`Machines: ${v.machines.join(', ')}`)
   const extraLines = extra.flatMap((t) => wrap(doc, t, CONTENT_W - 16, 3))
   const height =
-    12 + 16 + address.length * LINE + 12 + (access.length ? access.length * 11.5 + 12 : 0) + (notes.length ? notes.length * 11.5 + 6 : 0) + (rows ? rows * 17 + 8 : 0) +
+    12 + 16 + (v.lot?.under ? LINE : 0) + address.length * LINE + 12 + (access.length ? access.length * 11.5 + 12 : 0) + (notes.length ? notes.length * 11.5 + 6 : 0) + (rows ? rows * 17 + 8 : 0) +
     (loadRows ? 14 + loadRows * 17 + 6 : 0) + (extraLines.length ? extraLines.length * 12.5 + 8 : 0) + (v.collectCents ? 24 : 0) + 12
   return { access, notes, address, rows, loadRows, extra: extraLines, height }
 }
@@ -219,8 +226,21 @@ export function generateCrewDaySheetPDF(data: CrewDaySheetData): Buffer {
     doc.text(`STOP ${v.stop}`, MARGIN + 8, cy)
     setText(doc, INK)
     doc.setFontSize(13)
-    doc.text(wrap(doc, `${v.firstName ?? 'Customer'}  ·  ${v.what}`, CONTENT_W - 70, 1)[0], MARGIN + 52, cy)
+    if (v.lot) {
+      // The lot is printed whole, first; only the words after it can be cut.
+      doc.text(v.lot.lead, MARGIN + 52, cy)
+      const after = MARGIN + 52 + doc.getTextWidth(v.lot.lead) + 8
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(11)
+      doc.text(wrap(doc, `·  ${v.what}`, MARGIN + CONTENT_W - after - 8, 1)[0], after, cy)
+    } else doc.text(wrap(doc, `${v.firstName ?? 'Customer'}  ·  ${v.what}`, CONTENT_W - 70, 1)[0], MARGIN + 52, cy)
     cy += 15
+    if (v.lot?.under) {
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(11)
+      doc.text(wrap(doc, v.lot.under, CONTENT_W - 16, 1)[0], MARGIN + 8, cy)
+      cy += LINE
+    }
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(11)
     for (const line of m.address) {

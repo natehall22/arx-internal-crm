@@ -100,7 +100,7 @@
     "back": 1,
     "card": 1,
     "h1": 1,
-    "radius": 10
+    "radius": 13
   },
   "app/admin/payroll/statements/page.tsx": {
     "back": 1,
@@ -177,10 +177,7 @@
     "radius": 1
   },
   "app/admin/sisu/accountability/AccountabilityClient.tsx": {
-    "h1": 1,
-    "radius": 9,
-    "shadow": 1,
-    "solid": 1
+    "radius": 4
   },
   "app/admin/sisu/incentives/AdminIncentivesClient.tsx": {
     "back": 1,
@@ -381,12 +378,6 @@
   },
   "app/privacy/page.tsx": {
     "h1": 2
-  },
-  "app/projects/[id]/page.tsx": {
-    "h1": 1,
-    "radius": 10,
-    "shadow": 7,
-    "solid": 1
   },
   "app/proposals/[id]/page.tsx": {
     "radius": 21,
@@ -592,9 +583,6 @@
   "components/SetterFeedbackPrompt.tsx": {
     "radius": 5
   },
-  "components/UnpaidReferralsAlert.tsx": {
-    "radius": 1
-  },
   "components/WhatsNewView.tsx": {
     "h1": 1,
     "radius": 1
@@ -716,9 +704,6 @@
   },
   "components/crew/CrewScoreboardCard.tsx": {
     "radius": 1
-  },
-  "components/customer-file/Stepper.tsx": {
-    "pill": 1
   },
   "components/customer/ContactActions.tsx": {
     "radius": 3
@@ -1030,6 +1015,12 @@
   },
   "components/projects/ProjectAddressEdit.tsx": {
     "radius": 3
+  },
+  "components/projects/ProjectDetailView.tsx": {
+    "h1": 1,
+    "radius": 10,
+    "shadow": 7,
+    "solid": 1
   },
   "components/projects/ProjectReviewButton.tsx": {
     "radius": 7,
