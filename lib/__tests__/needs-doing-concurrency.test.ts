@@ -79,7 +79,7 @@ jest.mock('@/lib/project-tools/org-today', () => ({ orgTodayYmd: async () => '20
 
 import { loadTodayQueues, TODAY_QUEUE_CONCURRENCY } from '@/lib/needs-doing'
 
-const allOn = { servicePlans: true, projectTools: true, timeTracking: true, customerMessages: true, quickbooks: true, onlinePayments: true, insurance: true, aiConnectorWrites: true, reminders: true }
+const allOn = { payroll: true, servicePlans: true, projectTools: true, timeTracking: true, customerMessages: true, quickbooks: true, onlinePayments: true, insurance: true, aiConnectorWrites: true, reminders: true }
 const orgProfile = { features: allOn, today: {}, terms: {} } as never
 const profile = { id: 'u1', org_id: 'o1', role: 'admin' } as never
 const perms = { fullAccess: false, permissionNames: new Set<string>() } as never

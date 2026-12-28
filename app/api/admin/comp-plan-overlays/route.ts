@@ -8,6 +8,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -63,6 +64,8 @@ export async function POST(request: NextRequest) {
     if (!(await payrollAdminAllowed(auth.profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const planOff = await orgFeatureOffResponse(auth.profile.org_id, 'payroll')
+    if (planOff) return planOff
 
     const body = (await request.json()) as Record<string, unknown>
     const userId = typeof body.user_id === 'string' ? body.user_id : ''
@@ -154,6 +157,8 @@ export async function PATCH(request: NextRequest) {
     if (!(await payrollAdminAllowed(auth.profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const planOff = await orgFeatureOffResponse(auth.profile.org_id, 'payroll')
+    if (planOff) return planOff
     const body = (await request.json()) as Record<string, unknown>
     const assignmentId = typeof body.assignment_id === 'string' ? body.assignment_id : ''
     const effectiveTo = body.effective_to
@@ -184,6 +189,8 @@ export async function DELETE(request: NextRequest) {
     if (!(await payrollAdminAllowed(auth.profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const planOff = await orgFeatureOffResponse(auth.profile.org_id, 'payroll')
+    if (planOff) return planOff
     const body = (await request.json()) as Record<string, unknown>
     const assignmentId = typeof body.assignment_id === 'string' ? body.assignment_id : ''
     const reason = typeof body.change_reason === 'string' ? body.change_reason.trim() : ''

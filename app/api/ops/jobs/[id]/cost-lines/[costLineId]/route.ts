@@ -12,6 +12,7 @@ import {
 } from '@/lib/job-cost-ledger'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { costTypeForCode, isCostCodeSlug } from '@/lib/cost-codes'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { isMissingProjectToolsSchema, loadCostCodes, PROJECT_TOOLS_NOT_READY } from '@/lib/project-tools/budget-db'
 
@@ -64,6 +65,8 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
+  const planOff = await orgFeatureOffResponse(profile.org_id, 'jobCosts')
+  if (planOff) return planOff
 
   try {
     const supabase = createServiceClient()
@@ -206,6 +209,8 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
+  const planOff = await orgFeatureOffResponse(profile.org_id, 'jobCosts')
+  if (planOff) return planOff
   if (profile.role !== 'admin' || !(await callerCanAccessJobBilling(createServiceClient(), profile))) {
     return NextResponse.json({ error: 'Only admins can delete job costs' }, { status: 403 })
   }

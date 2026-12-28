@@ -7,6 +7,7 @@ import { buildPayrollStatement } from '@/lib/payroll-statement'
 import { sendPayrollStatementEmail } from '@/lib/payroll-statement-email'
 import { loadPayDocumentLook } from '@/lib/payroll-pay-look'
 import { getOrgBrand } from '@/lib/org-brand'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { pickValidEmail } from '@/lib/setter-email'
 import { isUserActiveForTransactionalEmail } from '@/lib/user-email-eligibility'
 
@@ -26,6 +27,8 @@ export async function POST(request: NextRequest) {
     if (!(await payrollAdminAllowed(profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return planOff
 
     if (!process.env.SMTP_HOST) {
       return NextResponse.json({ error: 'SMTP is not configured' }, { status: 503 })

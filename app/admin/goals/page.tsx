@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import { requireAuth } from '@/lib/auth'
+import { requireOrgFeaturePage } from '@/lib/org-features-server'
 import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
 import GoalsClient from './GoalsClient'
 
@@ -14,6 +15,7 @@ export default async function AdminGoalsPage() {
   if (!isOrgSuperuserRoleSlug(profile.role)) {
     notFound()
   }
+  await requireOrgFeaturePage(profile.org_id, 'fullReports')
 
   return (
     <div className="min-h-screen bg-gray-50">

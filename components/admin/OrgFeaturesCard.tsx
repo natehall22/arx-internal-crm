@@ -3,19 +3,28 @@
 import { useState } from 'react'
 
 import { Button, Card, CardContent, CardHeader, CardTitle, toast } from '@/components/ui'
-import { coerceOrgFeatures, featurePlatformOnly, featureRequires, ORG_FEATURE_DEFS, ORG_FEATURE_KEYS, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { planWarnings } from '@/lib/plan-presets'
+import { coerceOrgFeatures, featurePlatformOnly, featureRequires, ORG_FEATURE_DEFS, ORG_FEATURE_KEYS, PLAN_UNREAD_MESSAGE, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
+
+/** Parts people may be in the middle of: turning one off asks first, with what to settle (lib/plan-presets.ts). */
+const ASK_FIRST: readonly OrgFeature[] = ['payroll', 'jobCosts', 'fullReports']
 
 /**
  * Settings → Features card (owners only — the Settings page renders it for super admins, and the save is refused for
  * anyone else): turn whole parts of the app on or off for this company. Saved per feature through
  * PATCH /api/admin/settings `type: 'features'` (lib/org-features.ts). Nothing is deleted when a feature is off.
  */
-export default function OrgFeaturesCard({ initial, entitled }: { initial: OrgFeatures; entitled?: OrgFeatures }) {
+export default function OrgFeaturesCard({ initial, entitled }: { initial: OrgFeatures; /** null = the plan could not be read. */ entitled?: OrgFeatures | null }) {
   const [features, setFeatures] = useState<OrgFeatures>(initial)
   const [saving, setSaving] = useState<OrgFeature | null>(null)
 
   async function toggle(key: OrgFeature) {
     const next = !features[key]
+    if (!next && ASK_FIRST.includes(key)) {
+      const ok = await confirmDialog({ title: `Turn off ${ORG_FEATURE_DEFS[key].label}?`, description: [...planWarnings([key]), 'Nothing is deleted.'].join('\n'), confirmLabel: 'Turn off' })
+      if (!ok) return
+    }
     setSaving(key)
     const res = await fetch('/api/admin/settings', {
       method: 'PATCH',
@@ -34,6 +43,20 @@ export default function OrgFeaturesCard({ initial, entitled }: { initial: OrgFea
       if (map && typeof map === 'object') setFeatures(coerceOrgFeatures(map))
     }
     toast.success(`${ORG_FEATURE_DEFS[key].label} turned ${next ? 'on' : 'off'}`)
+  }
+
+  // No switches from a guess: with the plan unread every row would wrongly say off or "not in your plan".
+  if (entitled === null) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Features</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-ui-base text-ink">{PLAN_UNREAD_MESSAGE}</p>
+        </CardContent>
+      </Card>
+    )
   }
 
   return (

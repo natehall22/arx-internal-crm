@@ -22,7 +22,8 @@ export async function GET(request: Request) {
   const denied = verifyCronSecret(request, 'quickbooks')
   if (denied) return denied
   const admin = createServiceClient()
-  const quickBooksOn = orgFeatureChecker('quickbooks')
+  const planUnread = new Set<string>() // skipped only because the plan could not be read: the run ends as failed
+  const quickBooksOn = orgFeatureChecker('quickbooks', planUnread)
   const out = { companies: 0, refreshed: 0, needsReconnect: 0, unavailable: 0, sent: 0, skipped: 0, retrying: 0, needsYou: 0 }
   const startedAt = Date.now()
   const orgs = await loadCronOrgs(admin)
@@ -49,5 +50,5 @@ export async function GET(request: Request) {
       console.error('quickbooks cron: company failed', org.id, e instanceof Error ? e.message : e)
     }
   }
-  return NextResponse.json(out)
+  return NextResponse.json({ ...out, ...(planUnread.size ? { planUnread: Array.from(planUnread) } : {}) }, { status: planUnread.size ? 500 : 200 })
 }

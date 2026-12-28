@@ -9,6 +9,7 @@ import { jobHiddenFrom } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { buildSupplierOrderPreview, loadSupplierOrderContext, resolveSupplierOrderAccess, contextLoadError } from '@/lib/supplier-orders'
 
@@ -26,6 +27,8 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   if (!auth.canView) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const planOff = await orgFeatureOffResponse(auth.profile.org_id, 'jobCosts')
+  if (planOff) return planOff
 
   const q = request.nextUrl.searchParams
   const vendorId = q.get('vendorId') || ''

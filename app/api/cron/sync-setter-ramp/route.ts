@@ -5,7 +5,7 @@ import { syncOrgSetterRampGates, syncSetterFloorBonuses } from '@/lib/sync-sette
 import { verifyCronSecret } from '@/lib/cron-auth'
 import { loadCronOrgIds } from '@/lib/cron-orgs'
 import { profileAllowedOnThisDeployment } from '@/lib/auth'
-import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { orgFeatureChecker } from '@/lib/org-features-server'
 import { alertStartedHeats, settleEndedHeats } from '@/lib/sisu-heats'
 import { runContestHour } from '@/lib/sisu-contests-db'
 
@@ -59,8 +59,9 @@ async function runPay(admin: SupabaseClient, cronOrgIds: Set<string> | null): Pr
  * AFTER pay, on its own: a failed enrollment read does not stop it, and if the company list fails it settles the
  * companies that have an ended heat, inside the deployment fence.
  */
-async function runSettle(admin: SupabaseClient, cronOrgIds: Set<string> | null, deadline: number): Promise<{ settled: number; qualified: number; started: number; contestsSettled: number; error?: string }> {
+async function runSettle(admin: SupabaseClient, cronOrgIds: Set<string> | null, deadline: number, planUnread: Set<string>): Promise<{ settled: number; qualified: number; started: number; contestsSettled: number; error?: string }> {
   const heats = { settled: 0, qualified: 0, started: 0, contestsSettled: 0 }
+  const incentivesOn = orgFeatureChecker('incentives', planUnread)
   let orgIds: string[]
   if (cronOrgIds) orgIds = Array.from(cronOrgIds)
   else {
@@ -74,7 +75,7 @@ async function runSettle(admin: SupabaseClient, cronOrgIds: Set<string> | null, 
   }
   for (const orgId of orgIds) {
     try {
-      if (!(await isOrgFeatureOn(orgId, 'incentives'))) continue
+      if (!(await incentivesOn(orgId))) continue
       const r = await settleEndedHeats(admin, orgId)
       heats.settled += r.settled
       heats.qualified += r.qualified
@@ -84,7 +85,7 @@ async function runSettle(admin: SupabaseClient, cronOrgIds: Set<string> | null, 
     // Sisu Phase 2, each on its own (a failure never stops the next): "a heat is starting", then contests (start alerts,
     // settle, cash lines, the KR-97 flag). Contests do nothing until migration 202612160100 is applied.
     try {
-      if (!(await isOrgFeatureOn(orgId, 'incentives'))) continue
+      if (!(await incentivesOn(orgId))) continue
       heats.started += await alertStartedHeats(admin, orgId)
       if (Date.now() > deadline) continue
       const c = await runContestHour(admin, orgId, new Date(), deadline)
@@ -112,7 +113,8 @@ export async function GET(request: NextRequest) {
   }
 
   const pay = await runPay(admin, cronOrgIds)
-  const heats = await runSettle(admin, cronOrgIds, startedAt + SETTLE_BUDGET_MS)
-  const status = pay.error ? 500 : 200
-  return NextResponse.json({ ...pay, heats }, { status })
+  const planUnread = new Set<string>() // skipped only because the plan could not be read: the run ends as failed
+  const heats = await runSettle(admin, cronOrgIds, startedAt + SETTLE_BUDGET_MS, planUnread)
+  const status = pay.error || planUnread.size ? 500 : 200
+  return NextResponse.json({ ...pay, heats, ...(planUnread.size ? { planUnread: Array.from(planUnread) } : {}) }, { status })
 }

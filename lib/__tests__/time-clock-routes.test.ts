@@ -98,9 +98,17 @@ describe('crew phone link clock', () => {
     expect(await r.json()).toMatchObject({ permanent: true })
     crew = { orgId: 'org1', subId: 's1' }
     featureOn = false
-    const off = await crewClock.POST(post(tapBody), { params: { token: 'me.11111111-0000-4000-8000-000000000001' } })
+    const off = await crewClock.POST(post({ ...tapBody, action: 'day_start' }), { params: { token: 'me.11111111-0000-4000-8000-000000000001' } })
     expect(await off.json()).toMatchObject({ permanent: true })
     expect(applied).toHaveLength(0)
+  })
+  it('switch turned off while people are clocked in: they can still clock out, nobody can start', async () => {
+    featureOn = false
+    const params = { params: { token: 'x' } }
+    expect((await crewClock.POST(post({ ...tapBody, action: 'day_start' }), params)).status).toBe(404)
+    expect(applied).toHaveLength(0)
+    expect((await crewClock.POST(post(tapBody), params)).status).toBe(200)
+    expect(applied).toHaveLength(1)
   })
   it('a malformed tap is a permanent 400', async () => {
     const res = await crewClock.POST(post({ action: 'clock_in' }), { params: { token: 't' } })

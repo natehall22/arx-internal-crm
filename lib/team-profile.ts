@@ -14,6 +14,7 @@ import { loadDirectory } from '@/lib/directory-db'
 import { signStoredDocument } from '@/lib/files/stored-document'
 import { REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG } from '@/lib/final-photo-tags'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
+import { loadOrgFeatures } from '@/lib/org-features'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { OPEN_DEAL_STATUSES } from '@/lib/pipeline-stage'
 import { fetchPeriodMetricRows, getContactDispositionIdSet, summarizePeriodRows } from '@/lib/reporting/period-metrics'
@@ -99,7 +100,7 @@ export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: str
       editHref: superuser && !field ? `/admin/users?edit=${recordId}` : null,
       resetTwoStep: !field && !auth.support && isOwnerProfile(profile),
       deactivate: superuser && !field,
-      payHref: !field && isPayrollAdminRole(profile.role) ? '/admin/comp-plans' : null,
+      payHref: !field && isPayrollAdminRole(profile.role) && (await loadOrgFeatures(admin, profile.org_id)).payroll ? '/admin/comp-plans' : null,
     }
     if (links.editHref || links.resetTwoStep || links.deactivate || links.payHref) out.admin = links
   }

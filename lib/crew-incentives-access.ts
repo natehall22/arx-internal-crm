@@ -33,6 +33,11 @@ export async function crewIncentivesRouteAuth(need: CrewIncentivesNeed): Promise
   const profile = auth.profile as { id: string; org_id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null }
   const state = await loadCrewIncentivesState(admin, profile.org_id)
   if (!state.available || (need !== 'owner' && !state.active)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!state.payroll) {
+    const { orgFeatureOffResponse } = await import('@/lib/org-features-server')
+    const off = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (off) return off
+  }
   const { isSuperAdmin } = await import('@/lib/super-admin')
   const owner = isSuperAdmin(profile as never)
   let canEditJobs = false

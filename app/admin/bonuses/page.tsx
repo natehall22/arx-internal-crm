@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import Nav from '@/components/Nav'
 import { requireAuth } from '@/lib/auth'
-import { getOrgFeatures } from '@/lib/org-features-server'
+import { getOrgFeatures, requireOrgFeaturePage } from '@/lib/org-features-server'
 import { isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { bonusShowFromParam } from '@/lib/bonus-tiles'
@@ -26,6 +26,7 @@ export default async function BonusesPage({ searchParams }: { searchParams?: { s
   const isPayrollAdmin = await payrollAdminAllowed(profile)
   const canAccess = isPayrollAdmin || isRegionalBonusApproverRole(profile.role)
   if (!canAccess) redirect('/dashboard')
+  await requireOrgFeaturePage(profile.org_id, 'payroll')
 
   // The company's own switches decide which bonus programs the intro names (lib/bonus-programs.ts).
   const features = await getOrgFeatures(profile.org_id)

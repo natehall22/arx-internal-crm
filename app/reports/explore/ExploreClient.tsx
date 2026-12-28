@@ -114,7 +114,7 @@ function Choice({ label, value, onChange, children, className }: { label: string
 }
 
 export default function ExploreClient() {
-  const [meta, setMeta] = useState<{ templates: ReportTemplate[]; datasets: DatasetInfo[]; canExport: boolean; finance: boolean; timeZone?: string; weekStartDay?: number } | null>(null)
+  const [meta, setMeta] = useState<{ templates: ReportTemplate[]; datasets: DatasetInfo[]; canExport: boolean; finance: boolean; /** false = the company has the basic reports only: nothing to save or email. */ full?: boolean; timeZone?: string; weekStartDay?: number } | null>(null)
   const clock = reportClock(meta)
   const [picked, setPicked] = useState<Picked | null>(null)
   const [spec, setSpec] = useState<ReportSpec | null>(null)
@@ -777,7 +777,7 @@ export default function ExploreClient() {
               canExport: meta.canExport,
               excel: () => void download('xlsx'),
               csv: () => void download('csv'),
-              email: () => setSaving({ name: onScreenName(), email: '' }),
+              email: meta.full === false ? undefined : () => setSaving({ name: onScreenName(), email: '' }),
             }}
           />
 

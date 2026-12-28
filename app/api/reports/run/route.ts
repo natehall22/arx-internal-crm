@@ -12,8 +12,8 @@ import { canAccessJobBoardFromPermissionNames, canAccessReportsFromPermissionNam
 import { getOrgBrand } from '@/lib/org-brand'
 import { earlierPeriod } from '@/lib/reporting/compare'
 import { reportSheet } from '@/lib/reporting/export-sheet'
-import { offeredDatasets, offeredTemplates } from '@/lib/reporting/offered'
-import { ReportAccessError, buildReportContext, resultToCsv, runReport, visibleColumns, withBuilders } from '@/lib/reporting/run'
+import { offeredDatasets, offeredTemplates, reportInPlan } from '@/lib/reporting/offered'
+import { ReportAccessError, buildReportContext, featureRefusal, resultToCsv, runReport, visibleColumns, withBuilders } from '@/lib/reporting/run'
 import { parseSpec } from '@/lib/reporting/report-spec'
 import { templateByKey } from '@/lib/reporting/templates'
 import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
@@ -42,6 +42,11 @@ export async function POST(request: NextRequest) {
   const ctx = await withBuilders(admin, await buildReportContext(admin, profile))
   const file = body?.format === 'csv' || body?.format === 'xlsx'
   if (file && !ctx.canExport) return NextResponse.json({ error: 'Not authorized to export reports' }, { status: 403 })
+
+  if (!reportInPlan(ctx, parsed.spec)) {
+    const refusal = featureRefusal(ctx, 'That report is part of the full reports, which your company does not have.')
+    return NextResponse.json({ error: refusal.message, code: ctx.planUnread ? 'plan_unread' : 'feature_off' }, { status: refusal.status })
+  }
 
   try {
     // Taken before the run, so a rolling earlier period can never reach into the days the report itself read.
@@ -101,8 +106,9 @@ export async function GET() {
   const companyWide = seesEveryRecord(recordScopeOf(profile))
   // Datasets of a feature the company switched off (Settings → Features) are not offered (Reports home + Explore);
   // runReport refuses them by the same rule (datasetOffered), so a direct POST or a saved schedule can't run them either.
+  const full = ctx.features?.fullReports !== false
   const datasets = offeredDatasets(ctx).map((d) => ({ key: d.key, label: d.label, description: d.description, columns: visibleColumns(ctx, d) }))
   // Starter templates follow the company's industry profile (null = all); Explore still offers every allowed dataset.
   const templates = offeredTemplates(ctx)
-  return NextResponse.json({ templates, datasets, canExport: ctx.canExport, finance: ctx.finance, timeZone: ctx.timeZone, weekStartDay: ctx.weekStartDay, forecast: ctx.finance && companyWide, scope: ctx.scope, role: profile.role ?? null, overview: ctx.overview ?? null, labor: !!ctx.features?.timeTracking && canAccessJobBoardFromPermissionNames(perms) && companyWide })
+  return NextResponse.json({ templates, datasets, canExport: ctx.canExport, finance: ctx.finance, timeZone: ctx.timeZone, weekStartDay: ctx.weekStartDay, forecast: full && ctx.finance && companyWide, full, scope: ctx.scope, role: profile.role ?? null, overview: ctx.overview ?? null, labor: full && !!ctx.features?.timeTracking && canAccessJobBoardFromPermissionNames(perms) && companyWide })
 }

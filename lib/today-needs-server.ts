@@ -87,6 +87,7 @@ export async function loadTodayNeeds(
         kind, queues, unpaidInvoices: todayQueues.unpaidInvoices, canOpenBilling: office && canOpenBilling, financials: hasFinancials(perms),
         marginTarget: readTodaySettings((await orgRow)?.settings).marginTarget, categoryLimited: categoryScopeOf(profile).limited, perms, timeZone,
         stock: { equipment: orgProfile.features.equipment, inventory: orgProfile.features.inventory },
+        jobCosts: orgProfile.features.jobCosts, payroll: orgProfile.features.payroll,
       }), [], 'counts')
       : []
     // A failed caps read links nothing that needs a permission.

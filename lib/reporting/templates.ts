@@ -18,11 +18,10 @@ const base = (dataset: DatasetKey, over: Partial<ReportSpec>): ReportSpec => ({
   dataset, mode: 'summary', groupBy: null, metric: { kind: 'count' }, date: { preset: '90d' }, filters: [], sortDesc: true, ...over,
 })
 
-/** True when the spec reads a finance-only dataset or any sensitive (money / cost / margin / pay) column. */
-export function specTouchesFinancials(spec: ReportSpec, scope?: 'own' | 'team' | 'region' | 'all'): boolean {
+/** Every column a spec reads: grouping, figures, sorting, filters and the two halves of its ratios. */
+export function specColumns(spec: ReportSpec): string[] {
   const ds = DATASETS[spec.dataset]
-  if (ds.financeOnly) return true
-  const used = [
+  return [
     spec.groupBy && !spec.groupBy.startsWith('@') ? spec.groupBy : null,
     'column' in spec.metric ? spec.metric.column : null,
     ...(spec.alsoSum ?? []),
@@ -30,6 +29,13 @@ export function specTouchesFinancials(spec: ReportSpec, scope?: 'own' | 'team' |
     ...spec.filters.map((f) => f.column),
     ...(spec.alsoRatio ?? []).flatMap((k) => { const r = (ds.ratios ?? []).find((x) => x.key === k); return r ? [r.numerator, r.denominator] : [] }),
   ].filter(Boolean) as string[]
+}
+
+/** True when the spec reads a finance-only dataset or any sensitive (money / cost / margin / pay) column. */
+export function specTouchesFinancials(spec: ReportSpec, scope?: 'own' | 'team' | 'region' | 'all'): boolean {
+  const ds = DATASETS[spec.dataset]
+  if (ds.financeOnly) return true
+  const used = specColumns(spec)
   // With scope 'own', a sale price on the viewer's own deals does not count (see DatasetColumn.own).
   return used.some((k) => { const col = columnOf(ds, k); return !!col?.sensitive && !(col.own && scope === 'own') })
 }

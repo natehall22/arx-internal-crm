@@ -10,6 +10,7 @@ import { PageShell } from '@/components/ui/page-shell'
 import { Segmented } from '@/components/ui/segmented'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { inspectionsSetLabel, roofingOr, t, type ClientOrgProfile } from '@/lib/org-profile'
+import { CASH_ASK_OFFICE } from '@/lib/sisu-contest-rules'
 import type { User } from '@/lib/types/database'
 import type {
   LiveMetrics,
@@ -694,7 +695,8 @@ function SpiffCard({
 }) {
   const pct =
     spiff.threshold > 0 ? (spiff.currentValue / Number(spiff.threshold)) * 100 : 0
-  const reward = formatReward(spiff)
+  const payrollOff = !useOrgFeatures().payroll
+  const reward = payrollOff && spiff.reward_type === 'cash' ? CASH_ASK_OFFICE : formatReward(spiff)
 
   const [countdownLabel, setCountdownLabel] = useState(() => timeRemainingLabel(spiff.ends_at))
 
@@ -785,7 +787,7 @@ function SpiffCard({
       <div className="flex flex-col items-end gap-1 mt-auto pt-1">
         {spiff.qualified && spiff.payout_amount != null && spiff.payout_amount > 0 && (
           <p className="text-right text-sm font-semibold text-emerald-800">
-            {formatPayoutOnPayroll(spiff.payout_amount, spiff.payroll_pay_date ?? null)}
+            {payrollOff && spiff.reward_type === 'cash' ? CASH_ASK_OFFICE : formatPayoutOnPayroll(spiff.payout_amount, spiff.payroll_pay_date ?? null)}
           </p>
         )}
         <span className={`flex items-center gap-1 text-sm font-medium ${
@@ -1398,6 +1400,7 @@ export function LeaderboardSection({
 // ─── Qualification toast ──────────────────────────────────────────────────────
 
 function QualificationToast({ heat, onDismiss }: { heat: HeatWithProgress; onDismiss: () => void }) {
+  const payrollOff = !useOrgFeatures().payroll
   useEffect(() => {
     const t = setTimeout(onDismiss, 5000)
     return () => clearTimeout(t)
@@ -1412,7 +1415,7 @@ function QualificationToast({ heat, onDismiss }: { heat: HeatWithProgress; onDis
             <p className="font-black text-ink text-lg">You hit it.</p>
             <p className="text-emerald-800 text-sm mt-1">
               You qualified for <strong>{heat.name}</strong>.{' '}
-              {heat.reward_type === 'cash' ? `${formatReward(heat)} pending payroll approval.` : `${formatReward(heat)}.`}
+              {heat.reward_type === 'cash' && payrollOff ? `${CASH_ASK_OFFICE}.` : heat.reward_type === 'cash' ? `${formatReward(heat)} pending payroll approval.` : `${formatReward(heat)}.`}
             </p>
           </div>
           <button onClick={onDismiss} className="text-emerald-800 hover:text-ink text-xl leading-none mt-0.5">×</button>
