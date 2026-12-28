@@ -368,7 +368,8 @@ export default function ExploreClient() {
   const isSummary = spec.mode === 'summary'
   const summaryShown = isSummary && !drill
   const period = periodText(spec.date)
-  const groupName = spec.groupBy === '@month' ? 'month' : spec.groupBy === '@week' ? 'week' : spec.groupBy ? colOf(spec.groupBy)?.label.toLowerCase() : null
+  const builders = spec.filters.some((f) => f.column === 'is_builder' && f.op === 'is_true')
+  const groupName = spec.groupBy === 'customer' && builders ? 'builder' : spec.groupBy === '@month' ? 'month' : spec.groupBy === '@week' ? 'week' : spec.groupBy ? colOf(spec.groupBy)?.label.toLowerCase() : null
   const ready = result && !loading ? result : null
   const empty = !!ready && ready.rows.length === 0
   // A report that asks for the top so many is complete at that many: it says so instead of warning.
