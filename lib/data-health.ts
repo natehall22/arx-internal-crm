@@ -502,17 +502,15 @@ export function appointmentNeedsOutcome(appt: HealthAppointmentRow, now: Date): 
 export async function loggedCloseAppointmentIds(admin: SupabaseClient, orgId: string, appts: ReadonlyArray<{ id: string; scheduled_for: string }>): Promise<Set<string>> {
   const out = new Set<string>()
   const setFor = new Map(appts.map((a) => [a.id, Date.parse(a.scheduled_for)]))
-  const ids = appts.map((a) => a.id)
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data, error } = await admin.from('close_appointments').select('scheduled_appointment_id, scheduled_for, outcome_submitted_at').eq('org_id', orgId).in('scheduled_appointment_id', ids.slice(i, i + 200)).not('outcome_submitted_at', 'is', null)
-    if (error) throw error
-    for (const r of (data ?? []) as Array<{ scheduled_appointment_id: string; scheduled_for: string; outcome_submitted_at: string }>) {
-      const now = setFor.get(r.scheduled_appointment_id)
-      if (now === undefined) continue
-      // The outcome is for the time the calendar shows now: logged for that same time (however early the rep arrived), or after it.
-      // Logged for an earlier time and the appointment then moved (not home, rescheduled): ask again.
-      if (Date.parse(r.scheduled_for) === now || Date.parse(r.outcome_submitted_at) >= now) out.add(r.scheduled_appointment_id)
-    }
+  const rows = await selectIn<{ scheduled_appointment_id: string; scheduled_for: string; outcome_submitted_at: string }>(appts.map((a) => a.id), (chunk, from, to) =>
+    admin.from('close_appointments').select('scheduled_appointment_id, scheduled_for, outcome_submitted_at').eq('org_id', orgId).in('scheduled_appointment_id', chunk).not('outcome_submitted_at', 'is', null).order('id').range(from, to)
+  )
+  for (const r of rows) {
+    const now = setFor.get(r.scheduled_appointment_id)
+    if (now === undefined) continue
+    // The outcome is for the time the calendar shows now: logged for that same time (however early the rep arrived), or after it.
+    // Logged for an earlier time and the appointment then moved (not home, rescheduled): ask again.
+    if (Date.parse(r.scheduled_for) === now || Date.parse(r.outcome_submitted_at) >= now) out.add(r.scheduled_appointment_id)
   }
   return out
 }
@@ -645,6 +643,12 @@ export async function loadDataHealthWithRows(
   const todayYmd = ymdInBusinessTz(now)
   const includeAppointments = opts.includeAppointments ?? !opts.jobIds
 
+  // The company-level checks need nothing from the jobs: they run beside them. Awaited below; settled here so a job read that throws
+  // first leaves no unobserved rejection.
+  // Org-level check, only on the full report (not the single-job payability gate).
+  const planChecks = Promise.all([opts.jobIds ? [] : loadPayPlanGaps(admin, orgId, now), opts.jobIds ? [] : loadEndedPlanPeople(admin, orgId, now)])
+  planChecks.catch(() => undefined)
+
   // `*` on purpose: force columns from the money-inputs work may or may not exist yet.
   const allJobs = opts.jobIds
     ? await selectIn<HealthJobRow>(opts.jobIds, (chunk) =>
@@ -657,6 +661,7 @@ export async function loadDataHealthWithRows(
           .eq('org_id', orgId)
           .neq('status', 'cancelled')
           .order('job_number', { ascending: true })
+          .order('id')
           .range(from, to)
       )
 
@@ -679,32 +684,39 @@ export async function loadDataHealthWithRows(
         .eq('org_id', orgId)
         .eq('status', 'completed')
         .in('agreement_type', [...SALE_AGREEMENT_TYPES])
+        .order('id')
         .range(from, to)
     ),
     selectIn<HealthChangeOrderRow>(
       jobIds,
-      (chunk) =>
+      (chunk, from, to) =>
         admin
           .from('job_change_orders')
           .select('job_id, original_amount, updated_total, is_commissionable, co_number, customer_signed_at, signed_at')
           .eq('org_id', orgId)
           .eq('status', 'completed')
           .in('job_id', chunk)
+          .order('created_at')
+          .order('id')
+          .range(from, to)
     ),
-    selectIn<HealthPaymentRow>(loadedJobIds, (chunk) =>
+    selectIn<HealthPaymentRow>(loadedJobIds, (chunk, from, to) =>
       // org-scope-ok: job_payments gained org_id only for payments without a job (202611110060); loadedJobIds are this company's jobs (allJobs loaded org-scoped)
-      admin.from('job_payments').select('job_id, amount_cents, funding_status, created_at').in('job_id', chunk)
+      admin.from('job_payments').select('job_id, amount_cents, funding_status, created_at').in('job_id', chunk).order('created_at').order('id').range(from, to)
     ),
-    selectIn<{ job_id: string }>(jobIds, (chunk) =>
-      admin.from('job_cost_lines').select('job_id').eq('org_id', orgId).is('deleted_at', null).in('job_id', chunk)
+    selectIn<{ job_id: string }>(jobIds, (chunk, from, to) =>
+      admin.from('job_cost_lines').select('job_id').eq('org_id', orgId).is('deleted_at', null).in('job_id', chunk).order('id').range(from, to)
     ),
-    selectIn<HealthTradeDbRow>(loadedJobIds, (chunk) =>
+    selectIn<HealthTradeDbRow>(loadedJobIds, (chunk, from, to) =>
       admin
         .from('work_orders')
         .select('id, job_id, status, trade, scheduled_date, install_days, created_at, updated_at, completed_at, install_sync_failed_at, assigned_sub:sub_contractors!work_orders_assigned_sub_id_fkey(company_name)')
         .eq('org_id', orgId)
         .not('trade', 'is', null)
         .in('job_id', chunk)
+        .order('created_at')
+        .order('id')
+        .range(from, to)
     ),
     selectIn<{ id: string; tax_amount: number | string | null }>(proposalIds, (chunk) =>
       admin.from('proposals').select('id, tax_amount').eq('org_id', orgId).in('id', chunk)
@@ -715,27 +727,28 @@ export async function loadDataHealthWithRows(
   ])
   // Only crews of jobs still in play: collected / cancelled jobs are history and never flagged, so their photos are not fetched.
   // A company that requires no job photos is never chased for them.
-  const jobPhotos = await loadJobPhotosRequired(admin, orgId)
   const liveJobIds = new Set(jobs.filter((j) => j.status !== 'collected' && j.status !== 'cancelled').map((j) => j.id))
   const doneTradeIds = trades.filter((t) => t.status === 'completed' && liveJobIds.has(t.job_id)).map((t) => t.id)
-  const donePhotos = await selectIn<{ work_order_id: string; photo_tag: string | null }>(doneTradeIds, (chunk) =>
-    admin.from('photos').select('work_order_id, photo_tag').eq('org_id', orgId).is('deleted_at', null).in('photo_tag', [...REQUIRED_FINAL_PHOTO_TAGS]).in('work_order_id', chunk)
-  )
-  const photoTagsByTrade = new Map<string, Array<string | null>>()
-  for (const p of donePhotos) photoTagsByTrade.set(p.work_order_id, [...(photoTagsByTrade.get(p.work_order_id) ?? []), p.photo_tag])
-  const taxByProposal = new Map(proposals.map((p) => [p.id, num(p.tax_amount) ?? 0]))
-
   const oppByProject = new Map(projects.map((p) => [p.id, p.opportunity_id]))
   const opportunityIds = Array.from(
     new Set(projects.map((p) => p.opportunity_id).filter((v): v is string => Boolean(v)))
   )
-  const deals = await selectIn<HealthDealRow & { id: string }>(opportunityIds, (chunk) =>
-    admin
-      .from('opportunities')
-      .select('id, owner_user_id, setter_user_id, is_self_generated')
-      .eq('org_id', orgId)
-      .in('id', chunk)
-  )
+  const [jobPhotos, donePhotos, deals] = await Promise.all([
+    loadJobPhotosRequired(admin, orgId),
+    selectIn<{ work_order_id: string; photo_tag: string | null }>(doneTradeIds, (chunk, from, to) =>
+      admin.from('photos').select('work_order_id, photo_tag').eq('org_id', orgId).is('deleted_at', null).in('photo_tag', [...REQUIRED_FINAL_PHOTO_TAGS]).in('work_order_id', chunk).order('id').range(from, to)
+    ),
+    selectIn<HealthDealRow & { id: string }>(opportunityIds, (chunk) =>
+      admin
+        .from('opportunities')
+        .select('id, owner_user_id, setter_user_id, is_self_generated')
+        .eq('org_id', orgId)
+        .in('id', chunk)
+    ),
+  ])
+  const photoTagsByTrade = new Map<string, Array<string | null>>()
+  for (const p of donePhotos) photoTagsByTrade.set(p.work_order_id, [...(photoTagsByTrade.get(p.work_order_id) ?? []), p.photo_tag])
+  const taxByProposal = new Map(proposals.map((p) => [p.id, num(p.tax_amount) ?? 0]))
   const dealById = new Map(deals.map((d) => [d.id, d]))
 
   const contractsByProposal = groupBy(contracts, (c) => c.proposal_id)
@@ -802,6 +815,7 @@ export async function loadDataHealthWithRows(
         .gte('scheduled_for', windowStartIso)
         .is('outcome_not_recorded_at', null)
         .order('scheduled_for', { ascending: false })
+        .order('id')
         .range(from, to)
     )
     const logged = await loggedCloseAppointmentIds(admin, orgId, appts)
@@ -831,9 +845,7 @@ export async function loadDataHealthWithRows(
   }
 
   const flaggedJobs = jobHealth.filter((j) => j.problems.length > 0)
-  // Org-level check, only on the full report (not the single-job payability gate).
-  const payPlans = opts.jobIds ? [] : await loadPayPlanGaps(admin, orgId, now)
-  const endedPlans = opts.jobIds ? [] : await loadEndedPlanPeople(admin, orgId, now)
+  const [payPlans, endedPlans] = await planChecks
   return {
     report: {
       generatedAt: now.toISOString(),

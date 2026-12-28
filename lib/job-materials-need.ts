@@ -27,7 +27,8 @@ import {
 } from '@/lib/job-materials-state'
 import { profileHasRoofMaterials } from '@/lib/org-profile'
 import { isCountedLine } from '@/lib/quotes/pricing'
-import { fetchSupabaseAllPages, IN_CHUNK } from '@/lib/supabase-fetch-all-pages'
+import { chunks } from '@/lib/id-chunks'
+import { fetchSupabaseAllPages, IN_CHUNK, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isMissingColumn } from '@/lib/supabase/errors'
 
@@ -37,12 +38,6 @@ export type MaterialsNeedJob = { id: string } & Record<string, unknown>
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 
 type Err = { code?: string; message?: string } | null
-
-function chunks<T>(list: T[]): T[][] {
-  const out: T[][] = []
-  for (let i = 0; i < list.length; i += IN_CHUNK) out.push(list.slice(i, i + IN_CHUNK))
-  return out
-}
 
 /**
  * Company answer: off / roofing (`always`) / per job. Roofing is the stored profile's roofing materials list (`profileHasRoofMaterials`,
@@ -67,14 +62,16 @@ async function allFlaggedItemIds(admin: SupabaseClient, orgId: string): Promise<
  * with no error). A missing column / table named by `tolerate` = no rows.
  */
 async function pagedIn<T>(ids: string[], build: (chunk: string[], from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>, tolerate?: string): Promise<T[]> {
-  const out: T[] = []
-  for (const chunk of chunks(ids)) out.push(...(await pagedRows<T>((from, to) => build(chunk, from, to), tolerate)))
-  return out
+  return orNone(() => selectIn<T>(ids, (chunk, from, to) => build(chunk, from, to) as never), tolerate)
 }
 
 async function pagedRows<T>(run: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>, tolerate?: string): Promise<T[]> {
+  return orNone(() => fetchSupabaseAllPages<T>((from, to) => run(from, to) as never), tolerate)
+}
+
+async function orNone<T>(read: () => Promise<T[]>, tolerate?: string): Promise<T[]> {
   try {
-    return await fetchSupabaseAllPages<T>((from, to) => run(from, to) as never)
+    return await read()
   } catch (e) {
     if (tolerate && isTolerated(e, tolerate)) return []
     throw e
@@ -94,7 +91,7 @@ export async function supplierPoVendorIds(admin: SupabaseClient, orgId: string, 
   const ids = Array.from(new Set(vendorIds.filter(Boolean)))
   const out = new Set<string>(ids)
   if (ids.length === 0) return out
-  for (const chunk of chunks(ids)) {
+  for (const chunk of chunks(ids, IN_CHUNK)) {
     const { data, error } = await orgDb(admin, orgId).from('vendors').select('id, vendor_type').in('id', chunk)
     if (error) return out
     for (const r of (data ?? []) as Array<{ id: string; vendor_type: string | null }>) if (r.vendor_type === 'sub') out.delete(r.id)
@@ -221,8 +218,10 @@ export async function loadMaterialsNeed(admin: SupabaseClient, orgId: string, jo
       return fallback
     }
   }
-  const withPo = await leg('purchase orders', new Set<string>(), () => jobsWithPurchaseOrders(admin, orgId, ids))
-  const flagged = await leg('flagged price book items', new Set<string>(), () => allFlaggedItemIds(admin, orgId))
+  const [withPo, flagged] = await Promise.all([
+    leg('purchase orders', new Set<string>(), () => jobsWithPurchaseOrders(admin, orgId, ids)),
+    leg('flagged price book items', new Set<string>(), () => allFlaggedItemIds(admin, orgId)),
+  ])
   let soldProposals = new Set<string>()
   let withLot = new Set<string>()
   let byJob = new Map<string, string>()
@@ -252,7 +251,7 @@ export async function loadMaterialsNeedByIds(admin: SupabaseClient, orgId: strin
   const policy = await jobMaterialsNeedDeps.policy(admin, orgId).catch((e) => { console.error('[materials-need] company setting not readable', e); return null })
   if (policy !== null && policy !== 'per_job') return policy === 'off' ? MATERIALS_NEED_OFF : MATERIALS_NEED_ALWAYS
   const jobs: MaterialsNeedJob[] = []
-  for (const chunk of chunks(Array.from(new Set(jobIds)))) {
+  for (const chunk of chunks(Array.from(new Set(jobIds)), IN_CHUNK)) {
     const { data, error } = await orgDb(admin, orgId).from('production_jobs').select('id, project_id, linked_proposal_id, accepted_proposal_id, materials_status').in('id', chunk)
     if (error) {
       console.error('[materials-need] jobs not readable; no job is shown the materials step', error)
@@ -311,7 +310,7 @@ export async function loadFlaggedSoldLines(admin: SupabaseClient, orgId: string,
   if (!lines.length) return []
   const ids = Array.from(new Set(lines.map((l) => l.pricebook_item_id)))
   const items = new Map<string, { cost: number | null }>()
-  for (const chunk of chunks(ids)) {
+  for (const chunk of chunks(ids, IN_CHUNK)) {
     const cols = opts.withCost ? 'id, needs_ordering, cost_price, material_cost' : 'id, needs_ordering'
     const { data, error: e } = await orgDb(admin, orgId).from('pricebook_items').select(cols).in('id', chunk)
     if (e) return [] // the column not there yet (or any read problem): no suggestion; the person types the order

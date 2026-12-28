@@ -34,6 +34,7 @@ import { isSuperAdmin } from '@/lib/super-admin'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 
 /** The special value in `users.category_limit` for records that have no category. */
 export const NO_CATEGORY = '__none'
@@ -206,16 +207,13 @@ export async function resolveCategoryScope(
 export async function customerCategoryMap(admin: SupabaseClient, orgId: string, customerIds: readonly string[]): Promise<Map<string, string | null>> {
   const out = new Map<string, string | null>()
   const ids = Array.from(new Set(customerIds.filter((x): x is string => typeof x === 'string' && !!x)))
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const { data, error } = await orgDb(admin, orgId).from('customers').select('id, category').in('id', ids.slice(i, i + CHUNK))
-    if (error) {
-      if (isMissingColumn(error, 'category')) {
-        for (const id of ids) out.set(id, null)
-        return out
-      }
-      throw new Error(`category-scope: customer read: ${error.message}`)
-    }
-    for (const r of (data ?? []) as Array<{ id: string; category: string | null }>) out.set(r.id, r.category || null)
+  try {
+    const rows = await selectIn<{ id: string; category: string | null }>(ids, (chunk) => orgDb(admin, orgId).from('customers').select('id, category').in('id', chunk))
+    for (const r of rows) out.set(r.id, r.category || null)
+  } catch (e) {
+    const error = e as { code?: string; message: string }
+    if (!isMissingColumn(error, 'category')) throw new Error(`category-scope: customer read: ${error.message}`)
+    for (const id of ids) out.set(id, null)
   }
   return out
 }
@@ -268,14 +266,12 @@ export async function inScopeJobIds(admin: SupabaseClient, orgId: string, scope:
   }
   if (!scope.limited) return new Set(rows.map((r) => r.id))
   const own = new Map<string, string | null>()
-  const ids = rows.map((r) => r.id)
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const { data, error } = await orgDb(admin, orgId).from('production_jobs').select('id, category').in('id', ids.slice(i, i + CHUNK))
-    if (error) {
-      if (isMissingColumn(error, 'category')) break
-      throw new Error(`category-scope: job read: ${error.message}`)
-    }
-    for (const r of (data ?? []) as Array<{ id: string; category: string | null }>) own.set(r.id, r.category || null)
+  try {
+    const jobs = await selectIn<{ id: string; category: string | null }>(rows.map((r) => r.id), (chunk) => orgDb(admin, orgId).from('production_jobs').select('id, category').in('id', chunk))
+    for (const r of jobs) own.set(r.id, r.category || null)
+  } catch (e) {
+    const error = e as { code?: string; message: string }
+    if (!isMissingColumn(error, 'category')) throw new Error(`category-scope: job read: ${error.message}`)
   }
   const byCustomer = await customerCategoryMap(admin, orgId, rows.map((r) => r.customer_id ?? ''))
   const ok = new Set<string>()

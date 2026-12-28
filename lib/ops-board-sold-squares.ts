@@ -4,6 +4,7 @@ import {
   resolveProposalSoldRoofSquares,
   resolveProposalWastePercent,
 } from '@/lib/sold-roof-squares'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 
 type JobLike = {
   project_id?: string | null
@@ -50,71 +51,39 @@ export async function enrichOpsJobsWithSoldSquares(
   )
   if (projectIds.length === 0 && explicitProposalIds.length === 0) return
 
-  let proposalRows: ProposalRow[] = []
-
-  const withSquareColumns = await supabase
-    .from('proposals')
-    .select('id, project_id, accepted_at, sold_squares, measured_squares, sold_waste_percent')
-    .eq('org_id', orgId)
-    .or(
-      [
-        explicitProposalIds.length > 0 ? `id.in.(${explicitProposalIds.join(',')})` : null,
-        projectIds.length > 0 ? `project_id.in.(${projectIds.join(',')})` : null,
-      ]
-        .filter(Boolean)
-        .join(',')
-    )
-    .not('accepted_at', 'is', null)
-    .order('accepted_at', { ascending: false })
-
-  if (withSquareColumns.error) {
-    const fallback = await supabase
-      .from('proposals')
-      .select('id, project_id, accepted_at')
-      .eq('org_id', orgId)
-      .or(
-        [
-          explicitProposalIds.length > 0 ? `id.in.(${explicitProposalIds.join(',')})` : null,
-          projectIds.length > 0 ? `project_id.in.(${projectIds.join(',')})` : null,
-        ]
-          .filter(Boolean)
-          .join(',')
+  // The proposals the jobs name, and every accepted proposal on their projects (newest first, so the first one seen is the latest).
+  const accepted = async (columns: string) => {
+    const rows = (column: 'id' | 'project_id', ids: string[]) =>
+      selectIn<ProposalRow>(ids, (chunk, from, to) =>
+        supabase.from('proposals').select(columns).eq('org_id', orgId).in(column, chunk).not('accepted_at', 'is', null).order('accepted_at', { ascending: false }).order('id').range(from, to)
       )
-      .not('accepted_at', 'is', null)
-      .order('accepted_at', { ascending: false })
-
-    if (fallback.error || !fallback.data?.length) return
-    proposalRows = fallback.data as ProposalRow[]
-  } else {
-    proposalRows = (withSquareColumns.data || []) as ProposalRow[]
+    const [named, onProjects] = await Promise.all([rows('id', explicitProposalIds), rows('project_id', projectIds)])
+    return { named, onProjects }
   }
-
-  if (proposalRows.length === 0) return
+  const found = await accepted('id, project_id, accepted_at, sold_squares, measured_squares, sold_waste_percent')
+    .catch(() => accepted('id, project_id, accepted_at'))
+    .catch(() => null)
+  if (!found) return
 
   const byId = new Map<string, ProposalRow>()
   const latestByProject = new Map<string, ProposalRow>()
-  for (const proposal of proposalRows) {
-    byId.set(proposal.id, proposal)
-    if (!proposal.project_id || latestByProject.has(proposal.project_id)) continue
-    latestByProject.set(proposal.project_id, proposal)
-  }
+  for (const proposal of [...found.onProjects, ...found.named]) byId.set(proposal.id, proposal)
+  for (const proposal of found.onProjects) if (proposal.project_id && !latestByProject.has(proposal.project_id)) latestByProject.set(proposal.project_id, proposal)
+  if (byId.size === 0) return
 
   // Load line items for every proposal we might attach to a job. Using only "latest per project" misses rows
   // when accepted_proposal_id / linked_proposal_id points at an older accepted proposal than latestByProject.
   const proposalIds = Array.from(byId.keys())
   const lineItemsByProposal = new Map<string, ProposalLineItemRow[]>()
 
-  if (proposalIds.length > 0) {
-    const { data: lineItems } = await supabase
-      .from('proposal_line_items')
-      .select('proposal_id, category, name, description, unit, quantity, is_adder')
-      .in('proposal_id', proposalIds)
-
-    for (const row of (lineItems || []) as ProposalLineItemRow[]) {
-      const existing = lineItemsByProposal.get(row.proposal_id) || []
-      existing.push(row)
-      lineItemsByProposal.set(row.proposal_id, existing)
-    }
+  // In the quote's own order: measured squares and waste come from the first line that states them. Lines that cannot be read = none.
+  const lineItems = await selectIn<ProposalLineItemRow>(proposalIds, (chunk, from, to) =>
+    supabase.from('proposal_line_items').select('proposal_id, category, name, description, unit, quantity, is_adder').in('proposal_id', chunk).order('sort_order').order('id').range(from, to)
+  ).catch(() => [] as ProposalLineItemRow[])
+  for (const row of lineItems) {
+    const existing = lineItemsByProposal.get(row.proposal_id)
+    if (existing) existing.push(row)
+    else lineItemsByProposal.set(row.proposal_id, [row])
   }
 
   for (const job of jobs) {
@@ -180,34 +149,22 @@ export async function enrichOpsJobsWithMeasureSoldSquaresFallback(
     )
   )
 
-  const orParts = [
-    projectIds.length > 0 ? `project_id.in.(${projectIds.join(',')})` : null,
-    opportunityIds.length > 0 ? `opportunity_id.in.(${opportunityIds.join(',')})` : null,
-  ].filter(Boolean)
-  if (orParts.length === 0) return
-
-  const { data: rows, error } = await supabase
-    .from('roof_measurements')
-    .select('project_id, opportunity_id, total_squares, updated_at')
-    .eq('org_id', orgId)
-    .or(orParts.join(','))
-    .not('total_squares', 'is', null)
-    .gt('total_squares', 0)
-    .order('updated_at', { ascending: false })
-
-  if (error || !rows?.length) return
-
-  const byProject = new Map<string, number>()
-  const byOpp = new Map<string, number>()
-  for (const row of rows) {
-    const ts = Number(row.total_squares)
-    if (!Number.isFinite(ts) || ts <= 0) continue
-    const rounded = Math.round(ts * 100) / 100
-    const pid = row.project_id as string | null
-    if (pid && !byProject.has(pid)) byProject.set(pid, rounded)
-    const oid = row.opportunity_id as string | null
-    if (oid && !byOpp.has(oid)) byOpp.set(oid, rounded)
+  // Newest first, so the first one seen for a project or a deal is its latest.
+  const latest = async (column: 'project_id' | 'opportunity_id', ids: string[]) => {
+    const rows = await selectIn<{ project_id: string | null; opportunity_id: string | null; total_squares: number | string }>(ids, (chunk, from, to) =>
+      supabase.from('roof_measurements').select('project_id, opportunity_id, total_squares, updated_at').eq('org_id', orgId).in(column, chunk).not('total_squares', 'is', null).gt('total_squares', 0).order('updated_at', { ascending: false }).order('id').range(from, to)
+    )
+    const by = new Map<string, number>()
+    for (const row of rows) {
+      const ts = Number(row.total_squares)
+      const key = row[column]
+      if (key && Number.isFinite(ts) && ts > 0 && !by.has(key)) by.set(key, Math.round(ts * 100) / 100)
+    }
+    return by
   }
+  const maps = await Promise.all([latest('project_id', projectIds), latest('opportunity_id', opportunityIds)]).catch(() => null)
+  if (!maps) return
+  const [byProject, byOpp] = maps
 
   for (const job of needing) {
     const fromProject = job.project_id ? byProject.get(job.project_id) : undefined

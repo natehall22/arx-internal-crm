@@ -198,40 +198,10 @@ export default function OpsClient({
     setPaymentsFailed(moneyFailed === true)
     if (catchUpOn) setCatchUpFailed(refreshFailed === true)
 
-    const transformedJobs = (jobsData || []).map((job: Record<string, unknown>) => {
-      const rawProject = Array.isArray(job.project) ? job.project[0] : job.project
-      const rawCustomer = Array.isArray(job.customer) ? job.customer[0] : job.customer
-      
-      // Try to get customer from: 1) direct customer link, 2) project's customer, 3) project's lead
-      let customer = rawCustomer
-      if (!customer && rawProject) {
-        const projectCustomer = Array.isArray(rawProject.customers) ? rawProject.customers[0] : rawProject.customers
-        const projectLead = Array.isArray(rawProject.leads) ? rawProject.leads[0] : rawProject.leads
-        
-        if (projectCustomer) {
-          customer = projectCustomer
-        } else if (projectLead) {
-          customer = {
-            id: projectLead.id,
-            name: projectLead.homeowner_name,
-            phone: projectLead.phone,
-          }
-        }
-      }
-
-      return {
-        ...job,
-        assigned_crew: Array.isArray(job.assigned_crew) ? job.assigned_crew[0] : job.assigned_crew,
-        assigned_sub: Array.isArray(job.assigned_sub) ? job.assigned_sub[0] : job.assigned_sub,
-        customer: customer,
-        salesperson: Array.isArray(job.salesperson) ? job.salesperson[0] : job.salesperson,
-        project: rawProject,
-      } as OpsBoardJob
-    })
-    // Keep what the page added on the server (owner, collected / invoice facts, category ...): a refresh only brings the plain job columns.
+    // Same rows as the page's (one loader). A field left off could not be read this time: keep what was there.
     setJobs((prev) => {
       const before = new Map(prev.map((j) => [j.id, j]))
-      return transformedJobs.map((j: OpsBoardJob) => ({ ...(before.get(j.id) ?? {}), ...j }) as OpsBoardJob)
+      return ((jobsData || []) as OpsBoardJob[]).map((j) => ({ ...(before.get(j.id) ?? {}), ...j }) as OpsBoardJob)
     })
     return true
   }, [catchUpOn])

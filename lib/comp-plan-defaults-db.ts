@@ -19,6 +19,7 @@ import {
   producerStorageRoleForParticipant,
   resolveProducerOverrideAmount,
 } from '@/lib/payroll-export'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 
 /** A deal credited this recently makes someone "earning commission" even if their role isn't a commission role. */
 const CREDIT_LOOKBACK_DAYS = 120
@@ -44,14 +45,19 @@ export async function loadPayPlanGaps(admin: SupabaseClient, orgId: string, now:
   const today = ymdInBusinessTz(now)
   const since = new Date(now.getTime() - CREDIT_LOOKBACK_DAYS * 86_400_000).toISOString()
 
-  const [usersRes, assignRes, defaultsRes, plansRes, ownersRes, settersRes, jobsRes] = await Promise.all([
+  // Everyone credited in the window, every page of it: the rows are only read for who is on them. A list that cannot be read adds nobody.
+  const credits = <T,>(run: Parameters<typeof fetchSupabaseAllPages<T>>[0]) => fetchSupabaseAllPages<T>(run).catch((error) => {
+    console.error('loadPayPlanGaps: credited people not read', { orgId, error })
+    return [] as T[]
+  })
+  const [usersRes, assignRes, defaultsRes, plansRes, owners, setters, sellers] = await Promise.all([
     loadUsers(admin, orgId),
     admin.from('user_comp_plans').select('user_id, effective_from, effective_to').eq('org_id', orgId),
     admin.from('org_default_comp_plans').select('role, effective_from').eq('org_id', orgId).lte('effective_from', today),
     admin.from('comp_plans').select('id, name, is_active, base_percentage, applicable_roles, plan_purpose, is_manager_plan, plan_type').eq('org_id', orgId),
-    admin.from('opportunities').select('owner_user_id').eq('org_id', orgId).gte('created_at', since).not('owner_user_id', 'is', null).limit(5000),
-    admin.from('opportunities').select('setter_user_id').eq('org_id', orgId).gte('created_at', since).not('setter_user_id', 'is', null).limit(5000),
-    admin.from('production_jobs').select('salesperson_id').eq('org_id', orgId).gte('sale_date', since.slice(0, 10)).not('salesperson_id', 'is', null).limit(5000),
+    credits<{ owner_user_id: string }>((from, to) => admin.from('opportunities').select('owner_user_id').eq('org_id', orgId).gte('created_at', since).not('owner_user_id', 'is', null).order('id').range(from, to)),
+    credits<{ setter_user_id: string }>((from, to) => admin.from('opportunities').select('setter_user_id').eq('org_id', orgId).gte('created_at', since).not('setter_user_id', 'is', null).order('id').range(from, to)),
+    credits<{ salesperson_id: string }>((from, to) => admin.from('production_jobs').select('salesperson_id').eq('org_id', orgId).gte('sale_date', since.slice(0, 10)).not('salesperson_id', 'is', null).order('id').range(from, to)),
   ])
   // Before the defaults table exists, or on any read problem, say nothing rather than raise a false alarm.
   if (usersRes.error || assignRes.error || defaultsRes.error || plansRes.error) return []
@@ -62,9 +68,9 @@ export async function loadPayPlanGaps(admin: SupabaseClient, orgId: string, now:
   // Anyone who has EVER had a plan is not "never set up": an ended plan is its own Needs-you item.
   const everAssigned = new Set(allAssignments.map((a) => a.user_id))
   const credited = new Set<string>([
-    ...((ownersRes.data ?? []) as Array<{ owner_user_id: string }>).map((r) => r.owner_user_id),
-    ...((settersRes.data ?? []) as Array<{ setter_user_id: string }>).map((r) => r.setter_user_id),
-    ...((jobsRes.data ?? []) as Array<{ salesperson_id: string }>).map((r) => r.salesperson_id),
+    ...owners.map((r) => r.owner_user_id),
+    ...setters.map((r) => r.setter_user_id),
+    ...sellers.map((r) => r.salesperson_id),
   ])
   const users = ((usersRes.data ?? []) as Array<PayPlanCandidate & { active: boolean | null; is_test_account?: boolean | null }>).filter((u) => u.active !== false && u.is_test_account !== true)
   const missing = usersMissingPayPlan({
@@ -111,7 +117,6 @@ export async function loadPayPlanGaps(admin: SupabaseClient, orgId: string, now:
 
 /** How far back a sold, unpaid job is checked. Older unpaid jobs are rare and still show on the Pay screen's waiting list. */
 const SALE_DATE_LOOKBACK_DAYS = 365
-const ID_CHUNK = 200
 
 /**
  * People credited (closer / setter / salesperson, as payroll collects them) on a sold job that is not paid yet, with no pay plan on that
@@ -127,48 +132,36 @@ async function loadSaleDatePlanGaps(
   now: Date
 ): Promise<PayPlanGap[]> {
   const since = ymdInBusinessTz(new Date(now.getTime() - SALE_DATE_LOOKBACK_DAYS * 86_400_000))
-  const { data: jobData, error: jobError } = await admin
-    .from('production_jobs')
-    .select('id, job_number, sale_date, salesperson_id, project_id')
-    .eq('org_id', orgId)
-    .neq('status', 'cancelled')
-    .is('payroll_settled_externally_at', null)
-    .not('sale_date', 'is', null)
-    .gte('sale_date', since)
-    .order('sale_date', { ascending: true })
-    .limit(2000)
-  if (jobError) throw jobError
-  const allJobs = (jobData ?? []) as Array<{ id: string; job_number: string; sale_date: string; salesperson_id: string | null; project_id: string | null }>
+  const allJobs = await fetchSupabaseAllPages<{ id: string; job_number: string; sale_date: string; salesperson_id: string | null; project_id: string | null }>((from, to) =>
+    admin
+      .from('production_jobs')
+      .select('id, job_number, sale_date, salesperson_id, project_id')
+      .eq('org_id', orgId)
+      .neq('status', 'cancelled')
+      .is('payroll_settled_externally_at', null)
+      .not('sale_date', 'is', null)
+      .gte('sale_date', since)
+      .order('sale_date', { ascending: true })
+      .order('id')
+      .range(from, to)
+  )
   if (allJobs.length === 0) return []
 
-  const paid = new Set<string>()
   const projectIds = Array.from(new Set(allJobs.map((j) => j.project_id).filter((v): v is string => Boolean(v))))
-  const oppIdByProject = new Map<string, string>()
-  // Paid-job snapshots and the jobs' projects are independent reads: run them together (same chunks, same fail-closed checks).
-  await Promise.all([
-    (async () => {
-      for (let i = 0; i < allJobs.length; i += ID_CHUNK) {
-        const ids = allJobs.slice(i, i + ID_CHUNK).map((j) => j.id)
-        const { data, error } = await admin.from('payroll_job_snapshots').select('job_id').eq('org_id', orgId).in('job_id', ids)
-        if (error) throw error
-        for (const r of data ?? []) paid.add(r.job_id as string)
-      }
-    })(),
-    (async () => {
-      for (let i = 0; i < projectIds.length; i += ID_CHUNK) {
-        const { data, error } = await admin.from('projects').select('id, opportunity_id').eq('org_id', orgId).in('id', projectIds.slice(i, i + ID_CHUNK))
-        if (error) throw error
-        for (const p of data ?? []) if (p.opportunity_id) oppIdByProject.set(p.id as string, p.opportunity_id as string)
-      }
-    })(),
+  // Paid-job snapshots and the jobs' projects are independent reads: run them together. Any read that fails throws (fail closed).
+  const [snapshots, projects] = await Promise.all([
+    selectIn<{ job_id: string }>(allJobs.map((j) => j.id), (chunk, from, to) =>
+      admin.from('payroll_job_snapshots').select('job_id').eq('org_id', orgId).in('job_id', chunk).order('id').range(from, to)
+    ),
+    selectIn<{ id: string; opportunity_id: string | null }>(projectIds, (chunk) => admin.from('projects').select('id, opportunity_id').eq('org_id', orgId).in('id', chunk)),
   ])
-  const oppIds = Array.from(new Set(Array.from(oppIdByProject.values())))
-  const oppById = new Map<string, { owner_user_id: string | null; setter_user_id: string | null }>()
-  for (let i = 0; i < oppIds.length; i += ID_CHUNK) {
-    const { data, error } = await admin.from('opportunities').select('id, owner_user_id, setter_user_id').eq('org_id', orgId).in('id', oppIds.slice(i, i + ID_CHUNK))
-    if (error) throw error
-    for (const o of data ?? []) oppById.set(o.id as string, { owner_user_id: (o.owner_user_id as string) ?? null, setter_user_id: (o.setter_user_id as string) ?? null })
-  }
+  const paid = new Set(snapshots.map((r) => r.job_id))
+  const oppIdByProject = new Map<string, string>()
+  for (const p of projects) if (p.opportunity_id) oppIdByProject.set(p.id, p.opportunity_id)
+  const deals = await selectIn<{ id: string; owner_user_id: string | null; setter_user_id: string | null }>(Array.from(new Set(Array.from(oppIdByProject.values()))), (chunk) =>
+    admin.from('opportunities').select('id, owner_user_id, setter_user_id').eq('org_id', orgId).in('id', chunk)
+  )
+  const oppById = new Map(deals.map((o) => [o.id, { owner_user_id: o.owner_user_id ?? null, setter_user_id: o.setter_user_id ?? null }]))
   const jobs = allJobs.filter((j) => !paid.has(j.id))
   if (jobs.length === 0) return []
   const overrides = await loadProducerCommissionOverrides(admin, orgId, jobs.map((j) => j.id))

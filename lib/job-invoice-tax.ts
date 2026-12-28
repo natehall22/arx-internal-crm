@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { chunks } from '@/lib/id-chunks'
+import { mapLimit } from '@/lib/map-limit'
+import { IN_AT_ONCE, IN_CHUNK, fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { orgTimeZone } from '@/lib/timezone'
 
 /**
@@ -70,8 +72,9 @@ export async function loadJobInvoiceFacts(
     if (!f) out.set(id, (f = { ...NO_INVOICE_FACTS }))
     return f
   }
-  for (let i = 0; i < ids.length; i += 200) {
-    const chunk = ids.slice(i, i + 200)
+  // Each chunk writes only its own jobs' facts, so several run at once. Its reads depend on each other (and on which migrations are
+  // in), so the chunk is the unit here, not one read.
+  await mapLimit(chunks(ids, IN_CHUNK), IN_AT_ONCE, async (chunk) => {
     // Filters are applied here, not in SQL, so the query is the simplest shape (select + in) every caller's client supports.
     // org-scope-ok: job ids were loaded company-scoped by every caller; job_invoices.org_id only after migration 202611100040
     let res: { data: unknown[] | null; error: { code?: string; message?: string } | null } = preread
@@ -120,7 +123,7 @@ export async function loadJobInvoiceFacts(
       jobs = await client.from('production_jobs').select('id, billing_mode, sale_amount').in('id', chunk)
     }
     if (jobs.error) {
-      if (missingColumn(jobs.error, 'billing_mode')) continue // migration 202611120030 not applied: no job is billed by the hour
+      if (missingColumn(jobs.error, 'billing_mode')) return // migration 202611120030 not applied: no job is billed by the hour
       throw new Error(`invoice facts: ${jobs.error.message}`)
     }
     const tm: string[] = []
@@ -157,7 +160,7 @@ export async function loadJobInvoiceFacts(
       }
     }
     if (tm.length) for (const id of Array.from(await jobsWithUnbilledClockTime(client, tm))) facts(id).pending = true
-  }
+  })
   return out
 }
 
@@ -207,8 +210,9 @@ async function lotJobIds(client: SupabaseClient, jobs: ReadonlyArray<{ id: strin
   const inDev = await developmentJobs(client, jobs)
   if (inDev.length === 0) return none
   // org-scope-ok: lot job ids from the caller's company-scoped list
-  const { data: lines, error: lineErr } = await client.from('lot_work_lines').select('job_id, invoice_id').in('job_id', inDev.map((j) => j.id)).is('removed_at', null)
-  const rows = lineErr ? [] : ((lines ?? []) as Array<{ job_id: string; invoice_id: string | null }>)
+  const rows = await selectIn<{ job_id: string; invoice_id: string | null }>(inDev.map((j) => j.id), (chunk, from, to) =>
+    client.from('lot_work_lines').select('job_id, invoice_id').in('job_id', chunk).is('removed_at', null).order('id').range(from, to)
+  ).catch(() => [])
   const withLines = new Set(rows.map((l) => l.job_id))
   const hasPrice = (j: { sale_amount?: number | null }) => Number(j.sale_amount) > 0
   return {
@@ -227,17 +231,21 @@ async function lotJobIds(client: SupabaseClient, jobs: ReadonlyArray<{ id: strin
 async function jobsWithUnbilledClockTime(client: SupabaseClient, jobIds: string[]): Promise<Set<string>> {
   const out = new Set<string>()
   // org-scope-ok: T&M job ids from the caller's company-scoped list; time_entries / billed_time_days rows hang off them
-  const { data: entries, error } = await client.from('time_entries').select('production_job_id, org_id, started_at, kind, removed_at').in('production_job_id', jobIds)
-  if (error || !entries?.length) return out
-  // org-scope-ok: same company-scoped job ids
-  const { data: approved } = await client.from('billed_time_days').select('production_job_id, work_date, status').in('production_job_id', jobIds)
-  const billed = new Set(((approved ?? []) as Array<{ production_job_id: string; work_date: string; status: string }>).filter((b) => b.status === 'approved').map((b) => `${b.production_job_id}|${b.work_date}`))
-  const orgIds = Array.from(new Set((entries as Array<{ org_id: string }>).map((e) => e.org_id)))
+  const entries = await selectIn<{ production_job_id: string; org_id: string; started_at: string; kind: string; removed_at: string | null }>(jobIds, (chunk, from, to) =>
+    client.from('time_entries').select('production_job_id, org_id, started_at, kind, removed_at').in('production_job_id', chunk).order('id').range(from, to)
+  ).catch(() => [])
+  if (!entries.length) return out
+  const approved = await selectIn<{ production_job_id: string; work_date: string; status: string }>(jobIds, (chunk, from, to) =>
+    // org-scope-ok: same company-scoped job ids
+    client.from('billed_time_days').select('production_job_id, work_date, status').in('production_job_id', chunk).order('id').range(from, to)
+  ).catch(() => [])
+  const billed = new Set(approved.filter((b) => b.status === 'approved').map((b) => `${b.production_job_id}|${b.work_date}`))
+  const orgIds = Array.from(new Set(entries.map((e) => e.org_id)))
   const zones = new Map<string, string>()
   // org-scope-ok: the orgs of company-scoped rows (one company)
   const { data: orgs } = await client.from('orgs').select('id, timezone').in('id', orgIds)
   for (const o of (orgs ?? []) as Array<{ id: string; timezone: string | null }>) zones.set(o.id, orgTimeZone(o.timezone))
-  for (const e of entries as Array<{ production_job_id: string; org_id: string; started_at: string; kind: string; removed_at: string | null }>) {
+  for (const e of entries) {
     if (e.removed_at || e.kind === 'break') continue
     const day = new Intl.DateTimeFormat('en-CA', { timeZone: zones.get(e.org_id) ?? orgTimeZone(null), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(e.started_at))
     if (!billed.has(`${e.production_job_id}|${day}`)) out.add(e.production_job_id)

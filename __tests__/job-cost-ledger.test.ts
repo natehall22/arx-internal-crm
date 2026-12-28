@@ -224,7 +224,7 @@ describe('loadJobCostLedger', () => {
 
   it('throws on a read error (a silent empty ledger would read as $0 cost)', async () => {
     const { client } = fakeClient([{ data: null, error: { message: 'boom' } }])
-    await expect(loadJobCostLedger(client, 'org-1', ['job-1'])).rejects.toEqual({ message: 'boom' })
+    await expect(loadJobCostLedger(client, 'org-1', ['job-1'])).rejects.toMatchObject({ message: 'boom' })
   })
 })
 
