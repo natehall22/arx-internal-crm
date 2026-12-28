@@ -1077,7 +1077,7 @@ export function MoveSheet({
               onMove(item(chosen))
             }}
           >
-            {day && crewPick !== null ? `Book ${dayLabel(day)} · ${pickedName}` : 'Pick a day and a crew'}
+            {day && crewPick !== null ? `Book ${dayLabel(day)} · ${pickedName ?? 'same crew'}` : 'Pick a day and a crew'}
           </Button>
         </div>
         {onOpenRecord ? <Button variant="secondary" onClick={() => onOpenRecord(card)}>{card.kind === 'visit' ? 'Open visit' : 'Open job'}</Button> : null}

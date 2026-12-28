@@ -173,7 +173,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     const hours = c.hours === null ? (c.start ? 'No hours' : null) : `${c.hours}h`
     // The customer leads, the street under the name. A builder's lot leads with its number, then development and builder.
     const name = c.lot ? c.lot.lead : c.customerName || c.where
-    const under = c.lot ? c.lot.under : c.where !== name ? c.where : null
+    const under = c.lot ? c.lot.short ?? c.lot.under : c.where !== name ? c.where : null
     const said = c.lot ? c.where : name
     const span = c.kind === 'trade' && c.start ? calendarDaySpan(c.installDays) : 1
     const dayOf = span > 1 ? `Day ${Math.round((Date.parse(day) - Date.parse(c.start as string)) / 86_400_000) + 1} of ${span}` : null
@@ -314,11 +314,11 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
           {/* Columns wrap to a new row, so no crew ever sits off screen or under the tray. */}
           <div className="min-w-0 flex-1 pb-2">
-            {/* A computer: with few crews the columns grow into the free width (to 280px); never under 160px. The count leaves out
+            {/* A computer: with few crews the columns grow into the free width (to 280px); never under 200px (a tablet's 160px). The count leaves out
                 the empty "No crew yet", so it joins after them without moving anything under the pointer. */}
             <div
               data-day-columns
-              style={{ '--day-col': `clamp(160px, calc((100% - ${(shownCols - 1) * 12}px) / ${shownCols} - 1px), 280px)` } as React.CSSProperties}
+              style={{ '--day-col': `clamp(200px, calc((100% - ${(shownCols - 1) * 12}px) / ${shownCols} - 1px), 280px)` } as React.CSSProperties}
               className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(160px,1fr))] lg:grid-cols-[repeat(auto-fill,minmax(var(--day-col),1fr))]"
             >
               {/* An empty "No crew yet" takes no room; while a card is held it joins at the END, so nothing under the pointer moves. */}

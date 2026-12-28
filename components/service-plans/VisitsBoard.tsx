@@ -563,7 +563,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null, l
                             // A builder's lot leads with its number; the development and builder sit under it.
                             const lot = lotHeading(v)
                             const who = v.customerId ? (
-                              <Link href={`/c/${v.customerId}`} className="inline-flex min-h-tap min-w-tap items-center underline">{v.customerName ?? 'Customer'}</Link>
+                              <Link href={`/c/${v.customerId}`} className="-my-2.5 inline-flex min-h-tap min-w-tap items-center align-middle underline">{v.customerName ?? 'Customer'}</Link>
                             ) : (
                               v.customerName ?? ''
                             )
