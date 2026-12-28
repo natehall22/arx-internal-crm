@@ -2,17 +2,19 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ChevronDown, Download, MoreHorizontal, Printer, SlidersHorizontal, X } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 
 import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/ReportBars'
 import { ReportColumns } from '@/components/reports/ReportColumns'
+import { ReportHeader } from '@/components/reports/ReportHeader'
 import { ReportList, type ReportListGroup } from '@/components/reports/ReportList'
 import { PERIODS, codeText, compact, currentPeriodKey, dayText, filterText, fmt, fmtShort, groupText, periodDays, periodText, reportClock, sentence, shortPeriod, againstEarlier, timeKeys, type Previous } from '@/components/reports/format'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/field'
-import { MoreMenu, usePhone } from '@/components/ui/more-menu'
+import { usePhone } from '@/components/ui/more-menu'
 import { PageShell } from '@/components/ui/page-shell'
+import { Chip } from '@/components/ui/filter-bar'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { cn } from '@/lib/cn'
 import { COST_STATE_LABEL } from '@/lib/job-cost-state'
@@ -32,7 +34,7 @@ const COLUMN_LIMIT = 27
 type DatasetInfo = { key: string; label: string; description: string; columns: DatasetColumn[] }
 type Saved = { id: string; name: string; spec: ReportSpec; schedule: string | null; created_by: string }
 /** The report on screen. `id` marks it in the list; `blurb` says what it answers. */
-type Picked = { id: string; title: string; spec: ReportSpec; blurb?: string; short?: string; chart?: boolean }
+type Picked = { id: string; title: string; spec: ReportSpec; blurb?: string; short?: string; chart?: boolean; /** Opened from a builder's row: that builder, and the report to step back up to. */ builder?: { name: string; from: Picked } }
 type Row = ReportResult['rows'][number]
 type Col = ReportResult['columns'][number]
 /** One opened row and the list it runs. */
@@ -130,7 +132,8 @@ export default function ExploreClient() {
   const [drilled, setDrill] = useState<Drill | null>(null)
   const drill = drilled?.group ?? null
   const [listOpen, setListOpen] = useState(false)
-  const [moreFilters, setMoreFilters] = useState(false)
+  /** The profit reports' chart: profit once any listed job has costs, unless the reader taps the other one. */
+  const [measure, setMeasure] = useState<'profit' | 'sales' | null>(null)
   // The report list beside the app menu: folded below 1536px until asked for, then as this person last left it.
   const [list, setList] = useState<'open' | 'folded' | null>(null)
   useEffect(() => {
@@ -189,7 +192,7 @@ export default function ExploreClient() {
     setError(null)
     setNotice(null)
     setAllBars(false)
-    setMoreFilters(false)
+    setMeasure(null)
     setListOpen(false)
     setChart(view?.picked.chart !== false)
     if (view) void run(view.drill?.spec ?? view.spec)
@@ -279,7 +282,7 @@ export default function ExploreClient() {
     const bool = colOf(spec.groupBy)?.type === 'bool'
     // A builder with lots opens to its developments; a development opens to its jobs.
     if (spec.groupBy === 'customer' && Number(result?.rows.find((r) => String(r.group) === group)?.developments) > 0) {
-      return pick({ id: picked.id, title: `${picked.title}: ${group}`, blurb: `${group}, one line per development. Tap one to see its jobs.`, spec: { ...spec, groupBy: 'development', filters: [...spec.filters, { column: 'customer', op: 'eq', value: group }] } })
+      return pick({ id: picked.id, builder: { name: group, from: { ...picked, spec } }, title: `${picked.title}: ${group}`, blurb: `${group}, one line per development. Tap one to see its jobs.`, spec: { ...spec, groupBy: 'development', filters: [...spec.filters, { column: 'customer', op: 'eq', value: group }] } })
     }
     const filters = isTime
       ? spec.filters
@@ -343,7 +346,8 @@ export default function ExploreClient() {
 
   const groups: ReportListGroup[] = [
     ...(saved.length ? [{ name: 'Saved', items: saved.map((s) => ({ id: s.id, title: s.name, emailed: !!s.schedule })) }] : []),
-    ...Array.from(new Set((meta?.templates ?? []).map((t) => t.group))).map((g) => ({
+    // Money first: the reports opened most sit on top; a person who may not see money has no such group.
+    ...Array.from(new Set((meta?.templates ?? []).map((t) => t.group))).sort((a, b) => Number(b === 'Money') - Number(a === 'Money')).map((g) => ({
       name: g as string,
       items: (meta?.templates ?? []).filter((t) => t.group === g).map((t) => ({ id: t.key, title: t.title, blurb: t.blurb, words: SEARCH_WORDS[t.key] })),
     })),
@@ -473,25 +477,35 @@ export default function ExploreClient() {
   }
   const builderNames = groupName === 'builder'
   const barType = spec.metric.kind === 'rate' ? 'percent' : valueCol?.type ?? 'number'
+  // A starter report that totals sales AND profit (by builder, by customer) draws one of them, and says which. A saved report
+  // keeps its own chart. Only the drawing changes: the totals and the table carry every figure.
+  const either = summaryShown && spec.metric.kind === 'sum' && spec.metric.column === 'job_price' && !!spec.alsoSum?.includes('profit_before_commission') && meta.templates.some((t) => t.key === picked.id)
+  const charted = either ? (measure ?? (profits.length ? 'profit' : 'sales')) : null
+  const cols = valueCol ? (charted === 'profit' && profits.length ? profits : charted ? [valueCol] : [valueCol, ...extras]) : []
   const seriesName = (l: string) => sentence(l.replace(/^Total /, ''))
-  const series = [{ label: seriesName(valueCol?.label ?? '') }, ...extras.map((c) => ({ label: seriesName(c.label) }))]
+  const series = cols.map((c) => ({ label: charted === 'sales' || (charted && c.key === 'value') ? 'Sales' : seriesName(c.label) }))
+  const typeOf = (c: Col) => (c.key === 'value' ? barType : c.type)
+  const chartTitle = charted === 'profit' ? (profits.length ? 'Profit before commission' : 'Profit before commission (no costs entered)') : charted === 'sales' ? 'Sales' : sentence(valueCol?.label ?? 'Chart')
+  const profitOf = (r: Row) => Number(r.sum_profit_before_commission ?? r.sum_profit_so_far ?? -Infinity)
+  // Profit ranks by profit; the sales ranking keeps the report's own order.
+  const ranked = charted === 'profit' && !isTime ? [...dated].sort((a, b) => profitOf(b) - profitOf(a)) : dated
   const bars: BarRow[] = summaryShown
     // A name with nothing known (no costs entered) is not in the ranking: the line above the chart and the table count it.
-    ? dated.filter((r) => isTime || r.value !== null || extras.some((c) => r[c.key] !== null)).map((r) => ({
+    ? ranked.filter((r) => isTime || r.value !== null || cols.some((c) => r[c.key] !== null)).map((r) => ({
         key: String(r.group),
         // A builder's name without its legal ending, so it fits the chart; the table keeps it whole.
         label: builderNames ? named(r).replace(LEGAL_ENDING, '') : named(r),
         alert: overdue(r.group),
-        change: r.value === null ? undefined : changeFor(r),
-        values: [Number(r.value) || 0, ...extras.map((c) => Number(r[c.key]) || 0)],
-        texts: [r.value === null ? '' : fmtShort(r.value, barType), ...extras.map((c) => (r[c.key] === null ? '' : fmtShort(r[c.key], c.type)))],
+        change: r.value === null || charted === 'profit' ? undefined : changeFor(r),
+        values: cols.map((c) => Number(r[c.key]) || 0),
+        texts: cols.map((c) => (r[c.key] === null ? '' : fmtShort(r[c.key], typeOf(c)))),
         // Sold, but no profit figure at all: said in words under the name.
-        ...(profits.length && !metricColumn.startsWith('profit_') && r.value !== null && extras.every((c) => r[c.key] === null) ? { note: uncosted(r) ? 'Costs not entered yet' : 'No profit to show yet' } : {}),
+        ...(profits.length && charted !== 'sales' && !metricColumn.startsWith('profit_') && r.value !== null && profits.every((c) => r[c.key] === null) ? { note: uncosted(r) ? 'Costs not entered yet' : 'No profit to show yet' } : {}),
       }))
     : []
   // A month or week with nothing in it is a zero on the chart, not a gap closed up (totals and counts only; an average of nothing is not 0).
   const overTime = isTime && (spec.metric.kind === 'sum' || spec.metric.kind === 'count')
-    ? timeKeys(bars.map((b) => b.key), spec.groupBy as '@month' | '@week').map((k) => bars.find((b) => b.key === k) ?? { key: k, label: label(k), values: series.map(() => 0), texts: series.map((_, i) => fmtShort(0, i === 0 ? barType : extras[i - 1]?.type ?? barType)) })
+    ? timeKeys(bars.map((b) => b.key), spec.groupBy as '@month' | '@week').map((k) => bars.find((b) => b.key === k) ?? { key: k, label: label(k), values: cols.map(() => 0), texts: cols.map((c) => fmtShort(0, typeOf(c))) })
     : bars
   // Too many periods for columns: the latest ones, until "Show all" lists every one.
   const long = isTime && overTime.length > COLUMN_LIMIT
@@ -499,17 +513,21 @@ export default function ExploreClient() {
   const asColumns = isTime && columns.length > 1 && columns.length <= COLUMN_LIMIT
   // What has no date, said once in words (sums and counts only; an average of it would mislead).
   const lost = undated && (spec.metric.kind === 'sum' || spec.metric.kind === 'count')
-    ? [undated.value, ...extras.map((c) => undated[c.key])].map((v, i) => ({ n: Number(v) || 0, text: fmtShort(v, i === 0 ? barType : extras[i - 1].type), name: series[i].label })).filter((x) => x.n !== 0)
+    ? cols.map((c, i) => ({ n: Number(undated[c.key]) || 0, text: fmtShort(undated[c.key], typeOf(c)), name: series[i].label })).filter((x) => x.n !== 0)
     : []
   const lostText = lost.length === 0 ? null
     : series.length > 1 ? `${lost.map((x, i) => `${i === 0 ? x.name : x.name.toLowerCase()} ${x.text}`).join(' and ')} ${lost.length > 1 ? 'have' : 'has'} no date`
     : `${lost[0].text} ${spec.metric.kind === 'count' && lost[0].n !== 1 ? 'have' : 'has'} no date`
   const showChart = summaryShown && chart && !!spec.groupBy && !empty && !!ready
 
+  // Opened from a builder, the builder is said by the way down above the title, not by a chip.
+  const under = picked.builder
   const chips: { key: string; text: string; remove: () => void }[] = [
-    ...spec.filters.map((f, i) => ({ key: `${f.column}-${i}`, text: filterText(f, colOf(f.column), spec.dataset), remove: () => update({ filters: spec.filters.filter((_, j) => j !== i) }) })),
-    ...(drill ? [{ key: 'drill', text: isTime ? drillName() : `${colOf(spec.groupBy!)?.label ?? 'Group'}: ${label(drill)}`, remove: closeDrill }] : []),
+    ...spec.filters.map((f, i) => ({ key: `${f.column}-${i}`, text: filterText(f, colOf(f.column), spec.dataset), remove: () => update({ filters: spec.filters.filter((_, j) => j !== i) }), path: !!under && f.column === 'customer' && f.value === under.name })).filter((c) => !c.path),
+    ...(drill && !under ? [{ key: 'drill', text: isTime ? drillName() : `${colOf(spec.groupBy!)?.label ?? 'Group'}: ${label(drill)}`, remove: closeDrill }] : []),
   ]
+  const upTo = (from: Picked) => pick({ ...from, spec: { ...from.spec, date: spec.date } })
+  const crumbs = under ? [{ label: under.from.title, onClick: () => upTo(under.from) }, ...(drill ? [{ label: under.name, onClick: closeDrill }] : [])] : undefined
   // Another grouping, figure or missing filter and this is no longer the report its name and description say. Dates do not count.
   const filtersGone = picked.spec.filters.some((f) => !spec.filters.some((g) => JSON.stringify(g) === JSON.stringify(f)))
   const reshaped = spec.mode !== picked.spec.mode || (spec.groupBy ?? null) !== (picked.spec.groupBy ?? null) || JSON.stringify(spec.metric) !== JSON.stringify(picked.spec.metric)
@@ -704,70 +722,65 @@ export default function ExploreClient() {
             </Button>
             <Button variant="ghost" className="hidden underline lg:inline-flex" onClick={() => keepList('open')}>Keep list open</Button>
             <Link href="/reports" className="hidden min-h-[44px] items-center px-2 text-ui-sm font-semibold text-ink underline lg:inline-flex">Overview</Link>
-            {phone ? <MoreMenu items={actions} label="More" phoneIcon={<MoreHorizontal className="h-5 w-5" />} /> : null}
           </div>
 
-          <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-            <div className="min-w-0 flex-1 basis-[16rem]">
-              <h1 className="look-h1 m-0 text-balance break-words text-ui-title text-ink">
-                {screenTitle()}
+          <ReportHeader
+            crumbs={crumbs}
+            title={
+              <>
+                {under ? (drill ? drillName() : under.name) : screenTitle()}
                 {edited && !reshaped ? <span className="ml-2 inline-block rounded-full border border-accent bg-accent-soft px-2.5 py-0.5 align-middle text-ui-sm font-semibold">Edited</span> : null}
-              </h1>
-              {reshaped ? <p className="m-0 text-ui-sm font-semibold text-ink-muted">Edited from {picked.title}</p> : null}
-              <p className="m-0 text-ui-base font-semibold text-ink">{subtitle}</p>
-              {picked.blurb && !edited ? <Blurb key={picked.id} text={picked.blurb} short={picked.short} /> : null}
-              {chips.length > 0 ? <p className="m-0 hidden text-ui-sm print:block">Filters: {chips.map((c) => c.text).join('; ')}</p> : null}
-            </div>
-            <div className="hidden gap-2 sm:flex print:hidden">
-              {meta.canExport && <Button variant="secondary" onClick={() => void download()}><Download aria-hidden="true" className="h-4 w-4" />Download CSV</Button>}
-              <Button variant="secondary" onClick={() => window.print()}><Printer aria-hidden="true" className="h-4 w-4" />Print</Button>
-              <Button onClick={() => setSaving({ name: onScreenName(), email: '' })}>Save / email…</Button>
-            </div>
-          </header>
-
-          <div className="flex flex-col gap-2 print:hidden">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex sm:flex-wrap">
+              </>
+            }
+            line={
+              <>
+                {reshaped ? <p className="m-0 text-ui-sm font-semibold text-ink-muted">Edited from {picked.title}</p> : null}
+                {/* The dates box and the chart's title already say this; paper has neither, so it prints. */}
+                <p className={cn('m-0 text-ui-base font-semibold text-ink', picked.blurb && !edited && !drill && 'hidden print:block')}>{subtitle}</p>
+                {picked.blurb && !edited ? <Blurb key={picked.id} text={picked.blurb} short={picked.short} /> : null}
+                {chips.length > 0 ? <p className="m-0 hidden text-ui-sm print:block">Filters: {chips.map((c) => c.text).join('; ')}</p> : null}
+              </>
+            }
+            dates={
               <Choice label="Dates" value={spec.date.preset} onChange={(v) => update({ date: { preset: v as DatePreset } })} className="sm:w-52">
                 {PERIODS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
                 {spec.date.preset === 'custom' && <option value="custom">{period.label}</option>}
               </Choice>
-              <button type="button" aria-expanded={moreFilters} onClick={() => setMoreFilters((o) => !o)} className="inline-flex min-h-[44px] items-center gap-2 rounded-ui border border-[var(--ui-line-strong,#cfccc4)] bg-surface px-3 text-ui-sm font-semibold text-ink sm:hidden">
-                <SlidersHorizontal aria-hidden="true" className="h-[18px] w-[18px]" />Filters
-              </button>
-              <div className={cn('col-span-2 flex-col gap-2 sm:contents', moreFilters ? 'flex' : 'hidden')}>
-                <Choice label="Group by" value={spec.groupBy ?? ''} onChange={(v) => update({ groupBy: v || null, mode: 'summary' })} className="sm:w-64">
-                  <option value="">None</option>
-                  <option value="@month">Month</option><option value="@week">Week</option>
-                  {ds?.columns.filter((c) => c.type === 'text' || c.type === 'bool').map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-                </Choice>
-                <Choice label="Show" value={showValue} className="sm:w-64" onChange={(v) => {
-                  if (v === 'rows') return update({ mode: 'rows', groupBy: null, alsoSum: undefined })
-                  if (v === 'count') return update({ mode: 'summary', metric: { kind: 'count' }, alsoSum: undefined })
-                  const [kind, column] = v.split(':')
-                  update({ mode: 'summary', metric: { kind: kind as 'sum' | 'avg' | 'rate', column } as ReportSpec['metric'], alsoSum: undefined })
-                }}>
-                  <option value="count">How many</option>
-                  {ds?.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={c.key} value={`sum:${c.key}`}>{sentence(`Total ${c.label}`)}</option>)}
-                  {ds?.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={`a${c.key}`} value={`avg:${c.key}`}>{sentence(`Average ${c.label}`)}</option>)}
-                  {ds?.columns.filter((c) => c.type === 'bool').map((c) => <option key={`r${c.key}`} value={`rate:${c.key}`}>% {c.label}</option>)}
-                  <option value="rows">The list itself</option>
-                </Choice>
-              </div>
-            </div>
-            {(chips.length > 0 || edited) && (
-              <ul className="m-0 flex list-none flex-wrap items-center gap-2 p-0" aria-label="Active filters">
-                {chips.map((c) => (
-                  <li key={c.key}>
-                    <button type="button" onClick={c.remove} aria-label={`Remove filter ${c.text}`} className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-accent bg-accent-soft py-1 pl-4 pr-3 text-left text-ui-sm font-semibold text-ink">
-                      {c.text}<X aria-hidden="true" className="h-4 w-4 shrink-0" />
-                    </button>
-                  </li>
-                ))}
-                {drill ? <li><Button variant="secondary" onClick={closeDrill}>Back to {isTime ? `all ${groupName}s` : 'the report'}</Button></li> : null}
-                {edited && !drill && <li><Button variant="ghost" onClick={reset}>{reshaped ? 'Reset report' : 'Reset filters'}</Button></li>}
-              </ul>
-            )}
-          </div>
+            }
+            filters={{
+              count: chips.length,
+              done: 'Show report',
+              onClear: () => update({ filters: under ? spec.filters.filter((f) => f.column === 'customer' && f.value === under.name) : [] }),
+              children: (
+                <>
+                  <Choice label="Group by" value={spec.groupBy ?? ''} onChange={(v) => update({ groupBy: v || null, mode: 'summary' })}>
+                    <option value="">None</option>
+                    <option value="@month">Month</option><option value="@week">Week</option>
+                    {ds?.columns.filter((c) => c.type === 'text' || c.type === 'bool').map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                  </Choice>
+                  <Choice label="Show" value={showValue} onChange={(v) => {
+                    if (v === 'rows') return update({ mode: 'rows', groupBy: null, alsoSum: undefined })
+                    if (v === 'count') return update({ mode: 'summary', metric: { kind: 'count' }, alsoSum: undefined })
+                    const [kind, column] = v.split(':')
+                    update({ mode: 'summary', metric: { kind: kind as 'sum' | 'avg' | 'rate', column } as ReportSpec['metric'], alsoSum: undefined })
+                  }}>
+                    <option value="count">How many</option>
+                    {ds?.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={c.key} value={`sum:${c.key}`}>{sentence(`Total ${c.label}`)}</option>)}
+                    {ds?.columns.filter((c) => c.type === 'money' || c.type === 'number').map((c) => <option key={`a${c.key}`} value={`avg:${c.key}`}>{sentence(`Average ${c.label}`)}</option>)}
+                    {ds?.columns.filter((c) => c.type === 'bool').map((c) => <option key={`r${c.key}`} value={`rate:${c.key}`}>% {c.label}</option>)}
+                    <option value="rows">The list itself</option>
+                  </Choice>
+                </>
+              ),
+            }}
+            chips={chips}
+            chipActions={
+              drill && !under ? <Button variant="secondary" onClick={closeDrill}>Back to {isTime ? `all ${groupName}s` : 'the report'}</Button>
+                : edited && !drill ? <Button variant="ghost" onClick={reset}>{reshaped ? 'Reset report' : 'Reset filters'}</Button>
+                : null
+            }
+            exports={actions}
+          />
 
           {error && <p role="alert" className="m-0 text-ui-base font-semibold text-danger">{error}</p>}
           {notice && <p role="status" className="m-0 text-ui-base font-semibold text-ink print:hidden">{notice}</p>}
@@ -808,8 +821,14 @@ export default function ExploreClient() {
             <section className={cn(panel, !chart && 'print:hidden')} aria-label="Chart">
               <div className={cn('flex items-center justify-between gap-2 px-4 py-2', chart && 'pb-0')}>
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4">
-                  <h2 className="m-0 text-ui-base font-semibold">{sentence(valueCol?.label ?? 'Chart')} by {groupName}</h2>
+                  <h2 className="m-0 text-ui-base font-semibold">{chartTitle} by {groupName}</h2>
                   <ChartLegend series={series} />
+                  {either && chart ? (
+                    <div role="group" aria-label="Chart shows" className="flex gap-1 print:hidden">
+                      <Chip on={charted === 'profit'} onClick={() => setMeasure('profit')}>Profit</Chip>
+                      <Chip on={charted === 'sales'} onClick={() => setMeasure('sales')}>Sales</Chip>
+                    </div>
+                  ) : null}
                 </div>
                 <Button variant="ghost" size="sm" className="shrink-0 print:hidden" onClick={() => setChart(!chart)}>{chart ? 'Hide chart' : 'Show chart'}</Button>
               </div>

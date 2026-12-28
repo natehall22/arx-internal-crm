@@ -4,7 +4,7 @@ import { seriesColor } from '@/lib/color-code'
 import { sitRate, type CoachingSeries } from '@/lib/coaching-trend'
 import { AllReportsButton } from '@/components/reports/AllReportsButton'
 import { Button } from '@/components/ui/button'
-import { PageHeader } from '@/components/ui/page-header'
+import { ReportHeader } from '@/components/reports/ReportHeader'
 import { PageShell } from '@/components/ui/page-shell'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { Card } from '@/components/ui/card'
@@ -129,7 +129,7 @@ function TeamTiles({ total, open, onOpen }: { total: MemberTrend; open: string; 
   const { sets, sits, sales } = total.totals
   return (
     <div>
-      <StatTiles compact tiles={[
+      <StatTiles compact big tiles={[
         { key: 'sets', label: 'Sets', value: sets },
         { key: 'sits', label: 'Sits', value: sits },
         { key: 'sales', label: 'Sales', value: sales },
@@ -465,30 +465,26 @@ export default function CoachingClient({
           <span aria-hidden="true">←</span> Back
         </Button>
       ) : null}
-      {/* The same frame and title as Reports; a person or region opened from the table is named. */}
-      <PageHeader
+      {/* The same top as every report page; a person or region opened from the table is named. */}
+      <ReportHeader
         title={selectedMember
           ? selectedMember.id === TEAM_COMBINED_ID ? 'Team (combined)' : selectedMember.name
           : selectedRegionId ? regionDrillTitle || 'Region' : 'Reports'}
-        subtitle={selectedMember
+        line={selectedMember
           ? selectedMember.id === TEAM_COMBINED_ID
             ? isRegionalManager && viewerRegion ? `Everyone in ${viewerRegion.name}, added together` : 'Everyone you coach, added together'
             : isCoachingAggregateId(selectedMember.id) ? 'This region, added together' : selectedMember.role.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
-          : selectedRegionId ? `${membersInRegionView.length} rep${membersInRegionView.length === 1 ? '' : 's'} in this region` : undefined}
-        // The list's period and button share the title's row on a phone; a person's name gets the full width.
-        inline={!drilled}
-        className={drilled ? undefined : '[&_h1]:whitespace-nowrap'}
-        actions={
-          <Select aria-label="Period" value={lookback} onChange={e => setLookback(e.target.value as Lookback)} className="w-auto max-[359px]:w-[7.5rem] max-[359px]:pl-2">
+          : selectedRegionId ? `${membersInRegionView.length} rep${membersInRegionView.length === 1 ? '' : 's'} in this region` : 'Sets, sits and sales, and who needs help.'}
+        aside={canReports && !drilled ? <AllReportsButton /> : undefined}
+        tabs={tabs}
+        dates={
+          <Select aria-label="Period" value={lookback} onChange={e => setLookback(e.target.value as Lookback)} className="w-full sm:w-52">
             {LOOKBACK_OPTIONS.map(o => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
           </Select>
         }
-        primary={canReports && !drilled ? <AllReportsButton /> : undefined}
       />
-
-      {tabs}
 
       {trendError && !loading ? (
         <Card className="flex flex-wrap items-center justify-between gap-3 p-4">

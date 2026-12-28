@@ -242,7 +242,7 @@ describe('jobs with no costs entered', () => {
     serve({ ...answer, columns: [{ key: 'group', label: 'Builder', type: 'text' }, { key: 'value', label: 'Total Sold', type: 'money' }], rows: [{ group: 'Oak Homes', value: 100, developments: 2, rows: 3 }], matched: 1 })
     await openReport('Profit by builder')
     fireEvent.click(within(screen.getByRole('region', { name: 'Table' })).getByRole('button', { name: 'Oak Homes' }))
-    expect(await screen.findByRole('heading', { level: 1, name: /Profit by builder: Oak Homes/ })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Oak Homes' })).toBeTruthy()
     const sent = (global.fetch as jest.Mock).mock.calls.filter((c) => c[1]?.method === 'POST').map((c) => JSON.parse(c[1].body).spec).pop()
     expect(sent).toMatchObject({ mode: 'summary', groupBy: 'development' })
     expect(sent.filters).toContainEqual({ column: 'customer', op: 'eq', value: 'Oak Homes' })

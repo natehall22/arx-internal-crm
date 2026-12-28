@@ -346,7 +346,7 @@ const SERVICE_REPORTS = [
 
 /** Service companies' Reports overview: money first (billed and collected side by side), then new leads. */
 const SERVICE_REPORTS_OVERVIEW: ReportsOverviewProfile = {
-  kpis: ['billed', 'collected', 'new-leads'],
+  kpis: ['billed', 'collected', 'balance', 'new-leads'],
   tiles: ['revenue-by-month', 'revenue-by-service', 'ar-aging', 'leads-by-source', 'pipeline-by-stage'],
 }
 /** Service companies' Today owner tiles. */

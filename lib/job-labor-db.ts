@@ -580,7 +580,7 @@ function topCrew(cells: readonly JobLaborSummary['cells'][number][]): string | n
 /** CSV of the report rows (money columns only when present). */
 export function laborReportCsv(r: LaborReport, withMoney: boolean): string {
   const head = ['Job', 'Address', 'Development', 'Builder', 'Crew', 'Crew size', 'Crew hours', 'On-site hours', 'Est. hours', 'Over (+) / under (-) hours', `Units (${r.unitLabel})`, 'Units from', 'Hours per unit', 'Work types', 'People', 'Checks']
-  if (withMoney) head.push('Crew labor cost', 'Revenue', 'Profit per crew hour')
+  if (withMoney) head.push('Crew labor cost', 'Revenue', 'Profit before commission per crew hour')
   const cell = (v: string | number | null | undefined) => excelCsvCell(v)
   const lines = [head.map(cell).join(',')]
   for (const x of r.rows) {
