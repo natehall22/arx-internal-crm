@@ -205,14 +205,13 @@ export default async function AdminJobProfitTrackerPage({
     const collected = (collectedCentsByJob.get(job.id) || 0) / 100
     // The one paid-in-full rule (lib/job-collection.ts): sale amount + invoice tax, or — billed by the hour — what was
     // invoiced (tax included), and never paid while hours are still being billed.
-    const money = {
+    const collection = evaluateJobCollection({
       saleAmount: job.sale_amount,
       ...collectionInvoiceFields(facts),
       collectedCents: collectedCentsByJob.get(job.id) || 0,
       allowCloseWithBalance: job.allow_close_with_balance,
       closeBalanceBy: job.close_balance_by,
-    }
-    const collection = evaluateJobCollection(money)
+    })
     const balance = Math.max(0, collection.remainingCents / 100)
     const customerName = customerNameFor(job)
     const trackerStatus =
@@ -225,18 +224,19 @@ export default async function AdminJobProfitTrackerPage({
             : humanStatus(job.status)
     // Shown as two separate things: where the job stands (the Job board's own rule, lib/ops-groups.ts) and what has been paid
     // (the board's payment words). `trackerStatus` above still drives the filters, search and sorting.
+    const invoiced = collectionInvoiceFields(facts)
     const boardJob = {
       status: job.status as OpsBoardJob['status'],
       scheduled_date: job.scheduled_date ?? null,
       started_at: job.started_at ?? null,
       materials_status: (job.materials_status ?? 'not_ordered') as OpsBoardJob['materials_status'],
       sale_amount: job.sale_amount == null ? null : moneyValue(job.sale_amount),
-      collected_cents: money.collectedCents,
+      collected_cents: collectedCentsByJob.get(job.id) || 0,
       allow_close_with_balance: job.allow_close_with_balance ?? null,
       close_balance_by: job.close_balance_by ?? null,
-      invoice_tax_cents: money.invoiceTaxCents ?? null,
-      tm_invoiced_cents: money.timeAndMaterialsInvoicedCents ?? null,
-      tm_pending: money.timeAndMaterialsPending ?? null,
+      invoice_tax_cents: invoiced.invoiceTaxCents ?? null,
+      tm_invoiced_cents: invoiced.timeAndMaterialsInvoicedCents ?? null,
+      tm_pending: invoiced.timeAndMaterialsPending ?? null,
     }
     const group = jobGroup(boardJob as Parameters<typeof jobGroup>[0], true)
     const stage = job.status === 'on_hold' ? 'On hold' : WORK_GROUPS.find((g) => g.key === group)?.label ?? humanStatus(job.status)
