@@ -5,7 +5,7 @@
  * @jest-environment jsdom
  */
 import '@/lib/test-helpers/jsdom-text-encoder'
-import { act, cleanup, render, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 
 const ORG = 'o1'
 let mockDb: any
@@ -307,13 +307,13 @@ describe('closed short: sold $7,700, collected $7,000, costs $7,384.37', () => {
   })
 
   /** One closed job on its own: what the loader, the report, the tracker and the job page say. */
-  const alone = async (job: Record<string, unknown>, paidCents: number | null, costs: number, invoices: Record<string, unknown>[] = []) => {
+  const alone = async (job: Record<string, unknown>, paidCents: number | null | Record<string, unknown>[], costs: number, invoices: Record<string, unknown>[] = []) => {
     const j = { id: 'one', org_id: ORG, job_number: 'one', status: 'collected', sale_amount: 0, commission_comp_base: 0, dealer_fee_amount: 0, job_type: 'roof', billing_mode: null, sale_date: '2026-10-03', created_at: '2026-10-03T15:00:00Z', completed_at: DONE, allow_close_with_balance: true, close_balance_by: 'u1', customer: { name: 'C' }, ...job }
     mockDb = createFakeDb({
       production_jobs: [j], org_trades: [{ org_id: ORG, slug: 'roof', label: 'Roofing' }], orgs: [{ id: ORG, timezone: 'America/New_York' }], job_invoices: invoices,
       rpt_jobs: [{ ...j, job_id: 'one', sale_amount: j.sale_amount ?? 0, dealer_fee: j.dealer_fee_amount, cost_total: costs + Number(j.dealer_fee_amount) }],
       job_cost_lines: costs ? [{ id: 'l', org_id: ORG, job_id: 'one', amount: costs, cost_type: 'material', description: 'Materials', status: 'active', deleted_at: null, approved: true }] : [],
-      job_payments: paidCents === null ? [] : [{ id: 'p', job_id: 'one', amount_cents: paidCents, funding_status: null }],
+      job_payments: paidCents === null ? [] : Array.isArray(paidCents) ? paidCents.map((p) => ({ job_id: 'one', funding_status: null, ...p })) : [{ id: 'p', job_id: 'one', amount_cents: paidCents, funding_status: null }],
     }).client
     ;(globalThis as any).__ledger = await loadJobCostLedger(mockDb, ORG, ['one'])
     mockTracker.mockClear()
@@ -354,6 +354,24 @@ describe('closed short: sold $7,700, collected $7,000, costs $7,384.37', () => {
     expect(r.report.note).toContain('1 closed with a balance and no payments recorded')
   })
 
+  it('refunded, undone, not cleared: a refund is a loss, the other two are money that never came', async () => {
+    const paid = { id: 'p1', amount_cents: 900_000 }
+    const undo = { id: 'u1', amount_cents: -900_000, idempotency_key: 'undo:p1' }
+    const cases: Array<[string, Record<string, unknown>[], number, boolean]> = [
+      ['refund in full', [paid, { id: 'r1', amount_cents: -900_000, idempotency_key: 'stripe:re_1' }], 900_000, false],
+      ['undo', [paid, undo], 0, true],
+      ['pending only', [{ ...paid, funding_status: 'pending' }], 0, true],
+      ['undo, then a real one', [paid, undo, { id: 'p2', amount_cents: 850_000 }], 50_000, false],
+      ['undo, then a real one refunded', [paid, undo, { id: 'p2', amount_cents: 850_000 }, { id: 'r2', amount_cents: -850_000 }], 900_000, false],
+    ]
+    for (const [name, payments, cents, noPayments] of cases) {
+      const r = await alone({ sale_amount: 9000 }, payments, 6000)
+      const want = 3000 - cents / 100
+      expect([name, r.lost.get('one'), r.row.grossProfit, r.report.rows[0].profit_before_commission, r.profitOnPage, r.notCollectedOnPage]).toEqual([name, { cents, noPayments, byInvoice: false }, want, want, formatMoney(want), noPayments ? 'No payments recorded' : formatMoney(cents / 100)])
+      cleanup()
+    }
+  })
+
   it('by division an hourly job\'s loss is in its invoice\'s month, newest invoice first; the note counts a job without costs', async () => {
     const inv = (id: string, issued_at: string | null, total_cents: number, status = 'sent') => ({ id, job_id: 'one', status, issued_at, created_at: '2026-12-01T03:00:00Z', total_cents, tax_cents: 0 })
     // Billed $1,000 in October and $500 by an invoice with no issue date (made Nov 30, company time); $800 came in: $500 lost in November, $200 in October.
@@ -386,7 +404,7 @@ describe('closed short: sold $7,700, collected $7,000, costs $7,384.37', () => {
     expect(db.writes).toEqual([])
     // Nothing that pays, sells, bills or ranks reads the loss.
     const { execSync } = jest.requireActual('child_process')
-    const users = String(execSync("grep -rlE 'notCollectedCents|loadNotCollectedCents|loadClosedShort|closedWithNoPayments|shortfallLossCents' lib app components --include=*.ts --include=*.tsx --exclude-dir=__tests__", { cwd: process.cwd() })).trim().split('\n').sort()
+    const users = String(execSync("grep -rlE 'notCollectedCents|loadNotCollectedCents|loadClosedShort|closedWithNoPayments|shortfallLossCents|moneyWasRecorded' lib app components --include=*.ts --include=*.tsx --exclude-dir=__tests__", { cwd: process.cwd() })).trim().split('\n').sort()
     expect(users).toEqual([
       'app/admin/job-profit-tracker/page.tsx', 'app/api/ops/jobs/[id]/commission/route.ts', 'app/ops/jobs/[id]/JobDetailClient.tsx', 'components/ops/CompleteJobModal.tsx',
       'lib/goals-job-economics.ts', 'lib/goals-scorecard.ts', 'lib/job-collection-db.ts', 'lib/job-collection.ts', 'lib/job-commission-actual-shared.ts', 'lib/job-labor-db.ts', 'lib/job-profit-tiles.ts', 'lib/reporting/job-profit.ts',
@@ -395,10 +413,21 @@ describe('closed short: sold $7,700, collected $7,000, costs $7,384.37', () => {
 })
 
 it('the close sheet says what closing short does to profit, before anyone taps', () => {
-  const sheet = (p: Record<string, unknown>) => { cleanup(); render(<CompleteJobModal variant="collect" jobId="j" canForce onClose={() => {}} onConfirm={() => {}} remainingCents={70000} collectedCents={700000} {...p} />); return document.body.textContent }
+  const sheet = (p: Record<string, unknown>) => { cleanup(); render(<CompleteJobModal variant="collect" jobId="j" canForce onClose={() => {}} onConfirm={() => {}} remainingCents={70000} moneyRecorded {...p} />); return document.body.textContent }
   expect(sheet({})).toContain('$700.00 will count as not collected and come off this job\'s profit.')
   expect(sheet({ dealerFee: 500 })).toContain('$200.00 will count as not collected')
   expect(sheet({ dealerFee: 700 })).not.toMatch(/not collected|No payments/)
-  expect(sheet({ collectedCents: 0 })).toContain('No payments are recorded on this job')
+  expect(sheet({ moneyRecorded: false })).toContain('No payments are recorded on this job')
+  // Refunded in full: money moved, so the whole price is given up.
+  expect(sheet({ remainingCents: 900000 })).toContain('$9,000.00 will count as not collected')
+  // Until the payments are in, nothing is said about them and the job can't be closed; a failed read says so.
+  const close = () => { fireEvent.change(document.querySelector('input')!, { target: { value: 'why' } }); return Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Close with balance')!.disabled }
+  expect(sheet({ payments: 'loading', moneyRecorded: false })).toContain('Checking the payments')
+  expect(document.body.textContent).not.toMatch(/not collected|No payments/)
+  expect(close()).toBe(true)
+  expect(sheet({ payments: 'failed', moneyRecorded: false })).toContain('Could not load this job')
+  expect(document.body.textContent).not.toMatch(/not collected|No payments/)
+  sheet({})
+  expect(close()).toBe(false)
   expect(sheet({ canForce: false })).not.toMatch(/not collected|No payments/)
 })

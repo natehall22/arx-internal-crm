@@ -1,4 +1,5 @@
-import { closedWithNoPayments, evaluateJobCollection, notCollectedCents } from '@/lib/job-collection'
+import { evaluateJobCollection } from '@/lib/job-collection'
+import { loadClosedShort, type ClosedShortJob } from '@/lib/job-collection-db'
 import { collectionInvoiceFields, jobRevenueDollars, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { redirect } from 'next/navigation'
 import Nav from '@/components/Nav'
@@ -146,12 +147,15 @@ export default async function AdminJobProfitTrackerPage({
   // Commission = what payroll paid, or computes for the job (lib/job-commission-actual.ts) — never a percentage typed here.
   let commissions = new Map<string, JobCommission>()
   let commissionError = false
+  // Money given up on jobs an owner closed short (lib/job-collection.ts): off profit, never off the contract column.
+  let closedShort = new Map<string, ClosedShortJob>()
 
   if (jobIds.length > 0) {
-    const [loadedLedger, payments, loadedInvoiceTax, loadedCommissions] = await Promise.all([
+    const [loadedLedger, payments, loadedInvoiceTax, loadedClosedShort, loadedCommissions] = await Promise.all([
       loadJobCostLedger(supabase, profile.org_id, jobIds),
       loadBoardPayments(supabase, jobIds),
       loadJobInvoiceFacts(supabase, jobIds),
+      loadClosedShort(supabase, profile.org_id, jobIds),
       loadJobCommissions(supabase, profile.org_id, jobIds, new Date(), new Set(jobs.filter((j) => j.status === CANCELLED_JOB_STATUS).map((j) => j.id))).catch((e) => {
         // Payroll could not price the unpaid jobs: said out loud below, never shown as $0.
         commissionError = true
@@ -160,10 +164,11 @@ export default async function AdminJobProfitTrackerPage({
       }),
     ])
     ledger = loadedLedger
+    closedShort = loadedClosedShort
     commissions = loadedCommissions
     invoiceTaxByJob = loadedInvoiceTax
 
-    // Money given up is worked out from the payments: a failed or short read would show a loss that is not there.
+    // A failed read is an error, never jobs shown as unpaid.
     if (!payments) throw new Error('Failed to load job profit tracker: could not read payments')
     for (const [jobId, cents] of Object.entries(payments.collected)) collectedCentsByJob.set(jobId, cents)
   }
@@ -197,8 +202,8 @@ export default async function AdminJobProfitTrackerPage({
       allowCloseWithBalance: job.allow_close_with_balance,
       closeBalanceBy: job.close_balance_by,
     })
-    // An owner closed it short: the rest of the contract is a loss, off profit (never off the contract column).
-    const notCollected = notCollectedCents(job.status, collection, job.dealer_fee_amount)
+    const short = closedShort.get(job.id)
+    const notCollected = short?.cents ?? 0
     // No costs entered (or no price yet) = no profit to show; unfinished work shows profit so far (lib/job-cost-state.ts).
     const costState = jobCostState({ status: job.status, costs: costs.total, price: saleAmount })
     const profit = !hasProfit(costState) ? null : jobProfitCents({ saleCents: Math.round(saleAmount * 100), directCostCents: Math.round(directCost * 100), commissionCents: commission?.cents ?? null, notCollectedCents: notCollected })
@@ -258,7 +263,7 @@ export default async function AdminJobProfitTrackerPage({
       commissionUnrecorded: commission?.source === 'unrecorded',
       costState,
       notCollected: notCollected / 100,
-      noPayments: closedWithNoPayments(job.status, collection),
+      noPayments: short?.noPayments ?? false,
       grossProfit,
       grossProfitPercent,
       collected,

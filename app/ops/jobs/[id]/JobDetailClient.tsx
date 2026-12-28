@@ -69,6 +69,7 @@ import ChangeOrdersSection from '@/components/change-orders/ChangeOrdersSection'
 import JobProjectTools from '@/components/project-tools/JobProjectTools'
 import PayrollAttributionEditor from '@/components/payroll/PayrollAttributionEditor'
 import { JobPaymentSummary } from '@/lib/types/job-payments'
+import { moneyWasRecorded } from '@/lib/job-collection'
 import { COST_STATE_LABEL, costsEntered, hasProfit, jobCostState, profitLabel } from '@/lib/job-cost-state'
 import { COMMISSION_SOURCE_LABEL, jobProfitCents, type JobCommission } from '@/lib/job-commission-actual-shared'
 import { computeFinancedContractTotal, netCommissionableFromJob } from '@/lib/financing'
@@ -683,6 +684,8 @@ export default function JobDetailClient({
   /** Closed short with nothing recorded: the loss is unknown, so none is counted and the card says so. */
   const [noPayments, setNoPayments] = useState(false)
   const [paymentSummary, setPaymentSummary] = useState<JobPaymentSummary | null>(null)
+  /** The last read of the payments failed: the close sheet must not read that as "none recorded". */
+  const [paymentsFailed, setPaymentsFailed] = useState(false)
   // On a job closed short a payment that arrives later shrinks the loss, so the figures are read again when it does.
   const closedShortCollected = job.status === 'collected' && job.close_balance_by ? paymentSummary?.collected_cents : undefined
   /** Bumped when an owner adds or voids a payment made outside the CRM, so the commission figure is read again. */
@@ -831,7 +834,9 @@ export default function JobDetailClient({
           const data = await response.json()
           setPaymentSummary(data)
         }
+        setPaymentsFailed(!response.ok)
       } catch (error) {
+        setPaymentsFailed(true)
         console.error('Error loading payments:', error)
       }
     }
@@ -2620,7 +2625,8 @@ export default function JobDetailClient({
           jobId={job.id}
           remainingCents={unpaidContractCents}
           canForce={isSuperAdmin}
-          collectedCents={recordedCollectedCents}
+          payments={paymentsFailed ? 'failed' : paymentSummary ? 'ready' : 'loading'}
+          moneyRecorded={moneyWasRecorded(paymentSummary?.payments ?? [])}
           dealerFee={job.dealer_fee_amount}
           onClose={() => setShowCollectModal(false)}
           onConfirm={handleCollectShortConfirm}
