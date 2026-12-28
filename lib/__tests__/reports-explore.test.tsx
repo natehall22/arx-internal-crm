@@ -42,6 +42,17 @@ beforeEach(() => {
   }) as never
 })
 
+const exportAs = (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+  fireEvent.click(screen.getByRole('button', { name }))
+}
+/** Group by and Show live behind the one Filters button. */
+const groupBy = (value: string) => {
+  fireEvent.click(screen.getByRole('button', { name: /^Filters/ }))
+  fireEvent.change(screen.getByLabelText('Group by'), { target: { value } })
+  fireEvent.click(screen.getByRole('button', { name: 'Show report' }))
+}
+
 async function openReport(title: string) {
   render(<ExploreClient />)
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${title}`) }))
@@ -93,7 +104,7 @@ it('an opened row sends the opened records to CSV, shows its totals, and Back cl
   expect(screen.getByText('Records').previousSibling).toBeNull()
   expect(screen.getByText('$200')).toBeTruthy()
   expect(posted.find((p) => p.spec.mode === 'summary' && p.spec.groupBy === null)!.spec.date).toMatchObject({ start: '2026-10-01', end: '2026-10-31' })
-  fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }))
+  exportAs('CSV')
   await waitFor(() => expect(posted[posted.length - 1].format).toBe('csv'))
   expect(posted[posted.length - 1].spec).toMatchObject({ mode: 'rows', date: { preset: 'custom', start: '2026-10-01', end: '2026-10-31' } })
   // The screen lists 200; the file asks for all the engine gives.
@@ -108,7 +119,7 @@ it('an opened row sends the opened records to CSV, shows its totals, and Back cl
 
 it('grouping the report another way says Edited, and Reset report puts it back', async () => {
   await openReport('Sales by closer')
-  fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'job_source' } })
+  groupBy('job_source')
   expect(await screen.findByText('Edited from Sales by closer')).toBeTruthy()
   expect(screen.getByRole('heading', { level: 1, name: 'Sales by lead source' })).toBeTruthy()
   expect(screen.queryByText('Signed sales per closer.')).toBeNull()
@@ -137,9 +148,10 @@ it('saving uses one window, and warns that an opened month keeps its dates when 
   await openReport('Sales by month')
   fireEvent.click(screen.getByRole('button', { name: 'Oct 2026' }))
   await screen.findByText('Oct 2026 records')
-  fireEvent.click(screen.getByRole('button', { name: 'Save / email…' }))
+  exportAs('Save / email…')
+  const email = await screen.findByLabelText(/Email it every morning to/)
   expect(screen.queryByText(/dates are fixed/)).toBeNull()
-  fireEvent.change(screen.getByLabelText(/Email it every morning to/), { target: { value: 'a@b.co' } })
+  fireEvent.change(email, { target: { value: 'a@b.co' } })
   expect(screen.getByText('Its dates are fixed: every email will show Oct 1, 2026 to Oct 31, 2026.')).toBeTruthy()
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Sales by month: Oct 2026')
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -169,7 +181,7 @@ it('a row that is one job is never "New", and statuses are neither good nor bad'
   previous = { value: 100, records: 4, truncated: false, name: 'Q3', groups: { Ann: 200 } }
   await openReport('Profit by job')
   expect(screen.queryByText('New')).toBeNull()
-  fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'status' } })
+  groupBy('status')
   expect((await screen.findByText('Up 50%')).className).not.toMatch(/green|red/)
 })
 
@@ -186,7 +198,7 @@ it('the costliest jobs say they are the top 50 of all of them, and the file take
   expect(screen.getByText('$5,000')).toBeTruthy()
   expect(screen.getByText('$2,000')).toBeTruthy()
   expect(screen.queryByText(/first rows only|Showing 50 of/)).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }))
+  exportAs('CSV')
   await waitFor(() => expect(posted[posted.length - 1].format).toBe('csv'))
   expect(posted[posted.length - 1].spec.limit).toBeUndefined()
 })
@@ -242,9 +254,41 @@ describe('jobs with no costs entered', () => {
     serve({ ...answer, columns: [{ key: 'group', label: 'Builder', type: 'text' }, { key: 'value', label: 'Total Sold', type: 'money' }], rows: [{ group: 'Oak Homes', value: 100, developments: 2, rows: 3 }], matched: 1 })
     await openReport('Profit by builder')
     fireEvent.click(within(screen.getByRole('region', { name: 'Table' })).getByRole('button', { name: 'Oak Homes' }))
-    expect(await screen.findByRole('heading', { level: 1, name: /Profit by builder: Oak Homes/ })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Oak Homes' })).toBeTruthy()
     const sent = (global.fetch as jest.Mock).mock.calls.filter((c) => c[1]?.method === 'POST').map((c) => JSON.parse(c[1].body).spec).pop()
     expect(sent).toMatchObject({ mode: 'summary', groupBy: 'development' })
     expect(sent.filters).toContainEqual({ column: 'customer', op: 'eq', value: 'Oak Homes' })
   })
+})
+
+it('a builder report draws profit once costs exist and says so; Sales is one tap away', async () => {
+  const columns = [{ key: 'group', label: 'Builder', type: 'text' }, { key: 'value', label: 'Total Sold', type: 'money' }, { key: 'sum_profit_before_commission', label: 'Total Profit before commission', type: 'money' }]
+  const rows = [{ group: 'Oak Homes', value: 900, sum_profit_before_commission: 100 }, { group: 'Pine Homes', value: 500, sum_profit_before_commission: 300 }]
+  const plain = global.fetch as unknown as (u: unknown, i?: unknown) => Promise<unknown>
+  global.fetch = jest.fn((url: string, init?: { method?: string }) => (init?.method === 'POST' ? Promise.resolve({ ok: true, json: async () => ({ previous: null, result: { columns, rows, matched: 2, scanned: 2, truncated: false, summary: { label: 'Total Sold', value: 1400 } } }) }) : plain(url, init))) as never
+  await openReport('Profit by builder')
+  const chart = screen.getByRole('region', { name: 'Chart' })
+  expect(within(chart).getByRole('heading', { name: 'Profit before commission by builder' })).toBeTruthy()
+  expect(chart.textContent).toContain('$300')
+  expect(chart.textContent).not.toContain('$900')
+  fireEvent.click(within(chart).getByRole('button', { name: 'Sales' }))
+  expect(within(chart).getByRole('heading', { name: 'Sales by builder' })).toBeTruthy()
+  expect(chart.textContent).toContain('$900')
+})
+
+it('with no costs on any listed job the builder chart is sales, and says sales', async () => {
+  const columns = [{ key: 'group', label: 'Builder', type: 'text' }, { key: 'value', label: 'Total Sold', type: 'money' }, { key: 'sum_profit_before_commission', label: 'Total Profit before commission', type: 'money' }]
+  const rows = [{ group: 'Oak Homes', value: 900, sum_profit_before_commission: null }]
+  const plain = global.fetch as unknown as (u: unknown, i?: unknown) => Promise<unknown>
+  global.fetch = jest.fn((url: string, init?: { method?: string }) => (init?.method === 'POST' ? Promise.resolve({ ok: true, json: async () => ({ previous: null, result: { columns, rows, matched: 1, scanned: 1, truncated: false, summary: { label: 'Total Sold', value: 900 } } }) }) : plain(url, init))) as never
+  await openReport('Profit by builder')
+  const chart = screen.getByRole('region', { name: 'Chart' })
+  expect(within(chart).getByRole('heading', { name: 'Sales by builder' })).toBeTruthy()
+  // Profit with no costs draws nothing: never the sales figure under a profit title.
+  fireEvent.click(within(chart).getByRole('button', { name: 'Profit' }))
+  expect(within(chart).getByRole('heading', { name: 'Profit before commission by builder' })).toBeTruthy()
+  expect(chart.textContent).toContain('Costs not entered yet')
+  expect(chart.textContent).not.toContain('$900')
+  fireEvent.click(within(chart).getByRole('button', { name: 'Sales' }))
+  expect(chart.textContent).toContain('$900')
 })

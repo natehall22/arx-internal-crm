@@ -77,7 +77,7 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
       // Costs and profit follow the ONE rule for known costs (lib/job-cost-state.ts): blank until costs are entered, and work still
       // running is "Profit so far". Both are before commission.
       c('dealer_fee', 'Lender fee', 'money', true), { ...c('cost_total', 'Total cost', 'money', true), computed: true },
-      { ...c('profit_before_commission', 'Profit', 'money', true), computed: true }, { ...c('profit_so_far', 'Profit so far', 'money', true), computed: true },
+      { ...c('profit_before_commission', 'Profit before commission', 'money', true), computed: true }, { ...c('profit_so_far', 'Profit before commission so far', 'money', true), computed: true },
       { ...c('cost_state', 'Cost status', 'text', true), computed: true }, c('category', 'Category'),
       { ...c('customer', 'Customer'), pendingMigration: '202612160130_rpt_jobs_customer' },
       // Not money: the Jobs board's own group, and the builder's lot (lib/reporting/job-place.ts).
@@ -161,7 +161,7 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
     view: 'rpt_division_pnl', dateColumn: 'entry_date', dateColumnIsDay: true, ownerColumn: null, financeOnly: true, groupSortColumn: 'sort_key',
     columns: [
       c('entry_date', 'Date', 'date'), c('division', 'Division'), c('line', 'Line (Revenue or cost code)'), c('division_line', 'Division and line'), c('sort_key', 'Sort order'),
-      c('revenue', 'Revenue', 'money'), c('cost', 'Cost', 'money'), c('profit', 'Profit', 'money'),
+      c('revenue', 'Revenue', 'money'), c('cost', 'Cost', 'money'), c('profit', 'Profit before commission', 'money'),
       // Added by migration 202612050111: until it is applied the report runs without it (blank = 0 hours).
       { ...c('uncosted_hours', 'Hours with no pay rate', 'number'), pendingMigration: '202612050111_rpt_division_pnl_crew_labor' },
     ],

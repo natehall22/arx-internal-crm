@@ -82,12 +82,12 @@ describe('Profit by job', () => {
       ['26-0001', 'Sandhill Creek', null, null, null, 'Costs not entered'],
       ['26-0005', 'Oak Homes', null, null, null, 'Costs not entered'],
     ])
-    expect(r.summary).toEqual({ label: 'Total Profit', value: 4000 })
+    expect(r.summary).toEqual({ label: 'Total Profit before commission', value: 4000 })
     expect(r.note).toBe('6 jobs, 4 without costs yet ($36,600 sold). Those jobs are left out of profit and margin. Costs include $2,000 of lender fees on jobs without costs yet. 1 still running: that is profit so far, not final. 1 cancelled job with $500 of costs is not included.')
   })
   it('the file says the same: blanks, the status and the same line', async () => {
     const csv = resultToCsv(await run('profit-by-job'))
-    expect(csv.split('\n')[0]).toBe('Job #,Customer,Total Profit,Total Profit so far,Total Sold,Total cost,Cost status,Jobs')
+    expect(csv.split('\n')[0]).toBe('Job #,Customer,Total Profit before commission,Total Profit before commission so far,Total Sold,Total cost,Cost status,Jobs')
     expect(csv).toContain('26-0001,Sandhill Creek,,,5200,,Costs not entered,1')
     expect(csv).toContain('6 jobs, 4 without costs yet')
     expect(csv).not.toContain('Other Company')

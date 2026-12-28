@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation'
 import CoachingClient from './CoachingClient'
 import { ReportsTabs } from '@/components/reports/ReportsTabs'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
-import { canAccessReportsFromPermissionNames } from '@/lib/permissions'
+import { canAccessReportsFromPermissionNames, canExportReportsFromPermissionNames } from '@/lib/permissions'
 import { hasFinancials } from '@/lib/financials-access'
 import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { isCoachingManager } from '@/lib/coaching-access'
@@ -27,9 +27,11 @@ export default async function CoachingPage() {
   // answers 404 to a closer or a category-limited person). A failed permission read leaves only the coaching tab (no strip).
   let overview = false
   let forecast = false
+  let canExport = false
   try {
     const perms = await resolveEffectivePermissionNames(createServiceClient(), profile.id, profile)
     overview = canAccessReportsFromPermissionNames(perms)
+    canExport = canExportReportsFromPermissionNames(perms)
     forecast = overview && hasFinancials(perms) && seesEveryRecord(recordScopeOf(profile))
   } catch {
     overview = false
@@ -42,6 +44,7 @@ export default async function CoachingPage() {
       currentUserRole={profile.role}
       isManager={isManager}
       canReports={overview}
+      canExport={canExport}
       tabs={<ReportsTabs active="coaching" overview={overview} forecast={forecast} coaching />}
     />
   )

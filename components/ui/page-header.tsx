@@ -22,7 +22,7 @@ export function PageHeader({
   inline = false,
   className,
 }: {
-  title: string
+  title: React.ReactNode
   /** A short line above the title (Today: the company's date, "MONDAY, DEC 21"). */
   eyebrow?: string
   /** A small image on the eyebrow's line (Today: the company's logo). */

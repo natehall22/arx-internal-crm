@@ -54,7 +54,22 @@ export function ReportBars({ rows, series, onPick, stacked = false, limit, showA
   return (
     <div className="flex flex-col">
       {rows.map((r, at) => {
-        const body = (
+        const body = rows.length === 1 ? (
+          // One category has nothing to be compared with: the number and its name, no bar.
+          <span className="flex w-full flex-col py-1">
+            <span className={cn('break-words text-ui-sm', r.alert ? 'font-bold text-red-800' : 'font-medium text-ink')}>{r.label}</span>
+            <span className="flex flex-wrap gap-x-6 gap-y-1">
+              {r.texts.map((t, i) => t === '' ? null : (
+                <span key={i} className="flex flex-col">
+                  <span className={cn('text-[1.75rem] font-semibold leading-9 tabular-nums', r.alert || r.values[i] < 0 ? 'text-red-800' : 'text-ink')}>{t}</span>
+                  {paired ? <span className="text-ui-sm text-ink-muted">{series[i].label}</span> : null}
+                </span>
+              ))}
+            </span>
+            {r.change ? <span className={cn('text-ui-sm font-semibold', r.change.good === null ? 'text-ink' : r.change.good ? 'text-green-800' : 'text-red-800')}>{r.change.text}</span> : null}
+            {r.note ? <span className="text-ui-sm text-ink-muted">{r.note}</span> : null}
+          </span>
+        ) : (
           <span className={cn('grid w-full items-center gap-x-3 gap-y-1', stacked ? 'grid-cols-[minmax(0,1fr)_auto]' : cn('grid-cols-[minmax(0,1fr)_auto]', wideNames ? 'sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto]' : 'sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_auto]'))}>
             <span className={cn('min-w-0 break-words text-ui-sm', r.alert ? 'font-bold text-red-800' : 'font-medium text-ink')}>{r.label}</span>
             <span className={cn('text-right text-ui-sm tabular-nums', r.alert ? 'font-bold text-red-800' : 'text-ink', stacked ? '' : 'sm:order-3 sm:min-w-[7rem]')}>

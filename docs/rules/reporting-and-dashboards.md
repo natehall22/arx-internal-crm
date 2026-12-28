@@ -136,3 +136,8 @@ The SAME dashboard upgraded, never a second one: role dashboards (`RoleDashboard
 ## Team Coaching: whose numbers (2026-12-27)
 - **ONE rule, `lib/coaching-access.ts`** (`mayCoach`, `coachingPeople`), for `/api/coaching/trend` and `/api/coaching/goals` (GET and PUT; goals carry the person's commission rate): a sales or setter manager = their team (`users.team_id`), a regional manager = their region's teams, always themselves; no team or region = only themselves; admins and owners = the company; everyone else = their own. Otherwise 403. The team / region part is `peopleInScope` (`lib/people-scope.ts`), the same function Reports uses.
 - Every read pages past 1,000 rows in a fixed order; a failed read answers an error, never 0. The goals form cannot save over goals that did not load, and says the server's reason when a save fails. Migration `202612270010` (`coaching_goals.commission_rate_override`) is applied (2026-12-27).
+
+## One report page, one Export (2026-12-28, Nathan)
+- Every report page's top is `components/reports/ReportHeader.tsx`: title and one short line, dates, one "Filters" button with a count (chips under it), one Export menu. Never a second filter bar or export button.
+- Export is `components/ui/export-menu.tsx` (Excel, CSV, Print, Save / email where the page has it); every spreadsheet is written by `lib/xlsx-export.ts` (real .xlsx, text never a formula). Excel and CSV ask the same gate (`reports:export` on the report route; labor hours keeps its own) and carry the same rows. Job Profit Tracker uses the same menu.
+- Profit figures in Reports are labelled "Profit before commission". `report-totals-unchanged.test.ts` pins every starter report's numbers.

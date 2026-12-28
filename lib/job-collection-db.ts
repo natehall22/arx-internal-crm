@@ -5,7 +5,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { closedWithNoPayments, evaluateJobCollection, JOB_COLLECTION_COLUMNS, notCollectedCents, type JobCollection } from '@/lib/job-collection'
+import { closedWithNoPayments, evaluateJobCollection, JOB_COLLECTION_COLUMNS, notCollectedCents, outstandingCents, PAID_IN_FULL_TOLERANCE_CENTS, type JobCollection } from '@/lib/job-collection'
 import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { orgDb } from '@/lib/supabase/org-db'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
@@ -44,6 +44,26 @@ export async function jobCollections(admin: SupabaseClient, orgId: string, jobId
     }
   }
   return out
+}
+
+/**
+ * The jobs report's "Balance due" by the one rule (`outstandingCents`): a job the view still shows owing owes nothing when an owner
+ * closed it short, or what is left is within the paid-in-full tolerance. Blanks those rows' balance to 0 in place. Only those two
+ * cases are read: the flagged jobs are few, and every other row already is the view's own figure.
+ */
+export async function applyOutstandingBalance(admin: SupabaseClient, orgId: string, rows: Record<string, unknown>[]): Promise<void> {
+  const owing = rows.filter((r) => Number(r.balance_due) > 0)
+  if (owing.length === 0) return
+  const flagged = await fetchSupabaseAllPages<{ id: string }>((from, to) =>
+    orgDb(admin, orgId).from('production_jobs').select('id').eq('allow_close_with_balance', true).order('id').range(from, to)
+  )
+  const ask = new Set(flagged.map((j) => j.id))
+  for (const r of owing) if (Math.round(Number(r.balance_due) * 100) <= PAID_IN_FULL_TOLERANCE_CENTS) ask.add(String(r.job_id))
+  const answers = await jobCollections(admin, orgId, owing.map((r) => String(r.job_id)).filter((id) => ask.has(id)))
+  for (const r of owing) {
+    const c = answers.get(String(r.job_id))
+    if (c && outstandingCents(c) === 0) r.balance_due = 0
+  }
 }
 
 /** `cents` = money given up (`notCollectedCents`). `noPayments` = closed with nothing recorded: unknown, `cents` 0. `byInvoice` = billed by its invoices, not a contract. */
