@@ -55,3 +55,24 @@ describe('notes composer audience follows the section only as a starting value',
     expect(aud().value).toBe('team')
   })
 })
+
+describe('an empty Notes card on the Customer File', () => {
+  const empty = { ...payload, messages: [], pinned: [], nextBefore: null, writable: ['team'] }
+  const serve = () => { global.fetch = jest.fn(async (url: string) => ({ ok: true, status: 200, json: async () => (String(url).includes('/messages') ? empty : { users: [] }) })) as never }
+
+  it.each(['inline', 'latest'] as const)('%s: one line with "Add a note", which opens the composer with the cursor in it', async (variant) => {
+    serve()
+    render(<ThreadPanel customerId="c1" dealId="d2" variant={variant} />)
+    const add = await screen.findByRole('button', { name: 'Add a note' })
+    expect(screen.queryByLabelText('Message')).toBeNull()
+    fireEvent.click(add)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Message')))
+  })
+
+  it('the sheet (opened to write) is never folded to a line', async () => {
+    serve()
+    render(<ThreadPanel customerId="c1" dealId="d2" variant="sheet" />)
+    expect(await screen.findByLabelText('Message')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Add a note' })).toBeNull()
+  })
+})
