@@ -19,6 +19,7 @@ import NotificationBell from './NotificationBell'
 import NavGroups, { useMenuOpen } from './NavGroups'
 import FeedbackButton from './FeedbackButton'
 import AnnouncementBanner from './AnnouncementBanner'
+import { useWhatsNewDot, WhatsNewDot } from './whats-new/seen'
 import { BackHome } from './BackLink'
 import Heartbeat from './Heartbeat'
 
@@ -182,6 +183,7 @@ export default function Nav() {
   const activeId = activeSectionId(pathname, nav)
   const activeSection = nav.sections.find((s) => s.id === activeId) ?? null
   const [moreOpen, setMoreOpen] = useState(false)
+  const newDot = useWhatsNewDot(pathname)
   // Menu B: the same visible pages, in named groups (lib/nav-config.ts).
   const groups = menuGroups(nav, orgProfile?.nav.order)
   const activeHref = activeMenuHref(pathname, nav, groups)
@@ -260,7 +262,7 @@ export default function Nav() {
               <Settings className="h-5 w-5 shrink-0" aria-hidden />
               Settings
             </Link>
-            <Link href="/whats-new" prefetch={false} className={`${linkBase} text-gray-200 hover:bg-gray-800`}>What&apos;s new</Link>
+            <Link href="/whats-new" prefetch={false} className={`${linkBase} text-gray-200 hover:bg-gray-800`}>What&apos;s new<WhatsNewDot show={newDot} /></Link>
             <button onClick={handleLogout} className={`${linkBase} text-left text-gray-200 hover:bg-gray-800`}>Logout</button>
           </div>
         </nav>
@@ -325,7 +327,8 @@ export default function Nav() {
         })}
         <button onClick={() => setMoreOpen(true)} className="flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 text-sm font-medium text-gray-200">
           <MoreHorizontal className="h-5 w-5" aria-hidden />
-          More
+          {/* The row with the dot is inside More, so More carries it too. */}
+          <span className="inline-flex items-center">More<WhatsNewDot show={newDot} /></span>
         </button>
       </nav>
 
@@ -350,6 +353,7 @@ export default function Nav() {
             ].map((l) => (
               <Link key={l.href} href={l.href} onClick={() => setMoreOpen(false)} className="flex min-h-[48px] items-center border-b border-surface-line text-ui-base font-medium text-ink">
                 {l.label}
+                {l.href === '/whats-new' ? <WhatsNewDot show={newDot} /> : null}
               </Link>
             ))}
             <button

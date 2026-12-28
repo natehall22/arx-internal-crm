@@ -46,7 +46,6 @@
     "app/ops/jobs/[id]/measure/print/page.tsx": 6,
     "app/ops/jobs/[id]/sheets/JobSheetsEditor.tsx": 1,
     "app/ops/reviews/page.tsx": 1,
-    "components/projects/ProjectDetailView.tsx": 4,
     "app/proposals/[id]/page.tsx": 2,
     "app/r/[token]/page.tsx": 5,
     "app/reports/page.tsx": 4,
@@ -77,6 +76,7 @@
     "components/payroll/JobSplitSheet.tsx": 1,
     "components/payroll/PayrollAttributionEditor.tsx": 5,
     "components/pipeline/DealsView.tsx": 6,
+    "components/projects/ProjectDetailView.tsx": 4,
     "components/projects/ProjectReviewButton.tsx": 5,
     "components/projects/ProjectsView.tsx": 1,
     "components/ProposalPDFv2.tsx": 10,
@@ -152,7 +152,6 @@
     "lib/threads/get-thread.ts": 1,
     "lib/today.ts": 3,
     "lib/types/job-payments.ts": 5,
-    "lib/weather-nws.ts": 1,
-    "lib/whats-new-shots.ts": 1
+    "lib/weather-nws.ts": 1
   }
 }

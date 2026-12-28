@@ -583,10 +583,6 @@
   "components/SetterFeedbackPrompt.tsx": {
     "radius": 5
   },
-  "components/WhatsNewView.tsx": {
-    "h1": 1,
-    "radius": 1
-  },
   "components/admin/CompanyCommissionRatesCard.tsx": {
     "pill": 2,
     "radius": 7
@@ -867,7 +863,7 @@
     "radius": 5
   },
   "components/ops/AddPaymentModal.tsx": {
-    "radius": 9,
+    "radius": 7,
     "shadow": 1
   },
   "components/ops/ApplyPaymentModal.tsx": {
@@ -877,7 +873,7 @@
   },
   "components/ops/CompleteJobModal.tsx": {
     "pill": 1,
-    "radius": 7,
+    "radius": 6,
     "shadow": 1
   },
   "components/ops/CreateInvoiceModal.tsx": {
@@ -928,7 +924,7 @@
   "components/ops/JobTradesCard.tsx": {
     "card": 1,
     "pill": 3,
-    "radius": 10
+    "radius": 11
   },
   "components/ops/JobWorkOrdersCard.tsx": {
     "card": 1,

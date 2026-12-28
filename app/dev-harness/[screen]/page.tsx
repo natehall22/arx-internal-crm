@@ -76,8 +76,7 @@ import { sortCrewRows, wallTime } from '@/lib/today-crews-view'
 import { hoursLabel, sortTeam, teamStatusFor } from '@/lib/team-status'
 import { dashboardCardByKey, type CardData as TodayCardData } from '@/lib/dashboard-cards'
 import WhatsNewView from '@/components/WhatsNewView'
-import { ROLE_GROUPS } from '@/lib/announcements'
-import { WHATS_NEW_SHOTS } from '@/lib/whats-new-shots'
+import { updatesFor, updateTabFrom, type UpdatesViewer } from '@/lib/product-updates'
 import ConnectAiCard from '@/components/ai-connector/ConnectAiCard'
 import AiChangeReview from '@/app/ai-changes/[id]/ReviewClient'
 import AiChangesBatch, { type BatchItem as AiBatchItem } from '@/app/ai-changes/BatchClient'
@@ -1210,15 +1209,21 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'dashboard-cards-editor':
       return <div className="mx-auto max-w-4xl px-4 py-4"><DashboardCardsEditor /></div>
     case 'whats-new': {
-      // Every role group, as the real page renders it (same component + same screenshot table).
+      // The real view with the real list, filtered for an owner (or ?who=setter); ?show= / ?older= work as on the page.
+      const setter = searchParams?.who === 'setter'
+      const viewer: UpdatesViewer = {
+        pages: new Set(setter ? ['/today', '/canvass', '/team'] : ['/today', '/canvass', '/team', '/ops/schedule', '/customers', '/my-pay', '/reports']),
+        fieldRole: setter, opensToday: true, leadsCrew: !setter, canEditJobs: !setter, customerRecords: !setter, newQuote: !setter,
+        reports: new Set(setter ? [] : ['profit-by-builder']), canExport: !setter,
+      }
       return (
-        <div>
-          {ROLE_GROUPS.map((g) => (
-            <section key={g} data-group={g}>
-              <WhatsNewView title="What's new" group={g} lines={['An example announcement line.']} shots={WHATS_NEW_SHOTS[g] ?? []} />
-            </section>
-          ))}
-        </div>
+        <>
+          {harnessLook(searchParams)}
+          <PageShell>
+            <WhatsNewView updates={updatesFor(viewer)} tab={updateTabFrom(searchParams?.show)} older={searchParams?.older === '1'}
+              announcement={{ title: 'Holiday hours for the week', lines: ['The office closes early on Thursday. Put your notes in before you leave.'] }} />
+          </PageShell>
+        </>
       )
     }
     case 'nav':

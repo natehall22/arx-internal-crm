@@ -334,6 +334,11 @@ const PHONE_SCREENS: Screen[] = ([
 
 const SCREENS: Screen[] = [
   ...PHONE_SCREENS,
+  { name: 'whats-new', path: '/dev-harness/whats-new', ready: 'text=From your company',
+    states: [
+      { name: 'older', run: async (p) => { await p.getByRole('link', { name: 'Show older' }).click(); await p.waitForURL(/older=1/) } },
+      { name: 'features', run: async (p) => { await p.getByRole('link', { name: 'New features' }).click(); await p.waitForURL(/show=features/); await p.goBack(); await p.waitForURL((u) => !u.search.includes('show=')) } },
+    ] },
   { name: 'builders', path: '/dev-harness/builders', ready: 'text=Pafford Construction >> visible=true' },
   { name: 'builders-closer', path: '/dev-harness/builders-closer', ready: 'text=Pafford Construction >> visible=true' },
   { name: 'force-paid-dialog', path: '/dev-harness/force-paid', ready: 'textarea, input' },
