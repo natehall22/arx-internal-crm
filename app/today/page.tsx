@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 
-import { headers } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
@@ -18,7 +18,10 @@ import CardGrid from '@/components/dashboard/CardGrid'
 import { loadMyDayCards } from '@/lib/dashboard-cards-server'
 import { applyDashboardWords, type CardData } from '@/lib/dashboard-cards'
 import { categoryScopeOf } from '@/lib/category-scope'
-import { opensMyDay } from '@/lib/today'
+import { opensCanvass, opensMyDay } from '@/lib/today'
+import { seenCookieName } from '@/lib/product-updates'
+import { hasUnseenUpdate } from '@/lib/product-updates-server'
+import { shouldLandOnWhatsNew, SIGN_IN_PARAM, SIGN_IN_PATH, WHATS_NEW_LANDING_PATH } from '@/lib/whats-new-landing'
 import { loadCrewSubIds } from '@/lib/time-tracking-db'
 import { canSeeAllReminders } from '@/lib/reminders'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
@@ -41,19 +44,26 @@ import { loadHomeActions } from '@/lib/home-server'
 
 const FOOT_LINK = 'inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4'
 
-export default async function TodayPage() {
-  const { authUser, profile, mfa } = await requireAuth()
+export default async function TodayPage({ searchParams }: { searchParams?: { from?: string } }) {
+  // Straight from the sign-in form with no page asked for (lib/whats-new-landing.ts); kept through two-step sign-in.
+  const fromSignIn = searchParams?.from === SIGN_IN_PARAM
+  const { authUser, profile, mfa } = await requireAuth(fromSignIn ? { next: SIGN_IN_PATH } : undefined)
   const admin = createServiceClient()
   // Permissions, the company's industry profile and the Today kind: the one resolver (lib/needs-doing.ts), shared with the AI connector.
   const { viewer: { perms, orgProfile, kind }, failed: viewerFailed } = await loadTodayViewer(admin, authUser.id, profile)
 
   // Setters work in the field: on a phone, Today IS the canvass app (unless the company switched door knocking off).
-  const canvassOn = kind === 'setter' && orgProfile.features.canvassing
+  const canvassOn = opensCanvass(kind, orgProfile.features)
   if (canvassOn && /iPhone|Android|Mobile/i.test(headers().get('user-agent') ?? '')) redirect('/canvass')
   // A crew lead: crew-lead-only people land on My day (their crew's day, app/my-day); anyone with more gets a link to it.
   // Only where crew days exist (service plans on); a failed read is "no crews" (no redirect, no link).
   const ledCrews = orgProfile.features.servicePlans ? await loadCrewSubIds(admin, profile.org_id, profile.id).then((c) => c.led.length).catch(() => 0) : 0
   if (opensMyDay({ ledCrews, canJobBoard: canAccessJobBoardFromPermissionNames(perms), kind })) redirect('/my-day')
+  // Just signed in and there is a new feature for them: What's new first, once.
+  if (fromSignIn && !viewerFailed) {
+    const seen = cookies().get(seenCookieName(profile.id))?.value
+    if (await shouldLandOnWhatsNew(() => hasUnseenUpdate(admin, authUser.id, profile, seen, { landing: true, known: { perms, orgProfile, kind } }))) redirect(WHATS_NEW_LANDING_PATH)
+  }
 
   // Everything below depends only on who is signed in, their kind and the profile, never on each other: all of it starts now and
   // the page waits once, for the slowest read (it used to wait for each in turn). Same loaders, same gates, same catches.

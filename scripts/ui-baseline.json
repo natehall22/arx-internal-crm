@@ -924,7 +924,7 @@
   "components/ops/JobTradesCard.tsx": {
     "card": 1,
     "pill": 3,
-    "radius": 11
+    "radius": 10
   },
   "components/ops/JobWorkOrdersCard.tsx": {
     "card": 1,

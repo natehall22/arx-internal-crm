@@ -66,7 +66,7 @@ export type ReportContext = {
 type Viewer = { id: string; org_id: string; role: string; /** Select it: without it an owner whose role is a closer's reads as a closer. */ is_super_admin?: boolean | null; category_limit?: string[] | null; custom_role_id?: string | null; team_id?: string | null; region_id?: string | null }
 
 /** `perms` = the caller's already-resolved permissions (one resolve per page load); left out, they are resolved here. */
-export async function buildReportContext(admin: SupabaseClient, profile: Viewer, knownPerms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>): Promise<ReportContext> {
+export async function buildReportContext(admin: SupabaseClient, profile: Viewer, knownPerms?: Awaited<ReturnType<typeof resolveEffectivePermissionNames>>, knownOrgProfile?: Awaited<ReturnType<typeof loadOrgProfile>>): Promise<ReportContext> {
   const perms = knownPerms ?? (await resolveEffectivePermissionNames(admin, profile.id, profile))
   const ownRecordsOnly = !!recordScopeOf(profile).own
   const scope = ownRecordsOnly ? 'own' : getReportScopeFromPermissionNames(perms)
@@ -75,7 +75,7 @@ export async function buildReportContext(admin: SupabaseClient, profile: Viewer,
     console.error('[reports] whose rows', e)
     return [profile.id]
   })
-  const [orgProfile, timeZone, { weekStartDay }] = await Promise.all([loadOrgProfile(admin, profile.org_id), loadOrgTimeZone(admin, profile.org_id), loadCrewDaySettings(admin, profile.org_id)])
+  const [orgProfile, timeZone, { weekStartDay }] = await Promise.all([knownOrgProfile ?? loadOrgProfile(admin, profile.org_id), loadOrgTimeZone(admin, profile.org_id), loadCrewDaySettings(admin, profile.org_id)])
   const categoryScope = await resolveCategoryScope(admin, profile)
   let categoryLabels: Set<string> | undefined
   if (categoryScope.limited) {

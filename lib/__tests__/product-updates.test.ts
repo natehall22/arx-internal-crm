@@ -8,7 +8,7 @@ import { existsSync, readdirSync } from 'fs'
 import { join } from 'path'
 
 import { NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
-import { isNewer, PRODUCT_UPDATES, tabHref, updatesFor, updatesOnTab, updateTabFrom, type UpdatesViewer } from '@/lib/product-updates'
+import { listMarker, PRODUCT_UPDATES, tabHref, unseenUpdates, updatesFor, updatesOnTab, updateTabFrom, type UpdatesViewer } from '@/lib/product-updates'
 import { loadProductUpdates } from '@/lib/product-updates-server'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
@@ -45,6 +45,11 @@ describe('who sees which update', () => {
     for (const id of ['quote-builder', 'pin-follow-up', 'crew-day-offline']) expect(off).not.toContain(id)
   })
 
+  it.each(['setter', 'canvasser', 'setter_manager'])('%s is sent to Canvass by Today, so never gets the Today card while canvassing is on', async (role) => {
+    expect(await idsFor(role)).not.toContain('today-short')
+    expect(await idsFor(role, { ...ON, canvassing: false })).toContain('today-short')
+  })
+
   it('a subcontractor login sees none', async () => {
     expect(await idsFor('sub')).toEqual([])
   })
@@ -75,7 +80,7 @@ describe('who sees which update', () => {
   it('a crew lead never sees money news, even with a role that is not a field role', () => {
     const viewer: UpdatesViewer = {
       pages: new Set(['/reports', '/my-pay']), fieldRole: false, crewOnly: true, opensToday: false, leadsCrew: true,
-      canEditJobs: false, customerRecords: false, newQuote: false, reports: new Set(['profit-by-builder']), canExport: false,
+      canvassToday: false, canEditJobs: false, customerRecords: false, newQuote: false, reports: new Set(['profit-by-builder']), canExport: false,
     }
     expect(updatesFor(viewer).map((u) => u.id)).not.toContain('profit-by-builder')
     expect(updatesFor(viewer).map((u) => u.id)).not.toContain('pay-at-a-glance')
@@ -110,11 +115,26 @@ describe('the list', () => {
     expect(updatesOnTab(PRODUCT_UPDATES, 'improvements').every((u) => u.kind === 'improvement')).toBe(true)
   })
 
-  it('the menu dot shows only for something newer than the last visit', () => {
-    expect(isNewer(null, null)).toBe(false)
-    expect(isNewer('2026-12-28|a', null)).toBe(true)
-    expect(isNewer('2026-12-28|a', '2026-12-28|a')).toBe(false)
-    expect(isNewer('2026-12-28|b', '2026-12-28|a')).toBe(true)
-    expect(isNewer('2026-12-27|a', '2026-12-28|b')).toBe(false)
+  it('the seen marker: a later day or a new id on the newest day is unseen; a newer improvement does not hide an older unseen feature', () => {
+    const u = (id: string, date: string, kind: 'feature' | 'improvement' = 'feature') => ({ ...PRODUCT_UPDATES[0], id, date, kind })
+    const list = [u('a', '2026-12-28'), u('old', '2026-12-20')]
+    const ids = (seen: string | null | undefined, l = list) => unseenUpdates(seen, l).map((x) => x.id)
+    expect(listMarker(list)).toBe('2026-12-28|a')
+    expect(ids(undefined)).toEqual(['a', 'old'])
+    expect(ids('garbage')).toEqual(['a', 'old'])
+    expect(ids(listMarker(list))).toEqual([])
+    // Added later the same day, wherever it sits in the list.
+    expect(ids('2026-12-28|a', [...list, u('b', '2026-12-28')])).toEqual(['b'])
+    // One taken away lights nothing.
+    expect(ids('2026-12-28|a,b', list)).toEqual([])
+    expect(ids('2026-12-20|old', [u('i', '2026-12-29', 'improvement'), ...list])).toEqual(['i', 'a'])
   })
+
+  it('the text says what the screens do', () => {
+    const text = (id: string) => PRODUCT_UPDATES.find((x) => x.id === id)!.sentence
+    expect(text('schedule-drag')).toBe('On a computer, drag it to another day or crew. On a phone, tap it and pick where it goes.')
+    expect(text('pay-at-a-glance')).toContain('This week, Coming and Paid')
+    expect(text('quote-builder')).toMatch(/^On a computer/)
+  })
+
 })

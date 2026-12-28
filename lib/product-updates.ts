@@ -19,6 +19,8 @@ export type UpdatesViewer = {
   crewOnly: boolean
   /** Leads a crew (company has crew days). */
   leadsCrew: boolean
+  /** A setter at a company that knocks doors: on a phone Today sends them to the canvass app. */
+  canvassToday: boolean
   canEditJobs: boolean
   customerRecords: boolean
   /** Their home screen offers "New quote". */
@@ -47,6 +49,8 @@ export type ProductUpdate = {
   href: string
   linkLabel: string
   for: (v: UpdatesViewer) => boolean
+  /** What `for` has to read first (lib/product-updates-server.ts): the report list, or also the builder accounts. */
+  needs?: 'reports' | 'builders'
   picture: UpdatePictureSpec
 }
 
@@ -73,10 +77,11 @@ export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
     date: '2026-12-28',
     kind: 'feature',
     headline: 'Take any report with you.',
-    sentence: 'Reports have a cleaner layout and download to Excel or CSV.',
+    sentence: 'Reports have a cleaner layout. Open a report to download it to Excel or CSV.',
     href: '/reports',
     linkLabel: 'Explore reports',
     for: (v) => !v.fieldRole && v.pages.has('/reports') && v.canExport,
+    needs: 'reports',
     // Job counts, not dollars: report access does not always include money.
     picture: {
       art: 'chart',
@@ -110,6 +115,7 @@ export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
     href: '/reports/explore?template=profit-by-builder',
     linkLabel: 'Explore reports',
     for: (v) => seesMoney(v) && v.pages.has('/reports') && v.reports.has('profit-by-builder'),
+    needs: 'builders',
     picture: {
       art: 'chart',
       title: 'Profit by builder',
@@ -126,7 +132,7 @@ export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
     date: '2026-12-27',
     kind: 'improvement',
     headline: 'Build a quote and see what your customer will see.',
-    sentence: 'A live preview sits beside your lines, and you can add lines from the keyboard.',
+    sentence: 'On a computer, a live preview sits beside your lines, and you can add lines from the keyboard.',
     href: '/proposals/builder',
     linkLabel: 'Start a quote',
     for: (v) => v.newQuote,
@@ -164,7 +170,7 @@ export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
     date: '2026-12-26',
     kind: 'improvement',
     headline: 'See your next paycheck before it lands.',
-    sentence: 'My pay shows this check, what is still to come and your last check.',
+    sentence: 'My pay shows This week, Coming and Paid.',
     href: '/my-pay',
     linkLabel: 'Open My pay',
     for: (v) => seesMoney(v) && v.pages.has('/my-pay'),
@@ -172,9 +178,9 @@ export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
       art: 'list',
       title: 'My pay',
       rows: [
-        { label: 'This check', note: '$1,850' },
-        { label: 'Still to come', note: '$2,400' },
-        { label: 'Last check', note: '$1,620' },
+        { label: 'This week', note: '$1,850' },
+        { label: 'Coming', note: 'about $2,400' },
+        { label: 'Paid', note: '$1,620' },
       ],
     },
   },
@@ -183,7 +189,7 @@ export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
     date: '2026-12-24',
     kind: 'feature',
     headline: 'Spot bad weather before you send a crew.',
-    sentence: 'Each day on the schedule now carries a weather tag.',
+    sentence: 'The week view shows the forecast for the next 7 days.',
     href: '/ops/schedule',
     linkLabel: 'Check the week',
     for: (v) => v.pages.has('/ops/schedule'),
@@ -222,7 +228,7 @@ export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
     date: '2026-12-23',
     kind: 'feature',
     headline: 'Move a job by dragging it.',
-    sentence: 'Drag it to another day or crew, in week, day or month view.',
+    sentence: 'On a computer, drag it to another day or crew. On a phone, tap it and pick where it goes.',
     href: '/ops/schedule',
     linkLabel: 'Open schedule',
     for: (v) => v.pages.has('/ops/schedule') && v.canEditJobs,
@@ -252,7 +258,7 @@ export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
     date: '2026-12-21',
     kind: 'feature',
     headline: 'Never forget to go back to a door.',
-    sentence: 'Set a timed follow-up on a pin and it lands on your own calendar.',
+    sentence: 'Set a timed follow-up on a pin. It goes to your Tasks, and your calendar if it\u2019s connected.',
     href: '/canvass',
     linkLabel: 'Open Canvass', // roofing-ok: shown only with the canvassing switch on (for: pages has /canvass)
     for: (v) => v.pages.has('/canvass'),
@@ -315,16 +321,23 @@ export function updatesOnTab(updates: readonly ProductUpdate[], tab: UpdateTab):
 /** How many show before "Show older". */
 export const FIRST_UPDATES = 6
 
-/** `date|id` of the newest update someone can see: what the menu dot compares with the last visit. */
-export function newestMarker(updates: readonly ProductUpdate[]): string | null {
-  return updates[0] ? `${updates[0].date}|${updates[0].id}` : null
+/**
+ * "Seen" marker: the newest day in the list and the ids of that day, as they stood when the person opened What's new
+ * (`2026-12-28|reports-layout,schedule-clearer`). Kept in one cookie the server sets (app/api/whats-new/latest).
+ */
+export function listMarker(list: readonly ProductUpdate[] = PRODUCT_UPDATES): string {
+  const day = list.reduce((d, u) => (u.date > d ? u.date : d), '')
+  return `${day}|${list.filter((u) => u.date === day).map((u) => u.id).join(',')}`
 }
 
-/** Is `latest` newer than the marker saved at the last visit? A same-day addition counts; a lost older one does not. */
-export function isNewer(latest: string | null, seen: string | null): boolean {
-  if (!latest) return false
-  if (!seen) return true
-  const [day, id] = latest.split('|')
-  const [seenDay, seenId] = seen.split('|')
-  return day > seenDay || (day === seenDay && id !== seenId)
+/** Entries added since `seen` (newest first): a later day, or an id the newest day did not have yet. No marker = all. */
+export function unseenUpdates(seen: string | null | undefined, list: readonly ProductUpdate[] = PRODUCT_UPDATES): ProductUpdate[] {
+  const sorted = [...list].sort((a, b) => b.date.localeCompare(a.date))
+  const [day, ids] = String(seen ?? '').split('|')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return sorted
+  const had = new Set((ids ?? '').split(','))
+  return sorted.filter((u) => u.date > day || (u.date === day && !had.has(u.id)))
 }
+
+/** The cookie holding one person's marker. */
+export const seenCookieName = (userId: string) => `capitol_wn_${userId}`

@@ -12,6 +12,7 @@ import { PRODUCT_NAME } from '@/lib/product'
 import { FIRST_UPDATES, KIND_LABEL, tabHref, UPDATE_TABS, updatesOnTab, type ProductUpdate, type UpdateTab } from '@/lib/product-updates'
 import { parseDateValue } from '@/lib/timezone'
 import { cn } from '@/lib/cn'
+import { SIGN_IN_PARAM } from '@/lib/whats-new-landing'
 
 /**
  * The What's new page body: tabs by address, the company's current announcement for this role, then one card per product update
@@ -23,6 +24,7 @@ export default function WhatsNewView({
   older,
   announcement,
   base,
+  fromSignIn = false,
 }: {
   updates: ProductUpdate[]
   tab: UpdateTab
@@ -30,18 +32,33 @@ export default function WhatsNewView({
   announcement: { title: string; lines: string[] } | null
   /** The address the tabs stay on (the phone-test harness has its own; the app leaves it out). */
   base?: string
+  /** Sign-in brought them here: offer the way on. */
+  fromSignIn?: boolean
 }) {
   const onTab = updatesOnTab(updates, tab)
   const shown = older ? onTab : onTab.slice(0, FIRST_UPDATES)
+  const href = (t: UpdateTab, all = false) => {
+    const to = tabHref(t, all, base)
+    return fromSignIn ? `${to}${to.includes('?') ? '&' : '?'}from=${SIGN_IN_PARAM}` : to
+  }
   const month = (u: ProductUpdate) => format(parseDateValue(u.date), 'MMMM yyyy')
   return (
     <>
-      <PageHeader title="What's new" subtitle={`The latest improvements to ${PRODUCT_NAME}.`} className="pb-0" />
+      <PageHeader
+        title="What's new"
+        subtitle={`The latest improvements to ${PRODUCT_NAME}.`}
+        className="pb-0"
+        primary={fromSignIn ? (
+          <Button asChild size="lg" className="max-sm:w-full">
+            <Link href="/today">Go to Today <ArrowRight className="h-5 w-5" aria-hidden /></Link>
+          </Button>
+        ) : undefined}
+      />
       <nav aria-label="Kind of update" className="flex border-b border-surface-line">
         {UPDATE_TABS.map((t) => (
           <Link
             key={t.key}
-            href={tabHref(t.key, false, base)}
+            href={href(t.key)}
             scroll={false}
             aria-current={tab === t.key ? 'page' : undefined}
             className={cn(
@@ -78,7 +95,7 @@ export default function WhatsNewView({
 
       {shown.length < onTab.length ? (
         <Button asChild variant="secondary" className="self-center">
-          <Link href={tabHref(tab, true, base)} scroll={false}>Show older</Link>
+          <Link href={href(tab, true)} scroll={false}>Show older</Link>
         </Button>
       ) : null}
     </>
@@ -90,7 +107,7 @@ function UpdateCard({ update: u, featured }: { update: ProductUpdate; featured: 
     <Card
       data-testid="update-card"
       data-featured={featured || undefined}
-      className={cn('grid items-center gap-4 lg:grid-cols-2 lg:gap-8', featured ? '!border-2 !border-[var(--theme-accent,#a8925a)] p-4 sm:p-7' : 'p-4 sm:p-5')}
+      className={cn('grid grid-cols-1 items-center gap-4 lg:grid-cols-2 lg:gap-8', featured ? '!border-2 !border-[var(--theme-accent,#a8925a)] p-4 sm:p-7' : 'p-4 sm:p-5')}
     >
       <article className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ui-sm text-ink">

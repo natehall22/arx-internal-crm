@@ -2,14 +2,15 @@ import { requireAuth } from '@/lib/auth'
 import WhatsNewView from '@/components/WhatsNewView'
 import { PageShell } from '@/components/ui/page-shell'
 import { MarkWhatsNewSeen } from '@/components/whats-new/seen'
-import { pickAnnouncement, type AnnouncementRow } from '@/lib/announcements'
-import { newestMarker, updateTabFrom } from '@/lib/product-updates'
+import { linesFor, roleGroupFor, type AnnouncementBody } from '@/lib/announcements'
+import { updateTabFrom } from '@/lib/product-updates'
 import { loadProductUpdates } from '@/lib/product-updates-server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { SIGN_IN_PARAM } from '@/lib/whats-new-landing'
 
 export const dynamic = 'force-dynamic'
 
-export default async function WhatsNewPage({ searchParams }: { searchParams?: { show?: string; older?: string } }) {
+export default async function WhatsNewPage({ searchParams }: { searchParams?: { show?: string; older?: string; from?: string } }) {
   const { authUser, profile } = await requireAuth()
   const admin = createServiceClient()
   const now = new Date()
@@ -17,15 +18,16 @@ export default async function WhatsNewPage({ searchParams }: { searchParams?: { 
     loadProductUpdates(admin, authUser.id, profile),
     admin
       .from('announcements')
-      .select('id, title, body, link_url, starts_at, ends_at, active')
+      .select('title, body, starts_at')
       .eq('org_id', profile.org_id)
       .eq('active', true)
       .lte('starts_at', now.toISOString())
       .order('starts_at', { ascending: false })
       .limit(5),
   ])
-  // The company's current announcement with words for this role (closing the banner does not hide it here).
-  const picked = pickAnnouncement((data ?? []) as AnnouncementRow[], new Set(), profile.role, now)
+  // The company's newest announcement with words for this role. It stays readable here after its banner window ends.
+  const group = roleGroupFor(profile.role)
+  const latest = (data ?? []).find((a) => linesFor(a.body as AnnouncementBody, group).length > 0)
 
   return (
     <PageShell>
@@ -33,9 +35,10 @@ export default async function WhatsNewPage({ searchParams }: { searchParams?: { 
         updates={updates}
         tab={updateTabFrom(searchParams?.show)}
         older={searchParams?.older === '1'}
-        announcement={picked ? { title: picked.announcement.title, lines: picked.lines } : null}
+        announcement={latest ? { title: latest.title as string, lines: linesFor(latest.body as AnnouncementBody, group) } : null}
+        fromSignIn={searchParams?.from === SIGN_IN_PARAM}
       />
-      <MarkWhatsNewSeen user={profile.id} latest={newestMarker(updates)} />
+      <MarkWhatsNewSeen />
     </PageShell>
   )
 }

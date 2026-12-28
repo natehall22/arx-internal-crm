@@ -29,3 +29,11 @@ it('Show older names the month the older updates belong to', () => {
   expect(screen.getAllByTestId('update-card')).toHaveLength(PRODUCT_UPDATES.length)
   expect(screen.getByRole('heading', { name: 'December 2026' })).toBeTruthy()
 })
+
+it('offers Go to Today only after sign-in, and keeps it across tabs', () => {
+  view({})
+  expect(screen.queryByRole('link', { name: /Go to Today/ })).toBeNull()
+  view({ fromSignIn: true })
+  expect(screen.getByRole('link', { name: /Go to Today/ }).getAttribute('href')).toBe('/today')
+  expect(screen.getAllByRole('link', { name: 'New features' }).at(-1)!.getAttribute('href')).toBe('/whats-new?show=features&from=signin')
+})

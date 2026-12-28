@@ -2,48 +2,37 @@
 
 import { useEffect, useState } from 'react'
 
-import { isNewer } from '@/lib/product-updates'
-
 /**
- * The dot on the What's new menu item: an update newer than this person's last visit, remembered in this browser only (no
- * database). Any failure just means no dot.
+ * The dot on the What's new menu item: an update this person can open and has not seen. The server answers from a cookie
+ * (app/api/whats-new/latest). Any failure, or a browser that keeps no cookies, just means no dot.
  */
-const SEEN_KEY = 'capitol:whats-new-seen:'
+const URL = '/api/whats-new/latest'
 const SEEN_EVENT = 'capitol:whats-new-seen'
 const REUSE_MS = 10 * 60 * 1000
 
-type Latest = { user: string; latest: string | null }
 // One request per tab every ten minutes, whatever page asks (kept in memory only, so a sign-out reload forgets it).
-let cached: { at: number; answer: Promise<Latest | null> } | null = null
+let cached: { at: number; answer: Promise<boolean> } | null = null
 
-function fetchLatest(): Promise<Latest | null> {
+function fetchUnseen(): Promise<boolean> {
   if (!cached || Date.now() - cached.at > REUSE_MS) {
     const answer = Promise.resolve()
-      .then(() => fetch('/api/whats-new/latest', { cache: 'no-store' }))
-      .then((r) => (r.ok ? (r.json() as Promise<Latest>) : null))
-      .catch(() => null)
+      .then(() => fetch(URL, { cache: 'no-store' }))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((a) => a?.unseen === true)
+      .catch(() => false)
     cached = { at: Date.now(), answer }
   }
   return cached.answer
-}
-
-function readSeen(user: string): string | null {
-  try {
-    return window.localStorage.getItem(SEEN_KEY + user)
-  } catch {
-    return null
-  }
 }
 
 export function useWhatsNewDot(pathname: string | null): boolean {
   const [dot, setDot] = useState(false)
   useEffect(() => {
     let live = true
-    const check = () =>
-      void fetchLatest().then((a) => {
-        if (!live || !a?.user) return
-        setDot(isNewer(a.latest, readSeen(a.user)))
-      })
+    const check = () => {
+      if (window.navigator.cookieEnabled === false) return setDot(false)
+      void fetchUnseen().then((unseen) => { if (live) setDot(unseen) })
+    }
     if (pathname !== '/whats-new') check()
     else setDot(false)
     window.addEventListener(SEEN_EVENT, check)
@@ -64,14 +53,17 @@ export function WhatsNewDot({ show }: { show: boolean }) {
   )
 }
 
-/** On /whats-new: this person has now seen everything up to `latest`. */
-export function MarkWhatsNewSeen({ user, latest }: { user: string; latest: string | null }) {
+/** On /whats-new: opening the page is seeing it. */
+export function MarkWhatsNewSeen() {
   useEffect(() => {
-    if (!latest) return
-    try {
-      window.localStorage.setItem(SEEN_KEY + user, latest)
-      window.dispatchEvent(new Event(SEEN_EVENT))
-    } catch {}
-  }, [user, latest])
+    void Promise.resolve()
+      .then(() => fetch(URL, { method: 'POST', keepalive: true }))
+      .then((r) => {
+        if (!r.ok) return
+        cached = { at: Date.now(), answer: Promise.resolve(false) }
+        window.dispatchEvent(new Event(SEEN_EVENT))
+      })
+      .catch(() => undefined)
+  }, [])
   return null
 }

@@ -1,25 +1,44 @@
-import { NextResponse } from 'next/server'
+import { cookies } from 'next/headers'
+import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { newestMarker } from '@/lib/product-updates'
-import { loadProductUpdates } from '@/lib/product-updates-server'
+import { listMarker, seenCookieName } from '@/lib/product-updates'
+import { hasUnseenUpdate } from '@/lib/product-updates-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
 
-/** The newest product update the caller can see, for the menu's "What's new" dot. No company data. */
-export async function GET() {
-  let auth
+/**
+ * GET: is there a product update the caller can open and has not seen (the menu's dot)? POST: they opened What's new.
+ * Seen is one cookie per person, set by the server (a script-set cookie only lasts a week on iPhone). No database write.
+ */
+async function caller() {
   try {
-    auth = await requireAuthApi()
+    return await requireAuthApi()
   } catch {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    return null
   }
+}
+
+export async function GET() {
+  const auth = await caller()
+  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   try {
-    const updates = await loadProductUpdates(createServiceClient(), auth.authUser.id, auth.profile)
-    return NextResponse.json({ user: auth.profile.id, latest: newestMarker(updates) })
+    const seen = cookies().get(seenCookieName(auth.profile.id))?.value
+    const unseen = await hasUnseenUpdate(createServiceClient(), auth.authUser.id, auth.profile, seen)
+    return NextResponse.json({ unseen })
   } catch (e) {
     console.error('GET /api/whats-new/latest', e)
     return NextResponse.json({ error: 'Server error' }, { status: 500 })
   }
+}
+
+export async function POST(req: NextRequest) {
+  const auth = await caller()
+  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const res = NextResponse.json({ ok: true })
+  res.cookies.set(seenCookieName(auth.profile.id), listMarker(), {
+    path: '/', httpOnly: true, sameSite: 'lax', secure: req.url.startsWith('https'), maxAge: 400 * 24 * 60 * 60,
+  })
+  return res
 }
