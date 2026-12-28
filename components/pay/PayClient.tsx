@@ -156,7 +156,7 @@ function DoorCard({ view, door, contact, busy, error, onSave }: { view: PayPageV
   if (view.state === 'card_saved') return <Done title="Card saved" text={`We charge ${door.when}. Nothing is charged today.`} />
   return (
     <>
-      <h1 className="text-xl font-semibold text-[#2c2c2a]">Save a card for your {door.what}</h1>
+      <h1 className="text-xl font-semibold text-[#2c2c2a]">Save a card for your {door.what}</h1>{/* ui-ok: customer payment page, its own plain titles like the others here */}
       {view.customerName ? <p className="mt-1 text-base text-[#2c2c2a]">{view.customerName}</p> : null}
       <div data-testid="door-card-terms" className="mt-4 border-y border-[#e5e3dc] py-4 text-[#2c2c2a]">
         <p className="text-3xl font-semibold tabular-nums">{door.price}</p>
