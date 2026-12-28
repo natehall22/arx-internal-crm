@@ -30,6 +30,7 @@ import WorkOrderDetailClient from '@/app/work-orders/[id]/WorkOrderDetailClient'
 import NewWorkOrderClient from '@/app/work-orders/new/NewWorkOrderClient'
 import BuildersView from '@/components/builders/BuildersView'
 import { EquipmentScreen, type EquipmentData } from '@/components/equipment/EquipmentScreen'
+import FinalPhotosCard from '@/components/ops/FinalPhotosCard'
 import { InventoryScreen } from '@/components/equipment/InventoryScreen'
 import Nav from '@/components/Nav'
 import ProjectDetailView from '@/components/projects/ProjectDetailView'
@@ -48,6 +49,8 @@ const pricebook = (canAdd: boolean) => (
 
 export function phoneScreen(screen: string): ReactNode {
   switch (screen) {
+    case 'phone-photo-grid': // e2e/photo-previews.spec.ts mocks its photo list and pictures
+      return <PageShell width="detail"><FinalPhotosCard jobId="job-grid" trades={[]} roofing roofWork /></PageShell>
     case 'phone-inventory':
       return <PageShell width="detail"><InventoryScreen initial={PHONE_INVENTORY} /></PageShell>
     case 'phone-fleet':

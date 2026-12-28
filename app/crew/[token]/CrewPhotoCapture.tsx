@@ -6,6 +6,7 @@ import { useRef, useState } from 'react'
 import { Camera } from 'lucide-react'
 
 import { uploadToSignedUrl } from '@/lib/supabase/client'
+import { uploadPhotoPreview } from '@/lib/photo-preview-upload'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
 import { REQUIRED_FINAL_PHOTO_TAGS, WORK_DONE_PHOTO_TAG } from '@/lib/final-photo-tags'
 import type { DocumentBrand } from '@/lib/org-brand'
@@ -89,7 +90,10 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
     }
   }
 
+  // One flag for as long as this page is open: on a stalled signal the crew waits for a preview once, not once per photo.
+  const previewRun = useRef({ previewsSlow: false })
   async function uploadOne(file: File, tag: string, label: string): Promise<boolean> {
+    const run = previewRun.current
     setUpload({ status: 'uploading', label })
     try {
       // Always a shrunk display copy (what every screen and the claim package use). Insurance job: the untouched original also goes up
@@ -118,6 +122,8 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
         ...(keepOriginal ? { original: true, original_is_display: !separate } : {}),
       })
       setCounts((c) => ({ ...c, [tag]: (c[tag] ?? 0) + 1 }))
+      // Only now that the photo is recorded: a page killed here only loses the preview.
+      if (!run.previewsSlow) run.previewsSlow = !(await uploadPhotoPreview(String(reg.bucket), reg.preview, body))
       setUpload({ status: 'idle' })
       return true
     } catch (e) {

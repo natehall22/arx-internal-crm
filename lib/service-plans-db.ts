@@ -2664,12 +2664,16 @@ export async function crewVisitUploadRefusal(admin: SupabaseClient, orgId: strin
   const [counted, { count, error }, { data: objects, error: listError }] = await Promise.all([
     countCrewVisitPhotos(admin, orgId, visitId).catch(() => null),
     orgDb(admin, orgId).from('photos').select('id', { count: 'exact', head: true }).eq('work_order_id', visitId),
-    admin.storage.from(FILES_BUCKET).list(visitPhotoFolder(orgId, visitId), { limit: 200 }),
+    admin.storage.from(FILES_BUCKET).list(visitPhotoFolder(orgId, visitId), { limit: 1000 }),
   ])
   if (error || listError || !counted) return 'Couldn’t start the upload — try again.'
   // A required after-photo angle always has room (only a runaway retake count stops it); extras stop at the limit.
   if (requiredAngle ? counted.required >= CREW_VISIT_REQUIRED_PHOTO_CAP : counted.extras >= CREW_VISIT_PHOTO_LIMIT) return `That’s the most photos for one visit (${CREW_VISIT_PHOTO_LIMIT}).`
   if ((objects ?? []).length - (count ?? 0) >= CREW_VISIT_UNFINISHED_LIMIT) return 'Too many unfinished uploads on this visit — try again later.'
+  const { countOrphanPreviews } = await import('@/lib/files/photo-preview-db')
+  const orphans = await countOrphanPreviews(admin, visitPhotoFolder(orgId, visitId), (objects ?? []).map((o) => o.name))
+  if (orphans === null) return 'Couldn’t start the upload — try again.'
+  if (orphans >= CREW_VISIT_UNFINISHED_LIMIT) return 'Too many unfinished uploads on this visit — try again later.'
   return null
 }
 

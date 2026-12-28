@@ -27,6 +27,7 @@
  *  - `shrinkFileForUpload` returns a File whose name / type match what was actually made (a converted photo is `.jpg`,
  *    `image/jpeg`), so the registered filename, content type and the size sent to finalize all agree.
  */
+import { PREVIEW_EDGE, PREVIEW_MAX_BYTES, PREVIEW_TARGET_BYTES } from '@/lib/files/photo-preview'
 import { safeUploadFilename } from '@/lib/files/storage'
 
 /** Long edge in px. Phone originals are 3–8MB; this keeps uploads fast on one bar of signal. */
@@ -120,6 +121,48 @@ async function keepExif(original: File, shrunk: Blob): Promise<Blob> {
   }
 }
 
+/** The one draw-and-encode step: the decoded (already upright) picture at `scale`. The canvas writes no EXIF. */
+async function drawEncoded(bitmap: ImageBitmap, scale: number, outType: string, quality: number): Promise<Blob | null> {
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+  const ctx = canvas.getContext('2d')
+  if (ctx) ctx.imageSmoothingQuality = 'high'
+  if (outType === 'image/jpeg' && ctx) {
+    // JPEG has no see-through: a transparent source would turn black.
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+  }
+  ctx?.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, outType, outType === 'image/jpeg' ? quality : undefined))
+}
+
+/** Preview attempts, best first: [long edge, JPEG quality]. The first that fits PREVIEW_TARGET_BYTES wins. */
+const PREVIEW_STEPS: Array<[number, number]> = [[PREVIEW_EDGE, 0.7], [PREVIEW_EDGE, 0.55], [PREVIEW_EDGE * 0.75, 0.5]]
+
+/**
+ * The small JPEG a list shows (lib/files/photo-preview.ts). No EXIF of any kind (no GPS); the orientation is applied to the
+ * pixels on decode. Null = no preview (not a picture, can't be decoded, or it would not be smaller): the list shows the
+ * full picture. Never throws.
+ */
+export async function makePhotoPreview(source: Blob): Promise<Blob | null> {
+  if (!source.type.startsWith('image/') || source.type === 'image/svg+xml' || typeof createImageBitmap !== 'function') return null
+  let bitmap: ImageBitmap | null = null
+  try {
+    bitmap = await createImageBitmap(source, { imageOrientation: 'from-image' } as ImageBitmapOptions)
+    let blob: Blob | null = null
+    for (const [edge, quality] of PREVIEW_STEPS) {
+      blob = await drawEncoded(bitmap, Math.min(1, edge / Math.max(bitmap.width, bitmap.height)), 'image/jpeg', quality)
+      if (!blob || blob.size <= PREVIEW_TARGET_BYTES) break
+    }
+    return blob && blob.type === 'image/jpeg' && blob.size < source.size && blob.size <= PREVIEW_MAX_BYTES ? blob : null
+  } catch {
+    return null
+  } finally {
+    bitmap?.close?.()
+  }
+}
+
 export async function shrinkImage(file: File): Promise<Blob> {
   if (!file.type.startsWith('image/') || isLeftAlone(file.type) || typeof createImageBitmap !== 'function') return file
   let bitmap: ImageBitmap | null = null
@@ -128,17 +171,7 @@ export async function shrinkImage(file: File): Promise<Blob> {
     const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height))
     if (scale === 1 && file.size < KEEP_UNDER_BYTES) return file
     const outType = file.type === 'image/png' ? 'image/png' : 'image/jpeg'
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.round(bitmap.width * scale)
-    canvas.height = Math.round(bitmap.height * scale)
-    const ctx = canvas.getContext('2d')
-    if (outType === 'image/jpeg' && ctx) {
-      // JPEG has no see-through: a transparent source would turn black.
-      ctx.fillStyle = '#fff'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-    }
-    ctx?.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    let blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, outType, outType === 'image/jpeg' ? JPEG_QUALITY : undefined))
+    let blob = await drawEncoded(bitmap, scale, outType, JPEG_QUALITY)
     if (blob && file.type === 'image/jpeg') blob = await keepExif(file, blob)
     if (!blob || blob.size >= file.size) return file
     return blob

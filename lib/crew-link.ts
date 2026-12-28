@@ -17,6 +17,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { CREW_WORK_FINISHED_MESSAGE, crewAccessClosedNow } from '@/lib/crew-access-window'
+import { countOrphanPreviews } from '@/lib/files/photo-preview-db'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { addDaysToDateOnly } from '@/lib/install-calendar'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
@@ -175,5 +176,8 @@ export async function crewLinkUploadRefusal(admin: SupabaseClient, ctx: CrewLink
   if (fileCount - (recordedCount ?? 0) >= CREW_LINK_MAX_UNFINISHED_UPLOADS) {
     return `Too many unfinished uploads on this job — call ${await crewCallName(admin, ctx.orgId)}.`
   }
+  const orphans = await countOrphanPreviews(admin, folder, (objects || []).map((o) => o.name))
+  if (orphans === null) return 'Couldn’t start the upload — try again.'
+  if (orphans >= CREW_LINK_MAX_UNFINISHED_UPLOADS) return `Too many unfinished uploads on this job — call ${await crewCallName(admin, ctx.orgId)}.`
   return null
 }

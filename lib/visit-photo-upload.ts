@@ -4,6 +4,7 @@
  * (office, signed in) or `/api/crew/day/<token>/visits/<id>/photos` (crew phone link). Client only.
  */
 import type { UploadSteps } from '@/lib/job-photo-queue'
+import { uploadPhotoPreview } from '@/lib/photo-preview-upload'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
 import { uploadToSignedUrl } from '@/lib/supabase/client'
 
@@ -18,11 +19,14 @@ export function visitPhotoUploadSteps(base: string, photoTag?: string): UploadSt
   return {
     async register(_id, filename) {
       const b = await post(`${base}/register`, { filename, ...(photoTag ? { photo_tag: photoTag } : {}) })
-      return { photoId: String(b.photoId), storagePath: String(b.storagePath), bucket: String(b.bucket), signedUploadToken: String(b.signedUploadToken) }
+      return { photoId: String(b.photoId), storagePath: String(b.storagePath), bucket: String(b.bucket), signedUploadToken: String(b.signedUploadToken), preview: (b.preview ?? null) as { storagePath: string; signedUploadToken: string } | null }
     },
     async upload(reg, blob, mime) {
       const { error } = await uploadToSignedUrl(reg.bucket, reg.storagePath, reg.signedUploadToken, blob, { contentType: mime || 'application/octet-stream' })
       if (error) throw new Error(error.message)
+    },
+    async uploadPreview(reg, photo) {
+      return uploadPhotoPreview(reg.bucket, reg.preview, photo)
     },
     async finalize(_id, body) {
       return post(`${base}/finalize`, { photoId: body.photoId, mime_type: body.mime_type, file_size: body.file_size, ...(photoTag ? { photo_tag: photoTag } : {}) })
@@ -34,6 +38,7 @@ export function visitPhotoUploadSteps(base: string, photoTag?: string): UploadSt
 export async function uploadVisitPhotos(base: string, files: File[]): Promise<{ uploaded: number; error: string | null }> {
   const steps = visitPhotoUploadSteps(base)
   let uploaded = 0
+  let previewsSlow = false
   for (const file of files) {
     try {
       const blob = await shrinkFileForUpload(file)
@@ -43,6 +48,7 @@ export async function uploadVisitPhotos(base: string, files: File[]): Promise<{ 
       await steps.upload(reg, blob, mime)
       await steps.finalize('', { photoId: reg.photoId, photo_tag: 'visit', mime_type: mime, file_size: blob.size, work_order_id: null })
       uploaded += 1
+      if (!previewsSlow) previewsSlow = (await steps.uploadPreview?.(reg, blob)) === false
     } catch (e) {
       return { uploaded, error: e instanceof Error ? e.message : 'Upload failed — try again' }
     }
@@ -58,6 +64,7 @@ export async function uploadVisitPhotos(base: string, files: File[]): Promise<{ 
 export async function uploadTaggedPhotos(base: string, files: File[], tag: string): Promise<{ ids: string[]; error: string | null }> {
   const steps = visitPhotoUploadSteps(base, tag)
   const ids: string[] = []
+  let previewsSlow = false
   for (const file of files) {
     try {
       const blob = await shrinkFileForUpload(file)
@@ -67,6 +74,7 @@ export async function uploadTaggedPhotos(base: string, files: File[], tag: strin
       await steps.upload(reg, blob, mime)
       await steps.finalize('', { photoId: reg.photoId, photo_tag: tag, mime_type: mime, file_size: blob.size, work_order_id: null })
       ids.push(reg.photoId)
+      if (!previewsSlow) previewsSlow = (await steps.uploadPreview?.(reg, blob)) === false
     } catch (e) {
       return { ids, error: e instanceof Error ? e.message : 'Upload failed — try again' }
     }

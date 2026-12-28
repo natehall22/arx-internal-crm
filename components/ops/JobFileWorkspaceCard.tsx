@@ -12,6 +12,7 @@ import { pickValidEmail } from '@/lib/email-address'
 import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import PhotoLightbox from '@/components/PhotoLightbox'
+import PhotoThumb from '@/components/PhotoThumb'
 import { jobPhotoDownloadUrl, jobPhotoOriginalUrl } from '@/lib/ops-job-photo-url'
 import { isDealerFeeCostLine } from '@/lib/job-cost-ledger'
 import AddCostSheet from './AddCostSheet'
@@ -29,6 +30,8 @@ type PhotoRow = {
   uploaded_by_name?: string | null
   /** An insurance job's photo with a separate original file (claim evidence). */
   has_original?: boolean
+  /** Small signed preview; null / absent = show the full photo. */
+  preview_url?: string | null
 }
 
 type DocumentRow = {
@@ -1093,8 +1096,7 @@ export default function JobFileWorkspaceCard({
                         setJobPhotoLightboxOpen(true)
                       }}
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={jobPhotoDownloadUrl(jobId, photo.id)} alt="" loading="lazy" className="h-full w-full object-cover" />
+                      <PhotoThumb preview={photo.preview_url} full={jobPhotoDownloadUrl(jobId, photo.id)} alt="" className="h-full w-full object-cover" />
                       <span className="absolute inset-x-0 bottom-0 bg-black/70 px-1.5 py-0.5 text-left text-xs text-white capitalize">
                         {photo.photo_tag || 'general'}
                       </span>

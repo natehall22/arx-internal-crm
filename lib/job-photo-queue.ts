@@ -36,7 +36,7 @@ export type QueuedPhoto = {
   /** The original reached its slot (so a retry of the display copy does not send it again). */
   originalUploaded?: boolean
   /** Result of `register`, kept so a retry resumes the same photo instead of making a second one. */
-  reg?: { photoId: string; storagePath: string; bucket: string; signedUploadToken: string; original?: { storagePath: string; signedUploadToken: string } | null } | null
+  reg?: { photoId: string; storagePath: string; bucket: string; signedUploadToken: string; original?: { storagePath: string; signedUploadToken: string } | null; preview?: { storagePath: string; signedUploadToken: string } | null } | null
   blob: Blob
 }
 
@@ -48,10 +48,12 @@ export interface PhotoQueueStore {
 }
 
 export type UploadSteps = {
-  register(jobId: string, filename: string, opts?: { withOriginal?: boolean; originalFilename?: string | null }): Promise<{ photoId: string; storagePath: string; bucket: string; signedUploadToken: string; original?: { storagePath: string; signedUploadToken: string } | null }>
+  register(jobId: string, filename: string, opts?: { withOriginal?: boolean; originalFilename?: string | null }): Promise<{ photoId: string; storagePath: string; bucket: string; signedUploadToken: string; original?: { storagePath: string; signedUploadToken: string } | null; preview?: { storagePath: string; signedUploadToken: string } | null }>
   upload(reg: { storagePath: string; bucket: string; signedUploadToken: string }, blob: Blob, mime: string | null): Promise<void>
   /** Claim evidence: the original file into its own slot (same bucket). */
   uploadOriginal?(reg: { bucket: string; original?: { storagePath: string; signedUploadToken: string } | null }, blob: Blob, mime: string | null): Promise<void>
+  /** The small list picture, only after the photo is recorded (best effort; lib/photo-preview-upload.ts). False = timed out. */
+  uploadPreview?(reg: { bucket: string; preview?: { storagePath: string; signedUploadToken: string } | null }, photo: Blob): Promise<boolean | void>
   finalize(jobId: string, body: { photoId: string; photo_tag: string | null; mime_type: string | null; file_size: number; work_order_id: string | null; original?: boolean; original_is_display?: boolean }): Promise<unknown>
 }
 
@@ -111,6 +113,7 @@ export async function flushPhotoQueue(
   let uploaded = 0
   let failed = 0
   let offline = false
+  let previewsSlow = false // one timed-out preview = weak signal: the photos matter, send no more previews this run
   for (const queued of items) {
     let item = queued
     if (opts.skip?.(item)) continue
@@ -145,6 +148,8 @@ export async function flushPhotoQueue(
       await store.remove(item.id)
       uploaded++
       opts.onUploaded?.(item, photo)
+      // Last, with the photo already recorded and off the queue: a page killed here only loses the preview.
+      if (!previewsSlow) previewsSlow = (await steps.uploadPreview?.(reg, item.blob)?.catch(() => undefined)) === false
     } catch (error) {
       if (isOfflineError(error)) { offline = true; break } // keep everything, stop; try again when back online
       failed++

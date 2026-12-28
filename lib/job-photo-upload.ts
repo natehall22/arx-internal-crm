@@ -19,6 +19,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { FILES_BUCKET, buildJobPhotoOriginalPath, buildJobPhotoStoragePath, buildVisitPhotoStoragePath, jobPhotoOriginalFolder, safeUploadFilename, visitPhotoFolder } from '@/lib/files/storage'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
+import { photoPreviewSlot, removePhotoPreview, type PreviewSlot } from '@/lib/files/photo-preview-db'
 import { uploadContentAllowed, type SniffedType } from '@/lib/file-sniff'
 import { checkStoredUpload } from '@/lib/storage-head'
 
@@ -38,7 +39,7 @@ export function photoContentAllowed(sniffed: SniffedType | null, opts: { staff: 
 const refusedTypeMessage = (staff: boolean) => (staff ? 'Only pictures and PDFs can be uploaded here.' : 'Only photos (JPG, PNG, HEIC or WebP) can be uploaded here.')
 
 type Registered =
-  | { photoId: string; storagePath: string; bucket: string; signedUploadToken: string; original?: { storagePath: string; signedUploadToken: string } }
+  | { photoId: string; storagePath: string; bucket: string; signedUploadToken: string; original?: { storagePath: string; signedUploadToken: string }; preview?: PreviewSlot }
   | { error: string; status: number }
 
 async function registerPhoto(admin: SupabaseClient, filename: string, pathFor: (photoId: string, safeName: string) => string): Promise<Registered> {
@@ -47,7 +48,8 @@ async function registerPhoto(admin: SupabaseClient, filename: string, pathFor: (
   const storagePath = pathFor(photoId, safeUploadFilename(filename, 'photo'))
   const signed = await signedUploadTokenForPath(admin, FILES_BUCKET, storagePath)
   if ('error' in signed) return { error: signed.error, status: 500 }
-  return { photoId, storagePath, bucket: FILES_BUCKET, signedUploadToken: signed.token }
+  const preview = await photoPreviewSlot(admin, storagePath)
+  return { photoId, storagePath, bucket: FILES_BUCKET, signedUploadToken: signed.token, ...(preview ? { preview } : {}) }
 }
 
 /**
@@ -118,12 +120,14 @@ async function finalizePhoto(
   }
   if (tooBig(found.size)) {
     await admin.storage.from(FILES_BUCKET).remove([found.storagePath])
+    await removePhotoPreview(admin, found.storagePath)
     return { error: 'That photo is too large (50 MB limit).', status: 400 }
   }
   const displayType = await sniff(found.storagePath)
   if (displayType === 'unreadable') return { error: 'Couldn’t check the photo. Try again.', status: 503 }
   if (!displayType) {
     await admin.storage.from(FILES_BUCKET).remove([found.storagePath])
+    await removePhotoPreview(admin, found.storagePath)
     return { error: refusedTypeMessage(staff), status: 400 }
   }
   let originalPath: string | null = null
@@ -136,6 +140,7 @@ async function finalizePhoto(
     if (!origType) {
       await admin.storage.from(FILES_BUCKET).remove([orig.storagePath])
       await admin.storage.from(FILES_BUCKET).remove([found.storagePath])
+      await removePhotoPreview(admin, found.storagePath)
       return { error: tooBig(orig.size) ? 'That photo is too large (50 MB limit).' : refusedTypeMessage(staff), status: 400 }
     }
     originalPath = orig.storagePath
@@ -169,6 +174,7 @@ async function finalizePhoto(
       if (existing) return { photo: existing }
     }
     await admin.storage.from(FILES_BUCKET).remove([found.storagePath, ...(originalPath && originalPath !== found.storagePath ? [originalPath] : [])])
+    await removePhotoPreview(admin, found.storagePath)
     return { error: error?.message || 'Failed to save photo', status: 500 }
   }
 
