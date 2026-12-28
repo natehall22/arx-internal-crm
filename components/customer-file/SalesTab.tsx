@@ -58,7 +58,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const lower = (s: string) => s.toLowerCase()
 
   const [{ data: opp, error: oppError }, { data: proposals }, { data: contracts }] = await Promise.all([
-    admin.from('opportunities').select('id, status, project_type, owner_user_id, setter_user_id, lead_id, address_text, inspection_outcome, referral_partner_id').eq('id', dealId).eq('org_id', orgId).maybeSingle(),
+    admin.from('opportunities').select('id, status, project_type, owner_user_id, setter_user_id, lead_id, address_text, inspection_outcome, inspection_outcome_at, referral_partner_id').eq('id', dealId).eq('org_id', orgId).maybeSingle(),
     admin.from('proposals').select('id, proposal_number, title, status, total, created_at, created_by, sent_at, accepted_at').eq('opportunity_id', dealId).eq('org_id', orgId).order('created_at', { ascending: false }),
     admin.from('order_form_contracts').select('id, status, customer_signed_at, pdf_url, created_at, agreement_type').eq('opportunity_id', dealId).eq('org_id', orgId).order('created_at', { ascending: false }),
   ])
@@ -133,7 +133,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   else step = work.kind === 'cancelled' ? { title: 'Job cancelled', body: 'This job was cancelled, so there is nothing to schedule.' } : { title: `${propWord} approved`, body: 'Schedule the work.', href: work.href, label: work.label }
 
   // The last visit was answered "going back" and nothing is booked: said on its own card, beside whatever comes next.
-  const unbooked = open && !(contracts ?? []).some((c) => c.status !== 'voided') ? await unbookedNextVisit(admin, { orgId, opportunityId: dealId, inspectionOutcome: opp.inspection_outcome, closeOutcomes: orgTz?.settings?.close_outcomes }) : null
+  const unbooked = open && !(contracts ?? []).some((c) => c.status !== 'voided') ? await unbookedNextVisit(admin, { orgId, opportunityId: dealId, inspectionOutcome: opp.inspection_outcome, inspectionOutcomeAt: opp.inspection_outcome_at, closeOutcomes: orgTz?.settings?.close_outcomes }) : null
 
   const lostAction = async () => {
     'use server'

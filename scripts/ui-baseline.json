@@ -76,9 +76,6 @@
     "radius": 10,
     "solid": 1
   },
-  "app/admin/job-profit-tracker/page.tsx": {
-    "h1": 1
-  },
   "app/admin/payroll/InspectionCommissionRateCard.tsx": {
     "radius": 5
   },
@@ -408,11 +405,11 @@
     "radius": 4
   },
   "app/reports/explore/ExploreClient.tsx": {
-    "h1": 2
+    "h1": 1
   },
   "app/reports/page.tsx": {
     "pill": 1,
-    "radius": 4
+    "radius": 3
   },
   "app/sisu/loading.tsx": {
     "radius": 15
@@ -524,9 +521,8 @@
     "solid": 1
   },
   "components/InspectionStatusCard.tsx": {
-    "radius": 19,
-    "shadow": 1,
-    "solid": 1
+    "radius": 18,
+    "shadow": 1
   },
   "components/JobNotesReadOnly.tsx": {
     "radius": 2
@@ -606,6 +602,7 @@
     "radius": 3
   },
   "components/admin/JobProfitTable.tsx": {
+    "h1": 1,
     "pill": 1
   },
   "components/admin/ManagerOverrideCard.tsx": {
@@ -777,21 +774,9 @@
     "radius": 64,
     "shadow": 1
   },
-  "components/inspection/CloseVisitDebriefWizard.tsx": {
-    "back": 2,
-    "card": 2,
-    "pill": 1,
-    "radius": 17,
-    "shadow": 1,
-    "solid": 1
-  },
   "components/inspection/InspectionResultReadOnlyCard.tsx": {
-    "radius": 5,
-    "shadow": 1
-  },
-  "components/inspection/close-visit-shared.tsx": {
-    "radius": 2,
-    "solid": 1
+    "pill": 1,
+    "radius": 1
   },
   "components/insurance/DepreciationPackage.tsx": {
     "radius": 3
@@ -867,7 +852,7 @@
     "radius": 5
   },
   "components/ops/AddPaymentModal.tsx": {
-    "radius": 9,
+    "radius": 7,
     "shadow": 1
   },
   "components/ops/ApplyPaymentModal.tsx": {
@@ -877,7 +862,7 @@
   },
   "components/ops/CompleteJobModal.tsx": {
     "pill": 1,
-    "radius": 7,
+    "radius": 6,
     "shadow": 1
   },
   "components/ops/CreateInvoiceModal.tsx": {
@@ -928,7 +913,7 @@
   "components/ops/JobTradesCard.tsx": {
     "card": 1,
     "pill": 3,
-    "radius": 10
+    "radius": 11
   },
   "components/ops/JobWorkOrdersCard.tsx": {
     "card": 1,

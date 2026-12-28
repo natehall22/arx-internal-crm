@@ -13,15 +13,19 @@ jest.mock('@/lib/supabase/server', () => ({ createClient: () => mockDb.client, c
 jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ authUser: { id: me.id }, profile: me }) }))
 jest.mock('@/lib/supabase/active-session', () => ({ sessionUserRefusal: async () => null, getActiveSessionUser: async () => ({ data: { user: { id: me.id } }, error: null }) }))
 jest.mock('@/lib/mfa-server', () => ({ ...jest.requireActual('@/lib/mfa-server'), getUserMfaChecked: async () => ({ data: { user: { id: me.id } } }) }))
-jest.mock('@/lib/supabase-api-request-auth', () => ({ ...jest.requireActual('@/lib/supabase-api-request-auth'), getAccessTokenFromApiRequest: () => 't' }))
+jest.mock('@/lib/supabase-api-request-auth', () => ({ ...jest.requireActual('@/lib/supabase-api-request-auth'), getAccessTokenFromApiRequest: () => 't', resolveApiRequestAuthUser: async () => ({ user: { id: me.id }, accessToken: 't' }) }))
 jest.mock('@/lib/setter-email', () => ({ sendSetterEmail: jest.fn(), getMailTransport: () => ({ sendMail: jest.fn() }) }))
 jest.mock('@/lib/calendar/connection', () => ({ getCalendarClient: async () => null, calendarConnectedUserIds: async () => new Set(['closer2']) }))
 jest.mock('@/lib/round-robin', () => ({ assignNextAvailableCloser: (...a: unknown[]) => mockRoundRobin(...a), getDefaultTeam: async () => 'team-1' }))
 jest.mock('next/cache', () => ({ revalidatePath: () => undefined }))
 
+import { existsSync, readFileSync, readdirSync } from 'fs'
+import { join } from 'path'
+
 import { NextRequest } from 'next/server'
 
 import { GET as appointments } from '@/app/api/appointments/route'
+import { PATCH as changeVisit } from '@/app/api/appointments/[id]/route'
 import { GET as closeContext } from '@/app/api/close-appointments/context/route'
 import { GET as closeOutcomes } from '@/app/api/close-appointments/outcomes/route'
 import { POST as closeSubmit } from '@/app/api/close-appointments/submit/route'
@@ -30,9 +34,11 @@ import { POST as scheduleClose } from '@/app/api/inspections/schedule-close/rout
 import { POST as inspectionStatus } from '@/app/api/inspections/status/route'
 import { bookVisitHref, feedbackHref } from '@/lib/appointment-outcome'
 import { unbookedNextVisit } from '@/lib/close-visit'
+import { loadPendingPrompts } from '@/lib/dashboard-prompts'
 import { fetchEffectiveSitOpportunitiesInPeriod } from '@/lib/dashboard-sit-metrics'
 import { getSitOutcomeNormalizedIdSet } from '@/lib/inspection-outcomes'
 import { getInsideSalesCallability, hasRepWorkingHandoffFollowUp } from '@/lib/inside-sales-follow-up'
+import { leadVisitState } from '@/lib/lead-visit'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 const ORG = 'o'
@@ -87,6 +93,16 @@ describe('which cards a visit opens', () => {
   it('a close visit with no deal, and an insurance call, always get a form that can finish the pop-up', () => {
     expect(feedbackHref({ id: 'a', appointment_type: 'close', opportunity_id: null, lead_id: 'l' })).toBe('/appointments/feedback?id=a&lead_id=l')
     expect(feedbackHref({ id: 'a', appointment_type: 'insurance_call', opportunity_id: 'd', lead_id: 'l' })).toBe('/appointments/feedback?id=a&lead_id=l')
+  })
+  it('the lead page (visits newest first) logs the newest one, by its type', () => {
+    const { logVisit } = leadVisitState([{ id: 'close1', status: 'scheduled', appointment_type: 'close', scheduled_for: past(1), opportunity_id: 'd' }, { id: 'insp', status: 'completed', appointment_type: 'inspection', scheduled_for: past(9) }] as never, { status: 'inspection' } as never, false)
+    expect(feedbackHref(logVisit as never)).toBe('/appointments/close-feedback?scheduled_appointment_id=close1&opportunity_id=d')
+  })
+  it('no screen links a feedback form by hand', () => {
+    const files = (dir: string): string[] => readdirSync(join(process.cwd(), dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []))
+    const byHand = ['app', 'components', 'hooks'].flatMap(files).filter((f) => !/dev-harness|__tests__/.test(f) && /appointments\/feedback\?id=/.test(readFileSync(join(process.cwd(), f), 'utf8')))
+    // The deal page's link is its inspection's own (never a close visit).
+    expect(byHand).toEqual(['app/opportunities/[id]/OpportunityView.tsx'])
   })
   it('a page left open on the old form cannot put a close answer on the inspection', async () => {
     const res = await call(inspectionStatus as never, '/api', { appointment_id: 'close1', lead_id: 'l', outcome: 'said_no' })
@@ -172,6 +188,28 @@ describe('booking the next visit', () => {
     const res = await call(closeSubmit as never, '/api', { opportunity_id: 'd', scheduled_appointment_id: second.id, outcome: 'sold' })
     expect(res.status).toBe(200)
     expect(mockDb.tables.close_appointments.map((r) => [r.scheduled_appointment_id, r.outcome])).toEqual([['close1', 'needs_another_visit'], [second.id, 'sold']])
+  })
+  it('the pop-up asks again after the new visit, on the close cards', async () => {
+    await answer('needs_another_visit')
+    expect(await loadPendingPrompts(mockDb.client, { id: 'closer', org_id: ORG })).toEqual([])
+    await book()
+    const next = closeVisits().find((v) => v.id !== 'close1')!
+    // The database queues the prompt itself, for every kind of visit with a person on it (trigger in the production schema).
+    const sql = readFileSync(join(process.cwd(), 'supabase/tests/money/baseline/prod_baseline_schema.sql'), 'utf8')
+    expect(sql).toContain('CREATE TRIGGER create_status_prompt_on_appointment AFTER INSERT ON public.scheduled_appointments FOR EACH ROW EXECUTE FUNCTION public.create_inspection_status_prompt();')
+    expect(sql.split('CREATE FUNCTION public.create_inspection_status_prompt()')[1].split('$$;')[0]).not.toContain('appointment_type')
+    mockDb.tables.pending_status_prompts.push({ id: 'p2', org_id: ORG, appointment_id: next.id, closer_user_id: next.closer_user_id, prompt_at: past(0), completed: false })
+    expect((await loadPendingPrompts(mockDb.client, { id: 'closer', org_id: ORG })).map((p) => p.id)).toEqual(['p2'])
+    expect(feedbackHref(next as never)).toBe(`/appointments/close-feedback?scheduled_appointment_id=${next.id}&opportunity_id=d`)
+  })
+  it('taking a visit off the calendar keeps the answers of the visits around it', async () => {
+    await book()
+    const second = closeVisits().find((v) => v.id !== 'close1')!
+    await call(closeSubmit as never, '/api', { opportunity_id: 'd', scheduled_appointment_id: second.id, outcome: 'needs_another_visit' })
+    me = person('boss', 'owner')
+    const res = await changeVisit(new NextRequest('https://crm.example/api', { method: 'PATCH', headers: cookie, body: JSON.stringify({ status: 'cancelled' }) }) as never, { params: { id: 'close1' } } as never)
+    expect(res.status).toBe(200)
+    expect(mockDb.tables.close_appointments.map((r) => [r.scheduled_appointment_id, r.outcome])).toEqual([[second.id, 'needs_another_visit']])
   })
   it('two taps at once and a later retry: one visit, one close row', async () => {
     const [a, b] = await Promise.all([book(), book()])
@@ -262,6 +300,12 @@ describe('not booked yet', () => {
     await answer('sold')
     expect(await owed()).toBeNull()
   })
+  it('a close visit with no deal, answered "Moving to close" on the visit cards, says so too', async () => {
+    seed(person('closer'), { close: { status: 'completed' } })
+    const said = (inspectionOutcomeAt: string) => unbookedNextVisit(mockDb.client, { orgId: ORG, opportunityId: 'd', inspectionOutcome: 'moving_to_close', inspectionOutcomeAt, closeOutcomes: null })
+    expect(await said(past(0))).toEqual({ visitId: 'close1' })
+    expect(await said(INSPECTED)).toBeNull()
+  })
   it('the link carries the deal and the visit', () => expect(bookVisitHref('d', 'v')).toBe('/appointments/close-feedback?opportunity_id=d&scheduled_appointment_id=v&book=1'))
 })
 
@@ -279,6 +323,14 @@ describe('the numbers', () => {
     mockDb.tables.inspection_status_updates.push({ id: 'old', org_id: ORG, opportunity_id: 'd', lead_id: 'l', appointment_id: 'close1', outcome: 'said_no', created_at: past(1) })
     expect(await sits('first_qualifying')).toEqual([['d', 'setter', mockDb.tables.inspection_status_updates[0].created_at]])
     expect(await sits('latest')).toEqual([['d', 'setter', mockDb.tables.inspection_status_updates[1].created_at]])
+  })
+  // OWNER DECISION, open: before this, a close visit answered on the inspection form made a sit when the inspection itself never was one.
+  it('a deal whose inspection was no sit: a close answer adds none (the inspection answer stays as it was given)', async () => {
+    mockDb.tables.opportunities[0].inspection_outcome = 'not_home'
+    mockDb.tables.inspection_status_updates[0].outcome = 'not_home'
+    await answer('sold')
+    expect(await sits('first_qualifying')).toEqual([])
+    expect(await sits('latest')).toEqual([])
   })
   it('the appointments list still shows how a close visit went, and no longer asks', async () => {
     await answer('needs_another_visit', { notes: 'x' })
@@ -300,5 +352,16 @@ describe('a company that is not a roofer (its own words, no insurance, no calend
   it('a company’s own answer that kept the built-in name still opens the scheduler', async () => {
     seed(person('closer'), { settings: { close_outcomes: [{ id: 'outcome_17', label: 'Needs another visit', active: true, sort_order: 0 }] } })
     expect((await answer('outcome_17')).json.needs_visit).toBe(true)
+  })
+})
+
+describe('what is gone', () => {
+  const GONE = ['app/api/opportunities/[id]/inspection-photos', 'app/api/opportunities/[id]/inspection-result', 'app/api/cron/cleanup-inspection-photos', 'components/inspection/CloseVisitDebriefWizard.tsx', 'components/inspection/close-visit-shared.tsx', 'lib/closer-briefing-email.ts']
+  it('the debrief, its photo upload and its delete job; nothing in the website or the iPhone app calls them (a stray call is a plain 404)', () => {
+    expect(GONE.filter((p) => existsSync(join(process.cwd(), p)))).toEqual([])
+    const files = (dir: string): string[] => readdirSync(join(process.cwd(), dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : /\.(tsx?|swift)$/.test(e.name) && !/\.test\./.test(e.name) ? [`${dir}/${e.name}`] : []))
+    const callers = ['app', 'components', 'hooks', 'lib', 'ARX Sales'].flatMap(files).filter((f) => /\/inspection-photos[`'"/]|\/inspection-result[`'"/]|cleanup-inspection-photos/.test(readFileSync(join(process.cwd(), f), 'utf8')))
+    expect(callers).toEqual([])
+    expect(readFileSync(join(process.cwd(), 'vercel.json'), 'utf8')).not.toContain('cleanup-inspection-photos')
   })
 })

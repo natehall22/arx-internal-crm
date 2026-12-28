@@ -129,7 +129,7 @@ export async function linkCloseVisit(admin: SupabaseClient, b: Booking, claimId:
  */
 export async function unbookedNextVisit(
   admin: SupabaseClient,
-  args: { orgId: string; opportunityId: string; inspectionOutcome: string | null | undefined; closeOutcomes: CloseOutcomeConfigRow[] | null | undefined; now?: Date }
+  args: { orgId: string; opportunityId: string; inspectionOutcome: string | null | undefined; inspectionOutcomeAt?: string | null; closeOutcomes: CloseOutcomeConfigRow[] | null | undefined; now?: Date }
 ): Promise<{ visitId: string | null } | null> {
   const db = orgDb(admin, args.orgId)
   const [visitsRes, answersRes] = await Promise.all([
@@ -142,6 +142,9 @@ export async function unbookedNextVisit(
   if (closes.some((v) => LIVE.includes(v.status))) return null
   const last = (answersRes.data ?? [])[0] as { scheduled_appointment_id: string | null; outcome: string | null } | undefined
   if (last) return closeOutcomeNeedsVisit(args.closeOutcomes, last.outcome) ? { visitId: last.scheduled_appointment_id } : null
-  if (closes.length > 0 || !isMovingToCloseOutcomeId(args.inspectionOutcome)) return null
+  if (!isMovingToCloseOutcomeId(args.inspectionOutcome)) return null
+  // A close visit that had no deal is answered on the visit cards, so "Moving to close" said after it is the newest answer.
+  const saidAt = Date.parse(args.inspectionOutcomeAt ?? '')
+  if (closes.length > 0) return closes.every((v) => saidAt > Date.parse(v.scheduled_for)) ? { visitId: closes[0].id } : null
   return { visitId: visits.find((v) => !v.appointment_type || v.appointment_type === 'inspection')?.id ?? null }
 }

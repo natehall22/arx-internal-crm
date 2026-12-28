@@ -312,6 +312,7 @@ export async function GET(request: NextRequest) {
           .from('close_appointments')
           .select('opportunity_id, outcome, outcome_submitted_at, created_at')
           .in('opportunity_id', chunk)
+          .not('outcome', 'is', null) // a booked visit nobody answered yet must not hide the last answer
           .order('outcome_submitted_at', { ascending: false })
           .order('created_at', { ascending: false })
           .order('id')

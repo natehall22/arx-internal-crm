@@ -495,7 +495,7 @@ export default async function OpportunityView({
   // The last visit was answered "going back" and nothing is booked: the deal says so until it is.
   const unbooked = ['won', 'lost'].includes(opportunity.status) || orderFormContracts?.some((c: any) => c.status !== 'voided')
     ? null
-    : await unbookedNextVisit(supabase, { orgId: profile.org_id, opportunityId: params.id, inspectionOutcome: opportunityForInspectionUi.inspection_outcome, closeOutcomes: orgSettings?.settings?.close_outcomes })
+    : await unbookedNextVisit(supabase, { orgId: profile.org_id, opportunityId: params.id, inspectionOutcome: opportunityForInspectionUi.inspection_outcome, inspectionOutcomeAt: opportunityForInspectionUi.inspection_outcome_at, closeOutcomes: orgSettings?.settings?.close_outcomes })
 
   const closeOutcomeDisplayLabel =
     closeOutcome
@@ -1311,7 +1311,7 @@ export default async function OpportunityView({
           </div>
         )}
 
-        <InspectionResultReadOnlyCard result={oldDebrief} cardClass={card} titleClass={cardTitle} />
+        <InspectionResultReadOnlyCard result={oldDebrief} timeZone={orgTimeZone(orgSettings?.timezone)} cardClass={card} titleClass={cardTitle} />
 
         {/* Roof Report — customer-facing photo documentation PDF (roofing / insurance only) */}
         {showRoofReport && (

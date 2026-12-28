@@ -1,4 +1,5 @@
 import { TONE_CLASS } from '@/lib/status'
+import { formatDateTimeInTimezone } from '@/lib/timezone'
 
 export type InspectionResult = {
   outcome: string
@@ -44,7 +45,7 @@ const boolDisplay = (v: boolean | null) => (v === null ? '—' : v ? 'Yes' : 'No
  * What was filled in on the old close visit debrief (May to June 2026). The form is gone: photos and findings are in the roof report. Read only,
  * and only on a deal that has one.
  */
-export default function InspectionResultReadOnlyCard({ result: existing, cardClass, titleClass }: { result: InspectionResult | null; cardClass: string; titleClass: string }) {
+export default function InspectionResultReadOnlyCard({ result: existing, timeZone, cardClass, titleClass }: { result: InspectionResult | null; timeZone: string; cardClass: string; titleClass: string }) {
   if (!existing?.submitted_at) return null
   return (
     <div className={cardClass}>
@@ -54,7 +55,7 @@ export default function InspectionResultReadOnlyCard({ result: existing, cardCla
           <span className={`px-3 py-1 rounded-full text-sm font-semibold ${OUTCOME_COLORS[existing.outcome] || 'bg-gray-100 text-gray-700'}`}>
             {OUTCOME_LABELS[existing.outcome] ?? existing.outcome}
           </span>
-          <span className="text-xs text-gray-600">Submitted {new Date(existing.submitted_at).toLocaleString()}</span>
+          <span className="text-xs text-ink">Submitted {formatDateTimeInTimezone(existing.submitted_at, timeZone)}</span>
         </div>
 
         {(existing.outcome === 'approved' || existing.outcome === 'follow_up') && (

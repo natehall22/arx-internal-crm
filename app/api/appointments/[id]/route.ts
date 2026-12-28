@@ -256,6 +256,7 @@ export async function PATCH(
         .from('close_appointments')
         .delete()
         .eq('source_inspection_appointment_id', params.id)
+        .is('outcome_submitted_at', null) // the answer of a visit booked from this one is its own and stays
 
       const { error: deleteError } = await adminClient
         .from('scheduled_appointments')
