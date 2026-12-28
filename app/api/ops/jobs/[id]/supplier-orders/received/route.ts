@@ -2,6 +2,7 @@ import { jobHiddenFrom } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { resolveSupplierOrderAccess, syncMaterialsMirror } from '@/lib/supplier-orders'
 
@@ -22,6 +23,8 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   if (!ctx.canSend) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const planOff = await orgFeatureOffResponse(ctx.profile.org_id, 'jobCosts')
+  if (planOff) return planOff
 
   if (!(request.headers.get('content-type') ?? '').includes('application/json')) return NextResponse.json({ error: 'JSON only' }, { status: 415 })
   const body = (await request.json().catch(() => null)) as { vendorId?: string; received?: boolean } | null

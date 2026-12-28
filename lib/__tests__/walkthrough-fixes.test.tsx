@@ -121,8 +121,12 @@ describe('3 and 4. Job profit list', () => {
   const row = { id: 'j1', jobNumber: '26-0041', customerName: 'Cedar Homes', address: null, saleDate: '2026-10-05', saleAmount: 100, financeCost: 0, commissionBase: 100, materials: 0, labor: 0, misc: 0, totalExpenses: 0, commission: null, commissionNote: null, grossProfit: null, grossPercent: null, notes: null, status: 'Deposit Received', stage: 'Done', payment: 'Partially paid', unreviewed: false, jobStatus: 'complete', callCenter: false }
   it('names the whole customer and says the stage and the payment separately', () => {
     render(<JobProfitTable rows={[row]} month={{ monthStart: '2026-10-01', today: '2026-10-15', prevStart: '2026-09-01', prevEnd: '2026-09-15' }} />)
-    const link = document.querySelector('a[href="/ops/jobs/j1"]') as HTMLElement
-    expect(link.textContent).toContain('Cedar Homes')
+    // The row (computer and phone) says the whole name, never cut off; the job is one tap from either.
+    const phone = document.querySelector('li > button') as HTMLElement
+    for (const el of [document.querySelector('tbody tr') as HTMLElement, phone]) expect(el.textContent).toContain('Cedar Homes')
+    expect(phone.innerHTML).not.toMatch(/line-clamp|truncate[^"]*">Cedar/)
+    expect(document.querySelector('tbody tr a[href="/ops/jobs/j1"]')).toBeTruthy()
+    expect((phone.parentElement as HTMLElement).querySelector('a[href="/ops/jobs/j1"]')).toBeTruthy()
     expect(screen.getAllByText('Partially paid').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Done').length).toBeGreaterThan(0)
     expect(screen.queryAllByText('Deposit Received').filter((e) => e.tagName !== 'OPTION')).toHaveLength(0)
@@ -134,9 +138,10 @@ describe('3 and 4. Job profit list', () => {
       expect([words, visibleProfitRows(rows, {}, words).map((r) => r.id)]).toEqual([words, ids])
     }
     render(<JobProfitTable rows={rows} initialSearch="paid in full" month={{ monthStart: '2026-10-01', today: '2026-10-15', prevStart: '2026-09-01', prevEnd: '2026-09-15' }} />)
-    expect(document.querySelector('a[href="/ops/jobs/j2"]')).toBeTruthy()
-    expect(document.querySelector('a[href="/ops/jobs/j1"]')).toBeNull()
-    expect(screen.getByText(/^1 job listed/)).toBeTruthy()
+    const listed = Array.from(document.querySelectorAll('tbody tr')).map((tr) => tr.textContent)
+    expect(listed).toHaveLength(1)
+    expect(listed[0]).toContain('Bill Cox')
+    expect(screen.getByText('1 job · All dates')).toBeTruthy()
   })
   it('the filter and view say the payment words; the stored values are unchanged', () => {
     const options = (key: string) => PROFIT_FILTERS.find((f) => f.key === key)!.options

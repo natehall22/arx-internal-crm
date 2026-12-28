@@ -280,7 +280,7 @@ describe('OAuth state', () => {
     const forgedState = `${Buffer.from(JSON.stringify(forged)).toString('base64url')}.${mac}`
     const never = { from: () => { throw new Error('db touched') } } as any
     expect(await acceptOAuthCallback(never, forgedState, 'c', Date.now(), { purpose: 'microsoft' })).toEqual({ ok: false, reason: 'bad_signature' })
-    expect(await acceptOAuthCallback(never, `${body}.${mac.slice(0, -2)}AA`, 'c', Date.now(), { purpose: 'microsoft' })).toEqual({ ok: false, reason: 'bad_signature' })
+    expect(await acceptOAuthCallback(never, `${body}.${mac[0] === 'A' ? 'B' : 'A'}${mac.slice(1)}`, 'c', Date.now(), { purpose: 'microsoft' })).toEqual({ ok: false, reason: 'bad_signature' })
     // a Google callback can't redeem an Outlook ticket (and vice versa)
     expect(await acceptOAuthCallback(never, t!.state, 'c', Date.now(), { purpose: 'google' })).toEqual({ ok: false, reason: 'bad_signature' })
   })

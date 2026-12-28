@@ -9,7 +9,7 @@ import { loadWorkBoardSettings } from '@/lib/work-board-settings'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isMissingColumn } from '@/lib/supabase/errors'
 
-import { loadDataHealthWithRows, shapeNeedsYou, type HealthProblem } from '@/lib/data-health'
+import { healthForFeatures, loadDataHealthWithRows, shapeNeedsYou, type HealthProblem } from '@/lib/data-health'
 import { deriveMaterialsState, jobHasMaterialsStep, MATERIALS_NEED_ALWAYS, type MaterialsState } from '@/lib/job-materials-state'
 import { paymentStatusChip } from '@/lib/job-status'
 import { sumCollectedCents } from '@/lib/job-collection'
@@ -24,6 +24,7 @@ import {
   type CatchUpTrade,
   type JobCatchUpResult,
 } from '@/lib/job-catch-up'
+import { loadOrgFeatures } from '@/lib/org-features'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import { effectiveOrigin } from '@/lib/threads/get-thread'
@@ -160,7 +161,8 @@ export async function loadJobCatchUps(
   const ownerIds = Array.from(new Set([...jobs.map((j) => j.owner_user_id), defaultOwnerId].filter((v): v is string => !!v)))
 
   // Crews, payments and signed change orders come back from data health — read once, not twice.
-  const [health, projects, supplierOrders, photos, owners, orgTrades] = await Promise.all([
+  const [features, health, projects, supplierOrders, photos, owners, orgTrades] = await Promise.all([
+    loadOrgFeatures(admin, orgId),
     loadDataHealthWithRows(admin, orgId, { jobIds: jobIdsFound, includeAppointments: false, now }),
     selectIn<{ id: string; opportunity_id: string | null }>(projectIds, (chunk) => admin.from('projects').select('id, opportunity_id').eq('org_id', orgId).in('id', chunk)),
     // Materials orders only: a general purchase order to a vendor is not "the materials step" (kind column; missing = all materials).
@@ -176,7 +178,7 @@ export async function loadJobCatchUps(
   const ownerName = new Map(owners.map((u) => [u.id, u.full_name]))
 
   // Needs-you, ops view: the same rows an ops person sees on the dashboard — none carries a dollar amount.
-  const shaped = shapeNeedsYou(health.report, 'ops')
+  const shaped = shapeNeedsYou(healthForFeatures(health.report, features), 'ops')
   const problemsByJob = new Map<string, HealthProblem[]>((shaped?.jobs ?? []).map((j) => [j.jobId, j.problems]))
 
   const oppByProject = new Map(projects.map((p) => [p.id, p.opportunity_id]))

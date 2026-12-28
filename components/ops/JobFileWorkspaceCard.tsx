@@ -326,6 +326,8 @@ export default function JobFileWorkspaceCard({
       fetch(`/api/ops/jobs/${jobId}/cost-lines`, { method: 'GET', cache: 'no-store' })
         .then(async (response) => {
           const data = await response.json().catch(() => ({}))
+          // Photos and documents do not need the costs: refused (not in the plan) must not fail the whole card.
+          if (response.status === 403 && sections && !sections.includes('costs')) return { data: [] as JobCostLineQueryRow[], error: null }
           if (!response.ok) {
             return {
               data: null,

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -14,6 +15,8 @@ export async function GET() {
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return planOff
 
     const supabase = createServiceClient()
     const { data, error } = await supabase

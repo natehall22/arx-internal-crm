@@ -29,9 +29,10 @@ export async function GET(request: NextRequest) {
     console.error('[cron/schedule-nightly] orgs fetch failed', e)
     return NextResponse.json({ error: 'orgs fetch failed' }, { status: 500 })
   }
-  const servicePlansOn = orgFeatureChecker('servicePlans')
-  const projectToolsOn = orgFeatureChecker('projectTools')
-  const timeTrackingOn = orgFeatureChecker('timeTracking')
+  const planUnread = new Set<string>() // skipped only because the plan could not be read: the run ends as failed
+  const servicePlansOn = orgFeatureChecker('servicePlans', planUnread)
+  const projectToolsOn = orgFeatureChecker('projectTools', planUnread)
+  const timeTrackingOn = orgFeatureChecker('timeTracking', planUnread)
   const results: Array<Record<string, unknown>> = []
   let failed = false
   for (const org of orgs) {
@@ -54,5 +55,5 @@ export async function GET(request: NextRequest) {
     }
     results.push(row)
   }
-  return NextResponse.json({ orgs: results.length, results }, { status: failed ? 500 : 200 })
+  return NextResponse.json({ orgs: results.length, results }, { status: failed || planUnread.size ? 500 : 200 })
 }

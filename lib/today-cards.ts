@@ -16,6 +16,7 @@ import type { StatTile } from '@/components/ui/stat-tiles'
 import {
   DASHBOARD_CARDS,
   cardsOfferedTo,
+  cardFeatureOff,
   dashboardCardByKey,
   formatCardValue,
   isClassicCard,
@@ -140,7 +141,7 @@ export function isTodayCard(c: DashboardCard): boolean {
 
 /** The cards the owner may put on a role's Today: built for that role's audience, features on. Catalog order. */
 export function todayCardsOffered(role: TodayRole, features: Pick<OrgFeatures, OrgFeature> | null | undefined): DashboardCard[] {
-  return DASHBOARD_CARDS.filter((c) => isTodayCard(c) && c.audience.some((a) => ROLE_AUDIENCES[role].includes(a)) && (!c.requires || !features || features[c.requires] !== false))
+  return DASHBOARD_CARDS.filter((c) => isTodayCard(c) && c.audience.some((a) => ROLE_AUDIENCES[role].includes(a)) && !cardFeatureOff(c, features))
 }
 
 export type TodaySettings = { cards: Partial<Record<TodayRole, string[]>>; marginTarget: number | null; teamStatus: boolean }

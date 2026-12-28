@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { canManageSuppliers, describeChange, parseSupplierInput, type FieldChange } from '@/lib/supplier-admin'
 
@@ -22,6 +23,8 @@ async function authorize() {
   try {
     const { profile } = await requireAuthApi()
     if (!canManageSuppliers(profile)) return { error: NextResponse.json({ error: 'Only owners can manage vendors' }, { status: 403 }) }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'jobCosts')
+    if (planOff) return { error: planOff }
     return { profile, admin: createServiceClient() }
   } catch {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }

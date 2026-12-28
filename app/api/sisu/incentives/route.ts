@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { loadHeatPayDates } from '@/lib/sisu-heats'
 import { requireAuthApi } from '@/lib/auth'
-import { orgFeatureOffResponse } from '@/lib/org-features-server'
+import { isOrgFeatureOn, orgFeatureOffResponse } from '@/lib/org-features-server'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import { getEasternTodayIso } from '@/lib/eastern-datetime'
 import { countUserDoors, countUserInspectionsSet, countUserSales } from '@/lib/reporting/period-metrics'
@@ -13,6 +13,7 @@ import type {
   UserIncentiveGoal,
 } from '@/lib/incentive-metrics'
 import { formatReward } from '@/lib/incentive-metrics'
+import { CASH_ASK_OFFICE } from '@/lib/sisu-contest-rules'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -155,6 +156,7 @@ export async function GET() {
     // Pay dates come from the rep's own payroll line for the heat, once approved (one reader with /sisu).
     const payDateByHeatId = await loadHeatPayDates(admin, profile.org_id, profile.id, eligibleSpiffs.filter((s) => s.reward_type === 'cash' && achievementMap.get(s.id)?.qualified).map((s) => s.id))
 
+    const payrollOff = !(await isOrgFeatureOn(profile.org_id, 'payroll'))
     const activeSpiffs: HeatWithProgress[] = eligibleSpiffs.map((s) => {
       const ach = achievementMap.get(s.id)
       return {
@@ -162,7 +164,7 @@ export async function GET() {
         currentValue: ach ? Number(ach.current_value) : 0,
         qualified: ach?.qualified ?? false,
         // How the reward reads to the rep (iPhone shows this as is): "Gift card · $50", "$100 Cash", "Recognition".
-        reward_label: formatReward(s),
+        reward_label: s.reward_type === 'cash' && payrollOff ? CASH_ASK_OFFICE : formatReward(s),
         // Only a CASH heat carries an amount, and it is a win pending payroll approval — never "paid".
         payout_amount: s.reward_type === 'cash' && ach?.payout_amount != null ? Number(ach.payout_amount) : null,
         payroll_pay_date: payDateByHeatId.get(s.id) ?? null,

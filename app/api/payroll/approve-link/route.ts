@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { waitUntil } from '@vercel/functions'
 
 import { requireAuthApi } from '@/lib/auth'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { consumeApprovalLink, findApprovalLink } from '@/lib/payroll-approve-link'
 import { approvePayWeek, emailWeekStatements, type EmailSummary } from '@/lib/payroll-approve'
 import { isPayWeekEnabled } from '@/lib/payroll-flag'
@@ -30,6 +31,8 @@ async function authorize(token: string) {
   const admin = createServiceClient()
   const link = await findApprovalLink(admin, token)
   if (!link || link.user_id !== profile.id || link.org_id !== profile.org_id) return { res: GONE() } as const
+  const planOff = await orgFeatureOffResponse(link.org_id, 'payroll')
+  if (planOff) return { res: planOff } as const
   return { admin, link, profile } as const
 }
 

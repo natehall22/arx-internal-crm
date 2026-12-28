@@ -51,12 +51,14 @@ export function useJobOverview(a: {
   active: boolean
   billing: boolean
   costs: boolean
+  /** The plan's job costs: purchase orders and the cost ledger. Off = neither is read. */
+  jobCosts: boolean
   projectTools: boolean
   /** The Customer File's conversation for this deal; null = the job's own notes (the page already holds them). */
   threadDealId: string | null
 }): JobOverviewData {
   const [data, setData] = useState<JobOverviewData>(EMPTY)
-  const { jobId, active, billing, costs, projectTools, threadDealId } = a
+  const { jobId, active, billing, costs, jobCosts, projectTools, threadDealId } = a
   useEffect(() => {
     if (!active) return
     let live = true
@@ -64,11 +66,11 @@ export function useJobOverview(a: {
       void (p ?? Promise.resolve(null as JobOverviewData[K])).then((v) => { if (live) setData((d) => ({ ...d, [key]: v })) })
     }
     const job = `/api/ops/jobs/${jobId}`
-    put('orders', read(`/api/ops/purchase-orders?jobId=${jobId}`, (d) => list<PoLite>(d.orders)))
+    put('orders', jobCosts ? read(`/api/ops/purchase-orders?jobId=${jobId}`, (d) => list<PoLite>(d.orders)) : null)
     put('invoices', billing ? read(`${job}/invoices`, (d) => (Array.isArray(d.invoices) ? { invoices: d.invoices as OverviewInvoices['invoices'], owed: (d.owed ?? {}) as Record<string, number> } : null)) : null)
     put('documents', read(`${job}/documents`, (d) => list<{ status?: string }>(d.documents)?.filter((x) => x.status !== 'superseded').length))
     put('photos', read(`${job}/photos`, (d) => list(d.photos)?.length))
-    put('costs', costs ? read(`${job}/cost-lines`, (d) => {
+    put('costs', costs && jobCosts ? read(`${job}/cost-lines`, (d) => {
       const s = d.summary as { total?: number; lineCount?: number } | null | undefined
       return Array.isArray(d.costLines) ? { lines: s?.lineCount ?? d.costLines.length, total: typeof s?.total === 'number' ? s.total : null } : null
     }) : null)
@@ -80,7 +82,7 @@ export function useJobOverview(a: {
     put('history', read(`${job}/history?page=0`, (d) => list<{ id: string; at: string; by: string | null; lines: string[]; note: string | null }>(d.entries)?.slice(0, 3).map((h) => ({ id: `h-${h.id}`, at: h.at, who: h.by ?? 'Automatic', text: [...h.lines, h.note].filter(Boolean).join('; ') }))))
     put('thread', threadDealId ? read(`/api/threads/${threadDealId}/messages?scope=deal&surface=job&humanOnly=1`, (d) => list<{ id: string; created_at: string; author_name: string | null; body: string; deleted_at?: string | null }>(d.messages)?.filter((m) => !m.deleted_at && m.body).slice(0, 3).map((m) => ({ id: `m-${m.id}`, at: m.created_at, who: m.author_name ?? 'Someone', text: m.body }))) : null)
     return () => { live = false }
-  }, [jobId, active, billing, costs, projectTools, threadDealId])
+  }, [jobId, active, billing, costs, jobCosts, projectTools, threadDealId])
   return data
 }
 

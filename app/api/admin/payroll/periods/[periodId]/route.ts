@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { legacyLockPayrollPeriod } from '@/lib/legacy-payroll-lock'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { isPayWeekEnabled } from '@/lib/payroll-flag'
 import { oldPayrollWriteGone } from '@/lib/payroll-admin-api'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
@@ -49,6 +50,8 @@ export async function PATCH(
     if (!(await payrollAdminAllowed(profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return planOff
 
     const body = (await request.json()) as {
       action?: PeriodAction

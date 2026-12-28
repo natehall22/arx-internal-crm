@@ -124,7 +124,7 @@ import ReferralPartnersClient from '@/app/referral-partners/ReferralPartnersClie
 import { HARNESS_OPS_DASHBOARD } from '@/e2e/fixtures'
 import AppointmentsPage from '@/app/appointments/page'
 import { HARNESS_OPS_JOBS,
-  HARNESS_LOT_JOBS, harnessBoardDemo, HARNESS_WORK_ORDERS, HARNESS_WEEK, HARNESS_CUSTOMERS, HARNESS_PROFIT_ROWS } from '@/e2e/fixtures'
+  HARNESS_LOT_JOBS, harnessBoardDemo, HARNESS_WORK_ORDERS, HARNESS_WEEK, HARNESS_CUSTOMERS, HARNESS_PROFIT_ROWS, HARNESS_PROFIT_MANY } from '@/e2e/fixtures'
 import WorkOrdersClient from '@/app/work-orders/WorkOrdersClient'
 import CustomersPageClient from '@/components/customers/CustomersPageClient'
 import { customerTiles } from '@/lib/customer-tiles'
@@ -993,7 +993,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
     case 'org-features':
       return (
         <div className="mx-auto max-w-2xl p-4">
-          <OrgFeaturesCard initial={{ aiTasks: false, canvassing: false, insurance: false, roofMeasure: true, incentives: false, stormAlerts: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false, squaresPricing: true, servicePlans: true, softWash: false, equipment: false, inventory: false, timeTracking: false, hourlyBilling: false, projectTools: false, masterInvoices: false, onlinePayments: false, quickbooks: false, customerMessages: false, texting: false, aiConnector: false, aiConnectorWrites: false, aiInsights: false, customerPortal: false, quoteApproval: false, areaMeasure: false, reminders: false, materialOrdering: true, gutterMeasure: false }} />
+          <OrgFeaturesCard initial={{ aiTasks: false, canvassing: false, insurance: false, roofMeasure: true, incentives: false, stormAlerts: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false, squaresPricing: true, servicePlans: true, softWash: false, equipment: false, inventory: false, timeTracking: false, hourlyBilling: false, projectTools: false, masterInvoices: false, onlinePayments: false, quickbooks: false, customerMessages: false, texting: false, aiConnector: false, aiConnectorWrites: false, aiInsights: false, customerPortal: false, quoteApproval: false, areaMeasure: false, reminders: false, materialOrdering: true, gutterMeasure: false, payroll: true, jobCosts: true, fullReports: true }} />
         </div>
       )
     case 'org-features-plan': {
@@ -1411,8 +1411,19 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <ProposalBuilderPage />
     case 'leads':
       return <>{harnessLook(searchParams)}<PipelineFrame active="leads" tabs={{ leads: true, deals: true }}><LeadsClient profile={{ id: 'u1', org_id: 'org-1', role: 'admin' }} canViewInbound campaigns={[{ id: 'cm1', name: 'Fall storm' }]} leadSources={[{ id: 'ls1', name: 'Website' }]} users={[{ id: 'u1', full_name: 'Jordan Setter' }]} /></PipelineFrame></>
-    case 'job-profit':
-      return <div className="p-4"><JobProfitTable rows={HARNESS_PROFIT_ROWS} month={{ monthStart: '2026-10-01', today: '2026-10-15', prevStart: '2026-09-01', prevEnd: '2026-09-15' }} /></div>
+    case 'job-profit': {
+      const month = { monthStart: '2026-10-01', today: '2026-10-15', prevStart: '2026-09-01', prevEnd: '2026-09-15' }
+      if (searchParams?.many !== '1') return <div className="p-4"><JobProfitTable rows={HARNESS_PROFIT_ROWS} month={month} /></div>
+      // The page as an owner sees it: the app menu, the title and 45 jobs.
+      return (
+        <div className="min-h-screen bg-gray-50">
+          <Nav />
+          <main className="mx-auto max-w-[1600px] px-4 py-4 sm:px-6 sm:py-8 lg:px-8">
+            <JobProfitTable rows={HARNESS_PROFIT_MANY} month={month} canApprove canExport company="Harness Co" />
+          </main>
+        </div>
+      )
+    }
     case 'opportunities':
       return <>{harnessLook(searchParams)}<PipelineFrame active="deals" tabs={{ leads: true, deals: true }}><DealsView /></PipelineFrame></>
     case 'appointments':

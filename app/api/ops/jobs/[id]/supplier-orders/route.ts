@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { isMaterialSource, lineHasOwnSupplier } from '@/lib/material-sourcing'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { buildSupplierOrdersView, contextLoadError, PRICEBOOK_UNAVAILABLE_MESSAGE, loadSupplierOrderContext, materialsStateForContext, resolveSupplierOrderAccess, setOrderLineSupplier, sourcingFor, vendorHasLiveOrder } from '@/lib/supplier-orders'
 import { loadOrgTimeZone } from '@/lib/org-time-zone'
@@ -31,6 +32,8 @@ export async function GET(_request: NextRequest, { params }: { params: { id: str
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if (await jobHiddenFrom(auth.admin, auth.profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
   if (!auth.canView) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const planOff = await orgFeatureOffResponse(auth.profile.org_id, 'jobCosts')
+  if (planOff) return planOff
 
   try {
     const loaded = await loadSupplierOrderContext(auth.admin, auth.profile.org_id, params.id)
@@ -56,6 +59,8 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if (await jobHiddenFrom(auth.admin, auth.profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
   if (!auth.canSend) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const planOff = await orgFeatureOffResponse(auth.profile.org_id, 'jobCosts')
+  if (planOff) return planOff
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
   if (typeof body?.item_key === 'string') return patchLine(auth, params.id, body)

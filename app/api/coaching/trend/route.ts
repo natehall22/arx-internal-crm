@@ -13,6 +13,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { saleKeyOf } from '@/lib/reporting/period-metrics'
 import { coachingSeries, type CoachingAppt, type CoachingData } from '@/lib/coaching-trend'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -97,6 +98,8 @@ function getBuckets(lookback: Lookback): { label: string; start: Date; end: Date
 export async function GET(request: NextRequest) {
   try {
     const { profile } = await requireAuthApi()
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'fullReports')
+    if (planOff) return planOff
     const supabase = createServiceClient()
 
     const params = request.nextUrl.searchParams

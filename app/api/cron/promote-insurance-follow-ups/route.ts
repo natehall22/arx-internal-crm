@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { loadOrgFeatures } from '@/lib/org-features'
+import { loadOrgFeaturesAndProfile } from '@/lib/org-features'
 import { createServiceClient } from '@/lib/supabase/service'
 import {
   DIDNT_SIT_PIPELINE_PREFIX,
@@ -323,7 +323,11 @@ export async function GET(request: NextRequest) {
     for (const org of orgs) {
       // Companies with Insurance switched off (Settings → Features) get no insurance follow-up promotion or
       // auto-retire. The one feature reader (switch AND plan entitlement), one small read per company.
-      if (!(await loadOrgFeatures(admin, org.id)).insurance) continue
+      const { features, entitled } = await loadOrgFeaturesAndProfile(admin, org.id)
+      if (!features.insurance) {
+        if (!entitled) failedOrgs.push(org.id) // the plan could not be read: say so, never skip quietly
+        continue
+      }
       try {
         const result = await promoteForOrg(admin, org.id, org.settings, nowIso)
         promoted += result.promoted

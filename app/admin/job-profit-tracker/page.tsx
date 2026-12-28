@@ -7,6 +7,7 @@ import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import JobProfitTable from '@/components/admin/JobProfitTable'
 import { requireAuth } from '@/lib/auth'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { canExportReportsFromPermissionNames } from '@/lib/permissions'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { CANCELLED_JOB_STATUS, paymentStatusChip } from '@/lib/job-status'
@@ -21,6 +22,7 @@ import { tickerMonthDays } from '@/lib/ticker-windows'
 import { hasProfit, jobCostState } from '@/lib/job-cost-state'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger, type JobCostLedger } from '@/lib/job-cost-ledger'
 import { COMMISSION_SOURCE_LABEL, jobProfitCents, loadJobCommissions, type JobCommission } from '@/lib/job-commission-actual'
+import { requireOrgFeaturePage } from '@/lib/org-features-server'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -87,12 +89,16 @@ export default async function AdminJobProfitTrackerPage({
   searchParams?: SearchParams
 }) {
   const { profile } = await requireAuth()
+  const permissions = await resolveEffectivePermissionNames(createServiceClient(), profile.id, profile)
   // Profit, cost and commissions are company financials: the ONE rule the menu and Settings read too (lib/job-profit-access.ts).
-  if (!mayOpenJobProfit(profile, await resolveEffectivePermissionNames(createServiceClient(), profile.id, profile))) {
+  if (!mayOpenJobProfit(profile, permissions)) {
     redirect('/dashboard')
   }
+  await requireOrgFeaturePage(profile.org_id, 'jobCosts')
 
   const supabase = createServiceClient()
+  // The company's name heads an exported file.
+  const { data: org } = await supabase.from('orgs').select('name').eq('id', profile.org_id).maybeSingle()
   const initial = profitStateFromParams(searchParams)
 
   // Every job, cancelled ones included: the bar's Job status choice decides what shows (cancelled only when asked for by name).
@@ -209,6 +215,8 @@ export default async function AdminJobProfitTrackerPage({
     const profit = !hasProfit(costState) ? null : jobProfitCents({ saleCents: Math.round(saleAmount * 100), directCostCents: Math.round(directCost * 100), commissionCents: commission?.cents ?? null, notCollectedCents: notCollected })
     const grossProfit = profit ? profit.profitCents / 100 : null
     const grossProfitPercent = profit?.percent ?? null
+    // The same sum with no commission: it equals Reports' profit for this job (lib/reporting/job-profit.ts), priced by payroll or not.
+    const before = !hasProfit(costState) ? null : jobProfitCents({ saleCents: Math.round(saleAmount * 100), directCostCents: Math.round(directCost * 100), commissionCents: 0, notCollectedCents: notCollected })
     const balance = Math.max(0, collection.remainingCents / 100)
     const customerName = customerNameFor(job)
     const trackerStatus =
@@ -266,6 +274,7 @@ export default async function AdminJobProfitTrackerPage({
       noPayments: short?.noPayments ?? false,
       grossProfit,
       grossProfitPercent,
+      profitBeforeCommission: before ? before.profitCents / 100 : null,
       collected,
       balance,
       trackerStatus,
@@ -282,20 +291,13 @@ export default async function AdminJobProfitTrackerPage({
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <main className="mx-auto max-w-[1600px] px-4 py-8 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-[1600px] px-4 py-4 sm:px-6 sm:py-8 lg:px-8">
         {/* Accounting comes here from the menu and cannot open Settings: no link back to it. */}
         {canOpenSettingsHub(profile.role) ? (
-          <div className="mb-6">
+          <div className="mb-2 sm:mb-6">
             <SettingsBackLink />
           </div>
         ) : null}
-
-        <div className="mb-6">
-          <h1 className="look-h1 text-ui-title text-ink">Job Profit Tracker</h1>
-          <p className="mt-2 max-w-3xl text-sm text-gray-600">
-            Read-only. Commission is what payroll paid, or will pay, on each job; costs come from the job cost list.
-          </p>
-        </div>
 
         <JobProfitTable
           key={JSON.stringify(initial)}
@@ -303,6 +305,9 @@ export default async function AdminJobProfitTrackerPage({
           oldestLoaded={oldestLoaded}
           capped={capped}
           canApprove={isPayrollAdminRole(profile.role)}
+          // A file needs reports:export on top of the page's own rule above.
+          canExport={canExportReportsFromPermissionNames(permissions)}
+          company={(org as { name?: string | null } | null)?.name ?? null}
           commissionError={commissionError}
           initialFilters={initial.filters}
           initialSearch={initial.search}
@@ -328,6 +333,7 @@ export default async function AdminJobProfitTrackerPage({
             noPayments: r.noPayments,
             grossProfit: r.grossProfit,
             grossPercent: r.grossProfitPercent,
+            profitBeforeCommission: r.profitBeforeCommission,
             notes: r.job.internal_notes ?? null,
             status: r.trackerStatus,
             stage: r.stage,

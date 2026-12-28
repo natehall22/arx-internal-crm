@@ -14,7 +14,7 @@ export default function MoneyCards({ jobId, customerId, saleAmount, jobSource, c
   const changed = () => router.refresh()
   return (
     <div className="space-y-4">
-      <p className="text-ui-base text-ink">{payrollSentAt ? `Sent to payroll ${formatDate(payrollSentAt)}` : 'Not sent to payroll yet'}</p>
+      {payrollSentAt === undefined ? null : <p className="text-ui-base text-ink">{payrollSentAt ? `Sent to payroll ${formatDate(payrollSentAt)}` : 'Not sent to payroll yet'}</p>}
       {canBill ? (
         <>
           <JobPaymentsCard jobId={jobId} saleAmount={saleAmount} onPaymentChange={changed} />

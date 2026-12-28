@@ -15,6 +15,7 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { resolveJobMeasureContext } from '@/lib/exterior-measure-api'
 import { recordSidingOrderReference } from '@/lib/siding-order-reference'
 import { markMaterialsOrdered, unmarkMaterialsOrdered } from '@/lib/job-status-events'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { makeAuditedTransmit } from '@/lib/suppliers/abc/audited-transmit'
 import { makeApiBeforeTransmit } from '@/lib/suppliers/abc/send-gate'
@@ -41,6 +42,8 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   if (!auth.canSend) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const planOff = await orgFeatureOffResponse(auth.profile.org_id, 'jobCosts')
+  if (planOff) return planOff
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
   const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null)

@@ -1,6 +1,7 @@
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { getOrgFeatures, orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { loadClosedShort } from '@/lib/job-collection-db'
@@ -21,6 +22,10 @@ export async function GET(_request: Request, { params }: { params: { id: string 
     if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     const admin = createServiceClient()
     if (!(await canSeeFinancials(admin, profile))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    // The figure is pay, and it is also what the job's profit takes off: either part of the plan reads it.
+    const features = await getOrgFeatures(profile.org_id)
+    const planOff = features.payroll || features.jobCosts ? null : await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return planOff
     const { data: job } = await admin.from('production_jobs').select('id, sale_amount').eq('id', params.id).eq('org_id', profile.org_id).maybeSingle()
     if (!job) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     const [facts, closed] = await Promise.all([loadJobInvoiceFacts(admin, [params.id]), loadClosedShort(admin, profile.org_id, [params.id])])

@@ -10,7 +10,7 @@ export type SettingsAccess = 'leadership' | 'cost' | 'payroll' | 'superuser' | '
 
 /** `cards` = a topic page (/admin/s/<page>): the hub shows the page, not each card; it is shown when at least one of its SETTINGS_CARDS is, and its text and search words come from the cards this viewer can see.
  * `feature` = hidden when the company has that feature switched off (lib/org-features.ts). */
-export type SettingsItem = { title: string; description: string; href: string; access: SettingsAccess; keywords?: string; feature?: OrgFeature; profile?: IndustryProfileId; cards?: string[]; cardLinks?: SettingsCardLink[] }
+export type SettingsItem = { title: string; description: string; href: string; access: SettingsAccess; keywords?: string; feature?: OrgFeature; /** Hidden only when ALL of these are off. */ anyFeature?: readonly OrgFeature[]; profile?: IndustryProfileId; cards?: string[]; cardLinks?: SettingsCardLink[] }
 /** A viewer-visible card on a topic page, for search deep links. */
 export type SettingsCardLink = { title: string; href: string; hay: string }
 export type SettingsGroup = { id: string; title: string; items: SettingsItem[] }
@@ -36,10 +36,10 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     title: 'Money',
     items: [
       { title: 'Payments & tax', description: 'Sales tax, payment terms, online payments, QuickBooks and hourly billing (owners only)', href: '/admin/s/payments', access: 'superAdmin', cards: ['/admin/s/payments#sales-tax', '/admin/s/payments#payment-terms', '/admin/s/payments#online-payments', '/admin/s/payments#quickbooks', '/admin/s/payments#hourly-billing', '/admin/s/payments#auto-draft-invoice'], keywords: 'stripe tax accounting' },
-      { title: 'Compensation plans', description: 'Commission structures and who is on which plan', href: '/admin/comp-plans', access: 'leadership', keywords: 'commission pay plan default' },
-      { title: 'Payroll & commissions', description: 'Pay periods, hourly entry, statements and exports', href: '/admin/payroll', access: 'payroll' },
-      { title: 'Job profit tracker', description: 'Contract, costs, profit and owner draw by job', href: '/admin/job-profit-tracker', access: 'jobProfit' },
-      { title: 'Goals & forecast', description: 'Monthly targets, scorecard and revenue forecast', href: '/admin/goals', access: 'superuser' },
+      { title: 'Compensation plans', description: 'Commission structures and who is on which plan', href: '/admin/comp-plans', access: 'leadership', feature: 'payroll', keywords: 'commission pay plan default' },
+      { title: 'Payroll & commissions', description: 'Pay periods, hourly entry, statements and exports', href: '/admin/payroll', access: 'payroll', feature: 'payroll' },
+      { title: 'Job profit tracker', description: 'Contract, costs, profit and owner draw by job', href: '/admin/job-profit-tracker', access: 'jobProfit', feature: 'jobCosts' },
+      { title: 'Goals & forecast', description: 'Monthly targets, scorecard and revenue forecast', href: '/admin/goals', access: 'superuser', feature: 'fullReports' },
     ],
   },
   {
@@ -55,7 +55,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { title: 'Lead routing', description: 'Who gets new website leads (one person, take turns, or by service) and reminders for leads nobody has contacted', href: '/admin/lead-routing', access: 'superuser', keywords: 'assign round robin turns website form inquiry owner overdue follow up untouched' },
       { title: 'Work areas', description: 'Draw canvass areas and assign reps or teams', href: '/canvass?areas=1', access: 'workAreas', keywords: 'territories', feature: 'canvassing' },
       { title: 'Print Kit', description: 'Door-drop kit, appointment cards and print tools', href: '/admin/print-kit', access: 'leadership' },
-      { title: 'Sisu program', description: 'Heats, badges, setter ramp and accountability', href: '/admin/sisu/incentives', access: 'leadership', keywords: 'sisu incentives ramp heats badges' },
+      { title: 'Sisu program', description: 'Heats, badges, setter ramp and accountability', href: '/admin/sisu/incentives', access: 'leadership', anyFeature: ['incentives', 'payroll'], keywords: 'sisu incentives ramp heats badges' },
       { title: 'Door drops', description: 'Door-drop campaigns', href: '/admin/door-drop', access: 'leadership', profile: 'roofing' },
       { title: 'Inspection feedback', description: 'Pending feedback and reminders to closers', href: '/admin/inspection-feedback', access: 'leadership' },
       { title: 'Roof measure tool', description: 'In-house satellite roof measurement', href: '/tools/roof-measure', access: 'leadership', feature: 'roofMeasure' },
@@ -74,7 +74,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { title: 'Subcontractors', description: 'Sub network, contacts and calendar sharing', href: '/admin/subs', access: 'leadership', keywords: 'subs crews installers' },
       { title: 'Crews', description: 'In-house installation crews', href: '/admin/crews', access: 'leadership' },
       { title: 'Time clock', description: 'Crew time for the pay week; who clocks in is set on each crew under Subcontractors', href: '/admin/time', access: 'payroll', keywords: 'hours clock in out timesheet lunch overtime', feature: 'timeTracking' },
-      { title: 'Vendors', description: 'Suppliers and subs you order from: order emails, default supplier per trade, accounts', href: '/admin/suppliers', access: 'leadership', keywords: 'suppliers abc materials purchase orders' },
+      { title: 'Vendors', description: 'Suppliers and subs you order from: order emails, default supplier per trade, accounts', href: '/admin/suppliers', access: 'leadership', feature: 'jobCosts', keywords: 'suppliers abc materials purchase orders' },
     ],
   },
   {
@@ -120,7 +120,7 @@ export const SETTINGS_CARDS: SettingsItem[] = [
       { title: 'Margin and travel', description: 'Live margin bar for people who see costs, quick pricing screen, sod waste and the travel fee by driving miles (owners only)', href: '/admin/s/quotes#margin-travel', access: 'superAdmin', keywords: 'margin profit break even overhead goal travel fee mileage miles sod waste quick pricing calculator' },
       { title: 'Insurance claims', description: 'The next step and days for each claim stage, depreciation package reminders, and what homeowners see (owners only)', href: '/admin/s/jobs#insurance-claims', access: 'superAdmin', feature: 'insurance', keywords: 'insurance claim carrier adjuster depreciation acv supplement next step reminder' },
       { title: 'Fleet & equipment', description: 'Who gets a Task when a crew reports a problem or service, registration or insurance comes due (owners only)', href: '/admin/s/jobs#fleet', access: 'superAdmin', feature: 'equipment', keywords: 'fleet truck trailer vehicle mower equipment service registration insurance problem' },
-      { title: 'Crew incentives', description: 'Automatic crew bonuses for visits done right, beating the time, reviews and weekly targets; each one still needs an owner’s approval (owners only)', href: '/admin/s/jobs#crew-incentives', access: 'superAdmin', profile: 'lawn_landscape', keywords: 'bonus crew incentive callback review target split photos' },
+      { title: 'Crew incentives', description: 'Automatic crew bonuses for visits done right, beating the time, reviews and weekly targets; each one still needs an owner’s approval (owners only)', href: '/admin/s/jobs#crew-incentives', access: 'superAdmin', feature: 'payroll', profile: 'lawn_landscape', keywords: 'bonus crew incentive callback review target split photos' },
       { title: 'Hourly billing', description: 'Rounding, minimum hours per visit, drive time and crew-hours for work billed by the hour (owners only)', href: '/admin/s/payments#hourly-billing', access: 'superAdmin', keywords: 'time materials t&m hourly rounding minimum trip charge tractor equipment', feature: 'hourlyBilling' },
       { title: 'Draft invoice when a visit is done', description: 'Make a draft invoice for a per-visit plan visit the moment it is marked done; nothing is sent (owners only)', href: '/admin/s/payments#auto-draft-invoice', access: 'superAdmin', feature: 'servicePlans', keywords: 'auto invoice automatic invoicing complete done visit draft' },
       { title: 'Job catch-up', description: 'One line per job: who has it, what’s next, what’s stuck', href: '/admin/s/jobs#job-catch-up', access: 'leadership', keywords: 'asana stuck board status where this stands owner working days' },
@@ -157,7 +157,7 @@ export function isSettingsItemVisible(i: SettingsItem, flags: SettingsFlags): bo
   if (i.cards) return i.cards.some((h) => { const c = findItem(h); return !!c && isSettingsItemVisible(c, flags) })
   const ok = (a: SettingsAccess) =>
     a === 'leadership' || (a === 'cost' && flags.canCost) || (a === 'payroll' && flags.canPayroll) || (a === 'superuser' && flags.canSuperuser) || (a === 'workAreas' && flags.canWorkAreas) || (a === 'owner' && !!flags.canOwner) || (a === 'superAdmin' && !!flags.canSuperAdmin) || (a === 'planTemplates' && !!flags.canPlanTemplates) || (a === 'formTemplates' && !!flags.canFormTemplates) || (a === 'jobProfit' && !!flags.canJobProfit)
-  return ok(i.access) && (!i.feature || flags.features?.[i.feature] !== false) && (!i.profile || flags.profileId === i.profile)
+  return ok(i.access) && (!i.feature || flags.features?.[i.feature] !== false) && (!i.anyFeature || !flags.features || i.anyFeature.some((f) => flags.features?.[f] !== false)) && (!i.profile || flags.profileId === i.profile)
 }
 
 /** The company's word for subcontractors and its own descriptions (industry profile; roofing = "Subcontractors", unchanged). */
