@@ -13,22 +13,25 @@ export type DealRow = Omit<ForecastRow, 'ids'> & { count: number }
 export type ForecastData = Omit<ForecastPage, 'deals'> & { deals: { live: DealRow[]; quiet: DealRow[]; saidNo: DealRow | null } }
 
 export const usd = (v: number) => Math.round(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
-/** A guess is never shown to the dollar: hundreds under $20,000, else thousands. An exact figure stays exact. */
-const roundGuess = (v: number) => (Math.abs(v) < 20_000 ? Math.round(v / 100) * 100 : Math.round(v / 1000) * 1000)
+/** A guess is never shown to the dollar: tens under $2,000, hundreds under $20,000, else thousands. An exact figure stays exact. */
+const roundGuess = (v: number) => (Math.abs(v) < 2_000 ? Math.round(v / 10) * 10 : Math.abs(v) < 20_000 ? Math.round(v / 100) * 100 : Math.round(v / 1000) * 1000)
 export const about = (v: number) => usd(roundGuess(v))
 export const pct = (v: number) => `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%`
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 const perDay = (v: number) => (v >= 10 ? Math.round(v).toLocaleString('en-US') : v.toFixed(1))
 
-/** The likely finish as every part of the page shows it (sentence, tile, gap): rounded, never below what is already sold, and exactly what is sold when it adds under $1,000. */
+/** Too little to talk about beside what is sold: 2% of it, $1,000 at most. Relative, so a company selling $300 jobs keeps its real numbers. */
+const nothing = (soFar: number) => Math.min(1000, Math.abs(soFar) * 0.02)
+
+/** The likely finish as every part of the page shows it (sentence, tile, gap): rounded, never below what is already sold, and exactly what is sold when it adds next to nothing. */
 export function shownFinish(p: Pick<PeriodView, 'likely' | 'soFar'>): number | null {
   if (p.likely === null) return null
-  if (Math.abs(p.likely - p.soFar) < 1000) return p.soFar
+  if (Math.abs(p.likely - p.soFar) <= nothing(p.soFar)) return p.soFar
   const rounded = roundGuess(p.likely)
   return p.likely > p.soFar ? Math.max(p.soFar, rounded) : rounded
 }
 /** "$45,645 to $72,000": an end that is just what is sold is exact. */
-export const rangeText = (p: { low: number; high: number; soFar: number }) => `${Math.abs(p.low - p.soFar) < 100 ? usd(p.soFar) : about(p.low)} to ${about(p.high)}`
+export const rangeText = (p: { low: number; high: number; soFar: number }) => `${Math.abs(p.low - p.soFar) <= nothing(p.soFar) ? usd(p.soFar) : p.low > p.soFar ? usd(Math.max(p.soFar, roundGuess(p.low))) : about(p.low)} to ${about(p.high)}`
 
 const daysLeftWords = (n: number) => (n === 0 ? 'on the last day' : `with ${plural(n, 'day')} left`)
 
@@ -43,6 +46,12 @@ export function headline(p: PeriodView, goal: number | null): string {
     else out.push(gap === 0 ? `Right at the ${usd(goal)} goal.` : gap > 0 ? `${usd(gap)} short of ${usd(goal)}.` : `${usd(-gap)} over ${usd(goal)}.`)
   }
   return out.join(' ')
+}
+
+/** Said when the range had to be stretched to hold the pace. */
+export function widenedLine(p: PeriodView): string | null {
+  if (!p.widened) return null
+  return `The last ${p.paceDays} days ran ${p.widened === 'up' ? 'faster' : 'slower'} than almost any past stretch this long, so the range was widened to include that pace.`
 }
 
 export function whyNoGuess(p: PeriodView): string | null {
@@ -104,8 +113,10 @@ export function stageLine(s: PlanStage, now: number | undefined): { need: string
 export type Reach = 'met' | 'likely' | 'possible' | 'long_shot' | 'out_of_reach' | 'unknown'
 export function reach(p: PeriodView, goal: number): Reach {
   if (p.soFar >= goal) return 'met'
-  if (p.likely === null || p.high === null) return p.bestStretch !== null && goal - p.soFar > p.bestStretch ? 'out_of_reach' : 'unknown'
-  if (p.likely >= goal) return 'likely'
+  // The same likely finish the sentence at the top shows, so the two can never disagree.
+  const finish = shownFinish(p)
+  if (finish === null || p.high === null) return p.bestStretch !== null && goal - p.soFar > p.bestStretch ? 'out_of_reach' : 'unknown'
+  if (finish >= goal) return 'likely'
   if (p.high >= goal) return 'possible'
   return p.bestStretch !== null && goal - p.soFar <= p.bestStretch ? 'long_shot' : 'out_of_reach'
 }
@@ -178,6 +189,7 @@ export function forecastSheet(d: ForecastData, p: PeriodView, goal: number | nul
     notes: [
       headline(p, goal),
       p.low !== null && p.high !== null && p.low !== p.high ? `Likely range: ${rangeText({ low: p.low, high: p.high, soFar: p.soFar })}.` : whyNoGuess(p),
+      widenedLine(p),
       ...d.steps.map((s) => `${STEP_LABEL[s.key]}: ${s.rate === null ? 'not enough yet' : pct(s.rate)} (${stepBasis(s)}).${s.before ? ` Before that: ${pct(s.before.rate)} (${s.before.sample.toLocaleString('en-US')}).` : ''}`),
       d.averageSale.value === null ? null : `Average sale: ${usd(d.averageSale.value)} (${plural(d.averageSale.sales, 'sale')}).`,
       plan ? `${plan.title}: ${plan.stages.map((s) => `${STAGE_LABEL[s.stage]} ${stageLine(s, undefined).need} (${stageLine(s, undefined).each} a working day)`).join(', ')}.` : null,

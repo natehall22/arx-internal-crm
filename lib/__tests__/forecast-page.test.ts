@@ -13,9 +13,10 @@ import { GET, PATCH } from '@/app/api/reports/forecast/route'
 import { GET as IDS } from '@/app/api/reports/forecast/ids/route'
 import { loadForecastPage } from '@/lib/forecast-page'
 import { buildForecastPayload, loadSoldRows, upsertOrgMonthlyGoal } from '@/lib/goals-scorecard'
+import { describeGoalCoverage } from '@/lib/goals-forecast-display'
 import { goalFor, periodSpan } from '@/lib/revenue-goal'
 import { PUT as GOALS_PUT, GET as GOALS_GET } from '@/app/api/admin/goals/route'
-import { forecastSheet, changedLine, headline, leverLine, leverVerdict, reach, reachLine, testedLine, trendLine, whyNoGuess, type ForecastData } from '@/lib/forecast-words'
+import { forecastSheet, changedLine, headline, leverLine, leverVerdict, reach, rangeText, reachLine, testedLine, trendLine, widenedLine, whyNoGuess, type ForecastData } from '@/lib/forecast-words'
 
 const NOW = new Date('2026-12-28T17:00:00Z')
 const DAY = 86_400_000
@@ -150,6 +151,25 @@ describe('what a set tells us (M3, M4)', () => {
   })
 })
 
+describe('is the result of a visit known?', () => {
+  /** One finished visit on deal `v` (lead `vl`), 40 days ago, on top of the roofer's; how many have no result. */
+  const unknown = async (deal: string | null, updates: Record<string, unknown>[]) => {
+    db = roofer()
+    db.tables.opportunities.push(...own([{ id: 'v', lead_id: 'vl', status: 'open', created_at: iso(41), updated_at: iso(41), inspection_outcome: deal }, { id: 'other', lead_id: 'vl', status: 'lost', created_at: iso(90), updated_at: iso(90), inspection_outcome: null }]))
+    db.tables.scheduled_appointments.push(...own([{ id: 'visit', opportunity_id: 'v', lead_id: null, scheduled_for: iso(40), created_at: iso(41), appointment_type: 'inspection', status: 'completed' }]))
+    db.tables.inspection_status_updates = own(updates.map((u, i) => ({ id: `u${i}`, appointment_id: 'else', opportunity_id: null, lead_id: null, created_at: iso(39), ...u })))
+    return (await load()).gaps.noResult
+  }
+  it('"rescheduled" is not a result, on the deal or in an update', async () => {
+    expect(await unknown('rescheduled', [{ opportunity_id: 'v', outcome: 'rescheduled' }, { appointment_id: 'visit', outcome: 'Rescheduled' }])).toBe(1)
+    expect(await unknown('not_home', [])).toBe(0)
+  })
+  it('an update on the visit itself', async () => { expect(await unknown(null, [{ appointment_id: 'visit', outcome: 'not_home' }])).toBe(0) })
+  it('an update on the deal', async () => { expect(await unknown(null, [{ opportunity_id: 'v', outcome: 'not_home' }])).toBe(0) })
+  it('an update saved on the deal\'s lead only', async () => { expect(await unknown(null, [{ lead_id: 'vl', outcome: 'not_home' }])).toBe(0) })
+  it('an update about another deal of the same lead says nothing about this visit', async () => { expect(await unknown(null, [{ lead_id: 'vl', opportunity_id: 'other', outcome: 'not_home' }])).toBe(1) })
+})
+
 describe('Settings -> Goals and this page agree', () => {
   it('the same likely finish and the same goals, the older $60,000 and $75,000 included', async () => {
     db = roofer()
@@ -158,6 +178,8 @@ describe('Settings -> Goals and this page agree', () => {
       const { forecast } = await buildForecastPayload(db.client as never, 'o', { start: p.periods[k].start, end: p.periods[k].end })
       expect(forecast.metrics.revenueSigned.projectedTotal).toBeCloseTo(p.periods[k].likely!)
       expect(forecast.metrics.revenueSigned.goal).toBe(p.periods[k].goal!.dollars)
+      // The older sold goal is used, and the months with no targets of their own are still named.
+      expect(describeGoalCoverage(forecast.goalCoverage)).toMatch(/no goals saved for .*2026-12: Sold uses your older goal/)
     }
     expect((await loadSoldRows(db.client as never, 'o', 'America/New_York', NOW)).length).toBe(db.tables.rpt_sales.length)
     const body = await (await GOALS_GET(new NextRequest('https://crm.example/api/admin/goals?month=2026-12'))).json()
@@ -233,7 +255,7 @@ describe('a lawn company that quotes', () => {
 })
 
 describe('the words', () => {
-  const month = { soFar: 45_644.84, daysLeft: 3, likely: 45_644.84, low: 45_644.84, high: 65_000, bestStretch: 56_634, pacePerDay: 1400, paceDays: 90, rule: 'middle' as const, why: null, label: 'December 2026', start: '2026-12-01', end: '2026-12-31', goal: null, workdays: 3 }
+  const month = { soFar: 45_644.84, daysLeft: 3, likely: 45_644.84, low: 45_644.84, high: 65_000, bestStretch: 56_634, pacePerDay: 1400, paceDays: 90, rule: 'middle' as const, widened: null, why: null, label: 'December 2026', start: '2026-12-01', end: '2026-12-31', goal: null, workdays: 3 }
   it('says the owner\'s sentence', () => {
     expect(headline(month, 60_000)).toBe("You're at $45,645 with 3 days left. Likely finish: about the same. $14,355 short of $60,000.")
     expect(headline({ ...month, daysLeft: 11, likely: 58_310 }, 60_000)).toBe("You're at $45,645 with 11 days left. Likely finish: about $58,000. $2,000 short of $60,000.")
@@ -250,6 +272,25 @@ describe('the words', () => {
     expect(reachLine({ ...month, likely: 61_000 }, 60_000, null, null)).toBe('December 2026 is on track for $60,000.')
     expect(reachLine({ ...month, likely: 61_000, rule: 'pace' }, 60_000, null, null)).toMatch(/if the pace of the last 90 days holds/)
     expect(reachLine(month, 200_000, 17_207, null)).toMatch(/out of reach.*more than you have ever sold/)
+  })
+  it('a company selling $300 jobs keeps its real numbers, and the top and the plan never disagree', () => {
+    const small = { ...month, soFar: 1200, likely: 2010, low: 1500, high: 2700, bestStretch: 3000, daysLeft: 9, rule: 'pace' as const }
+    expect(headline(small, 2000)).toBe("You're at $1,200 with 9 days left. Likely finish: about $2,000. Right at the $2,000 goal.")
+    expect(reachLine(small, 2000, 300, null)).toMatch(/is on track for \$2,000/)
+    expect(headline({ ...small, likely: 1490 }, 2000)).toBe("You're at $1,200 with 9 days left. Likely finish: about $1,490. $510 short of $2,000.")
+    expect(headline({ ...small, likely: 1220 }, 2000)).toMatch(/about the same\. \$800 short/)
+    expect(headline({ ...small, soFar: 0, likely: 300 }, null)).toMatch(/about \$300\./)
+    expect(rangeText({ low: 1290, high: 2700, soFar: 1200 })).toBe('$1,290 to $2,700')
+    // For any size: "on track" exactly when the sentence is not short of the goal.
+    for (const size of [300, 5000, 60_000]) for (let f = 1; f < 2; f += 0.013) {
+      const p = { ...small, soFar: size, likely: size * f, high: size * 3, bestStretch: size * 3 }
+      const goal = size * 1.5
+      expect(reach(p, goal) === 'likely').toBe(!headline(p, goal).includes('short'))
+    }
+  })
+  it('says so when the range was stretched to hold the pace', () => {
+    expect(widenedLine(month)).toBeNull()
+    expect(widenedLine({ ...month, widened: 'up' })).toBe('The last 90 days ran faster than almost any past stretch this long, so the range was widened to include that pace.')
   })
   it('one change as a sentence', () => {
     expect(leverLine({ key: 'sitToSale', from: 0.22, to: 0.28, label: 'Apr to Jun', sales: 1.4, dollars: 21_000 })).toBe('Sign 28% of inspections, like Apr to Jun, instead of 22%: about 1.4 more sales a month ($21,000).')

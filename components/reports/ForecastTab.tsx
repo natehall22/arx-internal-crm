@@ -17,7 +17,7 @@ import { levers, workBack, workForward, type LeverKey, type Rates } from '@/lib/
 import { QUIET_ALL_KEY, QUIET_DAYS, forecastRowHref, forecastRowLabel, type ForecastPeriod } from '@/lib/forecast-row-keys'
 import {
   MOVE_WORD, STAGE_LABEL, STEP_LABEL, about, dealWorth, forecastSheet, goalSource, headline, leverLine, changedLine, leverVerdict, testedLine, pct, rangeText, shownFinish, plural, reach, reachLine, shapeStart, signDaysText,
-  stageLine, stepBasis, trendLine, usd, whyNoGuess, type DealRow, type ForecastData,
+  stageLine, stepBasis, trendLine, usd, whyNoGuess, widenedLine, type DealRow, type ForecastData,
 } from '@/lib/forecast-words'
 import type { LearnedStepKey } from '@/lib/goals-forecast'
 import type { ExportSheet } from '@/lib/xlsx-export'
@@ -222,12 +222,13 @@ function Headed({ view, goal, period, data }: { view: ForecastData['periods']['m
       <StatTiles tiles={tiles} className="mt-3" />
       {period === 'month' && guess && view.daysLeft > 0 && data.lookBack ? <p className="m-0 mt-3 text-ui-base">{testedLine(data.lookBack)}</p> : null}
       {period !== 'month' && view.rule === 'pace' ? <p className="m-0 mt-3 text-ui-base">This carries the last {view.paceDays} days forward. It has not been tested on past {period}s, and a busier or slower season will move it.</p> : null}
+      {widenedLine(view) ? <p className="m-0 mt-3 text-ui-base">{widenedLine(view)}</p> : null}
       {no ? <p className="m-0 mt-3 text-ui-base">{no}</p> : null}
       {months !== null && Math.abs(months - view.goal!.dollars) > 1 ? <p className="m-0 mt-3 text-ui-base">Your saved {period} goal is {usd(view.goal!.dollars)}, but {period === 'quarter' ? 'three' : 'twelve'} months at {usd(data.periods.month.goal!.dollars)} is {usd(months)}.</p> : null}
       {guess && view.daysLeft > 0 ? (
         <details className="mt-1">
           <summary className="flex min-h-[44px] cursor-pointer items-center text-ui-base font-semibold underline">How sure is this?</summary>
-          <p className="m-0 text-ui-base">The likely finish is what is already sold plus {view.rule === 'middle' ? 'what a middle stretch of this many days brought before' : `the pace of the last ${view.paceDays} days (${usd(view.pacePerDay * 30)} every 30 days). It does not know the season`}. The range is where 8 of 10 past stretches this long landed. Signed change orders count as sold.</p>
+          <p className="m-0 text-ui-base">The likely finish is what is already sold plus {view.rule === 'middle' ? 'what a middle stretch of this many days brought before' : `the pace of the last ${view.paceDays} days (${usd(view.pacePerDay * 30)} every 30 days). It does not know the season`}. {view.widened ? '' : 'The range is where 8 of 10 past stretches this long landed. '}Signed change orders count as sold.</p>
         </details>
       ) : null}
     </Card>

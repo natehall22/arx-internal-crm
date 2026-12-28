@@ -45,6 +45,8 @@ export type SoldOutlook = {
   paceDays: number
   /** What the likely finish adds to what is sold: the 90-day pace, or (last week) the middle past stretch. null = no guess, or nothing left to add. */
   rule: 'pace' | 'middle' | null
+  /** The pace is outside what 8 of 10 past stretches brought, so the range was stretched up or down to hold it. */
+  widened: 'up' | 'down' | null
   why: 'few_sales' | 'short_history' | 'too_far' | null
 }
 
@@ -87,16 +89,18 @@ export function soldOutlook(rows: readonly SoldRow[], p: { start: string; end: s
   const base = { soFar, daysLeft, pacePerDay, paceDays }
 
   const left = p.today > p.end ? 0 : ahead || p.dayDone ? daysLeft : daysLeft + 1
-  if (left === 0) return { ...base, likely: soFar, low: soFar, high: soFar, bestStretch: 0, rule: null, why: null }
+  if (left === 0) return { ...base, likely: soFar, low: soFar, high: soFar, bestStretch: 0, rule: null, widened: null, why: null }
   const past = history ? stretches(byDay, from, p.today, left) : []
   const best = past.length ? past[past.length - 1] : null
-  const none = (why: SoldOutlook['why']): SoldOutlook => ({ ...base, likely: null, low: null, high: null, bestStretch: best, rule: null, why })
+  const none = (why: SoldOutlook['why']): SoldOutlook => ({ ...base, likely: null, low: null, high: null, bestStretch: best, rule: null, widened: null, why })
   if (known.filter((r) => r.sale && r.day >= from).length < MIN_SALES) return none('few_sales')
   if (history < MIN_HISTORY_DAYS) return none('short_history')
   if (history < left * HISTORY_TIMES) return none('too_far')
   const rule = left <= LAST_DAYS ? 'middle' : 'pace'
   const add = rule === 'middle' ? at(past, 0.5) : pacePerDay * left
-  return { ...base, likely: soFar + add, low: soFar + Math.min(add, at(past, 0.1)), high: soFar + Math.max(add, at(past, 0.9)), bestStretch: best, rule, why: null }
+  const low = at(past, 0.1)
+  const high = at(past, 0.9)
+  return { ...base, likely: soFar + add, low: soFar + Math.min(add, low), high: soFar + Math.max(add, high), bestStretch: best, rule, widened: add > high ? 'up' : add < low ? 'down' : null, why: null }
 }
 
 /** Fewer past months than this and a score would itself be a guess. */

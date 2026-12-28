@@ -70,7 +70,7 @@ it('H1: the pace is never moved to fit the range; the range stretches to hold it
   // A quiet year, then 90 busy days: the pace is above every past stretch's 90th percentile.
   const rows = [...steady('2026-01-01', '2026-11-15', 15, 1000), ...steady('2026-11-16', '2026-12-05', 1, 20_000)]
   const o = soldOutlook(rows, { ...DEC, today: '2026-12-05', dayDone: true })
-  expect(o.rule).toBe('pace')
+  expect(o).toMatchObject({ rule: 'pace', widened: 'up' })
   expect(o.likely!).toBeCloseTo(o.soFar + o.pacePerDay * 26)
   expect(o.high!).toBeGreaterThanOrEqual(o.likely!)
   expect(o.low!).toBeLessThanOrEqual(o.likely!)

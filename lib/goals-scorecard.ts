@@ -32,6 +32,7 @@ import {
   getSitOutcomeNormalizedIdSet,
   type InspectionOutcomeConfigRow,
 } from '@/lib/inspection-outcomes'
+import { isRescheduledOutcomeId } from '@/lib/insurance-call-booking'
 import { countsAsInspectionSet, INSPECTION_SET_APPOINTMENT_TYPE_OR } from '@/lib/inspection-set-metrics'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
@@ -661,25 +662,34 @@ export async function buildForecastHistory(
   ])
 
   // What is known about each set: did a door bring it, and did anyone save what happened? Looked for everywhere a result can be
-  // saved: the deal, its status updates, and (a set with no deal) the lead, its deals and its updates.
+  // saved: the visit's own update, the deal, and the lead (updates saved with no deal on them; a set with no deal: the lead's deals).
   const setRowsCounted = setRows.filter(countsAsInspectionSet)
   const ids = (list: (string | null)[]) => Array.from(new Set(list.filter((id): id is string => !!id)))
   const setDeals = ids(setRowsCounted.map((r) => r.opportunity_id))
   const setLeads = ids(setRowsCounted.filter((r) => !r.opportunity_id).map((r) => r.lead_id))
   type DealBits = { id: string; lead_id: string | null; inspection_outcome: string | null }
-  const [dealsById, dealsByLead, updatesByDeal, updatesByLead] = await Promise.all([
+  type Update = { appointment_id: string | null; opportunity_id: string | null; lead_id: string | null; outcome: string | null }
+  const [dealsById, dealsByLead, updates] = await Promise.all([
     selectIn<DealBits>(setDeals, (part) => supabase.from('opportunities').select('id, lead_id, inspection_outcome').eq('org_id', orgId).in('id', part)),
     selectIn<DealBits>(setLeads, (part, from, to) => supabase.from('opportunities').select('id, lead_id, inspection_outcome').eq('org_id', orgId).in('lead_id', part).order('id').range(from, to)),
-    selectIn<{ opportunity_id: string }>(setDeals, (part, from, to) => supabase.from('inspection_status_updates').select('id, opportunity_id').eq('org_id', orgId).not('outcome', 'is', null).in('opportunity_id', part).order('id').range(from, to)),
-    selectIn<{ lead_id: string }>(setLeads, (part, from, to) => supabase.from('inspection_status_updates').select('id, lead_id').eq('org_id', orgId).not('outcome', 'is', null).in('lead_id', part).order('id').range(from, to)),
+    fetchSupabaseAllPages<Update>((from, to) => supabase.from('inspection_status_updates').select('id, appointment_id, opportunity_id, lead_id, outcome').eq('org_id', orgId).gte('created_at', historyStartIso).order('id').range(from, to)),
   ])
-  const known = new Set<string | null>([...sitRows.map((r) => r.id), ...dealsById.filter((o) => o.inspection_outcome).map((o) => o.id), ...updatesByDeal.map((u) => u.opportunity_id)])
-  const knownLeads = new Set<string | null>([...sitRows.map((r) => r.lead_id), ...dealsByLead.filter((o) => o.inspection_outcome).map((o) => o.lead_id), ...updatesByLead.map((u) => u.lead_id)])
-  // A no-show is a result.
-  const resultSaved = (r: { opportunity_id: string | null; lead_id: string | null; status: string | null }) =>
-    r.status === 'no_show' || (r.opportunity_id ? known.has(r.opportunity_id) : !!r.lead_id && knownLeads.has(r.lead_id))
+  // "Rescheduled" says the visit moved, not how it went.
+  const isResult = (outcome: string | null) => !!outcome?.trim() && !isRescheduledOutcomeId(outcome)
+  const results = updates.filter((u) => isResult(u.outcome))
+  const knownVisits = new Set(results.map((u) => u.appointment_id))
+  const knownDeals = new Set<string | null>([...sitRows.map((r) => r.id), ...dealsById.filter((o) => isResult(o.inspection_outcome)).map((o) => o.id), ...results.map((u) => u.opportunity_id)])
+  // An update tied to another deal of the same lead is about that deal, never this one.
+  const orphanLeads = new Set(results.filter((u) => !u.opportunity_id).map((u) => u.lead_id))
+  const knownLeads = new Set<string | null>([...sitRows.map((r) => r.lead_id), ...dealsByLead.filter((o) => isResult(o.inspection_outcome)).map((o) => o.lead_id), ...results.map((u) => u.lead_id)])
   const leadOfDeal = new Map(dealsById.map((o) => [o.id, o.lead_id]))
   const leadOf = (r: { opportunity_id: string | null; lead_id: string | null }) => r.lead_id ?? (r.opportunity_id ? leadOfDeal.get(r.opportunity_id) ?? null : null)
+  // A no-show is a result.
+  const resultSaved = (r: { id: string; opportunity_id: string | null; lead_id: string | null; status: string | null }) => {
+    if (r.status === 'no_show' || knownVisits.has(r.id)) return true
+    const lead = leadOf(r)
+    return r.opportunity_id ? knownDeals.has(r.opportunity_id) || (!!lead && orphanLeads.has(lead)) : !!lead && knownLeads.has(lead)
+  }
   const leads = await fetchLeadMap(supabase, orgId, ids(setRowsCounted.map(leadOf)))
   const fromDoor = (r: { opportunity_id: string | null; lead_id: string | null }) => { const lead = leads.get(leadOf(r) ?? ''); return !!lead && resolveLeadChannel(lead) === 'canvass' }
 
@@ -794,10 +804,8 @@ async function fetchGoalsForRange(
 
   for (const month of months) {
     const goal = goalByMonth.get(month)
-    if (!goal && standing === null) {
-      monthsMissingGoal.push(month)
-      continue
-    }
+    if (!goal) monthsMissingGoal.push(month)
+    if (!goal && standing === null) continue
 
     const monthStartDate = `${month}-01`
     const monthEndDate = getEasternMonthEndDate(month)
@@ -836,7 +844,7 @@ async function fetchGoalsForRange(
 
   return {
     goals,
-    coverage: { months, monthsMissingGoal, prorated },
+    coverage: { months, monthsMissingGoal, prorated, olderSoldGoal: goals.revenueSigned != null && (standing !== null || quarterGoal !== null) },
   }
 }
 

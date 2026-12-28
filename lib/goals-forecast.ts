@@ -44,6 +44,8 @@ export type GoalCoverage = {
   monthsMissingGoal: string[]
   /** True when the range covers only part of at least one month, so its goal was prorated by day count. */
   prorated: boolean
+  /** Months with no row still have a sold goal: the older number from the old Forecast page. Their other targets are missing. */
+  olderSoldGoal?: boolean
 }
 
 export type ForecastResult = {
@@ -646,7 +648,7 @@ export function computeForecast(params: {
       value: doorToSet.rate,
       window: doorToSet.window,
       sampleSize: doorToSet.n,
-      note: 'Sets booked per door knocked, org-wide',
+      note: 'Inspections set at a knocked door, per door',
     },
     {
       key: 'setToSit',

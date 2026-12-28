@@ -24,6 +24,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · A saved status is not always a result: "rescheduled" says a visit moved, not how it went. Before "has an outcome" decides anything, list the outcomes and ask what each one proves.
+- 2026-12-28 · Test every rounding and "about the same" rule with a company that sells $300 jobs as well as $20,000 ones: a fixed $1,000 cut hid most of a small company's month.
 - 2026-12-28 · Rolling windows that overlap are one sample, however many there are: ask how many SEPARATE ones the history holds before drawing a range. An accuracy claim must run the exact rule on screen, for the period on screen.
 - 2026-12-28 · A forecast must be replayed on past months before it ships (stand on the 10th and the 20th, hide everything later, compare). The learned funnel looked smarter than a plain 90-day pace and was not. Two numbers of one page rounded apart ($14,400 and $13,900 short) read as a mistake: round once, then subtract.
 - 2026-12-28 · Turning part of the app into a switch: saved plans have no answer for the new key. Decide what "missing" means per key and prove it with the real companies' saved rows, or everyone loses it on deploy.

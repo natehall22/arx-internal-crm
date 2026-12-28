@@ -3613,7 +3613,7 @@ async function mockForecastMeta(page: import('@playwright/test').Page) {
     return route.fulfill(json({ ...TEMPLATE_META(REPORT_TEMPLATES), finance: true, forecast: true, role: 'admin' }))
   })
 }
-const outlook = (label: string, over = {}) => ({ label, start: '2026-12-01', end: '2026-12-31', soFar: 48210, daysLeft: 11, likely: 71400, low: 52300, high: 104800, bestStretch: 118400, pacePerDay: 2100, paceDays: 90, rule: 'pace', why: null, goal: { dollars: 90000, from: 'saved' }, workdays: 9, ...over })
+const outlook = (label: string, over = {}) => ({ label, start: '2026-12-01', end: '2026-12-31', soFar: 48210, daysLeft: 11, likely: 71400, low: 52300, high: 104800, bestStretch: 118400, pacePerDay: 2100, paceDays: 90, rule: 'pace', widened: null, why: null, goal: { dollars: 90000, from: 'saved' }, workdays: 9, ...over })
 const FORECAST_NEXT = { month: '2027-01', label: 'January 2027', goal: { dollars: 90000, from: 'saved' }, workdays: 21, likely: 65100 }
 const FORECAST_MONTHS = [41200, 98400, 36100, 88700, 92500, 61200, 84100, 39800, 12400, 48210].map((sold, i) => ({ month: `2026-${String(i + 3).padStart(2, '0')}`, sold, sales: 4 + (i % 5), doors: 1240 - i * 90, sets: 60 - i * 4, sits: 30 - i * 2, quotes: 40 - i }))
 const FORECAST = {
