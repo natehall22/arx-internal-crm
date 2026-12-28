@@ -2,6 +2,7 @@
  * The job page's Overview: which record tiles show, in what order for each trade, the one short status on each, and the
  * builder block's numbers. Pure. Nothing here invents a figure: a read that has not come back (or was refused) says nothing.
  */
+import { addDaysToDateOnly } from '@/lib/date-only'
 import type { IndustryProfileId } from '@/lib/industry-profiles'
 import type { JobTab } from '@/lib/job-tabs'
 
@@ -119,9 +120,9 @@ export function buildProgress(stages: StageLite[]): { done: number; total: numbe
 /** Who has days booked in the Monday–Sunday week holding `todayYmd`: the crews rows' own names. */
 export function crewsThisWeek(trades: Array<{ status: string; scheduled_date: string | null; install_days: number | string | null; name: string | null }>, todayYmd: string, lastDay: (t: { scheduled_date: string | null; install_days: number | string | null }) => string | null): string[] {
   const d = new Date(`${todayYmd}T12:00:00Z`)
-  const shift = (n: number) => new Date(d.getTime() + n * 86_400_000).toISOString().slice(0, 10)
-  const monday = shift(-((d.getUTCDay() + 6) % 7))
-  const sunday = shift(6 - ((d.getUTCDay() + 6) % 7))
+  const sinceMonday = (d.getUTCDay() + 6) % 7
+  const monday = addDaysToDateOnly(todayYmd, -sinceMonday)
+  const sunday = addDaysToDateOnly(todayYmd, 6 - sinceMonday)
   return Array.from(new Set(trades
     .filter((t) => t.status !== 'cancelled' && !!t.name && !!t.scheduled_date && t.scheduled_date <= sunday && (lastDay(t) ?? t.scheduled_date) >= monday)
     .map((t) => t.name as string)))
