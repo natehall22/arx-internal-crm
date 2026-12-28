@@ -5,12 +5,14 @@ import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import JobProfitTable from '@/components/admin/JobProfitTable'
 import { requireAuth } from '@/lib/auth'
-import { categoryScopeOf } from '@/lib/category-scope'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { createServiceClient } from '@/lib/supabase/service'
-import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
+import { CANCELLED_JOB_STATUS, paymentStatusChip } from '@/lib/job-status'
+import type { OpsBoardJob } from '@/lib/ops-board-types'
+import { jobGroup, WORK_GROUPS } from '@/lib/ops-groups'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { mayOpenJobProfit } from '@/lib/job-profit-access'
 import { profitStateFromParams } from '@/lib/job-profit-tiles'
 import { tickerMonthDays } from '@/lib/ticker-windows'
 import { hasProfit, jobCostState } from '@/lib/job-cost-state'
@@ -35,6 +37,9 @@ type JobRow = {
   sale_amount: number | string | null
   sale_date: string | null
   completed_at: string | null
+  scheduled_date?: string | null
+  started_at?: string | null
+  materials_status?: string | null
   dealer_fee_amount?: number | string | null
   commission_comp_base?: number | string | null
   internal_notes?: string | null
@@ -79,26 +84,14 @@ function customerNameFor(job: JobRow): string {
   ).trim()
 }
 
-function lastNameFor(name: string): string {
-  const parts = name.split(/\s+/).filter(Boolean)
-  return parts.length ? parts[parts.length - 1] : '—'
-}
-
 export default async function AdminJobProfitTrackerPage({
   searchParams,
 }: {
   searchParams?: SearchParams
 }) {
   const { profile } = await requireAuth()
-  // Company-wide revenue, cost and profit cannot be cut by work category: not for a person limited to some categories.
-  if (categoryScopeOf(profile).limited) {
-    redirect('/dashboard')
-  }
-  if (!isPayrollAdminRole(profile.role)) {
-    redirect('/dashboard')
-  }
-  // Profit, cost and commissions are company financials: reports:financials (an owner's OFF switch counts), not just the role name.
-  if (!(await canSeeFinancials(createServiceClient(), profile))) {
+  // Profit, cost and commissions are company financials: the ONE rule the menu and Settings read too (lib/job-profit-access.ts).
+  if (!mayOpenJobProfit(profile, await canSeeFinancials(createServiceClient(), profile))) {
     redirect('/dashboard')
   }
 
@@ -117,6 +110,9 @@ export default async function AdminJobProfitTrackerPage({
         sale_amount,
         sale_date,
         completed_at,
+        scheduled_date,
+        started_at,
+        materials_status,
         dealer_fee_amount,
         commission_comp_base,
         internal_notes,
@@ -226,6 +222,31 @@ export default async function AdminJobProfitTrackerPage({
           : collected > 0
             ? 'Deposit Received'
             : humanStatus(job.status)
+    // Shown as two separate things: where the job stands (the Job board's own rule, lib/ops-groups.ts) and what has been paid
+    // (the board's payment words). `trackerStatus` above still drives the filters, search and sorting.
+    const invoiced = collectionInvoiceFields(facts)
+    const boardJob = {
+      status: job.status as OpsBoardJob['status'],
+      scheduled_date: job.scheduled_date ?? null,
+      started_at: job.started_at ?? null,
+      materials_status: (job.materials_status ?? 'not_ordered') as OpsBoardJob['materials_status'],
+      sale_amount: job.sale_amount == null ? null : moneyValue(job.sale_amount),
+      collected_cents: collectedCentsByJob.get(job.id) || 0,
+      allow_close_with_balance: job.allow_close_with_balance ?? null,
+      close_balance_by: job.close_balance_by ?? null,
+      invoice_tax_cents: invoiced.invoiceTaxCents ?? null,
+      tm_invoiced_cents: invoiced.timeAndMaterialsInvoicedCents ?? null,
+      tm_pending: invoiced.timeAndMaterialsPending ?? null,
+    }
+    const group = jobGroup(boardJob as Parameters<typeof jobGroup>[0], true)
+    const stage = job.status === 'on_hold' ? 'On hold' : WORK_GROUPS.find((g) => g.key === group)?.label ?? humanStatus(job.status)
+    // A cancelled job nobody paid on is not "Unpaid": nothing is owed.
+    const payment =
+      facts?.timeAndMaterials && collection.missingSaleAmount
+        ? 'Not billed yet'
+        : job.status === CANCELLED_JOB_STATUS && collected === 0
+          ? null
+          : paymentStatusChip(boardJob)?.label ?? null
 
     return {
       index: index + 1,
@@ -233,7 +254,6 @@ export default async function AdminJobProfitTrackerPage({
       // Billed by the hour: the "contract" column is what has been invoiced so far (issued, tax out), not the estimate.
       billedSoFar: facts?.timeAndMaterials === true,
       customerName,
-      lastName: lastNameFor(customerName),
       saleAmount,
       financeCost,
       commissionBase,
@@ -250,6 +270,8 @@ export default async function AdminJobProfitTrackerPage({
       collected,
       balance,
       trackerStatus,
+      stage,
+      payment,
       hasUnreviewedCostLines,
     }
   })
@@ -285,7 +307,6 @@ export default async function AdminJobProfitTrackerPage({
           rows={rows.map((r) => ({
             id: r.job.id,
             jobNumber: r.job.job_number,
-            lastName: r.lastName,
             customerName: r.customerName,
             address: r.job.address_text,
             saleDate: r.job.sale_date,
@@ -305,6 +326,8 @@ export default async function AdminJobProfitTrackerPage({
             grossPercent: r.grossProfitPercent,
             notes: r.job.internal_notes ?? null,
             status: r.trackerStatus,
+            stage: r.stage,
+            payment: r.payment,
             unreviewed: r.hasUnreviewedCostLines,
             jobStatus: r.job.status,
             callCenter: isCallCenter(r.job),

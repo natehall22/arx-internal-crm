@@ -29,7 +29,7 @@ import { AREA_MEASURE_DEFAULTS } from '@/lib/area-measure'
 import CompleteJobModal from '@/components/ops/CompleteJobModal'
 import JobMaterialsCard from '@/components/ops/JobMaterialsCard'
 import RecordHeader from '@/components/record/RecordHeader'
-import LeadMore from '@/components/leads/LeadMore'
+import LeadMore, { NewQuoteButton } from '@/components/leads/LeadMore'
 import ContactLine from '@/components/customer-file/ContactLine'
 import { ReminderDoneButton } from '@/components/reminders/ReminderDoneButton'
 import NeedsYouList from '@/components/ops/NeedsYouList'
@@ -542,7 +542,7 @@ const HARNESS_EMPTY_ROLE: TodayCardData[] = [
 
 function harnessHome(lawn: boolean) {
   const profile = clientOrgProfile(resolveOrgProfile({ profile: { id: lawn ? 'lawn_landscape' : 'roofing' } }))
-  const nav = visibleNav(navContextFor({ role: 'owner', superAdmin: true, fullAccess: true, permissionNames: new Set(), permsReady: true, features: { canvassing: !lawn, projectTools: lawn, quoteApproval: true, servicePlans: lawn, reminders: true }, profile }))
+  const nav = visibleNav(navContextFor({ role: 'owner', superAdmin: true, fullAccess: true, permissionNames: new Set(), permsReady: true, jobProfit: true, features: { canvassing: !lawn, projectTools: lawn, quoteApproval: true, servicePlans: lawn, reminders: true }, profile }))
   return {
     dateLabel: 'Monday, Dec 21',
     greeting: 'Good afternoon, Evan.',
@@ -1314,7 +1314,12 @@ export default function Harness({ params, searchParams }: { params: { screen: st
             name="Ashley Gaines"
             address="12 Oak Ridge Rd, Charlotte, NC"
             actions={<div className="flex flex-wrap items-center gap-2"><ContactActions dealId={null} phone="(704) 555-0100" email="ashley@example.com" surface="sales" showLog={false} /><LeadMore leadId="l1" hasOpportunity={false} canDelete /></div>}
-          />
+          >
+            <div className="flex flex-col gap-2 border-t border-surface-line pt-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-ui-base font-semibold text-ink">No inspection booked yet.</p>
+              <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center"><Button>Schedule inspection</Button><NewQuoteButton leadId="l1" word="Proposal" customerName="Ashley Gaines" customerAddress="12 Oak Ridge Rd" hasPlace /></div>
+            </div>
+          </RecordHeader>
         </div>
       )
     case 'customer-file':

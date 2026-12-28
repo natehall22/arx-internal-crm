@@ -6,7 +6,7 @@ import type { ProfitRow } from '@/lib/job-profit-tiles'
 jest.mock('next/link', () => ({ __esModule: true, default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => <a href={href} {...p}>{children}</a> }))
 
 const row = (o: Partial<ProfitRow> & { id: string }): ProfitRow => ({
-  jobNumber: o.id, lastName: o.id, customerName: `Cust ${o.id}`, address: '1 Main St', saleDate: '2026-10-05', saleAmount: 10000, financeCost: 0,
+  jobNumber: o.id, customerName: `Cust ${o.id}`, address: '1 Main St', saleDate: '2026-10-05', saleAmount: 10000, financeCost: 0,
   commissionBase: 10000, materials: 0, labor: 0, misc: 0, totalExpenses: 6000, commission: 1000, commissionNote: null, grossProfit: 3000, grossPercent: 30,
   notes: null, status: 'Sold', unreviewed: false, jobStatus: 'sold', callCenter: false, ...o,
 })
@@ -30,7 +30,7 @@ describe('Job profit: one bar, tiles that follow it', () => {
     expect(within(tile('Contract')).getByText(/^3 jobs listed/)).toBeTruthy()
     expect(within(tile('Contract')).getByTestId('ticker-change').textContent).toContain('this month vs same days last month')
     expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull()
-    for (const l of ['From', 'To', 'Job status', 'Source', 'Tracker status', 'Gross margin', 'Reconciled', 'Cost lines', 'Commission']) expect(screen.getAllByLabelText(l).length).toBeGreaterThan(0)
+    for (const l of ['From', 'To', 'Job status', 'Source', 'Tracker status', 'Gross margin', 'Payment', 'Cost lines', 'Commission']) expect(screen.getAllByLabelText(l).length).toBeGreaterThan(0)
   })
   it('a date or the search box changes the tiles at once (no Apply)', () => {
     render(<JobProfitTable rows={ROWS} month={MONTH} />)

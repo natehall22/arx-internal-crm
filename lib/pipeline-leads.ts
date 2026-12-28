@@ -12,6 +12,22 @@ import type { SupabaseClient } from '@supabase/supabase-js'
  */
 export const PIPELINE_LEADS_VIEW = 'pipeline_leads'
 
+/** The typed sources the view lists whatever else is filled in (plus anything starting "website"). Parity-tested against the view's SQL. */
+export const ALWAYS_LISTED_SOURCES: readonly string[] = ['web', 'yelp', 'referral', 'call_in', 'facebook-ad', 'ad_campaign']
+
+/**
+ * What a typed-in lead is missing to show in Leads; null = it can be saved. A lead with a listed source shows as it is, any other
+ * needs a name and a phone or an email. A blank one is never saved.
+ */
+export function newLeadGaps(lead: { name: string; phone: string; email: string; address: string; source: string }): { name: boolean; contact: boolean } | null {
+  const name = !!lead.name.trim()
+  const contact = !!(lead.phone.trim() || lead.email.trim())
+  const source = lead.source.trim().toLowerCase()
+  const listed = ALWAYS_LISTED_SOURCES.includes(source) || source.startsWith('website')
+  if ((name && contact) || (listed && (name || contact || !!lead.address.trim()))) return null
+  return { name: !name, contact: !contact }
+}
+
 let viewKnown: { present: boolean; at: number } | null = null
 
 function viewMissing(error: { code?: string; message?: string } | null): boolean {

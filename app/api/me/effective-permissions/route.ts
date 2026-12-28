@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { hasFinancials } from '@/lib/financials-access'
+import { mayOpenJobProfit } from '@/lib/job-profit-access'
 import { requireAuthApi } from '@/lib/auth'
 import { mayAddCustomerByHand } from '@/lib/customer-file/create-customer'
 import { canEditCustomerRecordsFromPermissionNames } from '@/lib/permissions'
@@ -69,7 +71,7 @@ export async function GET() {
         )
       : Promise.resolve(null)
 
-    const [{ fullAccess, permissionNames }, orgProfile, orgBrand, orgRow, canAddCustomer, roleDashboard, customRole] = await Promise.all([
+    const [perms, orgProfile, orgBrand, orgRow, canAddCustomer, roleDashboard, customRole] = await Promise.all([
       permsRead,
       loadOrgProfile(admin, profile.org_id),
       getOrgBrand(admin, profile.org_id),
@@ -79,6 +81,7 @@ export async function GET() {
       customRoleRead,
     ])
 
+    const { fullAccess, permissionNames } = perms
     const documentBrand = brandDocument(orgBrand)
     const org = navBranding(profile.org_id as string, documentBrand.name, orgRow)
     const timeZone = orgTimeZone(orgRow?.timezone)
@@ -94,7 +97,7 @@ export async function GET() {
       // lib/org-features.ts — and the industry profile's words/menu/price book lists, lib/org-profile.ts — read
       // client-side through hooks/useOrgFeatures.ts). `features` is the profile-aware map (one rule, resolveOrgFeatures).
       org,
-      flags: { timeZone, roleDashboard, payWeek: isPayWeekEnabled(), features: orgProfile.features, profile: clientOrgProfile(orgProfile), brand: { ...clientBrandNames(documentBrand), original: usesOriginalCompanyAssets(orgBrand) } },
+      flags: { timeZone, jobProfit: mayOpenJobProfit(profile as never, hasFinancials(perms)), roleDashboard, payWeek: isPayWeekEnabled(), features: orgProfile.features, profile: clientOrgProfile(orgProfile), brand: { ...clientBrandNames(documentBrand), original: usesOriginalCompanyAssets(orgBrand) } },
     })
   } catch (e) {
     if (e instanceof Error && (e.message === 'Unauthorized' || e.message === 'Account disabled')) {

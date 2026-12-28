@@ -16,6 +16,7 @@ import PackageTile, { packageTitle } from '@/components/service-plans/PackageTil
 import { quoteBuilderHref } from '@/lib/quotes/package-quote'
 import { manualLeadSourcesFor } from '@/lib/lead-sources'
 import { NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
+import { newLeadGaps } from '@/lib/pipeline-leads'
 import { PlanFields, bodyFrom, formFromTemplate, planFormReady, type PlanEditorOptions, type PlanFormValues } from '@/components/service-plans/PlanForm'
 
 type Who = { name: string; phone: string; email: string; address_line1: string; city: string; state: string; zip: string; access_notes: string }
@@ -134,6 +135,8 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', className, hid
   }
 
   async function saveAsLead() {
+    // The New Lead form's rule: never save one that would not show in Leads. The button already needs a name.
+    if (newLeadGaps({ name: who.name, phone: who.phone, email: who.email, address: who.address_line1, source })) return void toast.error('Add a phone number or an email.')
     setBusy('lead')
     const lead = await createLead()
     setBusy(null)

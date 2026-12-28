@@ -35,6 +35,8 @@ export type NavContext = {
     customerRecords: boolean
     reports: boolean
     isPayrollAdmin: boolean
+    /** The Job Profit Tracker opens for this person (lib/job-profit-access.ts, answered by the server). Missing = no. */
+    jobProfit?: boolean
     /** A commission/hourly role: sees "My pay". */
     earnsPay: boolean
     /** PAYROLL_PAY_WEEK_ENABLED: the new payroll screens (My pay) exist. */
@@ -157,7 +159,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: '/admin/bonuses', label: 'Bonuses', show: (c) => c.permsReady && (c.flags.isPayrollAdmin || isRegionalBonusApproverRole(c.role)) },
       // Default-OFF switch: shown only once the features have loaded and say on (never on a missing map).
       { href: '/admin/time', label: 'Time', show: (c) => c.permsReady && c.flags.isPayrollAdmin && c.features?.timeTracking === true },
-      { href: '/admin/job-profit-tracker', label: 'Job profit', show: (c) => c.permsReady && c.flags.isPayrollAdmin },
+      { href: '/admin/job-profit-tracker', label: 'Job profit', show: (c) => c.permsReady && c.flags.jobProfit === true },
       { href: '/pricebook', label: 'Pricebook', show: (c) => !c.flags.salesDocBarred && gated('pricebook:view', 'pricebook:edit')(c) },
     ],
   },
