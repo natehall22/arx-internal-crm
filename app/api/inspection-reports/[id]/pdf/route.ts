@@ -106,21 +106,19 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
           ? Math.floor(body.photo_count)
           : null
 
-      // Server-side twin of the client's degraded-build guard: finalize deletes the old
-      // PDF, so never accept a photo-less PDF while the report still has photos on file
+      // Server-side twin of the client's degraded-build guard: never accept a photo-less PDF while the report still has photos on file
       // (that only happens when a build couldn't load its images).
-      if (photoCount === 0) {
-        const { count: photosOnFile } = await admin
-          .from('inspection_report_photos')
-          .select('id', { count: 'exact', head: true })
-          .eq('report_id', report.id)
-          .eq('org_id', profile.org_id)
-        if ((photosOnFile ?? 0) > 0) {
-          return NextResponse.json(
-            { error: 'This PDF contains no photos but the report has photos — rebuild after they load' },
-            { status: 400 }
-          )
-        }
+      const { count: photosOnFile, error: countError } = await admin
+        .from('inspection_report_photos')
+        .select('id', { count: 'exact', head: true })
+        .eq('report_id', report.id)
+        .eq('org_id', profile.org_id)
+      if (countError) return NextResponse.json({ error: 'Could not check the photos. Try again.' }, { status: 503 })
+      if (photoCount === 0 && (photosOnFile ?? 0) > 0) {
+        return NextResponse.json(
+          { error: 'This PDF contains no photos but the report has photos — rebuild after they load' },
+          { status: 400 }
+        )
       }
 
       const oldPath = report.pdf_storage_path
@@ -138,7 +136,8 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
         .eq('org_id', profile.org_id)
       if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-      if (oldPath && oldPath !== path) {
+      // After the originals are cleaned up the old PDF is the only copy of its photos: it stays in storage unless every one is still on file.
+      if (oldPath && oldPath !== path && (photosOnFile ?? 0) >= (report.pdf_photo_count ?? 0)) {
         await admin.storage.from(REPORT_BUCKET).remove([oldPath]) // best-effort cleanup
       }
 

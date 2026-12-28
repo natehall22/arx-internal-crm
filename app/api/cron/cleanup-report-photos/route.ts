@@ -1,87 +1,65 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { REPORT_BUCKET } from '@/lib/inspection-report/types'
+import { photosInSavedPdf, REPORT_BUCKET } from '@/lib/inspection-report/types'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { verifyCronSecret } from '@/lib/cron-auth'
 
-// Storage-bloat control for roof reports: once the PDF is built, the PDF *is* the
-// deliverable — the individual source photos don't need to live in Supabase forever.
-// Photos are purged 30 days after the report was last touched, but ONLY when a PDF
-// exists (the report stays fully editable until then; the PDF is kept indefinitely).
-// Drafts that never produced a PDF get a longer 90-day leash before their photos go.
+// Storage control for roof reports: 30 days after a report was last touched, the originals of photos that are in its saved PDF go. The
+// roof report is the only place inspection photos live, so a photo that is not certainly in a stored PDF is never deleted, however old.
+const RETENTION_DAYS = 30
+const MAX_PHOTOS_A_NIGHT = 500
 
-const RETENTION_DAYS_WITH_PDF = 30
-const RETENTION_DAYS_NO_PDF = 90
+type Report = { id: string; doc: unknown; doc_updated_at: string | null; pdf_storage_path: string; pdf_photo_count: number | null; pdf_generated_at: string | null }
+type Photo = { id: string; report_id: string; storage_path: string; created_at: string }
 
 export async function GET(request: NextRequest) {
   const authFailure = verifyCronSecret(request, 'cleanup-report-photos')
   if (authFailure) return authFailure
 
   const admin = createServiceClient()
-  const cutoffWithPdf = new Date(Date.now() - RETENTION_DAYS_WITH_PDF * 24 * 60 * 60 * 1000).toISOString()
-  const cutoffNoPdf = new Date(Date.now() - RETENTION_DAYS_NO_PDF * 24 * 60 * 60 * 1000).toISOString()
-
+  const cutoff = new Date(Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString()
   try {
-    // Reports whose photos are eligible for purge
-    const { data: withPdf, error: e1 } = await admin
-      .from('inspection_reports')
-      .select('id')
-      .not('pdf_storage_path', 'is', null)
-      .lt('updated_at', cutoffWithPdf)
-      .limit(200)
-    if (e1) {
-      console.error('cleanup-report-photos: fetch (with pdf) error', e1)
-      return NextResponse.json({ error: e1.message }, { status: 500 })
-    }
-    const { data: noPdf, error: e2 } = await admin
-      .from('inspection_reports')
-      .select('id')
-      .is('pdf_storage_path', null)
-      .lt('updated_at', cutoffNoPdf)
-      .limit(200)
-    if (e2) {
-      console.error('cleanup-report-photos: fetch (no pdf) error', e2)
-      return NextResponse.json({ error: e2.message }, { status: 500 })
-    }
+    // Every photo old enough, then its report if that is idle and has a PDF. Photos that must stay can never crowd the others out.
+    const photos = await fetchSupabaseAllPages<Photo>((from, to) =>
+      // org-scope-ok: the nightly job runs for every company; each photo is judged by its own report
+      admin.from('inspection_report_photos').select('id, report_id, storage_path, created_at').lt('created_at', cutoff).order('id').range(from, to)
+    )
+    const byReport = new Map<string, Photo[]>()
+    for (const p of photos) byReport.set(p.report_id, [...(byReport.get(p.report_id) ?? []), p])
+    const idle = await selectIn<Report>(Array.from(byReport.keys()), (ids) =>
+      // org-scope-ok: the reports of the photos read above
+      admin.from('inspection_reports').select('id, doc, doc_updated_at, pdf_storage_path, pdf_photo_count, pdf_generated_at').in('id', ids).not('pdf_storage_path', 'is', null).lt('updated_at', cutoff)
+    )
 
-    const reportIds = [...(withPdf ?? []), ...(noPdf ?? [])].map((r) => r.id)
-    if (!reportIds.length) {
-      return NextResponse.json({ deleted: 0, message: 'Nothing to clean up' })
+    let deleted = 0
+    let reports = 0
+    for (const report of idle) {
+      const go = photosInSavedPdf(report, byReport.get(report.id) ?? []).slice(0, MAX_PHOTOS_A_NIGHT - deleted)
+      if (go.length === 0) continue
+      // The path on the row is not proof: the file itself has to be there.
+      const cut = report.pdf_storage_path.lastIndexOf('/')
+      const name = report.pdf_storage_path.slice(cut + 1)
+      const { data: files, error: listError } = await admin.storage.from(REPORT_BUCKET).list(report.pdf_storage_path.slice(0, cut), { search: name, limit: 10 })
+      if (listError || !files?.some((f) => f.name === name)) {
+        console.error('cleanup-report-photos: saved PDF not found, photos kept', report.id, listError)
+        continue
+      }
+      const { error: storageError } = await admin.storage.from(REPORT_BUCKET).remove(go.map((p) => p.storage_path))
+      if (storageError) {
+        // The rows stay with the files; the next night tries again.
+        console.error('cleanup-report-photos: storage remove error', report.id, storageError)
+        continue
+      }
+      // org-scope-ok: ids come from this report's own photos, read above
+      const { error: deleteError } = await admin.from('inspection_report_photos').delete().in('id', go.map((p) => p.id))
+      if (deleteError) throw new Error(deleteError.message)
+      deleted += go.length
+      reports++
+      if (deleted >= MAX_PHOTOS_A_NIGHT) break
     }
-
-    const { data: photos, error: fetchError } = await admin
-      .from('inspection_report_photos')
-      .select('id, storage_path')
-      .in('report_id', reportIds)
-      .limit(500) // batch; the rest is caught on the next nightly run
-    if (fetchError) {
-      console.error('cleanup-report-photos: photo fetch error', fetchError)
-      return NextResponse.json({ error: fetchError.message }, { status: 500 })
-    }
-    if (!photos || photos.length === 0) {
-      return NextResponse.json({ deleted: 0, message: 'Nothing to clean up' })
-    }
-
-    const { error: storageError } = await admin.storage
-      .from(REPORT_BUCKET)
-      .remove(photos.map((p) => p.storage_path))
-    if (storageError) {
-      console.error('cleanup-report-photos: storage remove error', storageError)
-      // Continue to delete DB rows — orphaned storage files caught on next run
-    }
-
-    const { error: deleteError } = await admin
-      .from('inspection_report_photos')
-      .delete()
-      .in('id', photos.map((p) => p.id))
-    if (deleteError) {
-      console.error('cleanup-report-photos: db delete error', deleteError)
-      return NextResponse.json({ error: deleteError.message }, { status: 500 })
-    }
-
-    console.log(`cleanup-report-photos: deleted ${photos.length} photos across ${reportIds.length} idle reports`)
-    return NextResponse.json({ deleted: photos.length, reports: reportIds.length })
+    return NextResponse.json({ deleted, reports })
   } catch (err) {
-    console.error('cleanup-report-photos: unexpected error', err)
+    console.error('cleanup-report-photos:', err)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

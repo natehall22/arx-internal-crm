@@ -397,6 +397,9 @@ export default async function OpportunityView({
   // was actually presented; falls back to the opportunity's own roof_squares, never for a no-roof quote.
   const contractTotalSquares = await dealContractSquares(supabase, profile.org_id, proposals, opportunity.roof_squares)
 
+  // Answers of the old close visit debrief form (gone since 2026-12-28), kept readable where they exist.
+  const { data: oldDebrief } = await supabase.from('inspection_results').select('outcome, both_dms_present, absent_dm_name, damage_found, roof_slopes, homeowner_emotional_state, consequence_questions_asked, insurance_mentioned, urgency_level, notes, submitted_at').eq('opportunity_id', params.id).eq('org_id', profile.org_id).maybeSingle()
+
   // Latest customer-facing roof report (photo documentation PDF) — photo count joined
   // so this stays a single round trip on a hot page
   const { data: inspectionReport } = await supabase
@@ -558,10 +561,8 @@ export default async function OpportunityView({
       ? `/appointments/feedback?id=${inspectionAppointment.id}&lead_id=${leadRow.id}`
       : leadRow?.id
         ? `/appointments/feedback?lead_id=${leadRow.id}`
-        : '#inspection-section'
+        : null
 
-  // Only hide the empty debrief card when the banner links straight to feedback; if we fall back to the
-  // in-page anchor (no lead), the card must still show instructions / "link a lead".
   // In the Customer File these cards look like the rest of its cards.
   const sentenceCase = (s: string | null) => (embedded && s === 'Moving to Close' ? 'Moving to close' : s)
   const card = embedded ? 'rounded-card border border-surface-line bg-surface p-4 mb-3' : 'bg-white shadow rounded-lg p-6 mb-6'
@@ -660,7 +661,6 @@ export default async function OpportunityView({
         </div>
         
   )
-  const hideInspectionEmptyCard = inspectionFeedbackUrl !== '#inspection-section'
 
   // Flow: Inspection → Close Appointment → Contract → Won/Lost
   if (opportunity.status === 'won') {
@@ -1311,16 +1311,7 @@ export default async function OpportunityView({
           </div>
         )}
 
-        <div id="inspection-section" className="scroll-mt-20">
-          <InspectionResultReadOnlyCard
-            opportunityId={params.id}
-            leadId={leadRow?.id ?? null}
-            inspectionAppointmentId={inspectionAppointment?.id ?? null}
-            hideWhenEmpty={hideInspectionEmptyCard || !isRoofing}
-            cardClass={card}
-            titleClass={cardTitle}
-          />
-        </div>
+        <InspectionResultReadOnlyCard result={oldDebrief} cardClass={card} titleClass={cardTitle} />
 
         {/* Roof Report — customer-facing photo documentation PDF (roofing / insurance only) */}
         {showRoofReport && (

@@ -247,7 +247,6 @@ On A's address or with A's company code, 44 handlers still answer B with **B's o
 | `/api/contracts/sign` | POST | 200 | 200 | 200 | yes |
 | `/api/crew/[token]/photos/finalize` | POST | 400 | 400 | 400 | yes |
 | `/api/crew/[token]/photos/register` | POST | 500 | 500 | 500 | yes |
-| `/api/cron/cleanup-inspection-photos` | GET | 401 | 401 | 401 | no |
 | `/api/cron/cleanup-report-photos` | GET | 401 | 401 | 401 | no |
 | `/api/cron/founder-contacts-digest` | GET | 401 | 401 | 401 | no |
 | `/api/cron/instant-estimate-accuracy` | GET | 401 | 401 | 401 | no |
@@ -360,11 +359,6 @@ On A's address or with A's company code, 44 handlers still answer B with **B's o
 | `/api/opportunities/[id]/contract` | POST | 404 | 401 | 401 | yes |
 | `/api/opportunities/[id]/design-pdf` | POST | 404 | 401 | 401 | yes |
 | `/api/opportunities/[id]/inside-sales-follow-up` | POST | 404 | 404 | 404 | yes |
-| `/api/opportunities/[id]/inspection-photos` | GET | 200 | 500 | 500 | yes |
-| `/api/opportunities/[id]/inspection-photos` | POST | 404 | 500 | 500 | yes |
-| `/api/opportunities/[id]/inspection-photos/[photoId]` | DELETE | 404 | 500 | 500 | yes |
-| `/api/opportunities/[id]/inspection-result` | GET | 200 | 500 | 500 | yes |
-| `/api/opportunities/[id]/inspection-result` | POST | 404 | 500 | 500 | yes |
 | `/api/opportunities/[id]/measure` | GET | 404 | 500 | 500 | yes |
 | `/api/opportunities/[id]/measure` | PUT | 404 | 500 | 500 | yes |
 | `/api/opportunities/[id]/measure/lidar` | POST | 404 | 500 | 500 | yes |
@@ -569,7 +563,6 @@ On A's address or with A's company code, 44 handlers still answer B with **B's o
 
 | Cron | Method | Status |
 |---|---|---|
-| `/api/cron/cleanup-inspection-photos` | GET | 200 |
 | `/api/cron/cleanup-report-photos` | GET | 200 |
 | `/api/cron/founder-contacts-digest` | GET | 200 |
 | `/api/cron/instant-estimate-accuracy` | GET | 503 |

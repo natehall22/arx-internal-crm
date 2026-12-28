@@ -378,6 +378,7 @@ export async function POST(request: NextRequest) {
             .from('users')
             .select('email, full_name')
             .eq('id', setterId)
+            .eq('org_id', profile.org_id)
             .maybeSingle()
           const customerName = leadRow?.homeowner_name || 'Customer'
           if (setterUser?.email) {

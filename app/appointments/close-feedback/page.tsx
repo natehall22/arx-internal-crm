@@ -86,6 +86,7 @@ export default function CloseAppointmentFeedbackPage() {
     }
   }, [])
 
+  const reportLabel = 'Open roof report' // roofing-ok: shown only when the company has roof reports (hasRoofReport)
   const dealHref = opportunityId ? `/opportunities/${opportunityId}` : '/dashboard'
   const startBooking = searchParams.get('book') === '1'
 
@@ -334,7 +335,7 @@ export default function CloseAppointmentFeedbackPage() {
             <p className="break-words">{address}</p>
             <p className="mt-3">{`${saved}${booking.can_book ? 'The next visit is not booked yet.' : 'You can’t book visits: ask the office to book the next one.'}`}</p>
             <div className="mt-4 flex flex-col gap-2">
-              {hasRoofReport ? <Button asChild variant="secondary" className="min-h-[52px] text-base"><Link href={`/opportunities/${opportunityId}/report`}>Open roof report</Link></Button> : null}
+              {hasRoofReport ? <Button asChild variant="secondary" className="min-h-[52px] text-base"><Link href={`/opportunities/${opportunityId}/report`}>{reportLabel}</Link></Button> : null}
               <Button asChild variant="secondary" className="min-h-[52px] text-base"><Link href={dealHref}>Go to the deal</Link></Button>
             </div>
           </section>

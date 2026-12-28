@@ -307,6 +307,7 @@ export async function POST(request: NextRequest) {
         .from('users')
         .select('team_id')
         .eq('id', originalAppointment.closer_user_id)
+        .eq('org_id', profile.org_id)
         .maybeSingle()
 
       const { data: inspectorProfile } = await admin
@@ -375,6 +376,7 @@ export async function POST(request: NextRequest) {
           buffer_after_minutes: bufferAfter,
         })
         .eq('id', assignment.appointmentId)
+        .eq('org_id', profile.org_id)
 
       if (patchErr) {
         console.error('Failed to tag round-robin appointment as close:', patchErr)
@@ -384,6 +386,7 @@ export async function POST(request: NextRequest) {
         .from('scheduled_appointments')
         .select('*, leads(homeowner_name, address_text, phone)')
         .eq('id', assignment.appointmentId)
+        .eq('org_id', profile.org_id)
         .single()
 
       closeAppointment = rrAppointment
