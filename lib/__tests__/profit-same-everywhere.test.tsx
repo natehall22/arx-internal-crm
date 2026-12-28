@@ -151,5 +151,6 @@ it('dashboard: jobs in progress use the same price for their margin', async () =
 
 it('the board page and its refresh both send that price', () => {
   const read = (f: string) => jest.requireActual('fs').readFileSync(jest.requireActual('path').join(process.cwd(), f), 'utf8')
-  for (const f of ['app/ops/page.tsx', 'app/api/ops/jobs/route.ts']) expect(read(f)).toMatch(/job_price: jobRevenueDollars\(/)
+  expect(read('lib/ops-board-load.ts')).toMatch(/job_price: jobRevenueDollars\(/)
+  for (const f of ['app/ops/page.tsx', 'app/api/ops/jobs/route.ts']) expect(read(f)).toMatch(/loadOpsBoardJobs\(/)
 })

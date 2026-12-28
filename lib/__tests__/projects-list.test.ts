@@ -63,6 +63,8 @@ describe('loadJobTradeFacts', () => {
         const q: any = {
           select: () => q,
           not: () => q,
+          order: () => q,
+          range: () => q,
           eq: (col: string, v: unknown) => (filters.push((r) => r[col] === v), q),
           in: (col: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[col])), q),
           then: (ok: (v: unknown) => unknown) => ok({ data: (tables[table] ?? []).filter((r) => filters.every((f) => f(r))), error: null }),
