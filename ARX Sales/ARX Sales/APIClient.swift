@@ -771,11 +771,12 @@ enum OrgConfig {
 
 // MARK: - API Client
 
+private final class AnsweredOnce { var done = false }
+
 /// The work's answer, or nil when it takes longer than `seconds`. The work itself is not stopped.
 @MainActor
 func firstAnswer<T>(within seconds: Double, _ work: @escaping @MainActor () async -> T) async -> T? {
-    final class Once { var done = false }
-    let once = Once()
+    let once = AnsweredOnce()
     return await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
         Task { @MainActor in
             let answer = await work()
