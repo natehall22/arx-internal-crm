@@ -274,8 +274,7 @@
 .closeIn { max-width: 1240px; margin: 0 auto; padding: 0 20px; }
 .closeWords { position: relative; z-index: 2; max-width: 34em; }
 .page .closeWords h2 { max-width: 11em; }
-.page .built { margin-bottom: 14px; font-family: var(--front-serif), Georgia, serif; font-size: 28px; color: #e2bf73; }
-.page .closeWords > p:not(.built) { margin: 12px 0 28px; max-width: 30em; color: #d6d3cd; }
+.page .closeWords > p { margin: 12px 0 28px; max-width: 30em; color: #d6d3cd; }
 .curve { display: block; width: 100%; max-width: 420px; height: auto; margin: 56px auto 0; fill: none; stroke: #e2bf73; stroke-width: .6; stroke-linejoin: round; }
 .page [data-rise='in'] .curve path { animation: echo 1.6s ease-in-out .3s both; }
 @keyframes echo { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }

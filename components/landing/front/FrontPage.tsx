@@ -5,7 +5,6 @@
  */
 import Link from 'next/link'
 import type { ReactNode } from 'react'
-import { resolveOrgBrand } from '@/lib/org-brand'
 import { PRODUCT_NAME } from '@/lib/product'
 import AskBox from './AskBox'
 import { balance, CUSTOM_WORK, money, MOVING, paidToDate, pastDue, SETUP, TRADES, type Line, type Trade } from './copy'
@@ -41,9 +40,6 @@ function Curve() {
     </svg>
   )
 }
-
-/** The founder's own company, named as a daily user: words only, no logo or photos (Nathan, 2026-12-28). */
-const FOUNDERS_COMPANY = resolveOrgBrand({ original_brand: true }).name
 
 const BOOK = <BookLink className={s.button} />
 
@@ -171,8 +167,8 @@ export default function FrontPage() {
         </ByTrade>
         <div className={`${s.wide} ${s.midBook}`}>
           <div>
-            <p>{FOUNDERS_COMPANY} runs on {PRODUCT_NAME} every day.</p>
-            <p>It is our founder’s own company. See it with one of your own jobs.</p>
+            <p>Built by contractors who run on it every day.</p>
+            <p>Your customers and prices stay yours. We never sell them or market to them.</p>
           </div>
           {BOOK}
         </div>
@@ -248,7 +244,6 @@ export default function FrontPage() {
       <section className={s.close}>
         <div className={s.closeIn} data-rise="">
           <div className={s.closeWords}>
-            <p className={s.built}>Built by contractors.</p>
             <h2>Bring us the job that slipped through.</h2>
             <p>In a walkthrough we follow it from the first call to the final invoice, and show you how {PRODUCT_NAME} would carry it.</p>
             {BOOK}
