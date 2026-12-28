@@ -6,6 +6,8 @@ export type ReportTemplate = {
   title: string
   group: 'Sales' | 'Money' | 'Field' | 'Pipeline' | 'Payroll' | 'Jobs'
   blurb: string
+  /** The line under the title when `blurb` is too long to show whole; `blurb` then sits under "How this is counted". */
+  short?: string
   chart: 'bar' | 'line' | 'none'
   /** Finance-only: needs cost, margin or pay. Hidden from everyone else. */
   finance?: boolean
@@ -33,6 +35,7 @@ export function specTouchesFinancials(spec: ReportSpec, scope?: 'own' | 'team' |
 }
 
 const PROFIT_BY_NAME = 'jobs, sold, costs, profit before commission and what is still owed. Profit and margin are finished jobs only; jobs still running are profit so far. A job with no costs entered is counted, never shown as profit. Margin is profit ÷ sale price. Includes sales tax charged in the price.'
+const PROFIT_SHORT = 'Finished jobs show profit. Open jobs show profit so far. Both use recorded costs only, before commission.'
 const profitByName = (filters: ReportSpec['filters']): ReportSpec =>
   base('jobs', { groupBy: 'customer', metric: { kind: 'sum', column: 'job_price' }, alsoSum: ['cost_total', 'profit_before_commission', 'profit_so_far', 'balance_due', 'no_costs'], alsoRatio: ['margin'], date: { preset: 'all' }, filters: [{ column: 'status', op: 'neq', value: 'cancelled' }, ...filters] })
 
@@ -45,7 +48,7 @@ const RAW_TEMPLATES: ReportTemplate[] = [
     spec: base('sales', { groupBy: '@month', metric: { kind: 'sum', column: 'amount' }, date: { preset: 'ytd' }, sortDesc: false }) },
   { key: 'sales-by-source', title: 'Sales by lead source', group: 'Sales', blurb: 'Where sold jobs came from.', chart: 'bar',
     spec: base('sales', { groupBy: 'job_source', metric: { kind: 'sum', column: 'amount' } }) },
-  { key: 'recurring-sales-by-closer', title: 'Recurring sales (est.) by salesperson', group: 'Sales', blurb: 'Approved recurring service per salesperson: first-season estimate for plans, term total for membership packages. Not included in Sales.', chart: 'bar',
+  { key: 'recurring-sales-by-closer', title: 'Recurring sales (est.) by salesperson', group: 'Sales', short: 'Estimated value of approved recurring service, by salesperson.', blurb: 'Approved recurring service per salesperson: first-season estimate for plans, term total for membership packages. Not included in Sales.', chart: 'bar',
     spec: base('recurring_sales', { groupBy: 'closer', metric: { kind: 'sum', column: 'amount' } }) },
   { key: 'self-gen-sales', title: 'Self-generated vs set sales', group: 'Sales', blurb: 'Sales the closer found themself vs got from a setter.', chart: 'bar',
     spec: base('sales', { groupBy: 'is_self_generated', metric: { kind: 'sum', column: 'amount' } }) },
@@ -77,32 +80,32 @@ const RAW_TEMPLATES: ReportTemplate[] = [
     spec: base('revenue', { groupBy: '@month', metric: { kind: 'sum', column: 'billed' }, alsoSum: ['collected', 'billed_jobs', 'billed_service', 'collected_jobs', 'collected_service'], date: { preset: 'ytd' }, sortDesc: false }) },
   { key: 'revenue-by-service', title: 'Revenue by service', group: 'Money', blurb: 'What was billed, by service (plan type, trade or job type). Sales tax added on an invoice shows as its own line; a signed price includes sales tax charged in it.', chart: 'bar',
     spec: base('revenue', { groupBy: 'service', metric: { kind: 'sum', column: 'billed' }, date: { preset: 'ytd' }, filters: [{ column: 'entry', op: 'eq', value: 'Billed' }] }) },
-  { key: 'revenue-by-category', title: 'Revenue by category', group: 'Money', blurb: 'What was billed for Residential, Commercial, New build and your other categories (a customer’s category, or the job’s own when it differs). Blank = no category set yet.', chart: 'bar',
+  { key: 'revenue-by-category', title: 'Revenue by category', group: 'Money', short: 'What was billed, by customer or job category.', blurb: 'What was billed for Residential, Commercial, New build and your other categories (a customer’s category, or the job’s own when it differs). Blank = no category set yet.', chart: 'bar',
     spec: base('revenue', { groupBy: 'category', metric: { kind: 'sum', column: 'billed' }, date: { preset: 'ytd' }, filters: [{ column: 'entry', op: 'eq', value: 'Billed' }] }) },
   { key: 'ar-aging', title: 'Balance on sold jobs, by age', group: 'Money', blurb: 'What is still unpaid on sold jobs (billed or not yet), by how long ago the sale was made.', chart: 'bar',
     spec: base('jobs', { groupBy: 'aging_bucket', metric: { kind: 'sum', column: 'balance_due' }, date: { preset: 'all' }, filters: [{ column: 'balance_due', op: 'gt', value: 0 }] }) },
   { key: 'jobs-by-category', title: 'Jobs by category', group: 'Jobs', blurb: 'Sold jobs for each category. Blank = no category set yet.', chart: 'bar',
     spec: base('jobs', { groupBy: 'category', date: { preset: 'all' } }) },
-  { key: 'jobs-by-status', title: 'Jobs by status', group: 'Jobs', blurb: 'Where every job stands, in the same stages as the Jobs board: a job with an install date is Scheduled even if nobody changed its status, and a paused job is in the stage it goes back to.', chart: 'bar',
+  { key: 'jobs-by-status', title: 'Jobs by status', group: 'Jobs', short: 'Where every job stands, in the same stages as the Jobs board.', blurb: 'Where every job stands, in the same stages as the Jobs board: a job with an install date is Scheduled even if nobody changed its status, and a paused job is in the stage it goes back to.', chart: 'bar',
     spec: base('jobs', { groupBy: 'stage', date: { preset: 'all' } }) },
   { key: 'materials-status', title: 'Materials ordered vs not', group: 'Jobs', blurb: 'Jobs by materials status.', chart: 'bar',
     spec: base('jobs', { groupBy: 'materials_status', date: { preset: 'all' }, filters: [{ column: 'status', op: 'neq', value: 'cancelled' }] }) },
-  { key: 'profit-by-job', title: 'Profit by job', group: 'Money', blurb: 'Profit before commission, job by job. Finished jobs show profit, jobs still running show profit so far, and a job with no costs entered shows no profit. Includes sales tax charged in the price.', chart: 'bar', finance: true,
+  { key: 'profit-by-job', title: 'Profit by job', group: 'Money', short: PROFIT_SHORT, blurb: 'Profit before commission, job by job. Finished jobs show profit, jobs still running show profit so far, and a job with no costs entered shows no profit. Includes sales tax charged in the price.', chart: 'bar', finance: true,
     spec: base('jobs', { groupBy: 'job_number', metric: { kind: 'sum', column: 'profit_before_commission' }, alsoSum: ['profit_so_far', 'job_price', 'cost_total'], date: { preset: '90d' }, filters: [{ column: 'status', op: 'neq', value: 'cancelled' }] }) },
   // One line per customer, or per builder account (offered only when the company has some). Sold less costs = profit + profit so far, once the jobs without costs are set aside.
-  { key: 'profit-by-builder', title: 'Profit by builder', group: 'Money', blurb: `Your builder accounts: ${PROFIT_BY_NAME} Tap a builder for its developments, then the jobs.`, chart: 'bar', finance: true,
+  { key: 'profit-by-builder', title: 'Profit by builder', group: 'Money', short: PROFIT_SHORT, blurb: `Your builder accounts: ${PROFIT_BY_NAME} Tap a builder for its developments, then the jobs.`, chart: 'bar', finance: true,
     spec: profitByName([{ column: 'is_builder', op: 'is_true' }]) },
-  { key: 'profit-by-customer', title: 'Profit by customer', group: 'Money', blurb: `Every customer: ${PROFIT_BY_NAME} Tap a name to see its jobs.`, chart: 'bar', finance: true,
+  { key: 'profit-by-customer', title: 'Profit by customer', group: 'Money', short: PROFIT_SHORT, blurb: `Every customer: ${PROFIT_BY_NAME} Tap a name to see its jobs.`, chart: 'bar', finance: true,
     spec: profitByName([]) },
-  { key: 'profit-by-month', title: 'Profit by month', group: 'Money', blurb: 'Profit before commission by the month each job sold. Jobs still running are profit so far; jobs with no costs entered are left out. Includes sales tax charged in the price.', chart: 'line', finance: true,
+  { key: 'profit-by-month', title: 'Profit by month', group: 'Money', short: PROFIT_SHORT, blurb: 'Profit before commission by the month each job sold. Jobs still running are profit so far; jobs with no costs entered are left out. Includes sales tax charged in the price.', chart: 'line', finance: true,
     spec: base('jobs', { groupBy: '@month', metric: { kind: 'sum', column: 'profit_before_commission' }, alsoSum: ['profit_so_far'], date: { preset: 'ytd' }, sortDesc: false, filters: [{ column: 'status', op: 'neq', value: 'cancelled' }] }) },
   { key: 'cost-overruns', title: 'Costliest jobs', group: 'Money', blurb: 'Jobs with the highest total cost — spot overruns.', chart: 'none', finance: true,
     spec: base('jobs', { mode: 'rows', sortBy: 'cost_total', date: { preset: '90d' }, limit: 50 }) },
   { key: 'costs-by-type', title: 'Costs by type', group: 'Money', blurb: 'Materials, labor and other costs.', chart: 'bar', finance: true,
     spec: base('job_costs', { groupBy: 'cost_type', metric: { kind: 'sum', column: 'amount' }, date: { preset: '90d' } }) },
-  { key: 'profit-by-division', title: 'Profit by division', group: 'Money', blurb: 'Revenue (billed), cost and profit for each division, with margin % (profit as a share of revenue; blank when nothing was billed). Includes sales tax charged in the price; sales tax added on an invoice is left out. Costs with no division show under No division. Revenue is booked on the sale or invoice date and cost on the day it is spent. Clocked crew time is a labor cost on its job or visit; Crew time not on work (No division) is the rest of the hourly pay the clock sent to payroll — shop and drive time and the overtime premium — dated the pay week\'s last day, so a pay week that crosses a quarter end puts it in the next quarter. Hours with no pay rate cost nothing here and are counted, so check them before trusting a margin.', chart: 'none', finance: true,
+  { key: 'profit-by-division', title: 'Profit by division', group: 'Money', short: 'Revenue billed, cost and profit for each division.', blurb: 'Revenue (billed), cost and profit for each division, with margin % (profit as a share of revenue; blank when nothing was billed). Includes sales tax charged in the price; sales tax added on an invoice is left out. Costs with no division show under No division. Revenue is booked on the sale or invoice date and cost on the day it is spent. Clocked crew time is a labor cost on its job or visit; Crew time not on work (No division) is the rest of the hourly pay the clock sent to payroll — shop and drive time and the overtime premium — dated the pay week\'s last day, so a pay week that crosses a quarter end puts it in the next quarter. Hours with no pay rate cost nothing here and are counted, so check them before trusting a margin.', chart: 'none', finance: true,
     spec: base('division_pnl', { groupBy: 'division', metric: { kind: 'sum', column: 'revenue' }, alsoSum: ['cost', 'profit', 'uncosted_hours'], alsoRatio: ['margin'], date: { preset: 'ytd' }, sortBy: '@group', sortDesc: false }) },
-  { key: 'profit-by-division-and-code', title: 'Profit by division and cost code', group: 'Money', blurb: 'Each division: its revenue line, then its cost by cost code. Profit adds up per division (revenue less each cost line). Includes sales tax charged in the price; sales tax added on an invoice is left out. Revenue is booked on the sale or invoice date and cost on the day it is spent. Clocked crew time is the Labor line of its job or visit; Crew time not on work (No division) is the rest of the clock\'s hourly pay, dated the pay week\'s last day, so a pay week that crosses a quarter end puts it in the next quarter. Crew hours not costed — no pay rate shows hours that cost nothing because the person has no pay rate.', chart: 'none', finance: true,
+  { key: 'profit-by-division-and-code', title: 'Profit by division and cost code', group: 'Money', short: 'Each division’s revenue, and its cost by cost code.', blurb: 'Each division: its revenue line, then its cost by cost code. Profit adds up per division (revenue less each cost line). Includes sales tax charged in the price; sales tax added on an invoice is left out. Revenue is booked on the sale or invoice date and cost on the day it is spent. Clocked crew time is the Labor line of its job or visit; Crew time not on work (No division) is the rest of the clock\'s hourly pay, dated the pay week\'s last day, so a pay week that crosses a quarter end puts it in the next quarter. Crew hours not costed — no pay rate shows hours that cost nothing because the person has no pay rate.', chart: 'none', finance: true,
     spec: base('division_pnl', { groupBy: 'division_line', metric: { kind: 'sum', column: 'revenue' }, alsoSum: ['cost', 'profit', 'uncosted_hours'], date: { preset: 'ytd' }, sortBy: '@group', sortDesc: false }) },
   // Insurance claims (the datasets are offered only with the insurance switch on and migration 202612010131 applied).
   { key: 'claims-by-stage', title: 'Claims by stage', group: 'Pipeline', blurb: 'How many insurance claims sit in each stage right now, in claim order.', chart: 'bar', // roofing-ok: insurance-gated

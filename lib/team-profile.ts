@@ -37,6 +37,8 @@ export type TeamProfile = {
   hours: string | null
   /** null = not a person or crew. */
   schedule: ScheduleItem[] | null
+  /** Everything on today's schedule is a crew's work (the panel says so). */
+  scheduleIsCrews?: boolean
   numbers: { doors: number; sits: number; sales: number } | null
   deals: { count: number; rows: Array<{ label: string; href: string }> } | null
   activity: Array<{ label: string; at: string; href: string | null }> | null
@@ -124,7 +126,9 @@ export async function loadTeamProfile(admin: SupabaseClient, auth: Auth, id: str
     const crewIds = crewCard ? [recordId] : Array.from(new Set(members.map((m) => String(m.sub_id))))
     const userId = person ? recordId : null
     const rows = await loadTodayRows(admin, orgId, zone, now, { userIds: userId ? [userId] : [], crewIds })
-    return scheduleOf(rows, { userId, crewIds }, { showPlace, linkJobs: access.crewWork }).map(({ sort: _sort, open: _open, crew: _crew, ...rest }) => rest)
+    const items = scheduleOf(rows, { userId, crewIds }, { showPlace, linkJobs: access.crewWork })
+    if (items.length > 0 && (crewCard || items.every((i) => i.crew))) out.scheduleIsCrews = true
+    return items.map(({ sort: _sort, open: _open, crew: _crew, ...rest }) => rest)
   })
 
   if (crewCard) {

@@ -176,6 +176,14 @@ describe('money summary', () => {
     expect(headerMoney(r.money, r.invoices, '2026-11-09')).toMatchObject({ invoiceId: 'first' })
   })
 
+  it('a no-job invoice with nothing left to pay is not late either', async () => {
+    const { client } = db({ ...tables, job_invoices: [inv('s0', { due_at: '2026-10-05', paid_outside_cents: 10000 })], invoice_payments: [] })
+    const r = await loadFileMoney(client, ctx([]), { service: true })
+    expect(r.invoices[0].owed_cents).toBe(0)
+    const row = buildRecords({ ...input, today: '2026-11-09', invoices: r.invoices }).find((x) => x.key === 'i:s0')!
+    expect([row.late, row.due]).toEqual([undefined, undefined])
+  })
+
   it('a service customer with no jobs still sees what is owed', async () => {
     const { client } = db({ ...tables, job_invoices: tables.job_invoices.filter((i) => !(i as { job_id: string | null }).job_id) })
     const r = await loadFileMoney(client, ctx([]), { service: true })
