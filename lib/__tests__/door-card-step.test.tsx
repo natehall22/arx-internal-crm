@@ -62,12 +62,23 @@ it('Skip closes it; a person who is not the rep sees nothing', async () => {
   await settle()
   expect(b.container).toBeEmptyDOMElement()
 })
+it('the company setting is off: nothing is shown, and it does not keep asking', async () => {
+  answers = [{ body: { state: 'off' } }]
+  const a = render(<DoorCardStep token="t" />)
+  await settle()
+  await tick()
+  expect(a.container).toBeEmptyDOMElement()
+  expect(calls).toHaveLength(1)
+})
 it('the customer reads the price, when, and the consent before the button; the saved page names no card', () => {
   const view = { kind: 'save_card', state: 'save_card', company: { name: 'Acme', phone: '', email: '', logoHref: null }, customerName: 'Pat Doe', invoice: null, allowPartial: false, minPartialCents: 100, bankPayments: false, canSaveCard: true, consentText: 'I authorize Acme to charge this card once', cardOnFile: null, door: { price: '$300', when: '$300 when your soft wash is done', what: 'soft wash', day: '2027-01-05' } } as const
   const { rerender } = render(<PayClient token="t" view={view} returned={false} />)
   expect(screen.getByTestId('door-card-terms')).toHaveTextContent('$300Charged when your soft wash is donePlanned for Jan 5, 2027Nothing is charged today.')
   expect(screen.getByText('I authorize Acme to charge this card once')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Agree and add card' })).toBeEnabled()
+  rerender(<PayClient token="t" view={{ ...view, state: 'closed', door: { ...view.door, done: true } }} returned={false} />)
+  expect(screen.getByText('Your soft wash is done')).toBeInTheDocument()
+  expect(screen.queryByRole('button')).toBeNull()
   rerender(<PayClient token="t" view={{ ...view, state: 'card_saved' }} returned />)
   expect(screen.getByText('We charge $300 when your soft wash is done. Nothing is charged today.')).toBeInTheDocument()
   expect(screen.queryByRole('button')).toBeNull()

@@ -34,19 +34,27 @@ jest.mock('@/lib/ai-connector/audit', () => {
   const actual = jest.requireActual('@/lib/ai-connector/audit')
   return { ...actual, writeAudit: (...a: unknown[]) => (auditDown ? Promise.reject(new Error('down')) : actual.writeAudit(...a)) }
 })
+const mockMail: Array<{ to: string; text: string }> = []
+jest.mock('@/lib/customer-message-channels', () => {
+  const actual = jest.requireActual('@/lib/customer-message-channels')
+  return { ...actual, emailChannel: { ...actual.emailChannel, available: () => true, send: async (to: string, m: { text: string }) => (mockMail.push({ to, text: m.text }), { ok: true }) } }
+})
 jest.mock('@/lib/invoice-email', () => ({ ON_MASTER_INVOICE: 'x', sendCustomerInvoice: (...a: unknown[]) => mockEmail(...a) }))
 
+import { PATCH as settingsPATCH } from '@/app/api/admin/online-payments/route'
 import { GET, POST } from '@/app/api/canvass/door-card/route'
+import { GET as sellGET } from '@/app/api/canvass/soft-wash/route'
 import { POST as payPOST } from '@/app/api/pay/[token]/route'
-import { recordCustomerInvoicePayment } from '@/lib/invoices'
+import { recordCustomerInvoicePayment, voidInvoice } from '@/lib/invoices'
 import { chargeInvoiceAutopay, runAutopayRetries, sendCustomerInvoiceOnline } from '@/lib/online-payments/autopay'
 import { loadOnlinePayments } from '@/lib/online-payments/accounts'
-import { companyAsksForCard } from '@/lib/online-payments/door-card'
+import { companyAsksForCard, loadDoorSale } from '@/lib/online-payments/door-card'
 import { doorCardScope, withDoorCardMark } from '@/lib/online-payments/door-card-mark'
 import { createPaymentLink, hashLinkToken, resolvePaymentLink } from '@/lib/online-payments/links'
 import { loadPayPageView } from '@/lib/online-payments/public'
 import { fulfillCheckoutSession } from '@/lib/online-payments/record'
 import { saveCardLinkFor } from '@/lib/quotes/recurring-plans'
+import { sendApprovalConfirmation } from '@/lib/quotes/send'
 import { SOFT_WASH_DEFAULT_TERMS, withSavedCardTerms } from '@/lib/soft-wash'
 import { applyVisitAction } from '@/lib/service-plans-db'
 import { FAKE_PAYMENT_RPC } from '@/lib/test-helpers/fake-payment-rpc'
@@ -87,6 +95,13 @@ function seed(over: Record<string, Row[]> = {}, o: { cents?: number; taxable?: b
       rpc: {
         ...FAKE_PAYMENT_RPC,
         payment_link_take_attempt: () => true,
+        merge_org_settings: (args, t) => {
+          const org = t.orgs.find((r) => r.id === args.p_org_id)!
+          const key = (args.p_path as string[])[0]
+          const all = org.settings as Record<string, Row>
+          org.settings = { ...all, [key]: { ...all[key], ...(args.p_set as Row) } }
+          return org.settings
+        },
         create_service_invoice: (args, t) => {
           const lines = args.p_lines as Row[]
           const totals = args.p_totals as Row
@@ -319,6 +334,15 @@ describe('what cancelled means (every customer, setting on or off)', () => {
     expect(billedAndCharged()).toEqual({ invoices: 0, charges: 0 })
     if (table === 'service_plan_changes' || table === 'opportunities') expect(db.tables.activities.map((a) => a.body)).toEqual([expect.stringContaining('could not be made automatically')])
   })
+  it.each(['proposals', 'quote_approvals', 'service_plans', 'opportunities', 'orgs', 'work_orders', 'service_plan_changes'])('the one reading of a sale throws when %s cannot be read, and never says "cancelled"', async (table) => {
+    ended('auto_ended')
+    Object.assign(only('work_orders', VISIT), { status: 'completed' })
+    expect((await loadDoorSale(admin(), ORG, SALE))!.state).toBe('done')
+    const real = (db.client as unknown as { from: (t: string) => unknown }).from.bind(db.client)
+    const dead: unknown = new Proxy({}, { get: (_x, k) => (k === 'then' ? (ok: (v: unknown) => void) => ok({ data: null, error: { message: 'down' } }) : () => dead) })
+    const broken = Object.assign(Object.create(db.client as object), { from: (t: string) => (t === table ? dead : real(t)) })
+    await expect(loadDoorSale(broken as never, ORG, SALE)).rejects.toThrow('down')
+  })
   it('the same setup, all readable: billed and charged once', async () => {
     ended('auto_ended')
     await done()
@@ -364,6 +388,41 @@ describe('the company setting is off (the default)', () => {
     expect((await linkOf((await saveCardLinkFor(admin(), ORG, CUSTOMER, SALE))!)).sale_id).toBe(SALE)
     db.tables.customer_payment_methods.push(doorCard())
     expect(await saveCardLinkFor(admin(), ORG, CUSTOMER, SALE)).toBeNull() // already saved: no second ask
+  })
+  it('the sell screen (iPhone app and web) hears nothing about cards; on = saveCard', async () => {
+    seed({}, { off: true })
+    const off = (await (await sellGET()).json()) as Row
+    expect(off.enabled).toBe(true)
+    expect(Object.keys(off).sort()).toEqual(['days', 'enabled', 'priceCents', 'priceLabel', 'reason'])
+    seed()
+    expect(await (await sellGET()).json()).toEqual({ ...off, saveCard: true })
+  })
+  it('the approval email: word for word the automatic-payments line it has always had, never this sale’s own link', async () => {
+    const approval = { id: APPROVAL, org_id: ORG, proposal_id: SALE, typed_name: 'Pat Doe', deposit_cents: 0, total_cents: 0, snapshot: { lines: [], recurring: [], doorSaleCancel: { cancelBy: '2027-01-02' } } }
+    const mail = async (off: boolean) => {
+      seed({}, { off })
+      Object.assign(only('orgs', ORG), { address: '1 Main St', email: 'office@acme.test', phone: '7045550000' })
+      mockMail.length = 0
+      expect(await sendApprovalConfirmation(admin(), ORG, approval as never, 'pat@example.com', null, null, [{ customerId: CUSTOMER, firstVisit: '2027-01-05' }] as never)).toBe(true)
+      return mockMail[0].text
+    }
+    const off = await mail(true)
+    expect(off).toContain('Optional: save a card so your service invoices are paid automatically. You enter it yourself on a secure page and can say no: https://')
+    expect(off).not.toMatch(/when the work is done|-s[0-9a-f]{32}/)
+    expect(await mail(false)).toMatch(/save a card and we charge it once, when the work is done\.[^]*-s[0-9a-f]{32}/)
+  })
+  it('only an owner can switch it, and it is saved for their company alone', async () => {
+    seed({}, { off: true })
+    const patch = async () => (await settingsPATCH(new Request('https://acme.crm.test/api/admin/online-payments', { method: 'PATCH', body: JSON.stringify({ settings: { cardAtSigning: true } }) }))).status
+    for (const role of ['admin', 'operations', 'sales_rep', 'canvasser']) {
+      as(REP, role)
+      expect(await patch()).toBe(403)
+    }
+    expect(await companyAsksForCard(admin(), ORG)).toBe(false)
+    as(REP, 'admin', { is_super_admin: true })
+    expect(await patch()).toBe(200)
+    expect(await companyAsksForCard(admin(), ORG)).toBe(true)
+    expect(only('orgs', OTHER).settings).toEqual({ softWash: { templateId: TEMPLATE } })
   })
   it('the agreement words are added only by the setting', () => {
     expect(withSavedCardTerms(SOFT_WASH_DEFAULT_TERMS)).toContain('we email you a link to pay by card or bank, or charge the card you saved for it, once, after the work is done.')
@@ -473,8 +532,11 @@ describe('saving, then Done', () => {
   it('refunded, invoice void, visit reopened, Done again: a new invoice, not charged; a failed attempt alone does not count', async () => {
     await saveOne()
     await done()
-    Object.assign(db.tables.job_invoices[0], { status: 'void' })
-    Object.assign(only('work_orders', VISIT), { status: 'scheduled', completed_at: null })
+    // The real path: the refund takes the money back off, the office voids the invoice, the visit is reopened.
+    db.tables.invoice_payments.push({ id: 'back', invoice_id: db.tables.job_invoices[0].id, job_payment_id: 'r1', applied_cents: -30_000 })
+    Object.assign(db.tables.job_invoices[0], { status: 'sent' })
+    await voidInvoice(admin(), String(db.tables.job_invoices[0].id), 'Refunded')
+    expect(await applyVisitAction(admin(), ORG, VISIT, { action: 'reopen' } as never, { userId: REP, subId: null }, { now: DONE_AT })).toMatchObject({ ok: true })
     putCardBack()
     expect((await done(new Date('2027-01-07T18:00:00Z'))).ok).toBe(true)
     expect(db.tables.job_invoices).toHaveLength(2)

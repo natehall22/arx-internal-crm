@@ -229,8 +229,10 @@ async function billSoftWashVisit(admin: SupabaseClient, orgId: string, visitId: 
   if (!email || !isUsableCustomerEmail(email)) {
     // A card saved for this sale is still charged as agreed; only the receipt has nowhere to go.
     if (customerId) {
-      const { chargeDoorCard } = await import('@/lib/online-payments/autopay')
-      const r = await chargeDoorCard(admin, orgId, invoice.id, customerId).catch((e) => (console.error('[soft wash] door card charge failed', { orgId, visitId, error: e }), { charged: false as const, reason: 'error' }))
+      const invoiceId = invoice.id
+      const r = await import('@/lib/online-payments/autopay')
+        .then((m) => m.chargeDoorCard(admin, orgId, invoiceId, customerId))
+        .catch((e) => (console.error('[soft wash] door card charge failed', { orgId, visitId, error: e }), { charged: false as const, reason: 'error' }))
       if (r.charged && r.outcome !== 'failed') {
         await officeNote(admin, orgId, customerId, 'Soft wash done and the saved card was charged. No customer email on file, so no invoice was sent.')
         return { done: true, invoiceId: invoice.id, emailed: false }

@@ -24,6 +24,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · "Charge once" checked only the open balance, so a refund made the sale chargeable again. A one-time promise is used up by the first payment that EVER went through: test refund then send, and refund, void, reopen, Done.
+- 2026-12-28 · A helper that turned a failed read into "a person cancelled it" would have skipped real bills without a word. A read error and a missing history row are not evidence: throw on the first, ask a person on the second, and fail each read in turn in the tests.
 - 2026-12-28 · Ending a plan leaves that day's visit on the board, so a Done tapped by mistake billed and charged a cancelled door sale. For anything that charges by itself, list every way the sale can be cancelled and test the trigger firing after each one.
 - 2026-12-28 · "Save a card" agreed to one $300 charge, but a saved card paid EVERY service invoice. When new words limit what a customer agrees to, store the limit with the consent and check it where the charge is made, not only on the page.
 - 2026-12-28 · A shortfall is not all loss: a lender pays net of its fee (already a cost), and no payments entered means unknown, not $0 collected. Before booking a difference as a loss, list what else explains it.
