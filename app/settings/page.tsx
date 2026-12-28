@@ -4,7 +4,7 @@ import { settingsTabHasSave } from '@/lib/settings-tabs'
 import { canOpenSettingsHub } from '@/lib/settings-registry'
 import CalendarConnectCard from '@/components/CalendarConnectCard'
 import { useState, useEffect } from 'react'
-import { useOrgProfile } from '@/hooks/useOrgFeatures'
+import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { t as profileWord } from '@/lib/org-profile'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Monitor, Moon, Sun } from 'lucide-react'
@@ -76,6 +76,8 @@ const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 export default function SettingsPage() {
   const router = useRouter()
   const visitWord = profileWord(useOrgProfile(), 'inspection')
+  // Pay updates only for a company with payroll.
+  const payrollOn = useOrgFeatures().payroll
   const searchParams = useSearchParams()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)

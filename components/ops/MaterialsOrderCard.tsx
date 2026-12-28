@@ -129,7 +129,7 @@ export default function MaterialsOrderCard({
     }
     window.addEventListener(MATERIAL_ORDER_UPDATED_EVENT, onUpdated)
     return () => window.removeEventListener(MATERIAL_ORDER_UPDATED_EVENT, onUpdated)
-  }, [expanded, hasAddOns, loadPlan, loadOverrides, jobId])
+  }, [expanded, hasAddOns, supplierOrdersOn, loadPlan, loadOverrides, jobId])
 
   /** value: '' = the line's default, 'v:<vendor id>' = that supplier, 's:<source>' = installer / customer / our stock. */
   const pickSupplier = async (itemKey: string, value: string) => {

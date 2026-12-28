@@ -76,7 +76,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
       dayHours: crewDay.hours,
       weekStartDay: crewDay.weekStartDay,
       canEdit: access.canEditJobs,
-      canViewCosts: access.canViewJobFinancials,
+      canViewCosts: access.canViewJobFinancials && (await isOrgFeatureOn(profile.org_id, 'jobCosts')),
       canViewBilling: moneyGates.books,
       fleetOn,
     }

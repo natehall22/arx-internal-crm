@@ -5,6 +5,8 @@ jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ profile: profile
 const rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = []
 let rpcResult: { data?: unknown; error?: { message: string } | null } = { data: { id: 'v1', updated_at: 't', changes: [], unchanged: false }, error: null }
 
+// Every part of the plan on: what a plan refuses is plan-gates.test.ts.
+jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => true, orgFeatureOffResponse: async () => null }))
 jest.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
     rpc: async (name: string, args: Record<string, unknown>) => {

@@ -84,7 +84,7 @@ const BEFORE_REMOVING: Partial<Record<OrgFeature, string>> = {
   jobCosts: 'Purchase orders: orders already sent stay on record, but nobody can receive them or add a bill until this is back on.',
   fullReports: 'Reports: emailed and saved reports stop. They are kept.',
   incentives: 'Contests: finish the running contests first. Their results are kept.',
-  canvassing: 'Door knocking: reps lose the map on the web and in the iPhone app. Pins are kept.',
+  canvassing: 'Door knocking: reps lose the map on the web and in the iPhone app. Pins are kept.',  // roofing-ok: platform staff only, about the door-knocking part itself
 }
 
 export function planWarnings(remove: readonly OrgFeature[]): string[] {

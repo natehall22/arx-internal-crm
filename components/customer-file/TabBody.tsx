@@ -25,6 +25,7 @@ import { loadFile } from '@/lib/customer-file/load'
 import { loadBuilderState } from '@/lib/customer-file/builder-state'
 import { loadCustomerExtrasOnce } from '@/lib/customer-file/customer-extras'
 import { requireAuth } from '@/lib/auth'
+import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { maySendForms } from '@/lib/signing/access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { mayQuote } from '@/lib/customer-file/quote-href'
@@ -37,6 +38,8 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null }
   const ctx = await loadFile(customerId, dealId)
   if (!ctx.tabs.includes(tab)) notFound()
   const t: FileTab = tab
+  // "Sent to payroll" only for a company with payroll.
+  const payrollOn = t === 'job' || t === 'money' ? await isOrgFeatureOn(ctx.viewer.orgId, 'payroll') : false
 
   switch (t) {
     case 'overview':

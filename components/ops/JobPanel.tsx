@@ -12,7 +12,6 @@ import PhoneLink from '@/components/PhoneLink'
 import { StatusPill } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { AddressFact, PanelActions, PanelCard, PanelFact, SidePanel } from '@/components/ui/side-panel'
-import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { formatCents, formatDate, formatMoney } from '@/lib/format'
 import { jobCancellationReasonLabel } from '@/lib/job-status'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
@@ -43,8 +42,7 @@ type Props = {
   schedule?: React.ReactNode
 }
 
-export default function JobPanel({ jobId, job, tab, onTabChange, onClose, guard, ownerName, canViewCosts: maySeeCosts, canViewBilling, checklists = false, canEditJobs = false, canEditCustomer = false, schedule }: Props) {
-  const canViewCosts = useOrgFeatures().jobCosts && maySeeCosts
+export default function JobPanel({ jobId, job, tab, onTabChange, onClose, guard, ownerName, canViewCosts, canViewBilling, checklists = false, canEditJobs = false, canEditCustomer = false, schedule }: Props) {
   const tabs = job
     ? [
         { value: 'overview', label: 'Overview', content: <Overview job={job} ownerName={ownerName} schedule={schedule} canEditJobs={canEditJobs} canEditCustomer={canEditCustomer} /> },

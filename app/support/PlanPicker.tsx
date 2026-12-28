@@ -79,7 +79,7 @@ export default function PlanPicker({ orgId, companyName, profileId, entitlements
       {choice && changes && !(nothing && !unrestricted) ? (
         <div className="mt-2 border-t border-gray-300 pt-3">
           {nothing ? <p className="text-ui-base text-ink">Nothing turns on or off. Saving puts the company on this plan.</p> : (
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {list('Added to the plan', changes.add)}
               {list('Taken out of the plan', changes.remove)}
             </div>
