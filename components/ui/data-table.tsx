@@ -650,7 +650,8 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
                 <>
                 <span className="flex items-start gap-3">
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="line-clamp-2 break-words text-ui-base font-semibold text-ink">{cellIn(row, titleId)}</span>
+                    {/* A row that opens in place has nowhere else to say its name, so it is never cut. */}
+                    <span className={cn('break-words text-ui-base font-semibold text-ink', !expandRow && 'line-clamp-2')}>{cellIn(row, titleId)}</span>
                     {slot('line').map((h) => <span key={h.id} className="block truncate text-ui-sm text-ink">{cellIn(row, h.column.id)}</span>)}
                     {dense ? null : pills}
                   </span>
