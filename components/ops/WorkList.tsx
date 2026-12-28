@@ -14,6 +14,8 @@ import { alertClass, statusClass, type StatusKey } from '@/lib/color-code'
 
 import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { groupColumnByDevelopment } from '@/lib/development-board'
+import { lotHeading } from '@/lib/properties'
+import { LotLines } from '@/components/schedule/schedule-kit'
 import { formatDate, formatDateDue, formatDateShort, formatPrice, telHref } from '@/lib/format'
 import { stateOf, townOf } from '@/lib/dispatch-week'
 import { outstandingCents } from '@/lib/job-collection'
@@ -278,11 +280,18 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
   const costState = ctx.showCostGaps && job.job_costs ? jobCostState({ status: job.status, costs: costsDue ? job.job_costs.total : job.job_costs.total || 1, price: job.job_price ?? job.sale_amount }) : null
   const costGap = costState === 'no_costs' || costState === 'no_price' ? COST_STATE_LABEL[costState] : null
   const number = <span className="whitespace-nowrap text-ui-sm font-normal tabular-nums">{job.job_number}</span>
-  const name = `${job.priority === 'urgent' ? 'Urgent · ' : ''}${job.customer?.name || '—'}`
+  // A builder's lot leads with its number, the development and builder under it (the Schedule's own rule).
+  const lot = job.development ? lotHeading({ community: job.development.name, lot: job.development.lot }, job.customer?.name) : null
+  const urgent = job.priority === 'urgent' ? 'Urgent · ' : ''
+  const name = `${urgent}${lot ? [lot.lead, lot.under].filter(Boolean).join(' · ') : job.customer?.name || '—'}`
   const title = (
     // A full tap target on a phone even when the name fits one line.
     <Link href={`/ops/jobs/${job.id}`} onClick={inPanel} title={name} aria-label={layout === 'card' ? `${name} ${job.job_number}` : undefined} className={cn('block min-h-tap text-ui-base font-semibold text-ink hover:underline lg:min-h-0', layout === 'card' && 'max-lg:-my-[11px] max-lg:py-[11px]')}>
-      <span className="break-words">{name}{layout === 'row' ? <> {number}</> : null}</span>
+      {lot ? (
+        <><LotLines lot={{ ...lot, lead: `${urgent}${lot.lead}` }} />{layout === 'row' ? number : null}</>
+      ) : (
+        <span className="break-words">{name}{layout === 'row' ? <> {number}</> : null}</span>
+      )}
     </Link>
   )
   const owner = group === 'done' ? null : <OwnerChip job={job} owners={ctx.owners} inTable={layout === 'row'} />

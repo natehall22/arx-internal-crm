@@ -118,9 +118,9 @@ export default function AddLineRow<T extends AddLineItem>({ items, typed = true,
   return (
     <form ref={rowRef} data-testid="typed-line" onSubmit={(e) => { e.preventDefault(); add() }} className="border-t border-surface-line pt-2.5">
       {fromList ? <div className="mb-1.5 flex items-center justify-between gap-2 sm:hidden"><p aria-hidden="true" className="text-ui-sm font-semibold text-ink">Add a line</p><Button type="button" variant="secondary" onClick={fromList}>Pick from price list</Button></div> : null}
-      {/* The name keeps at least 260px on a computer; when the card is too narrow for that, the numbers wrap under it. */}
+      {/* One row on a computer: the name takes what is left (260px and up with room); only a card too narrow for it stacks. */}
       <div className="grid grid-cols-3 items-end gap-2 sm:flex sm:flex-wrap">
-        <Field label="Add a line" className={cn('col-span-3 sm:min-w-[260px] sm:flex-1', fromList && 'max-sm:[&>label]:sr-only')}>
+        <Field label="Add a line" className={cn('col-span-3 sm:min-w-[11rem] sm:flex-1', fromList && 'max-sm:[&>label]:sr-only')}>
           {(f) => (
             <div className="relative">
               <Input

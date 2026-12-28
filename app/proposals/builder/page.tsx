@@ -6,7 +6,7 @@ import { categoryLabel } from '@/lib/categories'
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, TriangleAlert } from 'lucide-react'
 import { formatDate, formatMoney, formatItemPrice, formatUnitPrice } from '@/lib/format'
 import { byPackagePrice, packageQuoteLine, withOnlyPackage, startDefaultFor, startingPlan, withStartingLine, type PackageTileData } from '@/lib/quotes/package-quote'
 import PackageTile, { packageMoney } from '@/components/service-plans/PackageTile'
@@ -1983,7 +1983,7 @@ function ProposalBuilder() {
   const stepBar = (
     <div ref={barRef} onClickCapture={() => { touchedPage.current = true }} className="mx-auto flex w-full max-w-7xl flex-col gap-1" data-testid="builder-bar">
       {stepButtons.hint && stepButtons.go ? (
-        <button type="button" onClick={stepButtons.go} className="min-h-tap self-end text-right text-[15px] font-semibold text-amber-800 underline underline-offset-2">{stepButtons.hint}</button>
+        <button type="button" onClick={stepButtons.go} className="inline-flex min-h-tap items-center gap-1.5 self-end text-right text-[15px] font-semibold text-amber-800 underline underline-offset-2"><TriangleAlert aria-hidden="true" className="h-4 w-4 shrink-0" />{stepButtons.hint}</button>
       ) : stepButtons.hint ? (
         <p className={`text-right text-sm font-medium ${stepButtons.bad ? 'text-red-700' : 'text-ink'}`} data-testid={stepButtons.bad ? 'recurring-price-block' : undefined} role={saving ? 'status' : undefined}>{stepButtons.hint}</p>
       ) : null}
@@ -3072,7 +3072,7 @@ function ProposalBuilder() {
         </div>
         {sidePreview ? (
           <aside aria-label="Customer preview" className={cn('sticky top-4 overflow-y-auto', marginBarOn ? 'max-h-[calc(100dvh-13rem)]' : 'max-h-[calc(100dvh-7.5rem)]')}>
-            <p className="text-ui-sm font-semibold text-ink">What the customer sees</p>
+            <p className="text-[15px] font-semibold text-ink">What the customer sees</p>
             <p className="mb-1.5 text-ui-sm text-ink-muted">{previewNote ? <>Staff note: {previewNote}</> : null}</p>
             {preview(true)}
           </aside>

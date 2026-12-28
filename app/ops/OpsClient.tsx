@@ -586,7 +586,7 @@ export default function OpsClient({
             onSearch={setSearchQuery}
             searchId="ops-job-search"
             searchPlaceholder="Name or address"
-            searchClassName={filtering ? 'sm:!max-w-[15rem]' : 'sm:!max-w-sm'}
+            searchClassName="sm:!max-w-[15rem]"
             collapse={{ count: filterCount, done: `Show ${shownCount} ${shownCount === 1 ? words.job : words.jobs}`, onClear: clearFilters, inline: false }}
           >
             <div className="grid grid-cols-2 gap-2 sm:flex">
@@ -594,11 +594,11 @@ export default function OpsClient({
               <Chip on={holdOnly} onClick={() => setHoldOnly((v) => !v)}>On hold</Chip>
             </div>
             <div className="flex flex-col gap-2 sm:ml-auto sm:flex-row">
-              <Select id="ops-job-when-filter" name="ops-job-when-filter" aria-label="Dates" value={when} onChange={(e) => setWhen(e.target.value as WhenKey | 'all')} className="min-w-0 sm:w-36">
+              <Select id="ops-job-when-filter" name="ops-job-when-filter" aria-label="Dates" value={when} onChange={(e) => setWhen(e.target.value as WhenKey | 'all')} className="min-w-0 sm:w-32">
                 <option value="all">Any date</option>
                 {WHEN_KEYS.map((k) => <option key={k} value={k}>{labels[k].long}</option>)}
               </Select>
-              <Select id="ops-job-type-filter" name="ops-job-type-filter" aria-label="Type" value={filterType} onChange={(e) => setFilterType(e.target.value)} className="min-w-0 flex-1 sm:w-36">
+              <Select id="ops-job-type-filter" name="ops-job-type-filter" aria-label="Type" value={filterType} onChange={(e) => setFilterType(e.target.value)} className="min-w-0 flex-1 sm:w-32">
                 <option value="all">All types</option>
                 {jobTypeOptions.map((t) => (
                   <option key={t.value} value={t.value}>
@@ -607,7 +607,7 @@ export default function OpsClient({
                 ))}
               </Select>
               {categoryOptions.length > 0 && (
-                <Select id="ops-job-category-filter" name="ops-job-category-filter" aria-label="Category" value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)} className="min-w-0 flex-1 sm:w-48">
+                <Select id="ops-job-category-filter" name="ops-job-category-filter" aria-label="Category" value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)} className="min-w-0 flex-1 sm:w-40">
                   <option value="all">All categories</option>
                   {categoryOptions.map((o) => (
                     <option key={o.value} value={o.value}>
