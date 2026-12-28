@@ -276,7 +276,7 @@ export async function GET(request: Request) {
 
   const jobIds = Array.from(new Set([...scheduledTrades, ...undated, ...pendingTrades].map((t) => t.job_id)))
   // In chunks: a long `.in()` URL fails, and one read stops at 1,000 rows.
-  const jobReads = await mapLimit(chunks(jobIds), 6, (part) => adminClient.from('production_jobs').select(BOARD_JOB_COLUMNS).eq('org_id', orgId).in('id', part))
+  const jobReads = await mapLimit(chunks(jobIds), 6, async (part) => adminClient.from('production_jobs').select(BOARD_JOB_COLUMNS).eq('org_id', orgId).in('id', part))
   const jobsError = jobReads.find((r) => r.error)?.error ?? null
   const jobsData = jobReads.flatMap((r) => r.data ?? [])
   if (jobsError) {
