@@ -72,7 +72,7 @@ export function MoreNumbers({ numbers, empty }: { numbers: TileData[]; empty: Ar
                 <span className="block text-ui-base font-medium text-ink">{t.label}</span>
                 {note ? <span className="block text-ui-sm text-ink">{note}</span> : null}
               </span>
-              <span className="shrink-0 text-ui-lg font-semibold tabular-nums text-ink"><TileNumber t={t} /></span>
+              <span className="shrink-0 text-ui-xl font-semibold tabular-nums text-ink"><TileNumber t={t} /></span>
               {href ? <ChevronRight aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-ink-muted" strokeWidth={1.75} /> : null}
             </>
           )

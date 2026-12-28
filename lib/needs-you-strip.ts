@@ -10,6 +10,7 @@
  */
 import type { DataHealthReport } from '@/lib/data-health'
 import { outcomeSpot } from '@/lib/appointment-outcome'
+import { formatCents } from '@/lib/format'
 import { aimRow, fixSpot } from '@/lib/needs-target'
 import { FIX_ISSUES, canFix, isFixKey, jobFixHref, type FixCaps, type FixKey } from '@/lib/needs-fix'
 import { queuesToNeeds, type NeedsItem } from '@/lib/needs-doing-pure'
@@ -94,9 +95,30 @@ export type NeedsYouRow = {
   phone?: string
   /** A message waiting on this person (Done / Snooze). */
   waitingId?: string
+  /** One of several alike that fold into one line (`groups`). */
+  group?: NeedsYouGroupId
 }
 
-export type NeedsYouList = { rows: NeedsYouRow[]; upcoming: NeedsYouRow[]; more: Array<{ group: string; count: number }>; total: number; hiddenOldAppointments: number; /** Something could not be read: an item that is missing is not one that was cleared. */ partial?: boolean }
+export type NeedsYouGroupId = 'overdue-invoices' | 'unsigned-quotes'
+/** The one line that stands for several alike: `count` is every record, `row` what it says. */
+export type NeedsYouGroup = { id: NeedsYouGroupId; count: number; row: NeedsYouRow }
+
+/** This many or more of one kind fold into one line. */
+const FOLD_AT = 3
+
+/** The short list: each group's line sits where its first row was; everything else keeps its order. Pure. */
+export function foldRows(rows: readonly NeedsYouRow[], groups: readonly NeedsYouGroup[] = []): Array<NeedsYouRow & { opens?: NeedsYouGroup }> {
+  const drawn = new Set<NeedsYouGroupId>()
+  return rows.flatMap((r) => {
+    const g = r.group ? groups.find((x) => x.id === r.group) : undefined
+    if (!g) return [r]
+    if (drawn.has(g.id)) return []
+    drawn.add(g.id)
+    return [{ ...g.row, opens: g }]
+  })
+}
+
+export type NeedsYouList = { rows: NeedsYouRow[]; /** Alike rows that the short list folds into one line. */ groups?: NeedsYouGroup[]; upcoming: NeedsYouRow[]; more: Array<{ group: string; count: number }>; total: number; hiddenOldAppointments: number; /** Something could not be read: an item that is missing is not one that was cleared. */ partial?: boolean }
 
 export type NeedsYouListInput = {
   queues: Queue[]
@@ -227,11 +249,12 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
       if (q.jobId && caps.billing) return addIssue(q.jobId, 'invoice_overdue', 0, null, q.detail || undefined)
       // The invoice page turns away anyone without billing: they get the job instead.
       const open = input.canOpenInvoices ?? caps.billing ? (q.href ? { label: 'Open invoice', href: q.href } : null) : q.jobId ? { label: 'Open job', href: `/ops/jobs/${q.jobId}` } : null
-      return void rows.push({ key, sentence: `${q.title}: invoice overdue`, detail: shortMoneyLine(q.detail), rank: 0, kind: 'money', at: at++, ...(open ? { action: open } : {}) })
+      return void rows.push({ key, group: 'overdue-invoices', sentence: `${q.title}: invoice overdue`, detail: shortMoneyLine(q.detail), rank: 0, kind: 'money', at: at++, ...(open ? { action: open } : {}) })
     }
     if (q.day || q.spots) aims.set(key, { day: q.day, spots: q.spots })
     const row = { key, rank, at: at++ }
-    const tagged = TAGS[id] ? { tag: TAGS[id] } : {}
+    // A quote on hold needs its own action: it never folds.
+    const tagged = { ...(TAGS[id] ? { tag: TAGS[id] } : {}), ...(!later && id === 'unsigned-proposals' && !q.id.startsWith('held-') ? { group: 'unsigned-quotes' as const } : {}) }
     const built: NeedsYouRow & { at: number } = q.reminderId
       // '/today' is the queue's stand-in for "about no record".
       ? { ...row, kind: 'people' as const, sentence: q.title, detail: q.detail, reminder: { id: q.reminderId, visit: q.visit }, ...(q.href && q.href !== '/today' ? { href: q.href } : {}) }
@@ -251,6 +274,7 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     const who = names?.get(jobId) || (job.number ? `Job ${job.number}` : 'Job')
     rows.push({
       key: `job:${jobId}`,
+      ...(first.key === 'invoice_overdue' ? { group: 'overdue-invoices' as const } : {}),
       sentence: `${who}: ${FIX_ISSUES[first.key].problem}`,
       detail: [first.note && shortMoneyLine(first.note), names?.get(jobId) && job.number ? `Job ${job.number}` : null, issues.length > 1 ? `and ${issues.length - 1} other ${plural(issues.length - 1, 'problem', 'problems')}` : null].filter(Boolean).join(' · ') || undefined,
       rank: first.rank,
@@ -319,16 +343,36 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
   const aimed = ({ at: _at, ...r }: NeedsYouRow & { at?: number }): NeedsYouRow =>
     // A waiting message with no message of its own (a crew problem, a bell) has nothing to ring.
     !r.action || (r.key.startsWith('waiting:') && !aims.has(r.key)) ? r : { ...r, action: { ...r.action, href: aimRow(r.key, r.action.href, aims.get(r.key)) } }
-  return { rows: mixed.map(aimed), upcoming: upcoming.map(aimed), more, total, partial: needs.items.some((i) => i.kind === 'failed'), hiddenOldAppointments: input.health?.hiddenOldAppointments ?? 0 }
+  const groups: NeedsYouGroup[] = []
+  const fold = (id: NeedsYouGroupId, count: number, words: string, oldest: number | undefined, kind: NeedsYouKind) => {
+    const members = rows.filter((r) => r.group === id)
+    // One line already stands for them all (a job with several invoices): nothing to fold.
+    if (count < FOLD_AT || members.length < 2) return
+    groups.push({ id, count, row: { key: `group:${id}`, sentence: words, ...(oldest ? { detail: `oldest ${oldest} ${plural(oldest, 'day', 'days')}` } : {}), rank: Math.min(...members.map((r) => r.rank)) as NeedsYouRank, kind } })
+  }
+  const unpaid = input.queues.find((q) => q.id === 'unpaid-invoices')
+  if (unpaid) {
+    const n = unpaid.overdue ?? 0
+    // No amount for a viewer who sees no invoice money: the loader sends none.
+    const sum = unpaid.overdueCents ? `, ${formatCents(unpaid.overdueCents).replace(/\.00$/, '')}` : ''
+    fold('overdue-invoices', n, `${n} overdue invoices${sum}`, unpaid.oldestDays, 'money')
+  }
+  const quotes = input.queues.filter((q) => q.id === 'unsigned-proposals')
+  if (quotes.length) {
+    const n = quotes.reduce((t, q) => t + q.count - q.items.filter((i) => i.id.startsWith('held-')).length, 0)
+    fold('unsigned-quotes', n, `${n} ${quoteWord}s ${input.quote?.byApproval ? 'awaiting approval' : 'waiting for a signature'}`, Math.max(0, ...quotes.map((q) => q.oldestDays ?? 0)), 'people')
+  }
+
+  return { rows: mixed.map(aimed), ...(groups.length ? { groups } : {}), upcoming: upcoming.map(aimed), more, total, partial: needs.items.some((i) => i.kind === 'failed'), hiddenOldAppointments: input.health?.hiddenOldAppointments ?? 0 }
 }
 
 /**
- * Today on a computer: does "Team right now" go under the Needs you list (left) or under the schedule (right)? Whichever leaves
+ * Today on a computer: does "Team right now" go under the Needs you list (left) or under the schedule and weather (right)? Whichever leaves
  * the two columns ending closer together, from rough heights (px). Pure.
  */
-export function todayTeamBeside(args: { rows: number; upcoming: number; scheduleRows: number; ranges: boolean; /** "Weather and work" sits under the list. */ weather?: boolean }): boolean {
-  const list = (args.rows === 0 ? 150 + Math.min(args.upcoming, 3) * 70 : 110 + Math.min(args.rows, 5) * 80 + (args.rows > 5 ? 60 : 0)) + (args.weather ? 166 : 0)
-  const schedule = (args.ranges ? 280 : 90) + Math.max(args.scheduleRows, 1) * 64
+export function todayTeamBeside(args: { rows: number; upcoming: number; scheduleRows: number; ranges: boolean; /** "Weather and work" sits under the schedule. */ weather?: boolean }): boolean {
+  const list = args.rows === 0 ? 150 + Math.min(args.upcoming, 3) * 70 : 110 + Math.min(args.rows, 5) * 80 + (args.rows > 5 ? 60 : 0)
+  const schedule = (args.ranges ? 280 : 90) + Math.max(args.scheduleRows, 1) * 64 + (args.weather ? 166 : 0)
   // Within 80px they end close enough together: the team goes under the list.
   return list <= schedule + 80
 }

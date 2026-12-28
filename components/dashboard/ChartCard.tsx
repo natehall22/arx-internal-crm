@@ -124,7 +124,7 @@ function Legend({ chart, onPick }: { chart: ChartData; onPick: (id: string) => v
               className="grid min-h-tap w-full grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-3 rounded-ui px-1 py-2 text-left text-ink hover:bg-inset disabled:cursor-default disabled:hover:bg-transparent">
               <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px]" style={{ background: segmentColor(s, i) }} />
               <span className={cn('min-w-0 text-ui-sm', picked ? 'font-bold' : 'font-medium')}>{s.label}{picked ? <span className="sr-only"> (the division picked above)</span> : null}</span>
-              <span className="text-ui-sm font-semibold tabular-nums"><CountTo value={s.count} /></span>
+              <span className="text-ui-xl font-semibold tabular-nums"><CountTo value={s.count} /></span>
             </button>
           </li>
         )
@@ -183,7 +183,7 @@ export default function ChartCard({ chart }: { chart: ChartData }) {
   }
 
   return (
-    <Card role="region" className="p-4 sm:col-span-2 sm:p-5" data-card={chart.key} aria-label={chart.label}>
+    <Card role="region" className="self-start p-4 sm:col-span-2 sm:p-5" data-card={chart.key} aria-label={chart.label}>
       <div className="mb-3">
         <h2 className="text-ui-lg font-semibold text-ink">{chart.label}</h2>
         <p className="mt-0.5 text-ui-sm text-ink">{chart.sub}</p>

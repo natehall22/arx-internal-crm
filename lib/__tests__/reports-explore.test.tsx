@@ -220,7 +220,7 @@ describe('jobs with no costs entered', () => {
   it('all of them: no chart and no "$0" total', async () => {
     serve({ ...answer, rows: [answer.rows[2]], matched: 1, summary: null })
     await openReport('Profit by job')
-    expect(screen.getByText('No costs entered yet')).toBeTruthy()
+    expect(screen.getAllByText('Profit unavailable').length).toBeGreaterThan(0)
     expect(screen.getByText(/none of these jobs has a profit to show yet/)).toBeTruthy()
     expect(document.body.textContent).not.toContain('$0')
   })

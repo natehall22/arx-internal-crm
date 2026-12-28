@@ -17,7 +17,7 @@ import { loadVisitStatusRows, loadVisits } from '@/lib/service-plans-db'
 import { chunks } from '@/lib/id-chunks'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
-import { installDaysOrDefault } from '@/lib/job-trades'
+import { calendarDaySpan, installDaysOrDefault } from '@/lib/job-trades'
 import { TODAYS_CREWS_CAP, crewPill, emptyPulseCounts, sortCrewRows, wallTime, type CrewPill, type CrewWorkItems, type PulseCounts, type TodayCrewRow } from '@/lib/today-crews-view'
 
 export { CREW_PILL_LABEL, PULSE_LABEL, PULSE_ORDER, TODAYS_CREWS_CAP, crewPill, crewRangeView, sortCrewRows, wallTime, type CrewPill, type CrewRangeRow, type CrewWorkItems, type PulseCounts, type TodayCrewRow } from '@/lib/today-crews-view'
@@ -162,16 +162,18 @@ const NEXT_WORK_DAYS = 14
 
 export type NextWork = { day: string; line: string }
 
-/** "Next: Monday, 3 jobs": the first day after `today` with work on it (a weekday within the week, else the date); paused jobs are not work; null = none soon. Pure. */
+/** "Next: Monday, 2 jobs · 1 visit": the first day after `today` with work on it (a weekday within the week, else the date); paused jobs are not work; null = none soon. Pure. */
 export function nextWork(items: CrewWorkItems, today: string): NextWork | null {
   for (let i = 1; i <= NEXT_WORK_DAYS; i++) {
     const day = addDaysYmd(today, i)
-    const jobs = new Set([...items.bookings.filter((b) => b.start === day && !b.paused).map((b) => b.jobId), ...items.jobs.filter((j) => j.day === day).map((j) => j.id)]).size
-    const visits = items.visits.filter((v) => v.day === day).length
+    // A booking that runs over several days is work on each of them, as the weather strip counts it.
+    const on = (b: CrewWorkItems['bookings'][number]) => b.start <= day && addDaysYmd(b.start, calendarDaySpan(b.installDays) - 1) >= day
+    const jobs = new Set([...items.bookings.filter((b) => !b.paused && on(b)).map((b) => b.jobId), ...items.jobs.filter((j) => j.day === day).map((j) => j.id)]).size
+    const visits = items.visits.filter((v) => v.day === day && v.status !== 'skipped').length
     if (!jobs && !visits) continue
     const when = new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', i < 7 ? { weekday: 'long', timeZone: 'UTC' } : { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
     const count = (n: number, one: string) => (n ? `${n} ${n === 1 ? one : `${one}s`}` : null)
-    return { day, line: `Next: ${when}, ${[count(jobs, 'job'), count(visits, 'visit')].filter(Boolean).join(' and ')}` }
+    return { day, line: `Next: ${when}, ${[count(jobs, 'job'), count(visits, 'visit')].filter(Boolean).join(' · ')}` }
   }
   return null
 }

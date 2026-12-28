@@ -34,7 +34,7 @@ import { todayGreeting } from '@/lib/today-greeting'
 import { TodayTop } from '@/components/today/TodayTop'
 import { loadTodaysCrews } from '@/lib/today-crews'
 import { loadTodayViewer, loadTodayNeeds } from '@/lib/today-needs-server'
-import { todayTeamBeside } from '@/lib/needs-you-strip'
+import { foldRows, todayTeamBeside } from '@/lib/needs-you-strip'
 import { loadHomeActions } from '@/lib/home-server'
 
 const FOOT_LINK = 'inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4'
@@ -147,7 +147,7 @@ export default async function TodayPage() {
           </>}
           weather={seesWeather ? <WeatherCard /> : null}
           team={team ? <TeamList people={team.people} limit={6} everyoneHref="/team" /> : null}
-          teamBeside={todayTeamBeside({ rows: needs.rows.length, upcoming: needs.upcoming.length, scheduleRows, ranges: !!pulse, weather: seesWeather })}
+          teamBeside={todayTeamBeside({ rows: foldRows(needs.rows, needs.groups).length, upcoming: needs.upcoming.length, scheduleRows, ranges: !!pulse, weather: seesWeather })}
         />
     </PageShell>
   )

@@ -18,7 +18,7 @@ import { dialHref } from '@/components/team/ContactButtons'
 import { ACTION_COLORS } from '@/lib/action-colors'
 import { cn } from '@/lib/cn'
 import { statusClass } from '@/lib/color-code'
-import type { NeedsYouKind, NeedsYouList, NeedsYouRow } from '@/lib/needs-you-strip'
+import { foldRows, type NeedsYouKind, type NeedsYouList, type NeedsYouRow } from '@/lib/needs-you-strip'
 
 export const NEEDS_YOU_SHOWN = 5
 
@@ -78,11 +78,11 @@ function useCleared(list: NeedsYouList, storageKey: string | undefined): number 
   return cleared
 }
 
-function Row({ row, primary }: { row: NeedsYouRow; primary?: boolean }) {
+function Row({ row, primary, onOpen }: { row: NeedsYouRow; primary?: boolean; /** A folded line: tapping it opens the rows it stands for. */ onOpen?: () => void }) {
   const phone = dialHref(row.phone ?? null)
-  const has = !!(row.action || row.planFix || row.reminder || row.waitingId || phone)
+  const has = !!(row.action || row.planFix || row.reminder || row.waitingId || phone || onOpen)
   // One short button sits beside the text even on a phone; anything longer takes the line under it.
-  const beside = !phone && !row.planFix && !row.waitingId && (row.reminder ? !row.action && !row.reminder.visit : !!row.action && row.action.label.length <= 14)
+  const beside = !!onOpen || (!phone && !row.planFix && !row.waitingId && (row.reminder ? !row.action && !row.reminder.visit : !!row.action && row.action.label.length <= 14))
   // A phone reads three short lines: who, what is wrong, the amount or how late. A computer reads one sentence.
   const cut = row.sentence.indexOf(': ')
   const [name, problem] = cut > 0 ? [row.sentence.slice(0, cut), row.sentence.slice(cut + 2)] : [row.sentence, '']
@@ -96,7 +96,9 @@ function Row({ row, primary }: { row: NeedsYouRow; primary?: boolean }) {
       <span className="contents max-[389px]:hidden"><KindChip icon={ICON[row.kind ?? 'jobs']} /></span>
       <span className="flex min-w-0 flex-1 flex-col gap-0 [text-wrap:pretty] sm:gap-0.5">
         {/* The whole row opens the spot; the button says what you will do there. */}
-        {row.action
+        {onOpen
+          ? <button type="button" tabIndex={-1} onClick={onOpen} className="break-words text-left text-ui-base font-semibold text-ink after:absolute after:inset-0">{words}</button>
+          : row.action
           ? <Link href={row.action.href} tabIndex={-1} className="break-words text-ui-base font-semibold text-ink after:absolute after:inset-0">{words}</Link>
           : row.href
           ? <Link href={row.href} className="break-words text-ui-base font-semibold text-ink underline-offset-4 after:absolute after:inset-0 hover:underline">{words}</Link>
@@ -116,6 +118,7 @@ function Row({ row, primary }: { row: NeedsYouRow; primary?: boolean }) {
               <a href={phone.replace(/^tel:/, 'sms:')} className={cn(CONTACT, ACTION_COLORS.text)}>Text</a>
             </>
           ) : null}
+          {onOpen ? <Button variant={primary ? 'primary' : 'secondary'} className="px-3 max-sm:text-ui-sm sm:px-4" onClick={onOpen} aria-label={`Show ${row.sentence}`}>Show all</Button> : null}
           {row.action ? <Button asChild variant={primary ? 'primary' : 'secondary'} className="px-3 max-sm:text-ui-sm sm:px-4"><Link href={row.action.href}>{row.action.label}</Link></Button> : null}
           {row.planFix ? <FixPayPlanButton {...row.planFix} /> : null}
           {row.reminder?.visit ? <ReminderVisitButton reminderId={row.reminder.id} {...row.reminder.visit} /> : null}
@@ -209,8 +212,10 @@ export function NeedsYouStrip({ list, quiet, footer, progressKey }: { list: Need
   const present = KINDS.filter((k) => rows.some((r) => r.kind === k.value))
   const chips = rows.length > NEEDS_YOU_SHOWN && present.length > 1
   const picked = chips && kind !== 'all' ? rows.filter((r) => r.kind === kind) : rows
-  const shown = all ? picked : picked.slice(0, NEEDS_YOU_SHOWN)
-  const hasMore = picked.length > NEEDS_YOU_SHOWN || (kind === 'all' && (more.length > 0 || hiddenOldAppointments > 0))
+  // The short list folds alike rows into one line; "See all" and the chips list every one.
+  const shown = all ? picked : (kind === 'all' || !chips ? foldRows(picked, list.groups) : picked).slice(0, NEEDS_YOU_SHOWN)
+  const open = () => { setKind('all'); setAll(true) }
+  const hasMore = all || picked.length > NEEDS_YOU_SHOWN || (kind === 'all' && (more.length > 0 || hiddenOldAppointments > 0))
   return (
     <section aria-label="Needs you">
       <Card className="p-4 sm:p-5">
@@ -222,7 +227,7 @@ export function NeedsYouStrip({ list, quiet, footer, progressKey }: { list: Need
             <Segmented<NeedsYouKind | 'all'> label="Show" className="[&>button]:flex-none" value={kind} onChange={(v) => { setKind(v); setAll(false) }} items={[{ value: 'all', label: `All ${rows.length}` }, ...present.map((k) => ({ value: k.value, label: `${k.label} ${rows.filter((r) => r.kind === k.value).length}` }))]} />
           </div>
         ) : null}
-        <ul className="divide-y divide-surface-line">{shown.map((r, i) => <Row key={r.key} row={r} primary={i === 0} />)}</ul>
+        <ul className="divide-y divide-surface-line">{shown.map((r, i) => <Row key={r.key} row={r} primary={i === 0} onOpen={'opens' in r && r.opens ? open : undefined} />)}</ul>
         {all ? (
           <>
             {more.map((m) => <p key={m.group} className="pt-2 text-ui-sm text-ink">+ {m.count} more in {m.group}</p>)}

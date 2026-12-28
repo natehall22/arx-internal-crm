@@ -26,6 +26,8 @@ import type { TeamBoard } from '@/lib/team-board'
 import { sortTeam, type TeamStatus } from '@/lib/team-status'
 
 const ROUND = 'relative z-10 inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full'
+/** Call and Email say what they do. */
+const REACH = 'relative z-10 inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-full px-4 text-ui-base font-semibold'
 
 /** Desk computers can't dial: the number is shown, and a click copies it. */
 async function copyNumber(number: string) {
@@ -55,15 +57,17 @@ function Reach({ entry, onAsk }: { entry: DirectoryEntry; onAsk: (id: string) =>
   const mail = tel ? null : mailtoHref(entry.email)
   if (tel) {
     return (
-      <a href={tel} aria-label={`Call ${entry.name}`} className={cn(ROUND, ACTION_COLORS.call)}>
+      <a href={tel} aria-label={`Call ${entry.name}`} className={cn(REACH, ACTION_COLORS.call)}>
         <Phone aria-hidden className="h-5 w-5" />
+        Call
       </a>
     )
   }
   if (mail) {
     return (
-      <a href={mail} aria-label={`Email ${entry.name}`} className={cn(ROUND, ACTION_COLORS.email)}>
+      <a href={mail} aria-label={`Email ${entry.name}`} className={cn(REACH, ACTION_COLORS.email)}>
         <Mail aria-hidden className="h-5 w-5" />
+        Email
       </a>
     )
   }
@@ -122,7 +126,7 @@ function StaffCard({ entry, live, next, active, onOpen, onAsk }: { entry: Direct
 const BUCKETS: ReadonlyArray<{ label: string; dot: string; has: (s: TeamStatus) => boolean }> = [
   { label: 'Working', dot: 'text-green-800', has: (s) => ['on_job', 'on_break', 'appointment', 'knocking'].includes(s.tier) },
   { label: 'Active in the last hour', dot: 'text-blue-800', has: (s) => s.tier === 'online' || s.tier === 'active' },
-  { label: 'Off', dot: 'text-ink-muted', has: (s) => s.tier === 'offline' },
+  { label: 'No recent activity', dot: 'text-ink-muted', has: (s) => s.tier === 'offline' },
 ]
 
 function Counts({ people }: { people: TeamStatus[] }) {

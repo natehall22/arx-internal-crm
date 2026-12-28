@@ -6,7 +6,7 @@
  * look-only mode, so the viewer's permission and work categories apply and nothing is created. Never moves a job, never messages
  * anyone.
  */
-import { Hammer } from 'lucide-react'
+import { Hammer, MapPin } from 'lucide-react'
 import * as React from 'react'
 
 import { Card } from '@/components/ui/card'
@@ -88,6 +88,15 @@ function Week({ facts, forecast, work }: { facts: CompanyAnswer; forecast: Forec
   )
 }
 
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+/** A day's work in the words of "Next: Monday, 2 jobs · 1 visit" (lib/today-crews.ts). */
+const booked = (row: DayOutlook) => {
+  const visits = row.visits ?? 0
+  const jobs = (row.jobs ?? 0) - visits
+  return [jobs ? count(jobs, 'job') : null, visits ? count(visits, 'visit') : null].filter((x): x is string => !!x)
+}
+
 /** "Thursday, high 57, low 46, 70% rain, 31 mph gusts, 2 jobs": everything the column stands for. What tints a day is named in the
  * warning's own words (a steady-wind limit says "18 mph wind"); rain and gusts that warn nothing are read from the forecast. */
 function spoken(row: DayOutlook, today: string, off: boolean, holiday: boolean): string {
@@ -101,7 +110,7 @@ function spoken(row: DayOutlook, today: string, off: boolean, holiday: boolean):
     warned('rain') ?? (f && f.rain.v !== null ? `${f.rain.v}% rain` : null),
     warned('wind') ?? (f && f.gust.v !== null ? `gusts ${f.gust.v}` : null),
     row.warnings.some((w) => w.key === 'cold') ? 'cold' : null, // the high is already said
-    row.jobs ? `${row.jobs} ${row.jobs === 1 ? 'job' : 'jobs'}` : row.jobs === 0 ? empty : null,
+    row.jobs ? booked(row).join(', ') : row.jobs === 0 ? empty : null,
   ].filter(Boolean).join(', ')
 }
 
@@ -119,12 +128,15 @@ function DayColumn({ row, today, off, holiday }: { row: DayOutlook; today: strin
         <span className="font-bold">{row.day === today ? 'Today' : WEEKDAYS[weekdayOfYmd(row.day)].slice(0, 3)}</span>
         <span className="flex h-5 items-center">{row.forecast?.icon ? <Sky icon={row.forecast.icon} strokeWidth={2} className={cn(warning && 'text-inherit')} /> : null}</span>
         <span className="h-[15px] font-semibold tabular-nums">{row.forecast && row.forecast.high !== null ? `${row.forecast.high}°` : ''}</span>
-        <span className="flex h-[15px] items-center whitespace-nowrap">
+        <span className="flex min-h-[15px] flex-col items-center whitespace-nowrap">
           {row.jobs ? (
             <>
-              {/* A column is about 40px wide on the smallest phones: a tool and the number there. */}
-              <span className="inline-flex items-center gap-0.5 min-[400px]:hidden"><Hammer aria-hidden="true" className="h-3 w-3" />{row.jobs}</span>
-              <span className="max-[399px]:hidden">{row.jobs} {row.jobs === 1 ? 'job' : 'jobs'}</span>
+              {/* A column is about 40px wide on the smallest phones: an icon and the number there. */}
+              <span className="flex flex-col items-center min-[400px]:hidden">
+                {row.jobs - (row.visits ?? 0) > 0 ? <span className="inline-flex items-center gap-0.5"><Hammer aria-hidden="true" className="h-3 w-3" />{row.jobs - (row.visits ?? 0)}</span> : null}
+                {row.visits ? <span className="inline-flex items-center gap-0.5"><MapPin aria-hidden="true" className="h-3 w-3" />{row.visits}</span> : null}
+              </span>
+              {booked(row).map((words) => <span key={words} className="max-[399px]:hidden">{words}</span>)}
             </>
           ) : row.jobs === 0 ? (off ? '–' : row.over?.word ?? 'Open') : ''}
         </span>

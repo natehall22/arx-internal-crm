@@ -68,6 +68,8 @@ const NOBODY = /^(\(none\)|no (date|division|stage)|not set)$/i
 const PRINT_COLUMNS = 8
 /** A tile whose figure needs costs, or a price, that nobody has entered. */
 const NOTHING_YET = 'Nothing yet'
+/** Why a summary tile has no number, named for the figure it stands for. */
+const emptyWords = (column: string, uncosted: boolean) => (/profit|margin/i.test(column) ? 'Profit unavailable' : uncosted || /cost/i.test(column) ? 'Costs not entered' : NOTHING_YET)
 
 const remember = (how: 'pushState' | 'replaceState', view: View | null) => window.history[how]({ arxReport: view }, '')
 const remembered = (): View | null => (window.history.state as { arxReport?: View | null } | null)?.arxReport ?? null
@@ -419,7 +421,7 @@ export default function ExploreClient() {
       for (const c of totals?.result.columns.filter((x) => x.key === 'value' || (x.key.startsWith('sum_') && !x.label.includes(':'))).slice(0, 3) ?? []) {
         const type = spec.metric.kind === 'rate' && c.key === 'value' ? 'percent' : c.type
         const total = Number(totals!.result.rows[0]?.[c.key] ?? 0)
-        if (totals!.result.rows[0]?.[c.key] === null) { tiles.push({ key: c.key, label: sentence(c.label), money: true, value: null, empty: { text: uncosted(totals!.result.rows[0]) ? 'No costs entered yet' : NOTHING_YET } }); continue }
+        if (totals!.result.rows[0]?.[c.key] === null) { tiles.push({ key: c.key, label: sentence(c.label), money: true, value: null, empty: { text: emptyWords(c.key === 'value' ? ('column' in spec.metric ? spec.metric.column : '') : c.key, uncosted(totals!.result.rows[0])) } }); continue }
         tiles.push({ key: c.key, label: sentence(c.label), ...(c.key === 'value' && totals!.result.summary ? against(total, totals!.previous, type, totals!.result.truncated) : {}), money: true, value: fmtShort(total, type) } as StatTile)
       }
       // A list with no figure of its own (the costliest jobs) still leads with what those jobs add up to.
@@ -431,7 +433,7 @@ export default function ExploreClient() {
       tiles.push({ key: 'records', money: true, label: topN ? ds?.label ?? 'Records' : 'Records', value: topN ? `${ready.rows.length} of ${ready.matched.toLocaleString('en-US')}` : ready.matched.toLocaleString('en-US') })
     }
     else if (valueCol) {
-      if (!ready.summary && spec.metric.kind === 'sum') tiles.push({ key: 'total', label: sentence(valueCol.label), money: true, value: null, empty: { text: allUncosted ? 'No costs entered yet' : NOTHING_YET } })
+      if (!ready.summary && spec.metric.kind === 'sum') tiles.push({ key: 'total', label: sentence(valueCol.label), money: true, value: null, empty: { text: emptyWords(metricColumn, allUncosted) } })
       if (ready.summary) {
         tiles.push({ key: 'total', label: spec.metric.kind === 'count' ? 'Total count' : sentence(ready.summary.label), ...against(ready.summary.value, previous, valueCol.type, ready.truncated), money: true, value: fmtShort(ready.summary.value, valueCol.type) } as StatTile)
       }
@@ -439,7 +441,7 @@ export default function ExploreClient() {
       if (!ready.truncated && ready.matched === ready.rows.length) {
         // Splits of a total ("Billed: jobs") stay in the table.
         for (const c of ready.columns.filter((x) => x.key.startsWith('sum_') && !x.label.includes(':')).slice(0, ready.note ? 3 : 2)) {
-          if (ready.rows.length > 0 && ready.rows.every((r) => r[c.key] === null)) { tiles.push({ key: c.key, money: true, label: sentence(c.label), value: null, empty: { text: NOTHING_YET } }); continue }
+          if (ready.rows.length > 0 && ready.rows.every((r) => r[c.key] === null)) { tiles.push({ key: c.key, money: true, label: sentence(c.label), value: null, empty: { text: emptyWords(c.key, allUncosted) } }); continue }
           tiles.push({ key: c.key, money: true, label: sentence(c.label), value: fmtShort(ready.rows.reduce((s, r) => s + (Number(r[c.key]) || 0), 0), c.type) })
         }
         // How many records stand behind a total or a rate, when no second total already fills the row.
@@ -781,7 +783,7 @@ export default function ExploreClient() {
             </div>
           )}
 
-          {tiles.length > 0 && <StatTiles compact tiles={tiles} className={cn(tiles[0].compare && tiles.length % 2 === 1 ? 'max-sm:[&>*:first-child]:col-span-2' : 'max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', TILE_COLS[tiles.length] ?? 'print:grid-cols-4')} />}
+          {tiles.length > 0 && <StatTiles compact big tiles={tiles} className={cn(tiles[0].compare && tiles.length % 2 === 1 ? 'max-sm:[&>*:first-child]:col-span-2' : 'max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', TILE_COLS[tiles.length] ?? 'print:grid-cols-4')} />}
           {!empty && ready?.note ? <p className="m-0 text-ui-base font-semibold text-ink">{ready.note}</p> : null}
           {!empty && ready && missing.length > 0 ? (
             <div className="flex flex-wrap gap-2 print:hidden">
@@ -891,10 +893,15 @@ function ageRank(v: unknown): number {
 /** What the report answers, two lines at most until asked for. */
 function Blurb({ text }: { text: string }) {
   const [open, setOpen] = useState(false)
-  const long = text.length > 130
+  // The sentence about sales tax changes what the totals mean: it has its own line and is never clamped.
+  const sentences = text.split(/(?<=\.)\s+(?=[A-Z])/)
+  const tax = sentences.filter((x) => /sales tax/i.test(x)).join(' ')
+  const rest = sentences.filter((x) => !/sales tax/i.test(x)).join(' ')
+  const long = rest.length > 130
   return (
     <div className="max-w-3xl print:hidden">
-      <p className={cn('m-0 text-ui-sm text-ink-muted', !open && long && 'line-clamp-1 sm:line-clamp-2')}>{text}</p>
+      <p className={cn('m-0 text-ui-sm text-ink-muted', !open && long && 'line-clamp-1 sm:line-clamp-2')}>{rest}</p>
+      {tax ? <p className="m-0 text-ui-sm text-ink">{tax}</p> : null}
       {long && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-[44px] border-0 bg-transparent px-0 text-ui-sm font-semibold text-ink underline">{open ? 'Less' : 'How this is counted'}</button>}
     </div>
   )

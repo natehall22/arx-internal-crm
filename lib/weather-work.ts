@@ -241,7 +241,7 @@ export function workByDay(days: readonly string[], scheduled: readonly TradeRow[
 }
 
 export type Warning = { day: string; key: LimitKey; strong: boolean; /** "70% rain", "Cold, high 36°" */ short: string; /** In the day's row or header: "70% rain", "Cold" */ pill: string; count: number; /** "2 roofs Thursday, 70% rain" */ line: string; refs: string[] }
-export type DayOutlook = { day: string; forecast: DayForecast | null; /** Jobs and visits booked; null = the schedule could not be read. */ jobs: number | null; status: 'good' | 'open' | 'warn' | 'unknown'; warnings: Warning[]; /** A day with nothing booked whose weather is over one of the company's limits: not a day to move work to. */ over?: { word: 'Rain' | 'Wind' | 'Cold'; short: string } }
+export type DayOutlook = { day: string; forecast: DayForecast | null; /** Jobs and visits booked; null = the schedule could not be read. */ jobs: number | null; /** How many of `jobs` are visits. */ visits?: number; status: 'good' | 'open' | 'warn' | 'unknown'; warnings: Warning[]; /** A day with nothing booked whose weather is over one of the company's limits: not a day to move work to. */ over?: { word: 'Rain' | 'Wind' | 'Cold'; short: string } }
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
 
@@ -296,7 +296,8 @@ export function dayOutlook(day: string, today: string, forecast: DayForecast | n
   // The worst first (a strong one, else rain before wind): it is the one named on the line, the column and the header pill.
   warnings.sort((a, b) => Number(b.strong) - Number(a.strong))
   // A missing forecast day is blank even for work no rule covers.
-  return { day, forecast, jobs, status: warnings.length ? 'warn' : forecast && complete ? 'good' : 'unknown', warnings }
+  const visits = new Set(mine.filter((w) => w.ref.startsWith('visit:')).map((w) => w.job)).size
+  return { day, forecast, jobs, ...(visits ? { visits } : {}), status: warnings.length ? 'warn' : forecast && complete ? 'good' : 'unknown', warnings }
 }
 
 /** The one line on top: the soonest warned day's worst problem, and how many more problems there are. */

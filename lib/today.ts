@@ -25,6 +25,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { loadVisits } from '@/lib/service-plans-db'
 import { jobCollections } from '@/lib/job-collection-db'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
+import { invoiceDaysOverdue } from '@/lib/payment-terms'
 import { WAITING_QUOTE_STATUSES } from '@/lib/proposal-tiles'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { unpaidTotals } from '@/lib/billing-tiles'
@@ -52,7 +53,9 @@ export type QueueItem = { id: string; title: string; detail: string; href: strin
   open?: boolean
   /** The record's own day and, when a row stands for several records, their spots (lib/needs-target.ts). */
   day?: string; spots?: string[] }
-export type Queue = { id: string; title: string; count: number; items: QueueItem[]; empty: string; /** Collapsed under the list ("Upcoming (N)"); not part of `count`. */ upcoming?: QueueItem[]; /** The unpaid card only: how many of `count` are past due (the billing tiles' rule, `unpaidTotals`). Today's "Needs you" strip. */ overdue?: number }
+export type Queue = { id: string; title: string; count: number; items: QueueItem[]; empty: string; /** Collapsed under the list ("Upcoming (N)"); not part of `count`. */ upcoming?: QueueItem[]; /** The unpaid card only: how many of `count` are past due (the billing tiles' rule, `unpaidTotals`). Today's "Needs you" strip. */ overdue?: number
+  /** What "N overdue invoices" adds up to (only for a viewer who sees invoice money), and the days of the oldest overdue invoice or unsigned quote. */
+  overdueCents?: number; oldestDays?: number }
 
 export function todayKindFor(args: { role: string | null | undefined; isSuperuser: boolean; canJobBoard: boolean; customRoleName?: string | null; customRoleDisplayName?: string | null }): TodayKind {
   // A super admin is the owner whatever their role slug says (Precision's owner holds role 'operations').
@@ -205,7 +208,9 @@ export function withHeldQuotes(queue: Queue, held: Array<{ proposalId: string; c
 }
 
 export function proposalQueue(rows: ProposalRow[], count: number, money = false): Queue {
+  const oldest = Math.max(0, ...rows.map((p) => (p.sent_at ? Math.floor((Date.now() - Date.parse(p.sent_at)) / 86_400_000) : 0)))
   return {
+    ...(oldest > 0 ? { oldestDays: oldest } : {}),
     id: 'unsigned-proposals',
     title: 'Proposals waiting for a signature',
     count,
@@ -764,12 +769,16 @@ export async function loadUnpaidInvoicesQueue(admin: SupabaseClient, orgId: stri
   const loaded = opts.loaded !== undefined ? opts.loaded : await loadUnpaidInvoices(admin, orgId)
   const rows = loaded?.rows ?? []
   const dayNumber = (ymd: string) => Math.floor(Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10)) / 86_400_000)
+  const totals = unpaidTotals(rows, today)
+  const oldest = Math.max(0, ...rows.map((r) => invoiceDaysOverdue(r.dueAt, today, r.balanceCents)))
   return {
     id: 'unpaid-invoices',
     // Past the read cap the count is a floor: say so rather than print a wrong exact number.
     title: loaded?.capped ? 'Unpaid invoices (oldest 5,000 checked)' : 'Unpaid invoices',
     count: rows.length,
-    overdue: unpaidTotals(rows, today).overdueCount,
+    overdue: totals.overdueCount,
+    ...(opts.money && totals.overdueCount > 0 ? { overdueCents: totals.overdueCents } : {}),
+    ...(oldest > 0 ? { oldestDays: oldest } : {}),
     empty: 'No unpaid invoices.',
     items: rows.slice(0, cap).map((r) => {
       const due = r.dueAt ? r.dueAt.slice(0, 10) : null
@@ -1033,6 +1042,8 @@ export async function scopeQueues(admin: SupabaseClient, orgId: string, scope: C
   return queues.map((q) => {
       const items = q.items.filter(keepRow)
       const upcoming = q.upcoming?.filter(keepRow)
-      return { ...q, items, ...(upcoming ? { upcoming } : {}), count: items.length }
+      // A limited person's totals would count records they cannot see: only the visible count is left.
+      const { overdueCents: _cents, oldestDays: _days, ...rest } = q
+      return { ...rest, items, ...(upcoming ? { upcoming } : {}), count: items.length, ...(q.overdue !== undefined ? { overdue: items.filter((i) => i.overdue).length } : {}) }
   })
 }
