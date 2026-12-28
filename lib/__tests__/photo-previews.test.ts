@@ -1,6 +1,6 @@
 /**
- * Small photo previews: where they live, the upload being best effort (old queued photos too), the server keeping only a
- * small JPEG, removal with the photo, ONE batch signing call with fallback, and no signing outside the company.
+ * Small photo previews: where they live, the upload being best effort and last (old queued photos too), stray previews
+ * counted, removal with the photo, ONE batch signing call with fallback, and no signing outside the company.
  */
 import { randomUUID } from 'crypto'
 
@@ -16,7 +16,7 @@ import { countOrphanPreviews, signPhotoPreviews } from '@/lib/files/photo-previe
 import { finalizeJobPhotoUpload, registerJobPhotoUpload, registerVisitPhotoUpload } from '@/lib/job-photo-upload'
 import { enqueuePhotos, flushPhotoQueue, memoryPhotoStore, type UploadSteps } from '@/lib/job-photo-queue'
 import { makePhotoPreview } from '@/lib/photo-shrink'
-import { uploadPhotoPreview } from '@/lib/photo-preview-upload'
+import { PREVIEW_TIMEOUT_MS, uploadPhotoPreview } from '@/lib/photo-preview-upload'
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0])
 const HTML = new Uint8Array(Array.from('<html><body>').map((c) => c.charCodeAt(0)))
@@ -70,10 +70,26 @@ describe('making the preview', () => {
     ;(globalThis as unknown as Record<string, unknown>).createImageBitmap = jest.fn(async () => { throw new Error('HEIC') })
     expect(await makePhotoPreview(photo(900_000, 'image/heic'))).toBeNull()
   })
+  it('the cap covers the decode too, and a late decode uploads nothing', async () => {
+    canvasMaking(() => 30_000)
+    let decoded: (v: unknown) => void = () => {}
+    ;(globalThis as unknown as Record<string, unknown>).createImageBitmap = jest.fn(() => new Promise((r) => { decoded = r }))
+    jest.useFakeTimers()
+    try {
+      const done = uploadPhotoPreview('b', { storagePath: 'x', signedUploadToken: 't' }, photo())
+      await jest.advanceTimersByTimeAsync(PREVIEW_TIMEOUT_MS)
+      await expect(done).resolves.toBe(false)
+      decoded({ width: 4032, height: 3024, close: () => {} })
+      await jest.advanceTimersByTimeAsync(10)
+      expect(mockUpload).not.toHaveBeenCalled()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
   it('the upload never throws and does nothing without a slot', async () => {
     canvasMaking(() => 30_000)
     mockUpload.mockRejectedValue(new TypeError('Failed to fetch'))
-    await expect(uploadPhotoPreview('b', { storagePath: 'x', signedUploadToken: 't' }, photo())).resolves.toBeUndefined()
+    await expect(uploadPhotoPreview('b', { storagePath: 'x', signedUploadToken: 't' }, photo())).resolves.toBe(true)
     expect(mockUpload).toHaveBeenCalledTimes(1)
     await uploadPhotoPreview('b', undefined, photo())
     expect(mockUpload).toHaveBeenCalledTimes(1)
@@ -99,10 +115,10 @@ describe('the phone queue', () => {
     await enqueuePhotos(store, [{ jobId: 'j', file: new File(['x'], 'a.jpg', { type: 'image/jpeg' }), tag: null, workOrderId: null, filename: 'a.jpg' }])
     return store
   }
-  it('photo, then preview, then finalize', async () => {
+  it('photo, then finalize, then preview', async () => {
     const { s, log } = steps()
     await flushPhotoQueue(await queue(), s)
-    expect(log).toEqual(['register', 'upload', 'preview', 'finalize'])
+    expect(log).toEqual(['register', 'upload', 'finalize', 'preview'])
   })
   it('a failed preview still saves the photo, with no attempt counted', async () => {
     const store = await queue()
@@ -110,13 +126,30 @@ describe('the phone queue', () => {
     expect(await flushPhotoQueue(store, s)).toMatchObject({ uploaded: 1, failed: 0, remaining: 0 })
     expect(log).toContain('finalize')
   })
+  it('page dies during the preview: the photo is already recorded, off the queue and announced', async () => {
+    const store = await queue()
+    const { s, log } = steps({ uploadPreview: () => new Promise<boolean>(() => {}) }) // never comes back
+    const onUploaded = jest.fn()
+    void flushPhotoQueue(store, s, { onUploaded })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(log).toEqual(['register', 'upload', 'finalize'])
+    expect(await store.list()).toEqual([])
+    expect(onUploaded).toHaveBeenCalledTimes(1)
+  })
+  it('one timed-out preview skips the rest of that run; every photo still goes up', async () => {
+    const store = await queue()
+    await enqueuePhotos(store, [{ jobId: 'j', file: new File(['y'], 'b.jpg', { type: 'image/jpeg' }), tag: null, workOrderId: null, filename: 'b.jpg' }])
+    const uploadPreview = jest.fn(async () => false)
+    expect(await flushPhotoQueue(store, steps({ uploadPreview }).s)).toMatchObject({ uploaded: 2, remaining: 0 })
+    expect(uploadPreview).toHaveBeenCalledTimes(1)
+  })
   it('a photo queued and registered by the old page (no preview in its stored slot) still uploads', async () => {
     const store = await queue()
     const [q] = await store.list()
     await store.update(q.id, { reg })
     const { s, log } = steps()
     expect(await flushPhotoQueue(store, s)).toMatchObject({ uploaded: 1, remaining: 0 })
-    expect(log).toEqual(['upload', 'no-slot', 'finalize'])
+    expect(log).toEqual(['upload', 'finalize', 'no-slot'])
   })
 })
 
@@ -159,22 +192,10 @@ describe('server: slot, check and removal', () => {
     expect(r).not.toHaveProperty('error')
     expect(r).not.toHaveProperty('preview')
   })
-  it('finalize keeps a small JPEG, and the photo saves with no preview at all', async () => {
-    const ok = fakeAdmin({ [MAIN]: main, [PREVIEW]: { size: 40_000, mimetype: 'image/jpeg' } })
-    expect(await finalizeJobPhotoUpload(ok.admin, args)).toHaveProperty('photo')
-    expect(ok.removed).toEqual([])
+  it('the photo saves with no preview at all', async () => {
     const none = fakeAdmin({ [MAIN]: main })
     expect(await finalizeJobPhotoUpload(none.admin, args)).toHaveProperty('photo')
     expect(none.removed).toEqual([])
-  })
-  it.each([
-    ['not a JPEG inside', { size: 400, mimetype: 'image/jpeg', head: HTML }],
-    ['claimed as another type', { size: 400, mimetype: 'text/html' }],
-    ['too big', { size: PREVIEW_MAX_BYTES + 1, mimetype: 'image/jpeg' }],
-  ])('finalize removes a preview that is %s and still saves the photo', async (_n, preview) => {
-    const { admin, removed } = fakeAdmin({ [MAIN]: main, [PREVIEW]: preview })
-    expect(await finalizeJobPhotoUpload(admin, args)).toHaveProperty('photo')
-    expect(removed).toEqual([PREVIEW])
   })
   it('a refused or unsaved photo takes its preview with it', async () => {
     const refused = fakeAdmin({ [MAIN]: { ...main, head: HTML }, [PREVIEW]: { size: 400, mimetype: 'image/jpeg' } })
@@ -208,9 +229,11 @@ describe('signing a list', () => {
 })
 
 describe('public upload limits', () => {
-  it('a preview with no photo behind it is counted; one beside its photo is not', async () => {
-    const { admin } = fakeAdmin({ [MAIN]: main, [PREVIEW]: { size: 1, mimetype: 'image/jpeg' }, 'o/jobs/j/photo-previews/x_a.jpg.jpg': { size: 1, mimetype: 'image/jpeg' } })
-    expect(await countOrphanPreviews(admin, 'o/jobs/j/photos', [`${PID}_a.jpg`])).toBe(1)
+  it('a preview with no photo, too big or not a JPEG is counted; a small JPEG beside its photo is not', async () => {
+    const at = (name: string) => `o/jobs/j/photo-previews/${name}.jpg`
+    const ok = { size: 40_000, mimetype: 'image/jpeg' }
+    const { admin } = fakeAdmin({ [at('good.jpg')]: ok, [at('nophoto.jpg')]: ok, [at('big.jpg')]: { ...ok, size: PREVIEW_MAX_BYTES + 1 }, [at('html.jpg')]: { ...ok, mimetype: 'text/html' } })
+    expect(await countOrphanPreviews(admin, 'o/jobs/j/photos', ['good.jpg', 'big.jpg', 'html.jpg'])).toBe(3)
   })
   it('a listing error is "could not check", not zero', async () => {
     const admin = { storage: { from: () => ({ list: async () => ({ data: null, error: { message: 'x' } }) }) } } as never

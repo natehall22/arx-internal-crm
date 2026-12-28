@@ -26,7 +26,7 @@ export function visitPhotoUploadSteps(base: string, photoTag?: string): UploadSt
       if (error) throw new Error(error.message)
     },
     async uploadPreview(reg, photo) {
-      await uploadPhotoPreview(reg.bucket, reg.preview, photo)
+      return uploadPhotoPreview(reg.bucket, reg.preview, photo)
     },
     async finalize(_id, body) {
       return post(`${base}/finalize`, { photoId: body.photoId, mime_type: body.mime_type, file_size: body.file_size, ...(photoTag ? { photo_tag: photoTag } : {}) })
@@ -38,6 +38,7 @@ export function visitPhotoUploadSteps(base: string, photoTag?: string): UploadSt
 export async function uploadVisitPhotos(base: string, files: File[]): Promise<{ uploaded: number; error: string | null }> {
   const steps = visitPhotoUploadSteps(base)
   let uploaded = 0
+  let previewsSlow = false
   for (const file of files) {
     try {
       const blob = await shrinkFileForUpload(file)
@@ -45,9 +46,9 @@ export async function uploadVisitPhotos(base: string, files: File[]): Promise<{ 
       const name = blob.name || 'photo.jpg'
       const reg = await steps.register('', name)
       await steps.upload(reg, blob, mime)
-      await steps.uploadPreview?.(reg, blob)
       await steps.finalize('', { photoId: reg.photoId, photo_tag: 'visit', mime_type: mime, file_size: blob.size, work_order_id: null })
       uploaded += 1
+      if (!previewsSlow) previewsSlow = (await steps.uploadPreview?.(reg, blob)) === false
     } catch (e) {
       return { uploaded, error: e instanceof Error ? e.message : 'Upload failed — try again' }
     }
@@ -63,6 +64,7 @@ export async function uploadVisitPhotos(base: string, files: File[]): Promise<{ 
 export async function uploadTaggedPhotos(base: string, files: File[], tag: string): Promise<{ ids: string[]; error: string | null }> {
   const steps = visitPhotoUploadSteps(base, tag)
   const ids: string[] = []
+  let previewsSlow = false
   for (const file of files) {
     try {
       const blob = await shrinkFileForUpload(file)
@@ -70,9 +72,9 @@ export async function uploadTaggedPhotos(base: string, files: File[], tag: strin
       const name = blob.name || 'photo.jpg'
       const reg = await steps.register('', name)
       await steps.upload(reg, blob, mime)
-      await steps.uploadPreview?.(reg, blob)
       await steps.finalize('', { photoId: reg.photoId, photo_tag: tag, mime_type: mime, file_size: blob.size, work_order_id: null })
       ids.push(reg.photoId)
+      if (!previewsSlow) previewsSlow = (await steps.uploadPreview?.(reg, blob)) === false
     } catch (e) {
       return { ids, error: e instanceof Error ? e.message : 'Upload failed — try again' }
     }

@@ -19,7 +19,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { FILES_BUCKET, buildJobPhotoOriginalPath, buildJobPhotoStoragePath, buildVisitPhotoStoragePath, jobPhotoOriginalFolder, safeUploadFilename, visitPhotoFolder } from '@/lib/files/storage'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
-import { checkPhotoPreview, photoPreviewSlot, removePhotoPreview, type PreviewSlot } from '@/lib/files/photo-preview-db'
+import { photoPreviewSlot, removePhotoPreview, type PreviewSlot } from '@/lib/files/photo-preview-db'
 import { uploadContentAllowed, type SniffedType } from '@/lib/file-sniff'
 import { checkStoredUpload } from '@/lib/storage-head'
 
@@ -145,8 +145,6 @@ async function finalizePhoto(
     }
     originalPath = orig.storagePath
   }
-
-  await checkPhotoPreview(admin, found.storagePath)
 
   const row = {
       id: args.photoId,

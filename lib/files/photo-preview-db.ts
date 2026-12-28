@@ -1,5 +1,5 @@
 /**
- * Server side of photo previews (lib/files/photo-preview.ts): the upload slot, the check of what landed, removal, and ONE
+ * Server side of photo previews (lib/files/photo-preview.ts): the upload slot, removal, the count of strays, and ONE
  * batch signing call for a list. Everything here is best effort: a preview never fails a photo, and a missing one just
  * means the list shows the full picture.
  */
@@ -9,7 +9,6 @@ import { PREVIEW_MAX_BYTES, photoPreviewFolder, photoPreviewPath } from '@/lib/f
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
 import { FILES_BUCKET } from '@/lib/files/storage'
 import { pathInOrg } from '@/lib/files/storage-path-guard'
-import { checkStoredUpload } from '@/lib/storage-head'
 
 export type PreviewSlot = { storagePath: string; signedUploadToken: string }
 
@@ -36,35 +35,18 @@ export async function removePhotoPreview(admin: SupabaseClient, storagePath: str
 }
 
 /**
- * Previews with no photo behind them, for the public crew links' upload limits: a preview slot must not be a way to store
- * files the limits on `photos/` never count. `photoNames` = the objects in `photoFolder`. Null = couldn't check (refuse).
+ * Stray previews, for the public crew links' upload limits: a preview slot must not be a way to store files the limits on
+ * `photos/` never count. Stray = no photo behind it, over PREVIEW_MAX_BYTES, or not a JPEG. `photoNames` = the objects in
+ * `photoFolder`, listed with the same limit of 1,000. Null = couldn't check (refuse).
  */
 export async function countOrphanPreviews(admin: SupabaseClient, photoFolder: string, photoNames: string[]): Promise<number | null> {
   const { data, error } = await admin.storage.from(FILES_BUCKET).list(photoPreviewFolder(photoFolder), { limit: 1000 })
   if (error) return null
   const photos = new Set(photoNames.map((name) => `${name}.jpg`))
-  return (data ?? []).filter((o) => !photos.has(o.name)).length
-}
-
-/** At finalize: keep the preview only if it really is a small JPEG (the browser's claim is not trusted). */
-export async function checkPhotoPreview(admin: SupabaseClient, storagePath: string): Promise<void> {
-  const path = photoPreviewPath(storagePath)
-  if (!path) return
-  try {
-    const cut = path.lastIndexOf('/')
-    const name = path.slice(cut + 1)
-    const { data } = await admin.storage.from(FILES_BUCKET).list(path.slice(0, cut), { search: name, limit: 5 })
-    const found = data?.find((o) => o.name === name)
-    if (!found) return
-    const meta = (found.metadata ?? {}) as { size?: number; mimetype?: string }
-    if ((meta.size ?? 0) <= PREVIEW_MAX_BYTES && (meta.mimetype ?? 'image/jpeg') === 'image/jpeg') {
-      const content = await checkStoredUpload(admin, FILES_BUCKET, path, 'photo')
-      if (content.ok && content.mime === 'image/jpeg') return
-    }
-    await removePhotoPreview(admin, storagePath)
-  } catch (error) {
-    console.error('[photo-preview] check failed', error)
-  }
+  return (data ?? []).filter((o) => {
+    const meta = (o.metadata ?? {}) as { size?: number; mimetype?: string }
+    return !photos.has(o.name) || (meta.size ?? 0) > PREVIEW_MAX_BYTES || meta.mimetype !== 'image/jpeg'
+  }).length
 }
 
 /**

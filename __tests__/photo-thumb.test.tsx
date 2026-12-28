@@ -11,6 +11,11 @@ describe('PhotoThumb', () => {
     expect(src(container)).toBe('/full')
     expect(img(container).getAttribute('loading')).toBe('lazy')
   })
+  it('picks up a preview that lands after the photo was first listed', () => {
+    const { container, rerender } = render(<PhotoThumb preview={null} full="/full" alt="" />)
+    rerender(<PhotoThumb preview="/p1" full="/full" alt="" />)
+    expect(src(container)).toBe('/p1')
+  })
   it('keeps the first preview link on reload, tries the new one when it expires, then the full picture', () => {
     const { container, rerender } = render(<PhotoThumb preview="/p1" full="/full" alt="" />)
     rerender(<PhotoThumb preview="/p2" full="/full" alt="" />)

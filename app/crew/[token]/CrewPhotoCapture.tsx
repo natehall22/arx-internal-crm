@@ -90,7 +90,7 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
     }
   }
 
-  async function uploadOne(file: File, tag: string, label: string): Promise<boolean> {
+  async function uploadOne(file: File, tag: string, label: string, run = { previewsSlow: false }): Promise<boolean> {
     setUpload({ status: 'uploading', label })
     try {
       // Always a shrunk display copy (what every screen and the claim package use). Insurance job: the untouched original also goes up
@@ -111,7 +111,6 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
           contentType: body.type || 'image/jpeg',
         })
       if (error) throw new Error('Upload failed — check signal and try again')
-      await uploadPhotoPreview(String(reg.bucket), reg.preview, body)
       await postJson(`/api/crew/${token}/photos/finalize`, {
         photoId: reg.photoId,
         photo_tag: tag,
@@ -120,6 +119,8 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
         ...(keepOriginal ? { original: true, original_is_display: !separate } : {}),
       })
       setCounts((c) => ({ ...c, [tag]: (c[tag] ?? 0) + 1 }))
+      // Only now that the photo is recorded: a page killed here only loses the preview.
+      if (!run.previewsSlow) run.previewsSlow = !(await uploadPhotoPreview(String(reg.bucket), reg.preview, body))
       setUpload({ status: 'idle' })
       return true
     } catch (e) {
@@ -142,8 +143,9 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
   async function onMorePhotos(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? [])
     e.target.value = ''
+    const run = { previewsSlow: false }
     for (let i = 0; i < files.length; i++) {
-      const ok = await uploadOne(files[i], 'other_final', `Photo ${i + 1} of ${files.length}`)
+      const ok = await uploadOne(files[i], 'other_final', `Photo ${i + 1} of ${files.length}`, run)
       if (!ok) return
     }
   }

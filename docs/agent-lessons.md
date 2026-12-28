@@ -456,3 +456,6 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28: A 44px link made with negative margins covers the text around it. Check what a click on the neighbouring text hits.
 - 2026-12-28: Help text that quotes another screen's column names goes stale when that screen is renamed. Search for the old words when renaming.
 - 2026-12-28 · A second upload slot (preview, original) on a public link is uncounted storage if the limits only list the main folder: count its strays too, and check every limit reader when adding a slot.
+- 2026-12-28 · An optional step (a preview) never goes between "file is stored" and "row is saved": a page killed there leaves an unrecorded file. Run it after the save and test "page dies during it".
+- 2026-12-28 · A time limit covers the whole optional step (decode and upload), not just its network call.
+- 2026-12-28 · When two folder listings are compared, list both with the same limit.

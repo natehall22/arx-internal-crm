@@ -49,7 +49,7 @@ export function jobPhotoUploadSteps(): UploadSteps {
       if (error) throw new Error(error.message)
     },
     async uploadPreview(reg, photo) {
-      await uploadPhotoPreview(reg.bucket, reg.preview, photo)
+      return uploadPhotoPreview(reg.bucket, reg.preview, photo)
     },
     async uploadOriginal(reg, blob, mime) {
       if (!reg.original) throw new Error('No slot for the original file')
