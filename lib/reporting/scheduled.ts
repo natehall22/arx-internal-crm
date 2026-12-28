@@ -86,7 +86,8 @@ export async function sendScheduledReports(
           delivered += 1
         } catch (error) {
           // A person who may not see this report (e.g. it needs reports:financials) is skipped, not sent a reduced copy.
-          if (error instanceof ReportAccessError) continue
+          // 503 = the plan could not be read: not a "no", so it counts as a failure to try again.
+          if (error instanceof ReportAccessError && error.status !== 503) continue
           transientFailures += 1
           console.error('[scheduled-reports] send failed', r.id, person.id, error instanceof Error ? error.message : error)
         }

@@ -395,13 +395,13 @@ export async function loadFeatureSettings(client: SupabaseClient, orgId: string)
     // plan-governed module is treated as not entitled (a transient error must never hand out paid modules).
     console.error('[PLAN] org features/plan not readable', orgId, e)
     // A roofing company keeps its normal defaults, so insurance outcomes, canvassing and the Sit column do not vanish on a blip.
-    // Any other profile, or a profile that cannot be read either, fails closed.
+    // Any other profile keeps its own words (its settings are returned) with every module closed; a profile that cannot be read either fails closed.
     try {
       const res = await client.from('orgs').select('features:settings->features, profile:settings->profile').eq('id', orgId).maybeSingle()
       if (!res.error) {
         const row = (res.data ?? {}) as { features?: unknown; profile?: unknown }
         const stored = row.profile == null ? { features: row.features ?? {} } : { features: row.features ?? {}, profile: row.profile }
-        if (storedProfileId(stored) === 'roofing') return { settings: stored, entitlements: null, planRead: false }
+        return { settings: stored, entitlements: storedProfileId(stored) === 'roofing' ? null : {}, planRead: false }
       }
     } catch {
       /* fall through to closed */

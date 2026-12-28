@@ -4,7 +4,7 @@
  * said as "try again", never "your company does not have it"; a cron that skipped a company for it ends as failed.
  */
 import { loadOrgFeatures } from '@/lib/org-features'
-import { getOrgFeatureState, orgFeatureChecker, orgFeatureOffResponse } from '@/lib/org-features-server'
+import { getOrgFeatureState, orgFeatureChecker, orgFeatureOffResponse, requireOrgFeaturePage } from '@/lib/org-features-server'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { featureRefusal } from '@/lib/reporting/run'
 
@@ -97,4 +97,30 @@ it('a cron checker reports the companies it could not check, and only those', as
   planFails = 99
   expect(await orgFeatureChecker('payroll', unread)('o3')).toBe(false)
   expect(Array.from(unread)).toEqual(['o3'])
+})
+
+it('exactly two failed reads, then the database is back: the one answer is used, so it is never called "turned off"', async () => {
+  row = PRECISION_ROW
+  planFails = 2
+  expect((await orgFeatureOffResponse('o1', 'payroll'))?.status).toBe(503)
+  expect(planFails).toBe(0) // the blip is over: a second look would have said "turned off"
+  planFails = 2
+  await expect(requireOrgFeaturePage('o1', 'payroll')).rejects.toThrow('REDIRECT /not-in-plan?part=payroll')
+  planFails = 2
+  const unread = new Set<string>()
+  expect(await orgFeatureChecker('payroll', unread)('o1')).toBe(false)
+  expect(Array.from(unread)).toEqual(['o1'])
+  expect(planFails).toBe(0)
+})
+
+it('a company that is not roofing keeps its own words while its plan is unreadable; every part stays closed', async () => {
+  row = PRECISION_ROW
+  const usual = await loadOrgProfile(client, 'o1')
+  planFails = 2
+  const blip = await loadOrgProfile(client, 'o1')
+  expect(blip.id).toBe('lawn_landscape')
+  expect(blip).toEqual({ ...usual, features: blip.features, planUnread: true })
+  expect(Object.values(blip.features).some(Boolean)).toBe(false)
+  planFails = 2
+  expect((await getOrgFeatureState('o1')).profileId).toBe('lawn_landscape')
 })

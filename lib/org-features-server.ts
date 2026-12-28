@@ -30,12 +30,16 @@ export const getOrgFeatureState = perRequest(async (orgId: string | null | undef
   return { ...state, failed: watch.failed() }
 })
 
+/** The state, with a failed read noted: modules read as off because the company could not be read are not "nothing there" to whoever checks a list. */
+async function checkedState(orgId: string | null | undefined) {
+  const state = await getOrgFeatureState(orgId)
+  if (state.failed) noteFailedRead()
+  return state
+}
+
 /** One read per org per server render (layout + page share it). */
 export async function getOrgFeatures(orgId: string | null | undefined): Promise<OrgFeatures> {
-  const state = await getOrgFeatureState(orgId)
-  // Modules read as off because the company could not be read: whoever is checking a list must not take that as "nothing there".
-  if (state.failed) noteFailedRead()
-  return state.features
+  return (await checkedState(orgId)).features
 }
 
 export async function isOrgFeatureOn(orgId: string | null | undefined, feature: OrgFeature): Promise<boolean> {
@@ -52,8 +56,8 @@ export const notInPlanHref = (feature: OrgFeature) => `/not-in-plan?part=${featu
 
 /** Server pages: the "Not in your plan" page when the plan does not include it, 404 when the company turned it off. */
 export async function requireOrgFeaturePage(orgId: string | null | undefined, feature: OrgFeature): Promise<void> {
-  if (await isOrgFeatureOn(orgId, feature)) return
-  const state = await getOrgFeatureState(orgId)
+  const state = await checkedState(orgId) // one read answers both "is it off?" and "could we tell?"
+  if (state.features[feature]) return
   // The plan could not be read: that page says "try again", never that the company does not have it.
   if (notInPlan(state, feature) || (orgId && !state.entitled)) redirect(notInPlanHref(feature))
   notFound()
@@ -61,8 +65,8 @@ export async function requireOrgFeaturePage(orgId: string | null | undefined, fe
 
 /** API routes: a 503 when the plan could not be read; a 403 response when the company has this feature turned off (or its plan does not include it), else null. */
 export async function orgFeatureOffResponse(orgId: string | null | undefined, feature: OrgFeature): Promise<NextResponse | null> {
-  if (await isOrgFeatureOn(orgId, feature)) return null
-  const state = await getOrgFeatureState(orgId)
+  const state = await checkedState(orgId) // one read answers both "is it off?" and "could we tell?": a second one could succeed and call a blip "turned off"
+  if (state.features[feature]) return null
   // Off only because the plan could not be read: a "try again", never "your company does not have it".
   if (orgId && !state.entitled) return NextResponse.json({ error: PLAN_UNREAD_MESSAGE, code: 'plan_unread' }, { status: 503 })
   const { label } = ORG_FEATURE_DEFS[feature]
@@ -78,8 +82,9 @@ export async function orgFeatureOffResponse(orgId: string | null | undefined, fe
 export function orgFeatureChecker(feature: OrgFeature, unread?: Set<string>): (orgId: string | null | undefined) => Promise<boolean> {
   const byOrg = new Map<string, Promise<boolean>>()
   const check = async (orgId: string | null | undefined) => {
-    if (await isOrgFeatureOn(orgId, feature)) return true
-    if (unread && orgId && !(await getOrgFeatureState(orgId)).entitled) unread.add(orgId)
+    const state = await checkedState(orgId) // one read, as above
+    if (state.features[feature]) return true
+    if (unread && orgId && !state.entitled) unread.add(orgId)
     return false
   }
   return (orgId) => {
