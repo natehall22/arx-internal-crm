@@ -27,7 +27,7 @@ interface FinalPhotosCardProps {
   jobId: string
   /** The job's crews, from Schedule & Crews. Each needs its own 4 walk-around photos. */
   /** The job's crews with the company's label for each (from JobTradesCard). */
-  trades: { id: string; trade: Trade; label: string; status: string }[]
+  trades: { id: string; trade: Trade; label: string; status: string; photos_required?: boolean }[]
   /** Insurance job: the final photos go in the depreciation package, so they upload as the original file. */
   claimEvidence?: boolean
   /** The company is priced by the roof: only then is a roofing crew offered roof tags. */
@@ -157,7 +157,10 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
       ? trades.map((t) => ({ key: t.id, label: t.label }))
       : [{ key: JOB_LEVEL, label: 'Job' }]
   const selectedTags = tagsByTrade.get(selectedTradeId) ?? new Set<string>()
-  const allRequiredDone = checklistRows.every((row) =>
+  // The crews whose work is photographed from four sides (`photos_required` per crew; the company rule when unknown).
+  const requiredRows = required ? checklistRows.filter((row) => trades.find((t) => t.id === row.key)?.photos_required !== false) : []
+  const anyRequired = requiredRows.length > 0
+  const allRequiredDone = requiredRows.every((row) =>
     REQUIRED_FINAL_PHOTO_TAGS.every((tag) => tagsByTrade.get(row.key)?.has(tag))
   )
 
@@ -166,7 +169,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-white px-4 py-2 shadow-sm" onDragEnter={() => setOpened(true)} data-testid="final-photos-empty">
         <h2 className="text-base sm:text-lg font-semibold text-[#2c2c2a] max-sm:flex-1">Final Photos</h2>
-        <p className="min-w-0 flex-1 text-sm text-[#2c2c2a] max-sm:order-last max-sm:flex-none max-sm:basis-full">{required ? 'None yet · 4 per crew' : 'None yet'}</p>
+        <p className="min-w-0 flex-1 text-sm text-[#2c2c2a] max-sm:order-last max-sm:flex-none max-sm:basis-full">{anyRequired ? 'None yet · 4 per crew' : 'None yet'}</p>
         <button type="button" onClick={() => setOpened(true)} className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50">Add photos</button>
       </div>
     )
@@ -178,10 +181,10 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
         <h2 className="text-base sm:text-lg font-semibold text-[#2c2c2a]">Final Photos</h2>
         <span
           className={`text-sm px-2 py-1 rounded-full font-medium ${
-            !required ? 'bg-gray-100 text-[#2c2c2a]' : allRequiredDone ? 'bg-emerald-100 text-emerald-900 ring-1 ring-emerald-200' : 'bg-amber-100 text-amber-900'
+            !anyRequired ? 'bg-gray-100 text-[#2c2c2a]' : allRequiredDone ? 'bg-emerald-100 text-emerald-900 ring-1 ring-emerald-200' : 'bg-amber-100 text-amber-900'
           }`}
         >
-          {required ? '4 per crew' : 'Optional'}
+          {anyRequired ? '4 per crew' : 'Optional'}
         </span>
       </div>
 
@@ -192,7 +195,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
         </label>
       )}
       <ul className="mb-4 space-y-1.5">
-        {(required ? checklistRows : []).map((row) => {
+        {requiredRows.map((row) => {
           const have = REQUIRED_FINAL_PHOTO_TAGS.filter((tag) => tagsByTrade.get(row.key)?.has(tag)).length
           return (
             <li key={row.key} className="flex items-center justify-between rounded-lg bg-gray-50 px-3 py-2 text-sm">
@@ -260,7 +263,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false, 
         <div className="grid grid-cols-2 gap-2">
           {tagOptions.filter((t) => t.value !== 'cleanup' && t.value !== 'other_final').map((tag) => {
             const hasPhoto = selectedTags.has(tag.value)
-            const isRequired = required && (REQUIRED_FINAL_PHOTO_TAGS as readonly string[]).includes(tag.value)
+            const isRequired = requiredRows.some((r) => r.key === (trades.length > 0 ? selectedTradeId : JOB_LEVEL)) && (REQUIRED_FINAL_PHOTO_TAGS as readonly string[]).includes(tag.value)
             return (
               <button
                 key={tag.value}

@@ -9,7 +9,7 @@ import { removeInstallFromCalendar } from '@/lib/install-calendar'
 import { loadTradeWithJob } from '@/lib/job-trade-calendar'
 import { cleanOverrideReason, missingAfterPhotoWords } from '@/lib/after-photos'
 import { jobIsOnLot, loadAfterPhotoRules } from '@/lib/after-photos-db'
-import { loadJobPhotosRequired } from '@/lib/job-photos-db'
+import { loadJobPhotoRule } from '@/lib/job-photos-db'
 import { missingRequiredPhotoTags } from '@/lib/final-photo-tags'
 import { JOB_TRADE_COLUMNS, crewLinkUrl, installDaysOrDefault, type JobTradeRow } from '@/lib/job-trades'
 import { activeTrades, isAddableTrade, loadOrgTrades, sortTrades, tradeLabel, tradeOptions } from '@/lib/org-trades'
@@ -122,7 +122,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   const rollEnabled = await isOrgFeatureOn(orgId, 'servicePlans')
   const todayYmd = rollEnabled ? ymdInZone(new Date(), await loadOrgTimeZone(admin, orgId)) : ''
   const rolls = rollEnabled ? await loadWorkOrderRollCounts(admin, orgId, tradeIds) : new Map<string, number>()
-  const photosRequired = await loadJobPhotosRequired(admin, orgId)
+  const needsPhotos = await loadJobPhotoRule(admin, orgId, [job.id])
   return NextResponse.json({
     canEdit: canEditJobs,
     rollEnabled,
@@ -130,6 +130,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
     orgTrades: tradeOptions(orgTrades),
     trades: trades.map((t) => {
       const tags = tagsByTrade.get(t.id) ?? []
+      const photosRequired = needsPhotos(t.trade, job.id)
       const sub = t.assigned_sub_id ? subById.get(t.assigned_sub_id) ?? null : null
       return {
         id: t.id,
@@ -245,7 +246,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
         if (!why.ok) return NextResponse.json({ error: why.error, needsReason: true, missingPhotoTags: missing }, { status: 400 })
         overrideNote = { missing: missingAfterPhotoWords(missing), reason: why.reason }
       }
-      if (body.override !== true && missing.length > 0 && (lotRule || (await loadJobPhotosRequired(admin, orgId)))) {
+      if (body.override !== true && missing.length > 0 && (lotRule || (await loadJobPhotoRule(admin, orgId, [job.id]))(trade.trade, job.id))) {
         return NextResponse.json(
           { error: 'Required photos are missing for this trade', missingPhotoTags: missing },
           { status: 409 }

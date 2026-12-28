@@ -56,3 +56,24 @@ export function useInvoicesChanged(handler: () => void): void {
     return () => window.removeEventListener(INVOICES_EVENT, on)
   }, [])
 }
+
+/**
+ * The header's next step DOES the thing: "Schedule the crew" / "Mark done" ask the job section below to run its own dialog and
+ * checks (app/ops/jobs/[id]/JobDetailClient.tsx). The section may not be on screen yet (the tap also opens it), so the ask is
+ * held until it mounts, briefly: an old ask must never open a dialog later. Not counted.
+ */
+export type JobAction = 'schedule' | 'complete'
+export const JOB_ACTION_EVENT = 'file:job-action'
+const ASK_LASTS_MS = 30_000
+let asked: { jobId: string; action: JobAction; at: number } | null = null
+export function askJobAction(jobId: string, action: JobAction): void {
+  asked = { jobId, action, at: Date.now() }
+  window.dispatchEvent(new Event(JOB_ACTION_EVENT))
+}
+/** The ask for this job, once. */
+export function takeJobAction(jobId: string): JobAction | null {
+  if (!asked || asked.jobId !== jobId) return null
+  const { action, at } = asked
+  asked = null
+  return Date.now() - at < ASK_LASTS_MS ? action : null
+}

@@ -141,3 +141,44 @@ describe('editing the deal\'s address', () => {
     expect(rows[0]).toMatchObject(OWN)
   })
 })
+
+describe('when a quote’s automatic satellite photo is left off', () => {
+  const env = { ...process.env }
+  afterAll(() => { process.env = env })
+  const result = (location_type: string, types: string[], number = true, partial_match = false) => ({ status: 'OK', results: [{ types, partial_match, geometry: { location: { lat: 1, lng: 2 }, location_type }, address_components: number ? [{ types: ['street_number'], short_name: '1' }] : [{ types: ['route'], short_name: 'Made Up St' }] }] })
+  const hidden = async (body: unknown, cover: string | null = null) => {
+    process.env.GOOGLE_MAPS_API_KEY = 'k'
+    global.fetch = jest.fn(async () => {
+      if (body instanceof Error) throw body
+      return { ok: true, json: async () => body }
+    }) as never
+    const { satellitePhotoHidden } = await import('@/lib/lead-map-pin')
+    return satellitePhotoHidden('1 Made Up St', cover)
+  }
+  it('keeps a rooftop match, even a partial one, and an interpolated house', async () => {
+    expect(await hidden(result('ROOFTOP', ['street_address']))).toBe(false)
+    expect(await hidden(result('ROOFTOP', ['premise'], false, true))).toBe(false)
+    expect(await hidden(result('RANGE_INTERPOLATED', ['street_address'], true, true))).toBe(false)
+  })
+  it('hides a street, a junction, an area, or a match with no street number', async () => {
+    expect(await hidden(result('GEOMETRIC_CENTER', ['route'], false))).toBe(true)
+    expect(await hidden(result('GEOMETRIC_CENTER', ['intersection'], false, true))).toBe(true)
+    expect(await hidden(result('APPROXIMATE', ['locality', 'political'], false))).toBe(true)
+    expect(await hidden(result('GEOMETRIC_CENTER', ['establishment'], false))).toBe(true)
+  })
+  it('keeps the photo on a timeout, a quota error, no result or no key', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    expect(await hidden(new Error('TimeoutError'))).toBe(false)
+    expect(await hidden({ status: 'OVER_QUERY_LIMIT' })).toBe(false)
+    expect(await hidden({ status: 'ZERO_RESULTS', results: [] })).toBe(false)
+    delete process.env.GOOGLE_MAPS_API_KEY
+    delete process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+    const { satellitePhotoHidden } = await import('@/lib/lead-map-pin')
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    expect(await satellitePhotoHidden('1 Made Up St', null)).toBe(false)
+  })
+  it('never looks up a quote that has its own photo', async () => {
+    expect(await hidden(result('GEOMETRIC_CENTER', ['route'], false), 'cover.jpg')).toBe(false)
+    expect(global.fetch).not.toHaveBeenCalled()
+  })
+})

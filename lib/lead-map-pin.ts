@@ -31,13 +31,24 @@ function parseCoordinate(value: number | string | null | undefined): number | nu
   return Number.isFinite(parsed) ? parsed : null
 }
 
+const NOT_A_HOUSE = new Set(['route', 'intersection', 'street_number', 'neighborhood', 'sublocality', 'locality', 'postal_code', 'colloquial_area', 'political', 'administrative_area_level_1', 'administrative_area_level_2', 'administrative_area_level_3', 'country'])
+
+/**
+ * Should a quote's automatic satellite photo be left off? Only on a clear answer that the address is not a house; a timeout,
+ * quota error, missing key or no result keeps it. A quote with its own photo is not looked up.
+ */
+export async function satellitePhotoHidden(address: string | null | undefined, ownPhoto: string | null | undefined, timeoutMs = 800): Promise<boolean> {
+  if (ownPhoto || !address?.trim()) return false
+  return (await geocodeAddress(address, { timeoutMs }))?.notHouse === true
+}
+
 export async function geocodeAddressToLatLng(address: string): Promise<LatLng | null> {
   const hit = await geocodeAddress(address)
   return hit ? { lat: hit.lat, lng: hit.lng } : null
 }
 
 /** The geocoder's first match with what it matched on: `partial` = only part of the address was found; `state` is the 2-letter code. */
-export type GeocodeHit = LatLng & { partial: boolean; state: string | null; stateName: string | null; zip: string | null }
+export type GeocodeHit = LatLng & { partial: boolean; state: string | null; stateName: string | null; zip: string | null; /** The geocoder clearly did not find a house: a street, junction or area, or no street number. A rooftop match never is. */ notHouse: boolean }
 
 export async function geocodeAddress(address: string, opts: { timeoutMs?: number } = {}): Promise<GeocodeHit | null> {
   const apiKey = googleMapsServerKey()
@@ -61,8 +72,9 @@ export async function geocodeAddress(address: string, opts: { timeoutMs?: number
     const data = (await response.json()) as {
       status?: string
       results?: Array<{
-        geometry?: { location?: { lat?: number; lng?: number } }
+        geometry?: { location?: { lat?: number; lng?: number }; location_type?: string }
         partial_match?: boolean
+        types?: string[]
         address_components?: Array<{ long_name?: string; short_name?: string; types?: string[] }>
       }>
       error_message?: string
@@ -84,6 +96,7 @@ export async function geocodeAddress(address: string, opts: { timeoutMs?: number
       lat: location.lat,
       lng: location.lng,
       partial: data.results?.[0]?.partial_match === true,
+      notHouse: data.results?.[0]?.geometry?.location_type !== 'ROOFTOP' && (!part('street_number') || !!data.results?.[0]?.types?.some((t) => NOT_A_HOUSE.has(t))),
       state: state?.short_name ?? null,
       stateName: state?.long_name ?? null,
       zip: part('postal_code')?.short_name ?? null,

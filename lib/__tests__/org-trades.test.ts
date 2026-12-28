@@ -200,3 +200,35 @@ describe('sub services ↔ trades', () => {
     expect(subServicesMatchTrade(['solar removal'], { slug: 'solar_removal', label: 'Solar R&R' })).toBe(true)
   })
 })
+
+describe('a company that does not roof: crews come from what was sold', () => {
+  const ORG = 'org-lawn'
+  const lawn = [
+    { slug: 'lawn_care', label: 'Lawn care', sort: 1, active: true, matchKeywords: ['\\blawn', 'mow'] },
+    { slug: 'clean_up', label: 'Clean-up', sort: 2, active: true, matchKeywords: ['clean-?up', 'debris', 'haul'] },
+  ]
+  async function crewsFor(lines: string[], extra: Record<string, unknown> = {}) {
+    const db = createFakeDb({
+      org_trades: lawn.map((t) => ({ org_id: ORG, slug: t.slug, label: t.label, sort: t.sort, active: true, match_keywords: t.matchKeywords })),
+      production_jobs: [{ id: 'j1', org_id: ORG, job_type: 'mixed', status: 'sold', project_id: null, customer_id: 'c1', linked_proposal_id: 'p1', accepted_proposal_id: null, cancelled_at: null, scheduled_date: null, assigned_sub_id: null, install_google_event_id: null, ...extra }],
+      proposal_line_items: lines.map((name, i) => ({ id: `l${i}`, proposal_id: 'p1', name, category: null })),
+      work_orders: [],
+    })
+    const { ensureJobTrades } = await import('@/lib/job-trades-db')
+    await ensureJobTrades(db.client, ORG, ['j1'])
+    await ensureJobTrades(db.client, ORG, ['j1'])
+    return db.tables.work_orders.map((w) => w.trade).sort()
+  }
+
+  it('a yard clean-up is Clean-up only, however it is typed', async () => {
+    expect(await crewsFor(['Yard cleanup'])).toEqual(['clean_up'])
+    expect(await crewsFor(['Yard clean up'])).toEqual(['clean_up'])
+  })
+  it('mowing plus clean-up is both; nothing recognised still starts with the first trade', async () => {
+    expect(await crewsFor(['Weekly mowing', 'Yard cleanup'])).toEqual(['clean_up', 'lawn_care'])
+    expect(await crewsFor(['Misc work'])).toEqual(['lawn_care'])
+  })
+  it('a booking already on the job is still adopted', async () => {
+    expect(await crewsFor(['Yard cleanup'], { scheduled_date: '2026-11-10', assigned_sub_id: 's1' })).toEqual(['clean_up', 'lawn_care'])
+  })
+})

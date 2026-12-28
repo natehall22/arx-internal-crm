@@ -160,16 +160,21 @@ export async function PATCH(
       .eq('org_id', profile.org_id)
       .maybeSingle()
 
-    // Update the job
-    const { data: updatedJob, error: updateError } = await adminClient
+    // Update the job. "Complete" never takes a job out of Collected by accident (a second tap, a stale page): that is a
+    // reopen, and says so (`reopen: true`). The condition is on the write itself, so a collection in between holds too.
+    const keepsCollected = updateData.status === 'complete' && body.reopen !== true
+    const alreadyCollected = () => NextResponse.json({ error: 'This job is already collected.' }, { status: 409 })
+    if (keepsCollected && existingJob.status === 'collected') return alreadyCollected()
+    let write = adminClient
       .from('production_jobs')
       .update(updateData)
       .eq('id', params.id)
       .eq('org_id', profile.org_id)
-      .select()
-      .single()
+    if (keepsCollected) write = write.neq('status', 'collected')
+    const { data: updatedJob, error: updateError } = await write.select().maybeSingle()
 
-    if (updateError) {
+    if (!updateError && !updatedJob && keepsCollected) return alreadyCollected()
+    if (updateError || !updatedJob) {
       console.error('Error updating job:', updateError)
       return NextResponse.json({ error: 'Failed to update job' }, { status: 500 })
     }

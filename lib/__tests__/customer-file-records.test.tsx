@@ -1,3 +1,4 @@
+import { invoiceStatusLabel } from '@/lib/types/invoices'
 import { render } from '@testing-library/react'
 
 import RecordsCard from '@/components/customer-file/RecordsCard'
@@ -221,8 +222,24 @@ describe('one deal job and one lot job', () => {
       { id: 'later', job_id: 'j1', invoice_number: 'A', status: 'sent', total_cents: 1, created_at: '2026-10-01T00:00:00Z', due_at: '2026-11-08' },
       { id: 'draft', job_id: 'j1', invoice_number: 'C', status: 'draft', total_cents: 1, created_at: '2026-10-01T00:00:00Z', due_at: '2026-01-01' },
     ]
-    expect(headerMoney(money, invoices, '2026-11-27')).toMatchObject({ owedCents: 1040000, invoiceId: 'late', due: '49 days late' })
+    expect(headerMoney(money, invoices, '2026-11-27')).toMatchObject({ owedCents: 1040000, invoiceId: 'late', due: '$0.02 49 days late' })
     expect(headerMoney(null, invoices, '2026-11-27')).toBeNull()
+  })
+
+  it('never puts a date beside money it is not about: the amount due that day is said with it', () => {
+    const money = moneyOf([job('j1')], [], new Map())!
+    const total = money.owedCents
+    const inv = (id: string, owed: number, due: string, invoice_kind: string | null = null) => ({ id, job_id: 'j1', invoice_number: id, status: 'sent', total_cents: owed, owed_cents: owed, invoice_kind, created_at: '2026-10-01T00:00:00Z', due_at: due })
+    const due = (rows: ReturnType<typeof inv>[], today = '2026-11-01') => headerMoney(money, rows, today)!.due
+    expect(due([inv('a', 12178, '2026-11-08', 'deposit')])).toBe('Deposit $121.78 due Nov 8')
+    // Part paid: what it still owes. Two on the same day: together. A later one is left out.
+    expect(due([{ ...inv('a', 12178, '2026-11-08', 'deposit'), owed_cents: 2178 }])).toBe('Deposit $21.78 due Nov 8')
+    expect(due([inv('a', 100, '2026-11-08', 'deposit'), inv('b', 200, '2026-11-08'), inv('c', 500, '2026-12-08')])).toBe('$3.00 due Nov 8')
+    // Late: everything that is late, with the oldest one's days.
+    expect(due([inv('a', 100, '2026-10-30'), inv('b', 200, '2026-10-31'), inv('c', 500, '2026-12-08')])).toBe('$3.00 2 days late')
+    // The invoice asks for everything owed: just the date. No invoice: nothing.
+    expect(due([inv('a', total, '2026-11-08')])).toBe('Due Nov 8')
+    expect(due([])).toBe('')
   })
 
   it('says Due or days late on an unpaid invoice only', () => {
@@ -291,5 +308,18 @@ describe('one deal job and one lot job', () => {
     const inv = calls.filter((c) => c.table === 'job_invoices' && c.or)
     expect(inv.map((c) => c.ids)).toEqual([200])
     expect(calls.every((c) => c.ids <= 200)).toBe(true)
+  })
+})
+
+describe('an invoice that went to no address is not called Sent', () => {
+  it('says so on the row; an emailed, a paid and a part-paid one are unchanged', () => {
+    const row = (over: Record<string, unknown>) => buildRecords({ ...input, today: '2026-11-01', invoices: [{ ...input.invoices[0], status: 'sent', sent_to_email: null, ...over }] }).find((r) => r.type === 'Invoice')!.status.label
+    expect(row({})).toBe('Ready, not emailed')
+    expect(row({ sent_to_email: 'pat@example.test' })).toBeUndefined()
+    expect(row({ status: 'paid' })).toBeUndefined()
+    expect(invoiceStatusLabel('sent', 100, null)).toBe('Ready, not emailed')
+    expect(invoiceStatusLabel('sent', 100)).toBe('Sent')
+    expect(invoiceStatusLabel('partially_paid', 100, null)).toBe('Partially Paid')
+    expect(invoiceStatusLabel('sent', 0, null)).toBe('Paid (job collected)')
   })
 })

@@ -34,7 +34,7 @@ import {
   type PlannedLine,
   type VisitFacts,
 } from '@/lib/crew-incentives'
-import { loadJobPhotosRequired } from '@/lib/job-photos-db'
+import { loadJobPhotoRule } from '@/lib/job-photos-db'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { findWeekNear, isPeriodClaimedError, pickOpenWeek } from '@/lib/payroll-periods'
 import { addWeeks, cutoffYmd, weekCutoffContaining, type PayWeekSchedule } from '@/lib/payroll-week-schedule'
@@ -200,10 +200,11 @@ type WorkOrderRow = {
   completed_at: string | null
   assigned_sub_id: string | null
   job_id: string | null
+  trade?: string | null
   estimated_hours: number | string | null
   visit_step: string | null
 }
-const WO_COLS = 'id, work_order_number, work_order_type, status, completed_at, assigned_sub_id, job_id, estimated_hours, visit_step'
+const WO_COLS = 'id, work_order_number, work_order_type, status, completed_at, assigned_sub_id, job_id, estimated_hours, visit_step, trade'
 
 export type RunSummary = { skipped?: 'off' | 'no_rules'; visits: number; proposed: number; existing: number; deferred: number }
 
@@ -284,7 +285,7 @@ export async function runCrewIncentives(admin: SupabaseClient, orgId: string, op
     markBy.set(m.work_order_id, cur)
   }
 
-  const jobPhotos = await loadJobPhotosRequired(admin, orgId)
+  const jobPhotos = await loadJobPhotoRule(admin, orgId, eligible.flatMap((w) => (w.job_id ? [w.job_id] : [])))
   const lines: PlannedLine[] = []
   const weekAgg = new Map<string, CrewWeekAgg>()
   for (const w of eligible) {
@@ -301,7 +302,7 @@ export async function runCrewIncentives(admin: SupabaseClient, orgId: string, op
       number: w.work_order_number,
       completedAt: w.completed_at as string,
       // The four walk-around photos apply only where the company requires job photos; else the minimum count, like a visit.
-      isJobWorkOrder: !!w.job_id && jobPhotos,
+      isJobWorkOrder: !!w.job_id && jobPhotos(w.trade, w.job_id),
       members,
       photoCount: (photosBy.get(w.id) ?? []).length,
       photoTags: photosBy.get(w.id) ?? [],
