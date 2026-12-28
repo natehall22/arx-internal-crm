@@ -32,7 +32,7 @@ describe('Job profit: one bar, tiles that follow it', () => {
     expect(within(tile('Contract')).getByTestId('ticker-change')).toBeTruthy()
     expect(summary().textContent).toContain('Arrows: this month vs same days last month.')
     expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull()
-    for (const l of ['From', 'To', 'Job status', 'Source', 'Tracker status', 'Gross margin', 'Payment', 'Cost lines', 'Commission']) expect(screen.getAllByLabelText(l).length).toBeGreaterThan(0)
+    for (const l of ['From', 'To', 'Job status', 'Source', 'Tracker status', 'Margin after commission', 'Payment', 'Cost lines', 'Commission']) expect(screen.getAllByLabelText(l).length).toBeGreaterThan(0)
   })
   it('a job closed short says what was not collected, beside a contract that does not move', () => {
     render(<JobProfitTable rows={[row({ id: 'SHORT', saleAmount: 7700, notCollected: 700, grossProfit: -384.37, costState: 'finished' }), row({ id: 'AAA' })]} month={MONTH} />)
@@ -64,7 +64,7 @@ describe('Job profit: one bar, tiles that follow it', () => {
     fireEvent.change(screen.getByLabelText('Saved views'), { target: { value: 'sys:low' } })
     expect((screen.getAllByLabelText('From')[0] as HTMLInputElement).value).toBe('2026-10-01')
     expect((screen.getByLabelText('Source') as HTMLSelectElement).value).toBe('call_center')
-    expect((screen.getByLabelText('Gross margin') as HTMLSelectElement).value).toBe('low')
+    expect((screen.getByLabelText('Margin after commission') as HTMLSelectElement).value).toBe('low')
   })
   it('no change line on profit when payroll could not be reached', () => {
     const ok = ROWS.map((r) => (r.id === 'CCC' ? { ...r, commission: 500, grossProfit: 1000 } : r))

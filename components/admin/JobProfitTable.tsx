@@ -11,9 +11,10 @@ import { ExportMenu } from '@/components/ui/export-menu'
 import { Chip } from '@/components/ui/filter-bar'
 import { COST_STATE_LABEL } from '@/lib/job-cost-state'
 import { cn } from '@/lib/cn'
+import { hueColor } from '@/lib/color-code'
 import { formatMoney } from '@/lib/format'
 import { computeStatChange } from '@/lib/stat-change'
-import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, profitExportSheet, profitStatusText, profitTicker, profitTiles, visibleProfitRows, type ProfitRow, type ProfitTicker, type ProfitTile } from '@/lib/job-profit-tiles'
+import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, commissionWords, profitExportSheet, profitStatusText, profitTicker, profitTiles, visibleProfitRows, type ProfitRow, type ProfitTicker, type ProfitTile } from '@/lib/job-profit-tiles'
 import type { TickerMonthDays } from '@/lib/ticker-windows'
 
 export type { ProfitRow }
@@ -44,7 +45,7 @@ function Unreviewed({ row, canApprove }: { row: ProfitRow; canApprove: boolean }
   if (!row.unreviewed) return null
   return (
     <span className="ml-1 inline-block rounded-full bg-amber-100 px-1.5 py-0.5 text-ui-sm font-semibold text-ink" title={canApprove ? 'Includes a cost line nobody has approved yet. Opens this job\'s costs, where you can approve it.' : 'Includes a cost line an admin has not reviewed yet — numbers below may change'}>
-      {canApprove ? <Link href={`/ops/jobs/${row.id}#job-costs-section`} className="underline underline-offset-2">unreviewed</Link> : 'unreviewed'}
+      {canApprove ? <Link href={`/ops/jobs/${row.id}#job-costs-section`} className="-my-3 inline-flex min-h-tap min-w-tap items-center justify-center underline underline-offset-2">unreviewed</Link> : 'unreviewed'}
     </span>
   )
 }
@@ -83,7 +84,11 @@ function buildColumns(canApprove: boolean): ColumnDef<ProfitRow, any>[] {
       return (
         <span className="block min-w-[11rem] max-w-[22rem] break-words">
           <span className="block font-semibold">{r.customerName || r.jobNumber}</span>
-          <span className="block text-ui-sm text-ink"><span className="whitespace-nowrap">{r.jobNumber}</span>{r.address ? ` · ${r.address}` : ''}</span>
+          <span className="block text-ui-sm text-ink">
+            {/* One tap to the job; the rest of the row opens its details. The margins keep a 44px link from making the row taller. */}
+            <Link href={`/ops/jobs/${r.id}`} aria-label={`Open job ${r.jobNumber}`} className="-my-3 inline-flex min-h-tap items-center whitespace-nowrap font-semibold underline underline-offset-2">{r.jobNumber}</Link>
+            {r.address ? ` · ${r.address}` : ''}
+          </span>
         </span>
       )
     },
@@ -185,7 +190,9 @@ function buildColumns(canApprove: boolean): ColumnDef<ProfitRow, any>[] {
 /** One job, opened in place: everything the row leaves out, and the way to the job. */
 function Breakdown({ row: r, canApprove }: { row: ProfitRow; canApprove: boolean }) {
   const commission = commissionLines(r)
-  const items: Array<[string, React.ReactNode]> = [
+  const items: Array<[string, React.ReactNode, string?]> = [
+    // A computer row already says the address; the phone row cuts it off.
+    ['Address', r.address ?? '—', 'sm:hidden'],
     ['Contract', `${formatMoney(r.saleAmount)}${r.billedSoFar ? ' billed so far' : ''}`],
     ['Materials', formatMoney(r.materials)],
     ['Labor', formatMoney(r.labor)],
@@ -197,15 +204,15 @@ function Breakdown({ row: r, canApprove }: { row: ProfitRow; canApprove: boolean
     ['Commission', commission.note ? `${commission.main} (${commission.note})` : commission.main],
     ['Commission base', formatMoney(r.commissionBase)],
     ['Profit after commission', <span key="a" className={loss(r.grossProfit)}>{r.grossProfit == null ? noProfit(r) : `${formatMoney(r.grossProfit)}${r.costState === 'running' ? ' so far' : ''}`}</span>],
-    ['Margin', <span key="m" className={loss(r.grossPercent)}>{pct(r.grossPercent)}</span>],
+    ['Margin after commission', <span key="m" className={loss(r.grossPercent)}>{pct(r.grossPercent)}</span>],
     ['Sale date', day(r.saleDate)],
     ['Payment', r.payment ?? '—'],
   ]
   return (
     <div className="text-ink">
       <dl className="grid grid-cols-1 gap-x-8 sm:grid-cols-2 xl:grid-cols-3">
-        {items.map(([label, value]) => (
-          <div key={label} className="flex items-baseline justify-between gap-3 border-b border-surface-line py-1.5 text-ui-sm">
+        {items.map(([label, value, only]) => (
+          <div key={label} className={cn('flex items-baseline justify-between gap-3 border-b border-surface-line py-1.5 text-ui-sm', only)}>
             <dt>{label}</dt>
             <dd className="text-right font-semibold tabular-nums">{value}</dd>
           </div>
@@ -227,7 +234,8 @@ function Change({ tile }: { tile: ProfitTile }) {
   const points = tile.trend
   if (!change && !points) return null
   const dir = change ? change.dir : points!.dir
-  const good = change ? change.good : points!.dir === 'up'
+  // Margin points are a plain fact, as on every other tile: no red for a tenth of a point.
+  const good = change ? change.good : null
   const text = change ? change.text : points!.text.replace(/ vs .*$/, '')
   return (
     // A phone has no room for arrows: the "This month so far" line says where things stand.
@@ -247,36 +255,34 @@ const filterWords = (chosen: Record<string, string>, search: string) => [
 ]
 
 /** The one summary: Contract, Expenses, both profits and the margin, then the smaller money in two lines. */
-function Summary({ tiles, ticker, chosen, capped, loaded }: { tiles: ProfitTile[]; ticker: ProfitTicker; chosen: Record<string, string>; capped: boolean; loaded: number }) {
+function Summary({ tiles, ticker, chosen, search, capped, loaded }: { tiles: ProfitTile[]; ticker: ProfitTicker; chosen: Record<string, string>; search: string; capped: boolean; loaded: number }) {
   const by = (k: string) => tiles.find((t) => t.key === k)!
   const { listed } = ticker
   // Whole cents are noise on the small lines: "$4,480.00" reads "$4,480" (the big numbers keep theirs).
   const short = (v: unknown) => String(v).replace(/\.00$/, '')
   const dates = datesText(chosen)
-  const figure = (k: string, className?: string, size = 'text-[1.25rem] leading-6 sm:text-[1.75rem] sm:leading-9') => {
+  const words = filterWords(chosen, search)
+  const figure = (k: string, className?: string, size = 'text-[1.25rem] leading-6 max-[359px]:text-[0.9375rem] sm:text-[1.75rem] sm:leading-9 lg:text-[1.5rem] min-[1400px]:text-[1.75rem]') => {
     const t = by(k)
     const value = t.value === null ? '—' : String(t.value)
     return (
       <div className={cn('min-w-0', className)} data-figure={k}>
         <p className="text-ui-sm font-medium text-ink">{t.label}</p>
-        <p className={cn('whitespace-nowrap font-bold tabular-nums', size, value.startsWith('-') ? 'text-red-800' : 'text-ink')}>{value}</p>
+        <p className={cn('whitespace-nowrap font-bold tabular-nums', size, value.startsWith('-') || t.tone === 'bad' ? 'text-red-800' : 'text-ink')} style={t.tone === 'warn' ? { color: hueColor('amber') } : undefined} data-tone={t.tone}>{value}</p>
         <Change tile={t} />
       </div>
     )
   }
   const month = [by('contract').month && `contract ${short(by('contract').month)}`, by('gross').month && `profit after commission ${short(by('gross').month)}`].filter(Boolean)
   const vs = tiles.find((t) => t.compare)?.compare?.vs
-  // The smaller money. A phone shows the first of these only: the rest is said by the line of what is missing and under "How this is counted".
-  const more = [
-    listed.soFar !== 0 ? `${formatMoney(listed.soFar)} of profit is from jobs still running` : null,
-    listed.beforeOnly > 0 ? `Profit after commission also leaves out ${listed.beforeOnly} ${listed.beforeOnly === 1 ? 'job that has' : 'jobs that have'} costs but no commission recorded` : null,
-  ].filter(Boolean)
   return (
     <section aria-label="Job profit at a glance" className="look-card rounded-card border border-surface-line bg-surface px-4 py-2 text-ink shadow-card sm:px-6 sm:py-4">
       <p className="text-ui-sm font-semibold">
         {listed.count.toLocaleString('en-US')} {listed.count === 1 ? 'job' : 'jobs'} · {dates}
         {capped ? ` · newest ${loaded} jobs only, older ones are not in these numbers` : ''}
       </p>
+      {/* Paper has no search box or chips: say what the list is narrowed to. */}
+      {words.length > 0 ? <p className="hidden text-ui-sm print:block">{words.join(' · ')}</p> : null}
       <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 lg:grid-cols-[1fr_1fr_1.6fr_0.8fr] lg:gap-x-6">
         {figure('contract')}
         {figure('expenses')}
@@ -289,14 +295,16 @@ function Summary({ tiles, ticker, chosen, capped, loaded }: { tiles: ProfitTile[
             <Change tile={by('before')} />
           </div>
         </div>
-        <Link href={by('margin').href!} aria-label={`Margin ${by('margin').value}. Show jobs under 20%`} className="order-2 block min-h-tap rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <Link href={by('margin').href!} aria-label={`Margin after commission ${by('margin').value}. Show jobs under 20%`} className="order-2 block min-h-tap rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
           {figure('margin')}
         </Link>
       </div>
       <p className="mt-1 border-t border-surface-line pt-1 text-ui-sm leading-snug">
-        Commission {short(by('commission').value)} · Finance costs {short(by('finance').value)}
+        {commissionWords(listed)} · Finance costs {short(by('finance').value)}
         {listed.notCollected > 0 ? ` · Not collected ${formatMoney(listed.notCollected)} (taken off profit)` : ''}
-        {more.length > 0 ? <span className="max-sm:hidden"> · {more.join(' · ')}</span> : null}
+        {/* Why the two profits differ by more than commission: said on every width. */}
+        {listed.beforeOnly > 0 ? ` · Profit after commission skips ${listed.beforeOnly} ${listed.beforeOnly === 1 ? 'job' : 'jobs'} with no commission recorded` : ''}
+        {listed.soFar !== 0 ? <span className="max-sm:hidden"> · {formatMoney(listed.soFar)} of profit is from jobs still running</span> : null}
       </p>
       {month.length > 0 || vs ? (
         <p className="text-ui-sm leading-snug">
@@ -334,7 +342,7 @@ function Missing({ totals, api, commissionError }: { totals: ProfitTicker['liste
 const QUICK = [
   { label: 'All', patch: { costs: '', recon: '', priced: '', margin: '', status: '' } },
   { label: 'Missing costs', patch: { costs: 'none', recon: '', priced: '', margin: '', status: '' } },
-  { label: 'Unpaid', patch: { costs: '', recon: 'open', priced: '', margin: '', status: '' } },
+  { label: 'Not paid in full', patch: { costs: '', recon: 'open', priced: '', margin: '', status: '' } },
 ]
 
 /**
@@ -432,9 +440,12 @@ export default function JobProfitTable({
         keepFilterKeys={KEEP_ON_VIEW}
         noun={['job', 'jobs']}
         rowName={(r) => r.customerName || r.jobNumber}
+        // A phone row is a button to its details, so the one-tap way to the job sits beside it (a computer has it on the job number).
+        rowActionsOnPhone
+        rowActions={(r) => <Link href={`/ops/jobs/${r.id}`} aria-label={`Open job ${r.jobNumber}`} className="inline-flex min-h-tap min-w-tap items-center justify-center text-ui-sm font-semibold underline underline-offset-2">Job</Link>}
         listRef={list}
         expandRow={(r) => <Breakdown row={r} canApprove={canApprove} />}
-        above={() => <Summary tiles={tiles} ticker={ticker} chosen={bar.chosen} capped={capped} loaded={rows.length} />}
+        above={() => <Summary tiles={tiles} ticker={ticker} chosen={bar.chosen} search={bar.search} capped={capped} loaded={rows.length} />}
         below={(api) => (
           <div className="flex flex-col gap-3 print:hidden">
             <div role="group" aria-label="Quick choices" className="flex flex-wrap gap-2">
@@ -450,14 +461,14 @@ export default function JobProfitTable({
         <summary className="flex min-h-tap cursor-pointer items-center text-ui-sm font-semibold">How this is counted</summary>
         <div className="flex max-w-3xl flex-col gap-2 pb-3 text-ui-sm">
           <p>Read-only. Commission is what payroll paid, or will pay, on each job; costs come from the job cost list.</p>
-          <p>Profit before commission is the contract, less expenses, finance costs and money not collected. It is the same figure Reports shows for these jobs (Profit plus Profit so far). Profit after commission also takes off commission, and margin is that profit as a share of those jobs&apos; contracts.</p>
+          <p>Profit before commission is the contract, less expenses, finance costs and money not collected. It is the same figure Reports shows for these jobs (Profit plus Profit so far). Profit after commission also takes off commission, and margin after commission is that profit as a share of those jobs&apos; contracts.</p>
           <p>A job with no costs entered yet has no profit, so it is left out of both profits and the margin{ticker.listed.noCosts > 0 ? ` (now ${ticker.listed.noCosts} of ${ticker.listed.count}, ${formatMoney(ticker.listed.noCostsSold)} sold)` : ''}. So is a job with costs and no price yet.</p>
-          <p>A job payroll has not priced (no sale price or nobody credited) is left out of commission and of profit after commission.</p>
+          <p>A job with no commission recorded because payroll has not priced it (no sale price or nobody credited) is left out of commission and of profit after commission.</p>
           <p>
             A job paid outside the CRM with no amount recorded has no commission figure{unrecorded > 0 ? ` (now ${unrecorded})` : ''}. An owner can record the payments, or that no commission was paid, on the job page.
           </p>
           {cancelledUnpaid && <p>Cancelled jobs are never priced by payroll: a commission shows only where one was already paid.</p>}
-          <p>Commission counts every listed job, including ones with no profit yet, so the two profits do not differ by exactly that amount when something is missing.</p>
+          <p>Commission counts every listed job, including ones with no profit yet. The line under the numbers says how much that is, because it is not part of the gap between the two profits.</p>
         </div>
       </details>
     </div>

@@ -437,3 +437,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28 · A PostgREST embed needs a real foreign key in the live database, and the fake DB answers any embed. Before joining, find the key in the migrations. Chunking ids is not paging: each chunk of a one-to-many read still needs `.order` + `.range` (`selectIn(ids, (chunk, from, to) => …)`).
 - 2026-12-28: jsPDF splitTextToSize measures in the font set at that moment. Set the font and size a text prints in BEFORE wrapping it (a purchase order name measured at 8pt printed over its quantity).
 - 2026-12-28: git stash is shared by every worktree. Never use it: another agent's pop takes your work. Copy the file aside or make a temporary commit.
+- 2026-12-28: two figures side by side ("before" and "after") invite subtraction. Check: subtract them on real data; if the gap is not the figure shown, say the difference on every width.
+- 2026-12-28: columns moved into an opened row must move into the export too, with their qualifying words (so far, estimate, unreviewed). Check: list every word and number the old screen showed and find each in the file.
+- 2026-12-28: a long list that draws only one layout (phone or table) must draw both, every row, before printing. Check: print from a phone width with 130 rows and count them.
+- 2026-12-28: a test's "tampered" value must be guaranteed different (`mac.slice(0,-2)+'AA'` sometimes equalled the original). Check: change a character based on what it is.

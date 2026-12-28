@@ -100,7 +100,7 @@ describe('totals and the ticker', () => {
   })
   it('tiles: one per figure, value = the list, costs down is good, Commission opens the unpriced jobs', () => {
     const tiles = profitTiles(profitTicker(ROWS, {}, '', MONTH, null), {})
-    expect(tiles.map((t) => t.label)).toEqual(['Contract', 'Finance costs', 'Expenses', 'Profit before commission', 'Profit after commission', 'Margin', 'Commission'])
+    expect(tiles.map((t) => t.label)).toEqual(['Contract', 'Finance costs', 'Expenses', 'Profit before commission', 'Profit after commission', 'Margin after commission', 'Commission'])
     expect(tiles[0].value).toBe('$58,000.00')
     expect(tiles[2].compare?.lowerIsBetter).toBe(true)
     expect(tiles[6].href).toBe('/admin/job-profit-tracker?priced=unpriced')

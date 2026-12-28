@@ -2169,11 +2169,11 @@ const SCREENS: Screen[] = [
     { name: 'ticker-and-one-bar', run: async (p) => {
       // ONE summary with both profits, what is missing on one line, ONE bar (dates, views and the Filters button, no Apply).
       const summary = p.locator('section[aria-label="Job profit at a glance"]')
-      for (const label of ['Contract', 'Expenses', 'Profit after commission', 'Profit before commission', 'Margin']) await expect(summary.getByText(label, { exact: true })).toBeVisible()
+      for (const label of ['Contract', 'Expenses', 'Profit after commission', 'Profit before commission', 'Margin after commission']) await expect(summary.getByText(label, { exact: true })).toBeVisible()
       if (await p.getByRole('button', { name: 'Apply' }).count()) throw new Error('the old Apply button is back: filters apply live')
       await expect(p.getByRole('button', { name: /no commission recorded/ })).toBeVisible()
       await openFilters(p)
-      for (const label of ['From', 'To', 'Job status', 'Source', 'Tracker status', 'Gross margin', 'Payment', 'Cost lines', 'Commission']) {
+      for (const label of ['From', 'To', 'Job status', 'Source', 'Tracker status', 'Margin after commission', 'Payment', 'Cost lines', 'Commission']) {
         if (!(await p.getByLabel(label, { exact: true }).first().isVisible())) throw new Error(`filter ${label} is missing from the bar`)
       }
       // Cancelled jobs stay out until asked for by name; a filter applies live and the tiles follow the list.

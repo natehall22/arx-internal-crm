@@ -216,6 +216,8 @@ type Props<T> = {
   initialSearch?: string
   /** Buttons at the end of each row (outside the row link; on a phone, under the card). */
   rowActions?: (row: T) => React.ReactNode
+  /** `rowActions` on the phone row only: the computer's cells already carry them (no empty column). */
+  rowActionsOnPhone?: boolean
   /** Start with these filter values (e.g. from URL params). */
   initialFilters?: Record<string, string>
   /** Reports search / filters / sorting whenever they change (lists that build deep links carrying the list context use this). */
@@ -265,7 +267,7 @@ export const ROW_LINK_TR = 'relative cursor-pointer text-ink focus-within:bg-sur
 export const ROW_LINK_A = 'font-semibold text-ink underline-offset-2 hover:underline after:absolute after:inset-0 after:content-[\'\'] focus-visible:outline-none'
 export const ROW_LINK_TD = '[&_a:not([data-row-link])]:relative [&_a:not([data-row-link])]:z-10 [&_button]:relative [&_button]:z-10 [&_input]:relative [&_input]:z-10 [&_select]:relative [&_select]:z-10 [&_textarea]:relative [&_textarea]:z-10 [&_label]:relative [&_label]:z-10 [&_[role=button]]:relative [&_[role=button]]:z-10'
 
-export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, onRowOpen, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, rowFix, initialFilters, onStateChange, keepFilterKeys, stickyHeader, above, universe, onShown, group, noun = ['result', 'results'], phoneRows, dense, sortHints, searchText, quietBar, expandRow, rowName, filterChips, below, listRef }: Props<T>) {
+export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, onRowOpen, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, rowActionsOnPhone, rowFix, initialFilters, onStateChange, keepFilterKeys, stickyHeader, above, universe, onShown, group, noun = ['result', 'results'], phoneRows, dense, sortHints, searchText, quietBar, expandRow, rowName, filterChips, below, listRef }: Props<T>) {
   const [openRow, setOpenRow] = React.useState<string | null>(null)
   const toggleRow = (id: string) => setOpenRow((now) => (now === id ? null : id))
   // A click that was for a link, a button or a box inside the row, or that ends a text selection, is not a click on the row.
@@ -468,8 +470,11 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
   const asked = JSON.stringify([search, sorting, chosen])
   const [phoneLimit, setPhoneLimit] = React.useState(phoneRows ?? ROW_WINDOW)
   React.useEffect(() => { setLimit(ROW_WINDOW); setPhoneLimit(phoneRows ?? ROW_WINDOW) }, [asked, phoneRows])
-  const long = !server && allRows.length > ROW_WINDOW
-  if (listRef) listRef.current = { rows: () => allRows.map((r) => r.original), showAll: () => setLimit(allRows.length) }
+  // A printout: every row, in both layouts (the paper's width, not the screen's, decides which one shows).
+  const [drawAll, setDrawAll] = React.useState(false)
+  React.useEffect(() => { setDrawAll(false) }, [asked])
+  const long = !server && !drawAll && allRows.length > ROW_WINDOW
+  if (listRef) listRef.current = { rows: () => allRows.map((r) => r.original), showAll: () => { setDrawAll(true); setLimit(allRows.length); setPhoneLimit(allRows.length) } }
   const narrow = useNarrow()
   const rows = server ? allRows : windowOf(allRows, limit, rowFix ? (r) => rowFix(r.original) : undefined)
   const left = allRows.length - rows.length
@@ -485,8 +490,11 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
   const meta = (c: { columnDef: ColumnDef<T, any> }) => (c.columnDef.meta ?? {}) as DataTableColumnMeta
   const headers = table.getHeaderGroups()[0]?.headers ?? []
   const titleHeader = headers.find((h) => meta(h.column).mobile === 'title') ?? headers[0]
+  const tableActions = rowActionsOnPhone ? undefined : rowActions
 
   // Keeping and dropping a saved view sits with "More filters" where there is one: it is not an everyday control.
+  // Behind a "Filters" button that stays closed, a computer shows them beside it instead: a new sort would otherwise hide "Save view".
+  const viewsBeside = !!filterChips && narrow !== true
   const viewButtons = (
     <>
       {store && worthSaving ? <Button variant="secondary" onClick={() => setNaming(true)}>Save view</Button> : null}
@@ -543,7 +551,8 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
             <Button variant="secondary" className="hidden sm:inline-flex" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
               {filterChips ? 'Filters' : 'More filters'}{moreOn > 0 ? ` (${moreOn})` : ''}
             </Button>
-            <div className={cn('flex flex-col gap-3', moreOpen ? 'sm:order-last sm:w-full sm:flex-row sm:flex-wrap sm:gap-2' : 'sm:hidden')}>{moreFilters.map(control)}{viewButtons}</div>
+            <div className={cn('flex flex-col gap-3', moreOpen ? 'sm:order-last sm:w-full sm:flex-row sm:flex-wrap sm:gap-2' : 'sm:hidden')}>{moreFilters.map(control)}{viewsBeside ? null : viewButtons}</div>
+            {viewsBeside ? viewButtons : null}
           </>
         ) : viewButtons}
         {changed && !quietBar && !filterChips ? (
@@ -607,13 +616,13 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
                       </th>
                     )
                   })}
-                  {rowActions ? <th scope="col" className="px-3 py-2"><span className="sr-only">Actions</span></th> : null}
+                  {tableActions ? <th scope="col" className="px-3 py-2"><span className="sr-only">Actions</span></th> : null}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row, at) => (
                   <React.Fragment key={row.id}>
-                  {headingAt(at) ? <tr className="border-t border-surface-line bg-inset first:border-t-0"><th scope="colgroup" colSpan={headers.length + (rowActions ? 1 : 0)} className="px-3 py-2 pl-4 text-left text-ui-sm font-semibold">{headingAt(at)}</th></tr> : null}
+                  {headingAt(at) ? <tr className="border-t border-surface-line bg-inset first:border-t-0"><th scope="colgroup" colSpan={headers.length + (tableActions ? 1 : 0)} className="px-3 py-2 pl-4 text-left text-ui-sm font-semibold">{headingAt(at)}</th></tr> : null}
                   <tr data-fix={rowFix?.(row.original)} onClick={expandRow ? rowClick(row.id) : undefined} className={cn('border-t border-surface-line first:border-t-0 hover:bg-inset', getRowHref && ROW_LINK_TR, expandRow && 'cursor-pointer', openRow === row.id && 'bg-inset')}>
                     {row.getVisibleCells().map((cell, i) => {
                       const m = meta(cell.column)
@@ -631,9 +640,9 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
                         </td>
                       )
                     })}
-                    {rowActions ? <td className={cn('w-px whitespace-nowrap px-3 py-1.5 text-right align-middle', getRowHref && ROW_LINK_TD)}>{rowActions(row.original)}</td> : null}
+                    {tableActions ? <td className={cn('w-px whitespace-nowrap px-3 py-1.5 text-right align-middle', getRowHref && ROW_LINK_TD)}>{tableActions(row.original)}</td> : null}
                   </tr>
-                  {expandRow && openRow === row.id ? <tr className="bg-inset"><td colSpan={headers.filter((h) => meta(h.column).desktop !== 'hidden').length + (rowActions ? 1 : 0)} className="px-4 pb-4 pt-1">{expandRow(row.original)}</td></tr> : null}
+                  {expandRow && openRow === row.id ? <tr className="bg-inset"><td colSpan={headers.filter((h) => meta(h.column).desktop !== 'hidden').length + (tableActions ? 1 : 0)} className="px-4 pb-4 pt-1">{expandRow(row.original)}</td></tr> : null}
                   </React.Fragment>
                 ))}
               </tbody>

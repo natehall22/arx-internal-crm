@@ -121,12 +121,12 @@ describe('3 and 4. Job profit list', () => {
   const row = { id: 'j1', jobNumber: '26-0041', customerName: 'Cedar Homes', address: null, saleDate: '2026-10-05', saleAmount: 100, financeCost: 0, commissionBase: 100, materials: 0, labor: 0, misc: 0, totalExpenses: 0, commission: null, commissionNote: null, grossProfit: null, grossPercent: null, notes: null, status: 'Deposit Received', stage: 'Done', payment: 'Partially paid', unreviewed: false, jobStatus: 'complete', callCenter: false }
   it('names the whole customer and says the stage and the payment separately', () => {
     render(<JobProfitTable rows={[row]} month={{ monthStart: '2026-10-01', today: '2026-10-15', prevStart: '2026-09-01', prevEnd: '2026-09-15' }} />)
-    // The row (computer and phone) says the whole name, never cut off; the job opens from the row's details.
+    // The row (computer and phone) says the whole name, never cut off; the job is one tap from either.
     const phone = document.querySelector('li > button') as HTMLElement
     for (const el of [document.querySelector('tbody tr') as HTMLElement, phone]) expect(el.textContent).toContain('Cedar Homes')
     expect(phone.innerHTML).not.toMatch(/line-clamp|truncate[^"]*">Cedar/)
-    fireEvent.click(phone)
-    expect(document.querySelector('a[href="/ops/jobs/j1"]')).toBeTruthy()
+    expect(document.querySelector('tbody tr a[href="/ops/jobs/j1"]')).toBeTruthy()
+    expect((phone.parentElement as HTMLElement).querySelector('a[href="/ops/jobs/j1"]')).toBeTruthy()
     expect(screen.getAllByText('Partially paid').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Done').length).toBeGreaterThan(0)
     expect(screen.queryAllByText('Deposit Received').filter((e) => e.tagName !== 'OPTION')).toHaveLength(0)
