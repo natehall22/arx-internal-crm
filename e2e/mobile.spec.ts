@@ -1027,7 +1027,7 @@ const SCREENS: Screen[] = [
       } },
     ] },
   { name: 'reports-home', path: '/dev-harness/reports-home', ready: 'text=Inspections set' },
-  { name: 'reports-explore', path: '/dev-harness/reports-explore', ready: 'text=Find a report',
+  { name: 'reports-explore', path: '/dev-harness/reports-explore', ready: 'text=Money',
     states: [
       { name: 'chart', run: async (p) => { await openSalesByCloser(p); await p.waitForSelector('text=Nathan Hall') } },
       { name: 'table', run: async (p) => { await openSalesByCloser(p); await p.getByRole('button', { name: 'Hide chart' }).click(); await p.waitForSelector('table') } },
