@@ -19,8 +19,9 @@ jest.mock('@/lib/supabase/org-db', () => ({
         if (missingSeen.on && (selected.includes('last_seen_at') || (update && 'last_seen_at' in (update as object)))) return Promise.resolve({ data: null, error: { code: '42703', message: 'column users.last_seen_at does not exist' } }).then(ok)
         if (update) { updates.push({ table, set: update, ops }); return Promise.resolve({ data: tables[`${table}:updated`] ?? [], error: null }).then(ok) }
         const user = ops.find((o) => o.startsWith('eq:["user_id"'))
-        const openOnly = ops.includes('is:["ended_at",null]')
-        const found = (tables[table] ?? []).filter((r) => (!user || (r as { user_id?: string }).user_id === JSON.parse(user.slice(3))[1]) && (!openOnly || !(r as { ended_at?: string | null }).ended_at))
+        // The running clocks' read: still running, or stopped since the time it names.
+        const since = ops.find((o) => o.startsWith('or:["ended_at.is.null'))?.match(/ended_at\.gte\.([^"]+)/)?.[1]
+        const found = (tables[table] ?? []).filter((r) => (!user || (r as { user_id?: string }).user_id === JSON.parse(user.slice(3))[1]) && (!since || !(r as { ended_at?: string | null }).ended_at || (r as { ended_at: string }).ended_at >= since))
         return Promise.resolve({ data: found, error: errors[table] ?? null }).then(ok)
       }
       return q
@@ -84,6 +85,15 @@ describe('loadTeamStatus', () => {
     expect(await says()).toBe('App open')
     tables.time_entries = [{ id: 'old', user_id: 'u2', kind: 'shift', started_at: '2026-12-01T12:00:00Z', ended_at: '2026-12-01T20:00:00Z', source: 'lead_tap' }]
     expect(await says()).toBe('App open, not clocked in')
+  })
+  it('someone who clocked out or knocked within the hour is active, not quiet', async () => {
+    const ago = (min: number) => new Date(now.getTime() - min * 60_000).toISOString()
+    tables.users = people.map((u) => ({ ...u, last_seen_at: ago(300) }))
+    tables.time_entries = [{ id: 'e1', user_id: 'u1', kind: 'work', started_at: ago(400), ended_at: ago(20), source: 'lead_tap' }]
+    tables.canvass_knocks = [{ user_id: 'u2', created_at: ago(40), source: 'canvass' }]
+    const got = Object.fromEntries((await loadTeamStatus({} as never, 'o1', now)).people.map((p) => [p.userId, p.status.text]))
+    expect(got).toEqual({ u1: 'Active 20 min ago', u2: 'Active 40 min ago' })
+    tables.canvass_knocks = []
   })
   it('hides job names for a category-limited viewer', async () => {
     tables.users = people

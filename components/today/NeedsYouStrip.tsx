@@ -3,7 +3,7 @@
 import { CheckCircle2, CircleDollarSign, Hammer, Users } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import CloseOutAppointments from '@/components/ops/CloseOutAppointments'
 import FixPayPlanButton from '@/components/ops/FixPayPlanButton'
@@ -92,7 +92,7 @@ function Row({ row, primary, onOpen }: { row: NeedsYouRow; primary?: boolean; /*
   // The Overdue pill is hidden on a phone when there is a detail, so line 3 says it, unless the row's own words already do.
   const sayLate = row.tag === 'overdue' && !/\b(overdue|late|past due)\b/i.test(`${row.sentence} ${row.detail ?? ''}`)
   return (
-    <li className="relative flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 max-[389px]:gap-x-2 sm:flex-nowrap sm:py-3" data-needs-row={row.key}>
+    <li className="relative flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 max-[389px]:gap-x-2 sm:flex-nowrap sm:py-3" data-needs-row={row.key} tabIndex={-1}>
       <span className="contents max-[389px]:hidden"><KindChip icon={ICON[row.kind ?? 'jobs']} /></span>
       <span className="flex min-w-0 flex-1 flex-col gap-0 [text-wrap:pretty] sm:gap-0.5">
         {/* The whole row opens the spot; the button says what you will do there. */}
@@ -193,6 +193,15 @@ function AllCaughtUp({ quiet, cleared, upcoming, footer }: { quiet: QuietDay; cl
 export function NeedsYouStrip({ list, quiet, footer, progressKey }: { list: NeedsYouList; /** What an empty list says (left out = nothing, e.g. a new company still setting up). */ quiet?: QuietDay | null; /** A small link under the list (Print tasks). */ footer?: React.ReactNode; /** "<company day>|<storage name>": draws what was cleared today. */ progressKey?: string }) {
   const [all, setAll] = useState(false)
   const [kind, setKind] = useState<NeedsYouKind | 'all'>('all')
+  const card = useRef<HTMLElement>(null)
+  const [focusKey, setFocusKey] = useState<string | null>(null)
+  // "Show all" removes its own button: the keyboard goes on to the first row it opened.
+  useEffect(() => {
+    if (!focusKey) return
+    const row = card.current?.querySelector<HTMLElement>(`[data-needs-row="${focusKey}"]`)
+    ;(row?.querySelector<HTMLElement>('a:not([tabindex="-1"]), button:not([tabindex="-1"])') ?? row)?.focus()
+    setFocusKey(null)
+  }, [focusKey])
   const cleared = useCleared(list, progressKey)
   const { rows, upcoming, more, total, hiddenOldAppointments } = list
   if (total === 0 && hiddenOldAppointments === 0) {
@@ -214,20 +223,29 @@ export function NeedsYouStrip({ list, quiet, footer, progressKey }: { list: Need
   const picked = chips && kind !== 'all' ? rows.filter((r) => r.kind === kind) : rows
   // The short list folds alike rows into one line; "See all" and the chips list every one.
   const shown = all ? picked : (kind === 'all' || !chips ? foldRows(picked, list.groups) : picked).slice(0, NEEDS_YOU_SHOWN)
-  const open = () => { setKind('all'); setAll(true) }
-  const hasMore = all || picked.length > NEEDS_YOU_SHOWN || (kind === 'all' && (more.length > 0 || hiddenOldAppointments > 0))
+  const open = (id: string) => { setKind('all'); setAll(true); setFocusKey(rows.find((r) => r.group === id)?.key ?? null) }
+  const beyond = (list.groups ?? []).filter((g) => g.beyond > 0 && (kind === 'all' || g.row.kind === kind))
+  const beyondOf = (k: NeedsYouKind) => (list.groups ?? []).reduce((t, g) => t + (g.row.kind === k ? g.beyond : 0), 0)
+  const pickedTotal = kind === 'all' ? total : picked.length + beyondOf(kind)
+  const hasMore = all || picked.length > NEEDS_YOU_SHOWN || beyond.length > 0 || (kind === 'all' && (more.length > 0 || hiddenOldAppointments > 0))
   return (
-    <section aria-label="Needs you">
+    <section aria-label="Needs you" ref={card}>
       <Card className="p-4 sm:p-5">
         <h2 className="text-ui-lg font-semibold text-ink">{total === 0 ? 'Nothing needs you now' : `${total} ${total === 1 ? 'thing needs' : 'things need'} you`}</h2>
         {total > 1 ? <p className="hidden text-ui-sm text-ink sm:block">Urgent things first.</p> : null}
         {progress}
         {chips ? (
           <div className={cn('mt-2 overflow-x-auto', !all && 'max-sm:hidden')}>
-            <Segmented<NeedsYouKind | 'all'> label="Show" className="[&>button]:flex-none" value={kind} onChange={(v) => { setKind(v); setAll(false) }} items={[{ value: 'all', label: `All ${rows.length}` }, ...present.map((k) => ({ value: k.value, label: `${k.label} ${rows.filter((r) => r.kind === k.value).length}` }))]} />
+            <Segmented<NeedsYouKind | 'all'> label="Show" className="[&>button]:flex-none" value={kind} onChange={(v) => { setKind(v); setAll(false) }} items={[{ value: 'all', label: `All ${total}` }, ...present.map((k) => ({ value: k.value, label: `${k.label} ${rows.filter((r) => r.kind === k.value).length + beyondOf(k.value)}` }))]} />
           </div>
         ) : null}
-        <ul className="divide-y divide-surface-line">{shown.map((r, i) => <Row key={r.key} row={r} primary={i === 0} onOpen={'opens' in r && r.opens ? open : undefined} />)}</ul>
+        <ul className="divide-y divide-surface-line">{shown.map((r, i) => <Row key={r.key} row={r} primary={i === 0} onOpen={'opens' in r && r.opens && !r.action ? () => open((r as { opens: { id: string } }).opens.id) : undefined} />)}</ul>
+        {all ? beyond.map((g) => {
+          const words = `${g.beyond} more ${g.noun}${g.href ? ` ${g.where}` : ''}`
+          return g.href
+            ? <Link key={g.id} href={g.href} className="flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">{words}</Link>
+            : <p key={g.id} className="pt-2 text-ui-sm text-ink">+ {words}</p>
+        }) : null}
         {all ? (
           <>
             {more.map((m) => <p key={m.group} className="pt-2 text-ui-sm text-ink">+ {m.count} more in {m.group}</p>)}
@@ -237,7 +255,7 @@ export function NeedsYouStrip({ list, quiet, footer, progressKey }: { list: Need
         <div className="flex flex-wrap items-center gap-x-6">
         {hasMore ? (
           <button type="button" onClick={() => setAll((v) => !v)} aria-expanded={all} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4">
-            {all ? 'Show less' : `See all (${kind === 'all' ? total : picked.length})`}
+            {all ? 'Show less' : `See all (${pickedTotal})`}
           </button>
         ) : null}
           {footer}

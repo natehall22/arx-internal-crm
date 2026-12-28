@@ -55,7 +55,9 @@ export type QueueItem = { id: string; title: string; detail: string; href: strin
   day?: string; spots?: string[] }
 export type Queue = { id: string; title: string; count: number; items: QueueItem[]; empty: string; /** Collapsed under the list ("Upcoming (N)"); not part of `count`. */ upcoming?: QueueItem[]; /** The unpaid card only: how many of `count` are past due (the billing tiles' rule, `unpaidTotals`). Today's "Needs you" strip. */ overdue?: number
   /** What "N overdue invoices" adds up to (only for a viewer who sees invoice money), and the days of the oldest overdue invoice or unsigned quote. */
-  overdueCents?: number; oldestDays?: number }
+  overdueCents?: number; oldestDays?: number
+  /** The owner's quote list: only quotes out over a week. */ overWeek?: boolean
+  /** A category-limited list that was cut before it was scoped: there may be more than `count`. */ short?: boolean }
 
 export function todayKindFor(args: { role: string | null | undefined; isSuperuser: boolean; canJobBoard: boolean; customRoleName?: string | null; customRoleDisplayName?: string | null }): TodayKind {
   // A super admin is the owner whatever their role slug says (Precision's owner holds role 'operations').
@@ -536,7 +538,7 @@ export async function loadOwnerExceptions(admin: SupabaseClient, orgId: string, 
   const unlogged = await awaitingOutcome(admin, orgId, (noOutcome.data ?? []) as ApptRow[], noOutcome.count ?? 0)
   const queues = [
     apptQueue('no-outcome', 'Appointments with no outcome logged', unlogged.rows, unlogged.count, '', true),
-    { ...proposalQueue(stale.rows, stale.count, opts.money), title: 'Proposals waiting over a week, still unsigned' },
+    { ...proposalQueue(stale.rows, stale.count, opts.money), title: 'Proposals waiting over a week, still unsigned', overWeek: true },
     jobQueue('overdue-installs', 'Installs past their date and not started', (overdue.data ?? []) as JobRow[], overdue.count ?? 0, ''),
     jobQueue('unscheduled-jobs', 'Sold jobs with no install date', (unscheduled.data ?? []) as JobRow[], unscheduled.count ?? 0, ''),
     texts,
@@ -1044,6 +1046,6 @@ export async function scopeQueues(admin: SupabaseClient, orgId: string, scope: C
       const upcoming = q.upcoming?.filter(keepRow)
       // A limited person's totals would count records they cannot see: only the visible count is left.
       const { overdueCents: _cents, oldestDays: _days, ...rest } = q
-      return { ...rest, items, ...(upcoming ? { upcoming } : {}), count: items.length, ...(q.overdue !== undefined ? { overdue: items.filter((i) => i.overdue).length } : {}) }
+      return { ...rest, items, ...(upcoming ? { upcoming } : {}), count: items.length, ...(q.count > q.items.length ? { short: true } : {}), ...(q.overdue !== undefined ? { overdue: items.filter((i) => i.overdue).length } : {}) }
   })
 }

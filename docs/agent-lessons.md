@@ -425,3 +425,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-27: When a card says "as on the board", test it with every filter the card has, not only with none.
 - 2026-12-27: 'Draft' is a status, not proof the customer can't see it. Before calling something a draft, check for a live link.
 - 2026-12-27: A check for "may we send this?" is not a check for "may the customer see this?". Give each its own rule.
+- 2026-12-27: A folded row must say exactly which records it holds, and its total, the heading and what it opens must agree at 3, 8 and 12.

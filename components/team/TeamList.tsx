@@ -35,7 +35,7 @@ function Row({ p }: { p: TeamPerson }) {
 
 /**
  * Who's where (lib/team-status.ts): Today's "Team right now" list (status only). Server-rendered; the page decides who may see it.
- * Whoever is working or active shows first (up to `limit`); everyone with no recent activity (no clock, appointment, knock or open app in the last hour) is one closed row that opens.
+ * Whoever is working or active shows first (up to `limit`); everyone with no recent activity (no running clock or appointment, and no knock, clock-out or open app in the last hour) is one closed row that opens.
  */
 export function TeamList({ people, limit, everyoneHref }: { people: TeamPerson[]; limit?: number; everyoneHref?: string }) {
   const on = people.filter((p) => p.status.tier !== 'offline')

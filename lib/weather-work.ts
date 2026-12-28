@@ -216,18 +216,19 @@ export function forecastDays(grid: GridProperties, now: Date, timeZone: string, 
 /** One booked piece of work on one day. `ref` is the schedule card's key (`wo:<id>` / `visit:<id>`): what gets highlighted. */
 export type DayWork = { day: string; ref: string; /** Trade bookings of one job count once. */ job: string; trade: string; done: boolean }
 
-type TradeRow = { id: string; job_id: string; trade: string; status: string; scheduled_date: string; install_days: number }
+type TradeRow = { id: string; job_id: string; trade: string; status: string; scheduled_date: string; install_days: number; job_status?: string }
 type VisitRow = { id: string; status: string; scheduledDate: string; trade?: string | null }
 
 /**
  * The Week schedule's own rows, one entry per day each is on (a 2-day crew is on both). The undated "Not assigned" queue is not
- * passed in; cancelled and skipped work is left out; finished work is counted but never warned about.
+ * passed in; cancelled, skipped and on-hold work is left out; finished work is counted but never warned about. The ONE rule for how
+ * much is booked on a day: the weather strip and Today's "Next:" line (lib/today-crews.ts) both count with it.
  */
 export function workByDay(days: readonly string[], scheduled: readonly TradeRow[], visits: readonly VisitRow[]): DayWork[] {
   const out: DayWork[] = []
   const on = new Set(days)
   for (const t of scheduled) {
-    if (t.status === 'cancelled') continue
+    if (t.status === 'cancelled' || t.status === 'on_hold' || t.job_status === 'on_hold') continue
     for (let i = 0; i < calendarDaySpan(t.install_days); i++) {
       const day = addDaysYmd(t.scheduled_date, i)
       if (on.has(day)) out.push({ day, ref: `wo:${t.id}`, job: t.job_id, trade: t.trade, done: t.status === 'completed' })
@@ -244,6 +245,13 @@ export type Warning = { day: string; key: LimitKey; strong: boolean; /** "70% ra
 export type DayOutlook = { day: string; forecast: DayForecast | null; /** Jobs and visits booked; null = the schedule could not be read. */ jobs: number | null; /** How many of `jobs` are visits. */ visits?: number; status: 'good' | 'open' | 'warn' | 'unknown'; warnings: Warning[]; /** A day with nothing booked whose weather is over one of the company's limits: not a day to move work to. */ over?: { word: 'Rain' | 'Wind' | 'Cold'; short: string } }
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
+
+/** Jobs (once each, however many crews) and visits booked on a day. */
+export function bookedOn(work: readonly DayWork[], day: string): { jobs: number; visits: number } {
+  const keys = new Set(work.filter((w) => w.day === day).map((w) => w.job))
+  const visits = Array.from(keys).filter((k) => k.startsWith('visit:')).length
+  return { jobs: keys.size - visits, visits }
+}
 
 function noun(trades: ReadonlySet<string>, count: number, label: (slug: string) => string): string {
   const s = count === 1 ? '' : 's'
@@ -277,7 +285,8 @@ const WORD = { rain: 'Rain', wind: 'Wind', cold: 'Cold' } as const
 export function dayOutlook(day: string, today: string, forecast: DayForecast | null, work: readonly DayWork[] | null, limits: WeatherLimits, label: (slug: string) => string): DayOutlook {
   if (!work) return { day, forecast, jobs: null, status: 'unknown', warnings: [] }
   const mine = work.filter((w) => w.day === day)
-  const jobs = new Set(mine.map((w) => w.job)).size
+  const booked = bookedOn(mine, day)
+  const jobs = booked.jobs + booked.visits
   if (!mine.length) return { day, forecast, jobs: 0, status: 'open', warnings: [], over: overLimit(forecast, limits) }
   const warnings: Warning[] = []
   let complete = true
@@ -296,8 +305,7 @@ export function dayOutlook(day: string, today: string, forecast: DayForecast | n
   // The worst first (a strong one, else rain before wind): it is the one named on the line, the column and the header pill.
   warnings.sort((a, b) => Number(b.strong) - Number(a.strong))
   // A missing forecast day is blank even for work no rule covers.
-  const visits = new Set(mine.filter((w) => w.ref.startsWith('visit:')).map((w) => w.job)).size
-  return { day, forecast, jobs, ...(visits ? { visits } : {}), status: warnings.length ? 'warn' : forecast && complete ? 'good' : 'unknown', warnings }
+  return { day, forecast, jobs, ...(booked.visits ? { visits: booked.visits } : {}), status: warnings.length ? 'warn' : forecast && complete ? 'good' : 'unknown', warnings }
 }
 
 /** The one line on top: the soonest warned day's worst problem, and how many more problems there are. */

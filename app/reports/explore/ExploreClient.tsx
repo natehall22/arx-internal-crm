@@ -894,7 +894,8 @@ function ageRank(v: unknown): number {
 function Blurb({ text }: { text: string }) {
   const [open, setOpen] = useState(false)
   // The sentence about sales tax changes what the totals mean: it has its own line and is never clamped.
-  const sentences = text.split(/(?<=\.)\s+(?=[A-Z])/)
+  // No lookbehind: iPhones before iOS 16.4 cannot read it and the page would not load.
+  const sentences = text.replace(/\.\s+(?=[A-Z])/g, '.\n').split('\n')
   const tax = sentences.filter((x) => /sales tax/i.test(x)).join(' ')
   const rest = sentences.filter((x) => !/sales tax/i.test(x)).join(' ')
   const long = rest.length > 130

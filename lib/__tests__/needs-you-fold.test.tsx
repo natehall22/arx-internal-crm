@@ -30,3 +30,39 @@ it('says no amount without one, and leaves two alike as they are', () => {
   expect(list([unpaid(3)]).groups?.[0].row.sentence).toBe('3 overdue invoices')
   expect(list([unpaid(2, 5000), quotes(['q1', 'q2'])]).groups).toBeUndefined()
 })
+
+/** The loaders give at most 8 rows; the heading, the folded line, the chip and where it leads still say every one. */
+it.each([3, 8, 12])('agrees with itself at %i overdue invoices and quotes over a week', (n) => {
+  const cut = (q: Queue): Queue => ({ ...q, items: q.items.slice(0, 8) })
+  const stale: Queue = { ...cut(quotes(Array.from({ length: n }, (_, i) => `q${i}`))), overWeek: true }
+  // "+ N more" of the unpaid list would count invoices not yet due.
+  const owed = { ...cut(unpaid(n)), count: n + 30 }
+  const needs = buildNeedsYouList({ queues: [owed, stale], health: null, strip: [], caps: { edit: true, billing: true } })
+  expect(needs.total).toBe(2 * n)
+  expect(needs.more).toEqual([])
+  expect(needs.groups?.map((g) => [g.row.sentence, g.count, g.row.action?.href])).toEqual([
+    [`${n} overdue invoices`, n, n > 8 ? '/billing?show=overdue' : undefined],
+    [`${n} quotes waiting over a week`, n, n > 8 ? '/proposals?view=sent' : undefined],
+  ])
+  const view = render(<NeedsYouStrip list={needs} />)
+  expect(view.getByRole('heading', { name: `${2 * n} things need you` })).toBeTruthy()
+  if (n > 8) {
+    fireEvent.click(view.getByRole('button', { name: `See all (${2 * n})` }))
+    expect(rows(view.container)).toHaveLength(16)
+    expect(view.getByRole('link', { name: '4 more overdue invoices in Billing' })).toBeTruthy()
+    expect(view.getByRole('button', { name: `Money ${n}` })).toBeTruthy()
+  }
+})
+
+it('keeps the keyboard after "Show all", keeps a job’s other problem on its own row, and says "At least" for a cut, scoped list', () => {
+  const withJob = unpaid(3)
+  withJob.items[0] = { ...withJob.items[0], jobId: 'j1' }
+  const health = { generatedAt: '', count: 1, appointments: [], jobs: [{ jobId: 'j1', jobNumber: '26-1', status: 'complete', problems: [{ code: 'permit_pending', fixHref: '', blocksPay: false }] }] }
+  const needs = buildNeedsYouList({ queues: [withJob], health: health as never, strip: [], caps: { edit: true, billing: true } })
+  expect(needs.rows.filter((r) => r.group === 'overdue-invoices')).toHaveLength(3)
+  expect(needs.rows.find((r) => r.key === 'job:j1')?.group).toBeUndefined()
+  const view = render(<NeedsYouStrip list={needs} />)
+  fireEvent.click(view.getByRole('button', { name: 'Show 3 overdue invoices' }))
+  expect(document.activeElement?.closest('[data-needs-row]')?.getAttribute('data-needs-row')).toBe('unpaid-invoices:i0')
+  expect(list([{ ...unpaid(3), short: true }]).groups?.[0].row.sentence).toBe('At least 3 overdue invoices')
+})

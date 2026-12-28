@@ -22,8 +22,10 @@ describe('status precedence', () => {
     expect(teamStatusFor({ lastSeenAt: ago(60 * 3) }, now, NY)).toMatchObject({ tier: 'offline', text: 'Last seen today 11:00 AM' })
     expect(teamStatusFor({ lastSeenAt: null }, now, NY)).toMatchObject({ tier: 'offline', text: 'Offline' })
   })
-  it('a door older than 15 minutes is not knocking', () => {
-    expect(teamStatusFor({ lastKnockAt: ago(16) }, now, NY).tier).toBe('offline')
+  it('a door older than 15 minutes is not knocking; within the hour they are still active', () => {
+    expect(teamStatusFor({ lastKnockAt: ago(16) }, now, NY)).toMatchObject({ tier: 'active', text: 'Active 16 min ago' })
+    expect(teamStatusFor({ lastKnockAt: ago(61) }, now, NY).tier).toBe('offline')
+    expect(teamStatusFor({ clockedOutAt: ago(5), lastSeenAt: ago(200) }, now, NY).text).toBe('Active 5 min ago')
   })
   it('a day clock with no job says clocked in; a running break says on break', () => {
     expect(teamStatusFor({ clock: { startedAt: ago(30), where: null } }, now, NY).text).toBe('Clocked in · since 1:30 PM')
