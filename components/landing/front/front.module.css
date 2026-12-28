@@ -191,7 +191,8 @@
 .schedule { padding: 48px 0 56px; background: #edf1ef; color: #242c27; }
 .schedule .window { margin-top: 24px; }
 .midBook { display: flex; flex-direction: column; gap: 16px; margin-top: 36px; }
-.page .midBook p { font-family: var(--front-serif), Georgia, serif; font-size: 27px; line-height: 1.2; }
+.page .midBook p + p { margin-top: 8px; font-size: 18px; line-height: 1.45; color: #3d3d3d; }
+.page .midBook p:first-child { font-family: var(--front-serif), Georgia, serif; font-size: 27px; line-height: 1.2; }
 
 /* A real screen, in a plain window; or on a phone. */
 .window { width: 100%; border-radius: 13px; box-shadow: 0 24px 60px rgba(20, 30, 24, .16); }
@@ -385,7 +386,7 @@
   .schedule { padding: 88px 0 80px; }
   .schedule .window { margin-top: 40px; }
   .midBook { margin-top: 48px; }
-  .page .midBook p { font-size: 34px; }
+  .page .midBook p:first-child { font-size: 34px; }
   .marks text { font-size: 44px; }
   .marks .squares { font-size: 56px; }
   .features { padding: 88px 0 80px; }
