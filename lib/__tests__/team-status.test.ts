@@ -66,7 +66,8 @@ describe('company time zone', () => {
   it('the greeting uses the company clock', () => {
     expect(todayGreeting(now, NY, 'Evan Waltz')).toEqual({ dateLabel: 'Monday, Dec 21', greeting: 'Good afternoon, Evan.' })
     expect(todayGreeting(new Date('2026-12-22T03:30:00Z'), NY, null)).toEqual({ dateLabel: 'Monday, Dec 21', greeting: 'Good evening.' })
-    expect(todayGreeting(new Date('2026-12-22T03:30:00Z'), 'Europe/London', 'Evan').greeting).toBe('Good morning, Evan.')
+    expect(todayGreeting(new Date('2026-12-22T03:30:00Z'), 'Europe/London', 'Evan').greeting).toBe('Good evening, Evan.') // before 4am, as the daily pop-up says
+    expect(todayGreeting(new Date('2026-12-22T05:30:00Z'), 'Europe/London', 'Evan').greeting).toBe('Good morning, Evan.')
   })
 })
 

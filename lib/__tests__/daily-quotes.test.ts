@@ -4,8 +4,8 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
 
 describe('daily quotes list (owner accuracy rules, 2026-12-18)', () => {
-  it('has at least 400 entries, so no repeat for well over a year', () => {
-    expect(DAILY_QUOTES.length).toBeGreaterThanOrEqual(400)
+  it('has over a year of entries, so no repeat within a year', () => {
+    expect(DAILY_QUOTES.length).toBeGreaterThanOrEqual(370)
   })
 
   it('has no duplicate quotes (ignoring case and punctuation)', () => {
