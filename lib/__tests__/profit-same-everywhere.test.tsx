@@ -237,7 +237,7 @@ describe('closed short: sold $7,700, collected $7,000, costs $7,384.37', () => {
   it.each(['short', 'owed'])('job page: %s', async (id) => {
     const c = SHORTS.find((x) => x.id === id)!
     const props = { paymentMethod: 'cash', userRole: 'admin', canViewReportFinancials: true, canViewProfitability: true, canDeleteProductionJob: false, canCancelJob: true, canViewJobBilling: true, canEditPayrollAttribution: false, canEditFinancialSource: false, isSuperAdmin: false, financialSourceProposalOptions: [], changeOrdersSection: null }
-    const { container } = render(<JobDetailClient canEditJobs initialJob={{ ...HARNESS_JOB_0037, id, status: c.status, sale_amount: 7700, dealer_fee_amount: 0, allow_close_with_balance: c.flag, close_balance_by: c.by } as never} {...(props as any)} />)
+    const { container } = render(<JobDetailClient canEditJobs initialTab="money" initialJob={{ ...HARNESS_JOB_0037, id, status: c.status, sale_amount: 7700, dealer_fee_amount: 0, allow_close_with_balance: c.flag, close_balance_by: c.by } as never} {...(props as any)} />)
     await act(async () => {})
     const value = (label: string) => Array.from(container.querySelectorAll('span')).find((s) => s.textContent === label && s.nextElementSibling)?.nextElementSibling?.textContent
     await waitFor(() => expect(value('Profit')).toBe(formatMoney(profitOf(c))))
@@ -322,7 +322,7 @@ describe('closed short: sold $7,700, collected $7,000, costs $7,384.37', () => {
     const row = (mockTracker.mock.calls[0][0].rows as ProfitRow[])[0]
     const report1 = await report({ mode: 'rows' })
     const props = { paymentMethod: 'cash', userRole: 'admin', canViewReportFinancials: true, canViewProfitability: true, canDeleteProductionJob: false, canCancelJob: true, canViewJobBilling: true, canEditPayrollAttribution: false, canEditFinancialSource: false, isSuperAdmin: false, financialSourceProposalOptions: [], changeOrdersSection: null }
-    const { container } = render(<JobDetailClient canEditJobs initialJob={{ ...HARNESS_JOB_0037, ...j } as never} {...(props as any)} />)
+    const { container } = render(<JobDetailClient canEditJobs initialTab="money" initialJob={{ ...HARNESS_JOB_0037, ...j } as never} {...(props as any)} />)
     await act(async () => {})
     const value = (label: string) => Array.from(container.querySelectorAll('span')).find((s) => s.textContent === label && s.nextElementSibling)?.nextElementSibling?.textContent
     return { lost: await loadClosedShort(mockDb, ORG), row, report: report1, profitOnPage: value('Profit'), notCollectedOnPage: value('Not collected') }

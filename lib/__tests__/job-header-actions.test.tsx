@@ -131,6 +131,18 @@ describe('the header’s step button', () => {
     expect(confirmDialog).not.toHaveBeenCalled()
   })
 
+  it('a payment undone since the page read them: the tap reads again and still asks about the balance', async () => {
+    const ok = global.fetch as jest.Mock
+    const paid = { payments: [], collected_cents: 1632500, collected_dollars: 16325, sale_amount_cents: 1632500, sale_amount_dollars: 16325, remaining_cents: 0, remaining_dollars: 0, payment_count: 1, paid_in_full: true }
+    let reads = 0
+    global.fetch = jest.fn(async (url: string, init?: { method?: string }) => (String(url).endsWith('/payments') && reads++ === 0 ? { ok: true, status: 200, json: async () => paid } : ok(url, init))) as never
+    render(page(true))
+    await settle()
+    await act(async () => { askJobAction('job-0037', 'complete') })
+    expect(await screen.findByRole('button', { name: 'Complete Anyway' })).toBeTruthy()
+    expect(calls.some((c) => c.startsWith('PATCH'))).toBe(false)
+  })
+
   it('a Ctrl or Cmd click only opens the link', () => {
     render(<JobActionLink href="#" jobId="j9" action="complete">Go</JobActionLink>)
     fireEvent.click(screen.getByText('Go'), { ctrlKey: true })

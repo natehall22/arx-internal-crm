@@ -1147,7 +1147,9 @@ export default function JobDetailClient({
   const liveTrades = jobTrades.filter((t) => t.status !== 'cancelled')
   const doneTrades = liveTrades.filter((t) => t.status === 'completed').length
 
-  const handleCompleteClick = async () => {
+  /** `freshOwedCents`: what a read made just now says is owed (the header's button). A click event is not a figure. */
+  const handleCompleteClick = async (freshOwedCents?: unknown) => {
+    const owedCents = typeof freshOwedCents === 'number' ? freshOwedCents : unpaidContractCents
     // Warn, don't block: crews finish out one at a time, and ops may know a
     // trade is done before its row says so. 'complete' starts payroll, so ask.
     const openTrades = jobTrades.filter((t) => t.status !== 'completed')
@@ -1160,35 +1162,47 @@ export default function JobDetailClient({
     ) {
       return
     }
-    if (unpaidContractCents > PAID_IN_FULL_TOLERANCE_CENTS) {
+    if (owedCents > PAID_IN_FULL_TOLERANCE_CENTS) {
       setShowCompleteModal(true)
     } else {
       await updateStatus('complete')
     }
   }
 
-  // The header's ask waits for the crews and payments, so every check below sees what the page's own button would.
-  // One at a time: a second tap while the first is being answered or saved is dropped. A read that failed says so and
-  // drops the ask, so it never runs later on its own.
+  // The header's ask waits for the crews, then reads the payments again: a figure from before an undone payment would
+  // skip the balance window. One at a time: a second tap while the first is being answered or saved is dropped. A read
+  // that failed says so and drops the ask, so it never runs later on its own.
   const headerBusy = useRef(false)
   useEffect(() => {
     if (!headerAsk) return
     if (headerBusy.current) return setHeaderAsk(null)
-    const needsPayments = headerAsk === 'complete' && canViewJobBilling
-    if (tradesFailed || (needsPayments && paymentsFailed)) {
+    const couldNotLoad = (what: string) => toast.error(`Could not load this job's ${what}. Reload the page and try again.`)
+    if (tradesFailed) {
       setHeaderAsk(null)
-      toast.error(`Could not load this job's ${tradesFailed ? 'crews' : 'payments'}. Reload the page and try again.`)
+      couldNotLoad('crews')
       return
     }
-    if (!tradesLoaded || (needsPayments && !paymentSummary)) return
+    if (!tradesLoaded) return
     setHeaderAsk(null)
     if (headerAsk === 'schedule') return scheduleCrew()
     if (!['sold', 'materials', 'scheduled', 'in_progress'].includes(job.status)) return goToCrews()
     headerBusy.current = true
-    void handleCompleteClick().finally(() => {
+    const markDone = async () => {
+      let owedCents: number | undefined
+      if (canViewJobBilling) {
+        const response = await fetch(`/api/ops/jobs/${job.id}/payments`, { cache: 'no-store' }).catch(() => null)
+        const fresh = response?.ok ? ((await response.json().catch(() => null)) as JobPaymentSummary | null) : null
+        if (!fresh) return couldNotLoad('payments')
+        setPaymentSummary(fresh)
+        setPaymentsFailed(false)
+        owedCents = unpaidContractBalanceCents({ paymentSummary: fresh, contractSaleAmountCents, recordedCollectedCents })
+      }
+      await handleCompleteClick(owedCents)
+    }
+    void markDone().finally(() => {
       headerBusy.current = false
     })
-  }, [headerAsk, tradesLoaded, tradesFailed, canViewJobBilling, paymentSummary, paymentsFailed]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [headerAsk, tradesLoaded, tradesFailed, canViewJobBilling]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Completing with money still owed is normal (insurance, final check). It is NOT a
   // paid-in-full override — that is owner-only, on the collect step below.
