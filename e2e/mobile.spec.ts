@@ -2238,15 +2238,18 @@ const SCREENS: Screen[] = [
       { name: 'money', run: async (p) => { await openJobTab(p, 'money'); await p.waitForSelector('#payments-section') } },
       { name: 'files', run: async (p) => { await openJobTab(p, 'files'); await p.waitForSelector('#job-files-section') } },
       { name: 'trades-card-contained', run: async (p) => { await expectTradesCardContained(p, async () => { await openJobTab(p, 'crews') }) } },
-      // The menu a dialog was opened from stays mounted under it, never on top of it.
+      // History left the "..." menu for the Activity tab. Its items close the menu when they open a dialog; the menu also
+      // stays under the dialog layer (z-50) for the ones that keep it open.
       ...(who === 'owner' ? [{ name: 'more-dialog', run: async (p: Page) => {
-        const toggle = p.getByTestId('job-phone-more-toggle')
-        if (!(await toggle.isVisible())) return
-        await toggle.click()
-        await p.getByTestId('job-phone-more').getByRole('button', { name: 'Cancel Job' }).click()
+        const menu = p.getByTestId('job-phone-more')
+        await expect(async () => {
+          if (!(await menu.isVisible())) await p.getByTestId('job-phone-more-toggle').click()
+          await expect(menu).toBeVisible({ timeout: 1000 })
+        }).toPass({ timeout: 15_000 })
+        expect(Number(await menu.evaluate((el) => getComputedStyle(el).zIndex))).toBeLessThan(50)
+        await menu.getByRole('button', { name: 'Cancel Job' }).click()
         await p.waitForSelector('text=Cancel job 26-0037')
-        const onTop = await p.getByTestId('job-phone-more').evaluate((menu) => { const r = menu.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!top && menu.contains(top) })
-        if (onTop) throw new Error('The More menu covers the dialog')
+        await expect(menu).toHaveCount(0)
       } }] : []),
       { name: 'run-sheet-email', run: async (p) => { await openJobTab(p, 'crews'); await p.getByRole('button', { name: 'Email' }).click(); await p.waitForSelector('text=Send the run sheet to') } },
       { name: 'activity', run: async (p) => { await openJobTab(p, 'notes'); await p.waitForSelector('text=Status: Sold → Scheduled >> visible=true') } },
