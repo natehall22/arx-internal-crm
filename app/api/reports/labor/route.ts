@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { dayText } from '@/components/reports/format'
 import { laborGate } from '@/lib/job-labor-access'
-import { laborReportCsv, laborReportTable, loadLaborReport, type LaborReportFilters } from '@/lib/job-labor-db'
+import { laborCapNote, laborReportCsv, laborReportTable, loadLaborReport, type LaborReportFilters } from '@/lib/job-labor-db'
 import { parseLaborReportQuery } from '@/lib/job-labor'
 import { getOrgBrand } from '@/lib/org-brand'
 import { sheetToXlsx, XLSX_MIME } from '@/lib/xlsx-export'
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
         filters.builderId ? `Builder: ${name(report.options.builders, filters.builderId)}` : '',
         filters.actualOnly ? 'Only jobs where the crew entered pallets used' : '',
       ].filter(Boolean)
-      const sheet = { file: `labor-hours-${filters.from}-to-${filters.to}`, title: 'Labor hours', company: (await getOrgBrand(g.c.admin, g.c.orgId)).name, dates: `${dayText(filters.from)} to ${dayText(filters.to)}`, filters: on, ...laborReportTable(report, g.c.withMoney), notes: [report.capped ? 'Showing the newest 1,000 jobs.' : null] }
+      const sheet = { file: `labor-hours-${filters.from}-to-${filters.to}`, title: 'Labor hours', company: (await getOrgBrand(g.c.admin, g.c.orgId)).name, dates: `${dayText(filters.from)} to ${dayText(filters.to)}`, filters: on, ...laborReportTable(report, g.c.withMoney), notes: [laborCapNote(report)] }
       return new NextResponse(sheetToXlsx(sheet) as unknown as BodyInit, { headers: { 'Content-Type': XLSX_MIME, 'Content-Disposition': `attachment; filename="${sheet.file}.xlsx"`, 'Cache-Control': 'no-store' } })
     }
     if (req.nextUrl.searchParams.get('format') === 'csv') {

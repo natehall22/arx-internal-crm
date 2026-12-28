@@ -19,6 +19,7 @@ import { againstEarlier, codeText, currentPeriodKey, groupText, periodText, repo
 import { CardColumns } from '@/components/reports/ReportColumns'
 import { canSeeCoaching, reportsTabFromParam } from '@/lib/reports-tabs'
 import { forecastRowHref } from '@/lib/forecast-row-keys'
+import { forecastSheet, shareWords } from '@/lib/reporting/screen-sheets'
 import type { ReportResult } from '@/lib/reporting/run'
 import type { ReportSpec, DatePreset } from '@/lib/reporting/report-spec'
 import type { ReportTemplate } from '@/lib/reporting/templates'
@@ -66,7 +67,9 @@ function Tile({ template, preset, clock, labelled = false }: { template: ReportT
   const [result, setResult] = useState<ReportResult | null | undefined>(undefined)
   useEffect(() => {
     setResult(undefined)
-    void ask({ ...template.spec, date: { preset } }).then((a) => setResult(a?.result ?? null))
+    let live = true
+    void ask({ ...template.spec, date: { preset } }).then((a) => { if (live) setResult(a?.result ?? null) })
+    return () => { live = false }
   }, [template, preset])
   // Six rows fit a card: for months and weeks the latest six, otherwise the first six as the report sorts them.
   const groupBy = template.spec.groupBy
@@ -318,13 +321,7 @@ function ForecastTab({ currentUser, period, onSheet }: { currentUser: any; perio
 
   useEffect(() => {
     if (loading || !data) return onSheet(null)
-    const lines = (pipeline: string, rows: (ForecastDealRow | ForecastData['insurancePipeline'][number])[]) => rows.map((r) => [pipeline, r.stage, r.count, r.expectedRevenue, 'lockedRevenue' in r ? shareWords(r.probability, r.lockedRevenue > 0) : shareWords(r.probability, false, r.locked)])
-    onSheet({
-      file: `forecast-${data.periodLabel}`, title: `${data.periodLabel} Forecast`, company, dates: data.periodLabel,
-      columns: [{ label: 'Pipeline' }, { label: 'Stage' }, { label: 'Count', type: 'number' }, { label: 'In the forecast', type: 'money' }, { label: 'How it counts' }],
-      rows: [...lines('Retail', data.retailPipeline), ...(insuranceOn ? lines('Insurance', data.insurancePipeline) : []), ...(data.commercialOn ? lines('Commercial', data.commercialPipeline) : [])], // roofing-ok: gated by the insurance switch
-      notes: [`Total forecast: ${usd(data.totalForecast)}. Locked (confirmed): ${usd(data.totalLocked)}.${data.periodGoal ? ` Goal: ${usd(data.periodGoal)}.` : ''}`, data.commercialOn ? 'Commercial is not in the total forecast.' : null],
-    })
+    onSheet(forecastSheet(data, [['Retail', data.retailPipeline], ...(insuranceOn ? [['Insurance', data.insurancePipeline] as [string, ForecastData['insurancePipeline']]] : []), ...(data.commercialOn ? [['Commercial', data.commercialPipeline] as [string, ForecastDealRow[]]] : [])], company)) // roofing-ok: gated by the insurance switch
     return () => onSheet(null)
   }, [data, loading, insuranceOn, company, onSheet])
 
@@ -466,12 +463,6 @@ function ForecastTab({ currentUser, period, onSheet }: { currentUser: any; perio
       )}
     </div>
   )
-}
-
-/** How much of a row the total counts, in words. Signed work is added whole (lib/forecast-rows.ts dealStepMoney). */
-function shareWords(probability: number, received: boolean, signed?: boolean): string {
-  if (signed || probability >= 100) return 'Counts in full'
-  return received ? `Money received counts in full, the rest ${probability}% likely` : `Counts as ${probability}% likely`
 }
 
 function PipelineCard({ title, total, totalClass, href, children }: { title: string; total: number; totalClass: string; href?: string; children: React.ReactNode }) {

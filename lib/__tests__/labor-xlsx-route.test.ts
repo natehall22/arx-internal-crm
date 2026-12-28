@@ -39,3 +39,13 @@ it('without reports:financials the file has no money columns, and a refused pers
   mockGate = { ok: false, res: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) }
   expect((await get('xlsx')).status).toBe(403)
 })
+
+it('a report cut at the job limit says so in both files', async () => {
+  mockGate = { ok: true, c: { admin: {}, orgId: 'o1', withMoney: true } }
+  const full = await (jest.requireMock('@/lib/job-labor-db').loadLaborReport as () => Promise<object>)()
+  ;(jest.requireMock('@/lib/job-labor-db').loadLaborReport as jest.Mock).mockResolvedValue({ ...full, capped: true })
+  const csv = parseCsv(await (await get('csv')).text())
+  expect(csv[csv.length - 1]).toEqual(['Showing the newest 1,000 jobs.'])
+  expect(readXlsx(new Uint8Array(await (await get('xlsx')).arrayBuffer())).xml).toContain('Showing the newest 1,000 jobs.')
+})
+

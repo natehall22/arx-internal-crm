@@ -437,3 +437,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28 · A PostgREST embed needs a real foreign key in the live database, and the fake DB answers any embed. Before joining, find the key in the migrations. Chunking ids is not paging: each chunk of a one-to-many read still needs `.order` + `.range` (`selectIn(ids, (chunk, from, to) => …)`).
 - 2026-12-28: jsPDF splitTextToSize measures in the font set at that moment. Set the font and size a text prints in BEFORE wrapping it (a purchase order name measured at 8pt printed over its quantity).
 - 2026-12-28: git stash is shared by every worktree. Never use it: another agent's pop takes your work. Copy the file aside or make a temporary commit.
+- 2026-12-28 · A measure switch never falls back to the other measure: with its data missing, draw nothing and say why; test every choice with its data missing.
+- 2026-12-28 · A sentence in an export ("X is not in the total") is a claim about the maths: check it against the code that adds the total, and test it.
+- 2026-12-28 · Moving a figure to a headline tile re-opens its definition: check it against the one rule (balance owed = `outstandingCents`, so written-off money is out).
+- 2026-12-28 · Controls that rerun at once (chips) need a request counter, and a failed read clears the old rows.

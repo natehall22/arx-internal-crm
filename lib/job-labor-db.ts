@@ -582,8 +582,12 @@ function topCrew(cells: readonly JobLaborSummary['cells'][number][]): string | n
 /** CSV of the report rows (money columns only when present). */
 export function laborReportCsv(r: LaborReport, withMoney: boolean): string {
   const { columns, rows } = laborReportTable(r, withMoney)
-  return [columns.map((c) => c.label), ...rows].map((row) => row.map((v) => excelCsvCell(v)).join(',')).join('\n') + '\n'
+  const note = laborCapNote(r)
+  return [columns.map((c) => c.label), ...rows, ...(note ? [[note]] : [])].map((row) => row.map((v) => excelCsvCell(v)).join(',')).join('\n') + '\n'
 }
+
+/** A file cut at the job limit says so, CSV and Excel alike. */
+export const laborCapNote = (r: Pick<LaborReport, 'capped'>): string | null => (r.capped ? 'Showing the newest 1,000 jobs.' : null)
 
 /** The one list of the labor report's file columns and rows: the CSV and the Excel sheet are both made from it. */
 export function laborReportTable(r: LaborReport, withMoney: boolean): { columns: { label: string; type: 'text' | 'number' | 'money' }[]; rows: Array<Array<string | number | null | undefined>> } {

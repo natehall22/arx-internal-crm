@@ -282,5 +282,13 @@ it('with no costs on any listed job the builder chart is sales, and says sales',
   const plain = global.fetch as unknown as (u: unknown, i?: unknown) => Promise<unknown>
   global.fetch = jest.fn((url: string, init?: { method?: string }) => (init?.method === 'POST' ? Promise.resolve({ ok: true, json: async () => ({ previous: null, result: { columns, rows, matched: 1, scanned: 1, truncated: false, summary: { label: 'Total Sold', value: 900 } } }) }) : plain(url, init))) as never
   await openReport('Profit by builder')
-  expect(screen.getByRole('heading', { name: 'Sales by builder' })).toBeTruthy()
+  const chart = screen.getByRole('region', { name: 'Chart' })
+  expect(within(chart).getByRole('heading', { name: 'Sales by builder' })).toBeTruthy()
+  // Profit with no costs draws nothing: never the sales figure under a profit title.
+  fireEvent.click(within(chart).getByRole('button', { name: 'Profit' }))
+  expect(within(chart).getByRole('heading', { name: 'Profit before commission by builder' })).toBeTruthy()
+  expect(chart.textContent).toContain('Costs not entered yet')
+  expect(chart.textContent).not.toContain('$900')
+  fireEvent.click(within(chart).getByRole('button', { name: 'Sales' }))
+  expect(chart.textContent).toContain('$900')
 })

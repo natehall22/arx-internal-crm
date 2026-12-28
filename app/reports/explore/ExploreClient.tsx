@@ -455,7 +455,7 @@ export default function ExploreClient() {
       const by = dated.filter((r) => r.value !== null && !NOBODY.test(String(r.group))).sort((a, b) => Number(b.value) - Number(a.value))
       if (spec.groupBy && spec.groupBy !== 'aging_bucket' && dated.length > 1 && by.length > 0 && tiles.length < 4) {
         const rateType = spec.metric.kind === 'rate' ? 'percent' : valueCol.type
-        tiles.push({ key: 'top', money: true, label: `${!isTime && ready.summary ? 'Top' : 'Highest'} ${groupName}`, value: fmtShort(by[0].value, rateType), hint: named(by[0]) })
+        tiles.push({ key: 'top', money: true, label: `${!isTime && ready.summary ? 'Top' : 'Highest'} ${groupName}${metricColumn === 'job_price' ? ' by sales' : ''}`, value: fmtShort(by[0].value, rateType), hint: named(by[0]) })
         if (!ready.summary && spec.metric.kind !== 'sum' && by.length > 1) tiles.push({ key: 'low', money: true, label: `Lowest ${groupName}`, value: fmtShort(by[by.length - 1].value, rateType), hint: named(by[by.length - 1]) })
       }
     }
@@ -478,11 +478,13 @@ export default function ExploreClient() {
   // keeps its own chart. Only the drawing changes: the totals and the table carry every figure.
   const either = summaryShown && spec.metric.kind === 'sum' && spec.metric.column === 'job_price' && !!spec.alsoSum?.includes('profit_before_commission') && meta.templates.some((t) => t.key === picked.id)
   const charted = either ? (measure ?? (profits.length ? 'profit' : 'sales')) : null
-  const cols = valueCol ? (charted === 'profit' && profits.length ? profits : charted ? [valueCol] : [valueCol, ...extras]) : []
+  // A chosen measure never falls back to the other one: profit with no costs draws nothing and says why.
+  const noProfit = charted === 'profit' && !profits.length
+  const cols = valueCol && !noProfit ? (charted === 'profit' ? profits : charted ? [valueCol] : [valueCol, ...extras]) : []
   const seriesName = (l: string) => sentence(l.replace(/^Total /, ''))
   const series = cols.map((c) => ({ label: charted === 'sales' || (charted && c.key === 'value') ? 'Sales' : seriesName(c.label) }))
   const typeOf = (c: Col) => (c.key === 'value' ? barType : c.type)
-  const chartTitle = charted === 'profit' ? (profits.length ? 'Profit before commission' : 'Profit before commission (no costs entered)') : charted === 'sales' ? 'Sales' : sentence(valueCol?.label ?? 'Chart')
+  const chartTitle = charted === 'profit' ? 'Profit before commission' : charted === 'sales' ? 'Sales' : sentence(valueCol?.label ?? 'Chart')
   const profitOf = (r: Row) => Number(r.sum_profit_before_commission ?? r.sum_profit_so_far ?? -Infinity)
   // Profit ranks by profit; the sales ranking keeps the report's own order.
   const ranked = charted === 'profit' && !isTime ? [...dated].sort((a, b) => profitOf(b) - profitOf(a)) : dated
@@ -741,7 +743,8 @@ export default function ExploreClient() {
             filters={{
               count: chips.length,
               done: 'Show report',
-              onClear: () => update({ filters: under ? spec.filters.filter((f) => f.column === 'customer' && f.value === under.name) : [] }),
+              // Back to the report's own filters (not to none): "Jobs with no costs" stays that list.
+              onClear: () => update({ filters: picked.spec.filters }),
               children: (
                 <>
                   <Choice label="Group by" value={spec.groupBy ?? ''} onChange={(v) => update({ groupBy: v || null, mode: 'summary' })}>
@@ -830,7 +833,9 @@ export default function ExploreClient() {
               </div>
               {showChart && (
                 <div className="px-3 pb-3 pt-2 sm:px-4">
-                  {bars.length === 0 ? (
+                  {noProfit ? (
+                    <p className="m-0 py-4 text-ui-base">Costs not entered yet, so there is no profit to draw.</p>
+                  ) : bars.length === 0 ? (
                     <p className="m-0 py-4 text-ui-base">Nothing to draw: {dated.length > 0 ? 'none of these jobs has a profit to show yet' : 'none of it has a date'}.</p>
                   ) : bars.every((b) => b.values.every((v) => v === 0)) ? (
                     <p className="m-0 py-4 text-ui-base">Nothing to draw: every {groupName} adds up to {fmtShort(0, barType)} {period.phrase === 'yet' ? 'so far' : period.phrase}.</p>
@@ -839,7 +844,7 @@ export default function ExploreClient() {
                   ) : (
                     <ReportBars rows={isTime ? overTime : bars} series={series} onPick={drillInto} limit={isTime ? undefined : BAR_LIMIT} showAll={allBars} wideNames={builderNames} />
                   )}
-                  {(long || (!isTime && bars.length > BAR_LIMIT)) && (
+                  {!noProfit && (long || (!isTime && bars.length > BAR_LIMIT)) && (
                     <Button variant="secondary" className="mt-2 print:hidden" onClick={() => setAllBars((a) => !a)}>
                       {allBars ? `Show ${isTime ? 'latest' : 'first'} ${BAR_LIMIT}` : `Show all ${isTime ? `${overTime.length} ${groupName}s` : bars.length}`}
                     </Button>

@@ -11,6 +11,7 @@ import { Card } from '@/components/ui/card'
 import { Input, Select } from '@/components/ui/field'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
+import { coachingPersonSheet, coachingTeamSheet, TREND_WORD } from '@/lib/reporting/screen-sheets'
 import type { ExportSheet } from '@/lib/xlsx-export'
 import {
   LineChart,
@@ -54,7 +55,6 @@ const LOOKBACK_OPTIONS: { value: Lookback; label: string }[] = [
   { value: 'prev_quarter', label: 'Last quarter' },
 ]
 
-const TREND_WORD = { up: 'Up', down: 'Down', flat: 'Steady' } as const
 /** The trend in a word: an arrow on a card means "go", never "no change". */
 function Trend({ trend }: { trend: 'up' | 'down' | 'flat' }) {
   return <span className="text-ui-sm font-semibold text-ink">{TREND_WORD[trend]}</span>
@@ -465,21 +465,12 @@ export default function CoachingClient({
   const drilled = !!(selectedMember || selectedRegionId)
   // What the Export menu writes: one person's periods when a person is open, else the ranked reps on screen.
   const exportSheet = loading || trendError ? undefined : (): ExportSheet => {
-    const dates = LOOKBACK_OPTIONS.find((o) => o.value === lookback)?.label
-    const rate = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null)
-    const counts = (t: CoachingSeries['totals']) => [t.sets, t.sits, t.sales, sitRate(t.sits, t.booked), rate(t.sales, t.sits)]
-    const measures: ExportSheet['columns'] = [{ label: 'Sets', type: 'number' }, { label: 'Sits', type: 'number' }, { label: 'Sales', type: 'number' }, { label: 'Sit rate', type: 'percent' }, { label: 'Close rate of sits', type: 'percent' }]
+    const head = { company, dates: LOOKBACK_OPTIONS.find((o) => o.value === lookback)?.label }
     const one = selectedMember ?? (isManager ? null : members[0])
-    if (one) return { file: `coaching-${one.name}`, title: `Team Coaching: ${one.name}`, company, dates, columns: [{ label: 'Period' }, ...measures], rows: one.buckets.map((b) => [b.label, ...counts(b)]), totals: ['Total', ...counts(one.totals)] }
+    if (one) return coachingPersonSheet(one, head, sitRate)
     const reps = [...(selectedRegionId ? membersInRegionView : members)].sort(byRank)
     const all = selectedRegionId ? regionDrillCombined : teamCombined
-    return {
-      file: 'team-coaching', title: selectedRegionId ? `Team Coaching: ${regionDrillTitle || 'Region'}` : 'Team Coaching', company, dates,
-      columns: [{ label: 'Rep' }, ...measures, { label: 'Trend' }],
-      rows: reps.map((m) => [m.name, ...counts(m.totals), TREND_WORD[m.trend]]),
-      // Each inspection, sit and sale once, however many people are credited: not the rows added up.
-      totals: all ? ['Team', ...counts(all.totals), TREND_WORD[all.trend]] : null,
-    }
+    return coachingTeamSheet(reps, all, { ...head, title: selectedRegionId ? `Team Coaching: ${regionDrillTitle || 'Region'}` : 'Team Coaching' }, sitRate)
   }
 
   return (

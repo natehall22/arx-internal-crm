@@ -36,18 +36,26 @@ export default function LaborReportClient({ defaultFrom, defaultTo }: { defaultF
   const [data, setData] = React.useState<Loaded | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const [loading, setLoading] = React.useState(false)
+  /** The filter lists, kept when a later read fails so a chosen filter still has its name. */
+  const [options, setOptions] = React.useState<Loaded['options'] | null>(null)
+  /** Chips rerun at once, so an older, slower reply is dropped. */
+  const latest = React.useRef(0)
   const set = (k: keyof Filters) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setF((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? (e.target as HTMLInputElement).checked : e.target.value }))
 
   const run = React.useCallback(async (filters: Filters) => {
+    const mine = ++latest.current
     setLoading(true)
     setError(null)
     setApplied(filters)
-    const res = await fetch(`/api/reports/labor?${query(filters)}`, { cache: 'no-store' })
-    const d = await res.json().catch(() => ({}))
+    const res = await fetch(`/api/reports/labor?${query(filters)}`, { cache: 'no-store' }).catch(() => null)
+    const d = res ? await res.json().catch(() => ({})) : {}
+    if (mine !== latest.current) return
     setLoading(false)
-    if (!res.ok) return setError((d as { error?: string }).error ?? 'Couldn’t load the report.')
+    // Never the last filters' rows under these ones.
+    if (!res?.ok) { setData(null); return setError((d as { error?: string }).error ?? 'Couldn’t load the report.') }
     setData(d as Loaded)
+    setOptions((d as Loaded).options)
   }, [])
   React.useEffect(() => {
     void run(f)
@@ -62,11 +70,11 @@ export default function LaborReportClient({ defaultFrom, defaultTo }: { defaultF
   const apply = () => { if (query(f) !== query(applied)) void run(f) }
   const named = (list: { id: string; name: string }[] | undefined, id: string) => list?.find((x) => x.id === id)?.name ?? id
   const chips: ReportChip[] = [
-    { key: 'workType' as const, text: applied.workType ? data?.options.workTypes.find((w) => w.slug === applied.workType)?.label ?? applied.workType : '' },
-    { key: 'crew' as const, text: applied.crew ? `Crew: ${named(data?.options.crews, applied.crew)}` : '' },
-    { key: 'lead' as const, text: applied.lead ? `Crew lead: ${named(data?.options.leads, applied.lead)}` : '' },
+    { key: 'workType' as const, text: applied.workType ? options?.workTypes.find((w) => w.slug === applied.workType)?.label ?? applied.workType : '' },
+    { key: 'crew' as const, text: applied.crew ? `Crew: ${named(options?.crews, applied.crew)}` : '' },
+    { key: 'lead' as const, text: applied.lead ? `Crew lead: ${named(options?.leads, applied.lead)}` : '' },
     { key: 'development' as const, text: applied.development },
-    { key: 'builder' as const, text: applied.builder ? named(data?.options.builders, applied.builder) : '' },
+    { key: 'builder' as const, text: applied.builder ? named(options?.builders, applied.builder) : '' },
   ].filter((c) => c.text).map((c) => ({ ...c, remove: () => change({ ...applied, [c.key]: '' }) }))
   if (applied.actualOnly && applied.unit === 'pallet') chips.push({ key: 'actualOnly', text: 'Pallets entered only', remove: () => change({ ...applied, actualOnly: false }) })
   const datesChanged = f.from !== applied.from || f.to !== applied.to
@@ -98,36 +106,36 @@ export default function LaborReportClient({ defaultFrom, defaultTo }: { defaultF
           <label className="block text-ui-sm font-medium">Work type
             <select className={field} value={f.workType} onChange={set('workType')}>
               <option value="">All work types</option>
-              {(data?.options.workTypes ?? []).map((w) => <option key={w.slug} value={w.slug}>{w.label}</option>)}
+              {(options?.workTypes ?? []).map((w) => <option key={w.slug} value={w.slug}>{w.label}</option>)}
             </select>
           </label>
           <label className="block text-ui-sm font-medium">Average per
             <select className={field} value={f.unit} onChange={set('unit')}>
-              {(data?.options.units ?? [{ id: 'pallet', label: 'Pallets' }]).map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
+              {(options?.units ?? [{ id: 'pallet', label: 'Pallets' }]).map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
             </select>
           </label>
           <label className="block text-ui-sm font-medium">Crew
             <select className={field} value={f.crew} onChange={set('crew')}>
               <option value="">All crews</option>
-              {(data?.options.crews ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {(options?.crews ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </label>
           <label className="block text-ui-sm font-medium">Crew lead
             <select className={field} value={f.lead} onChange={set('lead')}>
               <option value="">All crew leads</option>
-              {(data?.options.leads ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {(options?.leads ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </label>
           <label className="block text-ui-sm font-medium">Development
             <select className={field} value={f.development} onChange={set('development')}>
               <option value="">All developments</option>
-              {(data?.options.developments ?? []).map((d) => <option key={d} value={d}>{d}</option>)}
+              {(options?.developments ?? []).map((d) => <option key={d} value={d}>{d}</option>)}
             </select>
           </label>
           <label className="block text-ui-sm font-medium">Builder
             <select className={field} value={f.builder} onChange={set('builder')}>
               <option value="">All builders</option>
-              {(data?.options.builders ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {(options?.builders ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </label>
           {f.unit === 'pallet' ? (
@@ -172,7 +180,7 @@ export default function LaborReportClient({ defaultFrom, defaultTo }: { defaultF
 
           {data.byWorkType.length ? (
             <Card>
-              <CardHeader><div><CardTitle>By work type</CardTitle><CardDescription>Your company’s trades — pick one above to see only its hours</CardDescription></div></CardHeader>
+              <CardHeader><div><CardTitle>By work type</CardTitle><CardDescription>Your company’s trades — pick one in Filters to see only its hours</CardDescription></div></CardHeader>
               <CardContent>
                 <p>{data.byWorkType.map((w) => `${w.label}: ${w.crewHours} h on ${w.jobs} job${w.jobs === 1 ? '' : 's'}`).join(' · ')}</p>
               </CardContent>

@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
     if (body?.format === 'xlsx') {
       // The same result the CSV is made from, so the same rows for the same person.
       const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 200) : tpl?.title ?? fileName
-      const sheet = reportSheet(result, parsed.spec, { file: fileName, title, company: (await getOrgBrand(admin, profile.org_id as string)).name })
+      const sheet = reportSheet(result, parsed.spec, { file: fileName, title, company: (await getOrgBrand(admin, profile.org_id as string)).name }, ctx.timeZone ?? DEFAULT_TIMEZONE)
       return new NextResponse(sheetToXlsx(sheet) as unknown as BodyInit, {
         headers: { 'Content-Type': XLSX_MIME, 'Content-Disposition': `attachment; filename="${fileName}.xlsx"`, 'Cache-Control': 'no-store' },
       })

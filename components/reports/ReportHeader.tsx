@@ -53,10 +53,10 @@ export function ReportHeader({ title, line, back, aside, tabs, crumbs, dates, wi
       </div>
       {tabs}
       {toolbar ? (
-        <div data-report-toolbar className={cn('items-end gap-2 print:hidden sm:flex sm:flex-wrap', wideDates ? 'flex flex-wrap' : 'grid grid-cols-[minmax(0,1fr)_auto_auto]')}>
-          <div className={cn('min-w-0', wideDates && 'basis-full sm:basis-auto')}>{dates}</div>
+        <div data-report-toolbar className={cn('flex items-end gap-2 print:hidden sm:flex-wrap', wideDates && 'flex-wrap')}>
+          <div className={cn('min-w-0', wideDates ? 'basis-full sm:basis-auto' : 'flex-1 sm:flex-none')}>{dates}</div>
           {filters ? <FilterBar collapse={{ ...filters, always: true }}>{filters.children}</FilterBar> : null}
-          {exports ? <div className="justify-self-end"><ExportMenu {...exports} /></div> : null}
+          {exports ? <div><ExportMenu {...exports} /></div> : null}
         </div>
       ) : null}
       {chips.length > 0 || chipActions ? (

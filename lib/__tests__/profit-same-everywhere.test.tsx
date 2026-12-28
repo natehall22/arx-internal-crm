@@ -215,7 +215,7 @@ describe('closed short: sold $7,700, collected $7,000, costs $7,384.37', () => {
     const r = await report({ mode: 'rows' })
     expect(Object.fromEntries(r.rows.map((x) => [x.job_id, x.profit_before_commission]))).toEqual(Object.fromEntries(SHORTS.map((c) => [c.id, profitOf(c)])))
     expect(profitOf(SHORTS[0])).toBe(-384.37)
-    expect(await only('short')).toMatchObject({ job_price: 7700, sale_amount: 7700, cost_total: COST, balance_due: 700 })
+    expect(await only('short')).toMatchObject({ job_price: 7700, sale_amount: 7700, cost_total: COST, balance_due: 0 }) // written off: not owed (the one paid-in-full rule)
     const total = Math.round(SHORTS.reduce((t, c) => t + profitOf(c), 0) * 100) / 100
     for (const groupBy of ['customer', '@month']) {
       const g = await report({ mode: 'summary', groupBy, metric: { kind: 'sum', column: 'profit_before_commission' }, alsoSum: ['job_price'] })

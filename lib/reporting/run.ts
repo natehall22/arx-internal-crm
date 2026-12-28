@@ -22,6 +22,7 @@ import { canExportReportsFromPermissionNames, getReportScopeFromPermissionNames 
 import { DATASETS, columnOf, isDayColumn, type Dataset, type DatasetColumn } from '@/lib/reporting/catalog'
 import { MAX_ROWS_RETURNED, MAX_ROWS_SCANNED, dateBounds, instantBounds, type ReportSpec } from '@/lib/reporting/report-spec'
 import { COST_STATE_LABEL } from '@/lib/job-cost-state'
+import { applyOutstandingBalance } from '@/lib/job-collection-db'
 import { loadBuilderAccountIds } from '@/lib/builder-accounts'
 import { hasFinancials } from '@/lib/financials-access'
 import { JOB_PLACE_COLUMNS, JOB_PLACE_SOURCE, applyJobPlace } from '@/lib/reporting/job-place'
@@ -316,7 +317,11 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   if (place.size) for (const k of JOB_PLACE_SOURCE) wanted.add(k)
   // "Not cancelled" is applied here too, so money spent on a cancelled job can be named instead of vanishing.
   const notCancelled = (f: ReportSpec['filters'][number]) => profit && f.column === 'status' && f.op === 'neq' && f.value === CANCELLED_JOB_STATUS
-  const sqlFilters = spec.filters.filter((f) => !computed.includes(f.column) && !notCancelled(f))
+  // "Balance due" is settled after the read (a written-off balance is not owed), so a filter on it is applied again afterwards.
+  // "More than" can stay in the query (settling only lowers a balance); the other comparisons cannot.
+  const owed = ds.key === 'jobs' && wanted.has('balance_due')
+  const balanceFilters = owed ? spec.filters.filter((f) => f.column === 'balance_due') : []
+  const sqlFilters = spec.filters.filter((f) => !computed.includes(f.column) && !notCancelled(f) && !(balanceFilters.includes(f) && f.op !== 'gt' && f.op !== 'gte'))
   // A column a newer migration adds (`pendingMigration`) may not be in the view yet: on that "missing column" error the page is
   // read again without it, and every row reads it as blank (sums count 0). Filters on it are not dropped (they fail as before).
   let select = Array.from(wanted).join(',')
@@ -376,6 +381,13 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
       const lab = typeof r.category === 'string' ? r.category.trim() : ''
       return lab === '' ? categoryAllowed(scope, null) : labels.has(lab)
     })
+    all.length = 0
+    all.push(...kept)
+  }
+
+  if (owed) {
+    await applyOutstandingBalance(admin, ctx.orgId, all)
+    const kept = all.filter((r) => balanceFilters.every((f) => matchesComputed(r, f, ds)))
     all.length = 0
     all.push(...kept)
   }
