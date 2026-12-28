@@ -334,6 +334,7 @@ const SERVICE_REPORTS = [
   'jobs-by-status',
   'profit-by-job',
   'profit-by-builder',
+  'profit-by-customer',
   'profit-by-month',
   'profit-by-division',
   'profit-by-division-and-code',

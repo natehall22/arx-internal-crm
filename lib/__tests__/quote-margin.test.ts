@@ -347,7 +347,7 @@ describe('driving miles (travel fee)', () => {
 })
 
 describe('Profit by builder report', () => {
-  const t = templateByKey('profit-by-builder')!
+  const t = templateByKey('profit-by-customer')!
   const ctx = (over: Partial<ReportContext> = {}): ReportContext => ({ orgId: 'org-1', userId: 'u1', scope: 'all', finance: true, canExport: true, scopedUserIds: null, ...over })
   function fakeAdmin(rows: Record<string, unknown>[]) {
     const calls: string[] = []

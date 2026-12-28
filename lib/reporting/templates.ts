@@ -32,6 +32,10 @@ export function specTouchesFinancials(spec: ReportSpec, scope?: 'own' | 'team' |
   return used.some((k) => { const col = columnOf(ds, k); return !!col?.sensitive && !(col.own && scope === 'own') })
 }
 
+const PROFIT_BY_NAME = 'jobs, sold, costs, profit before commission and what is still owed. Profit and margin are finished jobs only; jobs still running are profit so far. A job with no costs entered is counted, never shown as profit. Margin is profit ÷ sale price, sales tax included.'
+const profitByName = (filters: ReportSpec['filters']): ReportSpec =>
+  base('jobs', { groupBy: 'customer', metric: { kind: 'sum', column: 'job_price' }, alsoSum: ['cost_total', 'profit_before_commission', 'profit_so_far', 'balance_due', 'no_costs'], alsoRatio: ['margin'], date: { preset: 'all' }, filters: [{ column: 'status', op: 'neq', value: 'cancelled' }, ...filters] })
+
 const RAW_TEMPLATES: ReportTemplate[] = [
   { key: 'sales-by-closer', title: 'Sales by closer', group: 'Sales', blurb: 'Signed sales per closer.', chart: 'bar',
     spec: base('sales', { groupBy: 'closer', metric: { kind: 'sum', column: 'amount' } }) },
@@ -79,15 +83,17 @@ const RAW_TEMPLATES: ReportTemplate[] = [
     spec: base('jobs', { groupBy: 'aging_bucket', metric: { kind: 'sum', column: 'balance_due' }, date: { preset: 'all' }, filters: [{ column: 'balance_due', op: 'gt', value: 0 }] }) },
   { key: 'jobs-by-category', title: 'Jobs by category', group: 'Jobs', blurb: 'Sold jobs for each category. Blank = no category set yet.', chart: 'bar',
     spec: base('jobs', { groupBy: 'category', date: { preset: 'all' } }) },
-  { key: 'jobs-by-status', title: 'Jobs by status', group: 'Jobs', blurb: 'Where every job stands.', chart: 'bar',
-    spec: base('jobs', { groupBy: 'status', date: { preset: 'all' } }) },
+  { key: 'jobs-by-status', title: 'Jobs by status', group: 'Jobs', blurb: 'Where every job stands, in the same stages as the Jobs board: a job with an install date is Scheduled even if nobody changed its status, and a paused job is in the stage it goes back to.', chart: 'bar',
+    spec: base('jobs', { groupBy: 'stage', date: { preset: 'all' } }) },
   { key: 'materials-status', title: 'Materials ordered vs not', group: 'Jobs', blurb: 'Jobs by materials status.', chart: 'bar',
     spec: base('jobs', { groupBy: 'materials_status', date: { preset: 'all' }, filters: [{ column: 'status', op: 'neq', value: 'cancelled' }] }) },
   { key: 'profit-by-job', title: 'Profit by job', group: 'Money', blurb: 'Profit before commission, job by job. Finished jobs show profit, jobs still running show profit so far, and a job with no costs entered shows no profit.', chart: 'bar', finance: true,
     spec: base('jobs', { groupBy: 'job_number', metric: { kind: 'sum', column: 'profit_before_commission' }, alsoSum: ['profit_so_far', 'job_price', 'cost_total'], date: { preset: '90d' }, filters: [{ column: 'status', op: 'neq', value: 'cancelled' }] }) },
-  // One line per builder (every customer, for a company without builders: offeredTemplates names it). Sold less costs = profit + profit so far, once the jobs without costs are set aside.
-  { key: 'profit-by-builder', title: 'Profit by builder', group: 'Money', blurb: 'Every builder and customer: jobs, sold, costs, profit before commission and what is still owed. Profit and margin are finished jobs only; jobs still running are profit so far. A job with no costs entered is counted, never shown as profit. Margin is profit ÷ sale price, sales tax included. Tap a name to see its jobs.', chart: 'bar', finance: true,
-    spec: base('jobs', { groupBy: 'customer', metric: { kind: 'sum', column: 'job_price' }, alsoSum: ['cost_total', 'profit_before_commission', 'profit_so_far', 'balance_due', 'no_costs'], alsoRatio: ['margin'], date: { preset: 'all' }, filters: [{ column: 'status', op: 'neq', value: 'cancelled' }] }) },
+  // One line per customer, or per builder account (offered only when the company has some). Sold less costs = profit + profit so far, once the jobs without costs are set aside.
+  { key: 'profit-by-builder', title: 'Profit by builder', group: 'Money', blurb: `Your builder accounts: ${PROFIT_BY_NAME} Tap a builder for its developments, then the jobs.`, chart: 'bar', finance: true,
+    spec: profitByName([{ column: 'is_builder', op: 'is_true' }]) },
+  { key: 'profit-by-customer', title: 'Profit by customer', group: 'Money', blurb: `Every customer: ${PROFIT_BY_NAME} Tap a name to see its jobs.`, chart: 'bar', finance: true,
+    spec: profitByName([]) },
   { key: 'profit-by-month', title: 'Profit by month', group: 'Money', blurb: 'Profit before commission by the month each job sold. Jobs still running are profit so far; jobs with no costs entered are left out.', chart: 'line', finance: true,
     spec: base('jobs', { groupBy: '@month', metric: { kind: 'sum', column: 'profit_before_commission' }, alsoSum: ['profit_so_far'], date: { preset: 'ytd' }, sortDesc: false, filters: [{ column: 'status', op: 'neq', value: 'cancelled' }] }) },
   { key: 'cost-overruns', title: 'Costliest jobs', group: 'Money', blurb: 'Jobs with the highest total cost — spot overruns.', chart: 'none', finance: true,

@@ -43,7 +43,8 @@ type Answer = { result: ReportResult; previous: Previous | null }
 
 /** Everyday words for reports whose names do not use them. */
 const SEARCH_WORDS: Record<string, string> = {
-  'profit-by-builder': 'builder customer client margin',
+  'profit-by-builder': 'builder development lot margin',
+  'profit-by-customer': 'builder client margin',
   'ar-aging': 'aging owed money owed receivable outstanding unpaid collections overdue late',
   'payments-by-month': 'paid cash received deposits',
   'cost-overruns': 'expensive overrun',
@@ -55,7 +56,7 @@ const STATUS_COLUMN = /(status|stage|disposition|outcome)$|^was_cancelled$/
 const COST_COLUMNS = new Set(['cost_total', 'cost', 'dealer_fee', 'uncosted_hours'])
 /** A list of records shows these, in this order, after its sorted column; the rest is one tap away (and always in CSV and print). */
 const KEY_COLUMNS: Partial<Record<ReportSpec['dataset'], string[]>> = {
-  jobs: ['job_number', 'customer', 'job_price', 'sale_amount', 'cost_total', 'profit_before_commission', 'profit_so_far', 'cost_state', 'status', 'address', 'salesperson', 'sale_date'],
+  jobs: ['job_number', 'customer', 'development', 'lot', 'job_price', 'sale_amount', 'cost_total', 'profit_before_commission', 'profit_so_far', 'cost_state', 'stage', 'address', 'salesperson', 'sale_date'],
   sales: ['signed_at', 'amount', 'address', 'closer', 'setter', 'agreement_type', 'job_source'],
   revenue: ['event_date', 'billed', 'collected', 'customer', 'reference', 'service', 'work_type'],
 }
@@ -272,6 +273,10 @@ export default function ExploreClient() {
     if (!spec || !picked || !spec.groupBy || group === 'No date') return
     // A month or week opens as those days; any other group as one more filter.
     const bool = colOf(spec.groupBy)?.type === 'bool'
+    // A builder with lots opens to its developments; a development opens to its jobs.
+    if (spec.groupBy === 'customer' && Number(result?.rows.find((r) => String(r.group) === group)?.developments) > 0) {
+      return pick({ id: picked.id, title: `${picked.title}: ${group}`, blurb: `${group}, one line per development. Tap one to see its jobs.`, spec: { ...spec, groupBy: 'development', filters: [...spec.filters, { column: 'customer', op: 'eq', value: group }] } })
+    }
     const filters = isTime
       ? spec.filters
       : [...spec.filters, { column: spec.groupBy, op: 'eq' as const, value: group === '(none)' ? '' : bool ? String(group === 'Yes') : group }]
@@ -284,9 +289,20 @@ export default function ExploreClient() {
     show(view)
   }
 
+  const shownSpec = drilled?.spec ?? spec
+  const shownState = shownSpec?.filters.some((f) => f.column === 'cost_state')
+  /** Exactly the jobs a profit figure leaves out: this report's own filters and dates, and that cost status. */
+  const missing = !shownState && result && !loading && meta?.finance ? (result.missing ?? []).map((m) => ({ ...m, text: m.state === COST_STATE_LABEL.no_costs ? `See the ${m.count} ${m.count === 1 ? 'job' : 'jobs'} without costs` : `See the ${m.count} ${m.count === 1 ? 'job' : 'jobs'} with no price yet` })) : []
+  const openMissing = (m: { state: string }) => {
+    const from = drilled?.spec ?? spec
+    if (!from || !picked) return
+    // Profit by division reads another list: its jobs are the ones sold in the same dates.
+    const filters = [...(from.dataset === 'jobs' ? from.filters : [{ column: 'status', op: 'neq' as const, value: 'cancelled' }]), { column: 'cost_state', op: 'eq' as const, value: m.state }]
+    pick({ id: picked.id, title: m.state === COST_STATE_LABEL.no_costs ? 'Jobs with no costs entered' : 'Jobs with costs but no price yet', blurb: m.state === COST_STATE_LABEL.no_costs ? 'Tap Add costs to go straight to the job’s costs. A job leaves this list once it has a cost.' : 'These jobs have costs, but nothing is sold or billed on them yet.', chart: false, spec: { dataset: 'jobs', mode: 'rows', groupBy: null, metric: { kind: 'sum', column: 'job_price' }, date: from.date, filters, sortDesc: true, limit: 200 } })
+  }
+
   // What is on screen: the opened list when a row is open. CSV and Save send this.
   // A list on screen may be the first 200 or a "top 50"; the file, the save and the email take all the engine gives.
-  const shownSpec = drilled?.spec ?? spec
   const onScreen = shownSpec?.mode === 'rows' ? { ...shownSpec, limit: undefined } : shownSpec
   const overCap = onScreen?.mode === 'rows' && result && result.matched > MAX_ROWS_RETURNED ? `${MAX_ROWS_RETURNED.toLocaleString('en-US')} of ${result.matched.toLocaleString('en-US')} rows` : null
   const onScreenName = () => (drilled ? `${screenTitle()}: ${drillName()}` : screenTitle())
@@ -375,6 +391,7 @@ export default function ExploreClient() {
     ? currentPeriodKey(spec.groupBy as '@month' | '@week')
     : null
   const label = (group: unknown) => {
+    if (spec.groupBy === 'development' && String(group) === '(none)') return 'Not in a development'
     const text = codeText(spec.dataset, spec.groupBy, groupText(group, spec.groupBy))
     if (spec.groupBy === 'aging_bucket') return text.charAt(0).toUpperCase() + text.slice(1)
     return group === running ? `${text} so far` : text
@@ -511,7 +528,8 @@ export default function ExploreClient() {
   const listed = ready?.columns.filter((c) => !(summaryShown && c.key === 'rows' && (spec.metric.kind === 'count' || spec.groupBy === 'job_number'))) ?? []
   // The price a job's profit is worked from stands in for its sale amount; an opened group's own name is not repeated on every line.
   const priced = listed.some((c) => c.key === 'job_price')
-  const keys = (KEY_COLUMNS[spec.dataset] ?? listed.map((c) => c.key)).filter((k, i) => !(priced && k === 'sale_amount') && !(drilled && i > 0 && k === spec.groupBy))
+  const oneCustomer = (onScreen?.filters ?? []).some((f) => f.column === 'customer' && f.op === 'eq')
+  const keys = (KEY_COLUMNS[spec.dataset] ?? listed.map((c) => c.key)).filter((k, i) => !(priced && k === 'sale_amount') && !(drilled && i > 0 && k === spec.groupBy) && !(oneCustomer && k === 'customer') && !((k === 'development' || k === 'lot') && !rows.some((r) => r[k])))
   const ordered = summaryShown ? listed : [keys[0], (drilled ? metricColumn : spec.sortBy) || keys[1], ...keys.slice(1), ...listed.map((c) => c.key)]
     .filter((k, i, all) => all.indexOf(k) === i)
     .map((k) => listed.find((c) => c.key === k))
@@ -527,6 +545,8 @@ export default function ExploreClient() {
   /** What a card lists under its name: every known figure; "Costs not entered" once. */
   const inCard = (r: Row, c: Col) => {
     if (c.key === lead(r)?.key || (cards && c.key === 'customer')) return false
+    // A job with no costs: one tap to where they are entered (the job page keeps its own permissions).
+    if (!summaryShown && c.key === 'cost_total' && unknown(r, c) && uncosted(r) && typeof r.job_id === 'string') return <Link href={`/ops/jobs/${r.job_id}#job-costs-ledger`} className="inline-flex min-h-[44px] items-center font-semibold text-ink underline print:no-underline">Add costs</Link>
     if (unknown(r, c)) return uncosted(r) && c.key.endsWith('cost_total') && !(cards && lead(r)?.key === 'value' && r.value === null)
     return r[c.key] !== null && r[c.key] !== '' && !(uncosted(r) && c.key === 'cost_state')
   }
@@ -540,6 +560,8 @@ export default function ExploreClient() {
   const unknown = (r: Row, c: Col) => c.type === 'money' && r[c.key] === null && (c.key === 'value' || /(^|_)(cost_total|profit_)/.test(c.key))
   const cell = (r: Row, c: Col) => {
     if (summaryShown && c.key === 'group') return label(r.group)
+    // A job with no costs: one tap to where they are entered (the job page keeps its own permissions).
+    if (!summaryShown && c.key === 'cost_total' && unknown(r, c) && uncosted(r) && typeof r.job_id === 'string') return <Link href={`/ops/jobs/${r.job_id}#job-costs-ledger`} className="inline-flex min-h-[44px] items-center font-semibold text-ink underline print:no-underline">Add costs</Link>
     if (unknown(r, c)) return uncosted(r) && columnsShown.find((x) => unknown(r, x))?.key === c.key ? COST_STATE_LABEL.no_costs : '—'
     if (c.type === 'percent' && r[c.key] === null) return '—'
     const type = summaryShown && spec.metric.kind === 'rate' && c.key === 'value' ? 'percent' : c.type
@@ -759,6 +781,11 @@ export default function ExploreClient() {
 
           {tiles.length > 0 && <StatTiles compact tiles={tiles} className={cn(tiles[0].compare && tiles.length % 2 === 1 ? 'max-sm:[&>*:first-child]:col-span-2' : 'max-sm:[&>*:last-child:nth-child(odd)]:col-span-2', TILE_COLS[tiles.length] ?? 'print:grid-cols-4')} />}
           {!empty && ready?.note ? <p className="m-0 text-ui-base font-semibold text-ink">{ready.note}</p> : null}
+          {!empty && ready && missing.length > 0 ? (
+            <div className="flex flex-wrap gap-2 print:hidden">
+              {missing.map((m) => <Button key={m.state} variant="secondary" onClick={() => openMissing(m)}>{m.text}</Button>)}
+            </div>
+          ) : null}
           {!empty && ready && lostText ? <p className="m-0 text-ui-sm font-semibold text-ink">{lostText}</p> : null}
           {ready?.truncated && !topN && (
             <p className="m-0 text-ui-sm font-semibold text-amber-900">

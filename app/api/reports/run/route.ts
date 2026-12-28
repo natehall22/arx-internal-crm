@@ -11,7 +11,7 @@ import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canAccessJobBoardFromPermissionNames, canAccessReportsFromPermissionNames } from '@/lib/permissions'
 import { earlierPeriod } from '@/lib/reporting/compare'
 import { offeredDatasets, offeredTemplates } from '@/lib/reporting/offered'
-import { ReportAccessError, buildReportContext, resultToCsv, runReport, visibleColumns } from '@/lib/reporting/run'
+import { ReportAccessError, buildReportContext, resultToCsv, runReport, visibleColumns, withBuilders } from '@/lib/reporting/run'
 import { parseSpec } from '@/lib/reporting/report-spec'
 import { templateByKey } from '@/lib/reporting/templates'
 import { recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
   const parsed = parseSpec(body?.spec ?? tpl?.spec)
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
 
-  const ctx = await buildReportContext(admin, profile)
+  const ctx = await withBuilders(admin, await buildReportContext(admin, profile))
   if (body?.format === 'csv' && !ctx.canExport) return NextResponse.json({ error: 'Not authorized to export reports' }, { status: 403 })
 
   try {
@@ -82,7 +82,7 @@ export async function GET() {
   const admin = createServiceClient()
   const perms = await resolveEffectivePermissionNames(admin, profile.id, profile)
   if (!canAccessReportsFromPermissionNames(perms)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  const ctx = await buildReportContext(admin, profile)
+  const ctx = await withBuilders(admin, await buildReportContext(admin, profile))
   // Forecast and Labor hours are company-wide: not offered to a closer or a category-limited person (their routes refuse them too).
   const companyWide = seesEveryRecord(recordScopeOf(profile))
   // Datasets of a feature the company switched off (Settings → Features) are not offered (Reports home + Explore);

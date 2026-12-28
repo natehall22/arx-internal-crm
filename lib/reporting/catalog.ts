@@ -79,7 +79,9 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
       c('dealer_fee', 'Lender fee', 'money', true), { ...c('cost_total', 'Total cost', 'money', true), computed: true },
       { ...c('profit_before_commission', 'Profit', 'money', true), computed: true }, { ...c('profit_so_far', 'Profit so far', 'money', true), computed: true },
       { ...c('cost_state', 'Cost status', 'text', true), computed: true }, c('category', 'Category'),
-      { ...c('customer', 'Customer / builder'), pendingMigration: '202612160130_rpt_jobs_customer' },
+      { ...c('customer', 'Customer'), pendingMigration: '202612160130_rpt_jobs_customer' },
+      // Not money: the Jobs board's own group, and the builder's lot (lib/reporting/job-place.ts).
+      { ...c('stage', 'Stage'), computed: true }, { ...c('development', 'Development'), computed: true }, { ...c('lot', 'Lot'), computed: true }, { ...c('is_builder', 'Builder account', 'bool'), computed: true },
       // What the job sold for plus what was billed on top (lot work) or by the hour: the profit tracker's revenue figure.
       { ...c('job_price', 'Sold', 'money', true), computed: true }, { ...c('price_finished', 'Sold, finished jobs', 'money', true), computed: true, hidden: true },
       { ...c('no_costs', 'Jobs without costs', 'number', true), computed: true, hidden: true },
