@@ -100,7 +100,7 @@ function attainmentPct(value: number, goal: number | null): number | null {
   return Math.round((value / goal) * 1000) / 10
 }
 
-async function loadSitOutcomeSet(
+export async function loadSitOutcomeSet(
   supabase: SupabaseClient,
   orgId: string
 ): Promise<Set<string>> {
@@ -154,7 +154,7 @@ async function fetchInspectionSets(
   return data.filter(countsAsInspectionSet)
 }
 
-async function fetchSignedContracts(
+export async function fetchSignedContracts(
   supabase: SupabaseClient,
   orgId: string,
   startIso: string,
@@ -593,12 +593,13 @@ export async function upsertOrgMonthlyGoal(
   return full
 }
 
-async function buildForecastHistory(
+export async function buildForecastHistory(
   supabase: SupabaseClient,
   orgId: string,
   historyStartIso: string,
   historyEndIso: string,
-  sitOutcomeIdSet: Set<string>
+  sitOutcomeIdSet: Set<string>,
+  opts: { payments?: boolean } = {}
 ): Promise<ForecastHistory> {
   const [doors, setRows, sitRows, contracts] = await Promise.all([
     fetchAllDoorTimes(supabase, orgId, historyStartIso, historyEndIso),
@@ -632,12 +633,25 @@ async function buildForecastHistory(
     fetchSignedContracts(supabase, orgId, historyStartIso, historyEndIso),
   ])
 
+  // A finished visit nobody saved a result for says nothing about who shows up (`noResult`); a no-show is a result.
+  const setRowsCounted = setRows.filter(countsAsInspectionSet)
+  const satDeals = new Set(sitRows.map((r) => r.id))
+  const satLeads = new Set(sitRows.map((r) => r.lead_id).filter(Boolean))
+  const unsat = Array.from(new Set(setRowsCounted.map((r) => r.opportunity_id).filter((id): id is string => !!id && !satDeals.has(id))))
+  const withOutcome = new Set(
+    (await selectIn<{ id: string; inspection_outcome: string | null }>(unsat, (part) => supabase.from('opportunities').select('id, inspection_outcome').eq('org_id', orgId).in('id', part)))
+      .filter((o) => o.inspection_outcome).map((o) => o.id)
+  )
+  const resultSaved = (r: { opportunity_id: string | null; lead_id: string | null; status: string | null }) =>
+    r.status === 'no_show' || (r.opportunity_id ? satDeals.has(r.opportunity_id) || withOutcome.has(r.opportunity_id) : satLeads.has(r.lead_id))
+
   // Conversion rates join on the pipeline record, so every stage has to carry its
   // opportunity/lead ids through — see computeSetToSitRate / computeSitToSaleRate.
-  const sets = setRows.filter(countsAsInspectionSet).map((row) => ({
+  const sets = setRowsCounted.map((row) => ({
     at: row.scheduled_for,
     opportunityId: row.opportunity_id,
     leadId: row.lead_id,
+    ...(resultSaved(row) ? {} : { noResult: true }),
   }))
 
   const sits = sitRows.map((row) => ({
@@ -655,6 +669,7 @@ async function buildForecastHistory(
   const sales = contracts.filter((c) => !isChangeOrderSaleRow(c)).map(toHistory)
   const changeOrders = contracts.filter((c) => isChangeOrderSaleRow(c)).map(toHistory)
 
+  if (opts.payments === false) return { doors, sets, sits, sales, changeOrders, payments: [] }
   const historyStartDate = historyStartIso.slice(0, 10)
   const historyEndDate = new Date(historyEndIso)
   historyEndDate.setUTCDate(historyEndDate.getUTCDate() - 1)
@@ -667,6 +682,28 @@ async function buildForecastHistory(
   }))
 
   return { doors, sets, sits, sales, changeOrders, payments }
+}
+
+/**
+ * Save ONE number of a month's goal: the sold target, from Reports -> Forecast. Only that column is written, so the month's door,
+ * set, sit and sales targets and its notes stay as they are.
+ */
+export async function saveMonthlyRevenueGoal(supabase: SupabaseClient, orgId: string, userId: string, month: string, dollars: number): Promise<void> {
+  const { monthStart } = getEasternMonthRange(month)
+  const { data: before, error: readError } = await supabase.from('org_monthly_goals').select('revenue_target').eq('org_id', orgId).eq('month', monthStart).maybeSingle()
+  if (readError) throw readError
+  const { data: saved, error } = await supabase
+    .from('org_monthly_goals')
+    .upsert({ org_id: orgId, month: monthStart, revenue_target: dollars, updated_by: userId }, { onConflict: 'org_id,month' })
+    .select('id')
+    .single()
+  if (error) throw error
+  const old = before?.revenue_target ?? null
+  if (old !== null && Number(old) === dollars) return
+  const { error: auditError } = await supabase
+    .from('org_monthly_goal_audit')
+    .insert({ goal_id: saved.id, org_id: orgId, changed_by: userId, changes: { revenue_target: { old, new: dollars } } })
+  if (auditError) console.error('goal saved, its history line was not', auditError.message)
 }
 
 /**

@@ -24,6 +24,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · A forecast must be replayed on past months before it ships (stand on the 10th and the 20th, hide everything later, compare). The learned funnel looked smarter than a plain 90-day pace and was not. Two numbers of one page rounded apart ($14,400 and $13,900 short) read as a mistake: round once, then subtract.
 - 2026-12-28 · A shortfall is not all loss: a lender pays net of its fee (already a cost), and no payments entered means unknown, not $0 collected. Before booking a difference as a loss, list what else explains it.
 - 2026-12-28 · A forced "paid in full" answers "is anything owed", not "did the money come in": profit read the signed amount on jobs closed with a balance. A new way to stop chasing money needs a check of every profit reader. A figure worked out from payments must read ALL of them (paged) and fail loudly, or a missing page looks like a loss.
 - 2026-12-28 · Two loaders for one screen (page and refresh) drift: record every row per role from the old code first, then merge them against that recording. An `.or(id.in.(…))` list is a long `.in()` too; grep for both.

@@ -34,7 +34,6 @@ import { effectiveOwnerId } from '@/lib/job-catch-up'
 import { WORK_BOARD_TARGET_DEFAULTS, WORK_GROUPS, groupWorkJobs, isRecentDone, isStuck, jobGroup, whenBucket, whenLabels, WHEN_KEYS, workClock, type WhenKey, type WorkBoardTargets, type WorkGroupKey, STAGE_STATUS } from '@/lib/ops-groups'
 import { statusClass } from '@/lib/color-code'
 import { orderedCategories, type Category } from '@/lib/categories'
-import { FORECAST_PERIODS, forecastRowLabel, isForecastRowKey } from '@/lib/forecast-row-keys'
 
 /** Board category filter: 'all', a slug, or 'none' (not set) — on the job's effective category. */
 function matchesCategoryFilter(job: OpsBoardJob, filter: string): boolean {
@@ -156,35 +155,6 @@ export default function OpsClient({
   const [when, setWhen] = useState<WhenKey | 'all'>('all')
   // Focus: no menu, only the jobs (a wall screen or a meeting), as on the Dashboard.
   const [focus, setFocus] = useState(searchParams?.get('focus') === '1')
-  // A Reports -> Forecast row (/ops?forecast=retail_signed&period=quarter) opens the board on exactly the jobs that row counted: the
-  // ids come from the same rows the forecast numbers use (lib/forecast-rows.ts).
-  const forecastParam = searchParams?.get('forecast') ?? null
-  const forecastKey = isForecastRowKey(forecastParam) ? forecastParam : null
-  const periodParam = searchParams?.get('period') ?? ''
-  const forecastPeriod = (FORECAST_PERIODS as readonly string[]).includes(periodParam) ? periodParam : 'quarter'
-  const forecastId = forecastKey ? `${forecastKey}|${forecastPeriod}` : null
-  const [forecastIds, setForecastIds] = useState<{ id: string; ids: Set<string> | null; label: string } | null>(null)
-  useEffect(() => {
-    if (!forecastKey) { setForecastIds(null); return }
-    let live = true
-    const id = `${forecastKey}|${forecastPeriod}`
-    void (async () => {
-      try {
-        const r = await fetch(`/api/reports/forecast/ids?row=${encodeURIComponent(forecastKey)}&period=${forecastPeriod}`, { cache: 'no-store' })
-        const d = r.ok ? await r.json() : null
-        const ok = d && d.kind === 'jobs' && Array.isArray(d.ids)
-        if (live) setForecastIds({ id, ids: ok ? new Set<string>(d.ids) : null, label: ok ? String(d.label) : forecastRowLabel(forecastKey) })
-      } catch {
-        if (live) setForecastIds({ id, ids: null, label: forecastRowLabel(forecastKey) })
-      }
-    })()
-    return () => { live = false }
-  }, [forecastKey, forecastPeriod])
-  const forecastReady = forecastId !== null && forecastIds?.id === forecastId
-  const forecastFailed = forecastReady && forecastIds?.ids === null
-  const forecastIdSet = forecastReady && !forecastFailed ? forecastIds!.ids : null
-  // Collected jobs live in the Done fold: a forecast list shows them all.
-  useEffect(() => { if (forecastIdSet) setDoneOpen(true) }, [forecastIdSet])
   const [people, setPeople] = useState(jobOwners.people)
   const [view, setView] = useState<'board' | 'list'>(initialView)
   // Remembered per person on this device; a cookie so the server draws the right one first (no flash).
@@ -237,12 +207,11 @@ export default function OpsClient({
     () =>
       jobs.filter((job) => {
         if (job.status === CANCELLED_JOB_STATUS) return false
-        if (forecastKey && !(forecastIdSet && forecastIdSet.has(job.id)) && !forecastFailed) return false
         if (filterType !== 'all' && !job.trades?.some((t) => t.slug === filterType)) return false
         if (!matchesCategoryFilter(job, filterCategory)) return false
         return matchesActiveSearch(job, searchQuery)
       }),
-    [jobs, filterType, filterCategory, searchQuery, forecastKey, forecastIdSet, forecastFailed]
+    [jobs, filterType, filterCategory, searchQuery]
   )
 
   // Chips narrow the list. "Mine" = the job's owner, else the company's default owner. "Stuck" = the one rule in lib/ops-groups.ts.
@@ -295,7 +264,7 @@ export default function OpsClient({
   const tileGroups = gapIds ? groupWorkJobs(inGap(filtered), materialsOn) : headerGroups
 
   // Done shows the last 30 days; a search reaches every closed job.
-  const searching = searchQuery.trim() !== '' || forecastIdSet !== null
+  const searching = searchQuery.trim() !== ''
   const groups = useMemo(() => {
     const all = groupWorkJobs(listed, materialsOn, { clock, targets: workBoardTargets })
     return all.map((g) => (g.key === 'done' && !searching ? { ...g, jobs: g.jobs.filter((j) => isRecentDone(j, clock)) } : g))
@@ -546,15 +515,6 @@ export default function OpsClient({
         ) : null}
         {tiles.length > 0 ? <StatTiles tiles={tiles} /> : null}
 
-        {forecastKey ? (
-          <p className="flex flex-wrap items-center gap-2 text-sm text-ink" data-testid="forecast-chip">
-            <span className="inline-flex min-h-[44px] items-center rounded-full border border-surface-line bg-surface px-3 py-1 font-medium">{forecastReady && forecastIds ? forecastIds.label : forecastRowLabel(forecastKey)}</span>
-            <Link href="/ops" className="inline-flex min-h-[44px] items-center font-medium underline">Show all jobs</Link>
-            <Link href="/reports?tab=forecast" className="inline-flex min-h-[44px] items-center font-medium underline">Back to the forecast</Link>
-            {forecastFailed ? <span>Could not load this list. Showing every job instead.</span> : null}
-            {!forecastReady ? <span role="status">Loading the jobs in this row…</span> : null}
-          </p>
-        ) : null}
         {/* The search box stays in reach while the list scrolls; on a phone the other filters sit behind "Filters" beside it. */}
         {jobs.length > 0 ? (
         <div ref={filtersRef} data-testid="work-filters" className={`sticky -top-px z-20 -mx-4 -my-2 px-4 py-2 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 [&:has([data-sheet-open])]:z-50 ${stuckTop ? 'bg-[var(--theme-page,#f6f5f2)]' : ''}`}>

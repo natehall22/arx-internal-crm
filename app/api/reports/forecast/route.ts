@@ -1,226 +1,68 @@
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
-import { categoryScopeOf, recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
+
 import { requireAuthApi } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/service'
-import { canAccessReportsFromPermissionNames } from '@/lib/permissions'
+import { categoryScopeOf, recordScopeOf, seesEveryRecord } from '@/lib/category-scope'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
-import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { canSeeFinancials, hasFinancials } from '@/lib/financials-access'
-import { orgDb } from '@/lib/supabase/org-db'
-import { addDaysYmd } from '@/lib/service-plans'
-import {
-  DEAL_STEPS,
-  DEAL_STEP_LABEL,
-  INSURANCE_ALL_KEY,
-  INSURANCE_STAGE_PROBABILITY,
-  FORECAST_PERIODS,
-  dealRowKey,
-  dealStepMoney,
-  insuranceRowKey,
-  insuranceStageLabel,
-  insuranceStageMoney,
-  loadForecastRows,
-  type DealStep,
-  type ForecastBucket,
-  type ForecastPeriod,
-  type ForecastRows,
-} from '@/lib/forecast-rows'
+import { loadForecastPage } from '@/lib/forecast-page'
+import { addGoalMonths } from '@/lib/goals-period'
+import { saveMonthlyRevenueGoal } from '@/lib/goals-scorecard'
+import { loadOrgTimeZone } from '@/lib/org-time-zone'
+import { canAccessReportsFromPermissionNames } from '@/lib/permissions'
+import { createServiceClient } from '@/lib/supabase/service'
+import { todayYmd } from '@/lib/timezone'
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 
-const STEP_PROBABILITY_PERCENT: Record<DealStep, number> = { signed: 95, contract_sent: 65, ran_pending: 35, scheduled: 20 }
+const GOAL_ROLES = ['admin', 'owner', 'sales_manager', 'regional_manager']
+const MAX_GOAL = 1_000_000_000
 
-function dealPipeline(rows: ForecastRows, bucket: ForecastBucket, avgDealValue: number) {
-  return DEAL_STEPS.map((step) => {
-    const key = dealRowKey(bucket, step)
-    const m = dealStepMoney(step, rows.get(key) ?? { key, jobs: [], deals: [] }, avgDealValue)
-    return {
-      stage: DEAL_STEP_LABEL[step],
-      rowKey: key,
-      count: m.count,
-      expectedRevenue: m.expectedRevenue,
-      probability: STEP_PROBABILITY_PERCENT[step],
-      ...(step === 'signed' ? { locked: true } : {}),
-    }
-  })
-}
-
-export async function GET(request: NextRequest) {
+/** Reports -> Forecast: where the period is headed, what that rests on, what the goal would take, and the open deals. */
+export async function GET() {
   try {
     const { profile } = await requireAuthApi()
     // Company-wide totals: not for a closer (own records only, whatever they were granted) or a person limited to some categories.
-    if (!seesEveryRecord(recordScopeOf(profile))) {
-      return NextResponse.json({ error: 'Not found' }, { status: 404 })
-    }
+    if (!seesEveryRecord(recordScopeOf(profile))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     const supabase = createServiceClient()
-    const reportPermissions = await resolveEffectivePermissionNames(supabase, profile.id, profile)
-    if (!canAccessReportsFromPermissionNames(reportPermissions)) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-    }
-    // The forecast is revenue and pipeline dollars: reports:financials only.
-    if (!hasFinancials(reportPermissions)) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-    }
+    const permissions = await resolveEffectivePermissionNames(supabase, profile.id, profile)
+    // Sold dollars and deal values: reports:financials only.
+    if (!canAccessReportsFromPermissionNames(permissions) || !hasFinancials(permissions)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
-    const raw = request.nextUrl.searchParams.get('period') || 'quarter'
-    const period: ForecastPeriod = (FORECAST_PERIODS as readonly string[]).includes(raw) ? (raw as ForecastPeriod) : 'quarter'
-
-    // Every row's members come from ONE place (lib/forecast-rows.ts); the list a row opens reads the same rows.
-    const { rows, bounds, commercialOn, todayYmd } = await loadForecastRows(supabase, profile.org_id, period)
-    const db = orgDb(supabase, profile.org_id)
-
-    // ── Avg deal value from last 90 days of closed sales (company calendar days) ───────────────────────────────────
-    // Read in pages: one read stops at 1,000 sales, and the count is printed beside the average.
-    type Sale = { sale_amount: number | null }
-    const recentSales = await fetchSupabaseAllPages<Sale>((from, to) =>
-      db
-        .from('production_jobs')
-        .select('sale_amount')
-        .neq('status', CANCELLED_JOB_STATUS)
-        .not('sale_amount', 'is', null)
-        .gte('sale_date', addDaysYmd(todayYmd, -90))
-        .gt('sale_amount', 0)
-        .order('id')
-        .range(from, to)
-    ).catch((e) => { console.error('forecast: recent sales failed', e); return [] as Sale[] })
-
-    const salesWithAmount = recentSales.filter(j => j.sale_amount && j.sale_amount > 0)
-    let avgDealValue = 0
-    let avgDealBasis = '0 sales'
-
-    if (salesWithAmount.length >= 5) {
-      avgDealValue = salesWithAmount.reduce((s, j) => s + (j.sale_amount || 0), 0) / salesWithAmount.length
-      avgDealBasis = `${salesWithAmount.length} sales (last 90 days)`
-    } else {
-      // Fall back to all-time
-      const allSales = await fetchSupabaseAllPages<Sale>((from, to) =>
-        db.from('production_jobs').select('sale_amount').not('sale_amount', 'is', null).gt('sale_amount', 0).order('id').range(from, to)
-      ).catch((e) => { console.error('forecast: all-time sales failed', e); return [] as Sale[] })
-      const allWithAmount = allSales.filter(j => j.sale_amount && j.sale_amount > 0)
-      if (allWithAmount.length > 0) {
-        avgDealValue = allWithAmount.reduce((s, j) => s + (j.sale_amount || 0), 0) / allWithAmount.length
-        avgDealBasis = `${allWithAmount.length} sales (all time)`
-      }
-    }
-
-    // ── Org revenue goal from settings ────────────────────────────────────────────────────────────────────────────
-    const { data: org } = await supabase
-      .from('orgs')
-      .select('settings')
-      .eq('id', profile.org_id)
-      .single()
-
-    const revenueGoals = org?.settings?.revenue_goals || {}
-    const periodGoal: number | null = revenueGoals[period] ?? null
-
-    // ── Retail, insurance, commercial ─────────────────────────────────────────────────────────────────────────────
-    const retailPipeline = dealPipeline(rows, 'retail', avgDealValue)
-    const retailTotal = retailPipeline.reduce((s, r) => s + r.expectedRevenue, 0)
-    const lockedRetail = retailPipeline.filter((r) => r.locked).reduce((s, r) => s + r.expectedRevenue, 0)
-
-    const commercialPipeline = commercialOn ? dealPipeline(rows, 'commercial', avgDealValue) : []
-    const commercialTotal = commercialPipeline.reduce((s, r) => s + r.expectedRevenue, 0)
-    const commercialLocked = commercialPipeline.filter((r) => r.locked).reduce((s, r) => s + r.expectedRevenue, 0)
-    const commercialEmpty = commercialOn && commercialPipeline.every((r) => r.count === 0)
-
-    // Stage progression order
-    const insurancePipeline = Object.keys(INSURANCE_STAGE_PROBABILITY)
-      .filter((s) => rows.has(insuranceRowKey(s)) && (rows.get(insuranceRowKey(s))!.deals.length + rows.get(insuranceRowKey(s))!.jobs.length) > 0)
-      .map((s) => {
-        const m = insuranceStageMoney(s, rows.get(insuranceRowKey(s))!, avgDealValue)
-        return {
-          stage: insuranceStageLabel(s),
-          stageKey: s,
-          rowKey: insuranceRowKey(s),
-          count: m.count,
-          expectedRevenue: m.expectedRevenue,
-          lockedRevenue: m.lockedRevenue,
-          probability: Math.round((INSURANCE_STAGE_PROBABILITY[s] || 0) * 100),
-        }
-      })
-
-    const insuranceTotal = insurancePipeline.reduce((s, r) => s + r.expectedRevenue, 0)
-    const insuranceLocked = insurancePipeline.reduce((s, r) => s + r.lockedRevenue, 0)
-
-    const totalForecast = retailTotal + insuranceTotal + commercialTotal
-    const totalLocked = lockedRetail + insuranceLocked + commercialLocked
-
-    return NextResponse.json({
-      period,
-      periodLabel: bounds.label,
-      periodGoal,
-      totalForecast: Math.round(totalForecast),
-      totalLocked: Math.round(totalLocked),
-      retailTotal: Math.round(retailTotal),
-      insuranceTotal: Math.round(insuranceTotal),
-      commercialTotal: Math.round(commercialTotal),
-      retailPipeline,
-      insurancePipeline,
-      insuranceRowKey: INSURANCE_ALL_KEY,
-      commercialOn,
-      commercialEmpty,
-      commercialPipeline,
-      avgDealValue: Math.round(avgDealValue),
-      avgDealBasis,
-    })
+    const page = await loadForecastPage(supabase, profile.org_id, { id: profile.id, canSaveGoal: GOAL_ROLES.includes(profile.role) })
+    // The list behind a row is read by /ids when it is opened: the page only needs how many.
+    const counted = <T extends { ids: string[] }>(rows: T[]) => rows.map(({ ids, ...row }) => ({ ...row, count: ids.length }))
+    return NextResponse.json({ ...page, deals: { live: counted(page.deals.live), quiet: counted(page.deals.quiet) } })
   } catch (error) {
     console.error('[reports/forecast]', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }
 
-// PATCH — save revenue goal to org settings
+/** Save goal: { month: 'YYYY-MM', goal: dollars }. This month or one of the next twelve; a past month's goal is changed in Settings -> Goals. */
 export async function PATCH(request: NextRequest) {
   try {
     const { profile } = await requireAuthApi()
-    if (!['admin', 'owner', 'sales_manager', 'regional_manager'].includes(profile.role) || !(await canSeeFinancials(createServiceClient(), profile))) {
+    const supabase = createServiceClient()
+    if (!GOAL_ROLES.includes(profile.role) || !(await canSeeFinancials(supabase, profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
-    // The company revenue goal is a company-wide number, like the forecast it feeds: not for a person limited to some categories.
+    // The company goal is a company-wide number, like the forecast it feeds: not for a person limited to some categories.
     if (categoryScopeOf(profile).limited) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
-    const body = await request.json()
-    const period = body?.period as string
-    const goal = body?.goal
-
-    if (!['month', 'quarter', 'year'].includes(period)) {
-      return NextResponse.json({ error: 'Invalid period' }, { status: 400 })
+    const body = await request.json().catch(() => null)
+    const month = body?.month
+    const goal = typeof body?.goal === 'number' ? body.goal : NaN
+    const thisMonth = todayYmd(await loadOrgTimeZone(supabase, profile.org_id)).slice(0, 7)
+    if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month < thisMonth || month > addGoalMonths(thisMonth, 12)) {
+      return NextResponse.json({ error: 'Pick this month or a coming one.' }, { status: 400 })
     }
-    const goalNum = Number(goal)
-    if (!Number.isFinite(goalNum) || goalNum < 0) {
-      return NextResponse.json({ error: 'Invalid goal' }, { status: 400 })
-    }
+    if (!Number.isFinite(goal) || goal <= 0 || goal > MAX_GOAL) return NextResponse.json({ error: 'Type the goal in dollars.' }, { status: 400 })
 
-    const supabase = createServiceClient()
-
-    const { data: org } = await supabase
-      .from('orgs')
-      .select('settings')
-      .eq('id', profile.org_id)
-      .single()
-
-    const currentSettings = org?.settings || {}
-    const currentGoals = currentSettings.revenue_goals || {}
-
-    const { error: updateError } = await supabase
-      .from('orgs')
-      .update({
-        settings: {
-          ...currentSettings,
-          revenue_goals: { ...currentGoals, [period]: goalNum },
-        },
-      })
-      .eq('id', profile.org_id)
-
-    if (updateError) {
-      console.error('[reports/forecast PATCH]', updateError)
-      return NextResponse.json({ error: updateError.message }, { status: 500 })
-    }
-
+    await saveMonthlyRevenueGoal(supabase, profile.org_id, profile.id, month, Math.round(goal * 100) / 100)
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('[reports/forecast PATCH]', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'The goal was not saved. Try again.' }, { status: 500 })
   }
 }

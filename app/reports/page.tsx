@@ -3,11 +3,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { PageShell } from '@/components/ui/page-shell'
 import { ReportHeader } from '@/components/reports/ReportHeader'
-import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Select } from '@/components/ui/field'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
-import { useOrgBrandNames, useOrgFeatures } from '@/hooks/useOrgFeatures'
 import type { ExportSheet } from '@/lib/xlsx-export'
 import Link from 'next/link'
 import { Suspense } from 'react'
@@ -18,8 +16,8 @@ import { ChartLegend, ReportBars, type BarRow } from '@/components/reports/Repor
 import { againstEarlier, codeText, currentPeriodKey, groupText, periodText, reportClock, shortPeriod, timeKeys, type Previous, type ReportClock } from '@/components/reports/format'
 import { CardColumns } from '@/components/reports/ReportColumns'
 import { canSeeCoaching, reportsTabFromParam } from '@/lib/reports-tabs'
-import { forecastRowHref } from '@/lib/forecast-row-keys'
-import { forecastSheet, shareWords } from '@/lib/reporting/screen-sheets'
+import { ForecastTab } from '@/components/reports/ForecastTab'
+import type { ForecastPeriod } from '@/lib/forecast-row-keys'
 import type { ReportResult } from '@/lib/reporting/run'
 import type { ReportSpec, DatePreset } from '@/lib/reporting/report-spec'
 import type { ReportTemplate } from '@/lib/reporting/templates'
@@ -162,7 +160,7 @@ function ReportsPageInner() {
   const [error, setError] = useState<string | null>(null)
   const requestedTab = reportsTabFromParam(useSearchParams()?.get('tab'))
   const [preset, setPreset] = useState<DatePreset>('30d')
-  const [forecastPeriod, setForecastPeriod] = useState<ForecastPeriod>('quarter')
+  const [forecastPeriod, setForecastPeriod] = useState<ForecastPeriod>('month')
   /** The forecast on screen as a sheet; null until it has loaded. */
   const [forecastSheet, setForecastSheet] = useState<ExportSheet | null>(null)
 
@@ -195,7 +193,7 @@ function ReportsPageInner() {
         <div className="mb-4">
           <ReportHeader
             title="Reports"
-            line={activeTab === 'forecast' ? 'What open work is likely to bring in.' : 'Tap a number to see what is behind it.'}
+            line={activeTab === 'forecast' ? 'Where you are headed, and what it would take.' : 'Tap a number to see what is behind it.'}
             aside={<AllReportsButton />}
             tabs={<ReportsTabs active={activeTab} forecast={!!meta?.forecast} coaching={canSeeCoaching(meta?.role)} />}
             dates={activeTab === 'forecast' ? (
@@ -214,7 +212,7 @@ function ReportsPageInner() {
 
         {error && <p style={{ color: 'rgb(var(--p-hex-text-a32d2d, 163 45 45))' }}>{error}</p>}
         {!meta && !error && <p>Loading…</p>}
-        {meta?.forecast && activeTab === 'forecast' && <ForecastTab currentUser={{ role: meta.role }} period={forecastPeriod} onSheet={setForecastSheet} />}
+        {meta?.forecast && activeTab === 'forecast' && <ForecastTab period={forecastPeriod} onSheet={setForecastSheet} />}
         {meta && activeTab === 'overview' && (
           <>
             <KpiTiles defs={shownKpis} preset={preset} reports={new Set(meta.templates.map((t) => t.key))} />
@@ -240,273 +238,3 @@ function ReportsPageInner() {
     </PageShell>
   )
 }
-
-type ForecastPeriod = 'month' | 'quarter' | 'year'
-
-type ForecastDealRow = { stage: string; rowKey: string; count: number; expectedRevenue: number; probability: number; locked?: boolean }
-
-/** A body is data only when the numbers the screen reads are really there (a 404 / 500 body is truthy but is not a forecast). */
-function isForecastData(d: unknown): d is ForecastData {
-  const x = d as Partial<ForecastData> | null
-  return !!x && typeof x.totalForecast === 'number' && typeof x.totalLocked === 'number' && typeof x.retailTotal === 'number' && typeof x.insuranceTotal === 'number' && Array.isArray(x.retailPipeline) && Array.isArray(x.insurancePipeline)
-}
-
-type ForecastData = {
-  period: string
-  periodLabel: string
-  periodGoal: number | null
-  totalForecast: number
-  totalLocked: number
-  retailTotal: number
-  insuranceTotal: number
-  commercialTotal: number
-  commercialOn: boolean
-  commercialEmpty: boolean
-  insuranceRowKey: string
-  retailPipeline: ForecastDealRow[]
-  commercialPipeline: ForecastDealRow[]
-  insurancePipeline: { stage: string; stageKey: string; rowKey: string; count: number; expectedRevenue: number; lockedRevenue: number; probability: number }[]
-  avgDealValue: number
-  avgDealBasis: string
-}
-
-function ForecastTab({ currentUser, period, onSheet }: { currentUser: any; period: ForecastPeriod; /** What the Export menu writes: the figures on screen. */ onSheet: (sheet: ExportSheet | null) => void }) {
-  const insuranceOn = useOrgFeatures().insurance
-  const company = useOrgBrandNames().name
-  const [data, setData] = useState<ForecastData | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [loadFailed, setLoadFailed] = useState(false)
-  const [editingGoal, setEditingGoal] = useState(false)
-  const [goalInput, setGoalInput] = useState('')
-  const [savingGoal, setSavingGoal] = useState(false)
-
-  const isAdmin = ['admin', 'sales_manager', 'regional_manager'].includes(currentUser?.role || '')
-
-  useEffect(() => {
-    let live = true
-    setLoading(true)
-    setLoadFailed(false)
-    fetch(`/api/reports/forecast?period=${period}`)
-      .then(async (r) => {
-        const d = r.ok ? await r.json().catch(() => null) : null
-        if (!live) return
-        if (isForecastData(d)) setData(d)
-        else { setData(null); setLoadFailed(true) }
-        setLoading(false)
-      })
-      .catch(() => { if (live) { setData(null); setLoadFailed(true); setLoading(false) } })
-    return () => { live = false }
-  }, [period])
-
-  async function saveGoal() {
-    if (!goalInput) return
-    setSavingGoal(true)
-    try {
-      const res = await fetch('/api/reports/forecast', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ period, goal: Number(goalInput) }),
-      })
-      const payload = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        console.error('Forecast goal save failed:', payload?.error || res.status)
-        return
-      }
-      setEditingGoal(false)
-      setData(d => d ? { ...d, periodGoal: Number(goalInput) } : d)
-    } finally {
-      setSavingGoal(false)
-    }
-  }
-
-  useEffect(() => {
-    if (loading || !data) return onSheet(null)
-    onSheet(forecastSheet(data, [['Retail', data.retailPipeline], ...(insuranceOn ? [['Insurance', data.insurancePipeline] as [string, ForecastData['insurancePipeline']]] : []), ...(data.commercialOn ? [['Commercial', data.commercialPipeline] as [string, ForecastDealRow[]]] : [])], company)) // roofing-ok: gated by the insurance switch
-    return () => onSheet(null)
-  }, [data, loading, insuranceOn, company, onSheet])
-
-  const goal = data?.periodGoal || null
-  const forecast = data?.totalForecast || 0
-  // The real percent is shown in the text (292% stays 292%); only the bar stops at full.
-  const pct = goal && goal > 0 ? Math.round((forecast / goal) * 100) : null
-  const gap = goal ? goal - forecast : null
-
-  return (
-    <div>
-      {/* Period + Goal header */}
-      <Card className="mb-4 p-4 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
-          <div>
-            <h2 className="mb-1 text-lg font-semibold text-gray-900">{loading ? '…' : data?.periodLabel} Forecast</h2>
-            {data?.avgDealBasis && (
-              <p className="text-sm text-gray-600">
-                Avg deal: ${data.avgDealValue.toLocaleString()} · {data.avgDealBasis}
-              </p>
-            )}
-          </div>
-
-          {/* Goal */}
-          <div className="flex items-center gap-2">
-            {editingGoal ? (
-              <>
-                <span className="text-sm text-gray-700">Goal $</span>
-                <input
-                  type="number"
-                  value={goalInput}
-                  onChange={e => setGoalInput(e.target.value)}
-                  className="w-32 px-2 py-1 border border-gray-300 rounded-lg text-sm"
-                  placeholder="e.g. 400000"
-                  autoFocus
-                />
-                <button onClick={saveGoal} disabled={savingGoal} className="px-3 py-1 bg-brand-700 text-white rounded-lg text-sm font-medium">
-                  {savingGoal ? '…' : 'Save'}
-                </button>
-                <button onClick={() => setEditingGoal(false)} className="px-2 py-1 text-sm text-gray-700">Cancel</button>
-              </>
-            ) : (
-              <>
-                <span className="text-sm text-gray-600">
-                  Goal: {goal ? `$${goal.toLocaleString()}` : <span className="text-gray-600">Not set</span>}
-                </span>
-                {isAdmin && (
-                  <button
-                    onClick={() => { setGoalInput(goal ? String(goal) : ''); setEditingGoal(true) }}
-                    className="text-sm text-brand-700 hover:text-brand-900"
-                  >
-                    {goal ? 'Edit' : '+ Set goal'}
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Big number + progress */}
-        {loading ? (
-          <div className="h-20 animate-pulse bg-gray-100 rounded-lg" />
-        ) : loadFailed || !data ? (
-          <p role="alert" className="text-base text-gray-900 py-4">Couldn&apos;t load the forecast. Refresh the page to try again.</p>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-end gap-6 mb-4">
-              <div>
-                <p className="text-sm text-gray-600 mb-0.5">Total forecast</p>
-                <p className="text-3xl font-bold text-gray-900">${forecast.toLocaleString()}</p>
-              </div>
-              <div>
-                <p className="text-sm text-gray-600 mb-0.5">Locked (confirmed)</p>
-                <p className="text-xl font-semibold text-green-600">${(data?.totalLocked || 0).toLocaleString()}</p>
-              </div>
-              {gap !== null && gap > 0 && (
-                <div>
-                  <p className="text-sm text-gray-600 mb-0.5">Gap to goal</p>
-                  <p className="text-xl font-semibold text-red-500">${gap.toLocaleString()}</p>
-                </div>
-              )}
-            </div>
-
-            {pct !== null && (
-              <div>
-                <div className="flex justify-between text-sm text-gray-700 mb-1">
-                  <span>{pct}% of goal</span>
-                  <span>${forecast.toLocaleString()} of ${goal!.toLocaleString()}</span>
-                </div>
-                <div className="w-full bg-gray-100 rounded-full h-3">
-                  <div
-                    className={`h-3 rounded-full transition-all ${pct >= 90 ? 'bg-green-500' : pct >= 60 ? 'bg-brand-700' : 'bg-amber-400'}`}
-                    style={{ width: `${Math.min(pct, 100)}%` }}
-                  />
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </Card>
-
-      {/* Pipelines: each header / row opens the exact records it counted */}
-      {!loading && data && (
-        <>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <PipelineCard title="Retail Pipeline" total={data.retailTotal} totalClass="text-brand-700">
-              <DealRows rows={data.retailPipeline} period={period} />
-            </PipelineCard>
-
-            {/* Insurance (hidden when the company switched Insurance off — Settings → Features) */}
-            {insuranceOn && (
-              <PipelineCard title="Insurance Pipeline" total={data.insuranceTotal} totalClass="text-amber-800" href={forecastRowHref(data.insuranceRowKey || 'insurance', period)}>
-                {data.insurancePipeline.length === 0 ? (
-                  <p className="text-sm text-gray-700 py-4 text-center">No insurance claims in progress.<br />A deal appears here once its claim stage is set.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {data.insurancePipeline.map((row) => (
-                      <RowLink key={row.rowKey} href={forecastRowHref(row.rowKey, period)} label={row.stage} count={row.count} locked={row.lockedRevenue > 0} amount={row.expectedRevenue} share={shareWords(row.probability, row.lockedRevenue > 0)} />
-                    ))}
-                  </div>
-                )}
-              </PipelineCard>
-            )}
-          </div>
-
-          {/* Commercial: only when the company has the Commercial category on; commercial work is NOT in the two cards above */}
-          {data.commercialOn && (
-            <div className="mt-4">
-              <PipelineCard title="Commercial Pipeline" total={data.commercialTotal} totalClass="text-gray-900">
-                {data.commercialEmpty ? (
-                  <p className="text-sm text-gray-800 py-4 text-center">Mark customers Commercial to see them here.</p>
-                ) : (
-                  <DealRows rows={data.commercialPipeline} period={period} />
-                )}
-              </PipelineCard>
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  )
-}
-
-function PipelineCard({ title, total, totalClass, href, children }: { title: string; total: number; totalClass: string; href?: string; children: React.ReactNode }) {
-  const head = (
-    <>
-      <h3 className="font-semibold text-gray-900 text-sm">{title}{href ? <span aria-hidden className="ml-1 text-gray-700">›</span> : null}</h3>
-      <span className={`text-sm font-bold ${totalClass}`}>${total.toLocaleString()}</span>
-    </>
-  )
-  return (
-    <Card className="p-4 sm:p-5">
-      {href ? (
-        <Link href={href} className="mb-3 flex min-h-[44px] items-center justify-between">{head}</Link>
-      ) : (
-        <div className="mb-3 flex items-center justify-between">{head}</div>
-      )}
-      {children}
-    </Card>
-  )
-}
-
-function RowLink({ href, label, count, locked, amount, share }: { href: string; label: string; count: number; locked?: boolean; amount: number; /** How much of this work the total counts, in words. */ share: string }) {
-  return (
-    <Link href={href} className="flex min-h-[44px] items-center justify-between border-b border-gray-100 py-1.5 last:border-0">
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          {locked && <span className="text-green-700 text-sm font-bold">✓</span>}
-          <span className="text-sm text-gray-900 break-words">{label}</span>
-          <span className="text-sm text-gray-700 shrink-0">({count})</span>
-        </div>
-        <p className="text-sm text-gray-700">{share}</p>
-      </div>
-      <p className="ml-3 shrink-0 text-sm font-semibold text-gray-900">${Math.round(amount).toLocaleString()}</p>
-    </Link>
-  )
-}
-
-function DealRows({ rows, period }: { rows: ForecastDealRow[]; period: ForecastPeriod }) {
-  return (
-    <div className="space-y-2">
-      {rows.map((row) => (
-        <RowLink key={row.rowKey} href={forecastRowHref(row.rowKey, period)} label={row.stage} count={row.count} locked={row.locked} amount={row.expectedRevenue} share={shareWords(row.probability, false, row.locked)} />
-      ))}
-    </div>
-  )
-}
-// ─────────────────────────────────────────────────────────────────────────────

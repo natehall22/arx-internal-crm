@@ -7,8 +7,8 @@ let profile: Profile
 jest.mock('@/lib/auth', () => ({ requireAuthApi: jest.fn(async () => ({ authUser: { id: profile.id }, profile })) }))
 let db: ReturnType<typeof createFakeDb>
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => db.client }))
-const loadForecastRows = jest.fn(async (..._a: unknown[]) => { throw new Error('company read') })
-jest.mock('@/lib/forecast-rows', () => ({ ...jest.requireActual('@/lib/forecast-rows'), loadForecastRows: (...a: unknown[]) => loadForecastRows(...a) }))
+const loadForecastPage = jest.fn(async (..._a: unknown[]) => { throw new Error('company read') })
+jest.mock('@/lib/forecast-page', () => ({ loadForecastPage: (...a: unknown[]) => loadForecastPage(...a) }))
 
 import { GET as forecastGET } from '@/app/api/reports/forecast/route'
 import { GET as idsGET } from '@/app/api/reports/forecast/ids/route'
@@ -34,7 +34,7 @@ const req = (path: string, body?: unknown) => {
 const run = (dataset: string) => runPOST(req('/api/reports/run', { spec: { dataset, mode: 'summary', groupBy: null, metric: { kind: 'count' }, date: { preset: 'all' }, filters: [] } }))
 
 beforeEach(() => {
-  loadForecastRows.mockClear()
+  loadForecastPage.mockClear()
   jest.spyOn(console, 'error').mockImplementation(() => undefined)
   db = createFakeDb({
     orgs: [{ id: 'o1', timezone: 'America/New_York', settings: {} }],
@@ -49,9 +49,9 @@ beforeEach(() => {
 describe.each(CLOSERS)('%s', (_l, p) => {
   beforeEach(() => { profile = p })
   it('Forecast and the list behind a row: 404, nothing read; neither tab nor Labor hours offered', async () => {
-    expect((await forecastGET(req('/api/reports/forecast'))).status).toBe(404)
-    expect((await idsGET(req('/api/reports/forecast/ids?row=insurance'))).status).toBe(404)
-    expect(loadForecastRows).not.toHaveBeenCalled()
+    expect((await forecastGET()).status).toBe(404)
+    expect((await idsGET(req('/api/reports/forecast/ids?row=quiet'))).status).toBe(404)
+    expect(loadForecastPage).not.toHaveBeenCalled()
     expect(await (await runGET()).json()).toMatchObject({ forecast: false, labor: false, scope: 'own' })
   })
   it('a report counts their rows only, even with "view all reports"', async () => {
@@ -73,8 +73,8 @@ describe.each(CLOSERS)('%s', (_l, p) => {
 describe.each(OTHERS)('%s loses nothing', (_l, p) => {
   beforeEach(() => { profile = p })
   it('Forecast is read and offered; reports cover the company', async () => {
-    await forecastGET(req('/api/reports/forecast'))
-    expect(loadForecastRows).toHaveBeenCalledTimes(1)
+    await forecastGET()
+    expect(loadForecastPage).toHaveBeenCalledTimes(1)
     expect(await (await runGET()).json()).toMatchObject({ forecast: true, scope: 'all' })
     expect((await (await run('sales')).json()).result.summary.value).toBe(4)
     expect((await run('payroll_lines')).status).toBe(200)

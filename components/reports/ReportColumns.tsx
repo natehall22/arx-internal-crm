@@ -17,7 +17,7 @@ export function niceStep(range: number, whole = false): number {
  * Change over time: one column (or a pair) per month or week, read left to right. The line above the chart reads out the column
  * pointed at, tapped or tabbed to (the latest one until then). A click on the column being read out (or "See records") opens it.
  */
-export function ReportColumns({ rows, series, axis, short, onPick, whole = false }: {
+export function ReportColumns({ rows, series, axis, short, onPick, whole = false, target }: {
   rows: BarRow[]
   series: BarSeries[]
   axis: (n: number) => string
@@ -26,9 +26,11 @@ export function ReportColumns({ rows, series, axis, short, onPick, whole = false
   onPick?: (key: string) => void
   /** Counts: the axis steps are whole numbers. */
   whole?: boolean
+  /** A line across the chart with its name (the goal): the scale always reaches it. */
+  target?: { value: number; label: string }
 }) {
   const [at, setAt] = useState<string | null>(null)
-  const all = rows.flatMap((r) => r.values)
+  const all = [...rows.flatMap((r) => r.values), ...(target ? [target.value] : [])]
   const step = niceStep(Math.max(0, ...all) - Math.min(0, ...all), whole)
   const top = Math.ceil(Math.max(0, ...all) / step) * step
   const bottom = Math.floor(Math.min(0, ...all) / step) * step
@@ -58,6 +60,7 @@ export function ReportColumns({ rows, series, axis, short, onPick, whole = false
         <div className="min-w-0 flex-1">
           <div className="relative h-48 sm:h-60" role="group" aria-label={`Column chart, ${rows.length} periods. The same numbers are in the table below.`}>
             {ticks.map((t) => <span key={t} className={cn('absolute inset-x-0 h-px', t === 0 ? 'bg-gray-400' : 'bg-surface-line')} style={{ bottom: `${pos(t)}%` }} />)}
+            {target ? <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-dashed border-ink" style={{ bottom: `${pos(target.value)}%` }}><span className="absolute left-0 bottom-0.5 whitespace-nowrap rounded bg-surface px-1 text-sm font-semibold leading-tight text-ink">{target.label}</span></span> : null}
             <div className="absolute inset-0 flex">
               {rows.map((r) => (
                 <button
