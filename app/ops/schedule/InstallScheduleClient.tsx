@@ -8,6 +8,7 @@
  * components/schedule/schedule-kit.tsx (Day and Month use the same moves, sheet and tray). No money on cards.
  */
 import * as React from 'react'
+import { useSearchParams } from 'next/navigation'
 
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
 import { RangeLabel, ScheduleToolbar, usePhoneDay, ScheduleWorkButton } from '@/components/schedule/ScheduleToolbar'
@@ -52,13 +53,14 @@ import {
 } from '@/components/schedule/schedule-kit'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
+import { openInPanel, replaceAddress, useSidePanelUrl } from '@/components/ui/side-panel'
 import { DEFAULT_CREW_DAY_HOURS, DEFAULT_SCHEDULE_WEEK_START } from '@/lib/crew-day'
 import { UNASSIGNED, type DispatchCard } from '@/lib/dispatch'
-import { cardsByDay, cellLoad, dropPreview, hoursOnDay, trayCards, weekDays, weekRows, weekStartOf, type BestFit, previewTone, offDayWords, type DropPreview } from '@/lib/dispatch-week'
+import { cardsByDay, cellLoad, dropPreview, trayCards, weekDays, weekRows, weekStartOf, type BestFit, previewTone, offDayWords, type DropPreview } from '@/lib/dispatch-week'
 import type { CustomerNotice } from '@/lib/dispatch-week'
 import { formatPhone } from '@/lib/format'
 import { calendarDaySpan } from '@/lib/job-trades'
+import { comingWeekStart, isWeeksLastDay, linkNamesItsPlace, weekSearch } from '@/lib/schedule-opening'
 import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, type ScheduleFilters, type WorkStatus } from '@/lib/schedule-filters'
 import { addDaysYmd } from '@/lib/service-plans'
 import { weekWeather } from '@/lib/weather-work'
@@ -111,7 +113,13 @@ const browserToday = () => {
 
 export default function InstallScheduleClient({ today: todayProp, weekStartDay = DEFAULT_SCHEDULE_WEEK_START, dayHours = DEFAULT_CREW_DAY_HOURS, visitsOn = false, canEdit = true, canViewCosts = false, canViewBilling = false, initialDay = null, fleetOn = false, weatherTap = false }: WeekBoardProps = {}) {
   const today = todayProp ?? browserToday()
-  const [start, setStart] = React.useState(() => weekStartOf(initialDay ?? today, weekStartDay))
+  // The address outlives the server's props (Back re-shows them as first sent), so a day named there wins.
+  const params = useSearchParams()
+  const [namedDay] = React.useState(() => {
+    const day = params?.get('day')
+    return day && /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(`${day}T12:00:00Z`)) ? day : initialDay
+  })
+  const [start, setStart] = React.useState(() => weekStartOf(namedDay ?? today, weekStartDay))
   const days = React.useMemo(() => weekDays(start), [start])
   const [data, setData] = React.useState<ScheduleData | null>(null)
   const [error, setError] = React.useState<string | null>(null)
@@ -140,8 +148,14 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   }
   const scroller = React.useRef<HTMLDivElement>(null)
   const reads = React.useRef(0)
-  // Only on opening: no link named a day, and today is the last day of the company's week. "Today" still goes to today.
-  const opening = React.useRef(initialDay === null && !weatherTap && today === addDaysYmd(weekStartOf(today, weekStartDay), 6))
+  // Only on opening, and only when no link pointed anywhere: the week may move on by itself (lib/schedule-opening.ts).
+  const opening = React.useRef(!initialDay && !weatherTap && !linkNamesItsPlace(params) && isWeeksLastDay(today, weekStartDay))
+  /** Every change of week is written to the address, so reload and Back come back to it. */
+  const goTo = React.useCallback((next: string) => {
+    opening.current = false
+    setStart(next)
+    replaceAddress(`${window.location.pathname}?${weekSearch(window.location.search, next, today)}`)
+  }, [today])
   const panel = useSidePanelUrl()
   const { held, ref: heldRef, pick } = useHeld()
   const fleetDown = useFleetDown(fleetOn, today)
@@ -153,13 +167,12 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     if (opening.current) {
       opening.current = false
       // The week's last day with nobody working (Sunday): what matters is the coming week, not a finished one.
-      const todays = Array.from(cardsByDay({ days: [today], today, scheduled: d.scheduled, visits: d.visits, tradeLabel: (s) => s, dayHours }).values()).flat()
-      const working = todays.some((x) => x.start !== null && today >= x.start && today < addDaysYmd(x.start, x.kind === 'trade' ? calendarDaySpan(x.installDays) : 1) && hoursOnDay(x, today, dayHours) !== 0)
-      if (start === weekStartOf(today, weekStartDay) && !working && !d.visitsFailed) return setStart(addDaysYmd(start, 7))
+      const next = start === weekStartOf(today, weekStartDay) ? comingWeekStart(today, weekStartDay, d, dayHours) : null
+      if (next) return goTo(next)
     }
     setData(d)
     setError(null)
-  }, [start, visitsOn, today, weekStartDay, dayHours])
+  }, [start, visitsOn, today, weekStartDay, dayHours, goTo])
 
   React.useEffect(() => {
     read().catch((e: Error) => setError(e.message))
@@ -240,18 +253,24 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   // Not assigned stays open only where the whole week still fits beside it (until the person says otherwise).
   const [frame, setFrame] = React.useState<HTMLDivElement | null>(null)
   const [roomy, setRoomy] = React.useState<boolean | undefined>(undefined)
+  // Judged when the board first appears and when the window is resized, never while it is in use (a new week or filter can
+  // change the width the days need, and the panel must not move under the person's hand).
+  const needs = React.useRef(gridMin)
+  needs.current = gridMin
+  const judged = React.useRef(false)
   React.useEffect(() => {
-    if (!frame || typeof ResizeObserver === 'undefined') return
+    if (!frame) return
     const fit = () => {
       // The panel's width (w-64, 2xl:w-80) and the gap beside it.
       const tray = (window.matchMedia?.('(min-width: 1536px)').matches ? 320 : 256) + 16
-      if (frame.clientWidth) setRoomy(frame.clientWidth >= gridMin + tray + 2)
+      if (!frame.clientWidth) return
+      judged.current = true
+      setRoomy(frame.clientWidth >= needs.current + tray + 2)
     }
-    fit()
-    const watch = new ResizeObserver(fit)
-    watch.observe(frame)
-    return () => watch.disconnect()
-  }, [frame, gridMin])
+    if (!judged.current) fit()
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [frame])
   const dock = useTrayDock(roomy)
   // Days off screen are said, and one tap away.
   const headRef = React.useRef<HTMLDivElement>(null)
@@ -272,7 +291,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     return () => watch.disconnect()
   })
   // A phone's week is a list: it opens on today (or the day a link names). A weather tap points at its own jobs.
-  const showDay = usePhoneDay(shown ? initialDay ?? today : null, weatherTap)
+  const showDay = usePhoneDay(shown ? namedDay ?? today : null, weatherTap)
   overRef.current = ({ card, target: t, lengthDays }: MoveItem) => (days.includes(t.day) ? dropPreview(lengthDays ? { ...card, installDays: lengthDays } : card, t, cellCardsOn, shown?.crews ?? [], today, dayHours).over : 0)
   const openRecord = (card: DispatchCard) => panel.open(card.jobId ?? card.key)
   const openCard = (card: DispatchCard) =>
@@ -311,7 +330,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
     const h = heldRef.current
     if (!h || !row.droppable || !canEdit) return
     const day = dayUnder(e)
-    if (!day) return
+    if (!day) return setTarget(null)
     e.preventDefault()
     e.dataTransfer.dropEffect = 'move'
     if (target?.crew === row.id && target.day === day) return
@@ -443,7 +462,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
   return (
     <div className="mx-auto flex max-w-[1800px] flex-col gap-3 px-4 py-3 text-ink max-sm:pb-56">
       <ScheduleToolbar
-        dates={{ unit: 'week', label: <RangeLabel from={days[0]} to={days[6]} />, onPrev: () => setStart(addDaysYmd(start, -7)), onNext: () => setStart(addDaysYmd(start, 7)), onToday: () => { setStart(weekStartOf(today, weekStartDay)); showDay(today) }, current: days.includes(today) }}
+        dates={{ unit: 'week', label: <RangeLabel from={days[0]} to={days[6]} />, onPrev: () => goTo(addDaysYmd(start, -7)), onNext: () => goTo(addDaysYmd(start, 7)), onToday: () => { goTo(weekStartOf(today, weekStartDay)); showDay(today) }, current: days.includes(today) }}
         filters={
           <ScheduleFilterBar
             value={filters}
@@ -577,7 +596,7 @@ export default function InstallScheduleClient({ today: todayProp, weekStartDay =
                       }}
                       onDrop={(e) => {
                         e.preventDefault()
-                        const day = dayUnder(e) ?? (target?.crew === row.id ? target.day : null)
+                        const day = dayUnder(e)
                         if (row.droppable && day) void drop(row.id, day)
                         else {
                           pick(null)

@@ -1,24 +1,32 @@
 /** @jest-environment jsdom */
-import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, act, createEvent } from '@testing-library/react'
 
 import InstallScheduleClient from '@/app/ops/schedule/InstallScheduleClient'
 import ScheduleMonth from '@/components/schedule/ScheduleMonth'
+import VisitsBoard from '@/components/service-plans/VisitsBoard'
+import type { ScheduleData } from '@/lib/schedule-load'
+import { comingWeekStart, linkNamesItsPlace, weekSearch } from '@/lib/schedule-opening'
+import { visitTiles } from '@/lib/visit-tiles'
 
 jest.mock('next/link', () => ({ __esModule: true, default: ({ children, ...p }: { children: React.ReactNode }) => <a {...p}>{children}</a> }))
 jest.mock('@/components/ops/JobPanel', () => ({ __esModule: true, default: () => null }))
 jest.mock('@/components/customer-file/ThreadPanel', () => ({ __esModule: true, default: () => null }))
 jest.mock('@/hooks/useOrgFeatures', () => ({ ...jest.requireActual('@/hooks/useOrgFeatures'), useOrgBrandNames: () => ({ name: 'Co', shortName: 'Co' }) }))
-jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn() }), usePathname: () => '/ops/schedule', useSearchParams: () => new URLSearchParams() }))
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn() }), usePathname: () => '/ops/schedule', useSearchParams: () => new URLSearchParams(window.location.search) }))
 
 let scheduled: unknown[] = []
 let visits: unknown[] = []
+let hasMore = false
+let reads: string[] = []
 const job = (day: string) => ({ id: 'w1', job_id: 'j1', job_number: '1', trade: 'roofing', customer_name: 'Pat Lee', address_text: '2 Oak', scheduled_date: day, scheduled_time_start: null, install_days: 1, assigned_sub_id: 's1', status: 'scheduled' })
 
 beforeAll(() => {
   window.matchMedia = (() => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia
-  global.fetch = jest.fn(async (url: string) => ({ ok: true, json: async () => (String(url).includes('install-schedule?') ? { subs: [{ id: 's1', company_name: 'Alex Crew' }], scheduled, unscheduled: [], orgTrades: [] } : String(url).includes('/api/ops/visits?') ? { visits } : { subs: [] }) })) as unknown as typeof fetch
+  global.fetch = jest.fn(async (url: string) => ({ ok: true, json: async () => (String(url).includes('install-schedule?') ? { subs: [{ id: 's1', company_name: 'Alex Crew' }], scheduled, unscheduled: [], orgTrades: [] } : String(url).includes('/api/ops/visits?') ? { from: new URL(url, 'http://x').searchParams.get('from'), today: '2026-12-27', visits, hasMore, total: visits.length, canEdit: true, crews: [] } : { subs: [] }) })) as unknown as typeof fetch
+  const answer = global.fetch
+  global.fetch = jest.fn((url: string) => (reads.push(String(url)), answer(url))) as unknown as typeof fetch
 })
-beforeEach(() => { scheduled = []; visits = [] })
+beforeEach(() => { scheduled = []; visits = []; hasMore = false; reads = []; window.history.replaceState(null, '', '/ops/schedule') })
 
 const shownDay = (d: string) => document.querySelector(`[data-phone-day="${d}"]`)
 
@@ -54,4 +62,106 @@ it('Month: visits with no hours are counted in words, never "0/8h" or room left'
   await waitFor(() => expect(screen.getByTestId('no-hours').textContent).toBe('3 visits, no hours set'))
   expect(screen.queryByText('0/8h')).toBeNull()
   expect(screen.getByRole('button', { name: /^Wed, Dec 23: 3 items, 3 visits, no hours set/ })).toBeTruthy()
+})
+
+const SUNDAY = '2026-12-27'
+const at = (search: string) => window.history.replaceState(null, '', `/ops/schedule${search}`)
+
+it.each(['?open=job-1', '?day=2026-12-27', '?at=wo%3Aw1', '?open=visit%3Av1&view=week'])('a link that points somewhere (%s) is not moved on', async (search) => {
+  at(search)
+  render(<InstallScheduleClient today={SUNDAY} weekStartDay={1} canEdit />)
+  await waitFor(() => expect(shownDay(SUNDAY)).toBeTruthy())
+  expect(shownDay('2026-12-28')).toBeNull()
+})
+
+it('the week on screen is written to the address, and coming back to it opens that week', async () => {
+  const first = render(<InstallScheduleClient today={SUNDAY} weekStartDay={1} canEdit />)
+  await waitFor(() => expect(shownDay('2026-12-28')).toBeTruthy())
+  expect(window.location.search).toBe('?day=2026-12-28')
+  await act(async () => void fireEvent.click(screen.getAllByRole('button', { name: 'Today' })[0]))
+  expect(window.location.search).toBe('?day=2026-12-27')
+  first.unmount()
+  // Back: the server's props are as first sent (no day), the address is not.
+  render(<InstallScheduleClient today={SUNDAY} initialDay={null} weekStartDay={1} canEdit />)
+  await waitFor(() => expect(shownDay(SUNDAY)).toBeTruthy())
+  expect(shownDay('2026-12-28')).toBeNull()
+})
+
+const data = (over: Partial<ScheduleData>): ScheduleData => ({ start: '2026-12-21', end: SUNDAY, crews: [], scheduled: [], queue: [], visits: [], trades: [], rollEnabled: false, moreVisits: false, visitsFailed: false, holidays: {}, ...over })
+
+it('never moves on when the read cannot show that nobody is working', () => {
+  expect(comingWeekStart(SUNDAY, 1, data({}))).toBe('2026-12-28')
+  expect(comingWeekStart(SUNDAY, 1, data({ moreVisits: true }))).toBeNull()
+  expect(comingWeekStart(SUNDAY, 1, data({ visitsFailed: true }))).toBeNull()
+  expect(comingWeekStart('2026-12-26', 1, data({}))).toBeNull()
+  expect(linkNamesItsPlace(new URLSearchParams('view=week'))).toBe(false)
+  expect(weekSearch('view=visits&focus=done&from=2026-12-21&at=x', '2026-12-28', SUNDAY)).toBe('view=visits&focus=done&from=2026-12-28')
+})
+
+describe('Visits opens by the same rule as Week', () => {
+  const board = () => render(<VisitsBoard initialFrom="2026-12-21" weekStartDay={1} today={SUNDAY} />)
+  const listed = () => reads.filter((u) => u.startsWith('/api/ops/visits?') && !u.includes('readOnly')).map((u) => new URL(u, 'http://x').searchParams.get('from'))
+
+  it('the coming week when nobody is working, counted by the tiles', async () => {
+    board()
+    await waitFor(() => expect(reads).toContain('/api/ops/visits/stats?from=2026-12-28'))
+    expect(listed()).toEqual(['2026-12-28'])
+    expect(window.location.search).toBe('?day=2026-12-28')
+  })
+
+  it.each([
+    ['a job today', () => { scheduled = [job(SUNDAY)] }],
+    ['more visits than were read', () => { hasMore = true }],
+    ['a link to a visit', () => at('?at=visit%3Av1')],
+  ])('stays with %s', async (_name, arrange) => {
+    arrange()
+    board()
+    await waitFor(() => expect(listed()).toEqual(['2026-12-21']))
+  })
+})
+
+it('a tile still loading says so; one that failed shows the dash', () => {
+  const week = { weekStart: '2026-12-21', today: SUNDAY }
+  expect(visitTiles(null, week, { loading: true }).map((t) => t.value)).toEqual(['Loading', 'Loading', 'Loading', 'Loading'])
+  expect(visitTiles(null, week).every((t) => t.value === null)).toBe(true)
+})
+
+it('the pinned crew names are no day: the drop highlight goes, and nothing lands', async () => {
+  scheduled = [job('2026-12-23')]
+  render(<InstallScheduleClient today="2026-12-23" weekStartDay={1} canEdit />)
+  await waitFor(() => expect(document.querySelector('[data-card] [draggable="true"], [data-card][draggable="true"]')).toBeTruthy())
+  const card = document.querySelector('[data-card] [draggable="true"], [data-card][draggable="true"]') as HTMLElement
+  await act(async () => void fireEvent.dragStart(card, { dataTransfer: { setData: () => undefined, setDragImage: () => undefined } }))
+  const row = document.querySelector('[data-row="s1"]') as HTMLElement
+  const scroller = row.closest('.overflow-x-auto') as HTMLElement
+  row.getBoundingClientRect = () => ({ left: -300, width: 1140 }) as DOMRect
+  scroller.getBoundingClientRect = () => ({ left: 0, width: 800 }) as DOMRect
+  const drag = async (x: number, kind: 'dragOver' | 'drop') => {
+    const e = createEvent[kind](row, { dataTransfer: { dropEffect: '' } })
+    Object.defineProperty(e, 'clientX', { value: x })
+    await act(async () => void fireEvent(row, e))
+  }
+  await drag(500, 'dragOver')
+  expect(screen.queryByRole('status')).toBeTruthy()
+  await drag(60, 'dragOver')
+  expect(screen.queryByRole('status')).toBeNull()
+  reads = []
+  await drag(60, 'drop')
+  expect(reads.filter((u) => u.includes('assign'))).toEqual([])
+})
+
+it('Not assigned is judged when the board appears and on a window resize, not when the week changes', async () => {
+  let width = 2000
+  const had = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => width })
+  render(<InstallScheduleClient today="2026-12-23" weekStartDay={1} canEdit />)
+  await waitFor(() => expect(screen.getByRole('complementary', { name: 'Not assigned' })).toBeTruthy())
+  width = 900
+  await act(async () => void fireEvent.click(screen.getAllByRole('button', { name: /next week/i })[0]))
+  await waitFor(() => expect(shownDay('2026-12-28')).toBeTruthy())
+  expect(screen.getByRole('complementary', { name: 'Not assigned' })).toBeTruthy()
+  await act(async () => void window.dispatchEvent(new Event('resize')))
+  expect(screen.getByRole('button', { name: /^Show Not assigned/ })).toBeTruthy()
+  if (had) Object.defineProperty(HTMLElement.prototype, 'clientWidth', had)
+  else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth
 })

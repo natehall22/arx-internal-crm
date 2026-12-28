@@ -150,7 +150,7 @@ export function crewDayView(items: CrewWorkItems, today: string): { rows: TodayC
   }
   for (const [key, g] of Array.from(byCrew.entries())) {
     const pill: CrewPill = key === 'none' ? 'needs_crew' : g.left === 0 ? 'done' : g.done > 0 ? 'on_site' : 'scheduled'
-    rows.push({ id: `visits-${key}`, time: null, where: `${g.total} visit${g.total === 1 ? '' : 's'} · ${g.left} left`, crew: g.crew, pill, href: '/ops/schedule?view=visits' })
+    rows.push({ id: `visits-${key}`, time: null, where: `${g.total} visit${g.total === 1 ? '' : 's'} · ${g.left} left`, crew: g.crew, pill, href: `/ops/schedule?view=visits&day=${today}` })
   }
   const sorted = sortCrewRows(rows)
   return { rows: sorted.slice(0, TODAYS_CREWS_CAP), total: sorted.length, counts }

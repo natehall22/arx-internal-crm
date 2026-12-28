@@ -158,10 +158,10 @@ describe('the company week, and the schedule link', () => {
   })
   it('a booked job keeps "Open schedule" (its date, on a card and in the list)', () => {
     const c = board([mk('b', { status: 'scheduled', scheduled_date: today })])
-    expect(c.querySelector('a[title="Open schedule"]')?.getAttribute('href')).toBe('/ops/schedule')
-    expect(c.querySelector('[data-job-id="b"] a[title="Open schedule"]')?.getAttribute('href')).toBe('/ops/schedule')
+    expect(c.querySelector('a[title="Open schedule"]')?.getAttribute('href')).toBe(`/ops/schedule?day=${today}`)
+    expect(c.querySelector('[data-job-id="b"] a[title="Open schedule"]')?.getAttribute('href')).toBe(`/ops/schedule?day=${today}`)
     const list = board([mk('b', { status: 'scheduled', scheduled_date: today })], { initialView: 'list' })
-    expect(list.querySelector('[data-job-id="b"] a[title="Open schedule"]')?.getAttribute('href')).toBe('/ops/schedule')
+    expect(list.querySelector('[data-job-id="b"] a[title="Open schedule"]')?.getAttribute('href')).toBe(`/ops/schedule?day=${today}`)
   })
 })
 

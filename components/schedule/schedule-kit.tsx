@@ -727,7 +727,7 @@ export function ScheduleCard({
       <div className={`flex min-w-0 items-start gap-1.5 ${compact ? 'px-2 py-1' : 'px-1.5 py-2'}`}>
         {grip && canDrag ? <span aria-hidden="true" title="Drag onto a day" className="-ml-1 mt-0.5 shrink-0 select-none text-ui-base font-bold leading-5 tracking-[-0.2em] text-ink">⋮⋮</span> : null}
         {onSelect ? <input type="checkbox" aria-label={`Pick ${card.where}`} checked={Boolean(selected)} onChange={onSelect} className="mt-0.5 h-4 w-4 shrink-0 accent-brand-700" /> : null}
-        <a href={card.jobId ? `/ops/jobs/${card.jobId}` : '/ops/schedule?view=visits'} draggable={false} onClick={onOpen} className="min-w-0 flex-1 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
+        <a href={card.jobId ? `/ops/jobs/${card.jobId}` : `/ops/schedule?view=visits${card.start ? `&day=${card.start}` : ''}`} draggable={false} onClick={onOpen} className="min-w-0 flex-1 rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
           {compact ? (
             // Month: who it is for, then the crew (and anything to act on); the trade is the colored edge, the rest is in the panel.
             <>

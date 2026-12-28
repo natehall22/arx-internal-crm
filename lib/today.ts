@@ -684,7 +684,7 @@ export async function loadServiceVisitQueues(admin: SupabaseClient, orgId: strin
   }
   const crewItems = Array.from(byCrew.entries()).map(([key, c]) => {
     const note = `${c.total} visit${c.total === 1 ? '' : 's'}${c.done ? ` · ${c.done} finished` : ''}`
-    return { id: key, title: c.name, detail: note, href: '/ops/schedule?view=visits', ref: c.name, note }
+    return { id: key, title: c.name, detail: note, href: `/ops/schedule?view=visits&day=${today}`, ref: c.name, note }
   })
   const skipped = recent.filter((v) => v.status === 'skipped')
   return [
@@ -703,7 +703,7 @@ export async function loadServiceVisitQueues(admin: SupabaseClient, orgId: strin
       items: skipped.slice(0, cut()).map((v) => {
         const why = v.skipReason ? SKIP_REASON_LABELS[v.skipReason as keyof typeof SKIP_REASON_LABELS] ?? v.skipReason : 'skipped'
         const note = `${formatDateShort(v.scheduledDate)} · ${why}`
-        return { id: v.id, title: v.planName, detail: note, href: '/ops/schedule?view=visits', ref: v.workOrderNumber ?? 'Visit', note, day: v.scheduledDate }
+        return { id: v.id, title: v.planName, detail: note, href: `/ops/schedule?view=visits&day=${v.scheduledDate}`, ref: v.workOrderNumber ?? 'Visit', note, day: v.scheduledDate }
       }),
     },
   ]
@@ -728,7 +728,7 @@ export async function loadCarriedOverVisitsQueue(admin: SupabaseClient, orgId: s
     empty: 'Every earlier visit is finished or skipped.',
     items: rows.slice(0, cap).map((v) => {
       const note = `${formatDateShort(v.scheduledDate)} · ${v.subName ?? v.userName ?? 'No crew assigned'}`
-      return { id: v.id, title: v.planName, detail: note, href: '/ops/schedule?view=visits', ref: v.workOrderNumber ?? 'Visit', note, day: v.scheduledDate }
+      return { id: v.id, title: v.planName, detail: note, href: `/ops/schedule?view=visits&day=${v.scheduledDate}`, ref: v.workOrderNumber ?? 'Visit', note, day: v.scheduledDate }
     }),
   }
 }
@@ -744,7 +744,7 @@ export async function loadUnassignedVisitsQueue(admin: SupabaseClient, orgId: st
     empty: 'Every visit this week has a crew.',
     items: rows.slice(0, cap).map((v) => {
       const note = `${formatDateShort(v.scheduledDate)} · no crew`
-      return { id: v.id, title: v.planName, detail: [v.address, note].filter(Boolean).join(' · '), href: '/ops/schedule?view=visits', ref: v.workOrderNumber ?? 'Visit', note, day: v.scheduledDate }
+      return { id: v.id, title: v.planName, detail: [v.address, note].filter(Boolean).join(' · '), href: `/ops/schedule?view=visits&day=${v.scheduledDate}`, ref: v.workOrderNumber ?? 'Visit', note, day: v.scheduledDate }
     }),
   }
 }

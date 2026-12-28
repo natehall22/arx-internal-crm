@@ -34,6 +34,11 @@ export function useSidePanelDirty(dirty: boolean) {
 /** Marks a history entry this hook pushed, so closing can go Back instead of leaving a second entry behind. */
 const PUSHED = 'arxSidePanel'
 
+/** Change the address in place, keeping what an open panel needs to close with Back. */
+export function replaceAddress(url: string) {
+  window.history.replaceState(window.history.state?.[PUSHED] ? { [PUSHED]: true } : null, '', url)
+}
+
 /** Panel state from the URL (?open=&tab=), with the unsaved-changes question on every way of leaving, Back included. */
 export function useSidePanelUrl() {
   const params = useSearchParams()
@@ -46,7 +51,7 @@ export function useSidePanelUrl() {
   const write = (state: PanelState, how: 'push' | 'replace') => {
     const url = panelUrl(window.location.pathname, window.location.search, state)
     if (how === 'push') window.history.pushState({ [PUSHED]: true }, '', url)
-    else window.history.replaceState(window.history.state?.[PUSHED] ? { [PUSHED]: true } : null, '', url)
+    else replaceAddress(url)
   }
 
   // The URL moved by itself (Back / Forward, or a shared link): follow it, asking first when something is unsaved.

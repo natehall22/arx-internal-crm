@@ -53,11 +53,13 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
   let visitsFrom: string | null = null
   let visitsWeekStart: number | undefined
   let visitsDayHours: number | undefined
+  let visitsToday: string | undefined
   if (visits) {
     const [zone, crewDay] = await Promise.all([loadOrgTimeZone(admin, profile.org_id), loadCrewDaySettings(admin, profile.org_id)])
     visitsWeekStart = crewDay.weekStartDay
     visitsDayHours = crewDay.hours
-    visitsFrom = visitsOpenFrom(searchParams?.from, visitFocusFromParam(searchParams?.focus), ymdInZone(new Date(), zone), crewDay.weekStartDay)
+    visitsToday = ymdInZone(new Date(), zone)
+    visitsFrom = visitsOpenFrom(searchParams?.from ?? searchParams?.day, visitFocusFromParam(searchParams?.focus), visitsToday, crewDay.weekStartDay)
   }
   // Day, Week and Month read the same company facts: today in the company's zone, its crew day and week start, money gates.
   let board: { today: string; initialDay: string; dayHours: number; weekStartDay: number; canEdit: boolean; canViewCosts: boolean; canViewBilling: boolean; fleetOn: boolean } | null = null
@@ -89,11 +91,11 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
         ) : all ? (
           <AllWorkCalendar />
         ) : visits ? (
-          <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={visitsFrom} weekStartDay={visitsWeekStart} dayHours={visitsDayHours} linked={Boolean(searchParams?.from || searchParams?.focus)} initialFocus={visitFocusFromParam(searchParams?.focus)} />
+          <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}:${searchParams?.day ?? ''}`} today={visitsToday} initialFrom={visitsFrom} weekStartDay={visitsWeekStart} dayHours={visitsDayHours} linked={Boolean(searchParams?.from || searchParams?.focus)} initialFocus={visitFocusFromParam(searchParams?.focus)} />
         ) : calendar && board ? (
           <ScheduleMonth {...board} visitsOn={visitsOn} />
         ) : board ? (
-          <InstallScheduleClient embedded {...board} initialDay={searchParams?.day ? board.initialDay : null} visitsOn={visitsOn} weatherTap={searchParams?.fix === 'spot'} />
+          <InstallScheduleClient key={searchParams?.day ?? ''} embedded {...board} initialDay={searchParams?.day ? board.initialDay : null} visitsOn={visitsOn} weatherTap={searchParams?.fix === 'spot'} />
         ) : null}
       </ScheduleShell>
     </PageShell>

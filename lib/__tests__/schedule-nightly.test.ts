@@ -402,7 +402,7 @@ describe('end-of-day nudge', () => {
       expect(await runEndOfDayNudgeForOrg(db1.client, org(), SIX_PM, { timeTracking: false })).toEqual({ skipped: 'nothing_open' })
       const db2 = seed({ users: owner, work_orders: [wo('a', { install_days: 2, scheduled_date: '2026-11-09' })] })
       expect(await runEndOfDayNudgeForOrg(db2.client, org(), SIX_PM, { timeTracking: false })).toEqual({ rung: 1 })
-      expect(db2.tables.notifications[0]).toMatchObject({ link_url: '/ops/schedule?view=week', body: 'Rolls to the next working day if not done: Job 26-0201 · Grading' })
+      expect(db2.tables.notifications[0]).toMatchObject({ link_url: expect.stringMatching(/^\/ops\/schedule\?view=week&day=\d{4}-\d{2}-\d{2}$/), body: 'Rolls to the next working day if not done: Job 26-0201 · Grading' })
     })
 
     it('a job that is complete / on hold is not listed', async () => {

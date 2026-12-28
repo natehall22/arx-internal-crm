@@ -175,7 +175,7 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
     const top = [c.routePosition ? `Stop ${c.routePosition}` : null, time, dayOf].filter(Boolean).join(' · ')
     const canPick = movable && targets.length > 0
     const usual = c.status === 'Scheduled' && !moves.saving(c.key)
-    const href = c.jobId ? `/ops/jobs/${c.jobId}` : '/ops/schedule?view=visits'
+    const href = c.jobId ? `/ops/jobs/${c.jobId}` : `/ops/schedule?view=visits&day=${c.start ?? today}`
     return (
       <LockableArticle
         key={c.key}
