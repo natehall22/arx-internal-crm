@@ -83,7 +83,7 @@ export default function QuoteLines({ rows, label }: { rows: readonly QuoteLineRo
               <div className={cn('min-w-0 max-sm:ml-auto max-sm:text-right', r.rateBox && 'max-sm:w-28')}>
                 <span className={cn(LABEL, 'sm:text-right')}>Rate</span>
                 {r.rateBox
-                  ? <Input type="number" inputMode="decimal" min={0} step="0.01" data-rate aria-label={`Rate of ${r.name}`} value={r.rateBox.value} onChange={(e) => r.rateBox?.onChange(e.target.value)} onBlur={r.rateBox.onBlur} className={NUMBER_BOX} />
+                  ? <Input type="number" inputMode="decimal" min={0} step="0.01" data-rate aria-label={`Rate of ${r.name}`} value={r.rateBox.value} onChange={(e) => r.rateBox?.onChange(e.target.value)} onBlur={r.rateBox.onBlur} className={cn(NUMBER_BOX, 'px-1.5')} />
                   : <span className={cn(VALUE, 'justify-end whitespace-nowrap')}>{r.rate}</span>}
               </div>
             </div>
