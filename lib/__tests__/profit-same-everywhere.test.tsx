@@ -17,11 +17,16 @@ jest.mock('next/server', () => ({ NextResponse: { json: (body: unknown, init?: {
 jest.mock('@/lib/auth', () => ({ requireAuth: async () => ({ profile: { id: 'u1', org_id: 'o1', role: 'admin' } }), requireAuthApi: async () => ({ profile: { id: 'u1', org_id: 'o1', role: 'admin' } }) }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockDb }))
 jest.mock('@/lib/financials-access', () => ({ ...jest.requireActual('@/lib/financials-access'), canSeeFinancials: async () => true }))
+const mockPerms: { current: unknown } = { current: null }
+jest.mock('@/lib/effective-permissions', () => {
+  const real = jest.requireActual('@/lib/effective-permissions')
+  return { ...real, resolveEffectivePermissionNames: async (...a: unknown[]) => mockPerms.current ?? real.resolveEffectivePermissionNames(...a) }
+})
 jest.mock('@/lib/category-scope', () => ({ ...jest.requireActual('@/lib/category-scope'), jobHiddenFrom: async () => false }))
 jest.mock('@/lib/cron-orgs', () => ({ ...jest.requireActual('@/lib/cron-orgs'), loadOrgTimeZone: async () => 'America/New_York' }))
 jest.mock('@/lib/job-commission-actual', () => ({
   ...jest.requireActual('@/lib/job-commission-actual-shared'), CommissionUnavailableError: class extends Error {},
-  loadJobCommissions: async (_a: unknown, _o: string, ids: string[]) => new Map(ids.map((id) => [id, { cents: 0, source: 'estimate' }])),
+  loadJobCommissions: async (_a: unknown, _o: string, ids: string[]) => new Map(ids.map((id) => [id, { cents: (globalThis as any).__commissionCents ?? 0, source: 'estimate' }])),
 }))
 jest.mock('@/components/Nav', () => ({ __esModule: true, default: () => null }))
 jest.mock('@/components/admin/SettingsBackLink', () => ({ __esModule: true, default: () => null }))
@@ -56,7 +61,7 @@ import { buildScorecardPayload } from '@/lib/goals-scorecard'
 import { summarizeJobEconomics } from '@/lib/goals-job-economics'
 import { jobCollections, jobsPaidInFull, loadClosedShort, loadNotCollectedCents } from '@/lib/job-collection-db'
 import CompleteJobModal from '@/components/ops/CompleteJobModal'
-import { computeProfitTotals, type ProfitRow } from '@/lib/job-profit-tiles'
+import { computeProfitTotals, visibleProfitRows, type ProfitRow } from '@/lib/job-profit-tiles'
 
 type Case = { id: string; status: 'in_progress' | 'complete' | 'cancelled'; sale: number | null; cost: number; fee?: number; hourly?: boolean; lot?: boolean; billed?: number; draft?: boolean; want: number | string }
 const CASES: Case[] = [
@@ -106,11 +111,46 @@ it('reports', async () => {
   for (const c of CASES) expect({ id: c.id, soFar: r.rows.find((x) => x.job_id === c.id)!.profit_so_far !== null }).toEqual({ id: c.id, soFar: typeof c.want === 'number' && c.status === 'in_progress' })
 })
 
+it('the tracker page offers a file only with reports:export', async () => {
+  mockTracker.mockClear()
+  render(await TrackerPage({ searchParams: {} }))
+  expect(mockTracker.mock.calls[0][0].canExport).toBe(true) // the admin role holds reports:export
+  mockPerms.current = { permissionNames: new Set(['reports:financials']), fullAccess: false }
+  try {
+    mockTracker.mockClear()
+    render(await TrackerPage({ searchParams: {} }))
+    expect(mockTracker.mock.calls[0][0].canExport).toBe(false)
+  } finally {
+    mockPerms.current = null
+  }
+})
+
 it('profit tracker', async () => {
   render(await TrackerPage({ searchParams: {} }))
   const rows = mockTracker.mock.calls[0][0].rows as Array<{ id: string; grossProfit: number | null; costState: string }>
   const word: Record<string, string> = { no_price: 'No price yet', no_costs: 'Costs not entered', cancelled: 'Cancelled' }
   expect(Object.fromEntries(rows.map((r) => [r.id, r.grossProfit ?? word[r.costState]]))).toEqual(Object.fromEntries(CASES.map((c) => [c.id, c.want])))
+})
+
+/** The tracker's two profits, each against what it already was: Reports before commission, the old Gross profit after it. */
+it('profit tracker: before commission = Reports for the same jobs; after commission = that less commission', async () => {
+  ;(globalThis as any).__commissionCents = 10000
+  try {
+    mockTracker.mockClear()
+    render(await TrackerPage({ searchParams: {} }))
+    const rows = mockTracker.mock.calls[0][0].rows as ProfitRow[]
+    const r = await report({ mode: 'rows', filters: [{ column: 'status', op: 'neq', value: 'cancelled' }] })
+    const reports = Object.fromEntries(r.rows.map((x) => [x.job_id, x.profit_before_commission ?? x.profit_so_far ?? null]))
+    const listed = visibleProfitRows(rows, {}, '')
+    expect(Object.fromEntries(listed.map((x) => [x.id, x.profitBeforeCommission]))).toEqual(reports)
+    const totals = computeProfitTotals(listed)
+    const sum = await report({ mode: 'summary', groupBy: 'customer', metric: { kind: 'sum', column: 'profit_before_commission' }, alsoSum: ['profit_so_far'], filters: [{ column: 'status', op: 'neq', value: 'cancelled' }] })
+    expect(totals.before).toBeCloseTo(sum.rows.reduce((t, x) => t + Number(x.value ?? 0) + Number(x.sum_profit_so_far ?? 0), 0), 2)
+    expect(totals.gross).toBeCloseTo(totals.before - 100 * totals.beforeJobs, 2)
+    for (const x of listed) expect(x.grossProfit).toBe(x.profitBeforeCommission == null ? null : x.profitBeforeCommission - 100)
+  } finally {
+    ;(globalThis as any).__commissionCents = 0
+  }
 })
 
 it.each(CASES.filter((c) => c.status !== 'cancelled').map((c) => [c.id, c] as const))('job board: %s', async (id, c) => {
@@ -231,6 +271,7 @@ describe('closed short: sold $7,700, collected $7,000, costs $7,384.37', () => {
     const rows = mockTracker.mock.calls[0][0].rows as ProfitRow[]
     expect(Object.fromEntries(rows.map((r) => [r.id, r.grossProfit]))).toEqual(Object.fromEntries(SHORTS.map((c) => [c.id, profitOf(c)])))
     expect(rows.find((r) => r.id === 'short')).toMatchObject({ saleAmount: 7700, commissionBase: 7700, notCollected: 700, commission: 0 })
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.profitBeforeCommission]))).toEqual(Object.fromEntries(SHORTS.map((c) => [c.id, profitOf(c)])))
     expect(computeProfitTotals(rows.filter((r) => r.id === 'short'))).toMatchObject({ contract: 7700, gross: -384.37, notCollected: 700 })
   })
 

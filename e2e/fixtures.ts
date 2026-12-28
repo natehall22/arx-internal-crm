@@ -614,11 +614,37 @@ export const HARNESS_LEADS = {
   pagination: { page: 1, limit: 50, total: 2, totalPages: 1, hasMore: false },
 }
 export const HARNESS_PROFIT_ROWS = [
-  { id: 'j1', jobNumber: '26-0041', customerName: 'Ashley Gaines', address: '1423 Maple Ridge Dr, Concord NC', saleDate: '2026-10-01', saleAmount: 18400, financeCost: 0, commissionBase: 18400, materials: 6100, labor: 4060, misc: 0, totalExpenses: 10160, commission: 2760, commissionNote: 'pays next week', grossProfit: 5480, grossPercent: 29.78, notes: 'Dumpster on the street', status: 'Deposit Received', unreviewed: true, stage: 'In progress', payment: 'Partially paid', jobStatus: 'in_progress', callCenter: false },
-  { id: 'j2', jobNumber: '26-0038', customerName: 'Bill Cox', address: '88 Oak Ave, Kannapolis NC', saleDate: '2026-09-12', saleAmount: 16325, financeCost: 900, commissionBase: 16325, materials: 5200, labor: 4060, misc: 200, totalExpenses: 9460, commission: 4100, commissionNote: 'paid', grossProfit: 2765, grossPercent: 16.94, notes: null, status: 'Reconciled & Closed', unreviewed: false, stage: 'Done', payment: 'Paid in full', jobStatus: 'collected', callCenter: true },
+  { id: 'j1', jobNumber: '26-0041', customerName: 'Ashley Gaines', address: '1423 Maple Ridge Dr, Concord NC', saleDate: '2026-10-01', saleAmount: 18400, financeCost: 0, commissionBase: 18400, materials: 6100, labor: 4060, misc: 0, totalExpenses: 10160, commission: 2760, commissionNote: 'pays next week', grossProfit: 5480, profitBeforeCommission: 8240, grossPercent: 29.78, notes: 'Dumpster on the street', status: 'Deposit Received', unreviewed: true, stage: 'In progress', payment: 'Partially paid', jobStatus: 'in_progress', callCenter: false },
+  { id: 'j2', jobNumber: '26-0038', customerName: 'Bill Cox', address: '88 Oak Ave, Kannapolis NC', saleDate: '2026-09-12', saleAmount: 16325, financeCost: 900, commissionBase: 16325, materials: 5200, labor: 4060, misc: 200, totalExpenses: 9460, commission: 4100, commissionNote: 'paid', grossProfit: 2765, profitBeforeCommission: 6865, grossPercent: 16.94, notes: null, status: 'Reconciled & Closed', unreviewed: false, stage: 'Done', payment: 'Paid in full', jobStatus: 'collected', callCenter: true },
   { id: 'j3', jobNumber: '26-0030', customerName: 'Dana Whitfield', address: '9 Birch Ln', saleDate: '2026-08-20', saleAmount: 9000, financeCost: 0, commissionBase: 9000, materials: 3000, labor: 2000, misc: 0, totalExpenses: 5000, commission: null, commissionNote: null, grossProfit: null, grossPercent: null, notes: null, status: 'Sold', unreviewed: false, stage: 'Sold / To schedule', payment: 'Unpaid', jobStatus: 'sold', callCenter: false },
   { id: 'j4', jobNumber: '26-0012', customerName: 'Sam Ortega', address: '5 Elm St', saleDate: '2026-09-02', saleAmount: 12000, financeCost: 0, commissionBase: 12000, materials: 0, labor: 0, misc: 0, totalExpenses: 0, commission: null, commissionNote: null, grossProfit: null, grossPercent: null, notes: null, status: 'Cancelled', unreviewed: false, stage: 'Cancelled', payment: null, jobStatus: 'cancelled', callCenter: false },
 ]
+
+/** 45 made-up jobs for the tracker's layout: two losses, one with no costs, one with no commission, a long builder and lot name. */
+export const HARNESS_PROFIT_MANY = Array.from({ length: 45 }, (_, i) => {
+  const names = ['Ashley Gaines', 'Bill Cox', 'Dana Whitfield', 'Sam Ortega', 'Priya Natarajan', 'Marcus Bell', 'Lena Hoffman', 'Carlos Ibarra', 'Joyce Tan']
+  const streets = ['Maple Ridge Dr', 'Oak Ave', 'Birch Ln', 'Elm St', 'Copperfield Blvd', 'Odell School Rd', 'Weddington Rd']
+  const sale = i === 3 ? 148250.75 : 7400 + ((i * 1873) % 21000)
+  const noCosts = i === 4
+  const loss = i === 1 || i === 6
+  const cost = noCosts ? 0 : loss ? Math.round(sale * 1.08) : Math.round(sale * (0.52 + (i % 5) * 0.04))
+  const fee = i % 7 === 2 ? 640 : 0
+  const commission = i === 5 || noCosts ? null : Math.round(sale * 0.08)
+  const before = noCosts ? null : Math.round((sale - cost - fee) * 100) / 100
+  const after = before == null || commission == null ? null : Math.round((before - commission) * 100) / 100
+  const paid = i % 3 === 0
+  return {
+    id: `m${i}`, jobNumber: `26-0${String(145 - i).padStart(3, '0')}`,
+    customerName: i === 2 ? 'Prestige Custom Homebuilders of the Carolinas, LLC · Lot 114, The Enclave at Weddington Chase Phase 3' : `${names[i % names.length]}${i >= names.length ? ` ${Math.floor(i / names.length) + 1}` : ''}`,
+    address: `${100 + i * 17} ${streets[i % streets.length]}, ${i % 2 ? 'Concord' : 'Kannapolis'} NC`,
+    saleDate: `2026-${String(10 - Math.floor(i / 15)).padStart(2, '0')}-${String(28 - (i % 15)).padStart(2, '0')}`,
+    saleAmount: sale, financeCost: fee, commissionBase: sale, materials: Math.round(cost * 0.6), labor: cost - Math.round(cost * 0.6), misc: 0, totalExpenses: cost,
+    commission, commissionNote: commission == null ? null : paid ? 'paid' : 'estimate', profitBeforeCommission: before, grossProfit: after, grossPercent: after == null ? null : (after / sale) * 100,
+    costState: noCosts ? ('no_costs' as const) : paid ? ('finished' as const) : ('running' as const), notCollected: 0, notes: null,
+    status: paid ? 'Reconciled & Closed' : i % 3 === 1 ? 'Deposit Received' : 'Sold', unreviewed: i === 0, stage: paid ? 'Done' : 'In progress', payment: paid ? 'Paid in full' : i % 3 === 1 ? 'Partially paid' : 'Unpaid',
+    jobStatus: paid ? 'collected' : 'in_progress', callCenter: false,
+  }
+})
 
 export const HARNESS_APPOINTMENTS = {
   canReassign: true,
