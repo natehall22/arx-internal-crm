@@ -30,7 +30,7 @@ describe('Job profit: one bar, tiles that follow it', () => {
     expect(within(tile('Contract')).getByText(/^3 jobs listed/)).toBeTruthy()
     expect(within(tile('Contract')).getByTestId('ticker-change').textContent).toContain('this month vs same days last month')
     expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull()
-    for (const l of ['From', 'To', 'Job status', 'Source', 'Tracker status', 'Gross margin', 'Reconciled', 'Cost lines', 'Commission']) expect(screen.getAllByLabelText(l).length).toBeGreaterThan(0)
+    for (const l of ['From', 'To', 'Job status', 'Source', 'Tracker status', 'Gross margin', 'Payment', 'Cost lines', 'Commission']) expect(screen.getAllByLabelText(l).length).toBeGreaterThan(0)
   })
   it('a date or the search box changes the tiles at once (no Apply)', () => {
     render(<JobProfitTable rows={ROWS} month={MONTH} />)

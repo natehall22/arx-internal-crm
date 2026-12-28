@@ -75,15 +75,18 @@ export function jobStatusMatches(jobStatus: string | undefined, value: string): 
   return s === value
 }
 
+const TRACKER_LABELS: Record<string, string> = { 'Reconciled & Closed': 'Paid in full', 'Deposit Received': 'Partially paid' }
+
 /** Every filter on the page, in ONE bar. Keys `status`, `margin`, `recon`, `costs` are the saved-view keys that already exist. */
 export const PROFIT_FILTERS: TableFilter<ProfitRow>[] = [
   { key: 'from', label: 'From', type: 'date', options: [], match: (r, v) => !!r.saleDate && r.saleDate >= v },
   { key: 'to', label: 'To', type: 'date', options: [], match: (r, v) => !!r.saleDate && r.saleDate <= v },
   { key: 'jstatus', label: 'Job status', allLabel: 'Job status: all (not cancelled)', options: JOB_STATUS_OPTIONS, match: (r, v) => jobStatusMatches(r.jobStatus, v), whenAll: (r) => r.jobStatus !== CANCELLED },
   { key: 'source', label: 'Source', allLabel: 'Source: all', options: [{ value: 'call_center', label: 'Call Center' }], match: (r) => r.callCenter === true },
-  { key: 'status', label: 'Tracker status', options: ['Reconciled & Closed', 'Deposit Received', 'Sold', 'Materials', 'Scheduled', 'In Progress', 'Complete', 'Collected', 'On Hold'].map((v) => ({ value: v, label: v })), accessor: (r) => r.status },
+  // The VALUES are the stored tracker words (saved views and links keep working); the labels are the payment words the rows show.
+  { key: 'status', label: 'Tracker status', options: ['Reconciled & Closed', 'Deposit Received', 'Sold', 'Materials', 'Scheduled', 'In Progress', 'Complete', 'Collected', 'On Hold'].map((v) => ({ value: v, label: TRACKER_LABELS[v] ?? v })), accessor: (r) => r.status },
   { key: 'margin', label: 'Gross margin', options: [{ value: 'low', label: 'Under 20%' }, { value: 'ok', label: '20–35%' }, { value: 'high', label: '35% and up' }], accessor: marginBand },
-  { key: 'recon', label: 'Reconciled', options: [{ value: 'open', label: 'Not reconciled yet' }, { value: 'done', label: 'Reconciled & closed' }], accessor: (r) => (r.status === 'Reconciled & Closed' ? 'done' : 'open') },
+  { key: 'recon', label: 'Payment', options: [{ value: 'open', label: 'Not paid in full' }, { value: 'done', label: 'Paid in full' }], accessor: (r) => (r.status === 'Reconciled & Closed' ? 'done' : 'open') },
   { key: 'costs', label: 'Cost lines', options: [{ value: 'unreviewed', label: 'Has unreviewed lines' }, { value: 'none', label: 'Costs not entered' }], accessor: (r) => (r.costState === 'no_costs' ? 'none' : r.unreviewed ? 'unreviewed' : '') },
   { key: 'priced', label: 'Commission', options: [{ value: 'unpriced', label: 'Not priced yet' }, { value: 'priced', label: 'Priced' }], accessor: (r) => (r.commission != null ? 'priced' : r.jobStatus === CANCELLED ? '' : 'unpriced') },
 ]
@@ -94,12 +97,15 @@ const NEWEST = [{ id: 'job', desc: true }]
 export const PROFIT_SYSTEM_VIEWS: TableView[] = [
   { id: 'sys:low', name: 'Low margin (under 20%)', state: { sorting: [{ id: 'grossPercent', desc: false }], search: '', filters: { margin: 'low' } } },
   { id: 'sys:unreviewed', name: 'Unreviewed cost lines', state: { sorting: NEWEST, search: '', filters: { costs: 'unreviewed' } } },
-  { id: 'sys:open', name: 'Not reconciled yet', state: { sorting: NEWEST, search: '', filters: { recon: 'open' } } },
+  { id: 'sys:open', name: 'Not paid in full', state: { sorting: NEWEST, search: '', filters: { recon: 'open' } } },
 ]
+
+/** The Status column's words as one string (sorted and searched): the tracker word first, then the stage and payment the cell shows. */
+export const profitStatusText = (r: ProfitRow): string => [r.status, r.stage, r.payment].filter(Boolean).join(' ')
 
 /** The words the list's search box looks in (the table's searchable columns): ONE definition for the list and the previous period. */
 export function profitRowSearchText(r: ProfitRow): string[] {
-  return [r.jobNumber, r.customerName, r.address ?? '', r.notes ?? '', r.status]
+  return [r.jobNumber, r.customerName, r.address ?? '', r.notes ?? '', profitStatusText(r)]
 }
 export function profitRowMatchesSearch(r: ProfitRow, search: string): boolean {
   if (!search) return true

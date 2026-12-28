@@ -21,6 +21,7 @@ import { revalidatePath } from 'next/cache'
 import LeadReferralInfo from '@/components/LeadReferralInfo'
 import LeadMore, { NewQuoteButton } from '@/components/leads/LeadMore'
 import LocationMap from '@/components/LocationMap'
+import { CLOSER_ROLES } from '@/lib/reporting/rankings'
 import LeadYardMeasure from '@/components/area-measure/LeadYardMeasure'
 import RecordGutters from '@/components/area-measure/RecordGutters'
 import CategoryField from '@/components/categories/CategoryField'
@@ -745,7 +746,10 @@ export default async function LeadView({
   const extraBook = !hasActiveInspectionSlot && (Boolean(opportunity) || lead.status === 'lost' || waitingOnOutcome) && canScheduleInspection && missingInspectionBasics.length === 0
 
   // Quoting without a visit: offered to exactly who may quote (the builder's own rule), so the button never lands on a refused page.
-  const canQuote = !opportunity && lead.status !== 'lost' && (await mayQuoteLead(supabase, profile))
+  // Making the deal from here credits the closer, or the person who taps when there is none: so only the lead's closer, or a
+  // sales person on a lead without one, gets the button. Everyone else keeps the More item.
+  const sells = lead.closer_user_id ? lead.closer_user_id === profile.id : CLOSER_ROLES.has(String(profile.role ?? '').toLowerCase().trim())
+  const canQuote = !opportunity && lead.status !== 'lost' && sells && (await mayQuoteLead(supabase, profile))
 
   const card = 'p-4 sm:p-5'
   const cardTitle = 'text-ui-lg font-semibold text-ink'

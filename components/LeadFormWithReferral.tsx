@@ -13,6 +13,7 @@ import { useRouter } from 'next/navigation'
 import CloseScheduleModal, { type CloseScheduleConfirm } from '@/components/appointments/CloseScheduleModal'
 import LeadInspectionScheduleModal from '@/components/leads/LeadInspectionScheduleModal'
 import { MANUAL_LEAD_SOURCES } from '@/lib/lead-sources'
+import { newLeadGaps } from '@/lib/pipeline-leads'
 import { toast } from '@/components/ui/toast'
 import { formatPhone } from '@/lib/format'
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
@@ -94,7 +95,7 @@ export default function LeadFormWithReferral({
   const [bonusAmount, setBonusAmount] = useState(defaultBonusAmount.toString())
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
-  /** A lead with no name, or no way to reach it, never shows in Leads (view public.pipeline_leads): the form asks for both. */
+  /** Asked only of a lead that would otherwise never show in Leads (newLeadGaps), and of a blank one. */
   const [errors, setErrors] = useState<{ name?: string; contact?: string }>({})
   const nameRef = useRef<HTMLInputElement>(null)
   const phoneRef = useRef<HTMLInputElement>(null)
@@ -202,13 +203,13 @@ export default function LeadFormWithReferral({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    const problems = {
-      ...(form.homeowner_name.trim() ? {} : { name: `Enter the ${effectiveNameLabel.toLowerCase()}.` }),
-      ...(form.phone.trim() || form.email.trim() ? {} : { contact: 'Add a phone number or an email.' }),
-    }
-    setErrors(problems)
-    if (problems.name || problems.contact) {
-      ;(problems.name ? nameRef : phoneRef).current?.focus()
+    const gaps = newLeadGaps({ name: form.homeowner_name, phone: form.phone, email: form.email, address: form.address_text, source })
+    setErrors({
+      ...(gaps?.name ? { name: `Enter the ${effectiveNameLabel.toLowerCase()}.` } : {}),
+      ...(gaps?.contact ? { contact: 'Add a phone number or an email.' } : {}),
+    })
+    if (gaps) {
+      ;(gaps.name ? nameRef : phoneRef).current?.focus()
       return
     }
 
@@ -461,7 +462,7 @@ export default function LeadFormWithReferral({
           <AddressAutocomplete
             mode="full"
             value={form.address_text}
-            onChange={(v) => setForm(prev => ({ ...prev, address_text: v }))}
+            onChange={(v) => { setForm(prev => ({ ...prev, address_text: v })); setErrors({}) }}
             autoComplete="street-address"
             className="mt-2 w-full min-h-[44px] rounded-md border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]"
             placeholder="Start typing the address"
@@ -669,7 +670,7 @@ export default function LeadFormWithReferral({
           <label className="text-sm font-medium text-[#2c2c2a]">Source</label>
           <select
             value={source}
-            onChange={(e) => setSource(e.target.value)}
+            onChange={(e) => { setSource(e.target.value); setErrors({}) }}
             className="mt-2 w-full min-h-[44px] rounded-md border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]"
           >
             <option value="">Select source</option>

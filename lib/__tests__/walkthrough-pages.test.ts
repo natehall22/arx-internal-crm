@@ -58,22 +58,30 @@ it('profit tracker: the stage is the job’s own, the payment is said beside it,
 })
 
 describe('lead page', () => {
-  const page = async (role: string, opportunities: Array<Record<string, unknown>> = []) => {
+  const page = async (role: string, opportunities: Array<Record<string, unknown>> = [], closer: string | null = 'me') => {
     mockProfile = { id: 'me', org_id: 'o', role, custom_role_id: null, category_limit: null, is_super_admin: false }
     mockDb = createFakeDb({
       orgs: [{ id: 'o', settings: {} }],
       users: [{ id: 'me', org_id: 'o', role, full_name: 'Me', active: true }],
-      leads: [{ id: 'l', org_id: 'o', owner_user_id: 'me', closer_user_id: 'me', status: 'new', source: 'referral', homeowner_name: 'Pat', phone: '1', address_text: '9 Oak' }],
+      leads: [{ id: 'l', org_id: 'o', owner_user_id: 'me', closer_user_id: closer, status: 'new', source: 'referral', homeowner_name: 'Pat', phone: '1', address_text: '9 Oak' }],
       opportunities,
       activities: [], files: [], inspection_status_updates: [], scheduled_appointments: [], custom_roles: [], role_permissions: [], user_permissions: [], permission_denials: [],
     }, { rpc: { my_lead_ids: (a: any) => a.p_ids } })
     return find(await LeadView({ params: { id: 'l' } }), NewQuoteButton)
   }
-  it('a lead with no visit and no deal shows New quote to someone who may quote', async () => {
-    expect((await page('admin'))?.props).toMatchObject({ leadId: 'l', customerAddress: '9 Oak', hasPlace: true })
+  it('the lead’s own closer gets New quote', async () => {
+    expect((await page('sales_rep'))?.props).toMatchObject({ leadId: 'l', customerAddress: '9 Oak', hasPlace: true })
   })
-  it('never to a setter (the builder refuses them), and not once there is a deal', async () => {
+  it('with no closer, only a sales person (the tap would make them the closer)', async () => {
+    expect(await page('sales_rep', [], null)).not.toBeNull()
+    expect(await page('sales_manager', [], null)).not.toBeNull()
+    for (const role of ['admin', 'owner', 'operations']) expect(await page(role, [], null)).toBeNull()
+  })
+  it('never for somebody else’s lead, to a setter, or once there is a deal', async () => {
+    expect(await page('admin', [], 'other')).toBeNull()
+    expect(await page('sales_manager', [], 'other')).toBeNull()
     expect(await page('setter')).toBeNull()
+    expect(await page('setter', [], null)).toBeNull()
     expect(await page('admin', [{ id: 'd', org_id: 'o', lead_id: 'l', status: 'open' }])).toBeNull()
   })
 })

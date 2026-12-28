@@ -104,6 +104,8 @@ export const JOB_SECTION_TITLES: Record<Exclude<JobTab, 'notes'>, string> = {
 }
 
 export type NextStepInput = Omit<DefaultTabInput, 'allowed' | 'lastTab'> & {
+  /** false = the paid-in-full rule says no, even with nothing owed yet (hours or lot work not billed, no price). Left out = unknown. */
+  paidInFull?: boolean
   /** Sections this viewer may open (Money is left out without job-money access). */
   allowed: ReadonlyArray<JobTab>
 }
@@ -124,8 +126,13 @@ export function jobNextStep(i: NextStepInput): JobNext {
   if (['sold', 'materials'].includes(i.jobStatus) && ok('crews') && !live.some((t) => t.scheduled_date)) return { text: 'Schedule the crew', tab: 'crews', done: false }
   if (i.jobStatus === 'complete') {
     if (ok('money') && (i.balanceOwedCents ?? 0) > 0) return { text: 'Collect the balance', tab: 'money', done: false }
-    if (ok('money') && i.balanceOwedCents !== null) return { text: 'Paid in full: close it out', tab: 'money', done: false }
-    return { text: 'Finished. Waiting on payment.', tab: null, done: false }
+    if (ok('money') && i.balanceOwedCents !== null) {
+      return i.paidInFull === false
+        ? { text: 'Finished, but not fully billed. Check the money.', tab: 'money', done: false }
+        : { text: 'Paid in full: close it out', tab: 'money', done: false }
+    }
+    // Money is not this viewer's to see (or not loaded yet): say what the button beside these words does.
+    return { text: 'Finished. Mark it collected once it is paid.', tab: null, done: false }
   }
   if (i.jobStatus === 'in_progress') return { text: 'Crew is working. Mark the job complete when it is done.', short: 'Crew is working', tab: ok('crews') ? 'crews' : null, done: false }
   return { text: 'Nothing is waiting on you.', tab: null, done: false }

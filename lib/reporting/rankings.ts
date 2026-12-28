@@ -42,7 +42,7 @@ export function isRankMetric(v: unknown): v is RankMetric {
 export type Lane = 'setters' | 'closers'
 
 /** Roles ranked with closers on the Sisu board (setter-lane roles are decided by {@link laneForPerson}). */
-const CLOSER_ROLES = new Set(['closer', 'sales_rep', 'rep', 'sales_manager', 'regional_manager'])
+export const CLOSER_ROLES = new Set(['closer', 'sales_rep', 'rep', 'sales_manager', 'regional_manager'])
 
 /**
  * Which board a person competes on: setters (canvassers, setters, setter managers, regional setter managers, inside

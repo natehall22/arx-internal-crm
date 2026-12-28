@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
-import { __resetPipelineLeadsProbe, pipelineLeadsViewReady, selectPipelineLeads } from '@/lib/pipeline-leads'
+import { ALWAYS_LISTED_SOURCES, __resetPipelineLeadsProbe, pipelineLeadsViewReady, selectPipelineLeads } from '@/lib/pipeline-leads'
 
 const MIGRATIONS = join(process.cwd(), 'supabase/migrations')
 
@@ -32,6 +32,13 @@ describe('pipeline_leads view = lead_in_pipeline', () => {
     const fn = newestDefining(/create or replace function public\.lead_in_pipeline\(/)
     const view = newestDefining(/create or replace view public\.pipeline_leads/)
     expect(rule(view.sql, /create or replace view public\.pipeline_leads/)).toBe(rule(fn.sql, /create or replace function public\.lead_in_pipeline\(/))
+  })
+
+  it('the New Lead form’s always-listed sources are the view’s own', () => {
+    const view = newestDefining(/create or replace view public\.pipeline_leads/).sql
+    const list = view.match(/lower\(coalesce\(l\.source, ''\)\) in \(([^)]*)\)/)![1]
+    expect(list.split(',').map((s) => s.trim().replace(/'/g, ''))).toEqual(ALWAYS_LISTED_SOURCES)
+    expect(view).toContain("like 'website%'")
   })
 
   it('the view is server only', () => {

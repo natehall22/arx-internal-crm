@@ -8,7 +8,7 @@ import { DataTable, type ViewState } from '@/components/ui/data-table'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { COST_STATE_LABEL } from '@/lib/job-cost-state'
 import { formatMoney } from '@/lib/format'
-import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, profitTicker, profitTiles, visibleProfitRows, type ProfitRow } from '@/lib/job-profit-tiles'
+import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, profitStatusText, profitTicker, profitTiles, visibleProfitRows, type ProfitRow } from '@/lib/job-profit-tiles'
 import type { TickerMonthDays } from '@/lib/ticker-windows'
 
 export type { ProfitRow }
@@ -101,7 +101,7 @@ function buildColumns(canApprove: boolean): ColumnDef<ProfitRow, any>[] {
   }, meta: R },
   { accessorKey: 'grossPercent', enableGlobalFilter: false, header: 'GP %', cell: (c) => pct(c.getValue()), meta: R },
   { id: 'notes', header: 'Notes', accessorFn: (r) => r.notes ?? '', cell: (c) => <span className="block max-w-[14rem] truncate" title={(c.getValue() as string) || undefined}>{(c.getValue() as string) || '—'}</span>, meta: { mobile: 'hide' as const } },
-  { accessorKey: 'status', header: 'Status', cell: (c) => {
+  { id: 'status', accessorFn: profitStatusText, header: 'Status', cell: (c) => {
     const r = c.row.original
     return r.stage ? <span>{r.stage}{r.payment ? <span className="block text-ui-sm text-ink">{r.payment}</span> : null}</span> : r.status
   } },

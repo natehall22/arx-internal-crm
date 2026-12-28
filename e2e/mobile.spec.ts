@@ -2173,7 +2173,7 @@ const SCREENS: Screen[] = [
       await p.waitForSelector('[data-testid=ticker-change] >> visible=true')
       if (await p.getByRole('button', { name: 'Apply' }).count()) throw new Error('the old Apply button is back: filters apply live')
       await openFilters(p)
-      for (const label of ['From', 'To', 'Job status', 'Source', 'Tracker status', 'Gross margin', 'Reconciled', 'Cost lines', 'Commission']) {
+      for (const label of ['From', 'To', 'Job status', 'Source', 'Tracker status', 'Gross margin', 'Payment', 'Cost lines', 'Commission']) {
         if (!(await p.getByLabel(label, { exact: true }).first().isVisible())) throw new Error(`filter ${label} is missing from the bar`)
       }
       const href = await p.locator('section[aria-label="Job profit at a glance"] a', { hasText: 'Commission' }).getAttribute('href')

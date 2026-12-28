@@ -9,17 +9,16 @@ import { toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { quoteBuilderHref } from '@/lib/quotes/package-quote'
 
-/** The ONE call this page makes to start a lead's deal (the route returns the existing one if there is one). Null = told why. */
-async function postDeal(leadId: string): Promise<string | null> {
+/** The ONE call this page makes to start a lead's deal (the route returns the existing one if there is one). */
+async function postDeal(leadId: string): Promise<{ id: string } | { error: string | null }> {
   try {
     const res = await fetch(`/api/leads/${leadId}/opportunity`, { method: 'POST', credentials: 'same-origin' })
     const data = await res.json().catch(() => ({}))
-    if (res.ok && typeof data.opportunity_id === 'string') return data.opportunity_id
-    toast.error(typeof data.error === 'string' ? data.error : 'Could not create opportunity')
+    if (res.ok && typeof data.opportunity_id === 'string') return { id: data.opportunity_id }
+    return { error: typeof data.error === 'string' ? data.error : null }
   } catch {
-    toast.error('Could not create opportunity')
+    return { error: null }
   }
-  return null
 }
 
 /** Quote a lead that has no deal yet: makes the deal, then opens the quote builder on it. */
@@ -37,9 +36,12 @@ export function NewQuoteButton({ leadId, word, customerName, customerAddress, ha
     }
     tapped.current = true
     setBusy(true)
-    const opportunityId = await postDeal(leadId)
+    const deal = await postDeal(leadId)
     // Stays busy on the way to the builder, so a second tap does nothing.
-    if (opportunityId) return router.push(quoteBuilderHref({ opportunityId, customerName, customerAddress }))
+    if ('id' in deal) return router.push(quoteBuilderHref({ opportunityId: deal.id, customerName, customerAddress }))
+    // The route's map-pin refusals speak of an inspection; nobody here asked for one.
+    const why = /mappable address|place a house pin/i.test(deal.error ?? '') ? 'the address could not be found on the map. Check it, then try again.' : deal.error ?? 'please try again.'
+    toast.error(`Could not start the ${word.toLowerCase()}: ${why}`)
     tapped.current = false
     setBusy(false)
   }
@@ -62,7 +64,9 @@ export default function LeadMore({ leadId, hasOpportunity, canDelete }: { leadId
   async function createDeal() {
     if (hasOpportunity || busy) return
     setBusy(true)
-    if (await postDeal(leadId)) router.refresh()
+    const deal = await postDeal(leadId)
+    if ('id' in deal) router.refresh()
+    else toast.error(deal.error ?? 'Could not create opportunity')
     setBusy(false)
   }
 

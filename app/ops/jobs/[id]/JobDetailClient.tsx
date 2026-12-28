@@ -1155,8 +1155,8 @@ export default function JobDetailClient({
   )
   // The one NEXT box and what each closed section says about itself. Money is named only when this viewer may see money (unpaidForTabs is null otherwise).
   const nextStep = useMemo(
-    () => jobNextStep({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, materialsStep, allowed: jobTabs }),
-    [job.status, materialsState.key, jobTrades, todayYmd, unpaidForTabs, materialsStep, jobTabs]
+    () => jobNextStep({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, paidInFull: paymentSummary?.paid_in_full, materialsStep, allowed: jobTabs }),
+    [job.status, materialsState.key, jobTrades, todayYmd, unpaidForTabs, paymentSummary, materialsStep, jobTabs]
   )
   // The header tile and the closed Crews card name the same crew.
   const liveTrades = jobTrades.filter((t) => t.status !== 'cancelled')
@@ -1528,7 +1528,7 @@ export default function JobDetailClient({
   const lead: WorkflowBtnId | { tab: JobTab; label: string } | null =
     isCancelled || job.status === 'collected' ? null
     : job.status === 'on_hold' ? 'resume'
-    : job.status === 'complete' ? ((unpaidForTabs ?? 0) > 0 ? { tab: 'money', label: 'Collect payment' } : 'collected')
+    : job.status === 'complete' ? ((unpaidForTabs ?? 0) > 0 ? { tab: 'money', label: 'Collect payment' } : unpaidForTabs !== null && paymentSummary?.paid_in_full === false ? { tab: 'money', label: 'Open money' } : 'collected')
     : nextStep.tab === 'materials' ? (workflowIds.includes('materials') ? 'materials' : { tab: 'materials', label: 'Open materials' })
     : tabAttention.includes('crews') ? { tab: 'crews', label: 'Open crews' }
     : workflow.primary
