@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import type { BudgetRow, BudgetState, BudgetView } from '@/lib/cost-codes'
 import type { CostCode } from '@/lib/cost-codes'
+import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { toast } from '@/components/ui/toast'
 import { ymdLabel } from '@/lib/ymd-label'
 import AddCostSheet from '@/components/ops/AddCostSheet'
@@ -26,6 +27,8 @@ function pillText(r: Pick<BudgetRow, 'budget' | 'variance' | 'state'>): string {
  * of the budget, red = over. "+ Add a cost" opens the shared AddCostSheet (the one cost writer) with the code picker.
  */
 export default function BudgetCard({ jobId, onLedgerMutated, canEditCodes }: { jobId: string; onLedgerMutated?: () => void; canEditCodes?: boolean }) {
+  // Typing a cost needs job costs; the budget itself comes with the project tools.
+  const costsOn = useOrgFeatures().jobCosts
   const [p, setP] = useState<Payload | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
@@ -65,7 +68,7 @@ export default function BudgetCard({ jobId, onLedgerMutated, canEditCodes }: { j
       title="Budget vs actual"
       subtitle="Budget is your plan. Actual is the job’s cost lines."
       action={
-        p.canEdit ? (
+        p.canEdit && costsOn ? (
           <button type="button" className={btnGhost} onClick={() => setAdding(true)}>
             + Add a cost
           </button>

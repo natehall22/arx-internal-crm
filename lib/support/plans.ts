@@ -9,7 +9,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { AI_TRAINING_DEFAULT, listAiTraining } from '@/lib/ai/training'
 import { INDUSTRY_PROFILES, storedProfileId, type IndustryProfileId } from '@/lib/industry-profiles'
-import { featurePlatformOnly, isOrgFeature, ORG_FEATURE_KEYS, resolveOrgEntitlements, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
+import { isPlanId, planChanges, type PlanChanges } from '@/lib/plan-presets'
+import { featureHadBefore, featurePlatformOnly, isOrgFeature, ORG_FEATURE_KEYS, resolveOrgEntitlements, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 
 export type PlanCompany = { orgId: string; name: string; profileId: IndustryProfileId; profileLabel: string; entitlements: OrgFeatures; unrestricted: boolean; aiTraining: boolean }
 
@@ -41,11 +42,65 @@ export async function setPlanEntitlement(admin: SupabaseClient, c: PlanChange): 
   const feature: OrgFeature = c.feature
   // A NULL plan becomes this map on its first change: every module allowed, except the platform-only ones (off until the platform owner turns them on).
   const base = Object.fromEntries(ORG_FEATURE_KEYS.map((k) => [k, !featurePlatformOnly(k)]))
-  const { data, error } = await admin.rpc('set_plan_entitlement', { p_org: c.orgId, p_staff: c.staffUserId, p_feature: feature, p_entitled: c.entitled, p_base: base })
+  const write = (entitled: boolean) => admin.rpc('set_plan_entitlement', { p_org: c.orgId, p_staff: c.staffUserId, p_feature: feature, p_entitled: entitled, p_base: base })
+  // A part every older company has without its plan naming it (`hadBefore`): the SQL logs a missing key as "was off". Write the yes
+  // down first, so taking it away is logged as what it is: on, then off.
+  if (!c.entitled && featureHadBefore(feature)) {
+    // org-scope-ok: the platform owner's own plan screen (callers are platform staff only); one company, by its id
+    const { data: org, error: readError } = await admin.from('orgs').select('plan:plan_entitlements').eq('id', c.orgId).maybeSingle()
+    if (readError) {
+      console.error('[plans] plan not readable', readError)
+      return { ok: false, status: 500, error: 'Could not save the plan change' }
+    }
+    const plan = (org as { plan?: unknown } | null)?.plan
+    if (plan && typeof plan === 'object' && !(feature in plan) && resolveOrgEntitlements(plan)[feature]) {
+      const { error: firstError } = await write(true)
+      if (firstError) {
+        console.error('[plans] set_plan_entitlement failed', firstError)
+        return { ok: false, status: 500, error: 'Could not save the plan change' }
+      }
+    }
+  }
+  const { data, error } = await write(c.entitled)
   if (error) {
     if (error.code === 'P0002') return { ok: false, status: 404, error: 'No such company' }
     console.error('[plans] set_plan_entitlement failed', error)
     return { ok: false, status: 500, error: 'Could not save the plan change' }
   }
   return { ok: true, entitlements: resolveOrgEntitlements(data) }
+}
+
+export type PlanPresetChange = { orgId: string; staffUserId: string; plan: unknown; doorToDoor: unknown; /** The preview the person agreed to. */ preview: unknown }
+type PresetResult = { ok: true; entitlements: OrgFeatures; changed: PlanChanges } | { ok: false; status: number; error: string; entitlements?: OrgFeatures }
+
+const sameList = (a: unknown, b: readonly string[]) => Array.isArray(a) && a.length === b.length && b.every((k) => a.includes(k))
+
+/**
+ * Put a company on a plan (lib/plan-presets.ts): fills in the same entitlements, one logged change per module through the one writer
+ * above. Refused (409) when what would change is no longer what the person was shown. What is added goes first, so a save that stops
+ * half way leaves the company with more, never less; saving again finishes it.
+ */
+export async function applyPlanPreset(admin: SupabaseClient, c: PlanPresetChange): Promise<PresetResult> {
+  if (!isPlanId(c.plan) || typeof c.doorToDoor !== 'boolean') return { ok: false, status: 400, error: 'Choose a plan' }
+  // org-scope-ok: the platform owner's own plan screen (callers are platform staff only); one company, by its id
+  const { data, error } = await admin.from('orgs').select('id, plan:plan_entitlements, profile:settings->profile').eq('id', c.orgId).maybeSingle()
+  if (error) {
+    console.error('[plans] company not readable', error)
+    return { ok: false, status: 500, error: 'Could not read this company’s plan' }
+  }
+  if (!data) return { ok: false, status: 404, error: 'No such company' }
+  const row = data as { plan: unknown; profile: unknown }
+  let now = resolveOrgEntitlements(row.plan)
+  const changes = planChanges(now, { plan: c.plan, doorToDoor: c.doorToDoor }, storedProfileId({ profile: row.profile }))
+  const seen = (c.preview ?? {}) as { add?: unknown; remove?: unknown }
+  if (!sameList(seen.add, changes.add) || !sameList(seen.remove, changes.remove)) return { ok: false, status: 409, error: 'This company’s plan changed since you opened it. Check the list again.', entitlements: now }
+  const steps: Array<[OrgFeature, boolean]> = [...changes.add.map((k) => [k, true] as [OrgFeature, boolean]), ...changes.remove.map((k) => [k, false] as [OrgFeature, boolean])]
+  // A company with no plan saved yet that already has everything on this one: write it down, so it has a plan from now on.
+  if (steps.length === 0 && (row.plan === null || row.plan === undefined)) steps.push(['quoteApproval', true])
+  for (const [feature, entitled] of steps) {
+    const r = await setPlanEntitlement(admin, { orgId: c.orgId, staffUserId: c.staffUserId, feature, entitled })
+    if (!r.ok) return { ...r, error: 'Only part of the plan was saved. Check the list and save again.', entitlements: now }
+    now = r.entitlements
+  }
+  return { ok: true, entitlements: now, changed: changes }
 }

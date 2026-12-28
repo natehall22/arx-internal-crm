@@ -5,7 +5,7 @@ import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import { requireAuth } from '@/lib/auth'
 import { isSisuAdminRole } from '@/lib/sisu-admin-access'
-import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { getOrgFeatures } from '@/lib/org-features-server'
 import SisuHubNav from './SisuHubNav'
 import { Card } from '@/components/ui/card'
 
@@ -21,7 +21,7 @@ export default async function SisuAdminLayout({ children }: { children: ReactNod
 
   // Incentives switched off (Settings → Features): only the pay tool stays (Setter Ramp). Bonus approval is not part
   // of this hub any more: it is Money → Bonuses (app/admin/bonuses), independent of this layout.
-  const incentivesOn = await isOrgFeatureOn(profile.org_id, 'incentives')
+  const { incentives: incentivesOn, payroll: payrollOn } = await getOrgFeatures(profile.org_id)
 
   return (
     // Light page (2026-12-16, Sisu Phase 2). Setter Ramp still draws its own dark panel inside it until it is converted.
@@ -38,7 +38,7 @@ export default async function SisuAdminLayout({ children }: { children: ReactNod
         </div>
 
         <Suspense fallback={<Card className="h-11" />}>
-          <SisuHubNav showIncentives={incentivesOn} />
+          <SisuHubNav showIncentives={incentivesOn} showPay={payrollOn} />
         </Suspense>
 
         <div className="mt-6 max-sm:mt-3">{children}</div>

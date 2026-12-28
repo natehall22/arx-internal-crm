@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { oldPayrollWriteGone } from '@/lib/payroll-admin-api'
@@ -18,6 +19,8 @@ export async function GET() {
     if (!(await payrollAdminAllowed(profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return planOff
 
     const supabase = createServiceClient()
     const { data, error } = await supabase
@@ -53,6 +56,8 @@ export async function POST(request: NextRequest) {
     if (!(await payrollAdminAllowed(profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+    if (planOff) return planOff
     // Pay weeks are made only by the pay-week path (findOrCreateWeek) once it is on.
     const gone = oldPayrollWriteGone()
     if (gone) return gone

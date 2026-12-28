@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { fileDispute } from '@/lib/my-pay'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { isPayWeekEnabled } from '@/lib/payroll-flag'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -16,6 +17,8 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+  const planOff = await orgFeatureOffResponse(ctx.profile.org_id, 'payroll')
+  if (planOff) return planOff
   const body = (await request.json().catch(() => null)) as { label?: unknown; message?: unknown; periodId?: unknown; jobId?: unknown } | null
   const uuid = (v: unknown) => (typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v) ? v : null)
   const res = await fileDispute(createServiceClient(), {

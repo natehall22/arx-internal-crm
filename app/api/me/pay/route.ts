@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { isPayWeekEnabled } from '@/lib/payroll-flag'
 import { canSeeMyPay, loadMyPay } from '@/lib/my-pay'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -16,6 +17,8 @@ export async function GET() {
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+  const planOff = await orgFeatureOffResponse(ctx.profile.org_id, 'payroll')
+  if (planOff) return planOff
   try {
     const admin = createServiceClient()
     if (!(await canSeeMyPay(admin, ctx.profile.org_id, ctx.profile.id, ctx.profile.role))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })

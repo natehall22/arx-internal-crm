@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { parseClockTap } from '@/lib/time-tracking'
+import { FINISHING_ACTIONS, parseClockTap } from '@/lib/time-tracking'
 import { applyClockTap, loadClockState } from '@/lib/time-tracking-db'
 
 export const dynamic = 'force-dynamic'
@@ -35,8 +35,8 @@ export async function POST(request: Request) {
   const me = await signedIn()
   if (!me) return NextResponse.json({ error: 'Unauthorized', permanent: true }, { status: 401 })
   const off = await orgFeatureOffResponse(me.org_id, 'timeTracking')
-  if (off) return off
   const parsed = parseClockTap(await request.json().catch(() => null))
+  if (off && ('error' in parsed || !FINISHING_ACTIONS.includes(parsed.tap.action))) return off
   if ('error' in parsed) return NextResponse.json({ error: parsed.error, permanent: true }, { status: 400 })
   const res = await applyClockTap(createServiceClient(), { via: 'signed_in', orgId: me.org_id, userId: me.id }, parsed.tap)
   if (!res.ok) return NextResponse.json({ error: res.error, permanent: res.permanent ?? false }, { status: res.status })

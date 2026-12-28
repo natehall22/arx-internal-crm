@@ -218,11 +218,18 @@ describe('reward "Prize"', () => {
     expect(heatRewardTypesFor({ canSetMoney: false, extrasReady: true })).toEqual(['recognition', 'prize'])
     expect(heatRewardTypesFor({ canSetMoney: true, extrasReady: true })).toEqual(['cash', 'gift_card', 'recognition', 'prize'])
     expect(heatRewardTypesFor({ canSetMoney: true, extrasReady: false })).not.toContain('prize')
+    expect(heatRewardTypesFor({ canSetMoney: true, extrasReady: true, payrollOff: true })).toEqual(['gift_card', 'recognition', 'prize'])
     const ok = cleanHeatInput({ ...base, reward_type: 'prize', reward_note: 'Company hat' }, { mode: 'create', canSetMoney: false, timeZone: ZONE, options: ready })
     expect(ok).toMatchObject({ ok: true, row: { reward_type: 'prize', reward_amount: null, reward_note: 'Company hat' } })
     expect(cleanHeatInput({ ...base, reward_type: 'prize' }, { mode: 'create', canSetMoney: false, timeZone: ZONE, options: ready })).toMatchObject({ ok: false, status: 400 })
     expect(cleanHeatInput({ ...base, reward_type: 'prize', reward_note: 'Hat', reward_amount: 50 }, { mode: 'create', canSetMoney: true, timeZone: ZONE, options: ready })).toMatchObject({ ok: false, status: 400 })
     expect(cleanHeatInput({ ...base, reward_type: 'prize', reward_note: 'Hat' }, { mode: 'create', canSetMoney: false, timeZone: ZONE, options: { softWash: false, extrasReady: false } })).toEqual({ ok: false, status: 400, error: HEAT_EXTRAS_NOT_READY })
+    // Payroll off: new cash (or a new amount) is refused; a cash heat from before can still be renamed.
+    const cashOff = { mode: 'patch' as const, canSetMoney: true, timeZone: ZONE, options: { ...ready, payrollOff: true } }
+    const old = { trigger_metric: 'sales', reward_type: 'cash', reward_amount: 50, reward_note: null, starts_at: '2026-12-01T05:00:00Z', ends_at: '2026-12-31T04:59:59Z' } as never
+    expect(cleanHeatInput({ ...base, reward_type: 'cash', reward_amount: 50 }, { ...cashOff, mode: 'create' })).toMatchObject({ ok: false, status: 400, error: expect.stringMatching(/payroll/) })
+    expect(cleanHeatInput({ name: 'New name' }, { ...cashOff, existing: old })).toMatchObject({ ok: true })
+    expect(cleanHeatInput({ reward_amount: 80 }, { ...cashOff, existing: old })).toMatchObject({ ok: false, status: 400 })
     // Money rules unchanged: a non-owner still cannot put cash on a heat.
     expect(cleanHeatInput({ ...base, reward_type: 'cash', reward_amount: 50 }, { mode: 'create', canSetMoney: false, timeZone: ZONE, options: ready })).toMatchObject({ ok: false, status: 403 })
     expect(formatReward({ reward_type: 'prize', reward_amount: null, reward_note: 'Company hat' })).toBe('Prize · Company hat')

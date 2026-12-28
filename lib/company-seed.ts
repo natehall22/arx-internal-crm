@@ -238,6 +238,9 @@ async function writePlan(client: SupabaseClient, orgId: string, want: OrgFeature
  */
 export const NEW_COMPANY_MODULES = { plan: ['quoteApproval', 'quickbooks'], on: ['quoteApproval'] } as const satisfies Record<string, readonly OrgFeature[]>
 
+/** The plan a company row is created with: every module answered "no", so a part with a "missing = included" rule is off too. */
+const NOTHING_IN_PLAN = Object.fromEntries(ORG_FEATURE_KEYS.map((k) => [k, false])) as OrgFeatures
+
 /** Pure: the switches a new company needs saved (its plan allows them and its profile does not already turn them on). */
 export function newCompanySwitches(profile: IndustryProfileId | null, plan: OrgFeatures): Partial<OrgFeatures> {
   const byProfile = resolveOrgFeatures(profile ? { features: {}, profile: { id: profile } } : {})
@@ -449,7 +452,7 @@ export async function runCompanySeed(client: SupabaseClient, input: CompanySeedI
       // same check as the owner save); before that the company is left not set up and the owner saves Settings ->
       // Sales tax after the migration.
       const settings = taxReady ? { [SALES_TAX_SETTINGS_KEY]: { ...NEW_COMPANY_SALES_TAX } } : {}
-      const created = await must(client.from('orgs').insert({ ...wantColumns, settings, plan_entitlements: {}, ...(input.demo ? { is_demo: true } : {}) }).select('id').single(), 'create org')
+      const created = await must(client.from('orgs').insert({ ...wantColumns, settings, plan_entitlements: NOTHING_IN_PLAN, ...(input.demo ? { is_demo: true } : {}) }).select('id').single(), 'create org')
       orgId = (created as { id: string }).id
       say(`org id ${orgId} — put it in org.id for every re-run`)
     }
@@ -506,7 +509,7 @@ export async function runCompanySeed(client: SupabaseClient, input: CompanySeedI
         if (error) throw new Error(`features: ${error}`)
       }
     }
-    // The company row was created with an EMPTY plan ({} = nothing entitled), so a seed that stops half way can never leave it
+    // The company row was created with every module written as "not in plan", so a seed that stops half way can never leave it
     // with everything allowed; the real plan is written below through set_plan_entitlement(), one log row per module.
     if (opts.apply) await writePlan(client, orgId, wantPlan, null)
     say(`plan: entitled to ${ORG_FEATURE_KEYS.filter((k) => wantPlan[k]).length} of ${ORG_FEATURE_KEYS.length} modules (${INDUSTRY_PROFILES[input.profile ?? 'roofing'].label} profile${input.entitlements ? ' + overrides' : ''})`)

@@ -13,6 +13,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { normalizeInspectionRate } from '@/lib/job-inspector-attribution'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,6 +34,8 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   if (!profile) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+  if (planOff) return planOff
 
   try {
     const supabase = createServiceClient()
@@ -63,6 +66,8 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   if (!profile) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+  if (planOff) return planOff
 
   try {
     const body = (await request.json().catch(() => ({}))) as {

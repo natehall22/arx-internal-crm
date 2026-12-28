@@ -95,7 +95,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
     outstandingPayments: 0,
   })
   const [jobsNeedingAttention, setJobsNeedingAttention] = useState<JobNeedingAttention[]>([])
-  const [recentOrders, setRecentOrders] = useState<RecentMaterialOrder[]>([])
+  const [recentOrders, setRecentOrders] = useState<RecentMaterialOrder[] | null>([])
   const [openWorkOrders, setOpenWorkOrders] = useState<OpenWorkOrder[]>([])
 
   useEffect(() => {
@@ -140,7 +140,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
           outstandingPayments: 0,
         })
         setJobsNeedingAttention(data.jobsNeedingAttention || [])
-        setRecentOrders(data.recentOrders || [])
+        setRecentOrders(data.recentOrders === null ? null : data.recentOrders || [])
         setOpenWorkOrders(data.openWorkOrders || [])
       } else {
         console.error('Error loading ops dashboard:', response.status)
@@ -250,6 +250,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
       </Card>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {recentOrders ? (
         <Card className="overflow-hidden p-0">
           <div className={head}><h3 className="text-ui-lg font-semibold text-ink">Recent material orders</h3></div>
           {recentOrders.length === 0 ? (
@@ -271,6 +272,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
             </ul>
           )}
         </Card>
+        ) : null}
 
         <Card className="overflow-hidden p-0">
           <div className={head}>

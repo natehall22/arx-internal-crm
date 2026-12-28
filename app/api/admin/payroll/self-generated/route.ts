@@ -3,6 +3,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { createServiceClient } from '@/lib/supabase/service'
 import { saveDealSaleCredit } from '@/lib/deal-sale-credit'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { isSuperAdmin } from '@/lib/super-admin'
 
 export const dynamic = 'force-dynamic'
@@ -19,6 +20,8 @@ export async function PATCH(request: NextRequest) {
   if (!(await payrollAdminAllowed(profile)) && !isSuperAdmin(profile)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
+  const planOff = await orgFeatureOffResponse(profile.org_id, 'payroll')
+  if (planOff) return planOff
 
   const body = (await request.json().catch(() => ({}))) as {
     opportunity_id?: unknown

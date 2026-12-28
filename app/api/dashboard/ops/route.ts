@@ -203,8 +203,8 @@ export async function GET() {
       .filter(job => job.issues.length > 0)
       .slice(0, 5)
 
-    // Recent material costs from the job cost ledger.
-    const formattedRecentOrders = (
+    // Recent material costs from the job cost ledger (only for a company that has job costs; null = the card is not drawn).
+    const formattedRecentOrders = !(await isOrgFeatureOn(profile.org_id, 'jobCosts')) ? null : (
       await loadRecentJobCostLines(supabase, profile.org_id, { costType: 'material', limit: 10 })
     ).map((line) => ({
       id: line.id,
