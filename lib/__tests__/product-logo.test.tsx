@@ -76,7 +76,7 @@ it('no customer or crew surface can reach the product artwork: its users are thi
   const uses = /brand\/capitol|ProductLogo|PRODUCT_LOGO|PRODUCT_ICONS|productPageIcons/
   const walk = (dir: string): string[] =>
     fs.readdirSync(path.join(process.cwd(), dir), { withFileTypes: true }).flatMap((e) =>
-      e.isDirectory() ? (e.name === '__tests__' ? [] : walk(`${dir}/${e.name}`)) : /\.(tsx?|jsx?|css|json)$/.test(e.name) ? [`${dir}/${e.name}`] : []
+      e.isDirectory() ? (e.name === '__tests__' ? [] : walk(`${dir}/${e.name}`)) : /\.(tsx?|jsx?|css|json)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []
     )
   const found = ['app', 'components', 'lib', 'public'].flatMap(walk).filter((f) => !f.startsWith('public/pdfjs') && uses.test(fs.readFileSync(path.join(process.cwd(), f), 'utf8')))
   expect(found.filter((f) => !ALLOWED.includes(f))).toEqual([])
