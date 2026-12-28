@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/field'
 import { cn } from '@/lib/cn'
 
 /** The table's columns from 640px: item, qty, unit, rate, amount, move and remove. The add row under it uses the same ones. */
-export const LINE_COLUMNS = 'sm:grid-cols-[minmax(0,1fr)_4.5rem_3.25rem_4.75rem_5.75rem_4.75rem] min-[1360px]:grid-cols-[minmax(0,1fr)_4.75rem_3.75rem_5.25rem_6rem_4.75rem]'
+export const LINE_COLUMNS = 'sm:grid-cols-[minmax(0,1fr)_4.5rem_3.25rem_5.75rem_5.75rem_4.75rem] min-[1360px]:grid-cols-[minmax(0,1fr)_4.75rem_3.75rem_6.25rem_6rem_4.75rem]'
 /** Even digits on the right, no browser spinner over them. */
 export const NUMBER_BOX = 'px-2 text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none'
 
@@ -65,7 +65,7 @@ export default function QuoteLines({ rows, label }: { rows: readonly QuoteLineRo
             {/* Phone: quantity, unit and rate on one row under the name. From 640px they are the table's own columns. */}
             <div className="col-span-full flex items-end gap-2 sm:contents">
               <div className="min-w-0">
-                <span className={LABEL}>Qty</span>
+                <span className={cn(LABEL, 'sm:pr-2 sm:text-right')}>Qty</span>
                 <div className="flex items-center gap-1">
                   {r.qty ? (
                     <>

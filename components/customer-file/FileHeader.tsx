@@ -99,6 +99,10 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
                 <a href={`https://maps.google.com/?q=${encodeURIComponent(maps)}`} target="_blank" rel="noopener noreferrer" aria-label="Directions"><MapPin aria-hidden="true" className="h-4 w-4 sm:mr-1" strokeWidth={1.75} /><span className="sr-only sm:not-sr-only">Directions</span></a>
               </Button>
             ) : null}
+            {/* With the main actions, not in the corner: a phone's corner has room for More only. */}
+            {quoteHref && !leads && !quoteIsNext ? (
+              <Button asChild variant="secondary" size="sm"><Link href={quoteHref}>New {ctx.proposalWord.toLowerCase()}</Link></Button>
+            ) : null}
           </div>
           {lastContact !== undefined ? <p className="text-ui-sm font-semibold text-ink">Last contact: {describeLastContact(lastContact)}</p> : null}
           {deals.length > 1 && (
@@ -120,7 +124,6 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
           deal={{ id: deal.id, address_text: deal.address_text, lead_id: deal.lead_id }}
           canEditCustomer={canEditCustomer}
           canSendForm={canSendForSignature}
-          newQuote={quoteHref && !leads && !quoteIsNext ? { href: quoteHref, label: `New ${ctx.proposalWord.toLowerCase()}` } : null}
           extraItems={[...(quoteHref && leads ? [{ key: 'start-quote', label: `Start ${ctx.proposalWord.toLowerCase()}`, href: quoteHref }] : []), ...moreLinks]}
           phoneAdds={phoneAdds}
           deleteDeal={deleteDeal}
