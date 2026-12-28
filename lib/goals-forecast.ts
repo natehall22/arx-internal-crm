@@ -1,5 +1,5 @@
 import { easternWeekdayIndex, listEasternDatesInRange, toEasternDateIso } from '@/lib/goals-period'
-import { soldOutlook } from '@/lib/sold-outlook'
+import { soldOutlook, type SoldRow } from '@/lib/sold-outlook'
 
 export type ForecastMetricKey =
   | 'doors'
@@ -62,6 +62,8 @@ export type HistorySet = {
   leadId: string | null
   /** The visit is over and nobody saved what happened: unknown, not a no-show, so it is left out of the set→sit rate. */
   noResult?: boolean
+  /** false = this inspection did not come from a knocked door (web, call-in, referral): never part of doors→set. */
+  fromDoor?: boolean
 }
 
 export type HistorySit = {
@@ -244,6 +246,9 @@ function sitKeys(sit: HistorySit): string[] {
   return keys
 }
 
+/** Inspections set at a door. */
+const doorSets = (sets: HistorySet[]) => sets.filter((s) => s.fromDoor !== false)
+
 /**
  * Doors → sets is a volume ratio, not a per-record join: a knock that books an
  * inspection isn't linked back to the door pin it came from. Measured over whole
@@ -255,7 +260,7 @@ function computeDoorToSetRate(doors: string[], sets: HistorySet[], asOf: Date): 
     times.reduce((n, t) => (t >= startMs && t < asOfMs ? n + 1 : n), 0)
 
   const doorTimes = doors.map(ms)
-  const setTimes = sets.map((s) => ms(s.at))
+  const setTimes = doorSets(sets).map((s) => ms(s.at))
 
   for (const { window, days } of RATE_WINDOWS) {
     const start = daysAgo(asOf, days).getTime()
@@ -522,6 +527,8 @@ export function computeForecast(params: {
   knownFutureSets: string[]
   goals: ForecastGoals
   goalCoverage?: GoalCoverage
+  /** The company's sold rows and the range as company days (lib/sold-rows.ts): the same ones Reports -> Forecast reads. Left out = the history's own sales. */
+  sold?: { rows: SoldRow[]; start: string; end: string; today: string }
 }): ForecastResult {
   const { rangeStart, rangeEnd, asOf, history, knownFutureSets, goals } = params
   const asOfClamped = asOf.getTime() < rangeEnd.getTime() ? asOf : rangeEnd
@@ -620,11 +627,13 @@ export function computeForecast(params: {
   // Sold dollars: the one projection every screen shows (lib/sold-outlook.ts says why it is not this funnel). Too little sold to
   // use it: the funnel's sales at the typical sale.
   const dayOf = (rows: HistorySale[], sale: boolean) => rows.map((r) => ({ day: toEasternDateIso(r.signedAt), amount: r.projectCost, sale }))
-  const outlook = soldOutlook([...dayOf(history.sales, true), ...dayOf(history.changeOrders ?? [], false)], {
-    start: toEasternDateIso(rangeStart),
-    end: toEasternDateIso(new Date(rangeEnd.getTime() - MS_DAY / 2)),
-    today: toEasternDateIso(asOfClamped),
-  })
+  const outlook = params.sold
+    ? soldOutlook(params.sold.rows, params.sold)
+    : soldOutlook([...dayOf(history.sales, true), ...dayOf(history.changeOrders ?? [], false)], {
+        start: toEasternDateIso(rangeStart),
+        end: toEasternDateIso(new Date(rangeEnd.getTime() - MS_DAY / 2)),
+        today: toEasternDateIso(asOfClamped),
+      })
   const revenueTotal = remainingDays === 0 ? revenueActual
     : outlook.likely !== null ? revenueActual + outlook.likely - outlook.soFar
     : revenueActual + salesRemaining * saleValue.value
@@ -763,13 +772,14 @@ function signLag(history: ForecastHistory, fromMs: number, toMs: number): { days
 
 export type LearnedFunnel = {
   steps: LearnedStep[]
+  /** Middle number of days from an inspection to its signature. */
   signDays: { now: { days: number; sample: number } | null; before: { days: number; sample: number } | null }
 }
 
 export function learnFunnel(history: ForecastHistory, asOf: Date, spans: readonly NamedSpan[]): LearnedFunnel {
   const salesByOpp = groupSalesByOpp(history.sales)
   const doors = countRecords(history.doors.map((at) => ({ at, converted: false })))
-  const sets = countRecords(history.sets.map((s) => ({ at: s.at, converted: false })))
+  const sets = countRecords(doorSets(history.sets).map((s) => ({ at: s.at, converted: false })))
   const steps = [
     learnStep('doorToSet', (from, to) => ({ through: sets(from, to).entered, entered: doors(from, to).entered }), asOf, 0, MIN_DOOR_SAMPLE, spans),
     learnStep('setToSit', countRecords(setToSitRecords(history.sets, history.sits)), asOf, SET_TO_SIT_MATURITY_DAYS, MIN_RATE_SAMPLE, spans),
@@ -795,6 +805,7 @@ export function computeQuarterCompare(params: {
   knownFutureSets: string[]
   primary: RangeGoals
   compare: RangeGoals
+  sold?: Parameters<typeof computeForecast>[0]['sold']
 }): {
   primary: ForecastResult
   compare: ForecastResult
@@ -809,6 +820,7 @@ export function computeQuarterCompare(params: {
     knownFutureSets,
     goals: params.primary.goals,
     goalCoverage: params.primary.coverage,
+    sold: params.sold,
   })
   const compare = computeForecast({
     rangeStart: rangeB.start,

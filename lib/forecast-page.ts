@@ -6,15 +6,17 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadContractedValue } from '@/lib/dashboard-role-loaders'
-import { liveRows, loadForecastRows, quietRows, type ForecastRow, type ForecastShape } from '@/lib/forecast-rows'
+import { liveRows, loadForecastRows, quietRows, saidNoRow, type ForecastRow, type ForecastShape } from '@/lib/forecast-rows'
 import { workdays, type Pace, type StageKey } from '@/lib/forecast-plan'
 import { learnFunnel, learnQuotes, type LearnedFunnel, type LearnedStep, type NamedSpan } from '@/lib/goals-forecast'
-import { buildForecastHistory, fetchMonthlyGoalRows, fetchSignedContracts, loadSitOutcomeSet } from '@/lib/goals-scorecard'
+import { buildForecastHistory, fetchMonthlyGoalRows, loadSavedGoals, loadSitOutcomeSet, loadSoldRows } from '@/lib/goals-scorecard'
 import { addGoalMonths } from '@/lib/goals-period'
 import { readOrgFeatureSettings } from '@/lib/org-features'
-import { resolveOrgProfile } from '@/lib/org-profile'
+import { loadBoardDoors } from '@/lib/door-counts'
+import { INSPECTION_SET_APPOINTMENT_TYPE_OR } from '@/lib/inspection-set-metrics'
+import { resolveOrgProfile, type ResolvedOrgProfile } from '@/lib/org-profile'
+import { goalDollars, goalFor, lastDayOf as lastDay, monthName, periodSpan, readSavedGoals, type Goal, type PeriodKey, type SavedGoals } from '@/lib/revenue-goal'
 import { addDaysYmd, daysBetweenYmd } from '@/lib/payroll-week-schedule'
-import { isChangeOrderSaleRow } from '@/lib/reporting/sale-rows'
 import { loadServicePlans } from '@/lib/service-plans-db'
 import { lookBack, soldOutlook, type LookBack, type SoldOutlook, type SoldRow } from '@/lib/sold-outlook'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
@@ -22,16 +24,14 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { orgTimeZone, ymdInZone, zonedInstant } from '@/lib/timezone'
 
 const DAY = 86_400_000
-/** Doors in the last year before a company that is not a roofer is shown the door-to-door page. */
+/** What a company that is not a roofer needs in the last year to get the door-to-door page: doors, AND inspections set from them. */
 const MIN_DOORS = 100
+const MIN_SETS = 10
 const MIN_AVERAGE = 10
 
-export type PeriodKey = 'month' | 'quarter' | 'year'
-/** Where a goal comes from: that month's own row, the standing number saved on this page before goals were by month, or months added up. */
-export type Goal = { dollars: number; from: 'month' | 'saved' | 'added_up' } | null
 export type PeriodView = SoldOutlook & { label: string; start: string; end: string; goal: Goal; /** Mon-Fri after today. */ workdays: number }
 export type MonthRow = { month: string; sold: number; sales: number; doors: number; sets: number; sits: number; quotes: number }
-export type AverageSale = { value: number | null; sales: number; days: number | null; before: { value: number; sales: number } | null; best: { value: number; sales: number; label: string } | null }
+export type AverageSale = { value: number | null; sales: number; days: number | null; before: { value: number; sales: number } | null; move: LearnedStep['move']; best: { value: number; sales: number; label: string } | null }
 
 export type ForecastPage = {
   shape: ForecastShape
@@ -44,44 +44,13 @@ export type ForecastPage = {
   signDays: LearnedFunnel['signDays']
   averageSale: AverageSale
   pace: Partial<Record<StageKey, Pace>>
-  lookBack: LookBack[]
-  /** Booked inspections of the last year whose result nobody saved, and sales with no inspection saved. */
-  gaps: { noResult: number; booked: number; salesNoSit: number; sales: number }
+  /** This month's likely finish, tested on past months with as many days left. */
+  lookBack: LookBack | null
+  /** Inspections of the last year (older than a week) whose result nobody saved, those of the last week still to be saved, and sales with no inspection saved. */
+  gaps: { noResult: number; booked: number; notInYet: number; salesNoSit: number; sales: number }
   /** Recurring plan work, which is never part of Sold. */
   recurring: { plans: number; perMonth: number } | null
-  deals: { live: ForecastRow[]; quiet: ForecastRow[] }
-}
-
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-export const monthName = (month: string) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`
-const lastDay = (month: string) => addDaysYmd(`${addGoalMonths(month, 1)}-01`, -1)
-
-export function periodSpan(period: PeriodKey, today: string): { start: string; end: string; label: string; months: string[] } {
-  const y = today.slice(0, 4)
-  const m = Number(today.slice(5, 7))
-  const first = period === 'month' ? m : period === 'year' ? 1 : Math.floor((m - 1) / 3) * 3 + 1
-  const count = period === 'month' ? 1 : period === 'quarter' ? 3 : 12
-  const months = Array.from({ length: count }, (_, i) => `${y}-${String(first + i).padStart(2, '0')}`)
-  return { start: `${months[0]}-01`, end: lastDay(months[count - 1]), months, label: period === 'month' ? monthName(months[0]) : period === 'year' ? y : `Q${(first + 2) / 3} ${y}` }
-}
-
-/**
- * ONE goal store: `org_monthly_goals`, one row a month (it also holds the door, set, sit and sales targets). The numbers saved on this
- * page before that (`orgs.settings.revenue_goals`) are still read where a month has no row, and never written again. A quarter or a
- * year is its months added up, unless nobody set its months and an older quarter / year number was saved.
- */
-export function goalFor(period: PeriodKey, months: readonly string[], byMonth: ReadonlyMap<string, number>, saved: Partial<Record<PeriodKey, unknown>>): Goal {
-  const num = (v: unknown) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null)
-  if (period === 'month') {
-    const own = byMonth.get(months[0])
-    if (own) return { dollars: own, from: 'month' }
-    const standing = num(saved.month)
-    return standing === null ? null : { dollars: standing, from: 'saved' }
-  }
-  const older = num(saved[period])
-  if (older !== null && !months.every((m) => byMonth.has(m))) return { dollars: older, from: 'saved' }
-  const each = months.map((m) => byMonth.get(m) ?? num(saved.month))
-  return each.some((v) => v === null) ? null : { dollars: each.reduce<number>((t, v) => t + (v ?? 0), 0), from: 'added_up' }
+  deals: { live: ForecastRow[]; quiet: ForecastRow[]; saidNo: ForecastRow | null }
 }
 
 /** The calendar quarters of the last year with at least 45 days of this company's records in them. */
@@ -105,18 +74,57 @@ function averageSale(rows: readonly SoldRow[], today: string, quarters: { label:
   const over = (from: string, to: string) => {
     const r = rows.filter((x) => x.day >= from && x.day <= to)
     const sales = r.filter((x) => x.sale).length
-    return { sales, value: sales ? r.reduce((t, x) => t + x.amount, 0) / sales : 0 }
+    const value = sales ? r.reduce((t, x) => t + x.amount, 0) / sales : 0
+    // How far single sales swing around the average, for telling a change from chance.
+    const spread = sales > 1 ? r.filter((x) => x.sale).reduce((t, x) => t + (x.amount - value) ** 2, 0) / (sales - 1) : 0
+    return { sales, value, spread }
   }
   const all = over('0000-01-01', today)
-  const best = quarters.map((q) => ({ ...over(q.start, q.end), label: q.label })).filter((q) => q.sales >= MIN_AVERAGE).sort((a, b) => b.value - a.value)[0] ?? null
+  const best = quarters.map((q) => { const { value, sales } = over(q.start, q.end); return { value, sales, label: q.label } }).filter((q) => q.sales >= MIN_AVERAGE).sort((a, b) => b.value - a.value)[0] ?? null
   for (const days of [90, 180]) {
     const from = addDaysYmd(today, 1 - days)
     const now = over(from, today)
     if (now.sales < MIN_AVERAGE) continue
     const before = over('0000-01-01', addDaysYmd(from, -1))
-    return { ...now, days, before: before.sales >= MIN_AVERAGE ? before : null, best }
+    const compare = before.sales >= MIN_AVERAGE
+    const noise = compare ? Math.sqrt(now.spread / now.sales + before.spread / before.sales) * 1.28 : 0
+    const diff = now.value - before.value
+    return { value: now.value, sales: now.sales, days, before: compare ? { value: before.value, sales: before.sales } : null, move: !compare ? null : Math.abs(diff) <= noise ? 'same' : diff > 0 ? 'up' : 'down', best }
   }
-  return { value: all.sales >= 3 ? all.value : null, sales: all.sales, days: null, before: null, best }
+  return { value: all.sales >= 3 ? all.value : null, sales: all.sales, days: null, before: null, move: null, best }
+}
+
+const goalMonths = (today: string) => Array.from(new Set([...periodSpan('year', today).months, addGoalMonths(today.slice(0, 7), 1)]))
+function goalsOf(today: string, rows: { month: unknown; revenue_target: unknown }[], saved: SavedGoals): ForecastGoals {
+  const byMonth = new Map<string, number>()
+  for (const g of rows) { const v = goalDollars(g.revenue_target); if (v !== null) byMonth.set(String(g.month).slice(0, 7), v) }
+  const of = (k: PeriodKey) => goalFor(k, periodSpan(k, today).months, byMonth, saved)
+  return { month: of('month'), quarter: of('quarter'), year: of('year'), next: goalFor('month', [addGoalMonths(today.slice(0, 7), 1)], byMonth, saved) }
+}
+export type ForecastGoals = Record<PeriodKey | 'next', Goal>
+/** Only the goals: what changes on the page after one is saved. */
+export async function loadForecastGoals(admin: SupabaseClient, orgId: string, today: string): Promise<ForecastGoals> {
+  const [rows, saved] = await Promise.all([fetchMonthlyGoalRows(admin, orgId, goalMonths(today)), loadSavedGoals(admin, orgId)])
+  return goalsOf(today, rows, saved)
+}
+
+/** How this company sells. A roofer: doors and inspections. Anyone else: by quote, unless they really knock doors AND book inspections. */
+export async function loadForecastShape(admin: SupabaseClient, orgId: string, profile: Pick<ResolvedOrgProfile, 'id' | 'features'>, now: Date): Promise<ForecastShape> {
+  if (profile.id === 'roofing') return 'field'
+  if (!profile.features.canvassing) return 'quotes'
+  const from = new Date(now.getTime() - 365 * DAY).toISOString()
+  const { count, error } = await orgDb(admin, orgId).from('scheduled_appointments').select('id', { count: 'exact', head: true }).or(INSPECTION_SET_APPOINTMENT_TYPE_OR).neq('status', 'cancelled').gte('scheduled_for', from)
+  if (error) throw error
+  if ((count ?? 0) < MIN_SETS) return 'quotes'
+  return (await loadBoardDoors(admin, orgId, { start: from, end: now.toISOString() })).length >= MIN_DOORS ? 'field' : 'quotes'
+}
+
+/** The open deals alone (the list a row opens): the same shape and the same rows as the page, without the rest of it. */
+export async function loadForecastDeals(admin: SupabaseClient, orgId: string, viewerId: string, now = new Date()): Promise<ForecastPage['deals']> {
+  const features = await readOrgFeatureSettings(admin, orgId)
+  const shape = await loadForecastShape(admin, orgId, resolveOrgProfile(features, features.entitlements), now)
+  const rows = await loadForecastRows(admin, orgId, { shape, viewerId, averageSale: null, now })
+  return { live: liveRows(rows), quiet: quietRows(rows), saidNo: saidNoRow(rows) }
 }
 
 export async function loadForecastPage(admin: SupabaseClient, orgId: string, viewer: { id: string; canSaveGoal: boolean }, now = new Date()): Promise<ForecastPage> {
@@ -132,30 +140,26 @@ export async function loadForecastPage(admin: SupabaseClient, orgId: string, vie
 
   const months = { month: periodSpan('month', today), quarter: periodSpan('quarter', today), year: periodSpan('year', today) }
   const nextMonth = addGoalMonths(months.month.months[0], 1)
-  const field = profile.id === 'roofing' || profile.features.canvassing
-  const [sold, history, quoteRows, goalRows, plans] = await Promise.all([
-    fetchSignedContracts(admin, orgId, new Date(now.getTime() - 730 * DAY).toISOString(), nowIso),
-    field ? loadSitOutcomeSet(admin, orgId).then((ids) => buildForecastHistory(admin, orgId, yearAgo, nowIso, ids, { payments: false })) : null,
+  const shape = await loadForecastShape(admin, orgId, profile, now)
+  const [rows, history, quoteRows, goalRows, plans] = await Promise.all([
+    loadSoldRows(admin, orgId, zone, now),
+    shape === 'field' ? loadSitOutcomeSet(admin, orgId).then((ids) => buildForecastHistory(admin, orgId, yearAgo, nowIso, ids, { payments: false })) : null,
     fetchSupabaseAllPages<{ id: string; status: string | null; sent_at: string | null; accepted_at: string | null }>((a, b) => orgDb(admin, orgId).from('proposals').select('id, status, sent_at, accepted_at').order('id').range(a, b)),
-    fetchMonthlyGoalRows(admin, orgId, Array.from(new Set([...months.year.months, nextMonth]))),
+    fetchMonthlyGoalRows(admin, orgId, goalMonths(today)),
     profile.features.servicePlans ? loadServicePlans(admin, orgId) : null,
   ])
-  const shape: ForecastShape = history && (profile.id === 'roofing' || history.doors.length >= MIN_DOORS) ? 'field' : 'quotes'
 
-  const rows: SoldRow[] = sold.map((r) => ({ day: ymdInZone(new Date(r.customer_signed_at), zone), amount: Number(r.project_cost || 0), sale: !isChangeOrderSaleRow(r) }))
   const sent = quoteRows.flatMap((q) => {
     const at = q.sent_at ?? q.accepted_at
     return at && at < nowIso ? [{ at, converted: !!q.accepted_at || q.status === 'accepted' }] : []
   })
 
   // ── Goals ──
-  const byMonth = new Map<string, number>()
-  for (const g of goalRows) if (Number(g.revenue_target) > 0) byMonth.set(String(g.month).slice(0, 7), Number(g.revenue_target))
-  const saved = (settings.revenue_goals ?? {}) as Partial<Record<PeriodKey, unknown>>
+  const goals = goalsOf(today, goalRows, readSavedGoals(settings))
   const tomorrow = addDaysYmd(today, 1)
   const view = (k: PeriodKey): PeriodView => {
     const { start, end, label } = months[k]
-    return { ...soldOutlook(rows, { start, end, today }), start, end, label, goal: goalFor(k, months[k].months, byMonth, saved), workdays: workdays(tomorrow, end) }
+    return { ...soldOutlook(rows, { start, end, today }), start, end, label, goal: goals[k], workdays: workdays(tomorrow, end) }
   }
   const periods = { month: view('month'), quarter: view('quarter'), year: view('year') }
 
@@ -196,26 +200,28 @@ export async function loadForecastPage(admin: SupabaseClient, orgId: string, vie
   const average = averageSale(rows, today, quarters)
   const dealRows = await loadForecastRows(admin, orgId, { shape, viewerId: viewer.id, averageSale: average.value, now })
 
-  const past = shape === 'field' ? history!.sets.filter((s) => s.at < nowIso) : []
+  // A result is often saved a few days late: the last week is "not in yet", never "never saved".
+  const weekAgo = new Date(now.getTime() - 7 * DAY).toISOString()
+  const visits = shape === 'field' ? history!.sets.filter((s) => s.at < nowIso) : []
+  const past = visits.filter((s) => s.at < weekAgo)
   const satDeals = new Set(shape === 'field' ? history!.sits.map((s) => s.opportunityId) : [])
   // The Contracted recurring revenue card's own number: the next 12 months, as a month.
   const recurring = plans?.ready && plans.plans.some((p) => p.status === 'active') ? await loadContractedValue(admin, orgId, plans.plans, today, addDaysYmd(today, 364), zone) : null
 
-  const nextDays = daysBetweenYmd(`${nextMonth}-01`, lastDay(nextMonth)) + 1
   return {
     shape,
     today,
     canSaveGoal: viewer.canSaveGoal,
     periods,
-    next: { month: nextMonth, label: monthName(nextMonth), goal: goalFor('month', [nextMonth], byMonth, saved), workdays: workdays(`${nextMonth}-01`, lastDay(nextMonth)), likely: periods.month.why === 'few_sales' || periods.month.why === 'short_history' ? null : periods.month.pacePerDay * nextDays },
+    next: { month: nextMonth, label: monthName(nextMonth), goal: goals.next, workdays: workdays(`${nextMonth}-01`, lastDay(nextMonth)), likely: soldOutlook(rows, { start: `${nextMonth}-01`, end: lastDay(nextMonth), today }).likely },
     months: monthRows,
     ...learned,
     averageSale: average,
     pace,
-    lookBack: [10, 20].flatMap((d) => lookBack(rows, today, d) ?? []),
-    gaps: { noResult: past.filter((s) => s.noResult).length, booked: past.length, salesNoSit: shape === 'field' ? history!.sales.filter((s) => !s.opportunityId || !satDeals.has(s.opportunityId)).length : 0, sales: shape === 'field' ? history!.sales.length : 0 },
+    lookBack: periods.month.likely === null ? null : lookBack(rows, today, periods.month.daysLeft + 1),
+    gaps: { noResult: past.filter((s) => s.noResult).length, booked: past.length, notInYet: visits.filter((s) => s.at >= weekAgo && s.noResult).length, salesNoSit: shape === 'field' ? history!.sales.filter((s) => !s.opportunityId || !satDeals.has(s.opportunityId)).length : 0, sales: shape === 'field' ? history!.sales.length : 0 },
     recurring: recurring && recurring.counted > 0 ? { plans: recurring.counted, perMonth: Math.round(recurring.total / 12) } : null,
-    deals: { live: liveRows(dealRows), quiet: quietRows(dealRows) },
+    deals: { live: liveRows(dealRows), quiet: quietRows(dealRows), saidNo: saidNoRow(dealRows) },
   }
 }
 

@@ -16,7 +16,7 @@ import { formatDateShort } from '@/lib/format'
 import { levers, workBack, workForward, type LeverKey, type Rates } from '@/lib/forecast-plan'
 import { QUIET_ALL_KEY, QUIET_DAYS, forecastRowHref, forecastRowLabel, type ForecastPeriod } from '@/lib/forecast-row-keys'
 import {
-  MOVE_WORD, STAGE_LABEL, STEP_LABEL, about, dealWorth, forecastSheet, goalSource, headline, leverLine, lookBackLine, leverVerdict, pct, rangeText, shownFinish, plural, reach, reachLine, shapeStart, signDaysText,
+  MOVE_WORD, STAGE_LABEL, STEP_LABEL, about, dealWorth, forecastSheet, goalSource, headline, leverLine, changedLine, leverVerdict, testedLine, pct, rangeText, shownFinish, plural, reach, reachLine, shapeStart, signDaysText,
   stageLine, stepBasis, trendLine, usd, whyNoGuess, type DealRow, type ForecastData,
 } from '@/lib/forecast-words'
 import type { LearnedStepKey } from '@/lib/goals-forecast'
@@ -31,6 +31,12 @@ function isForecastData(d: unknown): d is ForecastData {
 const num = (text: string): number | null => {
   const n = Number(text.replace(/[$,%\s]/g, ''))
   return text.trim() !== '' && Number.isFinite(n) && n > 0 ? n : null
+}
+
+/** A typed percent as a share, kept between 0% and 100%; blank or not a number = not known. */
+const share = (text: string): number | null => {
+  const n = Number(text.replace(/[%\s]/g, ''))
+  return text.trim() === '' || !Number.isFinite(n) ? null : Math.min(100, Math.max(0, n)) / 100
 }
 
 /** What someone typed over a number of ours. Nothing here is saved. */
@@ -66,7 +72,7 @@ export function ForecastTab({ period, onSheet }: { period: ForecastPeriod; /** W
   const plan = useMemo(() => {
     if (!data || !view) return null
     const rates: Rates = {}
-    for (const s of data.steps) rates[s.key] = typed[s.key] === undefined ? s.rate : (num(typed[s.key]!) ?? 0) / 100
+    for (const s of data.steps) rates[s.key] = typed[s.key] === undefined ? s.rate : share(typed[s.key]!)
     const averageSale = typed.averageSale === undefined ? data.averageSale.value : num(typed.averageSale)
     const state = goal === null ? null : reach(view, goal)
     // A few working days, or a gap that size of stretch has hardly ever closed: the useful plan is next month's.
@@ -106,8 +112,9 @@ export function ForecastTab({ period, onSheet }: { period: ForecastPeriod; /** W
     setSaving(false)
     if (!res?.ok) return setNote({ ok: false, text: body?.error || 'The goal was not saved. Try again.' })
     setNote({ ok: true, text: `Saved: ${usd(dollars!)} for ${label}.` })
-    const fresh = await fetch('/api/reports/forecast', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
-    if (isForecastData(fresh)) setData(fresh)
+    // Only the goals changed, so only they come back.
+    const g = body?.goals as Record<ForecastPeriod | 'next', ForecastData['next']['goal']> | undefined
+    if (g) setData((d) => d && { ...d, periods: { month: { ...d.periods.month, goal: g.month }, quarter: { ...d.periods.quarter, goal: g.quarter }, year: { ...d.periods.year, goal: g.year } }, next: { ...d.next, goal: g.next } })
     setGoals((g) => { const { [key]: _saved, ...rest } = g; return rest })
   }
 
@@ -121,10 +128,11 @@ export function ForecastTab({ period, onSheet }: { period: ForecastPeriod; /** W
       <Basis data={data} goal={typedGoal('month', data.periods.month.goal?.dollars ?? null)} />
       <Card className="p-4">
         <h2 className="m-0 text-ui-section font-semibold">What would it take?</h2>
-        {goal !== null ? <p className="m-0 mt-1 text-ui-base">{reachLine(view, goal, data.averageSale.value, data.signDays.now?.days ?? null)}</p> : null}
+        {goal !== null ? <p className="m-0 mt-1 text-ui-base">{reachLine(view, goal, data.averageSale.value, data.signDays.now)}</p> : null}
         <div className="mt-3">
           <Segmented label="Plan for" value={plan.which} onChange={(v) => { setPlanFor(v); setNote(null) }} className="w-full sm:w-auto" items={[{ value: 'period', label: `Rest of ${period === 'month' ? view.label.split(' ')[0] : view.label}` }, { value: 'next', label: data.next.label }]} />
         </div>
+        {plan.which === 'next' && data.next.likely !== null ? <p className="m-0 mt-2 text-ui-base">At the pace of the last 90 days, {data.next.label.split(' ')[0]} would bring about {about(data.next.likely)}{data.shape === 'field' ? ', change orders and other leads included' : ''}. A busier or slower season will move that.</p> : null}
         <div className="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
           <div>
             <div className="grid grid-cols-2 gap-3">
@@ -153,7 +161,7 @@ export function ForecastTab({ period, onSheet }: { period: ForecastPeriod; /** W
           <div className="mt-4 border-t border-surface-line pt-3">
             <h3 className="m-0 text-ui-base font-semibold">Biggest lever</h3>
             <p className="m-0 mt-1 text-ui-base">{leverLine(plan.list[0])}{leverVerdict(plan.list[0], plan.withTop, nextGoal)}</p>
-            {plan.list.length > 1 ? <ul className="m-0 mt-2 flex list-disc flex-col gap-1 pl-5 text-ui-base">{plan.list.slice(1, 4).map((l) => <li key={l.key}>{leverLine(l)}</li>)}</ul> : null}
+            {plan.list.length > 1 ? <Fold label="Other changes that would help"><ul className="m-0 mt-2 flex list-disc flex-col gap-1 pl-5 text-ui-base">{plan.list.slice(1, 4).map((l) => <li key={l.key}>{leverLine(l)}</li>)}</ul></Fold> : null}
           </div>
         ) : null}
       </Card>
@@ -172,6 +180,7 @@ export function ForecastTab({ period, onSheet }: { period: ForecastPeriod; /** W
             <Link href={forecastRowHref(QUIET_ALL_KEY)} className="mt-1 inline-flex min-h-[44px] items-center font-semibold text-ink underline">Work all {quietCount.toLocaleString('en-US')}</Link>
           </div>
         ) : null}
+        {data.deals.saidNo ? <ul className="m-0 mt-2 list-none p-0"><Deals row={data.deals.saidNo} /></ul> : null}
       </Card>
     </div>
   )
@@ -192,7 +201,6 @@ function Headed({ view, goal, period, data }: { view: ForecastData['periods']['m
   const top = Math.max(goal ?? 0, view.high ?? 0, view.soFar, 1) * 1.04
   const at = (v: number) => `${Math.max(0, Math.min(100, (v / top) * 100))}%`
   const no = whyNoGuess(view)
-  const tested = lookBackLine(data.lookBack)
   const months = view.goal?.from === 'saved' && period !== 'month' && data.periods.month.goal ? data.periods.month.goal.dollars * (period === 'quarter' ? 3 : 12) : null
   return (
     <Card className="p-4">
@@ -212,12 +220,14 @@ function Headed({ view, goal, period, data }: { view: ForecastData['periods']['m
       </p>
       </> : null}
       <StatTiles tiles={tiles} className="mt-3" />
+      {period === 'month' && guess && view.daysLeft > 0 && data.lookBack ? <p className="m-0 mt-3 text-ui-base">{testedLine(data.lookBack)}</p> : null}
+      {period !== 'month' && view.rule === 'pace' ? <p className="m-0 mt-3 text-ui-base">This carries the last {view.paceDays} days forward. It has not been tested on past {period}s, and a busier or slower season will move it.</p> : null}
       {no ? <p className="m-0 mt-3 text-ui-base">{no}</p> : null}
       {months !== null && Math.abs(months - view.goal!.dollars) > 1 ? <p className="m-0 mt-3 text-ui-base">Your saved {period} goal is {usd(view.goal!.dollars)}, but {period === 'quarter' ? 'three' : 'twelve'} months at {usd(data.periods.month.goal!.dollars)} is {usd(months)}.</p> : null}
       {guess && view.daysLeft > 0 ? (
         <details className="mt-1">
           <summary className="flex min-h-[44px] cursor-pointer items-center text-ui-base font-semibold underline">How sure is this?</summary>
-          <p className="m-0 text-ui-base">The likely finish is what is already sold plus {view.daysLeft < 7 ? 'what a middle stretch of this many days brought before' : `the pace of the last ${view.paceDays} days (${usd(view.pacePerDay * 30)} every 30 days)`}. The range is where 8 of 10 past stretches this long landed. Signed change orders count as sold.{tested ? ` ${tested}` : ''}</p>
+          <p className="m-0 text-ui-base">The likely finish is what is already sold plus {view.rule === 'middle' ? 'what a middle stretch of this many days brought before' : `the pace of the last ${view.paceDays} days (${usd(view.pacePerDay * 30)} every 30 days). It does not know the season`}. The range is where 8 of 10 past stretches this long landed. Signed change orders count as sold.</p>
         </details>
       ) : null}
     </Card>
@@ -235,10 +245,11 @@ function Basis({ data, goal }: { data: ForecastData; goal: number | null }) {
   type Row = { key: string; label: string; now: string; before: string; move: string; basis: string }
   const rows: Row[] = [
     ...data.steps.map((s): Row => ({ key: s.key, label: STEP_LABEL[s.key], now: s.rate === null ? '–' : pct(s.rate), before: s.before ? pct(s.before.rate) : '–', move: s.move ? MOVE_WORD[s.move] : '–', basis: stepBasis(s) })),
-    { key: 'sale', label: 'Average sale', now: now.value === null ? '–' : usd(now.value), before: now.before ? usd(now.before.value) : '–', move: now.value === null || !now.before ? '–' : Math.abs(now.value / now.before.value - 1) < 0.15 ? MOVE_WORD.same : now.value > now.before.value ? MOVE_WORD.up : MOVE_WORD.down, basis: now.value === null ? (now.sales ? `Only ${plural(now.sales, 'sale')} so far, too few to say` : 'Nothing to go by yet') : `${plural(now.sales, 'sale')}, ${now.days ? `last ${now.days} days` : 'all so far'}` },
-    ...(field ? [{ key: 'days', label: 'Inspection to signature', now: data.signDays.now ? signDaysText(data.signDays.now.days) : '–', before: data.signDays.before ? signDaysText(data.signDays.before.days) : '–', move: !data.signDays.now || !data.signDays.before ? '–' : Math.abs(data.signDays.now.days - data.signDays.before.days) < 3 ? MOVE_WORD.same : data.signDays.now.days > data.signDays.before.days ? 'Slower' : 'Faster', basis: data.signDays.now ? `${plural(data.signDays.now.sample, 'sale')}, last 180 days` : 'Too few sales to say' }] : []),
+    { key: 'sale', label: 'Average sale', now: now.value === null ? '–' : usd(now.value), before: now.before ? usd(now.before.value) : '–', move: now.move ? MOVE_WORD[now.move] : '–', basis: now.value === null ? (now.sales ? `Only ${plural(now.sales, 'sale')} so far, too few to say` : 'Nothing to go by yet') : `${plural(now.sales, 'sale')}, ${now.days ? `last ${now.days} days` : 'all so far'}` },
+    ...(field ? [{ key: 'days', label: 'Inspection to signature, middle sale', now: data.signDays.now ? signDaysText(data.signDays.now.days) : '–', before: data.signDays.before ? signDaysText(data.signDays.before.days) : '–', move: !data.signDays.now || !data.signDays.before || Math.min(data.signDays.now.sample, data.signDays.before.sample) < 10 ? '–' : Math.abs(data.signDays.now.days - data.signDays.before.days) < 3 ? MOVE_WORD.same : data.signDays.now.days > data.signDays.before.days ? 'Slower' : 'Faster', basis: data.signDays.now ? `${plural(data.signDays.now.sample, 'sale')}, last 180 days` : 'Too few sales to say' }] : []),
   ]
   const { gaps } = data
+  const changed = changedLine(data)
   return (
     <Card className="p-4">
       <h2 className="m-0 text-ui-section font-semibold">What is it based on?</h2>
@@ -266,7 +277,9 @@ function Basis({ data, goal }: { data: ForecastData; goal: number | null }) {
           </details>
         </div>
       )}
-      <h3 className="m-0 mt-2 text-ui-base font-semibold">Your rates, now and before</h3>
+      {changed ? <p className="m-0 mt-2 text-ui-base" data-testid="forecast-changed">{changed}</p> : null}
+      <Fold label="Your rates, now and before">
+      <h3 className="m-0 mt-2 hidden text-ui-base font-semibold sm:block">Your rates, now and before</h3>
       <ul className="m-0 mt-1 list-none p-0">
         {rows.map((r) => (
           <li key={r.key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-b border-surface-line py-2 last:border-0 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,2fr)] sm:items-center">
@@ -277,9 +290,22 @@ function Basis({ data, goal }: { data: ForecastData; goal: number | null }) {
           </li>
         ))}
       </ul>
-      {field && gaps.noResult > 0 ? <p className="m-0 mt-2 text-ui-sm">{gaps.noResult} of {plural(gaps.booked, 'inspection')} set in the last year never had a result saved, so they are left out of &ldquo;{STEP_LABEL.setToSit.toLowerCase()}&rdquo;.{gaps.salesNoSit > 0 ? ` ${gaps.salesNoSit} of ${plural(gaps.sales, 'sale')} had no inspection saved at all.` : ''}</p> : null}
+      {field && gaps.notInYet > 0 ? <p className="m-0 mt-2 text-ui-sm">{plural(gaps.notInYet, 'inspection')} from the last week: result not in yet.</p> : null}
+      {field && gaps.noResult > 0 ? <p className="m-0 mt-2 text-ui-sm">{gaps.noResult} of {plural(gaps.booked, 'inspection')} set in the last year (up to a week ago) have no result saved anywhere, so they are left out of &ldquo;{STEP_LABEL.setToSit.toLowerCase()}&rdquo;.{gaps.salesNoSit > 0 ? ` ${gaps.salesNoSit} of ${plural(gaps.sales, 'sale')} had no inspection saved at all.` : ''}</p> : null}
+      </Fold>
       {data.recurring ? <p className="m-0 mt-2 text-ui-base">Not in any number above: {plural(data.recurring.plans, 'active recurring plan')}, about {usd(data.recurring.perMonth)} a month over the next year.</p> : null}
     </Card>
+  )
+}
+
+/** Detail that a phone keeps behind one tap; on a computer it is simply there. */
+function Fold({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-[44px] items-center border-0 bg-transparent p-0 text-left text-ui-base font-semibold text-ink underline sm:hidden">{open ? `Hide: ${label.toLowerCase()}` : label}</button>
+      <div className={open ? '' : 'hidden sm:block'}>{children}</div>
+    </div>
   )
 }
 
@@ -294,7 +320,8 @@ function Needed({ data, plan, tryDoors, onTry }: { data: ForecastData; plan: Pla
   const start = plan.stages?.[plan.stages.length - 1]
   const best = nowPace?.best
   const known = plan.stages?.some((s) => s.total !== null)
-  const missing = data.steps.find((s) => !plan.rates[s.key as LearnedStepKey])
+  const missing = data.steps.find((s) => plan.rates[s.key as LearnedStepKey] == null)
+  const zero = data.steps.find((s) => plan.rates[s.key as LearnedStepKey] === 0)
   if (plan.dollars === null) return <p className="m-0 text-ui-base">Type a goal to see what it takes.</p>
   if (plan.dollars === 0) return <p className="m-0 text-ui-base">{plan.target.label} is already at its goal. Try a bigger one, or plan next month.</p>
   if (plan.target.workdays === 0) return <p className="m-0 text-ui-base">No working days are left in {plan.target.label}. Plan next month instead.</p>
@@ -309,29 +336,29 @@ function Needed({ data, plan, tryDoors, onTry }: { data: ForecastData; plan: Pla
           return <tr key={s.stage} className="border-b border-surface-line text-right"><th scope="row" className="py-2 pr-2 text-left font-semibold">{STAGE_LABEL[s.stage]}</th><td className="px-1">{l.need}</td><td className="px-1 font-semibold">{l.each}</td><td className="pl-1">{l.pace ?? '–'}</td></tr>
         })}</tbody>
       </table>
-      {missing && plan.stages!.some((s) => s.total === null) ? <p className="m-0 mt-2 text-ui-base">Not enough yet to know &ldquo;{STEP_LABEL[missing.key].toLowerCase()}&rdquo;. Type a percent to finish the list.</p> : null}
+      {zero ? <p className="m-0 mt-2 text-ui-base">At 0% for &ldquo;{STEP_LABEL[zero.key].toLowerCase()}&rdquo;, nothing gets through, however many you do.</p> : missing && plan.stages!.some((s) => s.total === null) ? <p className="m-0 mt-2 text-ui-base">Not enough yet to know &ldquo;{STEP_LABEL[missing.key].toLowerCase()}&rdquo;. Type a percent to finish the list.</p> : null}
+      {first === 'doors' && start?.total != null ? <p className="m-0 mt-2 text-ui-sm">Doors needed if every one of those inspections is set at a door.</p> : null}
       {start?.perDay != null && best && best.perDay > 0 && start.perDay > best.perDay * 1.05 ? <p className="m-0 mt-2 text-ui-base">That is more {first === 'doors' ? 'doors' : 'quotes'} a day than your best quarter ({Math.round(best.perDay * 10) / 10} in {best.label}). More {first === 'doors' ? 'doors' : 'quotes'} alone will not get there at today&apos;s rates.</p> : null}
       <div className="mt-3 flex flex-wrap items-end gap-x-3 gap-y-2">
         <Field label={first === 'doors' ? 'Or try doors a day' : 'Or try quotes a day'} className="w-40">
           {(p) => <Input {...p} inputMode="decimal" value={tryDoors ?? String(Math.round((nowPace?.now ?? 0) * 10) / 10)} onChange={(e) => onTry(e.target.value)} />}
         </Field>
-        <p className="m-0 flex min-h-[44px] min-w-0 flex-1 items-center text-ui-base">{brings === null ? 'Needs every rate above.' : <span>brings about <strong>{about(brings)}</strong> over those {plural(plan.target.workdays, 'day')}.</span>}</p>
+        <p className="m-0 flex min-h-[44px] min-w-0 flex-1 items-center text-ui-base">{brings === null ? (zero ? 'brings nothing at 0%.' : 'Needs every rate above.') : <span>brings about <strong>{about(brings)}</strong> over those {plural(plan.target.workdays, 'day')}.</span>}</p>
       </div>
-      {data.next.likely !== null && brings !== null && tryDoors === undefined && data.next.likely > brings * 1.25 ? <p className="m-0 mt-2 text-ui-sm">Your last 90 days ran about {about(data.next.likely)} a month in all: change orders and sales that did not start with {first === 'doors' ? 'a door' : 'one of these quotes'} are in that too, and they do not come from more {first}.</p> : null}
     </div>
   )
 }
 
 /** 4. One group of open deals; it opens exactly those deals. */
 function Deals({ row }: { row: DealRow }) {
-  const quiet = row.key.startsWith('quiet')
+  const quiet = row.key.startsWith('quiet') || row.key === 'said_no'
   const label = forecastRowLabel(row.key).replace(/^Gone quiet: /, '')
   return (
     <li className="border-b border-surface-line last:border-0">
       <Link href={forecastRowHref(row.key)} className="flex min-h-[44px] items-center justify-between gap-3 py-2 text-ink">
         <span className="min-w-0">
           <span className="block text-ui-base font-semibold">{label.charAt(0).toUpperCase() + label.slice(1)}</span>
-          <span className="block text-ui-sm">{quiet ? (row.lastTouch ? `Last touched ${formatDateShort(new Date(row.lastTouch).toISOString())}` : '') : dealWorth(row)}</span>
+          <span className="block text-ui-sm">{quiet ? (row.key === 'said_no' ? 'Mark them lost to clear them' : row.lastTouch ? `Last touched ${formatDateShort(new Date(row.lastTouch).toISOString())}` : '') : dealWorth(row)}</span>
         </span>
         <span className="shrink-0 text-right text-ui-base tabular-nums"><strong>{plural(row.count, 'deal')}</strong>{!quiet && row.worth !== null ? <span className="block text-ui-sm">about {about(row.worth)}</span> : null}</span>
       </Link>

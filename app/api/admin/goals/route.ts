@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { assertGoalsAdminAccess } from '@/lib/goals-admin-access'
-import { getOrgMonthlyGoal, upsertOrgMonthlyGoal } from '@/lib/goals-scorecard'
+import { GoalChangedError, getOrgMonthlyGoal, loadSavedGoals, upsertOrgMonthlyGoal } from '@/lib/goals-scorecard'
 import { normalizeGoalMonth } from '@/lib/goals-period'
+import { goalDollars } from '@/lib/revenue-goal'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -29,8 +30,9 @@ export async function GET(request: NextRequest) {
     }
 
     const supabase = createServiceClient()
-    const goal = await getOrgMonthlyGoal(supabase, profile.org_id, month)
-    return NextResponse.json({ goal })
+    const [goal, saved] = await Promise.all([getOrgMonthlyGoal(supabase, profile.org_id, month), loadSavedGoals(supabase, profile.org_id)])
+    // `olderGoal` = the monthly sold goal from the old Forecast page, in use until this month has its own.
+    return NextResponse.json({ goal, olderGoal: goalDollars(goal?.revenue_target ?? null) === null ? goalDollars(saved.month) : null })
   } catch (error) {
     console.error('GET /api/admin/goals failed:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
@@ -75,10 +77,12 @@ export async function PUT(request: NextRequest) {
       sales_target: body.sales_target,
       revenue_target: body.revenue_target,
       notes: body.notes,
+      ...(body.expected_updated_at === null || typeof body.expected_updated_at === 'string' ? { expected_updated_at: body.expected_updated_at } : {}),
     })
 
     return NextResponse.json({ goal })
   } catch (error) {
+    if (error instanceof GoalChangedError) return NextResponse.json({ error: 'These goals were changed since you opened them. Reload the page, then make your change.' }, { status: 409 })
     console.error('PUT /api/admin/goals failed:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }

@@ -6,13 +6,14 @@
  *  - Open = status open / in progress, with nothing signed and no live job. A deal with either is already a sale.
  *  - Gone quiet = nothing happened on it for QUIET_DAYS (no change, result, appointment, quote or logged contact). Quiet deals are
  *    counted and listed, and are worth nothing here until someone works them.
+ *  - Said no = the last result was a no and the deal is still open. Its own row: it is not quiet, it is finished.
  *  - What a live deal is worth = how often the company's own deals signed once they had been open this long x its value. Fewer than
  *    MIN_LIKE past deals to go by = no figure.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadLastContacts } from '@/lib/customer-last-contact'
-import { LIVE_ROW_KEYS, QUIET_DAYS, QUIET_ROW_KEYS, type LiveRowKey, type QuietRowKey } from '@/lib/forecast-row-keys'
+import { LIVE_ROW_KEYS, QUIET_DAYS, QUIET_ROW_KEYS, SAID_NO_KEY, type LiveRowKey, type QuietRowKey } from '@/lib/forecast-row-keys'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { dealIsOpen } from '@/lib/pipeline-stage'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
@@ -44,7 +45,8 @@ export type ForecastDeal = {
   touchedAt: number
 }
 
-export type ForecastRow = { key: LiveRowKey | QuietRowKey; ids: string[]; /** null = too few past deals like these to say. */ worth: number | null; /** Average chance across the row's deals, 0-1. */ chance: number | null; like: number; lastTouch: number | null }
+export type DealRowKey = LiveRowKey | QuietRowKey | typeof SAID_NO_KEY
+export type ForecastRow = { key: DealRowKey; ids: string[]; /** null = too few past deals like these to say. */ worth: number | null; /** Average chance across the row's deals, 0-1. */ chance: number | null; like: number; lastTouch: number | null }
 
 /** Where the clock starts for a deal, for "deals that had been open this long": the inspection, else the quote, else the day it came in. */
 function stageOf(d: ForecastDeal, shape: ForecastShape): { key: LiveRowKey; since: number } {
@@ -63,7 +65,7 @@ export function chanceAtAge(cohort: Cohort, age: number): { chance: number | nul
   return { chance: like.filter((c) => c.ageAtSale !== null).length / like.length, like: like.length }
 }
 
-export function buildForecastRows(deals: readonly ForecastDeal[], opts: { shape: ForecastShape; now: number; averageSale: number | null }): Map<LiveRowKey | QuietRowKey, ForecastRow> {
+export function buildForecastRows(deals: readonly ForecastDeal[], opts: { shape: ForecastShape; now: number; averageSale: number | null }): Map<DealRowKey, ForecastRow> {
   const { shape, now } = opts
   // A booked visit has no result yet, so it is judged with the deals that were not inspected or quoted either: from the day it came in.
   const cohorts: Record<'inspected' | 'quoted' | 'early', Cohort> = { inspected: [], quoted: [], early: [] }
@@ -75,9 +77,9 @@ export function buildForecastRows(deals: readonly ForecastDeal[], opts: { shape:
     if (d.satAt !== null) cohorts.inspected.push(seen(d.satAt, d))
     if (d.quotedAt !== null) cohorts.quoted.push(seen(d.quotedAt, d))
   }
-  const rows = new Map<LiveRowKey | QuietRowKey, ForecastRow>()
+  const rows = new Map<DealRowKey, ForecastRow>()
   const chances = new Map<string, number[]>()
-  const row = (key: LiveRowKey | QuietRowKey) => {
+  const row = (key: DealRowKey) => {
     let r = rows.get(key)
     if (!r) rows.set(key, (r = { key, ids: [], worth: null, chance: null, like: 0, lastTouch: null }))
     return r
@@ -87,10 +89,10 @@ export function buildForecastRows(deals: readonly ForecastDeal[], opts: { shape:
     const { key, since } = stageOf(d, shape)
     const quiet = now - d.touchedAt > QUIET_DAYS * DAY && !d.bookedAhead
     const no = !d.bookedAhead && d.outcome !== null && NO_RESULTS.has(d.outcome)
-    const r = row(no ? 'quiet_no' : !quiet ? key : d.claimStage ? 'quiet_claim' : key === 'inspected' ? 'quiet_inspected' : key === 'quoted' ? 'quiet_quoted' : 'quiet_early')
+    const r = row(no ? SAID_NO_KEY : !quiet ? key : d.claimStage ? 'quiet_claim' : key === 'inspected' ? 'quiet_inspected' : key === 'quoted' ? 'quiet_quoted' : 'quiet_early')
     r.ids.push(d.id)
     r.lastTouch = Math.max(r.lastTouch ?? 0, d.touchedAt)
-    if (r.key.startsWith('quiet')) continue
+    if (!(LIVE_ROW_KEYS as readonly string[]).includes(r.key)) continue
     const { chance, like } = chanceAtAge(cohorts[key === 'booked' ? 'early' : key], Math.max(0, Math.floor((now - since) / DAY)))
     const value = d.value && d.value > 0 ? d.value : opts.averageSale
     if (chance === null || value === null) continue
@@ -110,7 +112,7 @@ export async function loadForecastRows(
   admin: SupabaseClient,
   orgId: string,
   opts: { shape: ForecastShape; viewerId: string; averageSale: number | null; now?: Date }
-): Promise<Map<LiveRowKey | QuietRowKey, ForecastRow>> {
+): Promise<Map<DealRowKey, ForecastRow>> {
   const db = orgDb(admin, orgId)
   const now = (opts.now ?? new Date()).getTime()
   const all = <T>(table: string, cols: string, id = 'id') => fetchSupabaseAllPages<T>((a, b) => db.from(table).select(cols).order(id).range(a, b))
@@ -174,5 +176,6 @@ export async function loadForecastRows(
 }
 
 /** The rows the page draws, in their fixed order. */
-export const liveRows = (rows: Map<LiveRowKey | QuietRowKey, ForecastRow>) => LIVE_ROW_KEYS.flatMap((k) => rows.get(k) ?? [])
-export const quietRows = (rows: Map<LiveRowKey | QuietRowKey, ForecastRow>) => QUIET_ROW_KEYS.flatMap((k) => rows.get(k) ?? [])
+export const liveRows = (rows: Map<DealRowKey, ForecastRow>) => LIVE_ROW_KEYS.flatMap((k) => rows.get(k) ?? [])
+export const saidNoRow = (rows: Map<DealRowKey, ForecastRow>) => rows.get(SAID_NO_KEY) ?? null
+export const quietRows = (rows: Map<DealRowKey, ForecastRow>) => QUIET_ROW_KEYS.flatMap((k) => rows.get(k) ?? [])

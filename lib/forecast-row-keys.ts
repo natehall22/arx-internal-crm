@@ -8,12 +8,14 @@ export const FORECAST_PERIODS: readonly ForecastPeriod[] = ['month', 'quarter', 
 /** Worked on lately: these can still close. */
 export const LIVE_ROW_KEYS = ['booked', 'inspected', 'quoted', 'early'] as const
 /** Nothing has happened on them in QUIET_DAYS: never counted, listed to be worked or closed out. */
-export const QUIET_ROW_KEYS = ['quiet_claim', 'quiet_inspected', 'quiet_quoted', 'quiet_early', 'quiet_no'] as const
+export const QUIET_ROW_KEYS = ['quiet_claim', 'quiet_inspected', 'quiet_quoted', 'quiet_early'] as const
+/** They said no (or there was nothing to fix) and the deal is still open: to be closed out, however lately it was touched. */
+export const SAID_NO_KEY = 'said_no'
 /** Every quiet deal together. */
 export const QUIET_ALL_KEY = 'quiet'
 export type LiveRowKey = (typeof LIVE_ROW_KEYS)[number]
 export type QuietRowKey = (typeof QUIET_ROW_KEYS)[number]
-export type ForecastRowKey = LiveRowKey | QuietRowKey | typeof QUIET_ALL_KEY
+export type ForecastRowKey = LiveRowKey | QuietRowKey | typeof SAID_NO_KEY | typeof QUIET_ALL_KEY
 
 export const QUIET_DAYS = 60
 
@@ -27,7 +29,7 @@ const ROW_LABEL: Record<ForecastRowKey, string> = {
   quiet_inspected: 'Gone quiet: inspected, never signed',
   quiet_quoted: 'Gone quiet: quote never answered',
   quiet_early: 'Gone quiet: never quoted or inspected',
-  quiet_no: 'Said no, still marked open',
+  said_no: 'Said no, still marked open',
 }
 
 export function isForecastRowKey(v: unknown): v is ForecastRowKey {

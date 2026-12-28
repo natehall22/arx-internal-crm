@@ -53,7 +53,34 @@ it('a change order moves the dollars, down too, and is never one of the sales a 
 
 it('three dead months: the likely finish is nothing more, not an old pace', () => {
   const rows = steady('2026-01-02', '2026-08-30', 4, 8000)
-  expect(soldOutlook(rows, { ...DEC, today: '2026-12-10' })).toMatchObject({ soFar: 0, pacePerDay: 0, likely: 0 })
+  expect(soldOutlook(rows, { ...DEC, today: '2026-12-10' })).toMatchObject({ soFar: 0, pacePerDay: 0, likely: 0, low: 0 })
+})
+
+it('H1: overlapping stretches are not history: too far to call until the past is three times the time left', () => {
+  const rows = steady('2026-08-01', '2027-06-30', 3, 5000)
+  const year = { start: '2027-01-01', end: '2027-12-31' }
+  // 199 days known, 320 left; then 244 known, 275 left: hundreds of overlapping stretches, not one separate one.
+  for (const today of ['2027-02-15', '2027-04-01']) expect(soldOutlook(rows, { ...year, today })).toMatchObject({ likely: null, low: null, high: null, rule: null, why: 'too_far' })
+  const quarter = { start: '2027-01-01', end: '2027-03-31' }
+  expect(soldOutlook(rows, { ...quarter, today: '2027-01-02' }).why).toBe('too_far') // 155 known, 89 left
+  expect(soldOutlook(rows, { ...quarter, today: '2027-02-10' }).likely).not.toBeNull() // 194 known, 50 left
+})
+
+it('H1: the pace is never moved to fit the range; the range stretches to hold it', () => {
+  // A quiet year, then 90 busy days: the pace is above every past stretch's 90th percentile.
+  const rows = [...steady('2026-01-01', '2026-11-15', 15, 1000), ...steady('2026-11-16', '2026-12-05', 1, 20_000)]
+  const o = soldOutlook(rows, { ...DEC, today: '2026-12-05', dayDone: true })
+  expect(o.rule).toBe('pace')
+  expect(o.likely!).toBeCloseTo(o.soFar + o.pacePerDay * 26)
+  expect(o.high!).toBeGreaterThanOrEqual(o.likely!)
+  expect(o.low!).toBeLessThanOrEqual(o.likely!)
+})
+
+it('a period that has not started is counted from its own first day', () => {
+  const rows = steady('2026-01-01', '2026-12-10', 5, 5000)
+  const o = soldOutlook(rows, { start: '2027-01-01', end: '2027-01-31', today: '2026-12-10' })
+  expect(o).toMatchObject({ soFar: 0, daysLeft: 31 })
+  expect(o.likely!).toBeCloseTo(o.pacePerDay * 31)
 })
 
 it('later sales never leak into a look back, and it reports its own misses', () => {
@@ -61,9 +88,21 @@ it('later sales never leak into a look back, and it reports its own misses', () 
   const cut = rows.filter((r) => r.day <= '2026-08-10')
   const at = { start: '2026-08-01', end: '2026-08-31', today: '2026-08-10', dayDone: true }
   expect(soldOutlook(rows, at)).toEqual(soldOutlook(cut, at))
-  const back = lookBack(rows, '2026-12-05', 20)!
-  expect(back.months).toBeGreaterThanOrEqual(7)
-  expect(back.averageMiss).toBeLessThan(16_000)
-  expect(back.insideRange).toBeLessThanOrEqual(back.months)
+})
+
+it('M2: the test runs the rule on screen, the last-week rule included, with as many days left as now', () => {
+  const rows = steady('2026-01-02', '2026-11-30', 4, 8000)
+  for (const left of [4, 11]) {
+    const back = lookBack(rows, '2026-12-05', left)!
+    const byHand = ['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'].map((m) => {
+      const end = addDaysYmd(`${m === '2026-11' ? '2026-12' : `2026-${String(Number(m.slice(5)) + 1).padStart(2, '0')}`}-01`, -1)
+      const o = soldOutlook(rows, { start: `${m}-01`, end, today: addDaysYmd(end, -left), dayDone: true })
+      expect(o.rule).toBe(left === 4 ? 'middle' : 'pace')
+      return Math.abs(o.likely! - rows.filter((r) => r.day.startsWith(m)).reduce((t, r) => t + r.amount, 0))
+    })
+    expect(back.left).toBe(left)
+    expect(back.months).toBeGreaterThanOrEqual(byHand.length)
+    if (back.months === byHand.length) expect(back.averageMiss).toBeCloseTo(byHand.reduce((a, b) => a + b, 0) / byHand.length)
+  }
   expect(lookBack([], '2026-12-05', 20)).toBeNull()
 })

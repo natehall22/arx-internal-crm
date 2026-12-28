@@ -27,7 +27,7 @@ describe('gone quiet: the stale-deal rule', () => {
     expect(rows.get('booked')!.ids).toEqual(['booked'])
   })
   it('a deal that said no but is still open is its own group, however lately it was touched', () => {
-    expect(build([deal('no', { satAt: ago(5), outcome: 'said_no' })]).get('quiet_no')!.ids).toEqual(['no'])
+    expect(build([deal('no', { satAt: ago(5), outcome: 'said_no' })]).get('said_no')!.ids).toEqual(['no'])
   })
   it('a sold or closed deal is in no row, and every open deal is in exactly one', () => {
     const rows = build([deal('a'), deal('b', { sold: true, soldAt: ago(1) }), deal('c', { open: false }), deal('d', { satAt: ago(3) }), deal('e', { touchedAt: ago(99) })])
@@ -63,7 +63,7 @@ describe('what a live deal is worth', () => {
 
 describe('row keys and links', () => {
   it('only real rows are keys; the old hardcoded rows and odd input are not', () => {
-    for (const k of ['booked', 'inspected', 'quoted', 'early', 'quiet', 'quiet_claim', 'quiet_no']) expect(isForecastRowKey(k)).toBe(true)
+    for (const k of ['booked', 'inspected', 'quoted', 'early', 'quiet', 'quiet_claim', 'said_no']) expect(isForecastRowKey(k)).toBe(true)
     for (const k of ['retail_signed', 'insurance', 'ins_claim_filed', 'toString', '', null, 3]) expect(isForecastRowKey(k)).toBe(false)
     expect(forecastRowHref('quiet_claim')).toBe('/opportunities?forecast=quiet_claim')
     expect(forecastRowLabel('quiet')).toBe('Gone quiet')

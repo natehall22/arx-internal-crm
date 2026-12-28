@@ -8,7 +8,7 @@ jest.mock('@/lib/auth', () => ({ requireAuthApi: jest.fn(async () => ({ authUser
 let db: ReturnType<typeof createFakeDb>
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => db.client }))
 const loadForecastPage = jest.fn(async (..._a: unknown[]) => { throw new Error('company read') })
-jest.mock('@/lib/forecast-page', () => ({ loadForecastPage: (...a: unknown[]) => loadForecastPage(...a) }))
+jest.mock('@/lib/forecast-page', () => ({ loadForecastPage: (...a: unknown[]) => loadForecastPage(...a), loadForecastDeals: (...a: unknown[]) => loadForecastPage(...a) }))
 
 import { GET as forecastGET } from '@/app/api/reports/forecast/route'
 import { GET as idsGET } from '@/app/api/reports/forecast/ids/route'

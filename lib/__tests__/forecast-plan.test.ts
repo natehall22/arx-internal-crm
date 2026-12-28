@@ -78,6 +78,12 @@ describe('the learned rates, now against before', () => {
     h.sets.push(...Array.from({ length: 20 }, (_, i) => ({ at: iso(41), opportunityId: `u${i}`, leadId: null, noResult: true })))
     expect(step(h, 'setToSit')).toMatchObject({ rate: 1, sample: 20 })
   })
+  it('M3: only inspections set at a door count toward doors; a web lead\'s does not', () => {
+    const h = join(sits('a', 40, 0, 40))
+    h.doors = Array.from({ length: 200 }, () => iso(40))
+    h.sets.forEach((s, i) => { s.fromDoor = i < 10 })
+    expect(step(h, 'doorToSet').rate).toBeCloseTo(0.05)
+  })
   it('quotes: one sent in the last two weeks is still open, not lost', () => {
     const old = Array.from({ length: 20 }, (_, i) => ({ at: iso(30), converted: i < 10 }))
     expect(learnQuotes([...old, ...Array.from({ length: 50 }, () => ({ at: iso(3), converted: false }))], asOf, [])).toMatchObject({ rate: 0.5, sample: 20 })

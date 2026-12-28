@@ -1,13 +1,16 @@
 /** Reports -> Forecast: every sentence the page says, from the numbers it was given. Pure, so the words are tested with the maths. */
-import type { ForecastPage, Goal, PeriodView } from '@/lib/forecast-page'
+import type { ForecastPage, PeriodView } from '@/lib/forecast-page'
+import { forecastRowLabel } from '@/lib/forecast-row-keys'
+import { monthName, type Goal } from '@/lib/revenue-goal'
 import type { ForecastRow, ForecastShape } from '@/lib/forecast-rows'
+import { HISTORY_TIMES, MIN_TESTED } from '@/lib/sold-outlook'
 import type { Lever, PlanStage, StageKey } from '@/lib/forecast-plan'
 import type { LearnedStep, LearnedStepKey } from '@/lib/goals-forecast'
 import type { ExportSheet } from '@/lib/xlsx-export'
 
 /** What the route sends: the page with each deal row's list as a count. */
 export type DealRow = Omit<ForecastRow, 'ids'> & { count: number }
-export type ForecastData = Omit<ForecastPage, 'deals'> & { deals: { live: DealRow[]; quiet: DealRow[] } }
+export type ForecastData = Omit<ForecastPage, 'deals'> & { deals: { live: DealRow[]; quiet: DealRow[]; saidNo: DealRow | null } }
 
 export const usd = (v: number) => Math.round(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 /** A guess is never shown to the dollar: hundreds under $20,000, else thousands. An exact figure stays exact. */
@@ -17,10 +20,10 @@ export const pct = (v: number) => `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%`
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 const perDay = (v: number) => (v >= 10 ? Math.round(v).toLocaleString('en-US') : v.toFixed(1))
 
-/** The likely finish as every part of the page shows it (sentence, tile, gap): rounded, and never below what is already sold. */
+/** The likely finish as every part of the page shows it (sentence, tile, gap): rounded, never below what is already sold, and exactly what is sold when it adds under $1,000. */
 export function shownFinish(p: Pick<PeriodView, 'likely' | 'soFar'>): number | null {
   if (p.likely === null) return null
-  if (Math.abs(p.likely - p.soFar) < 100) return p.soFar
+  if (Math.abs(p.likely - p.soFar) < 1000) return p.soFar
   const rounded = roundGuess(p.likely)
   return p.likely > p.soFar ? Math.max(p.soFar, rounded) : rounded
 }
@@ -33,7 +36,7 @@ const daysLeftWords = (n: number) => (n === 0 ? 'on the last day' : `with ${plur
 export function headline(p: PeriodView, goal: number | null): string {
   const out = [`You're at ${usd(p.soFar)} ${daysLeftWords(p.daysLeft)}.`]
   const finish = shownFinish(p)
-  if (finish !== null) out.push(finish === p.soFar ? `Likely finish: about the same, ${usd(p.soFar)}.` : `Likely finish: about ${usd(finish)}.`)
+  if (finish !== null) out.push(finish === p.soFar ? `Likely finish: about the same.` : `Likely finish: about ${usd(finish)}.`)
   if (goal !== null) {
     const gap = goal - (finish ?? p.soFar)
     if (finish === null) out.push(gap > 0 ? `${usd(gap)} to go to reach ${usd(goal)}.` : `That is past the ${usd(goal)} goal.`)
@@ -45,14 +48,14 @@ export function headline(p: PeriodView, goal: number | null): string {
 export function whyNoGuess(p: PeriodView): string | null {
   if (p.why === 'few_sales') return 'Not enough sales yet to say where this will finish. It needs at least 5 signed sales to go by.'
   if (p.why === 'short_history') return 'Not enough history yet to say where this will finish. It needs about two months of sales to go by.'
-  if (p.why === 'too_far') return `${p.label} has more days left than your sales history can speak for, so there is no guess here. Look at the month or the quarter.`
+  if (p.why === 'too_far') return `Too far off to call. A guess for ${p.label} needs sales history ${HISTORY_TIMES} times as long as the time left. Look at a shorter period.`
   return null
 }
 
 export function goalSource(goal: Goal, period: 'month' | 'quarter' | 'year'): string {
   if (!goal) return 'None set'
-  if (goal.from === 'added_up') return `Its months' goals added up`
-  return goal.from === 'month' ? 'Set for this month' : period === 'month' ? 'Your standing monthly goal' : `Your saved ${period} goal`
+  if (goal.from === 'added_up') return goal.filled ? `Months added up, ${usd(goal.filled)} where none was set` : 'Its months added up'
+  return goal.from === 'month' ? 'Set for this month' : period === 'month' ? 'Your older monthly goal' : `Your older ${period} goal`
 }
 
 /** The last three full months against the three before. */
@@ -107,17 +110,17 @@ export function reach(p: PeriodView, goal: number): Reach {
   return p.bestStretch !== null && goal - p.soFar <= p.bestStretch ? 'long_shot' : 'out_of_reach'
 }
 
-export function reachLine(p: PeriodView, goal: number, averageSale: number | null, signDays: number | null): string {
+export function reachLine(p: PeriodView, goal: number, averageSale: number | null, signDays: { days: number; sample: number } | null): string {
   const need = goal - p.soFar
   const r = reach(p, goal)
   if (r === 'met') return `${p.label} has already reached ${usd(goal)}.`
-  if (r === 'likely') return `${p.label} is on track for ${usd(goal)} at the pace of the last ${p.paceDays} days.`
+  if (r === 'likely') return `${p.label} is on track for ${usd(goal)}${p.rule === 'pace' ? ` if the pace of the last ${p.paceDays} days holds` : ''}.`
   const time = p.daysLeft === 0 ? 'today' : `in ${plural(p.daysLeft, 'day')}`
   const size = averageSale ? ` That is about ${plural(Math.max(1, Math.ceil(need / averageSale - 1e-9)), 'average sale')}.` : ''
   const head = r === 'out_of_reach' ? `${p.label} is out of reach: ${usd(need)} ${time} is more than you have ever sold in that many days.`
     : r === 'long_shot' ? `${p.label} is a long shot: it needs ${usd(need)} ${time}, and fewer than 1 in 10 stretches that long brought that much.`
-    : `${p.label} needs ${usd(need)} more ${time}.${size}`
-  const late = signDays !== null && signDays > p.daysLeft ? ` An inspection takes about ${plural(signDays, 'day')} to sign, so it has to come from deals already open.` : ''
+    : `${p.label} needs ${usd(need)} more than is sold now, ${time}.${size}`
+  const late = signDays !== null && signDays.days > p.daysLeft ? ` Half of your last ${signDays.sample} sales took ${plural(signDays.days, 'day')} or more from inspection to signature, so it most likely has to come from deals already open.` : ''
   return head + late
 }
 
@@ -137,13 +140,24 @@ export function leverLine(l: Lever): string {
 export function leverVerdict(l: Lever, brings: number | null, goal: number | null): string {
   if (brings === null || goal === null) return ''
   const start = l.key === 'quotes' || l.key === 'quoteToSale' ? 'quotes' : 'doors'
-  return brings >= goal ? ` From ${start} alone that makes about ${about(brings)} a month, enough for ${usd(goal)}.` : ` From ${start} alone that makes about ${about(brings)} a month, still short of ${usd(goal)}.`
+  return brings >= goal ? ` If your other rates hold, ${start} alone would make about ${about(brings)} a month, enough for ${usd(goal)}.` : ` If your other rates hold, ${start} alone would make about ${about(brings)} a month, still short of ${usd(goal)}.`
 }
 
-export function lookBackLine(list: ForecastPage['lookBack']): string | null {
-  if (list.length === 0) return null
-  const parts = list.map((l) => `from the ${l.day}th it missed by ${about(l.averageMiss)} on average, and the finish landed inside the range ${l.insideRange} of ${l.months} times`)
-  return `Tested on your own past months: ${parts.join('; ')}.`
+/** How the likely finish did when it was tested, said beside it. */
+export function testedLine(l: NonNullable<ForecastPage['lookBack']>): string {
+  if (l.months < MIN_TESTED) return `Only ${plural(l.months, 'past month')} to test this on, so treat it as a rough guess.`
+  const rough = l.insideRange / l.months < 0.6 ? 'Treat this as a rough guess. ' : ''
+  return `${rough}Tested on your last ${l.months} full months with this many days left: the range was right ${l.insideRange} of ${l.months} times, and the likely finish was off by about ${about(l.averageMiss)}.`
+}
+
+/** What moved against the company's own past, in one line. Changes no bigger than chance are left out. */
+export function changedLine(d: Pick<ForecastData, 'steps' | 'averageSale'>): string | null {
+  const moved = d.steps.flatMap((s) => (s.rate !== null && s.before && (s.move === 'up' || s.move === 'down') ? [`${STEP_LABEL[s.key].toLowerCase()} went ${s.move} to ${pct(s.rate)} from ${pct(s.before.rate)}`] : []))
+  const a = d.averageSale
+  if (a.value !== null && a.before && (a.move === 'up' || a.move === 'down')) moved.push(`the average sale went ${a.move} to ${usd(a.value)} from ${usd(a.before.value)}`)
+  if (moved.length === 0) return d.steps.some((s) => s.before) ? 'Your rates are about the same as before.' : null
+  const text = moved.join('; ')
+  return `What changed: ${text}.`
 }
 
 export function dealWorth(r: DealRow): string {
@@ -160,14 +174,16 @@ export function forecastSheet(d: ForecastData, p: PeriodView, goal: number | nul
   return {
     file: `forecast-${p.label}`, title: `${p.label} forecast`, company, dates: p.label,
     columns: [{ label: 'Month' }, { label: 'Sold', type: 'money' }, { label: 'Sales', type: 'number' }, ...(field ? [{ label: STAGE_LABEL.doors, type: 'number' }, { label: STAGE_LABEL.sets, type: 'number' }, { label: STAGE_LABEL.sits, type: 'number' }] : [{ label: STAGE_LABEL.quotes, type: 'number' }])],
-    rows: d.months.map((m) => [m.month, m.sold, m.sales, ...(field ? [m.doors, m.sets, m.sits] : [m.quotes])]),
+    rows: d.months.map((m) => [monthName(m.month), m.sold, m.sales, ...(field ? [m.doors, m.sets, m.sits] : [m.quotes])]),
     notes: [
       headline(p, goal),
       p.low !== null && p.high !== null && p.low !== p.high ? `Likely range: ${rangeText({ low: p.low, high: p.high, soFar: p.soFar })}.` : whyNoGuess(p),
       ...d.steps.map((s) => `${STEP_LABEL[s.key]}: ${s.rate === null ? 'not enough yet' : pct(s.rate)} (${stepBasis(s)}).${s.before ? ` Before that: ${pct(s.before.rate)} (${s.before.sample.toLocaleString('en-US')}).` : ''}`),
       d.averageSale.value === null ? null : `Average sale: ${usd(d.averageSale.value)} (${plural(d.averageSale.sales, 'sale')}).`,
       plan ? `${plan.title}: ${plan.stages.map((s) => `${STAGE_LABEL[s.stage]} ${stageLine(s, undefined).need} (${stageLine(s, undefined).each} a working day)`).join(', ')}.` : null,
-      ...d.deals.live.map((r) => `Open deals, ${r.key}: ${r.count}${r.worth === null ? '' : `, worth about ${about(r.worth)}`}.`),
+      ...d.deals.live.map((r) => `${forecastRowLabel(r.key)}: ${plural(r.count, 'open deal')}${r.worth === null ? '' : `, worth about ${about(r.worth)}`}.`),
+      d.lookBack ? testedLine(d.lookBack) : null,
+      d.deals.saidNo ? `${forecastRowLabel(d.deals.saidNo.key)}: ${plural(d.deals.saidNo.count, 'deal')}.` : null,
       d.deals.quiet.length ? `Gone quiet and not counted: ${plural(d.deals.quiet.reduce((t, r) => t + r.count, 0), 'deal')}.` : null,
     ],
   }
