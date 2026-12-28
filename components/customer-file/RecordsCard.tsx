@@ -23,7 +23,7 @@ export default function RecordsCard({ rows, zone, empty, onOpenInvoice, actions 
     const extra = actions?.(r)
     return (
       <li key={r.key} data-testid="record-row" className="border-surface-line">
-        <div className="relative grid min-h-14 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 px-4 py-2 [@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_11rem_10.5rem_6.5rem_4.5rem]">
+        <div className="relative grid min-h-14 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 px-4 py-2 [@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_12.5rem_10.5rem_6.5rem_4.5rem]">
           <span className="col-start-1 row-start-1 min-w-0 break-words text-ui-base text-ink [@container(min-width:44rem)]:col-auto [@container(min-width:44rem)]:row-auto">
             <span className="font-semibold">{r.type}</span>
             {r.number ? <span className="ml-2 whitespace-nowrap tabular-nums">{r.number}</span> : null}

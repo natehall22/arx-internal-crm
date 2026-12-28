@@ -15,7 +15,7 @@ import { alertClass, statusClass, type StatusKey } from '@/lib/color-code'
 import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { groupColumnByDevelopment } from '@/lib/development-board'
 import { lotHeading } from '@/lib/properties'
-import { LotLines } from '@/components/schedule/schedule-kit'
+import { CLAMP, LotLines } from '@/components/schedule/schedule-kit'
 import { formatDate, formatDateDue, formatDateShort, formatPrice, telHref } from '@/lib/format'
 import { stateOf, townOf } from '@/lib/dispatch-week'
 import { outstandingCents } from '@/lib/job-collection'
@@ -288,7 +288,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
     // A full tap target on a phone even when the name fits one line.
     <Link href={`/ops/jobs/${job.id}`} onClick={inPanel} title={name} aria-label={layout === 'card' ? `${name} ${job.job_number}` : undefined} className={cn('block min-h-tap text-ui-base font-semibold text-ink hover:underline lg:min-h-0', layout === 'card' && 'max-lg:-my-[11px] max-lg:py-[11px]')}>
       {lot ? (
-        <><LotLines lot={{ ...lot, lead: `${urgent}${lot.lead}` }} />{layout === 'row' ? number : null}</>
+        <><LotLines lot={{ ...lot, lead: `${urgent}${lot.lead}` }} underClass={`${CLAMP} font-normal`} />{layout === 'row' ? number : null}</>
       ) : (
         <span className="break-words">{name}{layout === 'row' ? <> {number}</> : null}</span>
       )}
