@@ -77,12 +77,13 @@ export function hasPricedLine(lines: ReadonlyArray<PricedLine>): boolean {
 }
 
 /**
- * May the customer SEE this quote's content (a different question from "may we send it", `zeroQuoteProblem`)? 'unpriced' = no line
- * has a price. 'saving' = a saved total above $0 with no lines at all: a save is between removing the lines and writing them back.
+ * May the customer SEE this quote's content (a different question from "may we send it", `zeroQuoteProblem`)? 'saving' = no lines at
+ * all, whatever the total: a save is between removing the lines and writing them back. 'unpriced' = nothing saved above $0 and no
+ * line has a price. A saved total above $0 with lines always shows (a small-order fee alone, a rate too small to print).
  */
 export function nothingToShow(lines: ReadonlyArray<PricedLine>, savedTotal: number): 'unpriced' | 'saving' | null {
-  if (hasPricedLine(lines)) return null
-  return lines.length === 0 && savedTotal > 0 ? 'saving' : 'unpriced'
+  if (lines.length === 0) return 'saving'
+  return savedTotal > 0 || hasPricedLine(lines) ? null : 'unpriced'
 }
 
 /** A line with a price that is only an option nobody has ticked. */

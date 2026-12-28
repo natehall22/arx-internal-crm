@@ -990,11 +990,10 @@ async function workDistribution(ctx: RoleCtx, card: DashboardCard, inPlay: JobsI
   if (rows.has(NO_DIVISION)) order.push(NO_DIVISION)
   const segments = order.map((k) => segment(k, label(k === NO_DIVISION ? null : k), k === NO_DIVISION ? hueColor('gray') : k === MIXED_JOB_TYPE ? hueColor('slate') : categoryColor('trade', k, trades).solid, rows.get(k) ?? []))
   const total = segments.reduce((t, s) => t + s.count, 0)
-  const visitWords = ctx.features?.servicePlans === true ? ' and service visits' : ''
   return {
     kind: 'chart', chart: 'distribution', key: card.key, label: card.label, group: card.group, failed: false, total, segments,
     selected: ctx.filters?.division?.slug ?? null,
-    sub: `Jobs sold, scheduled or in progress now (not on hold), and jobs finished${visitWords ? ' and visits dated' : ''} ${finishedWhen(inPlay, ctx.filters?.span)}${visitWords ? ' (skipped visits too)' : ''}, by each job’s own division. Tap one to see its work.`,
+    sub: inPlay.ownDates || !ctx.filters?.span ? 'Open jobs and this month’s finished work, by division.' : `Open jobs and finished work in ${ctx.filters.span.label}, by division.`,
     center: { value: total, text: ctx.features?.servicePlans === true ? 'jobs and visits' : total === 1 ? 'job' : 'jobs' },
     empty: 'No work in these dates yet.',
   }

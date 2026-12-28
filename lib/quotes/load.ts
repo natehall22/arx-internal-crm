@@ -303,10 +303,10 @@ export function quoteHold(ctx: QuoteContext): 'unpriced' | 'saving' | null {
   return quoteOpenState(ctx.proposal) === 'open' ? nothingToShow(ctx.lines, Number(ctx.proposal.total) || 0) : null
 }
 
-/** Is this quote unpriced, by id, for readers that hold only the row (portal, follow-ups)? One that cannot be loaded is held too. */
+/** Is this quote held, by id, for readers that hold only a row with no total above $0 (portal, follow-ups)? One that cannot be loaded is too. */
 export async function isQuoteBeingUpdated(admin: SupabaseClient, orgId: string, proposalId: string): Promise<boolean> {
   const ctx = await loadQuoteContext(admin, orgId, proposalId)
-  return !ctx || quoteHold(ctx) === 'unpriced'
+  return !ctx || quoteHold(ctx) !== null
 }
 
 /** The server's own key (never sent anywhere). Without one, a random key per process: links ask for another look, nothing leaks. */

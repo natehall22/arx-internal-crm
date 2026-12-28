@@ -344,7 +344,7 @@ export default function ProposalDetailPage() {
         inspectionNotes: inspectionNotes.length > 0 ? inspectionNotes : undefined,
         ...(pricing.financing ? { financing: pricing.financing } : {}),
         // Added only then, so every priced quote's record hashes as before.
-        ...(nothingToShow(lineItems, Number(proposal.total) || 0) === 'unpriced' ? { unpriced: true } : {}),
+        ...(!(Number(proposal.total) > 0) && nothingToShow(lineItems, 0) ? { unpriced: true } : {}),
       }
       return { v: 1, theme, data: pdfDataV2 as unknown as Record<string, unknown> }
     }
