@@ -300,7 +300,8 @@ export function zeroQuoteProblem(ctx: QuoteContext): string | null {
  * it). The link stays alive. An approval (which the caller checks) wins over this.
  */
 export function quoteHold(ctx: QuoteContext): 'unpriced' | 'saving' | null {
-  return quoteOpenState(ctx.proposal) === 'open' ? nothingToShow(ctx.lines, Number(ctx.proposal.total) || 0) : null
+  if (quoteOpenState(ctx.proposal) !== 'open') return null
+  return nothingToShow(ctx.lines, Number(ctx.proposal.total) || 0, priceForSelection(ctx, defaultSelectedIds(ctx.lines)).totalCents)
 }
 
 /** Is this quote held, by id, for readers that hold only a row with no total above $0 (portal, follow-ups)? One that cannot be loaded is too. */

@@ -28,6 +28,7 @@ import SalesTaxPicker from '@/components/proposals/SalesTaxPicker'
 import { useGutterStart } from '@/components/proposals/useGutterStart'
 import QuoteMarginPanel from '@/components/proposals/QuoteMarginPanel'
 import QuickPricing from '@/components/proposals/QuickPricing'
+import { selectNumbers } from '@/components/proposals/selectNumbers'
 import QuoteLines, { priceText, NUMBER_BOX, type QuoteLineRow } from '@/components/proposals/QuoteLines'
 import AddLineRow from '@/components/proposals/AddLineRow'
 import DraftNumber from '@/components/proposals/DraftNumber'
@@ -2008,7 +2009,7 @@ function ProposalBuilder() {
   )
 
   return (
-    <div className={`min-h-screen ${toneClass(uiTone, 'page', 'bg-gray-100')}`}>
+    <div {...selectNumbers} className={`min-h-screen ${toneClass(uiTone, 'page', 'bg-gray-100')}`}>
       <Nav />
       <p className="sr-only" role="status">{addedNote}</p>
       

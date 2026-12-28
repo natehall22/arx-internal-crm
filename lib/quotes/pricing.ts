@@ -77,13 +77,16 @@ export function hasPricedLine(lines: ReadonlyArray<PricedLine>): boolean {
 }
 
 /**
- * May the customer SEE this quote's content (a different question from "may we send it", `zeroQuoteProblem`)? 'saving' = no lines at
- * all, whatever the total: a save is between removing the lines and writing them back. 'unpriced' = nothing saved above $0 and no
- * line has a price. A saved total above $0 with lines always shows (a small-order fee alone, a rate too small to print).
+ * May the customer SEE this quote's content (a different question from "may we send it", `zeroQuoteProblem`)? Judged by what the
+ * lines and fees work out to, never by the saved total alone. Priced counted or recurring lines = show. Else a saved total above
+ * $0, or no lines at all, is 'saving' (a save is between removing the lines and writing them back). Both $0: 'unpriced', unless
+ * an option still carries a price for the customer to tick.
  */
-export function nothingToShow(lines: ReadonlyArray<PricedLine>, savedTotal: number): 'unpriced' | 'saving' | null {
+export function nothingToShow(lines: ReadonlyArray<PricedLine & Pick<QuoteLine, 'is_optional' | 'optional_default_on'>>, savedTotal: number, workedOutCents = 0): 'unpriced' | 'saving' | null {
   if (lines.length === 0) return 'saving'
-  return savedTotal > 0 || hasPricedLine(lines) ? null : 'unpriced'
+  if (workedOutCents > 0 || hasPricedLine(lines.filter((l) => !!l.service_plan_template_id || isCountedLine(l)))) return null
+  if (savedTotal > 0) return 'saving'
+  return hasPricedLine(lines) ? null : 'unpriced'
 }
 
 /** A line with a price that is only an option nobody has ticked. */

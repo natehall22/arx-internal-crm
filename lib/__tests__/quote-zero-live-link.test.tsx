@@ -73,8 +73,9 @@ it.each([
   ['a recurring line whose plan is off or unreadable keeps its page', [line(45, { unit: 'visit', service_plan_template_id: '11111111-1111-4111-8111-111111111111' })], 0, null],
   ['a saved total with no lines is a save half way, not unpriced', [], 500, 'saving'],
   ['no lines and no total (a recurring-only quote half saved) is a save half way too', [], 0, 'saving'],
-  ['a small-order fee alone: a total above $0 shows even with no priced line', [line(0)], 75, null],
-  ['a rate too small to print: a total above $0 shows', [line(0, { unit: 'sq_ft', quantity: 4000 })], 18, null],
+  ['a small-order fee alone works out above $0, so it shows', [line(0, { line_total: 75 })], 75, null],
+  ['a rate too small to print shows by what it works out to', [line(0, { unit: 'sq_ft', quantity: 4000, line_total: 18 })], 18, null],
+  ['a saved total above $0 whose lines work out to nothing is a save half way', [line(0)], 75, 'saving'],
 ])('%s', async (_row, lines, total, hold) => {
   expect((await openCustomerQuote(db('sent', lines, total), 't'))?.hold).toBe(hold)
 })

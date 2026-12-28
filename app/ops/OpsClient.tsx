@@ -288,8 +288,8 @@ export default function OpsClient({
   )
 
   // The ONE classification (lib/ops-groups.ts): "open" = in an open column, for the header as for the board.
-  const tileGroups = useMemo(() => groupWorkJobs(filtered, materialsOn), [filtered, materialsOn])
-  const openJobs = useMemo(() => tileGroups.filter((g) => g.key !== 'done').flatMap((g) => g.jobs), [tileGroups])
+  const headerGroups = useMemo(() => groupWorkJobs(filtered, materialsOn), [filtered, materialsOn])
+  const openJobs = useMemo(() => headerGroups.filter((g) => g.key !== 'done').flatMap((g) => g.jobs), [headerGroups])
   const openSales = canViewCompanyTotals ? openJobs.reduce((sum, j) => sum + (j.sale_amount || 0), 0) : 0
   // Profit by the ONE rule for known costs (lib/job-cost-state.ts), the same figures as Profit by job in Reports: a job with no costs
   // (or no price) has no profit yet and is counted instead. A job whose costs could not be read is left out of both.
@@ -313,7 +313,10 @@ export default function OpsClient({
   if (withoutPrice) money.push({ label: 'Costs but no price yet', gap: 'no_price', value: `${withoutPrice} ${withoutPrice === 1 ? words.job : words.jobs}` })
 
   const gapIds = costFilter ? new Set(profitJobs.filter((j) => j.state === costFilter).map((j) => j.id)) : null
-  const listed = gapIds ? chipped.filter((j) => gapIds.has(j.id)) : chipped
+  const inGap = <T extends { id: string }>(list: T[]) => (gapIds ? list.filter((j) => gapIds.has(j.id)) : list)
+  const listed = inGap(chipped)
+  // The tiles count what the list can show, the cost filter included; the header's own figures and its two counts do not move.
+  const tileGroups = gapIds ? groupWorkJobs(inGap(filtered), materialsOn) : headerGroups
 
   // Done shows the last 30 days; a search reaches every closed job.
   const searching = searchQuery.trim() !== '' || forecastIdSet !== null
@@ -383,7 +386,7 @@ export default function OpsClient({
 
   const listCtx: WorkListContext = {
     homeState,
-    filtering: searching || mineOnly || holdOnly || stuckOnly || when !== 'all',
+    filtering: searching || costFilter !== null || mineOnly || holdOnly || stuckOnly || when !== 'all',
     clock,
     targets: workBoardTargets,
     owners: { people, others: jobOwners.others, defaultOwnerId: jobOwners.defaultOwnerId, canEdit: canEditJobs, onChange: (id, u) => void changeOwner(id, u) },
@@ -417,7 +420,7 @@ export default function OpsClient({
   const labels = whenLabels(clock)
   // The bars are how you pick a week, so they always count every date (the big number follows the menu): picking one week never makes
   // the others read 0 or stop being buttons. Empty weeks at the end say nothing.
-  const weeks = groupWorkJobs(undated, materialsOn).find((g) => g.key === 'scheduled')!.jobs.map((j) => whenBucket(j.scheduled_date, clock))
+  const weeks = groupWorkJobs(inGap(undated), materialsOn).find((g) => g.key === 'scheduled')!.jobs.map((j) => whenBucket(j.scheduled_date, clock))
   const bars = WHEN_KEYS.slice(0, Math.max(...WHEN_KEYS.map((k, i) => (weeks.includes(k) || when === k ? i + 1 : 0))))
     .filter((k) => (k !== 'none' && k !== 'past') || weeks.includes(k))
     .map((k) => {
@@ -504,10 +507,10 @@ export default function OpsClient({
           meta={
             <>
               {!loadFailed && (openCount > 0 || money.length > 0) ? (
-                <p data-testid="money-line" className="flex flex-wrap gap-x-4 text-ui-base text-ink">
+                <p data-testid="money-line" className="flex flex-wrap items-center gap-x-4 text-ui-base text-ink">
                   <span>{openCount} open {openCount === 1 ? words.job : words.jobs}</span>
                   {money.map((m) => (m.gap ? (
-                    <button key={m.label} type="button" aria-pressed={costFilter === m.gap} onClick={() => { setStuckOnly(false); jump(null); setCostFilter((v) => (v === m.gap ? null : m.gap!)) }} className="-my-2.5 inline-flex min-h-tap items-center gap-1 rounded-ui text-left underline underline-offset-4">
+                    <button key={m.label} type="button" aria-pressed={costFilter === m.gap} onClick={() => { setStuckOnly(false); jump(null); setCostFilter((v) => (v === m.gap ? null : m.gap!)) }} className="inline-flex min-h-tap items-center gap-1 rounded-ui text-left underline underline-offset-4">
                       {m.label} <span className="font-semibold tabular-nums">{m.value}</span>
                     </button>
                   ) : <span key={m.label}>{m.label} <span className="font-semibold tabular-nums">{m.value}</span></span>))}

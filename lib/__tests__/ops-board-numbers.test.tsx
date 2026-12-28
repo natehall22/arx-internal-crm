@@ -196,6 +196,8 @@ describe('the cost gaps in the header', () => {
     expect(shown().sort()).toEqual(['a', 'b'])
     fireEvent.click(c.querySelector('[data-testid="money-line"] button[aria-pressed]')!)
     expect(shown()).toEqual(['a'])
+    expect(text(tile(c, 'To schedule')!)).toContain('1')
+    expect(text(tile(c, 'To schedule')!)).not.toContain('2')
     fireEvent.click(c.querySelector('[data-testid="cost-filter"] button')!)
     expect(c.querySelector('[data-testid="cost-filter"]')).toBeNull()
     expect(shown().sort()).toEqual(['a', 'b'])

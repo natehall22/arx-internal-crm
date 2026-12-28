@@ -1,3 +1,4 @@
+import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { isAccepted, isDraft, liveQuotes } from '@/lib/contracts/live-quotes'
 import type { FileTab } from '@/lib/customer-file/access'
 import { formatDateShort } from '@/lib/format'
@@ -36,6 +37,20 @@ export function quoteStanding(rows: Array<{ status: string | null; accepted_at?:
 /** Is the customer holding this quote with no answer yet? Sent or viewed (the Dashboard's rule), and not accepted. A won or lost deal's quotes wait on nobody. */
 export function quoteWaits(q: { status: string | null; accepted_at?: string | null }, dealStatus: string | null): boolean {
   return dealStatus !== 'won' && dealStatus !== 'lost' && !isAccepted(q) && (WAITING_QUOTE_STATUSES as readonly string[]).includes(q.status ?? '')
+}
+
+/**
+ * The quotes the header's "Follow up" is about: those waiting on this open deal (`quoteWaits`). None while a sale agreement is out
+ * for signature, which is still "Get it signed".
+ */
+export function quotesToFollowUp<Q extends { opportunity_id?: string | null; status: string | null; accepted_at?: string | null }>(
+  quotes: readonly Q[],
+  agreements: ReadonlyArray<{ opportunity_id?: string | null; status?: string | null; agreement_type?: string | null }>,
+  deal: { id: string; status: string | null }
+): Q[] {
+  const here = (r: { opportunity_id?: string | null }) => !r.opportunity_id || r.opportunity_id === deal.id
+  const agreementOut = agreements.some((c) => here(c) && !['draft', 'completed', 'voided'].includes(c.status ?? '') && (SALE_AGREEMENT_TYPES as readonly string[]).includes(c.agreement_type ?? ''))
+  return agreementOut ? [] : quotes.filter((q) => here(q) && quoteWaits(q, deal.status))
 }
 
 /**

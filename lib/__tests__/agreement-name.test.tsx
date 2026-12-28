@@ -28,7 +28,7 @@ import { generateContractPdf } from '@/lib/contracts/generatePdf'
 import { agreementNameWhere, agreementTitle, agreementTitleInLabel, DEFAULT_AGREEMENT_NAME, noticeOfCancellation, APPROVED_QUOTE_NAME } from '@/lib/contracts/terms'
 import { brandDocument, resolveOrgBrand } from '@/lib/org-brand'
 import { cleanAgreementName, clientOrgProfile, coerceClientOrgProfile, resolveOrgProfile, t } from '@/lib/org-profile'
-import { approvedNoJob, approvedNoJobNext, approvedNoJobStep, buildStages, nextAction, quoteStanding, saleIsByApproval } from '@/lib/customer-file/stage'
+import { approvedNoJob, approvedNoJobNext, approvedNoJobStep, buildStages, nextAction, quotesToFollowUp, quoteStanding, saleIsByApproval } from '@/lib/customer-file/stage'
 import { buildJobStages } from '@/lib/portal/job-stages'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { resolveProposalContent } from '@/lib/proposal-content'
@@ -321,5 +321,19 @@ describe('an approved quote is never called signed', () => {
     }
     expect(show({ approvedQuote: true })).toMatch(/\$1\.00 · ApprovedDownload your approved copy/)
     expect(show({})).toMatch(/\$1\.00 · SignedDownload your signed copy/)
+  })
+})
+
+describe('"Follow up" is only for a quote alone, on an open deal', () => {
+  const quotes = [{ id: 'q1', opportunity_id: 'd1', status: 'sent' }, { id: 'q2', opportunity_id: 'd1', status: 'draft' }, { id: 'q3', opportunity_id: 'd2', status: 'viewed' }]
+  const of = (status: string, contract?: string) => quotesToFollowUp(quotes, contract ? [{ opportunity_id: 'd1', status: contract, agreement_type: 'installation' }] : [], { id: 'd1', status }).map((q) => q.id)
+  it('names the waiting quotes of this deal', () => {
+    expect(of('open')).toEqual(['q1'])
+    expect(of('open', 'draft')).toEqual(['q1'])
+  })
+  it('none once the deal is won or lost, or an agreement is out for signature', () => {
+    expect(of('won')).toEqual([])
+    expect(of('lost')).toEqual([])
+    expect(of('open', 'pending_customer')).toEqual([])
   })
 })

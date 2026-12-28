@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { REPORT_TEMPLATES } from '../lib/reporting/templates'
 import { HARNESS_CLOCK_STATE_FLOW, HARNESS_CLOCK_STATE_FLOW_IN, HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_SISU_CONTEST, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, SCHEDULE_TEST_DAY, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS, HARNESS_SIGNING_REQUESTS_IN_ORDER, HARNESS_SIGNING_DETAIL_IN_ORDER, HARNESS_SEND_TEMPLATES_IN_ORDER, HARNESS_SEND_TEMPLATE_IN_ORDER } from './fixtures'
@@ -3278,6 +3278,65 @@ test('quote builder items (lawn) / line cards, add row and reorder fit the phone
     expect(small, theme).toEqual([])
     await expectNoSidewaysScroll(page)
   }
+})
+
+// A box already showing a number is replaced by what is typed (120 was saved as 0.00120). Real taps and keys only.
+test('quote builder money boxes / typing replaces the number that is there', async ({ page }) => {
+  await mockApi(page)
+  await asLawnCompany(page)
+  await page.route('**/api/proposals/builder**', (route) => route.fulfill(json({
+    role: 'admin', roofingTypes: [], adders: [], priceLists: [], templates: [], financingPrograms: [],
+    pricebookItems: [{ id: 'p1', name: 'Mulch install', category: 'Landscaping', unit: 'yard', unit_price: 85, description: '', is_adder: false, visibility: 'all' }],
+    opportunity: { id: 'opp-1', contact_name: 'Pat Lee', contact_phone: '7045550101', address_text: '12 Oak Ln, Concord NC' },
+  })))
+  await page.goto('/dev-harness/proposal-builder?opportunity_id=opp-1')
+  await expect(page.getByPlaceholder('John Smith')).toHaveValue('Pat Lee')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  const tapAt = async (box: Locator, where: 'right' | 'middle') => {
+    await box.scrollIntoViewIfNeeded()
+    const size = (await box.boundingBox())!
+    await box.tap({ position: { x: where === 'right' ? size.width - 6 : size.width / 2, y: size.height / 2 } })
+  }
+  // The add row, showing the price list's 85.00.
+  await page.getByLabel('Line name').fill('Mulch install')
+  await page.getByLabel('Line quantity').fill('1')
+  const add = page.getByLabel('Line price')
+  await expect(add).toHaveValue('85.00')
+  await tapAt(add, 'right')
+  await page.keyboard.type('120')
+  await expect(add).toHaveValue('120')
+  await page.getByRole('button', { name: 'Add line' }).tap()
+  const line = page.getByTestId('item-row')
+  const rate = page.getByLabel('Rate of Mulch install')
+  await expect(rate).toHaveValue('120.00')
+  // The line's own price: the right edge, the middle, then the Tab key.
+  for (const [where, typed] of [['right', '85'], ['middle', '90']] as const) {
+    await tapAt(rate, where)
+    await page.keyboard.type(typed)
+    await expect(rate).toHaveValue(typed)
+    await rate.blur()
+    await expect(rate).toHaveValue(`${typed}.00`)
+  }
+  await tapAt(page.getByLabel('Quantity of Mulch install'), 'right')
+  await page.keyboard.type('2')
+  await expect(page.getByLabel('Quantity of Mulch install')).toHaveValue('2')
+  for (let i = 0; i < 4 && !(await rate.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Tab')
+  await page.keyboard.type('95')
+  await expect(rate).toHaveValue('95')
+  await expect(line).toContainText('$190.00')
+  // Through the amber link: 0.00 in the box, then 120.
+  await rate.blur()
+  await tapAt(rate, 'right')
+  await page.keyboard.type('0')
+  await rate.blur()
+  await expect(rate).toHaveValue('0.00')
+  await page.getByRole('button', { name: /^Review/ }).tap()
+  await page.getByRole('button', { name: 'Price missing: enter a price' }).tap()
+  await expect(rate).toBeFocused()
+  await page.keyboard.type('120')
+  await expect(rate).toHaveValue('120')
+  await expect(line).toContainText('$240.00')
+  await expect(page.getByTestId('builder-total')).toContainText('$259.80') // with the default 8.25% tax
 })
 
 // Unsaved lines: a menu link and the back link ask first; a new step starts at its top.
