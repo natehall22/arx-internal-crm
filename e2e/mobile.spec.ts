@@ -2967,7 +2967,7 @@ for (const screen of SCREENS) {
   test.describe(screen.name, () => {
     const variants = [{ name: 'default', run: async () => {} }, ...(screen.states ?? [])]
     for (const v of variants) {
-      test(`${screen.name} / ${v.name}`, async ({ page }, info) => {
+      test(`${screen.name} / ${v.name}`, { annotation: { type: 'screen', description: screen.path } }, async ({ page }, info) => {
         await mockApi(page)
         await screen.mock?.(page)
         await page.goto(screen.path)
@@ -3665,7 +3665,7 @@ const LAWN_CRAWL: Array<{ name: string; path: string; ready: string }> = [
 ]
 const LAWN_FORBIDDEN = (require('../scripts/roofing-terms.cjs') as { SCREEN_TERMS: RegExp }).SCREEN_TERMS // the guard's one list, minus place names (customer addresses)
 for (const screen of LAWN_CRAWL) {
-  test(`lawn crawl / ${screen.name} says no roofing or ARX word`, async ({ page }) => {
+  test(`lawn crawl / ${screen.name} says no roofing or ARX word`, { annotation: { type: 'screen', description: screen.path } }, async ({ page }) => {
     await mockApi(page)
     await SCREENS.find((s) => s.name === screen.name)?.mock?.(page) // the screen's own fixtures, then the lawn company over them
     await asLawnCompany(page)

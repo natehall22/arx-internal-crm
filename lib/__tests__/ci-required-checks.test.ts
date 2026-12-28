@@ -192,10 +192,12 @@ describe('required list vs .github/workflows/ci.yml', () => {
     expect(ci).toMatch(/^on:\n {2}push:\n {4}branches: \['\*\*', '!main'\]/m)
     expect(ci).not.toMatch(/^ {2}pull_request:/m)
   })
-  it('the full phone suite exists only on a ship branch, a manual run or a shared-UI change; the affected job can never carry a required name', () => {
-    // required phone checks sit behind phone-plan's mode == 'full'; the affected job behind mode == 'affected'
-    expect(ci).toMatch(/phone-build:\n {4}name: phone build\n {4}needs: phone-plan\n {4}if: needs\.phone-plan\.outputs\.mode == 'full'/)
-    expect(ci).toMatch(/phone-suite:\n {4}name: phone suite \$\{\{ matrix\.shard \}\}\/4\n {4}needs: phone-build/)
+  it('the required phone checks exist only on a ship branch, a manual or a nightly run; the affected job can never carry a required name', () => {
+    // required phone checks sit behind a FULL or SELECTED plan (or a failed plan outside an ordinary push); the affected job behind 'affected'
+    const build = ci.slice(ci.indexOf('  phone-build:'), ci.indexOf('  phone-suite:'))
+    expect(build).toContain("!cancelled() && (needs.phone-plan.outputs.mode == 'full' || needs.phone-plan.outputs.mode == 'selected' ||")
+    expect(build).toContain("(needs.phone-plan.result != 'success' && (startsWith(github.ref_name, 'ship/') || github.event_name != 'push')))")
+    expect(ci).toMatch(/phone-suite:\n {4}name: phone suite \$\{\{ matrix\.shard \}\}\/4\n {4}needs: \[phone-plan, phone-build\]\n {4}if: "!cancelled\(\) && needs\.phone-build\.result == 'success'"/)
     expect(ci).toMatch(/phone-affected:\n {4}name: phone affected\n {4}needs: phone-plan\n {4}if: needs\.phone-plan\.outputs\.mode == 'affected'/)
     expect(ci).toContain('[[ "$REF_NAME" == ship/* ]]')
     expect(ci).toMatch(/workflow_dispatch:\n {4}inputs:\n {6}full:/)

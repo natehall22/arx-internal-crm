@@ -1,0 +1,48 @@
+name: Nightly full phone suite
+
+# A ship run may test only the pages it changed (ci.yml), so once a night the WHOLE suite runs on main, unless that exact commit
+# already has a green full run. A failure fails THIS scheduled run: GitHub emails whoever last edited the cron line below.
+# (Dispatching ci.yml from here instead would run as the bot, and nobody would be told.)
+on:
+  schedule:
+    - cron: '23 7 * * *' # 2:23 or 3:23 AM US Eastern
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  check:
+    name: main already proven
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      proven: ${{ steps.check.outputs.proven }}
+    steps:
+      - name: Look for a green full run on this commit
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          # Green full run = in one workflow run: all four suite jobs succeeded and the build's "Full suite run" step ran.
+          # Anything unreadable leaves proven=false, so the suite runs.
+          proven=false
+          for id in $(gh api --paginate "repos/$REPO/actions/runs?head_sha=$SHA&status=completed&per_page=100" --jq '.workflow_runs[].id'); do
+            ok=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100&filter=latest" --jq '
+              ([.jobs[] | select((.name | test("phone suite [1-4]/4$")) and .conclusion == "success")] | length == 4)
+              and ([.jobs[] | select(.name | test("phone build$")) | .steps[] | select(.name == "Full suite run" and .conclusion == "success")] | length == 1)') || ok=false
+            if [[ "$ok" == true ]]; then proven=true; break; fi
+          done
+          echo "proven=$proven" >> "$GITHUB_OUTPUT"
+          echo "### main $SHA: green full run already = $proven" >> "$GITHUB_STEP_SUMMARY"
+
+  full:
+    name: full
+    needs: check
+    if: needs.check.outputs.proven != 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      full: true

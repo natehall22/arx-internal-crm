@@ -3,8 +3,9 @@ name: CI
 # The same gates as scripts/gates.sh, run online on every push to any branch except main, so a branch is verified on the exact commit
 # before it is fast-forwarded to main (main's own push is not re-run: it is the sha the branch already proved). One job per gate, all in
 # parallel. The phone suite has two modes (docs/rules/process.md, "Fast CI"):
-#   FULL      (ship/* branches or a manual run): production build, then the whole
-#             suite in 4 shards = the required checks "phone build" and "phone suite N/4". Only this mode can satisfy main.
+#   SHIP      (ship/* branches): production build and the required checks "phone build" and "phone suite N/4". The plan (taken
+#             from origin/main) runs only the affected pages' tests when every changed file is accounted for, else the WHOLE suite.
+#   FULL      (a manual run, or nightly.yml on main): the whole suite in 4 shards under the same names.
 #   AFFECTED  (every other branch): a capped set of the tests the change touches (scripts/phone-affected.mjs), on `next dev`,
 #             in one advisory job "phone affected". It never reports under a required name, so it can never unlock main.
 # .githooks/pre-push lets a push to main through only when every check listed in scripts/ci-required-checks.txt is green on that exact
@@ -18,7 +19,13 @@ on:
   workflow_dispatch:
     inputs:
       full:
-        description: 'Run the FULL phone suite on this ref (needed before main). false = affected tests only.'
+        description: 'Run the FULL phone suite on this ref. false = what a push of this ref would run.'
+        type: boolean
+        default: true
+  # nightly.yml runs this whole workflow on main.
+  workflow_call:
+    inputs:
+      full:
         type: boolean
         default: true
 
@@ -110,10 +117,12 @@ jobs:
   phone-plan:
     name: phone plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       grep: ${{ steps.plan.outputs.grep }}
+      count: ${{ steps.plan.outputs.count }}
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -123,6 +132,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+      # The ship plan asks Playwright which tests exist.
+      - name: Install
+        if: startsWith(github.ref_name, 'ship/')
+        run: npm ci --no-audit --no-fund
       - name: Plan
         id: plan
         env:
@@ -130,9 +144,17 @@ jobs:
           EVENT: ${{ github.event_name }}
           FULL_INPUT: ${{ inputs.full }}
         run: |
-          if [[ "$REF_NAME" == ship/* ]] || [[ "$EVENT" == workflow_dispatch && "$FULL_INPUT" != "false" ]]; then
-            echo "mode=full" >> "$GITHUB_OUTPUT"
-            echo "### Phone plan: full (ship branch or manual run)" >> "$GITHUB_STEP_SUMMARY"
+          full() { echo "mode=full" >> "$GITHUB_OUTPUT"; echo "shards=4" >> "$GITHUB_OUTPUT"; echo "### Phone plan: FULL suite - $1" >> "$GITHUB_STEP_SUMMARY"; }
+          if [[ "$EVENT" == schedule ]] || [[ "$EVENT" == workflow_dispatch && "$FULL_INPUT" != "false" ]]; then
+            full "manual or nightly run"
+          elif [[ "$REF_NAME" == ship/* ]]; then
+            # The planner comes from origin/main, never from the commit being judged.
+            planner="$RUNNER_TEMP/phone-plan.mjs"
+            if git show origin/main:scripts/phone-affected.mjs > "$planner" && grep -q "SHIP_PLAN_V1" "$planner"; then
+              node "$planner" --ship && grep -q '^mode=' "$GITHUB_OUTPUT" || full "the planner failed"
+            else
+              full "origin/main has no ship planner"
+            fi
           else
             node scripts/phone-affected.mjs
           fi
@@ -144,7 +166,10 @@ jobs:
   phone-build:
     name: phone build
     needs: phone-plan
-    if: needs.phone-plan.outputs.mode == 'full'
+    # A plan that failed on a ship branch or a full run still runs the suite (with no filter = everything).
+    if: >-
+      !cancelled() && (needs.phone-plan.outputs.mode == 'full' || needs.phone-plan.outputs.mode == 'selected' ||
+      (needs.phone-plan.result != 'success' && (startsWith(github.ref_name, 'ship/') || github.event_name != 'push')))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -155,6 +180,10 @@ jobs:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: harness-anon-key
       SUPABASE_SERVICE_ROLE_KEY: ci-placeholder-service-role-key
     steps:
+      # nightly.yml looks for this step to tell a full run from a selected one.
+      - name: Full suite run
+        if: needs.phone-plan.outputs.mode != 'selected'
+        run: echo "the whole phone suite runs on this commit"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -179,7 +208,8 @@ jobs:
 
   phone-suite:
     name: phone suite ${{ matrix.shard }}/4
-    needs: phone-build
+    needs: [phone-plan, phone-build]
+    if: "!cancelled() && needs.phone-build.result == 'success'"
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -195,32 +225,64 @@ jobs:
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:9
       NEXT_PUBLIC_SUPABASE_ANON_KEY: harness-anon-key
       SUPABASE_SERVICE_ROLE_KEY: ci-placeholder-service-role-key
+      # Selected mode (ship branch): the plan's tests, spread over `shards` of these four jobs; the others have nothing to do.
+      SELECTED: ${{ needs.phone-plan.outputs.mode == 'selected' }}
+      SHARDS: ${{ needs.phone-plan.outputs.mode == 'selected' && needs.phone-plan.outputs.shards || 4 }}
+      PHONE_GREP: ${{ needs.phone-plan.outputs.grep }}
+      PHONE_COUNT: ${{ needs.phone-plan.outputs.count }}
+      SHARD: ${{ matrix.shard }}
     steps:
+      - name: What this shard runs
+        id: shard
+        run: |
+          if [[ "$SELECTED" == true && "$SHARDS" =~ ^[1-4]$ && "$SHARD" -gt "$SHARDS" ]]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "### Shard $SHARD: nothing to do. The plan put its $PHONE_COUNT tests on $SHARDS shard(s)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
+        if: steps.shard.outputs.run == 'true'
       - uses: actions/setup-node@v4
+        if: steps.shard.outputs.run == 'true'
         with:
           node-version: 22
           cache: npm
       - name: Install
+        if: steps.shard.outputs.run == 'true'
         run: npm ci --no-audit --no-fund
       - name: Download build
+        if: steps.shard.outputs.run == 'true'
         uses: actions/download-artifact@v4
         with:
           name: phone-next-build
           path: .next
       - name: Build is complete
+        if: steps.shard.outputs.run == 'true'
         run: test -s .next/BUILD_ID
       - name: Install Chromium
+        if: steps.shard.outputs.run == 'true'
         run: npx playwright install --with-deps chromium
       - name: Phone suite, shard ${{ matrix.shard }}/4
-        run: npx playwright test --shard=${{ matrix.shard }}/4
+        if: steps.shard.outputs.run == 'true'
+        run: |
+          if [[ "$SELECTED" == true ]]; then
+            npx playwright test --shard="$SHARD/$SHARDS" --grep "${PHONE_GREP:?the plan gave no tests}"
+          else
+            npx playwright test --shard=${{ matrix.shard }}/4
+          fi
+      # Selected mode only: the shards must add up to the plan, and this one must have run every test of its share.
+      - name: Planned tests all ran
+        if: steps.shard.outputs.run == 'true' && env.SELECTED == 'true'
+        run: node scripts/phone-affected.mjs --verify-shard "$SHARD/$SHARDS"
       # A test that failed and passed on its retry must never be silent: every one becomes a warning annotation (so the check run
       # carries annotations, which scripts/ci-verified.mjs shows to whoever pushes to main) and a line in the job summary.
       - name: Flaky tests (passed only on retry)
-        if: always()
+        if: always() && steps.shard.outputs.run == 'true'
         run: node scripts/playwright-flaky.mjs test-results/report.json
       # Same rule as gates.sh: a test must not dirty the tree.
       - name: Tree unchanged
+        if: steps.shard.outputs.run == 'true'
         run: |
           git status --porcelain
           test -z "$(git status --porcelain)"
