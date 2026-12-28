@@ -19,9 +19,7 @@ import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
 import { canRollTrade } from '@/lib/work-order-rolls'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
-import { chunks } from '@/lib/id-chunks'
-import { mapLimit } from '@/lib/map-limit'
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { ymdInZone } from '@/lib/service-plans'
 import {
   enrichOpsJobsWithMeasureSoldSquaresFallback,
@@ -276,10 +274,10 @@ export async function GET(request: Request) {
 
   const jobIds = Array.from(new Set([...scheduledTrades, ...undated, ...pendingTrades].map((t) => t.job_id)))
   // In chunks: a long `.in()` URL fails, and one read stops at 1,000 rows.
-  const jobReads = await mapLimit(chunks(jobIds), 6, async (part) => adminClient.from('production_jobs').select(BOARD_JOB_COLUMNS).eq('org_id', orgId).in('id', part))
-  const jobsError = jobReads.find((r) => r.error)?.error ?? null
-  const jobsData = jobReads.flatMap((r) => r.data ?? [])
-  if (jobsError) {
+  let jobsData: unknown[]
+  try {
+    jobsData = await selectIn<unknown>(jobIds, (part) => adminClient.from('production_jobs').select(BOARD_JOB_COLUMNS).eq('org_id', orgId).in('id', part))
+  } catch (jobsError) {
     console.error('[install-schedule GET] jobs:', jobsError)
     return NextResponse.json({ error: 'Failed to load jobs' }, { status: 500 })
   }
@@ -296,8 +294,7 @@ export async function GET(request: Request) {
   // Gate / access notes, so a card can say how to get in: only for work still to do, and not for a look-only read (the weather card).
   const propertyOf = (j: unknown) => (j as { property_id?: string | null }).property_id
   const [, , accessNotes] = await Promise.all([
-    // 40 jobs at a time: the squares reader puts every id in one URL and reads their quote lines in one go.
-    mapLimit(chunks(jobs, 40), 4, (part) => enrichOpsJobsWithSoldSquares(adminClient, orgId, part).then(() => enrichOpsJobsWithMeasureSoldSquaresFallback(adminClient, orgId, part))),
+    enrichOpsJobsWithSoldSquares(adminClient, orgId, jobs).then(() => enrichOpsJobsWithMeasureSoldSquaresFallback(adminClient, orgId, jobs)),
     enrichJobsWithDevelopment(adminClient, orgId, jobs as unknown as Array<Record<string, unknown>>),
     readOnly ? new Map<string, string>() : loadAccessNotes(adminClient, orgId, jobs.filter((j) => !DONE_JOB_STATUSES.includes(j.status)).map(propertyOf)),
   ])

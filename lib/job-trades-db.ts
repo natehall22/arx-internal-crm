@@ -3,16 +3,13 @@
  * Server only.
  */
 
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { chunks } from '@/lib/id-chunks'
-import { mapLimit } from '@/lib/map-limit'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { jobStatusWord, recordJobChanges } from '@/lib/job-changes'
-import { resolveJobProposalId } from '@/lib/job-sold-scope'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { orgDb } from '@/lib/supabase/org-db'
-import { selectIn } from '@/lib/supabase-fetch-all-pages'
+import { IN_CHUNK, selectIn } from '@/lib/supabase-fetch-all-pages'
 import {
   JOB_TRADE_COLUMNS,
   deriveJobSchedule,
@@ -232,11 +229,9 @@ export async function ensureJobTrades(
   let jobsData: EnsureJobRow[]
   let existingData: { job_id: string; trade: string; trade_source: string | null }[]
   try {
-    const read = <T>(run: (part: string[], from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>) =>
-      mapLimit(chunks(ids), 3, (part) => fetchSupabaseAllPages<T>((from, to) => run(part, from, to))).then((parts) => parts.flat())
     ;[jobsData, existingData] = await Promise.all([
-      read<EnsureJobRow>((part, from, to) => admin.from('production_jobs').select(ENSURE_JOB_COLUMNS).eq('org_id', orgId).in('id', part).order('id').range(from, to)),
-      read<{ job_id: string; trade: string; trade_source: string | null }>((part, from, to) =>
+      selectIn<EnsureJobRow>(ids, (part, from, to) => admin.from('production_jobs').select(ENSURE_JOB_COLUMNS).eq('org_id', orgId).in('id', part).order('id').range(from, to)),
+      selectIn<{ job_id: string; trade: string; trade_source: string | null }>(ids, (part, from, to) =>
         admin.from('work_orders').select('job_id, trade, trade_source').eq('org_id', orgId).in('job_id', part).not('trade', 'is', null).order('id').range(from, to)
       ),
     ])
@@ -259,32 +254,36 @@ export async function ensureJobTrades(
   const jobs = jobsData.filter((job) => !job.cancelled_at)
   const isDone = (job: EnsureJobRow) => job.status === 'complete' || job.status === 'collected'
 
-  // What each open job sold, in ONE line-item query for the whole batch — this
-  // runs on every board load, so it must not cost two queries per open job.
-  const proposalIdByJob = new Map<string, string>()
-  await mapLimit(jobs.filter((job) => !isDone(job)), 6, async (job) => {
-    const proposalId = await resolveJobProposalId(admin, orgId, job)
-    if (proposalId) proposalIdByJob.set(job.id, proposalId)
+  // What each open job sold, for the whole batch at once — this runs on every board load, so it must not cost a query per
+  // open job. The order is resolveJobProposalId's: the job's own quote, else the project's most recently accepted one.
+  const open = jobs.filter((job) => !isDone(job))
+  const projectIds = open.filter((job) => !job.linked_proposal_id && !job.accepted_proposal_id && job.project_id).map((job) => job.project_id as string)
+  const accepted = await selectIn<{ id: string; project_id: string }>(Array.from(new Set(projectIds)), (part, from, to) =>
+    admin.from('proposals').select('id, project_id').eq('org_id', orgId).in('project_id', part).not('accepted_at', 'is', null).order('accepted_at', { ascending: false }).order('id').range(from, to)
+  ).catch((quoteError) => {
+    console.error('[ensureJobTrades] quotes failed', quoteError)
+    return []
   })
+  const latestByProject = new Map<string, string>()
+  for (const quote of accepted) if (!latestByProject.has(quote.project_id)) latestByProject.set(quote.project_id, quote.id)
+  const proposalIdByJob = new Map<string, string>()
+  for (const job of open) {
+    const proposalId = job.linked_proposal_id || job.accepted_proposal_id || (job.project_id ? latestByProject.get(job.project_id) : null)
+    if (proposalId) proposalIdByJob.set(job.id, proposalId)
+  }
   const itemsByProposal = new Map<string, { name: string | null; category: string | null }[]>()
   const proposalIds = Array.from(new Set(Array.from(proposalIdByJob.values())))
-  if (proposalIds.length > 0) {
-    let items: { proposal_id: string; name: string | null; category: string | null }[] = []
-    try {
-      items = (await mapLimit(chunks(proposalIds), 6, (part) =>
-        fetchSupabaseAllPages<(typeof items)[number]>((from, to) =>
-          // org-scope-ok: proposal ids come from this company's jobs and quotes, read above
-          admin.from('proposal_line_items').select('proposal_id, name, category').in('proposal_id', part).order('id').range(from, to)
-        )
-      )).flat()
-    } catch (itemsError) {
-      console.error('[ensureJobTrades] line items failed', itemsError)
-    }
-    for (const item of items) {
-      const list = itemsByProposal.get(item.proposal_id) ?? []
-      list.push(item)
-      itemsByProposal.set(item.proposal_id, list)
-    }
+  const items = await selectIn<{ proposal_id: string; name: string | null; category: string | null }>(proposalIds, (part, from, to) =>
+    // org-scope-ok: proposal ids come from this company's jobs and quotes, read above
+    admin.from('proposal_line_items').select('proposal_id, name, category').in('proposal_id', part).order('id').range(from, to)
+  ).catch((itemsError) => {
+    console.error('[ensureJobTrades] line items failed', itemsError)
+    return []
+  })
+  for (const item of items) {
+    const list = itemsByProposal.get(item.proposal_id) ?? []
+    list.push(item)
+    itemsByProposal.set(item.proposal_id, list)
   }
 
   const orgTrades = await loadOrgTrades(admin, orgId)
@@ -327,12 +326,16 @@ export async function ensureJobTrades(
     }
   }
 
-  // One insert per row: a unique-index conflict on one (a concurrent load
-  // created it first) must not drop the others. Only ever runs once per trade.
-  for (const row of inserts) {
-    const { error } = await admin.from('work_orders').insert(row)
-    if (error && !isUniqueViolation(error)) {
-      console.error('[ensureJobTrades] insert failed', row.job_id, row.trade, error)
+  // In batches, `defaultToNull: false` so a column one row leaves out keeps its default. A batch is all or nothing, so one
+  // unique-index conflict (a concurrent load created that trade first) sends that batch again row by row: no other is lost.
+  for (const batch of chunks(inserts, IN_CHUNK)) {
+    const { error: batchError } = await admin.from('work_orders').insert(batch, { defaultToNull: false })
+    if (!batchError) continue
+    for (const row of batch) {
+      const { error } = await admin.from('work_orders').insert(row)
+      if (error && !isUniqueViolation(error)) {
+        console.error('[ensureJobTrades] insert failed', row.job_id, row.trade, error)
+      }
     }
   }
 }

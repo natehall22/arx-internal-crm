@@ -8,7 +8,7 @@
  * the hour gets an invoice without a job (the customer's), with every line carrying the visit (work_order_id), exactly
  * as Ready to bill does — so each refuses what the other billed.
  */
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { UNLIMITED_SCOPE, filterByCustomerScope, inScopeJobIds, seesEveryRecord, type CategoryScope } from '@/lib/category-scope'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -191,9 +191,9 @@ async function loadVisitTargets(admin: SupabaseClient, orgId: string, fromYmd: s
   for (const p of (planRows ?? []) as PlanRow[]) plans.set(p.id, p)
   if (plans.size === 0) return []
   const visits: Array<{ id: string; service_plan_id: string; customer_id: string | null; property_id: string | null; scheduled_date: string | null; status: string; visit_step: string | null }> = []
-  for (const ids of chunks(Array.from(plans.keys()))) {
-    // 100 weekly plans are far more than 1,000 visits: every page.
-    const { data, error } = await everyRow((from, to) => {
+  // Weekly plans are far more than 1,000 visits: every page.
+  visits.push(
+    ...(await selectIn<(typeof visits)[number]>(Array.from(plans.keys()), (ids, from, to) => {
       const q = orgDb(admin, orgId)
         .from('work_orders')
         .select('id, service_plan_id, customer_id, property_id, scheduled_date, status, visit_step')
@@ -202,10 +202,8 @@ async function loadVisitTargets(admin: SupabaseClient, orgId: string, fromYmd: s
         .in('service_plan_id', ids)
         .not('status', 'in', '(cancelled,skipped)')
       return (onlyId ? q.eq('id', onlyId) : q.gte('scheduled_date', fromYmd)).order('id').range(from, to)
-    })
-    if (error) throw new Error(`hourly billing: read visits: ${error.message}`)
-    visits.push(...((data ?? []) as typeof visits))
-  }
+    }).catch((error: Error) => { throw new Error(`hourly billing: read visits: ${error.message}`) }))
+  )
   const live = visits.filter((v) => (v.visit_step || SERVICE_STEP) === SERVICE_STEP)
   const billed = await loadBilled(admin, orgId, live.map((v) => v.id), [])
   const addresses = await loadAddresses(admin, orgId, Array.from(new Set(live.map((v) => v.property_id ?? plans.get(v.service_plan_id)?.property_id ?? '').filter(Boolean))))
@@ -473,15 +471,14 @@ export async function loadHoursToBill(admin: SupabaseClient, orgId: string, opts
 /** Approved billable hours per job, all time (the estimate's "billed so far"). */
 async function loadJobBilledHours(admin: SupabaseClient, orgId: string, jobIds: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>()
-  for (const part of chunks(jobIds)) {
-    const { data, error } = await everyRow((from, to) => orgDb(admin, orgId).from('billed_time_days').select('production_job_id, billable_hours').eq('status', 'approved').in('production_job_id', part).order('id').range(from, to))
-    if (error) {
-      if (isHourlyBillingNotReady(error)) return out
-      throw new Error(`hourly billing: read billed hours: ${error.message}`)
-    }
-    for (const r of (data ?? []) as Array<{ production_job_id: string; billable_hours: number | string }>)
-      out.set(r.production_job_id, Math.round(((out.get(r.production_job_id) ?? 0) + Number(r.billable_hours)) * 100) / 100)
+  let rows: Array<{ production_job_id: string; billable_hours: number | string }>
+  try {
+    rows = await selectIn<(typeof rows)[number]>(jobIds, (part, from, to) => orgDb(admin, orgId).from('billed_time_days').select('production_job_id, billable_hours').eq('status', 'approved').in('production_job_id', part).order('id').range(from, to))
+  } catch (error) {
+    if (isHourlyBillingNotReady(error as { code?: string; message: string })) return out
+    throw new Error(`hourly billing: read billed hours: ${(error as Error).message}`)
   }
+  for (const r of rows) out.set(r.production_job_id, Math.round(((out.get(r.production_job_id) ?? 0) + Number(r.billable_hours)) * 100) / 100)
   return out
 }
 

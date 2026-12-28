@@ -12,6 +12,12 @@ let tables: Record<string, any[]> = {}
 let client: any
 let inFlight = 0
 let peak = 0
+const open: Record<string, number> = {}
+/** Most requests in flight at once, per table. */
+let tablePeak: Record<string, number> = {}
+/** Every insert sent: its rows and options. An entry in `refuse` answers the next one as the database would. */
+let inserted: Array<{ table: string; rows: any[]; options: any }> = []
+let refuse: Array<{ code: string; message: string }> = []
 /** Table reads in the order they were sent, with the ids each asked for. */
 let sent: Array<{ table: string; ids?: string[] }> = []
 
@@ -28,10 +34,17 @@ function load(seed: Record<string, any[]>) {
             sent.push(seen)
             inFlight++
             peak = Math.max(peak, inFlight)
-            return new Promise((go) => setTimeout(go, 1)).then(() => target).finally(() => { inFlight-- }).then(ok, no)
+            open[seen.table] = (open[seen.table] ?? 0) + 1
+            tablePeak[seen.table] = Math.max(tablePeak[seen.table] ?? 0, open[seen.table])
+            return new Promise((go) => setTimeout(go, 1)).then(() => target).finally(() => { inFlight--; open[seen.table]-- }).then(ok, no)
           }
         }
         return (...args: any[]) => {
+          if (prop === 'insert') {
+            inserted.push({ table: seen.table, rows: [args[0]].flat(), options: args[1] })
+            const error = refuse.shift()
+            if (error) return Promise.resolve({ data: null, error })
+          }
           if (prop === 'in' && Array.isArray(args[1]) && args[1].length > 6) seen.ids = args[1]
           const out = target[prop](...args)
           return out === target ? watch(target, seen) : out
@@ -75,7 +88,9 @@ const request = (path: string) => {
 }
 
 beforeAll(() => { process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://x.supabase.co'; process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'k' })
-beforeEach(() => { inFlight = 0; peak = 0; sent = []; profile = admin })
+beforeEach(() => { inFlight = 0; peak = 0; sent = []; tablePeak = {}; inserted = []; refuse = []; profile = admin })
+
+const longest = (table: string) => Math.max(0, ...sent.filter((s) => s.table === table).map((s) => s.ids?.length ?? 0))
 
 const deals = (count: number) => n(count, (i) => ({ id: id('d', i), org_id: ORG, lead_id: id('l', i), customer_id: id('c', i), owner_user_id: 'u1', setter_user_id: null, status: i % 2 ? 'won' : 'open', created_at: at(i), address_text: `${i} Elm` }))
 
@@ -93,20 +108,91 @@ test('Inside Sales keeps the oldest deals and every note', async () => {
   const oldest = body.items.find((x: any) => x.id === id('d', 1199))
   expect(oldest.customerName).toBe('Home 1199')
   expect(oldest.attemptCount).toBe(1500)
-  expect(peak).toBeLessThanOrEqual(8)
+  expect(longest('leads')).toBe(200)
+  // One shared cap of twelve for everything the queue reads; the meeting sync's six chunks go side by side.
+  expect(peak).toBe(12)
+  expect(tablePeak.scheduled_appointments).toBeGreaterThanOrEqual(3)
 })
 
-test('Pipeline: all deals, at most six reads at a time, open deals read first, list order unchanged', async () => {
+test('Pipeline: all deals, at most twelve reads at a time, open deals read first, list order unchanged', async () => {
   const all = deals(2400)
   load({ users: [admin], opportunities: all, customers: all.map((d, i) => ({ id: d.customer_id, org_id: ORG, name: `Cust ${i}` })) })
   const { GET } = await import('@/app/api/opportunities/route')
   const body = await (await GET(request('/api/opportunities?full=true'))).json()
   expect(body.opportunities.map((o: any) => o.id)).toEqual(all.map((d) => d.id))
   expect(body.opportunities[2399].customers.name).toBe('Cust 2399')
-  // Six related reads, plus the company profile read that runs beside the list.
-  expect(peak).toBeLessThanOrEqual(7)
+  // Twelve related reads, plus the company profile read that runs beside the list.
+  expect(peak).toBeLessThanOrEqual(13)
+  expect(longest('customers')).toBe(200)
   const first = sent.find((s) => s.table === 'customers' && s.ids)!
   expect(first.ids!.every((c) => Number(c.slice(1)) % 2 === 0)).toBe(true)
+})
+
+test('Pipeline at a small company: every related read goes out in one wave', async () => {
+  const all = deals(256)
+  load({ users: [admin], opportunities: all })
+  const { GET } = await import('@/app/api/opportunities/route')
+  await GET(request('/api/opportunities?full=true'))
+  // Four reads of two chunks of 200.
+  expect(peak).toBeGreaterThanOrEqual(8)
+})
+
+const soldJobs = (count: number) => ({
+  production_jobs: n(count, (i) => ({ id: id('j', i), org_id: ORG, job_number: `26-${i}`, status: 'sold', job_type: 'roofing', cancelled_at: null, created_at: at(i), created_by: 'u1', project_id: id('p', i) })),
+  // Two accepted quotes a project: the newer one added siding, the older one gutters.
+  proposals: n(count, (i) => [
+    { id: id('old', i), org_id: ORG, project_id: id('p', i), accepted_at: at(10_000) },
+    { id: id('new', i), org_id: ORG, project_id: id('p', i), accepted_at: at(1) },
+  ]).flat(),
+  proposal_line_items: n(count, (i) => [
+    { id: id('g', i), proposal_id: id('old', i), name: '6" Seamless Gutters', category: 'addons' },
+    { id: id('s', i), proposal_id: id('new', i), name: 'Vinyl Siding', category: 'addons' },
+  ]).flat(),
+  work_orders: [] as any[],
+})
+
+test('job trades: one quote read for all the jobs, the newest accepted quote, one batch of inserts', async () => {
+  load(soldJobs(60))
+  const { ensureJobTrades } = await import('@/lib/job-trades-db')
+  await ensureJobTrades(client, ORG, n(60, (i) => id('j', i)))
+  expect(sent.filter((s) => s.table === 'proposals')).toHaveLength(1)
+  expect(inserted).toHaveLength(1)
+  // A column a row leaves out keeps its default.
+  expect(inserted[0].options).toEqual({ defaultToNull: false })
+  expect(inserted[0].rows.map((r) => r.trade).filter((t) => t === 'siding')).toHaveLength(60)
+  expect(inserted[0].rows.some((r) => r.trade === 'gutters')).toBe(false)
+  expect(inserted[0].rows).toHaveLength(120)
+})
+
+test('job trades: a batch a concurrent load beat is sent again row by row', async () => {
+  load(soldJobs(3))
+  refuse = [{ code: '23505', message: 'duplicate key' }]
+  const { ensureJobTrades } = await import('@/lib/job-trades-db')
+  await ensureJobTrades(client, ORG, n(3, (i) => id('j', i)))
+  expect(inserted.map((w) => w.rows.length)).toEqual([6, 1, 1, 1, 1, 1, 1])
+})
+
+test('Schedule reads the sold squares for all its jobs together, not forty at a time', async () => {
+  const jobs = n(100, (i) => ({ id: id('j', i), org_id: ORG, job_number: `26-${i}`, status: 'sold', job_type: 'roofing', cancelled_at: null, created_at: at(i), created_by: 'u1', project_id: id('p', i) }))
+  load({ users: [admin], production_jobs: jobs, work_orders: jobs.map((j, i) => ({ id: id('w', i), org_id: ORG, job_id: j.id, trade: 'roofing', trade_source: 'auto', status: 'pending', scheduled_date: null, created_at: at(i) })) })
+  const { GET } = await import('@/app/api/ops/install-schedule/route')
+  await GET(new Request('https://crm.example/api/ops/install-schedule?start=2026-12-07&end=2026-12-13&readOnly=1'))
+  // ensureJobTrades' quote read and the squares reader's, one each.
+  expect(sent.filter((s) => s.table === 'proposals' && s.ids?.length === 100).length).toBeGreaterThanOrEqual(1)
+  expect(sent.filter((s) => s.table === 'proposals' && s.ids?.length === 40)).toHaveLength(0)
+})
+
+test('the id-list reads go 200 to a request', async () => {
+  load({ opportunities: n(1100, (i) => ({ id: id('d', i), org_id: ORG, referral_partner_id: 'partner' })), orgs: [{ id: ORG, settings: {} }], production_jobs: n(500, (i) => ({ id: id('j', i), org_id: ORG, status: 'sold' })) })
+  const { loadReferredJobs } = await import('@/lib/referral-partner-stats')
+  await loadReferredJobs(client, ORG, ['partner'])
+  expect(longest('projects')).toBe(200)
+  const { loadQuotedDealIds } = await import('@/lib/pipeline-stage-db')
+  await loadQuotedDealIds(client, ORG, n(500, (i) => ({ id: id('d', i), status: 'open' })))
+  expect(longest('proposals')).toBe(200)
+  const { buildScorecardPayload } = await import('@/lib/goals-scorecard')
+  await buildScorecardPayload(client, ORG, '2026-11')
+  expect(longest('job_payments')).toBe(200)
 })
 
 test('Customers: a buyer past the 1,000th project is not a prospect', async () => {
@@ -213,4 +299,6 @@ test('the audience rule finds the deals behind a feed longer than one request', 
   const { dealRefsFor } = await import('@/lib/threads/get-thread')
   expect((await dealRefsFor(client, ORG, n(1100, (i) => id('d', i)))).size).toBe(1100)
   expect(sent.every((s) => (s.ids?.length ?? 0) <= 100)).toBe(true)
+  // Three chunks of two reads at once, not one chunk after another.
+  expect(peak).toBe(6)
 })

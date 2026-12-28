@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { dealInScope, type CategoryScope } from '@/lib/category-scope'
 import { chunks } from '@/lib/id-chunks'
+import { mapLimit } from '@/lib/map-limit'
 import { selectWithVisibleCol } from '@/lib/threads/private-columns'
 import { canReadMessage, canReadRowOnDeal, type Audience, type DealRef, type ThreadViewer } from '@/lib/threads/visibility'
 import { dealIdsForJobs, jobIdsForDeal, rowOnDeal } from '@/lib/threads/job-notes'
@@ -132,8 +133,8 @@ export async function dealRefsFor(admin: SupabaseClient, orgId: string, oppIds: 
   const out = new Map<string, NonNullable<DealRef>>()
   const ids = Array.from(new Set(oppIds)).filter(Boolean)
   if (ids.length === 0) return out
-  // In chunks: a long feed names more deals than one `.in()` can carry, and a failed lookup hides every restricted row.
-  for (const part of chunks(ids)) {
+  // In chunks, three at a time: a long feed names more deals than one `.in()` can carry, and a failed lookup hides every restricted row.
+  await mapLimit(chunks(ids), 3, async (part) => {
     // The same people as the database's deal rule (public.deal_scope_ids / arx_private.opp_mine): owner, setter, assigned rep, the lead's
     // closer and each appointment's closer; plus appointment canvassers. Assigned rep and lead closer count as the deal's closers.
     const [opps, appts] = await Promise.all([
@@ -157,7 +158,7 @@ export async function dealRefsFor(admin: SupabaseClient, orgId: string, oppIds: 
       if (a.closer_user_id) d.closer_user_ids!.push(a.closer_user_id)
       if (a.canvasser_user_id) d.extra_user_ids!.push(a.canvasser_user_id)
     }
-  }
+  })
   return out
 }
 

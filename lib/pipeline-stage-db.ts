@@ -7,31 +7,18 @@ import { shouldScopeLeadsToInsideSalesWorker } from '@/lib/inside-sales-follow-u
 import { pipelineTabs } from '@/lib/pipeline-tabs'
 import { dealIsQuoted, usesPipelineTabs, type StageDeal } from '@/lib/pipeline-stage'
 import { orgDb } from '@/lib/supabase/org-db'
-import { chunks } from '@/lib/id-chunks'
-import { mapLimit } from '@/lib/map-limit'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 
-const PAGE = 1000
-const CHUNK = 100
 
 /** Which of these deals have a quote for their stage (`dealIsQuoted`, the one rule). Reads only; a read error throws (callers then show every record, as today). */
 export async function loadQuotedDealIds(admin: SupabaseClient, orgId: string, deals: ReadonlyArray<{ id: string; status?: string | null }>): Promise<Set<string>> {
   const quotes = new Map<string, string[]>()
-  // Six chunks at a time (not one per 100 deals in turn, and not all at once); each chunk still pages.
-  await mapLimit(chunks(deals.map((d) => d.id), CHUNK), 6, async (ids) => {
-      for (let from = 0; ; from += PAGE) {
-        const { data, error } = await orgDb(admin, orgId)
-          .from('proposals')
-          .select('id, opportunity_id, status')
-          .in('opportunity_id', ids)
-          .order('id')
-          .range(from, from + PAGE - 1)
-        if (error) throw new Error(`quote read failed: ${error.message}`)
-        for (const r of (data ?? []) as Array<{ opportunity_id: string | null; status: string | null }>) {
-          if (r.opportunity_id) quotes.set(r.opportunity_id, [...(quotes.get(r.opportunity_id) ?? []), String(r.status ?? '')])
-        }
-        if ((data ?? []).length < PAGE) break
-      }
-  })
+  const rows = await selectIn<{ opportunity_id: string | null; status: string | null }>(deals.map((d) => d.id), (ids, from, to) =>
+    orgDb(admin, orgId).from('proposals').select('id, opportunity_id, status').in('opportunity_id', ids).order('id').range(from, to)
+  ).catch((error: Error) => { throw new Error(`quote read failed: ${error.message}`) })
+  for (const r of rows) {
+    if (r.opportunity_id) quotes.set(r.opportunity_id, [...(quotes.get(r.opportunity_id) ?? []), String(r.status ?? '')])
+  }
   return new Set(deals.filter((d) => dealIsQuoted(d.status, quotes.get(d.id) ?? [])).map((d) => d.id))
 }
 

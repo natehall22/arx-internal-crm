@@ -102,12 +102,12 @@ export async function GET(request: NextRequest) {
     // Build query
     const seesAll = ['admin', 'regional_manager', 'sales_manager'].includes(profile.role)
     const columns = 'id, proposal_number, customer_name, customer_address, title, status, total, created_at, sent_at, accepted_at, created_by, opportunity_id, users(full_name)'
-    const build = (select: string) => {
+    const build = () => {
       const query = adminClient
         .from('proposals')
         // Only what the list draws, searches and scopes by: a whole quote (scope, terms, signature) per row would pass the
         // host's response size limit. The quote's own page reads the rest.
-        .select(select)
+        .select(columns)
         .eq('org_id', profile.org_id)
         .order('created_at', { ascending: false })
         .order('id')
@@ -115,33 +115,19 @@ export async function GET(request: NextRequest) {
       return seesAll ? query : query.eq('created_by', user.id)
     }
 
-    // Read in pages: the tiles count these rows, so the read must never stop quietly at 1,000. Each quote's deal comes with it
-    // (no second round of reads by id); a database that cannot join them is asked for the deals on their own.
-    let joined = true
-    const readAll = (select: string) => fetchSupabaseAllPages<any>((from, to) => build(select).range(from, to))
+    // Read in pages: the tiles count these rows, so the read must never stop quietly at 1,000. The deals are read on their own:
+    // the live database has no foreign key from a quote to its deal, so they cannot be joined.
     let proposals: any[]
     try {
-      try {
-        proposals = await readAll(`${columns}, deal:opportunities!opportunity_id(status, org_id)`)
-      } catch (joinError) {
-        if (!String((joinError as { code?: string }).code ?? '').startsWith('PGRST2')) throw joinError
-        joined = false
-        proposals = await readAll(columns)
-      }
+      proposals = await fetchSupabaseAllPages<any>((from, to) => build().range(from, to))
     } catch (proposalsError) {
       console.error('Proposals fetch error:', proposalsError)
       return NextResponse.json({ error: 'Failed to fetch proposals' }, { status: 500 })
     }
 
     // A quote whose deal is already won or lost waits on nobody (the Dashboard's rule). Unreadable = this throws: never a wrong count.
-    const closed = joined ? null : await closedDealIds(adminClient, profile.org_id, proposals.map((p) => p.opportunity_id))
-    for (const p of proposals) {
-      const deal = Array.isArray(p.deal) ? p.deal[0] : p.deal
-      delete p.deal
-      p.deal_closed = closed
-        ? Boolean(p.opportunity_id && closed.has(p.opportunity_id))
-        : deal?.org_id === profile.org_id && (deal.status === 'won' || deal.status === 'lost')
-    }
+    const closed = await closedDealIds(adminClient, profile.org_id, proposals.map((p) => p.opportunity_id))
+    for (const p of proposals) p.deal_closed = Boolean(p.opportunity_id && closed.has(p.opportunity_id))
 
     // The ticker: the company's week (never the phone's clock), and whether a dollar figure may sit on a tile. A person who only
     // sees their OWN proposals may see those totals; everyone else needs reports:financials. Unreadable = no dollars.

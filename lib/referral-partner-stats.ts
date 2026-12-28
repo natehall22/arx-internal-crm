@@ -1,23 +1,7 @@
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
-
-const ID_CHUNK = 100
-
-/** Long `.in()` lists blow the GET URL limit and PostgREST's 1000-row cap; query in chunks. */
-async function inChunks<T>(
-  ids: string[],
-  run: (chunk: string[]) => { range: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }> }
-): Promise<T[]> {
-  const out: T[] = []
-  for (let i = 0; i < ids.length; i += ID_CHUNK) {
-    // Paged: one read stops at 1,000, and these rows are what the partner's counts and sales are added from.
-    const chunk = ids.slice(i, i + ID_CHUNK)
-    out.push(...(await fetchSupabaseAllPages<T>((from, to) => run(chunk).range(from, to))))
-  }
-  return out
-}
 
 export type ReferredJob = {
   partner_id: string
@@ -38,13 +22,14 @@ export async function loadReferredJobs(
   const referredCount = new Map<string, number>()
   if (partnerIds.length === 0) return { referredCount, jobs: [] }
 
-  const opps = await inChunks<{ id: string; referral_partner_id: string }>(partnerIds, (chunk) =>
+  const opps = await selectIn<{ id: string; referral_partner_id: string }>(partnerIds, (chunk, from, to) =>
     supabase
       .from('opportunities')
       .select('id, referral_partner_id')
       .eq('org_id', orgId)
       .in('referral_partner_id', chunk)
       .order('id')
+      .range(from, to)
   )
 
   const partnerByOpp = new Map<string, string>()
@@ -57,10 +42,11 @@ export async function loadReferredJobs(
   }
   if (partnerByOpp.size === 0) return { referredCount, jobs: [] }
 
-  const projects = await inChunks<{ id: string; opportunity_id: string }>(
+  const projects = await selectIn<{ id: string; opportunity_id: string }>(
     Array.from(partnerByOpp.keys()),
-    (chunk) =>
+    (chunk, from, to) =>
       supabase.from('projects').select('id, opportunity_id').eq('org_id', orgId).in('opportunity_id', chunk).order('id')
+      .range(from, to)
   )
   const partnerByProject = new Map<string, string>()
   for (const p of projects) {
@@ -69,9 +55,9 @@ export async function loadReferredJobs(
   }
   if (partnerByProject.size === 0) return { referredCount, jobs: [] }
 
-  const jobs = await inChunks<{ id: string; project_id: string; sale_date: string | null; sale_amount: number | null }>(
+  const jobs = await selectIn<{ id: string; project_id: string; sale_date: string | null; sale_amount: number | null }>(
     Array.from(partnerByProject.keys()),
-    (chunk) =>
+    (chunk, from, to) =>
       supabase
         .from('production_jobs')
         .select('id, project_id, sale_date, sale_amount')
@@ -80,6 +66,7 @@ export async function loadReferredJobs(
         .not('sale_date', 'is', null)
         .neq('status', CANCELLED_JOB_STATUS)
         .order('id')
+      .range(from, to)
   )
 
   return {

@@ -47,7 +47,7 @@ const visit = (id: string, over: Record<string, unknown> = {}) => ({
 const photo = (wo: string) => ({ id: `p-${wo}`, org_id: ORG, work_order_id: wo, photo_tag: null, deleted_at: null })
 const work = (id: string, user: string, wo: string, from: string, to: string) => ({ id, org_id: ORG, user_id: user, kind: 'work', work_order_id: wo, started_at: from, ended_at: to, source: 'lead_tap', end_source: 'lead_tap', removed_at: null })
 
-function seed(over: Record<string, Array<Record<string, unknown>>> = {}, orgRow = org(ORG, 'lawn_landscape')) {
+function seed(over: Record<string, Array<Record<string, unknown>>> = {}, orgRow = org(ORG, 'lawn_landscape'), maxRows?: number) {
   let n = 0
   return createFakeDb(
     {
@@ -71,12 +71,23 @@ function seed(over: Record<string, Array<Record<string, unknown>>> = {}, orgRow 
         payroll_bonus_lines: [{ name: 'payroll_bonus_lines_source_key_uniq', cols: ['org_id', 'source_key'] }, { name: 'payroll_bonus_lines_period_id_user_id_bonus_type_source_id_key', cols: ['payroll_period_id', 'user_id', 'bonus_type', 'source_id'] }],
         crew_visit_marks: [['org_id', 'work_order_id', 'kind']],
       },
-      idFactory: () => `gen-${++n}` }
+      idFactory: () => `gen-${++n}`,
+      maxRows }
   )
 }
 const lines = (db: ReturnType<typeof seed>) => db.tables.payroll_bonus_lines
 
 describe('runCrewIncentives', () => {
+  it('reads past 1,000 inside one id chunk: the second visit keeps its photo and its clock', async () => {
+    const many = Array.from({ length: 1100 }, (_, i) => String(i).padStart(4, '0'))
+    const db = seed({
+      photos: [...many.map((i) => ({ ...photo('v1'), id: `a-${i}` })), { ...photo('v2'), id: 'z' }],
+      time_entries: [...many.map((i) => work(`a-${i}`, B, 'v1', '2026-11-09T14:00:00Z', '2026-11-09T14:00:01Z')), work('z', A, 'v2', '2026-11-09T14:00:00Z', '2026-11-09T14:30:00Z')],
+    }, org(ORG, 'lawn_landscape', only('doneRight')), 1000)
+    await runCrewIncentives(db.client, ORG, { now: NOW })
+    expect(lines(db).filter((l) => String(l.source_key).includes(':v2:')).map((l) => [l.user_id, l.amount])).toEqual([[A, 10]])
+  })
+
   it('proposes pending lines for a completed visit, with reasons that carry no customer detail', async () => {
     const db = seed()
     const r = await runCrewIncentives(db.client, ORG, { now: NOW })

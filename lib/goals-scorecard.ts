@@ -1,5 +1,3 @@
-import { mapLimit } from '@/lib/map-limit'
-import { chunks } from '@/lib/id-chunks'
 import { sumCollectedCents } from '@/lib/job-collection'
 import { loadBoardDoors } from '@/lib/door-counts'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -34,7 +32,7 @@ import {
   type InspectionOutcomeConfigRow,
 } from '@/lib/inspection-outcomes'
 import { countsAsInspectionSet, INSPECTION_SET_APPOINTMENT_TYPE_OR } from '@/lib/inspection-set-metrics'
-import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
+import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { isChangeOrderSaleRow } from '@/lib/reporting/sale-rows'
 
@@ -175,23 +173,20 @@ async function fetchSignedContracts(
   )
 }
 
-/** Payments on this company's jobs in a span: every job id (in pages), then their payments, 100 jobs to a request. */
+/** Payments on this company's jobs in a span: every job id (in pages), then their payments, 200 jobs to a request. */
 async function fetchJobPaymentRows<T>(supabase: SupabaseClient, orgId: string, columns: string, startDate: string, endDate: string): Promise<T[]> {
   const jobs = await fetchSupabaseAllPages<{ id: string }>((from, to) => supabase.from('production_jobs').select('id').eq('org_id', orgId).order('id').range(from, to))
-  const parts = await mapLimit(chunks(jobs.map((j) => j.id)), 6, (ids) =>
-    fetchSupabaseAllPages<T>((from, to) =>
-      supabase
-        // org-scope-ok: the job ids were read for this company just above
-        .from('job_payments')
-        .select(columns)
-        .in('job_id', ids)
-        .gte('paid_at', startDate)
-        .lte('paid_at', endDate)
-        .order('id')
-        .range(from, to)
-    )
+  return selectIn<T>(jobs.map((j) => j.id), (ids, from, to) =>
+    supabase
+      // org-scope-ok: the job ids were read for this company just above
+      .from('job_payments')
+      .select(columns)
+      .in('job_id', ids)
+      .gte('paid_at', startDate)
+      .lte('paid_at', endDate)
+      .order('id')
+      .range(from, to)
   )
-  return parts.flat()
 }
 
 async function fetchCollectedPayments(
@@ -210,10 +205,10 @@ async function fetchLeadMap(supabase: SupabaseClient, orgId: string, leadIds: st
   const map = new Map<string, { source: string | null; channel: string | null; canvass_disposition: string | null }>()
   if (leadIds.length === 0) return map
 
-  const parts = await mapLimit(chunks(leadIds), 6, (part) =>
-    fetchSupabaseAllPages<{ id: string; source: string | null; channel: string | null; canvass_disposition: string | null }>((from, to) => supabase.from('leads').select('id, source, channel, canvass_disposition').eq('org_id', orgId).in('id', part).order('id').range(from, to))
+  const rows = await selectIn<{ id: string; source: string | null; channel: string | null; canvass_disposition: string | null }>(leadIds, (part) =>
+    supabase.from('leads').select('id, source, channel, canvass_disposition').eq('org_id', orgId).in('id', part)
   )
-  for (const row of parts.flat()) {
+  for (const row of rows) {
     map.set(row.id, row)
   }
   return map
@@ -226,10 +221,8 @@ async function resolveLeadIdsFromOpportunities(
 ): Promise<Map<string, string | null>> {
   const map = new Map<string, string | null>()
   if (opportunityIds.length === 0) return map
-  const parts = await mapLimit(chunks(opportunityIds), 6, (part) =>
-    fetchSupabaseAllPages<{ id: string; lead_id: string | null }>((from, to) => supabase.from('opportunities').select('id, lead_id').eq('org_id', orgId).in('id', part).order('id').range(from, to))
-  )
-  for (const row of parts.flat()) {
+  const rows = await selectIn<{ id: string; lead_id: string | null }>(opportunityIds, (part) => supabase.from('opportunities').select('id, lead_id').eq('org_id', orgId).in('id', part))
+  for (const row of rows) {
     map.set(row.id, row.lead_id)
   }
   return map
