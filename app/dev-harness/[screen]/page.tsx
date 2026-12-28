@@ -69,7 +69,7 @@ import { visibleNav } from '@/lib/nav-config'
 import TeamDirectory from '@/components/team/TeamDirectory'
 import { HARNESS_DIRECTORY, HARNESS_BOARD, HARNESS_FIELD_DIRECTORY, HARNESS_FIELD_BOARD, HARNESS_SETTER_DIRECTORY, harnessTeamOf } from '@/e2e/team-fixtures'
 import { todayTile } from '@/lib/today-cards'
-import { buildNeedsYouList, buildNeedsYouStrip, todayTeamBeside } from '@/lib/needs-you-strip'
+import { buildNeedsYouList, buildNeedsYouStrip, foldRows, todayTeamBeside } from '@/lib/needs-you-strip'
 import type { Queue, QueueItem } from '@/lib/today'
 import type { HealthProblemCode } from '@/lib/data-health'
 import { sortCrewRows, wallTime } from '@/lib/today-crews-view'
@@ -141,6 +141,7 @@ import AnnouncementsClient from '@/app/admin/announcements/AnnouncementsClient'
 import BonusApprovalClient from '@/app/admin/bonuses/BonusApprovalClient'
 import ContractModal from '@/components/contracts/ContractModal'
 import ExploreClient from '@/app/reports/explore/ExploreClient'
+import WeatherCard from '@/components/weather/WeatherCard'
 import ReportsPage from '@/app/reports/page'
 import PayWeekClient from '@/components/payroll/PayWeekClient'
 import MyPayClient from '@/components/payroll/MyPayClient'
@@ -555,7 +556,7 @@ function harnessHealth() {
   return { generatedAt: '', count: 3, appointments: [], jobs: [job('j1', '26-0040', ['permit_pending', 'materials_not_ordered']), job('j2', '26-0031', ['completed_no_costs']), job('j3', '26-0044', ['crew_past_due'])] }
 }
 
-function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-owner' | 'crew', opts: { empty?: boolean; clear?: boolean } = {}) {
+function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-owner' | 'crew', opts: { empty?: boolean; clear?: boolean; /** Enough overdue invoices and unsigned quotes that each folds into one row. */ busy?: boolean } = {}) {
   const lead = role === 'owner' || role === 'service-owner'
   const quiet = opts.empty || opts.clear || role === 'field' || role === 'crew'
   const strip = quiet ? [] : lead
@@ -580,7 +581,7 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
     ...['Jordan Rivera', 'Riley Brooks', 'Avery Quinn'].map((name, i) => ({ userId: `off-${i}`, name, role: 'Field Tech', status: teamStatusFor({ lastSeenAt: '2026-12-20T21:00:00Z' }, new Date('2026-12-21T19:00:00Z'), DEFAULT_TIMEZONE), hours: '' })),
   ]) : null
   const counts = opts.empty ? { on_site: 0, scheduled: 0, needs_crew: 0, done: 0 } : opts.clear ? { on_site: 1, scheduled: 0, needs_crew: 0, done: 3 } : { on_site: 2, scheduled: 1, needs_crew: 1, done: 0 }
-  const schedule = role === 'crew' ? null : lead ? <OperationsPulse data={{ kind: 'pulse', key: 'operations-pulse', label: 'Schedule', rows: crews, total: crews.length, counts, ...(opts.empty ? { next: { day: '2026-12-28', line: 'Next: Monday, 3 jobs' } } : {}) }} />
+  const schedule = role === 'crew' ? null : lead ? <OperationsPulse data={{ kind: 'pulse', key: 'operations-pulse', label: 'Schedule', rows: crews, total: crews.length, counts, ...(opts.empty ? { next: { day: '2026-12-28', line: 'Next: Monday, 2 jobs · 1 visit' } } : {}) }} />
     : role === 'field'
     ? <TodaysCrews rows={[]} total={0} empty="Your stops are on the map." link={{ label: 'Open Canvass', href: '/canvass' }} />
     : role === 'sales' ? <TodaysCrews rows={appointments} total={2} empty="No more appointments today." />
@@ -591,6 +592,10 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
   const queues: Queue[] = opts.empty || role === 'field' || role === 'crew' ? []
     : opts.clear ? [queue('reminders', 'Tasks', [], soon)]
     : role === 'sales' ? [queue('unsigned-proposals', 'Quotes', [row('q1', 'Cedar Homes', 'Sent 4 days ago', '/proposals/q1')]), queue('no-outcome', 'No outcome', [row('a1', '48 Maple Avenue', 'Friday 3:30 PM', '/opportunities/a1')])]
+    : opts.busy ? [
+      { ...queue('unpaid-invoices', 'Unpaid invoices', ([['i1', 'Cedar Homes', '$4,150.00', 19], ['i2', 'Lee Park', '$2,160.00', 12], ['i3', 'Harold Benson', '$1,900.00', 8], ['i4', 'Priya Raman', '$1,600.00', 3]] as const).map(([id, who, owed, late]) => row(id, who, `${owed} owed · ${late} days overdue`, `/invoices/${id}/print`, { overdue: true }))), overdue: 4, overdueCents: 981000, oldestDays: 19 },
+      { ...queue('unsigned-proposals', 'Quotes', ([['q1', 'Dana Whitfield', 16], ['q2', 'Sam Ortiz', 9], ['q3', 'Jo Bennett', 4]] as const).map(([id, who, days]) => row(id, who, `Sent ${days} days ago`, `/proposals/${id}`))), oldestDays: 16 },
+    ]
     : [queue('unpaid-invoices', 'Unpaid invoices', [row('i1', 'Cedar Homes', '$2,150.00 owed · 12 days overdue', '/invoices/i1/print', { overdue: true }), row('i2', 'Lee Park', '$2,160.00 owed · 5 days overdue', '/invoices/i2/print', { overdue: true })])]
   const needs = buildNeedsYouList({ queues, health: quiet || role === 'sales' ? null : harnessHealth(), names: new Map([['j1', 'Melony Carter'], ['j2', 'Dana Ruiz'], ['j3', 'Sam Pafford']]), strip, caps: { edit: true, billing: true }, now: new Date('2026-12-21T19:00:00Z'), waiting: role === 'sales' ? [{ id: 'n1', priority: 'needs_reply', title: 'Dana Ruiz', body: 'Can you confirm Thursday?', link_url: '/c/n1', created_at: '2026-12-19T15:00:00Z' }] : [] })
   const scheduleRows = role === 'sales' ? appointments.length : role === 'field' || role === 'crew' ? 0 : crews.length
@@ -602,8 +607,8 @@ function harnessToday(role: 'owner' | 'office' | 'sales' | 'field' | 'service-ow
         clock={role === 'crew' ? <MyDayClock /> : null} needs={needs}
         quiet={opts.empty ? null : { done: opts.clear ? counts.done : 0, next: lead || role === 'office' ? { label: 'Plan the schedule', href: '/ops/schedule' } : null }}
         needsFooter={<Link href="/reminders/print" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline underline-offset-4" data-print-tasks>Print tasks</Link>}
-        schedule={schedule} team={team ? <TeamList people={team} limit={6} everyoneHref="/team" /> : null}
-        teamBeside={todayTeamBeside({ rows: needs.rows.length, upcoming: needs.upcoming.length, scheduleRows, ranges: lead })} />
+        schedule={schedule} team={team ? <TeamList people={team} limit={6} everyoneHref="/team" /> : null} weather={lead ? <WeatherCard /> : null}
+        teamBeside={todayTeamBeside({ rows: foldRows(needs.rows, needs.groups).length, upcoming: needs.upcoming.length, scheduleRows, ranges: lead, weather: lead })} />
     </PageShell>
   )
 }
@@ -1146,6 +1151,8 @@ export default function Harness({ params, searchParams }: { params: { screen: st
       return <div className="min-h-screen bg-gray-50"><CardDashboard firstName="Tony" cards={HARNESS_MY_DAY} canEdit={false} /></div>
     case 'today-owner':
       return harnessToday('owner')
+    case 'today-busy':
+      return harnessToday('owner', { busy: true })
     case 'today-office':
       return harnessToday('office')
     case 'today-sales':

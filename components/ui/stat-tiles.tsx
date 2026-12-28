@@ -147,7 +147,7 @@ const PHONE_ROW = 'max-sm:relative max-sm:[&>*]:relative max-sm:-mx-4 max-sm:fle
  * new one when it changes while the page is open. Money and text arrive as formatted strings, so they are drawn as written, never counted on open.
  * (Promoted from Today's KpiTiles; the old per-screen Tile/Kpi/Stat copies move onto this as their screens are restyled.)
  */
-export function StatTiles({ tiles, className, compact = false, fill = false, phoneGrid = false, phoneRow = false }: { /** Plain tiles, phone: one row of small tiles that swipes, so the list under them starts high up. */ phoneRow?: boolean; /** Filter tiles: two by two on a phone instead of a row that swipes. */ phoneGrid?: boolean; tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean; /** Filter tiles: three or fewer share the whole row. */ fill?: boolean }) {
+export function StatTiles({ tiles, className, compact = false, fill = false, phoneGrid = false, phoneRow = false, big = false }: { /** With `compact`: a report's totals, in taller tiles with a big number. */ big?: boolean; /** Plain tiles, phone: one row of small tiles that swipes, so the list under them starts high up. */ phoneRow?: boolean; /** Filter tiles: two by two on a phone instead of a row that swipes. */ phoneGrid?: boolean; tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean; /** Filter tiles: three or fewer share the whole row. */ fill?: boolean }) {
   if (tiles.some((t) => t.onClick)) return <FilterTiles tiles={tiles} className={className} fill={fill} phoneGrid={phoneGrid} />
   // The home screens' tiles carry an icon: bigger numbers, one-line changes, up to four across on a wide screen.
   const home = tiles.some((t) => !!t.icon)
@@ -155,7 +155,8 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
   const trio = home && tiles.length === 3
   const tight = trio && tiles.every((t) => !!t.empty)
   const long = hasLongValue(tiles)
-  const chars = compact ? 0 : amountChars(tiles)
+  const dense = compact && !big
+  const chars = dense ? 0 : amountChars(tiles)
   /** One number line. With amounts in the row it takes the size at which the longest one fits its tile, at every width. */
   const fitted = (line: React.ReactNode) => (chars ? <div className="tile-fit" style={{ '--fit-chars': chars } as React.CSSProperties}>{line}</div> : line)
   const grid = tight
@@ -209,9 +210,9 @@ export function StatTiles({ tiles, className, compact = false, fill = false, pho
             )}
           </div>
         ) : (
-          <div className={cn('look-stat', compact ? 'h-full rounded-card border border-surface-line bg-surface px-3 py-2' : 'h-full rounded-card border border-surface-line bg-surface p-4 shadow-card', t.href && 'hover:bg-inset')} title={t.value === null ? 'Couldn’t load' : undefined}>
+          <div className={cn('look-stat', dense ? 'h-full rounded-card border border-surface-line bg-surface px-3 py-2' : big ? 'h-full min-h-24 rounded-card border border-surface-line bg-surface px-4 py-3' : 'h-full rounded-card border border-surface-line bg-surface p-4 shadow-card', t.href && 'hover:bg-inset')} style={big ? ({ '--ui-value-size': '2rem' } as React.CSSProperties) : undefined} title={t.value === null ? 'Couldn’t load' : undefined}>
             <p className="look-stat-label text-ui-sm font-medium text-ink">{t.label}</p>
-            {t.empty ? <p className="mt-1 text-pretty text-ui-base font-medium text-ink">{t.empty.text}</p> : fitted(<p className={cn(compact ? 'break-words text-ui-lg font-semibold tabular-nums' : cn('mt-1 text-ui-value tabular-nums', isAmount(t.value) ? 'whitespace-nowrap' : 'break-words'), VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>)}
+            {t.empty ? <p className={cn('mt-1 text-pretty font-medium text-ink', big ? 'text-ui-lg' : 'text-ui-base')}>{t.empty.text}</p> : fitted(<p className={cn(dense ? 'break-words text-ui-lg font-semibold tabular-nums' : cn('mt-1 text-ui-value tabular-nums', isAmount(t.value) ? 'whitespace-nowrap' : 'break-words'), VALUE_TONE[t.tone ?? 'neutral'], (t.tone ?? 'neutral') === 'neutral' && 'look-stat-value')}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>)}
             {changeLine}
             {extras}
           </div>

@@ -103,6 +103,8 @@ function ContactRows({ phone, email }: { phone: string | null; email: string | n
 
 export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamProfile; reload: () => void; onDeactivated: () => void; onOpen: (id: string) => void }) {
   const { entry, admin } = data
+  // An empty day and an empty week are one short block, not two cards of zeros.
+  const quiet = data.schedule?.length === 0 && !!(data.numbers || data.hours) && !(data.hours && parseFloat(data.hours) > 0) && Object.values(data.numbers ?? {}).every((n) => !n)
   const userId = entry.id.split(':')[1]
   const busyRef = useRef(false)
   const [allDeals, setAllDeals] = useState(false)
@@ -165,7 +167,13 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
         </Section>
       ) : null}
 
-      {data.schedule ? (
+      {quiet ? (
+        <Section title="Today and this week">
+          <Empty>Nothing scheduled today. {['doors', 'sits', 'sales'].filter(() => data.numbers).concat(data.hours ? ['hours'] : []).join(', ').replace(/^/, 'No ').replace(/, (?=[a-z]+$)/, ' or ')} this week.</Empty>
+        </Section>
+      ) : null}
+
+      {data.schedule && !quiet ? (
         <Section title="Today">
           {data.schedule.length === 0 ? <Empty>Nothing scheduled today</Empty> : (
             <ul>
@@ -183,7 +191,7 @@ export function Details({ data, reload, onDeactivated, onOpen }: { data: TeamPro
         </Section>
       ) : null}
 
-      {data.numbers || data.hours ? (
+      {(data.numbers || data.hours) && !quiet ? (
         <Section title="This week">
           {data.hours ? <p className={ROW}><span className="text-ink-muted">Hours clocked</span><b className="text-ink">{data.hours}</b></p> : null}
           {data.numbers ? (

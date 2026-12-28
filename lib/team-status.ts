@@ -7,7 +7,7 @@
  *   2. At appointment — a scheduled appointment of theirs that is happening now
  *   3. Knocking    — a door they logged in the last 15 minutes (bulk CSV imports never count)
  *   4. Online      — the app open on their screen, NOT clocked in: heartbeat under 5 minutes (only once `users.last_seen_at` exists)
- *   5. Active X min ago — heartbeat under an hour
+ *   5. Active X min ago — heartbeat, a door or a clock-out under an hour ago
  *   6. Offline     — "Last seen <day time>" (company time zone), or just "Offline" when nothing is known
  * Clocked in longer than the company's auto-close hours (timeTracking.autoCloseHours, default 12) = red "Clocked in 11h — forgot to clock out?".
  * Today's "Team right now": owners and office (the job board) only, never field roles, while the company setting is on
@@ -30,6 +30,8 @@ export type TeamSignals = {
   appointment?: { startsAt: string; label: string | null } | null
   /** Their latest door within the knocking window. */
   lastKnockAt?: string | null
+  /** When they last clocked out, within the last hour. */
+  clockedOutAt?: string | null
   /** users.last_seen_at; undefined = the column is not there yet (heartbeat statuses are not drawn). */
   lastSeenAt?: string | null
 }
@@ -83,10 +85,11 @@ export function teamStatusFor(s: TeamSignals, now: Date, timeZone: string, opts:
   if (s.lastKnockAt && now.getTime() - ms(s.lastKnockAt) <= KNOCKING_WITHIN_MS) {
     return { tier: 'knocking', text: `Knocking · last door ${minutes(now.getTime() - ms(s.lastKnockAt))} min ago`, tone: 'green', online, alert: false }
   }
+  if (online) return { tier: 'online', text: opts.timeClock === false ? 'App open' : 'App open, not clocked in', tone: 'blue', online: true, alert: false }
+  // The latest thing they did: the app, a door or a clock-out.
+  const ages = [s.lastSeenAt, s.lastKnockAt, s.clockedOutAt].flatMap((at) => (at ? [now.getTime() - ms(at)] : [])).filter((age) => age < ACTIVE_WITHIN_MS)
+  if (ages.length) return { tier: 'active', text: `Active ${minutes(Math.min(...ages))} min ago`, tone: 'muted', online: false, alert: false }
   if (s.lastSeenAt !== undefined && s.lastSeenAt) {
-    const age = now.getTime() - ms(s.lastSeenAt)
-    if (age < ONLINE_WITHIN_MS) return { tier: 'online', text: opts.timeClock === false ? 'App open' : 'App open, not clocked in', tone: 'blue', online: true, alert: false }
-    if (age < ACTIVE_WITHIN_MS) return { tier: 'active', text: `Active ${minutes(age)} min ago`, tone: 'muted', online: false, alert: false }
     return { tier: 'offline', text: `Last seen ${lastSeenLabel(s.lastSeenAt, now, timeZone)}`, tone: 'muted', online: false, alert: false }
   }
   // Before users.last_seen_at exists nobody can be called offline (the heartbeat is not recorded yet): say what IS known.

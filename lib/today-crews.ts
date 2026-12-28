@@ -17,7 +17,8 @@ import { loadVisitStatusRows, loadVisits } from '@/lib/service-plans-db'
 import { chunks } from '@/lib/id-chunks'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
-import { installDaysOrDefault } from '@/lib/job-trades'
+import { calendarDaySpan, installDaysOrDefault } from '@/lib/job-trades'
+import { bookedOn, workByDay } from '@/lib/weather-work'
 import { TODAYS_CREWS_CAP, crewPill, emptyPulseCounts, sortCrewRows, wallTime, type CrewPill, type CrewWorkItems, type PulseCounts, type TodayCrewRow } from '@/lib/today-crews-view'
 
 export { CREW_PILL_LABEL, PULSE_LABEL, PULSE_ORDER, TODAYS_CREWS_CAP, crewPill, crewRangeView, sortCrewRows, wallTime, type CrewPill, type CrewRangeRow, type CrewWorkItems, type PulseCounts, type TodayCrewRow } from '@/lib/today-crews-view'
@@ -26,15 +27,15 @@ export { CREW_PILL_LABEL, PULSE_LABEL, PULSE_ORDER, TODAYS_CREWS_CAP, crewPill, 
  * The scheduled work touching company days [from, to]: crew bookings (a booking that started the day before and runs two days is
  * included; `tradeHoursOn` decides its days), jobs on the schedule in the span, and visits in the span. Throws on a failed read.
  */
-export async function loadCrewWork(admin: SupabaseClient, orgId: string, features: Pick<OrgFeatures, 'servicePlans'>, span: { from: string; to: string }, opts: { /** A long span (week and longer): visits as thin rows (crew, day, status, hours), not the full visit cards. */ thinVisits?: boolean } = {}): Promise<CrewWorkItems> {
+export async function loadCrewWork(admin: SupabaseClient, orgId: string, features: Pick<OrgFeatures, 'servicePlans'>, span: { from: string; to: string }, opts: { /** A long span (week and longer): visits as thin rows (crew, day, status, hours), not the full visit cards. */ thinVisits?: boolean; /** Dated jobs not yet started on count too ("Next:", as the weather strip does). */ allDated?: boolean } = {}): Promise<CrewWorkItems> {
   const db = orgDb(admin, orgId)
   let truncated = false
   const capped = () => { truncated = true }
   type CrewRow = { id: string; job_id: string | null; trade: string | null; status: string; assigned_sub_id: string | null; scheduled_date: string | null; scheduled_time_start: string | null; install_days: unknown }
-  type JobRow = { id: string; job_number: string | null; address_text: string | null; status: string; scheduled_date: string | null }
+  type JobRow = { id: string; job_number: string | null; address_text: string | null; status: string; scheduled_date: string | null; install_days?: unknown }
   const [crews, spanJobs, visits] = await Promise.all([
     readPages<CrewRow>((a, b) => db.from('work_orders').select('id, job_id, trade, status, assigned_sub_id, scheduled_date, scheduled_time_start, install_days').not('trade', 'is', null).neq('work_order_type', SERVICE_VISIT_TYPE).neq('status', 'cancelled').gte('scheduled_date', addDaysYmd(span.from, -1)).lte('scheduled_date', span.to).order('id').range(a, b), capped),
-    readPages<JobRow>((a, b) => db.from('production_jobs').select('id, job_number, address_text, status, scheduled_date').gte('scheduled_date', span.from).lte('scheduled_date', span.to).in('status', ['scheduled', 'in_progress', 'complete', 'collected']).order('id').range(a, b), capped),
+    readPages<JobRow>((a, b) => db.from('production_jobs').select('id, job_number, address_text, status, scheduled_date, install_days').gte('scheduled_date', span.from).lte('scheduled_date', span.to).in('status', [...(opts.allDated ? ['sold', 'materials'] : []), 'scheduled', 'in_progress', 'complete', 'collected']).order('id').range(a, b), capped),
     !features.servicePlans ? Promise.resolve([] as CrewWorkItems['visits'])
       : opts.thinVisits ? loadThinVisits(admin, orgId, span)
       : loadVisits(admin, orgId, { from: span.from, to: span.to, accessNotes: false }).then((vs) => vs.filter((v) => v.status !== 'cancelled').map((v) => ({
@@ -68,7 +69,7 @@ export async function loadCrewWork(admin: SupabaseClient, orgId: string, feature
   }
   return {
     bookings,
-    jobs: spanJobs.filter((j) => !!j.scheduled_date).map((j) => ({ id: j.id, day: j.scheduled_date as string, where: place(j), pill: crewPill({ jobStatus: j.status, hasCrew: false }) })),
+    jobs: spanJobs.filter((j) => !!j.scheduled_date).map((j) => ({ id: j.id, day: j.scheduled_date as string, installDays: installDaysOrDefault(j.install_days), where: place(j), pill: crewPill({ jobStatus: j.status, hasCrew: false }) })),
     visits,
     ...(truncated ? { truncated: true } : {}),
   }
@@ -162,16 +163,23 @@ const NEXT_WORK_DAYS = 14
 
 export type NextWork = { day: string; line: string }
 
-/** "Next: Monday, 3 jobs": the first day after `today` with work on it (a weekday within the week, else the date); paused jobs are not work; null = none soon. Pure. */
+/** "Next: Monday, 2 jobs · 1 visit": the first day after `today` with work on it (a weekday within the week, else the date); paused jobs are not work; null = none soon. Pure. */
 export function nextWork(items: CrewWorkItems, today: string): NextWork | null {
-  for (let i = 1; i <= NEXT_WORK_DAYS; i++) {
-    const day = addDaysYmd(today, i)
-    const jobs = new Set([...items.bookings.filter((b) => b.start === day && !b.paused).map((b) => b.jobId), ...items.jobs.filter((j) => j.day === day).map((j) => j.id)]).size
-    const visits = items.visits.filter((v) => v.day === day).length
+  const days = Array.from({ length: NEXT_WORK_DAYS }, (_, i) => addDaysYmd(today, i + 1))
+  const covers = (b: CrewWorkItems['bookings'][number], day: string) => b.start <= day && addDaysYmd(b.start, calendarDaySpan(b.installDays) - 1) >= day
+  // As the weather strip reads it: crew bookings, plus a dated job no booking covers on its day, plus visits.
+  const rows = [
+    ...items.bookings.map((b) => ({ id: b.id, job_id: b.jobId, trade: '', status: b.paused ? 'on_hold' : 'pending', scheduled_date: b.start, install_days: b.installDays })),
+    ...items.jobs.filter((j) => !items.bookings.some((b) => b.jobId === j.id && covers(b, j.day))).map((j) => ({ id: j.id, job_id: j.id, trade: '', status: 'pending', scheduled_date: j.day, install_days: installDaysOrDefault(j.installDays) })),
+  ]
+  const work = workByDay(days, rows, items.visits.map((v) => ({ id: v.id, status: v.status, scheduledDate: v.day })))
+  for (let i = 0; i < days.length; i++) {
+    const day = days[i]
+    const { jobs, visits } = bookedOn(work, day)
     if (!jobs && !visits) continue
-    const when = new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', i < 7 ? { weekday: 'long', timeZone: 'UTC' } : { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+    const when = new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', i < 6 ? { weekday: 'long', timeZone: 'UTC' } : { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
     const count = (n: number, one: string) => (n ? `${n} ${n === 1 ? one : `${one}s`}` : null)
-    return { day, line: `Next: ${when}, ${[count(jobs, 'job'), count(visits, 'visit')].filter(Boolean).join(' and ')}` }
+    return { day, line: `Next: ${when}, ${[count(jobs, 'job'), count(visits, 'visit')].filter(Boolean).join(' · ')}` }
   }
   return null
 }
@@ -181,7 +189,7 @@ export async function loadTodaysCrews(admin: SupabaseClient, orgId: string, feat
   const view = crewDayView(await loadCrewWork(admin, orgId, features, { from: today, to: today }), today)
   if (view.total > 0) return view
   // The further read happens only on an empty day; if it fails the day still shows, without the line.
-  const next = await loadCrewWork(admin, orgId, features, { from: addDaysYmd(today, 1), to: addDaysYmd(today, NEXT_WORK_DAYS) }, { thinVisits: true })
+  const next = await loadCrewWork(admin, orgId, features, { from: addDaysYmd(today, 1), to: addDaysYmd(today, NEXT_WORK_DAYS) }, { thinVisits: true, allDated: true })
     .then((items) => nextWork(items, today), () => null)
   return next ? { ...view, next } : view
 }

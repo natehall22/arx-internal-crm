@@ -35,7 +35,7 @@ function Row({ p }: { p: TeamPerson }) {
 
 /**
  * Who's where (lib/team-status.ts): Today's "Team right now" list (status only). Server-rendered; the page decides who may see it.
- * Whoever is working or active shows first (up to `limit`); everyone off is one closed row that opens.
+ * Whoever is working or active shows first (up to `limit`); everyone with no recent activity (no running clock or appointment, and no knock, clock-out or open app in the last hour) is one closed row that opens.
  */
 export function TeamList({ people, limit, everyoneHref }: { people: TeamPerson[]; limit?: number; everyoneHref?: string }) {
   const on = people.filter((p) => p.status.tier !== 'offline')
@@ -53,7 +53,7 @@ export function TeamList({ people, limit, everyoneHref }: { people: TeamPerson[]
       {off.length ? (
         <details className="group border-t border-surface-line" data-team-off>
           <summary className="flex min-h-[52px] cursor-pointer list-none items-center gap-3 font-semibold text-ink [&::-webkit-details-marker]:hidden">
-            <span className="flex-1">{off.length} off</span>
+            <span className="flex-1">{off.length} with no recent activity</span>
             <ChevronDown aria-hidden="true" className="h-5 w-5 text-ink-muted group-open:rotate-180" strokeWidth={1.75} />
           </summary>
           <ul>{off.map((p) => <Row key={p.userId} p={p} />)}</ul>

@@ -19,7 +19,7 @@ import { PAY_NOT_A_DOOR_SOURCES } from '@/lib/door-counts'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { financialsSwitchedOff } from '@/lib/financials-access'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
-import { HEARTBEAT_MIN_INTERVAL_MS, KNOCKING_WITHIN_MS, heartbeatDue, hoursLabel, isOnlineNow, mayViewTeamStatus, sortTeam, teamStatusFor, type TeamSignals, type TeamStatus } from '@/lib/team-status'
+import { ACTIVE_WITHIN_MS, HEARTBEAT_MIN_INTERVAL_MS, heartbeatDue, hoursLabel, isOnlineNow, mayViewTeamStatus, sortTeam, teamStatusFor, type TeamSignals, type TeamStatus } from '@/lib/team-status'
 import { clipIntervals, entryFromRow, entryStops, paidTime, totalSeconds, TIME_ENTRY_COLUMNS, type TimeEntry } from '@/lib/time-tracking'
 import { clockWeekCutoff, clockWeekPrevCutoff, isTimeTrackingNotReadyError, loadClockConfig, loadWhereLabels } from '@/lib/time-tracking-db'
 
@@ -48,7 +48,7 @@ export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now =
   const cutoff = await clockWeekCutoff(admin, orgId, now, config.payWeek)
   const weekFrom = (await clockWeekPrevCutoff(admin, orgId, cutoff, config.payWeek)).getTime() + 1
   const weekTo = cutoff.getTime()
-  const knockSince = new Date(now.getTime() - KNOCKING_WITHIN_MS).toISOString()
+  const knockSince = new Date(now.getTime() - ACTIVE_WITHIN_MS).toISOString()
   // Appointments that could be on now: started in the last 8 hours (the overlap rule's longest sensible appointment) and not after now.
   const apptSince = new Date(now.getTime() - 8 * 3_600_000).toISOString()
 
@@ -59,13 +59,14 @@ export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now =
     : Promise.resolve({ data: [] as Record<string, unknown>[], error: null })
   const [people, runningRes, weekRes, apptsRes, knocksRes] = await Promise.all([
     loadPeople(admin, orgId),
-    db.from('time_entries').select(TIME_ENTRY_COLUMNS).is('removed_at', null).is('ended_at', null).in('kind', ['work', 'shift', 'break']).limit(5000),
+    db.from('time_entries').select(TIME_ENTRY_COLUMNS).is('removed_at', null).or(`ended_at.is.null,ended_at.gte.${knockSince}`).in('kind', ['work', 'shift', 'break']).limit(5000),
     weekEntries,
     db.from('scheduled_appointments').select('id, closer_user_id, scheduled_for, duration_minutes, address_text').eq('status', 'scheduled').gte('scheduled_for', apptSince).lte('scheduled_for', now.toISOString()).limit(500),
     db.from('canvass_knocks').select('user_id, created_at, source').gte('created_at', knockSince).order('created_at', { ascending: false }).limit(1000),
   ])
 
   let clockReady = true
+  const clockedOut = new Map<string, string>()
   let running: TimeEntry[] = []
   let entries: TimeEntry[] = []
   for (const res of [runningRes, weekRes]) {
@@ -73,7 +74,10 @@ export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now =
     if (res.error) clockReady = false
   }
   if (clockReady) {
-    running = ((runningRes.data ?? []) as Array<Record<string, unknown>>).map(entryFromRow)
+    const recent = ((runningRes.data ?? []) as Array<Record<string, unknown>>).map(entryFromRow)
+    running = recent.filter((e) => !e.endedAt)
+    // The same read brings the clocks stopped within the hour (a break ending is not a clock-out).
+    for (const e of recent) if (e.userId && e.endedAt && e.kind !== 'break' && e.endedAt > (clockedOut.get(e.userId) ?? '')) clockedOut.set(e.userId, e.endedAt)
     // This week's entries plus every running one (a clock started before the window still counts), each once.
     const byId = new Map<string, TimeEntry>()
     for (const e of [...((weekRes.data ?? []) as Array<Record<string, unknown>>).map(entryFromRow), ...running]) byId.set(e.id, e)
@@ -121,7 +125,7 @@ export async function loadTeamStatus(admin: SupabaseClient, orgId: string, now =
       const where = work ? entryStops(work).map((st) => labels.get(st.workOrderId ?? '') ?? labels.get(`job:${st.jobId ?? ''}`)).filter(Boolean).join(' + ') || null : null
       clock = { startedAt, where, onBreak: brk ? { since: brk.startedAt } : null }
     }
-    const signals: TeamSignals = { clock, appointment: apptNow.get(u.id) ?? null, lastKnockAt: lastKnock.get(u.id) ?? null, ...(people.heartbeatReady ? { lastSeenAt: u.last_seen_at ?? null } : {}) }
+    const signals: TeamSignals = { clock, appointment: apptNow.get(u.id) ?? null, lastKnockAt: lastKnock.get(u.id) ?? null, clockedOutAt: clockedOut.get(u.id) ?? null, ...(people.heartbeatReady ? { lastSeenAt: u.last_seen_at ?? null } : {}) }
     const paid = opts.withHours && mine.length ? totalSeconds(clipIntervals(paidTime(mine, { timeZone: tz, now: now.getTime(), dayFirst: config.settings.dayFirst }).paid, weekFrom, Math.min(weekTo, now.getTime()))) : 0
     return {
       userId: u.id,

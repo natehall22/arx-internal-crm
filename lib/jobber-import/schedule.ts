@@ -53,7 +53,7 @@ export function frequencyFromWords(text: string): ServiceFrequency | null {
   if (/\b(bi-?weekly|every (other|2nd|second|two|2) weeks?|fortnight)/.test(t)) return 'every_2_weeks'
   if (/\bevery (4|four) weeks?/.test(t)) return 'every_4_weeks'
   if (/\bquarterly|every (3|three) months?/.test(t)) return 'quarterly'
-  if (/(?<!-)\b(yearly|annual(ly)?)|once a year|every year/.test(t)) return 'yearly'
+  if (/(^|[^-])\b(yearly|annual(ly)?)|once a year|every year/.test(t)) return 'yearly'
   if (/\bmonthly|every month|once a month/.test(t)) return 'monthly'
   if (/\bweekly|every week|once a week/.test(t)) return 'weekly'
   return null

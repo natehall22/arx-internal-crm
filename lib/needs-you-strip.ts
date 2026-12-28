@@ -10,6 +10,7 @@
  */
 import type { DataHealthReport } from '@/lib/data-health'
 import { outcomeSpot } from '@/lib/appointment-outcome'
+import { formatCents } from '@/lib/format'
 import { aimRow, fixSpot } from '@/lib/needs-target'
 import { FIX_ISSUES, canFix, isFixKey, jobFixHref, type FixCaps, type FixKey } from '@/lib/needs-fix'
 import { queuesToNeeds, type NeedsItem } from '@/lib/needs-doing-pure'
@@ -94,9 +95,30 @@ export type NeedsYouRow = {
   phone?: string
   /** A message waiting on this person (Done / Snooze). */
   waitingId?: string
+  /** One of several alike that fold into one line (`groups`). */
+  group?: NeedsYouGroupId
 }
 
-export type NeedsYouList = { rows: NeedsYouRow[]; upcoming: NeedsYouRow[]; more: Array<{ group: string; count: number }>; total: number; hiddenOldAppointments: number; /** Something could not be read: an item that is missing is not one that was cleared. */ partial?: boolean }
+export type NeedsYouGroupId = 'overdue-invoices' | 'unsigned-quotes'
+/** Several alike: `count` is every record, `row` what the folded line says, `beyond` the records past the loaded rows (`href` lists them, `more` says so). */
+export type NeedsYouGroup = { id: NeedsYouGroupId; count: number; row: NeedsYouRow; beyond: number; href?: string; more: string }
+
+/** This many or more of one kind fold into one line. */
+const FOLD_AT = 3
+
+/** The short list: each group's line sits where its first row was; everything else keeps its order. Pure. */
+export function foldRows(rows: readonly NeedsYouRow[], groups: readonly NeedsYouGroup[] = []): Array<NeedsYouRow & { opens?: NeedsYouGroup }> {
+  const drawn = new Set<NeedsYouGroupId>()
+  return rows.flatMap((r) => {
+    const g = r.group ? groups.find((x) => x.id === r.group) : undefined
+    if (!g) return [r]
+    if (drawn.has(g.id)) return []
+    drawn.add(g.id)
+    return [{ ...g.row, opens: g }]
+  })
+}
+
+export type NeedsYouList = { rows: NeedsYouRow[]; /** Alike rows that the short list folds into one line. */ groups?: NeedsYouGroup[]; upcoming: NeedsYouRow[]; more: Array<{ group: string; count: number }>; total: number; hiddenOldAppointments: number; /** Something could not be read: an item that is missing is not one that was cleared. */ partial?: boolean }
 
 export type NeedsYouListInput = {
   queues: Queue[]
@@ -224,14 +246,20 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
     if (id === 'unpaid-invoices') {
       // Not due yet = nothing to do today.
       if (!q.overdue) return
-      if (q.jobId && caps.billing) return addIssue(q.jobId, 'invoice_overdue', 0, null, q.detail || undefined)
+      // One row and one key per invoice, however many there are: a key that changed with the count would read as cleared. A job's other
+      // problems keep their own row.
+      if (q.jobId && caps.billing) {
+        const number = q.ref.match(/^Job (\S+)/)?.[1]
+        return void rows.push({ key, group: 'overdue-invoices', sentence: `${names?.get(q.jobId) || q.title}: invoice overdue`, detail: [shortMoneyLine(q.detail), number ? `Job ${number}` : null].filter(Boolean).join(' · '), rank: 0, kind: 'money', at: at++, action: { label: FIX_ISSUES.invoice_overdue.action, href: jobFixHref(q.jobId, 'invoice_overdue') } })
+      }
       // The invoice page turns away anyone without billing: they get the job instead.
       const open = input.canOpenInvoices ?? caps.billing ? (q.href ? { label: 'Open invoice', href: q.href } : null) : q.jobId ? { label: 'Open job', href: `/ops/jobs/${q.jobId}` } : null
-      return void rows.push({ key, sentence: `${q.title}: invoice overdue`, detail: shortMoneyLine(q.detail), rank: 0, kind: 'money', at: at++, ...(open ? { action: open } : {}) })
+      return void rows.push({ key, group: 'overdue-invoices', sentence: `${q.title}: invoice overdue`, detail: shortMoneyLine(q.detail), rank: 0, kind: 'money', at: at++, ...(open ? { action: open } : {}) })
     }
     if (q.day || q.spots) aims.set(key, { day: q.day, spots: q.spots })
     const row = { key, rank, at: at++ }
-    const tagged = TAGS[id] ? { tag: TAGS[id] } : {}
+    // A quote on hold needs its own action: it never folds.
+    const tagged = { ...(TAGS[id] ? { tag: TAGS[id] } : {}), ...(!later && id === 'unsigned-proposals' && !q.id.startsWith('held-') ? { group: 'unsigned-quotes' as const } : {}) }
     const built: NeedsYouRow & { at: number } = q.reminderId
       // '/today' is the queue's stand-in for "about no record".
       ? { ...row, kind: 'people' as const, sentence: q.title, detail: q.detail, reminder: { id: q.reminderId, visit: q.visit }, ...(q.href && q.href !== '/today' ? { href: q.href } : {}) }
@@ -317,18 +345,50 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
   // The headline counts the rows "See all" opens; "+ N more" lines say what lies beyond them.
   const total = rows.length
   const aimed = ({ at: _at, ...r }: NeedsYouRow & { at?: number }): NeedsYouRow =>
+    // A link that already names its job spot is ringed by the job's own rules: not aimed a second time.
+    r.action?.href.includes('?fix=') ? r :
     // A waiting message with no message of its own (a crew problem, a bell) has nothing to ring.
     !r.action || (r.key.startsWith('waiting:') && !aims.has(r.key)) ? r : { ...r, action: { ...r.action, href: aimRow(r.key, r.action.href, aims.get(r.key)) } }
-  return { rows: mixed.map(aimed), upcoming: upcoming.map(aimed), more, total, partial: needs.items.some((i) => i.kind === 'failed'), hiddenOldAppointments: input.health?.hiddenOldAppointments ?? 0 }
+  const groups: NeedsYouGroup[] = []
+  // Past the rows a list loads, the records are still counted: in the headline, the chips and the folded line.
+  const fold = (id: NeedsYouGroupId, count: number, short: boolean, q: { words: (n: string) => string; oldest?: number; kind: NeedsYouKind; href?: string; button?: string; more: (beyond: number) => string }) => {
+    const members = rows.filter((r) => r.group === id)
+    if (count < FOLD_AT || members.length === 0) return
+    const beyond = Math.max(0, count - members.length)
+    const sentence = q.words(short ? `At least ${count}` : String(count))
+    const action = beyond > 0 && q.href ? { action: { label: q.button ?? `See all ${count}`, href: q.href } } : {}
+    groups.push({ id, count, beyond, ...(q.href ? { href: q.href } : {}), more: q.more(beyond), row: { key: `group:${id}`, sentence, ...(q.oldest ? { detail: `oldest ${q.oldest} ${plural(q.oldest, 'day', 'days')}` } : {}), rank: Math.min(...members.map((r) => r.rank)) as NeedsYouRank, kind: q.kind, ...action } })
+  }
+  const unpaid = input.queues.find((q) => q.id === 'unpaid-invoices')
+  if (unpaid) {
+    // No amount for a viewer who sees no invoice money: the loader sends none.
+    const sum = unpaid.overdueCents ? `, ${formatCents(unpaid.overdueCents).replace(/\.00$/, '')}` : ''
+    const mayOpen = input.canOpenInvoices ?? caps.billing
+    fold('overdue-invoices', unpaid.overdue ?? 0, !!unpaid.short, { words: (n) => `${n} overdue invoices${sum}`, oldest: unpaid.oldestDays, kind: 'money', ...(mayOpen ? { href: '/billing?show=overdue' } : {}), more: (b) => `${b} more overdue invoices${mayOpen ? ' in Billing' : ''}` })
+  }
+  const quotes = input.queues.filter((q) => q.id === 'unsigned-proposals')
+  if (quotes.length) {
+    const n = quotes.reduce((t, q) => t + q.count - q.items.filter((i) => i.id.startsWith('held-')).length, 0)
+    // The owner's list holds only quotes out over a week: say so.
+    const overWeek = quotes.every((q) => q.overWeek)
+    // The quotes page has no "over a week" view, so that button promises no number.
+    const waiting = overWeek ? 'waiting over a week' : input.quote?.byApproval ? 'awaiting approval' : 'waiting for a signature'
+    fold('unsigned-quotes', n, quotes.some((q) => q.short), { words: (count) => `${count} ${quoteWord}s ${waiting}`, oldest: Math.max(0, ...quotes.map((q) => q.oldestDays ?? 0)), kind: 'people', href: '/proposals?view=sent', ...(overWeek ? { button: `See ${quoteWord}s` } : {}), more: (b) => `${b} more ${quoteWord}s: see ${quoteWord}s` })
+  }
+  const beyond = groups.reduce((t, g) => t + g.beyond, 0)
+  // Those two lists say what lies beyond their rows themselves (a "+ N more" of unpaid invoices would count ones not yet due).
+  const extra = more.filter((m) => m.group !== unpaid?.title && !groups.some((g) => m.group === input.queues.find((q) => q.id === (g.id === 'overdue-invoices' ? 'unpaid-invoices' : 'unsigned-proposals'))?.title))
+
+  return { rows: mixed.map(aimed), ...(groups.length ? { groups } : {}), upcoming: upcoming.map(aimed), more: extra, total: total + beyond, partial: needs.items.some((i) => i.kind === 'failed'), hiddenOldAppointments: input.health?.hiddenOldAppointments ?? 0 }
 }
 
 /**
- * Today on a computer: does "Team right now" go under the Needs you list (left) or under the schedule (right)? Whichever leaves
+ * Today on a computer: does "Team right now" go under the Needs you list (left) or under the schedule and weather (right)? Whichever leaves
  * the two columns ending closer together, from rough heights (px). Pure.
  */
-export function todayTeamBeside(args: { rows: number; upcoming: number; scheduleRows: number; ranges: boolean; /** "Weather and work" sits under the list. */ weather?: boolean }): boolean {
-  const list = (args.rows === 0 ? 150 + Math.min(args.upcoming, 3) * 70 : 110 + Math.min(args.rows, 5) * 80 + (args.rows > 5 ? 60 : 0)) + (args.weather ? 166 : 0)
-  const schedule = (args.ranges ? 280 : 90) + Math.max(args.scheduleRows, 1) * 64
+export function todayTeamBeside(args: { rows: number; upcoming: number; scheduleRows: number; ranges: boolean; /** "Weather and work" sits under the schedule. */ weather?: boolean }): boolean {
+  const list = args.rows === 0 ? 150 + Math.min(args.upcoming, 3) * 70 : 110 + Math.min(args.rows, 5) * 80 + (args.rows > 5 ? 60 : 0)
+  const schedule = (args.ranges ? 280 : 90) + Math.max(args.scheduleRows, 1) * 64 + (args.weather ? 166 : 0)
   // Within 80px they end close enough together: the team goes under the list.
   return list <= schedule + 80
 }
