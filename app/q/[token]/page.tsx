@@ -32,8 +32,8 @@ export default async function QuotePage({ params }: { params: { token: string } 
   if (!opened) return <QuoteClient token={params.token} view={null} />
   const { link, ctx } = opened
   const orgId = link.org_id
-  // Nothing to charge: only the company and one sentence leave the server. Not counted as opened or viewed: they saw no quote.
-  if (opened.updating) return <QuoteClient token={params.token} view={null} updating={await companyForQuote(admin, orgId)} />
+  // Held: only the company and one sentence leave the server. Not counted as opened or viewed: they saw no quote.
+  if (opened.hold) return <QuoteClient token={params.token} view={null} held={{ why: opened.hold, company: await companyForQuote(admin, orgId) }} />
   await touchQuoteLink(admin, link).catch(() => null)
   const p = ctx.proposal
   await orgDb(admin, orgId).from('proposals').update({ viewed_at: new Date().toISOString() }).eq('id', p.id).is('viewed_at', null)

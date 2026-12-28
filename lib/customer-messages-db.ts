@@ -818,8 +818,6 @@ async function buildQuoteFollowUp(ctx: SendContext, row: MessageRow): Promise<Bu
   if (dueStep(daysBetweenYmd(ymdInZone(new Date(p.sent_at), ctx.timeZone), ctx.today), ctx.settings.quoteFollowUpDays) !== row.refs.step) {
     return { send: false, status: 'skipped', reason: 'too_late' }
   }
-  // Nothing to charge right now: hold (not cancel). Priced again inside the step's window it goes out; past it, it lapses as too late.
-  if (!(Number(p.total) > 0) && (await isQuoteBeingUpdated(ctx.admin, ctx.orgId, p.id))) return { defer: true, untilMs: ctx.now.getTime() + 6 * 3_600_000, reason: 'quote_being_updated' }
   let customerId: string | null = null
   if (p.opportunity_id) {
     const { data: opp } = await orgDb(ctx.admin, ctx.orgId).from('opportunities').select('customer_id').eq('id', p.opportunity_id).maybeSingle()
@@ -842,6 +840,9 @@ async function buildQuoteFollowUp(ctx: SendContext, row: MessageRow): Promise<Bu
     .maybeSingle()
   const token = signingTokenOf(contract as { signing_token: string | null; signing_token_enc: string | null } | null)
   const signUrl = token ? `${ctx.appUrl}/contracts/sign/${token}` : null
+  // No line has a price: hold (not cancel); priced inside the step's window it goes out. An agreement out for signature carries its
+  // own price, so its reminder still goes.
+  if (!signUrl && !(Number(p.total) > 0) && (await isQuoteBeingUpdated(ctx.admin, ctx.orgId, p.id))) return { defer: true, untilMs: ctx.now.getTime() + 6 * 3_600_000, reason: 'quote_being_updated' }
   return {
     send: true,
     customerId,

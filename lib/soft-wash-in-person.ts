@@ -16,7 +16,7 @@ import { doorSaleCancelNotice, DOOR_SALE_CANCEL_STATEMENT } from '@/lib/contract
 import { approveQuote, loadApproval } from '@/lib/quotes/approve'
 import { quoteAgreeLabel, quoteDueLine, quoteDueText, quoteOpenState, quoteTaxRows } from '@/lib/quotes/customer-wording'
 import { openCustomerQuote } from '@/lib/quotes/customer-quote'
-import { QUOTE_BEING_UPDATED } from '@/lib/quotes/customer-wording'
+import { QUOTE_HOLD_WORDS } from '@/lib/quotes/customer-wording'
 import type { QuoteLinkRow } from '@/lib/quotes/links'
 import { buildQuoteView, companyForQuote, priceForSelection, type QuoteContext } from '@/lib/quotes/load'
 import { softWashCancelFacts } from '@/lib/soft-wash-notice'
@@ -42,7 +42,7 @@ async function openForRep(admin: SupabaseClient, who: SoftWashActor, token: unkn
   const opened = typeof token === 'string' && token ? await openCustomerQuote(admin, token) : null
   // Another company's link, a revoked link, or a quote that is not a door soft wash: the same plain answer.
   if (!opened || opened.link.org_id !== who.org_id || !opened.ctx.softWash) return { status: 404, body: { error: 'This sale isn’t open. Start it again from the pin.' } }
-  if (opened.updating) return { status: 409, body: { error: QUOTE_BEING_UPDATED } }
+  if (opened.hold) return { status: 409, body: { error: QUOTE_HOLD_WORDS[opened.hold] } }
   return opened
 }
 

@@ -36,6 +36,7 @@ import {
   defaultSelectedIds,
   nothingToCharge,
   hasUntickedPricedOption,
+  nothingToShow,
   TICK_AN_OPTION,
 } from '@/lib/quotes/pricing'
 import { readFrozenSmallOrderRules } from '@/lib/price-list'
@@ -295,18 +296,17 @@ export function zeroQuoteProblem(ctx: QuoteContext): string | null {
 }
 
 /**
- * A quote still open for signing that has nothing to charge: its customer is shown "being updated" (no lines, prices or approve)
- * and follow-ups hold, whatever its status says. The link stays alive; pricing the quote brings it back. An approval (which the
- * caller checks) wins over this.
+ * Why a quote still open for signing shows its customer no lines, prices or approve button, whatever its status says (null = show
+ * it). The link stays alive. An approval (which the caller checks) wins over this.
  */
-export function quoteBeingUpdated(ctx: QuoteContext): boolean {
-  return quoteOpenState(ctx.proposal) === 'open' && zeroQuoteProblem(ctx) !== null
+export function quoteHold(ctx: QuoteContext): 'unpriced' | 'saving' | null {
+  return quoteOpenState(ctx.proposal) === 'open' ? nothingToShow(ctx.lines, Number(ctx.proposal.total) || 0) : null
 }
 
-/** `quoteBeingUpdated` by id, for readers that hold only the row (portal, follow-ups). A quote that cannot be loaded is held too. */
+/** Is this quote unpriced, by id, for readers that hold only the row (portal, follow-ups)? One that cannot be loaded is held too. */
 export async function isQuoteBeingUpdated(admin: SupabaseClient, orgId: string, proposalId: string): Promise<boolean> {
   const ctx = await loadQuoteContext(admin, orgId, proposalId)
-  return !ctx || quoteBeingUpdated(ctx)
+  return !ctx || quoteHold(ctx) === 'unpriced'
 }
 
 /** The server's own key (never sent anywhere). Without one, a random key per process: links ask for another look, nothing leaks. */

@@ -11,7 +11,7 @@ import { quantityWithUnit } from '@/lib/price-list'
 import { PhotoBanner } from '@/components/ui/photo-banner'
 import SignaturePad from '@/components/contracts/SignaturePad'
 import { priceQuote } from '@/lib/quotes/pricing'
-import { QUOTE_BEING_UPDATED, quoteAgreeLabel, quoteDueText, quoteTaxRows, usd } from '@/lib/quotes/customer-wording'
+import { QUOTE_HOLD_WORDS, quoteAgreeLabel, quoteDueText, quoteTaxRows, usd } from '@/lib/quotes/customer-wording'
 import type { CustomerPrice, QuoteView } from '@/lib/quotes/load'
 import { DOOR_SALE_CANCEL_STATEMENT } from '@/lib/contracts/terms'
 import { readRepStep, clearRepStep, type RepStep } from '@/lib/soft-wash-rep-step'
@@ -45,7 +45,7 @@ const PRICE_TIMEOUT_MS = 10_000
  * Approve. After approval: a receipt and a Pay deposit button (the existing Stripe pay page). Phone first, black text,
  * 44px+ tap targets, inputs 16px+.
  */
-export default function QuoteClient({ token, view, updating: beingUpdated }: { token: string; view: QuoteView | null; /** The quote has nothing to charge right now (decided on the server): the company only, no quote. */ updating?: QuoteView['company'] }) {
+export default function QuoteClient({ token, view, held }: { token: string; view: QuoteView | null; /** Held on the server (`quoteHold`): the company only, no quote. */ held?: { why: keyof typeof QUOTE_HOLD_WORDS; company: QuoteView['company'] } }) {
   const [picked, setPicked] = useState<Set<string>>(() => new Set([...(view?.options.filter((o) => o.defaultOn).map((o) => o.id) ?? []), ...(view?.recurring.filter((r) => r.optional && r.defaultOn).map((r) => r.id) ?? [])]))
   const [name, setName] = useState(view?.drawnSignature ? view.customerName : '')
   const [signature, setSignature] = useState<string | null>(null)
@@ -154,11 +154,11 @@ export default function QuoteClient({ token, view, updating: beingUpdated }: { t
       ...need(agree, 'agree', 'check the box', 'Please check the box to agree'),
     ]
   )
-  if (beingUpdated) {
+  if (held) {
     return (
-      <Shell company={beingUpdated}>
-        <h1 className="text-xl font-semibold text-[#2c2c2a]">{QUOTE_BEING_UPDATED}</h1>
-        <CustomerContact phone={beingUpdated.phone} email={null} className="mt-4 !justify-start" />
+      <Shell company={held.company}>
+        {held.why === 'saving' ? <SavingNotice token={token} /> : <h1 className="text-xl font-semibold text-[#2c2c2a]">{QUOTE_HOLD_WORDS.unpriced}</h1> /* ui-ok: customer page, the company's look */}
+        <CustomerContact phone={held.company.phone} email={null} className="mt-4 !justify-start" />
       </Shell>
     )
   }
@@ -546,6 +546,29 @@ function Row({ label, value, bold }: { label: string; value: string; bold?: bool
       <span className={`tabular-nums ${bold ? 'font-semibold' : ''}`}>{value}</span>
     </div>
   )
+}
+
+/** A save is half way: reload once by itself, and if it is still so, ask them to try again (never a reload loop). */
+function SavingNotice({ token }: { token: string }) {
+  const [stuck, setStuck] = useState(false)
+  useEffect(() => {
+    const key = `quote-saving:${token}`
+    try {
+      if (Date.now() - Number(window.sessionStorage.getItem(key)) < 60_000) return setStuck(true)
+    } catch {
+      return setStuck(true)
+    }
+    const timer = window.setTimeout(() => {
+      try {
+        window.sessionStorage.setItem(key, String(Date.now()))
+      } catch {
+        return setStuck(true)
+      }
+      window.location.reload()
+    }, 3000)
+    return () => window.clearTimeout(timer)
+  }, [token])
+  return <h1 role="status" className="text-xl font-semibold text-[#2c2c2a]">{stuck ? 'We could not finish that just now. Please try again in a moment.' : QUOTE_HOLD_WORDS.saving}</h1> // ui-ok: customer page, the company's look
 }
 
 function Shell({ children, company, bottomBar }: { children: React.ReactNode; company?: QuoteView['company']; bottomBar?: boolean }) {
