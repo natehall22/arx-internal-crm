@@ -194,7 +194,7 @@ describe('one writer per thing, and Undo through the same writer', () => {
 })
 
 describe('Not assigned tray', () => {
-  const q = (id: string, trade: string, lot: string | null = null, address: string | null = null) => ({ id, job_id: `j${id}`, job_number: `26-${id}`, trade, customer_name: 'DR Horton', address_text: address, lot_label: lot, job_status: 'sold' })
+  const q = (id: string, trade: string, lot: string | null = null, address: string | null = null) => ({ id, job_id: `j${id}`, job_number: `26-${id}`, trade, customer_name: 'DR Horton', address_text: address, lot_label: lot?.split(' · ').reverse().join(' · ') ?? null, community: lot?.split(' · ')[0] ?? null, lot: lot?.split('Lot ')[1] ?? null, job_status: 'sold' })
   it('best fit = soonest day, then most room, among crews whose services match; unknown hours never count as free', () => {
     const tray = trayCards([q('1', 'grading')], '2027-03-15', (s) => s)[0]
     const b = byDayOf([trade({ assigned_sub_id: 'c1' }), trade({ id: 't9', assigned_sub_id: 'c2', install_days: 0.5 })], [visit({ id: 'vx', subId: 'c3', estimatedHours: null })])

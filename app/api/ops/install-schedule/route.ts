@@ -256,13 +256,15 @@ export async function GET(request: Request) {
   const jobs = allJobs.filter((j) => visibleIds.has(j.id))
 
   // Reuse the board's existing squares resolution instead of re-deriving it here.
-  await enrichOpsJobsWithSoldSquares(adminClient, orgId, jobs)
-  await enrichOpsJobsWithMeasureSoldSquaresFallback(adminClient, orgId, jobs)
-  await enrichJobsWithDevelopment(adminClient, orgId, jobs as unknown as Array<Record<string, unknown>>)
   const jobById = new Map(jobs.map((j) => [j.id, j]))
-  // Gate / access notes, so a card can say how to get in.
+  // Gate / access notes, so a card can say how to get in: only for work still to do, and not for a look-only read (the weather card).
   const propertyOf = (j: unknown) => (j as { property_id?: string | null }).property_id
-  const accessNotes = await loadAccessNotes(adminClient, orgId, jobs.map(propertyOf))
+  const [, , accessNotes] = await Promise.all([
+    enrichOpsJobsWithSoldSquares(adminClient, orgId, jobs).then(() => enrichOpsJobsWithMeasureSoldSquaresFallback(adminClient, orgId, jobs)),
+    enrichJobsWithDevelopment(adminClient, orgId, jobs as unknown as Array<Record<string, unknown>>),
+    readOnly ? new Map<string, string>() : loadAccessNotes(adminClient, orgId, jobs.filter((j) => !DONE_JOB_STATUSES.includes(j.status)).map(propertyOf)),
+  ])
+  const gateFor = (job: BoardJobRow, tradeStatus: string) => (tradeStatus === 'completed' || DONE_JOB_STATUSES.includes(job.status) ? null : accessNotes.get(propertyOf(job) ?? '') ?? null)
 
   // "Not ready — roll" (and its count) is for companies that run service plans; the Board is unchanged for the rest.
   const rollEnabled = await isOrgFeatureOn(orgId, 'servicePlans')
@@ -281,7 +283,7 @@ export async function GET(request: Request) {
         customer_name: customerName(job),
         address_text: job.address_text,
         ...lotFields(job),
-        access_notes: accessNotes.get(propertyOf(job) ?? '') ?? null,
+        access_notes: gateFor(job, t.status),
         scheduled_date: t.scheduled_date,
         scheduled_time_start: t.scheduled_time_start,
         install_days: installDaysOrDefault(t.install_days),
@@ -308,7 +310,7 @@ export async function GET(request: Request) {
         customer_name: customerName(job),
         address_text: job.address_text,
         ...lotFields(job),
-        access_notes: accessNotes.get(propertyOf(job) ?? '') ?? null,
+        access_notes: gateFor(job, t.status),
         job_status: job.status,
         total_squares: t.trade === 'roofing' ? job.sold_squares ?? null : null,
         sold_at: job.sale_date ?? job.created_at,

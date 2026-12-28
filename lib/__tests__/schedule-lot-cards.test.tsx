@@ -2,7 +2,7 @@
 /** A builder's lot leads with its number on the Schedule; a gate note travels with the card; visit changes are plain counts. */
 import { render, screen } from '@testing-library/react'
 
-import { LotLines } from '@/components/schedule/schedule-kit'
+import { LotLines, trayItems } from '@/components/schedule/schedule-kit'
 import { dispatchCards } from '@/lib/dispatch'
 import { lotHeading } from '@/lib/properties'
 import { computeStatChange } from '@/lib/stat-change'
@@ -39,6 +39,15 @@ describe('a builder’s lot on a schedule card', () => {
     render(<LotLines lot={{ lead: 'Lot 204', under: 'Wakulla Station · DR Horton' }} underClass="truncate" />)
     expect(screen.getByText('Lot 204').className).not.toMatch(/truncate|line-clamp/)
     expect(screen.getByText('Lot 204').className).toContain('text-ui-base')
+  })
+})
+
+describe('Not assigned by builder', () => {
+  it('groups a builder’s lots under one development, whatever the label says', () => {
+    const q = (id: string, lot: string) => ({ id, job_id: `j${id}`, job_number: id, trade: 'grading', customer_name: 'DR Horton', address_text: null, lot_label: `Lot ${lot} · Wakulla Station`, community: 'Wakulla Station', lot, job_status: 'sold' })
+    const queue = [q('1', '204'), q('2', '117')]
+    const cards = dispatchCards({ day: '2027-03-15', today: '2027-03-15', scheduled: [], queue, visits: [], tradeLabel: () => 'Grading' })
+    expect(trayItems(cards, queue).map((t) => [t.builder, t.development])).toEqual([['DR Horton', 'Wakulla Station'], ['DR Horton', 'Wakulla Station']])
   })
 })
 

@@ -8,7 +8,7 @@ import { tomorrowLine } from '@/lib/crew-tomorrow'
 
 const TODAY = '2027-03-15' // Monday
 const NOW = new Date('2027-03-15T14:00:00Z')
-const L = 'Golden · Lot 12'
+const L = 'Lot 12 · Golden'
 
 describe('crew lead heads-up lines (written by the writers, from what they read and wrote)', () => {
   it('only today and tomorrow matter', () => {
@@ -70,7 +70,7 @@ describe('notifyCrewLeads: one bell + one push, coalesced, undo leaves nothing n
     pushes.length = 0
     const db = fakeDb()
     await notifyCrewLeads(db.client, 'o', 'office', { workOrderId: 'w1', fromCrew: 'a', fromDay: TODAY, toCrew: 'a', toDay: '2027-03-16' }, NOW)
-    expect(pushes).toEqual([{ user: 'lead-a', title: 'Schedule change', body: 'Golden · Lot 12 moved to tomorrow' }])
+    expect(pushes).toEqual([{ user: 'lead-a', title: 'Schedule change', body: 'Lot 12 · Golden moved to tomorrow' }])
     await notifyCrewLeads(db.client, 'o', 'office', { workOrderId: 'w1', fromCrew: 'a', fromDay: '2027-03-16', toCrew: 'a', toDay: '2027-03-17' }, NOW)
     await notifyCrewLeads(db.client, 'o', 'office', { workOrderId: 'w1', fromCrew: 'a', fromDay: '2027-03-17', toCrew: 'a', toDay: TODAY }, NOW)
     expect(pushes).toHaveLength(1)

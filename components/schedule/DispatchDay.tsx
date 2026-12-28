@@ -310,9 +310,9 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
       {shown && shown.crews.length === 0 ? <p className="rounded-ui border border-surface-line bg-surface p-3 text-ui-sm text-ink">No crews yet. Add them under Settings, Crews &amp; subcontractors.</p> : null}
       {shown ? (
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
-          {/* Columns wrap to a new row, so no crew ever sits off screen or under the tray. */}
-          <div className="min-w-0 flex-1 pb-2">
-            <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(160px,1fr))]">
+          {/* A computer: one row of crews that shares the width (180–280px each), then scrolls sideways. A tablet wraps them. */}
+          <div className="min-w-0 flex-1 pb-2 lg:overflow-x-auto lg:p-0.5 lg:pb-2">
+            <div data-day-columns className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] lg:grid-flow-col lg:grid-cols-none lg:auto-cols-[minmax(180px,280px)]">
               {/* An empty "No crew yet" takes no room; while a card is held it joins at the END, so nothing under the pointer moves. */}
               {[...columns.filter((c) => c.id !== UNASSIGNED || c.cards.length > 0), ...(held ? columns.filter((c) => c.id === UNASSIGNED && c.cards.length === 0) : [])].map((col) => {
                 const lane = col.id === UNASSIGNED

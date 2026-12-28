@@ -204,11 +204,12 @@ export async function insertImportedProperty(
 export async function loadAccessNotes(admin: SupabaseClient, orgId: string, propertyIds: ReadonlyArray<string | null | undefined>): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   const ids = Array.from(new Set(propertyIds.filter((x): x is string => !!x)))
-  for (let i = 0; i < ids.length; i += 100) {
-    const { data, error } = await orgDb(admin, orgId).from('properties').select('id, access_notes').in('id', ids.slice(i, i + 100))
+  const chunks = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, (i + 1) * 100))
+  const reads = await Promise.all(chunks.map((chunk) => orgDb(admin, orgId).from('properties').select('id, access_notes').in('id', chunk)))
+  for (const { data, error } of reads) {
     if (error) {
       console.error('[properties] access notes read failed', error)
-      return out
+      continue
     }
     for (const p of (data ?? []) as Array<{ id: string; access_notes: string | null }>) if (p.access_notes?.trim()) out.set(p.id, p.access_notes.trim())
   }

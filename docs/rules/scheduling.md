@@ -217,7 +217,9 @@ Seven days of forecast with the booked work: a short strip on Today (owners and 
 ## Builder lots, gate notes and visit counts on the Schedule (2026-12-27)
 
 - A builder's lot (a property with a development) is headed by its lot number on every view (Week, Month, Day, All work, Visits, Not assigned, the Move sheet, the printed truck sheet): "Lot 204" first and strongest (16 semibold, never clamped or cut), then development · builder (14). One rule, `lotHeading` (`lib/properties.ts`); cards read `card.lot`, never the label string. Ordinary jobs lead with the customer, as before.
-- The truck sheet heads a lot stop with the lot number and development; it still prints a customer's first name only, so a lot stop leaves the builder's name off.
-- Gate / access notes show on Schedule cards on a phone and on the Day view, in full (a computer's Week grid has them on hover). Only Schedule viewers get them (job board; field roles never reach it).
+- The truck sheet heads a lot stop with the lot number, then development · name (long names wrap). It prints a customer's first name only, except a builder account (`isBuilderCustomer`), whose full name prints.
+- Never parse a display label: the development is `community` on the row (Not assigned groups by it). Crew alerts and "Send schedule" say "Lot 18 · Golden" too.
+- Day on a computer: crew columns share the width (180–280px), then scroll sideways.
+- Gate / access notes show on Schedule cards on a phone and on the Day view, in full (a computer's Week grid has them on hover). Only Schedule viewers get them (job board; field roles never reach it), only for work still to do, and never a look-only (`readOnly=1`) read. A computer's All work has them on hover.
 - Visits tiles say the change as a count ("10 more than last week") in plain ink, never green or red (`compare.count`).
 - Month folds Not assigned by the same rule as Week (`useTrayFits`): open only where the seven days stay at least 140px.

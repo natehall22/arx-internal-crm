@@ -129,16 +129,21 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
     return j && !j.cancelled_at && j.status !== 'cancelled' ? j : null
   }
 
-  const rolls = await loadWorkOrderRollCounts(admin, orgId, woRows.map((w) => w.id))
-  // Builder lots behind the jobs (a failed read marks none: the card leads with the customer).
-  const jobLots = await loadLotsByProperty(admin, orgId, Array.from(jobs.values(), (j) => j.property_id ?? ''))
-  const gates = await loadAccessNotes(admin, orgId, Array.from(jobs.values(), (j) => j.property_id))
-  const gateOf = (propertyId: string | null | undefined) => {
-    const access = propertyId ? gates.get(propertyId) : undefined
+  // Builder lots and gate notes behind the jobs (a failed read marks none). Notes are read only for jobs still to do.
+  const DONE_JOB = ['complete', 'collected']
+  const jobList = Array.from(jobs.values())
+  const [rolls, jobLots, gates] = await Promise.all([
+    loadWorkOrderRollCounts(admin, orgId, woRows.map((w) => w.id)),
+    loadLotsByProperty(admin, orgId, jobList.map((j) => j.property_id ?? '')),
+    loadAccessNotes(admin, orgId, jobList.filter((j) => !DONE_JOB.includes(j.status ?? '')).map((j) => j.property_id)),
+  ])
+  const gateOf = (job: { property_id: string | null; status: string | null }, workStatus?: string) => {
+    const done = workStatus === 'completed' || DONE_JOB.includes(job.status ?? '')
+    const access = !done && job.property_id ? gates.get(job.property_id) : undefined
     return access ? { access } : {}
   }
-  const lotOf = (propertyId: string | null | undefined, builder: string | null | undefined, lots = jobLots) => {
-    const lot = lotHeading(propertyId ? lots?.get(propertyId) : null, builder)
+  const lotOf = (propertyId: string | null | undefined, builder: string | null | undefined) => {
+    const lot = lotHeading(propertyId ? jobLots?.get(propertyId) : null, builder)
     return lot ? { lot } : {}
   }
 
@@ -151,7 +156,7 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
       key: `wo:${w.id}`, kind: 'install', type: 'job', date: w.scheduled_date, endDate: end,
       title: `${tradeLabel(w.trade, orgTrades)} · ${j.job_number ?? ''}`.trim(), subtitle: j.address_text, time: w.scheduled_time_start ? w.scheduled_time_start.slice(0, 5) : null,
       trade: w.trade, crewId: w.assigned_sub_id, crewName: w.assigned_sub_id ? (subName.get(w.assigned_sub_id) ?? null) : null, techId: null, techName: null,
-      customerId: j.customer?.id ?? null, customerName: j.customer?.name ?? null, ...lotOf(j.property_id, j.customer?.name), ...gateOf(j.property_id), status: w.status, href: `/ops/jobs/${w.job_id}#job-trades`, rolls: rolls.get(w.id) ?? 0,
+      customerId: j.customer?.id ?? null, customerName: j.customer?.name ?? null, ...lotOf(j.property_id, j.customer?.name), ...gateOf(j, w.status), status: w.status, href: `/ops/jobs/${w.job_id}#job-trades`, rolls: rolls.get(w.id) ?? 0,
       statuses: workStatuses({ status: w.status, dated: true, rolls: rolls.get(w.id) ?? 0, billed: null }),
       text: [j.job_number, j.customer?.name, j.address_text, tradeLabel(w.trade, orgTrades), w.assigned_sub_id ? subName.get(w.assigned_sub_id) : ''].filter(Boolean).join(' '),
     })
@@ -167,7 +172,7 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
     const trade = (s.trade as string | null) ?? null
     items.push({
       key: `stage:${s.id}`, kind: 'stage', type: 'job', date: start, endDate: end, title: `${String(s.name)} · ${j.job_number ?? ''}`.trim(), subtitle: j.address_text, time: null,
-      trade, crewId: null, crewName: null, techId: null, techName: null, customerId: j.customer?.id ?? null, customerName: j.customer?.name ?? null, ...lotOf(j.property_id, j.customer?.name), ...gateOf(j.property_id),
+      trade, crewId: null, crewName: null, techId: null, techName: null, customerId: j.customer?.id ?? null, customerName: j.customer?.name ?? null, ...lotOf(j.property_id, j.customer?.name), ...gateOf(j),
       status: 'planned', href: `/ops/jobs/${j.id}`, rolls: 0, statuses: workStatuses({ status: 'planned', dated: true }),
       text: [String(s.name), j.job_number, j.customer?.name, j.address_text, trade ? tradeLabel(trade, orgTrades) : ''].filter(Boolean).join(' '),
     })
@@ -190,7 +195,7 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
     items.push({
       key: `visit:${v.id}`, kind: 'visit', type: 'visit', date: v.scheduledDate, endDate: v.scheduledDate, title: what, subtitle: v.address, time: null,
       trade, crewId: v.subId, crewName: v.subName, techId: v.userId, techName: v.userName, customerId: v.customerId, customerName: v.customerName,
-      ...(v.accessNotes ? { access: v.accessNotes } : {}), community: v.community ?? null, ...(lotHeading(v, v.customerName) ? { lot: lotHeading(v, v.customerName)! } : {}), status: v.status, href: `/ops/schedule?view=visits&from=${v.scheduledDate}`, rolls: v.rolls,
+      ...(v.accessNotes && v.status === 'scheduled' ? { access: v.accessNotes } : {}), community: v.community ?? null, ...(lotHeading(v, v.customerName) ? { lot: lotHeading(v, v.customerName)! } : {}), status: v.status, href: `/ops/schedule?view=visits&from=${v.scheduledDate}`, rolls: v.rolls,
       statuses: workStatuses({ status: v.status, dated: true, rolls: v.rolls, billed: v.status === 'completed' && readyVisits ? !readyVisits.has(v.id) : null }),
       text: [what, v.workOrderNumber, v.customerName, v.address, v.subName, v.userName, v.community, v.lot].filter(Boolean).join(' '),
     })

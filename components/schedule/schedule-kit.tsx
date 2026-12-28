@@ -1111,8 +1111,9 @@ export function trayItems(trayCardsList: readonly DispatchCard[], queue: readonl
   const byId = new Map(queue.map((q) => [q.id, q]))
   return trayCardsList.map((card) => {
     const q = byId.get(card.id)
-    const lot = q?.lot_label ?? null
-    return { card, soldAt: q?.sold_at ?? null, trade: q?.trade ?? '', builder: lot ? q?.customer_name ?? null : null, development: lot ? lot.split(' · ')[0] : null }
+    // The development comes as its own field: never read it out of the lot's label.
+    const development = q?.community ?? null
+    return { card, soldAt: q?.sold_at ?? null, trade: q?.trade ?? '', builder: development ? q?.customer_name ?? null : null, development }
   })
 }
 

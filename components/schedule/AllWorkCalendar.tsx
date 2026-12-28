@@ -122,6 +122,7 @@ export default function AllWorkCalendar() {
     <Link
       key={i.key}
       href={i.href}
+      title={i.access ? `Access: ${i.access}` : undefined}
       className="flex min-h-tap flex-col justify-center rounded-ui border border-surface-line bg-surface px-2 py-1 text-ui-sm text-ink hover:bg-surface-subtle"
       style={{ borderLeft: `6px solid ${color(i.trade)}` }}
     >
@@ -211,7 +212,7 @@ export default function AllWorkCalendar() {
                   </button>
                   <div className="hidden flex-col gap-0.5 lg:flex" data-month-chips>
                     {chips.map((i) => (
-                      <Link key={i.key} href={i.href} title={`${i.lot ? `${i.lot.lead} · ` : ''}${chipTitle(i)}${i.rolls > 0 ? ` (${rolledLabel(i.rolls)})` : ''}`} className="min-w-0 rounded-ui bg-surface-subtle px-1 text-ui-sm leading-5 text-ink hover:bg-surface-line" style={{ borderLeft: `4px solid ${color(i.trade)}` }}>
+                      <Link key={i.key} href={i.href} title={`${i.lot ? `${i.lot.lead} · ` : ''}${chipTitle(i)}${i.rolls > 0 ? ` (${rolledLabel(i.rolls)})` : ''}${i.access ? ` · Access: ${i.access}` : ''}`} className="min-w-0 rounded-ui bg-surface-subtle px-1 text-ui-sm leading-5 text-ink hover:bg-surface-line" style={{ borderLeft: `4px solid ${color(i.trade)}` }}>
                         {/* Words, never a two-letter code: who and what, on up to two lines. */}
                         {i.lot ? (
                           <>
