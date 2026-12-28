@@ -93,7 +93,7 @@ function Row({ row, primary, onOpen }: { row: NeedsYouRow; primary?: boolean; /*
   // The Overdue pill is hidden on a phone when there is a detail, so line 3 says it, unless the row's own words already do.
   const sayLate = row.tag === 'overdue' && !/\b(overdue|late|past due)\b/i.test(`${row.sentence} ${row.detail ?? ''}`)
   return (
-    <li className="relative flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 max-[389px]:gap-x-2 sm:flex-nowrap sm:py-3" data-needs-row={row.key} tabIndex={-1}>
+    <li className={cn('relative flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 max-[389px]:gap-x-2 sm:flex-nowrap sm:py-3', others && '!items-start sm:!flex-wrap')} data-needs-row={row.key} tabIndex={-1}>
       <span className="contents max-[389px]:hidden"><KindChip icon={ICON[row.kind ?? 'jobs']} /></span>
       <span className="flex min-w-0 flex-1 flex-col gap-0 [text-wrap:pretty] sm:gap-0.5">
         {/* The whole row opens the spot; the button says what you will do there. */}
@@ -117,11 +117,6 @@ function Row({ row, primary, onOpen }: { row: NeedsYouRow; primary?: boolean; /*
               and {row.others.length} other {row.others.length === 1 ? 'problem' : 'problems'}
               <ChevronDown aria-hidden="true" className={cn('h-4 w-4 shrink-0 max-sm:hidden', others && 'rotate-180')} />
             </button>
-            {others ? (
-              <ul className="relative z-10">
-                {row.others.map((o) => <li key={o.href + o.label}><Link href={o.href} className="flex min-h-tap items-center text-ui-sm text-ink underline underline-offset-4"><span className="first-letter:uppercase">{o.label}</span></Link></li>)}
-              </ul>
-            ) : null}
           </>
         ) : null}
       </span>
@@ -140,6 +135,12 @@ function Row({ row, primary, onOpen }: { row: NeedsYouRow; primary?: boolean; /*
           {row.reminder ? <ReminderDoneButton id={row.reminder.id} /> : null}
           {row.waitingId ? <WaitingButtons id={row.waitingId} /> : null}
         </span>
+      ) : null}
+      {/* Its own line under everything, so the icon and the button stay up with the first line. */}
+      {others && row.others ? (
+        <ul className="relative z-10 -mt-2 basis-full pl-10 max-[389px]:pl-0 sm:pl-[3.25rem]">
+          {row.others.map((o) => <li key={o.href + o.label}><Link href={o.href} className="flex min-h-tap items-center text-ui-sm text-ink underline underline-offset-4"><span className="first-letter:uppercase">{o.label}</span></Link></li>)}
+        </ul>
       ) : null}
     </li>
   )

@@ -126,6 +126,7 @@ describe('crew card', () => {
     const boss = (await open('owner', `sub:${SUB}`))!
     expect(boss.schedule).toEqual([{ time: 'Today', what: 'Roof job', where: '2 Crew Rd', href: '/ops/jobs/j1' }])
     expect(boss.crew!.photos).toEqual([])
+    expect(boss.scheduleIsCrews).toBe(true)
     const field = (await open('field_tech', `sub:${SUB}`))!
     expect(field.schedule).toEqual([{ time: 'Today', what: 'Job', where: null, href: null }])
     expect(field.crew!.photos).toBeNull()

@@ -32,7 +32,7 @@ const COLUMN_LIMIT = 27
 type DatasetInfo = { key: string; label: string; description: string; columns: DatasetColumn[] }
 type Saved = { id: string; name: string; spec: ReportSpec; schedule: string | null; created_by: string }
 /** The report on screen. `id` marks it in the list; `blurb` says what it answers. */
-type Picked = { id: string; title: string; spec: ReportSpec; blurb?: string; chart?: boolean }
+type Picked = { id: string; title: string; spec: ReportSpec; blurb?: string; short?: string; chart?: boolean }
 type Row = ReportResult['rows'][number]
 type Col = ReportResult['columns'][number]
 /** One opened row and the list it runs. */
@@ -208,7 +208,7 @@ export default function ExploreClient() {
     remember(how, view)
     show(view)
   }
-  const fromTemplate = (t: ReportTemplate, over?: Partial<ReportSpec>): Picked => ({ id: t.key, title: t.title, blurb: t.blurb, chart: t.chart !== 'none', spec: { ...t.spec, ...over } })
+  const fromTemplate = (t: ReportTemplate, over?: Partial<ReportSpec>): Picked => ({ id: t.key, title: t.title, blurb: t.blurb, short: t.short, chart: t.chart !== 'none', spec: { ...t.spec, ...over } })
 
   // A card on the Reports page links here with ?template=<key>&period=<preset>: open that report once, as the card showed it.
   const [opened, setOpened] = useState(false)
@@ -715,7 +715,7 @@ export default function ExploreClient() {
               </h1>
               {reshaped ? <p className="m-0 text-ui-sm font-semibold text-ink-muted">Edited from {picked.title}</p> : null}
               <p className="m-0 text-ui-base font-semibold text-ink">{subtitle}</p>
-              {picked.blurb && !edited ? <Blurb key={picked.id} text={picked.blurb} /> : null}
+              {picked.blurb && !edited ? <Blurb key={picked.id} text={picked.blurb} short={picked.short} /> : null}
               {chips.length > 0 ? <p className="m-0 hidden text-ui-sm print:block">Filters: {chips.map((c) => c.text).join('; ')}</p> : null}
             </div>
             <div className="hidden gap-2 sm:flex print:hidden">
@@ -894,20 +894,22 @@ function ageRank(v: unknown): number {
 }
 
 
-/** What the report answers, two lines at most until asked for. */
-function Blurb({ text }: { text: string }) {
-  const [open, setOpen] = useState(false)
-  // The sentence about sales tax changes what the totals mean: it has its own line and is never clamped.
+/** What the report answers: one whole line, never cut; the longer explanation waits under "How this is counted". */
+function blurbParts(text: string): { rest: string; tax: string } {
+  // The sentence about sales tax changes what the totals mean: it has its own line and always shows.
   // No lookbehind: iPhones before iOS 16.4 cannot read it and the page would not load.
   const sentences = text.replace(/\.\s+(?=[A-Z])/g, '.\n').split('\n')
-  const tax = sentences.filter((x) => /sales tax/i.test(x)).join(' ')
-  const rest = sentences.filter((x) => !/sales tax/i.test(x)).join(' ')
-  const long = rest.length > 130
+  return { rest: sentences.filter((x) => !/sales tax/i.test(x)).join(' '), tax: sentences.filter((x) => /sales tax/i.test(x)).join(' ') }
+}
+
+function Blurb({ text, short }: { text: string; short?: string }) {
+  const [open, setOpen] = useState(false)
+  const { rest, tax } = blurbParts(text)
   return (
     <div className="max-w-3xl print:hidden">
-      <p className={cn('m-0 text-ui-sm text-ink-muted', !open && long && 'line-clamp-1 sm:line-clamp-2')}>{rest}</p>
+      <p className="m-0 text-[15px] text-ink-muted">{open || !short ? rest : short}</p>
       {tax ? <p className="m-0 text-ui-sm text-ink">{tax}</p> : null}
-      {long && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-[44px] border-0 bg-transparent px-0 text-ui-sm font-semibold text-ink underline">{open ? 'Less' : 'How this is counted'}</button>}
+      {short ? <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-[44px] border-0 bg-transparent px-0 text-ui-sm font-semibold text-ink underline">{open ? 'Less' : 'How this is counted'}</button> : null}
     </div>
   )
 }

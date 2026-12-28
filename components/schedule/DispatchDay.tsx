@@ -11,6 +11,7 @@ import Link from 'next/link'
 
 import { EmergencyBadge } from '@/components/schedule/EmergencyBadge'
 import { LockableArticle, LockMark } from '@/components/schedule/LockedCard'
+import { LotUnder } from '@/components/schedule/lot-lines'
 import {
   CustomerNoticeSheet,
   CLAMP,
@@ -211,7 +212,8 @@ export default function DispatchDay({ initialDay, today, visitsOn, canEdit, canV
             <span data-lot={c.lot ? '' : undefined} className={`${c.lot ? '' : 'line-clamp-2'} min-w-0 text-ui-base font-semibold [overflow-wrap:break-word]`}>{name}</span>
             <span className="sched-num whitespace-nowrap text-ui-sm">{hours}</span>
           </span>
-          {under ? <span className={`${CLAMP} text-ui-sm`}>{under}</span> : null}
+          {/* A lot's development and builder: a line each, in full. A customer's street keeps two lines. */}
+          {!under ? null : c.lot ? <LotUnder under={under} /> : <span className={`${CLAMP} text-ui-sm`}>{under}</span>}
           {c.what.split(' · ').map((part, i) => <span key={i} className={`${CLAMP} text-ui-sm`}>{part}</span>)}
           {c.access ? <AccessLine text={c.access} /> : null}
         </Link>

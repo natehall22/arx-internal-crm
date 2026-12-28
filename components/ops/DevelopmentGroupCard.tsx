@@ -71,7 +71,7 @@ export default function DevelopmentGroupCard({
       >
         <span className="min-w-0 flex-1 basis-32">
           <span className="block break-words text-ui-base font-semibold text-ink">{name}</span>
-          {builder && <span className="block truncate text-ui-sm text-ink-muted">{builder}</span>}
+          {builder && <span className="mt-1 block break-words text-ui-sm text-ink-muted">{builder}</span>}
         </span>
         <span className="flex shrink-0 items-center gap-2">
           <span className="rounded-[8px] bg-inset px-2.5 py-1 text-ui-sm font-medium text-ink">{developmentCountLabel(jobs, words)}</span>

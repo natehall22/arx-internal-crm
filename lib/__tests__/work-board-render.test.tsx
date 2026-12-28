@@ -161,6 +161,6 @@ describe('a builder’s lot leads its card', () => {
     const { container } = rtlRender(<OpsClient initialJobs={jobs as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} initialView={view as 'board'} />)
     const row = container.querySelector('[data-job-id="lot"]')!
     expect(row.querySelector('[data-lot]')!.textContent).toBe('Urgent · Lot 204')
-    expect(row.textContent).toContain('Oak Ridge · DR Horton')
+    expect(Array.from(row.querySelectorAll('[data-lot-under]')).map((e) => e.textContent)).toEqual(['Oak Ridge', 'DR Horton'])
   })
 })
