@@ -13,6 +13,7 @@ import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import JobPanel from '@/components/ops/JobPanel'
 import { EmergencyBadge } from '@/components/schedule/EmergencyBadge'
 import { LockableArticle, LockMark } from '@/components/schedule/LockedCard'
+import { CLAMP, LotLines } from '@/components/schedule/lot-lines'
 import { RollChips } from '@/components/schedule/RollButton'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -22,7 +23,6 @@ import { PanelActions, PanelFact, SidePanel } from '@/components/ui/side-panel'
 import { toast } from '@/components/ui/toast'
 import { apiViewStore } from '@/components/ui/data-table'
 import { DEFAULT_CREW_DAY_HOURS } from '@/lib/crew-day'
-import type { LotHead } from '@/lib/properties'
 import { assignOutcomeMessage, busyDatesInRange, lockLabel, NEEDS_CREW, needsCrew as isNeedsCrew, UNASSIGNED, capacityTone, type CapacityTone, type DayVisitRow, type DispatchCard, type DispatchTone, type QueueTradeRow, type ScheduledTradeRow } from '@/lib/dispatch'
 import {
   bestFit,
@@ -596,23 +596,12 @@ export const cardTimeText = (card: Pick<DispatchCard, 'time' | 'timeEnd'>): stri
 /** The status as a small dot + word (not a loud chip). Dot colors are shapes only; the word carries the meaning in dark ink. */
 const TONE_DOT: Record<DispatchTone, string> = { waiting: alertClass('warning').solid, scheduled: statusClass('scheduled').solid, on_site: statusClass('in_progress').solid, done: statusClass('done').solid, skipped: statusClass('cancelled').solid }
 
-/** Long names on the board stop at two lines with an ellipsis (the full words go in a `title`). Never add `block`: it undoes the clamp. */
-export const CLAMP = 'line-clamp-2 min-w-0 [overflow-wrap:anywhere]'
+export { CLAMP, LotLines }
 
 /** One fact, one line: cut with an ellipsis, never split in the middle of a word. */
 const ONE_LINE = 'block min-w-0 truncate'
 /** A name or a service: up to two lines, broken between words; inside a word only when that word alone is wider than the card. */
 const TWO_LINES = 'line-clamp-2 min-w-0 [overflow-wrap:break-word]'
-
-/** A builder's lot on any card: "Lot 204" first and strongest (never cut off), the development and builder smaller under it. */
-export function LotLines({ lot, leadClass = '', underClass = CLAMP }: { lot: LotHead; leadClass?: string; underClass?: string }) {
-  return (
-    <>
-      <span data-lot className={`block min-w-0 text-ui-base font-semibold leading-5 text-ink [overflow-wrap:break-word] ${leadClass}`}>{lot.lead}</span>
-      {lot.under ? <span className={`${underClass} text-ui-sm leading-5 text-ink`}>{lot.under}</span> : null}
-    </>
-  )
-}
 
 /** Gate / access notes, in full (a code is never cut off). */
 export function AccessLine({ text, className = '' }: { text: string; className?: string }) {

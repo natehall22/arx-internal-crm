@@ -14,6 +14,8 @@ import { alertClass, statusClass, type StatusKey } from '@/lib/color-code'
 
 import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { groupColumnByDevelopment } from '@/lib/development-board'
+import { lotHeading } from '@/lib/properties'
+import { CLAMP, LotLines } from '@/components/schedule/lot-lines'
 import { formatDate, formatDateDue, formatDateShort, formatPrice, telHref } from '@/lib/format'
 import { stateOf, townOf } from '@/lib/dispatch-week'
 import { outstandingCents } from '@/lib/job-collection'
@@ -278,11 +280,18 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
   const costState = ctx.showCostGaps && job.job_costs ? jobCostState({ status: job.status, costs: costsDue ? job.job_costs.total : job.job_costs.total || 1, price: job.job_price ?? job.sale_amount }) : null
   const costGap = costState === 'no_costs' || costState === 'no_price' ? COST_STATE_LABEL[costState] : null
   const number = <span className="whitespace-nowrap text-ui-sm font-normal tabular-nums">{job.job_number}</span>
-  const name = `${job.priority === 'urgent' ? 'Urgent · ' : ''}${job.customer?.name || '—'}`
+  // A builder's lot leads with its number, the development and builder under it (the Schedule's own rule).
+  const lot = job.development ? lotHeading({ community: job.development.name, lot: job.development.lot }, job.customer?.name) : null
+  const urgent = job.priority === 'urgent' ? 'Urgent · ' : ''
+  const name = `${urgent}${lot ? [lot.lead, lot.under].filter(Boolean).join(' · ') : job.customer?.name || '—'}`
   const title = (
     // A full tap target on a phone even when the name fits one line.
     <Link href={`/ops/jobs/${job.id}`} onClick={inPanel} title={name} aria-label={layout === 'card' ? `${name} ${job.job_number}` : undefined} className={cn('block min-h-tap text-ui-base font-semibold text-ink hover:underline lg:min-h-0', layout === 'card' && 'max-lg:-my-[11px] max-lg:py-[11px]')}>
-      <span className="break-words">{name}{layout === 'row' ? <> {number}</> : null}</span>
+      {lot ? (
+        <><LotLines lot={{ ...lot, lead: `${urgent}${lot.lead}` }} underClass={`${CLAMP} font-normal`} />{layout === 'row' ? number : null}</>
+      ) : (
+        <span className="break-words">{name}{layout === 'row' ? <> {number}</> : null}</span>
+      )}
     </Link>
   )
   const owner = group === 'done' ? null : <OwnerChip job={job} owners={ctx.owners} inTable={layout === 'row'} />
@@ -350,7 +359,8 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       <div className="order-1 flex min-w-0 grow basis-[calc(100%-8rem)] items-center gap-2 xl:order-none">
         <div className="min-w-0 grow">
           {title}
-          <div className="min-[1700px]:hidden">{address}</div>
+          {/* A lot's row gives its address the whole width under it (the first column is narrow). */}
+          <div className={lot ? 'xl:hidden' : 'min-[1700px]:hidden'}>{address}</div>
         </div>
         {certificateLink}
       </div>
@@ -367,6 +377,7 @@ export function WorkRow({ job, group, ctx, layout = 'row', lead = false }: { job
       <div className={cn('order-2 ml-auto text-right xl:order-none xl:ml-0', !price && 'hidden xl:block')}>{price}</div>
       <div className={cn('order-4 ml-auto xl:order-none xl:ml-0', !owner && 'hidden xl:block')}>{owner}</div>
       <div className={cn('order-5 flex basis-full justify-end xl:order-none xl:basis-auto', !action && 'hidden xl:flex')}>{action}</div>
+      {lot ? <div className="hidden min-w-0 xl:col-span-full xl:block min-[1700px]:hidden">{address}</div> : null}
     </li>
   )
 }
@@ -386,13 +397,13 @@ function Rows({ jobs, group, ctx, layout, gridClass }: { jobs: OpsBoardJob[]; gr
     if (last && !('kind' in last)) last.jobs.push(entry.job)
     else blocks.push({ key: entry.job.id, jobs: [entry.job] })
   }
-  const card = (list: OpsBoardJob[], key: string) =>
+  const card = (list: OpsBoardJob[], key: string, rowClass?: string) =>
     layout === 'card' ? (
       <ul key={key} className={cn('grid gap-3 lg:gap-2', gridClass)}>
         {list.map((job) => <WorkRow key={job.id} job={job} group={group} ctx={ctx} layout="card" lead={job.id === lead} />)}
       </ul>
     ) : (
-      <ul key={key} className="divide-y divide-surface-line">
+      <ul key={key} className={cn('divide-y divide-surface-line', rowClass)}>
         {list.map((job) => <WorkRow key={job.id} job={job} group={group} ctx={ctx} lead={job.id === lead} />)}
       </ul>
     )
@@ -400,7 +411,7 @@ function Rows({ jobs, group, ctx, layout, gridClass }: { jobs: OpsBoardJob[]; gr
     <div className={layout === 'card' ? 'space-y-3 lg:space-y-2' : 'divide-y divide-surface-line'}>
       {blocks.map((b) =>
         'kind' in b ? (
-          <DevelopmentGroupCard key={b.key} name={b.name} builder={b.builder} customerId={b.customerId} jobs={b.jobs} forceOpen={ctx.filtering} words={ctx.words} renderJob={(job) => card([job], job.id)} />
+          <DevelopmentGroupCard key={b.key} name={b.name} builder={b.builder} customerId={b.customerId} jobs={b.jobs} forceOpen={ctx.filtering} words={ctx.words} renderJob={(job) => card([job], job.id, '-mx-4 sm:-mx-5')} />
         ) : (
           card(b.jobs, b.key)
         )

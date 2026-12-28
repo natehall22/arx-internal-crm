@@ -63,6 +63,29 @@ describe('one list of records', () => {
   })
 })
 
+describe('an invoice row says where it stands', () => {
+  const at = (o: Record<string, unknown>) => buildRecords({ ...input, today: '2026-12-05', zone: 'America/New_York', invoices: [{ ...input.invoices[0], due_at: '2026-11-03', sent_at: '2026-11-03T15:00:00Z', sent_to_email: 'a@example.com', ...o }] }).find((r) => r.type === 'Invoice')!
+  it('late: how late is the pill, when it went out is the small text', () => {
+    const r = at({})
+    expect(r).toMatchObject({ late: '32 days late', dateWord: 'Sent', date: '2026-11-03T15:00:00Z' })
+    const { container } = render(<RecordsCard rows={[r]} zone="America/New_York" empty="" />)
+    expect(container.textContent).toContain('Sent Nov 3')
+    expect(container.textContent).toContain('32 days late')
+    expect(at({ status: 'partially_paid' }).note).toBe('Partly paid')
+    expect(at({ sent_at: null, issued_at: '2026-10-04' })).toMatchObject({ dateWord: 'Issued', date: '2026-10-04' })
+    // Issuing stamps sent_at even when nothing was emailed.
+    for (const sent_to_email of [null, '', '  ']) expect(at({ sent_to_email, issued_at: '2026-10-04' })).toMatchObject({ dateWord: 'Issued', date: '2026-10-04' })
+  })
+  it('not yet late says when it is due; paid, void and draft are never late', () => {
+    expect(at({ due_at: '2026-12-20' })).toMatchObject({ due: 'Due Dec 20', dateWord: 'Made' })
+    expect(at({ due_at: '2026-12-20' }).late).toBeUndefined()
+    for (const status of ['paid', 'void', 'draft']) {
+      const r = at({ status })
+      expect([r.late, r.due, r.dateWord, r.status.value]).toEqual([undefined, undefined, 'Made', status])
+    }
+  })
+})
+
 describe('jobs on the list', () => {
   const v = (o: Record<string, unknown>) => ({ ownerLike: false, jobBoard: false, jobEdit: false, jobFinancials: false, managerLike: false, closerLike: false, setterLike: false, insideSales: false, pricingBarred: false, ...o }) as never
   it('follows the Job tab rule even on a deal with no job of its own; never for a field role', () => {
@@ -140,6 +163,19 @@ describe('money summary', () => {
     expect(reads.filter((t) => t === 'job_invoices')).toHaveLength(1)
   })
 
+  it('an invoice with $0 left after the job’s payments is not late, as in Billing', async () => {
+    const due = { job_id: 'a', created_at: '2026-10-01T12:00:00Z' }
+    const { client } = db({ ...tables, job_invoices: [inv('first', { ...due, total_cents: 60000, due_at: '2026-10-05' }), inv('second', { ...due, total_cents: 40000, due_at: '2026-10-06' })] })
+    const r = await loadFileMoney(client, ctx([job('a')]))
+    // 1000 sold, 400 paid on the job: the older invoice takes the 600 still owed, the newer owes nothing.
+    expect(r.invoices.map((i) => i.owed_cents)).toEqual([60000, 0])
+    const rows = buildRecords({ ...input, today: '2026-11-09', invoices: r.invoices, paidJobs: r.money!.paidJobs })
+    const row = (id: string) => rows.find((x) => x.key === `i:${id}`)!
+    expect(row('first').late).toBe('35 days late')
+    expect([row('second').late, row('second').due]).toEqual([undefined, undefined])
+    expect(headerMoney(r.money, r.invoices, '2026-11-09')).toMatchObject({ invoiceId: 'first' })
+  })
+
   it('a service customer with no jobs still sees what is owed', async () => {
     const { client } = db({ ...tables, job_invoices: tables.job_invoices.filter((i) => !(i as { job_id: string | null }).job_id) })
     const r = await loadFileMoney(client, ctx([]), { service: true })
@@ -185,7 +221,7 @@ describe('one deal job and one lot job', () => {
     expect(dueWords('2026-11-08', '2026-11-01')).toBe('Due Nov 8')
     expect(dueWords('2026-11-08', '2026-11-09')).toBe('1 day late')
     const rows = buildRecords({ ...input, today: '2026-11-09', invoices: [{ ...input.invoices[0], due_at: '2026-11-08' }, { ...input.invoices[0], id: 'p', status: 'paid', due_at: '2026-11-08' }] })
-    expect(rows.filter((r) => r.type === 'Invoice').map((r) => r.due)).toEqual(['1 day late', undefined])
+    expect(rows.filter((r) => r.type === 'Invoice').map((r) => [r.late, r.due])).toEqual([['1 day late', undefined], [undefined, undefined]])
   })
 
   it('a job a super admin closed short says what was not collected', () => {

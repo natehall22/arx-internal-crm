@@ -10,6 +10,7 @@ import { loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { tabsFor } from '@/lib/customer-file/access'
 import type { FileContext } from '@/lib/customer-file/load'
 import { moneyOf, type FileMoney, type InvoiceRow, type PaymentRow } from '@/lib/customer-file/records'
+import type { JobCollection } from '@/lib/job-collection'
 import { orgDb } from '@/lib/supabase/org-db'
 import { dealCreditIds } from '@/lib/sale-credit-words'
 import { isFieldRole } from '@/lib/threads/visibility'
@@ -53,13 +54,17 @@ export async function loadFileMoney(admin: SupabaseClient, ctx: Pick<FileContext
     const rows = invs.flatMap((r) => (r.data ?? []) as Row[])
     if (invs.length > 1) rows.sort((a, b) => b.created_at.localeCompare(a.created_at))
     const service = rows.filter((r) => !r.job_id && r.status !== 'draft' && r.status !== 'void')
+    const open = rows.filter((r) => r.job_id && isOpenInvoiceStatus(r.status))
     const [facts, applied] = await Promise.all([
       // A full page may not be all of them: the facts then read their own.
       loadJobInvoiceFacts(admin, ids, invs.every((r) => (r.data?.length ?? 0) < INVOICE_ROWS) ? { invoices: rows, jobs } : undefined),
-      loadAppliedCents(admin, service.map((r) => r.id)),
+      loadAppliedCents(admin, [...service, ...open].map((r) => r.id)),
     ])
-    const money = moneyOf(jobs, pays.flatMap((r) => (r.data ?? []) as PaymentRow[]), facts)
-    const owed = computeInvoiceOwed(service, applied, new Map())
+    const collections = new Map<string, JobCollection>()
+    const money = moneyOf(jobs, pays.flatMap((r) => (r.data ?? []) as PaymentRow[]), facts, collections)
+    // What each open invoice owes, by the one rule Billing uses: $0 after payments on its job is never "late".
+    const owed = computeInvoiceOwed([...service, ...open], applied, collections)
+    for (const r of open) r.owed_cents = owed.get(r.id)?.balanceCents
     for (const r of service) {
       const balance = isOpenInvoiceStatus(r.status) ? owed.get(r.id)?.balanceCents ?? 0 : 0
       money.invoices += 1

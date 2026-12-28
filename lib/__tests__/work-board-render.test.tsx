@@ -154,3 +154,13 @@ describe('Work board: no job is lost', () => {
     expect(wasOpen).toBe(flagged)
   })
 })
+
+describe('a builder’s lot leads its card', () => {
+  it.each(['board', 'list'])('%s: the lot number first, the development and builder under it', (view) => {
+    const jobs = [mk('lot', { status: 'sold', priority: 'urgent', customer: { id: 'b', name: 'DR Horton' }, development: { name: 'Oak Ridge', key: 'oak ridge', lot: '204' } })]
+    const { container } = rtlRender(<OpsClient initialJobs={jobs as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} initialView={view as 'board'} />)
+    const row = container.querySelector('[data-job-id="lot"]')!
+    expect(row.querySelector('[data-lot]')!.textContent).toBe('Urgent · Lot 204')
+    expect(row.textContent).toContain('Oak Ridge · DR Horton')
+  })
+})

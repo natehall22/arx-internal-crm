@@ -3,6 +3,7 @@
 import { useRef, useState, useMemo, useCallback, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import JobPanel from '@/components/ops/JobPanel'
+import { lotLabel } from '@/lib/properties'
 import LotScheduleLauncher, { type ScheduleTarget } from '@/components/ops/LotScheduleLauncher'
 import { openInPanel, useSidePanelUrl } from '@/components/ui/side-panel'
 import { CalendarDays, Eye, MoreHorizontal, X } from 'lucide-react'
@@ -93,7 +94,9 @@ function matchesActiveSearch(job: OpsBoardJob, query: string): boolean {
     job.job_number.toLowerCase().includes(search) ||
     job.address_text.toLowerCase().includes(search) ||
     !!(job.customer?.name && job.customer.name.toLowerCase().includes(search)) ||
-    (handoff ? handoff.toLowerCase().includes(search) : false)
+    (handoff ? handoff.toLowerCase().includes(search) : false) ||
+    // A builder's lot: "Lot 12" or the development's name.
+    !!(job.development && `${lotLabel({ community: job.development.name, lot: job.development.lot })}`.toLowerCase().includes(search))
   )
 }
 
@@ -330,7 +333,7 @@ export default function OpsClient({
   const [scheduling, setScheduling] = useState<ScheduleTarget | null>(null)
   const openJobCrews = useCallback(
     (job: OpsBoardJob) => {
-      if (canEditJobs) setScheduling({ jobId: job.id, lotName: job.customer?.name || job.job_number })
+      if (canEditJobs) setScheduling({ jobId: job.id, lotName: job.development ? `${lotLabel({ lot: job.development.lot }) ?? job.address_text} · ${job.development.name}` : job.customer?.name || job.job_number })
       else router.push(`/ops/jobs/${job.id}#job-trades`)
     },
     [router, canEditJobs]
@@ -586,7 +589,7 @@ export default function OpsClient({
             onSearch={setSearchQuery}
             searchId="ops-job-search"
             searchPlaceholder="Name or address"
-            searchClassName={filtering ? 'sm:!max-w-[15rem]' : 'sm:!max-w-sm'}
+            searchClassName="sm:!max-w-[15rem]"
             collapse={{ count: filterCount, done: `Show ${shownCount} ${shownCount === 1 ? words.job : words.jobs}`, onClear: clearFilters, inline: false }}
           >
             <div className="grid grid-cols-2 gap-2 sm:flex">
@@ -594,11 +597,11 @@ export default function OpsClient({
               <Chip on={holdOnly} onClick={() => setHoldOnly((v) => !v)}>On hold</Chip>
             </div>
             <div className="flex flex-col gap-2 sm:ml-auto sm:flex-row">
-              <Select id="ops-job-when-filter" name="ops-job-when-filter" aria-label="Dates" value={when} onChange={(e) => setWhen(e.target.value as WhenKey | 'all')} className="min-w-0 sm:w-36">
+              <Select id="ops-job-when-filter" name="ops-job-when-filter" aria-label="Dates" value={when} onChange={(e) => setWhen(e.target.value as WhenKey | 'all')} className="min-w-0 sm:w-32">
                 <option value="all">Any date</option>
                 {WHEN_KEYS.map((k) => <option key={k} value={k}>{labels[k].long}</option>)}
               </Select>
-              <Select id="ops-job-type-filter" name="ops-job-type-filter" aria-label="Type" value={filterType} onChange={(e) => setFilterType(e.target.value)} className="min-w-0 flex-1 sm:w-36">
+              <Select id="ops-job-type-filter" name="ops-job-type-filter" aria-label="Type" value={filterType} onChange={(e) => setFilterType(e.target.value)} className="min-w-0 flex-1 sm:w-32">
                 <option value="all">All types</option>
                 {jobTypeOptions.map((t) => (
                   <option key={t.value} value={t.value}>
@@ -607,7 +610,7 @@ export default function OpsClient({
                 ))}
               </Select>
               {categoryOptions.length > 0 && (
-                <Select id="ops-job-category-filter" name="ops-job-category-filter" aria-label="Category" value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)} className="min-w-0 flex-1 sm:w-48">
+                <Select id="ops-job-category-filter" name="ops-job-category-filter" aria-label="Category" value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)} className="min-w-0 flex-1 sm:w-40">
                   <option value="all">All categories</option>
                   {categoryOptions.map((o) => (
                     <option key={o.value} value={o.value}>

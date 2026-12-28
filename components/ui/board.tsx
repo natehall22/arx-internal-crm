@@ -54,6 +54,7 @@ export function BoardColumns({ columns, className, stuck = false }: { columns: B
   const crowded = columns.filter((c) => !c.fold && c.count > 0).length >= 3
   const isRail = (c: BoardColumn) => (c.fold ? !c.fold.open : crowded && c.count === 0)
   const template = columns.map((c) => (isRail(c) ? RAIL : WIDE)).join(' ')
+  const noted = columns.some((c) => !c.fold && !isRail(c) && c.note)
   return (
     <div>
       {stuck ? (
@@ -80,7 +81,8 @@ export function BoardColumns({ columns, className, stuck = false }: { columns: B
             <h2 id={`${c.id}-h`} className={cn(headClass, 'mb-2', !rail && 'max-lg:mb-0 max-lg:min-h-8', rail ? railBox : 'lg:px-3 lg:pt-1.5 xl:sticky xl:top-[3.6rem] xl:z-10')}>
               <Head column={c} rail={rail} />
             </h2>
-            {rail || !c.note ? null : <p className="-mt-1 mb-2 text-ui-sm text-ink lg:px-3">{c.note}</p>}
+            {/* When one column says what it holds, the others keep that line too, so their cards start level. */}
+            {rail || !noted ? null : <p title={c.note} className={cn('-mt-1 mb-2 text-ui-sm text-ink lg:truncate lg:px-3', !c.note && 'max-lg:hidden')}>{c.note ?? '\u00a0'}</p>}
             {rail ? null : c.count === 0 && c.emptyLine ? <p className="rounded-card border border-dashed border-surface-line px-3 py-4 text-ui-sm text-ink">{c.emptyLine}</p> : c.children}
           </section>
         )

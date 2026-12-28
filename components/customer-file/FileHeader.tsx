@@ -189,7 +189,7 @@ function NextStep({ next, base, logCall }: { next: FileContext['next']; base: st
   if (next.waiting) return <p className="flex min-h-tap flex-1 items-center justify-center text-ui-base font-semibold text-ink lg:flex-none">{next.label}</p>
   const arrow = <ChevronRight aria-hidden="true" className="ml-1 h-4 w-4" strokeWidth={2} />
   return (
-    <Button asChild className={next.href ? 'file-bar-quiet flex-1 lg:flex-none' : 'flex-1 lg:flex-none'}>
+    <Button asChild className={next.href ? 'file-bar-quiet flex-1 text-base lg:flex-none' : 'flex-1 text-base lg:flex-none'}>
       {next.href ? (
         // A full page load: the highlight (FixSpotlight) reads the address on arrival, also when Sales is already the page.
         <a href={next.href}>{next.label}{arrow}</a>
