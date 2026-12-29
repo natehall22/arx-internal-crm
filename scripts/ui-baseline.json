@@ -1,12 +1,4 @@
 {
-  "app/admin/announcements/AnnouncementsClient.tsx": {
-    "h1": 1,
-    "pill": 1,
-    "radius": 8
-  },
-  "app/admin/announcements/page.tsx": {
-    "h1": 1
-  },
   "app/admin/bonuses/BonusApprovalClient.tsx": {
     "card": 4,
     "h1": 1,
@@ -24,10 +16,9 @@
     "shadow": 2
   },
   "app/admin/comp-plans/CompPlansClient.tsx": {
-    "card": 4,
-    "h1": 1,
-    "pill": 9,
-    "radius": 89,
+    "card": 2,
+    "pill": 5,
+    "radius": 80,
     "shadow": 3
   },
   "app/admin/crews/page.tsx": {
@@ -46,11 +37,6 @@
     "h1": 1,
     "radius": 6
   },
-  "app/admin/email-blasts/page.tsx": {
-    "card": 1,
-    "h1": 1,
-    "radius": 13
-  },
   "app/admin/email-blasts/resend-today/page.tsx": {
     "card": 1,
     "h1": 1,
@@ -61,14 +47,6 @@
     "h1": 1,
     "radius": 10,
     "shadow": 1
-  },
-  "app/admin/goals/GoalsClient.tsx": {
-    "card": 5,
-    "radius": 18,
-    "solid": 3
-  },
-  "app/admin/goals/page.tsx": {
-    "h1": 1
   },
   "app/admin/inspection-feedback/page.tsx": {
     "card": 3,
@@ -194,19 +172,7 @@
     "shadow": 2
   },
   "app/admin/subs/page.tsx": {
-    "card": 4,
-    "h1": 1,
-    "pill": 1,
-    "radius": 21,
-    "shadow": 1
-  },
-  "app/admin/suppliers/SuppliersClient.tsx": {
-    "h1": 1,
-    "pill": 1,
-    "radius": 10
-  },
-  "app/admin/suppliers/page.tsx": {
-    "h1": 1
+    "radius": 12
   },
   "app/admin/teams/[id]/closers/page.tsx": {
     "card": 4,
@@ -357,12 +323,6 @@
     "card": 3,
     "h1": 1,
     "radius": 16
-  },
-  "app/ops/reviews/page.tsx": {
-    "back": 1,
-    "card": 4,
-    "h1": 1,
-    "radius": 4
   },
   "app/ops/schedule/InstallScheduleClient.tsx": {
     "pill": 1,
@@ -585,9 +545,6 @@
   },
   "components/admin/CustomerButtonCard.tsx": {
     "card": 1
-  },
-  "components/admin/DefaultPlansCard.tsx": {
-    "radius": 5
   },
   "components/admin/GeneralSettingsCard.tsx": {
     "card": 1,
@@ -1034,13 +991,9 @@
   "components/reports/ReportColumns.tsx": {
     "radius": 7
   },
-  "components/reviews/OpsReviewBackstopList.tsx": {
-    "card": 2,
-    "radius": 2
-  },
   "components/reviews/ReviewRequestCard.tsx": {
     "pill": 1,
-    "radius": 5
+    "radius": 2
   },
   "components/roof-measure/SecondLook.tsx": {
     "card": 1

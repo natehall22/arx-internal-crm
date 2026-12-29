@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react'
 
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { COMP_PLAN_ROLE_OPTIONS } from '@/lib/comp-plan-roles'
 
 type Plan = { id: string; name: string; is_active: boolean; base_percentage: number | string | null; applicable_roles: string[] | null }
@@ -11,10 +13,10 @@ type Gap = { role: string; roleLabel: string; people: Array<{ id: string; name: 
 const INK = 'rgb(var(--p-t-ink, 44 44 42))'
 
 /**
- * Default pay plan by role: the plan used when someone has no assignment. Applies from the day it is set —
+ * Default pay plan by role: the plan used when someone has no assignment. Applies from the day it is set:
  * earlier sales are never restated. Anyone with an assignment keeps it.
  */
-export default function DefaultPlansCard() {
+export default function DefaultPlansCard({ onOpenAssignments }: { /** Opens the tab where a person is given a plan. */ onOpenAssignments?: () => void }) {
   const [rows, setRows] = useState<Row[]>([])
   const [plans, setPlans] = useState<Plan[]>([])
   const [gaps, setGaps] = useState<Gap[]>([])
@@ -62,20 +64,32 @@ export default function DefaultPlansCard() {
     }
   }
 
+  const count = gaps.reduce((n, g) => n + g.people.length, 0)
   const planOptions = plans.filter((p) => !role || (p.applicable_roles ?? []).includes(role) || (p.applicable_roles ?? []).length === 0)
 
   return (
-    <section className="mb-6 rounded-xl border border-gray-200 bg-white p-4 sm:p-6" aria-labelledby="default-plans-heading">
-      <h2 id="default-plans-heading" className="text-lg font-semibold" style={{ color: INK }}>Default pay plan by role</h2>
+    <Card className="p-4 sm:p-6" aria-labelledby="default-plans-heading" role="region">
+      <h2 id="default-plans-heading" className="look-card-title text-xl font-semibold text-ink">Default pay plan by role</h2>
       <p className="mt-1 text-sm" style={{ color: INK }}>
         Used when someone has no plan of their own. Starts the day you set it; earlier sales are not changed.
       </p>
 
       {gaps.length > 0 && (
-        <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-900" role="status">
-          {gaps.reduce((n, g) => n + g.people.length, 0)} people are paid nothing right now (no plan):{' '}
-          {gaps.map((g) => `${g.roleLabel}: ${g.people.map((p) => p.name).join(', ')}`).join(' · ')}
-        </p>
+        <div className="mt-3 rounded-ui bg-red-50 px-3 py-2 text-sm text-red-900" role="status">
+          <p className="font-semibold">{count === 1 ? '1 person has' : `${count} people have`} no pay plan</p>
+          {gaps.map((g) => (
+            <p key={g.role} className="flex flex-wrap items-center gap-x-3">
+              <span>{g.roleLabel}:</span>
+              {g.people.map((p) =>
+                onOpenAssignments ? (
+                  <button key={p.id} type="button" onClick={onOpenAssignments} className="min-h-tap min-w-tap text-left font-semibold underline">{p.name}</button>
+                ) : (
+                  <span key={p.id} className="font-semibold">{p.name}</span>
+                )
+              )}
+            </p>
+          ))}
+        </div>
       )}
 
       <ul className="mt-4 divide-y divide-gray-200">
@@ -93,23 +107,23 @@ export default function DefaultPlansCard() {
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto]">
         <label className="text-sm font-medium" style={{ color: INK }}>
           Role
-          <select value={role} onChange={(e) => { setRole(e.target.value); setPlanId('') }} className="mt-1 block min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-base">
+          <select value={role} onChange={(e) => { setRole(e.target.value); setPlanId('') }} className="mt-1 block min-h-[44px] w-full rounded-ui border border-surface-line bg-surface px-3 text-base text-ink">
             <option value="">Choose a role…</option>
             {COMP_PLAN_ROLE_OPTIONS.map((o) => <option key={o.role} value={o.role}>{o.label}</option>)}
           </select>
         </label>
         <label className="text-sm font-medium" style={{ color: INK }}>
           Plan
-          <select value={planId} onChange={(e) => setPlanId(e.target.value)} className="mt-1 block min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-base" disabled={!role}>
+          <select value={planId} onChange={(e) => setPlanId(e.target.value)} className="mt-1 block min-h-[44px] w-full rounded-ui border border-surface-line bg-surface px-3 text-base text-ink" disabled={!role}>
             <option value="">Choose a plan…</option>
-            {planOptions.map((p) => <option key={p.id} value={p.id}>{p.name}{p.base_percentage != null ? ` (${Number(p.base_percentage)}%)` : ''}{p.is_active ? '' : ' — inactive'}</option>)}
+            {planOptions.map((p) => <option key={p.id} value={p.id}>{p.name}{p.base_percentage != null ? ` (${Number(p.base_percentage)}%)` : ''}{p.is_active ? '' : ' (inactive)'}</option>)}
           </select>
         </label>
-        <button type="button" onClick={save} disabled={busy || !role || !planId} className="min-h-[44px] self-end rounded-lg bg-[#2b0a3d] px-4 text-sm font-semibold text-white hover:bg-[#3d1257] disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">
+        <Button className="self-end" onClick={save} disabled={busy || !role || !planId}>
           {busy ? 'Saving…' : 'Set default'}
-        </button>
+        </Button>
       </div>
       {message && <p className="mt-2 text-sm" style={{ color: INK }} role="status">{message}</p>}
-    </section>
+    </Card>
   )
 }

@@ -52,7 +52,8 @@ const ROLE_OPTIONS: UserRole[] = [
 
 export const EMAIL_BLAST_ROLE_OPTIONS = ROLE_OPTIONS.map((role) => ({
   role,
-  label: getRoleDisplayName(role),
+  // The app labels owners "Admin" too; on this screen they are two separate boxes, so each needs its own name.
+  label: role === 'owner' ? 'Owner' : getRoleDisplayName(role),
 }))
 
 export const EMAIL_BLAST_DEFINITIONS: EmailBlastDefinition[] = [

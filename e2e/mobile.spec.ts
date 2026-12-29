@@ -317,7 +317,7 @@ const phoneApi = async (p: Page) => {
     return body ? route.fulfill(json(body)) : route.fallback()
   })
 }
-const tab = (name: string, label: string, ready: string) => ({ name, run: async (p: Page) => { await p.getByRole('button', { name: label, exact: true }).click(); await p.waitForSelector(`${ready} >> visible=true`) } })
+const tab = (name: string, label: string, ready: string) => ({ name, run: async (p: Page) => { await p.getByRole('tab', { name: label, exact: true }).click(); await p.waitForSelector(`${ready} >> visible=true`) } })
 const PHONE_STATES: Record<string, Screen['states']> = {
   'admin-subs': [{ name: 'papers', run: async (p) => { await p.getByRole('button', { name: /^Papers for .*: 2 papers expired/ }).locator('visible=true').first().click(); await p.waitForSelector('text=A paper is good through the day it expires'); await p.getByRole('button', { name: /^Insurance/ }).click(); await p.waitForSelector('text=Upload renewal >> visible=true') } }],
   'work-order-new': [{ name: 'papers-out', run: async (p) => { await p.getByRole('radio').last().check(); await p.locator('select').filter({ hasText: 'Select sub-contractor' }).selectOption({ index: 1 }); await p.waitForSelector('text=is only good to Dec 1, 2026') } }],
@@ -335,7 +335,8 @@ const PHONE_SCREENS: Screen[] = ([
   ['fleet', 'text=Ford F-350'], ['builders', 'text=Bartholomew'], ['inventory', 'text=Trimmer line'], ['pricebook', 'text=Architectural'], ['pricebook-rep', 'text=Architectural'],
   ['notifications', 'text=New inspection outcome'], ['settings', 'text=Team updates'], ['sub-jobs', 'text=26-0140'], ['sub-job', 'text=Special Instructions'], ['sub-work-orders', 'text=WO-26-1000'],
   ['work-order', 'text=Put On Hold'], ['work-order-new', 'text=Create Work Order'], ['project', 'text=Collection Progress'], ['payroll-periods', 'text=Week of October'], ['commissions-team', 'text=Bartholomew'], ['financing', 'text=Dealer fee %'],
-  ['admin-subs', 'text=20 total'], ['admin-crews', 'text=10 crews'], ['admin-teams', 'text=Team 0'], ['admin-regions', 'text=Region 0'], ['admin-roles', 'text=Role 0'], ['money-access', 'text=Company financials'],
+  ['admin-subs', 'text=Total Subs'], ['admin-crews', 'text=10 crews'], ['admin-teams', 'text=Team 0'], ['admin-regions', 'text=Region 0'], ['admin-roles', 'text=Role 0'], ['money-access', 'text=Company financials'],
+  ['comp-plans', 'text=Senior closer with a long plan name'], ['reviews', 'text=26-0210'],
   ['goals', 'text=By channel'], ['payroll-statements', 'text=Projected breakdown'], ['payroll-hours', 'text=Save All'], ['accountability', 'text=Behind pace mid-week'], ['campaigns', 'text=Spring roof replacement'], ['presets', 'text=Preset 0'], ['pricing', 'text=Service Types & Prices'], ['scheduling', 'text=Round-Robin Queues'],
 ] as const).map(([name, ready]) => ({ name: `phone-${name}`, path: `/dev-harness/phone-${name}`, ready: `${ready} >> visible=true`, mock: phoneApi, states: PHONE_STATES[name] }))
 

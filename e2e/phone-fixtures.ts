@@ -61,6 +61,8 @@ export const PHONE_FLEET = {
 }
 export const PHONE_BUILDERS = { ...HARNESS_BUILDERS_OWNER, builders: many(60, (i) => ({ ...HARNESS_BUILDERS_OWNER.builders[i % 4], id: `b${i}`, name: name(i), owes: { owedCents: 128450000, overdueCents: 120000, count: 12 } })) }
 
+export const PHONE_REVIEWS = many(8, (i) => ({ jobId: `rv${i}`, jobNumber: `26-0${210 + i}`, customerName: name(i), address: LONG_ADDRESS, completedAt: '2026-10-12T15:00:00Z', repName: LONG_NAMES[4], ageDays: 3 + i }))
+
 /** GET answers for the phone screens' own /api calls, by exact path. */
 /** The single project page (components/projects/ProjectDetailView), every card showing. */
 export const PHONE_PROJECT = {
@@ -154,7 +156,8 @@ export const PHONE_API: Record<string, unknown> = {
     })),
   },
   '/api/admin/crews': { crews: many(10, (i) => ({ id: `c${i}`, name: i % 2 ? 'Charlotte North repair and warranty crew' : `Crew ${i}`, crew_type: 'roofing', foreman_user_id: 'u0', members: ['u1', 'u2'], color: '#2563eb', phone: '(704) 555-0100', daily_capacity: 2, active: true, notes: LONG_NOTE, created_at: '2026-01-01T12:00:00Z' })), users: people, orgId: 'org-1' },
-  '/api/admin/data': { teams, regions: many(5, (i) => ({ id: `r${i}`, name: i % 2 ? 'Greater Charlotte and the Upstate' : `Region ${i}`, teams: teams.slice(0, 3) })) },
+  '/api/admin/comp-rates': { today: '2026-10-22', current: { inspectionRate: 2, managerOverrideRate: 3, selfGenRate: 1 }, history: [] },
+  '/api/admin/data': { compPlans: many(6, (i) => ({ id: `cp${i}`, name: i % 2 ? 'Senior closer with a long plan name' : `Plan ${i}`, description: LONG_NOTE, is_active: i !== 5, plan_type: 'percentage', plan_purpose: 'primary_sales', base_percentage: 7.5, applicable_roles: ['sales_rep'], volume_tiers: [] })), teams, regions: many(5, (i) => ({ id: `r${i}`, name: i % 2 ? 'Greater Charlotte and the Upstate' : `Region ${i}`, teams: teams.slice(0, 3) })) },
   '/api/admin/roles': { permissions: [], roles: many(8, (i) => ({ id: `ro${i}`, name: `role_${i}`, display_name: i % 2 ? 'Regional production and warranty coordinator' : `Role ${i}`, description: LONG_NOTE, is_system: i < 3, permissions: [], user_count: 12 })) },
   '/api/admin/money-access': { people: people.map((p, i) => ({ id: p.id, name: p.full_name, role: p.role, isOwner: i === 0, financials: { effective: i % 2 === 0, mode: 'default' }, moneyRecord: { effective: i % 3 === 0, mode: 'default' } })) },
 }

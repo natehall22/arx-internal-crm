@@ -4,7 +4,12 @@ import { useState, useEffect } from 'react'
 import { useOrgFeatures, useOrgTimeZone } from '@/hooks/useOrgFeatures'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
-import SettingsBackLink from '@/components/admin/SettingsBackLink'
+import SettingsShell from '@/components/admin/SettingsShell'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { EmptyState } from '@/components/ui/empty-state'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import Link from 'next/link'
 import CompanyCommissionRatesCard from '@/components/admin/CompanyCommissionRatesCard'
 import DefaultPlansCard from '@/components/admin/DefaultPlansCard'
@@ -224,7 +229,7 @@ function volumeTierFieldLabels(m: VolumeTier['tier_metric']) {
 function formatEffectiveRange(effectiveFrom: string, effectiveTo: string | null) {
   const from = new Date(`${effectiveFrom}T00:00:00`).toLocaleDateString()
   if (!effectiveTo) return `Effective ${from}`
-  return `${from} – ${new Date(`${effectiveTo}T00:00:00`).toLocaleDateString()}`
+  return `${from} to ${new Date(`${effectiveTo}T00:00:00`).toLocaleDateString()}`
 }
 
 function isEffectiveOnDate(
@@ -1044,105 +1049,54 @@ export default function CompPlansPage({ original = false }: { original?: boolean
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        <div className="mb-6">
-          <SettingsBackLink />
-        </div>
+    <SettingsShell
+      title="Compensation Plans"
+      subtitle="Commission structures and who is on which plan"
+      primary={
+        compPlans.length === 0 && activeTab === 'plans' ? undefined : <Button
+          onClick={() => {
+            resetPlanForm()
+            setEditingPlan(null)
+            setShowPlanModal(true)
+          }}
+        >
+          New comp plan
+        </Button>
+      }
+    >
+        <p className="text-ui-sm text-ink">
+          {setterLane
+            ? 'The inspection and self-generated commission lines are company wide, not per plan: set them in the card below. The manager override is per manager and per lane: set it under Manager override on the User Assignments tab.'
+            : 'Pay comes from the plan assigned to each person on the User Assignments tab. The manager override is per manager. Set it under Manager override.'}
+        </p>
 
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <h1 className="look-h1 text-ui-title text-ink">Compensation Plans</h1>
-            <p className="mt-1" style={{ color: INK }}>
-              Manage commission structures and assignments
-            </p>
-            {setterLane ? (
-              <p className="mt-1 text-sm" style={{ color: INK }}>
-                The inspection and self-generated commission lines are org-wide, not per plan —
-                set them in the card below. The manager override is per manager and per lane —
-                set it under Manager override on the User Assignments tab.
-              </p>
-            ) : (
-              <p className="mt-1 text-sm" style={{ color: INK }}>
-                Pay comes from the plan assigned to each person on the User Assignments tab.
-                The manager override is per manager — set it under Manager override.
-              </p>
-            )}
-          </div>
-          <button
-            onClick={() => {
-              resetPlanForm()
-              setEditingPlan(null)
-              setShowPlanModal(true)
-            }}
-            className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium"
-          >
-            + New Comp Plan
-          </button>
-        </div>
-
-        <DefaultPlansCard />
+        <DefaultPlansCard onOpenAssignments={() => setActiveTab('assignments')} />
         {setterLane && <CompanyCommissionRatesCard />}
 
-        {/* Tabs */}
-        <div className="flex gap-1 mb-6 border-b">
-          <button
-            onClick={() => setActiveTab('plans')}
-            className={`px-4 py-3 font-medium text-sm border-b-2 -mb-px ${
-              activeTab === 'plans'
-                ? 'border-brand-700 text-brand-700'
-                : 'border-transparent text-gray-700 hover:text-gray-900'
-            }`}
-          >
-            Comp Plans ({compPlans.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('assignments')}
-            className={`px-4 py-3 font-medium text-sm border-b-2 -mb-px ${
-              activeTab === 'assignments'
-                ? 'border-brand-700 text-brand-700'
-                : 'border-transparent text-gray-700 hover:text-gray-900'
-            }`}
-          >
-            User Assignments ({userAssignments.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('overrides')}
-            className={`px-4 py-3 font-medium text-sm border-b-2 -mb-px ${
-              activeTab === 'overrides'
-                ? 'border-brand-700 text-brand-700'
-                : 'border-transparent text-gray-700 hover:text-gray-900'
-            }`}
-          >
-            Per-Job Overrides
-          </button>
-        </div>
+        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)}>
+          <TabsList aria-label="Show">
+            <TabsTrigger value="plans">Comp Plans ({compPlans.length})</TabsTrigger>
+            <TabsTrigger value="assignments">User Assignments ({userAssignments.length})</TabsTrigger>
+            <TabsTrigger value="overrides">Per-Job Overrides</TabsTrigger>
+          </TabsList>
+        </Tabs>
 
         {/* Plans Tab */}
         {activeTab === 'plans' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {compPlans.map((plan) => (
-              <div key={plan.id} className={`bg-white rounded-xl shadow-sm border p-6 ${!plan.is_active ? 'opacity-60' : ''}`}>
+              <Card key={plan.id} className="p-4 sm:p-6">
                 <div className="flex items-start justify-between mb-4">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="font-semibold text-gray-900">{plan.name}</h3>
-                      {plan.is_default && (
-                        <span className="px-2 py-0.5 bg-green-100 text-green-700 text-xs rounded-full">Default</span>
-                      )}
-                      {plan.plan_purpose === 'management_overlay' && (
-                        <span className="px-2 py-0.5 bg-purple-100 text-purple-800 text-xs rounded-full">Management Overlay</span>
-                      )}
-                      {plan.is_manager_plan && (
-                        <span className="px-2 py-0.5 bg-purple-100 text-purple-700 text-xs rounded-full">Manager</span>
-                      )}
+                      {plan.is_default && <Badge tone="success">Default</Badge>}
+                      {plan.plan_purpose === 'management_overlay' && <Badge>Management Overlay</Badge>}
+                      {plan.is_manager_plan && <Badge>Manager</Badge>}
                     </div>
                     <p className="text-sm text-gray-700 mt-1">{plan.description}</p>
                   </div>
-                  <span className={`px-2 py-1 text-xs rounded-full ${plan.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-700'}`}>
-                    {plan.is_active ? 'Active' : 'Inactive'}
-                  </span>
+                  <Badge tone={plan.is_active ? 'success' : 'neutral'}>{plan.is_active ? 'Active' : 'Inactive'}</Badge>
                 </div>
 
                 {plan.readme ? (
@@ -1182,7 +1136,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                         <p key={version.id} className="mt-1 text-xs font-semibold" style={{ color: 'rgb(var(--p-hex-text-7c4a03, 124 74 3))' }}>
                           Scheduled {version.effective_from}:{' '}
                           {version.base_percentage != null ? `${Number(version.base_percentage).toFixed(2)}%` : version.plan_type}
-                          {version.change_reason ? ` — ${version.change_reason}` : ''}
+                          {version.change_reason ? `. ${version.change_reason}` : ''}
                         </p>
                       ))}
                       <details className="mt-1">
@@ -1201,7 +1155,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                                   : version.plan_type}
                               {' · '}
                               {usersById.get(version.created_by_user_id || '')?.full_name || 'system backfill'}
-                              {version.change_reason ? ` — ${version.change_reason}` : ''}
+                              {version.change_reason ? `. ${version.change_reason}` : ''}
                             </li>
                           ))}
                         </ul>
@@ -1313,32 +1267,19 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                 })()}
 
                 <div className="flex gap-2 pt-4 border-t">
-                  <button
-                    onClick={() => openEditPlan(plan)}
-                    className="flex-1 px-3 py-2 text-sm font-medium text-brand-700 border border-brand-200 rounded-lg hover:bg-brand-50"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    onClick={() => deletePlan(plan.id)}
-                    className="px-3 py-2 text-sm font-medium text-red-600 border border-red-200 rounded-lg hover:bg-red-50"
-                  >
-                    Deactivate
-                  </button>
+                  <Button variant="secondary" className="flex-1" onClick={() => openEditPlan(plan)}>Edit</Button>
+                  <Button variant="secondary" onClick={() => deletePlan(plan.id)}>Deactivate</Button>
                 </div>
-              </div>
+              </Card>
             ))}
 
             {compPlans.length === 0 && (
-              <div className="col-span-full text-center py-12 bg-white rounded-xl border">
-                <p className="text-gray-700">No comp plans created yet</p>
-                <button
-                  onClick={() => setShowPlanModal(true)}
-                  className="mt-4 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
-                >
-                  Create First Plan
-                </button>
-              </div>
+              <EmptyState
+                className="col-span-full"
+                title="No comp plans yet"
+                body="A plan says how a person is paid."
+                action={<Button onClick={() => setShowPlanModal(true)}>Create first plan</Button>}
+              />
             )}
           </div>
         )}
@@ -1362,33 +1303,23 @@ export default function CompPlansPage({ original = false }: { original?: boolean
             />
             <div className="mb-4 flex flex-wrap justify-end gap-2">
               {compPlans.filter((plan) => plan.is_active && plan.plan_purpose === 'management_overlay').length === 0 && (
-                <button
-                  onClick={openCreateOverlayPlan}
-                  className="px-4 py-2 border border-purple-300 text-purple-800 bg-white rounded-lg hover:bg-purple-50 font-medium text-sm"
-                >
-                  + Create Overlay Plan
-                </button>
+                <Button variant="secondary" onClick={openCreateOverlayPlan}>+ Create Overlay Plan</Button>
               )}
-              <button
-                onClick={() => setShowOverlayModal(true)}
-                className="px-4 py-2 border border-purple-300 text-purple-800 bg-white rounded-lg hover:bg-purple-50 font-medium text-sm"
-              >
-                + Assign Management Overlay
-              </button>
-              <button
+              <Button variant="secondary" onClick={() => setShowOverlayModal(true)}>+ Assign Management Overlay</Button>
+              <Button
+                variant="secondary"
                 onClick={() => {
                   setAssignForm((previous) => ({ ...previous, effective_from: previous.effective_from || tomorrowEastern }))
                   setShowAssignModal(true)
                 }}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium text-sm"
               >
                 + Assign Plan to User
-              </button>
+              </Button>
             </div>
 
             <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm" style={{ color: INK }}>
               Primary Sales Plan controls the user&apos;s own production. To change it, assign the next plan
-              — it starts tomorrow and does not rewrite today&apos;s pay. End plan only if they should have
+              . It starts tomorrow and does not rewrite today&apos;s pay. End plan only if they should have
               no plan after today; you do not need to end first to assign a replacement. Management Overlay
               is separate, payroll-backed manager compensation.
             </div>
@@ -1683,7 +1614,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                       ? 'Percentage, tiered, and flat-rate plans are calculated automatically on the payroll export.'
                       : planForm.plan_type === 'hourly'
                         ? 'Pays clock hours × this rate (overtime per your time settings). No commission on sales.'
-                        : 'This plan type is not calculated by payroll — see the warning below.'}
+                        : 'This plan type is not calculated by payroll. See the warning below.'}
                   </p>
                 </div>
 
@@ -1703,7 +1634,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                       className="w-full px-4 py-2 border border-gray-300 rounded-lg text-base"
                       placeholder="e.g. 500"
                     />
-                    <p className="mt-1 text-sm" style={{ color: INK }}>Each week they get the greater of this or their commission — never both. Leave blank for none.</p>
+                    <p className="mt-1 text-sm" style={{ color: INK }}>Each week they get the greater of this or their commission, never both. Leave blank for none.</p>
                     {planForm.weekly_minimum_amount.trim() !== '' && (
                       <label className="mt-2 flex min-h-[44px] items-center gap-3 text-sm" style={{ color: INK }}>
                         <input type="checkbox" className="h-5 w-5" checked={planForm.weekly_minimum_check} onChange={(e) => setPlanForm(prev => ({ ...prev, weekly_minimum_check: e.target.checked }))} />
@@ -2013,7 +1944,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                   {original ? (
                     <p className="text-xs" style={{ color: INK }}>
                       Labels are the published ladder rungs; the grey text is the actual{' '}
-                      <code>users.role</code> value. This is a label for admins — pay comes from the
+                      <code>users.role</code> value. This is a label for admins. Pay comes from the
                       plan assigned to each person on the User Assignments tab.
                     </p>
                   ) : (
@@ -2104,14 +2035,14 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                   </p>
                   <ul className="mt-1 space-y-1 text-xs" style={{ color: INK }}>
                     <li>
-                      <strong>Inspection commission (1.5%)</strong> — one org-wide rate, set on{' '}
+                      <strong>Inspection commission (1.5%)</strong>: one company wide rate, set on{' '}
                       <Link href="/admin/payroll" className="text-brand-800 underline">
                         Payroll
                       </Link>
                       . It is not part of any comp plan.
                     </li>
                     <li>
-                      <strong>The Field Marketer $500/week floor</strong> — this builder has no
+                      <strong>The Field Marketer $500/week floor</strong>: this builder has no
                       &ldquo;greater of&rdquo; / floor field. The floor is the separate setter-ramp
                       program, which tops a rep up to the floor when the week&apos;s commission
                       falls short. Set the 3% here and run the floor there.
@@ -2322,7 +2253,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                     </h3>
                     <p className="mt-1 text-xs" style={{ color: INK }}>
                       Rates, tiers, bonus tiers and manager flags are effective-dated. Editing
-                      them records a new version from the date below — jobs sold before it keep
+                      them records a new version from the date below. Jobs sold before it keep
                       paying the terms they were sold under. Name, description, roles and the plan
                       details text are not versioned and change immediately.
                     </p>
@@ -2375,12 +2306,12 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                     className="text-xs mt-2 px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 font-semibold"
                     style={{ color: 'rgb(var(--p-hex-text-7c4a03, 124 74 3))' }}
                   >
-                    Visible to every rep on this plan — this text is rendered on their dashboard
+                    Visible to every rep on this plan. This text shows on their dashboard
                     and in their commission widget. Don&apos;t put manager-only notes here.
                   </p>
                   <p className="text-xs mt-1" style={{ color: INK }}>
                     {original
-                      ? 'This is the place to document how someone moves between ladder rungs (e.g. FM 2.0 → Setter → Senior Field Marketer) — there is no other record of promotion criteria in the system.'
+                      ? 'This is the place to document how someone moves between ladder rungs (e.g. FM 2.0 → Setter → Senior Field Marketer). There is no other record of promotion criteria in the system.'
                       : 'How someone moves onto or off this plan, and anything else they should know.'}
                   </p>
                 </div>
@@ -2552,8 +2483,8 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                     <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2">
                       <p className="text-xs font-medium" style={{ color: 'rgb(var(--p-hex-text-7c4a03, 124 74 3))' }}>
                         {compPlans.some((plan) => plan.plan_purpose === 'management_overlay')
-                          ? 'No active Management Overlay plan exists — every overlay plan is inactive. Reactivate one, or create a new one, before you can assign an overlay.'
-                          : 'No Management Overlay plan exists yet. An overlay assignment needs a plan with purpose "Management Overlay" and a fixed rate — create one first.'}
+                          ? 'No active Management Overlay plan exists because every overlay plan is inactive. Reactivate one, or create a new one, before you can assign an overlay.'
+                          : 'No Management Overlay plan exists yet. An overlay assignment needs a plan with purpose "Management Overlay" and a fixed rate. Create one first.'}
                       </p>
                       <button
                         type="button"
@@ -2615,7 +2546,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                           {!selectedPlan
                             ? 'Select an overlay plan first.'
                             : currentRate === null
-                              ? 'This plan has no rate for this lane yet — enter the percent it should pay.'
+                              ? 'This plan has no rate for this lane yet. Enter the percent it should pay.'
                               : `Currently ${currentRate.toFixed(2)}% for ${overlayForm.lane} production. Leave blank to keep it.`}
                         </p>
                         <p className="mt-1 text-xs" style={{ color: INK }}>
@@ -2678,7 +2609,6 @@ export default function CompPlansPage({ original = false }: { original?: boolean
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </SettingsShell>
   )
 }

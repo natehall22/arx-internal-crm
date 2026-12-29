@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react'
 
+import { buttonVariants } from '@/components/ui/button'
+
 type PrepareResponse = {
   message: string
   phone: string | null
@@ -18,6 +20,8 @@ type Props = {
   variant?: 'full' | 'compact'
   /** Called after the request is marked sent (e.g. so an ops list can drop the row). */
   onSent?: () => void
+  /** A list says "add your review link" once itself: the card then draws nothing for that case. */
+  onNoLink?: () => void
 }
 
 function cleanPhone(phone: string): string {
@@ -59,7 +63,7 @@ function formatSentDate(iso: string): string {
   }
 }
 
-export default function ReviewRequestCard({ jobId, variant = 'full', onSent }: Props) {
+export default function ReviewRequestCard({ jobId, variant = 'full', onSent, onNoLink }: Props) {
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<PrepareResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -100,6 +104,13 @@ export default function ReviewRequestCard({ jobId, variant = 'full', onSent }: P
       active = false
     }
   }, [jobId])
+
+  const listNotice = !!onNoLink
+  useEffect(() => {
+    if (noLink) onNoLink?.()
+    // Tell the list once, when the answer arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noLink])
 
   const markSent = useCallback(async () => {
     // Optimistic: the rep is sending now.
@@ -147,6 +158,7 @@ export default function ReviewRequestCard({ jobId, variant = 'full', onSent }: P
   }
 
   if (noLink) {
+    if (listNotice) return null
     return (
       <div className={wrap}>
         <p className="text-sm font-semibold text-gray-900">Add your Google review link in Settings first.</p>
@@ -191,7 +203,7 @@ export default function ReviewRequestCard({ jobId, variant = 'full', onSent }: P
           <button
             type="button"
             onClick={() => setShowActions(true)}
-            className="text-gray-700 underline underline-offset-2 hover:text-gray-900"
+            className="min-h-tap text-ink underline underline-offset-2"
           >
             Send again
           </button>
@@ -203,7 +215,7 @@ export default function ReviewRequestCard({ jobId, variant = 'full', onSent }: P
               <a
                 href={smsHref}
                 onClick={() => void markSent()}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#2c2c2a] px-3.5 py-2 text-sm font-semibold text-white hover:bg-black"
+                className={buttonVariants({ variant: 'primary' })}
               >
                 <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                   <path d="M2 5a2 2 0 012-2h12a2 2 0 012 2v7a2 2 0 01-2 2H7l-4 3v-3H4a2 2 0 01-2-2V5z" />
@@ -211,13 +223,13 @@ export default function ReviewRequestCard({ jobId, variant = 'full', onSent }: P
                 Text review request
               </a>
             ) : (
-              <span className="text-sm text-amber-700">No phone number on file — use Copy message.</span>
+              <span className="text-sm text-amber-700">No phone number on file. Use Copy message.</span>
             )}
 
             <button
               type="button"
               onClick={() => handleCopy('message')}
-              className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50"
+              className={buttonVariants({ variant: 'secondary' })}
             >
               {copied === 'message' ? 'Copied!' : 'Copy message'}
             </button>
@@ -226,7 +238,7 @@ export default function ReviewRequestCard({ jobId, variant = 'full', onSent }: P
               <button
                 type="button"
                 onClick={() => handleCopy('number')}
-                className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50"
+                className={buttonVariants({ variant: 'secondary' })}
               >
                 {copied === 'number' ? 'Copied!' : 'Copy number'}
               </button>
@@ -242,7 +254,7 @@ export default function ReviewRequestCard({ jobId, variant = 'full', onSent }: P
             <button
               type="button"
               onClick={() => setShowPreview((s) => !s)}
-              className="text-xs text-gray-700 underline underline-offset-2 hover:text-gray-900"
+              className="min-h-tap text-ui-sm text-ink underline underline-offset-2"
             >
               {showPreview ? 'Hide message' : 'Preview message'}
             </button>

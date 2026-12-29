@@ -4,6 +4,9 @@
 import { Suspense, type ComponentProps, type ReactNode } from 'react'
 
 import GoalsClient from '@/app/admin/goals/GoalsClient'
+import SettingsShell from '@/components/admin/SettingsShell'
+import CompPlansClient from '@/app/admin/comp-plans/CompPlansClient'
+import ReviewsView from '@/components/reviews/ReviewsView'
 import CampaignsPage from '@/app/admin/campaigns/page'
 import PresetsPage from '@/app/admin/presets/page'
 import PricingPage from '@/app/admin/pricing/page'
@@ -37,7 +40,7 @@ import ProjectDetailView from '@/components/projects/ProjectDetailView'
 import PricebookView from '@/components/pricebook/PricebookView'
 import { PageShell } from '@/components/ui/page-shell'
 import { SubPortalLanguageProvider } from '@/lib/i18n/SubPortalLanguageContext'
-import { PHONE_BUILDERS, PHONE_FLEET, PHONE_INVENTORY, PHONE_NEW_WORK_ORDER, PHONE_PRICEBOOK, PHONE_PROJECT, PHONE_SUB_COMPANY, PHONE_SUB_JOB, PHONE_SUB_JOBS, PHONE_SUB_WORK_ORDERS, PHONE_WORK_ORDER } from '@/e2e/phone-fixtures'
+import { PHONE_BUILDERS, PHONE_FLEET, PHONE_INVENTORY, PHONE_NEW_WORK_ORDER, PHONE_PRICEBOOK, PHONE_PROJECT, PHONE_REVIEWS, PHONE_SUB_COMPANY, PHONE_SUB_JOB, PHONE_SUB_JOBS, PHONE_SUB_WORK_ORDERS, PHONE_WORK_ORDER } from '@/e2e/phone-fixtures'
 
 const sub = (node: ReactNode) => <SubPortalLanguageProvider>{node}</SubPortalLanguageProvider>
 const pricebook = (canAdd: boolean) => (
@@ -64,16 +67,15 @@ export function phoneScreen(screen: string): ReactNode {
     case 'phone-project':
       return <ProjectDetailView {...PHONE_PROJECT} updateAddress={async () => {}} />
     case 'phone-goals':
-      return (
-        <div className="min-h-screen bg-gray-50">
-          <Nav />
-          <div className="mx-auto max-w-7xl px-4 py-8 max-sm:py-3 sm:px-6 lg:px-8"><h1 className="look-h1 mb-3 text-ui-title text-ink">Goals &amp; Forecast</h1><GoalsClient /></div>
-        </div>
-      )
+      return <SettingsShell title="Goals & Forecast" subtitle="Monthly targets, scorecard and revenue forecast"><GoalsClient /></SettingsShell>
     case 'phone-payroll-statements':
       return <PayrollStatementsPage />
     case 'phone-payroll-hours':
       return <PayrollHoursPage />
+    case 'phone-comp-plans':
+      return <CompPlansClient />
+    case 'phone-reviews':
+      return <ReviewsView rows={PHONE_REVIEWS} sentCount={48} clickedCount={19} />
     case 'phone-campaigns':
       return <CampaignsPage />
     case 'phone-presets':
