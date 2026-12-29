@@ -15,7 +15,7 @@ import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import { ymdInZone } from '@/lib/timezone'
 
-import { buildDrawRequest, type DrawPhoto, type DrawRequest, type DrawWaiver } from './draw-request'
+import { buildDrawRequest, drawPhotoHref, type DrawPhoto, type DrawRequest, type DrawWaiver } from './draw-request'
 import { paidByOthersCents } from './invoice-payer'
 import { loadFundingPlan, loadSignedChangeOrders, type FundingCtx } from './plan-db'
 
@@ -79,7 +79,6 @@ async function readPhotos(admin: SupabaseClient, orgId: string, jobId: string, d
   // A supplier's receipt is never sent to the bank.
   return rows.filter((p) => p.storage_path && !isCostFile(p)).map((p) => ({ id: p.id, href: drawPhotoHref(jobId, p.id), caption: p.caption?.trim() || null, on: day(p.created_at) }))
 }
-export const drawPhotoHref = (jobId: string, photoId: string): string => `/api/ops/jobs/${jobId}/photos/${photoId}/download`
 
 /** The city's inspections from the permit list, without the permits taken off it. Before its database update there are none. */
 async function readInspections(admin: SupabaseClient, orgId: string, jobId: string): Promise<Array<{ permit: string; list: PermitInspection[] }>> {

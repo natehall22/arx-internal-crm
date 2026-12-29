@@ -1,4 +1,5 @@
-import { buildDrawRequest, type DrawRequest } from '../lib/funding/draw-request'
+import type { PermitInspection } from '../lib/job-permits'
+import { buildDrawRequest, drawPhotoHref, type DrawRequest } from '../lib/funding/draw-request'
 import { buildFundingView, type FundingInvoice, type FundingLineRow, type FundingPayer } from '../lib/funding/plan'
 import type { FundingState } from '../lib/funding/plan-db'
 
@@ -30,15 +31,20 @@ export function harnessFunding(which: 'full' | 'attention' | 'empty' | 'none'): 
 }
 
 /** Draw 4 as the bank gets it, with two things missing. */
-export function harnessDraw(): DrawRequest {
+export function harnessDraw(big = false): DrawRequest {
   const plan = harnessFunding('full')
   if (!plan.ready || !plan.view) throw new Error('no plan')
-  const photo = (id: string, caption: string | null, on: string) => ({ id, href: '/icon.png', caption, on })
-  return buildDrawRequest(plan.view, 'd4', {
+  // `big`: seven-digit draws, to prove they fit a small phone.
+  const x10 = <T,>(o: T): T => (Array.isArray(o) ? o.map(x10) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'number' && k.endsWith('Cents') ? v * 10 : x10(v)])) : o) as T
+  const view = big ? x10(plan.view) : plan.view
+  const seen = (id: string, type: string, date: string, result: PermitInspection['result']): PermitInspection => ({ id, type, date, result, note: null, fee: null, stageId: null, reinspectionOf: null, inCosts: false, costAmount: null, createdAt: `${date}T15:00:00Z` })
+  const photo = (id: string, caption: string | null, on: string) => ({ id, href: drawPhotoHref('job-0037', id), caption, on })
+  return buildDrawRequest(view, 'd4', {
     client: 'Daniel and Christine Hartwell', address: '12 Elm Street, Concord NC 28025', jobNumber: '26-0037', permitNumber: 'BLD-2026-1184',
-    changeOrders: [{ id: 'co1', number: 'CO-001', description: 'Bigger deck', deltaCents: 1200000, payerId: null }],
-    inspections: [{ id: 'i1', name: 'Framing', permit: 'Building BLD-2026-1184', on: '2026-11-03', result: 'passed' }, { id: 'i2', name: 'Rough electrical', permit: 'Electrical', on: '2026-12-10', result: 'failed' }],
-    waivers: [{ id: 'w1', title: 'Lien waiver: Piedmont Framing', on: '2026-11-12', signed: true }, { id: 'w2', title: 'Lien waiver: Carolina Drywall', on: null, signed: false }],
+    changeOrders: [{ id: 'co1', number: 'CO-001', description: 'Bigger deck', deltaCents: big ? 12000000 : 1200000, payerId: null }],
+    inspections: [{ permit: 'Building BLD-2026-1184', list: [seen('i1', 'Framing', '2026-11-03', 'passed')] }, { permit: 'Electrical', list: [seen('i2', 'Rough electrical', '2026-12-10', 'failed'), seen('i3', 'Rough electrical', '2027-01-05', 'scheduled')] }],
+    waivers: [{ id: 'w1', title: 'Lien waiver: Piedmont Framing', on: '2026-11-12', by: 'Marcus Hale', state: 'signed' }, { id: 'w2', title: 'Lien waiver: Carolina Drywall', on: null, by: null, state: 'waiting' }, { id: 'w3', title: 'Lien waiver Queen City Plumbing.pdf', on: '2026-12-15', by: null, state: 'check' }],
+    signedCents: big ? 512000000 : 51200000, paidByOthers: new Map(view.lines.flatMap((l) => (l.invoice ? [[l.invoice.id, l.invoice.paidCents] as const] : []))),
     photos: [photo('p1', 'Drywall hung, great room', '2026-12-18'), photo('p2', null, '2026-12-18'), photo('p3', 'Upstairs hall', '2026-12-17'), photo('p4', null, '2026-12-16')],
     unsignedChangeOrders: [],
   })!

@@ -1075,7 +1075,7 @@ export default function Harness({ params, searchParams }: { params: { screen: st
         </div>
       )
     case 'draw-request':
-      return <DrawRequestView draw={harnessDraw()} jobId="job-0037" today="2026-12-28" company={{ name: 'Summit Homes', address: '100 Main Street, Concord NC 28025', phone: '(704) 555-0100', email: 'office@summit.test' }} />
+      return <DrawRequestView draw={harnessDraw(searchParams?.big === '1')} jobId="job-0037" today="2026-12-28" company={{ name: 'Summit Homes', address: '100 Main Street, Concord NC 28025', phone: '(704) 555-0100', email: 'office@summit.test', read: true }} />
     case 'job-tabs':
       return <>{harnessLook(searchParams)}<JobTabsSample q={searchParams ?? {}} /></>
     case 'job-page':

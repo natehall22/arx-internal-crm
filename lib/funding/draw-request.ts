@@ -73,6 +73,9 @@ const sum = (rows: readonly DrawRow[], f: (r: DrawRow) => number) => rows.reduce
 const and = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`)
 const usd = (cents: number) => formatPrice(cents / 100)
 
+/** The job's own photo route: job photos are not in the bucket `filesObjectHref` serves. */
+export const drawPhotoHref = (jobId: string, photoId: string): string => `/api/ops/jobs/${jobId}/photos/${photoId}/download`
+
 /** Only a line a bank or an investor is asked for has a request. */
 export const hasDrawRequest = (l: Pick<FundingLine, 'payerKind'>): boolean => l.payerKind === 'bank' || l.payerKind === 'investor'
 
