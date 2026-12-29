@@ -272,6 +272,11 @@ function getWorkflowPrimaryAndSecondaryIds(job: Job, materialsStep = true): { pr
   return { primary, secondary }
 }
 
+/** The money strip on a phone: one figure a row. */
+const MONEY_ROWS = 'max-sm:grid-cols-1 max-sm:gap-1 max-sm:[&_.panel-tile]:flex-row max-sm:[&_.panel-tile]:items-center max-sm:[&_.panel-tile]:justify-between max-sm:[&_.panel-tile>div]:!mt-0'
+/** In the file header's card a phone is short of height: side by side, a figure too long for its third taking its own line. */
+const MONEY_ACROSS = 'max-sm:flex max-sm:flex-wrap max-sm:gap-1 max-sm:[&_.panel-tile]:flex-auto max-sm:[&_.panel-tile]:!min-w-fit max-sm:[&_.panel-tile]:whitespace-nowrap max-sm:[&_.panel-tile]:px-2'
+
 function renderWorkflowButton(
   job: Job,
   id: WorkflowBtnId,
@@ -1897,7 +1902,7 @@ export default function JobDetailClient({
     <>
           {/* The money, for the people who may see it. Each opens the payments. A read that has not come back shows a dash. */}
           {canViewJobBilling ? (
-            <div data-testid="job-money" className="grid grid-cols-3 gap-2 max-md:order-4 sm:gap-3 max-sm:grid-cols-1 max-sm:gap-1 max-sm:[&_.panel-tile]:flex-row max-sm:[&_.panel-tile]:items-center max-sm:[&_.panel-tile]:justify-between max-sm:[&_.panel-tile>div]:!mt-0 lg:[&_.panel-tile]:py-1.5 lg:[&_.panel-tile]:flex-row lg:[&_.panel-tile]:items-center lg:[&_.panel-tile]:justify-between lg:[&_.panel-tile>div]:!mt-0 [&_.panel-tile>div]:!text-ink">
+            <div data-testid="job-money" className={`grid grid-cols-3 gap-2 max-md:order-4 sm:gap-3 lg:[&_.panel-tile]:py-1.5 lg:[&_.panel-tile]:flex-row lg:[&_.panel-tile]:items-center lg:[&_.panel-tile]:justify-between lg:[&_.panel-tile>div]:!mt-0 [&_.panel-tile>div]:!text-ink ${fileHeader ? MONEY_ACROSS : MONEY_ROWS}`}>
               <PanelFact label="Contract" onSelect={openPayments}>
                 <span className="tabular-nums">{paymentSummary ? formatCents(paymentSummary.sale_amount_cents) : '—'}</span>
               </PanelFact>

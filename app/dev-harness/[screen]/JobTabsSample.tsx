@@ -53,6 +53,7 @@ export default function JobTabsSample({ q }: { q: Record<string, string | undefi
       embedded={embedded}
       fileHeader={embedded ? { next: next as never } : undefined}
       overviewSlot={embedded ? <QuickActionBox remindTarget={{ jobId: job.id, customerId: 'c1' }} canSendForm={false} canNote /> : undefined}
+      notesSlot={embedded ? <p className="text-ui-base text-ink">Conversation</p> : undefined}
       initialTab={q.tab ?? null}
       initialJob={job as never}
       orgProfile={clientOrgProfile(org)}

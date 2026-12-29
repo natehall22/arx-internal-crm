@@ -156,7 +156,7 @@ export default function FileHeader({ ctx, moreLinks = [], deleteDeal = false, ph
           {/* The job's other buttons, plain, beside the one gold next step. */}
           {job ? <div className="flex flex-wrap items-center gap-2 empty:hidden lg:justify-end" data-file-slot="actions" data-fix="crews_done_job_open paid_not_marked_collected" /> : null}
           {bar.show && (
-            <BottomBar nav inlineAt="lg" className={`${ON_TAB_BAR} shrink-0 lg:pt-0 ${bar.next || (ctx.nextLater && !leads) || builder?.lots ? '' : 'lg:hidden'}`}>
+            <BottomBar nav inlineAt="lg" className={`${ON_TAB_BAR} shrink-0 max-lg:z-[35] lg:pt-0 ${bar.next || (ctx.nextLater && !leads) || builder?.lots ? '' : 'lg:hidden'}`}>
               {bar.notes && <NotesSheetButton customerId={customer.id} dealId={deal.id} canSeeMoney={ctx.canViewJobBilling} surface={surfaceOfSection(currentStageSection(stages, ctx.landing))} />}
               {ctx.nextLater && !leads ? (
                 // Still being worked out (materials, trades or payments): the rest of the header does not wait for it.
