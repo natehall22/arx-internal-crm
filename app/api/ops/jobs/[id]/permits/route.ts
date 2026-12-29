@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
 
+import { jobHiddenFrom } from '@/lib/category-scope'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import type { JobPermitsPayload } from '@/lib/job-permits'
 import { loadJobPermits, saveJobPermit } from '@/lib/job-permits-db'
-import { bodyOf, permitDoor, permitFail, requestKey } from '@/lib/job-permits-route'
+import { bodyOf, jobNotFound, permitDoor, permitFail, requestKey } from '@/lib/job-permits-route'
 import { loadPermitStages } from '@/lib/job-permits-today'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
@@ -15,6 +16,7 @@ export const dynamic = 'force-dynamic'
 export async function GET(_request: Request, { params }: { params: { id: string } }) {
   const door = await permitDoor(params.id, 'see')
   if (!door.ok) return door.response
+  if (await jobHiddenFrom(door.admin, door.profile, params.id)) return jobNotFound()
   const { admin, ctx, profile } = door
   try {
     const [permits, todayYmd, billing, costsOn, toolsOn] = await Promise.all([
@@ -37,6 +39,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   const door = await permitDoor(params.id, 'edit')
   if (!door.ok) return door.response
+  if (await jobHiddenFrom(door.admin, door.profile, params.id)) return jobNotFound()
   const body = await bodyOf(request)
   const saved = await saveJobPermit(door.admin, door.ctx, { permitId: null, requestKey: requestKey(body.key), body })
   return 'error' in saved ? permitFail(saved) : NextResponse.json({ ok: true, permitId: saved.permitId })
@@ -46,6 +49,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
   const door = await permitDoor(params.id, 'edit')
   if (!door.ok) return door.response
+  if (await jobHiddenFrom(door.admin, door.profile, params.id)) return jobNotFound()
   const body = await bodyOf(request)
   if (body.permitId !== null && !isUuid(body.permitId)) return NextResponse.json({ error: 'Which permit?' }, { status: 400 })
   if ((body.add_document !== undefined && !isUuid(body.add_document)) || (body.remove_document !== undefined && !isUuid(body.remove_document))) return NextResponse.json({ error: 'Which file?' }, { status: 400 })

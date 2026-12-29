@@ -3,8 +3,8 @@
 -- IN PLAIN WORDS: adds two empty lists. One holds a job's permits (type, number, who pulled it, fee, dates, files, note), the other the
 -- permit inspections under each (date, passed or failed, note, re-inspection fee). A "permit inspection" is the city's, never a sales visit.
 -- WHAT CHANGES FOR EXISTING DATA: nothing. No row is read, copied or changed by running this file. A job's one old permit stays where it
--- is (production_jobs.permit_required / permit_status / permit_number) and is shown from there. The first time somebody touches it, or
--- when the separate copy is run (supabase/data-fixes/2026-12-29_copy_old_permits.sql), it becomes the job's first "Building" row.
+-- is (production_jobs.permit_required / permit_status / permit_number) and is shown from there. The first time somebody changes
+-- the job's permits it becomes the first "Building" row. A number left on a job marked "not needed" becomes a removed row, so it is never lost.
 -- Before this is applied the job page shows the same one-permit card as today (lib/job-permits-db.ts).
 --
 -- THE OLD THREE FIELDS keep working for the board, catch-up lines, crew sheet, job packet, trade partner page and reports. Once a job has
@@ -17,9 +17,9 @@
 -- Permits are removed, never deleted (voided_at), so the number and history stay. RLS on, no policies: service role only, every read and
 -- write goes through lib/job-permits-db.ts, which applies the company scope, the role rules and the job history. Fees are money: never
 -- sent to somebody who may not see the job's money.
--- cost_line_id is claimed BEFORE the cost line is written, with that same id, so a fee can never be added to the job's costs twice.
+-- cost_line_id (a permit's fee, a re-inspection's fee) is claimed BEFORE the cost line is written, with that same id, so a fee can never be added to the job's costs twice.
 --
--- ROLLBACK (the old fields already hold the right answer; run the copy's undo first if it was applied):
+-- ROLLBACK (the old fields already hold the right answer):
 --   DROP FUNCTION public.tap_job_permit(uuid,uuid,text,text,uuid); DROP FUNCTION public.save_job_permit(uuid,uuid,uuid,boolean,jsonb,uuid,text);
 --   DROP TABLE public.job_permit_inspections; DROP TABLE public.job_permits;
 --   DROP FUNCTION public.job_permits_after_write(); DROP FUNCTION public.sync_job_permit_fields(uuid); DROP FUNCTION public.adopt_old_job_permit(uuid,uuid);
@@ -67,6 +67,7 @@ create table if not exists public.job_permit_inspections (
   result text not null default 'scheduled' check (result in ('scheduled', 'passed', 'failed')),
   note text null check (note is null or char_length(note) <= 2000),
   reinspection_fee numeric(12,2) null check (reinspection_fee is null or reinspection_fee >= 0),
+  cost_line_id uuid null,
   stage_id uuid null references public.job_stages(id) on delete set null,
   reinspection_of uuid null references public.job_permit_inspections(id) on delete set null,
   request_key text null,
@@ -79,7 +80,7 @@ create table if not exists public.job_permit_inspections (
 );
 create index if not exists idx_job_permit_inspections_job on public.job_permit_inspections (org_id, job_id);
 create index if not exists idx_job_permit_inspections_permit on public.job_permit_inspections (permit_id);
-create index if not exists idx_job_permit_inspections_failed on public.job_permit_inspections (org_id) where removed_at is null and result = 'failed';
+create index if not exists idx_job_permit_inspections_open on public.job_permit_inspections (org_id) where removed_at is null and result <> 'passed';
 create unique index if not exists uq_job_permit_inspections_request on public.job_permit_inspections (permit_id, request_key) where request_key is not null;
 -- One re-inspection per failed permit inspection: two taps on "Set re-inspection date" make one.
 create unique index if not exists uq_job_permit_reinspection on public.job_permit_inspections (reinspection_of) where reinspection_of is not null and removed_at is null;
@@ -114,7 +115,7 @@ begin
    where id = p_job and (permit_required, permit_status, permit_number) is distinct from (true, v_status, v_number);
 end $$;
 
--- A row is never deleted by the app; a delete here is a deleted job or the copy's undo, and neither may touch the job's fields.
+-- A row is never deleted by the app; a delete here is a deleted job, which has no fields left to fill.
 create or replace function public.job_permits_after_write()
 returns trigger language plpgsql security invoker set search_path = public, pg_temp as $$
 begin
@@ -125,13 +126,22 @@ drop trigger if exists trg_job_permits_sync on public.job_permits;
 create trigger trg_job_permits_sync after insert or update of permit_type, permit_number, status, voided_at on public.job_permits
   for each row execute function public.job_permits_after_write();
 
--- The job's one old permit becomes its first row, the first time somebody touches the job's permits. Caller holds the job's lock.
+-- The job's one old permit becomes its first row, the first time somebody touches the job's permits. Caller holds the job's lock. Answers the
+-- row's id. A job marked "not needed" that still holds a number gets a REMOVED row with it (answers null: there is no live permit): the next
+-- permit fills the job's number field, and the old number would be gone.
 create or replace function public.adopt_old_job_permit(p_job uuid, p_user uuid)
 returns uuid language plpgsql security invoker set search_path = public, pg_temp as $$
 declare v_job production_jobs%rowtype; v_id uuid;
 begin
   select * into v_job from production_jobs where id = p_job;
-  if not v_job.permit_required or exists (select 1 from job_permits where job_id = p_job) then return null; end if;
+  if exists (select 1 from job_permits where job_id = p_job) then return null; end if;
+  if not v_job.permit_required then
+    if btrim(coalesce(v_job.permit_number, '')) <> '' then
+      insert into job_permits (org_id, job_id, permit_type, permit_number, voided_at, voided_by, void_reason, created_by, updated_by)
+        values (v_job.org_id, p_job, 'Building', left(btrim(v_job.permit_number), 80), now(), p_user, 'not_needed', p_user, p_user);
+    end if;
+    return null;
+  end if;
   insert into job_permits (org_id, job_id, permit_type, permit_number, status, created_by, updated_by)
     values (v_job.org_id, p_job, 'Building', nullif(left(btrim(coalesce(v_job.permit_number, '')), 80), ''),
             case when v_job.permit_status in ('approved', 'denied') then v_job.permit_status else 'pending' end, p_user, p_user)
@@ -140,10 +150,11 @@ begin
 end $$;
 
 -- Add or change one permit. p_permit null + p_old false = a new permit; p_old true = the job's old one-permit answer, made a row first.
--- p_patch: only the keys that change (values already checked by lib/job-permits.ts). Answers { permit, before, created }.
+-- p_patch: only the keys that change (values already checked by lib/job-permits.ts). Answers { permit, before, created, kept_number }
+-- (kept_number: the old number of a "not needed" job that this save put on a removed row; the history says so).
 create or replace function public.save_job_permit(p_org uuid, p_job uuid, p_permit uuid, p_old boolean, p_patch jsonb, p_user uuid, p_key text)
 returns jsonb language plpgsql security invoker set search_path = public, pg_temp as $$
-declare v_status text; v_id uuid := p_permit; v_before job_permits%rowtype; v_row job_permits%rowtype; v_adopted uuid; p jsonb := coalesce(p_patch, '{}'::jsonb);
+declare v_status text; v_id uuid := p_permit; v_before job_permits%rowtype; v_row job_permits%rowtype; v_adopted uuid; v_kept text; p jsonb := coalesce(p_patch, '{}'::jsonb);
 begin
   select status into v_status from production_jobs where id = p_job and org_id = p_org for update;
   if not found then raise exception 'job_not_found' using errcode = 'P0002'; end if;
@@ -154,6 +165,9 @@ begin
     if found then return jsonb_build_object('permit', to_jsonb(v_row), 'before', to_jsonb(v_row), 'created', false); end if;
   end if;
 
+  if not exists (select 1 from job_permits where job_id = p_job) then
+    select nullif(btrim(coalesce(permit_number, '')), '') into v_kept from production_jobs where id = p_job and not permit_required;
+  end if;
   v_adopted := adopt_old_job_permit(p_job, p_user);
 
   if v_id is null and not p_old then
@@ -161,7 +175,7 @@ begin
       values (p_org, p_job, coalesce(p->>'permit_type', 'Building'), p->>'permit_number', coalesce(p->>'status', 'pending'), p->>'pulled_by', (p->>'fee')::numeric,
               (p->>'applied_on')::date, (p->>'issued_on')::date, (p->>'expires_on')::date, p->>'note', p_key, p_user, p_user)
       returning * into v_row;
-    return jsonb_build_object('permit', to_jsonb(v_row), 'before', null, 'created', true);
+    return jsonb_build_object('permit', to_jsonb(v_row), 'before', null, 'created', true, 'kept_number', v_kept);
   end if;
 
   if v_id is null then
@@ -231,9 +245,7 @@ begin
      where id = v_id returning * into v_row;
   else
     insert into job_permits (org_id, job_id, permit_type, permit_number, status, created_by, updated_by)
-      values (p_org, p_job, 'Building', case when p_number is not null then v_number
-              -- The number the job kept from before the list; never the number of a permit somebody removed.
-              when not exists (select 1 from job_permits where job_id = p_job) then nullif(left(btrim(coalesce(v_job.permit_number, '')), 80), '') end,
+      values (p_org, p_job, 'Building', v_number,
               case p_action when 'approved' then 'approved' else 'pending' end, p_user, p_user) returning * into v_row;
   end if;
   select * into v_job from production_jobs where id = p_job;

@@ -2,6 +2,9 @@
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
+const mockConfirm = jest.fn(async (_o: { description?: string }) => true)
+jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: (o: never) => mockConfirm(o) }))
+
 import JobPermitsCard from '@/components/ops/JobPermitsCard'
 import type { JobPermit } from '@/lib/job-permits'
 
@@ -20,7 +23,8 @@ beforeEach(() => {
 })
 const list = (permits: JobPermit[], over = {}) => ({ ready: true, permits, canEdit: true, canSeeMoney: true, canAddCost: true, todayYmd: '2026-12-28', stages: [], ...over })
 const old = { permit_required: true, permit_status: 'pending', permit_number: 'B-1' }
-const show = (p: { builder?: boolean; jobStatus?: string; old?: typeof old } = {}) => render(<JobPermitsCard jobId="j1" jobStatus={p.jobStatus ?? 'sold'} old={p.old ?? old} builder={!!p.builder} onChanged={() => {}} />)
+const costAdded = jest.fn()
+const show = (p: { builder?: boolean; jobStatus?: string; old?: typeof old } = {}) => render(<JobPermitsCard jobId="j1" jobStatus={p.jobStatus ?? 'sold'} old={p.old ?? old} builder={!!p.builder} onChanged={() => {}} onCostAdded={costAdded} />)
 const buttons = () => screen.getAllByRole('button').map((b) => b.textContent)
 
 it('before the database update: the line and its buttons, nothing else', async () => {
@@ -51,7 +55,7 @@ it('no permit yet: one button, as before', async () => {
 })
 
 it('several permits: a row each, no old buttons, and the thing that needs somebody on its row', async () => {
-  payload = list([permit({ status: 'approved' }), permit({ id: 'p2', type: 'Electrical', number: 'E-2', status: 'denied', inspections: [{ id: 'i', type: 'Rough-in', date: '2026-12-20', result: 'failed', note: null, fee: null, stageId: null, reinspectionOf: null, createdAt: '' }] })])
+  payload = list([permit({ status: 'approved' }), permit({ id: 'p2', type: 'Electrical', number: 'E-2', status: 'denied', inspections: [{ id: 'i', type: 'Rough-in', date: '2026-12-20', result: 'failed', note: null, fee: null, stageId: null, reinspectionOf: null, inCosts: false, costAmount: null, createdAt: '' }] })])
   show()
   const rows = await screen.findByTestId('permit-list')
   expect(rows).toHaveTextContent(/^Electrical #E-2Rough-in permit inspection Dec 20\.FailedBuilding #B-1Approved$/)
@@ -67,7 +71,7 @@ it('a home builder sees the row and "Add permit" from the first permit on', asyn
 })
 
 it('setting the re-inspection date sends which failure it is for; only the changed field of a permit is sent', async () => {
-  payload = list([permit({ inspections: [{ id: 'i1', type: 'Framing', date: '2026-12-20', result: 'failed', note: null, fee: null, stageId: null, reinspectionOf: null, createdAt: '' }] })])
+  payload = list([permit({ inspections: [{ id: 'i1', type: 'Framing', date: '2026-12-20', result: 'failed', note: null, fee: null, stageId: null, reinspectionOf: null, inCosts: false, costAmount: null, createdAt: '' }] })])
   show({ builder: true })
   fireEvent.click(await screen.findByText('Framing permit inspection Dec 20.'))
   fireEvent.click(await screen.findByRole('button', { name: 'Set re-inspection date' }))
@@ -114,6 +118,7 @@ it('fees: no box and no cost button without money access; the button is there on
   expect(sent).toEqual([])
   fireEvent.click(add)
   await waitFor(() => expect(sent).toEqual([{ url: '/api/ops/jobs/j1/permits/cost', method: 'POST', body: { permitId: 'p1' } }]))
+  await waitFor(() => expect(costAdded).toHaveBeenCalledTimes(1))
 })
 
 it('a failed load says so and keeps the buttons; a cancelled job has none', async () => {
@@ -129,7 +134,7 @@ it('a failed load says so and keeps the buttons; a cancelled job has none', asyn
 })
 
 it('a scheduled one gets its result as its own step; a failed one offers no way to turn it into a pass', async () => {
-  const i = (id: string, result: 'scheduled' | 'failed') => ({ id, type: `Final ${id}`, date: '2026-12-20', result, note: null, fee: null, stageId: null, reinspectionOf: null, createdAt: '' })
+  const i = (id: string, result: 'scheduled' | 'failed') => ({ id, type: `Final ${id}`, date: '2026-12-20', result, note: null, fee: null, stageId: null, reinspectionOf: null, inCosts: false, costAmount: null, createdAt: '' })
   payload = list([permit({ inspections: [i('a', 'scheduled'), i('b', 'failed')] })])
   show({ builder: true })
   fireEvent.click(await screen.findByText('Building', { exact: false, selector: 'span.font-semibold' }))
@@ -147,6 +152,22 @@ it('a fee already in the costs says how much, from the cost line itself', async 
   payload = list([permit({ fee: 250, inCosts: true, costAmount: 210 })])
   show({ builder: true })
   fireEvent.click(await screen.findByText('Building', { exact: false, selector: 'span.font-semibold' }))
-  expect(await screen.findByText('$210.00 in job costs')).toBeInTheDocument()
+  expect(await screen.findByText('$210.00 in job costs, but the fee is now $250.00. Change the cost on the Money tab.')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /to job costs/ })).toBeNull()
+})
+
+it('a re-inspection fee goes to costs the same way; "No permit needed" says a cost stays, and asks only then', async () => {
+  payload = list([permit({ fee: 210, inCosts: true, costAmount: 210, inspections: [{ id: 'i1', type: 'Final', date: '2026-12-20', result: 'failed', note: null, fee: 75, stageId: null, reinspectionOf: null, inCosts: false, costAmount: null, createdAt: '' }] })])
+  show({ builder: true })
+  fireEvent.click(await screen.findByText('Building', { exact: false, selector: 'span.font-semibold' }))
+  expect(await screen.findByText('$210.00 in job costs')).toBeInTheDocument()
+  // The panel's badge is the problem, never a green "Approved" over it.
+  expect(screen.getAllByText('Failed').length).toBeGreaterThan(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Add $75.00 to job costs' }))
+  await waitFor(() => expect(sent).toEqual([{ url: '/api/ops/jobs/j1/permits/cost', method: 'POST', body: { permitId: 'p1', inspectionId: 'i1' } }]))
+  mockConfirm.mockResolvedValueOnce(false)
+  fireEvent.click(screen.getByText('No permit needed'))
+  await waitFor(() => expect(mockConfirm).toHaveBeenCalledTimes(1))
+  expect(mockConfirm.mock.calls[0][0].description).toContain('$210.00 already in job costs stays there')
+  expect(sent).toHaveLength(1)
 })

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DB test for the permit list (migration 202612290200) and the copy of old permits. Needs a THROWAWAY local Postgres 16+; it DROPS and rebuilds
+# DB test for the permit list (migration 202612290200). Needs a THROWAWAY local Postgres 16+; it DROPS and rebuilds
 # the whole database from production's schema (supabase/tests/money/build_db.sh, about a minute; SKIP_BUILD=1 reuses the last build).
 #   ALLOW_SCHEMA_RESET=1 PGHOST=/tmp/pg PGPORT=55432 PGUSER=postgres supabase/tests/run-job-permits.sh
 set -euo pipefail

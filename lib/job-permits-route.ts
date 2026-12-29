@@ -1,12 +1,11 @@
 /**
  * The one door for the permit routes. See: the job board. Change: `jobs:edit` (the same people as the three buttons before the list).
- * Fees: only who may see the job's money. Field roles and trade partners have neither. Another company's job, or one outside the
- * person's work categories, is "not found".
+ * Fees: only who may see the job's money. Field roles and trade partners have neither. Another company's job is "not found".
+ * Each route then asks the shared gate itself (`jobHiddenFrom`: own records for closers, work categories), where the guard test looks for it.
  */
 import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { jobHiddenFrom } from '@/lib/category-scope'
 import type { PermitCtx, PermitFail } from '@/lib/job-permits-db'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -33,10 +32,11 @@ export async function permitDoor(jobId: string, needs: 'see' | 'edit'): Promise<
     console.error('[job permits] job', jobId, error)
     return no('Could not load. Try again.', 500)
   }
-  if (!job || (await jobHiddenFrom(admin, profile, jobId))) return no('Job not found', 404)
+  if (!job) return no('Job not found', 404)
   return { ok: true, admin, profile, canEdit: access.canEditJobs, ctx: { orgId: profile.org_id, userId: profile.id, jobId, canSeeMoney: access.canViewJobFinancials } }
 }
 
+export const jobNotFound = () => NextResponse.json({ error: 'Job not found' }, { status: 404 })
 export const permitFail = (f: PermitFail) => NextResponse.json({ error: f.error }, { status: f.status })
 export const requestKey = (v: unknown): string | null => (typeof v === 'string' && v.length >= 8 && v.length <= 80 ? v : null)
 export async function bodyOf(request: Request): Promise<Record<string, unknown>> {

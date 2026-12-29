@@ -1,7 +1,5 @@
--- DB test for the permit list (migration 202612290200) and the copy of old permits (supabase/data-fixes/2026-12-29_copy_old_permits.sql), on
--- production's real schema (supabase/tests/money/build_db.sh). Run: supabase/tests/run-job-permits.sh. Leaves nothing behind (rolled back).
+-- DB test for the permit list (migration 202612290200), on production's real schema (supabase/tests/money/build_db.sh). Run: supabase/tests/run-job-permits.sh. Leaves nothing behind (rolled back).
 \set ON_ERROR_STOP 1
-\i supabase/data-fixes/2026-12-29_copy_old_permits.sql
 begin;
 create function pg_temp.ok(p_name text, p_pass boolean) returns void language plpgsql as $$
 begin if p_pass is distinct from true then raise exception 'FAILED: %', p_name; end if; raise notice 'ok: %', p_name; end $$;
@@ -114,26 +112,12 @@ select pg_temp.ok('a permit inspection never moves the old fields', pg_temp.old(
 select pg_temp.ok('no other job column changed', not exists (select 1 from production_jobs p join before_all b using (id) where b.r <> to_jsonb(p) - 'permit_required' - 'permit_status' - 'permit_number' - 'updated_at'));
 select pg_temp.ok('no cost line, payment or invoice was made', (select count(*) from job_cost_lines) + (select count(*) from job_payments) + (select count(*) from job_invoices) = 0);
 
--- ---- the copy: preview, apply, undo -----------------------------------------------------------------------------------------------
-update production_jobs set permit_required = true where id = pg_temp.j(5); -- "needs one" but "not needed" again
-delete from job_permits where job_id = pg_temp.j(5);
-create temp table snap as select id, permit_required, permit_status, permit_number, updated_at from production_jobs;
-create temp table prev as select release_backups.copy_old_permits('preview') as r;
-select pg_temp.ok('preview lists 2, 4, 6 and 7, and asks about 5', (select (r->>'to_copy')::int = 4 and jsonb_array_length(r->'needs_a_person') = 1 and r->'needs_a_person'->0->>'job' = 'T-005' and (r->>'copied')::int = 0 from prev));
-select pg_temp.ok('preview writes nothing', pg_temp.rows(2) = 0 and pg_temp.rows(4) = 0);
-select pg_temp.ok('one company only, when asked', (release_backups.copy_old_permits('preview', '00000000-0000-0000-0000-0000000000b1')->>'to_copy')::int = 1);
-create temp table done as select release_backups.copy_old_permits('apply') as r;
-select pg_temp.ok('apply copies the same four', (select (r->>'copied')::int = 4 from done));
-select pg_temp.ok('same status and number', (select permit_type = 'Building' and status = 'approved' and permit_number = 'OLD-2' and voided_at is null from job_permits where job_id = pg_temp.j(2)) and (select status = 'denied' and permit_number = 'B-7' from job_permits where job_id = pg_temp.j(7)));
-select pg_temp.ok('a number on a job that needs none is kept as a removed row', (select permit_number = 'KEPT-4' and void_reason = 'not_needed' from job_permits where job_id = pg_temp.j(4)));
-select pg_temp.ok('no job moved, not even its last-changed time', not exists (select 1 from production_jobs p join snap s using (id) where (p.permit_required, p.permit_status, p.permit_number, p.updated_at) is distinct from (s.permit_required, s.permit_status, s.permit_number, s.updated_at)));
-select pg_temp.ok('a second apply copies nothing', (release_backups.copy_old_permits('apply')->>'copied')::int = 0);
-select pg_temp.save(2, (select id from job_permits where job_id = pg_temp.j(2)), '{"pulled_by":"Dana"}');
-insert into job_permit_inspections (org_id, job_id, permit_id, inspection_type, inspection_date) select org_id, job_id, id, 'Final', '2027-01-02' from job_permits where job_id = pg_temp.j(7);
-create temp table undone as select release_backups.undo_copy_old_permits() as r;
-select pg_temp.ok('undo takes back the untouched two and keeps the two people used', (select (r->>'undone')::int = 2 and jsonb_array_length(r->'kept') = 2 from undone) and pg_temp.rows(4) = 0 and pg_temp.rows(6) = 0 and pg_temp.rows(2) = 1 and pg_temp.rows(7) = 1);
-select pg_temp.ok('undo leaves every job as it was', not exists (select 1 from production_jobs p join snap s using (id) where (p.permit_required, p.permit_status, p.permit_number) is distinct from (s.permit_required, s.permit_status, s.permit_number)));
-select pg_temp.ok('undo twice does nothing more', (release_backups.undo_copy_old_permits()->>'undone')::int = 0);
+-- ---- a number left on a job marked "not needed" ----------------------------------------------------------------------------------------
+create temp table kept as select pg_temp.save(4, null, '{"permit_type":"Electrical"}', 'k4') as r;
+select pg_temp.ok('the old number is kept on a removed row, and the answer says so for the history', (select r->>'kept_number' = 'KEPT-4' from kept)
+  and exists (select 1 from job_permits where job_id = pg_temp.j(4) and permit_number = 'KEPT-4' and void_reason = 'not_needed') and pg_temp.rows(4) = 2);
+select pg_temp.ok('the job reads the new permit only', pg_temp.old(4) = 'true/pending/-');
+select pg_temp.ok('said once', (pg_temp.save(4, null, '{"permit_type":"Zoning"}', 'k5')->>'kept_number') is null);
 
 -- ---- who can reach it ---------------------------------------------------------------------------------------------------------------
 -- The test build grants every table and function to every role, so the file's own REVOKEs are run again here.

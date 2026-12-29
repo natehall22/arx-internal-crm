@@ -7,7 +7,7 @@ import { permitUpdate } from '@/lib/job-status-events'
 import { toHistoryEntries } from '@/lib/job-changes'
 import { createFakeDb, missingRpc } from '@/lib/test-helpers/fake-db'
 
-const insp = (id: string, type: string, date: string, result: PermitInspection['result'], over: Partial<PermitInspection> = {}): PermitInspection => ({ id, type, date, result, note: null, fee: null, stageId: null, reinspectionOf: null, createdAt: `2026-12-01T00:00:0${id}Z`, ...over })
+const insp = (id: string, type: string, date: string, result: PermitInspection['result'], over: Partial<PermitInspection> = {}): PermitInspection => ({ id, type, date, result, note: null, fee: null, stageId: null, reinspectionOf: null, inCosts: false, costAmount: null, createdAt: `2026-12-01T00:00:0${id}Z`, ...over })
 const permit = (over: Partial<JobPermit> = {}): JobPermit => ({ id: 'p', type: 'Building', number: null, status: 'approved', pulledBy: null, fee: null, appliedOn: null, issuedOn: null, expiresOn: null, note: null, removed: false, files: [], inCosts: false, costAmount: null, inspections: [], ...over })
 const TODAY = '2026-12-28'
 
@@ -26,6 +26,15 @@ describe('a failed permit inspection', () => {
   it('always says permit inspection', () => {
     expect(permitNeeds([permit({ inspections: [failed] })], TODAY, 'complete').map((n) => n.message)).toEqual(['Building framing permit inspection failed Dec 10.'])
   })
+})
+
+it('a scheduled one whose day passed asks for its result; not on its day, not once a later one is on file', () => {
+  const s = insp('1', 'Rough-in', '2026-12-27', 'scheduled')
+  const p = permit({ type: 'Electrical', inspections: [s] })
+  expect(permitNeeds([p], TODAY, 'in_progress')).toEqual([{ code: 'permit_result', message: 'Electrical rough-in permit inspection was Dec 27. Add the result.' }])
+  expect(permitBadge(p, TODAY).label).toBe('Add result')
+  expect(permitNeeds([p], '2026-12-27', 'in_progress')).toEqual([])
+  expect(permitNeeds([permit({ inspections: [s, insp('2', 'Rough-in', '2026-12-28', 'passed')] })], TODAY, 'in_progress')).toEqual([])
 })
 
 describe('what the failure holds up', () => {
@@ -90,8 +99,8 @@ describe('what may be typed', () => {
 })
 
 it('fees are money: not in the payload, and not in the history, of somebody who may not see money', () => {
-  const row = { id: 'p', permit_type: 'Building', status: 'approved', fee: 150, document_ids: [], permit_number: null }
-  expect(toJobPermit(row, [{ id: 'i', permit_id: 'p', inspection_type: 'Final', inspection_date: '2026-12-01', result: 'failed', reinspection_fee: 75 }], new Map(), false, 150)).toMatchObject({ fee: null, inCosts: true, costAmount: null, inspections: [{ fee: null }] })
+  const row = { id: 'p', permit_type: 'Building', status: 'approved', fee: 150, cost_line_id: 'c1', document_ids: [], permit_number: null }
+  expect(toJobPermit(row, [{ id: 'i', permit_id: 'p', inspection_type: 'Final', inspection_date: '2026-12-01', result: 'failed', reinspection_fee: 75 }], new Map(), false, new Map([['c1', 150]]))).toMatchObject({ fee: null, inCosts: true, costAmount: null, inspections: [{ fee: null }] })
   const changes = permitChanges({ ...row, fee: 100 }, row)
   const entry = { id: 'h', source: 'job_edit' as const, changed_at: '2026-12-01T12:00:00Z', changed_by: null, changes, note: null }
   expect(toHistoryEntries([entry], new Map(), false, 'America/New_York')).toEqual([])

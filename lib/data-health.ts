@@ -18,7 +18,7 @@
  *   one cost ledger).
  * - Ops: materials not ordered within N days of install, a permit still pending
  *   at install, every crew done but the job not marked complete.
- * - A failed permit inspection with no re-inspection date, and a permit within 30 days of expiring (lib/job-permits.ts).
+ * - A failed permit inspection with no re-inspection date, one with no result after its day, and a permit within 30 days of expiring (lib/job-permits.ts).
  * - Past appointments with no outcome.
  *
  * Read-only. Never writes.
@@ -41,6 +41,7 @@ import { evaluateJobCollection, sumCollectedCents } from '@/lib/job-collection'
 import { jobHasMaterialsStep, type MaterialsNeed } from '@/lib/job-materials-state'
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import type { PermitNeed } from '@/lib/job-permits'
+import { FIX_ISSUES } from '@/lib/needs-fix'
 import { loadPermitNeeds } from '@/lib/job-permits-today'
 import { loadOrgFeatures, type OrgFeatures } from '@/lib/org-features'
 
@@ -72,6 +73,7 @@ export type HealthProblemCode =
   | 'materials_not_ordered'
   | 'permit_pending'
   | 'permit_reinspect'
+  | 'permit_result'
   | 'permit_expiring'
   | 'crews_done_job_open'
   | 'crew_past_due'
@@ -427,7 +429,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
     })
   }
   for (const need of input.permitNeeds ?? []) {
-    problems.push({ code: need.code, area: 'ops', message: need.message, fixLabel: need.code === 'permit_reinspect' ? 'Set re-inspection date' : 'Open permit', fixHref: jobHref(job.id, 'job-permit'), blocksPay: false })
+    problems.push({ code: need.code, area: 'ops', message: need.message, fixLabel: FIX_ISSUES[need.code].action, fixHref: jobHref(job.id, 'job-permit'), blocksPay: false })
   }
   const activeTrades = input.trades.filter((t) => t.status !== 'cancelled')
   // A crew whose last day has passed and is not marked done (jobs on hold / finished / cancelled are not chased).
@@ -919,6 +921,7 @@ const OPS_VISIBLE_CODES: ReadonlySet<HealthProblemCode> = new Set<HealthProblemC
   'materials_not_ordered',
   'permit_pending',
   'permit_reinspect',
+  'permit_result',
   'permit_expiring',
   'crews_done_job_open',
   'crew_past_due',

@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 
+import { jobHiddenFrom } from '@/lib/category-scope'
 import { savePermitInspection } from '@/lib/job-permits-db'
-import { bodyOf, permitDoor, permitFail, requestKey } from '@/lib/job-permits-route'
+import { bodyOf, jobNotFound, permitDoor, permitFail, requestKey } from '@/lib/job-permits-route'
 import { isUuid } from '@/lib/uuid'
 
 export const dynamic = 'force-dynamic'
@@ -9,6 +10,7 @@ export const dynamic = 'force-dynamic'
 async function save(request: Request, jobId: string, isNew: boolean) {
   const door = await permitDoor(jobId, 'edit')
   if (!door.ok) return door.response
+  if (await jobHiddenFrom(door.admin, door.profile, jobId)) return jobNotFound()
   const body = await bodyOf(request)
   const optional = (v: unknown) => v === undefined || v === null || v === '' || isUuid(v)
   if (!isUuid(body.permitId) || (!isNew && !isUuid(body.inspectionId)) || !optional(body.stage_id) || !optional(body.reinspection_of)) return NextResponse.json({ error: 'Which permit inspection?' }, { status: 400 })

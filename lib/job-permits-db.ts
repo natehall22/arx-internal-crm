@@ -10,7 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { recordJobChanges } from '@/lib/job-changes'
 import { addJobCostLine } from '@/lib/job-cost-ledger'
-import { parsePermitInspection, parsePermitPatch, permitChanges, permitInspectionChanges, permitName, toJobPermit, type JobPermit, type PermitFile } from '@/lib/job-permits'
+import { parsePermitInspection, parsePermitPatch, permitChanges, permitInspectionChanges, permitInspectionName, permitName, toJobPermit, type JobPermit, type PermitFile } from '@/lib/job-permits'
 import { permitUpdate, type PermitAction } from '@/lib/job-status-events'
 import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import { isMissingFunctionNamed, isMissingTable } from '@/lib/supabase/errors'
@@ -43,7 +43,7 @@ function refusal(error: DbError, where: string, jobId: string): PermitFail {
 }
 
 const PERMIT_COLUMNS = 'id, job_id, permit_type, permit_number, status, pulled_by, fee, applied_on, issued_on, expires_on, note, document_ids, cost_line_id, voided_at, created_at'
-const INSPECTION_COLUMNS = 'id, permit_id, inspection_type, inspection_date, result, note, reinspection_fee, stage_id, reinspection_of, removed_at, created_at'
+const INSPECTION_COLUMNS = 'id, permit_id, inspection_type, inspection_date, result, note, reinspection_fee, stage_id, reinspection_of, cost_line_id, removed_at, created_at'
 
 /** The job's permits, oldest first. null = the database update is not in yet. A failed read throws: never "no permits". */
 export async function loadJobPermits(admin: SupabaseClient, ctx: Pick<PermitCtx, 'orgId' | 'jobId' | 'canSeeMoney'>): Promise<JobPermit[] | null> {
@@ -65,14 +65,14 @@ export async function loadJobPermits(admin: SupabaseClient, ctx: Pick<PermitCtx,
     return [{ id: null, type: 'Building', number: job.permit_number || null, status, pulledBy: null, fee: null, appliedOn: null, issuedOn: null, expiresOn: null, note: null, removed: false, files: [], inCosts: false, costAmount: null, inspections: [] }]
   }
   const documentIds = Array.from(new Set(rows.flatMap((r) => (Array.isArray(r.document_ids) ? r.document_ids.map(String) : []))))
-  const costIds = rows.flatMap((r) => (typeof r.cost_line_id === 'string' ? [r.cost_line_id] : []))
+  const costIds = [...rows, ...((inspectionsRes.data ?? []) as Row[])].flatMap((r) => (typeof r.cost_line_id === 'string' ? [r.cost_line_id] : []))
   const [documents, costs] = await Promise.all([
     selectIn<{ id: string; title: string | null; filename: string | null; status: string | null }>(documentIds, (chunk) => db.from('documents').select('id, title, filename, status').eq('job_id', ctx.jobId).is('deleted_at', null).in('id', chunk)),
     selectIn<{ id: string; amount: number | string }>(costIds, (chunk) => db.from('job_cost_lines').select('id, amount').eq('status', 'active').is('deleted_at', null).in('id', chunk)),
   ])
   const files = new Map<string, PermitFile>(documents.map((d) => [d.id, { id: d.id, name: d.title || d.filename || 'File', replaced: d.status === 'superseded' }]))
   const costOf = new Map(costs.map((c) => [c.id, Number(c.amount)]))
-  return rows.map((r) => toJobPermit(r, (inspectionsRes.data ?? []) as Row[], files, ctx.canSeeMoney, costOf.get(String(r.cost_line_id)) ?? null))
+  return rows.map((r) => toJobPermit(r, (inspectionsRes.data ?? []) as Row[], files, ctx.canSeeMoney, costOf))
 }
 
 /* ---- the three buttons ----------------------------------------------------------------------------------------------------------- */
@@ -131,7 +131,8 @@ export async function saveJobPermit(admin: SupabaseClient, ctx: PermitCtx, input
   const { data, error } = await admin.rpc('save_job_permit', { p_org: ctx.orgId, p_job: ctx.jobId, p_permit: input.permitId, p_old: input.old === true, p_patch: patch, p_user: ctx.userId, p_key: isNew && input.requestKey ? `permit:${input.requestKey}` : null })
   if (isMissingFunctionNamed(error, 'save_job_permit')) return { error: PERMITS_NOT_READY, status: 409 }
   if (error) return refusal(error, 'save', ctx.jobId)
-  const saved = data as { permit: Row; before: Row | null; created: boolean }
+  const saved = data as { permit: Row; before: Row | null; created: boolean; kept_number?: string | null }
+  if (saved.kept_number) await recordJobChanges(admin, ctx.orgId, ctx.jobId, ctx.userId, 'job_edit', [{ field: 'permit', label: 'Old permit number kept with the removed permits', old: null, new: `#${saved.kept_number}` }])
   await recordJobChanges(admin, ctx.orgId, ctx.jobId, ctx.userId, 'job_edit', permitChanges(saved.created ? null : saved.before, saved.permit))
   return { permitId: String(saved.permit.id) }
 }
@@ -213,24 +214,32 @@ export async function savePermitInspection(admin: SupabaseClient, ctx: PermitCtx
 /* ---- the fee as a job cost ---------------------------------------------------------------------------------------------------------- */
 
 /**
- * Puts a permit's fee in the job's costs, only when a person asks, through the ONE cost writer. The caller has passed the same gate as
- * "Add a cost" (authorizeJobCost). Never twice: the permit first claims the cost line's id, and the line is written with that id, so a
- * second tap, a second tab or a retry after a lost answer meets the same id. A cost line somebody deleted may be added again.
+ * Puts a permit's fee, or one re-inspection's fee, in the job's costs, only when a person asks, through the ONE cost writer. The caller has
+ * passed the same gate as "Add a cost" (authorizeJobCost). Never twice: the row first claims the cost line's id, and the line is written with
+ * that id, so a second tap, a second tab or a retry after a lost answer meets the same id. A cost line somebody deleted may be added again.
  */
-export async function addPermitFeeToJobCosts(admin: SupabaseClient, ctx: PermitCtx, permitId: string): Promise<{ added: boolean } | PermitFail> {
+export async function addPermitFeeToJobCosts(admin: SupabaseClient, ctx: PermitCtx, permitId: string, inspectionId: string | null = null): Promise<{ added: boolean } | PermitFail> {
   if (!ctx.canSeeMoney) return MONEY_REFUSED
   const db = orgDb(admin, ctx.orgId)
-  const read = () => db.from('job_permits').select('id, permit_type, permit_number, fee, cost_line_id, voided_at').eq('id', permitId).eq('job_id', ctx.jobId).maybeSingle()
-  const { data, error } = await read()
+  const { data, error } = await db.from('job_permits').select('id, permit_type, permit_number, fee, cost_line_id, voided_at').eq('id', permitId).eq('job_id', ctx.jobId).maybeSingle()
   if (isMissingTable(error)) return { error: PERMITS_NOT_READY, status: 409 }
   if (error) return refusal(error, 'fee', ctx.jobId)
   const permit = data as { permit_type: string; permit_number: string | null; fee: number | string | null; cost_line_id: string | null; voided_at: string | null } | null
   if (!permit) return REFUSALS.permit_not_found
   if (permit.voided_at) return REFUSALS.permit_removed
-  const fee = Number(permit.fee ?? 0)
-  if (!(fee > 0)) return { error: 'Type the permit fee first', status: 400 }
 
-  let lineId = permit.cost_line_id
+  let from = { id: permitId, fee: permit.fee, claimed: permit.cost_line_id, what: `${permitName(permit.permit_type)} fee` }
+  if (inspectionId) {
+    const { data: row, error: rowError } = await db.from('job_permit_inspections').select('id, inspection_type, reinspection_fee, cost_line_id').eq('id', inspectionId).eq('permit_id', permitId).is('removed_at', null).maybeSingle()
+    if (rowError) return refusal(rowError, 're-inspection fee', ctx.jobId)
+    const inspection = row as { inspection_type: string; reinspection_fee: number | string | null; cost_line_id: string | null } | null
+    if (!inspection) return { error: 'Permit inspection not found', status: 404 }
+    from = { id: inspectionId, fee: inspection.reinspection_fee, claimed: inspection.cost_line_id, what: `${permitInspectionName(permit.permit_type, inspection.inspection_type)}: re-inspection fee` }
+  }
+  const fee = Number(from.fee ?? 0)
+  if (!(fee > 0)) return { error: 'Type the fee first', status: 400 }
+
+  let lineId = from.claimed
   if (lineId) {
     const { data: line, error: lineError } = await db.from('job_cost_lines').select('id, status, deleted_at').eq('id', lineId).maybeSingle()
     if (lineError) return refusal(lineError, 'fee line', ctx.jobId)
@@ -241,16 +250,15 @@ export async function addPermitFeeToJobCosts(admin: SupabaseClient, ctx: PermitC
   }
   if (!lineId) {
     const fresh = crypto.randomUUID()
-    const claim = db.from('job_permits').update({ cost_line_id: fresh }).eq('id', permitId).eq('job_id', ctx.jobId)
-    const { data: claimed, error: claimError } = await (permit.cost_line_id ? claim.eq('cost_line_id', permit.cost_line_id) : claim.is('cost_line_id', null)).select('id')
+    const claim = (inspectionId ? db.from('job_permit_inspections') : db.from('job_permits')).update({ cost_line_id: fresh }).eq('id', from.id).eq('job_id', ctx.jobId)
+    const { data: claimed, error: claimError } = await (from.claimed ? claim.eq('cost_line_id', from.claimed) : claim.is('cost_line_id', null)).select('id')
     if (claimError) return refusal(claimError, 'fee line hold', ctx.jobId)
     // Somebody else is adding it this moment.
     if (!claimed || (claimed as unknown[]).length === 0) return { added: false }
     lineId = fresh
   }
-  const name = permitName(permit.permit_type)
-  const written = await addJobCostLine(admin, { id: lineId, orgId: ctx.orgId, jobId: ctx.jobId, userId: ctx.userId, description: `${name} fee${permit.permit_number ? ` #${permit.permit_number}` : ''}`, amount: fee, costType: 'permit', vendorId: null, source: 'manual' })
+  const written = await addJobCostLine(admin, { id: lineId, orgId: ctx.orgId, jobId: ctx.jobId, userId: ctx.userId, description: `${from.what}${permit.permit_number ? ` #${permit.permit_number}` : ''}`, amount: fee, costType: 'permit', vendorId: null, source: 'manual' })
   if (!written.ok) return written.duplicate ? { added: false } : refusal({ message: written.error }, 'fee cost line', ctx.jobId)
-  await recordJobChanges(admin, ctx.orgId, ctx.jobId, ctx.userId, 'job_edit', [{ field: 'permit_fee_cost', label: `${name} fee added to job costs`, old: null, new: fee }])
+  await recordJobChanges(admin, ctx.orgId, ctx.jobId, ctx.userId, 'job_edit', [{ field: 'permit_fee_cost', label: `${from.what} added to job costs`, old: null, new: fee }])
   return { added: true }
 }

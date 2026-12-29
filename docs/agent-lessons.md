@@ -24,6 +24,9 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · "No sideways page scroll" misses content cut off inside a card: a `basis-full` list in a wrapping flex row grew past its card (no `min-w-0`) and the badge was clipped. Check that each badge's right edge sits inside the card, with long text and with the side panel open.
+- 2026-12-29 · A new way to write a job cost must call the page's `bumpLedgerVersion` like the others, or an open Money tab stays old and the cost is typed twice.
+- 2026-12-29 · Tests picked by feature name miss the guards that scan the whole repo (closer-own-by-id, business-dates). New routes or date code: run every test that walks `app/` or `lib/`, by path, before pushing.
 - 2026-12-29 · `useEffect(() => el.scrollIntoView())` crashed the whole page ("destroy is not a function"): newer Chromium answers with a promise and React runs it as the cleanup. Put braces on an effect that calls the browser; jsdom has no `scrollIntoView`, so only a real browser shows it.
 - 2026-12-29 · Turning one field into a list: keep the old fields filled by one database trigger that locks the parent row, and test two people saving two rows at the same instant (each saw only its own and the parent was left behind).
 - 2026-12-29 · "Never twice" across two tables without a new column on the money table: claim the new row's id on the source first, then insert with that id. Test the lost answer between the two steps, and a line somebody deleted since.

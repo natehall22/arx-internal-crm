@@ -2105,7 +2105,7 @@ export default function JobDetailClient({
               <JobRow tab="crews" title="Work orders" summary={rowNotes.workOrders}>
                 <JobWorkOrdersCard jobId={job.id} projectId={job.project_id} onSummary={(x) => noteRow('workOrders', x)} />
               </JobRow>
-              <JobPermitsCard jobId={job.id} jobStatus={job.status} old={job} builder={orgFeatures.projectTools} onChanged={reloadJob} />
+              <JobPermitsCard jobId={job.id} jobStatus={job.status} old={job} builder={orgFeatures.projectTools} onChanged={reloadJob} onCostAdded={bumpLedgerVersion} />
               <JobRow tab="crews" title="Final photos" summary={rowNotes.photos}>
                 <FinalPhotosCard jobId={job.id} trades={jobTrades} claimEvidence={job.job_source === 'insurance'} roofing={roofMaterials} roofWork={roofWork} onSummary={(x) => noteRow('photos', x)} />
               </JobRow>

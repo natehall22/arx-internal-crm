@@ -32,6 +32,9 @@ export type PermitInspection = {
   fee: number | null
   stageId: string | null
   reinspectionOf: string | null
+  /** The re-inspection fee is one of the job's costs, and the amount that line holds (null without money access). */
+  inCosts: boolean
+  costAmount: number | null
   createdAt: string
 }
 export type PermitFile = { id: string; name: string; replaced: boolean }
@@ -66,14 +69,25 @@ export type JobPermitsPayload =
 /** "Building permit"; a type that already says permit is left alone. */
 export const permitName = (type: string): string => (/\bpermit$/i.test(type.trim()) ? type.trim() : `${type.trim()} permit`)
 
+/** "Electrical rough-in permit inspection". */
+export const permitInspectionName = (permitType: string, type: string): string => `${permitType} ${type.charAt(0).toLowerCase()}${type.slice(1)} permit inspection`
+
 /* ---- what needs somebody -------------------------------------------------------------------------------------------------------- */
 
 const sameWords = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 const comesAfter = (a: PermitInspection, b: PermitInspection) => a.date > b.date || (a.date === b.date && a.createdAt > b.createdAt)
 
+/** This one was looked at again: its own re-inspection, or a later one of the same kind on this permit. */
+const answeredLater = (f: PermitInspection, all: readonly PermitInspection[]) => all.some((i) => i.id !== f.id && (i.reinspectionOf === f.id || (sameWords(i.type, f.type) && comesAfter(i, f))))
+
 /** Failed permit inspections with no date to be looked at again: no re-inspection of it, and no later one of the same kind on this permit. */
 export function failedWithoutReinspection(inspections: readonly PermitInspection[]): PermitInspection[] {
-  return inspections.filter((f) => f.result === 'failed' && !inspections.some((i) => i.id !== f.id && (i.reinspectionOf === f.id || (sameWords(i.type, f.type) && comesAfter(i, f)))))
+  return inspections.filter((f) => f.result === 'failed' && !answeredLater(f, inspections))
+}
+
+/** Scheduled ones whose day has passed (the company's day) and nobody has said how they went. */
+export function waitingForResult(inspections: readonly PermitInspection[], todayYmd: string): PermitInspection[] {
+  return inspections.filter((i) => i.result === 'scheduled' && i.date < todayYmd && !answeredLater(i, inspections))
 }
 
 /** The final permit inspection passed: the permit has done its work, so its end date no longer matters. */
@@ -108,6 +122,7 @@ export function failedNotes(p: Pick<JobPermit, 'pulledBy'>, i: PermitInspection,
 export function permitBadge(p: JobPermit, todayYmd: string): { label: string; tone: 'danger' | 'warning' | 'success'; rank: number } {
   if (failedWithoutReinspection(p.inspections).length) return { label: 'Failed', tone: 'danger', rank: 0 }
   if (p.status === 'denied') return { label: PERMIT_STATUS_LABELS.denied, tone: 'danger', rank: 1 }
+  if (waitingForResult(p.inspections, todayYmd).length) return { label: 'Add result', tone: 'warning', rank: 3 }
   if (permitExpiring(p, todayYmd)) {
     const on = p.expiresOn as string
     return on < todayYmd ? { label: `Expired ${ymdLabel(on)}`, tone: 'danger', rank: 2 } : { label: `Expires ${ymdLabel(on)}`, tone: 'warning', rank: 3 }
@@ -115,15 +130,16 @@ export function permitBadge(p: JobPermit, todayYmd: string): { label: string; to
   return p.status === 'approved' ? { label: PERMIT_STATUS_LABELS.approved, tone: 'success', rank: 4 } : { label: PERMIT_STATUS_LABELS.pending, tone: 'warning', rank: 4 }
 }
 
-export type PermitNeed = { code: 'permit_reinspect' | 'permit_expiring'; message: string }
+export type PermitNeed = { code: 'permit_reinspect' | 'permit_result' | 'permit_expiring'; message: string }
 
-/** What a job's permits need, in words. A cancelled job needs nothing; a collected one only an inspection that still stands failed. */
+/** What a job's permits need, in words. A cancelled job needs nothing; a collected one only an inspection that stands failed or has no result. */
 export function permitNeeds(permits: readonly JobPermit[], todayYmd: string, jobStatus: string, stages: readonly PermitStage[] = []): PermitNeed[] {
   if (jobStatus === 'cancelled') return []
   const live = permits.filter((p) => !p.removed)
-  const failed = live.flatMap((p) => failedWithoutReinspection(p.inspections).map((i): PermitNeed => ({ code: 'permit_reinspect', message: [`${p.type} ${i.type.charAt(0).toLowerCase()}${i.type.slice(1)} permit inspection failed ${permitDay(i.date, todayYmd)}.`, ...failedNotes(p, i, stages, todayYmd)].join(' ') })))
+  const failed = live.flatMap((p) => failedWithoutReinspection(p.inspections).map((i): PermitNeed => ({ code: 'permit_reinspect', message: [`${permitInspectionName(p.type, i.type)} failed ${permitDay(i.date, todayYmd)}.`, ...failedNotes(p, i, stages, todayYmd)].join(' ') })))
   const expiring = jobStatus === 'collected' ? [] : live.filter((p) => permitExpiring(p, todayYmd)).map((p): PermitNeed => ({ code: 'permit_expiring', message: `${permitName(p.type)}${p.number ? ` #${p.number}` : ''} ${(p.expiresOn as string) < todayYmd ? 'expired' : 'expires'} ${permitDay(p.expiresOn as string, todayYmd)}.` }))
-  return [...failed, ...expiring]
+  const unsaid = live.flatMap((p) => waitingForResult(p.inspections, todayYmd).map((i): PermitNeed => ({ code: 'permit_result', message: `${permitInspectionName(p.type, i.type)} was ${permitDay(i.date, todayYmd)}. Add the result.` })))
+  return [...failed, ...unsaid, ...expiring]
 }
 
 /* ---- what may be typed ---------------------------------------------------------------------------------------------------------- */
@@ -267,8 +283,12 @@ export function permitInspectionChanges(permitType: string, before: Row | null, 
 }
 
 /** Reads a permit row with its inspections and files into what the screen shows. */
-export function toJobPermit(row: Row, inspections: readonly Row[], files: ReadonlyMap<string, PermitFile>, canSeeMoney: boolean, cost: number | null): JobPermit {
+export function toJobPermit(row: Row, inspections: readonly Row[], files: ReadonlyMap<string, PermitFile>, canSeeMoney: boolean, costOf: ReadonlyMap<string, number> = new Map()): JobPermit {
   const s = (v: unknown) => (typeof v === 'string' && v ? v : null)
+  const inCosts = (lineId: unknown) => {
+    const amount = costOf.get(String(lineId)) ?? null
+    return { inCosts: amount !== null, costAmount: canSeeMoney ? amount : null }
+  }
   return {
     id: String(row.id),
     type: String(row.permit_type),
@@ -282,11 +302,10 @@ export function toJobPermit(row: Row, inspections: readonly Row[], files: Readon
     note: s(row.note),
     removed: !!row.voided_at,
     files: (Array.isArray(row.document_ids) ? row.document_ids : []).flatMap((id) => files.get(String(id)) ?? []),
-    inCosts: cost !== null,
-    costAmount: canSeeMoney ? cost : null,
+    ...inCosts(row.cost_line_id),
     inspections: inspections
       .filter((i) => i.permit_id === row.id && !i.removed_at)
-      .map((i): PermitInspection => ({ id: String(i.id), type: String(i.inspection_type), date: String(i.inspection_date), result: i.result as PermitInspectionResult, note: s(i.note), fee: canSeeMoney ? money(i.reinspection_fee) : null, stageId: s(i.stage_id), reinspectionOf: s(i.reinspection_of), createdAt: String(i.created_at ?? '') }))
+      .map((i): PermitInspection => ({ id: String(i.id), type: String(i.inspection_type), date: String(i.inspection_date), result: i.result as PermitInspectionResult, note: s(i.note), fee: canSeeMoney ? money(i.reinspection_fee) : null, stageId: s(i.stage_id), reinspectionOf: s(i.reinspection_of), ...inCosts(i.cost_line_id), createdAt: String(i.created_at ?? '') }))
       .sort((a, b) => (comesAfter(a, b) ? 1 : -1)),
   }
 }

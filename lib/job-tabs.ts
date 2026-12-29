@@ -75,6 +75,7 @@ export const JOB_FIX_TABS: Record<string, JobTab> = {
   trade_done_no_photos: 'crews',
   permit_pending: 'crews',
   permit_reinspect: 'crews',
+  permit_result: 'crews',
   permit_expiring: 'crews',
   materials_not_ordered: 'materials',
   materials_to_order: 'materials',

@@ -221,7 +221,7 @@ export function buildNeedsYouList(input: NeedsYouListInput): NeedsYouList {
   }
 
   for (const j of input.health?.jobs ?? []) {
-    for (const p of j.problems) if (isFixKey(p.code)) addIssue(j.jobId, p.code, HEALTH_RANK[p.code] ?? (p.blocksPay ? 2 : 3), j.jobNumber, p.code === 'permit_reinspect' || p.code === 'permit_expiring' ? p.message : undefined)
+    for (const p of j.problems) if (isFixKey(p.code)) addIssue(j.jobId, p.code, HEALTH_RANK[p.code] ?? (p.blocksPay ? 2 : 3), j.jobNumber, p.code === 'permit_reinspect' || p.code === 'permit_result' || p.code === 'permit_expiring' ? p.message : undefined)
   }
 
   // A queue drawn under the schedule is not here: not as rows, not in "+ N more", not in the headline.

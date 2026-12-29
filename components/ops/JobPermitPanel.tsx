@@ -14,7 +14,7 @@ import { toast } from '@/components/ui/toast'
 import { newRequestKey } from '@/lib/client/request-key'
 import { formatMoney } from '@/lib/format'
 import { uploadJobDocument } from '@/lib/job-document-upload'
-import { failedNotes, failedWithoutReinspection, permitName, PERMIT_INSPECTION_TYPES, PERMIT_STATUS_LABELS, PERMIT_STATUSES, PERMIT_TYPES, type JobPermit, type JobPermitsPayload, type PermitInspection, type PermitInspectionResult, type PermitStatus } from '@/lib/job-permits'
+import { failedNotes, failedWithoutReinspection, permitBadge, permitName, waitingForResult, PERMIT_INSPECTION_TYPES, PERMIT_STATUS_LABELS, PERMIT_STATUSES, PERMIT_TYPES, type JobPermit, type JobPermitsPayload, type PermitInspection, type PermitInspectionResult, type PermitStatus } from '@/lib/job-permits'
 import { ymdLabel } from '@/lib/ymd-label'
 
 type Data = Extract<JobPermitsPayload, { ready: true }>
@@ -56,7 +56,7 @@ function useOneAtATime() {
   return { busy, run }
 }
 
-export default function JobPermitPanel({ jobId, permit, data, readOnly, onClose, onAdopted, onChanged }: { jobId: string; /** null = a new permit. */ permit: JobPermit | null; data: Data; readOnly: boolean; onClose: () => void; /** The job's old permit became a row and has an id now. */ onAdopted: (id: string) => void; onChanged: () => Promise<void> }) {
+export default function JobPermitPanel({ jobId, permit, data, readOnly, onClose, onAdopted, onChanged, onCostAdded }: { jobId: string; /** null = a new permit. */ permit: JobPermit | null; data: Data; readOnly: boolean; onClose: () => void; /** The job's old permit became a row and has an id now. */ onAdopted: (id: string) => void; onChanged: () => Promise<void>; onCostAdded?: () => void }) {
   const url = `/api/ops/jobs/${jobId}/permits`
   const id = useRef(permit?.id ?? null)
   const locked = readOnly || !!permit?.removed
@@ -72,8 +72,18 @@ export default function JobPermitPanel({ jobId, permit, data, readOnly, onClose,
     return id.current
   }
 
+  /** Only when asked: this permit's fee, or one re-inspection's, becomes a job cost. */
+  const addFee = (inspectionId: string | null) => run(async () => {
+    const pid = await permitId()
+    const done = pid ? await send(`${url}/cost`, 'POST', { permitId: pid, ...(inspectionId ? { inspectionId } : {}) }) : null
+    if (!done) return
+    toast.success(done.added ? 'Fee added to job costs' : 'The fee was already in job costs')
+    onCostAdded?.()
+    await onChanged()
+  })
+
   const remove = (removed: boolean) => run(async () => {
-    if (removed && !(await confirmDialog({ title: `Remove this ${permitName(permit?.type ?? '').toLowerCase()}?`, description: `It stops counting on the job. You can put it back.${permit?.inCosts ? ' Its fee stays in the job’s costs.' : ''}`, confirmLabel: 'Remove', destructive: true }))) return
+    if (removed && !(await confirmDialog({ title: `Remove this ${permitName(permit?.type ?? '').toLowerCase()}?`, description: `It stops counting on the job. You can put it back.${[permit, ...(permit?.inspections ?? [])].some((x) => x?.inCosts) ? ' Its fee stays in the job’s costs.' : ''}`, confirmLabel: 'Remove', destructive: true }))) return
     const pid = await permitId()
     if (!pid || !(await send(url, 'PATCH', { permitId: pid, removed }))) return
     toast.success(removed ? 'Permit removed' : 'Permit put back')
@@ -81,16 +91,19 @@ export default function JobPermitPanel({ jobId, permit, data, readOnly, onClose,
     if (removed) onClose()
   })
 
-  // A failed permit inspection with no re-inspection date is what the person came for: it goes above the details.
-  const failedFirst = !!permit && !locked && failedWithoutReinspection(permit.inspections).length > 0
-  const inspections = permit ? <Inspections permit={permit} data={data} locked={locked} permitId={permitId} url={`${url}/inspections`} onChanged={onChanged} /> : null
+  // A failed permit inspection with no re-inspection date, or one with no result, is what the person came for: it goes above the details.
+  const failedFirst = !!permit && !locked && (failedWithoutReinspection(permit.inspections).length > 0 || waitingForResult(permit.inspections, data.todayYmd).length > 0)
+  const inspections = permit ? <Inspections permit={permit} data={data} locked={locked} permitId={permitId} url={`${url}/inspections`} onChanged={onChanged} addFee={addFee} /> : null
+
+  // The same badge as the row: the problem when there is one. The permit's own status is in the form.
+  const badge = permit ? permitBadge(permit, data.todayYmd) : null
 
   return (
     <SidePanel
       open
       onClose={onClose}
       title={permit ? `${permitName(permit.type)}${permit.number ? ` #${permit.number}` : ''}` : 'Add a permit'}
-      status={permit ? (permit.removed ? <Badge>Removed</Badge> : <StatusPill domain="permit" value={permit.status} label={PERMIT_STATUS_LABELS[permit.status]} />) : null}
+      status={permit ? (permit.removed || !badge ? <Badge>Removed</Badge> : <Badge tone={badge.tone}>{badge.label}</Badge>) : null}
     >
       {failedFirst ? <div className="mb-5">{inspections}</div> : null}
       <PermitForm
@@ -115,22 +128,7 @@ export default function JobPermitPanel({ jobId, permit, data, readOnly, onClose,
           await onChanged()
           return true
         }}
-        feeAction={(savedFee) => {
-          if (!permit || permit.fee === null || permit.fee <= 0 || !savedFee) return null
-          if (permit.inCosts) return <p className="text-ui-base font-semibold text-ink">{formatMoney(permit.costAmount ?? permit.fee)} in job costs</p>
-          if (!data.canAddCost || permit.removed) return null
-          return (
-            <Button variant="secondary" size="sm" loading={busy} className="self-start" onClick={() => void run(async () => {
-              const pid = await permitId()
-              const done = pid ? await send(`${url}/cost`, 'POST', { permitId: pid }) : null
-              if (!done) return
-              toast.success(done.added ? 'Fee added to job costs' : 'The fee was already in job costs')
-              await onChanged()
-            })}>
-              Add {formatMoney(permit.fee)} to job costs
-            </Button>
-          )
-        }}
+        feeAction={(feeIsSaved) => (permit && feeIsSaved ? <FeeInCosts fee={permit.fee} cost={permit} canAdd={data.canAddCost && !permit.removed} onAdd={() => addFee(null)} /> : null)}
       />
 
       {permit ? (
@@ -146,6 +144,18 @@ export default function JobPermitPanel({ jobId, permit, data, readOnly, onClose,
       ) : null}
     </SidePanel>
   )
+}
+
+/** A fee and the job's costs: a button to add it once, then the amount that is there. The cost itself is changed on the Money tab. */
+function FeeInCosts({ fee, cost, canAdd, onAdd }: { fee: number | null; cost: { inCosts: boolean; costAmount: number | null }; canAdd: boolean; onAdd: () => Promise<void> }) {
+  const { busy, run } = useOneAtATime()
+  if (cost.inCosts) {
+    if (cost.costAmount === null) return null
+    const changed = cost.costAmount !== (fee ?? 0)
+    return <p className="break-words text-ui-base font-semibold text-ink">{formatMoney(cost.costAmount)} in job costs{changed ? `, but the fee is now ${fee ? formatMoney(fee) : 'blank'}. Change the cost on the Money tab.` : ''}</p>
+  }
+  if (!fee || !canAdd) return null
+  return <Button type="button" variant="secondary" size="sm" loading={busy} className="mr-2 mt-1 self-start" onClick={() => void run(onAdd)}>Add {formatMoney(fee)} to job costs</Button>
 }
 
 function PermitForm({ permit, locked, canSeeMoney, submit, feeAction }: { permit: JobPermit | null; locked: boolean; canSeeMoney: boolean; /** Only what changed. True = saved. */ submit: (changes: Partial<Values>, key: string) => Promise<boolean>; feeAction: (feeIsSaved: boolean) => React.ReactNode }) {
@@ -202,7 +212,7 @@ function PermitForm({ permit, locked, canSeeMoney, submit, feeAction }: { permit
 
 type Editing = { mode: 'new' } | { mode: 'again'; of: PermitInspection } | { mode: 'edit' | 'result'; it: PermitInspection }
 
-function Inspections({ permit, data, locked, permitId, url, onChanged }: { permit: JobPermit; data: Data; locked: boolean; permitId: () => Promise<string | null>; url: string; onChanged: () => Promise<void> }) {
+function Inspections({ permit, data, locked, permitId, url, onChanged, addFee }: { permit: JobPermit; data: Data; locked: boolean; permitId: () => Promise<string | null>; url: string; onChanged: () => Promise<void>; addFee: (inspectionId: string) => Promise<void> }) {
   const [editing, setEditing] = useState<Editing | null>(null)
   const toFix = new Set(failedWithoutReinspection(permit.inspections).map((i) => i.id))
   const stageName = (id: string | null) => data.stages.find((s) => s.id === id)?.name
@@ -240,9 +250,10 @@ function Inspections({ permit, data, locked, permitId, url, onChanged }: { permi
                 </button>
                 {toFix.has(i.id) ? failedNotes(permit, i, data.stages, data.todayYmd).map((n) => <p key={n} className="break-words text-ui-base font-semibold text-ink">{n}</p>) : null}
                 {toFix.has(i.id) && !locked ? (
-                  editing?.mode === 'again' && editing.of.id === i.id ? form(editing) : <Button size="sm" className="mt-1" onClick={() => setEditing({ mode: 'again', of: i })}>Set re-inspection date</Button>
+                  editing?.mode === 'again' && editing.of.id === i.id ? form(editing) : <Button size="sm" className="mr-2 mt-1" onClick={() => setEditing({ mode: 'again', of: i })}>Set re-inspection date</Button>
                 ) : null}
-                {i.result === 'scheduled' && !locked ? <Button variant="secondary" size="sm" className="mt-1" onClick={() => setEditing({ mode: 'result', it: i })}>Add result</Button> : null}
+                <FeeInCosts fee={i.fee} cost={i} canAdd={data.canAddCost && !locked} onAdd={() => addFee(i.id)} />
+                {i.result === 'scheduled' && !locked ? <Button variant="secondary" size="sm" className="mr-2 mt-1" onClick={() => setEditing({ mode: 'result', it: i })}>Add result</Button> : null}
               </>
             )}
           </li>
@@ -300,7 +311,7 @@ function InspectionForm({ editing, data, onCancel, submit }: { editing: Editing;
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
         {mode === 'edit' ? (
           <Button type="button" size="sm" variant="ghost" className="ml-auto !text-danger" disabled={busy} onClick={() => void run(async () => {
-            if (await confirmDialog({ title: 'Remove this permit inspection?', description: 'Only for one entered by mistake. The job’s Activity keeps a line about it.', confirmLabel: 'Remove', destructive: true })) await submit({ removed: true })
+            if (await confirmDialog({ title: 'Remove this permit inspection?', description: `Only for one entered by mistake. The job’s Activity keeps a line about it.${it?.inCosts ? ' Its fee stays in the job’s costs.' : ''}`, confirmLabel: 'Remove', destructive: true })) await submit({ removed: true })
           })}>Remove</Button>
         ) : null}
       </div>

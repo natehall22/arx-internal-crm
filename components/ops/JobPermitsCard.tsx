@@ -11,9 +11,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import JobPermitPanel from '@/components/ops/JobPermitPanel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { MoreMenu, type MoreMenuItem } from '@/components/ui/more-menu'
 import { toast } from '@/components/ui/toast'
-import { failedNotes, failedWithoutReinspection, permitBadge, permitNeeds, type JobPermit, type JobPermitsPayload } from '@/lib/job-permits'
+import { formatMoney } from '@/lib/format'
+import { failedNotes, failedWithoutReinspection, permitBadge, permitNeeds, waitingForResult, type JobPermit, type JobPermitsPayload } from '@/lib/job-permits'
 import type { PermitAction } from '@/lib/job-status-events'
 import { ymdLabel } from '@/lib/ymd-label'
 
@@ -23,13 +25,15 @@ type OldPermit = { permit_required: boolean; permit_status: string; permit_numbe
 function permitLine(p: JobPermit, data: Extract<JobPermitsPayload, { ready: true }>): string {
   const [failed] = failedWithoutReinspection(p.inspections)
   if (failed) return [`${failed.type} permit inspection ${ymdLabel(failed.date)}.`, ...failedNotes(p, failed, data.stages, data.todayYmd)].join(' ')
+  const [unsaid] = waitingForResult(p.inspections, data.todayYmd)
+  if (unsaid) return `${unsaid.type} permit inspection was ${ymdLabel(unsaid.date)}`
   const next = p.inspections.find((i) => i.result === 'scheduled')
   if (next) return `${next.type} permit inspection ${ymdLabel(next.date)}`
   const passed = p.inspections.filter((i) => i.result === 'passed').length
   return passed ? `${passed} permit ${passed === 1 ? 'inspection' : 'inspections'} passed` : p.pulledBy ? `Pulled by ${p.pulledBy}` : ''
 }
 
-export default function JobPermitsCard({ jobId, jobStatus, old, builder, onChanged }: { jobId: string; jobStatus: string; old: OldPermit; /** Project tools on: the list is always drawn and "Add permit" is a button. */ builder: boolean; onChanged: () => Promise<unknown> | void }) {
+export default function JobPermitsCard({ jobId, jobStatus, old, builder, onChanged, onCostAdded }: { jobId: string; jobStatus: string; old: OldPermit; /** Project tools on: the list is always drawn and "Add permit" is a button. */ builder: boolean; onChanged: () => Promise<unknown> | void; /** A fee went into the job's costs: whatever shows costs reads them again. */ onCostAdded?: () => void }) {
   const [data, setData] = useState<JobPermitsPayload | null>(null)
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -72,6 +76,14 @@ export default function JobPermitsCard({ jobId, jobStatus, old, builder, onChang
     setBusy(false)
   }
 
+  /** One tap, as always; it asks only when a fee of this permit is in the job's costs, because that stays. */
+  const notNeeded = async () => {
+    const costs = live.flatMap((p) => [p, ...p.inspections]).filter((x) => x.inCosts)
+    const total = costs.every((x) => x.costAmount !== null) ? formatMoney(costs.reduce((sum, x) => sum + (x.costAmount ?? 0), 0)) : 'The permit fee'
+    if (costs.length && !(await confirmDialog({ title: 'No permit needed?', description: `${total} already in job costs stays there. To take it off, remove the cost on the Money tab.`, confirmLabel: 'No permit needed' }))) return
+    await tap('not_needed')
+  }
+
   const cancelled = jobStatus === 'cancelled'
   const list = data?.ready ? data : null
   const live = list ? list.permits.filter((p) => !p.removed).sort((a, b) => permitBadge(a, list.todayYmd).rank - permitBadge(b, list.todayYmd).rank) : []
@@ -112,7 +124,7 @@ export default function JobPermitsCard({ jobId, jobStatus, old, builder, onChang
   }
 
   return (
-    <div data-job-tab="crews" id="job-permit" className="flex scroll-mt-32 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-white p-4 shadow-sm lg:scroll-mt-20" data-fix="permit_pending permit_reinspect permit_expiring">
+    <div data-job-tab="crews" id="job-permit" className="flex scroll-mt-32 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-white p-4 shadow-sm lg:scroll-mt-20" data-fix="permit_pending permit_reinspect permit_result permit_expiring">
       <h2 className="text-base sm:text-lg font-semibold text-gray-900 max-sm:flex-1">{several ? 'Permits' : 'Permit'}</h2>
       {asRows ? <span className="flex-1 max-sm:hidden" /> : (
         <p className="min-w-0 flex-1 basis-40 text-sm text-[#2c2c2a] max-sm:order-last max-sm:flex-none max-sm:basis-full">
@@ -146,7 +158,7 @@ export default function JobPermitsCard({ jobId, jobStatus, old, builder, onChang
               </button>
             )}
             {old.permit_required && (
-              <button type="button" onClick={() => void tap('not_needed')} disabled={busy} className="min-h-[44px] px-4 py-2 max-sm:px-0 text-sm font-medium text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed">
+              <button type="button" onClick={() => void notNeeded()} disabled={busy} className="min-h-[44px] px-4 py-2 max-sm:px-0 text-sm font-medium text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed">
                 {busy ? 'Saving…' : 'No permit needed'}
               </button>
             )}
@@ -163,7 +175,7 @@ export default function JobPermitsCard({ jobId, jobStatus, old, builder, onChang
         </p>
       ) : null}
       {needs.length ? (
-        <ul className="order-last basis-full space-y-1" data-testid="permit-needs">
+        <ul className="order-last w-full min-w-0 space-y-1" data-testid="permit-needs">
           {needs.map((n) => (
             <li key={n.message}>
               <button type="button" onClick={() => show(live[0].id)} className="flex min-h-[44px] w-full items-center gap-3 text-left text-sm font-semibold text-ink hover:bg-inset">
@@ -175,7 +187,7 @@ export default function JobPermitsCard({ jobId, jobStatus, old, builder, onChang
         </ul>
       ) : null}
       {asRows || (showRemoved && removed.length > 0) ? (
-        <ul className="order-last basis-full divide-y divide-surface-line" data-testid="permit-list">
+        <ul className="order-last w-full min-w-0 divide-y divide-surface-line" data-testid="permit-list">
           {asRows ? live.map(row) : null}
           {showRemoved ? removed.map(row) : null}
         </ul>
@@ -191,6 +203,7 @@ export default function JobPermitsCard({ jobId, jobStatus, old, builder, onChang
           onClose={() => setOpen(null)}
           onAdopted={(id) => setOpen((o) => (o ? { ...o, id } : o))}
           onChanged={changed}
+          onCostAdded={onCostAdded}
         />
       ) : null}
     </div>

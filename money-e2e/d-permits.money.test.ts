@@ -103,6 +103,12 @@ it('D4 a failed permit inspection is on Today until it has a re-inspection date;
   const two = await Promise.all([call(addInspection as Handler, { ...again, key: 'insp-key-2' }), call(addInspection as Handler, { ...again, key: 'insp-key-3' })])
   expect(two.map((r) => r.status).sort()).toEqual([200, 409])
   expect((await healthCodes(now)).map((c) => c[0])).toEqual(['permit_expiring'])
+  // Its fee is a cost once, like the permit's.
+  const fees = await Promise.all([call(feeToCosts as Handler, { permitId: electrical, inspectionId: failed.body.inspectionId }), call(feeToCosts as Handler, { permitId: electrical, inspectionId: failed.body.inspectionId })])
+  expect(fees.filter((r) => r.body.added)).toHaveLength(1)
+  expect((await loadJobCostLedger(admin(), co.id, [deal.jobId])).get(deal.jobId)!.lines.filter((l) => l.amount === 50)).toMatchObject([{ description: 'Electrical rough-in permit inspection: re-inspection fee #E-9', deduct_from_commission_base: false }])
+  // After its day, with no result: back on Today.
+  expect((await healthCodes(new Date('2027-01-05T15:00:00Z'))).map((c) => c[0])).toContain('permit_result')
   // Its kind came from the failed one, and it has no result yet.
   expect((await permits()).find((p: { id: string }) => p.id === electrical).inspections).toMatchObject([{ type: 'Rough-in', result: 'failed' }, { type: 'Rough-in', result: 'scheduled', date: '2027-01-04' }])
   // The re-inspection taken away: the failure needs a date again.
@@ -120,6 +126,9 @@ it('D5 no money and no way in for people without it, and nothing across companie
   const setter = await makeUser(co.id, 'setter', 'Sam')
   signInAs(setter)
   for (const h of [list, add, change, buttons, addInspection, changeInspection, feeToCosts]) expect((await call(h as Handler, h === list ? undefined : { permitId: electrical, action: 'approved' })).status).toBe(403)
+  // Somebody limited to other work: the shared gate hides the job from every permit route.
+  signInAs(await makeUser(co.id, 'operations', 'Lawn', { category_limit: ['lawn'] }))
+  for (const h of [list, add, change, buttons, addInspection, changeInspection, feeToCosts]) expect((await call(h as Handler, h === list ? undefined : { permitId: electrical, action: 'approved' })).status).toBe(404)
   signInAs(other.ownerId)
   expect((await call(list as Handler)).status).toBe(404)
   expect((await call(change as Handler, { permitId: electrical, status: 'denied' }, otherDeal.jobId)).status).toBe(404)
@@ -137,4 +146,12 @@ it('D6 a cancelled job: permits stay readable, cannot change, and need nothing',
   expect((await call(buttons as Handler, { action: 'approved' })).status).toBe(404)
   expect(await healthCodes(new Date('2026-12-29T15:00:00Z'))).toEqual([])
   expect(old()).toBe('true/approved/BP-1')
+})
+
+it('D7 a number left on a "not needed" job is kept, with a history line, when a new permit takes its place', async () => {
+  const d = await seedSignedRoofingJob(co, { n: 73, contractTotal: 1000, salesTax: 0 })
+  exec(`update production_jobs set permit_number = 'OLD-7' where id = '${d.jobId}'`)
+  expect((await call(add as Handler, { permit_type: 'Electrical', key: 'form-key-7' }, d.jobId)).status).toBe(200)
+  expect((await call(list as Handler, undefined, d.jobId)).body.permits.map((p: { number: string | null; removed: boolean }) => [p.number, p.removed]).sort()).toEqual([[null, false], ['OLD-7', true]].sort())
+  expect((await call(history as Handler, undefined, d.jobId)).body.entries.flatMap((e: { lines: string[] }) => e.lines)).toContain('Old permit number kept with the removed permits: (empty) → #OLD-7')
 })
