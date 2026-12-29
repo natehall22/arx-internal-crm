@@ -698,6 +698,15 @@ export function quoteColor(settings: unknown): string {
   return [vars?.primary, vars?.accentFill].map((c) => c?.toLowerCase()).find((c) => c && customerButton(c).fill === c) ?? CUSTOMER_INK
 }
 
+/**
+ * The color on the company's invoices (paper and email): the one it chose (its customer button color, or a look), as a quote starts in.
+ * Nothing chosen = near-black like its pay page, never the default look's gold.
+ */
+export function paperColorOf(settings: unknown): string {
+  const look = (settings as Record<string, unknown> | null | undefined)?.[LOOK_SETTINGS_KEY] as Record<string, unknown> | null | undefined
+  return readCustomerButton(settings) || typeof look?.preset === 'string' ? quoteColor(settings) : CUSTOMER_INK
+}
+
 /** The quote's header: its own stored color exactly as it is (none = the company's), and words that read on it at 4.5:1. */
 export function quoteHeaderStyle(stored: unknown, companyColor?: string | null): { backgroundColor: string; color: string } {
   const backgroundColor = isHexColor(stored) ? stored : isHexColor(companyColor) ? companyColor : CUSTOMER_INK

@@ -7,7 +7,7 @@ import { formatPhone } from '@/lib/format'
 import { batchLineWhere, type BatchDocument } from '@/lib/invoice-batch'
 import type { InvoiceDocument } from '@/lib/invoice-document'
 import { invoiceItemDateLabel, invoiceItemPriceLabel, invoiceItemQtyLabel } from '@/lib/invoice-lines'
-import { invoicePrintState } from '@/lib/invoice-print-state'
+import { invoicePrintState, type InvoicePrintState } from '@/lib/invoice-print-state'
 import { formatCurrency, formatInvoiceDisplayDate } from '@/lib/job-payments'
 import { termsLabelFor } from '@/lib/payment-terms'
 
@@ -17,7 +17,8 @@ export type PaperRow = { id: string; title: string; sub: string; cells: string[]
 
 export type InvoicePaperView = {
   number: string
-  kind: 'void' | 'paid' | 'due'
+  title: 'Invoice' | 'Draft invoice'
+  kind: InvoicePrintState['kind']
   company: { name: string; address: string; phone: string; email: string }
   billTo: { name: string; lines: string[] }
   /** The one thing to see first: what is owed, or that nothing is. */
@@ -35,11 +36,13 @@ const PAID = 'Paid in full'
 const applied = (cents: number): PaperFact[] => (cents > 0 ? [{ label: 'Payments applied', value: `−${formatCurrency(cents)}` }] : [])
 const fact = (label: string, value: string | null | undefined): PaperFact[] => (value ? [{ label, value }] : [])
 
+const paidOn = (kind: InvoicePaperView['kind'], day: string | null | undefined) => (kind === 'paid' && day ? formatInvoiceDisplayDate(day) : '')
+
 function owed(kind: InvoicePaperView['kind'], balanceCents: number, totalCents: number): Pick<InvoicePaperView, 'headline' | 'balance'> {
   if (kind === 'void') return { headline: { label: 'Status', value: 'Void' }, balance: { label: 'Status', value: 'Void' } }
   if (kind === 'paid') return { headline: { label: `Total ${formatCurrency(totalCents)}`, value: PAID }, balance: { label: 'Balance due', value: PAID } }
   const value = formatCurrency(balanceCents)
-  return { headline: { label: 'Balance due', value }, balance: { label: 'Balance due', value } }
+  return { headline: { label: kind === 'draft' ? 'Draft, not sent yet' : 'Balance due', value }, balance: { label: 'Balance due', value } }
 }
 
 function payBlock(company: InvoicePaperView['company'], due: string, outside: boolean): InvoicePaperView['pay'] {
@@ -60,15 +63,17 @@ export function invoicePaper(doc: InvoiceDocument): InvoicePaperView {
   // A public note wins over the old notes field, as it always has.
   const note = invoice.public_note ? { label: 'Terms', text: invoice.public_note } : invoice.notes ? { label: 'Notes', text: invoice.notes } : null
   return {
+    title: state.kind === 'draft' ? 'Draft invoice' : 'Invoice',
     number: String(invoice.invoice_number ?? ''),
     kind: state.kind,
     company,
     billTo: { name: billTo.name, lines: [...(billTo.reference ?? []), billTo.address, billTo.phone ? formatPhone(billTo.phone) : '', billTo.email ?? ''].filter(Boolean) },
     ...owed(state.kind, doc.balanceCents, invoice.total_cents),
     facts: [
+      ...fact('Paid on', paidOn(state.kind, doc.paidOn)),
       ...fact('Due date', due),
       ...fact('Invoice date', formatInvoiceDisplayDate(invoice.issued_at)),
-      ...fact('Terms', due ? termsLabelFor(invoice.issued_at, invoice.due_at) : ''),
+      ...fact('Terms', state.kind === 'void' ? '' : termsLabelFor(invoice.issued_at, invoice.due_at)),
       ...fact('PO #', invoice.customer_po),
     ],
     columns: ['Description', 'Qty', 'Unit price', 'Amount'],
@@ -91,18 +96,19 @@ export function invoicePaper(doc: InvoiceDocument): InvoicePaperView {
 
 /** The master invoice: a line per house. `issuedYmd` = its day in the company's own time zone (the stored value is a moment, not a day). */
 export function batchPaper(doc: BatchDocument, issuedYmd: string): InvoicePaperView {
-  const kind = doc.balanceCents <= 0 ? 'paid' : 'due'
+  const { kind } = invoicePrintState(doc.issued ? 'sent' : 'draft', doc.balanceCents)
   const company = companyOf(doc.company)
-  const due = doc.dueAt ? formatInvoiceDisplayDate(doc.dueAt) : ''
+  const due = doc.dueAt && kind !== 'paid' ? formatInvoiceDisplayDate(doc.dueAt) : ''
   const showCommunity = !doc.development
   const anyPo = doc.lines.some((l) => l.customerPo)
   return {
+    title: kind === 'draft' ? 'Draft invoice' : 'Invoice',
     number: doc.batch.number,
     kind,
     company,
     billTo: { name: doc.billTo.name, lines: doc.development ? [doc.development] : [] },
     ...owed(kind, doc.balanceCents, doc.totalCents),
-    facts: [...fact('Due date', due), ...fact('Invoice date', formatInvoiceDisplayDate(issuedYmd))],
+    facts: [...fact('Paid on', paidOn(kind, doc.paidOn)), ...fact('Due date', due), ...fact('Invoice date', formatInvoiceDisplayDate(issuedYmd))],
     columns: [showCommunity ? 'Development · Lot · Address' : 'Lot · Address', 'Job', ...(anyPo ? ['PO #'] : []), 'Amount'],
     rows: doc.lines.map((l) => ({
       id: l.invoiceId,

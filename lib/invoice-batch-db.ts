@@ -23,6 +23,7 @@ import { formatCurrency } from '@/lib/job-payments'
 import { isUsableCustomerEmail, loadInvoiceDocument } from '@/lib/invoice-document'
 import { resolveInvoiceSender } from '@/lib/invoice-email'
 import { batchDevelopment, batchNumberFor, batchTotals, MAX_BATCH_JOBS, nextBatchSeq, splitBatchPayment, type BatchDocument, type BatchLine } from '@/lib/invoice-batch'
+import { loadPaidOn } from '@/lib/invoice-paid-on'
 import { renderBatchEmail } from '@/lib/invoice-paper-email'
 import { sendPaymentReceipt } from '@/lib/payment-receipt'
 import { getMailTransport } from '@/lib/setter-email'
@@ -261,6 +262,7 @@ export async function loadBatchDocument(admin: SupabaseClient, orgId: string, ba
     }
   })
   const t = batchTotals(lines)
+  const paidDays = t.balanceCents <= 0 ? await loadPaidOn(admin, invoices) : null
   const dues = invoices.map((i) => (i.due_at ? String(i.due_at).slice(0, 10) : '')).filter(Boolean).sort()
   return {
     batch: { id: batch.id, number: batch.batch_number, sentAt: batch.sent_at, sentToEmail: batch.sent_to_email, publicNote: batch.public_note, createdAt: batch.created_at },
@@ -268,6 +270,7 @@ export async function loadBatchDocument(admin: SupabaseClient, orgId: string, ba
     ...t,
     development: batchDevelopment(lines),
     taxCents: invoices.reduce((s, i) => s + Math.max(0, Number(i.tax_cents ?? 0)), 0),
+    paidOn: paidDays && invoices.every((i) => paidDays.has(i.id)) ? Array.from(paidDays.values()).sort().pop() : null,
     dueAt: dues.length ? dues[dues.length - 1] : null,
     issued: invoices.every((i) => i.status !== 'draft'),
     billTo: { name: first.billTo.name, email: first.billTo.email },

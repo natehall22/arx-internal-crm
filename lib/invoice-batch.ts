@@ -76,6 +76,8 @@ export type BatchDocument = {
   taxCents: number
   /** Latest due day among the houses (the master invoice is due when the last one is). */
   dueAt: string | null
+  /** The day the last house was paid in full; null = not all paid, or not known. */
+  paidOn?: string | null
   /** Every house's invoice is issued (nothing left as a draft). */
   issued: boolean
   billTo: { name: string; email: string | null }

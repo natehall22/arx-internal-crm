@@ -150,7 +150,7 @@ export default function InvoicePaper({ view: v, logoHref, color, fixKey, tools, 
             <div className="inv-contact">{phone ? <div>{phone}</div> : null}{email ? <div>{email}</div> : null}</div>
           </div>
           <div className="inv-title">
-            <h1>Invoice</h1>{/* ui-ok: the title of a printed paper, not a page header */}
+            <h1>{v.title}</h1>{/* ui-ok: the title of a printed paper, not a page header */}
             <div className="inv-number">{v.number}</div>
           </div>
         </header>

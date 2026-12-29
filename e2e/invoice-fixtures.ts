@@ -1,6 +1,8 @@
 /** Made-up invoices for the invoice paper (dev harness, phone + print checks, unit tests). No real customer, bank or company. */
+import { paperColorOf } from '../lib/company-look'
 import type { BatchDocument } from '../lib/invoice-batch'
 import type { InvoiceDocument } from '../lib/invoice-document'
+import { computeSalesTax, invoiceTaxRows } from '../lib/sales-tax'
 import type { JobInvoice, JobInvoiceItem } from '../lib/types/invoices'
 
 const svg = (w: number, h: number, body: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="Helvetica, Arial, sans-serif">${body}</svg>`)}`
@@ -19,7 +21,7 @@ export const FACES = {
     color: '#2f7d46',
   },
   // No logo and no color picked.
-  plain: { company: { legalName: 'Northgate Homes', address: '5 Mill Race Court\nHuntersville, NC 28078', phone: '(704) 555-0177', email: 'office@northgate.test' }, logoHref: null, color: '#211f1d' },
+  plain: { company: { legalName: 'Northgate Homes', address: '5 Mill Race Court\nHuntersville, NC 28078', phone: '(704) 555-0177', email: 'office@northgate.test' }, logoHref: null, color: paperColorOf({}) },
   // A logo that is its own dark block, and a navy brand.
   dark: {
     company: { legalName: 'Harbor & Vine Builders', address: '900 Quay Street, Wilmington, NC 28401', phone: '(910) 555-0121', email: 'accounts@harborvine.test' },
@@ -31,15 +33,18 @@ export const FACES = {
 type Line = [description: string, qty: number, unitCents: number, extra?: Partial<JobInvoiceItem>]
 const TERMS = 'Payment is due within 30 days of the invoice date. Workmanship is covered for 10 years from the day the job was finished.\nThank you for letting us work on your home.'
 
-function make(face: Face, lines: Line[], o: { number: string; issued?: string; due?: string | null; status?: JobInvoice['status']; po?: string; tax?: [string, number]; applied?: number; note?: string; billTo?: InvoiceDocument['billTo'] }): InvoiceDocument {
+function make(face: Face, lines: Line[], o: { number: string; issued?: string; due?: string | null; status?: JobInvoice['status']; po?: string; /** Percent, on the lines marked taxable. */ tax?: number; applied?: number | 'all'; paidOn?: string; note?: string; billTo?: InvoiceDocument['billTo'] }): InvoiceDocument {
   const items = lines.map(([description, qty, unit, extra], i) => ({ id: `i${i}`, invoice_id: 'inv', description, qty, unit_price_cents: unit, line_total_cents: Math.round(qty * unit), sort_order: i, ...extra }) as JobInvoiceItem)
   const subtotal = items.reduce((s, i) => s + i.line_total_cents, 0)
-  const total = subtotal + (o.tax?.[1] ?? 0)
-  const applied = o.applied ?? 0
+  const tax = computeSalesTax({ lines: items.map((i) => ({ amountCents: i.line_total_cents, taxable: i.taxable === true })), rates: o.tax ? [{ name: 'Sales tax', percent: o.tax }] : [] })
+  const total = subtotal + tax.taxCents
+  const applied = o.applied === 'all' ? total : (o.applied ?? 0)
+  const saved = { tax_lines: tax.taxLines, taxable_subtotal_cents: tax.taxableCents, tax_cents: tax.taxCents, subtotal_cents: subtotal }
   return {
-    invoice: { id: 'inv', invoice_number: o.number, status: o.status ?? 'sent', issued_at: o.issued ?? '2026-12-15', due_at: o.due === undefined ? '2027-01-14' : o.due, subtotal_cents: subtotal, total_cents: total, customer_po: o.po ?? null, public_note: o.note ?? null, notes: null, internal_note: null } as JobInvoice,
+    invoice: { id: 'inv', invoice_number: o.number, status: o.status ?? 'sent', issued_at: o.issued === '' ? null : o.issued ?? '2026-12-15', due_at: o.due === undefined ? '2027-01-14' : o.due, ...saved, total_cents: total, customer_po: o.po ?? null, public_note: o.note ?? null, notes: null, internal_note: null } as JobInvoice,
     items, appliedCents: applied, balanceCents: total - applied, isPaid: total - applied <= 0,
-    taxRows: o.tax ? [{ label: o.tax[0], amountCents: o.tax[1] }] : [],
+    paidOn: o.paidOn ?? null,
+    taxRows: invoiceTaxRows(saved, items),
     company: face.company,
     billTo: o.billTo ?? HOMEOWNER,
   }
@@ -50,11 +55,12 @@ const HOMEOWNER = { name: 'Marian and Joel Prescott', address: '1127 Kestrel Hol
 const BANK = { name: 'Piedmont Community Bank', address: '', email: 'draws@piedmontcommunity.test', phone: '7045550190', isLinked: true, reference: ['Attn: Dana Whitlock', 'Loan 40-118822', `Client: ${HOMEOWNER.name}`, `House: ${HOMEOWNER.address}`] }
 const LAWN_CUSTOMER = { name: 'Theodora Blanchard', address: '36 Palm Lantern Way, Osprey, FL 34229', email: 'theodora@mail.test', phone: '9415550139', isLinked: true }
 
+const TAXED = { taxable: true }
 const ROOF: Line[] = [
   ['Roof replacement: architectural shingles, 31 squares\nTear off, synthetic underlayment, drip edge, ridge vent and cleanup', 1, 1642000],
-  ['Change order 1: replace rotted decking', 7, 9500],
-  ['Seamless gutters, 6 inch, white', 164, 1150],
-  ['Chimney flashing and counter flashing', 1, 48500],
+  ['Change order 1: replace rotted decking', 7, 9500, TAXED],
+  ['Seamless gutters, 6 inch, white', 164, 1150, TAXED],
+  ['Chimney flashing and counter flashing', 1, 48500, TAXED],
 ]
 const CLAIM: Line[] = ['Remove laminated shingles', 'Laminated shingles, no felt', 'Synthetic underlayment', 'Ice and water shield, valleys', 'Drip edge, painted', 'Starter course', 'Hip and ridge cap, laminated', 'Ridge vent, shingle over', 'Pipe jack flashing, lead', 'Step flashing', 'Chimney flashing, average', 'Valley metal, W style', 'Detach and reset satellite dish', 'Steep roof charge, 7/12 to 9/12', 'High roof charge, 2 stories'].flatMap((d, i): Line[] => [
   [`${d}: main house`, 12 + i * 3, 1875 + i * 640],
@@ -63,22 +69,20 @@ const CLAIM: Line[] = ['Remove laminated shingles', 'Laminated shingles, no felt
 
 /** Every state the paper has. `f` = whose paper. */
 export const INVOICES: Record<string, { f: keyof typeof FACES; doc: InvoiceDocument }> = {
-  open: { f: 'roofing', doc: make(FACES.roofing, ROOF, { number: 'INV-26-0142', po: '4471', applied: 500000, tax: ['Sales tax (7%)', 34160], note: TERMS }) },
-  paid: { f: 'roofing', doc: make(FACES.roofing, ROOF, { number: 'INV-26-0142', status: 'paid', applied: 1941260 , tax: ['Sales tax (7%)', 34160], note: TERMS }) },
+  open: { f: 'roofing', doc: make(FACES.roofing, ROOF, { number: 'INV-26-0142', po: '4471', applied: 500000, tax: 7, note: TERMS }) },
+  paid: { f: 'roofing', doc: make(FACES.roofing, ROOF, { number: 'INV-26-0142', status: 'paid', applied: 'all', paidOn: '2027-01-08', tax: 7, note: TERMS }) },
   long: { f: 'roofing', doc: make(FACES.roofing, CLAIM, { number: 'INV-26-0158', applied: 1250000, note: TERMS }) },
   draw: { f: 'roofing', doc: make(FACES.roofing, [['Draw 3 Dry-in ($95,000.00 less $9,500.00 held)', 1, 8550000]], { number: 'INV-26-0163', issued: '2026-12-29', due: '2026-12-29', billTo: BANK }) },
+  draft: { f: 'roofing', doc: make(FACES.roofing, ROOF, { number: 'INV-26-0171', issued: '', due: null, status: 'draft', tax: 7, note: TERMS }) },
   void: { f: 'plain', doc: make(FACES.plain, ROOF, { number: 'INV-26-0120', status: 'void' }) },
   'lawn-open': { f: 'lawn', doc: make(FACES.lawn, [
     ['Lawn mowing, edging and blowing', 1, 6500, { service_date: '2026-12-02' }], ['Lawn mowing, edging and blowing', 1, 6500, { service_date: '2026-12-09' }], ['Lawn mowing, edging and blowing', 1, 6500, { service_date: '2026-12-16' }],
-    ['Landscape crew, hedge and palm trimming', 5.5, 6800, { unit: 'hour', service_date: '2026-12-11' }], ['Pine bark mulch, installed', 8, 8900],
-  ], { number: 'INV-26-0877', issued: '2026-12-31', due: '2027-01-15', tax: ['Sales tax (7%)', 4984], billTo: LAWN_CUSTOMER }) },
-  'lawn-paid': { f: 'lawn', doc: make(FACES.lawn, [['Lawn mowing, edging and blowing', 4, 6500], ['Fertilizer and weed control', 1, 11500]], { number: 'INV-26-0841', issued: '2026-11-30', due: '2026-12-15', status: 'paid', applied: 37500, billTo: LAWN_CUSTOMER }) },
+    ['Landscape crew, hedge and palm trimming', 5.5, 6800, { unit: 'hour', service_date: '2026-12-11' }], ['Pine bark mulch, installed', 8, 8900, TAXED],
+  ], { number: 'INV-26-0877', issued: '2026-12-31', due: '2027-01-15', tax: 7, billTo: LAWN_CUSTOMER }) },
+  'lawn-paid': { f: 'lawn', doc: make(FACES.lawn, [['Lawn mowing, edging and blowing', 4, 6500], ['Fertilizer and weed control', 1, 11500]], { number: 'INV-26-0841', issued: '2026-11-30', due: '2026-12-15', status: 'paid', applied: 'all', paidOn: '2026-12-11', billTo: LAWN_CUSTOMER }) },
   nologo: { f: 'plain', doc: make(FACES.plain, ROOF, { number: 'INV-26-0121', due: null }) },
   darklogo: { f: 'dark', doc: make(FACES.dark, [['Framing package, Lot 12', 1, 145000000]], { number: 'INV-26-0201', po: 'PO-2026-LOT12-FRAMING-REV-3', issued: '2026-12-15' }) },
 }
-INVOICES.paid.doc.appliedCents = INVOICES.paid.doc.invoice.total_cents
-INVOICES.paid.doc.balanceCents = 0
-INVOICES.paid.doc.isPaid = true
 
 /** A master invoice: seven houses of one development. */
 export const MASTER: BatchDocument = {

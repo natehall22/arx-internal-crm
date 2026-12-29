@@ -45,18 +45,43 @@ describe('same content and numbers', () => {
 
   it('open: the balance, the due day, the terms and how to pay', () => {
     const v = invoicePaper(INVOICES.open.doc)
-    expect(v.headline).toEqual({ label: 'Balance due', value: '$14,797.60' })
+    expect(v.headline).toEqual({ label: 'Balance due', value: '$14,668.52' })
     expect(v.facts).toEqual([{ label: 'Due date', value: 'January 14, 2027' }, { label: 'Invoice date', value: 'December 15, 2026' }, { label: 'Terms', value: 'Net 30' }, { label: 'PO #', value: '4471' }])
-    expect(v.totals.map((t) => [t.label, t.value])).toEqual([['Subtotal', '$19,456.00'], ['Sales tax (7%)', '$341.60'], ['Total', '$19,797.60'], ['Payments applied', '−$5,000.00']])
+    expect(v.totals.map((t) => [t.label, t.value])).toEqual([['Subtotal', '$19,456.00'], ['Sales tax (7% of $3,036.00)', '$212.52'], ['Total', '$19,668.52'], ['Payments applied', '−$5,000.00']])
     expect(v.pay).toEqual({ methods: 'Check, credit card or ACH bank transfer', by: 'Please pay by January 14, 2027.', contact: '(704) 555-0148' })
   })
 
   it('paid says so and asks for nothing; void has no balance, no due day and no way to pay', () => {
     const paid = invoicePaper(INVOICES.paid.doc)
     expect([paid.headline.value, paid.balance.value, paid.pay]).toEqual(['Paid in full', 'Paid in full', null])
+    expect(paid.facts.slice(0, 2)).toEqual([{ label: 'Paid on', value: 'January 8, 2027' }, { label: 'Invoice date', value: 'December 15, 2026' }])
+    // Not known: no day at all, and still no due day.
+    expect(invoicePaper({ ...INVOICES.paid.doc, paidOn: null }).facts.map((f) => f.label)).toEqual(['Invoice date', 'Terms'])
     const v = invoicePaper(INVOICES.void.doc)
     expect([v.headline.value, v.pay, v.facts.map((f) => f.label)]).toEqual(['Void', null, ['Invoice date']])
     expect(words(paper('void'))).not.toMatch(/Balance due|How to pay/)
+  })
+
+  it('a draft says so at the top and in the panel, keeps its amount, and does not ask for money', () => {
+    const v = invoicePaper(INVOICES.draft.doc)
+    expect([v.title, v.headline, v.balance.value, v.pay]).toEqual(['Draft invoice', { label: 'Draft, not sent yet', value: '$19,668.52' }, '$19,668.52', null])
+    expect(words(paper('draft'))).toMatch(/Draft invoice/)
+    expect(words(paper('draft'))).not.toContain('How to pay')
+    expect(buildInvoicePdfBuffer(INVOICES.draft.doc).toString('latin1')).toContain('Draft invoice')
+    const batch = batchPaper({ ...MASTER, issued: false }, '2026-12-15')
+    expect([batch.title, batch.pay]).toEqual(['Draft invoice', null])
+  })
+
+  it('a claim PDF line with no words still gets its own row', () => {
+    const at = (description: string) => {
+      const { doc } = INVOICES.open
+      const items = doc.items.map((i, n) => (n === 1 ? { ...i, description } : i))
+      const pdf = buildInvoicePdfBuffer({ ...doc, items }).toString('latin1')
+      const y = (amount: string) => Number(new RegExp(`([\\d.]+) Td\\n\\(\\\\?\\${amount}\\)`).exec(pdf)![1])
+      return y('$665.00') - y('$1,886.00')
+    }
+    expect(at('')).toBeCloseTo(at('One line'), 1)
+    expect(at('')).toBeGreaterThan(20)
   })
 
   it('no due day: nothing tells the customer to pay by one', () => {

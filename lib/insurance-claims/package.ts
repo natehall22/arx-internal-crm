@@ -105,7 +105,7 @@ export function buildInvoicePdfBuffer(doc: InvoiceDocument, color?: string | nul
     pdf.setLineWidth(width)
     pdf.line(x1, y, x2, y)
   }
-  text('Invoice', right, y + 4, { size: 24, bold: true, end: true })
+  text(v.title, right, y + 4, { size: 24, bold: true, end: true })
   text(v.number, right, y + 21, { size: 11, bold: true, end: true })
   for (const l of pdf.setFontSize(16).setFont('helvetica', 'bold').splitTextToSize(v.company.name, 330) as string[]) {
     text(l, m, y, { size: 16, bold: true })
@@ -157,7 +157,8 @@ export function buildInvoicePdfBuffer(doc: InvoiceDocument, color?: string | nul
   }
   head()
   for (const r of v.rows) {
-    const title = wrap(r.title, w - 2 * m - 215, true)
+    const words = wrap(r.title, w - 2 * m - 215, true)
+    const title = words.length ? words : [' '] // a line with no words still gets its own row
     const sub = r.sub.split('\n').flatMap((s) => wrap(s, w - 2 * m - 215))
     if (room((title.length + sub.length) * 13.5)) head()
     text(title, m, y, { bold: true })

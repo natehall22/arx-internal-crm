@@ -11,6 +11,7 @@ import { formatPhone } from '@/lib/format'
 import { paperPayerOf, type ClientRest, type OutsidePayer } from '@/lib/funding/invoice-payer'
 import { ORG_BRAND_COLUMNS, resolveOrgBrand } from '@/lib/org-brand'
 import { invoiceTaxRows } from '@/lib/sales-tax'
+import { loadPaidOn } from '@/lib/invoice-paid-on'
 import { invoiceOwed } from '@/lib/invoice-balance'
 import type { JobInvoice, JobInvoiceItem } from '@/lib/types/invoices'
 import { isUuid } from '@/lib/uuid'
@@ -32,6 +33,8 @@ export interface InvoiceDocument {
   appliedCents: number
   balanceCents: number
   isPaid: boolean
+  /** The day it was paid in full (lib/invoice-paid-on.ts); null = not paid, or not known. */
+  paidOn?: string | null
   taxRows: Array<{ label: string; amountCents: number }>
   company: { legalName: string; address: string; phone: string; email: string }
   billTo: InvoiceBillTo
@@ -225,7 +228,8 @@ export async function loadInvoiceDocument(admin: SupabaseClient, orgId: string, 
     appliedCents,
     balanceCents,
     isPaid: balanceCents <= 0,
-    taxRows: invoiceTaxRows(invoice),
+    paidOn: balanceCents <= 0 && invoice.status !== 'void' ? ((await loadPaidOn(admin, [invoice])).get(invoice.id) ?? null) : null,
+    taxRows: invoiceTaxRows(invoice, (itemsRes.data ?? []) as JobInvoiceItem[]),
     company: {
       legalName: brand.legalName,
       address: brand.address,

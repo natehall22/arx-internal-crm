@@ -24,6 +24,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-29 · An email picture sized with max-width / max-height shows full size in classic Outlook, and SVG or WebP shows nothing in Gmail. Write real width and height from the file itself, and test a huge one, a wrong type and one that never loads.
+- 2026-12-29 · A default look ("nothing chosen = Pearl & Sage") leaked its gold onto customer paper. Test every color reader with settings `{}` as well as with a chosen color.
 - 2026-12-29 · React escapes the quotes inside a `<style>` child on the server, so a font rule with a quoted name is dropped and the page takes whatever font is around it (a test file saved with no app styles even showed Times). A style with quotes goes in as raw HTML, with anything a person typed coded first (`cssString`).
 - 2026-12-29 · A stored moment (`sent_at`) handed to a day formatter prints "Invalid Date". Turn it into a day in the company's time zone first, and test one sent late in the evening.
 - 2026-12-29 · A switch read with `useOrgFeatures()` inside a card starts at its default: a default-off part pops in late, and never comes when that read fails. On a page whose server already resolved the switches, pass them down; test the card with the permissions read answering 503.
