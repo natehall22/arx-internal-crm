@@ -29,7 +29,9 @@ declare
   c public.job_change_orders%rowtype;
   x jsonb;
 begin
-  select * into c from public.job_change_orders where id = p_co and org_id = p_org for update;
+  -- The change order must be this job's own: on it, or saved on its project before the job existed (the rule the screen uses).
+  select o.* into c from public.job_change_orders o where o.id = p_co and o.org_id = p_org
+    and (o.job_id = p_job or (o.job_id is null and o.project_id = (select j.project_id from public.production_jobs j where j.id = p_job and j.org_id = p_org))) for update of o;
   if not found then raise exception 'change_order_not_found' using errcode = 'P0002'; end if;
   if c.status <> 'completed' or c.added_days is null then return 'nothing'; end if;
   if c.days_applied_at is not null then return 'already'; end if;

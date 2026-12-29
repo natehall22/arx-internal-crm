@@ -1550,7 +1550,7 @@ export async function duplicateInvoiceAsDraft(
   }
 
   // Create new invoice on the same job.
-  const { data: newInvoice, error: invoiceError } = await supabase
+  const addCopy = () => supabase
     .from('job_invoices')
     .insert({
       job_id: original.job_id,
@@ -1564,6 +1564,9 @@ export async function duplicateInvoiceAsDraft(
     })
     .select()
     .single()
+  let { data: newInvoice, error: invoiceError } = await addCopy()
+  // Someone billed this job at the same moment and the database undid this insert completely: do it again.
+  if (invoiceError?.code === '40P01') ({ data: newInvoice, error: invoiceError } = await addCopy())
 
   if (invoiceError || !newInvoice) {
     throw new Error(`Failed to duplicate invoice: ${invoiceError?.message || 'Unknown error'}`)
@@ -1605,6 +1608,7 @@ export async function duplicateInvoiceAsDraft(
   const carried = await keepLotPoOnCopy(supabase, (newInvoice as JobInvoice).org_id ?? original.org_id ?? null, original, newInvoice.id)
 
   // Refresh to get updated totals
+  // org-scope-ok: the copy this function just made, on the original's own job
   const { data: refreshed } = await supabase
     .from('job_invoices')
     .select()

@@ -291,9 +291,9 @@ export function AdoptForm({ invoice, payers, act, onClose }: { invoice: FundingV
 }
 
 /** "$25,000 is already on this job. Use it for this invoice?" Two answers; nothing happens without one. */
-export function JobMoneyForm({ line, money, act, onClose, onSend }: { line: FundingLine; money: NonNullable<ReadyState['jobMoney']>; act: Act; onClose: () => void; onSend: () => void }) {
+export function JobMoneyForm({ line, money, act, onClose, onSend }: { line: FundingLine; money: ReadyState['jobMoney'][number]; act: Act; onClose: () => void; onSend: () => void }) {
   const bills = line.invoice?.owedCents ?? line.netCents
-  const from = money.payers.length === 1 ? ` from the ${paymentPayerLabel('home_builder', money.payers[0]).toLowerCase()}` : ''
+  const from = ` from the ${paymentPayerLabel('home_builder', money.payer).toLowerCase()}`
   const left = bills - money.cents
   const save = async () => {
     const r = await act('use_job_money', { line_id: line.id, cents: money.cents }, left > 0 ? 'Used. Send the invoice for the rest.' : 'Used for this invoice')

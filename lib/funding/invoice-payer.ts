@@ -10,6 +10,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { paymentPayerOf } from '@/lib/funding/plan'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { PaymentPayer } from '@/lib/types/job-payments'
@@ -25,12 +26,6 @@ const CHUNK = 150
 const chunks = (ids: readonly string[]): string[][] => {
   const all = Array.from(new Set(ids))
   return Array.from({ length: Math.ceil(all.length / CHUNK) }, (_, i) => all.slice(i * CHUNK, (i + 1) * CHUNK))
-}
-
-/** Who the payments list means by each payer of a plan. The bank paying the client = the client pays us. */
-export function paymentPayerOf(p: { kind: string; pays: string }): PaymentPayer {
-  if (p.pays === 'client' || p.kind === 'buyer') return 'homeowner'
-  return p.kind === 'bank' ? 'financing' : 'other'
 }
 
 async function payersOfInvoices(admin: SupabaseClient, orgId: string, invoiceIds: readonly string[]): Promise<Map<string, PayerRow>> {

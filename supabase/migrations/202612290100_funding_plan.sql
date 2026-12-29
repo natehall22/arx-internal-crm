@@ -661,8 +661,9 @@ end $$;
 
 -- The contract went down and what is left to lower is money a payer holds: take it off what they hold. The invoices stay as they
 -- are; each line and its held amount drop by the same cents, so billed + held is still exactly the line. Never more than the plan
--- is over the contract, nor more than is held and not already on a release line.
-create or replace function public.funding_lower_held(p_org uuid, p_job uuid, p_user uuid, p_payer uuid, p_amount integer) returns jsonb
+-- is over the contract, nor more than is held and not already on a release line. p_over = how much too much the person saw: once anyone has lowered anything it no longer
+-- matches, so a second tap (or a second person) is refused instead of taking the amount off again.
+create or replace function public.funding_lower_held(p_org uuid, p_job uuid, p_user uuid, p_payer uuid, p_amount integer, p_over bigint) returns jsonb
 language plpgsql set search_path = public, pg_temp as $$
 declare
   v_job public.production_jobs%rowtype;
@@ -679,7 +680,7 @@ begin
   select coalesce(sum(amount_cents), 0) - round(coalesce(v_job.sale_amount, 0) * 100)::bigint into v_over
     from public.job_funding_lines where job_id = p_job and removed_at is null and kind <> 'release';
   if v_over <= 0 then return jsonb_build_object('duplicate', true); end if;
-  if p_amount > v_over then raise exception 'line_changed' using errcode = 'P0001'; end if;
+  if p_over is distinct from v_over or p_amount > v_over then raise exception 'line_changed' using errcode = 'P0001'; end if;
   v_left := public.funding_held_left(p_job, p.id);
   if p_amount > v_left then raise exception 'more_than_held' using errcode = 'P0001', detail = v_left::text; end if;
   for l in

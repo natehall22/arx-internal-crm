@@ -1,3 +1,4 @@
+-- ROLL BACK 202612290110_change_order_days.sql FIRST (its ROLLBACK lines are in that file): it points at the payers removed here.
 -- Undo of 202612290100_funding_plan.sql. Removes the funding plans typed in since; invoices and payments stay as they are.
 begin;
 do $$
