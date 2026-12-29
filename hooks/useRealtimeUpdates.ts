@@ -14,6 +14,8 @@ interface AppointmentPrompt {
     scheduled_for: string
     address_text: string | null
     lead_id: string | null
+    opportunity_id?: string | null
+    appointment_type?: string | null
     leads?: {
       id?: string
       homeowner_name: string | null

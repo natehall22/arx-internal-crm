@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { soldDealPin } from '@/lib/deal-own-pin'
+import { derivedUuid } from '@/lib/derived-uuid'
 import { loadOrgProfile, t } from '@/lib/org-profile'
 
 /**
@@ -108,6 +109,8 @@ export async function materializeSaleFromInspectionOutcome(
     const { data: project, error: projErr } = await supabase
       .from('projects')
       .insert({
+        // The id comes from the deal: two answers at once make one project.
+        id: derivedUuid(`sale-project:${opp.id}`),
         org_id: orgId,
         opportunity_id: opp.id,
         lead_id: options.leadId,
@@ -124,11 +127,11 @@ export async function materializeSaleFromInspectionOutcome(
       .select('id')
       .single()
 
-    if (projErr) {
+    if (projErr && projErr.code !== '23505') {
       console.error('materializeSaleFromInspectionOutcome: project insert', projErr)
       return { customer_id: customerId, project_id: null, production_job_id: null }
     }
-    projectId = project?.id ?? null
+    projectId = project?.id ?? derivedUuid(`sale-project:${opp.id}`)
   }
 
   if (!projectId) {
@@ -149,7 +152,9 @@ export async function materializeSaleFromInspectionOutcome(
     }
   }
 
+  // Once per project, however often the answer is sent (the id is the project's).
   await supabase.from('activities').insert({
+    id: derivedUuid(`sale-project-line:${projectId}`),
     org_id: orgId,
     project_id: projectId,
     opportunity_id: opp.id,

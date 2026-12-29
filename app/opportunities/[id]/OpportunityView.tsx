@@ -8,6 +8,8 @@ import { requireAuth } from '@/lib/auth'
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
 import { dealInspectionState, missingInspectionBasics } from '@/lib/deal-inspection-schedule'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
+import { bookVisitHref } from '@/lib/appointment-outcome'
+import { unbookedNextVisit } from '@/lib/close-visit'
 import { formatDateTimeInTimezone, orgTimeZone, timeZoneLabel, ymdInZone } from '@/lib/timezone'
 import { createServiceClient } from '@/lib/supabase/service'
 import { dealInViewerScope, pageNeedsDealScopeCheck } from '@/lib/deal-scope'
@@ -395,6 +397,9 @@ export default async function OpportunityView({
   // was actually presented; falls back to the opportunity's own roof_squares, never for a no-roof quote.
   const contractTotalSquares = await dealContractSquares(supabase, profile.org_id, proposals, opportunity.roof_squares)
 
+  // Answers of the old close visit debrief form (gone since 2026-12-28), kept readable where they exist.
+  const { data: oldDebrief } = await supabase.from('inspection_results').select('outcome, both_dms_present, absent_dm_name, damage_found, roof_slopes, homeowner_emotional_state, consequence_questions_asked, insurance_mentioned, urgency_level, notes, submitted_at').eq('opportunity_id', params.id).eq('org_id', profile.org_id).maybeSingle()
+
   // Latest customer-facing roof report (photo documentation PDF) — photo count joined
   // so this stays a single round trip on a hot page
   const { data: inspectionReport } = await supabase
@@ -457,6 +462,7 @@ export default async function OpportunityView({
     .eq('opportunity_id', params.id)
     .eq('org_id', profile.org_id)
     .order('scheduled_for', { ascending: false })
+    .order('outcome_submitted_at', { ascending: false }) // a corrected visit keeps its earlier answers: the newest one shows
     .limit(1)
     .maybeSingle()
 
@@ -486,6 +492,11 @@ export default async function OpportunityView({
       closeScheduledAppointmentId = scheduledClose.id
     }
   }
+
+  // The last visit was answered "going back" and nothing is booked: the deal says so until it is.
+  const unbooked = ['won', 'lost'].includes(opportunity.status) || orderFormContracts?.some((c: any) => c.status !== 'voided')
+    ? null
+    : await unbookedNextVisit(supabase, { orgId: profile.org_id, opportunityId: params.id, inspectionOutcome: opportunityForInspectionUi.inspection_outcome, inspectionOutcomeAt: opportunityForInspectionUi.inspection_outcome_at, closeOutcomes: orgSettings?.settings?.close_outcomes })
 
   const closeOutcomeDisplayLabel =
     closeOutcome
@@ -551,10 +562,8 @@ export default async function OpportunityView({
       ? `/appointments/feedback?id=${inspectionAppointment.id}&lead_id=${leadRow.id}`
       : leadRow?.id
         ? `/appointments/feedback?lead_id=${leadRow.id}`
-        : '#inspection-section'
+        : null
 
-  // Only hide the empty debrief card when the banner links straight to feedback; if we fall back to the
-  // in-page anchor (no lead), the card must still show instructions / "link a lead".
   // In the Customer File these cards look like the rest of its cards.
   const sentenceCase = (s: string | null) => (embedded && s === 'Moving to Close' ? 'Moving to close' : s)
   const card = embedded ? 'rounded-card border border-surface-line bg-surface p-4 mb-3' : 'bg-white shadow rounded-lg p-6 mb-6'
@@ -653,7 +662,6 @@ export default async function OpportunityView({
         </div>
         
   )
-  const hideInspectionEmptyCard = inspectionFeedbackUrl !== '#inspection-section'
 
   // Flow: Inspection → Close Appointment → Contract → Won/Lost
   if (opportunity.status === 'won') {
@@ -690,6 +698,17 @@ export default async function OpportunityView({
           rescheduleHref={booked ? `/appointments?reschedule=${booked.slot.id}` : null}
         />
       ),
+    }
+  } else if (unbooked && !insideSalesCallability?.callableNow) {
+    nextStep = {
+      icon: '📅',
+      title: 'Next visit not booked yet',
+      body: 'The last visit ended with a plan to go back. Pick who goes and a time.',
+      bg: 'bg-amber-50 border-amber-200',
+      titleColor: 'text-amber-900',
+      link: bookVisitHref(params.id, unbooked.visitId),
+      linkLabel: 'Book the visit',
+      ...(!isSalesDocBarredViewer && !proposals?.length ? { secondaryLink: proposalBuilderUrl, secondaryLabel: `Build ${propWord}` } : {}),
     }
   } else if (
     opportunityForInspectionUi.inspection_outcome === 'not_home' &&
@@ -1293,16 +1312,7 @@ export default async function OpportunityView({
           </div>
         )}
 
-        <div id="inspection-section" className="scroll-mt-20">
-          <InspectionResultReadOnlyCard
-            opportunityId={params.id}
-            leadId={leadRow?.id ?? null}
-            inspectionAppointmentId={inspectionAppointment?.id ?? null}
-            hideWhenEmpty={hideInspectionEmptyCard || !isRoofing}
-            cardClass={card}
-            titleClass={cardTitle}
-          />
-        </div>
+        <InspectionResultReadOnlyCard result={oldDebrief} timeZone={orgTimeZone(orgSettings?.timezone)} cardClass={card} titleClass={cardTitle} />
 
         {/* Roof Report — customer-facing photo documentation PDF (roofing / insurance only) */}
         {showRoofReport && (

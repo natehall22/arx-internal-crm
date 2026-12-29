@@ -59,6 +59,8 @@ export async function GET() {
               scheduled_for,
               address_text,
               lead_id,
+              opportunity_id,
+              appointment_type,
               leads (
                 id,
                 homeowner_name,

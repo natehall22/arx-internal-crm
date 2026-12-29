@@ -17,6 +17,8 @@ import {
 import { fromZonedTime } from 'date-fns-tz'
 import { orgTimeZone } from '@/lib/timezone'
 import { getUserMfaChecked } from '@/lib/mfa-server'
+import { dealHiddenFrom } from '@/lib/category-scope'
+import { claimCloseVisit, dropCloseClaim, linkCloseVisit, mayBookNextVisit, nextVisitPeople } from '@/lib/close-visit'
 
 /** Setter = canvasser on the inspection appt, else lead owner. Inspector = inspection closer (prior visit). */
 async function resolveSetterAndInspectorDisplayNames(
@@ -151,7 +153,13 @@ async function upsertCloseEventOnCloserCalendar(
   return null
 }
 
+/**
+ * Book a deal's close visit: from the visit just answered (an inspection or an earlier close visit), or from the deal itself when no visit
+ * is on the calendar. The same visit booked twice for the same time (double tap, retry) is one booking.
+ */
 export async function POST(request: NextRequest) {
+  // Held while the visit is being booked; dropped on every way out that booked nothing.
+  let drop = async () => {}
   try {
     const authClient = createServerClient()
     const admin = createServiceClient()
@@ -169,13 +177,16 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const {
       original_appointment_id,
+      opportunity_id: dealIdBody,
       scheduled_for,
       notes,
       use_round_robin,
       team_id: teamIdOverride,
       closer_user_id: closerUserIdBody,
     } = body as {
-      original_appointment_id: string
+      original_appointment_id?: string
+      /** With no visit to book from: the deal. */
+      opportunity_id?: string
       scheduled_for: string
       notes?: string
       /** Use team round-robin (same as canvass / scheduling) to assign the closer — recommended from inspection feedback "Moving to Close". */
@@ -185,14 +196,14 @@ export async function POST(request: NextRequest) {
       closer_user_id?: string
     }
 
-    if (!original_appointment_id || !scheduled_for) {
+    if ((!original_appointment_id && !dealIdBody) || !scheduled_for) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
     // Service role: same as /api/inspections/status — RLS + missing public.users rows caused "Profile not found".
     const { data: profile, error: profileError } = await admin
       .from('users')
-      .select('id, org_id, full_name, role, is_super_admin')
+      .select('*')
       .eq('id', user.id)
       .maybeSingle()
     if (profileError) {
@@ -207,20 +218,32 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Profile not found' }, { status: 400 })
     }
 
-    // Get original appointment details (admin avoids RLS gaps vs anon client)
-    const { data: originalAppointment, error: appointmentError } = await admin
-      .from('scheduled_appointments')
-      .select('*, leads(*)')
-      .eq('id', original_appointment_id)
-      .eq('org_id', profile.org_id)
-      .single()
-
-    if (appointmentError || !originalAppointment) {
-      return NextResponse.json({ error: 'Original appointment not found' }, { status: 404 })
+    // The visit it is booked from (admin avoids RLS gaps vs anon client), else the deal's own people and address.
+    let originalAppointment: any = null
+    let deal: any = null
+    if (original_appointment_id) {
+      const { data, error: appointmentError } = await admin
+        .from('scheduled_appointments')
+        .select('*, leads(*)')
+        .eq('id', original_appointment_id)
+        .eq('org_id', profile.org_id)
+        .single()
+      if (appointmentError || !data || (await appointmentHiddenFromCloser(admin, profile, data))) {
+        return NextResponse.json({ error: 'Original appointment not found' }, { status: 404 })
+      }
+      originalAppointment = data
+      if (data.opportunity_id) deal = (await admin.from('opportunities').select('owner_user_id, setter_user_id').eq('id', data.opportunity_id).eq('org_id', profile.org_id).maybeSingle()).data
+    } else {
+      deal = (await admin.from('opportunities').select('id, lead_id, owner_user_id, setter_user_id, address_text, leads(*)').eq('id', dealIdBody!).eq('org_id', profile.org_id).maybeSingle()).data
+      if (!deal || (await dealHiddenFrom(admin, profile, deal.id))) {
+        return NextResponse.json({ error: 'Deal not found' }, { status: 404 })
+      }
+      originalAppointment = { opportunity_id: deal.id, lead_id: deal.lead_id, closer_user_id: deal.owner_user_id, canvasser_user_id: deal.setter_user_id, address_text: deal.address_text, leads: deal.leads }
     }
-    if (await appointmentHiddenFromCloser(admin, profile, originalAppointment)) {
-      return NextResponse.json({ error: 'Original appointment not found' }, { status: 404 })
+    if (!(await mayBookNextVisit(admin, profile, nextVisitPeople({ visit: originalAppointment, deal, lead: originalAppointment.leads })))) {
+      return NextResponse.json({ error: 'You can’t book visits. Ask the office to book the next one.' }, { status: 403 })
     }
+    const defaultNote = !originalAppointment.scheduled_for ? 'Close appointment' : `Close appointment - follow up from ${originalAppointment.appointment_type === 'close' ? 'visit' : 'inspection'} on ${new Date(originalAppointment.scheduled_for).toLocaleDateString()}`
 
     // Every write below uses the service client (security batch S3): appointments, close rows and notifications to OTHER people
     // carry pay credit or reach someone else's inbox, so they are never written with the caller's own token. Org is from the profile.
@@ -263,11 +286,30 @@ export async function POST(request: NextRequest) {
 
     let closeAppointment: any = null
 
+    // One booking per visit and time, taken before any calendar is touched. A visit with no deal has no close row to hold.
+    const booking = originalAppointment.opportunity_id
+      ? { orgId: profile.org_id as string, opportunityId: originalAppointment.opportunity_id as string, fromVisitId: original_appointment_id ?? null, scheduledForIso: new Date(scheduledForISO).toISOString() }
+      : null
+    const claim = booking ? await claimCloseVisit(admin, booking) : null
+    if (claim?.kind === 'booked') {
+      return NextResponse.json({ success: true, already_booked: true, appointment: { id: claim.visitId } })
+    }
+    if (claim?.kind === 'busy') {
+      return NextResponse.json({ error: 'This visit is being booked right now. Open the deal to check before booking again.' }, { status: 409 })
+    }
+    const claimId = claim?.kind === 'claimed' ? claim.id : null
+    drop = () => dropCloseClaim(admin, profile.org_id, claimId)
+    const link = async (visitId: string) => {
+      drop = async () => {}
+      if (booking) await linkCloseVisit(admin, booking, claimId, visitId)
+    }
+
     if (use_round_robin) {
       const { data: inspectionCloser } = await admin
         .from('users')
         .select('team_id')
         .eq('id', originalAppointment.closer_user_id)
+        .eq('org_id', profile.org_id)
         .maybeSingle()
 
       const { data: inspectorProfile } = await admin
@@ -283,6 +325,7 @@ export async function POST(request: NextRequest) {
         (await getDefaultTeam(admin, profile.org_id))
 
       if (!teamId) {
+        await drop()
         return NextResponse.json(
           {
             error:
@@ -317,15 +360,15 @@ export async function POST(request: NextRequest) {
       )
 
       if (!assignment.success || !assignment.appointmentId) {
+        await drop()
         return NextResponse.json(
           { error: assignment.error || 'No available closer for this time slot' },
           { status: 409 }
         )
       }
 
-      const closeNotes =
-        notes ||
-        `Close appointment - follow up from inspection on ${new Date(originalAppointment.scheduled_for).toLocaleDateString()}`
+      await link(assignment.appointmentId)
+      const closeNotes = notes || defaultNote
 
       const { error: patchErr } = await admin
         .from('scheduled_appointments')
@@ -335,6 +378,7 @@ export async function POST(request: NextRequest) {
           buffer_after_minutes: bufferAfter,
         })
         .eq('id', assignment.appointmentId)
+        .eq('org_id', profile.org_id)
 
       if (patchErr) {
         console.error('Failed to tag round-robin appointment as close:', patchErr)
@@ -344,6 +388,7 @@ export async function POST(request: NextRequest) {
         .from('scheduled_appointments')
         .select('*, leads(homeowner_name, address_text, phone)')
         .eq('id', assignment.appointmentId)
+        .eq('org_id', profile.org_id)
         .single()
 
       closeAppointment = rrAppointment
@@ -414,19 +459,6 @@ export async function POST(request: NextRequest) {
         body: `Close appointment scheduled (round-robin → ${assignedCloserName}) for ${new Date(scheduledForISO).toLocaleString('en-US', { timeZone: companyZone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${notes ? ` - ${notes}` : ''}`,
       })
 
-      if (originalAppointment.opportunity_id && assignment.appointmentId) {
-        const { error: closeRowError } = await supabase.from('close_appointments').insert({
-          org_id: profile.org_id,
-          opportunity_id: originalAppointment.opportunity_id,
-          scheduled_appointment_id: assignment.appointmentId,
-          source_inspection_appointment_id: original_appointment_id,
-          scheduled_for: scheduledForISO,
-        })
-        if (closeRowError) {
-          console.error('close_appointments insert (non-fatal):', closeRowError)
-        }
-      }
-
       // Round-robin creates the calendar event inside assignNextAvailableCloser; if that failed
       // (token/API), the appointment row may exist without google_event_id — sync here.
       if (!assignment.googleEventId && assignment.closerId && assignment.appointmentId) {
@@ -473,6 +505,7 @@ export async function POST(request: NextRequest) {
         .eq('id', closerUserIdBody)
         .maybeSingle()
       if (!closerRow || closerRow.org_id !== profile.org_id || closerRow.active === false) {
+        await drop()
         return NextResponse.json({ error: 'Invalid closer for this organization' }, { status: 400 })
       }
       manualCloserId = closerUserIdBody
@@ -498,23 +531,25 @@ export async function POST(request: NextRequest) {
         buffer_after_minutes: bufferAfter,
         status: 'scheduled',
         address_text: originalAppointment.address_text,
-        notes: notes || `Close appointment - follow up from inspection on ${new Date(originalAppointment.scheduled_for).toLocaleDateString()}`,
+        notes: notes || defaultNote,
         appointment_type: 'close',
       })
       .select()
       .single()
 
-    if (createError) {
+    if (createError || !insertedClose) {
+      await drop()
       console.error('Create close appointment error:', createError)
       // Buffer/overlap rejections are user-correctable — surface a 409, not a 500.
       const mapped = mapScheduledAppointmentWriteError(
-        createError,
+        createError ?? {},
         'Failed to create close appointment'
       )
       return NextResponse.json({ error: mapped.message }, { status: mapped.status })
     }
 
     closeAppointment = insertedClose
+    await link(insertedClose.id)
 
     let manualGoogleCalendarEventId: string | null = null
     {
@@ -608,20 +643,6 @@ export async function POST(request: NextRequest) {
         body: `Close appointment for ${assignedCloserName} on ${new Date(scheduledForISO).toLocaleString('en-US', { timeZone: companyZone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${notes ? ` - ${notes}` : ''}`,
       })
 
-    // Persist a close_appointments row for opportunity UI / close-feedback flow (non-fatal if table missing).
-    if (originalAppointment.opportunity_id && closeAppointment?.id) {
-      const { error: closeRowError } = await supabase.from('close_appointments').insert({
-        org_id: profile.org_id,
-        opportunity_id: originalAppointment.opportunity_id,
-        scheduled_appointment_id: closeAppointment.id,
-        source_inspection_appointment_id: original_appointment_id,
-        scheduled_for: scheduledForISO,
-      })
-      if (closeRowError) {
-        console.error('close_appointments insert (non-fatal):', closeRowError)
-      }
-    }
-
     return NextResponse.json({
       success: true,
       appointment: closeAppointment,
@@ -631,6 +652,7 @@ export async function POST(request: NextRequest) {
     })
 
   } catch (error) {
+    await drop().catch(() => {})
     console.error('Schedule close error:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }

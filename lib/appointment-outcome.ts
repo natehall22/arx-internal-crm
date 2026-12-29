@@ -29,3 +29,19 @@ export function outcomeSpot(appt: OutcomeAppointment): { log: boolean; href: str
   if (type === 'close') return { log: true, href: `/appointments/close-feedback?scheduled_appointment_id=${appt.id}&opportunity_id=${appt.opportunity_id}` }
   return { log: false, href: `/opportunities/${appt.opportunity_id}` }
 }
+
+/**
+ * THE link of every "give feedback" button (the pop-up, the dashboard, the appointments list, the lead page): the close cards for a
+ * close visit, the visit cards for everything else. Unlike `outcomeSpot` it always has an answer form, because the overdue pop-up blocks
+ * the app until one is sent: a close visit with no deal has nothing to keep a close answer on, so it takes the visit cards (they make the
+ * deal), and insurance calls keep the form they always had.
+ */
+export function feedbackHref(appt: OutcomeAppointment): string {
+  const spot = outcomeSpot(appt)
+  return spot?.log ? spot.href : appointmentOutcomeHref({ ...appt, appointment_type: 'inspection' })
+}
+
+/** Where a deal's next close visit is booked: the close page opened straight on the scheduler. `visitId` = the visit just answered. */
+export function bookVisitHref(opportunityId: string, visitId?: string | null): string {
+  return `/appointments/close-feedback?${new URLSearchParams({ opportunity_id: opportunityId, ...(visitId ? { scheduled_appointment_id: visitId } : {}), book: '1' })}`
+}

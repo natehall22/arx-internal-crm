@@ -11,6 +11,7 @@ export function leadVisitState<A extends { id: string; status: string; appointme
     active,
     bookedFor: active?.scheduled_for ?? (onlyCancelled ? null : lead.inspection_scheduled_for) ?? null,
     waitingOnOutcome: !hasUpdates && (live.length > 0 || (lead.status === 'inspection' && !onlyCancelled)),
-    logId: live[0]?.id ?? null,
+    /** The visit whose answer is logged from here (its type decides which cards open). */
+    logVisit: live[0] ?? null,
   }
 }

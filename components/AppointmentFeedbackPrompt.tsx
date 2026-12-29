@@ -3,19 +3,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAppointmentPrompts, wakeNotifications } from '@/hooks/useRealtimeUpdates'
+import { feedbackHref } from '@/lib/appointment-outcome'
 import {
   FEEDBACK_PROMPT_ESCALATION_THRESHOLD,
   isPromptEscalated,
 } from '@/lib/inspection-feedback-prompt'
 
 const FEEDBACK_FORM_PATHS = ['/appointments/feedback', '/appointments/close-feedback']
-
-function feedbackUrl(appointment: { id: string; lead_id: string | null; leads?: { id?: string } }): string {
-  const leadId = appointment.leads?.id || appointment.lead_id
-  return leadId
-    ? `/appointments/feedback?id=${appointment.id}&lead_id=${leadId}`
-    : `/appointments/feedback?id=${appointment.id}`
-}
 
 function formatWhen(scheduledFor: string): string {
   const date = new Date(scheduledFor)
@@ -102,7 +96,7 @@ export default function AppointmentFeedbackPrompt() {
             )}
           </p>
           <button
-            onClick={() => router.push(feedbackUrl(appointment))}
+            onClick={() => router.push(feedbackHref(appointment))}
             className="w-full py-2.5 bg-red-600 text-white text-sm font-semibold rounded-lg hover:bg-red-700"
           >
             Give Feedback Now
@@ -157,7 +151,7 @@ export default function AppointmentFeedbackPrompt() {
                   )}
                 </div>
                 <button
-                  onClick={() => router.push(feedbackUrl(appointment))}
+                  onClick={() => router.push(feedbackHref(appointment))}
                   className="px-3 py-1.5 bg-amber-600 text-white text-xs font-medium rounded-lg hover:bg-amber-700 whitespace-nowrap"
                 >
                   Give Feedback

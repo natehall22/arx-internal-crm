@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import EmptyRow from '@/components/opportunities/EmptyRow'
+import { bookVisitHref } from '@/lib/appointment-outcome'
 import { labelForCloseOutcome } from '@/lib/close-feedback-outcomes'
 
 type Props = {
@@ -52,16 +53,15 @@ export default function CloseAppointmentStatusSection({
   const isPast = scheduledMs != null && scheduledMs <= now
 
   if (!hasAnyClose) {
-    if (compact) return <EmptyRow title="Close appointment:" note="none yet" action={<Link href="/appointments?view=calendar" className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-3 text-ui-sm font-semibold text-ink">Schedule</Link>} />
+    if (compact) return <EmptyRow title="Close appointment:" note="none yet" action={<Link href={bookVisitHref(opportunityId)} className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-3 text-ui-sm font-semibold text-ink">Schedule</Link>} />
     return (
       <div className="bg-gray-50 border border-gray-200 rounded-lg p-6 mb-6">
         <h2 className="text-xl font-bold text-gray-900 mb-2">Close Appointment Status</h2>
         <p className="text-sm text-gray-600">No close appointment scheduled yet.</p>
         <p className="text-sm text-gray-600 mt-2">
-          <Link href="/appointments?view=calendar" className="text-brand-700 font-medium hover:text-brand-900">
-            Open calendar
-          </Link>{' '}
-          to put a follow-up close on the schedule.
+          <Link href={bookVisitHref(opportunityId)} className="text-brand-700 font-medium hover:text-brand-900">
+            Book a close visit
+          </Link>
         </p>
       </div>
     )
