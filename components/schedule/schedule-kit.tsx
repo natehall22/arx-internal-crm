@@ -67,7 +67,7 @@ import { alertClass, statusClass } from '@/lib/color-code'
 import { LAST_FILTER_VIEW, tradeColor } from '@/lib/schedule-filters'
 import { useOrgBrandNames } from '@/hooks/useOrgFeatures'
 import { GENERIC_BRAND_NAMES } from '@/lib/org-brand-client'
-import { isNewWork, lastWorkDay, papersRefuse } from '@/lib/trade-papers'
+import { isNewWork, lastWorkDay, papersExpired } from '@/lib/trade-papers'
 import { addDaysYmd, daysBetweenYmd } from '@/lib/service-plans'
 import { weekdayOfYmd } from '@/lib/payroll-week-schedule'
 import type { RollReason } from '@/lib/work-order-rolls'
@@ -549,7 +549,8 @@ export function heldPreview(held: Held, t: Omit<DropTarget, 'fromDay'>, cellCard
     const papers = p.ok && crew?.name ? crewPapersWarning(held.cards[0], { id: crew.id, name: crew.name, papers: crew.papers }, t.day) : null
     if (papers?.refused) return { ...p, ok: false, text: 'Papers out of date' }
     const wrong = p.ok && crew?.name ? wrongTradeNote(held.cards[0], { id: crew.id, name: crew.name, services: crew.services }, trades) : null
-    return wrong ? { ...p, warn: true, text: 'Not this trade' } : p
+    if (wrong) return { ...p, warn: true, text: 'Not this trade' }
+    return papers && crew?.papers && papersExpired(crew.papers, lastWorkDay(t.day, held.cards[0].kind === 'trade' ? held.cards[0].installDays : 1)) ? { ...p, warn: true, text: 'Papers out of date' } : p
   }
   const previews = held.cards.map((c) => dropPreview(c, { ...t, fromDay: c.start ? held.fromDay : null }, cellCardsOn, crews, today, dayHours))
   const firstBad = previews.find((p) => !p.ok)
@@ -980,7 +981,7 @@ export function MoveSheet({
   }
   /** What the crew's papers say for this work. Asks on Book; the owner's setting turns Book off for a new crew, day or longer job. */
   const papersOut = (id: string | null) => (day ? crewPapersWarning(card, crews.find((c) => c.id === id), day, trade ? length : undefined) : null)
-  const papersEnded = (c: ScheduleCrew) => !!day && papersRefuse(c.papers && c.papers !== 'unread' ? { ...c.papers, block: true } : null, lastWorkDay(day, trade ? length : 1))
+  const papersEnded = (c: ScheduleCrew) => !!day && papersExpired(c.papers, lastWorkDay(day, trade ? length : 1))
   const refusedBooking = (id: string | null) => trade && !!id && !!day && papersOut(id)?.refused === true && isNewWork({ crew: current, day: card.start, days: card.installDays }, { crew: id, day, days: length })
   const pickedName = crewPick === UNASSIGNED ? 'No crew yet' : crews.find((c) => c.id === crewPick)?.name ?? null
   const item = (crew: string | null): MoveItem => ({ card, target: { fromDay, day: day as string, crew }, lengthDays: trade ? length : undefined, ...(more ? { holidays: more.data.holidays } : {}) })
@@ -1039,7 +1040,7 @@ export function MoveSheet({
                     <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                       <span className="min-w-0 break-words text-ui-base font-semibold">{c.name}</span>
                       {best === c.id ? <span /* ui-ok: why this crew is preselected */ className="rounded-full bg-brand-700 px-2 text-ui-sm font-bold text-white">Best</span> : null}
-                      {papersOut(c.id) ? <span className="w-full break-words text-ui-sm font-semibold text-danger">{picked ? papersOut(c.id)?.text : papersEnded(c) ? 'Papers out of date' : 'No insurance date'}</span> : null}
+                      {papersOut(c.id) ? <span className="w-full break-words text-ui-sm font-semibold text-danger">{picked ? papersOut(c.id)?.text : papersEnded(c) ? 'Papers out of date' : c.papers === 'unread' ? 'Papers not checked' : 'No insurance date'}</span> : null}
                     </span>
                     {/* ONE chip, even when both apply: two stacked made a row tall enough to hide behind the Book button. */}
                     {p && p.over > 0 ? (

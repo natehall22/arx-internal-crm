@@ -22,6 +22,12 @@ BEGIN
     INSERT INTO public.sub_contractor_papers (id, org_id, sub_contractor_id, kind, storage_path, filename) VALUES ('00000000-0000-4000-8000-0000000000d1', r.org_id, r.id, 'w9', 'p', 'x');
     RAISE EXCEPTION 'a retry made a second row';
   EXCEPTION WHEN unique_violation THEN NULL; END;
+  BEGIN
+    DELETE FROM public.sub_contractors WHERE id = r.id;
+    RAISE EXCEPTION 'a crew with papers was deleted';
+  EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+  SELECT count(*) INTO n FROM public.sub_contractor_papers WHERE arrived_at IS NULL AND NOT marked_w9;
+  IF n IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'a new row must wait for its file'; END IF;
   SELECT count(*) INTO n FROM pg_policies WHERE tablename = 'sub_contractor_papers';
   IF n IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'the files list must have no browser policy'; END IF;
 END $$;
@@ -44,5 +50,10 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 RESET ROLE;
+-- What closing a whole company does today must not start failing on its papers.
+DO $$ BEGIN
+  DELETE FROM public.sub_contractor_papers WHERE org_id = '00000000-0000-4000-8000-0000000000a1';
+  DELETE FROM public.sub_contractors WHERE org_id = '00000000-0000-4000-8000-0000000000a1';
+END $$;
 DO $$ BEGIN RAISE NOTICE 'REPORT: all assertions passed'; END $$;
 ROLLBACK;

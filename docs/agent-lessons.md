@@ -24,6 +24,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · A private file kept in the shared company folder was one edited `storage_path` away from anyone who could insert a photo row. When a new kind of file must stay private, refuse its folder in the shared guard and grep every `createSignedUrl(` / `.download(` that skips the guard.
+- 2026-12-28 · A "stop this booking" setting was checked in one door; the office roll and a longer job went round it. List every caller of the writer, and every field that makes the work new (crew, day, length), before calling a block done; then test Undo with the block on.
 - 2026-12-28 · The crew edit form opened with address, license and notes blank and saved the blanks over the record. For every edit form, check that each field it sends was filled from the record first; two screens must not both write one field from their own copy.
 - 2026-12-28 · A plan said the license number was on no screen; it was, in the edit form. Grep the column name before building "missing" fields.
 - 2026-12-28 · When a failed read starts to throw, search for every other read of the same row on the same pay path: door counts threw on unreadable company settings while the contest ranking beside them read the same settings again and guessed the contact list.

@@ -9,13 +9,16 @@ jest.mock('@/lib/storage-head', () => jest.requireActual('@/lib/test-helpers/sto
 const mockWriter = jest.fn(async (..._a: unknown[]) => null as unknown)
 jest.mock('@/lib/job-trade-calendar', () => ({ loadTradeWithJob: (...a: unknown[]) => mockWriter(...a), syncTradeCalendar: jest.fn() }))
 jest.mock('@/lib/ops-access', () => ({ resolveOpsAccess: async () => ({ canEditJobs: true, canMakeLotJobs: true }) }))
-jest.mock('@/lib/category-scope', () => ({ ...jest.requireActual('@/lib/category-scope'), recordHiddenFrom: async () => false }))
+jest.mock('@/lib/category-scope', () => ({ ...jest.requireActual('@/lib/category-scope'), jobHiddenFrom: async () => false, recordHiddenFrom: async () => false }))
 
 import { assignInstallTradeAsStaff } from '@/lib/install-schedule-assign'
+import { storedDocumentBucket, signStoredDocument } from '@/lib/files/stored-document'
+import { isTradePaperPath, pathInOrg } from '@/lib/files/storage-path-guard'
+import { papersStop } from '@/lib/trade-papers-stop'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { clearFakeHeads, FAKE_HEADS } from '@/lib/test-helpers/storage-head-fake'
-import { lastWorkDay, papersNote, papersSummary, paperState, paperWords, type PaperFacts } from '@/lib/trade-papers'
-import { finishPaperUpload, loadPapersView, papersRefusal, paperUrl, removePaper, savePapers, setPapersBlock, startPaperUpload, withCrewPapers, type PapersActor } from '@/lib/trade-papers-db'
+import { isNewWork, lastWorkDay, papersNote, papersRefuse, papersWarning, papersSummary, paperState, paperWords, type PaperFacts } from '@/lib/trade-papers'
+import { finishPaperUpload, loadPapersView, papersRefusal, paperUrl, removePaper, papersReady, savePapers, setPapersBlock, sweepAbandonedPapers, startPaperUpload, withCrewPapers, type PapersActor } from '@/lib/trade-papers-db'
 import { linkVendorToTradePartner } from '@/lib/vendor-link-db'
 import { createWorkOrder } from '@/lib/work-orders-db'
 
@@ -149,22 +152,26 @@ describe('files', () => {
     expect(slot.storagePath.startsWith(`${ORG}/trade-partners/${SUB}/papers/`)).toBe(true)
     w.files[slot.storagePath] = { size: 10 }
     FAKE_HEADS[slot.storagePath] = bytes
-    return { slot, finish: () => finishPaperUpload(w.admin, office, SUB, { kind, paperId: slot.paperId }) }
+    return { slot, finish: () => finishPaperUpload(w.admin, office, SUB, { paperId: slot.paperId }) }
   }
   it('a finished upload is recorded once however often finish is sent; a W-9 checks "on file"', async () => {
     const w = world(ON)
     const up = await put(w, 'w9', PDF, 'W-9.pdf')
-    expect(w.db.tables.sub_contractor_papers).toHaveLength(0) // nothing is recorded before the file is there
+    const shown = async () => { const v = await loadPapersView(w.admin, office); return v.ok && v.view.on ? v.view.rows.flatMap((x) => x.files).length : -1 }
+    expect(await shown()).toBe(0) // waiting for the file: not on the list yet
     expect([await up.finish(), await up.finish()]).toEqual([{ ok: true }, { ok: true }])
-    expect(w.db.tables.sub_contractor_papers).toEqual([expect.objectContaining({ id: up.slot.paperId, org_id: ORG, sub_contractor_id: SUB, kind: 'w9', filename: 'W-9.pdf', uploaded_by: USER })])
+    expect(w.db.tables.sub_contractor_papers).toEqual([expect.objectContaining({ id: up.slot.paperId, org_id: ORG, sub_contractor_id: SUB, kind: 'w9', filename: 'W-9.pdf', uploaded_by: USER, marked_w9: true })])
     expect(w.sub().w9_on_file).toBe(true)
+    w.db.tables.sub_contractor_papers[0].removed_at = null
+    expect(await shown()).toBe(1)
+    expect(w.db.tables.ai_audit_log).toHaveLength(1)
   })
   it('a web page named .pdf is refused and removed from storage', async () => {
     const w = world(ON)
     const up = await put(w, 'insurance', HTML)
     expect(await up.finish()).toMatchObject({ ok: false, status: 400 })
     expect(w.removed).toEqual([up.slot.storagePath])
-    expect(w.db.tables.sub_contractor_papers).toHaveLength(0)
+    expect(w.db.tables.sub_contractor_papers[0].arrived_at ?? null).toBeNull()
   })
   it('a W-9 opens for owners, admins and operations only; others see it is there', async () => {
     const w = world(ON)
@@ -175,8 +182,10 @@ describe('files', () => {
     expect(await paperUrl(w.admin, manager, SUB, up.slot.paperId)).toMatchObject({ status: 403 })
     expect(await paperUrl(w.admin, office, SUB, up.slot.paperId)).toEqual({ ok: true, url: `https://files.test/${up.slot.storagePath}` })
     const view = await loadPapersView(w.admin, manager)
-    expect(view.ok && view.view.on && view.view.rows.find((r) => r.id === SUB)?.files).toEqual([expect.objectContaining({ kind: 'w9', canOpen: false, by: 'Pat Office' })])
-    expect(JSON.stringify(view)).not.toContain('storage_path')
+    expect(view.ok && view.view.on && view.view.rows.find((r) => r.id === SUB)?.files).toEqual([{ id: null, kind: 'w9', filename: 'W-9', created_at: undefined, by: 'Pat Office' }])
+    for (const secret of ['storage_path', up.slot.paperId, 'cert.pdf']) expect(JSON.stringify(view)).not.toContain(secret)
+    expect(await removePaper(w.admin, manager, SUB, up.slot.paperId)).toMatchObject({ status: 403 })
+    expect(w.db.tables.ai_audit_log.filter((x) => x.tool === 'trade_papers.open_w9')).toEqual([expect.objectContaining({ user_id: USER })]) // the one that opened, not the refused one
   })
   it('taking the last W-9 off clears the check, keeps the row, and a second tap does nothing', async () => {
     const w = world(ON)
@@ -191,6 +200,136 @@ describe('files', () => {
     expect(w.db.writes.slice(n).flatMap((x) => x.rows)).toEqual([])
     expect(await up.finish()).toEqual({ ok: true }) // a late retry does not bring it back
     expect(w.sub().w9_on_file).toBe(false)
+  })
+})
+
+describe('a W-9 mark set by hand is never cleared by removing a file', () => {
+  const uploadW9 = async (w: ReturnType<typeof world>) => {
+    const slot = await startPaperUpload(w.admin, office, SUB, { kind: 'w9', filename: 'w9.pdf' })
+    if (!slot.ok) throw new Error(slot.error)
+    w.files[slot.storagePath] = { size: 5 }
+    FAKE_HEADS[slot.storagePath] = PDF
+    await finishPaperUpload(w.admin, office, SUB, { paperId: slot.paperId })
+    for (const p of w.db.tables.sub_contractor_papers) p.removed_at ??= null
+    return slot.paperId
+  }
+  it('checked by hand, then a file added and removed: still on file', async () => {
+    const w = world({ ...ON, sub: { w9_on_file: true } })
+    await removePaper(w.admin, office, SUB, await uploadW9(w))
+    expect(w.sub().w9_on_file).toBe(true)
+  })
+  it('turned on by an upload, then unchecked and checked by hand: the hand owns it', async () => {
+    const w = world(ON)
+    const paper = await uploadW9(w)
+    await savePapers(w.admin, office, SUB, { w9_on_file: false })
+    await savePapers(w.admin, office, SUB, { w9_on_file: true })
+    await removePaper(w.admin, office, SUB, paper)
+    expect(w.sub().w9_on_file).toBe(true)
+  })
+  it('removing says in the history when it cleared the mark', async () => {
+    const w = world(ON)
+    await removePaper(w.admin, office, SUB, await uploadW9(w))
+    expect(w.db.tables.ai_audit_log.at(-1)).toMatchObject({ tool: 'trade_papers.remove_file', detail: 'W-9 taken off the list; W-9 on file: yes → no' })
+  })
+})
+
+describe('uploads that never finished', () => {
+  it('are cleared a day later, file first; a finished one and a fresh one stay', async () => {
+    const w = world(ON)
+    const old = '2026-12-26T00:00:00Z'
+    w.db.tables.sub_contractor_papers.push(
+      { id: 'a', org_id: ORG, storage_path: 'a', arrived_at: null, created_at: old },
+      { id: 'b', org_id: ORG, storage_path: 'b', arrived_at: old, created_at: old },
+      { id: 'c', org_id: ORG, storage_path: 'c', arrived_at: null, created_at: '2026-12-28T11:00:00Z' })
+    expect(await sweepAbandonedPapers(w.admin, new Date('2026-12-28T12:00:00Z'))).toBe(1)
+    expect(w.removed).toEqual(['a'])
+    expect(w.db.tables.sub_contractor_papers.map((r) => r.id)).toEqual(['b', 'c'])
+  })
+})
+
+describe('a W-9 opens through its own door only', () => {
+  const w9 = `${ORG}/trade-partners/${SUB}/papers/x_w9.pdf`
+  it('the shared guard and signer refuse the folder, whatever its case; paperUrl’s own check takes only this crew’s', async () => {
+    const w = world(ON)
+    for (const p of [w9, w9.replace('trade-partners', 'Trade-Partners')]) {
+      expect(pathInOrg(p, ORG)).toBe(false)
+      expect(storedDocumentBucket(ORG, p)).toBeNull()
+      expect(await signStoredDocument(w.admin, ORG, p, 60)).toBeNull()
+    }
+    expect(await signStoredDocument(w.admin, ORG, `${ORG}/jobs/j/photos/x.jpg`, 60)).not.toBeNull()
+    expect([isTradePaperPath(w9, ORG, SUB), isTradePaperPath(w9, ORG, OURS), isTradePaperPath(w9, OTHER, SUB)]).toEqual([true, false, false])
+  })
+})
+
+describe('no insurance date', () => {
+  it('says so once the company has a date on any crew, never on day one, and never refuses', async () => {
+    const dayOne = world({ settings: { tradePapers: { blockExpired: true } } })
+    dayOne.db.tables.sub_contractors.find((r) => r.id === OURS)!.insurance_expiry = '2027-01-01' // our own crew does not count
+    expect(papersNote('Peak', (await withCrewPapers(dayOne.admin, ORG, [{ id: SUB }]))[0].papers, TODAY)).toBeNull()
+    const later = world({ settings: { tradePapers: { blockExpired: true } } })
+    later.db.tables.sub_contractors.push({ id: id(50), org_id: ORG, company_name: 'Elm', tracks_time: false, insurance_expiry: null, workers_comp_expiry: null, license_expiry: '2030-01-01' })
+    const papers = (await withCrewPapers(later.admin, ORG, [{ id: SUB }]))[0].papers
+    expect(papersWarning('Peak', papers, TODAY)).toEqual({ text: 'No insurance date on file for Peak', refused: false })
+    expect(await papersRefusal(later.admin, ORG, SUB, async () => TODAY)).toBeNull()
+  })
+  it('both at once: the ended paper refuses, the missing one is said too', () => {
+    const p = { insurance_expiry: null, workers_comp_expiry: '2026-12-01', license_expiry: null, askMissing: true, block: true }
+    expect(papersRefuse(p, TODAY)).toBe(true)
+    expect(papersWarning('Peak', p, TODAY)?.text).toBe('Peak’s workers’ comp is only good to Dec 1, 2026. No insurance date on file for Peak. Your company’s setting stops this booking')
+  })
+})
+
+it('papersReady: off = false, no table yet = false, any other failed read throws', async () => {
+  expect(await papersReady(world(OFF).admin, ORG)).toBe(false)
+  expect(await papersReady(world(ON).admin, ORG)).toBe(true)
+  expect(await papersReady(world({ failOn: { table: 'sub_contractor_papers', error: { code: '42P01', message: 'x' } } }).admin, ORG)).toBe(false)
+  await expect(papersReady(world({ failOn: { table: 'sub_contractor_papers', error: { code: '57014', message: 'timeout' } } }).admin, ORG)).rejects.toBeTruthy()
+})
+
+describe('what counts as new work', () => {
+  const was = { crew: 'a', day: '2027-01-04', days: 1 }
+  it('another crew, another day or a longer job; the same or shorter is not', () => {
+    expect([{ crew: 'b', day: '2027-01-04', days: 1 }, { crew: 'a', day: '2027-01-05', days: 1 }, { crew: 'a', day: '2027-01-03', days: 1 }, { crew: 'a', day: '2027-01-04', days: 2 }].map((n) => isNewWork(was, n))).toEqual([true, true, true, true])
+    expect([{ crew: 'a', day: '2027-01-04', days: 1 }, { crew: 'a', day: '2027-01-04', days: 0.5 }].map((n) => isNewWork(was, n))).toEqual([false, false])
+  })
+})
+
+describe('Undo with the block on', () => {
+  const now = new Date('2026-12-28T15:00:00Z')
+  const expired = { insurance_expiry: '2027-01-04' }
+  const PEAK = 'Peak Framing'
+  function moved(changes: Array<Record<string, unknown>>, at = '2026-12-28T14:58:00Z') {
+    const w = world({ settings: { tradePapers: { blockExpired: true } }, sub: expired })
+    w.db.tables.sub_contractors.push({ id: id(51), org_id: ORG, company_name: 'Elm', tracks_time: false, insurance_expiry: '2030-01-01' })
+    w.db.tables.production_job_changes = [{ id: 'c1', org_id: ORG, job_id: 'j', source: 'schedule', changed_at: at, changes }]
+    return w
+  }
+  const on = (crew: string | null, day: string | null, days = 1) => mockWriter.mockResolvedValue({ trade: { id: 'wo1', trade: 'roofing', assigned_sub_id: crew, scheduled_date: day, install_days: days }, job: { id: 'j' } })
+  const f = (field: string, label: string, old: unknown, next: unknown) => ({ field, label: `Roofing ${label}`, old, new: next })
+  const back = (w: ReturnType<typeof world>, day = '2027-01-06', installDays = 1) => papersStop(w.admin, ORG, { workOrderId: 'wo1', subId: SUB, scheduledDate: day, installDays }, now)
+
+  it('a moved day, a changed crew, a removed crew and a shortened job can each be put back', async () => {
+    on(SUB, '2027-01-08')
+    expect(await back(moved([f('trade_date', 'date', '2027-01-06', '2027-01-08')]))).toBeNull()
+    on(id(51), '2027-01-06')
+    expect(await back(moved([f('trade_crew', 'crew', PEAK, 'Elm')]))).toBeNull()
+    on(null, null)
+    expect(await back(moved([f('trade_crew', 'crew', PEAK, null), f('trade_date', 'date', '2027-01-06', null), f('trade_days', 'length (days)', 1, null)]))).toBeNull()
+    on(SUB, '2027-01-06', 1)
+    expect(await back(moved([f('trade_days', 'length (days)', 2, 1)]), '2027-01-06', 2)).toBeNull()
+  })
+  it('not an Undo: another day than before, an old change, or a crew that was never on it', async () => {
+    on(SUB, '2027-01-08')
+    expect(await back(moved([f('trade_date', 'date', '2027-01-06', '2027-01-08')]), '2027-01-07')).toMatchObject({ status: 409 })
+    expect(await back(moved([f('trade_date', 'date', '2027-01-06', '2027-01-08')], '2026-12-28T10:00:00Z'))).toMatchObject({ status: 409 })
+    on(id(51), '2027-01-08')
+    expect(await back(moved([f('trade_date', 'date', '2027-01-06', '2027-01-08')]))).toMatchObject({ status: 409 }) // right day, but Elm was on it then
+  })
+  it('a longer job past the end date is refused; the same length is not', async () => {
+    on(SUB, '2027-01-04', 1)
+    const w = world({ settings: { tradePapers: { blockExpired: true } }, sub: expired })
+    expect(await back(w, '2027-01-04', 2)).toMatchObject({ status: 409 })
+    expect(await back(w, '2027-01-04', 1)).toBeNull()
   })
 })
 

@@ -80,9 +80,12 @@ export const lastWorkDay = (start: string, installDays?: unknown): string => add
 
 const outOfDate = (p: Exclude<CrewPapers, 'unread'>, lastDay: string) => (p.ours ? [] : DATED.filter((d) => paperState(p[d.column], lastDay) === 'expired'))
 
+/** Has a paper with a date run out by the crew's last day? (For the short mark beside a crew that is not the picked one.) */
+export const papersExpired = (papers: CrewPapers | null | undefined, lastDay: string): boolean => !!papers && papers !== 'unread' && outOfDate(papers, lastDay).length > 0
+
 /** Would the owner's setting refuse this crew for work whose last day is `lastDay`? Only a date that ran out refuses; a blank never does. */
 export const papersRefuse = (papers: CrewPapers | null | undefined, lastDay: string): boolean =>
-  !!papers && papers !== 'unread' && papers.block === true && outOfDate(papers, lastDay).length > 0
+  !!papers && papers !== 'unread' && papers.block === true && papersExpired(papers, lastDay)
 
 /**
  * The words to warn with when putting this crew on work whose last day is `lastDay`; null = nothing to say. A paper that ends before

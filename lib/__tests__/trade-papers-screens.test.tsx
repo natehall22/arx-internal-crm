@@ -16,6 +16,7 @@ import ScheduleJobModal from '@/components/ops/ScheduleJobModal'
 import { useScheduleMoves, type ScheduleCrew } from '@/components/schedule/schedule-kit'
 import TradePapersDialog from '@/components/subs/TradePapersDialog'
 import { dispatchCards } from '@/lib/dispatch'
+import { bestFit } from '@/lib/dispatch-week'
 import type { PapersRow } from '@/lib/trade-papers'
 
 const row: PapersRow = { id: 's1', name: 'Peak Framing', insurance_expiry: '2026-12-01', workers_comp_expiry: null, license_number: null, license_expiry: null, w9_on_file: false, files: [] }
@@ -54,9 +55,19 @@ describe('the papers dialog', () => {
     const file = new File(['%PDF-'], 'cert.pdf', { type: 'application/pdf' })
     await act(async () => void fireEvent.drop(screen.getAllByRole('button', { name: 'Drop a copy or tap' })[0], { dataTransfer: { files: [file] } }))
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
-    expect(calls.map((c) => c.body)).toEqual([{ kind: 'insurance', filename: 'cert.pdf', size: 5 }, { kind: 'insurance', paperId: 'p1' }])
+    expect(calls.map((c) => c.body)).toEqual([{ kind: 'insurance', filename: 'cert.pdf', size: 5 }, { paperId: 'p1' }])
     expect(mockPut).toHaveBeenCalledTimes(1)
     expect(screen.getByLabelText('Workers’ comp good to')).toHaveProperty('value', '2027-05-01')
+  })
+  it('clearing a saved date asks first', async () => {
+    show()
+    fireEvent.change(screen.getByLabelText('Insurance good to'), { target: { value: '' } })
+    mockConfirm.mockResolvedValueOnce(false)
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Save' })))
+    expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Clear the insurance date (Dec 1, 2026)?' }))
+    expect(calls).toEqual([])
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Save' })))
+    expect(calls.map((c) => c.body)).toEqual([{ insurance_expiry: null }])
   })
   it('closing with an unsaved date asks first', async () => {
     const { onClose } = show()
@@ -79,6 +90,18 @@ describe('scheduling warns', () => {
     expect(screen.getByText(warning)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(onSave).toHaveBeenCalled())
+  })
+  it('with the owner’s setting on, Save is off for a day past the date and on for the day it already has', () => {
+    render(<ScheduleJobModal trade={{ ...trade, scheduled_date: '2027-01-05' }} jobLabel="26-0001" subs={[{ id: 's1', company_name: 'Peak Framing', services: [], papers: { ...papers, block: true } }]} onClose={jest.fn()} onSave={jest.fn()} />)
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false)
+    fireEvent.change(document.querySelector('#trade-date') as Element, { target: { value: '2027-01-06' } })
+    expect(screen.getByText(/setting stops this booking/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true)
+  })
+  it('Best never names a crew the setting refuses; without the setting it still may', () => {
+    const card = { ...dispatchCards({ day: '2027-01-06', today: '2027-01-04', scheduled: [], queue: [], visits: [], tradeLabel: () => 'Framing' })[0], key: 'k', id: 'k', kind: 'trade', column: 'unassigned', start: null, installDays: 1, hours: 8 } as never
+    const fit = (block: boolean) => bestFit({ card, crews: [{ id: 's1', name: 'Peak', papers: { ...papers, block } }], matches: () => true, days: ['2027-01-06'], today: '2027-01-04', cellCardsOn: () => [] })
+    expect([fit(true), fit(false)?.crew]).toEqual([null, 's1'])
   })
   it('a crew with no papers data (switch off) shows nothing', () => {
     render(<ScheduleJobModal trade={{ ...trade, scheduled_date: '2030-01-05' }} jobLabel="26-0001" subs={[{ id: 's1', company_name: 'Peak Framing', services: [] }]} onClose={jest.fn()} onSave={jest.fn()} />)
