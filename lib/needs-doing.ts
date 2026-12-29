@@ -1,10 +1,11 @@
 import { loadDrawsQueue } from '@/lib/funding/today'
+import { BILLS_DUE_TITLE, loadBillsDueQueue } from '@/lib/trade-bills-today'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { canSeeAllReminders } from '@/lib/reminders'
 import { resolveServicePlanAccess } from '@/lib/service-plans-access'
 import { loadNeedsYouForViewer } from '@/lib/data-health'
-import { hasFinancials, hasMoneyRecord } from '@/lib/financials-access'
+import { hasFinancials, hasMoneyRecord, MONEY_RECORD_PERMISSION } from '@/lib/financials-access'
 import { SALE_CREDIT_EDIT_ROLES } from '@/lib/deal-sale-credit'
 import { canBillService } from '@/lib/service-billing-access'
 import { canAccessJobBoardFromPermissionNames, isOrgSuperuserRoleSlug } from '@/lib/permissions'
@@ -103,6 +104,8 @@ export async function loadTodayQueues(
   const doorCollectionsT = invoicesOn && orgProfile.features.servicePlans ? () => invoiceMoneyP.then((money) => (money ? loadDoorCollectionsQueue(admin, profile.org_id, { money: true }).catch((e) => { console.error('today: door collections failed', e); return null }) : null)) : null
   // Bank draws waiting too long, or approved and not billed (home builders on the funding plan; money people only).
   const drawsT = invoicesOn && orgProfile.features.fundingPlan ? () => invoiceMoneyP.then((money) => (money ? loadDrawsQueue(admin, profile.org_id).catch((e) => { console.error('today: bank draws failed', e); return loadFailedQueue('draws-waiting', 'Bank draws to follow up') }) : null)) : null
+  // Vendor bills due (home builders with trade bills; money people only, and nobody whose money switch an owner turned off).
+  const billsDueT = invoicesOn && !perms.denied?.has(MONEY_RECORD_PERMISSION) && orgProfile.features.tradeBills && orgProfile.features.jobCosts ? () => invoiceMoneyP.then((money) => (money ? loadBillsDueQueue(admin, profile.org_id).catch((e) => { console.error('today: bills due failed', e); return loadFailedQueue('bills-due', BILLS_DUE_TITLE) }) : null)) : null
   // QuickBooks connection needs a person (reconnect): owners only, only while the switch is on.
   const quickBooksQueueT = kind === 'owner' && orgProfile.features.quickbooks ? () => loadQuickBooksNeedsYouQueue(admin, profile.org_id).catch((e) => { console.error('today: quickbooks check failed', e); return null }) : null
   // QuickBooks: records the CRM could not send without a person (Retry / Skip on Settings → QuickBooks).
@@ -150,7 +153,7 @@ export async function loadTodayQueues(
   const [
     needsYouReport, ownerQueuesOrNull, commissionWaiting, messagesBlocked, unpaidInvoices, doorCollections, quickBooksQueue, quickBooksStuck,
     shiftsQueue, reversals, myLeadsWaiting, claimsQueue, officeVisitQueuesOrNull, visitQueuesOrNull, closerQueuesOrNull,
-    opsQueuesOrNull, aiChanges, myReminders, otherReminders, crewNotDone, contractsToFinish, draws,
+    opsQueuesOrNull, aiChanges, myReminders, otherReminders, crewNotDone, contractsToFinish, draws, billsDue,
   ] = await runTasksCapped([
     reads(needsYouT, 'health'), reads(ownerT, 'no-outcome', 'unsigned-proposals', 'overdue-installs', 'unscheduled-jobs', 'texts-waiting', 'leads-waiting', 'sisu-review'),
     reads(commissionWaitingT, 'commission-changes-waiting'), reads(messagesBlockedT, 'customer-messages-blocked'), reads(unpaidInvoicesT, 'unpaid-invoices'),
@@ -158,7 +161,7 @@ export async function loadTodayQueues(
     reads(shiftsQueueT, 'open-shifts'), reads(reversalsT, 'payment-reversals'), reads(myLeadsWaitingT, 'leads-waiting'), reads(claimsQueueT, 'insurance-claims'),
     reads(officeVisitQueuesT, 'carried-over-visits', 'unassigned-visits'), reads(visitsT, 'todays-visits', 'skipped-visits'),
     reads(closerT, 'today-appointments', 'outcomes-to-log', 'unsigned-proposals'), reads(opsT, 'jobs-to-schedule', 'orders-to-send', 'awaiting-payment'),
-    reads(aiChangesT, 'ai-changes'), reads(myRemindersT, 'my-reminders'), reads(otherRemindersT, 'all-reminders'), reads(crewNotDoneT, 'crew-not-done'), reads(contractsT, 'contracts-to-finish'), reads(drawsT, 'draws-waiting'),
+    reads(aiChangesT, 'ai-changes'), reads(myRemindersT, 'my-reminders'), reads(otherRemindersT, 'all-reminders'), reads(crewNotDoneT, 'crew-not-done'), reads(contractsT, 'contracts-to-finish'), reads(drawsT, 'draws-waiting'), reads(billsDueT, 'bills-due'),
   ] as const, TODAY_QUEUE_CONCURRENCY)
   const visitQueues: Queue[] = visitQueuesOrNull ?? []
   const closerQueues: Queue[] = closerQueuesOrNull ?? []
@@ -170,7 +173,7 @@ export async function loadTodayQueues(
   const needsYou = report?.report ?? null
   const needsYouAudience: 'owner' | 'ops' = report?.audience === 'owner' ? 'owner' : 'ops'
 
-  const queuesAll = [...(myReminders && (myReminders.count > 0 || (myReminders.upcoming?.length ?? 0) > 0) ? [myReminders] : []), ...(otherReminders && (otherReminders.count > 0 || (otherReminders.upcoming?.length ?? 0) > 0) ? [otherReminders] : []), ...(aiChanges && aiChanges.count > 0 ? [aiChanges] : []), ...applyTodayProfile([...(quickBooksQueue ? [quickBooksQueue] : []), ...(quickBooksStuck ? [quickBooksStuck] : []), ...(messagesBlocked ? [messagesBlocked] : []), ...(reversals && reversals.count > 0 ? [reversals] : []), ...(commissionWaiting ? [commissionWaiting] : []), ...(shiftsQueue ? [shiftsQueue] : []), ...(contractsToFinish && (contractsToFinish.count > 0 || contractsToFinish.empty.includes('couldn’t load')) ? [contractsToFinish] : []), ...(visitCardsOn ? visibleVisitQueues(visitQueues) : []), ...officeVisitQueues, ...(crewNotDone && crewNotDone.count > 0 ? [crewNotDone] : []), ...(doorCollections && doorCollections.count > 0 ? [doorCollections] : []), ...(draws && (draws.count > 0 || draws.empty.includes('couldn’t load')) ? [draws] : []), ...(unpaidInvoices && (unpaidInvoices.count > 0 || unpaidInvoices.empty.includes('couldn’t load')) ? [unpaidInvoices] : []), ...(myLeadsWaiting && (myLeadsWaiting.count > 0 || myLeadsWaiting.empty.includes('couldn’t load')) ? [myLeadsWaiting] : []), ...(claimsQueue && (claimsQueue.count > 0 || claimsQueue.empty.includes('couldn’t load')) ? [claimsQueue] : []), ...closerQueues, ...opsQueues, ...ownerQueues], orgProfile.today, orgProfile.terms)]
+  const queuesAll = [...(myReminders && (myReminders.count > 0 || (myReminders.upcoming?.length ?? 0) > 0) ? [myReminders] : []), ...(otherReminders && (otherReminders.count > 0 || (otherReminders.upcoming?.length ?? 0) > 0) ? [otherReminders] : []), ...(aiChanges && aiChanges.count > 0 ? [aiChanges] : []), ...applyTodayProfile([...(quickBooksQueue ? [quickBooksQueue] : []), ...(quickBooksStuck ? [quickBooksStuck] : []), ...(messagesBlocked ? [messagesBlocked] : []), ...(reversals && reversals.count > 0 ? [reversals] : []), ...(commissionWaiting ? [commissionWaiting] : []), ...(shiftsQueue ? [shiftsQueue] : []), ...(contractsToFinish && (contractsToFinish.count > 0 || contractsToFinish.empty.includes('couldn’t load')) ? [contractsToFinish] : []), ...(visitCardsOn ? visibleVisitQueues(visitQueues) : []), ...officeVisitQueues, ...(crewNotDone && crewNotDone.count > 0 ? [crewNotDone] : []), ...(doorCollections && doorCollections.count > 0 ? [doorCollections] : []), ...(draws && (draws.count > 0 || draws.empty.includes('couldn’t load')) ? [draws] : []), ...(billsDue && (billsDue.count > 0 || billsDue.empty.includes('couldn’t load')) ? [billsDue] : []), ...(unpaidInvoices && (unpaidInvoices.count > 0 || unpaidInvoices.empty.includes('couldn’t load')) ? [unpaidInvoices] : []), ...(myLeadsWaiting && (myLeadsWaiting.count > 0 || myLeadsWaiting.empty.includes('couldn’t load')) ? [myLeadsWaiting] : []), ...(claimsQueue && (claimsQueue.count > 0 || claimsQueue.empty.includes('couldn’t load')) ? [claimsQueue] : []), ...closerQueues, ...opsQueues, ...ownerQueues], orgProfile.today, orgProfile.terms)]
   // A person limited to some work categories sees only rows inside them (owners and admins are never limited).
   // Unanswered texts only for a person who can open the page that answers them (app/admin/texting: the owner).
   const openable = isSuperAdmin(profile) ? queuesAll : queuesAll.filter((q) => q.id !== 'texts-waiting')

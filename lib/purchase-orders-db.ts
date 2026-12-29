@@ -66,6 +66,8 @@ import {
 import { supplierChannelProblem, type SupplierOrderTransmission, type SupplierOrderTransmitResult } from '@/lib/suppliers/send-order'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { getCrmEmailFrom } from '@/lib/crm-email-from'
+import { isMissingTable } from '@/lib/supabase/errors'
+import { newBillExtras } from '@/lib/trade-bills-ready'
 
 export type PoScope = { jobId: string } | { workOrderId: string }
 
@@ -1134,9 +1136,14 @@ export async function recordPoBill(
     }
   }
 
+  // Trade bills (home builders): its due date and cost code. Nothing for anyone else.
+  const trade = await newBillExtras(admin, orgId, input, po.lines)
+  if (!trade.ok) return { ok: false, status: 400, message: trade.message }
+
   const { data: bill, error } = await admin
     .from('purchase_order_bills')
     .insert({
+      ...(trade.extra ?? {}),
       client_key: input.clientKey ?? null,
       org_id: orgId,
       supplier_order_id: poId,
@@ -1188,6 +1195,7 @@ export async function recordPoBill(
       source: 'vendor_bill',
       incurredOn: input.billDate,
       purchaseOrderBillId: billId,
+      ...(trade.extra?.cost_code ? { costCode: trade.extra.cost_code } : {}),
     })
     if (!written.ok) {
       await admin.from('purchase_order_bills').delete().eq('org_id', orgId).eq('id', billId)
@@ -1208,19 +1216,46 @@ export async function voidPoBill(admin: SupabaseClient, orgId: string, userId: s
   const { data } = await admin.from('purchase_order_bills').select('id, status, cost_line_id').eq('org_id', orgId).eq('supplier_order_id', poId).eq('id', billId).maybeSingle()
   const b = data as OrderRow | null
   if (!b) return { ok: false, message: 'Bill not found.' }
-  if (b.status === 'void') return { ok: true, status: await refreshPoStatus(admin, orgId, poId) }
-  if (b.cost_line_id) {
-    // Same soft delete the cost list uses: drops out of every total.
+  // Same soft delete the cost list uses: drops out of every total. A line already off keeps its own day.
+  const costOff = async (): Promise<boolean> => {
+    if (!b.cost_line_id) return true
     const { error } = await admin
       .from('job_cost_lines')
       .update({ status: 'archived', deleted_at: new Date().toISOString(), deleted_by: userId })
       .eq('org_id', orgId)
       .eq('id', String(b.cost_line_id))
-    if (error) return { ok: false, message: 'Could not remove the cost from the job. Try again.' }
+      .neq('status', 'archived')
+    return !error
   }
+  const queueVoided = () => enqueueRecordEvent(admin, orgId, { eventType: 'bill.voided', table: 'purchase_order_bills', id: billId })
+  if (b.status === 'void') {
+    // An earlier try may have saved the void and lost its answer: a voided bill never keeps its cost on the job.
+    if (!(await costOff())) return { ok: false, message: 'Could not remove the cost from the job. Try again.' }
+    await queueVoided() // one row per bill, however often it is asked; it sends nothing to QuickBooks, it tells the owner
+    return { ok: true, status: await refreshPoStatus(admin, orgId, poId) }
+  }
+  // A bill with a payment recorded on it (or a credit used on one) keeps standing until the payment is taken off (trade bills).
+  const paid = await admin.from('vendor_bill_payments').select('id').eq('org_id', orgId).is('voided_at', null).or(`bill_id.eq.${billId},credit_bill_id.eq.${billId}`).limit(1)
+  if (paid.error && !isMissingTable(paid.error)) return { ok: false, message: 'Could not check the bill for payments. Try again.' }
+  if (paid.data?.length) return { ok: false, message: 'This bill has a payment recorded on it. Take the payment off first (Money, Bills).' }
+  if (!(await costOff())) return { ok: false, message: 'Could not remove the cost from the job. Try again.' }
   const { error } = await admin.from('purchase_order_bills').update({ status: 'void', voided_at: new Date().toISOString(), voided_by: userId }).eq('org_id', orgId).eq('id', billId)
-  if (error) return { ok: false, message: 'Could not void the bill.' }
-  await enqueueRecordEvent(admin, orgId, { eventType: 'bill.voided', table: 'purchase_order_bills', id: billId })
+  if (error) {
+    const refused = /bill_has_payments/.test(error.message)
+    // Any other error can be an answer lost after the void was saved: look, never assume.
+    const now = refused ? 'active' : (await admin.from('purchase_order_bills').select('status').eq('org_id', orgId).eq('id', billId).maybeSingle()).data?.status
+    if (now === 'active') {
+      // The bill still stands, so its cost does too.
+      if (b.cost_line_id) {
+        const back = await admin.from('job_cost_lines').update({ status: 'active', deleted_at: null, deleted_by: null }).eq('org_id', orgId).eq('id', String(b.cost_line_id))
+        if (back.error) console.error('[purchase-orders] bill stands but its cost was not put back', billId, back.error.message)
+      }
+      return { ok: false, message: refused ? 'A payment was just recorded on this bill. Take it off first (Money, Bills).' : 'Could not void the bill.' }
+    }
+    // Could not look either: leave the cost off and ask for another try, which finishes the void or the cost.
+    if (now !== 'void') return { ok: false, message: 'Could not tell if the bill was voided. Try again.' }
+  }
+  await queueVoided()
   return { ok: true, status: await refreshPoStatus(admin, orgId, poId) }
 }
 

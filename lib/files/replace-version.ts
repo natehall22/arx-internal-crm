@@ -16,7 +16,9 @@ import { isCostFile } from '@/lib/files/cost-files'
 import { loadReplaceSource, type DocumentRowForVersioning } from '@/lib/files/documents'
 import { settleFailedSave, type SavedUpload } from '@/lib/files/finalize-once'
 import { isRefusedWrite } from '@/lib/supabase/errors'
+import { selectIn } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
+import { noteWaiverReplaced } from '@/lib/trade-bills-waiver'
 
 const NEWER = 'A newer version was just uploaded. Refresh to see it.'
 const TRY_AGAIN = 'Could not save the new version. Try again.'
@@ -53,6 +55,34 @@ export async function followsVersion(admin: SupabaseClient, orgId: string, row: 
     parent = (await rowById(admin, orgId, parent))?.parent_document_id as string | null | undefined
   }
   return false
+}
+
+/**
+ * For each of these documents, the version that counts now: itself while it is current, else the current one that came after it. Left out =
+ * none is current (the newest was taken off): never an older one in its place. Throws when it cannot be read.
+ */
+export async function currentVersions(admin: SupabaseClient, orgId: string, ids: readonly string[]): Promise<Map<string, string>> {
+  type V = { id: string; parent_document_id: string | null; status: string; deleted_at: string | null; created_at: string | null }
+  const read = (column: 'id' | 'parent_document_id', of: string[]) => selectIn<V>(of, (chunk, from, to) =>
+    orgDb(admin, orgId).from('documents').select('id, parent_document_id, status, deleted_at, created_at').in(column, chunk).order('id').range(from, to))
+  const newest = (versions: V[]) => versions.filter((v) => v.status === 'active' && !v.deleted_at).sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')) || b.id.localeCompare(a.id))[0]
+  const now = new Map<string, string>()
+  const asked = Array.from(new Set(ids))
+  const self = new Map((await read('id', asked)).map((v) => [v.id, v]))
+  // Each one still looked for, with the versions reached from it so far (a removed one too: the next may have replaced that).
+  let open = new Map(asked.filter((id) => self.has(id)).map((id) => [id, [self.get(id)!]]))
+  for (let i = 0; open.size > 0 && i < 20; i++) {
+    const next = new Map<string, V[]>()
+    for (const [id, versions] of Array.from(open)) {
+      const current = newest(versions)
+      if (current) now.set(id, current.id)
+      else next.set(id, versions)
+    }
+    if (next.size === 0) break
+    const children = await read('parent_document_id', Array.from(new Set(Array.from(next.values()).flat().map((v) => v.id))))
+    open = new Map(Array.from(next).map(([id, versions]) => [id, children.filter((c) => versions.some((v) => v.id === c.parent_document_id))] as const).filter(([, c]) => c.length > 0))
+  }
+  return now
 }
 
 /**
@@ -133,6 +163,8 @@ export async function saveNewVersion(
   const isOurs = async (row: SavedUpload | null) => !!row && row.id === a.newId && (await followsVersion(admin, a.orgId, row, a.previousId))
   const saved = async (document: SavedUpload): Promise<SaveVersionResult> => {
     const current = await tidyVersions(admin, a.orgId, a.previousId)
+    // A supplier file can be the waiver on a vendor bill: replacing it leaves a line in the job's history.
+    if ((!current || current === a.newId) && isCostFile(document as never)) await noteWaiverReplaced(admin, { orgId: a.orgId, userId: (a.insert.uploaded_by as string | null | undefined) ?? null, previousId: a.previousId, filename: String(a.insert.filename ?? 'File') })
     return current && current !== a.newId ? { ok: false, status: 409, error: NEWER } : { ok: true, document }
   }
 

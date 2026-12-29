@@ -4,6 +4,9 @@ import { useCallback, useEffect, useState } from 'react'
 
 import type { BudgetRow, BudgetState, BudgetView } from '@/lib/cost-codes'
 import type { CostCode } from '@/lib/cost-codes'
+import { formatPrice } from '@/lib/format'
+import { withHouse, type HouseCode, type HouseRow } from '@/lib/trade-bills'
+import BidBudgetDialog from './BidBudgetDialog'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { toast } from '@/components/ui/toast'
 import { ymdLabel } from '@/lib/ymd-label'
@@ -11,7 +14,7 @@ import AddCostSheet from '@/components/ops/AddCostSheet'
 import { api, btnGhost, btnPrimary, Card, inputCls, money, Pill, type Tone } from './ui'
 
 type History = { id: string; cost_code: string; old_amount: number | null; new_amount: number; reason: string | null; changed_at: string; changed_by_name: string | null }
-type Payload = { view: BudgetView; codes: CostCode[]; history: History[]; ready: boolean; canEdit: boolean }
+type Payload = { view: BudgetView; codes: CostCode[]; history: History[]; ready: boolean; canEdit: boolean; /** Ordered, billed, paid per code: companies with trade bills only. */ house?: Record<string, HouseCode> }
 
 const TONE: Record<BudgetState, Tone> = { none: 'gray', under: 'green', near: 'amber', over: 'red' }
 
@@ -21,12 +24,20 @@ function pillText(r: Pick<BudgetRow, 'budget' | 'variance' | 'state'>): string {
   return r.state === 'near' ? `${money(r.variance)} left — almost used` : `${money(r.variance)} left`
 }
 
+/** The house's pill: left also takes off what is ordered and not billed yet. */
+function housePill(r: HouseRow): string {
+  if (r.leftCents === null) return 'No budget'
+  if (r.leftCents < 0) return `${usd(-r.leftCents)} over`
+  return `${usd(r.leftCents)} left`
+}
+const usd = (cents: number) => formatPrice(cents / 100)
+
 /**
  * Budget vs actual by cost code. Budget = what the contractor planned per code (editable, every change kept); actual = the
  * job's cost ledger (the same lines the Financials card uses); variance = budget − actual. Green = under, amber = within 10%
  * of the budget, red = over. "+ Add a cost" opens the shared AddCostSheet (the one cost writer) with the code picker.
  */
-export default function BudgetCard({ jobId, onLedgerMutated, canEditCodes }: { jobId: string; onLedgerMutated?: () => void; canEditCodes?: boolean }) {
+export default function BudgetCard({ jobId, onLedgerMutated, canEditCodes, refreshKey }: { jobId: string; /** Changes when a bill changed. */ refreshKey?: number; onLedgerMutated?: () => void; canEditCodes?: boolean }) {
   // Typing a cost needs job costs; the budget itself comes with the project tools.
   const costsOn = useOrgFeatures().jobCosts
   const [p, setP] = useState<Payload | null>(null)
@@ -38,6 +49,7 @@ export default function BudgetCard({ jobId, onLedgerMutated, canEditCodes }: { j
   const [adding, setAdding] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [codesOpen, setCodesOpen] = useState(false)
+  const [bidOpen, setBidOpen] = useState(false)
 
   const load = useCallback(async () => {
     const r = await api<Payload>(`/api/ops/jobs/${jobId}/budget`)
@@ -46,10 +58,11 @@ export default function BudgetCard({ jobId, onLedgerMutated, canEditCodes }: { j
       setErr(null)
     } else setErr(r.status === 403 ? null : r.data.error || 'Could not load the budget')
   }, [jobId])
-  useEffect(() => void load(), [load])
+  useEffect(() => void load(), [load, refreshKey])
 
   if (!p) return err ? <Card title="Budget vs actual"><p role="alert" className="text-base font-semibold text-[#7f1d1d]">{err}</p></Card> : null
   const { view, codes } = p
+  const house = p.house ? withHouse(view, codes, p.house) : null
 
   async function saveBudget(code: string) {
     setBusy(true)
@@ -66,7 +79,7 @@ export default function BudgetCard({ jobId, onLedgerMutated, canEditCodes }: { j
     <Card
       testId="budget-card"
       title="Budget vs actual"
-      subtitle="Budget is your plan. Actual is the job’s cost lines."
+      subtitle={house ? 'Left is your budget less what was spent and what is ordered but not billed yet.' : 'Budget is your plan. Actual is the job’s cost lines.'}
       action={
         p.canEdit && costsOn ? (
           <button type="button" className={btnGhost} onClick={() => setAdding(true)}>
@@ -77,6 +90,13 @@ export default function BudgetCard({ jobId, onLedgerMutated, canEditCodes }: { j
     >
       {!p.ready ? <p className="text-base text-[#2c2c2a]">Budgets need a database update first. Ask your admin to apply it.</p> : null}
 
+      {house ? (
+        <dl className="mb-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-3 xl:grid-cols-6" data-testid="house-totals">
+          {([['Budget', house.totals.budgetCents], ['Spent', house.totals.spentCents], [house.totals.leftCents < 0 ? 'Over by' : 'Left', Math.abs(house.totals.leftCents)], ['Ordered', house.totals.orderedCents], ['Billed', house.totals.billedCents], ['Paid', house.totals.paidCents]] as Array<[string, number]>).map(([label, cents]) => (
+            <div key={label} className="min-w-0 rounded-ui bg-[#f1efe8] p-2"><dt className="text-sm text-[#2c2c2a]">{label}</dt><dd className="text-base font-bold tabular-nums text-[#2c2c2a]">{usd(cents)}</dd></div>
+          ))}
+        </dl>
+      ) : (
       <div className="mb-3 grid grid-cols-3 gap-2 text-center" data-testid="budget-totals">
         <div className="rounded-lg bg-[#f1efe8] p-2"><p className="text-sm text-[#2c2c2a]">Budget</p><p className="text-base font-bold tabular-nums text-[#2c2c2a]">{money(view.totalBudget)}</p></div>
         <div className="rounded-lg bg-[#f1efe8] p-2"><p className="text-sm text-[#2c2c2a]">Spent</p><p className="text-base font-bold tabular-nums text-[#2c2c2a]">{money(view.totalActual)}</p></div>
@@ -85,6 +105,7 @@ export default function BudgetCard({ jobId, onLedgerMutated, canEditCodes }: { j
           <p className="text-base font-bold tabular-nums text-[#2c2c2a]">{money(Math.abs(view.totalVariance))}</p>
         </div>
       </div>
+      )}
 
       {adding ? (
         <AddCostSheet
@@ -100,11 +121,11 @@ export default function BudgetCard({ jobId, onLedgerMutated, canEditCodes }: { j
       ) : null}
 
       <ul className="divide-y divide-[#e5e3dc]" data-testid="budget-rows">
-        {view.rows.map((r) => (
+        {(house?.rows ?? view.rows).map((r) => (
           <li key={r.code} className="py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-base font-semibold text-[#2c2c2a]">{r.label}{r.active ? '' : ' (off)'}</span>
-              <Pill tone={TONE[r.state]}>{pillText(r)}</Pill>
+              <Pill tone={TONE[r.state]}>{'leftCents' in r ? housePill(r as HouseRow) : pillText(r)}</Pill>
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-base text-[#2c2c2a]">
               <span>Spent <strong className="tabular-nums">{money(r.actual)}</strong></span>
@@ -114,6 +135,7 @@ export default function BudgetCard({ jobId, onLedgerMutated, canEditCodes }: { j
                 </button>
               )}
             </div>
+            {'orderedCents' in r ? <HouseLine r={r as HouseRow} /> : null}
             {editing === r.code ? (
               <div className="mt-2 space-y-2 rounded-lg bg-[#f1efe8] p-3">
                 <input className={inputCls} inputMode="decimal" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Budget amount" aria-label={`Budget amount for ${r.label}`} />
@@ -129,6 +151,7 @@ export default function BudgetCard({ jobId, onLedgerMutated, canEditCodes }: { j
       </ul>
 
       <div className="mt-3 flex flex-wrap gap-2">
+        {house && p.canEdit && p.ready ? <button type="button" className={btnGhost} onClick={() => setBidOpen(true)}>Fill from the approved bid</button> : null}
         {p.history.length > 0 ? <button type="button" className={btnGhost} onClick={() => setShowHistory((s) => !s)} aria-expanded={showHistory}>{showHistory ? 'Hide' : 'Show'} budget changes</button> : null}
         {canEditCodes ? <button type="button" className={btnGhost} onClick={() => setCodesOpen((s) => !s)} aria-expanded={codesOpen}>Cost codes</button> : null}
       </div>
@@ -143,9 +166,16 @@ export default function BudgetCard({ jobId, onLedgerMutated, canEditCodes }: { j
           ))}
         </ul>
       ) : null}
+      {bidOpen ? <BidBudgetDialog jobId={jobId} hasBudget={view.totalBudget > 0} onClose={() => setBidOpen(false)} onSaved={() => { setBidOpen(false); void load() }} /> : null}
       {codesOpen ? <CostCodesEditor codes={p.codes} onSaved={() => void load()} /> : null}
     </Card>
   )
+}
+
+/** Ordered, billed and paid on one code. Nothing ordered or billed = no line. */
+function HouseLine({ r }: { r: HouseRow }) {
+  const parts = ([['Ordered', r.orderedCents], ['Billed', r.billedCents], ['Paid', r.paidCents]] as Array<[string, number]>)
+  return parts.some(([, c]) => c !== 0) ? <p className="mt-1 flex flex-wrap gap-x-3 text-sm tabular-nums text-[#2c2c2a]">{parts.map(([k, c]) => <span key={k}>{k} {usd(c)}</span>)}</p> : null
 }
 
 /** Owners set the company's own cost codes: rename, turn off, add. Codes are never deleted (old lines keep theirs). */

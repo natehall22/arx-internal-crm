@@ -40,6 +40,7 @@ export const JOB_ANCHOR_TABS: Record<string, JobTab> = {
   'invoices-section': 'money',
   'change-orders-section': 'money',
   'job-budget': 'money',
+  'job-bills': 'money',
   'job-financials': 'money',
   'payroll-attribution-section': 'money',
   'billing-setup-section': 'money',

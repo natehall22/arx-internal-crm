@@ -210,7 +210,7 @@ export function checkBillAgainstPo(totalCents: number, billedBeforeCents: number
   return { overBy: Math.max(0, overBy), message: null }
 }
 
-export type BillInput = { amountCents: number; billNumber: string | null; billDate: string | null; isCredit: boolean; notes: string | null; costType: JobCostType; /** One per open bill sheet; a double tap or retry with the same key records once. */ clientKey?: string | null }
+export type BillInput = { amountCents: number; billNumber: string | null; billDate: string | null; isCredit: boolean; notes: string | null; costType: JobCostType; /** One per open bill sheet; a double tap or retry with the same key records once. */ clientKey?: string | null; /** Trade bills (home builders) only; ignored for everyone else (lib/trade-bills-ready.ts). */ dueDate?: string | null; costCode?: string | null }
 
 export function parseBillInput(body: Record<string, unknown> | null): { ok: true; value: BillInput } | { ok: false; error: string } {
   if (!body) return { ok: false, error: 'Nothing to save.' }
@@ -227,6 +227,8 @@ export function parseBillInput(body: Record<string, unknown> | null): { ok: true
       notes: text(body.notes, 500),
       costType: normalizeJobCostType(body.costType, 'material'),
       clientKey: typeof body.clientKey === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(body.clientKey) ? body.clientKey : null,
+      ...(body.dueDate ? { dueDate: String(body.dueDate) } : {}),
+      ...(body.costCode ? { costCode: String(body.costCode) } : {}),
     },
   }
 }
