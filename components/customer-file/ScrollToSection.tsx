@@ -2,10 +2,9 @@
 
 import { useEffect } from 'react'
 
-/** How long the target is held in place while the parts above it are still loading. */
-export const HOLD_MS = 3000
-const TICK_MS = 100
-const TOOK_OVER = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
+import { holdInView } from '@/lib/client/hold-in-view'
+
+export { HOLD_MS } from '@/lib/client/hold-in-view'
 
 /**
  * A link that names a spot in the file (a section's own URL, or a #hash such as /overview#properties) lands on it; the #hash wins.
@@ -22,34 +21,7 @@ export default function ScrollToSection({ id }: { id?: string }) {
     }
     if (!hash && !id) return
     const find = () => (hash ? document.getElementById(hash) : null) ?? (id ? document.getElementById(id) : null)
-    // What the page looked like when we last scrolled: the spot's place in the document and the document's height.
-    let layout = ''
-    let leftAt = 0
-    let timer = 0
-    let end = 0
-    const stop = () => {
-      window.clearInterval(timer)
-      window.clearTimeout(end)
-      TOOK_OVER.forEach((e) => window.removeEventListener(e, stop, true))
-    }
-    const hold = () => {
-      const el = find()
-      if (!el) return
-      const now = `${Math.round(el.getBoundingClientRect().top + window.scrollY)}/${document.documentElement.scrollHeight}`
-      if (now !== layout) {
-        el.scrollIntoView({ block: 'start', behavior: 'instant' })
-        layout = now
-        leftAt = window.scrollY
-      } else if (Math.abs(window.scrollY - leftAt) > 2) {
-        stop() // nothing moved on the page, yet the view did: the person dragged the scrollbar
-      }
-    }
-    hold()
-    if (new URLSearchParams(window.location.search).has('fix')) return
-    TOOK_OVER.forEach((e) => window.addEventListener(e, stop, { capture: true, passive: true }))
-    timer = window.setInterval(hold, TICK_MS)
-    end = window.setTimeout(stop, HOLD_MS)
-    return stop
+    return holdInView(find, { once: new URLSearchParams(window.location.search).has('fix') })
   }, [id])
   return null
 }

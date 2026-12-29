@@ -7,7 +7,7 @@ import { join } from 'path'
 import { formatReward } from '@/lib/incentive-metrics'
 import { fetchSignedContractsInPeriod, summarizeSignedContracts } from '@/lib/morning-update-metrics'
 import { DATASETS } from '@/lib/reporting/catalog'
-import { fetchPeriodMetricRows, saleOpportunityIds, summarizePeriodRows } from '@/lib/reporting/period-metrics'
+import { fetchPeriodMetricRows, loadCountsSoftWash, saleOpportunityIds, summarizePeriodRows } from '@/lib/reporting/period-metrics'
 import { cancelledSaleIds } from '@/lib/sisu-contests-db'
 import { runReport, type ReportContext } from '@/lib/reporting/run'
 import { cleanHeatInput, heatCarriesMoney, heatMetricsFor, heatRewardTypesFor, heatWindow, HEAT_EXTRAS_NOT_READY } from '@/lib/sisu-heat-input'
@@ -97,6 +97,17 @@ describe('a sales heat started before soft wash counted', () => {
     expect((await computeHeatValues(seed(true).client, salesHeat(true) as never, [person] as never))?.get(REP)).toBe(2)
     expect((await computeHeatValues(seed(false).client, salesHeat(false) as never, [person] as never))?.get(REP)).toBe(1)
     expect((await computeHeatValues(seed(undefined).client, salesHeat(undefined) as never, [person] as never))?.get(REP)).toBe(1)
+  })
+})
+
+describe('loadCountsSoftWash: a read that fails', () => {
+  const failing = (error: { code?: string; message: string }) => {
+    const q: any = new Proxy({}, { get: (_t, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => ok({ data: null, error }) : () => q) })
+    return { from: () => q } as never
+  }
+  it('the column not being there yet = the old definition; anything else is an error, never "no"', async () => {
+    for (const error of [{ code: '42703', message: 'column spiff_programs.counts_soft_wash does not exist' }, { code: 'PGRST204', message: "Could not find the 'counts_soft_wash' column" }]) expect(await loadCountsSoftWash(failing(error), ORG, 'spiff_programs', 'h')).toBe(false)
+    for (const error of [{ message: 'timeout' }, { code: '42703', message: 'column org_id does not exist' }]) await expect(loadCountsSoftWash(failing(error), ORG, 'sisu_contests', 'c')).rejects.toThrow('not readable')
   })
 })
 

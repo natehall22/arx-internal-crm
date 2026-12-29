@@ -17,6 +17,7 @@ import ApplyPaymentModal from './ApplyPaymentModal'
 import InvoiceDetailModal from './InvoiceDetailModal'
 import CreateInvoiceModal from './CreateInvoiceModal'
 import { toast } from '@/components/ui/toast'
+import { useInvoicesChanged } from '@/lib/customer-file/quick-events'
 
 interface JobInvoicesCardProps {
   jobId: string
@@ -86,6 +87,8 @@ export default function JobInvoicesCard({
   useEffect(() => {
     loadData()
   }, [jobId])
+  // Paid from the file header's invoice window.
+  useInvoicesChanged(() => void loadData())
 
   const handleCreateInvoice = () => {
     // Always show modal to give user choice

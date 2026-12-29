@@ -24,6 +24,13 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 
 ## Lessons
 
+- 2026-12-28 · When a failed read starts to throw, search for every other read of the same row on the same pay path: door counts threw on unreadable company settings while the contest ranking beside them read the same settings again and guessed the contact list.
+- 2026-12-28 · Before splitting a shared read into pieces, list every caller's longest window and cap the pieces: 30-day pieces were right for a year of doors and 86 reads for the dashboard's "All time" (from 2020).
+- 2026-12-28 · A width read in `useEffect` can land after the async flags: a phone mounted the computer's button, then swapped it, and read the data twice. Read the width in `useLayoutEffect` when a child with its own load depends on it.
+- 2026-12-28 · A header button that hands work to a page section ("ask it when it mounts") broke once the section was already mounted: it took the ask and the link then remounted the page. Test the hand-off through the real link and router, with the section both on screen and not.
+- 2026-12-28 · Deleting a default ("the page opens at the job section") breaks every link that relied on it (`tab: 'job'` with no part). List those links and make each name where it goes; a Next link to the page already open neither remounts nor fires popstate, so follow `useSearchParams`.
+- 2026-12-28 · Cards that now mount with their tab also stop their background work (offline photo and clock queues) and lose `getElementById` targets (a button scrolling to a card not yet drawn). Grep the lazy cards for hooks that run on mount and for every id lookup.
+- 2026-12-28 · No sideways page scroll does not mean figures fit: check each seven-digit figure against its own box at 320.
 - 2026-12-28 · Before an answer reopens a closed record, find out who closed it: undo only what the same answer did, never what the office decided by hand (won by hand, cancelled job).
 - 2026-12-28 · A fact that protects one state (an approved quote keeps a deal won) must be tied to that state, or it also freezes the opposite one (kept it lost).
 - 2026-12-28 · A "counts from the release" date is set in the merge commit, one constant with one test at its edge, never guessed while building.
@@ -482,5 +489,11 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-28 · A time limit covers the whole optional step (decode and upload), not just its network call.
 - 2026-12-28 · When two folder listings are compared, list both with the same limit.
 - 2026-12-28 · Two loaders of the same company row must share one retry and one fallback (`loadFeatureSettings`): one that failed closed on a single dropped read took payroll and reports away for a request. A part that is off because the plan could not be read says "try again", and a cron that skips a company for it ends as failed.
+- 2026-12-28 · An address can LOSE `?tab=` while the page stays mounted (a header link to the bare page, Back): follow the disappearance too, not only a new value.
+- 2026-12-28 · Figures on a page are changed from outside it (the header's invoice window): every strip, list and tile holding a copy must listen for the same event and read again.
+- 2026-12-28 · "Has a job" is not "may see the job": hide a block because another view shows it only when that view is what renders for this person.
+- 2026-12-28 · A summary tile carries every fallback the card it summarises had (value recorded elsewhere, read failed, finished job), never a stuck "Loading…" or a false "none".
+- 2026-12-28 · When a section moves, search every old link to it (`?open=`, `#sec-`, "All files") and point each at the new place.
 - 2026-12-28: A "skip for the rest of the run" flag lives as long as the person's time on the screen, not one tap.
 - 2026-12-28: Before switching a public page on, read its prices against the owner's last decision; a page built earlier keeps the old ones.
+- 2026-12-28 · A function passed into a call higher up can use a `const` declared lower down (type check and source-text tests both pass, the page crashes): run the page function in a test.

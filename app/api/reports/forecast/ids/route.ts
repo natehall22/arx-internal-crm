@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
 /**
- * The deals behind ONE Forecast row, from the same `loadForecastRows` the page draws (so the list a row opens can never differ from
+ * The deals behind ONE Forecast row, from the same `loadForecastDealList` the page draws (so the list a row opens can never differ from
  * what it counted). Same gates as the forecast itself (reports + reports:financials, not for a closer or a category-limited person).
  *   GET ?row=<key> -> { label, ids }   (opportunity ids)
  */

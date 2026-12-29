@@ -1,6 +1,6 @@
 /**
  * Parity guard for the job page (docs/job-page-parity-2026-10.md): every card the old page had must still be
- * rendered by JobDetailClient. Since the cutover (2026-12-02) the five-tab page is the only job page.
+ * rendered by JobDetailClient. Since the cutover (2026-12-02) the tabbed page is the only job page.
  */
 import { readFileSync } from 'fs'
 import { join } from 'path'
@@ -10,7 +10,7 @@ const src = readFileSync(join(process.cwd(), 'app/ops/jobs/[id]/JobDetailClient.
 const CARDS = [
   'JobTradesCard', 'FinalPhotosCard', 'SupplierOrdersCard', 'MaterialsOrderCard', 'JobMaterialsCard', 'SoldScopeCard',
   'OperationsSnapshotCard', 'JobFileWorkspaceCard', 'JobPaymentsCard', 'JobInvoicesCard', 'JobWorkOrdersCard', 'ChangeOrdersSection',
-  'InsuranceCard', 'PayrollAttributionEditor', 'JobRunSheetRow', 'JobCustomerRow', 'JobSection', 'JobProgressNext', 'JobQuickLinks',
+  'InsuranceCard', 'PayrollAttributionEditor', 'JobRunSheetRow', 'JobCustomerRow', 'JobTabBar', 'JobPanel', 'RecordTiles', 'JobProgressNext', 'JobQuickLinks',
   'SettledExternallyCard', 'JobReadyToPayBanner', 'CompleteJobModal',
 ]
 
@@ -30,7 +30,8 @@ describe('job page parity', () => {
   })
 
   it('the inspection report link is on the Files tab (Related), not only in the desktop side panel', () => {
-    const related = src.slice(src.indexOf('>Related</h2>'))
+    expect(src).toMatch(/<JobPanel tab="files"[\s\S]*<JobQuickLinks[\s\S]*<\/JobPanel>/)
+    const related = readFileSync(join(process.cwd(), 'components/job/JobQuickLinks.tsx'), 'utf8')
     expect(related).toContain('/api/inspection-reports/${job.roof_report.id}/pdf?redirect=1')
   })
 
@@ -40,7 +41,7 @@ describe('job page parity', () => {
     expect(src).toContain('const unpaidForTabs = canViewJobBilling && paymentSummary ? unpaidContractCents : null')
     expect(src).toMatch(/\{canViewJobBilling \? \(\s*<JobPaymentsCard/)
     expect(src).toMatch(/\{canViewJobBilling && \(\s*<div[^>]*id="invoices-section"[^>]*>\s*<JobInvoicesCard/)
-    expect(src).toMatch(/\{canViewJobBilling \? \(\s*<PanelFact label="Balance owed"/)
-    expect(src.match(/<JobPaymentsCard|<JobInvoicesCard|label="Balance owed"/g)).toHaveLength(3)
+    expect(src).toMatch(/\{canViewJobBilling \? \(\s*<div data-testid="job-money"[^>]*>[\s\S]{0,900}<PanelFact label="Balance"/)
+    expect(src.match(/<JobPaymentsCard|<JobInvoicesCard|label="Balance"/g)).toHaveLength(3)
   })
 })
