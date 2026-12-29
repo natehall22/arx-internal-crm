@@ -7,6 +7,8 @@ import { HARNESS_BID, HARNESS_HOUSE, harnessBills } from '@/e2e/bills-fixtures'
 import { HARNESS_BUDGET } from '@/e2e/fixtures'
 import JobProjectTools from '@/components/project-tools/JobProjectTools'
 
+if (!globalThis.crypto?.randomUUID) Object.defineProperty(globalThis, 'crypto', { value: require('crypto').webcrypto })
+
 let posts: Array<{ url: string; body: Record<string, unknown> }>
 let urls: string[]
 let answer: { status: number; body: unknown }
@@ -54,8 +56,8 @@ it('one line per bill with OK, draw and held said on their own; paid ones tucked
   await screen.findByTestId('bills-card')
   expect(rows()).toEqual([
     'Tri-County Framing#TC-1182 · OK to pay$8,4006 days lateRecord payment',
-    'Blue Ridge Plumbing and Gas Company#30-771 · OK to pay · $960 held$9,600Due Dec 30, 2026Record payment',
-    'Carolina Drywall#5520 · Not OK’d · Waits on Draw 4 Drywall$14,750.50Due Jan 15, 2027Record payment',
+    'Blue Ridge Plumbing and Gas Company#30-771 · OK to pay · $960 held$9,600Due Dec 30Record payment',
+    'Carolina Drywall#5520 · Not OK’d · Waits on Draw 4 Drywall$14,750.50Due Jan 15Record payment',
     'Tri-County Framing#CR-20− $450Credit',
   ])
   fireEvent.click(screen.getByText('Show 1 paid'))

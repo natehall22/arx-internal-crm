@@ -5,7 +5,7 @@
  * (lib/job-cost-ledger.ts); nothing here adds, changes or removes a cost. OK to pay, waiting on a draw and paid are three separate facts.
  */
 import { budgetState, codeForLine, type BudgetRow, type BudgetView, type CostCode } from '@/lib/cost-codes'
-import { formatDate } from '@/lib/format'
+import { formatDateShort } from '@/lib/format'
 import { daysBetweenYmd } from '@/lib/service-plans'
 
 export const BILL_PAY_METHODS = ['check', 'ach', 'card', 'cash', 'other'] as const
@@ -72,7 +72,7 @@ export function billPill(b: Parameters<typeof billState>[0], today: string): str
   if (!b.dueDate) return b.settledCents > 0 ? 'Part paid' : 'No due date'
   const days = daysBetweenYmd(today, b.dueDate)
   if (days < 0) return days === -1 ? '1 day late' : `${-days} days late`
-  return days === 0 ? 'Due today' : days === 1 ? 'Due tomorrow' : `Due ${formatDate(b.dueDate)}`
+  return days === 0 ? 'Due today' : days === 1 ? 'Due tomorrow' : `Due ${formatDateShort(b.dueDate)}`
 }
 
 /** Late first, then by due date, then bills with no date; credits, then what is paid, last. */

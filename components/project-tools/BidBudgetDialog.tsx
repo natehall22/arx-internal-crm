@@ -58,7 +58,7 @@ export default function BidBudgetDialog({ jobId, hasBudget, onClose, onSaved }: 
                 <li key={l.section} className="flex flex-col gap-2 py-2">
                   <label className="flex min-h-tap items-center gap-3 text-ui-base text-ink">
                     <input type="checkbox" className="h-5 w-5 shrink-0" checked={l.use} onChange={(e) => set(i, { use: e.target.checked })} />
-                    <span className="min-w-0 flex-1 break-words font-semibold">{l.section}</span>
+                    <span className="min-w-0 flex-1 break-words font-semibold text-ink">{l.section}</span>
                     <span className="shrink-0 text-ui-sm tabular-nums">Sold for {formatPrice(l.priceCents / 100)}</span>
                   </label>
                   {l.use ? (

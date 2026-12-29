@@ -88,8 +88,8 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
                   <Button variant="secondary" onClick={() => setAskOk(false)}>Not yet</Button>
                 </div>
               </>
-            ) : <Button variant="secondary" loading={busy} onClick={() => (b.papers ? setAskOk(true) : void save('ok_to_pay', { ok: true }, 'Marked OK to pay'))}>Mark OK to pay</Button>}
-            {payableCents(b) > 0 ? <Button onClick={() => setPaying(true)}>Record payment</Button> : <p className="text-ui-base text-ink">All that is left is held back. Lower the held amount to pay it.</p>}
+            ) : <Button loading={busy} onClick={() => (b.papers ? setAskOk(true) : void save('ok_to_pay', { ok: true }, 'Marked OK to pay'))}>Mark OK to pay</Button>}
+            {askOk ? null : payableCents(b) > 0 ? <Button variant={b.okToPay ? 'primary' : 'secondary'} onClick={() => setPaying(true)}>Record payment</Button> : <p className="text-ui-base text-ink">All that is left is held back. Lower the held amount to pay it.</p>}
           </div>
         ) : null}
 

@@ -91,7 +91,7 @@ export default function BudgetCard({ jobId, onLedgerMutated, canEditCodes, refre
       {!p.ready ? <p className="text-base text-[#2c2c2a]">Budgets need a database update first. Ask your admin to apply it.</p> : null}
 
       {house ? (
-        <dl className="mb-3 grid grid-cols-3 gap-2 text-center" data-testid="house-totals">
+        <dl className="mb-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-3 xl:grid-cols-6" data-testid="house-totals">
           {([['Budget', house.totals.budgetCents], ['Spent', house.totals.spentCents], [house.totals.leftCents < 0 ? 'Over by' : 'Left', Math.abs(house.totals.leftCents)], ['Ordered', house.totals.orderedCents], ['Billed', house.totals.billedCents], ['Paid', house.totals.paidCents]] as Array<[string, number]>).map(([label, cents]) => (
             <div key={label} className="min-w-0 rounded-lg bg-[#f1efe8] p-2"><dt className="text-sm text-[#2c2c2a]">{label}</dt><dd className="text-base font-bold tabular-nums text-[#2c2c2a]">{usd(cents)}</dd></div>
           ))}

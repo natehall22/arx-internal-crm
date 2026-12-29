@@ -20,7 +20,7 @@ export type BillAct = (action: string, input: Record<string, unknown>, done?: st
 function facts(b: TradeBill): string {
   return [
     b.billNumber ? `#${b.billNumber}` : null,
-    b.isCredit ? null : b.okToPay ? 'OK to pay' : owedCents(b) > 0 ? 'Not OK’d' : null,
+    owedCents(b) === 0 ? null : b.okToPay ? 'OK to pay' : 'Not OK’d',
     b.waitsOn && owedCents(b) > 0 ? `Waits on ${b.waitsOn.label}` : null,
     b.heldCents > 0 && owedCents(b) > 0 ? `${usd(b.heldCents)} held` : null,
   ].filter(Boolean).join(' · ')
@@ -77,9 +77,9 @@ export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobI
         <>
           <dl data-testid="bill-totals" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {([['To pay', t.owedCents], ['OK to pay now', t.okCents], ['Late', t.overdueCents], t.creditCents > 0 && t.heldCents === 0 ? ['Credits', t.creditCents] : ['Held back', t.heldCents]] as Array<[string, number]>).map(([label, cents]) => (
-              <div key={label} className="min-w-0 rounded-box bg-inset px-3 py-2">
+              <div key={label} className="min-w-0 rounded-box bg-inset px-1.5 py-2 min-[380px]:px-3">
                 <dt className="text-ui-sm text-ink">{label}</dt>
-                <dd className="text-lg font-semibold tabular-nums text-ink">{usd(cents)}</dd>
+                <dd className="text-base font-semibold tabular-nums text-ink min-[380px]:text-lg">{usd(cents)}</dd>
               </div>
             ))}
           </dl>
@@ -87,14 +87,17 @@ export default function VendorBillsCard({ jobId, onChanged, refreshKey }: { jobI
             {shown.map((b) => (
               <li key={b.id} data-testid="bill-row" className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2.5 text-base text-ink hover:bg-inset sm:grid-cols-[minmax(0,1fr)_7rem_8.5rem_9.5rem] sm:px-2 sm:py-1.5">
                 {/* The name opens the bill; its tap area is the whole row (the button sits above it). */}
-                <span className="min-w-0">
-                  <button type="button" onClick={() => setOpen({ id: b.id, pay: false })} className="block min-h-[28px] w-full truncate text-left font-semibold after:absolute after:inset-0">{b.vendorName}</button>
-                  <span className="block truncate text-ui-sm">{facts(b)}</span>
+                {/* Phone: name and amount, the facts, then the pill and the button. Computer: one line. */}
+                <span className="contents sm:block sm:min-w-0">
+                  <button type="button" onClick={() => setOpen({ id: b.id, pay: false })} className="order-1 block min-h-[28px] w-full truncate text-left font-semibold after:absolute after:inset-0">{b.vendorName}</button>
+                  <span className="order-3 col-span-2 block text-ui-sm empty:hidden sm:truncate">{facts(b)}</span>
                 </span>
-                <span className="text-right font-semibold tabular-nums">{b.isCredit ? `− ${usd(creditLeftCents(b) || b.amountCents)}` : usd(owedCents(b) || b.amountCents)}</span>
-                <span className="justify-self-start"><Badge tone={TONE[billState(b, view.today)]}>{billPill(b, view.today)}</Badge></span>
-                <span className="justify-self-end empty:hidden sm:w-full">
-                  {view.canEdit && payableCents(b) > 0 ? <Button size="sm" variant={b.id === lead ? 'primary' : 'secondary'} className="relative z-10 sm:w-full" onClick={() => setOpen({ id: b.id, pay: true })}>Record payment</Button> : null}
+                <span className="order-2 text-right font-semibold tabular-nums sm:order-none">{b.isCredit ? `− ${usd(creditLeftCents(b) || b.amountCents)}` : usd(owedCents(b) || b.amountCents)}</span>
+                <span className="order-4 col-span-2 flex items-center justify-between gap-3 sm:contents">
+                  <span className="justify-self-start"><Badge tone={TONE[billState(b, view.today)]}>{billPill(b, view.today)}</Badge></span>
+                  <span className="empty:hidden sm:w-full">
+                    {view.canEdit && payableCents(b) > 0 ? <Button size="sm" variant={b.id === lead ? 'primary' : 'secondary'} className="relative z-10 sm:w-full" onClick={() => setOpen({ id: b.id, pay: true })}>Record payment</Button> : null}
+                  </span>
                 </span>
               </li>
             ))}

@@ -47,7 +47,7 @@ async function order(lines: Array<[string, number, string, string | null]>, jobI
   return o.id
 }
 async function addBill(poId: string, amount: number, over: Record<string, unknown> = {}): Promise<string> {
-  const r = await poBillPOST(req({ amount, clientKey: `bill-${++k}-xxxx`, ...over }), { params: { id: poId } })
+  const r = (await poBillPOST(req({ amount, clientKey: `bill-${++k}-xxxx`, ...over }), { params: { id: poId } }))!
   const b = (await r.json()) as any
   if (!b.ok) throw new Error(`bill: ${JSON.stringify(b)}`)
   return b.billId
@@ -126,14 +126,14 @@ describe('one bill, from recorded to paid', () => {
     const cost = await costCents()
     await pay(b3, 500)
     const del = () => poBillDELETE(new Request('http://x', { method: 'DELETE' }) as never, { params: { id: po, billId: b3 } })
-    expect((await del()).status).toBe(409)
+    expect((await del())!.status).toBe(409)
     expect(() => exec(`update purchase_order_bills set status='void' where id='${b3}'`)).toThrow(/bill_has_payments/)
     expect(await costCents()).toBe(cost)
     const p = (await bill(b3)).payments[0]
     expect((await post({ action: 'remove_payment', bill_id: b3, payment_id: p.id })).body).toMatchObject({ ok: true, changed: true })
     expect((await post({ action: 'remove_payment', bill_id: b3, payment_id: p.id })).body).toMatchObject({ ok: true, changed: false })
     expect(await costCents()).toBe(cost)
-    expect((await del()).status).toBe(200)
+    expect((await del())!.status).toBe(200)
     expect(await costCents()).toBe(cost - 50000)
     expect(await pay(b3, 1)).toMatchObject({ status: 409 })
   })
@@ -165,7 +165,7 @@ describe('credits', () => {
     expect((await post({ action: 'ok_to_pay', bill_id: c, version: (await bill(c)).version, ok: true })).status).toBe(409)
     expect(await money()).toBe(before)
     expect((await bill(c)).settledCents).toBe(20000)
-    expect((await poBillDELETE(new Request('http://x', { method: 'DELETE' }) as never, { params: { id: po, billId: c } })).status).toBe(409)
+    expect((await poBillDELETE(new Request('http://x', { method: 'DELETE' }) as never, { params: { id: po, billId: c } }))!.status).toBe(409)
     const other = (await resolveVendorId(admin(), co.id, 'Ridge Roofing', null)) as string
     const po2 = await order([['Roof', 9000, 'subcontractor', null]], job.jobId, other)
     const theirs = await addBill(po2, 9000)
@@ -255,7 +255,7 @@ describe('the update itself', () => {
     const cost = await costCents()
     const plain = await addBill(po, 10, { billNumber: 'BEFORE', dueDate: today })
     expect(await costCents()).toBe(cost + 1000)
-    expect((await poBillDELETE(new Request('http://x', { method: 'DELETE' }) as never, { params: { id: po, billId: plain } })).status).toBe(200)
+    expect((await poBillDELETE(new Request('http://x', { method: 'DELETE' }) as never, { params: { id: po, billId: plain } }))!.status).toBe(200)
     expect(await costCents()).toBe(cost)
     exec(file('migrations/202612290310_vendor_bill_payments.sql'))
     expect(kept()).not.toBe(before) // only the bill recorded and voided in between
