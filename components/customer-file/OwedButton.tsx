@@ -26,7 +26,9 @@ export default function OwedButton({ money, href }: { money: HeaderMoney; /** Wi
     setJobHeader({ owed: { cents: Math.max(0, money.owedCents), due: money.due, open: money.invoiceId ? openInvoice : null } })
     return () => setJobHeader({ owed: null })
   }, [money.owedCents, money.due, money.invoiceId, openInvoice])
-  const covered = useJobHeader('stripCents') === Math.max(0, money.owedCents)
+  const strip = useJobHeader('stripCents')
+  // Nothing owed: the phone's "Paid x of y" line says nothing the strip does not.
+  const covered = strip !== null && (money.owedCents <= 0 || strip === money.owedCents)
   const short = money.closedShortCents > 0 ? <p className="text-ui-sm text-ink lg:hidden">Closed with {formatCents(money.closedShortCents)} not collected</p> : null
   // The job says its own "closed with ... not collected" under the strip.
   if (covered) return open && money.invoiceId ? <InvoiceDetailModal invoiceId={money.invoiceId} onClose={() => { setOpen(false); fireInvoicesChanged(); router.refresh() }} /> : null
