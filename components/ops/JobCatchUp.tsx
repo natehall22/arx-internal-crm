@@ -193,6 +193,8 @@ export function JobOwnerField({ catchUp, canSetOwner }: { catchUp: JobCatchUpRes
 
 /** The box at the top of the job page. Same derivation as the board line. */
 export function JobCatchUpBox({ catchUp, canSetOwner = false }: { catchUp: JobCatchUpResult; canSetOwner?: boolean }) {
+  // With no logged contact, the latest note stands in for it: it is not said again under "Latest updates".
+  const recent = catchUp.recent.filter((u) => !catchUp.lastContact || u.at !== catchUp.lastContact.at || u.what !== catchUp.lastContact.what)
   return (
     <section
       aria-labelledby="catch-up-heading"
@@ -232,12 +234,12 @@ export function JobCatchUpBox({ catchUp, canSetOwner = false }: { catchUp: JobCa
 
       <div className="mt-3">
         <p className={`text-sm font-semibold ${INK}`}>Latest updates</p>
-        {catchUp.recent.length > 0 ? (
+        {recent.length > 0 ? (
           <ul className="mt-1 space-y-2">
-            {catchUp.recent.map((u, i) => <UpdateRow key={`${u.at}-${i}`} u={u} />)}
+            {recent.map((u, i) => <UpdateRow key={`${u.at}-${i}`} u={u} />)}
           </ul>
         ) : (
-          <p className={`text-sm ${INK}`}>Nothing recorded yet.</p>
+          <p className={`text-sm ${INK}`}>{catchUp.recent.length > 0 ? 'Nothing else yet.' : 'Nothing recorded yet.'}</p>
         )}
         {catchUp.threadHref && (
           <Link href={catchUp.threadHref} className={`mt-2 inline-flex min-h-[44px] items-center text-sm font-semibold underline ${INK}`}>

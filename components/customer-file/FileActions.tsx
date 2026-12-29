@@ -6,6 +6,7 @@ import ContactActions, { type ContactActionsHandle } from '@/components/customer
 import EditCustomerButton, { type EditCustomerHandle } from '@/components/customers/EditCustomerSheet'
 import DeleteOpportunityButton, { type DeleteOpportunityHandle } from '@/components/DeleteOpportunityButton'
 import { useSendForm } from '@/components/signing/SendFormButton'
+import { useJobHeader } from '@/lib/customer-file/job-header'
 import { useQuickAction } from '@/lib/customer-file/quick-events'
 import { MoreMenu, type MoreMenuItem } from '@/components/ui/more-menu'
 
@@ -48,7 +49,9 @@ export default function FileActions({
 
   const startForm = form.start
   useQuickAction('send_form', useCallback(() => { if (canSendForm) void startForm() }, [canSendForm, startForm]))
-  const items: MoreMenuItem[] = [...(canEditCustomer ? [{ key: 'edit-customer', label: 'Edit customer', onSelect: () => edit.current?.open() }] : []), ...phoneAdds.map((k) => ({ key: k, label: k === 'add-property' ? 'Add property' : 'New deal', phoneOnly: true, onSelect: () => document.querySelector<HTMLButtonElement>(`[data-phone-more="${k}"]`)?.click() })), ...extraItems, ...(deleteDeal ? [{ key: 'delete-deal', label: 'Delete deal', onSelect: () => remove.current?.open() }] : [])]
+  // Exterior Measure, Pause, Cancel and Delete of the job under this header.
+  const jobItems = useJobHeader('items')
+  const items: MoreMenuItem[] = [...(canEditCustomer ? [{ key: 'edit-customer', label: 'Edit customer', onSelect: () => edit.current?.open() }] : []), ...phoneAdds.map((k) => ({ key: k, label: k === 'add-property' ? 'Add property' : 'New deal', phoneOnly: true, onSelect: () => document.querySelector<HTMLButtonElement>(`[data-phone-more="${k}"]`)?.click() })), ...extraItems, ...jobItems, ...(deleteDeal ? [{ key: 'delete-deal', label: 'Delete deal', onSelect: () => remove.current?.open() }] : [])]
 
   return (
     <div className="flex flex-wrap items-center gap-2">
