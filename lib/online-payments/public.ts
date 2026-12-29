@@ -5,6 +5,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { outsidePayerOf } from '@/lib/funding/invoice-payer'
 import { readCustomerButton } from '@/lib/company-look'
 import { fenceAllowsOrg } from '@/lib/company-host'
 import { getRequestHostFence } from '@/lib/company-host-server'
@@ -95,7 +96,7 @@ export async function loadPayPageView(admin: SupabaseClient, link: PaymentLinkRo
 
   if (!link.invoice_id) return null
   const invoice = await findOrgInvoice(admin, link.invoice_id, orgId)
-  if (!invoice) return null
+  if (!invoice || (await outsidePayerOf(admin, orgId, invoice.id))) return null
   // org-scope-ok: invoice found in orgId by findOrgInvoice above
   const { data: inv } = await admin.from('job_invoices').select('invoice_number, total_cents, due_at').eq('id', invoice.id).maybeSingle()
   const i = (inv ?? {}) as { invoice_number?: string; total_cents?: number; due_at?: string | null }

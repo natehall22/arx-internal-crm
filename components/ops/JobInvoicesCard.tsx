@@ -63,6 +63,7 @@ export default function JobInvoicesCard({
   const [batchNumbers, setBatchNumbers] = useState<Record<string, string>>({})
   // What each invoice owes by THE balance rule (the API's `owed`), so a paid job's invoice never reads "Sent".
   const [fundingPlan, setFundingPlan] = useState(false)
+  const [billedTo, setBilledTo] = useState<Record<string, { name: string; email: string | null }>>({})
   const [owedById, setOwedById] = useState<Record<string, number>>({})
 
   const loadData = async () => {
@@ -77,6 +78,7 @@ export default function JobInvoicesCard({
         setSavedPo(data.customerPo || '')
         setBatchNumbers(data.batchNumbers || {})
         setOwedById(data.owed || {})
+        setBilledTo(data.billedTo || {})
         setFundingPlan(data.fundingPlan === true)
         setCanVoidPaid(data.canVoidPaid === true)
         if (data.depositInfo) {
@@ -245,6 +247,7 @@ export default function JobInvoicesCard({
                       </span>
                     )}
                   </div>
+                  {billedTo[invoice.id] ? <div className="text-sm font-semibold text-gray-900">Billed to {billedTo[invoice.id].name}</div> : null}
                   {invoice.customer_po ? <div className="text-sm text-gray-900">PO # {invoice.customer_po}</div> : null}
                   {invoice.batch_id && batchNumbers[invoice.batch_id] ? (
                     <div className="text-sm font-semibold text-gray-900">Billed on master invoice #{batchNumbers[invoice.batch_id]}</div>
@@ -353,7 +356,8 @@ export default function JobInvoicesCard({
       {showSendModal && (
         <SendInvoiceModal
           invoiceId={showSendModal}
-          defaultEmail={customerEmail || ''}
+          defaultEmail={(billedTo[showSendModal] ? billedTo[showSendModal].email : customerEmail) || ''}
+          billedTo={billedTo[showSendModal]?.name}
           onClose={() => setShowSendModal(null)}
           onSent={handleSendComplete}
         />

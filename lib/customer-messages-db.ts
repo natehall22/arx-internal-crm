@@ -21,6 +21,7 @@ import { createHash, createHmac } from 'node:crypto'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { outsidePayers } from '@/lib/funding/invoice-payer'
 import { tryOrgAppUrl } from '@/lib/company-links'
 import { isDemoSenderOrg } from '@/lib/demo-org'
 import { supportBlocksSend } from '@/lib/support/send-guard'
@@ -887,6 +888,7 @@ async function buildInvoiceReminder(ctx: SendContext, row: MessageRow): Promise<
     jobCustomerId = j.customer_id
   }
   const doc = await loadInvoiceDocument(ctx.admin, ctx.orgId, invoice)
+  if (doc.billTo.reference) return { send: false, status: 'cancelled', reason: 'billed_to_bank' }
   if (doc.isPaid || doc.balanceCents <= 0) return { send: false, status: 'cancelled', reason: 'paid' }
   const dueDay = invoiceDueDay(invoice, ctx.timeZone)
   if (!dueDay) return { send: false, status: 'cancelled', reason: 'not_sent' }
@@ -987,6 +989,7 @@ async function buildPayLink(ctx: SendContext, row: MessageRow): Promise<Built> {
   if (!full) return { send: false, status: 'cancelled', reason: 'invoice_gone' }
   const invoice = full as JobInvoice
   const doc = await loadInvoiceDocument(ctx.admin, ctx.orgId, invoice)
+  if (doc.billTo.reference) return { send: false, status: 'cancelled', reason: 'billed_to_bank' }
   if (doc.isPaid || doc.balanceCents <= 0) return { send: false, status: 'cancelled', reason: 'paid' }
   const { loadOnlinePayments } = await import('@/lib/online-payments/accounts')
   if (!(await loadOnlinePayments(ctx.admin, ctx.orgId)).ready) return { send: false, status: 'cancelled', reason: 'online_payments_not_ready' }
@@ -1216,7 +1219,9 @@ export async function scanInvoiceReminders(ctx: SendContext): Promise<void> {
     }
     if (!data || data.length < PAGE) break
   }
-  await enqueueMissing(ctx, items)
+  // A bank's draw is never chased with the client.
+  const banks = await outsidePayers(ctx.admin, ctx.orgId, items.map((i) => String(i.refs.invoiceId)))
+  await enqueueMissing(ctx, items.filter((i) => !banks.has(String(i.refs.invoiceId))))
 }
 
 const CLAIM_STAGE_OF: Record<ClaimMessageKind, ClaimMessageStage> = { claim_acv_received: 'acv_received', claim_depreciation_filed: 'depreciation_filed' } // roofing-ok: insurance-gated

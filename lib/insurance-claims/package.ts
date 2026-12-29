@@ -93,7 +93,7 @@ export function buildInvoicePdfBuffer(doc: InvoiceDocument): Buffer {
   pdf.text('Bill to', margin, y)
   pdf.setFont('helvetica', 'normal')
   y += 13
-  for (const l of [doc.billTo.name, doc.billTo.address].filter(Boolean)) {
+  for (const l of [doc.billTo.name, ...(doc.billTo.reference ?? []), doc.billTo.address].filter(Boolean)) {
     pdf.text(pdf.splitTextToSize(l, w - 2 * margin), margin, y)
     y += 13
   }

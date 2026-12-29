@@ -8,6 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { formatPhone } from '@/lib/format'
+import { outsidePayerOf, type OutsidePayer } from '@/lib/funding/invoice-payer'
 import { ORG_BRAND_COLUMNS, resolveOrgBrand } from '@/lib/org-brand'
 import { invoiceTaxRows } from '@/lib/sales-tax'
 import { invoiceOwed } from '@/lib/invoice-balance'
@@ -21,6 +22,8 @@ export interface InvoiceBillTo {
   phone: string | null
   /** false = the job has no linked customer and the name/address came from a proposal or a placeholder. */
   isLinked: boolean
+  /** Only on an invoice a bank or an investor pays (lib/funding/invoice-payer.ts): the lines under its name (contact, loan, client, house). Set = this is NOT the client. */
+  reference?: string[]
 }
 
 export interface InvoiceDocument {
@@ -162,6 +165,25 @@ async function billToForCustomer(admin: SupabaseClient, orgId: string, customerI
   }
 }
 
+/** Pure: a bank's or investor's invoice carries ITS name, contact and loan number; the client and the house are only what it is for. */
+export function billToOutside(p: OutsidePayer, client: InvoiceBillTo, jobAddress: string): InvoiceBillTo {
+  return {
+    name: p.name,
+    address: '',
+    email: isUsableCustomerEmail(p.email) ? (p.email as string).trim() : null,
+    phone: p.phone || null,
+    isLinked: true,
+    reference: [p.contactName ? `Attn: ${p.contactName}` : '', p.loanNumber ? `Loan ${p.loanNumber}` : '', `Client: ${client.name}`, jobAddress ? `House: ${jobAddress}` : ''].filter(Boolean),
+  }
+}
+
+async function billToOfJobInvoice(admin: SupabaseClient, orgId: string, invoice: JobInvoice, jobId: string): Promise<InvoiceBillTo> {
+  const [client, outside] = await Promise.all([billToForJob(admin, orgId, jobId), outsidePayerOf(admin, orgId, invoice.id)])
+  if (!outside) return client
+  const { data: job } = await admin.from('production_jobs').select('address_text').eq('id', jobId).eq('org_id', orgId).maybeSingle()
+  return billToOutside(outside, client, (job as { address_text?: string | null } | null)?.address_text || client.address)
+}
+
 /** The whole document for an invoice already found in `orgId` (findOrgInvoice / findPrintableInvoice). */
 export async function loadInvoiceDocument(admin: SupabaseClient, orgId: string, invoice: JobInvoice): Promise<InvoiceDocument> {
   const [itemsRes, owed, orgRes, billTo] = await Promise.all([
@@ -170,7 +192,7 @@ export async function loadInvoiceDocument(admin: SupabaseClient, orgId: string, 
     invoiceOwed(admin, orgId, invoice),
     admin.from('orgs').select(`${ORG_BRAND_COLUMNS}, settings`).eq('id', orgId).maybeSingle(),
     invoice.job_id
-      ? billToForJob(admin, orgId, invoice.job_id)
+      ? billToOfJobInvoice(admin, orgId, invoice, invoice.job_id)
       : billToForCustomer(admin, orgId, String(invoice.customer_id), invoice.property_id ?? null),
   ])
   const appliedCents = owed.paidCents

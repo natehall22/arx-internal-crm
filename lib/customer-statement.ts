@@ -48,7 +48,7 @@ export async function loadCustomerStatement(admin: SupabaseClient, orgId: string
   const c = customer as { id: string; name: string | null; email: string | null; address_text: string | null }
   const asOf = ymdInZone(new Date(), await loadOrgTimeZone(admin, orgId))
   const loaded = await loadAllInvoices(admin, orgId, { today: asOf, customerId, scope })
-  const all = loaded?.rows ?? []
+  const all = (loaded?.rows ?? []).filter((r) => !r.billedTo) // a bank's draw is not on the client's statement
   const open = all
     .filter((r) => r.balanceCents > 0)
     .sort((a, b) => (a.dueAt ?? '9999').localeCompare(b.dueAt ?? '9999') || a.createdAt.localeCompare(b.createdAt))

@@ -23,7 +23,6 @@ import { leftToApply, loadGivenBackCents } from '@/lib/payment-left'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { JobInvoice } from '@/lib/types/invoices'
-import type { PaymentPayer } from '@/lib/types/job-payments'
 import { buildFundingView, LINE_KIND_LABELS, PAYER_KIND_LABELS, type FundingInvoice, type FundingLineRow, type FundingPayer, type FundingStage, type FundingView, type SignedChangeOrder } from './plan'
 
 type Fail = { ok: false; status: number; error: string; code?: string }
@@ -531,33 +530,4 @@ export async function placeSignedChangeOrder(admin: SupabaseClient, orgId: strin
   } catch (e) {
     console.error('[funding plan] change order not placed', changeOrderId, (e as Error).message)
   }
-}
-
-/** Who the payments list means by each payer of a plan. The bank paying the client = the client pays us. */
-export function paymentPayerOf(p: { kind: string; pays: string }): PaymentPayer {
-  if (p.pays === 'client' || p.kind === 'buyer') return 'homeowner'
-  return p.kind === 'bank' ? 'financing' : 'other'
-}
-
-/**
- * Who pays each invoice that bills a line of a funding plan (whoever was marked for the rest, once it was paid short). Invoices off a
- * plan are absent. Off, or before the migration: none, without asking for the new column. A failed read throws.
- */
-export async function fundedInvoicePayers(admin: SupabaseClient, orgId: string, invoiceIds: readonly string[]): Promise<Map<string, PaymentPayer>> {
-  const out = new Map<string, PaymentPayer>()
-  if (invoiceIds.length === 0 || !(await isOrgFeatureOn(orgId, 'fundingPlan'))) return out
-  const db = orgDb(admin, orgId)
-  const { data: invs, error } = await db.from('job_invoices').select('id, funding_line_id').in('id', [...invoiceIds]).not('funding_line_id', 'is', null)
-  if (isMissingColumn(error, 'funding_line_id')) return out
-  if (error) throw new Error(`who pays an invoice: ${error.message}`)
-  const links = (invs ?? []) as Array<{ id: string; funding_line_id: string }>
-  if (links.length === 0) return out
-  const { data: lines, error: lineError } = await db.from('job_funding_lines').select('id, payer_id, short_payer_id').in('id', links.map((l) => l.funding_line_id))
-  if (lineError) throw new Error(`who pays an invoice: ${lineError.message}`)
-  const payerOf = new Map(((lines ?? []) as Array<{ id: string; payer_id: string; short_payer_id: string | null }>).map((l) => [l.id, l.short_payer_id ?? l.payer_id]))
-  const { data: payers, error: payerError } = await db.from('job_funding_payers').select('id, kind, pays').in('id', Array.from(new Set(payerOf.values())))
-  if (payerError) throw new Error(`who pays an invoice: ${payerError.message}`)
-  const word = new Map(((payers ?? []) as Array<{ id: string; kind: string; pays: string }>).map((p) => [p.id, paymentPayerOf(p)]))
-  for (const l of links) { const w = word.get(payerOf.get(l.funding_line_id) ?? ''); if (w) out.set(l.id, w) }
-  return out
 }

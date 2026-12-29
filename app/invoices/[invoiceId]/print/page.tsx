@@ -152,6 +152,7 @@ export default async function PrintInvoicePage({
             <div className="bill-to-label">Bill To</div>
             <div className="bill-to-name">{resolvedCustomer.name}</div>
             <div className="bill-to-address">
+              {resolvedCustomer.reference?.map((l) => <div key={l}>{l}</div>)}
               {resolvedCustomer.address}
               {resolvedCustomer.phone && `\n${formatPhone(resolvedCustomer.phone)}`}
               {resolvedCustomer.email && `\n${resolvedCustomer.email}`}

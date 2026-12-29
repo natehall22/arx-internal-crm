@@ -7,6 +7,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { jobsPaidByOthers } from '@/lib/funding/invoice-payer'
 import { evaluateJobCollection } from '@/lib/job-collection'
 import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { deriveMaterialsState, jobHasMaterialsStep } from '@/lib/job-materials-state'
@@ -176,6 +177,9 @@ export async function loadPortalJobs(
       }
     }
   }
+  // The bank pays part of the price: "left to pay" would ask the client for the bank's money. Their own invoices are listed instead.
+  // Who pays can't be read = no number on any job.
+  const byOthers = await jobsPaidByOthers(admin, orgId, ids).catch((e) => { console.error('portal: who pays the jobs unavailable:', (e as Error).message); return null })
   const INSTALLED = new Set(['complete', 'collected'])
   for (const o of out) {
     const lender = lenderOf.get(o.id)
@@ -183,6 +187,7 @@ export async function loadPortalJobs(
     const status = jobs.find((j) => j.id === o.id)?.status ?? ''
     // Before the install (and with no open invoice) a balance is only "not paid yet": show nothing, or just the lender.
     if (o.money && !lender && !INSTALLED.has(status) && !jobsWithOpenInvoice.has(o.id)) o.money = null
+    if (o.money && !o.money.paidInFull && !o.money.financedThrough && (!byOthers || byOthers.has(o.id))) o.money = null
   }
   return out
 }

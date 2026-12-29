@@ -34,6 +34,8 @@ export default function InvoiceDetailModal({
   const [customerPo, setCustomerPo] = useState('')
   /** Online payments (lib/online-payments/summary.ts): null when the company doesn't use them. */
   const [online, setOnline] = useState<InvoiceOnlineSummary | null>(null)
+  // A bank's or investor's invoice: its name, and no pay link buttons.
+  const [billedTo, setBilledTo] = useState<string | null>(null)
 
   const loadInvoice = async () => {
     try {
@@ -43,6 +45,7 @@ export default function InvoiceDetailModal({
         setInvoice(data.invoice)
         setSalesTaxOn(data.salesTaxOn === true)
         setOnline(data.online ?? null)
+        setBilledTo(typeof data.billedTo === 'string' ? data.billedTo : null)
         setPublicNote(data.invoice?.public_note || '')
         setInternalNote(data.invoice?.internal_note || '')
         setCustomerPo(data.invoice?.customer_po || '')
@@ -235,6 +238,12 @@ export default function InvoiceDetailModal({
                 <div>
                   <span className="text-gray-600">Due:</span>{' '}
                   <span className="text-gray-900 font-medium">{new Date(invoice.due_at + 'T12:00:00').toLocaleDateString()}</span>
+                </div>
+              )}
+              {billedTo && (
+                <div>
+                  <span className="text-gray-600">Billed to:</span>{' '}
+                  <span className="text-gray-900 font-medium">{billedTo}</span>
                 </div>
               )}
               {invoice.sent_to_email && (
@@ -545,7 +554,7 @@ export default function InvoiceDetailModal({
               </div>
             )}
 
-            <InvoiceOnlinePayments invoiceId={invoice.id} online={online} owed={invoice.status !== 'void' && invoice.status !== 'paid'} onChanged={() => void loadInvoice()} />
+            <InvoiceOnlinePayments invoiceId={invoice.id} online={billedTo && !online?.attempts.length ? null : online} owed={invoice.status !== 'void' && invoice.status !== 'paid' && !billedTo} onChanged={() => void loadInvoice()} />
 
             {/* Void Info */}
             {invoice.status === 'void' && invoice.void_reason && (

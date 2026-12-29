@@ -83,7 +83,7 @@ export async function notifyCustomerOfFailedPayment(
     const inv = await loadInvoice(admin, orgId, p.invoiceId)
     if (!inv || inv.status === 'void' || inv.status === 'paid') return
     const doc = await loadInvoiceDocument(admin, orgId, inv)
-    if (!isUsableCustomerEmail(doc.billTo.email) || doc.balanceCents <= 0) return
+    if (doc.billTo.reference || !isUsableCustomerEmail(doc.billTo.email) || doc.balanceCents <= 0) return
     const link = await createPaymentLink(admin, orgId, { kind: 'invoice', invoiceId: inv.id }, null)
     const company = doc.company.legalName || 'us'
     const what = p.kind === 'autopay' ? 'the automatic payment on your card on file' : 'your bank payment'

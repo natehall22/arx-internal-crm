@@ -90,7 +90,7 @@ export default function AllInvoices({ show }: { /** 'unpaid' = the Unpaid tab; '
   }, [rows, today, data?.fullHistory, show])
 
   const columns = React.useMemo<ColumnDef<InvoiceListRow, any>[]>(() => {
-    const where = (r: InvoiceListRow) => [r.jobNumber ? `Job ${r.jobNumber}` : '', r.customerPo ? `PO ${r.customerPo}` : ''].filter(Boolean).join(' · ')
+    const where = (r: InvoiceListRow) => [r.billedTo ? `Billed to ${r.billedTo}` : '', r.jobNumber ? `Job ${r.jobNumber}` : '', r.customerPo ? `PO ${r.customerPo}` : ''].filter(Boolean).join(' · ')
     // The master invoice it is grouped under (companies that use them): a second line, not a column of dashes.
     const master = (r: InvoiceListRow) =>
       data?.masterInvoices && r.batchId && r.batchNumber ? (

@@ -7,6 +7,7 @@
 import { createHash, randomBytes } from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { billedToRefusal, outsidePayerOf } from '@/lib/funding/invoice-payer'
 import { orgAppUrl } from '@/lib/company-links'
 import { orgDb } from '@/lib/supabase/org-db'
 import { assertNoSupportSend } from '@/lib/support/send-guard'
@@ -51,6 +52,9 @@ export async function createPaymentLink(
   now: Date = new Date()
 ): Promise<{ id: string; url: string; expiresAt: string }> {
   await assertNoSupportSend('payment_link', { orgId, kind: target.kind }) // a support session makes no customer links
+  // A bank's or investor's invoice has no pay link, whoever asks (the client must never be asked for the bank's money).
+  const outside = target.kind === 'invoice' ? await outsidePayerOf(admin, orgId, target.invoiceId) : null
+  if (outside) throw new Error(billedToRefusal(outside))
   const token = `${randomBytes(32).toString('base64url')}${target.kind === 'save_card' && target.saleId ? `-s${target.saleId.replace(/-/g, '')}` : ''}`
   const days = target.kind === 'invoice' ? INVOICE_LINK_DAYS : SAVE_CARD_LINK_DAYS
   const expiresAt = new Date(now.getTime() + days * 86_400_000).toISOString()

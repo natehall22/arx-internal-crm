@@ -6,6 +6,7 @@
  *    commission, other customers never leave this file.
  *  - Output types are plain view shapes; the page and the JSON routes render only these.
  */
+import { outsidePayerOf, outsidePayers } from '@/lib/funding/invoice-payer'
 import { isQuoteBeingUpdated } from '@/lib/quotes/load'
 import { signingTokenOf } from '@/lib/signing-tokens'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -142,10 +143,13 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
   const invCols = 'id, invoice_number, status, total_cents, paid_outside_cents, issued_at, due_at, created_at, job_id, customer_id'
   type InvRow = { id: string; job_id?: string | null; invoice_number: string; status: string; total_cents: number; paid_outside_cents?: number | null; issued_at: string | null; due_at: string | null; created_at: string }
   const own = await soft<InvRow>('service invoices', () => db.from('job_invoices').select(invCols).eq('customer_id', customerId).is('job_id', null).in('status', ['sent', 'partially_paid', 'paid']).order('created_at', { ascending: false }).limit(MAX.invoices))
-  const forJobs: InvRow[] = []
+  let forJobs: InvRow[] = []
   for (const part of chunk(ids.jobIds)) {
     forJobs.push(...(await soft<InvRow>('job invoices', () => db.from('job_invoices').select(invCols).in('job_id', part).in('status', ['sent', 'partially_paid', 'paid']).order('created_at', { ascending: false }).limit(MAX.invoices))))
   }
+  // A draw billed to the bank is never the client's to see or pay. Who pays can't be read = no job invoice is shown, never a guess.
+  const banks = await outsidePayers(admin, orgId, forJobs.map((i) => i.id)).catch((e) => { console.error('portal: who pays the invoices unavailable:', (e as Error).message); return null })
+  forJobs = banks ? forJobs.filter((i) => !banks.has(i.id)) : []
   const invRows = [...own, ...forJobs].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, MAX.invoices)
   // THE balance rule (lib/invoice-balance.ts): a job invoice on a job paid in full owes $0, whatever was applied to it.
   const owed = await softOwed(admin, orgId, invRows)
@@ -315,7 +319,7 @@ export async function findPortalInvoice(admin: SupabaseClient, s: PortalSession,
   if (!inv) return null
   if (inv.job_id) {
     const { data: job } = await db.from('production_jobs').select('id').eq('id', inv.job_id).eq('customer_id', s.customerId).maybeSingle()
-    return job ? { id: inv.id, job_id: inv.job_id, status: inv.status } : null
+    return job && !(await outsidePayerOf(admin, s.orgId, inv.id)) ? { id: inv.id, job_id: inv.job_id, status: inv.status } : null
   }
   return inv.customer_id === s.customerId ? { id: inv.id, job_id: null, status: inv.status } : null
 }

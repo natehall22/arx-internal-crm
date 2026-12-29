@@ -6,6 +6,8 @@ import { toast } from '@/components/ui/toast'
 interface SendInvoiceModalProps {
   invoiceId: string
   defaultEmail: string
+  /** The bank or investor it is billed to, when it is not the client. */
+  billedTo?: string
   onClose: () => void
   onSent: () => void
 }
@@ -13,6 +15,7 @@ interface SendInvoiceModalProps {
 export default function SendInvoiceModal({
   invoiceId,
   defaultEmail,
+  billedTo,
   onClose,
   onSent,
 }: SendInvoiceModalProps) {
@@ -71,14 +74,14 @@ export default function SendInvoiceModal({
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="customer@example.com"
+              placeholder={billedTo ? 'bank@example.com' : 'customer@example.com'}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
               required
             />
           </div>
 
           <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800">
-            The customer gets this invoice by email now. Once sent it cannot be edited; void it and make a new one if something changes.
+            {billedTo ? `${billedTo} gets this invoice by email now. The client does not see it.` : 'The customer gets this invoice by email now.'} Once sent it cannot be edited; void it and make a new one if something changes.
           </div>
 
           <div className="flex gap-3 pt-4">
