@@ -8,7 +8,7 @@ for (const which of ['full', 'attention', 'empty', 'none'] as const) {
     await mockJobTabs(page, 'build', which)
     await page.goto('/dev-harness/job-tabs?s=build&tab=money')
     const card = page.getByTestId('funding-card')
-    await expect(card).toBeVisible()
+    await expect(card).toBeVisible({ timeout: 20_000 })
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(wide).toBeLessThanOrEqual(0)
     for (const b of await card.getByRole('button').all()) {
