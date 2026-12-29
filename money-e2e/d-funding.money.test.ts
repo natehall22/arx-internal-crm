@@ -4,7 +4,7 @@
  * action functions. The plan's own $500,000 example first, then every way it can go wrong. Commission, sale amount, paid in full and
  * payments are read back after each step: the plan must never move them.
  */
-import { admin, cents, exec, makeCompany, makeUser, must, sql, type Company } from './world'
+import { admin, cents, exec, makeCompany, makeUser, must, setOrgSettings, sql, type Company } from './world'
 import { seedSignedRoofingJob, signChangeOrder, type RoofingDeal } from './roofing'
 import { signInAs } from './auth-mock'
 import { loadDrawsQueue } from '@/lib/funding/today'
@@ -18,13 +18,14 @@ import { recordJobPayment } from '@/lib/job-payment-record'
 import { jobCollections } from '@/lib/job-collection-db'
 import { syncJobSaleAndCommissionBase } from '@/lib/job-commission-base'
 import { loadBillableJobs } from '@/lib/invoice-batch-db'
-import { DEFAULT_CUSTOMER_MESSAGE_SETTINGS } from '@/lib/customer-messages'
+import { CUSTOMER_MESSAGES_SETTINGS_KEY, DEFAULT_CUSTOMER_MESSAGE_SETTINGS } from '@/lib/customer-messages'
 import { deliver, enqueueMessage, scanInvoiceReminders } from '@/lib/customer-messages-db'
 import { loadCustomerStatement } from '@/lib/customer-statement'
 import { loadInvoiceDocument } from '@/lib/invoice-document'
 import { renderInvoiceEmail, sendCustomerInvoice } from '@/lib/invoice-email'
 import { createPaymentLink } from '@/lib/online-payments/links'
 import { loadPayPageView } from '@/lib/online-payments/public'
+import { sendPaymentReceipt } from '@/lib/payment-receipt'
 import { findPortalInvoice, loadPortalHome } from '@/lib/portal/data'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
 import { loadOwedByCustomer } from '@/lib/visit-collections-db'
@@ -665,6 +666,21 @@ describe('a bank draw is billed to the bank, never the client', () => {
     expect(mockMail).toHaveLength(1)
     expect(await sendCustomerInvoice(admin(), co.id, inv(dep), null, { payUrl: 'https://pay.test/x' })).toMatchObject({ ok: true })
     expect(mockMail[1]).toMatchObject({ to: client, html: expect.stringContaining('pay.test') })
+  })
+
+  it('D33b receipts: none on the bank draw whoever is picked as payer; the client gets one for the deposit, and a job payment never says the bank money is still owed', async () => {
+    const before = sql<any>(`select settings from orgs where id='${co.id}'`)[0].settings
+    await setOrgSettings(co.id, { features: { ...before.features, customerMessages: true }, [CUSTOMER_MESSAGES_SETTINGS_KEY]: { paymentReceipt: true } })
+    const base = { paymentId: 'p', amountCents: 100000, paidAt: '2026-12-01', method: 'check', payer: 'homeowner' }
+    mockMail.length = 0
+    try {
+      expect(await sendPaymentReceipt(admin(), co.id, { ...base, invoiceId: one })).toBe('skipped')
+      expect(await sendPaymentReceipt(admin(), co.id, { ...base, invoiceId: dep })).toBe('sent')
+      expect(await sendPaymentReceipt(admin(), co.id, { ...base, jobId: job, jobRemainingCents: 29900000 })).toBe('sent')
+    } finally { await setOrgSettings(co.id, before) }
+    expect(mockMail).toHaveLength(2)
+    expect(mockMail[0].text).toContain('Still owed')
+    expect(mockMail[1].text).not.toMatch(/Still owed|299,000/)
   })
 
   it('D34 the portal, statement and door list show the client the deposit only, and no "left to pay" for the house', async () => {
