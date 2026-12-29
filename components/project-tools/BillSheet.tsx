@@ -158,7 +158,7 @@ export default function BillSheet({ jobId, bill: b, view, startWithPayment, act,
                 </Field>
               </>
             ) : null}
-            {b.costLineId ? (
+            {b.costLineId && view.codes.length ? (
               <Field label="Cost code" hint="Moves this bill in the budget. The amount stays the same.">
                 {(f) => (
                   <Select {...f} value={b.costCode ?? ''} disabled={busy} onChange={(e) => e.target.value && void save('set_code', { cost_code: e.target.value }, 'Cost code saved')}>

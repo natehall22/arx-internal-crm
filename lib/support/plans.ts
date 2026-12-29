@@ -9,8 +9,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { AI_TRAINING_DEFAULT, listAiTraining } from '@/lib/ai/training'
 import { INDUSTRY_PROFILES, storedProfileId, type IndustryProfileId } from '@/lib/industry-profiles'
-import { isPlanId, planChanges, type PlanChanges } from '@/lib/plan-presets'
-import { featureHadBefore, featurePlatformOnly, isOrgFeature, ORG_FEATURE_KEYS, resolveOrgEntitlements, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
+import { mergeOrgSettings } from '@/lib/org-settings'
+import { isPlanId, OWNER_SWITCHED, planChanges, type PlanChanges } from '@/lib/plan-presets'
+import { featureHadBefore, featurePlatformOnly, isOrgFeature, ORG_FEATURE_KEYS, resolveOrgEntitlements, resolveOrgFeatures, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 
 export type PlanCompany = { orgId: string; name: string; profileId: IndustryProfileId; profileLabel: string; entitlements: OrgFeatures; unrestricted: boolean; aiTraining: boolean }
 
@@ -83,13 +84,13 @@ const sameList = (a: unknown, b: readonly string[]) => Array.isArray(a) && a.len
 export async function applyPlanPreset(admin: SupabaseClient, c: PlanPresetChange): Promise<PresetResult> {
   if (!isPlanId(c.plan) || typeof c.doorToDoor !== 'boolean') return { ok: false, status: 400, error: 'Choose a plan' }
   // org-scope-ok: the platform owner's own plan screen (callers are platform staff only); one company, by its id
-  const { data, error } = await admin.from('orgs').select('id, plan:plan_entitlements, profile:settings->profile').eq('id', c.orgId).maybeSingle()
+  const { data, error } = await admin.from('orgs').select('id, plan:plan_entitlements, profile:settings->profile, features:settings->features').eq('id', c.orgId).maybeSingle()
   if (error) {
     console.error('[plans] company not readable', error)
     return { ok: false, status: 500, error: 'Could not read this company’s plan' }
   }
   if (!data) return { ok: false, status: 404, error: 'No such company' }
-  const row = data as { plan: unknown; profile: unknown }
+  const row = data as { plan: unknown; profile: unknown; features?: unknown }
   let now = resolveOrgEntitlements(row.plan)
   const changes = planChanges(now, { plan: c.plan, doorToDoor: c.doorToDoor }, storedProfileId({ profile: row.profile }))
   const seen = (c.preview ?? {}) as { add?: unknown; remove?: unknown }
@@ -97,6 +98,19 @@ export async function applyPlanPreset(admin: SupabaseClient, c: PlanPresetChange
   const steps: Array<[OrgFeature, boolean]> = [...changes.add.map((k) => [k, true] as [OrgFeature, boolean]), ...changes.remove.map((k) => [k, false] as [OrgFeature, boolean])]
   // A company with no plan saved yet that already has everything on this one: write it down, so it has a plan from now on.
   if (steps.length === 0 && (row.plan === null || row.plan === undefined)) steps.push(['quoteApproval', true])
+  // Growth ALLOWS Project tools, the funding plan and trade bills; it never switches one on. One that is off today and would come on with
+  // the plan (a builder's default, or an old switch the plan was holding back) is written down as off first: the owner turns it on.
+  const stored = { features: row.features ?? {}, ...(row.profile == null ? {} : { profile: row.profile }) }
+  const before = resolveOrgFeatures(stored, row.plan)
+  const after = resolveOrgFeatures(stored, { ...now, ...Object.fromEntries(steps) })
+  const keepOff = OWNER_SWITCHED.filter((k) => !before[k] && after[k])
+  if (keepOff.length > 0) {
+    const { error: offError } = await mergeOrgSettings(admin, c.orgId, Object.fromEntries(keepOff.map((k) => [k, false])), { path: ['features'] })
+    if (offError) {
+      console.error('[plans] switches not kept off', c.orgId, offError)
+      return { ok: false, status: 500, error: 'Could not save the plan. Nothing changed. Try again.', entitlements: now }
+    }
+  }
   for (const [feature, entitled] of steps) {
     const r = await setPlanEntitlement(admin, { orgId: c.orgId, staffUserId: c.staffUserId, feature, entitled })
     if (!r.ok) return { ...r, error: 'Only part of the plan was saved. Check the list and save again.', entitlements: now }

@@ -90,7 +90,7 @@ export default function PlanPicker({ orgId, companyName, profileId, entitlements
               <ul className="list-disc pl-5 text-ui-base text-ink">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
             </div>
           ) : null}
-          <p className="mt-3 text-ui-sm text-ink">Nothing is deleted. A part added here still follows the company’s own on/off switch. Everything not listed stays as it is.</p>
+          <p className="mt-3 text-ui-sm text-ink">Nothing is deleted. A part added here still follows the company’s own on/off switch. Project tools, Funding plan and Trade bills are allowed by Growth but never switched on by it: the owner turns them on in Settings. Everything not listed stays as it is.</p>
           <Button className="mt-3 min-h-tap" loading={saving} onClick={() => void save()}>Save this plan</Button>
         </div>
       ) : null}

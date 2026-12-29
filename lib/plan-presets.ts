@@ -19,8 +19,13 @@ export const DOOR_TO_DOOR_LABEL = 'Door-to-door'
 export const ESSENTIALS_FEATURES: readonly OrgFeature[] = [
   'quoteApproval', 'onlinePayments', 'servicePlans', 'customerPortal', 'customerMessages', 'reminders', 'quickbooks', 'aiConnector', 'aiConnectorWrites', 'materialOrdering',
 ]
-/** Growth adds these. In the plan = allowed: `tradePapers` and `tradeBills` still follow the business type (trade bills: home builders only). */
-export const GROWTH_FEATURES: readonly OrgFeature[] = ['payroll', 'timeTracking', 'hourlyBilling', 'jobCosts', 'inventory', 'equipment', 'fullReports', 'tradePapers', 'tradeBills']
+/** Growth adds these, for every business type. In the plan = the company MAY use it; what is on to start is its business type's (lib/industry-profiles.ts). */
+export const GROWTH_FEATURES: readonly OrgFeature[] = ['payroll', 'timeTracking', 'hourlyBilling', 'jobCosts', 'inventory', 'equipment', 'fullReports', 'tradePapers', 'tradeBills', 'projectTools', 'fundingPlan']
+/**
+ * Growth allows these without ever switching one on or off (owner, 2026-12-29): on to start for a new home builder, off for everyone
+ * else, and from then on it is the owner's own switch in Settings. `applyPlanPreset` (lib/support/plans.ts) holds an existing company to it.
+ */
+export const OWNER_SWITCHED: readonly OrgFeature[] = ['tradeBills', 'projectTools', 'fundingPlan']
 /** The Door-to-door add-on. */
 export const DOOR_TO_DOOR_FEATURES: readonly OrgFeature[] = ['canvassing', 'canvassRoofAge', 'canvassSolar', 'canvassWeather', 'stormAlerts', 'incentives', 'softWash']
 /**
@@ -34,7 +39,7 @@ export const TRADE_FEATURES: Readonly<Partial<Record<OrgFeature, readonly Indust
   areaMeasure: ['lawn_landscape', 'exterior_cleaning'],
 }
 /** Decided per company, whatever the plan: a preset never touches them. */
-export const OUTSIDE_PLANS: readonly OrgFeature[] = ['aiInsights', 'texting', 'projectTools', 'fundingPlan', 'masterInvoices', 'insurance', 'aiTasks']
+export const OUTSIDE_PLANS: readonly OrgFeature[] = ['aiInsights', 'texting', 'masterInvoices', 'insurance', 'aiTasks']
 
 export function isPlanId(v: unknown): v is PlanId {
   return v === 'essentials' || v === 'growth'
@@ -82,6 +87,9 @@ const BEFORE_REMOVING: Partial<Record<OrgFeature, string>> = {
   timeTracking: 'Time clock: have everyone clock out first. A clock left running is stopped by the morning check and waits for its finish time.',
   hourlyBilling: 'Hourly billing: bill the hours that are waiting first.',
   jobCosts: 'Purchase orders: orders already sent stay on record, but nobody can receive them or add a bill until this is back on.',
+  projectTools: 'Project tools: budgets, selections, the job schedule and the daily log disappear from the jobs. They are kept.',
+  fundingPlan: 'Funding plan: check for draws that are asked for and not paid yet. The plans are kept, and invoices already made stay.',
+  tradeBills: 'Trade bills: due dates, holds and recorded payments disappear from the jobs and Today. They are kept.',
   fullReports: 'Reports: emailed and saved reports stop. They are kept.',
   incentives: 'Contests: finish the running contests first. Their results are kept.',
   canvassing: 'Door knocking: reps lose the map on the web and in the iPhone app. Pins are kept.',  // roofing-ok: platform staff only, about the door-knocking part itself
