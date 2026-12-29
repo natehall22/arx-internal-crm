@@ -452,8 +452,8 @@ export default function LeadModal({
 
   const handleDispositionSelect = (value: string) => {
     setFormData(prev => ({ ...prev, disposition: value }))
-    // Auto-show scheduling for hot leads
-    if (value === 'hot_lead' && !showScheduling) {
+    // Auto-show scheduling for hot leads (never with no signal: booking needs a connection, and the result must still save)
+    if (value === 'hot_lead' && !showScheduling && isOnline) {
       setShowScheduling(true)
     }
   }
@@ -561,7 +561,24 @@ export default function LeadModal({
         <form id="lead-pin-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
           <div className="p-4 space-y-4">
             {offlineNote && !isOnline && (
-              <p className="text-sm font-semibold text-red-700" role="alert">You&apos;re offline. Booking needs a connection.</p>
+              <div className="rounded-xl border-2 border-red-700 bg-white p-3">
+                <p className="text-base font-semibold text-red-700" role="alert">Not booked. You&apos;re offline, and booking an appointment needs a connection.</p>
+                {showScheduling && (
+                  // The booking switch is hidden with no signal, so this is the way out.
+                  <button
+                    type="button"
+                    onClick={() => setShowScheduling(false)}
+                    className="mt-2 min-h-[48px] w-full rounded-lg border-2 border-gray-900 bg-white px-4 text-base font-semibold text-gray-900"
+                  >
+                    Continue without booking
+                  </button>
+                )}
+              </div>
+            )}
+            {pin && !pin.synced && (
+              <p className="rounded-xl border-2 border-amber-500 bg-white p-3 text-base font-semibold text-gray-900" role="status" data-testid="pin-waiting">
+                {pin.sync_error ? `Not saved. ${pin.sync_error.message}` : 'Waiting to send. It saves when you have signal.'}
+              </p>
             )}
             {stormSummary && stormSummary.kind !== 'none' && (
               <StormCard summary={stormSummary} />

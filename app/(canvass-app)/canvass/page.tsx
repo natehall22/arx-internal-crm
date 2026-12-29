@@ -12,13 +12,15 @@ import SolarVerifySheet, { type SolarCandidatePeek } from './components/SolarVer
 import SyncStatus from './components/SyncStatus'
 import MovedHostNotice from './components/MovedHostNotice'
 import UnsentDoorsNotice from './components/UnsentDoorsNotice'
+import QueuedEditsNotice from './components/QueuedEditsNotice'
 import { lookupPinStorm } from './lib/weather-overlay'
 import { recordSuccessfulInspectionSubmit } from './lib/inspectionSubmitCooldown'
-import { useOfflineStore } from './lib/offlineStore'
+import { LOCAL_PIN_PREFIX, useOfflineStore, waitingPins } from './lib/offlineStore'
 import { useGeolocation, isUsableFix } from './lib/useGeolocation'
 import { useViewportLeads, ViewportPin, FullPinData } from './lib/useViewportLeads'
 import { offlineDoorOwner, writeDeviceOwner } from '@/lib/canvass-device'
-import { DOOR_OWNER_MISMATCH, doorTagFields, splitDoors, type DoorOwner } from '@/lib/canvass-door-owner'
+import { DOOR_OWNER_MISMATCH, doorTagFields, sameDoorOwner, splitDoors, type DoorOwner } from '@/lib/canvass-door-owner'
+import { PIN_GONE, type QueuedEdit } from '@/lib/canvass-queued-edit'
 import type { AssignedTerritoryMapPayload } from '@/lib/canvass-territories'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 import { formatPhone } from '@/lib/format'
@@ -72,7 +74,9 @@ export type CanvassPin = {
   /** The person and company this door was knocked under, on doors waiting on the phone (lib/canvass-door-owner.ts). */
   queued_by?: DoorOwner | null
   /** Set when the server refused this queued knock with a 4xx a retry will not fix (lib/host-handoff.ts). */
-  sync_error?: { status: number; message: string; at: string } | null
+  sync_error?: { status: number; message: string; at: string; code?: string } | null
+  /** Set on a queue item that is a change to a saved pin, not a new door (lib/canvass-queued-edit.ts). */
+  edit?: QueuedEdit
 }
 
 // Union type for display
@@ -176,9 +180,15 @@ export default function CanvassPage() {
   const [updateReady, setUpdateReady] = useState(false)
   const swRegistrationRef = useRef<ServiceWorkerRegistration | null>(null)
   const [fixNotice, setFixNotice] = useState<string | null>(null)
-  const { pendingLeads, addLead, syncLeads, isOnline, isSyncing, viewer, viewerConfirmed, signedInAsOther, setViewer, noteSignedInAsOther, claimUnclaimed } = useOfflineStore()
+  const { pendingLeads, sentIds, keptNewer, addLead, addEdit, removeLead, dismissKeptNewer, syncLeads, isOnline, isSyncing, viewer, viewerConfirmed, signedInAsOther, setViewer, noteSignedInAsOther, claimUnclaimed } = useOfflineStore()
   // Doors waiting on this phone: only the signed-in person's own are shown and sent (the store sends the same split).
   const waiting = useMemo(() => splitDoors(pendingLeads, viewer), [pendingLeads, viewer])
+  const waitingOnMap = useMemo(() => waitingPins(waiting.mine), [waiting.mine])
+  const refusedEdits = useMemo(
+    () => waiting.mine.filter((l) => l.edit && l.sync_error).map((l) => ({ id: l.id, where: l.address_text?.split(',')[0]?.trim() || 'A pin', reason: l.sync_error?.message ?? '' })),
+    [waiting.mine]
+  )
+  const myKeptNewer = useMemo(() => (viewer ? keptNewer.filter((k) => sameDoorOwner(k.by, viewer)) : []), [keptNewer, viewer])
   
   const { 
     pins: viewportPins, 
@@ -190,6 +200,7 @@ export default function CanvassPage() {
     addPin: addViewportPin,
     updatePin: updateViewportPin,
     removePin: removeViewportPin,
+    refreshPins,
     dispositionFilter,
     setDispositionFilter,
   } = useViewportLeads()
@@ -282,6 +293,18 @@ export default function CanvassPage() {
     const t = window.setInterval(() => void loadData(), 20_000)
     return () => window.clearInterval(t)
   }, [loading, viewerConfirmed, signedInAsOther, isOnline, showLeadModal, serverRefused])
+
+  // A pin that has stopped waiting (sent, or its change removed) shows what the server has now: someone else may have changed it too.
+  const waitedBefore = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    const now = new Set(waitingOnMap.map((p) => p.id))
+    const done = Array.from(waitedBefore.current).filter((id) => !now.has(id))
+    waitedBefore.current = now
+    // Someone else's name is on the page now: those pins were not sent, they are only out of sight.
+    if (done.length === 0 || !viewerConfirmed) return
+    for (const id of done) if (sentIds[id]) removeViewportPin(id)
+    void refreshPins(done.map((id) => sentIds[id] ?? id).filter((id) => !id.startsWith(LOCAL_PIN_PREFIX)))
+  }, [waitingOnMap, sentIds, viewerConfirmed, refreshPins, removeViewportPin])
 
   /** The server can't be reached: doors are filed under the person this page was made for, and wait. */
   const assumeViewer = () => {
@@ -402,9 +425,10 @@ export default function CanvassPage() {
   }, [])
 
   const displayPins: DisplayPin[] = useMemo(() => {
+    const waitingIds = new Set(waitingOnMap.map((w) => w.id))
     const merged: DisplayPin[] = [
-      ...waiting.mine.map((lead) => ({ ...lead, synced: false } as CanvassPin)),
-      ...viewportPins,
+      ...waitingOnMap,
+      ...viewportPins.filter((p) => !waitingIds.has(p.id)),
     ]
     const byDisposition =
       dispositionFilter == null || dispositionFilter === ''
@@ -414,11 +438,13 @@ export default function CanvassPage() {
     const now = Date.now()
     // Unsynced (offline) pins are the rep's own fresh knocks: a time filter never hides them.
     return byDisposition.filter((p) => ('synced' in p && p.synced === false) || matchesCanvassTimeFilter(p as { t?: string; created_at?: string }, timeFilter, now))
-  }, [waiting.mine, viewportPins, dispositionFilter, timeFilter])
+  }, [waitingOnMap, viewportPins, dispositionFilter, timeFilter])
 
-  const handlePinClick = useCallback(async (pin: DisplayPin) => {
+  const handlePinClick = useCallback(async (tapped: DisplayPin) => {
     setPeekLocation(null)
     setNewPinLocation(null)
+    // A pin with something waiting opens as this phone has it, with the waiting change on it.
+    const pin = waitingOnMap.find((w) => w.id === tapped.id) ?? tapped
     
     // If it's a viewport pin (minimal data), fetch full details
     if ('d' in pin && !('homeowner_name' in pin)) {
@@ -455,13 +481,16 @@ export default function CanvassPage() {
         }
         setSelectedPin(fullPin)
         setShowLeadModal(true)
+      } else if (!useOfflineStore.getState().isOnline) {
+        setFixNotice('No signal. This pin opens when you are connected.')
+        window.setTimeout(() => setFixNotice(null), 4000)
       }
     } else {
       // It's already a full CanvassPin
       setSelectedPin(pin as CanvassPin)
       setShowLeadModal(true)
     }
-  }, [getPinDetails])
+  }, [getPinDetails, waitingOnMap])
 
   // `/canvass?lead=<id>` (a pin follow-up task's link): open that pin once the map is ready. The details route applies the
   // person's own pin rules; a pin they can't see simply doesn't open.
@@ -505,21 +534,26 @@ export default function CanvassPage() {
       if (wantsSchedule) {
         if (!isOnline) {
           alert(
-            'Inspection scheduling needs a working internet connection. Connect and try again, or save the lead without scheduling.'
+            'Not booked. Booking an appointment needs a connection. Connect and try again, or save the pin without booking.'
           )
           return
         }
         if (!selectedPin.synced) {
           alert(
-            'This lead has not finished saving to the server yet. Wait a moment, then open the pin again and schedule.'
+            'Not booked. This pin still has something waiting to send. Wait a moment, then open it again and book.'
           )
           return
         }
       }
 
-      const shouldCallUpdateApi = wantsSchedule || (isOnline && selectedPin.synced)
+      /** No signal, or an earlier change to this pin is still waiting: this one waits behind it (canvass/lib/offlineStore.ts). */
+      const keepOnPhone = () => {
+        addEdit(selectedPin, leadData, knockedAt, repGeoSnapshot)
+        apiSuccess = true
+        void syncLeads()
+      }
 
-      if (shouldCallUpdateApi) {
+      if (wantsSchedule || (isOnline && selectedPin.synced)) {
         try {
           const response = await fetch('/api/canvass/lead', {
             method: 'POST',
@@ -562,20 +596,30 @@ export default function CanvassPage() {
           } else {
             const errorData = await response.json().catch(() => ({}))
             console.error('Failed to update lead - API error:', errorData)
-            if ((errorData as { code?: string }).code === DOOR_OWNER_MISMATCH) noteSignedInAsOther()
-            const msg =
-              typeof (errorData as { error?: string }).error === 'string'
-                ? (errorData as { error: string }).error
-                : 'Failed to save changes. Please try again.'
-            alert(msg)
+            const someoneElse = (errorData as { code?: string }).code === DOOR_OWNER_MISMATCH
+            if (someoneElse) noteSignedInAsOther()
+            if (someoneElse && !wantsSchedule) {
+              // Another login took over this browser: the change is this page's person's, so it waits here for them.
+              keepOnPhone()
+            } else {
+              const msg =
+                typeof (errorData as { error?: string }).error === 'string'
+                  ? (errorData as { error: string }).error
+                  : 'Failed to save changes. Please try again.'
+              alert(msg)
+            }
           }
         } catch (error) {
           console.error('Failed to update lead:', error)
-          alert('Failed to save changes. Please check your connection.')
+          if (wantsSchedule) {
+            alert('Could not reach the server, so your appointment was not booked. Try again when you have signal.')
+          } else {
+            keepOnPhone()
+          }
         }
       } else {
-        // Offline / unsynced: local-only updates only when not scheduling (guarded above).
-        apiSuccess = true
+        // Never a booking (guarded above).
+        keepOnPhone()
       }
       
       // Only update local state if API succeeded (or offline)
@@ -596,14 +640,14 @@ export default function CanvassPage() {
 
       if (leadData.schedule_inspection && !isOnline) {
         alert(
-          'Inspection scheduling needs a working internet connection. Save the pin first when you are back online, then schedule.'
+          'Not booked. Booking an appointment needs a connection. Save the pin without booking, then book when you are connected.'
         )
         return
       }
 
       // Create new pin
       const newPin: CanvassPin = {
-        id: `offline_${Date.now()}`,
+        id: `${LOCAL_PIN_PREFIX}${Date.now()}`,
         client_lead_id: crypto.randomUUID(),
         lat: newPinLocation.lat,
         lng: newPinLocation.lng,
@@ -832,6 +876,17 @@ export default function CanvassPage() {
         onClaim={claimUnclaimed}
       />
 
+      <QueuedEditsNotice
+        refused={refusedEdits}
+        kept={myKeptNewer}
+        onRemove={(id) => {
+          const item = pendingLeads.find((l) => l.id === id)
+          removeLead(id)
+          if (item?.edit && item.sync_error?.code === PIN_GONE) removeViewportPin(item.edit.of)
+        }}
+        onDismiss={dismissKeptNewer}
+      />
+
       {/* Main Content */}
       <main className="flex-1 relative overflow-hidden">
         {showWorkAreasPanel ? (
@@ -907,7 +962,7 @@ export default function CanvassPage() {
                             )}
                             {!synced && (
                               <span className="px-1.5 py-0.5 bg-yellow-100 text-yellow-700 text-xs rounded">
-                                Pending
+                                Waiting to send
                               </span>
                             )}
                           </div>

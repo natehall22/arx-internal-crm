@@ -31,6 +31,7 @@ import { knockSourceToLog } from '@/lib/door-counts'
 import { isContactScoped, LEAD_CONTACT_FIELDS, myLeadIds } from '@/lib/contact-scope'
 import { categoryScopeOf, leadInScope } from '@/lib/category-scope'
 import { DOOR_OWNER_MISMATCH, doorTagMismatch } from '@/lib/canvass-door-owner'
+import { PIN_GONE, readQueuedEdit, resolveQueuedEdit } from '@/lib/canvass-queued-edit'
 import { getOrgFeatureState, orgFeatureOffResponse } from '@/lib/org-features-server'
 
 export const dynamic = 'force-dynamic'
@@ -373,6 +374,10 @@ export async function POST(request: Request) {
     }
     
     const scheduleInspection = Boolean(body.schedule_inspection)
+    // A change to a saved pin that waited on a phone with no signal (lib/canvass-queued-edit.ts). Never a booking.
+    const queuedEdit = leadId && !scheduleInspection ? readQueuedEdit(body.queued_edit) : null
+    /** Fields where someone else's newer value stayed. The phone tells the rep. */
+    let keptNewer: string[] = []
     
     console.log('Canvass lead API called:', {
       scheduleInspection,
@@ -545,14 +550,20 @@ export async function POST(request: Request) {
         : null
 
     if (leadId) {
-      const { data: existingLead } = await supabase
+      const { data: existingLead, error: existingLeadError } = await supabase
         .from('leads')
         .select(
-          'rep_lat, owner_user_id, pin_attributed_user_id, updated_at, created_at, ownership_history',
+          'rep_lat, owner_user_id, pin_attributed_user_id, updated_at, created_at, ownership_history, homeowner_name, phone, email, address_text, notes, canvass_notes, canvass_disposition',
         )
         .eq('id', leadId)
         .eq('org_id', profile.org_id)
         .maybeSingle()
+
+      if (queuedEdit) {
+        // A failed read is not a deleted pin: 503 keeps the change on the phone for the next try.
+        if (existingLeadError) return NextResponse.json({ error: 'Could not read this pin right now. Try again.' }, { status: 503 })
+        if (!existingLead) return NextResponse.json({ error: 'This pin was deleted.', code: PIN_GONE }, { status: 404 })
+      }
 
       let ownershipPatch: Record<string, unknown> = {}
       if (existingLead) {
@@ -588,6 +599,17 @@ export async function POST(request: Request) {
             if (leadPayload[key] == null || leadPayload[key] === '') delete leadPayload[key]
           }
         }
+      }
+
+      if (queuedEdit && existingLead) {
+        // Someone may have booked this house while the change waited: a result or a note never touches the booking.
+        delete leadPayload.closer_user_id
+        delete leadPayload.inspection_scheduled_for
+        const settled = resolveQueuedEdit(leadPayload, existingLead, queuedEdit)
+        keptNewer = settled.kept
+        for (const key of Object.keys(leadPayload)) delete leadPayload[key]
+        // `updated_at`: "nothing changed" is still a visit, and an update needs at least one column.
+        Object.assign(leadPayload, settled.patch, { updated_at: new Date().toISOString() })
       }
 
       const updatePayload = {
@@ -731,7 +753,9 @@ export async function POST(request: Request) {
     // happened to reach the server — otherwise a whole offline batch lands on the sync
     // date and can shift doors into the wrong setter-ramp pay period. Falling back to
     // undefined (server NOW()) covers any caller that predates this field.
-    const newDisposition = typeof leadRow.canvass_disposition === 'string' ? leadRow.canvass_disposition : null
+    // A change that waited logs what the rep found at the door, also when someone else's newer result stayed on the pin.
+    const newDisposition =
+      queuedEdit?.knockDisposition ?? (typeof leadRow.canvass_disposition === 'string' ? leadRow.canvass_disposition : null)
     // Parse before sending rather than forwarding the raw string: an unparseable value
     // reaches Postgres as a failed TIMESTAMPTZ cast, which throws the whole RPC. Because
     // the knock call below is deliberately non-blocking (the lead save already returned
@@ -1431,6 +1455,7 @@ export async function POST(request: Request) {
       setter_calendar_synced: setterCalendarSynced,
       setter_calendar_error: setterCalendarError,
       google_event_id: googleEventId,
+      ...(keptNewer.length > 0 ? { kept_newer: keptNewer } : {}),
     }
     
     console.log('Canvass lead API result:', result)
