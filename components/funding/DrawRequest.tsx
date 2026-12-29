@@ -49,7 +49,7 @@ export default function DrawRequestView({ draw: d, jobId, today, company }: { dr
             {[company.address, company.phone, company.email].filter(Boolean).map((l) => <p key={l}>{l}</p>)}
           </div>
           <div className="sm:text-right">
-            <h1 className="text-2xl font-bold">Draw request</h1>
+            <h1 className="text-2xl font-bold">Draw request</h1>{/* ui-ok: the title of a printed paper, not a page header */}
             <p>{day(d.askedOn ?? today)}</p>
             {d.jobNumber ? <p>Job {d.jobNumber}</p> : null}
           </div>
