@@ -1,7 +1,7 @@
 /** @jest-environment node */
 /**
- * The server is cut off after an invoice was voided. Voiding it again (the real route) finishes what follows a void, once; a third time
- * changes nothing. A builder's lot job already paid on an approved week, on a funding plan, at a company with QuickBooks.
+ * The server is cut off after an invoice was voided. Voiding it again (the real route) finishes the records (QuickBooks, lot lines, the
+ * draw's mark), once, and never touches the commission base or pay; a third time changes nothing. A builder's lot job already paid on an approved week, on a funding plan, at a company with QuickBooks.
  */
 jest.mock('@/lib/payroll-periods', () => ({ ensureNextOpenPeriod: async () => ({ id: 'P2' }) }))
 let mockMe: { id: string; org_id: string; role: string } | null
@@ -48,7 +48,7 @@ function seed() {
           for (const l of a.p_lines as Row[]) {
             const prior = t.payroll_adjustments.filter((x) => x.status !== 'void').reduce((s, x) => s + Number(x.base_delta), 0)
             if (prior !== Number(l.expected_prior)) throw Object.assign(new Error('recompute'), { code: '40001' })
-            t.payroll_adjustments.push({ id: `adj${t.payroll_adjustments.length}`, org_id: ORG, job_id: a.p_job, user_id: l.user_id, amount: l.amount, base_delta: l.base_delta, kind: 'commission_change', status: 'pending', created_at: new Date().toISOString() })
+            t.payroll_adjustments.push({ id: `adj${t.payroll_adjustments.length}`, org_id: ORG, job_id: a.p_job, user_id: l.user_id, amount: l.amount, base_delta: l.base_delta, kind: 'commission_change', status: 'pending' })
           }
           return (a.p_lines as Row[]).length
         },
@@ -67,12 +67,11 @@ const rows = (t: string) => db.tables[t] as Row[]
 const send = (over: Row = {}) => PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify({ action: 'void', reason: 'Wrong lot', ...over }) }), { params: { invoiceId: 'lotinv' } })
 const state = () => JSON.stringify(db.tables)
 const qbVoids = () => rows('integration_outbox').filter((o) => o.event_type === 'invoice.voided')
-const finished = () => {
+const pay = () => JSON.stringify([rows('production_jobs'), rows('payroll_adjustments')])
+const recordsDone = () => {
   expect(rows('job_invoices')[0]).toMatchObject({ status: 'void', void_reason: 'Wrong lot' })
   expect(qbVoids().map((o) => [o.entity_id, o.status])).toEqual([['lotinv', 'pending']])
   expect(rows('lot_work_lines')[0].invoice_id).toBeNull()
-  expect(rows('production_jobs')[0].commission_comp_base).toBe(20000)
-  expect(rows('payroll_adjustments').map((a) => [a.amount, a.base_delta])).toEqual([[-70, -1000]])
   expect(rows('job_funding_lines')[0].short_payer_id).toBeNull()
   expect(rows('plan_log')).toHaveLength(1)
 }
@@ -97,14 +96,16 @@ function cutAt(at: string) {
   return () => reached
 }
 
-it.each(['integration_outbox', 'lot_work_lines', 'order_form_contracts', 'payroll_add_commission_changes', 'job_funding_lines'])('cut off at %s: the next try finishes it once, a third changes nothing', async (at) => {
+it.each(['integration_outbox', 'lot_work_lines', 'order_form_contracts', 'payroll_add_commission_changes', 'job_funding_lines'])('cut off at %s: the next try finishes the records once and leaves base and pay alone, a third changes nothing', async (at) => {
   const reached = cutAt(at)
   void send()
   for (let i = 0; i < 100 && !reached(); i++) await new Promise((r) => setTimeout(r, 5))
   expect([reached(), rows('job_invoices')[0].status]).toEqual([true, 'void'])
   mockClient = db.client
+  const payBefore = pay()
   expect((await send({ reason: 'typed again' })).status).toBe(200)
-  finished()
+  recordsDone()
+  expect(pay()).toBe(payBefore)
   const after = state()
   expect((await send()).status).toBe(200)
   expect(state()).toBe(after)
@@ -112,7 +113,9 @@ it.each(['integration_outbox', 'lot_work_lines', 'order_form_contracts', 'payrol
 
 it('not cut off: the same end, and trying again changes nothing', async () => {
   expect((await send()).status).toBe(200)
-  finished()
+  recordsDone()
+  expect(rows('production_jobs')[0].commission_comp_base).toBe(20000)
+  expect(rows('payroll_adjustments').map((a) => [a.amount, a.base_delta])).toEqual([[-70, -1000]])
   const after = state()
   expect((await send()).status).toBe(200)
   expect((await send({ release_cents: 5000 })).status).toBe(200)
@@ -147,7 +150,7 @@ it.each([['lot', () => undefined], ['hourly', hourly]])('%s job: the owner remov
   setUp()
   await send()
   expect(rows('payroll_adjustments').map((a) => a.base_delta)).toEqual([-1000])
-  rows('payroll_adjustments')[0].status = 'void'
+  Object.assign(rows('payroll_adjustments')[0], { status: 'void', created_at: '2026-01-01T00:00:00Z' }) // whenever the line was made
   rows('production_jobs')[0].commission_comp_base = 18000 // and corrected the base by hand
   const before = state()
   expect((await send()).status).toBe(200)
@@ -167,13 +170,17 @@ it.each([['lot', () => undefined], ['hourly', hourly]])('%s job: cut off, then n
   expect(db.writes).toEqual([])
 })
 
-it('pay lines that can’t be read: the records are finished, pay and base are left alone', async () => {
-  Object.assign(rows('job_invoices')[0], { status: 'void', voided_at: new Date().toISOString() })
-  const real = db.client as unknown as { from: (t: string) => unknown }
-  const down: unknown = new Proxy(() => undefined, { get: (_t, k) => (k === 'then' ? (ok: (v: unknown) => void) => ok({ data: null, error: { code: '57014', message: 'timeout' } }) : () => down) })
-  mockClient = { ...real, from: (t: string) => (t === 'payroll_adjustments' ? down : real.from(t)) }
-  expect((await send()).status).toBe(200)
-  expect([qbVoids().length, rows('lot_work_lines')[0].invoice_id, rows('production_jobs')[0].commission_comp_base, rows('payroll_adjustments').length]).toEqual([1, null, 21000, 0])
+it('cut off before the base: the next ordinary sync on the job works it out', async () => {
+  const reached = cutAt('order_form_contracts')
+  void send()
+  for (let i = 0; i < 100 && !reached(); i++) await new Promise((r) => setTimeout(r, 5))
+  mockClient = db.client
+  await send()
+  expect(rows('production_jobs')[0].commission_comp_base).toBe(21000)
+  rows('job_invoices').push({ id: 'next', org_id: ORG, job_id: JOB, status: 'draft', invoice_number: 'INV-X', subtotal_cents: 5000, total_cents: 5000, tax_cents: 0 })
+  await voidInvoice(db.client as never, 'next', 'Not needed') // any other invoice of the job voided
+  expect(rows('production_jobs')[0].commission_comp_base).toBe(20000)
+  expect(rows('payroll_adjustments').map((a) => a.base_delta)).toEqual([-1000])
 })
 
 it('who may do it is asked first: signed out, no billing, hidden, another company; nothing runs', async () => {

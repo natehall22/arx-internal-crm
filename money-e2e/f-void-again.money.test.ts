@@ -129,3 +129,22 @@ it('money on it: unconfirmed never voids; money added between question and yes i
   await v(i, { release_cents: 150000 }); expect(snap(d.jobId)).toEqual(e)
   expect(sql<any>(`select count(*)::int c from production_job_changes where job_id='${d.jobId}' and changes::text like '%invoice_money_kept%'`)[0].c).toBe(1)
 })
+const plain = async (j: { jobId: string; customerId: string }, no: string) => (await must(admin().from('job_invoices').insert({ org_id: co.id, job_id: j.jobId, customer_id: j.customerId, invoice_number: no, status: 'sent', issued_at: '2026-11-02', subtotal_cents: 50000, tax_cents: 0, total_cents: 50000 }).select('id').single(), 'plain')).id as string
+it('the owner removed an EARLIER take-back; another, ordinary invoice on that job is voided and sent again: it stays removed', async () => {
+  const j = await lot(31); await paidWeek(j.jobId, 21000); await v(j.inv)
+  expect(await voidAdjustment(admin(), co.id, snap(j.jobId).adj[0].id)).toEqual({ ok: true })
+  const b = await plain(j, 'B-31')
+  expect((await v(b)).status).toBe(200)
+  const s = snap(j.jobId)
+  expect(s.adj.map((x: any) => x.status)).toEqual(['void'])
+  expect((await v(b)).status).toBe(200)
+  expect(snap(j.jobId)).toEqual(s)
+})
+it('the app clock ahead of the database: a line removed after the void still stays removed', async () => {
+  const j = await lot(32); await paidWeek(j.jobId, 21000); await v(j.inv)
+  await voidAdjustment(admin(), co.id, snap(j.jobId).adj[0].id)
+  exec(`update job_invoices set voided_at = (select max(created_at) + interval '40 milliseconds' from payroll_adjustments where job_id='${j.jobId}') where id='${j.inv}'`)
+  const s = snap(j.jobId)
+  expect((await v(j.inv)).status).toBe(200)
+  expect(snap(j.jobId)).toEqual(s)
+})
