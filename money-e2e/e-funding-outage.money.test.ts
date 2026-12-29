@@ -115,7 +115,7 @@ describe.each(OUTAGES)('no plan, "%s" read failing', (what) => {
   it.each(['refund', 'dispute'] as const)('E3 Stripe %s: the money comes off once and a lost dispute is told to the office', async (kind) => {
     const j = await billed(co)
     const p = await paid(co, j.jobId, j.invoiceId)
-    const pi = `pi_${what}_${kind}`
+    const pi = `pi_${what}_${kind}_${j.jobId}`
     await must(admin().from('online_payments').insert({ org_id: co.id, account_id: 'acct_1', kind: 'checkout', invoice_id: j.invoiceId, payment_intent_id: pi, amount_cents: 100000, status: 'succeeded', job_payment_id: p }).select('id').single(), 'online payment')
     if (kind === 'refund') mockStripe.refunds = [{ id: `re_${pi}`, status: 'succeeded', amount: 30000, created: 1 }]
     else mockStripe.disputes = [{ id: `dp_${pi}`, status: 'lost', amount: 100000, created: 1 }]
