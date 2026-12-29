@@ -158,7 +158,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
       ...(ctx.tabs.includes('overview') ? [{ href: `${base}/overview`, label: 'Customer details', detail: summaryFor(ctx, 'overview') }] : []),
     ]
     return (
-      <div id="sec-job" className="mx-auto max-w-5xl">
+      <div id="sec-job">
         <Suspense fallback={<Skeleton className="h-40 w-full" />}>
           <TabBody
             customerId={customerId}

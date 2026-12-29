@@ -39,6 +39,8 @@ export type JobOverviewData = {
   orders: Read<PoLite[]>
   invoices: Read<OverviewInvoices>
   documents: Read<number>
+  /** The papers filed on the customer (the file's Files shows them too); null = not asked, or not this person's. */
+  customerDocs: Read<{ count: number; contracts: number }>
   photos: Read<number>
   costs: Read<OverviewCosts>
   stages: Read<StageLite[]>
@@ -48,7 +50,7 @@ export type JobOverviewData = {
   thread: Read<ActivityLine[]>
 }
 
-const EMPTY: JobOverviewData = { orders: undefined, invoices: undefined, documents: undefined, photos: undefined, costs: undefined, stages: undefined, budget: undefined, permits: undefined, history: undefined, thread: undefined }
+const EMPTY: JobOverviewData = { orders: undefined, invoices: undefined, documents: undefined, customerDocs: undefined, photos: undefined, costs: undefined, stages: undefined, budget: undefined, permits: undefined, history: undefined, thread: undefined }
 
 export function useJobOverview(a: {
   jobId: string
@@ -61,11 +63,13 @@ export function useJobOverview(a: {
   /** The plan's job costs: purchase orders and the cost ledger. Off = neither is read. */
   jobCosts: boolean
   projectTools: boolean
+  /** Inside the customer file: its customer's own papers count as documents too. */
+  customerId: string | null
   /** The Customer File's conversation for this deal; null = the job's own notes (the page already holds them). */
   threadDealId: string | null
 }): JobOverviewData {
   const [data, setData] = useState<JobOverviewData>(EMPTY)
-  const { jobId, active, billing, version, costs, jobCosts, projectTools, threadDealId } = a
+  const { jobId, active, billing, version, costs, jobCosts, projectTools, threadDealId, customerId } = a
   useEffect(() => {
     if (!active) return
     let live = true
@@ -76,6 +80,10 @@ export function useJobOverview(a: {
     put('orders', jobCosts ? read(`/api/ops/purchase-orders?jobId=${jobId}`, (d) => list<PoLite>(d.orders)) : null)
     put('invoices', billing ? read(`${job}/invoices`, (d) => (Array.isArray(d.invoices) ? { invoices: d.invoices as OverviewInvoices['invoices'], owed: (d.owed ?? {}) as Record<string, number> } : null)) : null)
     put('documents', read(`${job}/documents`, (d) => list<{ status?: string }>(d.documents)?.filter((x) => x.status !== 'superseded').length))
+    put('customerDocs', customerId ? read(`/api/customers/${customerId}/documents`, (d) => {
+      const rows = list<{ category?: string }>(d.documents)
+      return rows ? { count: rows.length, contracts: rows.filter((x) => x.category === 'contract').length } : null
+    }) : null)
     put('photos', read(`${job}/photos`, (d) => list(d.photos)?.length))
     put('costs', costs && jobCosts ? read(`${job}/cost-lines`, (d) => {
       const s = d.summary as { total?: number; lineCount?: number } | null | undefined
@@ -90,7 +98,7 @@ export function useJobOverview(a: {
     put('history', read(`${job}/history?page=0`, (d) => list<{ id: string; at: string; by: string | null; lines: string[]; note: string | null }>(d.entries)?.slice(0, 3).map((h) => ({ id: `h-${h.id}`, at: h.at, who: h.by ?? 'Automatic', text: [...h.lines, h.note].filter(Boolean).join('; ') }))))
     put('thread', threadDealId ? read(`/api/threads/${threadDealId}/messages?scope=deal&surface=job&humanOnly=1`, (d) => list<{ id: string; created_at: string; author_name: string | null; body: string; deleted_at?: string | null }>(d.messages)?.filter((m) => !m.deleted_at && m.body).slice(0, 3).map((m) => ({ id: `m-${m.id}`, at: m.created_at, who: m.author_name ?? 'Someone', text: m.body }))) : null)
     return () => { live = false }
-  }, [jobId, active, billing, version, costs, jobCosts, projectTools, threadDealId])
+  }, [jobId, active, billing, version, costs, jobCosts, projectTools, threadDealId, customerId])
   return data
 }
 

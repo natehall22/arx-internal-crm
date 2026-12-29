@@ -1,11 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ChevronRight } from 'lucide-react'
 
 import InvoiceDetailModal from '@/components/ops/InvoiceDetailModal'
+import { setJobHeader, useJobHeader } from '@/lib/customer-file/job-header'
 import { fireInvoicesChanged } from '@/lib/customer-file/quick-events'
 import type { HeaderMoney } from '@/lib/customer-file/records'
 import { formatCents } from '@/lib/format'
@@ -19,7 +20,18 @@ const BOX = 'flex min-h-tap w-full items-center gap-2 rounded-ui border px-3 py-
 export default function OwedButton({ money, href }: { money: HeaderMoney; /** With no unpaid invoice to open: a page this viewer can open, else null (plain text). */ href: string | null }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
+  // Under a job whose money strip shows this same figure, the strip is the one place it is said (and it opens the invoice).
+  const openInvoice = useCallback(() => setOpen(true), [])
+  useEffect(() => {
+    setJobHeader({ owed: { cents: Math.max(0, money.owedCents), due: money.due, open: money.invoiceId ? openInvoice : null } })
+    return () => setJobHeader({ owed: null })
+  }, [money.owedCents, money.due, money.invoiceId, openInvoice])
+  const strip = useJobHeader('stripCents')
+  // Nothing owed: the phone's "Paid x of y" line says nothing the strip does not.
+  const covered = strip !== null && (money.owedCents <= 0 || strip === money.owedCents)
   const short = money.closedShortCents > 0 ? <p className="text-ui-sm text-ink lg:hidden">Closed with {formatCents(money.closedShortCents)} not collected</p> : null
+  // The job says its own "closed with ... not collected" under the strip.
+  if (covered) return open && money.invoiceId ? <InvoiceDetailModal invoiceId={money.invoiceId} onClose={() => { setOpen(false); fireInvoicesChanged(); router.refresh() }} /> : null
   if (money.owedCents <= 0) {
     return (
       <div className="lg:hidden" data-testid="header-owed">

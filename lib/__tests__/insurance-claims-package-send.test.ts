@@ -14,7 +14,7 @@ jest.mock('@/lib/setter-email', () => ({
 jest.mock('@/lib/support/send-guard', () => ({ assertNoSupportSend: async () => undefined }))
 jest.mock('@/lib/org-brand', () => ({ getOrgBrand: async () => ({ name: 'Co', email: 'office@co.test' }) }))
 jest.mock('@/lib/threads/job-notes', () => ({ writeJobNote: async () => undefined }))
-jest.mock('@/lib/completion-certificate', () => ({ generateCompletionCertificateDocument: async () => ({ document: { storage_path: 'cert.pdf', filename: 'certificate.pdf' } }) }))
+jest.mock('@/lib/completion-certificate', () => ({ generateCompletionCertificateDocument: async () => ({ document: { storage_path: 'org-a/jobs/j1/documents/cert.pdf', filename: 'certificate.pdf' } }) }))
 jest.mock('@/lib/invoices', () => ({ findOrgInvoice: async () => null }))
 jest.mock('@/lib/invoice-document', () => ({ loadInvoiceDocument: async () => ({}) }))
 
@@ -38,7 +38,7 @@ beforeEach(() => { mails.length = 0; sendFails = false })
 describe('package photos', () => {
   it('keeps the roof shots when 40+ older siding photos are on a mixed claim', async () => {
     const db = seed()
-    const photo = (id: string, photo_tag: string, created_at: string) => ({ id, org_id: ORG, job_id: 'j1', photo_tag, filename: id, storage_path: id, mime_type: 'image/jpeg', deleted_at: null, created_at })
+    const photo = (id: string, photo_tag: string, created_at: string) => ({ id, org_id: ORG, job_id: 'j1', photo_tag, filename: id, storage_path: `${ORG}/jobs/j1/photos/${id}`, mime_type: 'image/jpeg', deleted_at: null, created_at })
     ;(db.tables.photos as unknown[]).push(
       ...Array.from({ length: 45 }, (_, i) => photo(`siding-${i}`, 'final_siding_trim', `2026-01-01T00:${String(i).padStart(2, '0')}:00Z`)),
       photo('roof-slope', 'final_slope_1', '2026-02-01T00:00:00Z'),

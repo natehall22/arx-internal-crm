@@ -14,7 +14,7 @@ import type { FileTab } from '@/lib/customer-file/access'
 /** `href` = a spot inside the tab (the button goes there). `waiting` = nothing for this viewer to press: the label is shown as words. */
 /** `act` = the job section does it when tapped (lib/customer-file/quick-events.ts askJobAction); without it the button only goes there. */
 /** `jobTab` = which of the job's own tabs does it (with `tab: 'job'`); left out = Overview. */
-export type Next = { label: string; tab: FileTab; jobTab?: JobTab; href?: string; waiting?: boolean; act?: 'schedule' | 'complete' } | null
+export type Next = { label: string; tab: FileTab; jobTab?: JobTab; href?: string; waiting?: boolean; act?: 'schedule' | 'complete' | 'collect' | 'resume' } | null
 /** A saved signed contract whose job was not made. `unfinished` = the sale is recorded; else the file still waits for its price or credit. */
 export type Upload = { unfinished: boolean; waitingFile: string | null; mayFinish: boolean }
 type Job = { id: string; status: string; scheduled_date: string | null; materials_status: string | null; materials_step?: boolean; sale_amount?: number | null; allow_close_with_balance?: boolean | null; close_balance_by?: string | null }
@@ -30,10 +30,10 @@ export type Collection = { paidInFull: boolean } | null | 'hidden'
 export function pickJobNext(job: Job, stage: Next, input: NextStepInput, collection: Collection = null): Next {
   if (job.status === 'complete' && stage?.tab === 'money') {
     if (collection === 'hidden') return null
-    return collection?.paidInFull ? { label: 'Mark collected', tab: 'job' } : stage
+    return collection?.paidInFull ? { label: 'Mark collected', tab: 'job', act: 'collect' } : stage
   }
   if (job.status === 'complete' || job.status === 'collected' || job.status === 'cancelled') return stage
-  if (job.status === 'on_hold') return { label: 'Resume the job', tab: 'job' }
+  if (job.status === 'on_hold') return { label: 'Resume the job', tab: 'job', act: 'resume' }
   const n = jobNextStep(input)
   if (n.tab === 'materials') return { label: n.text, tab: 'job', jobTab: 'materials' }
   if (n.tab === 'crews' && job.status !== 'in_progress') return { label: n.text.startsWith('A crew') ? 'Update the crew date' : n.text, tab: 'job', jobTab: 'crews', ...(n.text === 'Schedule the crew' ? { act: 'schedule' as const } : {}) }

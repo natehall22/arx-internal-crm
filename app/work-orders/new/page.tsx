@@ -5,6 +5,8 @@ import { categoryScopeOf } from '@/lib/category-scope'
 import { closerCustomerIds, ownScopeOfProfile, ownerOfLinks } from '@/lib/closer-scope'
 import { createServiceClient } from '@/lib/supabase/service'
 import { requireAuth } from '@/lib/auth'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
+import { withCrewPapers } from '@/lib/trade-papers-db'
 import { createClient } from '@/lib/supabase/server'
 import NewWorkOrderClient from './NewWorkOrderClient'
 
@@ -62,6 +64,10 @@ export default async function NewWorkOrderPage({ searchParams }: PageProps) {
     projects = projects.filter((p) => owners.get(`project:${p.id}`) === 'own')
   }
 
+  // Paper dates, for the “out of date” warning under the crew picker (switch `tradePapers`).
+  const service = createServiceClient()
+  const [subs, today] = await Promise.all([withCrewPapers(service, profile.org_id, subsRes.data || []), orgTodayYmd(service, profile.org_id)])
+
   const initialCustomerId = searchParams?.customer || searchParams?.customer_id || undefined
   const initialProjectId = searchParams?.project || searchParams?.project_id || undefined
   const initialJobId = searchParams?.job_id || undefined
@@ -72,7 +78,8 @@ export default async function NewWorkOrderPage({ searchParams }: PageProps) {
       customers={customers}
       projects={projects}
       users={usersRes.data || []}
-      subs={subsRes.data || []}
+      subs={subs}
+      today={today}
       initialCustomerId={initialCustomerId}
       initialProjectId={initialProjectId}
       initialJobId={initialJobId}
