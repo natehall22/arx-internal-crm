@@ -18,12 +18,24 @@ import { recordJobPayment } from '@/lib/job-payment-record'
 import { jobCollections } from '@/lib/job-collection-db'
 import { syncJobSaleAndCommissionBase } from '@/lib/job-commission-base'
 import { loadBillableJobs } from '@/lib/invoice-batch-db'
-import { POST as invoicesPOST } from '@/app/api/ops/jobs/[id]/invoices/route'
+import { DEFAULT_CUSTOMER_MESSAGE_SETTINGS } from '@/lib/customer-messages'
+import { deliver, enqueueMessage, scanInvoiceReminders } from '@/lib/customer-messages-db'
+import { loadCustomerStatement } from '@/lib/customer-statement'
+import { loadInvoiceDocument } from '@/lib/invoice-document'
+import { renderInvoiceEmail, sendCustomerInvoice } from '@/lib/invoice-email'
+import { createPaymentLink } from '@/lib/online-payments/links'
+import { loadPayPageView } from '@/lib/online-payments/public'
+import { findPortalInvoice, loadPortalHome } from '@/lib/portal/data'
+import { loadUnpaidInvoices } from '@/lib/service-billing-db'
+import { loadOwedByCustomer } from '@/lib/visit-collections-db'
+import { POST as invoicesPOST, GET as invoicesGET } from '@/app/api/ops/jobs/[id]/invoices/route'
 import { GET as fundingGET, POST as fundingPOST } from '@/app/api/ops/jobs/[id]/funding/route'
 import { POST as cancelPOST, DELETE as uncancelDELETE } from '@/app/api/ops/jobs/[id]/cancel/route'
 import { GET as historyGET } from '@/app/api/ops/jobs/[id]/history/route'
 
 jest.mock('@/lib/auth', () => require('./auth-mock').mockAuthModule())
+const mockMail: Array<{ to: string; subject: string; html: string; text: string }> = []
+jest.mock('@/lib/setter-email', () => ({ ...jest.requireActual('@/lib/setter-email'), getMailTransport: () => ({ sendMail: async (m: any) => { mockMail.push(m) } }) }))
 
 let co: Company
 let n = 100
@@ -601,6 +613,117 @@ it('D30 who paid: a bank draw is the bank, a bank paying the client is the clien
   expect(await who(id)).toBe('homeowner')
 })
 
+describe('a bank draw is billed to the bank, never the client', () => {
+  const customerOf = (job: string) => sql<any>(`select customer_id from production_jobs where id='${job}'`)[0].customer_id as string
+  const portal = async (job: string, db = admin()) => {
+    const s = { sessionId: 's', orgId: co.id, customerId: customerOf(job) }
+    const home = (await loadPortalHome(db, s))!
+    return { home, numbers: home.invoices.map((i) => i.number).sort(), money: home.jobs.find((j) => j.id === job)?.money ?? null, find: (id: string) => findPortalInvoice(db, s, id) }
+  }
+  const doc = async (id: string) => loadInvoiceDocument(admin(), co.id, inv(id))
+  let job = '', bank = '', buyer = '', dep = '', one = ''
+  beforeAll(async () => {
+    process.env.SMTP_HOST = 'localhost'
+    await must(admin().from('orgs').update({ email: 'office@homes.test', phone: '7045550100' }).eq('id', co.id).select('id').single(), 'org email')
+    ;({ job, bank, buyer } = await planned(300000, { deposit: 3000000, draws: [10000000, 10000000] }))
+    await ok(job, 'save_payer', { payer_id: bank, contact_name: 'Dana Cole', contact_email: 'draws@bank.test', contact_phone: '7045550199' })
+    dep = (await ok(job, 'bill', { line_id: (await line(job, 'Deposit')).id })).invoiceId!
+    await send(dep)
+    one = await draw(job, 'Draw 1')
+  })
+
+  it('D32 Bill To: the bank, its contact, loan, client and house; the deposit still names the client', async () => {
+    const b = (await doc(one)).billTo
+    expect(b).toMatchObject({ name: 'First Bank', email: 'draws@bank.test', phone: '7045550199', address: '' })
+    expect(b.reference).toEqual(['Attn: Dana Cole', 'Loan L-77', 'Client: Hart Family', expect.stringMatching(/^House: \d+ Oak St/)])
+    const mail = renderInvoiceEmail(await doc(one))
+    for (const w of ['First Bank', 'Loan L-77', 'Client: Hart Family']) { expect(mail.html).toContain(w); expect(mail.text).toContain(w) }
+    const d = (await doc(dep)).billTo
+    expect(d.name).toBe('Hart Family')
+    expect(d.reference).toBeUndefined()
+    const listed = await (await invoicesGET(new Request('http://x'), { params: { id: job } })).json()
+    expect(listed.billedTo).toEqual({ [one]: { name: 'First Bank', email: 'draws@bank.test' } })
+  })
+
+  it('D33 email: to the bank with no pay button, refused to the client even from an old tab, and nothing goes with no address', async () => {
+    mockMail.length = 0
+    expect(await sendCustomerInvoice(admin(), co.id, inv(one), null, { payUrl: 'https://pay.test/x' })).toMatchObject({ ok: true })
+    expect(mockMail.map((m) => m.to)).toEqual(['draws@bank.test'])
+    expect(mockMail[0].html + mockMail[0].text).not.toContain('pay.test')
+    const client = sql<any>(`select email from customers where id='${customerOf(job)}'`)[0].email as string
+    expect(await sendCustomerInvoice(admin(), co.id, inv(one), client.toUpperCase())).toMatchObject({ ok: false, status: 409 })
+    await ok(job, 'save_payer', { payer_id: bank, contact_email: '' })
+    expect(await sendCustomerInvoice(admin(), co.id, inv(one))).toMatchObject({ ok: false, status: 400, error: expect.stringContaining('First Bank has no email') })
+    await ok(job, 'save_payer', { payer_id: bank, contact_email: 'draws@bank.test' })
+    expect(mockMail).toHaveLength(1)
+    expect(await sendCustomerInvoice(admin(), co.id, inv(dep), null, { payUrl: 'https://pay.test/x' })).toMatchObject({ ok: true })
+    expect(mockMail[1]).toMatchObject({ to: client, html: expect.stringContaining('pay.test') })
+  })
+
+  it('D34 the portal, statement and door list show the client the deposit only, and no "left to pay" for the house', async () => {
+    const p = await portal(job)
+    expect(p.numbers).toEqual([inv(dep).invoice_number])
+    expect(p.money).toBeNull()
+    expect(await p.find(one)).toBeNull()
+    expect(await p.find(dep)).toMatchObject({ id: dep })
+    expect(JSON.stringify(p.home)).not.toContain('First Bank')
+    const st = (await loadCustomerStatement(admin(), co.id, customerOf(job)))!
+    expect(st.open.map((r) => r.id)).toEqual([dep])
+    expect(st.owedCents).toBe(3000000)
+    expect((await loadOwedByCustomer(admin(), co.id, [customerOf(job)])).get(customerOf(job))!.totalCents).toBe(3000000)
+    // The office still sees both, with the bank named.
+    const rows = (await loadUnpaidInvoices(admin(), co.id, { customerId: customerOf(job), jobIds: [job] }))!.rows
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.billedTo ?? null]))).toEqual({ [dep]: null, [one]: 'First Bank' })
+  })
+
+  it('D35 no pay link, and a link the client already had opens nothing', async () => {
+    await expect(createPaymentLink(admin(), co.id, { kind: 'invoice', invoiceId: one }, null)).rejects.toThrow('billed to First Bank')
+    const op = { ready: true, featureOn: true, settings: { allowPartial: false, bankPayments: false, autopay: false }, account: null } as never
+    const old = (invoice_id: string) => ({ id: 'l', org_id: co.id, kind: 'invoice', invoice_id, customer_id: null, expires_at: '2099-01-01', revoked_at: null }) as never
+    expect(await loadPayPageView(admin(), old(one), op)).toBeNull()
+    expect(await loadPayPageView(admin(), old(dep), op)).toMatchObject({ state: 'pay' })
+  })
+
+  it('D36 late reminders: only the deposit is queued, and one already queued for the bank draw is cancelled', async () => {
+    const today = String(inv(one).due_at ?? inv(one).issued_at).slice(0, 10)
+    const settings = { ...DEFAULT_CUSTOMER_MESSAGE_SETTINGS, enabled: true, invoiceReminder: true, invoiceReminderDays: [0] }
+    const ctx = { admin: admin(), orgId: co.id, timeZone: 'America/New_York', now: new Date(), today, hour: 12, settings, company: { name: 'Test Homes' }, from: { name: 'Test Homes', address: 'office@homes.test' }, replyTo: null, appUrl: 'https://x.test', proposalWord: 'quote', sms: null, autoOn: true, blocked: null, budget: { left: 50 }, stats: { sent: 0, skipped: 0, cancelled: 0, failed: 0, blocked: 0, deferred: 0 }, channel: { channel: 'email', addressFor: (c: { email: string | null }) => c.email, send: async () => { throw new Error('nothing may be sent here') } } } as never
+    await scanInvoiceReminders(ctx)
+    const queued = sql<any>(`select refs->>'invoiceId' id from customer_messages where org_id='${co.id}' and kind='invoice_reminder'`).map((r) => r.id)
+    expect(queued).toContain(dep)
+    expect(queued).not.toContain(one)
+    const row = await enqueueMessage(admin(), co.id, { kind: 'invoice_reminder', channel: 'email', key: `t:${one}`, customerId: customerOf(job), refs: { invoiceId: one, step: 0 }, sendAfter: new Date() } as never)
+    expect(await deliver(ctx, row!)).toBe('cancelled')
+  })
+
+  it('D37 when who pays cannot be read the client is shown no job invoice and no balance', async () => {
+    const real = admin()
+    const failing = new Proxy(real, { get: (t, k) => k === 'from' ? (table: string) => { const q = (t as any).from(table); return table === 'job_funding_payers' ? { select: () => q.select('not_a_column') } : q } : (t as any)[k] })
+    const quiet = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const p = await portal(job, failing as never)
+      expect(p.numbers).toEqual([])
+      expect(p.money).toBeNull()
+      await expect(p.find(one)).rejects.toThrow()
+    } finally { quiet.mockRestore() }
+  })
+
+  it('D38 the bank pays the client, or the client owes the rest of a short draw: it is the client\'s invoice again', async () => {
+    await pay(job, one, 8000000)
+    await ok(job, 'mark_short', { line_id: (await line(job, 'Draw 1')).id, payer_id: buyer })
+    expect((await doc(one)).billTo.name).toBe('Hart Family')
+    let p = await portal(job)
+    expect(p.home.invoices.find((i) => i.id === one)).toMatchObject({ balanceCents: 1000000 })
+    await ok(job, 'mark_short', { line_id: (await line(job, 'Draw 1')).id, payer_id: null })
+    expect((await portal(job)).numbers).toEqual([inv(dep).invoice_number])
+    await ok(job, 'save_payer', { payer_id: bank, pays: 'client' })
+    p = await portal(job)
+    expect(p.numbers).toHaveLength(2)
+    expect(p.money).toMatchObject({ balanceCents: 22000000 })
+    expect((await doc(one)).billTo.reference).toBeUndefined()
+  })
+})
+
 it('D31 before the database update: no plan, no Today row, no question on change orders, and invoices and payments work as always', async () => {
   const d = await house(1000)
   const flip = (on: boolean) => {
@@ -620,6 +743,9 @@ it('D31 before the database update: no plan, no Today row, no question on change
     expect(res.status).toBe(200)
     await send(made.id)
     expect((await loadInvoicePayers(admin(), co.id, d.jobId, [made.id])).get(made.id)?.payer).toBe('homeowner')
+    const cust = sql<any>(`select customer_id from production_jobs where id='${d.jobId}'`)[0].customer_id
+    expect((await loadPortalHome(admin(), { sessionId: 's', orgId: co.id, customerId: cust }))!.invoices.map((i) => i.id)).toEqual([made.id])
+    expect((await loadInvoiceDocument(admin(), co.id, inv(made.id))).billTo).toMatchObject({ name: 'Hart Family' })
     await pay(d.jobId, made.id, 100000)
     expect(inv(made.id).status).toBe('paid')
   } finally {
