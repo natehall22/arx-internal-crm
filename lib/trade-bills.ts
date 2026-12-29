@@ -5,7 +5,7 @@
  * (lib/job-cost-ledger.ts); nothing here adds, changes or removes a cost. OK to pay, waiting on a draw and paid are three separate facts.
  */
 import { budgetState, codeForLine, type BudgetRow, type BudgetView, type CostCode } from '@/lib/cost-codes'
-import { formatDateShort } from '@/lib/format'
+import { formatDateShort, formatPrice } from '@/lib/format'
 import { daysBetweenYmd } from '@/lib/service-plans'
 
 export const BILL_PAY_METHODS = ['check', 'ach', 'card', 'cash', 'other'] as const
@@ -43,6 +43,8 @@ export type TradeBill = {
   tiedCostCents?: number | null
   /** It took only part of that cost, which dropped by as much. */
   partOfCost?: boolean
+  /** What was left of that cost: still on the job, taken by another bill, or deleted. */
+  restOfCost?: 'here' | 'billed' | 'gone' | null
   quickBooks?: BillInBooks | null
   waitsOn: { id: string; label: string; /** Nothing to wait for any more: the draw was paid, or taken off the plan. */ over: 'paid' | 'removed' | null } | null
   waiver: BillFile | null
@@ -51,6 +53,16 @@ export type TradeBill = {
   /** The vendor's insurance, workers' comp or W-9 needs a look before paying (lib/trade-papers.ts). A warning only. */
   papers: string | null
   version: number
+}
+
+const money = (cents: number) => formatPrice(cents / 100)
+/** What voiding this bill does to the job's costs, as `void_vendor_bill` does it (migration 202612290520). '' = it has no cost. */
+export function voidingDoes(b: Pick<TradeBill, 'amountCents' | 'costLineId' | 'tiedCostCents' | 'partOfCost' | 'restOfCost'>): string {
+  if (!b.costLineId) return ''
+  if (b.tiedCostCents == null) return 'Its cost comes off the job.'
+  if (!b.partOfCost) return `The cost it was matched to stays on the job${b.tiedCostCents === b.amountCents ? '.' : `, back at ${money(b.tiedCostCents)}.`}`
+  if (b.restOfCost === 'here') return `Its ${money(b.amountCents)} goes back to the cost it was part of. The job’s total stays the same.`
+  return `The job’s total goes down by ${money(b.amountCents)}: ${b.restOfCost === 'billed' ? 'another bill already took the rest of that cost' : 'the rest of that cost was deleted'}.`
 }
 
 /** Still owed on the bill, held money included. A credit owes nothing. */

@@ -10,11 +10,14 @@ import { GET as pageGET, POST as pagePOST } from '@/app/api/ops/bills/route'
 import { GET as oneGET, POST as onePOST } from '@/app/api/ops/bills/[id]/route'
 import { GET as formGET } from '@/app/api/ops/bills/form/route'
 import { POST as poBillPOST } from '@/app/api/ops/purchase-orders/[id]/bills/route'
-import type { BillRow } from '@/lib/bill-entry'
+import { GET as costsGET } from '@/app/api/ops/jobs/[id]/cost-lines/route'
+import { DELETE as costDELETE } from '@/app/api/ops/jobs/[id]/cost-lines/[costLineId]/route'
+import { whereBillGoes, type BillRow } from '@/lib/bill-entry'
 import { addJobCostLine, resolveVendorId } from '@/lib/job-cost-ledger'
 import { syncJobSaleAndCommissionBase } from '@/lib/job-commission-base'
 import { addDaysYmd } from '@/lib/service-plans'
 import { todayYmd } from '@/lib/timezone'
+import { voidingDoes } from '@/lib/trade-bills'
 import { signInAs } from './auth-mock'
 import { jobPageMoney } from './readers'
 import { seedSignedRoofingJob, type RoofingDeal } from './roofing'
@@ -100,6 +103,9 @@ describe('H1 the same paper on the page and then on the order card', () => {
     expect((await onCard(po2, 640, { billNumber: 'P-3' })).status).toBe(200)
     expect((await onCard(po2, 640, { billNumber: 'P-4' })).status).toBe(200) // two deliveries, both numbered, both on the order: as always
     expect((await onCard(po2, 640)).body.confirmKind).toBe('duplicate')
+    // On the page's form the bill already on an order says which order.
+    const at = sql<any>(`select po_number from supplier_orders where id='${po2}'`)[0].po_number
+    expect((await enter(j2.jobId, 640)).body.ask.choices[0]).toMatchObject({ kind: 'bill', order: at })
   })
   it('G3 a company without Supplier bills is never asked: its order card is exactly as it was', async () => {
     const plain = await makeCompany('Plain Roofing', { features: { jobCosts: true } })
@@ -194,6 +200,13 @@ describe('M3 what the form says stays true', () => {
     await must(admin().from('qb_connections').insert({ org_id: co.id, realm_id: `g-${co.id.slice(0, 8)}`, environment: 'sandbox', status: 'connected', refresh_token_ct: 'x' }).select('org_id'), 'connection')
     exec(`update orgs set settings = jsonb_set(settings, '{quickbooks,bills,enabled}', 'false') where id='${co.id}'`)
     expect(await goes()).toMatchObject({ state: 'off' })
+    // Off, and an owner turns it on before the sender's next run: it still goes, so the form says "for now".
+    const onAgain = await saved(j.jobId, 73, { bill_number: 'OFF-0' })
+    exec(`update orgs set settings = jsonb_set(settings, '{quickbooks,bills,enabled}', 'true') where id='${co.id}'`)
+    await qb.run(co.id)
+    expect(totalBooks(onAgain.billId)).toHaveLength(1)
+    exec(`update orgs set settings = jsonb_set(settings, '{quickbooks,bills,enabled}', 'false') where id='${co.id}'`)
+    expect(whereBillGoes(await goes(), billDate).text).toContain('Not sent to QuickBooks for now')
     const never = await saved(j.jobId, 72, { bill_number: 'OFF-1' })
     await qb.run(co.id)
     // Off, and the setup not finished: nothing has decided about it yet, so it may still go.
@@ -272,6 +285,51 @@ describe('only part of it, more bills are coming', () => {
     exec(`update job_cost_lines set approved = true where id='${id}'`)
     expect((await enter(j.jobId, 100, { bill_number: 'PR-9', tie: id, tie_cents: 70000, part: true })).body.ask).toMatchObject({ kind: 'approved' })
     expect(await cost(j.jobId)).toBe(100000)
+  })
+})
+
+describe('after the clearance: what is said is what happens', () => {
+  it('G18 voiding a part says what the job total does, and it does that: the rest is there, billed, or deleted', async () => {
+    const sheet = async (id: string) => (await read((await oneGET(req(), { params: { id } }))!)).body.bills.find((b: any) => b.id === id)
+    for (const rest of ['here', 'billed', 'gone'] as const) {
+      const j = await newJob()
+      const id = await typed(j.jobId, 1000, { vendorId: abc })
+      const a = await saved(j.jobId, 400, { bill_number: `V-${rest}`, tie: id, tie_cents: 100000, part: true })
+      if (rest === 'billed') await saved(j.jobId, 600, { bill_number: 'V-rest', tie: id, tie_cents: 60000 })
+      if (rest === 'gone') {
+        const boss = await makeUser(co.id, 'admin', 'Del')
+        signInAs(boss)
+        const costs = (await read((await costsGET(req(), { params: { id: j.jobId } }))!)).body.costLines
+        expect(costs.map((c: any) => [c.id === id, c.part_billed ?? false]).sort()).toEqual([[false, false], [true, true]]) // the delete question warns on the rest only
+        expect((await costDELETE(req(), { params: { id: j.jobId, costLineId: id } }))!.status).toBe(200)
+        signInAs(co.ownerId)
+      }
+      const b = await sheet(a.billId)
+      expect(b.restOfCost).toBe(rest)
+      const before = await cost(j.jobId)
+      await voidIt(a.billId)
+      const drop = before - (await cost(j.jobId))
+      expect([rest, drop, /goes down by \$400/.test(voidingDoes(b))]).toEqual([rest, rest === 'here' ? 0 : 40000, rest !== 'here'])
+    }
+  })
+  it('G19 the same form with another answer is "other details", never "saved"; the same answer, or none, still is', async () => {
+    const no = { status: 409, body: { error: expect.stringContaining('other details') } }
+    const j = await newJob()
+    const id = await typed(j.jobId, 1000, { vendorId: abc })
+    const answers = { whole: { tie: id, tie_cents: 100000 }, part: { tie: id, tie_cents: 100000, part: true }, fresh: { not: [id] } }
+    for (const [first, a] of Object.entries(answers)) {
+      const form = { key: newKey(), bill_number: `AN-${first}` }
+      const b = await saved(j.jobId, 400, { ...form, ...a })
+      for (const [then, x] of Object.entries(answers)) expect([first, then, await enter(j.jobId, 400, { ...form, ...x })]).toMatchObject([first, then, first === then ? { status: 200, body: { again: true, billId: b.billId } } : no])
+      expect(await enter(j.jobId, 400, form)).toMatchObject({ status: 200, body: { again: true } })
+      await voidIt(b.billId)
+    }
+    // Both on their way at once: one bill, and only its own answer hears "saved".
+    const form = { key: newKey(), bill_number: 'AN-RACE' }
+    const sent = await Promise.all([answers.whole, answers.fresh, answers.part, answers.whole, answers.fresh, answers.part].map((a) => enter(j.jobId, 400, { ...form, ...a })))
+    expect(sent.map((r) => r.status).sort()).toEqual([200, 200, 409, 409, 409, 409])
+    expect(sent[0].status === sent[3].status && sent[1].status === sent[4].status && sent[2].status === sent[5].status).toBe(true)
+    expect(bills(j.jobId).filter((b) => b.status === 'active')).toHaveLength(1)
   })
 })
 

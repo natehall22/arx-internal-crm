@@ -108,6 +108,8 @@ export type PoBillRow = {
   notes: string | null
   /** Matched to a cost already on the job: voiding puts that cost back, it does not come off. */
   tied: boolean
+  /** It took only part of that cost. */
+  tiedPart: boolean
 }
 
 export type PurchaseOrder = {
@@ -250,6 +252,7 @@ async function assemble(admin: SupabaseClient, orgId: string, rows: OrderRow[], 
       createdAt: String(b.created_at),
       notes: s(b.notes),
       tied: !!b.tied_cost,
+      tiedPart: !!(b.tied_cost as { part?: unknown } | null | undefined)?.part,
     })
     billsBy.set(String(b.supplier_order_id), list)
   }

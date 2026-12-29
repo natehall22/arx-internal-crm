@@ -178,6 +178,9 @@ export async function loadBillsView(ctx: BillsCtx, /** Opened away from the job:
   const docOf = new Map(docs.filter((d) => d.status !== 'archived' && d.status !== 'deleted').map((d) => [String(d.id), { documentId: String(d.id), filename: String(d.filename ?? 'File') }]))
   const nameOf = (id: unknown) => (names.find((n) => n.id === id)?.full_name as string | null | undefined) ?? null
   const vendorOf = new Map(vendors.map((v) => [String(v.id), { id: String(v.id), name: String(v.name ?? 'Vendor'), subId: str(v.sub_contractor_id) }]))
+  // The cost a part was taken from: voiding the part puts it back there only while that cost is still open.
+  const part = (r: Row): string | null => ((r.tied_cost as Row | null | undefined)?.part ? str((r.tied_cost as Row).line_id) : null)
+  const rest = new Map((await selectIn<Row>(Array.from(new Set(rows.map(part).filter((id): id is string => !!id))), (chunk, from, to) => db.from('job_cost_lines').select('id, purchase_order_bill_id').eq('status', 'active').in('id', chunk).order('id').range(from, to))).map((l) => [String(l.id), l.purchase_order_bill_id ? ('billed' as const) : ('here' as const)]))
   const papers = await vendorPapers(admin, orgId, Array.from(vendorOf.values()), today)
   const poOf = new Map(orders.map((o) => [String(o.id), String(o.po_number ?? '')]))
 
@@ -204,7 +207,8 @@ export async function loadBillsView(ctx: BillsCtx, /** Opened away from the job:
       costType: String(r.cost_type),
       costLineId: str(r.cost_line_id),
       tiedCostCents: r.tied_cost ? cents((r.tied_cost as Row).amount) : null,
-      partOfCost: !!(r.tied_cost as Row | null | undefined)?.part,
+      partOfCost: !!part(r),
+      restOfCost: part(r) ? rest.get(part(r)!) ?? 'gone' : null,
       quickBooks: books?.get(id) ?? null,
       waitsOn: waits ? { id: waits, label: draw?.label ?? 'A draw', over: draw ? draw.over : 'removed' } : null,
       waiver: waiver ? docOf.get(waiver) ?? null : null,

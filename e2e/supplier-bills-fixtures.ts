@@ -50,7 +50,7 @@ export const ASKS: Record<string, EntryAsk> = {
   PAYROLL: { kind: 'cost', choices: [cost('c1', 398000, { approved: true })] },
   LESS: { kind: 'cost', choices: [cost('c1', 1000000, { label: 'Framing package' })] },
   DUP: { kind: 'entered', bill: { id: 'b1', number: 'DUP', amountCents: 412000, dueDate: '2026-12-19', job: '26-0041, Marcus Bell', credit: false } },
-  NEAR: { kind: 'near', notId: 'b1', bill: { id: 'b1', number: '00NEAR', amountCents: 412000, dueDate: '2026-12-19', job: '26-0041, Marcus Bell', credit: false } },
+  '123': { kind: 'near', notId: 'b1', bill: { id: 'b1', number: '00123', amountCents: 412000, dueDate: '2026-12-19', job: '26-0041, Marcus Bell', credit: false } },
   OVER: { kind: 'over', message: 'Bills would total $6,240.00, $1,240.00 more than this order ($5,000.00). Record it anyway?', billedCents: 212000 },
 }
 

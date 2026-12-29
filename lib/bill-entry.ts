@@ -102,7 +102,7 @@ export function nearlySameName(a: string, b: string): boolean {
 
 /* ---- Where a bill goes ------------------------------------------------------------------------------------------------------------- */
 
-/** `none` nothing is sent yet, and may be later · `off` sending bills is turned off, which settles it · `reconnect` / `setup` it waits in line · `on` it goes. */
+/** `none` nothing is sent yet, and may be later · `off` sending bills is turned off: the sender's next run settles it · `reconnect` / `setup` it waits in line · `on` it goes. */
 export type BillsGoTo = { state: 'none' | 'off' | 'reconnect' | 'setup' | 'on'; startDate: string | null }
 
 /** Does this company send its supplier bills to QuickBooks (now, or as soon as it is connected and set up)? */
@@ -111,7 +111,7 @@ export const sendsBills = (to: BillsGoTo): boolean => to.state === 'on' || to.st
 /** Said on the form, always, and it must be true: the same facts the QuickBooks sender goes by (lib/quickbooks/worker.ts, handlers.ts). */
 export function whereBillGoes(to: BillsGoTo, billDate: string | null): { sent: boolean; text: string } {
   if (to.state === 'none') return { sent: false, text: 'Not sent to QuickBooks for now. If sending is turned on later, bills dated after the start date go too.' }
-  if (to.state === 'off') return { sent: false, text: 'Not sent to QuickBooks: sending bills is turned off.' }
+  if (to.state === 'off') return { sent: false, text: 'Not sent to QuickBooks for now: sending bills is turned off.' }
   if (to.startDate && billDate && billDate < to.startDate) return { sent: false, text: `Stays here. It is dated before ${formatDate(to.startDate)}, the day sending to QuickBooks starts.` }
   if (to.state === 'reconnect') return { sent: true, text: 'Goes to QuickBooks once an owner connects it again. Don’t type it there.' }
   if (to.state === 'setup') return { sent: true, text: 'Goes to QuickBooks once an owner finishes the QuickBooks setup.' }
@@ -121,7 +121,7 @@ export function whereBillGoes(to: BillsGoTo, billDate: string | null): { sent: b
 /* ---- Is it already here? ----------------------------------------------------------------------------------------------------------- */
 
 /** Something on the job that may be this bill: a cost with no bill, or a bill saved without its number. */
-export type CostChoice = { kind: 'cost' | 'bill'; id: string; label: string; amountCents: number; supplier: string | null; /** The day it is dated, on the company's calendar. */ day: string | null; /** Payroll approved it: its amount can't change. */ approved: boolean }
+export type CostChoice = { kind: 'cost' | 'bill'; id: string; label: string; /** The purchase order it is on. */ order?: string | null; amountCents: number; supplier: string | null; /** The day it is dated, on the company's calendar. */ day: string | null; /** Payroll approved it: its amount can't change. */ approved: boolean }
 export type EnteredBill = { id: string | null; /** Null id = on a job this person can't see. */ number: string | null; amountCents: number; dueDate: string | null; job: string | null; credit: boolean }
 
 export type EntryAsk =
@@ -133,7 +133,7 @@ export type EntryAsk =
   | { kind: 'over'; message: string; billedCents: number }
 
 type Line = { id: string; description: string; amountCents: number; vendorId: string | null; vendorName: string | null; source: string | null; approved: boolean; day: string | null }
-type LiveBill = { id: string; vendorId: string; vendorName: string; billNumber: string | null; amountCents: number; isCredit: boolean; billDate: string | null; costLineId: string | null }
+type LiveBill = { id: string; vendorId: string; vendorName: string; billNumber: string | null; amountCents: number; isCredit: boolean; billDate: string | null; costLineId: string | null; /** Its purchase order's number. */ order?: string | null }
 
 /**
  * What to ask about before this bill adds a cost: the job's costs for this supplier (or one whose name is nearly the same, at the same amount),
@@ -149,7 +149,7 @@ export function alreadyOnJob(bill: { vendorId: string | null; vendorName: string
     .map((l): CostChoice => ({ kind: 'cost', id: l.id, label: l.description, amountCents: l.amountCents, supplier: l.vendorName, day: l.day, approved: l.approved }))
   const noNumber = bills
     .filter((b) => !b.isCredit && b.vendorId === bill.vendorId && same(b.amountCents) && (!b.billNumber || !bill.billNumber))
-    .map((b): CostChoice => ({ kind: 'bill', id: b.id, label: b.billNumber ? `Bill #${b.billNumber}` : 'Bill with no invoice number', amountCents: b.amountCents, supplier: b.vendorName, day: b.billDate, approved: false }))
+    .map((b): CostChoice => ({ kind: 'bill', id: b.id, label: b.billNumber ? `Bill #${b.billNumber}` : 'Bill with no invoice number', order: b.order ?? null, amountCents: b.amountCents, supplier: b.vendorName, day: b.billDate, approved: false }))
   return [...noNumber, ...costs.sort((a, b) => Math.abs(a.amountCents - bill.amountCents) - Math.abs(b.amountCents - bill.amountCents))]
 }
 

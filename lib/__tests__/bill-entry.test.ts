@@ -3,6 +3,7 @@
 import { readFileSync } from 'fs'
 
 import { alreadyOnJob, billMatches, dueFromTerms, groupBySupplier, inFilter, nearlySameName, termsText, whereBillGoes, type BillRow } from '@/lib/bill-entry'
+import { voidingDoes } from '@/lib/trade-bills'
 import type { EffectivePermissionsResult } from '@/lib/effective-permissions'
 import { navContextFor } from '@/lib/nav-context'
 import { menuGroups, visibleNav } from '@/lib/nav-config'
@@ -42,6 +43,16 @@ describe('terms', () => {
   it('in words', () => expect([{ days: 30, day: null }, { days: 1, day: null }, { days: 0, day: null }, { days: null, day: 1 }, { days: null, day: 22 }, { days: null, day: 11 }, { days: null, day: 31 }, { days: null, day: null }].map(termsText)).toEqual(['due 30 days after the bill', 'due 1 day after the bill', 'due the day of the bill', 'due the 1st of the next month', 'due the 22nd of the next month', 'due the 11th of the next month', 'due the last day of the next month', null]))
 })
 
+it('voiding says what really happens to the job', () => {
+  const b = { amountCents: 40000, costLineId: 'l', tiedCostCents: 100000, partOfCost: true }
+  expect(voidingDoes({ ...b, restOfCost: 'here' })).toBe('Its $400 goes back to the cost it was part of. The job’s total stays the same.')
+  expect(voidingDoes({ ...b, restOfCost: 'billed' })).toBe('The job’s total goes down by $400: another bill already took the rest of that cost.')
+  expect(voidingDoes({ ...b, restOfCost: 'gone' })).toBe('The job’s total goes down by $400: the rest of that cost was deleted.')
+  expect(voidingDoes({ ...b, partOfCost: false })).toBe('The cost it was matched to stays on the job, back at $1,000.')
+  expect(voidingDoes({ ...b, partOfCost: false, tiedCostCents: 40000 })).toBe('The cost it was matched to stays on the job.')
+  expect(voidingDoes({ ...b, tiedCostCents: null, partOfCost: false })).toBe('Its cost comes off the job.')
+  expect(voidingDoes({ ...b, costLineId: null })).toBe('')
+})
 it('nearly the same supplier name', () => {
   for (const [a, b] of [['ABC Supply', 'ABC Supply Co.'], ['ABC Supply', 'abc suply'], ['Tryon Bldg Supply', 'Tryon Bdlg Supply'], ['Smith & Sons', 'Smith and Sons LLC'], ['Lowe’s', 'Lowes'], ['Ridge Metals', 'Ridge Metals Charlotte']]) expect([a, b, nearlySameName(a, b)]).toEqual([a, b, true])
   for (const [a, b] of [['ABC Supply', 'ABC Roofing'], ['Ace', 'Ale'], ['Queen City Gutters', 'Queen City Siding'], ['', 'ABC'], ['LLC', 'Inc']]) expect([a, b, nearlySameName(a, b)]).toEqual([a, b, false])
@@ -96,7 +107,7 @@ describe('who', () => {
 describe('what the review found', () => {
   it('(M3) never says "stays here" about a bill that may go later; off says only what is so', () => {
     expect(whereBillGoes({ state: 'none', startDate: null }, today)).toEqual({ sent: false, text: 'Not sent to QuickBooks for now. If sending is turned on later, bills dated after the start date go too.' })
-    expect(whereBillGoes({ state: 'off', startDate: null }, today).text).toBe('Not sent to QuickBooks: sending bills is turned off.')
+    expect(whereBillGoes({ state: 'off', startDate: null }, today).text).toBe('Not sent to QuickBooks for now: sending bills is turned off.')
   })
   it('(L2) the database stores every column of the one cost writer’s row, and no other', async () => {
     const { costLineRow } = await import('@/lib/job-cost-ledger')

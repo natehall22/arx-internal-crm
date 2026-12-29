@@ -26,6 +26,14 @@ export async function billsPageReady(admin: SupabaseClient, orgId: string): Prom
   return true
 }
 
+/** Costs on this job that a supplier bill took part of: what is on them now is only the rest. */
+export async function partBilledCosts(admin: SupabaseClient, orgId: string, jobId: string): Promise<Set<string>> {
+  if (!(await billsPageReady(admin, orgId))) return new Set()
+  const { data, error } = await orgDb(admin, orgId).from('purchase_order_bills').select('tied_cost').eq('job_id', jobId).eq('status', 'active').not('tied_cost->part', 'is', null)
+  if (error) throw new Error(`part billed costs: ${error.message}`)
+  return new Set(((data ?? []) as Array<{ tied_cost: { line_id?: string } | null }>).flatMap((b) => b.tied_cost?.line_id ?? []))
+}
+
 /** The company's cost codes for its bills and orders; none at all while Project tools (budgets) is off. */
 export async function billCodes(admin: SupabaseClient, orgId: string): Promise<CostCode[]> {
   return (await loadOrgFeatures(admin, orgId)).projectTools ? loadCostCodes(admin, orgId) : []

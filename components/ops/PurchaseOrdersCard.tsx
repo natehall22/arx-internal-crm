@@ -284,7 +284,9 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
   }
 
   const voidBill = async (po: PurchaseOrder, billId: string) => {
-    if (!window.confirm(po.bills.find((b) => b.id === billId)?.tied ? 'Void this bill? The cost it was for goes back to what it was before.' : 'Void this bill? Its cost comes off the job.')) return
+    const b = po.bills.find((x) => x.id === billId)
+    const does = b?.tiedPart ? 'It goes back to the cost it was part of. If the rest of that cost was already billed or deleted, the job’s total goes down instead.' : b?.tied ? 'The cost it was for goes back to what it was before.' : 'Its cost comes off the job.'
+    if (!window.confirm(`Void this bill? ${does}`)) return
     const res = await fetch(`/api/ops/purchase-orders/${po.id}/bills/${billId}`, { method: 'DELETE' })
     const json = await res.json().catch(() => ({}))
     setMessage(res.ok ? 'Bill voided.' : json.error || 'Could not void the bill')

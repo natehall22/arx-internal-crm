@@ -151,13 +151,16 @@ test('another amount: it says the cost changes, and to what', async ({ page }) =
 test('less than the cost: "only part of it" keeps the rest for the next bill', async ({ page }) => {
   const { q, last } = await question(page, 'LESS', 'bill-question')
   await expect(q.getByTestId('bill-differs')).toContainText('(−$5,880)')
-  await expect(q.getByTestId('bill-differs')).toContainText('Only part of it: $5,880 stays there for the next bill.')
+  await expect(q.getByTestId('bill-differs')).toContainText('Only part of it: $4,120 billed, $5,880 still to come. The job’s total stays the same.')
+  const look = (name: string) => q.getByRole('button', { name }).evaluate((e) => getComputedStyle(e).backgroundColor)
+  expect(await look('Yes, change it to $4,120')).toBe(await look('Only part of it, more bills are coming')) // neither is the gold one
   await q.getByRole('button', { name: 'Only part of it, more bills are coming' }).click()
   await expect(q).toHaveCount(0)
   expect(last()).toMatchObject({ tie: 'c1', tie_cents: 1000000, part: true })
 })
 test('nearly the same number: both side by side; "another bill" saves it', async ({ page }) => {
-  const { q, last } = await question(page, 'NEAR', 'bill-near')
+  const { q, last } = await question(page, '123', 'bill-near')
+  await expect(q.getByTestId('bill-compare')).toContainText('00123')
   await expect(q.getByTestId('bill-compare')).toContainText('Dec 19, 2026')
   await expect(q.getByTestId('bill-compare')).toContainText('Jan 10, 2027')
   await q.getByRole('button', { name: 'No, it’s another bill' }).click()

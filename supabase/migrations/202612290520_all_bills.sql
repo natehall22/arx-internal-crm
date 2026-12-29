@@ -1,4 +1,4 @@
--- PREPARED, NOT APPLIED: waits for Nathan's yes. The app works without it (the Supplier bills page says it is not ready yet; the bills
+-- Applied 2026-12-29 (approved by Nathan). The app also works without it (the Supplier bills page says it is not ready yet; the bills
 -- on a job work as before).
 --
 -- Supplier bills page, step 1: a bill can be typed in without a purchase order, and can be the paper for a cost already on the job.

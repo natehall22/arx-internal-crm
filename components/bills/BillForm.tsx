@@ -341,7 +341,7 @@ function Question({ ask, name, number, cents, due, busy, shell, onAnswer, onBack
   const line = (x: CostChoice) => (
     <span className="flex min-w-0 flex-1 flex-col text-ui-base text-ink">
       <span className="flex items-baseline justify-between gap-3"><strong className="min-w-0 break-words">{x.supplier ?? 'No supplier on it'}</strong><strong className="shrink-0 tabular-nums">{usd(x.amountCents)}</strong></span>
-      <span className="break-words text-ui-sm">{[x.label, x.day ? `${x.kind === 'cost' ? 'added' : 'dated'} ${shortDay(x.day)}` : null].filter(Boolean).join(' · ')}</span>
+      <span className="break-words text-ui-sm">{[x.order ? `Order ${x.order}` : null, x.label, x.day ? `${x.kind === 'cost' ? 'added' : 'dated'} ${shortDay(x.day)}` : null].filter(Boolean).join(' · ')}</span>
     </span>
   )
   return shell('Is this bill for a cost already on the job?', (
@@ -363,14 +363,15 @@ function Question({ ask, name, number, cents, due, busy, shell, onAnswer, onBack
         : differs ? (
           <div data-testid="bill-differs" className="flex flex-col gap-1.5 rounded-box border border-surface-line p-3 text-ui-base text-ink">
             <p>Yes: the cost goes from <strong className="tabular-nums">{usd(c.amountCents)}</strong> to <strong className="tabular-nums">{usd(cents)}</strong> (<span className="whitespace-nowrap tabular-nums">{cents > c.amountCents ? '+' : '−'}{usd(Math.abs(cents - c.amountCents))}</span>).</p>
-            {less ? <p>Only part of it: <strong className="tabular-nums">{usd(c.amountCents - cents)}</strong> stays there for the next bill. The job’s total stays the same.</p> : null}
+            {less ? <p>Only part of it: <strong className="tabular-nums">{usd(cents)}</strong> billed, <strong className="tabular-nums">{usd(c.amountCents - cents)}</strong> still to come. The job’s total stays the same.</p> : null}
             <p>No: this bill is added as a new cost.</p>
           </div>
-        ) : <p className="text-ui-base text-ink">{c?.kind === 'bill' ? 'Yes: opens that bill, nothing is added.' : 'Yes: nothing is added.'} No: this bill is added as a new cost.</p>}
+        ) : <p className="text-ui-base text-ink">{c?.kind === 'bill' ? 'Yes: opens that bill, nothing is added.' : 'Yes: the bill is saved and the job’s cost stays the same.'} No: this bill is added as a new cost.</p>}
     </div>
   ), (
     <>
-      {stop ? null : <Button loading={!!busy} disabled={!c} onClick={() => c && (c.kind === 'bill' ? onOpen(c.id) : onAnswer({ tie: c.id, tie_cents: c.amountCents, part: undefined }))}>{busy ?? (differs ? `Yes, change it to ${usd(cents)}` : 'Yes, this is the bill for it')}</Button>}
+      {/* Less than the cost: both answers are likely, so neither is the gold one. */}
+      {stop ? null : <Button variant={less ? 'secondary' : 'primary'} loading={!!busy} disabled={!c} onClick={() => c && (c.kind === 'bill' ? onOpen(c.id) : onAnswer({ tie: c.id, tie_cents: c.amountCents, part: undefined }))}>{busy ?? (differs ? `Yes, change it to ${usd(cents)}` : 'Yes, this is the bill for it')}</Button>}
       {less ? <Button variant="secondary" disabled={!!busy} onClick={() => onAnswer({ tie: c.id, tie_cents: c.amountCents, part: true })}>Only part of it, more bills are coming</Button> : null}
       <Button variant="secondary" disabled={!!busy} onClick={() => onAnswer({ tie: undefined, tie_cents: undefined, part: undefined, not: choices.map((x) => x.id) })}>{stop ? 'It’s not for this cost' : 'No, it’s a new cost'}</Button>
       {back}

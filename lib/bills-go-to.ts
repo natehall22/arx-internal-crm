@@ -14,7 +14,8 @@ export async function loadBillsGoTo(admin: SupabaseClient, orgId: string): Promi
   const none: BillsGoTo = { state: 'none', startDate: null }
   if (!features.quickbooks || !conn || conn.status === 'disconnected') return none
   const ready = mappingReady(s, salesTaxFrom(raw))
-  // Off while the worker runs: it closes the bill's line for good. Off while it can't run: nothing has decided, so it may go later.
+  // Off while the worker runs: its next run (about 10 minutes) closes the bill's line for good, unless an owner turns sending on first. Off while it
+  // can't run: nothing has decided, so it may go later.
   if (!s.bills.enabled) return ready && conn.status === 'connected' ? { state: 'off', startDate: s.startDate } : none
   if (!ready) return { state: 'setup', startDate: s.startDate }
   return { state: conn.status === 'needs_reconnect' ? 'reconnect' : 'on', startDate: s.startDate }

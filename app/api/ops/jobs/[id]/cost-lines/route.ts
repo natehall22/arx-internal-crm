@@ -17,6 +17,7 @@ import { authorizeJobCost, parseCostInput } from '@/lib/job-cost-record'
 import { costTypeForCode, isCostCodeSlug } from '@/lib/cost-codes'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { partBilledCosts } from '@/lib/trade-bills-ready'
 import { loadCostCodes, PROJECT_TOOLS_NOT_READY } from '@/lib/project-tools/budget-db'
 
 export const runtime = 'nodejs'
@@ -70,6 +71,8 @@ export async function GET(_request: Request, { params }: { params: { id: string 
     }
 
     const lines = ledger.get(params.id)?.lines ?? []
+    // Only an admin deletes a cost, and only the delete question says this. A failed read never hides the list.
+    const partBilled = profile.role === 'admin' && canViewJobFinancials ? await partBilledCosts(supabase, profile.org_id, params.id).catch((e) => { console.error('[cost-lines GET] part billed', e); return new Set<string>() }) : new Set<string>()
     const costLines = lines.map((line) => ({
       id: line.id,
       description: line.description,
@@ -79,6 +82,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
       approved: line.approved,
       created_at: line.created_at,
       vendor_id: line.vendor_id,
+      ...(partBilled.has(line.id) ? { part_billed: true } : {}),
       vendors: line.vendor_name ? { name: line.vendor_name } : null,
     }))
 

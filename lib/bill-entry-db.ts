@@ -161,24 +161,27 @@ export async function enterBill(admin: SupabaseClient, profile: BillsProfile, i:
 
   const costType = normalizeJobCostType(i.cost_type, 'material')
   const part = i.part === true
+  const tie = isUuid(i.tie) ? i.tie : null
+  const not = (Array.isArray(i.not) ? i.not : []).filter(isUuid).slice(0, 200)
   /** Exactly what is on the form. The same form again must say the same, or it is not "saved". */
   const enteredAs = { supplier: vendor.id ?? vendor.name.toLowerCase(), number, date: i.bill_date, due, cents: amountCents, job: jobId, kind: costType }
 
   // The same form again (a double tap, a lost answer): the bill it saved, before any question, and never a second one.
-  const prior = await db.from('purchase_order_bills').select('id, status, cost_line_id, supplier_order_id, entered_as').eq('client_key', i.key).limit(1)
+  const prior = await db.from('purchase_order_bills').select('id, status, cost_line_id, supplier_order_id, entered_as, tied_cost').eq('client_key', i.key).limit(1)
   if (prior.error) return fail(503, AGAIN)
   const was = ((prior.data ?? []) as Row[])[0]
   if (was) {
     if (was.status !== 'active') return fail(...SAID.bill_taken_off)
     const before = (was.entered_as ?? {}) as Row
     if (Object.entries(enteredAs).some(([k, v]) => (before[k] ?? null) !== v)) return fail(...SAID.bill_differs)
+    // Another answer to "is it for that cost?" is another bill. No answer at all (the form was not asked again) stands by the one it was saved with.
+    const tied = was.tied_cost as Row | null
+    if (tie ? tied?.line_id !== tie || !!tied.part !== part : !!tied && not.includes(String(tied.line_id))) return fail(...SAID.bill_differs)
     return finish(admin, orgId, jobId, { id: String(was.id), cost_line_id: str(was.cost_line_id), order_id: str(was.supplier_order_id), again: true })
   }
 
   const [orders, zone] = await Promise.all([listPurchaseOrders(admin, orgId, { jobId }, { showMoney: true }), loadOrgTimeZone(admin, orgId)])
   const po = vendor.id ? orderFor(orders, vendor.id) : null
-  const tie = isUuid(i.tie) ? i.tie : null
-  const not = (Array.isArray(i.not) ? i.not : []).filter(isUuid).slice(0, 200)
   if (number && vendor.id) {
     const same = await admin.rpc('find_vendor_bill', { p_org: orgId, p_vendor: vendor.id, p_number: number, p_not: not })
     if (same.error) return fail(503, AGAIN)
@@ -187,12 +190,12 @@ export async function enterBill(admin: SupabaseClient, profile: BillsProfile, i:
   }
   const [ledger, bills] = await Promise.all([
     loadJobCostLedger(admin, orgId, [jobId]),
-    fetchSupabaseAllPages<Row>((from, to) => db.from('purchase_order_bills').select('id, vendor_id, bill_number, amount, is_credit, bill_date, cost_line_id').eq('job_id', jobId).eq('status', 'active').order('id').range(from, to)),
+    fetchSupabaseAllPages<Row>((from, to) => db.from('purchase_order_bills').select('id, vendor_id, bill_number, amount, is_credit, bill_date, cost_line_id, supplier_order_id').eq('job_id', jobId).eq('status', 'active').order('id').range(from, to)),
   ])
   const choices = alreadyOnJob(
     { vendorId: vendor.id, vendorName: vendor.name, billNumber: number, amountCents },
     (ledger.get(jobId)?.lines ?? []).filter((l) => !isDealerFeeCostLine(l)).map((l) => ({ id: l.id, description: l.description, amountCents: cents(l.amount), vendorId: l.vendor_id, vendorName: l.vendor_name, source: l.source, approved: l.approved, day: l.created_at ? ymdInZone(new Date(l.created_at), zone) : null })),
-    bills.map((b) => ({ id: String(b.id), vendorId: String(b.vendor_id), vendorName: vendor.name, billNumber: str(b.bill_number), amountCents: cents(b.amount), isCredit: b.is_credit === true, billDate: str(b.bill_date), costLineId: str(b.cost_line_id) }))
+    bills.map((b) => ({ id: String(b.id), vendorId: String(b.vendor_id), vendorName: vendor.name, billNumber: str(b.bill_number), amountCents: cents(b.amount), isCredit: b.is_credit === true, billDate: str(b.bill_date), costLineId: str(b.cost_line_id), order: orders.find((o) => o.id === b.supplier_order_id)?.poNumber ?? null }))
   )
   if (tie) {
     const cost = choices.find((c) => c.kind === 'cost' && c.id === tie)
@@ -238,6 +241,8 @@ export async function enterBill(admin: SupabaseClient, profile: BillsProfile, i:
     console.error('[supplier bills] enter', error.code, error.message)
     return fail(503, AGAIN)
   }
+  // The first try of this very form got in while this one was on its way: checked above like any other repeat, its answers too.
+  if ((data as Saved).again) return enterBill(admin, profile, i, true)
   return finish(admin, orgId, jobId, data as Saved)
 }
 

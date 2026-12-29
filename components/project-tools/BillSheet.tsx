@@ -13,7 +13,7 @@ import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { formatDate, formatDateShort } from '@/lib/format'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
 import { dollarsToCents } from '@/lib/purchase-orders'
-import { BILL_IN_BOOKS, BILL_PAY_METHOD_LABEL, BILL_PAY_METHODS, billPill, creditLeftCents, owedCents, payableCents, type BillPayMethod, type TradeBill } from '@/lib/trade-bills'
+import { BILL_IN_BOOKS, BILL_PAY_METHOD_LABEL, BILL_PAY_METHODS, billPill, creditLeftCents, owedCents, payableCents, voidingDoes, type BillPayMethod, type TradeBill } from '@/lib/trade-bills'
 import type { BillsView } from '@/lib/trade-bills-db'
 import { billTone, usd, type BillAct } from './VendorBillsCard'
 
@@ -79,8 +79,7 @@ export default function BillSheet({ jobId, job, bill: b, view, startWithPayment,
   }
   const voidIt = async () => {
     if (b.payments.length) return setError('A payment is recorded on this bill. Take the payment off first.')
-    const cost = !b.costLineId ? '' : b.tiedCostCents == null ? 'Its cost comes off the job.' : b.partOfCost ? `Its ${usd(b.amountCents)} goes back to the cost it was part of.` : `The cost it was matched to stays on the job${b.tiedCostCents === b.amountCents ? '.' : `, back at ${usd(b.tiedCostCents)}.`}`
-    if (!(await confirmDialog({ title: 'Void this bill?', description: `Do this only if it was entered by mistake. ${cost}`, confirmLabel: 'Void bill', destructive: true }))) return
+    if (!(await confirmDialog({ title: 'Void this bill?', description: `Do this only if it was entered by mistake. ${voidingDoes(b)}`, confirmLabel: 'Void bill', destructive: true }))) return
     if (await save('void', {}, 'Bill voided')) onClose()
   }
   const link = (d: { documentId: string; filename: string }) => <a key={d.documentId} href={`/api/ops/jobs/${jobId}/documents/${d.documentId}/download`} target="_blank" rel="noreferrer" className="flex min-h-tap items-center break-all text-ui-base font-semibold text-ink underline">{d.filename}</a>
